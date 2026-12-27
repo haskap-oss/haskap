@@ -71,7 +71,7 @@ def no_source(monkeypatch, tmp_path):
     # checked here.
     cat = tmp_path / "codex-models.json"
     cat.write_text('{"models": []}', encoding="utf-8")
-    monkeypatch.setattr(runner, "models_catalogue", lambda *a: (cat, ()))
+    monkeypatch.setattr(runner, "models_catalogue", lambda *a, **k: (cat, ()))
     monkeypatch.setattr(runner.system_skills, "install", lambda source, skills: skills)
 
 
@@ -212,7 +212,8 @@ def test_on_a_mac_it_checks_certificates_against_macos_bundle(tmp_path):
 @pytest.mark.usefixtures("no_source")
 def test_on_linux_its_plan_is_unchanged(tmp_path):
     found, plan = _plan(tmp_path, mac=False)
-    assert plan.argv[0] == str(found["binary"])
+    # (Its own runs on Linux go through Haskap's driver, which starts that binary.)
+    assert str(found["binary"]) in plan.argv
     assert plan.login_shell is not None and plan.login_shell.name == "bash"
     assert plan.login_shell.parent in plan.sealed
     got = _settings(plan.argv)

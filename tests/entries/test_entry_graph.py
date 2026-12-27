@@ -173,10 +173,11 @@ def test_a_step_whose_only_move_is_back_leads_nowhere_else():
 
 # The single-loop coding agents: the agent decides, its tools run and go back to it, and only
 # the agent (or mini-swe-agent's submit command) leads on to Haskap's checks.
-@pytest.mark.parametrize("eid,out", [
-    ("claude-code", "agent"), ("codex", "agent"), ("opencode", "agent"), ("goose", "agent"),
-    ("openhands", "agent"), ("mini-swe-agent", "bash")])
-def test_the_coding_agents_real_loops(eid, out):
+# (Codex's memories, when a task turns them on, are written after its agent, before the checks.)
+@pytest.mark.parametrize("eid,out,after", [
+    ("claude-code", "agent", ()), ("codex", "agent", ("memory",)), ("opencode", "agent", ()),
+    ("goose", "agent", ()), ("openhands", "agent", ()), ("mini-swe-agent", "bash", ())])
+def test_the_coding_agents_real_loops(eid, out, after):
     g = entry_graph.graph_object(registry.get(eid).manifest)
     own = [n["id"] for n in g["nodes"] if n["id"].startswith("own:")]
     # Its tools are drawn inside it; one that can also end the run stands after it, both in a box of rounds.
@@ -184,9 +185,9 @@ def test_the_coding_agents_real_loops(eid, out):
     # They are its tools, not a team it leads.
     assert all(it["how"] == "uses" for it in g["flow"] if "lead" in it)
     to_checks = [e["from"] for e in g["edges"] if e["to"] == "haskap:checks"]
-    assert to_checks == [f"own:{out}"]
+    assert sorted(to_checks) == sorted(f"own:{o}" for o in (out, *after))
     backs = {e["from"] for e in g["edges"] if e["kind"] == "revision"}
-    assert backs == set(own) - {"own:agent"}
+    assert backs == set(own) - {"own:agent", *(f"own:{o}" for o in after)}
 
 
 # One step that repeats on its own (a part at a time, a try again): a loop round its card alone,

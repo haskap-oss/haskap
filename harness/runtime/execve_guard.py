@@ -899,16 +899,25 @@ def filters(pid="self") -> int | None:
 # (adapters/claude_code_adapter/runner.py): /bin/sh -c 'exec "$@" > "$HASKAP_STREAM"' sh
 # PROGRAM ARGS..., whose shell execs exactly PROGRAM ARGS.
 _STREAM_WRAPPER = ("/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh")
+# Haskap's own programs that start an entry's program in its jail: `python3 -I
+# <adapters/_shared/injail>/<one of these> OPTIONS -- PROGRAM ARGS...`, which start exactly
+# PROGRAM ARGS (adapters/_shared/terminal.py and grant_relay.py).
+_STARTERS = ("terminal_program.py", "grant_relay.py")
 
 
-# Returns: ``argv`` and, when it is Haskap's stream wrapper around a program, the exact
-#   program and arguments that wrapper execs: both are Haskap's own launch (its prompt
-#   argument is the run's task, never a command), so neither is checked as one.
+# Returns: ``argv`` and, when it is Haskap's stream wrapper or one of its starters (_STARTERS)
+#   around a program, the exact program and arguments that starts, and so on inward: all are
+#   Haskap's own launch (its prompt argument is the run's task, never a command), so none is
+#   checked as one.
 def launched_by(argv) -> list[tuple[str, ...]]:
     argv = tuple(str(a) for a in argv)
     out = [argv]
     if argv[:4] == _STREAM_WRAPPER and len(argv) > 4:
         out.append(argv[4:])
+    elif argv[1:2] == ("-I",) and len(argv) > 3 and "--" in argv \
+            and argv[2].replace(os.sep, "/").endswith(
+                tuple("/adapters/_shared/injail/" + s for s in _STARTERS)):
+        out += launched_by(argv[argv.index("--") + 1:])
     return out
 
 

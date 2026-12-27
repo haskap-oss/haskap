@@ -48,7 +48,22 @@ entry_points:
     outputs:
       - {name: change, kind: files}
       - {name: summary, kind: document, glob: last_message.md, required: false}
+      # The pictures it made with its own image tool.
+      - {name: pictures, kind: files, glob: "images/*", required: false}
     timeout_s: 3600
+  - id: terminal
+    summary: >-
+      Opens Codex's own terminal in your browser, on the working copy: you talk with it there,
+      with its own commands (/goal, /plan, /review and the rest), until you leave it.
+    argv: [codex]
+    terminal: true
+    inputs:
+      # Optional: words it starts on, and the same codex: lines as change's.
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    timeout_s: 28800
   - id: review
     summary: >-
       Reviews the code changes with Codex's own code review (codex exec review): by default the
@@ -85,8 +100,13 @@ network:
   # Haskap's search and fetch, offered as its web tools when the run's settings allow
   # them (adapters/_shared/web_tool.py); its own web search and fetch stay off.
   search: haskap
+  # Its own image tool's pictures, through Haskap's image route, when a connection makes images.
+  images: true
 sandbox:
   workspace: rw
+  # Its sessions, and its memories when a task turns them on, kept across runs on Linux
+  # (own_runs.kept_home).
+  home: true
 compute:
   local: true
   machine: true
@@ -109,7 +129,8 @@ risk:
     - "Its web searches and page reads go through Haskap's search and fetch, each recorded; its model requests go through Haskap's proxy."
     - "Its model grant (valid only for this run, revoked when it ends) never reaches a command it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
 tests:
-  offline: [tests/entries/test_codex_adapter.py, tests/entries/test_host_subagents.py,
+  offline: [tests/entries/test_codex_adapter.py, tests/entries/test_codex_own_runs.py,
+            tests/entries/test_codex_turns.py, tests/entries/test_host_subagents.py,
             tests/entries/test_host_web_tools.py]
   live: [chatgpt_sub, api_key]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
@@ -162,16 +183,74 @@ graph:
           does: >-
             Sub-agents work on parts of the task side by side (one level deep) and it waits for
             their results.
+        - id: question
+          kind: tool
+          label: Question to you
+          when: When it, or a tool server it uses, needs your answer.
+          when_tag: If it asks
+          does: Asks you a question on the run's page and waits for your answer.
+        - id: picture
+          kind: tool
+          label: Picture
+          when: When the work needs a picture and a connection that makes images is on.
+          when_tag: If it makes one
+          does: Makes or edits a picture with its own image tool.
+    - id: remember
+      label: Remember
+      steps:
+        - id: memory
+          kind: agent
+          label: Memories
+          when: When a task line turns its memories on.
+          when_tag: If turned on
+          does: Writes down what earlier sessions taught it, for its next runs.
   loops:
     - {id: steps, rows: [think, act], label: Steps until it calls no tool}
   edges:
-    - {from: agent, to: [shell, patch, subagent]}
+    - {from: agent, to: [shell, patch, subagent, question, picture]}
+    - {from: question, to: agent, back: true, label: "The results: its next step"}
+    - {from: picture, to: agent, back: true, label: "The results: its next step"}
+    - {from: agent, to: memory, label: When memories are on}
+    - {from: memory, to: end}
     - {from: shell, to: agent, back: true, label: "The results: its next step"}
     - {from: patch, to: agent, back: true, label: "The results: its next step"}
     - {from: subagent, to: agent, back: true, label: "The results: its next step"}
     - {from: agent, to: end, label: "Done: its last message saved"}
   # Its own code review (codex exec review): one agent that reads the change and edits nothing.
   entry_points:
+    # Its own terminal (its TUI): the same turn loop, a turn for each message.
+    terminal:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: Codex
+              note: One model request a step
+              does: >-
+                Reads your message and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers you.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs a command in the working copy (reading files, searching, tests, builds).
+            - id: patch
+              kind: tool
+              label: apply_patch
+              note: Edits files
+              does: Applies its patch format to add, change or delete files.
+      loops:
+        - {id: turns, rows: [think, act], label: For each message you send}
+      edges:
+        - {from: agent, to: [shell, patch]}
+        - {from: shell, to: agent, back: true, label: "The results: its next step"}
+        - {from: patch, to: agent, back: true, label: "The results: its next step"}
+        - {from: agent, to: end, label: When you leave the chat}
     review:
       rows:
         - id: reviewer
@@ -193,11 +272,19 @@ injection:
     - {after: subagent}
 # How each step is seen while it runs: each command as its hook gives it to Haskap's check (a
 # program's full path is one of its own helpers starting), the files it changes, its own event as
-# it starts a sub-agent (codex exec --json), and its model requests.
+# it starts a sub-agent, makes a picture, asks you or writes its memories (codex exec --json, and
+# shim/codex_turns.py for what that leaves out), and its model requests.
 signals:
   entry_points:
     change:
       - {step: subagent, log: '^\{"type":"item\.started","item":\{"id":"[^"]*","type":"collab_tool_call","tool":"spawn_agent"'}
+      - {step: question, log: '^\{"type":"question\.asked"'}
+      - {step: picture, log: '^\{"type":"item\.(?:started|completed)","item":\{"id":"[^"]*","type":"image_generation"'}
+      - {step: memory, log: '^\{"type":"memories\.started"'}
+      - {step: shell, command: '^(?!/|git -c )\S'}
+      - {step: patch, output: 'workspace/*'}
+      - {step: agent, model: true}
+    terminal:
       - {step: shell, command: '^(?!/|git -c )\S'}
       - {step: patch, output: 'workspace/*'}
       - {step: agent, model: true}

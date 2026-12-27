@@ -64,8 +64,11 @@ def test_its_lock_leaves_out_only_what_it_says():
     sha = "74cd3c428ec94f4edfba81f9b2f14904846d5ffccc27c92433b8b5939b5575dd"
     assert data[0].sha256 == sha
     assert sha in (_entry().source_dir / "uv.lock").read_text(encoding="utf-8")
+    # Its agent server, the same release's, by its wheel's sha256, and what it needs more.
+    server, ext = data[1:]
+    assert server.to == "pylibs" and "/openhands_agent_server-1.62.0-" in server.url
+    assert {"fastapi", "sqlalchemy", "aiosqlite", "alembic", "docker", "wsproto"} <= pins
     # Its public skills: OpenHands/extensions at a pinned commit, by its archive's sha256.
-    (ext,) = data[1:]
     assert ext.to == "extensions" and "/OpenHands/extensions/tar.gz/" in ext.url
 
 
@@ -313,7 +316,7 @@ def test_its_public_skills_are_read_from_their_pinned_copy(tmp_path):
     assert "github-pr-review" in first and "kubernetes" in first
 
 
-def test_its_presets_and_tools_come_from_the_tasks_lines_and_three_are_refused():
+def test_its_presets_and_tools_come_from_the_tasks_lines_and_one_is_refused():
     from adapters.openhands_adapter import runner
 
     assert runner.tools_of("Fix it.\n") == ("default", [])
@@ -321,9 +324,9 @@ def test_its_presets_and_tools_come_from_the_tasks_lines_and_three_are_refused()
         "gpt5", ["glob", "grep", "ask_oracle"])
     assert runner.tools_of("tools: gemini, tom\n")[1] == [
         "read_file", "write_file", "edit", "list_directory", "tom_consult", "sleeptime_compute"]
+    assert runner.tools_of("tools: workflow, child_conversation\n")[1] == [
+        "workflow", "start_child_conversation"]
     for line, why in (("preset: hal", "no preset"), ("tools: nope", "no tool"),
-                      ("tools: workflow", "holds the run's grant"),
-                      ("tools: start_child_conversation", "agent server"),
                       ("tools: delegate", "deprecated")):
         with pytest.raises(ValueError, match=why):
             runner.tools_of(line + "\n")

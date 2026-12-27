@@ -98,6 +98,8 @@ class Responses:
         self.models = list(models)
         self.requests: list[dict] = []
         self.stalls: list[dict] = []
+        # Answers a POST of any other path (an image's): (path, body) -> (status, JSON answer).
+        self.other = None
         self._lock = threading.Lock()
         outer = self
 
@@ -147,7 +149,8 @@ class Responses:
                     body = {"_raw": raw[:200].decode(errors="replace")}
                 idx = self._record(body)
                 if not self.path.rstrip("/").endswith("/responses"):
-                    self._send(404, b"{}", "application/json")
+                    status, out = outer.other(self.path, body) if outer.other else (404, {})
+                    self._send(status, json.dumps(out).encode(), "application/json")
                     return
                 reply = outer.script(body, idx) or text("")
                 if "status" in reply:
@@ -294,6 +297,8 @@ class Responses:
                 self.end_headers()
                 self.wfile.write(data)
 
+        # (Its request handler, for a test that serves it itself: tests/support/preview_run.py.)
+        self.handler = H
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
         self.port = self.server.server_address[1]
         self.base_url = f"http://127.0.0.1:{self.port}/v1"

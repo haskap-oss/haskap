@@ -10,8 +10,10 @@
 #   planning agent, its PLAN.md the run's report), and a "tools:" line adds its other tools
 #   (glob, grep, apply_patch, its Gemini file tools, planning_file_editor, ask_oracle: the
 #   run's model as its "oracle" profile, held in its process; tom_consult and
-#   sleeptime_compute: its Tom agent, its user model kept in its home); workflow,
-#   start_child_conversation and delegate are refused (REFUSED_TOOLS says why).
+#   sleeptime_compute: its Tom agent, its user model kept in its home; workflow: its scripts
+#   run in a process apart, on Linux; start_child_conversation: the task then runs on its own
+#   agent server, and what each child answered and changed is in the run's results). delegate is
+#   refused (REFUSED_TOOLS says why).
 #   On Windows its terminal is its own there (its WindowsTerminal: a PowerShell session), found on
 #   its PATH, and its hook's line is one cmd.exe reads, its settings in the environment.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
@@ -19,6 +21,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -37,23 +40,20 @@ PRESETS = ("default", "gemini", "gpt5", "planning")
 # names that stand for several: its Gemini file tools, its Tom agent's two.
 TOOLS = ("terminal", "file_editor", "task_tracker", "glob", "grep", "apply_patch",
          "read_file", "write_file", "edit", "list_directory", "planning_file_editor",
-         "ask_oracle", "tom_consult", "sleeptime_compute")
+         "ask_oracle", "tom_consult", "sleeptime_compute", "workflow", "start_child_conversation")
 GROUPS = {"gemini": ("read_file", "write_file", "edit", "list_directory"),
-          "tom": ("tom_consult", "sleeptime_compute")}
+          "tom": ("tom_consult", "sleeptime_compute"),
+          # (By the names of their tool set and their module.)
+          "workflow_tool_set": ("workflow",), "child_conversation": ("start_child_conversation",)}
+# The variable its agent server's key is in (its own name for it).
+SERVER_KEY = "OH_SESSION_API_KEYS_0"
+# The folder of the run's results its child conversations' answers and patches go in.
+CHILDREN = "child-conversations"
 # Its tools not offered, and why.
 REFUSED_TOOLS = {
-    "workflow": "its scripts are the model's own Python, run inside the process that holds the "
-                "run's grant (behind a name deny-list its own docstring says an alias passes), "
-                "so a script could read the grant; its sub-agents are offered by "
-                "\"subagents: on\" instead",
-    "start_child_conversation": "it asks OpenHands' agent server (its hosted backend, not "
-                                "part of the SDK) to start the child; its sub-agents are "
-                                "offered by \"subagents: on\" instead",
     "delegate": "it is deprecated upstream (kept only to read stored events); its sub-agents "
                 "(its task tool) are offered by \"subagents: on\"",
 }
-REFUSED_TOOLS["workflow_tool_set"] = REFUSED_TOOLS["workflow"]
-REFUSED_TOOLS["child_conversation"] = REFUSED_TOOLS["start_child_conversation"]
 
 
 # Returns: (its preset, the tools the task adds) from the task's "preset:" and "tools:" lines.
@@ -168,6 +168,19 @@ class _Runner:
         env["HASKAP_OH_PRESET"] = preset
         if tools:
             env["HASKAP_OH_TOOLS"] = json.dumps(tools)
+        if "workflow" in tools:
+            from adapters._shared.injail import script_cell
+
+            if not script_cell.available():
+                raise ValueError("OpenHands' workflow tool needs Linux (its scripts run closed in "
+                                 "by the Linux kernel)")
+        if "start_child_conversation" in tools:
+            # Its agent server (shim/haskap_oh_server.py): its key, made for this run, held like
+            # the grant.
+            env.update({"HASKAP_OH_SERVER": str(s / "agent-server"),
+                        "HASKAP_OH_CHILDREN": str(ctx.outputs_dir / CHILDREN),
+                        SERVER_KEY: secrets.token_hex(32),
+                        "HASKAP_CLIENT_ONLY": f"{env['HASKAP_CLIENT_ONLY']},{SERVER_KEY}"})
         if preset == "planning" or "planning_file_editor" in tools:
             # Its plan (PLAN.md, its planning file editor's plan_path): the run's report.
             env["HASKAP_OH_PLAN"] = str(ctx.outputs_dir / PLAN)
@@ -187,12 +200,12 @@ class _Runner:
                         "DEFAULT_LLM_MODEL": env["HASKAP_OH_MODEL"],
                         "OH_PERSISTENCE_DIR": str(user),
                         "HASKAP_OH_STATE": str(user / "conversations"),
-                        "HASKAP_CLIENT_ONLY": "HASKAP_OH_TOKEN,LITELLM_API_KEY"})
+                        "HASKAP_CLIENT_ONLY": env["HASKAP_CLIENT_ONLY"] + ",LITELLM_API_KEY"})
             rw.append(user)
         servers = {name: {"command": x["command"], "args": list(x["args"]),
                           "env": {**dict(x["env"]), "HASKAP_OH_TOKEN": "",
-                                  **({"LITELLM_API_KEY": ""} if "LITELLM_API_KEY" in env
-                                     else {})}}
+                                  **{n: "" for n in ("LITELLM_API_KEY", SERVER_KEY)
+                                     if n in env}}}
                    for name, x in {**web_tool.servers(ctx), **ask_tool.servers(ctx)}.items()}
         if servers:
             env["HASKAP_OH_MCP"] = json.dumps(servers)

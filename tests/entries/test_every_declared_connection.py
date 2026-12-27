@@ -35,7 +35,8 @@ def test_codex_passes_its_preflight_on_every_connection_it_declares(monkeypatch)
     monkeypatch.setattr(runner, "pinned_codex", lambda: {"binary": "/x/codex"})
     seen = []
     for e, kind, model in _cells("codex"):
-        ctx = SimpleNamespace(entry=e, connection=kind, model=model, inputs={})
+        ctx = SimpleNamespace(entry=e, connection=kind, model=model, inputs={},
+                              entry_point=e.manifest.entry_points[0])
         with pytest.raises(ValueError) as got:
             runner.RUNNER.prepare(ctx)
         assert "needs a task" in str(got.value), (kind, model, str(got.value))

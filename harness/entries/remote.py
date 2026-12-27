@@ -898,6 +898,10 @@ def _map_mounts(m: Machine, launch: Launch, run_dir: str) -> _Plan:
                 under = sorted(os.path.relpath(g[1], src) for g in launch.spec.mounts
                                if g[0] == "--ro-bind" and len(g) == 3
                                and src in Path(g[1]).parents)
+                # (A place inside another one covered, as a copy Haskap gives in a file's place
+                # is in its sealed folder, is covered by it.)
+                under = [u for u in under
+                         if not any(Path(o) in Path(u).parents for o in under)]
                 if under:
                     plan.covered[len(plan.back)] = under
                 plan.back.append((there, src))

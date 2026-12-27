@@ -438,7 +438,9 @@ class Runner:
             if not python.exists():
                 raise ValueError(f"{ctx.entry.manifest.name}'s installation has no Python "
                                  "environment for its extracted agent")
-        plan = entry_run.load_runner(ctx.entry).prepare(ctx)
+        # (Its original's headless run, where its entry's own run is another.)
+        own = entry_run.load_runner(ctx.entry)
+        plan = getattr(own, "prepare_headless", own.prepare)(ctx)
         staged = Path(ctx.scratch).parent / STAGED
         self.staged = stage(staged, self.agent)
         shared = (harness_root() / "adapters" / "_shared" / "injail").resolve()

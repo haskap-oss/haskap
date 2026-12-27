@@ -19,7 +19,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [goose](https://github.com/aaif-goose/goose) v1.59.1 | Block's open-source coding agent, headless with its developer tools: makes the change a task asks for; every program it starts checked at the kernel | Apache-2.0 | Yes (Linux x86-64 and arm64) |
 | [jcode](https://github.com/1jehuang/jcode) v1.11.7 | A coding agent built to run many at once: makes the change a task asks for, headless, and can start a team of its own agents for parts of it, all in one light process; every program it starts checked at the kernel | MIT | Yes (Linux x86-64 and arm64) |
 | [pr-agent](https://github.com/The-PR-Agent/pr-agent) v0.50.0 | Review this change, describe it, suggest improvements to it, or answer a question about it: PR-Agent's review or description of the working copy's change (or a diff you give), written as files; or on your GitHub pull request or issue, posting only what you say yes to; a GitHub Enterprise Server on your organisation's own certificate authority (its certificate pasted in the account, trusted beside the usual ones) | MIT | Yes |
-| [Codex CLI](https://github.com/openai/codex) 0.171.0 | OpenAI's coding agent, run as itself; reads your project's AGENTS.md, and with a task's `codex: --trust-project` line (your project marked trusted) its .codex/config.toml's MCP servers, hooks (command and MCP tool hooks) and how-it-works settings through Haskap's controls | Apache-2.0 | Yes |
+| [Codex CLI](https://github.com/openai/codex) 0.171.0 | OpenAI's coding agent, run as itself; reads your project's AGENTS.md, and with a task's `codex: --trust-project` line (your project marked trusted) its .codex/config.toml's MCP servers, hooks (command and MCP tool hooks), how-it-works settings and agent roles through Haskap's controls; its own terminal, goals, memories and pictures on Linux (see Coding agents) | Apache-2.0 | Yes |
 | [Claude Code](https://github.com/anthropics/claude-code) 2.1.332 | Anthropic's coding agent, run as itself; your project's own Claude Code settings, hooks, MCP servers (one by https off this computer through the run's way out at its host alone), CLAUDE.md and CLAUDE.local.md, agents, commands and skills (their own hooks too) given through Haskap's controls (commands and skills by their own names) | Proprietary: pinned by its binary's hash, never copied | Yes |
 | [OpenCode](https://github.com/anomalyco/opencode) v2.2.7 | An open-source coding agent for any provider, run as itself; also a host for skill packs; reads your project's AGENTS.md, its .opencode agents and commands (their shell blocks through Haskap's checked shell), its opencode.json's MCP servers through Haskap's checked server and its how-it-works settings, and loads its plugins, each file checked by Haskap as it loads | MIT | Yes |
 | [pi](https://github.com/earendil-works/pi) v0.85.1 | A minimal coding agent for any provider, run as itself; with a task's `pi: --approve` line your project's skills, prompt templates, system prompt files, extensions (each file checked by Haskap as it loads) and .pi/settings.json packages (installed from npm with no install script); also an agent of Bernstein, Ralph and AI-Scientist-v3 (a task's `agent: pi` line) | MIT | Yes |
@@ -443,15 +443,66 @@ run on every connection, the plans re-hosted:
 * **OpenHands:** its software-agent SDK's default agent, run as the SDK's own standalone
   example runs it. Its main repository is now a desktop app, and its CLI is no longer
   maintained. Each terminal command is checked first by the SDK's PreToolUse hook (Haskap's
-  shared hook, told its shell tool is `terminal`). Its browser tool is offered, on the run's relay browser. It reads the project's own skills and AGENTS.md, and its sub-agents are offered with a `subagents: on` line. A `preset:` line picks another of its presets: `gemini`, `gpt5` (apply_patch for its edits) or `planning` (its read-only planning agent, whose PLAN.md is the run's report). A `tools:` line adds its other tools: `glob`, `grep`, `apply_patch`, `gemini` (its four file tools), `planning_file_editor`, `ask_oracle` (a second opinion from the run's model) and `tom` (its Tom agent's tom_consult and sleeptime_compute, on the run's model). Its `workflow` tool is not offered (its scripts are the model's own Python, run in the process that holds the run's grant), nor `start_child_conversation` (it needs OpenHands' agent server) or the deprecated `delegate`.
+  shared hook, told its shell tool is `terminal`). Its browser tool is offered, on the run's relay browser. It reads the project's own skills and AGENTS.md, and its sub-agents are offered with a `subagents: on` line. A `preset:` line picks another of its presets: `gemini`, `gpt5` (apply_patch for its edits) or `planning` (its read-only planning agent, whose PLAN.md is the run's report). A `tools:` line adds its other tools: `glob`, `grep`, `apply_patch`, `gemini` (its four file tools), `planning_file_editor`, `ask_oracle` (a second opinion from the run's model) and `tom` (its Tom agent's tom_consult and sleeptime_compute, on the run's model). `delegate`, which upstream keeps only to read old
+  sessions, is the one tool not offered: its task tool (`subagents: on`) replaced it.
+  * **Sub-agents:** `subagents: on` gives it OpenHands' own built-in ones (general-purpose,
+    bash-runner, code-explorer, web-researcher) and those of your project (`.openhands/agents`).
+    Their commands are checked like its own.
+  * **Workflows:** with `tools: workflow` it can write a short script that gives parts of the work
+    to many sub-agents at once. The script runs in a process of its own that can open no file, start
+    no program and reach no network; only the sub-agents it asks for do the work (Linux).
+  * **Child conversations:** with `tools: start_child_conversation` the run is on OpenHands' own
+    agent server, inside the run's sandbox, and it can start agents that work beside it, each in a
+    git worktree of its own when your project is a git repository. The run ends when all have
+    ended; `child-conversations/` in its results holds what each answered and a patch of what it
+    changed in its worktree (nothing of it is merged for you; its branch stays in the repository).
+* **Codex CLI on Linux** is driven through its own app server (`codex app-server`), the server its
+  editor extension uses, so that what `codex exec` leaves out works too. In a task:
+  * **Questions:** when Codex, or an MCP server it uses, needs an answer, it asks you on the run's
+    page and waits.
+  * **Goals:** a `codex: --goal` line makes the task its goal, and it goes on turn after turn until
+    it is done, blocked or out of `codex: --goal-tokens <number>`. Codex can also set itself one.
+  * **Sessions** are kept in the home Haskap keeps for it: `codex: --resume last` (or a session's
+    id or name) goes on with one, `codex: --fork <id>` branches it.
+  * **Memories** (off, as in Codex itself): with a `codex: --enable memories` line it is given what
+    it learned before, and at the end of the run it learns from sessions at least some hours old.
+    That takes model requests of its own.
+  * **Pictures:** its own image tool is on when a connection that makes images is; each picture is
+    charged and limited as any image a run makes, and is among the run's results.
+  * **Sub-agents:** on an OpenAI model that works in code mode (OpenAI key or ChatGPT plan) it uses
+    their second version, as Codex itself does; elsewhere the first.
+  * **Plugins of your project:** `codex: --plugin <folder>` gives a Codex plugin's skills, MCP
+    servers and hooks, the servers and hooks through Haskap's checks. Its apps are not given: they
+    need Codex signed in to ChatGPT, which never enters the sandbox.
+  * `codex: --image <file>` shows it a picture of the project, `codex: --output-schema <file>` has
+    it answer as a JSON schema says, and `codex: --disable <feature>` turns one of these off.
+  * **Its own terminal** (its `terminal` entry point) opens in your browser: start it from the
+    entry's page, then open the run's live preview. Every command it runs, your own `!` lines too,
+    is checked first; `/quit` ends the run. The lines above work there, but for `--goal` (use its
+    `/goal`) and `--output-schema`.
+
+  A review, a Codex an orchestrator drives, and Codex on Windows and on a Mac run as `codex exec`
+  without these. Codex's own browser and computer use belong to its desktop app and are not in the
+  command line program.
 * **goose:** its own release build, headless (`goose run`), with its default platform tools.
   It runs commands with no hook of its own, so every program it starts is checked at the
   kernel (execve-audit). It is started as itself, so a task that names a command is never
   checked as one. Its sessions are kept in the home Haskap keeps for it: a `session: <name>`
   line names a run's session, and a `resume: last` line (or `resume: <session name or id>`)
-  continues one headless, as `goose run --resume` does. Before a resume, the session's saved
-  extensions are checked: one Haskap did not give it this run is refused. `goose session` (its
-  interactive terminal chat) is not offered.
+  continues one headless, as `goose run --resume` does.
+  * **Its interactive chat** (`goose session`, its `terminal` entry point, Linux) opens in a
+    terminal in your browser: start it from the entry's page, then open the run's live preview.
+    You type in goose's own terminal, with its own commands (`/model`, `/mode`, `/extension`,
+    `/edit`...), under the same sandbox, checks and limits as any run. Closing or reloading the
+    page ends nothing; `/exit` ends the run. A task is optional: with one (or a `recipe:` line)
+    it starts on that and goes on as a chat, and every line above works there too
+    (`resume: last` continues a kept session).
+  * **MCP servers and plugins of your own** run in it on Linux: a recipe's own extensions, a
+    `goose: --with-extension "<command>"` line, `/extension` in its chat, and the hooks and MCP
+    servers of the project's plugins (`.agents/plugins`). goose there holds no model grant for
+    them to read: Haskap's relay in the jail adds it to goose's own requests alone, and every
+    program they start is checked as goose's are. A remote server is reached only when an
+    `mcp:` line names it. On Windows such a program is refused.
 * **jcode:** its own release build, headless (`jcode run`), its model through a provider profile
   of its own at Haskap's proxy. Its own tool hook lets a call through when the hook fails, so
   Haskap does not rely on it: every program jcode starts is checked at the kernel (execve-audit),
@@ -999,14 +1050,14 @@ and read pages through Haskap, and they can run their own sub-agents.
   limit; pages count against the run's fetch limit (`--max-fetches`, 10 pages by default). With no search connection, it can still read pages. Turn
   both off for a run with `harness host run --no-search`. A skill pack run on a host gets the same tools.
 * **Sub-agents.** Claude Code's Agent tool, Codex's multi-agent tools (`spawn_agent`,
-  `wait_agent`: their first version, one level deep, at most four at once) and OpenCode's
+  `wait_agent`: one level deep, at most four at once) and OpenCode's
   `subagent` tool are on. Each sub-agent runs in its parent's process, so it has exactly its
   parent's controls and nothing extra: the same jail, the same command check (a sub-agent's
   risky command is refused like its parent's), the same way out, grant and budget, and the
   run's model (a sub-agent cannot pick another: Claude Code is told the run's model for its
   sub-agents, and Codex's catalogue names only the run's model, the proxy reading any other
-  name as it). Codex's own agent roles cannot be added: their folders are empty and
-  read-only. Claude Code's requests and its sub-agents' are counted together by Haskap's
+  name as it). A project's own Codex agent roles are given with its `codex: --trust-project`
+  line (Linux): what each is told, never another model; no other can be added. Claude Code's requests and its sub-agents' are counted together by Haskap's
   meter outside the jail, and past the run's bound (60 requests) Haskap stops it. Tested in
   the jail for all three (`tests/entries/test_host_subagents.py`). Superpowers' sub-agent
   skills (dispatching parallel agents, requesting a code review, sub-agent-driven

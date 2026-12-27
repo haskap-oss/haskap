@@ -55,10 +55,12 @@ licence.
   `catalog_upstream/openhands/`. Copyright (c) 2026 OpenHands contributors. MIT License; the full text
   is in [`catalog_upstream/openhands/LICENSE`](catalog_upstream/openhands/LICENSE). Source:
   https://github.com/OpenHands/software-agent-sdk at
-  504a88cab0fb48ee5226238ad7b8f1d865fa84a8. Its locked dependencies are all under open-source
-  licences; left out of its installation are func-timeout (published only as a source
-  archive, for the browser tool, which is not offered) and lmnr-claude-code-proxy (a
-  proprietary module Laminar loads only beside the Claude Agent SDK).
+  504a88cab0fb48ee5226238ad7b8f1d865fa84a8. Its agent server (openhands-agent-server 1.62.0, of
+  the same repository, release and licence) is downloaded unmodified at install by its wheel's
+  sha256. Its locked dependencies are all under open-source licences; func-timeout (LGPL-2.1, for
+  its browser tool) is installed from its own source archive, by its sha256, and
+  lmnr-claude-code-proxy (a proprietary module Laminar loads only beside the Claude Agent SDK) is
+  left out.
 - **OpenHands/extensions** (its public skills), commit 87bd17d7fdcfc25917a38dc055ea0d4837effd55:
   MIT, Copyright (c) 2025 OpenHands. Downloaded unmodified at install by its source archive's
   sha256 into the OpenHands entry's installation, read only when a task asks for its public
@@ -179,6 +181,7 @@ package declares.
 | Caddy (only when the HTTPS gateway is turned on) | `caddy:2` image | Docker Hub | Apache-2.0 |
 | The document readers | `config/documents/readers.txt` and `config/licences.yaml` | PyPI wheels: see [The document readers](#the-document-readers) | the declared upstream-component policy: see below |
 | git (only where the computer's git is older than 2.45.1) | `config/toolchains.yaml` | kernel.org source tarball, built here | GPL-2.0: see below |
+| ttyd (Linux, only when an entry's own terminal is first opened) | `config/toolchains.yaml` | github.com/tsl0922/ttyd releases (its static builds) | MIT, with libwebsockets, libuv and json-c, each MIT |
 | MinGit (Windows, only where the PC has no Git for Windows 2.45.1 or later) | `config/toolchains.yaml` | github.com/git-for-windows/git releases | GPL-2.0, with the licences of its bundled components (`LICENSE.txt` in its folder): see below |
 | FFmpeg (only on request: `./setup.sh install ffmpeg`) | `config/toolchains.yaml` | PyPI, `portable-ffmpeg-full` 0.5.0 (its `ffmpeg` program only) | GPL-3.0-or-later: see below |
 

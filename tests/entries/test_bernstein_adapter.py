@@ -245,7 +245,7 @@ def test_a_codex_agent_gets_exactly_codexs_own_controls(tmp_path):
     ctx = _fake_ctx(tmp_path, "api_key", "openai/gpt-5.4")
     assert host_agents.choose(ctx, e.manifest.agents) == "codex"
     h = host_agents.prepare(ctx, "codex", tmp_path / "bin")
-    own = codex_runner.RUNNER.prepare(_host_ctx(ctx, "codex", tmp_path))
+    own = codex_runner.RUNNER.prepare_headless(_host_ctx(ctx, "codex", tmp_path))
     # Every option its own adapter gives it, but the per-run ones (model, folder, output file,
     # JSON events) the orchestrator gives, and its prompt; with its own sub-agents off (the
     # orchestrator runs the agents).

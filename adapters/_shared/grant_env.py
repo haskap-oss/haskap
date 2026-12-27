@@ -57,7 +57,8 @@ GUARDS: dict[str, tuple[str, str]] = {
                     "machine CLAUDE_CODE_OAUTH_TOKEN)")),
     "opencode": ("confined-shell", ("Haskap's plugin starts every shell as Haskap's confined "
                  "shell, without HASKAP_GRANT")),
-    "goose": ("confined-shell", "GOOSE_SHELL is Haskap's tool shell"),
+    "goose": ("confined-shell", ("GOOSE_SHELL is Haskap's tool shell; on Linux goose itself holds "
+              "no grant: Haskap's relay (injail/grant_relay.py) adds it to goose's own requests")),
     "jcode": ("confined-shell", ("the bash and git on its PATH, which run every command it starts, are "
               "Haskap's confined shell, without HASKAP_JCODE_GRANT; its MCP servers start with the "
               "grant's variable emptied")),

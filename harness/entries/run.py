@@ -543,6 +543,14 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         installed = install.installed(entry)
     if installed is None:
         raise refused_as(install.not_installed(entry))
+    if point.terminal and _vm is None:
+        # The page its terminal is shown in, fetched by the first run that opens one.
+        from adapters._shared import terminal
+
+        try:
+            terminal.ready(emit)
+        except ValueError as exc:
+            raise refused_as(exc) from exc
     if runner is None and entry.custom:
         # Its runner is called in a sandbox of its own (harness.custom_entries.confined). (One
         # whose entry point runs on a host agent has that host's runner.)
@@ -769,9 +777,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
             plan = _replace_files(plan, env={**dict(plan.env),
                                              **{k: str(v) for k, v in account_files.items()}})
-        if pack is not None and makes_images and token:
+        if pack is not None and getattr(pack.manifest.network, "images", False) and token:
             # A skill pack that makes images: its tools find OpenAI's Images API at the proxy,
-            # on the run's grant (harness.runtime.images), unless its host set them itself.
+            # on the run's grant (harness.runtime.images), unless its host set them itself. (Not
+            # because its host makes images with a tool of its own: the grant then stays the
+            # host's, out of every command.)
             from dataclasses import replace as _replace_env
 
             plan = _replace_env(plan, env={
@@ -1065,7 +1075,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                             if getattr(checker, "run_dir", None) else None)), team=team,
                 tools=tools.handle if tools is not None else None,
                 steps=ctx.steps, on_step=live.told))
-            # On a machine, its live preview (manifest sandbox.preview, its own or its pack's):
+            # On a machine, its live preview (manifest sandbox.preview, its own or its pack's, or
+            # this entry point's terminal):
             # the connections its jail's bridge there keeps open home through a tunnel (the
             # broker's preview_socket), joined here to each one the person's browser opens, and
             # the ports listening there, kept in its preview folder here as its bridge keeps
@@ -1074,7 +1085,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # (In this Mac's Linux VM alike, its bridge there dialling home through the VM's
             # SSH session: harness.machines.vm_session.)
             if (machine or _vm is not None) and (
-                    m.sandbox.preview or (pack is not None and pack.manifest.sandbox.preview)):
+                    m.shows_preview(point) or (
+                        pack is not None and pack.manifest.sandbox.preview)):
                 import secrets as _secrets_dial
 
                 try:
@@ -1171,7 +1183,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # (Not for an entry point that drives Apple devices, which runs on a Mac,
                 # where a preview's page could not be kept to its jail.)
                 **({"preview_dir": str(scratch / PREVIEW_DIR)}
-                   if (m.sandbox.preview or (pack is not None and pack.manifest.sandbox.preview))
+                   if (m.shows_preview(point)
+                       or (pack is not None and pack.manifest.sandbox.preview))
                    and not point.apple_devices else {}),
                 # The entry point it starts: the broker gives one that drives Apple devices
                 # its grants from the manifest (EntryPoint.apple_devices).

@@ -407,6 +407,10 @@ def terminal_session(served, port: int, seconds: float = 8.0,
                 s.sendall(frame(payload, opcode=10))
             elif payload[:1] == b"0":
                 out += payload[1:]
+                if b"\x1b[6n" in payload:
+                    # Where the cursor is, which a browser's terminal answers: some programs
+                    # (Codex's) take no key until it is.
+                    s.sendall(frame(b"0\x1b[1;1R"))
     s.close()
     return out
 

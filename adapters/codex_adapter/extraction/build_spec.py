@@ -571,7 +571,7 @@ def _document(entry, wire: Path, *, windows: bool) -> dict:
     # without_subagents: agents.enabled=false, as an orchestrator's agent runs it).
     for needed in ('"^Bash$"', "HOOK_TIMEOUT = 120", "danger-full-access",
                    "approval_policy=\"never\"", "def without_subagents",
-                   "command_env_exclude(),",
+                   "command_env_exclude(*(held or ())),",
                    'WINDOWS_SETTINGS = ("allow_login_shell=false",)'):
         if needed not in runner_text:
             raise SpecBuildError(f"runner.py no longer sets {needed}")
