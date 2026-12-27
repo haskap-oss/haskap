@@ -78,7 +78,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Lighthouse CI](https://github.com/GoogleChrome/lighthouse-ci) v0.16.1 | Check how my site performs and looks: Lighthouse's scores and full report for each page, asserted against its recommended preset or the site's own lighthouserc; uploads to your LHCI server, temporary-public-storage or a folder when asked (`lhci-upload:`); its own server (lhci server, entry point `server`) to open while it runs; can act as a check | Apache-2.0 (Lighthouse 13.6.0 Apache-2.0) | Yes (Linux x86-64 and arm64) |
 | [DuckDB](https://github.com/duckdb/duckdb) v2.0.0 | Ask my data with SQL: your SQL over the CSV, Parquet, JSON, Excel, SQLite, Avro, Delta, Iceberg, Lance, Vortex and spatial files you give it, the answer as result.csv; no model, offline | MIT | Yes (Linux x86-64 and arm64) |
 | [MotherDuck](https://motherduck.com) (DuckDB v1.5.6 with MotherDuck's extension) | Ask my MotherDuck databases with SQL: your SQL on your MotherDuck databases and your data files together, on your MotherDuck account, the answer as result.csv; no model | MotherDuck Terms (non-free; accepted before it is installed) | Yes (Linux x86-64 and arm64) |
-| [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) v17.14.1 | Make a scanned PDF searchable: a text layer added with Tesseract 5.5.0 (English by default, 16 more languages installed, every other Tesseract language fetched on request) or RapidOCR, and the text on its own; no model service, offline | MPL-2.0 (Tesseract Apache-2.0, Leptonica BSD-2-Clause, fpdf2 and img2pdf LGPL-3.0; its helper programs unpaper GPL-2.0, pngquant GPL-3.0, Ghostscript AGPL-3.0, run unmodified) | Yes (Linux x86-64) |
+| [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) v17.14.1 | Make a scanned PDF searchable: a text layer added with Tesseract 5.5.0 (English by default, 16 more languages installed, every other Tesseract language fetched on request) or RapidOCR, and the text on its own; no model service, offline | MPL-2.0 (Tesseract Apache-2.0, Leptonica BSD-2-Clause, fpdf2 and img2pdf LGPL-3.0; its helper programs unpaper GPL-2.0, pngquant GPL-3.0, Ghostscript AGPL-3.0, run unmodified) | Yes (Linux) |
 | [Pandoc](https://github.com/jgm/pandoc) 3.14 | Convert my documents to Word, PDF, web, slides or e-book: any format it reads to any it writes (.docx, .html, .epub, pptx, odt, LaTeX, beamer, reveal.js, Typst...), or a PDF through LaTeX (pdflatex, xelatex, lualatex or latexmk: TinyTeX, pinned for Linux, macOS and Windows) or Typst; its pictures, citations, templates and filters; no model | GPL-2.0-or-later, run unmodified | Yes |
 | [Excalidraw](https://github.com/excalidraw/cli) d1e716f (Excalidraw CLI 0.3.0, skill pack) | Draw an editable diagram: written as Mermaid, turned into an editable .excalidraw scene by Excalidraw's own CLI and rendered as SVG and PNG, offline | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64 and arm64) |
 | [Homelab Diagram](https://github.com/Goblinmine/homelab-diagram) v0.6.1 (skill pack) | Draw a map of my home network: its own MCP server's 18 tools on its editor, open in a headless browser in the sandbox, with five more that open, save and export its files; it asks for what your notes or device list leave out, checks the result for clashing addresses and broken links, and delivers a project file you can go on editing, a picture in the colours of your Haskap theme with your private details replaced, and a device list | MIT (Chrome Headless Shell run unmodified) | Yes |
@@ -376,11 +376,11 @@ Some refusals are not a cell, and each is declared and shown on the entry page t
   the matrix says so. These were pinned on an x86-64 Linux computer: every hash is checked, but
   no run was made on such a computer yet. Linux arm64 (also the Linux VM of a Mac with Apple
   silicon): Anthropic Skills' qpdf, Poppler, Tesseract and browser, BambooAI, Excalidraw, Godot
-  AI, godogen, Marp, markdownlint-cli2, Motion Canvas, promptfoo, Scientific Writer, Slidev,
-  Strudel, text-to-cad (without netgen and KiCad, published for none there), and Graphviz's
-  acyclic, cluster and dijkstra. Macs and Windows: Anthropic Skills' LibreOffice, qpdf, Poppler,
-  Tesseract and browser on a Mac, OrcaSlicer in text-to-cad on Windows, and promptfoo's
-  `scan-model` on both.
+  AI, godogen, Marp, markdownlint-cli2, Motion Canvas, OCRmyPDF, promptfoo, Scientific Writer,
+  Slidev, Strudel, text-to-cad (without netgen and KiCad, published for none there), and
+  Graphviz's acyclic, cluster and dijkstra. Macs and Windows: Anthropic Skills' LibreOffice,
+  qpdf, Poppler, Tesseract and browser on a Mac, OrcaSlicer in text-to-cad on Windows, and
+  promptfoo's `scan-model` on both.
   A pack skill that needs what is published or built for some of its entry's platforms alone
   names them (`platforms` in `pack.skills`: the 28 Scientific Skills skills not on Linux arm64
   and the 16 not on Windows): it is offered only there, and the entry's page lists such skills
