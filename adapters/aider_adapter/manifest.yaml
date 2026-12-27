@@ -175,6 +175,19 @@ entry_points:
       - {name: change, kind: files}
       - {name: history, kind: files, required: false}
     timeout_s: 28800
+  - id: terminal
+    summary: >-
+      Opens Aider's own terminal in your browser, on the working copy: you talk with it
+      there, with its own commands, until you leave it.
+    argv: [aider]
+    terminal: true
+    inputs:
+      # Optional: words it starts on, and the same option lines as change's.
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    timeout_s: 28800
 models:
   # Its client is litellm's OpenAI-compatible route ("openai/<model>"): forwarded by Haskap's
   # proxy on a provider that speaks Chat Completions, translated for every other provider and
@@ -202,7 +215,7 @@ sandbox:
   # runs (Haskap's preview of its loopback port).
   preview: true
   # Its caches across its runs (~/.aider/caches: the index its /help builds of its
-  # documentation), as Aider keeps them in its user folder.
+  # documentation), as Aider keeps them in its user folder, and its chats (own_runs.py).
   home: true
 compute:
   local: true
@@ -227,7 +240,7 @@ risk:
     - "Its model requests go through Haskap's proxy, the pages it reads go through Haskap's way out, each recorded; its update check, release notes and analytics are off."
     - "Its model grant (valid only for this run, revoked when it ends) is read in its own process only: every program it starts runs without it, in a Landlock domain of its own."
 tests:
-  offline: [tests/entries/test_aider_adapter.py]
+  offline: [tests/entries/test_aider_adapter.py, tests/entries/test_aider_own_runs.py]
   live: [api_key]
 # Its own steps, from its coder loop (aider/coders/base_coder.py), as this adapter runs it:
 # one message; each model reply's edits are applied, then its lint and test results (and a
@@ -264,6 +277,40 @@ graph:
     - {from: shell, to: agent, back: true, label: "The results: its next turn"}
     - {from: files, to: agent, back: true, label: "The results: its next turn"}
     - {from: agent, to: end, label: When its edits apply and nothing needs another reflection}
+  entry_points:
+    # Its own terminal: the same loop, for each message you send.
+    terminal:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: Aider
+              note: One model request a step
+              does: >-
+                Reads your message and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers you.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs the shell commands it suggests, its linter and the project's tests, and commits each change it makes with git.
+            - id: files
+              kind: tool
+              label: Files
+              note: Edit files
+              does: Edits the files of its chat by its edit format (search-and-replace blocks, a whole file, or a diff), reading the rest of the repository through its repo map.
+      loops:
+        - {id: turns, rows: [think, act], label: For each message you send}
+      edges:
+        - {from: agent, to: [shell, files]}
+        - {from: shell, to: agent, back: true, label: "The results: its next step"}
+        - {from: files, to: agent, back: true, label: "The results: its next step"}
+        - {from: agent, to: end, label: When you leave the chat}
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
   between:
@@ -277,3 +324,8 @@ signals:
     - {step: shell, command: '^(/\S*/)?(ba|da)?sh -c '}
     - {step: agent, log: '^Tokens: \S+ sent'}
     - {step: agent, model: true}
+  entry_points:
+    terminal:
+      - {step: shell, command: '^(/\S*/)?(ba|da)?sh (-i )?-c '}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}

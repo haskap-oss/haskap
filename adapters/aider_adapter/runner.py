@@ -22,6 +22,9 @@
 #     each as its command line takes it; those that would replace a control are refused
 #     (REFUSED: its model and keys, which are the run's; its message, which is the task; its
 #     history files, which are kept; its update and analytics switches; its clipboard);
+#   * its own terminal (the "terminal" entry point, Linux: adapters/_shared/terminal.py), where it
+#     asks the person each question, every program it starts checked as above; its chats kept
+#     between runs, and its helpers' own models (own_runs.py);
 #   * its browser GUI (`aider --gui`, the "gui" entry point): Streamlit on loopback in the
 #     jail, opened by the person from the run's page (Haskap's preview), every program it
 #     starts checked as above;
@@ -51,7 +54,9 @@ import sys
 from pathlib import Path
 
 from adapters._shared import grant_env, model_env
+from adapters._shared import terminal as terminal_mod
 from adapters._shared.jail_path import git_folder, jail_path
+from adapters.aider_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -72,7 +77,7 @@ GRANT_ENV = "OPENAI_API_KEY"
 GUI_PORT = 8501
 # Its options a task's "aider:" line may not give: what Haskap sets for the run.
 REFUSED = frozenset({
-    "--model", "--weak-model", "--editor-model", "--openai-api-key", "--anthropic-api-key",
+    "--model", "--openai-api-key", "--anthropic-api-key",
     "--openai-api-base", "--openai-api-type", "--openai-api-version",
     "--openai-api-deployment-id", "--openai-organization-id", "--set-env", "--api-key",
     "--model-settings-file", "--model-metadata-file", "--message", "--msg", "-m",
@@ -84,9 +89,10 @@ REFUSED = frozenset({
     "--deepseek", "--o1-mini", "--o1-preview", "--sonnet", "--haiku", "--opus"})
 
 
-# Returns: Aider's own options from the task's "aider:" lines, in order.
+# Returns: Aider's own options from the task's "aider:" lines, in order (``terminal``: for its
+#   terminal).
 # Errors: ValueError for one that would replace a control (REFUSED), or a line it cannot read.
-def task_options(task: Path) -> list[str]:
+def task_options(task: Path, terminal: bool = False) -> list[str]:
     import re
     import shlex
 
@@ -99,6 +105,8 @@ def task_options(task: Path) -> list[str]:
             raise ValueError(f"the task's aider: line cannot be read: {exc}") from None
         for a in args:
             flag = a.split("=", 1)[0]
+            if terminal and flag == "--yes-always":
+                continue        # (There it is the person's to give: each question answered yes.)
             if flag.startswith("-") and (flag in REFUSED or flag.startswith("--no-") and
                                          "--" + flag[5:] in REFUSED):
                 raise ValueError(f"the task's aider: line gives {flag}, which Haskap sets for "
@@ -155,10 +163,10 @@ def reads_images(ctx) -> bool:
     return c is not None and "vision" in c.caps
 
 
-# Returns: Aider's own settings for the run's model (an entry of its model-settings.yml, by the
+# Returns: Aider's own settings for ``model``, the run's or a helper's (an entry of its model-settings.yml, by the
 #   model's name as Haskap names it, bare, or after any provider's prefix), renamed to the name
 #   Aider is given, its weak and editor models that same model; None when it has none.
-def model_settings(ctx, source: Path) -> dict | None:
+def model_settings(model: str, source: Path) -> dict | None:
     import yaml
 
     try:
@@ -166,16 +174,16 @@ def model_settings(ctx, source: Path) -> dict | None:
                                .read_text(encoding="utf-8")) or []
     except (OSError, ValueError):
         return None
-    route, _, bare = ctx.model.partition("/")
+    route, _, bare = model.partition("/")
     bare = bare or route
-    wanted = [ctx.model, f"{route}/{bare}", bare]
+    wanted = [model, f"{route}/{bare}", bare]
     by_name = {str(s.get("name")): s for s in known if isinstance(s, dict)}
     found = next((by_name[w] for w in wanted if w in by_name), None)
     if found is None:
         found = next((s for n, s in by_name.items() if n.endswith("/" + bare)), None)
     if found is None:
         return None
-    name = model_name(ctx)
+    name = "openai/" + bare
     out = {**found, "name": name}
     out.pop("weak_model_name", None)
     if out.get("editor_model_name"):
@@ -196,6 +204,23 @@ def _link_folder(link: Path, target: Path) -> None:
         link.symlink_to(target, target_is_directory=True)
 
 
+# Puts the models' prices and sizes Aider keeps in ``caches`` there, from the LiteLLM installed with it at
+# ``install_dir``: it fetches them each day otherwise, which no run can. (A run's commands may write in
+# that folder, so the file is made anew, never written through.)
+def _prices(install_dir: Path, caches: Path) -> None:
+    from harness.entries import install
+
+    for site in install.venv_site_packages(Path(install_dir) / "venv"):
+        held = site / "litellm" / "model_prices_and_context_window_backup.json"
+        if held.is_file():
+            at = caches / "model_prices_and_context_window.json"
+            at.unlink(missing_ok=True)
+            fd = os.open(at, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.write(held.read_bytes())
+            return
+
+
 class _Runner:
 
     # Returns: The LaunchPlan: Aider on the task, in the working copy, its grant guarded.
@@ -208,25 +233,35 @@ class _Runner:
         if not python.is_file() or not (source / "aider" / "main.py").is_file():
             raise ValueError("the pinned Aider is not installed")
         gui = ctx.entry_point.id == "gui"
+        terminal = ctx.entry_point.id == own_runs.TERMINAL
+        kept = own_runs.applies(ctx)
+        if terminal and not (kept and sys.platform.startswith("linux")):
+            raise ValueError("Aider's terminal opens on Linux only, and not for a skill pack")
         task = ctx.inputs.get("task")
-        if not gui and (task is None or not Path(task).read_text(encoding="utf-8").strip()):
+        if not gui and not terminal and (task is None or not Path(task).read_text(encoding="utf-8").strip()):
             raise ValueError("Aider needs a task")
-        options = task_options(Path(task)) if task is not None else []
+        options = task_options(Path(task), terminal) if task is not None else []
+        found, options = own_runs.taken(options)
         home = ctx.scratch / "home"
         home.mkdir(parents=True, exist_ok=True)
         name = model_name(ctx)
-        # Headless on the task; or its browser GUI, where the person writes its messages.
-        if not gui:
+        # Headless on the task; or its browser GUI or terminal, where the person writes its
+        # messages (its terminal's first words are the task's).
+        message = None
+        if task is not None and not gui:
             # The task without its "aider:" lines (they are its options, not its message).
             message = ctx.scratch / "aider-message.md"
             message.write_text("".join(
                 line for line in Path(task).read_text(encoding="utf-8").splitlines(True)
                 if not line.lstrip().lower().startswith("aider:")), encoding="utf-8")
-        mode = (["--gui"] if gui else ["--message-file", str(message), "--yes-always"])
+        mode = ["--gui"] if gui else ["--message-file", str(message), "--yes-always"]
+        if terminal:
+            mode = ["--haskap-first", str(message)] \
+                if message is not None and message.read_text(encoding="utf-8").strip() else []
         # Its interactive help: its embedding model (fetched the first time), and the index it
         # builds of its documentation kept in its home, where Aider keeps it (~/.aider/caches).
         help_model = None
-        if not gui and asks_help(message.read_text(encoding="utf-8")):
+        if message is not None and asks_help(message.read_text(encoding="utf-8")):
             from harness.entries import install as _install
 
             help_model = (_install.optional_ready(ctx.entry, HELP_DATA)
@@ -237,15 +272,25 @@ class _Runner:
         caches.mkdir(parents=True, exist_ok=True)
         (home / ".aider").mkdir(exist_ok=True)
         _link_folder(home / ".aider" / "caches", caches)
+        _prices(ctx.install_dir, caches)
         argv = [str(python), "-m", "haskap_aider", *mode,
                 "--model", name, "--no-check-update", "--no-show-release-notes",
-                "--analytics-disable", "--no-pretty", "--no-fancy-input",
+                "--analytics-disable", *(() if terminal else ("--no-pretty", "--no-fancy-input")),
                 "--chat-history-file", str(ctx.outputs_dir / HISTORY),
-                "--input-history-file", str(ctx.scratch / "aider.input.history")]
-        settings = model_settings(ctx, source)
-        if settings is not None:
+                "--input-history-file", str(own_runs.inputs(ctx.entry.id, ctx.workspace)
+                                            if terminal else ctx.scratch / "aider.input.history")]
+        rw: tuple[Path, ...] = ()
+        if kept:
+            argv += own_runs.resumed(ctx.entry.id, ctx.workspace, found,
+                                     ctx.outputs_dir / HISTORY, ctx.scratch / own_runs.RECORD)
+            rw = (own_runs.inputs(ctx.entry.id, ctx.workspace).parent,) if terminal else ()
+        helpers, roles = own_runs.models(ctx.model, found)
+        argv += helpers
+        settings = [s for m in (ctx.model, *roles)
+                    if (s := model_settings(m, source)) is not None]
+        if settings:
             path = ctx.scratch / SETTINGS
-            path.write_text(json.dumps([settings], indent=2), encoding="utf-8")
+            path.write_text(json.dumps(settings, indent=2), encoding="utf-8")
             argv += ["--model-settings-file", str(path)]
         context = model_env.context_window(ctx)
         vision = reads_images(ctx)
@@ -309,24 +354,46 @@ class _Runner:
               *((Path(notes),) if notes is not None else ()),
               *((Path(library),) if library is not None else ()),
               *((help_model,) if help_model is not None else ())]
-        return grant_env.guard_python(LaunchPlan(
+        if terminal:
+            # Its shell and its text editor there; a command of its is started in a terminal of
+            # its own (shim/haskap_aider.py confines it). Without job control: Haskap's check stops
+            # each program for a moment, which bash would take for Ctrl-Z. (bash turns it off only once
+            # it has read this file, so it is said before its first command.)
+            (home / ".bashrc").write_text("trap 'set +m; trap - DEBUG' DEBUG\n", encoding="utf-8")
+            env = {**{k: v for k, v in env.items() if k != "NO_COLOR"}, "SHELL": "/bin/bash",
+                   "TERM": "xterm-256color", "COLORTERM": "truecolor",
+                   **terminal_mod.editor(ctx.scratch / "editor", Path("/bin/bash"))}
+            ro += [d for d in (ctx.scratch / "editor",) if d.is_dir()]
+        plan = grant_env.guard_python(LaunchPlan(
             argv=tuple(argv), env=env, chdir=ctx.workspace, ro=tuple(ro),
-            rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, caches)))
+            rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, caches, *rw), role_models=roles))
+        if not terminal:
+            return plan
+        import dataclasses
+
+        return dataclasses.replace(plan, argv=tuple(terminal_mod.command(ctx, plan.argv, "Aider")))
 
     # Returns: completed when it exited 0; failed otherwise, with the end of what it said.
     def interpret(self, ctx, returncode, outputs, problems):
+        sid = own_runs.ended(ctx.entry.id, ctx.workspace, ctx.outputs_dir / HISTORY,
+                             ctx.scratch / own_runs.RECORD) if own_runs.applies(ctx) else ""
+        kept = f" Its chat is kept: an `aider: --session {sid}` line goes on with it." \
+            if sid else ""
+        if ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
+            return Outcome(status="completed", outputs=outputs,
+                           detail="Aider's terminal was closed." + kept)
         if ctx.entry_point.id == "gui" and not problems and returncode in (0, -15, 143):
             return Outcome(status="completed", outputs=outputs,
-                           detail="Aider's browser GUI was closed.")
+                           detail="Aider's browser GUI was closed." + kept)
         history = ctx.outputs_dir / HISTORY
         said = history.read_text(encoding="utf-8", errors="replace") if history.is_file() else ""
         if returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
-                           detail="Aider finished its task.")
+                           detail="Aider finished its task." + kept)
         tail = said.strip().splitlines()[-3:] if said else []
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Aider exited with status {returncode}"
-                              + (": " + " ".join(tail)[:400] if tail else "."))
+                              + (": " + " ".join(tail)[:400] if tail else ".") + kept)
 
 
 RUNNER = _Runner()

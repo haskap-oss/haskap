@@ -5115,5 +5115,6 @@
  "Opens goose's own command line in your browser, on the working copy: its settings, plugins, skills, sessions, recipes and schedules, and goose itself beside your own commands.": "פותח את שורת הפקודה של goose בדפדפן שלך, על עותק העבודה: ההגדרות, התוספים, הכישורים, השיחות, המתכונים ולוחות הזמנים שלו, וגם goose עצמו לצד הפקודות שלך.",
  "Runs one of its scheduled recipes at its time (Haskap starts it).": "מריץ אחד מהמתכונים המתוזמנים שלו במועדו (Haskap מתחיל אותו).",
  "Serves goose to an editor or goose's own app on this computer (the Agent Client Protocol), on the working copy, until you close it.": "מעמיד את goose לרשות עורך או היישום של goose במחשב הזה (Agent Client Protocol), על עותק העבודה, עד שסוגרים אותו.",
- "Its Telegram gateway: goose answers you there, once you connected your bot and gave it the pairing code from this run's page.": "השער שלו לטלגרם: goose עונה לך שם, אחרי שחיברת את הבוט שלך ונתת לו את קוד הצימוד מהעמוד של ההרצה הזאת."
+ "Its Telegram gateway: goose answers you there, once you connected your bot and gave it the pairing code from this run's page.": "השער שלו לטלגרם: goose עונה לך שם, אחרי שחיברת את הבוט שלך ונתת לו את קוד הצימוד מהעמוד של ההרצה הזאת.",
+ "Opens Aider's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "פותח את המסוף של Aider בדפדפן שלך, על עותק העבודה: מדברים איתו שם, עם הפקודות שלו, עד שיוצאים."
 }
