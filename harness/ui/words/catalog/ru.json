@@ -1985,7 +1985,6 @@
  "Results": "Результаты",
  "Report and findings": "Отчёт и находки",
  "Writes how many passed, the results, and each failure as a finding.": "Пишет, сколько прошло, результаты и каждый провал как находку.",
- "Does what the task asks with promptfoo's MCP tools (checks a config, runs an evaluation, tests providers, generates test cases or red-team probes) and reports what it found.": "Делает то, что просит задача, MCP-инструментами promptfoo (проверяет конфиг, запускает эвал, тестирует провайдеров, генерирует тест-кейсы или red-team-пробы) и сообщает, что нашёл.",
  "Its evaluations run the scripts a promptfooconfig.yaml names (script assertions, script providers) inside its host's sandbox, as promptfoo's own evals do; the commands its host runs itself are checked first.": "Его эвалы запускают скрипты, названные в promptfooconfig.yaml (скриптовые проверки, скриптовые провайдеры), внутри песочницы его хоста, как и собственные эвалы promptfoo; команды, которые хост запускает сам, сначала проверяются.",
  "Its model calls (a config's providers, its graders and generators) go through Haskap's proxy on the run's grants, paid by your own keys of those providers, under the run's spending cap; its telemetry and update check are off by its own settings, and its sharing and remote generation too unless you connect your promptfoo Cloud account.": "Его вызовы моделей (провайдеры конфига, его оценщики и генераторы) идут через прокси Haskap по токенам доступа запуска, оплачиваются вашими ключами этих провайдеров в пределах лимита расходов запуска; телеметрия и проверка обновлений выключены его собственными настройками, публикация и удалённая генерация тоже, если вы не подключите аккаунт promptfoo Cloud.",
  "A config's agent providers (anthropic:claude-agent-sdk, openai:codex-sdk) run their model's shell commands in the sandbox, each shown to Haskap's command check first (their PreToolUse hook).": "Агентные провайдеры конфига (anthropic:claude-agent-sdk, openai:codex-sdk) выполняют shell-команды своей модели в песочнице, каждая сначала показывается проверке команд Haskap (их хук PreToolUse).",
@@ -4770,5 +4769,6 @@
  "If it checks": "Если проверяет",
  "Claude-BugHunter reads the programs you are invited to, their scope, and your own reports on HackerOne, so it can keep to the scope and not report something twice. It only reads.": "Claude-BugHunter читает программы, куда вас пригласили, их область и ваши отчёты на HackerOne, чтобы не выходить за рамки и не сообщать об одном дважды. Он только читает.",
  "API token identifier (your HackerOne username)": "Идентификатор токена API (ваше имя пользователя HackerOne)",
- "API token": "Токен API"
+ "API token": "Токен API",
+ "Does what the task asks with promptfoo's skills and MCP tools (writes a test suite, checks a config, runs an evaluation, tests providers, generates test cases or red-team probes) and reports what it found.": "Выполняет задачу с помощью навыков и инструментов MCP promptfoo (пишет набор тестов, проверяет конфигурацию, запускает оценку, тестирует провайдеров, создаёт тестовые случаи или атаки красной команды) и сообщает, что нашёл."
 }

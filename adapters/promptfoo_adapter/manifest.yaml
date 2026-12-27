@@ -28,8 +28,11 @@
 # account, and with the person's account connected (accounts: promptfoo-cloud, its key as
 # PROMPTFOO_API_KEY in its host's environment) both are its own defaults again, as there
 # (pack.mcp by_account: those settings left out, share_evaluation offered).
-# Its database of evals and its cache are its upstream defaults in its HOME (~/.promptfoo): the
-# run's scratch, since a skill pack has no home kept across runs.
+# Its database of evals and its cache are the entry's own (pack.keeps: the folder its own runs
+# use), kept between runs, so an agent finds the evals of earlier runs and the viewer shows its.
+# Its four skills (plugins/promptfoo/skills, what upstream publishes for coding agents) come with
+# it, their `npx promptfoo ...` being the pinned promptfoo's command line (shim/promptfoo.mjs,
+# shim/npx.mjs) with its server's settings.
 #
 # Its tools (src/commands/mcp/server.ts: registerTools; tools/*.ts: server.tool): all 14;
 # share_evaluation, which uploads an eval to promptfoo Cloud, only with the person's promptfoo
@@ -265,7 +268,35 @@ install:
       - {url: https://files.pythonhosted.org/packages/53/54/74737771bfc9b945b7e11968100c096fc2d1af075644e43d5fa51ab773a7/yaspin-3.5.1-py3-none-any.whl, sha256: 193ef981f0796a93f77d91221dd19bd2c83b0f6a26f43edbc0507c457c54c1cb, size: 22875, unpack: zip, to: site}
 pack:
   hosts: [claude-code, codex, opencode]
-  tools: {}
+  skills:
+    - name: promptfoo-evals
+      path: plugins/promptfoo/skills/promptfoo-evals
+      risk: R2
+      note: "Writes and runs an eval suite; its evals run the scripts a config names, inside the sandbox."
+    - name: promptfoo-provider-setup
+      path: plugins/promptfoo/skills/promptfoo-provider-setup
+      risk: R2
+      note: "Connects an app or model as a provider; it reaches only the app you name and the connected providers."
+    - name: promptfoo-redteam-setup
+      path: plugins/promptfoo/skills/promptfoo-redteam-setup
+      risk: R2
+      note: "Writes a red-team config; remote generation needs your promptfoo Cloud account."
+    - name: promptfoo-redteam-run
+      path: plugins/promptfoo/skills/promptfoo-redteam-run
+      risk: R2
+      note: "Sends attack prompts to the target a config names: only one you are allowed to test."
+  # Node for its skills' scripts, and promptfoo's own command line as they call it.
+  platform_tools:
+    linux-x64: {node: node/bin/node}
+    darwin-x64: {node: node/bin/node}
+    darwin-arm64: {node: node/bin/node}
+    windows-x64: {node: node/node.exe}
+  adapter_tools:
+    promptfoo: shim/promptfoo.mjs
+    npx: shim/npx.mjs
+  # Its settings folder with its database of evals, and its downloaded models: its own runs'
+  # (runner.py _env, optional_env).
+  keeps: [promptfoo, transformers]
   mcp:
     promptfoo:
       # The pinned Node 24.21.0 in its installation (node/node.exe on Windows, where Node's zip
@@ -509,8 +540,9 @@ entry_points:
   # Its agent mode: run on its pack's hosts, with its MCP server and skills.
   - id: test
     summary: >-
-      Does what the task asks with promptfoo's MCP tools (checks a config, runs an evaluation,
-      tests providers, generates test cases or red-team probes) and reports what it found.
+      Does what the task asks with promptfoo's skills and MCP tools (writes a test suite, checks a
+      config, runs an evaluation, tests providers, generates test cases or red-team probes) and
+      reports what it found.
     uses: change
     workspace: rw
     inputs:
@@ -519,6 +551,9 @@ entry_points:
       # (harness.record.library_inputs; harness.entries.run binds them and names
       # each in the task).
       - {name: library, kind: files, required: false}
+      # Your own app, as its provider names it (http://127.0.0.1:3000/chat): the one address
+      # besides its providers' its host's jail may reach (network target: app), confirmed by you.
+      - {name: target, kind: task, required: false}
     outputs:
       # What it found: each result, failure and reason.
       - {name: report, kind: report, glob: report.md}
@@ -662,7 +697,8 @@ risk:
     - "A config's agent providers (anthropic:claude-agent-sdk, openai:codex-sdk) run their model's shell commands in the sandbox, each shown to Haskap's command check first (their PreToolUse hook)."
     - "Its red-team tools generate and send attack prompts to the target a config names: only one you are allowed to test."
 tests:
-  offline: [tests/entries/test_promptfoo_adapter.py, tests/entries/test_promptfoo_mcp_adapter.py]
+  offline: [tests/entries/test_promptfoo_adapter.py, tests/entries/test_promptfoo_mcp_adapter.py,
+            tests/entries/test_promptfoo_skills.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).

@@ -2885,8 +2885,10 @@ class Pack(_Strict):
                                  "host reads with its tools: name them")
         for where in self.keeps:
             _inside(where, "a pack.keeps folder")
-            if len(Path(where).parts) < 2 or Path(where).parts[0] in (".ssh", ".gnupg",
-                                                                       ".haskap"):
+            first = Path(where).parts[0]
+            # (A hidden folder at a home's top is another program's settings: name one in it.)
+            if (len(Path(where).parts) < 2 and first.startswith(".")) or first in (
+                    ".ssh", ".gnupg", ".haskap"):
                 raise ValueError(f"pack.keeps {where!r} is a folder of its own under a home, "
                                  "never a home's own settings or keys")
         if len(set(self.keeps)) != len(self.keeps):
