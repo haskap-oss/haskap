@@ -2002,8 +2002,9 @@ wheels: python-pptx, skia-pathops, uharfbuzz, edge-tts, flask and the rest).
   time, and its own settings. A run on another machine starts without them.
 * **Its hook** checks the structured data (JSON-LD) in each file the agent edits, on Claude Code,
   Codex and OpenCode.
-* **Not offered:** Google Ads' Keyword Planner. Its script takes only a Google sign-in saved in a
-  file, which commands in the run could read.
+* **Google Ads' Keyword Planner** (keyword ideas, search volumes, bids) works once you sign in to
+  Google in its Setup, with your developer token and customer ID. Haskap makes the script's requests
+  itself, on this computer. They only read, and your sign-in never enters the run.
 * **Known sites:** a host the run already read through Haskap's fetch counts as known to the
   run's safety check, for its first-seen-host rule only.
 

@@ -3161,5 +3161,8 @@
  "Don't publish it": "לא לפרסם",
  "The person chose not to publish it: nothing was sent.": "האדם בחר לא לפרסם אותה: לא נשלח דבר.",
  "The person did not answer: nothing was published.": "האדם לא ענה: לא פורסם דבר.",
- "The person said yes, but VHS could not publish it: {why}": "האדם הסכים, אך VHS לא הצליח לפרסם אותה: {why}"
+ "The person said yes, but VHS could not publish it: {why}": "האדם הסכים, אך VHS לא הצליח לפרסם אותה: {why}",
+ "No Google Ads account is connected: connect it in claude-seo's Setup.": "אין חשבון Google Ads מחובר: חבר אותו בהגדרה של claude-seo.",
+ "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "מספר הלקוח של Google Ads בהגדרה של claude-seo אינו תקין: יש בו עשר ספרות, כמו 123-456-7890.",
+ "Google did not answer: {why}": "Google לא ענתה: {why}"
 }

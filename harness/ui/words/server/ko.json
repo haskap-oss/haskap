@@ -3155,5 +3155,8 @@
  "Don't publish it": "게시하지 않기",
  "The person chose not to publish it: nothing was sent.": "사용자가 게시하지 않기로 해 아무것도 보내지 않았습니다.",
  "The person did not answer: nothing was published.": "사용자가 답하지 않아 아무것도 게시되지 않았습니다.",
- "The person said yes, but VHS could not publish it: {why}": "사용자가 승인했지만 VHS가 게시하지 못했습니다: {why}"
+ "The person said yes, but VHS could not publish it: {why}": "사용자가 승인했지만 VHS가 게시하지 못했습니다: {why}",
+ "No Google Ads account is connected: connect it in claude-seo's Setup.": "연결된 Google Ads 계정이 없습니다. claude-seo 설정에서 연결하세요.",
+ "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo 설정의 Google Ads 고객 ID가 올바르지 않습니다. 123-456-7890처럼 열 자리 숫자여야 합니다.",
+ "Google did not answer: {why}": "Google이 응답하지 않았습니다: {why}"
 }

@@ -3155,5 +3155,8 @@
  "Don't publish it": "Không đăng",
  "The person chose not to publish it: nothing was sent.": "Người dùng chọn không đăng: không có gì được gửi.",
  "The person did not answer: nothing was published.": "Người dùng không trả lời: không có gì được đăng.",
- "The person said yes, but VHS could not publish it: {why}": "Người dùng đồng ý, nhưng VHS không đăng được: {why}"
+ "The person said yes, but VHS could not publish it: {why}": "Người dùng đồng ý, nhưng VHS không đăng được: {why}",
+ "No Google Ads account is connected: connect it in claude-seo's Setup.": "Chưa kết nối tài khoản Google Ads nào: hãy kết nối trong phần Thiết lập của claude-seo.",
+ "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "Mã khách hàng Google Ads trong phần Thiết lập của claude-seo không đúng: mã có mười chữ số, như 123-456-7890.",
+ "Google did not answer: {why}": "Google không trả lời: {why}"
 }

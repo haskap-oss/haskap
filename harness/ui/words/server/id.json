@@ -3155,5 +3155,8 @@
  "Don't publish it": "Jangan terbitkan",
  "The person chose not to publish it: nothing was sent.": "Orang tersebut memilih tidak menerbitkannya: tidak ada yang dikirim.",
  "The person did not answer: nothing was published.": "Orang tersebut tidak menjawab: tidak ada yang diterbitkan.",
- "The person said yes, but VHS could not publish it: {why}": "Orang tersebut setuju, tetapi VHS tidak dapat menerbitkannya: {why}"
+ "The person said yes, but VHS could not publish it: {why}": "Orang tersebut setuju, tetapi VHS tidak dapat menerbitkannya: {why}",
+ "No Google Ads account is connected: connect it in claude-seo's Setup.": "Tidak ada akun Google Ads yang terhubung: hubungkan di Penyiapan claude-seo.",
+ "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "ID pelanggan Google Ads di Penyiapan claude-seo tidak benar: harus sepuluh digit, seperti 123-456-7890.",
+ "Google did not answer: {why}": "Google tidak menjawab: {why}"
 }

@@ -3167,5 +3167,8 @@
  "Don't publish it": "لا تنشره",
  "The person chose not to publish it: nothing was sent.": "اختار الشخص عدم نشره: لم يُرسل شيء.",
  "The person did not answer: nothing was published.": "لم يُجب الشخص: لم يُنشر شيء.",
- "The person said yes, but VHS could not publish it: {why}": "وافق الشخص، لكن تعذّر على VHS نشره: {why}"
+ "The person said yes, but VHS could not publish it: {why}": "وافق الشخص، لكن تعذّر على VHS نشره: {why}",
+ "No Google Ads account is connected: connect it in claude-seo's Setup.": "لا يوجد حساب Google Ads متصل: صِله في إعداد claude-seo.",
+ "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "معرّف عميل Google Ads في إعداد claude-seo غير صحيح: يتكون من عشرة أرقام، مثل 123-456-7890.",
+ "Google did not answer: {why}": "لم تُجب Google: {why}"
 }

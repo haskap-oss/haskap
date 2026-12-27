@@ -3155,5 +3155,8 @@
  "Don't publish it": "Yayımlama",
  "The person chose not to publish it: nothing was sent.": "Kişi yayımlamamayı seçti: hiçbir şey gönderilmedi.",
  "The person did not answer: nothing was published.": "Kişi yanıt vermedi: hiçbir şey yayımlanmadı.",
- "The person said yes, but VHS could not publish it: {why}": "Kişi onayladı, ama VHS yayımlayamadı: {why}"
+ "The person said yes, but VHS could not publish it: {why}": "Kişi onayladı, ama VHS yayımlayamadı: {why}",
+ "No Google Ads account is connected: connect it in claude-seo's Setup.": "Bağlı bir Google Ads hesabı yok: claude-seo'nun Kurulum bölümünde bağlayın.",
+ "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo'nun Kurulum bölümündeki Google Ads müşteri kimliği geçerli değil: 123-456-7890 gibi on haneli olmalıdır.",
+ "Google did not answer: {why}": "Google yanıt vermedi: {why}"
 }

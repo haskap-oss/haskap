@@ -3485,5 +3485,8 @@
  "Don't publish it": "Не публиковать",
  "The person chose not to publish it: nothing was sent.": "Человек решил не публиковать её: ничего не отправлено.",
  "The person did not answer: nothing was published.": "Человек не ответил: ничего не опубликовано.",
- "The person said yes, but VHS could not publish it: {why}": "Человек согласился, но VHS не смог её опубликовать: {why}"
+ "The person said yes, but VHS could not publish it: {why}": "Человек согласился, но VHS не смог её опубликовать: {why}",
+ "No Google Ads account is connected: connect it in claude-seo's Setup.": "Аккаунт Google Ads не подключён: подключите его в настройке claude-seo.",
+ "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "Идентификатор клиента Google Ads в настройке claude-seo неверен: в нём десять цифр, например 123-456-7890.",
+ "Google did not answer: {why}": "Google не ответил: {why}"
 }

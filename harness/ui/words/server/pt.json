@@ -3161,5 +3161,8 @@
  "Don't publish it": "Não publicar",
  "The person chose not to publish it: nothing was sent.": "A pessoa optou por não a publicar: nada foi enviado.",
  "The person did not answer: nothing was published.": "A pessoa não respondeu: nada foi publicado.",
- "The person said yes, but VHS could not publish it: {why}": "A pessoa disse que sim, mas o VHS não a conseguiu publicar: {why}"
+ "The person said yes, but VHS could not publish it: {why}": "A pessoa disse que sim, mas o VHS não a conseguiu publicar: {why}",
+ "No Google Ads account is connected: connect it in claude-seo's Setup.": "Nenhuma conta do Google Ads está conectada: conecte-a na configuração do claude-seo.",
+ "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "O ID de cliente do Google Ads na configuração do claude-seo não é válido: ele tem dez dígitos, como 123-456-7890.",
+ "Google did not answer: {why}": "O Google não respondeu: {why}"
 }

@@ -16,6 +16,8 @@
 #     sign_in: {resource: https://mcp.crm.example/mcp, token_env: CRM_TOKEN}   in the browser instead
 #                                    (a service that is no MCP server: server, its authorization
 #                                    server's address, in place of resource)
+#     outside: true                  no run is ever given it, only the adapter's own sender on this
+#                                    computer (harness.entries.senders)
 #     hosts: [api.crm.example]       where the key is sent, so a run on a machine is given a
 #                                    placeholder there, never the key; and query, body, path,
 #                                    url_fields, conn_fields, ca_field, sign, h2, and wire
@@ -32,7 +34,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-_PLAIN = frozenset({"id", "name", "what", "fields", "url", "steps", "billed", "sign_in"})
+_PLAIN = frozenset({"id", "name", "what", "fields", "url", "steps", "billed", "sign_in",
+                    "outside"})
 
 
 # Returns: The accounts.yaml files, the shared one first, then each adapter's in name order.
@@ -73,7 +76,8 @@ def _one(row, where: str) -> tuple:
     fields = tuple(_made(Field, f, f"{at}, a field") for f in row["fields"])
     oauth = _made(OAuth, row["sign_in"], f"{at}, sign_in") if row.get("sign_in") else None
     account = Account(row["id"], row["name"], row["what"], fields, row.get("url") or "",
-                      tuple(row.get("steps") or ()), bool(row.get("billed")), oauth)
+                      tuple(row.get("steps") or ()), bool(row.get("billed")), oauth,
+                      bool(row.get("outside")))
     rest = {k: v for k, v in row.items() if k not in _PLAIN}
     if "wire" in rest:
         rest["wire"] = [(w["host"], w["speaks"], tuple(w["ports"]), w.get("port") or "")

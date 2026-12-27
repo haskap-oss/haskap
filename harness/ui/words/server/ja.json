@@ -3155,5 +3155,8 @@
  "Don't publish it": "公開しない",
  "The person chose not to publish it: nothing was sent.": "本人が公開しないことを選んだため、何も送信されませんでした。",
  "The person did not answer: nothing was published.": "本人から回答がなかったため、何も公開されませんでした。",
- "The person said yes, but VHS could not publish it: {why}": "本人は承認しましたが、VHS は公開できませんでした: {why}"
+ "The person said yes, but VHS could not publish it: {why}": "本人は承認しましたが、VHS は公開できませんでした: {why}",
+ "No Google Ads account is connected: connect it in claude-seo's Setup.": "Google 広告アカウントが接続されていません。claude-seo のセットアップで接続してください。",
+ "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo のセットアップにある Google 広告のお客様 ID が正しくありません。123-456-7890 のような 10 桁の数字です。",
+ "Google did not answer: {why}": "Google が応答しませんでした: {why}"
 }
