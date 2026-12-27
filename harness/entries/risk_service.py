@@ -22,6 +22,7 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import shlex
 import socket
 import tempfile
@@ -44,12 +45,18 @@ STARTS_S = 10.0
 # (host_agents.copilot_own_shell).
 _SHELLS = {"gemini_shell.py": 2, "tool_shell.py": 0}
 OWN_SHELL = "haskap-shell"
+# Where they are, in every jail too (one on another machine has this computer's paths), and the
+# system's python as its start is given (no path: any other program of that name is one with it).
+_INJAIL = Path(__file__).resolve().parents[2] / "adapters" / "_shared" / "injail"
+_PYTHON = re.compile(r"python3(\.\d+)?")
 
 
 # Returns: The command line Haskap's own shell in ``command`` (one start, as the exec check gives
-#   it) runs, that is what to check of it; ``command`` itself for anything else.
-def own_line(command: str) -> str:
-    if OWN_SHELL not in command and "/adapters/_shared/injail/" not in command:
+#   it) runs, that is what to check of it; ``command`` itself for anything else: a program named
+#   with a path, a script of that name elsewhere, and a file downloaded this run (``downloaded``)
+#   that took the name are what they are, never the line they were given.
+def own_line(command: str, downloaded=()) -> str:
+    if OWN_SHELL not in command and f"{_INJAIL}/" not in command:
         return command
     from adapters._shared.injail import checked_shell
 
@@ -59,12 +66,16 @@ def own_line(command: str) -> str:
         return command
     if shlex.join(words) != command:
         return command  # a line of a shell with more in it than one start
-    name = os.path.basename(words[0]) if words else ""
+    if downloaded and risk_checker.classify(
+            risk_checker.ActionMetadata(kind="command", command=command),
+            downloaded_files=downloaded).risky:
+        return command
+    name = words[0] if words else ""
     if name == OWN_SHELL:
         given = words[1:]
-    elif name.startswith("python3") and words[1:2] == ["-I"] and len(words) > 3:
+    elif _PYTHON.fullmatch(name) and words[1:2] == ["-I"] and len(words) > 3:
         folder, _, script = words[2].rpartition("/")
-        if script not in _SHELLS or not folder.endswith("/adapters/_shared/injail"):
+        if script not in _SHELLS or folder != str(_INJAIL):
             return command
         given = words[3 + _SHELLS[script]:]
     else:
@@ -129,7 +140,8 @@ class RiskService:
             command = req.get("command") if isinstance(req, dict) else None
             if not isinstance(command, str) or not command.strip():
                 return {"allowed": False, "reason": "No command was given to check."}
-            line = own_line(command)
+            downloaded = self._downloaded()
+            line = own_line(command, downloaded)
             wrapped, command = line != command, line
             if self._was_checked(command, req, wrapped):
                 return {"allowed": True, "reason": "Checked a moment ago."}
@@ -138,7 +150,7 @@ class RiskService:
             self._know_fetched()
             fut = asyncio.run_coroutine_threadsafe(
                 self.checker.check(action, goal=self.goal, agent=self.agent,
-                                   downloaded_files=self._downloaded()), self._loop)
+                                   downloaded_files=downloaded), self._loop)
             decision = fut.result(timeout=risk_checker.MAX_MODEL_TIMEOUT_SECONDS + 30)
         except Exception as exc:  # noqa: BLE001 - fail closed on anything
             return {"allowed": False,
