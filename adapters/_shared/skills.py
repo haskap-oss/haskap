@@ -77,7 +77,9 @@ def link_plugin_parts(pack_id: str, plugin: Path, shared: Path,
     pack = registry.get(pack_id)
     parts = tuple(p for p in (packs.plugin_parts(pack) if pack is not None else ())
                   if agents or p[0] not in ("agents", "commands"))
-    more = packs.more_agents(pack) if parts and agents else ()
+    more = packs.more_agents(pack) if pack is not None and agents else ()
+    if more and "agents" not in dict(parts):
+        _agent_files(pack, more, plugin / "agents")
     for name, target in parts:
         place = plugin / name
         _unlink(place)
@@ -90,14 +92,27 @@ def link_plugin_parts(pack_id: str, plugin: Path, shared: Path,
             # Its agents folder's files with those it keeps elsewhere (pack.plugin
             # more_agents), each a link in a folder made for this run; a note about the
             # folder is no agent.
-            place.mkdir(parents=True, exist_ok=True)
-            for f in (*(f for f in sorted(target.iterdir()) if f.name != packs.READ_ME), *more):
-                _unlink(place / f.name)
-                link_to(f, place / f.name)
+            _agent_files(pack, (*(f for f in sorted(target.iterdir())
+                                  if f.name != packs.READ_ME), *more), place)
         else:
             link_to(target, place)
     return tuple(dict.fromkeys((*(target for _name, target in parts),
                                 *(f.parent for f in more))))
+
+
+# Puts agent files ``files`` of ``pack`` in folder ``place``, made when missing: a link to each, or, for
+# agents written in words of their own (pack.plugin agent_tools), each with its tools in Claude
+# Code's words (harness.entries.packs.agent_text).
+def _agent_files(pack, files, place: Path) -> None:
+    from harness.entries import packs
+
+    place.mkdir(parents=True, exist_ok=True)
+    for f in files:
+        _unlink(place / f.name)
+        if pack.manifest.pack.plugin.agent_tools:
+            (place / f.name).write_text(packs.agent_text(pack, f), encoding="utf-8")
+        else:
+            link_to(f, place / f.name)
 
 
 # Returns: On Windows, the bash.exe pack ``pack`` pins for its hook scripts (its tool ``bash``,

@@ -46,7 +46,7 @@ from pathlib import Path
 from adapters._shared import outputs as collect_outputs
 from harness.entries import broker, proxy_grant_ttl, registry, risk_service, support
 from harness.entries.contract import Connection, Outcome, RunContext, Runner
-from harness.entries.manifest import on_host, workspace_of
+from harness.entries.manifest import agent_web, on_host, workspace_of
 from harness.entries.refusals import EntryRefused, refused_as
 from harness.runtime import (
     execve_guard,
@@ -657,7 +657,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     nets = [m.network, *([pack.manifest.network] if pack else [])]
     # Public web pages, for an entry (or a pack's host) that reads them itself, within the
     # run's web limit.
-    reads_web = any(getattr(n, "web", "none") == "public" for n in nets)
+    reads_web = any(getattr(n, "web", "none") == "public" for n in nets) \
+        or (pack is not None and agent_web(pack.manifest))
     # An entry point of its own that reads the public web where its entry does not (ZAP's
     # intercepting proxy, which reaches whatever site the person's own browser asks it for):
     # within the most the run's limit may be unless the run sets its own (a person's browsing
@@ -969,9 +970,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                   "port": int(plan.local_port), "grant_id": grant_id,
                   "reason": f"its task uses its local server on this computer's port "
                             f"{plan.local_port}"})
-        cut_off = (bool(apart) and not mine and not search_token
-                   and not m.network.hosts and not pack_hosts and not reads_web
-                   and target_addr is None and not host_patterns)
+        cut_off = plan.offline or (
+            bool(apart) and not mine and not search_token
+            and not m.network.hosts and not pack_hosts and not reads_web
+            and target_addr is None and not host_patterns)
         gates: list = []
         way_out = (contextlib.nullcontext(None) if cut_off else
                    _way_out(m, gate_conn or connection, gated, tmp, emit, grant_id,
@@ -1536,7 +1538,8 @@ def _keys_to(vm, m, pack, emit) -> None:
     from harness.entries import intercept
 
     owners = (pack.manifest if pack is not None else None, m)
-    keys = intercept.plan(*owners)
+    keys = intercept.plan(*owners, apart=pack.manifest.pack.accounts_apart if pack is not None
+                          else ())
     try:
         vm.use_keys(keys, owners)
     except ValueError as exc:

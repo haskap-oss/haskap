@@ -634,8 +634,9 @@ def _wires(svc, mine: dict) -> tuple[tuple[str, int, str], ...]:
 #   address from its settings, the hosts of the pack's remote MCP servers on it with the header
 #   each names, a protocol of its own at the host its settings name), else withheld.
 #   ``here``: for a jail on this computer, the accounts whose key stays out of it alone
-#   (Service.kept_out); none of the others is in the plan.
-def plan(*manifests, here: bool = False) -> KeyPlan:
+#   (Service.kept_out); none of the others is in the plan. ``apart``: accounts its jail is given
+#   nothing of, not even a stand-in (pack.accounts_apart).
+def plan(*manifests, here: bool = False, apart: tuple[str, ...] = ()) -> KeyPlan:
     from harness.entries import accounts
 
     out = KeyPlan()
@@ -648,7 +649,7 @@ def plan(*manifests, here: bool = False) -> KeyPlan:
         remote_mcp = dict(getattr(getattr(m, "pack", None), "remote_mcp", None) or {})
         for account_id in m.accounts:
             a = accounts.ACCOUNTS.get(account_id)
-            if a is None:
+            if a is None or account_id in apart:
                 continue
             mine = {f.env: saved[f.env] for f in a.fields if saved.get(f.env)}
             if not mine and not any(files.get(f.env) for f in a.fields):

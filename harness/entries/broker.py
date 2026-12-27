@@ -1413,6 +1413,10 @@ class Broker:
             from harness.entries import accounts as entry_accounts
 
             pack_secrets = entry_accounts.env_for(pack_m)
+            # (Not those its host's jail is given nothing of: pack.accounts_apart.)
+            for a in pack_m.pack.accounts_apart:
+                for f in entry_accounts.ACCOUNTS[a].fields:
+                    pack_secrets.pop(f.env, None)
         # (One whose key stays out of the jail here too is given as on a machine: _kept_keys.)
         if pack_m is not None and pack_m.pack is not None:
             # Its tools' own settings (manifest pack.env, with this platform's platform_env,
@@ -1551,6 +1555,8 @@ class Broker:
             pybin = python_bin(pack_entry, install.installed(pack_entry))
             if pybin is not None:
                 env["PATH"] = os.pathsep.join([pybin, env["PATH"]])
+                if pack_entry.manifest.pack.python_source:
+                    env["PYTHONPATH"] = str(pack_entry.source_dir.resolve())
                 if sys.platform == "win32" and not remote:
                     # Its scripts' output in UTF-8, as in a Linux jail's C.UTF-8 locale: on
                     # Windows Python would write a pipe in the ANSI code page and stop at the
@@ -1770,7 +1776,9 @@ class Broker:
         # sends every connection to ports 80 and 443, and every DNS query, to its way out
         # (jail.Forward ``transparent``, harness.platform.linux.netjail), so its tools need no proxy
         # setting (some refuse one on loopback).
-        reads_web = (_web(entry.manifest) or (pack_m is not None and _web(pack_m))) \
+        from harness.entries.manifest import agent_web
+
+        reads_web = (_web(entry.manifest) or (pack_m is not None and agent_web(pack_m))) \
             and not apple
         # On Windows an AppContainer has no network of its own and no transparent way out
         # (harness.platform.windows.windows_jail): its public web pages go through the way out's proxy,
@@ -2367,7 +2375,8 @@ class Broker:
         pack = pack_m if pack_m is not None and pack_m.pack is not None else None
         if not getattr(entry.manifest, "accounts", ()) and not getattr(pack, "accounts", ()):
             return None
-        keys = intercept_mod.plan(pack, entry.manifest)
+        keys = intercept_mod.plan(pack, entry.manifest,
+                                  apart=pack.pack.accounts_apart if pack is not None else ())
         if keys.swaps and proxy_sock is not None:
 
             gate = intercept_mod.KeyGate(proxy_sock, keys.swaps, parent=self.private_tmp)
@@ -2392,7 +2401,8 @@ class Broker:
         from harness.entries import intercept as intercept_mod
 
         pack = pack_m if pack_m is not None and pack_m.pack is not None else None
-        keys = intercept_mod.plan(pack, entry.manifest, here=True)
+        keys = intercept_mod.plan(pack, entry.manifest, here=True,
+                                  apart=pack.pack.accounts_apart if pack is not None else ())
         if not keys.given:
             return None
         if keys.swaps and proxy_sock is not None:
@@ -3504,7 +3514,7 @@ def _pack_skills(pack_id: str, host_id: str, base: Path | None):
         # Codex and OpenCode, which are given them as agent roles and agents.
         plugins = tuple((p.name, p.root) for p in packs.pack_plugins(pack))
         more = (tuple(("agents", f.parent) for f in packs.more_agents(pack))
-                if parts and host_id == "claude-code" else ())
+                if host_id == "claude-code" else ())
         return (*packs.skills(pack), *parts, *more, *plugins)
     except ValueError as exc:
         raise Refused(str(exc)) from exc

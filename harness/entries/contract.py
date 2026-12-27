@@ -213,6 +213,10 @@ class LaunchPlan:
     # this computer's loopback through the run's way out (a listener on it in the jail,
     # adapters/_shared/injail/target_forward.py), each connection recorded. 0 for most.
     local_port: int = 0
+    # For an entry point that reaches the web only for what some tasks name (EntryPoint.web:
+    # auto-editor's url: lines): this run names nothing, so it is started with no network at
+    # all. False for most, whose manifest says it.
+    offline: bool = False
     # For an entry point that exposes one loopback port of its jail to this computer for its run
     # (manifest entry point ``exposes``, with sandbox.preview: ZAP's intercepting proxy, which
     # the person points their own browser at): that port, listened for on this computer's
