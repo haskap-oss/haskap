@@ -509,7 +509,9 @@ run on every connection, the plans re-hosted:
   * **Its own web page** (its `web` entry point) opens in your browser at an address of this computer's
     own while the run is open. The run's page shows the link that signs you in: it works once, and Enter
     there makes a new one. The page's sessions are the kept ones; an `opencode: --continue` line brings the
-    last into this run's working copy. A command of the run cannot sign in to it.
+    last into this run's working copy. A command of the run cannot sign in to it, and each program the
+    page starts, in its terminals or as a tool server you add there, is checked first and never sees the
+    run's grant.
 
   A saved agent's turn, an OpenCode an orchestrator drives, and OpenCode on Windows and on a Mac
   run without these. This version of OpenCode runs no language servers.

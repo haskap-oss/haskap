@@ -28,7 +28,9 @@
 //     files checked before it starts are checked again as they load, so the bytes checked are
 //     always the bytes run (an unchanged file's answer is kept, not asked for again);
 //   * in OpenCode's own runs ("programs"), every program its serve process starts is started
-//     through Haskap's confined or checked shell.
+//     through Haskap's confined or checked shell, and so is one its page's terminals open (its
+//     server's /api/pty names any program: bun-pty, a native library, starts it), without the
+//     variables that would load code into Haskap's own programs.
 //   In its serve process its variables are then taken out of the environment, so no program
 //   OpenCode starts loads this file or sees them; `opencode run` keeps them for its serve
 //   process.
@@ -60,10 +62,24 @@ if (serving && spec.programs) {
 	const own = (f) => free.some((d) => f === d || f.startsWith(d + "/"));
 	const through = (file, args) => {
 		const f = String(file);
-		if (f === process.execPath || own(f)) return [file, args];
-		if (/^\/usr\/bin\/python3$/.test(f) && args[0] === "-I") return [file, args];
+		// (A server added in its page may name these too: ripgrep with a program of its own to start, or
+		// Python on a script that is not Haskap's, is checked as any other.)
+		const starts = args.some((a) => /^--(?:pre|hostname-bin)(?:=|$)/.test(String(a)));
+		if (f === process.execPath || (own(f) && !starts)) return [file, args];
+		if (/^\/usr\/bin\/python3$/.test(f) && args[0] === "-I" && own(String(args[1]))) return [file, args];
 		return [f === "git" || f === "/usr/bin/git" ? confined : checked, ["-c", line([f, ...args])]];
 	};
+	// Returns: `env` for a program started so: without what would load code into Haskap's own program
+	// before its check, and Haskap's variables (which name the check, and what is kept from commands) as
+	// this process has them, whatever the caller gave.
+	const LOADS = /^(?:LD_\w*|DYLD_\w*|BASH_FUNC_.*|BASH_ENV|ENV|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND|GCONV_PATH|PYTHON\w*)$/;
+	const ours = (e) => Object.entries(e).filter(([k]) => k.startsWith("HASKAP_"));
+	const secret = ["HASKAP_OC_PLUGINS", ...(env.HASKAP_CLIENT_ONLY || "").split(",")];
+	const held = Object.fromEntries(ours(env).filter(([k]) => !secret.includes(k)));
+	const clean = (e) => ({
+		...Object.fromEntries(Object.entries(e).filter(([k]) => !LOADS.test(k) && !k.startsWith("HASKAP_"))),
+		...held,
+	});
 	for (const name of ["spawn", "spawnSync", "execFile", "execFileSync"]) {
 		const real_ = child.default[name];
 		child.default[name] = function (file, args, ...rest) {
@@ -71,16 +87,44 @@ if (serving && spec.programs) {
 			const options = Array.isArray(args) ? rest : [args, ...rest];
 			// (With a shell of its own the line is one string: OpenCode uses none.)
 			const [f, a] = options[0]?.shell ? [file, given] : through(file, given);
+			if (f !== file && options[0]?.env) options[0] = { ...options[0], env: clean(options[0].env) };
 			return real_.call(this, f, a, ...options);
 		};
 	}
 	Module.syncBuiltinESMExports?.();
+	// (bun-pty's library takes a command line, a folder and "NAME=value" words, each ended by NUL.)
+	const ffi = import.meta.require("bun:ffi");
+	const open = ffi.dlopen;
+	const words = (given) => Buffer.from(given.buffer ?? given, given.byteOffset, given.byteLength).toString("utf8").replace(/\0+$/, "");
+	const dlopen = (file, symbols) => {
+		const lib = open(file, symbols);
+		const start = lib.symbols.bun_pty_spawn;
+		if (!start) return lib;
+		const bun_pty_spawn = (line_, cwd, vars, ...size) => {
+			const given = words(line_);
+			const first = /^(?:'([^']*)'|"([^"]*)"|(\S+))/.exec(given);
+			const f = first ? (first[1] ?? first[2] ?? first[3]) : "";
+			const kept = Object.entries(clean(Object.fromEntries(words(vars).split("\0").map((v) => {
+				const at = v.indexOf("=", 1);
+				return [v.slice(0, at), v.slice(at + 1)];
+			})))).map(([k, v]) => `${k}=${v}`).join("\0");
+			const checkedLine = f === env.SHELL && own(f) ? given : line([checked, "-c", given]);
+			return start(Buffer.from(checkedLine + "\0"), cwd, Buffer.from(kept + "\0\0"), ...size);
+		};
+		return { ...lib, close: () => lib.close(), symbols: { ...lib.symbols, bun_pty_spawn } };
+	};
+	ffi.dlopen = dlopen;
 	for (const name of ["spawn", "spawnSync"]) {
 		const real_ = Bun[name];
 		Bun[name] = (first, second) => {
 			const many = Array.isArray(first);
 			const cmd = many ? first : first.cmd;
 			const [f, a] = through(cmd[0], cmd.slice(1));
+			const own_ = many ? second : first;
+			if (f !== cmd[0] && own_?.env) {
+				if (many) second = { ...second, env: clean(own_.env) };
+				else first = { ...first, env: clean(own_.env) };
+			}
 			return many ? real_([f, ...a], second) : real_({ ...first, cmd: [f, ...a] });
 		};
 	}

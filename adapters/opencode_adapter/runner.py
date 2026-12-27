@@ -688,7 +688,8 @@ class _Runner:
             said = own_runs.project_settings(doc, parts["own_runs"], said)
             sealed += tuple(Path(ctx.workspace) / s for s in own_runs.skill_folders(ctx.workspace))
             programs = {"programs": own_runs.programs(confined, server, (
-                ctx.install_dir, confined.parent, shell.parent, server.parent))}
+                ctx.install_dir, HERE.parent / "_shared", confined.parent, shell.parent,
+                server.parent))}
         if entries or programs:
             sealed += tuple(dict.fromkeys(
                 [*(Path(ctx.workspace) / rel for rel in project_config.OPENCODE_CODE
