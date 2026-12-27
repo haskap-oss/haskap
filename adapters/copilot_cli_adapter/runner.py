@@ -717,6 +717,8 @@ class _Runner:
                 ext_env[PROMPT_MODE_ENV] = "true"
         # (Its `copilot: ...` lines are Haskap's to read, not its prompt.)
         text = agent_project.without_flag(text, "copilot", TRUST, EXPERIMENTAL, PROMPT_MODE)
+        # (Elsewhere the binary itself runs: it reads its package from its cache folder.)
+        package = package if windows else None
         inner = [*program_line(program, package), *(
             ["-p", text] if not terminal else ["-i", text] if text.strip() else []),
             *options(ctx, mcp, more, terminal)]

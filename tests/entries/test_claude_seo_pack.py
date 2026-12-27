@@ -541,7 +541,8 @@ def test_codex_jailed_reads_a_page_through_haskap_and_runs_claude_seos_checks(
     said = " | ".join(str(r.get("output"))[-600:] for r in results)
     assert outcome.status == "completed", (outcome, said)
     assert fetched, said
-    assert [f["doc"] for f in fetched] == [{"url": "https://example.com/", "html": True}]
+    assert [f["doc"] for f in fetched] == [
+            {"url": "https://example.com/", "format": "markdown", "html": True}]
     assert fetched[0]["auth"] == "Bearer hx-fetch"
     assert (ws / "page.html").read_text(encoding="utf-8") == PAGE
     assert "missing-meta-description" in said, said
