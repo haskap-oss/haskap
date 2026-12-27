@@ -5,7 +5,8 @@
 #   its local git provider (the working copy's branch against its base), offline from any code
 #   host; and its GitHub mode (the github entry point): its own CLI on the person's GitHub pull
 #   request or issue on their GitHub account, each thing it would post shown to them first and
-#   sent only on their yes.
+#   sent only on their yes; and the same on their other code hosts (the pull-request entry point):
+#   GitLab, Bitbucket, Gitea or Forgejo, Gerrit, Azure DevOps and AWS CodeCommit.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
 #   adapters/pr_agent_adapter/runner.py, tests/entries/test_pr_agent_adapter.py.
 #
@@ -18,15 +19,19 @@
 # (and the services of the accounts its tools use: their Jira Cloud site, Linear and Asana for
 # its ticket context; Pinecone or their Qdrant for its similar_issue index) and posts nothing
 # without the person's yes to that very post, its progress comments included
-# (shim/haskap_pr_agent_github.py).
+# (shim/haskap_pr_agent_github.py). So does its mode on their other code hosts, reaching the one its
+# task's URL is on (shim/haskap_pr_agent_hosts.py). giteapy, the client its Gitea provider asks for,
+# names no licence, so it is not installed: Haskap's own small client of Gitea's API answers its
+# calls (shim/gitea/giteapy).
 schema: 1
 id: pr-agent
 name: pr-agent
 summary: >-
   Reviews a change or writes its description, as PR-Agent does for a pull request, on the
   change in your working copy (or a diff you give) with nothing posted: a review with its
-  findings, or a title and description, written as files. On your GitHub pull request or
-  issue it posts only what you say yes to.
+  findings, or a title and description, written as files. On your pull request (GitHub,
+  GitLab, Bitbucket, Gitea, Gerrit, Azure DevOps or CodeCommit) it posts only what you say
+  yes to.
 outcome: Review this change
 kind: own-client
 shelf: quality
@@ -56,10 +61,10 @@ upstream:
 source:
   path: catalog_upstream/pr-agent
 install:
-  # Its own uv.lock, exported unchanged (requirements.lock says how), with its github and
-  # bitbucket extras (PyGithub; atlassian-python-api, its Jira client) and its similar-issue
-  # group (LanceDB and the other vector databases it names): 123 wheels on Haskap's Python
-  # 3.12. pr-agent itself runs from its pinned source.
+  # Its own uv.lock, exported unchanged (requirements.lock says how), with its extras for each
+  # code host (github, gitlab, bitbucket, whose atlassian-python-api is its Jira client too, gitea,
+  # azure and codecommit) and its similar-issue group (LanceDB and the other vector databases it
+  # names): 132 wheels on Haskap's Python 3.12. pr-agent itself runs from its pinned source.
   method: pip-venv
   lockfile: requirements.lock
   python: "3.12"
@@ -196,6 +201,30 @@ entry_points:
       # Its own --json-output, for review, improve and describe.
       - {name: result, kind: data, glob: result.json, required: false}
     timeout_s: 1800
+  # The same on the person's other code hosts, the one the URL is on among those they connected: each
+  # write waits for their yes to exactly what it posts, its progress comments too.
+  - id: pull-request
+    summary: >-
+      Runs pr-agent on your GitLab merge request, or your Bitbucket, Gitea, Azure DevOps or
+      CodeCommit pull request or Gerrit change, as its own CLI does (review, describe, improve,
+      ask, update_changelog...), on your account there: each comment, description, label or
+      suggestion it would post is shown to you first and goes out only when you say yes.
+    argv: [python, -I, shim/haskap_pr_agent_hosts.py]
+    inputs:
+      # "command: --pr_url=https://gitlab.com/<group>/<project>/-/merge_requests/<n> review" (the
+      # page's own address on any of them; a Gerrit change by its page with its patch set,
+      # https://<server>/c/<project>/+/<change>/<patch set>, or as pr-agent names it,
+      # <project>:refs/changes/<nn>/<change>/<patch set>); optional: "pr-agent:" settings,
+      # "post: no" for a dry run that posts nothing, and what to keep in mind (its
+      # extra_instructions, or ask's question).
+      - {name: task, kind: task}
+    outputs:
+      # What it posted, and what it would have posted where it did not, each in full.
+      - {name: report, kind: report, glob: posts.md}
+      - {name: posts, kind: data, glob: posts.json}
+      # Its own --json-output, for review, improve and describe.
+      - {name: result, kind: data, glob: result.json, required: false}
+    timeout_s: 1800
 models:
   protocol: litellm
   env: {key: OPENAI_API_KEY}
@@ -217,7 +246,9 @@ network:
   # connected their Jira account; api.linear.app and app.asana.com for its Linear and Asana
   # ticket context, when they connected those accounts; for similar_issue on Pinecone,
   # api.pinecone.io and their index's own host; on a Qdrant Cloud cluster, the cluster a
-  # "qdrant:" line names), through Haskap's way out on 443 and recorded (LaunchPlan.hosts);
+  # "qdrant:" line names), through Haskap's way out on 443 and recorded (LaunchPlan.hosts); on
+  # their other code hosts, that host's own service in the same way (gitlab.com, api.bitbucket.org,
+  # codecommit.<region>.amazonaws.com);
   # its other entry points reach nothing but Haskap's proxy.
   input_hosts: true
   # The person's own servers, at the address each account gives, through the same way out,
@@ -228,13 +259,28 @@ network:
   account_ports:
     GH_HOST: [443]
     QDRANT_SERVER_URL: [6333]
+    # Their other code hosts, each at the address its account gives: a GitLab or Bitbucket Data
+    # Center server of their own (on 443, or the port their account names), Gitea or Forgejo, Azure
+    # DevOps, and Gerrit's ssh and patch server.
+    GITLAB_HOST: [443]
+    BITBUCKET_HOST: [443]
+    GITEA_URL: [443]
+    AZURE_DEVOPS_ORG_URL: [443]
+    GERRIT_URL: [29418]
+    GERRIT_PATCH_SERVER_URL: [443]
   # Its similar_issue tool's embeddings (its OpenAI client's text-embedding-ada-002), through
   # Haskap's proxy (harness.runtime.embeddings).
   embeddings: true
-accounts: [github, github-enterprise, jira, linear, asana, pinecone, qdrant, qdrant-server]
+accounts: [github, github-enterprise, gitlab, bitbucket, gitea, azure-devops, gerrit, aws, jira, linear, asana, pinecone, qdrant, qdrant-server]
 account_use:
   github: {why: "Run pr-agent on your pull requests and issues and, after you say yes to each, post its review, description, labels or suggestions on your token."}
   github-enterprise: {why: "Run it the same way on the pull requests and issues of your own GitHub Enterprise Server."}
+  gitlab: {why: "Run it the same way on your GitLab merge requests (gitlab.com or your own server)."}
+  bitbucket: {why: "Run it the same way on your Bitbucket pull requests (Bitbucket Cloud or your Data Center server)."}
+  gitea: {why: "Run it the same way on your pull requests on Gitea or Forgejo."}
+  azure-devops: {why: "Run it the same way on your Azure DevOps pull requests."}
+  gerrit: {why: "Run it the same way on your Gerrit changes, over ssh."}
+  aws: {why: "Run it the same way on your AWS CodeCommit pull requests."}
   jira: {why: "Give pr-agent the Jira Cloud tickets your pull request names, as its ticket context."}
   linear: {why: "Give pr-agent the Linear issues your pull request links, as its ticket context."}
   asana: {why: "Give pr-agent the Asana tasks your pull request links, as its ticket context."}
@@ -267,6 +313,7 @@ risk:
   reasons:
     - Reads the change and the working copy read-only and writes only its result files; its model's answers are text it never runs.
     - "With your GitHub account (or GitHub Enterprise Server) connected, its GitHub mode posts to your pull requests and issues (comments, the title and description, labels, inline suggestions, a changelog commit, its progress comments), each only after you say yes to exactly what it posts; it reaches only that GitHub (and the Jira, Linear, Asana, Pinecone or Qdrant accounts you connected for it) besides Haskap's proxy."
+    - "With another code host connected (GitLab, Bitbucket, Gitea, Azure DevOps, Gerrit or CodeCommit), it works on your pull requests there in the same way: it reaches the host the pull request is on, and each post waits for your yes."
 tests:
   offline: [tests/entries/test_pr_agent_adapter.py]
   live: [claude_sub, chatgpt_sub]
@@ -538,6 +585,37 @@ graph:
       edges:
         - {from: pull, to: agent}
         - {from: agent, to: you}
+    pull-request:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: pull
+              kind: tool
+              label: Fetch the page
+              does: >-
+                Reads the pull request you name, with its diff and comments, from your code host.
+        - id: review
+          label: Review
+          steps:
+            - id: agent
+              kind: agent
+              label: Reviewer
+              does: >-
+                Runs pr-agent's review, describe, improve, ask or other command on it, as its own
+                CLI does.
+        - id: ask
+          label: Ask
+          steps:
+            - id: you
+              kind: check
+              label: Asks you
+              does: >-
+                Shows you each comment, label or description before it posts it; it goes out on
+                your yes.
+      edges:
+        - {from: pull, to: agent}
+        - {from: agent, to: you}
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
   between:
@@ -585,6 +663,10 @@ signals:
       - {step: fit, log: '^Fitting the diff into one request$'}
       - {step: labels, log: '^Choosing labels$'}
     github:
-      - {step: pull, log: '^Reading it from GitHub$'}
+      - {step: pull, log: '^Reading it from '}
+      - {step: agent, log: '^pr-agent asks its model$'}
+      - {step: you, log: '^Asking you before it posts$'}
+    pull-request:
+      - {step: pull, log: '^Reading it from '}
       - {step: agent, log: '^pr-agent asks its model$'}
       - {step: you, log: '^Asking you before it posts$'}

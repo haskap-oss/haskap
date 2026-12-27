@@ -113,13 +113,13 @@ def _c(argv: list[str]) -> list[str]:
 
 def test_a_client_is_declared_with_its_route():
     m = registry.get("trail-of-bits-skills").manifest
-    (route,) = m.pack.tool_routes
+    (route,) = [r for r in m.pack.tool_routes if r.provider == "openai"]
     assert (route.provider, route.base_url_env, route.key_env, route.plan) == (
         "openai", "SKILLS_OPENAI_BASE_URL", "SKILLS_OPENAI_API_KEY", True)
-    assert m.pack.clients == ("codex",)
+    assert "codex" in m.pack.clients
     assert "pinned Codex" in {s.name: s.note for s in m.pack.skills}["second-opinion"]
     data = m.pack.model_dump()
-    data["tool_routes"] = ()
+    data["tool_routes"] = [r for r in data["tool_routes"] if r["provider"] != "openai"]
     with pytest.raises(ValueError, match="openai tool route"):
         manifest.Pack.model_validate(data)
 

@@ -210,7 +210,8 @@ def test_in_guarddogs_jail_python_whois_reaches_a_whois_server(tmp_path, monkeyp
     try:
         request = {"op": "launch", "entry": entry.id,
                    "plan": {"argv": [str(install.venv_python(inst / "venv")), "-c", client],
-                            "env": {}, "chdir": str(run_dir), "ro": [str(inst)],
+                            "env": {}, "chdir": str(run_dir),
+                            "ro": [str(inst), str(install.interpreter_root(inst))],
                             "rw": [str(run_dir)]},
                    "proxy_socket": "/tmp/" + gate.path.relative_to(ptmp).as_posix(),
                    "signin": False, "risk_socket": ""}
@@ -227,4 +228,6 @@ def test_in_guarddogs_jail_python_whois_reaches_a_whois_server(tmp_path, monkeyp
     assert exited.get("returncode") == 0 and "registrar: Stand-in Registrar" in out, out[-3000:]
     assert asked[0] == "org" and "example.org" in asked[1:], asked
     rows = [r for r in way_out.rows(tmp_path) if r.get("whois")]
-    assert rows and all(r["allowed"] and r["target"].endswith(":43") for r in rows), rows
+    # (Each look-up of a server's name is recorded beside its connection.)
+    assert any(r["target"].endswith(":43") for r in rows), rows
+    assert all(r["allowed"] and r["target"].endswith((":43", ":dns")) for r in rows), rows

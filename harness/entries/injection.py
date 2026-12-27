@@ -207,7 +207,9 @@ def points(m, point_id: str = "") -> list[dict]:
                         "label": catalog_text(b.label) if b.label else tr("Between its own steps"),
                         "how": tr("Haskap holds it when it has finished this step, so you or "
                                   "Haskap can look, write a note and let it go on.")})
-    if m.models is None or m.models.protocol != "none":
+    from harness.entries.manifest import calls_model
+
+    if calls_model(m, point_id or m.entry_points[0].id):
         out.append({"id": "running", "kind": "running", "where": "running",
                     "label": tr("While it works"),
                     "how": tr("A note you or Haskap write goes into its next model request, "

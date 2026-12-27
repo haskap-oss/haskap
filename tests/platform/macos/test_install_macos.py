@@ -158,6 +158,12 @@ def test_a_build_from_source_is_refused_on_a_mac(tmp_path, mac):
     # A vendor's wheel is installed as it is: nothing is built.
     assert install.mac_refusal(_fake(tmp_path, method="pip-venv",
                                      archives=["other-1.0-py3-none-any.whl"])) == ""
+    # Nor is plain Python put in place (--pure), which runs nothing of the archive's.
+    pure = _fake(tmp_path, method="pip-venv", archives=["pkg-1.0.tar.gz"])
+    builds = pure.adapter_dir / "builds.txt"
+    builds.write_text(builds.read_text(encoding="utf-8").strip() + " --pure pkg\n",
+                      encoding="utf-8")
+    assert install.mac_refusal(pure) == ""
     assert install.mac_refusal(_fake(tmp_path)) == ""
 
 

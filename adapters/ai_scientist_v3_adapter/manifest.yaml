@@ -524,6 +524,10 @@ network:
   # One study's paper alone took over 100 (a small one, on Claude Haiku 5.5: 66 to Semantic
   # Scholar, 13 to OpenAlex, 8 each to doi.org and Crossref), more with each round of repairs.
   web_connections: 1000
+  # Its paper's concept figure, restyled by an image model (Autoillustrate's gpt-image-2):
+  # through Haskap's proxy, paid by the connection that makes images, in the run's spending
+  # limit (harness.runtime.images). Without one the figure is its diagram's own export.
+  images: true
   # Its hosted agents' own folders' packages (pi's, OpenCode's: npm's registry, a git host) and
   # URL MCP servers: exactly their hosts, port 443, recorded with the run
   # (host_agents.Hosted.hosts), as Bernstein's.
@@ -575,6 +579,7 @@ risk:
   reasons:
     - "Its agents write and run programs and evaluators in its sandbox; every shell command they run is checked first."
     - "Its literature search reaches only Semantic Scholar's and OpenAlex's APIs, through the run's way out, each connection recorded."
+    - "It makes images with OpenAI's image models, paid by your OpenAI API key (not your text model's connection), each reserved and charged inside the run's spending limit."
     - "The skills it writes for its agents are checked before they are offered, and offered read-only; each file is recorded with its sha256."
 graph:
   rows:
@@ -642,6 +647,15 @@ graph:
           does: >-
             Writes the paper from the evidence, finding its references through Semantic
             Scholar and OpenAlex.
+        - id: concept
+          kind: agent
+          label: Concept figure
+          note: Autoillustrate, draw.io
+          when: 'Unless the task says "paper: off".'
+          when_tag: Paper on
+          does: >-
+            Where the paper's plan asks for an overview figure, draws it as an editable
+            diagram and, with a connection that makes images, restyles it as a picture.
         - id: compile
           kind: tool
           label: Compile
@@ -669,7 +683,8 @@ graph:
     - {from: score, to: variants, label: After the last cycle}
     - {from: variants, to: analyses}
     - {from: analyses, to: write}
-    - {from: write, to: compile}
+    - {from: write, to: [concept, compile]}
+    - {from: concept, to: compile}
     - {from: compile, to: audit}
     - {from: audit, to: write, back: true, label: A repair}
     - {from: audit, to: end, label: When it passes}
@@ -722,8 +737,9 @@ signals:
       - {step: score, log: '^\s*Experiment finished|^Final evaluation( · \d+/\d+)?$'}
       - {step: variants, log: '^Ablations( · \d+/\d+)?$|^\s*Variant \d+/\d+ · '}
       - {step: analyses, log: '^Post-hoc analysis( · \d+/\d+)?$|^\s*Analysis \d+/\d+ · '}
-      - {step: write, log: '^Paper( · \d+/\d+)?$|^\s*Generating paper|^\[PAPER\] \S+ (Preparation|Strategy|References|Draft|Figures|Repair)\b.* · started'}
+      - {step: write, log: '^Paper( · \d+/\d+)?$|^\s*Generating paper|^\[PAPER\] \S+ (Preparation|Strategy|References|Draft|Repair)\b.* · started'}
+      - {step: concept, log: '^\[PAPER\] \S+ Figures\b.* · started'}
       - {step: compile, log: '^\[PAPER\] \S+ (Validation|Finalization) · started'}
       - {step: audit, log: '^\[PAPER\] \S+ (Evidence Audit|Review) · started'}
 tests:
-  offline: [tests/entries/test_ai_scientist_adapter.py]
+  offline: [tests/entries/test_ai_scientist_adapter.py, tests/entries/test_ai_scientist_concept_figure.py]

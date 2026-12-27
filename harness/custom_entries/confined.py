@@ -55,7 +55,7 @@ _PLAN = {
     "meter_grace_s": "number", "login_shell": "path?", "exec_check_marked": "flag",
     "preview_exclude": "numbers", "local_port": "number", "exposed_port": "number",
     "gemini_client": "flag", "plan_rehosted": "flag", "hosted": "texts", "hosts": "texts",
-    "http_hosts": "texts", "host_patterns": "texts",
+    "http_hosts": "texts", "host_patterns": "texts", "offline": "flag",
 }
 _JAIL = {
     "host": "text", "command": "text", "connection": "text", "binary": "path", "flags": "texts",

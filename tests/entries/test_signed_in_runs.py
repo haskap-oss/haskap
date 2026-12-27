@@ -1,6 +1,6 @@
 # tests/entries/test_signed_in_runs.py
 # Purpose: Tests that an account the person signed in to works for a whole run
-#   (harness/entries/intercept.py signed_in and KeyGate, mcp_oauth.fresh): Codex, driven by a scripted model
+#   (harness/entries/intercept.py here and KeyGate, mcp_oauth.fresh): Codex, driven by a scripted model
 #   in its real jail with a skill pack, uses the pack's remote MCP server, whose sign-in ends between
 #   two of its calls. The server is a stand-in that takes only the token of the moment. No command of the run
 #   sees a token.

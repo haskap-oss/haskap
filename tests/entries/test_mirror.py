@@ -323,7 +323,11 @@ def test_the_catalog_plan_refuses_the_proprietary_entry_and_chrome():
     assert claude.status == "refused" and not claude.commit
     chrome = next(i for i in items if "chrome-headless-shell" in i.url)
     assert chrome.status == "refused"
-    assert all(i.status in ("mirror", "registry", "refused") for i in items)
+    # Playwright's own Firefox, WebKit and FFmpeg builds, and Ubuntu's libraries for WebKit, wait for
+    # the owner's decision (their source would be mirrored beside them): never copied until then.
+    held = {i.url.split("/")[2] for i in items if i.status == "held"}
+    assert held == {"cdn.playwright.dev", "launchpadlibrarian.net"}
+    assert all(i.status in ("mirror", "registry", "refused", "held") for i in items)
 
 
 def test_the_ffmpeg_pins_come_from_a_registry_and_are_not_copied():

@@ -82,7 +82,10 @@ PRINTED = {
         (('{"type":"item.started","item":{"id":"item_4","type":"collab_tool_call",'
          '"tool":"spawn_agent","sender_thread_id":"t"}}'), "subagent"),
         (('{"type":"item.started","item":{"id":"item_5","type":"collab_tool_call",'
-         '"tool":"wait","sender_thread_id":"t"}}'), "")],
+         '"tool":"wait","sender_thread_id":"t"}}'), ""),
+        ('{"type":"question.asked","question":"Which one?"}', "question"),
+        ('{"type":"item.started","item":{"id":"item_6","type":"image_generation"}}', "picture"),
+        ('{"type":"memories.started"}', "memory")],
     ("codex-security", "scan"): [
         ("[00:00] Preparing scan", "lead"),
         ("[00:31] Scan phase: building threat model (0/12 files).", "lead"),
@@ -126,6 +129,9 @@ PRINTED = {
     ("openhands", "solve"): [
         ("Choosing its next step", "agent"), ("Running a command", "terminal"),
         ("Working on a file", "editor"), ("Updating its plan", "tracker"),
+        ("Using its browser", "browser"), ("Giving work to a sub-agent", "subagent"),
+        ("Running a workflow", "workflow"), ("Starting a child conversation", "child"),
+        ("Waiting for its child conversations", "child"),
         ("OpenHands finished its task.", "")],
     ("paper-qa", "answer"): [
         ("Searching the web for papers", "webpapers"), ("Web pages added as papers: 3", ""),
@@ -260,9 +266,9 @@ def test_each_line_a_rule_waits_for_is_in_its_shim(entry):
     folder = harness_root() / "adapters" / f"{entry.replace('-', '_')}_adapter"
     texts = {t for f in (folder / FOLDERS.get(entry, "shim")).glob("*.py")
              for t in _texts(f.read_text(encoding="utf-8"))}
-    if entry == "jcode":
-        texts |= {t for f in (folder / "shim").glob("*.mjs")
-                  for t in _texts_js(f.read_text(encoding="utf-8"))}
+    # (A shim in JavaScript: how each text in it begins, and jcode's each part of one.)
+    source = "".join(f.read_text(encoding="utf-8") for f in sorted((folder / "shim").glob("*.mjs")))
+    texts |= set(re.findall(r"[`'\"]([^`'\"$\n]+)", source)) | _texts_js(source)
     lines = [BEFORE.get(entry, "") + t for t in texts] + sorted(texts)
     for p in m.entry_points:
         if (entry, p.id) in (("spec-kit", "workflow"), ("crewai", "report")):

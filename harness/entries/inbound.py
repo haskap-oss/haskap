@@ -52,8 +52,8 @@ def _host(value: str) -> str:
 
 
 # Returns: [(address, port, account)] to listen at for manifest ``m``'s inbound servers whose
-#   accounts are connected, a port once.
-def listeners(m) -> list[tuple[str, int, str]]:
+#   accounts are connected, a port once: those a run of entry point ``point`` has ("": any).
+def listeners(m, point: str = "") -> list[tuple[str, int, str]]:
     wanted = getattr(getattr(m, "network", None), "inbound", ()) or ()
     if not wanted:
         return []
@@ -63,7 +63,8 @@ def listeners(m) -> list[tuple[str, int, str]]:
     out: list[tuple[str, int, str]] = []
     seen: set[int] = set()
     for i in wanted:
-        if not accounts.connected(i.account):
+        if not accounts.connected(i.account) or (point and i.entry_points
+                                                 and point not in i.entry_points):
             continue
         given = str(env.get(i.port_env) or "").strip()
         port = int(given) if given.isdigit() and 1024 <= int(given) <= 65535 else i.port
@@ -80,7 +81,7 @@ def listeners(m) -> list[tuple[str, int, str]]:
 #   reach, and Haskap does not loosen it) or in a jail on a machine (``machine``). [] on
 #   Linux and Windows on this computer, which carry them (listeners), or for an entry with
 #   none.
-def unavailable(m, platform: str, machine: bool = False) -> list[str]:
+def unavailable(m, platform: str, machine: bool = False, point: str = "") -> list[str]:
     if carried(platform) and not machine:
         return []
     where = "on a machine" if machine else "on a Mac"
@@ -90,7 +91,7 @@ def unavailable(m, platform: str, machine: bool = False) -> list[str]:
     return [f"its {account} webhook is not carried in {where}: {why}; its server there "
             "receives nothing, so run it on Linux on this computer to receive "
             f"{account}'s calls"
-            for _h, _p, account in listeners(m)]
+            for _h, _p, account in listeners(m, point)]
 
 
 # Returns: Whether a jail on this computer, on ``platform`` (a sys.platform), has its webhooks

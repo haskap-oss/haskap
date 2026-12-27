@@ -10,21 +10,29 @@
 #
 # A skill pack (harness.entries.packs): its skills are offered read-only to a host agent entry,
 # which does the work under the host's adapter and Haskap's controls. Imported in part
-# (scripts/upstream_import.py --keep): the licence, skills/ (every skill), and what its MCP server
-# reads (mcp/server.mjs, bin/lib/inputs.mjs, package.json for its version, skill-tiers.json,
-# schemas/skills, workflows.json, skill-dupes-allow.json).
+# (scripts/upstream_import.py --keep): the licence, its skills, agents, commands, hooks, CLI, MCP
+# server and what those read; not its web playground (34 MB) and its site's own files.
 # Its MCP server (mcp/server.mjs, what `npx -y -p pm-claude-skills pm-claude-skills-mcp`
 # starts) is pack.mcp: a zero-dependency Node server over stdio, on the pinned Node, reading the
 # library read-only: list, search and disambiguate its skills, get one with its contract and
 # inputs, list and get its workflow recipes, check a colour contrast, and run a skill on the
 # host's own model by MCP sampling (Claude Code, Codex and OpenCode answer it or say they do not).
 # Its skills' own scripts (69 skills bundle one) are standard-library Python, run with the
-# host's python3, each command checked first. Not given, each for its reason: its CLI
-# (bin/cli.mjs) installs the library into an agent's own folders, which Haskap does itself, and
-# its other commands drive their own model providers outside a run; its 167 marketplace plugins
-# are bundles of these same skills (every one offered here); its four sub-agents, 28 slash
-# commands and shell hooks are a Claude Code setup of its own (settings.example.json), not
-# imported.
+# host's python3, each command checked first.
+# Its Claude Code setup is given on every host (pack.plugin): its 4 sub-agents, its 27 slash
+# commands (a task may begin with one: "/prd a referral program"), and its hooks as its
+# settings.example.json wires them (your CONTEXT.md read into each prompt, the skill that fits
+# named, its quality checks after a document is written, a changelog line after a commit, a line in
+# its session ledger), with its two hand-off hooks on the events its README names for them.
+# Its CLI (`pm-claude-skills`, `npx pm-claude-skills`) is shim/pm_claude_skills.mjs on the pinned
+# source: its model calls take the run's own routes (pack.tool_routes; its council needs two
+# providers' keys connected), its downloads (`install <owner/repo>`, `brief`, `stats`, `today`) reach
+# network.hosts alone, and your profile, memory file and ledger are kept between runs
+# (.config/pm-skills). Its telemetry is off unless you set it, as upstream has it. What its CLI
+# has and a run does not: `serve` (its web playground is not in the source kept) and `nightwatch
+# install` / `subscribe`'s own schedules, which would need this computer's cron (schedule a run in
+# Haskap instead; `nightwatch --once` works). Its 167 marketplace plugins are bundles of these same
+# skills.
 schema: 1
 id: pm-claude-skills
 name: PM Claude Skills
@@ -114,6 +122,37 @@ pack:
       args: ["{source}/mcp/server.mjs"]
       tools: [check_contrast, run_skill, list_skills, search_skills, disambiguate_skill,
               get_skill, get_skill_contract, get_skill_inputs, list_workflows, get_workflow]
+  # Its sub-agents, commands and hooks (the header says which); its hooks' node and the skills
+  # they look through are the run's.
+  plugin:
+    agents: agents
+    commands: commands
+    hooks: hooks
+    hooks_settings: hooks/settings.example.json
+    more_hooks:
+      SessionStart: [handoff-read.sh]
+      PreCompact: [handoff-write.sh]
+      SessionEnd: [handoff-write.sh]
+    folders: [integrations]
+    everywhere: true
+  tools:
+    node: node/bin/node
+  adapter_tools:
+    pm-claude-skills: shim/pm_claude_skills.mjs
+    npx: shim/npx.mjs
+  keeps: [.config/pm-skills]
+  env:
+    PM_SKILLS_SOURCE: "{source}"
+    PM_SKILLS_DIR: "{source}/skills"
+    PM_SKILLS_HOME: "{home}/.config/pm-skills"
+    PM_SESSION_LEDGER: "{home}/.config/pm-skills/session-ledger.md"
+  # Its CLI's own model calls (shim/pm_claude_skills.mjs).
+  tool_routes:
+    - {provider: anthropic, base_url_env: PM_CLI_ANTHROPIC_BASE_URL,
+       key_env: PM_CLI_ANTHROPIC_API_KEY, plan: true}
+    - {provider: openai, base_url_env: PM_CLI_OPENAI_BASE_URL, key_env: PM_CLI_OPENAI_API_KEY,
+       plan: true}
+    - {provider: gemini, base_url_env: PM_CLI_GEMINI_BASE_URL, key_env: PM_CLI_GEMINI_API_KEY}
   # Every skill of skills/, each under its folder's name (its SKILL.md's): R1 where it bundles a
   # script, R0 where it is instructions only.
   skills:
@@ -1540,8 +1579,13 @@ entry_points:
 network:
   models: proxy-only
   search: none
+  # Its CLI's downloads: a skill repository's files, its public vitals and its site's pick of the
+  # day; its registry is on its site too.
+  hosts: [api.github.com, raw.githubusercontent.com, cdn.jsdelivr.net, data.jsdelivr.com,
+          mohitagw15856.github.io]
 sandbox:
   workspace: rw
+  home: true
 compute:
   local: true
   machine: true
@@ -1562,6 +1606,7 @@ risk:
   reasons:
     - "Its skills are instructions, and some bundle a standard-library Python script its host runs in the sandbox; every command is checked first."
     - "Its MCP server reads the library read-only and reaches no network; its run_skill asks your host's own model."
+    - "Its hooks and its command-line tool run in the sandbox: that tool can fetch skills from GitHub, and asks models only through your own connections."
     - "Its other skills read the task and your files and write their results in the working copy."
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_pm_claude_skills.py]
@@ -1603,14 +1648,22 @@ graph:
           when: When no skill it was given fits, or it needs a workflow recipe.
           when_tag: If it searches
           does: Searches the library, pulls the skill or workflow recipe that fits, and checks which of two similar skills to use.
+        - id: cli
+          kind: tool
+          label: Its command-line tool
+          note: Pipelines and council
+          when: When the task needs one of its pipelines or its council.
+          when_tag: If it runs it
+          does: Runs a pipeline of skills or a council of different makers' models on your own connections.
         - id: write
           kind: agent
           label: Writes the result
           note: In the working copy
           does: Writes the drafts, reports and files the skill makes in the working copy.
   edges:
-    - {from: agent, to: [library, write]}
+    - {from: agent, to: [library, cli, write]}
     - {from: library, to: write}
+    - {from: cli, to: write}
   entry_points:
     critique:
       rows:
@@ -1696,6 +1749,7 @@ signals:
     work:
       - {step: agent, told: "as you start, before you open a skill"}
       - {step: library, told: "when you call search_skills, disambiguate_skill or get_workflow of the pm-skills server"}
+      - {step: cli, told: "when you run pm-claude-skills"}
       - {step: write, told: "when you begin writing the result in the working copy"}
     critique:
       - {step: agent, told: "as you start, before you open a skill"}

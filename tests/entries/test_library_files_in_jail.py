@@ -194,6 +194,11 @@ def test_the_agents_that_read_files_take_library_files():
             if (eid, p.id) in VIEWERS or (eid, p.id) in REVIEWS_WORKING_COPY:
                 assert library_inputs.port_for(p, "") == "", (eid, p.id)
                 continue
+            if manifest.own_point(m, p):
+                # A skill pack's own page or terminal, where the person works in the working copy
+                # themselves: no agent reads documents there, so it takes none.
+                assert library_inputs.port_for(p, "") == "", (eid, p.id)
+                continue
             port = library_inputs.port_for(p, "")
             assert port, (eid, p.id)
             assert library_inputs.port_for(p, "pdf") == port

@@ -3,15 +3,18 @@
   "commit": "3da172679cb58b1c9a780f9f5d640f855be016dc",
   "tag": "v3.2.0",
   "licence": "Apache-2.0",
-  "imported": "2026-11-15",
-  "tree_sha256": "52009fe0334d9f42014cd3a1372c93e5cb133a72eaa1f5aec4e15c048ac4cabb",
+  "imported": "2026-12-27",
+  "tree_sha256": "f4cc762041cd93bc5f28e6ccd93cccbd840745eb3d7c1919d9e1cc7849a24947",
   "paths": [
+    ".claude/skills/writing-guarddog-rules",
     "LICENSE",
     "LICENSE-3rdparty.csv",
     "NOTICE",
     "README.md",
     "RULES.md",
+    "WRITING_RULES.md",
     "guarddog",
-    "pyproject.toml"
+    "pyproject.toml",
+    "tests/analyzer/sourcecode"
   ]
 }

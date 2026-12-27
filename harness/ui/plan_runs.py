@@ -356,7 +356,8 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
 
     # What Start waits for of an agent of the plan: its install, its sign-in, what the person confirms
     #   and a connection it works on.
-    def ask_of(e, m, card: dict) -> None:
+    # ``calls``: whether its step calls the run's model.
+    def ask_of(e, m, card: dict, calls: bool = True) -> None:
         if not card["installed"] and m.id not in installing:
             # Never a silent failure: Start waits, and the step offers its install (the
             # Catalog's: harness.entries.install_queue), with its progress or its error.
@@ -374,7 +375,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             # run; Start sends it.
             confirms.append({"entry": m.id, "name": m.name,
                              "text": before_merge.confirm_text(m, opens.get(m.id))})
-        if card["needs_model"]:
+        if card["needs_model"] and calls:
             models.append((m, host_runs.connections_for(m)))
 
     for s in plan:
@@ -445,7 +446,8 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                       "credit": (s.get("credit") if not was else None) or card["credit"],
                       "installed": card["installed"], "install_command": card["install_command"],
                       "size": card["size"], "install": card["install"],
-                      "needs_model": card["needs_model"],
+                      "needs_model": card["needs_model"]
+                      and (p is None or manifest_mod.calls_model(m, p)),
                       # (A saved agent changes code only with Edit files.)
                       "code": bool(p is not None and host_runs._code(p))
                       and (not mine or _saved_agent_edits(mine)),
@@ -489,7 +491,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             if owned.get("id") and owned.get("id") == crew_me:
                 steps[-1]["owner"]["you"] = True
             continue
-        ask_of(e, m, card)
+        ask_of(e, m, card, p is None or manifest_mod.calls_model(m, p))
         if second is not None:
             its = entries_routes.card(second)
             steps[-1]["race"]["second"] = {"entry": second.manifest.id, "name": second.manifest.name,

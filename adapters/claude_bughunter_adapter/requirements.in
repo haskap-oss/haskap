@@ -1,0 +1,10 @@
+# adapters/claude_bughunter_adapter/requirements.in
+# Purpose: The Python Claude-BugHunter's own programs run on (its cbh command, its HackerOne MCP
+#   server, its engine and its skills' scripts, all standard library, and requests, which its
+#   optional extra "http" and its skills' own examples use), as its own hash-locked environment
+#   first on its host's PATH (pack.python), compiled into requirements.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       requirements.in -o requirements.lock
+# Used by: maintainers, when a pin moves.
+requests

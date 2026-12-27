@@ -13,6 +13,7 @@
     "@slidev/theme-default": "0.25.0",
     "@slidev/theme-seriph": "0.25.0",
     "@slidev/theme-shibainu": "0.25.0",
+    "npm": "11.19.0",
     "playwright-chromium": "1.63.0"
   },
   "overrides": {

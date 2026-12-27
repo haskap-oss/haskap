@@ -36,7 +36,8 @@ def test_every_step_says_how_it_is_seen(entry):
     unseen = {r.step for p in m.entry_points for r in m.signals.for_point(p.id) if r.unseen}
     held = {b.after for b in m.injection.between}
     assert held and not held & unseen
-    for p in m.entry_points:
+    # (Its own page or terminal, with no host agent, is seen by its own lines: no gaps, above.)
+    for p in (p for p in m.entry_points if p.uses):
         when = list(signals.told(m, p.id).values())
         assert when and len(set(when)) == len(when), p.id
 

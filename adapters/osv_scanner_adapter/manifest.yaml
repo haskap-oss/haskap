@@ -171,6 +171,9 @@ pack:
       args: [experimental-mcp]
       tools: [scan_vulnerable_dependencies, get_vulnerability_details, ignore_vulnerability]
   brief: brief.md
+  # Its registries' accounts are for its scan and fix, which hold no key in their sandbox; the
+  # host agent is given none.
+  host_accounts: false
   # Its entry points that run on its hosts (those that use a host's) deliver its hosts' own
   # controls (checked by tests/entries/test_skill_packs.py), beside its own above.
   controls:
@@ -188,6 +191,8 @@ entry_points:
     inputs:
       # Optional: "osv-scanner: <its options>" lines (--licenses, --all-packages, --all-vulns,
       # --experimental-exclude...), and a "formats:" line for its other reports.
+      # A "hosts:" line names more of the person's hosts (a repository a pom.xml names, a git
+      # server), and "go-private:" lines the modules Go takes from their own repositories.
       - {name: task, kind: task, required: false}
       # Files from your Library, read-only (harness.entries.run).
       - {name: library, kind: files, required: false}
@@ -284,8 +289,11 @@ network:
   #   of a Cargo.lock its Rust call analysis builds;
   # * repo1.maven.org: Maven Central as its Java reachability analysis (--call-analysis=jar,
   #   osv-scalibr's enricher/reachability/java: MavenBaseURL) fetches each dependency's jar.
-  # Any other host (a private Maven registry a pom.xml names, a private Go module's or a git
-  # dependency's repository) is refused and recorded.
+  # Its native data source (--data-source native: osv-scalibr clients/datasource), each on 443:
+  # * registry.npmjs.org, pypi.org and files.pythonhosted.org: npm's and PyPI's own registries.
+  # The person's own registries (registries.py): their Maven repository, Go module proxy and code
+  # hosts at the addresses their accounts give (account_ports), and hosts a "hosts:" or
+  # "go-private:" line names (input_hosts). Any other host is refused and recorded.
   # And, for its offline mode (--offline-vulnerabilities --download-offline-databases, or
   # --offline), the osv.dev vulnerability database's downloads: <ECOSYSTEM>/all.zip from
   # osv-vulnerabilities.storage.googleapis.com (pkg/osvscanner/scan.go: RemoteHost), kept in
@@ -301,6 +309,26 @@ network:
     - static.crates.io
     - repo1.maven.org
     - osv-vulnerabilities.storage.googleapis.com
+    - registry.npmjs.org
+    - pypi.org
+    - files.pythonhosted.org
+  input_hosts: true
+  account_ports:
+    MAVEN_REGISTRY_URL: [443]
+    GO_PROXY_URL: [443]
+    GH_HOST: [443]
+    GITLAB_HOST: [443]
+    BITBUCKET_HOST: [443]
+    GITEA_URL: [443]
+    AZURE_DEVOPS_ORG_URL: [443]
+accounts: [maven-registry, go-proxy, github, github-enterprise, gitlab, bitbucket, gitea, azure-devops]
+account_use:
+  github: {why: "Read your private Go modules and git dependencies there, on your login."}
+  github-enterprise: {why: "Read your private Go modules and git dependencies there, on your login."}
+  gitlab: {why: "Read your private Go modules and git dependencies there, on your login."}
+  bitbucket: {why: "Read your private Go modules and git dependencies there, on your login."}
+  gitea: {why: "Read your private Go modules and git dependencies there, on your login."}
+  azure-devops: {why: "Read your private Go modules and git dependencies there, on your login."}
 sandbox:
   workspace: ro
   # Its offline vulnerability database (--download-offline-databases), kept across runs as its
@@ -329,6 +357,7 @@ risk:
   reasons:
     - "Reads the working copy read-only and writes only its findings; calls no model. Its Go call analysis (upstream's default) runs the pinned Go's package loading over a go.mod, which runs none of the project's code; its Rust call analysis, only when an osv-scanner line asks for it and never as a check, builds a copy of the project with the pinned Rust, which runs the project's build scripts in the jail."
     - "Reaches only osv.dev's API, deps.dev's resolver and Maven Central, and for its call analysis Go's module proxy and checksum database and crates.io (network.hosts): the names and versions of the working copy's dependencies (a private package's name among them) leave this computer for those services, as with osv-scanner run by hand."
+    - "Beyond those, it reaches only the registries and code hosts you connect or name. Your login stays outside its sandbox: Haskap adds it to requests that read from that server, and to nothing else."
     - "Its findings are osv.dev's data at the time of the run, not a pinned snapshot: the same working copy can give different findings on another day."
     - "Its host works on a copy of your project with OSV-Scanner's MCP tools, which read the working copy and run no code the agent gives; every command the host runs itself is checked first, and what it changes reaches your project only when you approve it."
 tests:

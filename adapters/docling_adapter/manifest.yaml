@@ -80,6 +80,9 @@ install:
     # are under NVIDIA's own licence, not a free one; the CPU path never loads them.
     cuda: {lockfile: envs/cuda.lock, layered: true, gpu: nvidia,
            platforms: [linux-x64, windows-x64]}
+    # Its agent mode's MCP server: docling-mcp 3.5.1 (MIT, the Docling project's own package) and
+    # what it needs beyond the main environment, whose Docling it converts with (envs/mcp.in).
+    mcp: {lockfile: envs/mcp.lock, layered: true}
   data:
     # Its layout model: docling-layout-heron (Apache-2.0, IBM Research) at its commit 8f39ad3c,
     # the revision Docling's default ("main") named on 2026-02-09, each file by the sha256
@@ -1324,6 +1327,77 @@ install:
            sha256: 297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd, size: 2710337, unpack: file, to: ctranslate2-4you--whisper-large-v3-turbo-ct2-float32/tokenizer.json}
         - {url: https://huggingface.co/ctranslate2-4you/whisper-large-v3-turbo-ct2-float32/resolve/a2af841f54ca73677a36220718031b08ac2d2208/vocabulary.json,
            sha256: 697ee5a65726e46b4d294d1a243d98e1878f5d81caba17891b1c5ebab7a912a9, size: 1119981, unpack: file, to: ctranslate2-4you--whisper-large-v3-turbo-ct2-float32/vocabulary.json}
+pack:
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - {name: docling, path: docling/.agents/skills/docling, risk: R1}
+  # `python` is its environment: `from docling.document_converter import DocumentConverter`.
+  python: venv
+  tools:
+    ffmpeg: ffmpeg/bin/ffmpeg
+    ffprobe: ffmpeg/bin/ffprobe
+  adapter_tools:
+    docling: shim/haskap_docling_command.py
+    docling-tools: shim/haskap_docling_tools_command.py
+    tesseract: shim/haskap_docling_tesseract.py
+  # Docling's own MCP server, its conversions made here (its "local" mode), never by a remote
+  # Docling Serve; page pictures kept, for its get_page_thumbnail.
+  mcp:
+    docling:
+      command: venv/bin/python
+      args: ["{adapter}/shim/haskap_docling_mcp.py"]
+      env:
+        DOCLING_MCP_CONVERSION_MODE: local
+        DOCLING_MCP_KEEP_IMAGES: "true"
+        HF_HUB_DISABLE_TELEMETRY: "1"
+        PYTHONDONTWRITEBYTECODE: "1"
+      tools:
+        - check_document_in_local_cache
+        - remove_document_from_local_cache
+        - convert_document_into_docling_document
+        - convert_directory_files_into_docling_document
+        - list_cached_documents
+        - create_new_docling_document
+        - export_docling_document_to_markdown
+        - save_docling_document
+        - get_page_thumbnail
+        - add_title_to_docling_document
+        - add_section_heading_to_docling_document
+        - add_paragraph_to_docling_document
+        - open_list_in_docling_document
+        - close_list_in_docling_document
+        - add_list_items_to_list_in_docling_document
+        - add_table_in_html_format_to_docling_document
+        - get_overview_of_document_anchors
+        - search_for_text_in_document_anchors
+        - get_text_of_document_item_at_anchor
+        - update_text_of_document_item_at_anchor
+        - delete_document_items_at_anchors
+  # Its pinned models, for its Python SDK (its commands and its MCP server read a folder of the
+  # run's that links them, where docling-tools puts a further one); and Tesseract's language data.
+  env:
+    DOCLING_ARTIFACTS_PATH: "{install}/models"
+    TESSDATA_PREFIX: "{install}/tesseract/usr/share/tesseract-ocr/5/tessdata"
+    HF_HUB_DISABLE_TELEMETRY: "1"
+    DO_NOT_TRACK: "1"
+  # The run's model for the skill's picture descriptions and VLM pipeline through an
+  # OpenAI-compatible API (its Python SDK's), on a grant of the run and under its limit.
+  tool_routes:
+    - {provider: openai, base_url_env: OPENAI_BASE_URL, key_env: OPENAI_API_KEY, plan: true}
+  # The person's KServe server's key is given to its own conversions alone: here the agent's
+  # commands could read it.
+  accounts_apart: [kserve-ocr]
+  brief: brief.md
+  # Its entry points that run on its hosts (those that use a host's) deliver its hosts' own
+  # controls (checked by tests/entries/test_skill_packs.py), beside its own below.
+  controls:
+    pause: proxy-hold-and-stop
+    resume: restart
+    search: recorded
+    risky_commands: hooks
+    result_checks: by-output-kind
+    approval: settings-mode
+    credit: graph-node
 entry_points:
   - id: convert
     summary: Converts every document in the folder to Markdown and Docling's JSON.
@@ -1395,6 +1469,23 @@ entry_points:
       - {name: more, kind: data, glob: "documents/**/*.*", required: false}
       - {name: summary, kind: data, glob: conversion.json}
     timeout_s: 7200
+  # Its agent mode: run on its pack's hosts, with its skill and its MCP server.
+  - id: agent
+    summary: >-
+      Your coding agent reads your documents with Docling and does what you ask with them: answers
+      from what they say, pulls out tables and fields, writes chunks for retrieval, or builds and
+      edits a document.
+    uses: change
+    workspace: rw
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy.
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: report, kind: report, glob: report.md}
+      - {name: documents, kind: files, glob: "documents/**/*", required: false}
+      - {name: change, kind: files, required: false}
+    timeout_s: 7200
 models:
   # Its picture descriptions (the describe entry point): Chat Completions at OPENAI_BASE_URL,
   # the proxy, with the grant token as its key; on a plan, re-hosted by the plan's own client.
@@ -1464,8 +1555,9 @@ risk:
     - "Reads the given documents read-only and writes only its outputs; runs no command but its pinned Tesseract and FFmpeg, and reaches only the public web pages and documents a task's url lines name, and the person's own KServe OCR server when a task asks for it."
     - "Its describe entry point sends each picture of the documents to the run's model, through Haskap's proxy, within the run's limits; its convert entry point calls no model."
     - Its layout, table, OCR, enrichment, chunking, speech and speaker models and Tesseract run offline on the CPU from its pinned, read-only installation and Haskap's data store; a tokenizer that is not pinned is fetched from huggingface.co when a task names it.
+    - "Its agent mode's host reads your documents with Docling and writes its results and what your task asks for in your project; every command it runs is checked first."
 tests:
-  offline: [tests/entries/test_docling_adapter.py]
+  offline: [tests/entries/test_docling_adapter.py, tests/entries/test_docling_skill.py]
   live: [claude_sub]
 # Its own steps, from Docling's PDF pipeline (docling/pipeline/standard_pdf_pipeline.py:
 # _init_models, _create_run_ctx (a thread per stage, joined by queues: preprocess, layout,
@@ -1737,11 +1829,45 @@ graph:
         - {from: other, to: export}
         - {from: speech, to: export}
         - {from: export, to: chunk}
+    agent:
+      rows:
+        - id: decide
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: Your coding agent
+              note: Docling's own skill
+              does: Picks how each document is read, and works with what it says.
+        - id: act
+          label: Read
+          steps:
+            - id: read
+              kind: tool
+              label: Docling
+              note: Its own models, on this computer
+              does: Turns each document into text, headings and tables, and gives back what was found.
+            - id: edit
+              kind: tool
+              label: Build or change
+              note: Docling's MCP server
+              when: When the task asks for a new or changed document.
+              when_tag: If asked
+              does: Adds or changes headings, text, lists and tables in the document, and saves it.
+      loops:
+        - {id: turns, rows: [decide, act], label: Turns until it is done}
+      edges:
+        - {from: agent, to: [read, edit]}
+        - {from: read, to: agent, back: true, label: "The results: its next turn"}
+        - {from: edit, to: agent, back: true, label: "The results: its next turn"}
+        - {from: agent, to: end, label: When it writes report.md}
 # Where Haskap can hold it between two of its own steps, once it has finished the one named.
 injection:
   between:
     - {after: assembler}
     - {after: export}
+    - {after: agent}
+    - {after: read}
 # How each of its steps is seen as it works (harness.entries.signals): the lines its shim prints
 # as each of Docling's own stages begins, and the requests to the run's model.
 signals:
@@ -1777,3 +1903,7 @@ signals:
       - {step: reader, model: true}
       - {step: export, log: '^Haskap: saving '}
       - {step: chunk, log: '^Haskap: splitting .* into chunks$'}
+    agent:
+      - {step: agent, told: when you pick how to read a document or work with what it says}
+      - {step: read, command: '^docling ', told: when you read a document with Docling}
+      - {step: edit, told: when you build or change a document with its MCP server's tools}

@@ -1,0 +1,33 @@
+# adapters/osv_scanner_adapter/accounts.yaml
+# Purpose: The accounts of the person's own package registries that OSV-Scanner reads: their Maven
+#   repository (its settings.xml login: osv-scalibr clients/datasource/maven_settings.go) and
+#   their Go module proxy (GOPROXY, its login in a .netrc). Their keys stay outside its sandbox
+#   (LaunchPlan.keys_outside: its Rust call analysis runs the project's own build scripts).
+# Used by: harness.entries.adapter_accounts (its format), adapters/osv_scanner_adapter/registries.py.
+accounts:
+  - id: maven-registry
+    name: Maven registry
+    what: OSV-Scanner reads your private Maven repository (Nexus, Artifactory, GitLab...) for what a pom.xml pulls in.
+    fields:
+      - {env: MAVEN_REGISTRY_URL, label: "Repository address (https://nexus.example.com/repository/maven-public)", secret: false}
+      - {env: MAVEN_REGISTRY_USERNAME, label: "Username", secret: false, required: false}
+      - {env: MAVEN_REGISTRY_PASSWORD, label: "Password or access token", required: false}
+      - {env: MAVEN_REGISTRY_CA_FILE, label: "Its certificate authority's certificate (PEM), when the server's certificate is from your own CA", required: false, file: true}
+    url: https://maven.apache.org/guides/mini/guide-multiple-repositories.html
+    steps:
+      - "Enter the repository's address as your Maven settings have it, and a login that may read it."
+    url_fields: [MAVEN_REGISTRY_URL]
+    ca_field: "MAVEN_REGISTRY_CA_FILE"
+  - id: go-proxy
+    name: Go module proxy
+    what: OSV-Scanner's Go call analysis downloads your private modules from your own module proxy (Athens, Artifactory...).
+    fields:
+      - {env: GO_PROXY_URL, label: "Proxy address (https://athens.example.com)", secret: false}
+      - {env: GO_PROXY_USERNAME, label: "Username", secret: false, required: false}
+      - {env: GO_PROXY_PASSWORD, label: "Password or access token", required: false}
+      - {env: GO_PROXY_CA_FILE, label: "Its certificate authority's certificate (PEM), when the server's certificate is from your own CA", required: false, file: true}
+    url: https://go.dev/ref/mod#module-proxy
+    steps:
+      - "Enter the address your GOPROXY names, and a login that may read it."
+    url_fields: [GO_PROXY_URL]
+    ca_field: "GO_PROXY_CA_FILE"

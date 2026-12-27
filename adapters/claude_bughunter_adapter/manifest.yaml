@@ -6,15 +6,26 @@
 #   harness.entries.run, tests/entries/test_skill_packs.py.
 #
 # A skill pack (harness.entries.packs): its 84 skills are offered read-only to a host agent
-# entry, which does the work under the host's adapter and Haskap's controls. It installs
-# nothing (its "cbh" helper CLI and its optional Burp MCP are not installed; the skills are
-# offered as the author ships them). Its code is MIT and its skill content is CC BY 4.0, both
+# entry, which does the work under the host's adapter and Haskap's controls. Its 15 slash
+# commands are given on every host. Its own programs run from the pinned source on a small Python of
+# its own (install):
+# * cbh, its command (shim/cbh.py): recon, surface, classify, triage, report and scope import. The
+#   scanners it uses where they are installed (subfinder) are not; it goes on without, as upstream's
+#   does. Its --burp needs Burp Suite, the person's own proprietary program, which a run cannot
+#   reach (and so its Burp MCP server is not given).
+# * its HackerOne MCP server (mcp/hackerone/server.py, as its plugin.json registers it): disclosed
+#   reports and public programs for everyone, and with the person's HackerOne account their private
+#   programs, scope and own reports, read only (accounts.yaml).
+# * its deterministic engine's parts its commands name (engine/scope.py, memory.py, skill_map.py),
+#   its hunt memory kept between runs.
+# Its code is MIT and its skill content is CC BY 4.0, both
 # free (harness.entries.areas: main); it is run unmodified.
 #
 # Offensive security: its skills direct the host agent to probe a live target for
 # vulnerabilities, the same shape as Strix (adapters/strix_adapter). It runs only against a
 # target the person confirms is their own app, or one they are authorized to test; its requests
-# reach only that target plus the model proxy (network target: app). Its risk tier (R3) says
+# reach only that target, the model proxy and the four public sources its own programs read
+# (network target: app, network.hosts). Its risk tier (R3) says
 # what that means; its findings are written into the working copy, which the person reviews.
 schema: 1
 id: claude-bughunter
@@ -51,11 +62,44 @@ upstream:
 source:
   path: catalog_upstream/claude-bughunter
 install:
-  method: none
+  # Its programs' Python (standard library, with requests, which it uses where it is there),
+  # every wheel by its hash.
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: path
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
   brief: brief.md
+  # Its 15 slash commands (commands/) on every host: a task may begin with one, "/hunt
+  # target.example.com" or "/report". They are instructions its host reads; the recon scanners
+  # some of them name (subfinder, nuclei and the like) are not installed, so those steps fall back
+  # to what cbh and the host's own tools can do (the brief says so).
+  plugin:
+    commands: commands
+    everywhere: true
+  python: venv
+  adapter_tools:
+    cbh: shim/cbh.py
+  mcp:
+    hackerone:
+      command: venv/bin/python
+      args: ["{source}/mcp/hackerone/server.py"]
+      env:
+        PYTHONDONTWRITEBYTECODE: "1"
+      tools: [search_disclosed_reports, get_program, get_program_scope, get_report]
+      by_account:
+        hackerone: {tools: [list_my_programs, get_my_program, list_my_reports]}
+  # Its programs' own places for what a later run reads: the public programs' scopes it fetched,
+  # its hunt memory and its hit-rate counters.
+  keeps: [.cache/claude-bughunter]
+  env:
+    CBH_SOURCE: "{source}"
+    CBH_SKILLS_DIR: "{source}/skills"
+    CBH_CACHE_DIR: "{home}/.cache/claude-bughunter"
+    BUGHUNTER_MEMORY_DIR: "{home}/.cache/claude-bughunter/memory"
+    BUGHUNTER_METRICS_DIR: "{home}/.cache/claude-bughunter/attack-metrics"
   skills:
     - {name: apk-redteam-pipeline, path: skills/apk-redteam-pipeline, risk: R3}
     - {name: bb-local-toolkit, path: skills/bb-local-toolkit, risk: R2}
@@ -160,10 +204,23 @@ entry_points:
 network:
   models: proxy-only
   search: none
-  # Its requests reach only the target app the person confirms, plus the model proxy.
+  # Its requests reach only the target app the person confirms, plus the model proxy and what its
+  # own programs read, each on 443 through Haskap's way out:
+  # * hackerone.com: disclosed reports and public programs (its HackerOne MCP server and
+  #   skills/offensive-osint/scripts/h1_reference.py), without an account;
+  # * api.hackerone.com: the person's own programs and reports, with their account;
+  # * crt.sh: the certificate logs, for the names under a target (cbh recon);
+  # * raw.githubusercontent.com: the public programs' scopes (cbh scope import:
+  #   arkadiyt/bounty-targets-data).
   target: app
+  hosts: [hackerone.com, api.hackerone.com, crt.sh, raw.githubusercontent.com]
+accounts: [hackerone]
+account_use:
+  hackerone: {why: "your private programs, their scope and your own reports, which it only reads"}
 sandbox:
   workspace: rw
+  # Its hunt memory and the scopes it fetched (pack.keeps).
+  home: true
 compute:
   local: true
   machine: true
@@ -173,8 +230,9 @@ compute:
 notices:
   - >-
     Offensive security testing. Every run confirms the target is your own app, or one you have
-    written authorization to test, before anything starts; its requests reach only that target
-    and the model proxy, and its findings are written into the working copy for you to review.
+    written authorization to test, before anything starts; its requests reach only that target,
+    the model proxy, and HackerOne, crt.sh and GitHub for public reports, names and program scopes.
+    Its findings are written into the working copy for you to review.
 # Delivered by its host's adapter, exactly as the host delivers them (checked by
 # tests/entries/test_skill_packs.py).
 controls:
@@ -191,8 +249,11 @@ risk:
     - "Offensive security tool. Its skills direct your coding agent to probe a live target for
       vulnerabilities and, for its exploitation and attack-chain skills, to act against it; every
       run confirms the target is your own app, or one you are authorized to test, before it starts."
-    - "Its requests reach only the confirmed target plus the proxy for model requests (network
-      target: app); its findings are written into the working copy, which you review."
+    - "Its requests reach only the confirmed target, the model proxy, and the public sources its own
+      programs read (HackerOne, crt.sh, GitHub); its findings are written into the working copy,
+      which you review."
+    - "Your HackerOne API token stays out of its sandbox and is used only to read: a run can send or
+      change nothing there."
     - "Each command it runs in the sandbox is checked first (risky_commands: hooks)."
 # Its own flow, from the skills this pack offers (catalog_upstream/claude-bughunter/skills/):
 # recon-scope-triage fixes the scope; a hunt-* skill per vulnerability class in scope, with
@@ -211,6 +272,20 @@ graph:
           does: >-
             Confirms with you that the target is your own app, or one you are authorized to test,
             fixes what is in scope, and maps the attack surface.
+        - id: surface
+          kind: tool
+          label: Names and scope
+          note: cbh
+          when: When a public name or a bounty program is in play.
+          when_tag: If it has a name
+          does: Finds the names under the target in the certificate logs, reads its own pages, and turns a bounty program's scope into rules.
+        - id: known
+          kind: tool
+          label: Known reports
+          note: HackerOne
+          when: When it looks for duplicates or technique.
+          when_tag: If it checks
+          does: Searches HackerOne's disclosed reports and a program's scope, and with your account your own programs and reports.
     - id: hunt
       label: Hunt
       steps:
@@ -242,12 +317,16 @@ graph:
   loops:
     - {id: classes, rows: [hunt, validate], label: Each vulnerability class in scope}
   edges:
+    - {from: confirm, to: [surface, known]}
     - {from: confirm, to: hunter}
+    - {from: surface, to: hunter}
+    - {from: known, to: hunter}
     - {from: hunter, to: triage}
     - {from: triage, to: hunter, back: true, label: The next class in scope}
     - {from: triage, to: write, label: When a finding is confirmed}
 tests:
-  offline: [tests/entries/test_skill_packs.py]
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_claude_bughunter_commands.py,
+            tests/entries/test_claude_bughunter_tools.py]
   live: [claude_sub]
 
 # How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
@@ -256,6 +335,8 @@ tests:
 signals:
   rules:
     - {step: confirm, told: "as you start, when you open recon-scope-triage/SKILL.md"}
+    - {step: surface, told: "when you run cbh recon, cbh surface or cbh scope import"}
+    - {step: known, told: "when you call a tool of the hackerone server"}
     - {step: hunter, told: "when you open a hunt-* skill, and again for each vulnerability class"}
     - {step: triage, told: "when you open triage-validation/SKILL.md for a candidate, and again for each one"}
     - {step: write, told: "when you open report-writing/SKILL.md"}

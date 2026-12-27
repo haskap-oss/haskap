@@ -26,8 +26,12 @@
 #     for that registry alone: DOCKER_CONFIG), or on their GitHub account for ghcr.io;
 #   * "rootfs": `trivy rootfs` on an unpacked root filesystem (a folder from the person's
 #     Library), and "vm": `trivy vm` on a virtual machine disk image (a file from the Library),
-#     each for the packages' known vulnerabilities and its secrets. (Its kubernetes, plugin and
-#     vm-by-AMI/EBS targets, which need a kubeconfig or AWS account, are not offered here.)
+#     each for the packages' known vulnerabilities and its secrets. Or, for vm, the machine image
+#     or disk snapshot in the person's AWS account the task's "ami:" or "ebs:" line names, read
+#     block by block from AWS (trivy vm ami:<id>, ebs:<id>) on their AWS account's keys;
+#   * "k8s": `trivy k8s` on the person's Kubernetes cluster (adapters/trivy_adapter/cluster.py);
+#   * "plugin": `trivy plugin run` with the plugin the task's "plugin:" line names, from Trivy's
+#     plugin index or an address, or a scan whose report that plugin is given (plugin_plan).
 #   Its fs, repo, sbom, image, rootfs and vm scans run in Trivy's client mode when the person connected
 #   their own Trivy server (the trivy-server account: `trivy server`, on this computer or
 #   their network or the web): Trivy is given its address as TRIVY_SERVER and its token, token
@@ -63,10 +67,13 @@
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from pathlib import Path
 
 from adapters._shared import said, scanner
+from adapters.trivy_adapter import cluster
+from harness.entries.contract import Outcome
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim" / "haskap_trivy_reports.py"
@@ -97,6 +104,12 @@ TABLE_RENDER = ("--table-mode", "--dependency-tree")
 REPORT_WIDE = ("--list-all-pkgs", "--show-suppressed")
 # Where a --compliance report cannot be had: rootfs disables it (pkg/commands/app.go).
 NO_COMPLIANCE = ("rootfs",)
+# A machine image or disk snapshot's id, and an AWS region's name.
+AWS_ID = {"ami": re.compile(r"ami-[0-9a-f]{8,32}"), "ebs": re.compile(r"snap-[0-9a-f]{8,32}")}
+AWS_REGION = re.compile(r"[a-z]{2}(-[a-z]+)+-\d")
+# A plugin as Trivy takes it: a name in its index or an address, with a version or not.
+PLUGIN = re.compile(r"(https?://)?[A-Za-z0-9][A-Za-z0-9._/:?=&%~+-]*(@[A-Za-z0-9._+-]+)?")
+PLUGIN_SHIM = HERE / "shim" / "haskap_trivy_plugin.py"
 # The Library's files each of its entry points takes.
 SBOM_SUFFIXES = (".json", ".xml", ".spdx", ".cdx")
 IMAGE_SUFFIXES = (".tar", ".tar.gz", ".tgz", ".oci")
@@ -118,7 +131,7 @@ FORMATS = {
     "asff": ("template", "asff.tpl", "asff.json"),
 }
 # The scanners each entry point runs unless the task names others (its table's columns).
-SCANNERS = {"scan": "misconfig", "sbom": "vuln"}
+SCANNERS = {"scan": "misconfig", "sbom": "vuln", "k8s": "vuln,misconfig,secret,rbac"}
 # A remote repository's address: https:// (or http://), or a host and path Trivy reads as
 # https://; and an image's name ([registry/]repository[:tag][@digest]).
 REPO_URL = re.compile(r"^(?:https?://)?[A-Za-z0-9][A-Za-z0-9.-]*(?::\d+)?/[^\s]+$")
@@ -210,6 +223,38 @@ def split_options(options: list[str]) -> tuple[list[str], list[str], str]:
     return scan, table, compliance
 
 
+# Returns: (what `trivy vm` scans, its --aws-region option, the environment that signs it in) for
+#   the machine image or disk snapshot in the person's AWS account the task's "ami:" or "ebs:" line
+#   names, in the region of its "region:" line, else their account's, else us-east-1; None when it
+#   names none.
+# Errors: ValueError for one that is not an image's or snapshot's id, a region that is not one, or
+#   no connected AWS account.
+def aws_disk(ctx, text: str) -> tuple[str, list[str], dict[str, str]] | None:
+    from harness.entries import accounts
+
+    named = [(kind, task_line(text, kind)) for kind in AWS_ID if task_line(text, kind)]
+    if not named:
+        return None
+    if len(named) > 1:
+        raise ValueError("Trivy's vm scan takes one machine image or disk snapshot: an ami: or an "
+                         "ebs: line")
+    kind, given = named[0]
+    given = given.removeprefix(f"{kind}:")
+    if not AWS_ID[kind].fullmatch(given):
+        raise ValueError(f"{given!r} is not a machine image's id (ami-...)" if kind == "ami"
+                         else f"{given!r} is not a disk snapshot's id (snap-...)")
+    saved = accounts.env_for(ctx.entry.manifest)
+    if not saved.get("AWS_ACCESS_KEY_ID"):
+        raise ValueError("a machine image or snapshot in AWS needs your AWS account: connect it on "
+                         "Trivy's page")
+    region = task_line(text, "region") or saved.get("AWS_REGION", "") or "us-east-1"
+    if not AWS_REGION.fullmatch(region):
+        raise ValueError(f"{region!r} is not an AWS region (us-east-1)")
+    return f"{kind}:{given}", ["--aws-region", region], {
+        k: saved[k] for k in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")
+        if saved.get(k)}
+
+
 # Returns: The text of the run's task ("" when it has none).
 def task_text(ctx) -> str:
     task = (getattr(ctx, "inputs", None) or {}).get("task")
@@ -261,7 +306,8 @@ def registry_of(ref: str) -> str:
 #   container-registry account written as a Docker config.json of the run's own (mode 0600,
 #   in the scratch: DOCKER_CONFIG, read by Trivy's and Syft's registry clients for that
 #   registry alone), and their GitHub token for ghcr.io (GITHUB_TOKEN, which Trivy's GitHub
-#   keychain reads); {} when neither is connected.
+#   keychain reads); {} when neither is connected. ``registry`` "": every registry these are for
+#   (a cluster's images, wherever each is).
 def registry_login(ctx, registry: str) -> dict[str, str]:
     import base64
     import json
@@ -277,7 +323,7 @@ def registry_login(ctx, registry: str) -> dict[str, str]:
         authority = "index.docker.io"
     user = saved.get("SYFT_REGISTRY_AUTH_USERNAME", "")
     password = saved.get("SYFT_REGISTRY_AUTH_PASSWORD", "")
-    if authority and authority == registry and user and password:
+    if authority and registry in (authority, "") and user and password:
         folder = ctx.scratch / "docker"
         folder.mkdir(parents=True, exist_ok=True)
         key = DOCKER_HUB_KEY if authority == "index.docker.io" else authority
@@ -287,7 +333,7 @@ def registry_login(ctx, registry: str) -> dict[str, str]:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump({"auths": {key: {"auth": login}}}, f)
         env["DOCKER_CONFIG"] = str(folder)
-    if registry == "ghcr.io" and saved.get("GH_TOKEN"):
+    if registry in ("ghcr.io", "") and saved.get("GH_TOKEN"):
         env["GITHUB_TOKEN"] = saved["GH_TOKEN"]
     return env
 
@@ -342,10 +388,11 @@ def server_env(ctx, point: str, text: str) -> dict[str, str]:
 def reports(ctx, point: str, options: list[str], text: str) -> tuple[list[str], bool, list[str]]:
     line = task_line(text, "formats", "format")
     names = [f.strip().lower() for f in line.split(",") if f.strip()]
-    bad = [n for n in names if n not in FORMATS and n != "sarif"]
+    known = {*FORMATS, *(cluster.NATIVE if point == "k8s" else ())}
+    bad = [n for n in names if n not in known and n != "sarif"]
     if bad:
         raise ValueError(f"Trivy writes no report {', '.join(bad)} ("
-                         + ", ".join(sorted(FORMATS)) + ")")
+                         + ", ".join(sorted(known)) + ")")
     folder = ctx.outputs_dir / REPORTS
     contrib = ctx.install_dir / "contrib"
     scanners = next((a.split("=", 1)[1] for a in options if a.startswith("--scanners=")), "")
@@ -354,11 +401,11 @@ def reports(ctx, point: str, options: list[str], text: str) -> tuple[list[str], 
     scanners = scanners or SCANNERS.get(point, "vuln,secret")
     each = []
     for n in dict.fromkeys(names):
-        if n in ("sarif", "json"):
+        if n in ("sarif", "json", *(cluster.NATIVE if point == "k8s" else ())):
             continue
         fmt, template, ext = FORMATS[n]
         each.append("|".join((fmt, str(contrib / template) if template else "",
-                              scanners if fmt == "table" else "",
+                              scanners.replace("rbac", "misconfig") if fmt == "table" else "",
                               str(folder / f"trivy{{tag}}.{ext}"))))
     own = task_line(text, "template")
     if own:
@@ -370,7 +417,7 @@ def reports(ctx, point: str, options: list[str], text: str) -> tuple[list[str], 
         ext = stem.rsplit(".", 1)[1] if "." in stem else "txt"
         each.append("|".join(("template", str(path), "",
                               str(folder / f"trivy{{tag}}-template.{ext}"))))
-    if each or "json" in names:
+    if each or set(names) - {"sarif"}:
         folder.mkdir(parents=True, exist_ok=True)
     return each, "json" in names, names
 
@@ -388,7 +435,8 @@ class _Runner:
               controls: list[str], table_options: list[str],
               compliance: tuple[str, str, str]) -> list[str]:
         spec = compliance[0]
-        if not each and not json_report and not spec:
+        cluster_scan = getattr(getattr(ctx, "entry_point", None), "id", "") == "k8s"
+        if not each and not json_report and not spec and not cluster_scan:
             return [*command, "--format", "sarif", "--output", out]
         report = (ctx.outputs_dir / REPORTS / "trivy{tag}.json" if json_report
                   else ctx.scratch / "trivy-report{tag}.json")
@@ -404,9 +452,9 @@ class _Runner:
                 "--", *command, "--format", "json", "--output", str(report)]
 
     def prepare(self, ctx):
-        import dataclasses
-
         point = getattr(getattr(ctx, "entry_point", None), "id", "scan")
+        if point == "plugin":
+            return self._plugin(ctx)
         own = scanner.honours_project(ctx)
         options = scanner.task_options(ctx, "trivy", REFUSED + (() if own else CHECK_REFUSED))
         # The scan's options, the table report's render options, and a --compliance spec, each
@@ -414,6 +462,7 @@ class _Runner:
         options, table_options, compliance_spec = split_options(options)
         text = task_text(ctx)
         each, json_report, names = reports(ctx, point, options, text)
+        cluster_run = cluster.plan(ctx, text, options, names) if point == "k8s" else None
         if any(a.split("=", 1)[0] in TABLE_RENDER for a in table_options) and "table" not in names:
             raise ValueError("--table-mode and --dependency-tree render the table report; add a "
                              "formats: table line to get them")
@@ -483,9 +532,20 @@ class _Runner:
             found = library_dir(ctx)
             target, ro = ["rootfs", str(found)], (*ro, found)
         elif point == "vm":
-            # A VM disk image from the Library (`trivy vm <image>`: a local disk image file).
-            found = library_disk(ctx)
-            target, ro = ["vm", str(found)], (*ro, found.parent)
+            disk = aws_disk(ctx, text)
+            if disk is not None:
+                # One in the person's AWS account, read from AWS as the scan goes.
+                target = ["vm", disk[0], *disk[1]]
+                env.update(disk[2])
+            else:
+                # A VM disk image from the Library (`trivy vm <image>`: a local disk image file).
+                found = library_disk(ctx)
+                target, ro = ["vm", str(found)], (*ro, found.parent)
+        elif cluster_run is not None:
+            target = ["k8s", *cluster_run.target]
+            env.update(registry_login(ctx, ""))
+            env.update(cluster_run.env)
+            ro = (*ro, SHIM, *cluster_run.ro)
         else:
             ref = image_ref(text)
             if ref:
@@ -495,6 +555,8 @@ class _Runner:
                 found = library_file(ctx, IMAGE_SUFFIXES, "image archive (docker save, OCI)")
                 target, ro = ["image", "--input", str(found)], (*ro, found.parent)
         command = [str(scanner.program(ctx)), *target, *sources, *common]
+        if cluster_run is not None:
+            command = [*cluster_run.before, "--", *command]
         argv = [a.replace("{tag}", "") for a in
                 self._wrap(ctx, command, findings, each, json_report, controls,
                            table_options, compliance)]
@@ -502,12 +564,79 @@ class _Runner:
                          after=["Trivy wrote its findings"])
         return dataclasses.replace(plan, rw=(*plan.rw, cache.parent))
 
+    # Returns: The launch plan of the plugin the task's "plugin:" line names, with its arguments, as
+    #   `trivy plugin run` runs it (installed on its first use from Trivy's plugin index or its
+    #   address, and kept in a folder of the entry's home for the next runs); or, with a "scan:" line
+    #   (fs or config), of that scan of the working copy with its JSON report given to the plugin, as
+    #   `trivy fs --format json --output plugin=<name>` does. What it prints is kept as
+    #   reports/plugin.txt; "{outputs}" in its arguments is that folder. A plugin is a program of its
+    #   author's that Trivy downloads, so it is given none of the person's accounts and a folder of
+    #   its own that no other scan reads (LaunchPlan.accounts).
+    # Errors: ValueError for a task with no plugin: line, or one that names none.
+    def _plugin(self, ctx):
+        import shlex
+
+        from harness.entries import homes
+
+        text = task_text(ctx)
+        line = task_line(text, "plugin")
+        try:
+            words = shlex.split(line)
+        except ValueError as exc:
+            raise ValueError(f"the task's plugin: line cannot be read: {exc}") from None
+        if not words:
+            raise ValueError("name the plugin to run (plugin: <its name in Trivy's index, or its "
+                             "address> <its arguments>)")
+        name, folder = words[0], ctx.outputs_dir / REPORTS
+        if not PLUGIN.fullmatch(name):
+            raise ValueError(f"{name!r} is not a Trivy plugin's name or address")
+        args = [a.replace("{outputs}", str(folder)) for a in words[1:]]
+        folder.mkdir(parents=True, exist_ok=True)
+        home = homes.home(ctx.entry.id) / "plugins"
+        (home / "cache").mkdir(parents=True, exist_ok=True)
+        scan = task_line(text, "scan").lower()
+        if scan not in ("", "fs", "config"):
+            raise ValueError("a plugin is given Trivy's fs or config scan (scan: fs)")
+        options = scanner.task_options(ctx, "trivy", REFUSED)
+        if options and not scan:
+            raise ValueError("a trivy: line gives a scan's options: say which scan the plugin is "
+                             "given (scan: fs or scan: config)")
+        program = str(scanner.program(ctx))
+        if scan:
+            command = [program, scan, str(ctx.workspace), "--cache-dir", str(home / "cache"),
+                       *(("--db-repository", DB, "--java-db-repository", JAVA_DB, "--no-progress")
+                         if scan == "fs" else ()),
+                       "--checks-bundle-repository", CHECKS,
+                       "--skip-version-check", "--disable-telemetry", "--timeout", "25m", *options,
+                       "--format", "json", "--output", "plugin={plugin}",
+                       *(("--output-plugin-arg", shlex.join(args)) if args else ())]
+        else:
+            command = [program, "plugin", "run", "--", name, *args]
+        argv = [PYTHON, "-I", str(PLUGIN_SHIM), str(folder / "plugin.txt"),
+                *(("--install", program, name) if scan else ()), "--", *command]
+        plan = scanner.plan(ctx, argv, scanner.env(ctx, XDG_DATA_HOME=str(home)),
+                            ro=(PLUGIN_SHIM,))
+        return dataclasses.replace(plan, rw=(*plan.rw, home), accounts=False)
+
     def interpret(self, ctx, returncode, outputs, problems):
         # The run's own registry login is not kept past it.
         (ctx.scratch / "docker" / "config.json").unlink(missing_ok=True)
         point = getattr(getattr(ctx, "entry_point", None), "id", "scan")
+        if point == "plugin":
+            return Outcome(status="completed" if returncode == 0 else "failed", outputs=outputs,
+                           problems=problems,
+                           detail="The plugin ran; what it printed is in reports/plugin.txt."
+                           if returncode == 0 else f"The plugin exited with status {returncode}.")
         noun = "misconfigurations" if point == "scan" else "findings"
-        return scanner.interpret(ctx, returncode, outputs, problems, name="Trivy", noun=noun)
+        got = scanner.interpret(ctx, returncode, outputs, problems, name="Trivy", noun=noun,
+                                failed_why={1: "it could not read your cluster; its log says why"}
+                                if point == "k8s" else None)
+        missed = ctx.outputs_dir / REPORTS / cluster.MISSED
+        if point == "k8s" and got.status == "completed" and missed.is_file():
+            n = len(missed.read_text(encoding="utf-8").splitlines())
+            got = dataclasses.replace(got, detail=f"{got.detail} {n} of its images or resources could "
+                                      f"not be scanned (reports/{cluster.MISSED} says why).")
+        return got
 
 
 RUNNER = _Runner()

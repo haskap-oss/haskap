@@ -8,7 +8,7 @@ name: Kokoro TTS
 summary: >-
   Kokoro-82M, a small open text-to-speech model, run with ONNX Runtime by
   kokoro-onnx. It reads a text aloud in American or British English, Spanish, French,
-  Italian, Brazilian Portuguese or Hindi, on Linux Mandarin Chinese and Japanese, and Hebrew
+  Italian, Brazilian Portuguese, Hindi, Mandarin Chinese or Japanese, and Hebrew
   for non-commercial work (its Hebrew model's terms); a text written as a script (Name: line)
   gets one voice per character. Its int8 model by default, or its full-precision or
   half-precision export when the task asks. On an NVIDIA GPU when this computer has one, as
@@ -77,15 +77,19 @@ install:
       to: assets/config.json
   environments:
     # Its Chinese G2P (misaki with its zh extra), a layer its main Python imports from too;
-    # jieba is published only as source and built in bubblewrap's sandbox, so it is installed
-    # on Linux (on a Mac it speaks every other language).
-    zh: {lockfile: envs/zh.lock, layered: true, builds: envs/zh.builds,
-         build_requirements: envs/zh-build.lock, platforms: [linux-x64, linux-arm64]}
+    # jieba, published only as source, is plain Python put in place without a build, so on every
+    # platform.
+    zh: {lockfile: envs/zh.lock, layered: true, builds: envs/zh.builds}
     # Its Japanese G2P (misaki with its ja extra), a layer the same way: pyopenjtalk (with its
-    # bundled OpenJTalk, compiled by the pinned Zig) and unidic are published only as source and
-    # built in bubblewrap's sandbox, so it is installed on Linux too.
+    # bundled OpenJTalk, compiled by the pinned Zig in bubblewrap's sandbox) is published only
+    # as source, unidic too (plain Python, put in place): on Linux.
     ja: {lockfile: envs/ja.lock, layered: true, builds: envs/ja.builds,
          build_requirements: envs/ja-build.lock, platforms: [linux-x64, linux-arm64]}
+    # The same on a Mac and on Windows, where pyopenjtalk is not built (a Mac has no sandbox for
+    # a build, and its CMake has no Windows form here): pyopenjtalk-plus's wheel, a fork that
+    # gives the same module (misaki's JAG2P only imports it). Nobody has run it there yet.
+    ja-wheels: {lockfile: envs/ja-wheels.lock, layered: true, builds: envs/ja-wheels.builds,
+                platforms: [darwin-arm64, windows-x64]}
     # Its Hebrew G2P (renikud-onnx, CC-BY-4.0, as its examples/hebrew.py installs it, with its
     # declared huggingface-hub), a layer the same way; every package a wheel, so on every
     # platform.

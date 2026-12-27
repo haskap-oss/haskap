@@ -4,6 +4,8 @@
 #   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
 #     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-01 \
 #     requirements.in -o requirements.lock
+#   Linux arm64's lock, compiled with --python-platform aarch64-manylinux_2_28, is the same file
+#   (every hash of a release is in it), so there is nothing to merge for it.
 #   Each the newest release on PyPI two weeks before it was pinned, within its bounds.
 # Used by: maintainers, when the pin moves.
 #

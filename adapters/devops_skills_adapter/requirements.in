@@ -1,0 +1,18 @@
+# adapters/devops_skills_adapter/requirements.in
+# Purpose: The Python of its plugin-eval plugin (catalog_upstream/devops-skills/plugins/plugin-eval,
+#   pyproject.toml: its dependencies and its "llm" extra), run from the read-only source on Haskap's
+#   Python 3.12 (shim/run_plugin_eval.py). The llm extra's claude-agent-sdk is taken as its source
+#   archive (manifest install.data), whose wheels are the same Python with a 150 MB copy of Claude
+#   Code inside: a run starts the pinned Claude Code instead (pack.clients). What it needs
+#   (its own pyproject.toml's dependencies) is below plugin-eval's. Compiled with:
+#   uv pip compile --python-version 3.12 --universal --only-binary :all: --generate-hashes \
+#     --no-header requirements.in -o requirements.lock
+# Used by: maintainers, when the pin moves.
+pydantic>=2.13.4
+typer>=0.27.1
+rich>=15.0.0
+pyyaml>=6.0
+anyio>=4.0.0
+sniffio>=1.0.0
+mcp>=1.23.0,<3.0.0
+jsonschema>=4.20.0

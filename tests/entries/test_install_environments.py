@@ -21,6 +21,8 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import zipfile
+from pathlib import Path
 
 import pytest
 import yaml
@@ -211,6 +213,57 @@ def test_a_builds_file_refuses_what_is_not_a_pinned_archive(tmp_path):
     (a,) = py_source_build.read_builds(f)
     assert a.filename == "a.tar.gz" and a.env == {"FOO_BUILD": "0"}
 
+
+
+# Writes a source archive of ``files`` ({path under its top folder: text}) at ``path`` (.tar.gz).
+def _archive_of(path, files: dict[str, str]) -> None:
+    with tarfile.open(path, "w:gz") as t:
+        for name, text in files.items():
+            info = tarfile.TarInfo(name if name.startswith("../") else f"pkg-1.0/{name}")
+            info.size = len(text.encode("utf-8"))
+            t.addfile(info, io.BytesIO(text.encode("utf-8")))
+
+
+# Plain Python (`--pure`) becomes a wheel Haskap writes itself: the named folders and modules as
+# the archive has them, with its own metadata, and nothing of it run (its setup.py would fail
+# here), on a Mac too, where a build is refused.
+def test_plain_python_is_put_in_place_and_nothing_of_it_runs(tmp_path, monkeypatch):
+    f = tmp_path / "b"
+    line = "https://example.org/pkg-1.0.tar.gz --hash=sha256:" + "a" * 64
+    f.write_text(line + " --pure src/pkg,one.py\n", encoding="utf-8")
+    (a,) = py_source_build.read_builds(f)
+    assert a.pure == ("src/pkg", "one.py") and not a.is_built and not a.is_wheel
+    ran = tmp_path / "ran"
+    _archive_of(tmp_path / "pkg-1.0.tar.gz", {
+        "PKG-INFO": "Metadata-Version: 2.1\nName: my.pkg\nVersion: 1.0\n\nName: other\n",
+        "setup.py": f"open({str(ran)!r}, 'w')\nraise SystemExit(1)\n", "LICENSE": "MIT",
+        "src/pkg/__init__.py": "X = 1\n", "src/pkg/data/words.txt": "a\n",
+        "src/pkgs/no.py": "", "one.py": "Y = 2\n", "tests/test_pkg.py": ""})
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(py_source_build, "_install", lambda *a, **k: None)
+    (wheel,) = py_source_build.build_into(tmp_path / "venv", [a], tmp_path, uv=Path("uv"),
+                                          interpreter=None, tmp=tmp_path)
+    monkeypatch.undo()
+    assert wheel.name == "my.pkg-1.0-py3-none-any.whl" and not ran.exists()
+    with zipfile.ZipFile(wheel) as z:
+        info = "my.pkg-1.0.dist-info"
+        assert set(z.namelist()) == {
+            "pkg/__init__.py", "pkg/data/words.txt", "one.py", f"{info}/METADATA",
+            f"{info}/WHEEL", f"{info}/RECORD", f"{info}/licenses/LICENSE"}
+        assert z.read("pkg/__init__.py") == b"X = 1\n"
+    # What is not there, holds something to compile, or leaves its archive is refused.
+    for files, why in (({"PKG-INFO": "Name: p\nVersion: 1\n"}, "has no src/pkg"),
+                       ({"PKG-INFO": "Name: p\nVersion: 1\n", "one.py": "",
+                         "src/pkg/fast.c": ""}, "not plain Python alone"),
+                       ({"one.py": "", "src/pkg/a.py": ""}, "does not say its name"),
+                       ({"../out.py": ""}, "outside it")):
+        _archive_of(tmp_path / "pkg-1.0.tar.gz", files)
+        with pytest.raises(py_source_build.BuildError, match=why):
+            py_source_build.pure_wheel(a, tmp_path / "pkg-1.0.tar.gz", tmp_path)
+    for bad in (" --pure ../pkg", " --pure /pkg", " --env A=1 --pure pkg", " --sub x --pure pkg"):
+        f.write_text(line + bad + "\n", encoding="utf-8")
+        with pytest.raises(py_source_build.BuildError):
+            py_source_build.read_builds(f)
 
 
 # A '+' line under a source archive is a file its setup.py would download, fetched by sha256

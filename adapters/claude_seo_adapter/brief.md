@@ -44,9 +44,9 @@ extension's `install.sh`, everything it would install is here. Its browser works
 the pinned Chrome Headless Shell: screenshots, rendering, visual checks with
 `capture_screenshot.py` and the like), and so do `node`, `npx` and `exiftool`:
 `{source}/scripts/unlighthouse_run.py` audits every page of a site with Lighthouse, and
-`npx lighthouse <url>` one page. When you write JSON-LD into a web page, check it with
-`python3 {source}/hooks/validate-schema.py <file>` (on Claude Code its own hook does that after
-each edit).
+`npx lighthouse <url>` one page. Its own hook checks the JSON-LD of each web page you edit and
+tells you what is wrong; for a page a command wrote, run
+`python3 {source}/hooks/validate-schema.py <file>`.
 
 Its services work on the person's own accounts, connected on claude-seo's page, their keys
 already in your environment under the variables its scripts read: DataForSEO
@@ -57,7 +57,11 @@ its script's error gives), IndexNow (`INDEXNOW_KEY`), SE Ranking (`SERANKING_API
 API at https://api.seranking.com), Profound (`PROFOUND_API_KEY`, its REST API at
 https://api.tryprofound.com), Google's API key (`GOOGLE_API_KEY`: PageSpeed, CrUX) and a Google
 service account (`GOOGLE_APPLICATION_CREDENTIALS` names its file; `GA4_PROPERTY_ID`,
-`GSC_PROPERTY`). Where a skill says to look for a key in `~/.claude/settings.json`, look at the
+`GSC_PROPERTY`). Google Ads' Keyword Planner is the command `keyword-planner`: claude-seo's
+`keyword_planner.py` with the same arguments (`keyword-planner ideas "<seed>" --json`,
+`keyword-planner volume "<kw1>,<kw2>" --json`), whose requests Haskap makes with the person's
+account. Use it wherever a skill says to run `keyword_planner.py`; no developer token or config file
+is needed or found here. Where a skill says to look for a key in `~/.claude/settings.json`, look at the
 variable instead. MCP servers are here too: `banana` (seo-image-gen's extension, installed: its
 Gemini images go through Haskap's Gemini route, paid by the person's Gemini API key), and, each
 when the person connected its account, `dataforseo` (DataForSEO's own: seo-dataforseo and

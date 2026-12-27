@@ -34,7 +34,7 @@ BUNDLE = "bundle.pem"
 # The variables the jail's TLS clients read their trusted authorities from: a bundle (the
 # computer's own and the run's), and Node's extra file (the run's alone, beside its own).
 CA_VARIABLES = ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
-                "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH", "HTTPLIB2_CA_CERTS")
+                "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH", "HTTPLIB2_CA_CERTS", "GIT_SSL_CAINFO")
 NODE_VARIABLE = "NODE_EXTRA_CA_CERTS"
 # The computer's own authorities, wherever its system keeps them.
 SYSTEM_BUNDLES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt",
@@ -291,6 +291,18 @@ class Service:
     # the gate speaks to them; never stood in for (a certificate is public), its file sent as
     # it is.
     ca_field: str = ""
+    # Whether its key stays out of the jail on this computer too (not on a machine alone): the
+    # jail holds a placeholder and the run's KeyGate puts the key in each request to its hosts,
+    # as on a machine. For an account whose key a command in the jail must not be able to read.
+    kept_out: bool = False
+    # The only HTTP methods its key is put in for ("GET": what its entry only reads; a request
+    # that would change something there goes on with the placeholder, which the service refuses);
+    # () for any.
+    methods: tuple[str, ...] = ()
+    # (host, port) of those of its hosts its account's address names with http:// (a registry on
+    # the person's own network with no certificate): spoken to without TLS there, as the
+    # person's own client would.
+    plain: tuple[tuple[str, int], ...] = ()
 
 
 # The services whose keys a run on a machine is given placeholders for, by account id, each beside
@@ -364,6 +376,23 @@ def _https_host(value: str) -> str:
             r"(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)+", host):
         return ""
     return host
+
+
+# Returns: (scheme, host, port) of the web address ``value`` (http:// or https://, its port its own
+#   or its scheme's), or None for anything else.
+def _web_address(value: str) -> tuple[str, str, int] | None:
+    from urllib.parse import urlsplit
+
+    try:
+        u = urlsplit(str(value or "").strip())
+        host, port = (u.hostname or "").lower().rstrip("."), u.port
+    except ValueError:
+        return None
+    if u.scheme not in ("https", "http") or not re.fullmatch(
+            r"(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)*", host):
+        return None
+    port = port or (443 if u.scheme == "https" else 80)
+    return None if port == 53 else (u.scheme, "127.0.0.1" if host == "localhost" else host, port)
 
 
 # Returns: [(scheme, host, port)] of the service endpoints connection string ``conn`` names
@@ -629,7 +658,13 @@ def _wires(svc, mine: dict) -> tuple[tuple[str, int, str], ...]:
 #   for (_stand_in) where its service is one Haskap stands in for (SERVICES, its own server's
 #   address from its settings, the hosts of the pack's remote MCP servers on it with the header
 #   each names, a protocol of its own at the host its settings name), else withheld.
-def plan(*manifests) -> KeyPlan:
+#   ``here``: for a jail on this computer, the accounts whose key stays out of it alone
+#   (Service.kept_out), or with ``every`` all of them (LaunchPlan.keys_outside); none of the others
+#   is in the plan. ``signed_in``: for such a jail, instead, the other accounts the person signed in
+#   to, as far as Haskap stands in for their service (signed_in). ``apart``: accounts its jail is
+#   given nothing of, not even a stand-in (pack.accounts_apart).
+def plan(*manifests, here: bool = False, signed_in: bool = False, every: bool = False,
+         apart: tuple[str, ...] = ()) -> KeyPlan:
     from harness.entries import accounts
 
     out = KeyPlan()
@@ -642,14 +677,20 @@ def plan(*manifests) -> KeyPlan:
         remote_mcp = dict(getattr(getattr(m, "pack", None), "remote_mcp", None) or {})
         for account_id in m.accounts:
             a = accounts.ACCOUNTS.get(account_id)
-            if a is None:
+            if a is None or account_id in apart:
                 continue
             mine = {f.env: saved[f.env] for f in a.fields if saved.get(f.env)}
             if not mine and not any(files.get(f.env) for f in a.fields):
                 continue
             svc = SERVICES.get(account_id)
+            if signed_in and (a.oauth is None or (svc and svc.kept_out)
+                              or not accounts.connected(account_id)):
+                continue
+            if here and not (every or signed_in or (svc and svc.kept_out)):
+                continue
             hosts = list(svc.hosts) if svc else []
             ports: list[tuple[str, int]] = []
+            plain: list[tuple[str, int]] = []
             for name in (svc.url_fields if svc else ()):
                 h = _https_host(mine.get(name, ""))
                 if h:
@@ -659,6 +700,12 @@ def plan(*manifests) -> KeyPlan:
                     if name.endswith("_HOST") and own.isdigit() \
                             and 1 <= int(own) <= 65535 and int(own) not in (53, 443):
                         ports.append((h, int(own)))
+                elif name.endswith("_URL") and (at := _web_address(mine.get(name, ""))):
+                    # An address of the person's own on a port of its own, or with no TLS.
+                    hosts.append(at[1])
+                    ports.append(at[1:])
+                    if at[0] == "http":
+                        plain.append(at[1:])
             # The https endpoints its connection string names (a custom BlobEndpoint).
             for name in (svc.conn_fields if svc else ()):
                 for scheme, h, p in connection_endpoints(mine.get(name, "")):
@@ -685,7 +732,9 @@ def plan(*manifests) -> KeyPlan:
             service = Service(hosts=tuple(dict.fromkeys(hosts)),
                               query=svc.query if svc else (), body=svc.body if svc else (),
                               path=svc.path if svc else (), sign=svc.sign if svc else "",
-                              h2=bool(svc and svc.h2), ports=tuple(dict.fromkeys(ports)))
+                              h2=bool(svc and svc.h2), ports=tuple(dict.fromkeys(ports)),
+                              methods=svc.methods if svc else (),
+                              plain=tuple(dict.fromkeys(plain)))
             kept, withheld = [], []
             keys = [(f.env, (f.env, *f.also), mine[f.env], False) for f in a.fields
                     if f.secret and not f.file and f.env in mine]
@@ -707,6 +756,8 @@ def plan(*manifests) -> KeyPlan:
                 else:
                     got = _stand_in(value) if (service.hosts or wires) else None
                 if got is None:
+                    if signed_in:
+                        continue        # (Given to the run as it is, as every account is here.)
                     out.withheld[value] = ""
                     withheld.append(env)
                     continue
@@ -738,34 +789,37 @@ def plan(*manifests) -> KeyPlan:
                     "event": "adapter_control", "control": "account_keys",
                     "account": account_id, "given": kept, "withheld": withheld,
                     "hosts": where if kept else [],
-                    "reason": ((f"{a.name}'s key stays on this computer: its jail on the machine "
-                                "holds a placeholder, which Haskap replaces with the key in "
+                    "reason": ((f"{a.name}'s key stays "
+                                + ("out of the run's sandbox: it " if here else
+                                   "on this computer: its jail on the machine ")
+                                + "holds a placeholder, which Haskap replaces with the key in "
                                 "each request to " + ", ".join(where) + " on the way out")
                                if kept else
-                               (f"{a.name} is not given on a machine: Haskap does not stand in "
+                               (f"{a.name} is not given to this run: Haskap does not stand in "
+                                "for its service, and its key never goes into this run's sandbox"
+                                if here else
+                                f"{a.name} is not given on a machine: Haskap does not stand in "
                                 "for its service, and its key never goes to a machine"))})
     return out
 
 
-# Returns: The KeyPlan of a launch on this computer of ``manifests`` (None ones skipped): of their accounts
-#   the person signed in to, those whose service Haskap stands in for (plan), so that the run's gate
-#   puts the sign-in's token of the moment in each request: one lasts an hour or so, a run longer. None
-#   when there is none.
-def signed_in(*manifests) -> KeyPlan | None:
-    from types import SimpleNamespace
-
-    from harness.entries import accounts
-
-    mine = [SimpleNamespace(id=m.id, pack=getattr(m, "pack", None), accounts=tuple(
-        i for i in getattr(m, "accounts", ()) or ()
-        if i in accounts.ACCOUNTS and accounts.ACCOUNTS[i].oauth is not None and accounts.connected(i)))
-        for m in manifests if m is not None]
-    if not any(m.accounts for m in mine):
-        return None
-    keys = plan(*mine)
-    # (Any other goes to the run as it is, as every account does here.)
-    keys.withheld = {}
-    return keys if keys.swaps else None
+# Returns: The KeyPlan of a launch on this computer of ``manifests`` (None ones skipped), all on one gate:
+#   the accounts whose key stays out of its jail (Service.kept_out) and, with ``renewed``, those the
+#   person signed in to whose service Haskap stands in for, so that the run's gate puts the sign-in's
+#   token of the moment in each request: one lasts an hour or so, a run longer; with ``every``, all
+#   their accounts (LaunchPlan.keys_outside). ``apart`` as in plan. None when there is none.
+def here(*manifests, renewed: bool, every: bool = False,
+         apart: tuple[str, ...] = ()) -> KeyPlan | None:
+    out = plan(*manifests, here=True, every=every, apart=apart)
+    if renewed and not every:
+        more = plan(*manifests, here=True, signed_in=True, apart=apart)
+        if more.swaps:
+            for owner, values in more.given.items():
+                out.given.setdefault(owner, {}).update(values)
+            out.swaps += more.swaps
+            out.shaped.update(more.shaped)
+            out.said += more.said
+    return out if out.given or out.withheld else None
 
 
 # The gate a run on a machine reaches its way out through when its jail holds placeholders for
@@ -777,8 +831,10 @@ class KeyGate:
     # (Tests set it to their stand-in service's authority.)
     UPSTREAM_CAFILE: str | None = None
 
-    # (``here``: its run is on this computer, given placeholders for its sign-ins alone: signed_in.)
-    def __init__(self, upstream: Path, swaps: list[Swap], *, parent=None, here: bool = False) -> None:
+    # ``holder``: what holds only the placeholders, as its records say it. ``reading``: a key is put
+    #   only in a request that reads (LaunchPlan.keys_outside "read").
+    def __init__(self, upstream: Path, swaps: list[Swap], *, parent=None,
+                 holder: str = "the machine", reading: bool = False) -> None:
         import socket
         import tempfile
         import threading
@@ -787,7 +843,7 @@ class KeyGate:
 
         self.upstream = str(upstream)
         self.swaps = list(swaps)
-        self.here = here
+        self.holder, self.reading = holder, reading
         self.records: list[dict] = []
         self._lock = threading.Lock()
         self._ca_key, self._ca_name, ca = _authority()
@@ -817,14 +873,16 @@ class KeyGate:
         threading.Thread(target=self._accept, daemon=True, name="key-gate").start()
 
     # Writes the authority's certificate (CA_FILE) and a bundle of this computer's authorities
-    # with it (BUNDLE) into folder ``where``, for the jail there.
-    def write_ca(self, where: Path) -> Path:
+    # with it (BUNDLE) into folder ``where``, for the jail there; ``also`` (PEM) another authority
+    # that jail trusts for its run (the run's interception's: a jail reads one bundle).
+    def write_ca(self, where: Path, also: bytes = b"") -> Path:
         where = Path(where)
         where.mkdir(parents=True, exist_ok=True)
         os.chmod(where, 0o755)
         system = _system_bundle()
-        bundle = system + (b"\n" if system and not system.endswith(b"\n") else b"") + self.ca_pem
-        for name, data in ((CA_FILE, self.ca_pem), (BUNDLE, bundle),
+        mine = self.ca_pem + also
+        bundle = system + (b"\n" if system and not system.endswith(b"\n") else b"") + mine
+        for name, data in ((CA_FILE, mine), (BUNDLE, bundle),
                            (JAVA_STORE, _java_store(bundle))):
             fd = os.open(where / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.BINARY, 0o644)
             with os.fdopen(fd, "wb") as f:
@@ -951,7 +1009,8 @@ class KeyGate:
                 if self._on(name) and (port == "443" or any(
                         (name, int(port)) in s.service.ports for s in self._on(name)
                         if port.isdigit())):
-                    return self._stand_in(conn, head, name)
+                    return self._stand_in(conn, head, name, plain=port.isdigit() and any(
+                        (name, int(port)) in s.service.plain for s in self._on(name)))
                 # A protocol of its own is given its password only at a name the jail asked for
                 # its address here (RESOLVE): its server's certificate may never be checked
                 # against that name, so the jail's own naming of an address is not taken.
@@ -961,6 +1020,9 @@ class KeyGate:
                     from harness.entries import key_wire
 
                     return key_wire.serve(self, conn, head, wired, int(port), protocol, swaps)
+            elif at := self._plain_request(parts):
+                # A client that asks its proxy for an http:// address by its whole URL.
+                return self._stand_in(*_origin_form(conn, lines, *at), at[0], plain=True)
             up = unix_client.connect(self.upstream)
             up.sendall(head)
             if len(parts) == 3 and parts[0] == "RESOLVE" and any(
@@ -975,10 +1037,19 @@ class KeyGate:
                     with contextlib.suppress(OSError):
                         s.close()
 
+    # Returns: The (host, port) of the request line ``parts`` when it asks for an http:// address of
+    #   an account spoken to without TLS (Service.plain) by its whole URL, else None.
+    def _plain_request(self, parts: list[str]) -> tuple[str, int] | None:
+        at = _web_address(parts[1]) if len(parts) == 3 else None
+        if at is None or at[0] != "http":
+            return None
+        return at[1:] if any(at[1:] in s.service.plain for s in self._on(at[1])) else None
+
     # Asks the run's way out for the CONNECT in ``head``; on its 200, answers the jail's client
     # as ``host`` and sends its requests on to the real host, over TLS checked against this
-    # computer's authorities, with the keys put in.
-    def _stand_in(self, conn, head: bytes, host: str) -> None:
+    # computer's authorities, with the keys put in; ``plain``: over no TLS on either side (its
+    # account's address is an http:// one).
+    def _stand_in(self, conn, head: bytes, host: str, plain: bool = False) -> None:
         import ssl
 
         up = unix_client.connect(self.upstream)
@@ -989,8 +1060,19 @@ class KeyGate:
                 conn.sendall(answer or b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
             up.close()
             return conn.close()
+        if plain:
+            if not isinstance(conn, _Replayed):
+                conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+            try:
+                return self._exchange(conn, up, host)
+            except (OSError, ValueError):
+                return None
+            finally:
+                for s in (conn, up):
+                    with contextlib.suppress(OSError):
+                        s.close()
         conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
-        h2 = any(s.service.h2 for s in self._on(host))
+        h2 = any(s.service.h2 for s in self._on(host)) and not self.reading
         try:
             # (tls_ready: a Winsock Unix socket on Windows, which ssl cannot wrap as it is.)
             cli = self._server(host, h2).wrap_socket(winsock_unix.tls_ready(conn), server_side=True)
@@ -1040,7 +1122,7 @@ class KeyGate:
     # a websocket's upgrade keeps it open both ways (its messages given keys too, where the
     # service takes one in them).
     def _exchange(self, cli, srv, host: str) -> None:
-        swaps = self._on(host)
+        every = self._on(host)
         cf, sf = cli.makefile("rb"), srv.makefile("rb")
         while True:
             raw = _read_head(cf)
@@ -1051,7 +1133,11 @@ class KeyGate:
             headers = [(k.strip(), v.strip()) for k, _, v in
                        (ln.partition(":") for ln in lines[1:])]
             low = {k.lower(): v for k, v in headers}
+            swaps = [s for s in every if not s.service.methods
+                     or method.upper() in s.service.methods]
             used: list[tuple[str, str]] = []
+            if self.reading and not _reads(method, target):
+                swaps = []
             self._renew(swaps)
             # (Recorded as the jail sent it: its placeholder, never the key.)
             shown, target = target, _target(target, swaps, used)
@@ -1118,7 +1204,7 @@ class KeyGate:
                 rec = self._record(host, method, shown, used)
                 srv.sendall(_head(method, target, version, headers))
                 _relay_body(cf, srv, chunked, length)
-            status, keep = _relay_answer(sf, cli, method, swaps)
+            status, keep = _relay_answer(sf, cli, method, every)
             if rec is not None:
                 rec["status"] = status
             if status == 101:
@@ -1149,12 +1235,70 @@ class KeyGate:
             "event": "adapter_control", "control": "account_key", "host": host,
             "method": method, "path": path[:300], "status": status,
             "accounts": accounts_used, "where": sorted({w for _, w in used}),
-            "reason": (f"{', '.join(accounts_used)}'s key put in a request to {host} on this computer"
-                       + (", with the sign-in's token of that moment; its commands hold only a placeholder"
-                          if self.here else "; the machine holds only a placeholder"))}
+            "reason": (f"{', '.join(accounts_used)}'s key put in a request to {host} on "
+                       "this computer"
+                       + (", the sign-in's token of that moment" if any(
+                           s.signed_in and s.account in accounts_used for s in self.swaps) else "")
+                       + f"; {self.holder} holds only a placeholder")}
         with self._lock:
             self.records.append(record)
         return record
+
+
+# Returns: Whether a ``method`` request for ``target`` only reads: a GET or HEAD but not the start of
+#   a git push (info/refs?service=git-receive-pack), or git's fetch (POST .../git-upload-pack).
+def _reads(method: str, target: str) -> bool:
+    from urllib.parse import unquote
+
+    path = target.partition("?")[0]
+    if "git-receive-pack" in unquote(target):
+        return False
+    return method in ("GET", "HEAD") or (method == "POST" and path.endswith("/git-upload-pack"))
+
+
+# A connection whose first request was read already: ``first`` is read again before what follows.
+class _Replayed:
+    def __init__(self, conn, first: bytes) -> None:
+        self._conn, self._first = conn, first
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+    def makefile(self, _mode="rb"):
+        import io
+
+        rest = self._conn.makefile("rb", buffering=0)
+
+        # What was read already, then the connection's own bytes.
+        class Both(io.RawIOBase):
+            first = self._first
+
+            def readable(self) -> bool:
+                return True
+
+            def readinto(self, into) -> int:
+                if self.first:
+                    n = min(len(into), len(self.first))
+                    into[:n], self.first = self.first[:n], self.first[n:]
+                    return n
+                return rest.readinto(into) or 0
+
+        return io.BufferedReader(Both())
+
+
+# Returns: (``conn`` with its proxy request ``lines`` for http://``host``:``port`` read again as that
+#   server's own request, the last on its connection; the CONNECT that asks the way out for it).
+def _origin_form(conn, lines: list[str], host: str, port: int) -> tuple[_Replayed, bytes]:
+    from urllib.parse import urlsplit
+
+    method, target, version = lines[0].split(" ")
+    u = urlsplit(target)
+    path = (u.path or "/") + (f"?{u.query}" if u.query else "")
+    kept = [ln for ln in lines[1:] if ln and ln.partition(":")[0].strip().lower()
+            not in ("connection", "proxy-connection", "keep-alive")]
+    first = "\r\n".join([f"{method} {path} {version}", *kept, "Connection: close", "", ""])
+    return (_Replayed(conn, first.encode("latin-1")),
+            f"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n".encode("latin-1"))
 
 
 # Signs again each SigV4 presigned URL the jail of a run on a machine made with a placeholder of

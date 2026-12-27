@@ -146,9 +146,10 @@ def test_its_manifest_calls_no_model_and_draws_typed_pictures():
                                          "linux-x64", "windows-arm64", "windows-x64"]
     assert {m.install.programs[p] for p in ("windows-x64", "windows-arm64")} == {"bin/d2.exe"}
     assert all("/v0.9.0/" in d.url for d in m.install.release.values())
-    point, fmt, validate = m.entry_points
+    point, fmt, validate, watch = m.entry_points
     assert (fmt.id, fmt.workspace, [o.kind for o in fmt.outputs]) == ("fmt", "rw", ["files"])
     assert (validate.id, [o.kind for o in validate.outputs]) == ("validate", ["data"])
+    assert (watch.id, watch.workspace) == ("watch", "rw") and m.sandbox.preview
     assert [(o.name, o.kind) for o in point.outputs] == [
         ("svg", "image"), ("png", "image"), ("more", "data"), ("summary", "data")]
     # The picture kind holds exactly the formats it writes, and a workflow step may declare

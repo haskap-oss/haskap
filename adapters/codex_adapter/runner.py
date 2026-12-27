@@ -100,6 +100,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import sys
 from pathlib import Path
 
@@ -112,6 +113,12 @@ from harness.runtime import file_lock
 HERE = Path(__file__).resolve().parent
 PROVIDER = "haskap"
 HOOK_TIMEOUT = 120
+# In its scratch: a skill pack's own plugin as its hooks run it (pack_hooks).
+PACK_HOOKS = "pack-hooks"
+# The events of a Claude Code plugin's hooks Codex has too. (PermissionRequest never comes: it asks
+# for no approval here. Notification is Claude Code's alone.)
+PACK_HOOK_EVENTS = ("PostToolUse", "PreCompact", "SessionStart", "SessionEnd", "UserPromptSubmit",
+                    "SubagentStart", "SubagentStop", "Stop")
 # Codex features that would give the model a tool or service outside its shell and file
 # edits (provider-run image generation, apps, plugins, a browser, computer use, memories,
 # sub-agents...): off, as in Haskap's own Codex sessions (harness.subscription.codex_runtime
@@ -189,6 +196,27 @@ def repo_skill_folders(cwd) -> tuple[Path, ...]:
 # Returns: ``v`` as a TOML basic string.
 def _toml(v: str) -> str:
     return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+# Returns: ([the PreToolUse hook entry], [the `-c` settings of its other events]) giving Codex a
+#   skill pack's plugin hooks ``packed`` (skills.PluginHooks): one command an event, which puts
+#   Codex's event in Claude Code's words and runs the hooks it meets (injail/plugin_hooks.py in
+#   ``shared``).
+def pack_hooks(packed, shared: Path) -> tuple[list[str], list[str]]:
+    argv = (helper_python(), "-I", str(shared / "plugin_hooks.py"), "codex", packed.spec)
+    if sys.platform == "win32":
+        from harness.subscription import search_gate_check
+
+        line = search_gate_check.hook_command(argv, windows_shell="powershell")
+    else:
+        line = shlex.join(argv)
+
+    def entry(event: str) -> str:
+        return (f"{{hooks=[{{type=\"command\", command={_toml(line)}, "
+                f"timeout={packed.events[event] + 30}}}]}}")
+
+    return ([entry("PreToolUse")] if "PreToolUse" in packed.events else [],
+            [f"hooks.{e}=[{entry(e)}]" for e in PACK_HOOK_EVENTS if e in packed.events])
 
 
 # The task's line that marks the project trusted for the run.
@@ -668,6 +696,12 @@ class _Runner:
             project_over = own_runs.joined_hooks([*project_over, *plugged[0]])
             project_pre = [*project_pre, *plugged[1]]
             project_ro = (*project_ro, *plugged[2])
+        # A skill pack's own plugin hooks, after Haskap's.
+        packed = skills.plugin_hooks(ctx.pack, ctx.scratch / PACK_HOOKS, shared)
+        if packed is not None:
+            pre, others_ = pack_hooks(packed, shared)
+            project_pre = [*pre, *project_pre]
+            project_over = own_runs.joined_hooks([*others_, *project_over])
         if own:
             # (Asked about as its server says: every other is approved, being Haskap's to check.)
             project_over += [f'mcp_servers.{n}.default_tools_approval_mode="approve"'
@@ -781,6 +815,7 @@ class _Runner:
             argv, served = _windows_mcp(ctx, http, argv, env)
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, shared, *pack_ro,
+                              *(packed.ro if packed is not None else ()),
                               *((own_runs.TURNS.parent,) if own and not terminal else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
                               *((home,) if kept else ())),
@@ -799,6 +834,8 @@ class _Runner:
                                   *((home / "agents",) if roles or cover_empty else ()),
                                   *((shell.parent,) if shell is not None else ()),
                                   *((ctx.scratch / OWN_FILES,) if own else ()),
+                                  *((ctx.scratch / PACK_HOOKS,)
+                                    if (ctx.scratch / PACK_HOOKS).is_dir() else ()),
                                   *((own_skills,) if plugged is not None and plugged[3] else ()),
                                   *project_ro, *served),
                           swapped=given,
@@ -1128,7 +1165,8 @@ def models_catalogue(source, bare: str, out: Path, second: bool = False
 #   folder, read by codex-rs/agent-roles): one file each, named as Claude Code names it
 #   ("<plugin>:<agent>"), its description and its Markdown body as the role's
 #   developer_instructions, nothing else (no model, no settings: a role runs on the run's
-#   model under this run's controls, as its sub-agents do).
+#   model under this run's controls, as its sub-agents do); then the agents its author wrote for
+#   Codex itself (pack.codex_agents: harness.entries.packs.codex_agents), each file as it is.
 # Returns: The number of roles written (0 for a run of no such pack).
 def agent_roles(ctx, folder: Path) -> int:
     from harness.entries import packs, registry
@@ -1147,6 +1185,10 @@ def agent_roles(ctx, folder: Path) -> int:
                 ("developer_instructions", packs.body(f))))
             (folder / f"{p.name}--{f.stem}.toml").write_text(text, encoding="utf-8")
             n += 1
+    for a in packs.codex_agents(pack) if pack is not None else ():
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / a.path.name).write_bytes(a.path.read_bytes())
+        n += 1
     return n
 
 

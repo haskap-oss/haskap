@@ -236,7 +236,10 @@ def test_its_brief_offers_every_command_and_leaves_nothing_out():
     # The person's own account is offered, never signed in for them.
     assert "npx impeccable login" in text and "cannot sign in for them" in text
     # Its interviews and picks are the person's own, asked through Haskap's ask tool.
-    assert "reference/degraded/" in text and "mcp__haskap-ask__ask_person" in text
+    assert "mcp__haskap-ask__ask_person" in text
+    # Its own sub-agents are called by name on each host (tests/entries/test_impeccable_agents.py).
+    for name in ("impeccable_finish_reviewer", "impeccable:impeccable-finish-reviewer"):
+        assert f"`{name}`" in text
     assert not e.manifest.pack.skills[0].note
 
 

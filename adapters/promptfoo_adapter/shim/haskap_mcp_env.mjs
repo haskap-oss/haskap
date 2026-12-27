@@ -10,18 +10,23 @@
 //   * none of the host's own grant: the variables HASKAP_CLIENT_ONLY names are removed first;
 //   * Haskap's in-jail helpers (HASKAP_INJAIL: its PreToolUse hook, which the preload gives the
 //     agent SDKs of a config's providers), at adapters/_shared/injail beside this adapter;
-//   * Transformers.js's model cache (HASKAP_TRANSFORMERS_CACHE, read by the preload) in its
-//     HOME, the run's scratch, as its database of evals is (~/.promptfoo);
+//   * its settings folder with its database of evals (PROMPTFOO_CONFIG_DIR) and Transformers.js's
+//     model cache (HASKAP_TRANSFORMERS_CACHE, read by the preload) in the folders of the entry's
+//     home Haskap puts under its HOME (manifest pack.keeps: ~/promptfoo and ~/transformers), so
+//     an agent's evals are kept between runs beside its own runs' and its viewer shows them; where
+//     a run has none (on a machine), promptfoo's own ~/.promptfoo and ~/.cache, which end with it;
 //   * on the person's promptfoo Cloud account (PROMPTFOO_API_KEY, its remote generation on),
-//     the account's email in its global settings (~/.promptfoo/promptfoo.yaml account.email),
+//     the account's email in its global settings (promptfoo.yaml's account.email there),
 //     as `promptfoo auth login` saves it: from the account's own GET /api/v1/users/me, as that
 //     login asks it (src/globalConfig/cloud.ts validateApiToken). Its red team's remote
 //     generation asks for that email first and, without it, prompts on its standard input,
 //     which here is its MCP stream. The key itself is never written. When it cannot be had,
 //     nothing is written and promptfoo does as it would.
+//   * the Codex its Codex SDK runs (HASKAP_CODEX_BIN, read by the preload): this platform's
+//     package of the installation (HASKAP_CODEX_PACKAGES, its @openai folder).
 //   A variable already set is kept. Nothing else is changed.
-// Used by: the promptfoo entry's agent mode's MCP server (adapters/promptfoo_adapter/
-//   manifest.yaml pack.mcp).
+// Used by: the promptfoo entry's agent mode: its MCP server (adapters/promptfoo_adapter/
+//   manifest.yaml pack.mcp) and its skills' command (shim/promptfoo.mjs).
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -50,8 +55,25 @@ if (!process.env.HASKAP_INJAIL) {
     process.env.HASKAP_INJAIL = injail;
   }
 }
-if (!process.env.HASKAP_TRANSFORMERS_CACHE && process.env.HOME) {
-  process.env.HASKAP_TRANSFORMERS_CACHE = `${process.env.HOME}/.cache/promptfoo-transformers`;
+const HOME = process.env.HOME || '';
+if (HOME && !process.env.PROMPTFOO_CONFIG_DIR && existsSync(`${HOME}/promptfoo`)) {
+  process.env.PROMPTFOO_CONFIG_DIR = `${HOME}/promptfoo`;
+}
+if (HOME && !process.env.HASKAP_TRANSFORMERS_CACHE) {
+  process.env.HASKAP_TRANSFORMERS_CACHE = existsSync(`${HOME}/transformers`)
+    ? `${HOME}/transformers` : `${HOME}/.cache/promptfoo-transformers`;
+}
+// (By process.platform and process.arch, as the Codex SDK picks it: runner.py's CODEX.)
+const CODEX = {
+  'linux-x64': 'x86_64-unknown-linux-musl',
+  'linux-arm64': 'aarch64-unknown-linux-musl',
+  'darwin-x64': 'x86_64-apple-darwin',
+  'darwin-arm64': 'aarch64-apple-darwin',
+  'win32-x64': 'x86_64-pc-windows-msvc',
+}[`${process.platform}-${process.arch}`];
+if (!process.env.HASKAP_CODEX_BIN && process.env.HASKAP_CODEX_PACKAGES && CODEX) {
+  process.env.HASKAP_CODEX_BIN = `${process.env.HASKAP_CODEX_PACKAGES}/codex-${process.platform}`
+    + `-${process.arch}/vendor/${CODEX}/bin/codex${process.platform === 'win32' ? '.exe' : ''}`;
 }
 
 // (Its settings folder: PROMPTFOO_CONFIG_DIR, else ~/.promptfoo, as src/util/config/manage.ts.)

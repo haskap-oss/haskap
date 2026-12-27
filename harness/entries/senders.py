@@ -35,10 +35,12 @@ class Context:
 
     def __init__(self, entry: registry.Entry, *, ask: Callable[[str, list], dict],
                  broker_path: str, tmp: Path, folder: Path, emit=None,
-                 record: Path | None = None) -> None:
+                 record: Path | None = None, places: tuple[Path, ...] = ()) -> None:
         self.entry, self._ask, self.broker_path = entry, ask, broker_path
         self.tmp, self.folder, self.record = Path(tmp), Path(folder), record
         self.emit = emit or (lambda _e: None)
+        # The run's own folders (its working copy, its outputs), whose files it may be sent.
+        self.places = tuple(Path(p) for p in places)
 
     # Returns: The person's answer to ``question`` with ``choices`` ({"answered", "choice",
     #   ...} or {"answered": False, "why"}), asked as the entry's own questions are.
@@ -51,27 +53,62 @@ class Context:
         d.mkdir(parents=True)
         return d
 
+    # Copies the file its jail names as ``path`` to ``to``: a regular file in the run's own
+    #   folders alone, whatever links lead to it (the jail that names it could write one to a
+    #   file of the person's), so what the person is asked about is what is sent.
+    # Returns: ``to``. Errors: ValueError for any other file, or none.
+    def file(self, path: str, to: Path) -> Path:
+        import os
+        import shutil
+        import stat
+
+        roots = [Path(os.path.realpath(p)) for p in self.places]
+        real = Path(os.path.realpath(path))
+        inside = any(real.is_relative_to(r) and real != r for r in roots)
+        if not path or not inside:
+            raise ValueError(f"{Path(path).name or 'it'} is not a file of this run")
+        try:
+            fd = os.open(real, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                         | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+        except OSError as exc:
+            raise ValueError(f"{real.name} cannot be read ({exc.strerror})") from None
+        with os.fdopen(fd, "rb") as src:
+            # (A folder on its way swapped for a link since: where the open file really is.)
+            opened = Path(f"/proc/self/fd/{src.fileno()}")
+            at = Path(os.path.realpath(opened if opened.exists() else real))
+            if not stat.S_ISREG(os.fstat(src.fileno()).st_mode) \
+                    or not any(at.is_relative_to(r) for r in roots):
+                raise ValueError(f"{real.name} is not a file of this run")
+            with open(to, "xb") as out:
+                shutil.copyfileobj(src, out)
+        return Path(to)
+
     # Runs ``argv`` in a jail of its own on this computer through the run's broker: the entry's
     # launch (its installation, adapter and source readable as its manifest has them) with
     # none of its sandbox needs (broker "sender"), ``ro`` and ``rw`` bound, ``env`` its
     # environment; no network at all without ``hosts``, else a way out reaching those hosts
-    # alone on 443 (way_out.HostsGate), each connection recorded in the run's record.
+    # alone on 443 (way_out.HostsGate), each connection recorded in the run's record; ``ports``
+    # hosts it reaches on ports of their own instead (manifest network.sender_ports).
     # Returns: The broker's last word ({"event": "exited", "returncode", "output"} or
     #   {"event": "refused", "reason"}) and the hosts:ports its way out reached.
     def jailed(self, argv: list[str], *, env: dict[str, str], ro: list[Path],
                rw: list[Path], chdir: Path, hosts: tuple[str, ...] = (),
-               timeout_s: int = JAIL_S) -> tuple[dict, list[str]]:
+               timeout_s: int = JAIL_S,
+               ports: dict[str, tuple[int, ...]] | None = None) -> tuple[dict, list[str]]:
         from harness.entries import run as entry_run
         from harness.entries import way_out
         from harness.runtime import winsock_unix
 
         gate = (way_out.HostsGate(tuple(hosts), parent=self.tmp, record=self.record,
-                                  entry_id=self.entry.id) if hosts else None)
+                                  entry_id=self.entry.id, services=ports)
+                if hosts or ports else None)
         request = {"op": "launch", "entry": self.entry.id, "sender": True,
                    "plan": {"argv": list(argv), "env": dict(env), "chdir": str(chdir),
                             "ro": [str(p) for p in ro], "rw": [str(p) for p in rw],
                             "hidden": [], "sealed": []},
                    "proxy_socket": entry_run._as_tmp(gate.path, self.tmp) if gate else "",
+                   **({"service_ports": sorted({p for ps in ports.values() for p in ps})}
+                      if ports else {}),
                    **({} if gate else {"no_way_out": True})}
         last: dict = {"event": "refused", "reason": "the entry broker did not start it"}
         try:
@@ -106,9 +143,10 @@ class Context:
 
 # Returns: {name: handler(request, ask) -> {"sent", "text"}} of the senders of ``entries``'
 #   adapters (each one's sender.py), bound to the run's broker, private /tmp, a folder in its
-#   scratch, events and way-out record; {} when none has any.
+#   scratch, events, way-out record and the run's own folders (``places``); {} when none has any.
 def for_run(entries, *, broker_path: str, tmp: Path, folder: Path, emit=None,
-            record: Path | None = None) -> dict[str, Callable]:
+            record: Path | None = None,
+            places: tuple[Path, ...] = ()) -> dict[str, Callable]:
     out: dict[str, Callable] = {}
     for entry in entries:
         if entry is None:
@@ -119,7 +157,7 @@ def for_run(entries, *, broker_path: str, tmp: Path, folder: Path, emit=None,
 
             def context_of(ask, _entry=entry) -> Context:
                 return Context(_entry, ask=ask, broker_path=broker_path, tmp=tmp, folder=folder,
-                               emit=emit, record=record)
+                               emit=emit, record=record, places=places)
 
             for name, handler in confined.senders(entry, context_of).items():
                 out.setdefault(name, handler)
@@ -135,7 +173,8 @@ def for_run(entries, *, broker_path: str, tmp: Path, folder: Path, emit=None,
 
             def handler(req: dict, ask, _fn=fn, _entry=entry) -> dict:
                 return _fn(req, Context(_entry, ask=ask, broker_path=broker_path, tmp=tmp,
-                                        folder=folder, emit=emit, record=record))
+                                        folder=folder, emit=emit, record=record,
+                                        places=places))
 
             out.setdefault(str(name), handler)
     return out

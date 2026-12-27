@@ -147,9 +147,14 @@ def test_its_web_is_haskaps_and_it_has_no_key_or_way_out_of_its_own():
     from tests.entries.test_claude_seo_pack import _ctx as web_ctx
 
     m = _entry().manifest
-    # Its one way out reaches only Tectonic's bundle hosts (its PDF output).
-    assert (m.network.search, m.network.hosts, m.network.web, m.network.target) == (
-        "haskap", ("relay.fullyjustified.net", "data1b.fullyjustified.net"), "none", "none")
+    # Its one way out reaches only Tectonic's bundle hosts (its PDF output) and the indexes its own
+    # scripts ask, arXiv's over plain HTTP too.
+    assert (m.network.search, m.network.web, m.network.target) == ("haskap", "none", "none")
+    assert set(m.network.hosts) == {
+        "relay.fullyjustified.net", "data1b.fullyjustified.net", "api.crossref.org",
+        "api.openalex.org", "export.arxiv.org", "api.semanticscholar.org", "doi.org",
+        "hdl.handle.net", "eutils.ncbi.nlm.nih.gov"}
+    assert m.network.http_hosts == ("export.arxiv.org",)
     # A run holding its grant is given Haskap's search and fetch (Semantic Scholar through
     # fetch), on either host.
     for host in m.pack.hosts:
@@ -190,9 +195,12 @@ def test_its_cross_model_calls_go_through_the_proxy_on_the_runs_grant():
 
 def test_its_plugin_agents_and_hooks_are_offered_as_shipped():
     e = _entry()
-    parts = dict(packs.plugin_parts(e))
-    assert list(parts) == ["agents", "hooks", "scripts"]
-    assert all(p.parent == e.source_dir.resolve() for p in parts.values())
+    # Its source is its plugin, given whole.
+    (whole,) = packs.pack_plugins(e)
+    assert whole.name == ID and whole.root == e.source_dir.resolve()
+    assert packs.plugin_problems(e) == []
+    parts = {"agents": whole.agents, "hooks": whole.hooks}
+    assert len(packs.plugin_commands(whole.commands)) == 16
     names = sorted(packs.frontmatter(f)["name"] for f in parts["agents"].glob("*.md"))
     assert names == AGENTS
     # Each only narrows what its host allows: Read and Grep for the screening reviewer.
@@ -205,6 +213,8 @@ def test_its_plugin_agents_and_hooks_are_offered_as_shipped():
     assert hooks["PreToolUse"][0]["matcher"] == "Write|Edit|MultiEdit|Bash"
 
 
+# Returns: The entry with its agents, hooks and scripts as a pack.plugin's (the parts of a plugin
+#   that is not given whole), from a copy of a few of its files, with one more agent or other hooks.
 def _copy_with(tmp_path: Path, agent_head: str = "", hook: dict | None = None) -> registry.Entry:
     e = _entry()
     src = tmp_path / "src"
@@ -218,7 +228,10 @@ def _copy_with(tmp_path: Path, agent_head: str = "", hook: dict | None = None) -
         (src / "agents" / "odd.md").write_text(f"---\n{agent_head}\n---\nAn agent.\n", encoding="utf-8")
     if hook is not None:
         (src / "hooks" / "hooks.json").write_text(json.dumps({"hooks": hook}), encoding="utf-8")
-    return registry.Entry(manifest=e.manifest, adapter_dir=e.adapter_dir, source_dir=src)
+    m = e.manifest.model_copy(update={"pack": e.manifest.pack.model_copy(update={
+        "plugins": (), "plugin": manifest.PackPlugin(agents="agents", hooks="hooks",
+                                                     folders=("scripts",))})})
+    return registry.Entry(manifest=m, adapter_dir=e.adapter_dir, source_dir=src)
 
 
 @pytest.mark.parametrize("head,why", [
@@ -265,21 +278,26 @@ def test_a_plugin_is_only_for_claude_code_and_names_real_folders():
 
 # ------------------------------------------------------------------ the runners
 
+# Returns: The folder of its plugin in Claude Code's plan (skills.make_pack_plugins).
+def _made(plan) -> Path:
+    return next(p for a, p in zip(plan.argv, map(Path, plan.argv[1:]), strict=False)
+                if a == "--plugin-dir" and p.name == ID)
+
+
 def test_claude_code_is_given_its_skills_agents_and_hooks_read_only(tmp_path, monkeypatch):
     _c, plan = _claude_plan(tmp_path, monkeypatch, ID)
-    plugin = Path(_flag(plan.argv, "--plugin-dir"))
+    plugin = _made(plan)
     assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")) == {"name": ID}
     assert sorted(p.name for p in (plugin / "skills").iterdir()) == sorted(SKILLS)
     src = _entry().source_dir.resolve()
     # (Each a link, or on Windows a junction: skills.link_to.)
     for part in ("agents", "scripts"):
         assert _linked(plugin / part) and (plugin / part).resolve() == src / part
-        assert src / part in plan.ro
     # Its hooks: its own programs linked as shipped (on Windows copied unchanged), and Haskap's
     # hooks.json, its own with every command a hook runs checked by Haskap first
     # (adapters/_shared/injail/hook_check.py).
     hooks = plugin / "hooks"
-    assert hooks.is_dir() and not _linked(hooks) and src / "hooks" in plan.ro
+    assert hooks.is_dir() and not _linked(hooks) and src in plan.ro
     assert _linked(hooks / "run_guard.sh", src / "hooks")
     if sys.platform != "win32":
         assert (hooks / "run_guard.sh").resolve() == src / "hooks" / "run_guard.sh"
@@ -308,14 +326,19 @@ def test_claude_code_is_given_its_skills_agents_and_hooks_read_only(tmp_path, mo
     # (And, where the native helper is used, the tool shell's program written for it:
     # helper_bin.program.)
     assert [p for p in plan.sealed if p.name != "tool-shell" or native.startswith("/usr/")] \
-        == [plugin], plan.sealed
+        == [plugin.parent.parent / "skill-pack", plugin.parent], plan.sealed
+    # Its commands too, the model one names left out: it runs on the run's.
+    said = (plugin / "commands" / "ars-disclosure.md").read_text(encoding="utf-8")
+    assert "name: ars-disclosure" in said and "model:" not in said
+    assert packs.body(plugin / "commands" / "ars-disclosure.md") == packs.body(
+        src / "commands" / "ars-disclosure.md")
     # No key of its own: its cross-model keys are the run's grant tokens, set by the run on
     # its routes (harness.entries.run.route_env), never by the host's runner.
     assert not [k for k in plan.env if k.startswith(("ARS_", "S2_", "OPENAI", "GOOGLE"))]
     assert "WebFetch" in _flag(plan.argv, "--disallowedTools")
 
 
-def test_codex_is_given_its_skills_alone(tmp_path, monkeypatch):
+def test_codex_is_given_its_skills_agents_and_hooks(tmp_path, monkeypatch):
     from adapters.codex_adapter import runner
     from harness.runtime import toolchains
 
@@ -326,10 +349,25 @@ def test_codex_is_given_its_skills_alone(tmp_path, monkeypatch):
     plan = runner.RUNNER.prepare(ctx)
     home = Path(plan.env["CODEX_HOME"])
     assert sorted(p.name for p in (home / "skills").iterdir()) == sorted(SKILLS)
-    src = _entry().source_dir.resolve()
-    # Codex reads skills, not Claude Code plugins: no agents or hooks of it are given.
-    assert not [p for p in plan.ro if Path(p) in (src / "agents", src / "hooks")]
-    assert not any("ars_write_scope_guard" in a or "run_guard" in a for a in plan.argv)
+    # Its agents as agent roles, by the name its write-scope guard knows them by, and its two
+    # hooks, each event's through injail/plugin_hooks.py (tests/entries/test_plugin_hooks.py).
+    roles = "".join(f.read_text(encoding="utf-8") for f in (home / "agents").iterdir())
+    assert all(f'name = "{ID}:{a}"' in roles for a in AGENTS)
+    given = " ".join(plan.argv)
+    assert "hooks.SessionStart=" in given and given.count("plugin_hooks.py") == 2
+    assert _entry().source_dir.resolve() in plan.ro
+
+
+# A task that begins with one of its commands is what the command says, with what follows it as
+# its arguments; any other is as it is.
+def test_a_task_starts_one_of_its_commands():
+    e = _entry()
+    for line in ("/ars-disclosure for Nature", f"/{ID}:ars-disclosure for Nature"):
+        said = packs.command_task(e, line)
+        assert f"/{ID}:ars-disclosure" in said.splitlines()[0]
+        assert "for Nature" in said and "${CLAUDE_PLUGIN_ROOT}" not in said
+    for other in ("Write a paper", "/not-one-of-them x", "see /ars-full"):
+        assert packs.command_task(e, other) == other
 
 
 @pytest.mark.parametrize("point,skill", sorted(POINTS.items()))
@@ -348,7 +386,7 @@ def test_the_brief_names_the_skill_the_checkpoints_and_what_is_off(tmp_path, poi
         assert mode in text
     assert "`ARS_PASSPORT_RESET` is not set" in text and "resume_from_passport=<hash>" in text
     assert "https://api.semanticscholar.org/graph/v1/paper/search" in text
-    assert "`fetch`" in text and "no `S2_API_KEY`" in text
+    assert "`fetch`" in text and "Your shell reaches no other site" in text
     assert "`ARS_CROSS_MODEL` is set" in text and "consent" in text
     assert "gemini-4-argon" in text and "`pandoc` (3.13) and `tectonic` (0.17.0)" in text
     m = _entry().manifest
@@ -465,7 +503,7 @@ def _guard(plugin: Path, payload: dict, tmp: Path) -> dict:
 
 def test_its_hooks_run_as_shipped_from_the_plugin_folder(tmp_path, monkeypatch):
     ctx, plan = _claude_plan(tmp_path, monkeypatch, ID)
-    plugin = Path(_flag(plan.argv, "--plugin-dir"))
+    plugin = _made(plan)
     ws = str(ctx.workspace)
     tmp = tmp_path / "hook-tmp"
     tmp.mkdir()
@@ -558,6 +596,8 @@ def test_the_pinned_claude_code_loads_its_skills_agents_and_hooks(tmp_path, monk
     init = next(d for d in lines if d.get("subtype") == "init")
     assert {f"{ID}:{s}" for s in SKILLS} <= set(init["skills"])
     assert {f"{ID}:{a}" for a in AGENTS} <= set(init["agents"])
+    # Its screening's Workflow scripts have their tool (pack.workflow_tool).
+    assert "Workflow" in init["tools"]
     assert any(p["name"] == ID for p in init["plugins"])
     hooks = [d for d in lines if d.get("subtype") == "hook_response"
              and d.get("hook_event") == "SessionStart"]
@@ -904,3 +944,114 @@ def test_haskap_asks_the_non_commercial_question_before_a_plan_uses_it(tmp_path,
     view = planner.answer_survey(view["id"], [{"choice": 0}], root=tmp_path, opener=op)
     assert view["task"]["version"] == 1 and planner.licence_blockers(view) == []
     assert view["plan"][0]["credit"]["licence_line"] == "CC BY-NC 4.0 · non-free"
+
+
+# Its scripts' own index lookups, jailed on Codex against stand-ins: Crossref's and OpenAlex's
+# clients over HTTPS and arXiv's over plain HTTP reach their hosts through the run's one way out,
+# each recorded; another host is refused, on either port.
+@pytest.mark.skipif(sys.platform != "linux", reason="its jail and stand-ins are Linux's")
+def test_jailed_its_own_lookups_reach_their_indexes_and_nothing_else(tmp_path, monkeypatch):
+    import socket
+
+    from harness.runtime import browser_gate
+    from tests.support import https_stand_in, pack_run
+
+    if not pack_run.ready(ID) or not https_stand_in.AVAILABLE:
+        pytest.skip("ARS, Codex, bubblewrap or openssl is missing")
+    seen = []
+
+    class Index(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            seen.append((self.headers.get("Host"), self.path))
+            body = (b'<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>x</id><title>Berries of '
+                    b'the north</title></entry></feed>' if "export.arxiv" in self.headers["Host"]
+                    else json.dumps({"message": {"items": [], "DOI": "10.1/x", "title": ["Berries"]},
+                                     "results": []}).encode())
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    plain = ThreadingHTTPServer(("127.0.0.1", 0), Index)
+    threading.Thread(target=plain.serve_forever, daemon=True).start()
+    real = browser_gate.vetted
+
+    def vetted(host, port, *, local):
+        if host == "export.arxiv.org" and port == 80:
+            return ((socket.AF_INET, plain.server_address),), ""
+        return real(host, port, local=local)
+
+    monkeypatch.setattr(browser_gate, "vetted", vetted)
+    scripts = _entry().source_dir / "scripts"
+    py = (f"python3 -c \"import sys; sys.path.insert(0, '{scripts}'); import urllib.request as u; "
+          "{}\" 2>&1 | tail -3")
+    lines = [py.format(x) for x in (
+        "import arxiv_client as a; print([e.tag for e in a.ArxivClient()._get({'search_query': 'x'})])",
+        "import crossref_client as c; print(c.CrossrefClient()._get('/works/10.1/x', {}))",
+        "import openalex_client as o; print(o.OpenAlexClient()._get('/works', {'search': 'x'}))",
+        "u.urlopen('http://example.org/')", "u.urlopen('https://example.org/')")]
+    try:
+        with https_stand_in.serving(monkeypatch, tmp_path / "ca",
+                                    ("api.crossref.org", "api.openalex.org"), Index):
+            said, *_rest = pack_run.commands(tmp_path, monkeypatch, ID, "research", lines)
+    finally:
+        plain.shutdown()
+    assert "entry" in said[0] and "Berries" in said[1] and "results" in said[2], said
+    assert "403" in said[3] and "403" in said[4], said
+    assert {h for h, _p in seen} == {"export.arxiv.org", "api.crossref.org", "api.openalex.org"}
+
+
+# On Claude Code its screening's generated Workflow script runs: the agent it starts is a sub-agent
+# of the run, on the run's model whatever the script asks for.
+@pytest.mark.skipif(not _jail_ready(), reason="Claude Code or bubblewrap is missing")
+def test_jailed_claude_code_runs_a_workflow_script_it_wrote(tmp_path, monkeypatch):
+    from harness.entries import registry as reg
+    from tests.entries.test_host_subagents import _user_text
+    from tests.support import pack_run
+
+    if not pack_run.ready(ID, "claude-code"):
+        pytest.skip("academic-research-skills is not installed here")
+    assert reg.get(ID).manifest.pack.workflow_tool
+    ws, out = tmp_path / "ws", tmp_path / "out"
+    script = ("export const meta = { name: 'screen', description: 'One screening batch' }\n"
+              "const r = await agent('SCREEN-ONE-BATCH', { label: 'ta', model: 'opus' })\n"
+              "return r\n")
+
+    class Model(_Messages):
+        MARK = "SCREEN-ONE-BATCH"
+        models: list = []  # noqa: RUF012 - this test's own class
+
+        def _answer(self, h, body):
+            from tests.entries.test_host_subagents import _results
+            from tests.support.claude_standin import _message, _sse
+
+            tools = [t.get("name") for t in body.get("tools") or [] if isinstance(t, dict)]
+            text, done = _user_text(body), _results(body)
+            sub = self.MARK in text and "Workflow" not in tools
+            self.seen.append({"sub": sub, "tools": tools, "text": text})
+            self.models.append((sub, body.get("model")))
+            if tools and not sub and done == 0:
+                blocks, stop = [{"type": "tool_use", "name": "Workflow", "input": {
+                    "scriptPath": str(self.ws / "screen.js")}}], "tool_use"
+            else:
+                blocks, stop = [{"type": "text", "text": "Included." if sub else "Done."}], "end_turn"
+            data = _sse(_message(str(body.get("model") or "claude"), blocks, stop))
+            h.send_response(200)
+            h.send_header("Content-Type", "text/event-stream")
+            h.send_header("Content-Length", str(len(data)))
+            h.end_headers()
+            h.wfile.write(data)
+
+    stand = Model(ws, out)
+    monkeypatch.setattr("harness.entries.run._search_grant", lambda *a, **kw: ("hx-s", "", ""))
+    try:
+        _ws, outcome, _ = pack_run.run(tmp_path, monkeypatch, ID, "screen", "claude-code", stand.port,
+                                       files={"screen.js": script}, provider="anthropic",
+                                       model="anthropic/claude-sonnet-5")
+    finally:
+        stand.close()
+    subs = [m for sub, m in stand.models if sub]
+    assert subs and all("sonnet-5" in str(m) for m in subs), (outcome, stand.models, stand.seen[-1:])

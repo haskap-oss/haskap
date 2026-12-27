@@ -10,8 +10,11 @@ network. It records a terminal from a tape: a `.tape` file of commands (what to 
 press, waits, settings), played in a real terminal (ttyd, in a headless Chrome) and written as
 a GIF, an MP4 or a WebM. On your PATH: `vhs`, `ttyd`, `chrome` (a pinned Chrome Headless
 Shell) and `ffmpeg` (there is no `ffprobe`: `ffmpeg -i <file>` prints a recording's length).
-Do not install or update anything. Never run `vhs publish` (it would upload the recording to
-a Charm service and cannot reach it), `vhs serve` or `vhs record`.
+Do not install or update anything. Never run `vhs serve` or `vhs record`. Only when the task
+asks for a link, or for the recording to be published or shared: once it looks right, run
+`vhs publish <file>.gif` with the longest time limit your command tool has. Haskap asks the
+person first, uploads it to vhs.charm.sh on their yes, and it prints the link: put it in your
+summary. If they say no, do not ask again.
 
 Its full guide is `{source}/README.md` ("VHS Command Reference": Output, Require, Set, Type,
 keys, Sleep, Wait, Hide/Show, Screenshot, Copy/Paste, Env, Source); `vhs manual` prints it

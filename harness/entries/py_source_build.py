@@ -41,6 +41,10 @@
 # the source (CuMesh's third_party/cubvh, o-voxel's third_party/eigen), which may be there empty.
 # "{source}" in a --env value is the archive's unpacked source folder (a build finds its own
 # dependencies there: CMAKE_PREFIX_PATH naming a `+` wheel's CMake package, Kimodo's Eigen).
+# ` --pure <path>[,<path>]` last on a source archive's line says its package is plain Python (the
+# folder or the single module at that path of the archive) and is put in place without a build:
+# Haskap writes the wheel itself (pure_wheel), its files as the archive has them, and runs
+# nothing of the archive's, so it needs no sandbox and works on a Mac too.
 # ` --npm <folder> [--legacy-peer-deps] --npx <command...>` last on a source archive's line is
 # a web client its package carries built (viser's src/viser/client, whose build/ its wheel
 # holds; its Python would otherwise build it at run time with a Node it downloads): that
@@ -79,7 +83,8 @@ CMAKE_TOOLCHAIN = Path(__file__).resolve().with_name("py_source_build.cmake")
 _LINE = re.compile(r"^(https://\S+)\s+--hash=sha256:([0-9a-f]{64})"
                    r"(?:\s+--sub\s+([A-Za-z0-9_./+-]+))?((?:\s+--env\s+\S+)*)"
                    r"(?:\s+--npm\s+([A-Za-z0-9_./+-]+)(\s+--legacy-peer-deps)?"
-                   r"\s+--npx((?:\s+[A-Za-z0-9_./=:@+-]+)+))?\s*$")
+                   r"\s+--npx((?:\s+[A-Za-z0-9_./=:@+-]+)+))?"
+                   r"(?:\s+--pure\s+([A-Za-z0-9_./,+-]+))?\s*$")
 _WITH = re.compile(r"^\+\s+(https://\S+)\s+--hash=sha256:([0-9a-f]{64})"
                    r"(?:\s+--to\s+([A-Za-z0-9_./+-]+))?\s*$")
 _REFUSED_ENV = ("PATH", "HOME", "LD_", "PYTHON", "CC", "CXX", "AR", "LDSHARED", "LDCXXSHARED",
@@ -110,6 +115,9 @@ class Archive:
     npm_legacy_peer_deps: bool = False
     # The command `npm exec` runs in that folder to build it (`--npx`: vite build ...).
     npx: tuple[str, ...] = ()
+    # The archive's plain Python folders and modules put in place without a build (`--pure`:
+    #   jieba's jieba, docopt's docopt.py); () for an archive that is built.
+    pure: tuple[str, ...] = ()
 
     # Whether it is unpacked to be built (its extras, a subfolder, or a web client to build
     # first), rather than built from its archive as it is.
@@ -131,6 +139,12 @@ class Archive:
     def is_wheel(self) -> bool:
         return self.filename.endswith(".whl")
 
+    # Whether something of the archive's own runs to install it (its build), which needs the
+    # sandbox: neither a wheel nor plain Python put in place (``pure``).
+    @property
+    def is_built(self) -> bool:
+        return not (self.is_wheel or self.pure)
+
 
 # Returns: The archives of builds file ``path``, in build order.
 # Errors: BuildError for a line that is not an https URL with its sha256, or a refused setting.
@@ -142,7 +156,7 @@ def read_builds(path: Path) -> list[Archive]:
             continue
         w = _WITH.match(line)
         if w:
-            if not out or out[-1].is_wheel or not w.group(1).split("?")[0].endswith(
+            if not out or not out[-1].is_built or not w.group(1).split("?")[0].endswith(
                     (".zip", ".tar.gz")):
                 raise BuildError(f"{path.name} line {n}: a '+' line is a .zip or .tar.gz under "
                                  "a source archive")
@@ -174,7 +188,15 @@ def read_builds(path: Path) -> list[Archive]:
             raise BuildError(f"{path.name} line {n}: --npm is a folder of the package")
         if npm and m.group(1).split("#")[0].split("?")[0].endswith(".whl"):
             raise BuildError(f"{path.name} line {n}: a wheel has no web client to build")
-        out.append(Archive(m.group(1), m.group(2), env, sub=sub, npm=npm,
+        pure = tuple(m.group(8).split(",")) if m.group(8) else ()
+        if any(not p or p.startswith("/") or ".." in Path(p).parts for p in pure):
+            raise BuildError(f"{path.name} line {n}: --pure names folders or modules of the "
+                             "archive")
+        if pure and (sub or env or npm
+                     or not m.group(1).split("#")[0].split("?")[0].endswith((".tar.gz", ".zip"))):
+            raise BuildError(f"{path.name} line {n}: --pure is for a .tar.gz or .zip that is "
+                             "not built, so it has no build setting")
+        out.append(Archive(m.group(1), m.group(2), env, sub=sub, npm=npm, pure=pure,
                            npm_legacy_peer_deps=bool(m.group(6)),
                            npx=tuple((m.group(7) or "").split())))
     if not out:
@@ -183,6 +205,88 @@ def read_builds(path: Path) -> list[Archive]:
     if len(set(names)) != len(names):
         raise BuildError(f"{path.name} names an archive twice")
     return out
+
+
+# What a plain Python package never holds: a source or a library a build would compile or load.
+_COMPILED = (".pyx", ".c", ".cc", ".cpp", ".f", ".f90", ".rs", ".so", ".pyd", ".dll", ".dylib")
+
+
+# Returns: {its path in the archive without the archive's own top folder: its bytes} for every
+#   file of the source archive at ``path`` (.tar.gz or .zip), read, nothing unpacked.
+# Errors: BuildError for a path that leaves the archive, or an archive that cannot be read.
+def _files_of(path: Path) -> dict[str, bytes]:
+    import tarfile
+    import zipfile
+
+    found: dict[str, bytes] = {}
+    try:
+        if path.name.endswith(".zip"):
+            with zipfile.ZipFile(path) as z:
+                found = {i.filename: z.read(i) for i in z.infolist() if not i.is_dir()}
+        else:
+            with tarfile.open(path) as t:
+                for i in t:
+                    if i.isfile():
+                        found[i.name] = t.extractfile(i).read()
+    except (OSError, tarfile.TarError, zipfile.BadZipFile) as exc:
+        raise BuildError(f"{path.name} could not be read: {exc}") from None
+    out = {}
+    for name, data in found.items():
+        parts = name.removeprefix("./").split("/")
+        if ".." in parts or name.startswith("/") or "\\" in name:
+            raise BuildError(f"{path.name} holds a path outside it: {name!r}")
+        if len(parts) > 1:
+            out["/".join(parts[1:])] = data
+    return out
+
+
+# Writes the wheel of ``a``, a plain Python package (``--pure``), into ``out`` from its source
+# archive at ``source``: the folders and modules it names, each file as the archive has it (at
+# the top of site-packages: src/x is x), with the archive's own PKG-INFO as its metadata.
+# Nothing of the archive is run: neither its setup.py nor its package.
+# Returns: The wheel.
+# Errors: BuildError when a named path is not there, its folder holds something to compile, or it
+#   does not say its name and version.
+def pure_wheel(a: Archive, source: Path, out: Path) -> Path:
+    import base64
+    import hashlib
+    import zipfile
+
+    files = _files_of(source)
+    info = files.get("PKG-INFO", b"").decode("utf-8", "replace")
+    said = [re.search(rf"^{k}: *(\S+)", info, re.MULTILINE) for k in ("Name", "Version")]
+    if not all(said):
+        raise BuildError(f"{a.filename} does not say its name and version (PKG-INFO)")
+    name, version = (re.sub(r"[^A-Za-z0-9.+!]+", "_", s.group(1)) for s in said)
+    placed: dict[str, bytes] = {}
+    for p in (p.rstrip("/") for p in a.pure):
+        top = p.rsplit("/", 1)[-1]
+        here = {top + f[len(p):]: d for f, d in files.items() if f == p or f.startswith(p + "/")}
+        if not here:
+            raise BuildError(f"{a.filename} has no {p}")
+        placed.update(here)
+    compiled = sorted(f for f in placed if f.lower().endswith(_COMPILED))
+    if compiled:
+        raise BuildError(f"{a.filename} is not plain Python alone: {', '.join(compiled[:3])}")
+    folder = f"{name}-{version}.dist-info"
+    placed[f"{folder}/METADATA"] = files["PKG-INFO"]
+    placed[f"{folder}/WHEEL"] = (b"Wheel-Version: 1.0\nGenerator: haskap\n"
+                                 b"Root-Is-Purelib: true\nTag: py3-none-any\n")
+    for f, d in files.items():
+        if "/" not in f and f.upper().startswith(("LICEN", "COPYING", "NOTICE")):
+            placed[f"{folder}/licenses/{f}"] = d
+    # (Each file's sha256 as a wheel's RECORD writes it: url-safe base64 without padding.)
+    rows = [f"{f},sha256="
+            f"{base64.urlsafe_b64encode(hashlib.sha256(d).digest()).rstrip(b'=').decode()},{len(d)}"
+            for f, d in sorted(placed.items())]
+    placed[f"{folder}/RECORD"] = "\n".join([*rows, f"{folder}/RECORD,,", ""]).encode("utf-8")
+    wheel = out / f"{name}-{version}-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w", zipfile.ZIP_DEFLATED) as z:
+        for f, d in placed.items():
+            entry = zipfile.ZipInfo(f, (1980, 1, 1, 0, 0, 0))
+            entry.external_attr = 0o644 << 16
+            z.writestr(entry, d, zipfile.ZIP_DEFLATED)
+    return wheel
 
 
 # Returns: (the folders a build's PATH starts with, the variables naming Zig's programs to it)
@@ -349,7 +453,8 @@ def _web_client(a: Archive, target: Path, build: Path, node: Path, binds, privat
 # --env names; ``build_path`` folders of it first on the build's PATH (a pinned JDK's bin/, a
 # pinned GNU Make); ``cuda`` a prepared CUDA build toolchain (harness.entries.cuda_toolchain),
 # read-only, whose GCC and nvcc build in Zig's place. The archives are fetched and checked
-# against their sha256 by the caller; a wheel among them is installed as it is.
+# against their sha256 by the caller; a wheel among them is installed as it is, and plain
+# Python (``pure``) as the wheel pure_wheel writes of it.
 # Returns: The wheels built (in the build folder under ``tmp``), in order.
 # Errors: BuildError when a build fails (its last lines), or the jail cannot be made.
 def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
@@ -360,13 +465,14 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
     from harness.runtime import sandbox
     from harness.runtime.run_env import subprocess_env
 
-    if sys.platform == "darwin" and any(not a.is_wheel for a in archives):
+    if sys.platform == "darwin" and any(a.is_built for a in archives):
         # Its sandbox is bubblewrap's alone; on macOS a build is refused, never run outside one
         # (harness.entries.install.mac_refusal says so before anything is downloaded).
         raise BuildError("a build from source runs only in bubblewrap's sandbox on Linux; on "
                          "macOS it is not built unconfined")
-    # The build tools only when something is built (a wheel is installed as it is).
-    homes = tool_homes() if any(not a.is_wheel for a in archives) else {}
+    # The build tools only when something is built (a wheel is installed as it is, and plain
+    # Python is put in place).
+    homes = tool_homes() if any(a.is_built for a in archives) else {}
     # The pinned Node, only when a web client is built (--npm).
     node = pinned_node() if any(a.npm for a in archives) else None
     build = Path(tempfile.mkdtemp(prefix="build-", dir=tmp))
@@ -394,9 +500,12 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
         interpreter = _windows_interpreter(venv) or interpreter
     built: list[Path] = []
     for n, a in enumerate(archives):
-        if a.is_wheel:
-            wheel = out / a.filename
-            shutil.copyfile(sources / a.filename, wheel)
+        if not a.is_built:
+            if a.pure:
+                wheel = pure_wheel(a, sources / a.filename, out)
+            else:
+                wheel = out / a.filename
+                shutil.copyfile(sources / a.filename, wheel)
             _install(uv, py, wheel, build, a, confined)
             built.append(wheel)
             continue

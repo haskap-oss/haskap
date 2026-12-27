@@ -29,6 +29,10 @@
 //   on; Git Bash cannot run in Windows' sandbox), checked by the same hook as Bash.
 //   The hook's Python is the system's (/usr/bin/python3), or HASKAP_PYTHON where the runner
 //   names another (Windows: Haskap's own interpreter, which its jail grants).
+//   On Windows `modelaudit` (scan-model's scanner, which promptfoo starts by that name) is its
+//     pinned Python on its packages (HASKAP_MODELAUDIT), as shim/bin/modelaudit is elsewhere:
+//     Node starts no script there. Its `modelaudit --version`, asked through a shell, finds
+//     shim/bin/modelaudit.cmd.
 //   Everything else (promptfoo, each package's own code, the config's options) runs as it is.
 // Used by: adapters/promptfoo_adapter/shim/haskap_promptfoo.py (node --import).
 
@@ -267,6 +271,28 @@ function trustHooksOf(real) {
     syncBuiltinESMExports();
   }
   TRUSTED.add(real);
+}
+
+// Returns: [program, arguments, environment] of ``modelaudit`` with ``args`` and ``env`` on
+//   Windows: the set at ``home`` (HASKAP_MODELAUDIT), as shim/bin/modelaudit starts it elsewhere.
+export function modelAudit(home, args, env) {
+  return [join(home, 'python', 'python.exe'),
+    ['-c', "import sys; sys.argv[0] = 'modelaudit'; from modelaudit.__main__ import _run; _run()",
+      ...args],
+    { ...env, PYTHONPATH: join(home, 'site'), PYTHONNOUSERSITE: '1', PYTHONSAFEPATH: '1' }];
+}
+
+if (WINDOWS && process.env.HASKAP_MODELAUDIT) {
+  const before = childProcess.spawn;
+  childProcess.spawn = function haskapModelAudit(command, args, options, ...rest) {
+    if (command !== 'modelaudit' || !Array.isArray(args)) {
+      return before.call(this, command, args, options, ...rest);
+    }
+    const [program, words, env] = modelAudit(
+      process.env.HASKAP_MODELAUDIT, args, options?.env || process.env);
+    return before.call(this, program, words, { ...options, env }, ...rest);
+  };
+  syncBuiltinESMExports();
 }
 
 // Gives ``env`` a Codex home of the run's own (CODEX_HOME: HOME/.codex, made if missing) when it

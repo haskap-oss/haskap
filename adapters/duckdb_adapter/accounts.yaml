@@ -1,0 +1,49 @@
+# adapters/duckdb_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # The server DuckDB's ODBC scanner reaches (adapters/duckdb_adapter/runner.py writes it as the
+  # data source "server", its login left to the variables).
+  - id: odbc
+    name: SQL Server or another ODBC database
+    what: DuckDB reads and writes your own SQL Server, or another database through its ODBC driver.
+    fields:
+      - {env: ODBC_HOST, label: "Server's host name or address (db.example.org, 192.168.1.20; 127.0.0.1 for this computer)", secret: false}
+      - {env: ODBC_PORT, label: "Port, when not 1433", secret: false, required: false}
+      - {env: ODBC_DATABASE, label: "Database", secret: false, required: false}
+      - {env: ODBC_USER, label: "User name", secret: false, required: false}
+      - {env: ODBC_PASSWORD, label: "Password", required: false}
+      - {env: ODBC_DRIVER, label: "Driver file in your data folder, when not SQL Server or Sybase (drivers/libmyodbc.so)", secret: false, required: false}
+      - {env: ODBC_OPTIONS, label: "More of its settings (Encryption=require; ClientCharset=UTF-8)", secret: false, required: false}
+    url: https://duckdb.org/docs/current/core_extensions/odbc/overview
+    steps:
+      - "Enter your server's host and your login here."
+      - "In DuckDB's SQL: FROM odbc_query(getvariable('server'), 'SELECT * FROM orders');"
+  # Another DuckDB, which its quack extension reads (its server's token as DuckDB's own secret).
+  - id: quack
+    name: DuckDB server (quack)
+    what: DuckDB reads and writes a database another DuckDB of yours serves.
+    fields:
+      - {env: QUACK_HOST, label: "Server's host name or address (db.example.org, 192.168.1.20; 127.0.0.1 for this computer)", secret: false}
+      - {env: QUACK_PORT, label: "Port, when not 9494", secret: false, required: false}
+      - {env: QUACK_TOKEN, label: "Its token"}
+    url: https://duckdb.org/docs/current/quack/overview
+    steps:
+      - "On the other computer: CALL quack_serve('quack:0.0.0.0', allow_other_hostname = true, token = '<your token>');"
+      - "Enter its host and that token here."
+      - "In DuckDB's SQL: ATTACH 'quack:' AS far (TYPE quack); then SELECT * FROM far.<table>;"
+  # The DuckDB its serve entry point runs for the person's others (network.inbound).
+  - id: quack-server
+    name: Your DuckDB, for your other computers (quack)
+    what: Your other DuckDBs read and write the database DuckDB serves here.
+    fields:
+      - {env: QUACK_SERVE_TOKEN, label: "A token of your own, 4 characters or more; each DuckDB that connects gives it"}
+      - {env: QUACK_SERVE_PORT, label: "Port, when not 9494", secret: false, required: false}
+      - {env: QUACK_SERVE_HOST, label: "Address to listen at (empty for this computer alone, 0.0.0.0 for your network)", secret: false, required: false}
+    url: https://duckdb.org/docs/current/quack/overview
+    steps:
+      - "Choose a long token. Whoever has it can read and change everything in the database you serve."
+      - "Start DuckDB's serve. On the other DuckDB: ATTACH 'quack:<this computer>' AS far (TOKEN '<your token>');"
+      - "Over your network it is served by HTTPS with a certificate of its own: add SSL_FINGERPRINT '<fingerprint>', which the run prints."

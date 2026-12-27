@@ -10,8 +10,8 @@
 #   pyopenjtalk and unidic, published only as source (ja-overrides.txt keeps them out), are
 #   built at install (ja.builds), so their own requirements are named here (pyopenjtalk's
 #   numpy and tqdm, unidic's requests, tqdm, wasabi and plac, as their metadata gives them);
-#   the layer is installed on Linux only, where Haskap builds in bubblewrap's sandbox
-#   (install.environments' platforms).
+#   the layer is installed on Linux, where Haskap builds in bubblewrap's sandbox; a Mac's and
+#   Windows' is ja-wheels.in's.
 # Used by: maintainers, when a pin moves.
 misaki-fork[ja]==0.9.6
 # pyopenjtalk 0.4.1's requirements.

@@ -213,6 +213,10 @@ class LaunchPlan:
     # this computer's loopback through the run's way out (a listener on it in the jail,
     # adapters/_shared/injail/target_forward.py), each connection recorded. 0 for most.
     local_port: int = 0
+    # For an entry point that reaches the web only for what some tasks name (EntryPoint.web:
+    # auto-editor's url: lines): this run names nothing, so it is started with no network at
+    # all. False for most, whose manifest says it.
+    offline: bool = False
     # For an entry point that exposes one loopback port of its jail to this computer for its run
     # (manifest entry point ``exposes``, with sandbox.preview: ZAP's intercepting proxy, which
     # the person points their own browser at): that port, listened for on this computer's
@@ -258,6 +262,17 @@ class LaunchPlan:
     # out (a transparent one, harness.platform.linux.netjail), which passes each on, as it is, to the
     # host its TLS greeting names, and to those hosts only. Linux. False for most.
     direct: bool = False
+    # False: a launch that has nothing of the accounts its manifest names (a Trivy plugin, code
+    # of someone else's the person named): none of their files is written for it and none of
+    # their own servers is reached (harness.entries.run). True for most.
+    accounts: bool = True
+    # "read" or "full": the keys of its own connected accounts stay outside its jail on this
+    # computer too, as they do on a machine (harness.entries.intercept: a placeholder in the jail,
+    # the key put in each request to that account's own service on the way out): for a launch
+    # that runs a project's own code (OSV-Scanner's Rust call analysis builds it), which could
+    # read them. "read": only in requests that read (GET, HEAD and git's fetch), on a machine too,
+    # so that code can publish and push nothing on them. "" for most.
+    keys_outside: str = ""
 
 
 # One agent an orchestrator starts that runs in a jail of its own (a run with two

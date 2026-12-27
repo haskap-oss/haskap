@@ -122,7 +122,34 @@ def test_its_manifest_and_pins():
     programs = {o for d in msys2 for o in d.only if o.endswith(".exe")}
     assert programs == {"ucrt64/bin/jbig2.exe", "ucrt64/bin/pngquant.exe",
                         "ucrt64/bin/unpaper.exe"}
-    assert m.platforms == ("linux-x64", "windows-x64")
+    assert m.platforms == ("linux-x64", "linux-arm64", "windows-x64")
+
+
+# On Linux arm64 every program is Debian 13's, with every library it loads beside it (so a Mac's
+# Linux VM, which has few of its own, can run it): one library folder, each file from one package
+# only, at the snapshot service's permanent addresses, and the same fonts and CMaps as on x86-64.
+def test_linux_arm64_has_its_programs_and_every_library_they_load():
+    m = _entry().manifest
+    tesseract, extra = m.install.release["linux-arm64"], m.install.extra["linux-arm64"]
+    assert tesseract.url.endswith("/tesseract-ocr_5.5.0-1+b1_arm64.deb")
+    assert tesseract.to == m.install.release["linux-x64"].to and "linux-arm64" not in \
+        m.install.programs
+    debian = [d for d in extra if "debian" in d.url]
+    assert all(d.url.startswith("https://snapshot.debian.org/archive/debian/2026")
+               and d.unpack == "deb" and d.to == "tools" and d.size and len(d.sha256) == 64
+               and d.only for d in [*debian]) and "amd64" not in "".join(d.url for d in extra)
+    files = [o for d in debian for o in d.only if o.startswith(("usr/bin/", "usr/lib/"))]
+    assert len(files) == len(set(files)), "a file is unpacked from two packages"
+    assert {o for o in files if o.startswith("usr/bin/")} == {
+        f"usr/bin/{p}" for p in ("gs", "jbig2", "pngquant", "unpaper")}
+    libs = {o.rsplit("/", 1)[1] for o in files if o.startswith("usr/lib/aarch64-linux-gnu/")}
+    assert {"libtesseract.so.5", "libgs.so.10", "libavcodec.so.61", "libpango-1.0.so.0",
+            "libarchive.so.13", "libpng16.so.16"} <= libs
+    # glibc and GCC's runtime stay the computer's.
+    assert not {"libc.so.6", "libm.so.6", "libstdc++.so.6", "libgcc_s.so.1"} & libs
+    x64 = m.install.extra["linux-x64"]
+    assert {d.url for d in x64 if "fonts-urw" in d.url or "poppler-data" in d.url} == {
+        d.url for d in extra if "ubuntu" in d.url or "launchpad" in d.url}
 
 
 # Returns: {package name: its download} of the manifest's MSYS2 packages, by their file names

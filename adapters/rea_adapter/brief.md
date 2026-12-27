@@ -3,6 +3,11 @@ You have REA (Reverse Engineer Anything) available through MCP.
 REA provides tools to analyse binaries, apps, firmware and packet captures the person
 attaches. The person has confirmed they are allowed to analyse the target.
 
+Its own skill, `reverse-engineer-anything`, says which tool answers which question for each
+kind of target: read it, and its reference for this kind of file, before you begin. Its server is
+already connected: skip its setup, registration, `rea` and `npx rea-agents` commands, and do not
+install anything or accept any terms for the person.
+
 Use `rea_*` MCP tools to examine the file. Start with the direct or enhanced family
 tools to identify what the file is, then use the appropriate analysis tools.
 

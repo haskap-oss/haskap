@@ -14,10 +14,14 @@
 # What Marp Core's own decks load from the web is reached through the run's one way out, so a
 # deck is drawn as it would be anywhere: its emoji pictures (Twemoji, from cdn.jsdelivr.net at
 # a pinned version) and its gaia theme's fonts (Lato and Roboto Mono, from fonts.bunny.net).
-# Not here: its experimental editable PowerPoint (--pptx-editable), which needs LibreOffice
-# Impress beside it, and LibreOffice is not pinned in Haskap; the PowerPoint it makes is Marp's
-# own (each slide a picture, with its notes). Its watch, server and preview modes are for a
-# person at a desk and have no use in a run.
+# The PowerPoint it makes is Marp's own (each slide a picture, with its notes), or, when the task
+# asks for one to edit, its experimental editable one (--pptx-editable: the slides' text and
+# shapes, read back from its PDF by LibreOffice Impress), with the pinned LibreOffice other
+# entries have.
+#
+# Its server, watch and preview modes are for a person at work, so they are an entry point of its
+# own with no agent (server, runner.py): Marp's server on the working copy, open in the run's live
+# preview, with the decks' text beside it.
 # Source: catalog_upstream/marp at the v4.5.1 tag.
 schema: 1
 id: marp
@@ -34,7 +38,7 @@ choose:
   for: [slides]
   best_at: >-
     A plain deck from Markdown, as HTML, PDF and PowerPoint in one conversion. Its PowerPoint
-    slides are usually pictures of the slides, not editable text.
+    slides are pictures of the slides, or roughly editable text and shapes when asked.
   instead:
     - {entry: ppt-master, when: "the PowerPoint file has to be edited"}
     - {entry: slidev, when: "it needs live code, animation or interactive parts"}
@@ -67,6 +71,39 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+      # LibreOffice 26.8.2 (The Document Foundation's own Linux build, its .deb set's data only,
+      # MPL-2.0), for its editable PowerPoint: the same download as the other entries'.
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/deb/x86_64/LibreOffice_26.8.2.2_Linux_x86-64_deb.tar.gz
+        sha256: 8290c8f46cb33d6df8f681cb796e0697461ea070f86ec55b63c94d7eb9d9a476
+        size: 221006208
+        unpack: tar.gz
+        to: libreoffice
+        strip: 2
+        only: [opt/libreoffice26.8]
+        debs: true
+    linux-arm64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip
+        sha256: 81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476
+        size: 125711061
+        unpack: zip
+        to: browser
+        strip: 1
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+        sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        size: 30843004
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-arm64/bin/node, node-v24.21.0-linux-arm64/LICENSE]
+      # LibreOffice 26.8.2, for its editable PowerPoint, as on x86-64.
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/deb/aarch64/LibreOffice_26.8.2.2_Linux_aarch64_deb.tar.gz
+        sha256: 54a780b666fcda7510c2eebe85265b71dd209db280fc16882fca5589015ca505
+        size: 209252608
+        unpack: tar.gz
+        to: libreoffice
+        strip: 2
+        only: [opt/libreoffice26.8]
+        debs: true
     darwin-x64:
       - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-x64/chrome-headless-shell-mac-x64.zip
         sha256: 8a9e4a32ba5b1a796f8b16d01896e355cf6662544d9743296394fd999d782331
@@ -79,6 +116,13 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-darwin-x64/bin/node, node-v24.21.0-darwin-x64/LICENSE]
+      # LibreOffice 26.8.2, its own Mac build (a disk image), as in the Anthropic Skills entry.
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/mac/x86_64/LibreOffice_26.8.2.2_MacOS_x86-64.dmg
+        sha256: 0af062779cc17f6f852918b2424c745f7dd2d20d51d7fb8a0925eb92ec0417a7
+        size: 309690507
+        unpack: dmg
+        to: libreoffice
+        only: [LibreOffice.app]
     darwin-arm64:
       - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-arm64/chrome-headless-shell-mac-arm64.zip
         sha256: 94e4337b70cbc5638f0935fbc46b9f242bc7416f657e3fbe924baf348404b53d
@@ -91,6 +135,13 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-darwin-arm64/bin/node, node-v24.21.0-darwin-arm64/LICENSE]
+      # LibreOffice 26.8.2, its own Mac build (a disk image), as in the Anthropic Skills entry.
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/mac/aarch64/LibreOffice_26.8.2.2_MacOS_aarch64.dmg
+        sha256: 9f24fe83ab1ed5c95eb3df580119f32932f713e577feeac02bf619fb00749b55
+        size: 299236406
+        unpack: dmg
+        to: libreoffice
+        only: [LibreOffice.app]
     windows-x64:
       - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/win64/chrome-headless-shell-win64.zip
         sha256: 5af4c82cf4b351ec4bad4c71dcf938af14fccea8a0eb0d5c2a7b49ccc922698c
@@ -105,6 +156,30 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-win-x64/node.exe, node-v24.21.0-win-x64/LICENSE]
+      # LibreOffice 26.8.2, The Document Foundation's own Windows build, unpacked and laid out
+      # as in the Anthropic Skills entry (its manifest says how), never installed.
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/win/x86_64/LibreOffice_26.8.2.2_Win_x86-64.msi
+        sha256: ff4b911403b67ee9e6249f820f9782c44bb32c94fdaa45b0da53a8e419e5307a
+        size: 375934976
+        unpack: msi
+        to: libreoffice
+        strip: 1
+        only: [LibreOffice]
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/win/x86_64/LibreOffice_26.8.2.2_Win_x86-64.msi
+        sha256: ff4b911403b67ee9e6249f820f9782c44bb32c94fdaa45b0da53a8e419e5307a
+        size: 375934976
+        unpack: msi
+        to: libreoffice/share/fonts/truetype
+        strip: 1
+        only: [Fonts]
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/win/x86_64/LibreOffice_26.8.2.2_Win_x86-64.msi
+        sha256: ff4b911403b67ee9e6249f820f9782c44bb32c94fdaa45b0da53a8e419e5307a
+        size: 375934976
+        unpack: msi
+        to: libreoffice/program
+        strip: 1
+        only: [System64]
+        skip: ["*.duplicate1"]
 pack:
   hosts: [claude-code, codex, opencode]
   skills: []
@@ -116,6 +191,11 @@ pack:
     linux-x64:
       node: node/bin/node
       chromium: browser/chrome-headless-shell
+      soffice: libreoffice/program/soffice
+    linux-arm64:
+      node: node/bin/node
+      chromium: browser/chrome-headless-shell
+      soffice: libreoffice/program/soffice
     darwin-x64:
       node: node/bin/node
       chromium: browser/chrome-headless-shell
@@ -125,11 +205,18 @@ pack:
     windows-x64:
       node: node/node.exe
       chromium: browser/chrome-headless-shell.exe
+      soffice: libreoffice/program/soffice.exe
   env:
     # Marp CLI's own switch for starting Chrome without Chrome's own sandbox, as mermaid-cli's
     # adapter does: that sandbox needs a user namespace of its own, which cannot be made
     # inside Haskap's jail ("No usable sandbox!"); the jail confines Chrome instead.
     CHROME_NO_SANDBOX: "1"
+    # Marp CLI's own switch for where LibreOffice is (on Windows it looks nowhere else here).
+    SOFFICE_PATH: "{install}/libreoffice/program/soffice"
+  platform_env:
+    # A Mac's LibreOffice, by its real place in its app: a link to it finds none of its files.
+    darwin-arm64: &mac-env {SOFFICE_PATH: "{install}/libreoffice/LibreOffice.app/Contents/MacOS/soffice"}
+    darwin-x64: *mac-env
   brief: brief.md
 entry_points:
   - id: marp-slides
@@ -150,6 +237,31 @@ entry_points:
       - {name: document, kind: pdf, glob: "*.pdf"}
       - {name: slides, kind: image, glob: "*.png", required: false}
     timeout_s: 1800
+  # Marp CLI's own server, watch and preview modes, for the person, with no agent and no model.
+  - id: server
+    summary: >-
+      Opens Marp's own server on your decks in your browser: each deck as it will be shown, drawn
+      again as you save it, with its PDF, PowerPoint, pictures and notes; edit the decks beside it.
+    argv: [marp, --server]
+    workspace: rw
+    model: false
+    inputs:
+      # Optional: a "marp:" line with more of Marp CLI's own options.
+      - {name: task, kind: task, required: false}
+    outputs:
+      # What the person changed while it was open.
+      - {name: change, kind: files}
+    timeout_s: 28800
+    controls:
+      pause: proxy-hold-and-stop
+      resume: restart
+      search: blocked
+      # Its configuration may be a program of the project's: every program is checked at the
+      # kernel before it runs.
+      risky_commands: execve-audit
+      result_checks: by-output-kind
+      approval: settings-mode
+      credit: graph-node
 network:
   models: proxy-only
   search: none
@@ -158,6 +270,11 @@ network:
   hosts: [cdn.jsdelivr.net, fonts.bunny.net]
 sandbox:
   workspace: rw
+  # Marp's server, open in the person's browser (the server entry point; Linux).
+  preview: true
+  # On Windows LibreOffice names its own pipe and searches the folder above each one it writes in.
+  windows_pipes: true
+  windows_lists_above: true
 compute:
   local: true
   machine: true
@@ -180,7 +297,8 @@ risk:
     - "Reaches only cdn.jsdelivr.net and fonts.bunny.net (network.hosts), for the emoji pictures
       and theme fonts its decks name, as when Marp is run by hand."
 tests:
-  offline: [tests/entries/test_marp_pack.py]
+  offline: [tests/entries/test_marp_pack.py, tests/entries/test_live_page.py,
+            tests/entries/test_own_pages.py, tests/entries/test_own_points.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own live checks, for estimates before you have runs of
 # your own (harness.host.estimate).
@@ -215,7 +333,9 @@ graph:
           kind: tool
           label: PowerPoint
           note: Drawn in Chrome
-          does: Converts the deck to PowerPoint, each slide a picture, with its notes.
+          does: >-
+            Converts the deck to PowerPoint: each slide a picture, with its notes, or its text
+            and shapes to edit when you ask for that.
         - {id: html, kind: tool, label: HTML deck, note: In the working copy, does: Converts the deck to one HTML file.}
         - {id: png, kind: tool, label: Slide pictures, note: Drawn in Chrome, does: Converts each slide to a PNG picture.}
     - id: look
@@ -238,6 +358,31 @@ graph:
     - {from: png, to: judge}
     - {from: judge, to: writer, back: true, label: "Something is wrong: fix it and convert again"}
     - {from: judge, to: end, label: When the slides look right}
+  entry_points:
+    # catalog_upstream/marp/src/server.ts and watcher.ts, with Haskap's bar in front of it.
+    server:
+      rows:
+        - id: open
+          label: Open
+          steps:
+            - id: open
+              kind: tool
+              label: Starts its page
+              note: Opens in your browser
+              does: Starts the project's own page on the working copy, in the sandbox.
+        - id: work
+          label: Your work
+          steps:
+            - id: work
+              kind: tool
+              label: You work in it
+              note: Press Done to finish
+              does: >-
+                You see your decks drawn as you save them, and take their PDF, PowerPoint and
+                pictures. Done, at the edge of the page, ends the run.
+      edges:
+        - {from: open, to: work}
+        - {from: work, to: end, label: When you press Done}
 
 # How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
 # the file or command it comes to.
@@ -250,6 +395,10 @@ signals:
     - {step: html, told: "when you run marp for slides.html"}
     - {step: png, told: "when you run marp for the pictures of the slides"}
     - {step: judge, told: "when you look at those pictures"}
+  entry_points:
+    server:
+      - {step: open, log: '^Haskap: Marp starts its page'}
+      - {step: work, log: '^Haskap: Marp opens its page'}
 
 # Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
 # finished the one named: each one another step follows, but those that take a few seconds.

@@ -1,0 +1,15 @@
+/* adapters/_shared/injail/page_wait.css
+Purpose: Haskap's loading arcs (harness/ui/index.html, ui-twin-mini), for the pages a run shows the
+  person in its live preview: <span class="haskap-wait"><i></i><i></i></span>.
+Used by: adapters/_shared/injail/live_page.py (/__haskap/wait.css: page_bar.js and
+  adapters/strudel_adapter/play.mjs). */
+.haskap-wait{display:inline-grid;place-items:center;width:20px;height:20px;flex:none;vertical-align:middle}
+.haskap-wait[hidden]{display:none}
+.haskap-wait i{grid-area:1/1;display:block;border-radius:50%;width:20px;height:20px;
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));
+  mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));
+  background:conic-gradient(from 0deg,transparent 0 70%,#5E63AE 100%);animation:haskap-arc 1.3s linear infinite}
+.haskap-wait i+i{width:14px;height:14px;background:conic-gradient(from 180deg,transparent 0 70%,#94AAD6 100%);
+  animation:haskap-arc 1.9s linear infinite reverse}
+@keyframes haskap-arc{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.haskap-wait i{animation:none}}

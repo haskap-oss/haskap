@@ -568,6 +568,9 @@ are Haskap's own, written from the skills' descriptions.
 * Licence: Apache License 2.0 (LICENSE). The project's package metadata says MIT, but its
   LICENSE file is Apache-2.0.
 * Kept unmodified in catalog_upstream/gpt-researcher.
+* What a coding agent tests its own copy of it with (`adapters/gpt_researcher_adapter/envs/dev.lock`,
+  from PyPI by hash, in a layer of its own): pytest 9.2.0, pluggy, iniconfig, pytest-timeout and
+  pytest-forked (MIT), pytest-asyncio (Apache-2.0), and ddgs 9.16.1 (MIT), its DuckDuckGo search.
 * PyMuPDF 2.0 (Artifex Software, Inc.), pinned in its lockfile, is under the GNU Affero General
   Public License 3.0 (or Artifex's commercial licence, which Haskap does not use), as its wheel's
   own COPYING and metadata say; it holds MuPDF 1.28.5 (AGPL-3.0), and its layout and 4llm parts
@@ -814,8 +817,8 @@ LangSmith tracing is never turned on.
   grammar sources, MIT).
 * **GuardDog** 3.2.0. Copyright Datadog, Inc. Apache-2.0; its NOTICE and third-party list are
   kept in catalog_upstream/guarddog (commit 3da172679cb58b1c9a780f9f5d640f855be016dc), from which it
-  runs unmodified. Its YARA rules are its own. Its 33 locked wheels are open source; among
-  them pygit2 (GPL-2.0 with the linking exception; its wheel bundles libgit2, under the same
+  runs unmodified. Its YARA rules are its own. Its 38 locked wheels are open source; among
+  them pytest 9.2.0 (MIT, for testing a rule the person has written), pygit2 (GPL-2.0 with the linking exception; its wheel bundles libgit2, under the same
   licence, libssh2, BSD-3-Clause, and OpenSSL, Apache-2.0), yara-python (Apache-2.0; it
   bundles YARA, BSD-3-Clause, and OpenSSL 1.1's libcrypto, under the OpenSSL licence),
   nono-py (Apache-2.0), boto3 (Apache-2.0) and certifi (MPL-2.0). Installed from PyPI
@@ -996,7 +999,9 @@ LangSmith tracing is never turned on.
 * premortem-skill (PabloNAX/premortem-skill, commit c43a3945eff7b3c5c511607b5cbb97fd56aa93e2):
   MIT, Copyright (c) 2026 premortem-skill contributors.
 * frontend-slides (zarazhangrui/frontend-slides, commit
-  9906a34d640d2111f724544cbc50f7f130569ae1): MIT, Copyright (c) 2025 Zara Zhang.
+  9906a34d640d2111f724544cbc50f7f130569ae1): MIT, Copyright (c) 2025 Zara Zhang. Its PDF export
+  runs on Playwright 1.64.1 and playwright-core (Apache-2.0, from the npm registry), Node 24.21.0
+  and Chrome Headless Shell 156.0.8078.4, the same pinned builds as Playwright Test (see there).
 * superpowers (obra/superpowers, commit 22f0b463e7a5e579904dd6211a520321035526f7): MIT,
   Copyright (c) 2025 Jesse Vincent.
 * academic-research-skills v3.24.3 (Imbad0202/academic-research-skills, commit
@@ -1445,6 +1450,11 @@ LangSmith tracing is never turned on.
   (CDLA-Permissive-2.0, fetched on request), DocumentFigureClassifier v2.5 (MIT), the
   all-MiniLM-L6-v2 tokenizer (Apache-2.0); FFmpeg and FFprobe 9.0.2 (GPL-3.0-or-later, run
   unmodified as separate programs; corresponding source named in the wheel's SOURCE.txt).
+* Its MCP server for a coding agent (`adapters/docling_adapter/envs/mcp.lock`, from PyPI by hash, in a
+  layer of its own): docling-mcp 3.5.1 (MIT, the Docling contributors), the MCP Python SDK 2.3.0
+  with mcp-types, PyJWT and truststore (MIT), cryptography (Apache-2.0 or BSD-3-Clause),
+  opentelemetry-api and python-multipart (Apache-2.0), and httpx2, httpcore2, Starlette,
+  sse-starlette, Uvicorn and websockets (BSD-3-Clause).
 * Its speech, speaker and other OCR parts:
   * whisper-s2t-reborn 1.8.0 (MIT); CTranslate2 4.8.3 (MIT, OpenNMT; its x86-64 wheel carries
     Intel oneMKL, Intel Simplified Software License, and oneDNN, Apache-2.0); PyAV 19.0.2
@@ -1722,6 +1732,9 @@ LangSmith tracing is never turned on.
   Mono fonts (SIL OFL-1.1 and Apache-2.0, from fonts.bunny.net).
 * It renders in Chrome Headless Shell 156.0.8078.4 and runs on Node 24.21.0, the same pinned
   builds as Playwright Test (see there).
+* Its editable PowerPoint (`--pptx-editable`) is made by LibreOffice 26.8.2 (MPL-2.0, The Document
+  Foundation's own builds for Linux, macOS and Windows x64, by their published sha256), the same
+  as Anthropic Skills', run unmodified and not redistributed.
 
 **Slidev 53.1.0**
 
@@ -2167,6 +2180,11 @@ in Haskap requires it. The Android SDK is what Android Skills (below) needs.
   not redistributed. For Linux x86-64 and ARM64 and macOS (Intel and Apple silicon), each build
   by the sha256 of the zip Chrome for Testing publishes (its MD5 checked against Google's own
   record); Node.js likewise for each, as `config/toolchains.yaml` pins it.
+* **Firefox** 157.0 (MPL-2.0), **WebKit** 27.2 (LGPL-2.1 and BSD) and **FFmpeg** (LGPL-2.1, its
+  licence in its archive), Playwright's own builds of each for Linux (revisions 1555, 2370 and
+  1013), downloaded at install from Playwright's address by their sha256, not redistributed; with
+  WebKit, four of Ubuntu 26.04's libraries, each with its copyright file: Enchant (LGPL-2.1+),
+  libmanette (LGPL-2.1+), HIDAPI (BSD-3-Clause) and libevdev (MIT).
 * **Node.js** 24.21.0: MIT. Its `LICENSE` is kept in the installation.
 
 **Ralph Orchestrator** v2.12.0 (https://github.com/mikeyobrien/ralph-orchestrator, commit
@@ -2282,6 +2300,11 @@ ce92fb43e4ade9c701f4c869e286f13fce743c72.
   the GPL; it also carries libvpx, dav1d, SVT-AV1, opus, LAME, zlib, FreeType, FriBidi,
   HarfBuzz, libunibreak, libass and whisper.cpp under their own licences, as its build file
   (catalog_upstream/auto-editor/ae.nimble) lists them with their sources.
+* A video named by its address is downloaded with three programs, each fetched unmodified by its
+  sha256 the first time and not redistributed: yt-dlp 2026.12.12's own build (The Unlicense; the
+  parts it bundles under the licences its THIRD_PARTY_LICENSES.txt lists, so the build as a whole
+  is under GPL-3.0-or-later), Deno 2.9.10 (MIT), and FFmpeg and FFprobe (GPL-3.0-or-later; the
+  corresponding source named in SOURCE.txt beside them).
 
 **claude-seo** (https://github.com/AgriciDaniel/claude-seo) v2.6.1, commit
 2e40a5fa6220fc846fcc56d666831fd1315bedc7.

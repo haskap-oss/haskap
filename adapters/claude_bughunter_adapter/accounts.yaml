@@ -1,0 +1,21 @@
+# adapters/claude_bughunter_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # Its HackerOne MCP server's logged-in tools (mcp/hackerone/server.py: HTTP Basic at the Hacker
+  # API, each a GET). A run works against an app that may try to talk it into things, so the token
+  # is never in its sandbox, and is put in for reads alone: nothing of a run can send a report.
+  - id: hackerone
+    name: HackerOne
+    what: >-
+      Claude-BugHunter reads the programs you are invited to, their scope, and your own reports on
+      HackerOne, so it can keep to the scope and not report something twice. It only reads.
+    fields:
+      - {env: HACKERONE_API_USERNAME, label: "API token identifier (your HackerOne username)", secret: false}
+      - {env: HACKERONE_API_TOKEN, label: "API token"}
+    url: https://hackerone.com/settings/api_token/edit
+    hosts: [api.hackerone.com]
+    kept_out: true
+    methods: [GET]

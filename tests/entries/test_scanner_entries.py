@@ -539,7 +539,10 @@ def test_osv_scanner_reaches_exactly_osv_dev_and_its_resolvers_and_no_pinned_dat
                                         "repo1.maven.org",
                                         # Where its offline database is downloaded from, when the
                                         # person's run asks for offline mode (below).
-                                        "osv-vulnerabilities.storage.googleapis.com"}
+                                        "osv-vulnerabilities.storage.googleapis.com",
+                                        # Its native data source reads npm's and PyPI's own.
+                                        "registry.npmjs.org", "pypi.org",
+                                        "files.pythonhosted.org"}
     from adapters.osv_scanner_adapter import runner as osv
 
     # A check never runs offline (its offline switches are refused for a check), and the path of

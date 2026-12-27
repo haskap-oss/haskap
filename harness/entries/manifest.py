@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import posixpath
 import re
+import sys
 import threading
 from pathlib import Path, PurePosixPath
 from typing import Literal
@@ -217,6 +218,8 @@ def _inside(v: str, what: str) -> str:
 # What only Windows unpacks (a download's ``unpack``): an NSIS installer and a 7z archive (by the
 # pinned 7-Zip) and a Windows Installer package (by the pinned lessmsi), each in its sandbox.
 WINDOWS_PACKED = ("nsis", "7z", "msi")
+# What only a Mac unpacks: a disk image, opened by macOS's own hdiutil.
+MAC_PACKED = ("dmg",)
 
 
 # One pinned download of a release install: where the project publishes it, its sha256
@@ -240,9 +243,12 @@ class Download(_Strict):
     #   Foundation publishes LibreOffice for Windows only so), its files unpacked into ``to``
     #   under the folders it would install them in by the pinned lessmsi in Windows' sandbox,
     #   never installed and none of its actions run (harness.entries.install._unmsi), for a
-    #   windows-* platform only.
+    #   windows-* platform only; "dmg": a macOS disk image (LibreOffice and OrcaSlicer publish
+    #   their Mac builds only so), opened read-only by macOS's own hdiutil and its files copied
+    #   into ``to``, nothing in it run (harness.entries.install._undmg), for a darwin-*
+    #   platform only.
     unpack: Literal["tar.gz", "tar.xz", "tar.bz2", "tar.zst", "zip", "deb", "file", "gz",
-                    "nsis", "7z", "msi"]
+                    "nsis", "7z", "msi", "dmg"]
     to: str = ""
     # An archive's leading folders left out when it is unpacked (its one top folder named
     #   by version and platform), so the program has the same path on every platform.
@@ -257,7 +263,8 @@ class Download(_Strict):
     #   an entry uses for its C and C++ tools). Applied after ``only``; () leaves out nothing.
     skip: tuple[str, ...] = ()
     # A zip whose one member is the archive meant (a Python wheel carrying a build as a
-    #   .tar.xz or .tar.gz, such as portable-ffmpeg-full's FFmpeg): that member is what is
+    #   .tar.xz or .tar.gz, such as portable-ffmpeg-full's FFmpeg; a conda package, whose files
+    #   are its pkg-….tar.zst): that member is what is
     #   unpacked into ``to``, ``strip`` and ``only`` naming its own members ("": the zip
     #   itself).
     member: str = ""
@@ -307,11 +314,15 @@ class Download(_Strict):
         if self.unpack in WINDOWS_PACKED and self.member:
             raise ValueError("a Windows installer ('nsis', 'msi') or a 7z archive has no "
                              "'member' to unpack")
+        if self.unpack in MAC_PACKED and self.member:
+            raise ValueError("a macOS disk image ('dmg') has no 'member' to unpack")
         if self.debs and self.unpack not in ("tar.gz", "tar.xz"):
             raise ValueError("a download of Debian packages ('debs') is a tar.gz or tar.xz")
         if self.member:
-            if self.unpack != "zip" or not self.member.endswith((".tar.xz", ".tar.gz")):
-                raise ValueError("a download's 'member' is a .tar.xz or .tar.gz inside a zip")
+            if self.unpack != "zip" \
+                    or not self.member.endswith((".tar.xz", ".tar.gz", ".tar.zst")):
+                raise ValueError("a download's 'member' is a .tar.xz, .tar.gz or .tar.zst "
+                                 "inside a zip")
             _inside(self.member, "a download's 'member'")
         return self
 
@@ -421,8 +432,9 @@ class OptionalData(_Strict):
         for d in self.files:
             if isinstance(d, HubFile):
                 continue
-            if d.unpack not in ("file", "zip", "tar.gz", "tar.xz") or d.member or d.debs \
-                    or not d.to or d.to.startswith("/") or ".." in d.to.split("/"):
+            # (``member``: an archive inside one, as the FFmpeg wheel carries its programs.)
+            if d.unpack not in ("file", "zip", "tar.gz", "tar.xz") or d.debs \
+                    or (d.member and d.unpack != "zip") or not d.to or d.to.startswith("/") or ".." in d.to.split("/"):
                 raise ValueError("an optional data set's files are plain files or archives "
                                  "(zip, tar.gz, tar.xz) at a path inside it")
         if self.hub and not re.fullmatch(r"[A-Za-z0-9][\w.-]*/[\w.-]+@[0-9a-f]{40}", self.hub):
@@ -968,6 +980,13 @@ class Install(_Strict):
             raise ValueError("a Windows installer ('nsis', 'msi') or a 7z archive is a download "
                              "for a windows-* platform only"
                              f"{': ' + ', '.join(sorted(set(seven))) if seven else ''}")
+        # A disk image is opened on a Mac alone (by its own hdiutil).
+        images = [plat for plat, ds in [*((p, (d,)) for p, d in self.release.items()),
+                                        *self.extra.items()]
+                  for d in ds if d.unpack in MAC_PACKED and not plat.startswith("darwin-")]
+        if images or any(d.unpack in MAC_PACKED for d in self.data):
+            raise ValueError("a macOS disk image ('dmg') is a download for a darwin-* platform "
+                             "only" + (f": {', '.join(sorted(set(images)))}" if images else ""))
         if self.node_packages:
             _inside(self.node_packages, "install.node_packages")
             if Path(self.node_packages).name != "package-lock.json":
@@ -1049,8 +1068,10 @@ class EntryPoint(_Strict):
     check: PointCheck | None = None
     # Whether it reads arbitrary public web pages itself where its entry does not (network.web
     # none): "public" for ZAP's intercepting proxy, which reaches whatever site the person's
-    # own browser asks it for, through the run's same single way out by network.web's rules,
-    # every connection recorded. "": its entry's.
+    # own browser asks it for, or auto-editor's edit of a video its task names by its address,
+    # through the run's same single way out by network.web's rules, every connection recorded;
+    # a run of it that needs none of it has none (LaunchPlan.offline). On an entry point that
+    # runs on a pack's host (uses), its host reads them too (agent_web). "": its entry's.
     web: Literal["", "public"] = ""
     # Whether its launch plan may expose one loopback port of its jail to this computer for its
     # run (LaunchPlan.exposed_port; its entry has sandbox.preview, whose bridge carries it in):
@@ -1060,6 +1081,11 @@ class EntryPoint(_Strict):
     # (adapters/_shared/terminal.py): its page is this run's live preview, where they type in
     # it, so it works with them there and is not for a step nobody watches.
     terminal: bool = False
+    # A skill pack's own entry point (argv or shim, not uses): its project's own program, started
+    # by the pack's runner.py with no host agent and no model (model: false), such as the page or
+    # the terminal its project gives a person at work (Slidev's live editing). How it delivers
+    # each control, as the pack's own ``controls`` say how its hosts do. {} for every other.
+    controls: dict[str, str] = Field(default_factory=dict)
     # The most connections one run of this entry point takes, when fewer than its entry's
     # (models.max_connections): an orchestrator's entry point whose agents all run on one
     # connection (Ralph's build hats), with ``one_connection`` saying why in plain words. The
@@ -1125,6 +1151,11 @@ class EntryPoint(_Strict):
                 raise ValueError(f"entry point {self.id!r}: only a skill pack's entry point "
                                  "has a brief of its own")
             _inside(self.brief, f"entry point {self.id!r}'s brief")
+        if self.controls:
+            if self.uses or self.model is not False:
+                raise ValueError(f"entry point {self.id!r}: only a skill pack's own entry point, "
+                                 "which calls no model (model: false), has controls of its own")
+            controls_checked(self.controls)
         if not self.outputs:
             raise ValueError(f"entry point {self.id!r} produces nothing")
         lib = next((p for p in self.inputs if p.name == LIBRARY_INPUT), None)
@@ -1158,7 +1189,7 @@ class ModelEnv(_Strict):
 # before the proxy's own (openrouter.ai's /api/v1/chat/completions is the proxy's
 # /chat/completions on an OpenRouter grant).
 TOOL_PROVIDERS = frozenset({"openrouter", "openai", "anthropic", "gemini", "kimi", "qwen",
-                            "glm", "local"})
+                            "glm", "local", "antigravity"})
 INTERCEPT_HOSTS: dict[str, tuple[str, str]] = {
     "openrouter.ai": ("openrouter", "/api/v1"),
     "api.openai.com": ("openai", "/v1"),
@@ -1169,6 +1200,8 @@ INTERCEPT_HOSTS: dict[str, tuple[str, str]] = {
     "api.moonshot.ai": ("kimi", "/v1"),
     # Alibaba Cloud's DashScope (Qwen), its OpenAI-compatible mode, on the Qwen API key.
     "dashscope-intl.aliyuncs.com": ("qwen", "/compatible-mode/v1"),
+    # (Its China host, for a tool that knows it alone: the key's own region is what answers.)
+    "dashscope.aliyuncs.com": ("qwen", "/compatible-mode/v1"),
 }
 _ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 # What a tool route's variables may never be: where programs, libraries and settings come
@@ -1190,6 +1223,9 @@ class ToolRoute(_Strict):
     # other, so a tool that needs that family's model works on the plan alone, never with the
     # host's own sign-in and never with a key in the jail. Off: such a run reaches the
     # provider's key connection, as on every other run.
+    # "antigravity" (Google's, reached only through its own CLI, so always ``plan``): answered by
+    # the person's own Antigravity CLI on every connection while it is signed in (Settings,
+    # Models), and not set when it is not.
     plan: bool = False
 
     @model_validator(mode="after")
@@ -1203,6 +1239,8 @@ class ToolRoute(_Strict):
                 raise ValueError(f"a tool route's variable {name!r} is not one it may set")
         if self.base_url_env == self.key_env:
             raise ValueError("a tool route names two variables")
+        if self.provider == "antigravity" and not self.plan:
+            raise ValueError("Antigravity answers a tool route through its own CLI only: plan")
         if self.plan and self.provider not in PLAN_FAMILY.values():
             raise ValueError(f"a tool route on a plan reaches a plan's own family "
                              f"({', '.join(sorted(PLAN_FAMILY.values()))}), not "
@@ -1212,7 +1250,8 @@ class ToolRoute(_Strict):
 
 # The sign-in plans whose own client answers a tool route's calls of the plan's family
 # (ToolRoute.plan), by the plan's connection kind.
-PLAN_FAMILY = {"claude_sub": "anthropic", "chatgpt_sub": "openai"}
+PLAN_FAMILY = {"claude_sub": "anthropic", "chatgpt_sub": "openai",
+               "antigravity_sub": "antigravity"}
 
 
 # Returns: ``routes`` and ``hosts`` when each is sound: no variable set twice, each host one
@@ -1284,11 +1323,12 @@ MAX_HOSTS = 32
 # where the account ``account`` is connected, it listens at the port its ``port_env`` names
 # (``port`` when it names none), on this computer's loopback, or at the address the
 # account's matching host variable (``port_env`` with _HOST for _PORT) names, as upstream binds
-# it there.
+# it there. ``entry_points`` names the ones that run it (none: every one does).
 class InboundPort(_Strict):
     account: str
     port_env: str
     port: int
+    entry_points: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _sound(self) -> InboundPort:
@@ -1357,6 +1397,10 @@ class Network(_Strict):
     # each on port 443 only, through the same single way out of its jail as the model proxy
     # (harness.entries.way_out): an allow-list of exactly these names.
     hosts: tuple[str, ...] = ()
+    # Of those hosts, the ones its own programs also ask over plain HTTP (a fixed http:// address
+    # in their source: Academic Research Skills' arXiv client): port 80 too, at public addresses
+    # only, within the run's web limit, each connection recorded (harness.entries.way_out).
+    http_hosts: tuple[str, ...] = ()
     # Whether it reads arbitrary public web pages itself ("public": a link checker, a site
     # audit, a page's own assets), through the same single way out: any public address on
     # ports 80 and 443 only, by the rules of Haskap's fetch and the browser relay (private,
@@ -1398,7 +1442,8 @@ class Network(_Strict):
     # host (Hermes Agent's EMAIL_IMAP_HOST, IRC_SERVER), and the ports each may be reached on
     # (993; 6697, 6667): its way out reaches exactly those hosts on those ports (their names
     # looked up through it, each connection recorded), only where the person connected the
-    # account. {} (the default): none.
+    # account. A variable ending in KUBECONFIG holds a Kubernetes sign-in file: each API server
+    # it names, on its own port. {} (the default): none.
     account_ports: dict[str, tuple[int, ...]] = Field(default_factory=dict)
     # The servers it runs for the person's own services to call into (Hermes Agent's webhook
     # platforms: BlueBubbles posts each iMessage to its webhook, LINE, Teams and WhatsApp Cloud
@@ -1406,6 +1451,11 @@ class Network(_Strict):
     # at the port the account names (or the default upstream gives) and carried into the jail,
     # to its server on its own loopback there (harness.entries.inbound). () (the default): none.
     inbound: tuple[InboundPort, ...] = ()
+    # Hosts only its sender reaches (its adapter's sender.py, harness.entries.senders), and the
+    # TCP ports it reaches them on, when they are not on 443: where VHS's `vhs publish` uploads
+    # a recording by SSH, on the person's yes, from a jail of its own. A run's jail never does.
+    # {} (the default): none.
+    sender_ports: dict[str, tuple[int, ...]] = Field(default_factory=dict)
     # Whether it reaches hosts named by the run's own inputs (the remote MCP servers the person
     # or the plan gives GPT Researcher: its adapter's LaunchPlan.hosts), through the same single
     # way out: exactly those hosts, each on port 443 only, never a model provider's, recorded
@@ -1450,6 +1500,17 @@ class Network(_Strict):
                     or any(isinstance(p, bool) or not 1 <= p <= 65535 or p == 53 for p in ports):
                 raise ValueError("network.account_ports maps an account's host variable to "
                                  "the TCP ports (not 53) it may be reached on")
+        return v
+
+    # Returns: ``v`` when each is a public host's name with TCP ports. Errors: ValueError.
+    @field_validator("sender_ports")
+    @classmethod
+    def _sender_ports(cls, v: dict[str, tuple[int, ...]]) -> dict[str, tuple[int, ...]]:
+        for host, ports in v.items():
+            if not re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,}", host) or not ports \
+                    or any(isinstance(p, bool) or not 1 <= p <= 65535 or p == 53 for p in ports):
+                raise ValueError("network.sender_ports maps a host's name to the TCP ports "
+                                 "(not 53) its sender reaches it on")
         return v
 
     # Returns: ``v`` when every port is a distinct unprivileged one. Errors: ValueError.
@@ -2221,8 +2282,12 @@ class PackMcp(_Strict):
     #   each call before it runs, as it sees a shell command (the host's pre-tool hook).
     code_tools: dict[str, str] = Field(default_factory=dict)
     # The language of that code, which the check is shown it as: Python (`python3 -c ...`,
-    #   MCP for Blender's scripts) or GDScript (a script Godot runs, Godot AI's).
-    code_language: Literal["python", "gdscript"] = "python"
+    #   MCP for Blender's scripts), GDScript (a script Godot runs, Godot AI's) or JavaScript
+    #   (`node -e ...`, Playwright's).
+    code_language: Literal["python", "gdscript", "javascript"] = "python"
+    # The argument of a JavaScript ``code_tools`` tool that names a file whose code it runs instead
+    #   (Playwright's "filename"): the check is shown that file (`node -- <file>`).
+    code_files: dict[str, str] = Field(default_factory=dict)
     # Its tools the host may call only with these ops (the call's "op" argument, as a
     #   `<domain>_manage` tool takes it): {tool: its ops}. Any other op is refused by the
     #   host's pre-tool check before it runs (a read-only status alone, say).
@@ -2260,6 +2325,9 @@ class PackMcp(_Strict):
         stray = [t for t in self.code_tools if t not in self.tools]
         if stray:
             raise ValueError(f"pack.mcp code_tools {stray} are not among its tools")
+        if self.code_files and (self.code_language != "javascript"
+                                or not set(self.code_files) <= set(self.code_tools)):
+            raise ValueError("pack.mcp code_files are JavaScript code_tools' own")
         stray = [t for t in self.ops if t not in self.tools]
         if stray:
             raise ValueError(f"pack.mcp ops {stray} are not among its tools")
@@ -2390,12 +2458,14 @@ _PACK_ENV_REFUSED_SUFFIXES = ("_PROXY", "_KEY", "_TOKEN", "_SECRET", "_BASE_URL"
 # recognition models it loads instead of downloading them); the pinned Chrome and ChromeDriver
 # that @axe-core/cli (CHROME_TEST_PATH, CHROMEDRIVER_TEST_PATH) and Puppeteer
 # (PUPPETEER_EXECUTABLE_PATH) start instead of downloading their own; gstack's browser's
-# Chrome (GSTACK_CHROMIUM_PATH: its wrapper of the pinned Chrome builds).
+# Chrome (GSTACK_CHROMIUM_PATH: its wrapper of the pinned Chrome builds); Docling's models folder;
+# the pinned LibreOffice Marp starts.
 _PACK_ENV_INSTALL_PATHS = frozenset({"PLAYWRIGHT_BROWSERS_PATH",
                                      "GODOT_ANDROID_KEYSTORE_DEBUG_PATH",
                                      "EASYOCR_MODULE_PATH", "CHROME_TEST_PATH",
                                      "CHROMEDRIVER_TEST_PATH", "PUPPETEER_EXECUTABLE_PATH",
-                                     "GSTACK_CHROMIUM_PATH"})
+                                     "GSTACK_CHROMIUM_PATH", "DOCLING_ARTIFACTS_PATH",
+                                     "SOFFICE_PATH"})
 
 
 # What a skill pack is: the host agents it runs on (in order of preference) and what it
@@ -2429,9 +2499,10 @@ class PackWorkdir(_Strict):
 # and hooks, folders of its pinned source put in the plugin folder Haskap gives Claude Code
 # (adapters/claude_code_adapter/runner.py), read-only, under the names Claude Code reads them
 # by (agents/, hooks/hooks.json), with the folders its hooks run programs from beside them
-# (${CLAUDE_PLUGIN_ROOT}/<name>). Claude Code only: Codex and OpenCode read skills alone, so on
-# them the agents' roles run as the host's own sub-agents from the skills' prompts and the hooks
-# do not run. Each agent may only narrow what Claude Code allows (its tools); each hook is a
+# (${CLAUDE_PLUGIN_ROOT}/<name>). Its hooks run on Codex and OpenCode too, each event put in Claude
+# Code's words (adapters/_shared/skills.plugin_hooks, injail/plugin_hooks.py). Its agents are
+# Claude Code's alone unless ``everywhere``: elsewhere their roles run as the host's own
+# sub-agents from the skills' prompts. Each agent may only narrow what Claude Code allows (its tools); each hook is a
 # command of the pinned source, run beside Haskap's own hooks, never instead of them
 # (harness.entries.packs.problems checks both).
 # With ``everywhere`` its agents are part of how the pack works, so every host is given them:
@@ -2444,31 +2515,49 @@ class PackPlugin(_Strict):
     # More agents of its own kept elsewhere in the source, one Markdown file each, given with
     #   those of its agents folder under their files' names (an extension's own agent, which its
     #   installer copies beside them: claude-seo's extensions/matomo/agents/seo-matomo.md).
+    #   Alone, for a source whose agents are files among others of a folder (Playwright's).
     more_agents: tuple[str, ...] = ()
+    # What each word its agents' ``tools`` are named by, that is not a tool of Claude Code's, is
+    #   there, for agents written once for every coding agent (Playwright's "search" and "edit",
+    #   which its own installer puts in each one's words): with it, a tool named
+    #   "<MCP server>/<tool>" is that tool of the pack's own server (pack.mcp). Each host is given
+    #   the agents with their tools so named (harness.entries.packs.agent_tools).
+    agent_tools: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+    # Its slash commands folder in the source: Markdown files, one command each.
+    commands: str = ""
     # Its hooks folder in the source, holding hooks.json.
     hooks: str = ""
     # A project settings file of the source (.claude/settings.json) whose "hooks" are its hooks
-    #   instead of a hooks.json: each "$CLAUDE_PROJECT_DIR/<the hooks folder>/" it names is the
+    #   instead of a hooks.json: each "$CLAUDE_PROJECT_DIR/<the hooks folder>/" it names (or, in
+    #   an example the person fills in, "/ABSOLUTE/PATH/<a folder>/<the hooks folder>/") is the
     #   plugin's hooks folder (${CLAUDE_PLUGIN_ROOT}/hooks/), so they run its shipped scripts as
     #   a plugin's do, each checked first. "": its hooks folder's hooks.json.
     hooks_settings: str = ""
+    # More of its hooks folder's scripts to run, by event ({"SessionStart": [handoff-read.sh]}),
+    #   which its documents name for events its settings file leaves to the person.
+    more_hooks: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     # Other folders of the source its hooks run programs from, each found by its folder name
     #   at the plugin's root.
     folders: tuple[str, ...] = ()
-    # Whether its agents are given on every host it runs on, not on Claude Code alone.
+    # Whether its agents and commands are given on every host it runs on, not on Claude Code
+    #   alone (its hooks are given on every host either way).
     everywhere: bool = False
 
     @model_validator(mode="after")
     def _paths(self) -> PackPlugin:
-        if not self.agents and not self.hooks:
-            raise ValueError("pack.plugin names its agents or its hooks folder")
-        if self.everywhere and not self.agents:
-            raise ValueError("pack.plugin everywhere gives its agents: name their folder")
-        for p in (self.agents, self.hooks, *self.folders, *self.more_agents):
+        agents = self.agents or self.more_agents
+        if not agents and not self.hooks and not self.commands:
+            raise ValueError("pack.plugin names its agents, commands or hooks folder")
+        if self.everywhere and not (agents or self.commands):
+            raise ValueError("pack.plugin everywhere gives its agents and commands: name a folder")
+        if self.more_hooks and not self.hooks:
+            raise ValueError("pack.plugin more_hooks are scripts of its hooks folder (hooks)")
+        for p in (self.agents, self.commands, self.hooks, *self.folders, *self.more_agents,
+                  *(f for scripts in self.more_hooks.values() for f in scripts)):
             if p:
                 _inside(p, "a pack.plugin folder")
-        if self.more_agents and not self.agents:
-            raise ValueError("pack.plugin more_agents go beside its agents: name their folder")
+        if self.agent_tools and not agents:
+            raise ValueError("pack.plugin agent_tools are its agents' words: name its agents")
         names = [Path(f).name for f in self.folders]
         if len(set(names)) != len(names) or set(names) & {"agents", "hooks", "skills",
                                                           "commands", ".claude-plugin"}:
@@ -2635,8 +2724,8 @@ class Pack(_Strict):
     platform_tools: dict[str, dict[str, str]] = Field(default_factory=dict)
     # Haskap's own shims in its adapter folder that its host runs as commands, by command name
     #   ({"browser-use": "shim/browser-use"}: a pack's CLI on its pinned environment, at its
-    #   relay browser), for a pack with MCP servers, whose adapter folder its host's jail reads:
-    #   each a link first on its host's PATH beside ``tools`` (harness.entries.packs.tools).
+    #   relay browser): each a link first on its host's PATH beside ``tools``
+    #   (harness.entries.packs.tools), the shim's folder read-only in its host's jail.
     adapter_tools: dict[str, str] = Field(default_factory=dict)
     # Haskap's own shims in its adapter folder on some platforms only (PLATFORMS), by platform
     #   then command name: a program its source's own scripts call that such a computer lacks
@@ -2674,6 +2763,10 @@ class Pack(_Strict):
     #   its pinned packages (harness.entries.broker). A link to its python would not do: Python
     #   finds its environment beside the program it was started as.
     python: str = ""
+    # Whether its pinned source is on that environment's path too (PYTHONPATH), for a project run
+    #   from its source (install.source_use: path) whose skills have the host write programs
+    #   that import it (ShinkaEvolve's evaluate.py).
+    python_source: bool = False
     # Folders of its installation its skills name by a fixed path under the home, by that path
     #   (gstack's skills run ~/.claude/skills/gstack/bin/...: {".claude/skills/gstack": "gstack"}):
     #   each a link at that place in its host's jail home to the folder, which is read-only with
@@ -2716,14 +2809,31 @@ class Pack(_Strict):
     # Its Claude Code plugin's own agents and hooks (PackPlugin), for a pack that is one and
     #   runs on Claude Code; None for every other pack.
     plugin: PackPlugin | None = None
-    # For a pack that is a marketplace of several Claude Code plugins (Trail of Bits'): the
+    # A folder of its source holding its own sub-agents as its author wrote them for Codex, one
+    #   TOML file each (harness.entries.packs.codex_agents), given on every host as that host's
+    #   own sub-agents: on Codex as written, on Claude Code and OpenCode under the same name with
+    #   "-" for "_" and the same instructions (impeccable's skill calls them so on each).
+    codex_agents: str = ""
+    # For a pack that is a marketplace of several Claude Code plugins (Trail of Bits'), or one
+    #   plugin given whole ("." for the source itself): the
     #   folders of its source each holding one plugin (.claude-plugin/plugin.json naming it),
     #   each offered whole as a plugin of its own under its own name, as its marketplace
     #   installs it (harness.entries.packs.pack_plugins): its skills, sub-agents, slash
     #   commands, hooks (each command a hook runs checked by Haskap first) and Workflow
     #   scripts, read-only. On Codex its sub-agents are agent roles and on OpenCode its
-    #   sub-agents are agents and its commands commands (harness.entries.packs).
+    #   sub-agents are agents and its commands commands (harness.entries.packs); its command
+    #   hooks run on both (adapters/_shared/skills.plugin_hooks).
     plugins: tuple[str, ...] = ()
+    # For a plugin of ``plugins`` whose hooks are for a project set up for them (Cloud and DevOps
+    #   Skills' protect-mcp: a policy or a key in the project), by the plugin's name: the files of
+    #   the working copy one of which must be there for its hooks to do anything, looked for each
+    #   time. Its marketplace has a person install such a plugin by itself; here the pack's
+    #   plugins come together.
+    hooks_when: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+    # Whether its own programs write Workflow scripts as it works, which its host starts with
+    #   Claude Code's Workflow tool (Academic Research Skills' screening), where its plugins
+    #   hold none themselves. Read on Claude Code only; no other host has that tool.
+    workflow_tool: bool = False
     # Its own account with its vendor, kept for the person by Haskap (PackAccount); None for
     #   a pack with none.
     account: PackAccount | None = None
@@ -2740,6 +2850,15 @@ class Pack(_Strict):
     #   mode 0600 in the run's private scratch, and removed when the run ends; never in an
     #   environment, never logged. "" for a pack whose tools take none.
     accounts_env: str = ""
+    # Its accounts whose keys never enter its host's jail, whose commands could read them: an own
+    #   client's that only its own runs use (ShinkaEvolve's Weights & Biases, which none of its
+    #   skills uses), and one only its sender on this computer uses, once the person has said yes
+    #   (Frontend Slides' Vercel: harness.entries.senders).
+    accounts_apart: tuple[str, ...] = ()
+    # False: the accounts its manifest declares are for its own entry points alone (OSV-Scanner's
+    #   scan signs in to the person's registries; its pack's host agent is given none of them,
+    #   nor their servers).
+    host_accounts: bool = True
     # Host agents whose pinned client its scripts start as a command inside its host's jail
     # (skill-creator's `claude -p`): "claude-code" gives `claude`, the pinned Claude Code
     # under Haskap's controls (adapters/_shared/injail/nested_claude.py), its model requests
@@ -2752,7 +2871,10 @@ class Pack(_Strict):
     # "gemini-cli" gives `gemini`, the gemini-cli entry's pinned Gemini CLI under Haskap's controls
     # (adapters/_shared/injail/nested_gemini.py: a headless prompt), its model requests on the
     # pack's "gemini" tool route (the person's Gemini API key), when that entry is installed.
-    clients: tuple[Literal["claude-code", "codex", "gemini-cli"], ...] = ()
+    # "antigravity" gives `agy` (adapters/_shared/injail/nested_agy.py: a headless prompt that may
+    # read the project), its requests on the pack's "antigravity" tool route, each answered by the
+    # person's own signed-in Antigravity CLI outside the jail.
+    clients: tuple[Literal["claude-code", "codex", "gemini-cli", "antigravity"], ...] = ()
     # An entry of its own (kind own-client) whose project also gives a coding agent its tools (its
     # MCP server, its skill): the controls its entry points that run on its hosts (those that
     # ``uses`` a host's) deliver, exactly as its hosts deliver them (harness.entries.packs
@@ -2787,9 +2909,16 @@ class Pack(_Strict):
                 raise ValueError("a pack names its plugin (pack.plugin) or its plugins "
                                  "(pack.plugins), not both")
             for p in self.plugins:
-                _inside(p, "a pack.plugins folder")
+                # ("." for a source that is one plugin itself.)
+                if p != ".":
+                    _inside(p, "a pack.plugins folder")
             if len(set(self.plugins)) != len(self.plugins):
                 raise ValueError("pack.plugins names a folder twice")
+        for files in self.hooks_when.values():
+            if not files:
+                raise ValueError("pack.hooks_when names no file")
+            for f in files:
+                _inside(f, "a pack.hooks_when file")
         unknown = [h for h in self.hosts if h not in PACK_HOSTS]
         if unknown:
             raise ValueError(f"pack.hosts {unknown} are not host agents a pack runs on "
@@ -2820,10 +2949,8 @@ class Pack(_Strict):
                                      "its own")
                 _inside(path, f"pack.platform_tools {plat} {name}")
         for name, path in self.adapter_tools.items():
-            if not _TOOL_NAME.match(name) or name in self.tools or not self.mcp:
-                raise ValueError(f"pack.adapter_tools: {name!r} is not a command name of its "
-                                 "own, or the pack has no MCP server (whose adapter folder its "
-                                 "host reads)")
+            if not _TOOL_NAME.match(name) or name in self.tools:
+                raise ValueError(f"pack.adapter_tools: {name!r} is not a command name of its own")
             _inside(path, f"pack.adapter_tools {name}")
         for plat, named in self.platform_adapter_tools.items():
             if plat not in PLATFORMS:
@@ -2853,8 +2980,10 @@ class Pack(_Strict):
                                  "host reads with its tools: name them")
         for where in self.keeps:
             _inside(where, "a pack.keeps folder")
-            if len(Path(where).parts) < 2 or Path(where).parts[0] in (".ssh", ".gnupg",
-                                                                       ".haskap"):
+            first = Path(where).parts[0]
+            # (A hidden folder at a home's top is another program's settings: name one in it.)
+            if (len(Path(where).parts) < 2 and first.startswith(".")) or first in (
+                    ".ssh", ".gnupg", ".haskap"):
                 raise ValueError(f"pack.keeps {where!r} is a folder of its own under a home, "
                                  "never a home's own settings or keys")
         if len(set(self.keeps)) != len(self.keeps):
@@ -2888,6 +3017,10 @@ class Pack(_Strict):
                                                     for r in self.tool_routes):
             raise ValueError("pack.clients gemini-cli reaches Gemini's models on the pack's "
                              "gemini tool route: name one")
+        if "antigravity" in self.clients and not any(r.provider == "antigravity"
+                                                     for r in self.tool_routes):
+            raise ValueError("pack.clients antigravity is answered on the pack's antigravity "
+                             "tool route: name one")
         if "codex" in self.clients and not any(r.provider == "openai"
                                                for r in self.tool_routes):
             raise ValueError("pack.clients codex reaches OpenAI's models on the pack's openai "
@@ -3080,7 +3213,8 @@ class EntryManifest(_Strict):
     # "skill-pack": a set of Agent Skills run on a host agent entry (``pack``), which makes
     #   its model requests: it has no install of its own (``install.method: none``; a pack
     #   that gives its host an engine's programs installs them as a release) and no
-    #   ``models`` (its host's), and every entry point ``uses`` one of its host's.
+    #   ``models`` (its host's), and its entry points ``uses`` one of its host's, but any that
+    #   starts its project's own program for the person, with no model (EntryPoint.controls).
     # "own-client" with a ``pack`` too: a program of its own whose project also gives a coding
     #   agent its tools (its MCP server, its skill: OSV-Scanner's experimental-mcp, browser-use's
     #   skill). One entry, as one project: its entry points with ``argv`` run its own program on
@@ -3421,10 +3555,17 @@ class EntryManifest(_Strict):
         stray = [a for a in self.account_use if a not in self.accounts]
         if stray:
             raise ValueError(f"account_use names accounts it does not declare: {stray}")
+        stray = [h for h in self.network.http_hosts if h not in self.network.hosts]
+        if stray:
+            raise ValueError(f"network.http_hosts are among its hosts: {stray}")
         stray = [a for a in self.network.on_request if a and a not in self.accounts]
         if stray or (self.network.on_request and not self.network.input_hosts):
             raise ValueError("network.on_request is given with input_hosts, each account it "
                              f"names one it declares: {stray}")
+        stray = [p for i in self.network.inbound for p in i.entry_points
+                 if p not in {e.id for e in self.entry_points}]
+        if stray:
+            raise ValueError(f"network.inbound names entry points it does not have: {stray}")
         if self.sandbox.windows_web_calls and self.network.web != "public":
             raise ValueError("sandbox.windows_web_calls carries a program's own connections to the "
                              "public web: it needs network.web: public")
@@ -3502,8 +3643,8 @@ class EntryManifest(_Strict):
             raise ValueError(f"pack.env sets {', '.join(clash)}, which its model cache sets")
 
     # A skill pack has its hosts' model routes and install, a source of its own, entry
-    # points that each use a host's, and a risk tier no lower than its riskiest skill's; any
-    # other entry has none of a pack's parts.
+    # points that each use a host's (or are its project's own, with no model), and a risk tier no
+    # lower than its riskiest skill's; any other entry has none of a pack's parts.
     def _pack_coherent(self) -> None:
         uses = [e.id for e in self.entry_points if e.uses]
         if self.sandbox.stack is not None and self.kind != "skill-pack":
@@ -3532,6 +3673,11 @@ class EntryManifest(_Strict):
             raise ValueError("a skill pack names its hosts and skills (pack), keeps its "
                              "pinned source (source), and has no models of its own, nor "
                              "pack.controls (its controls are its hosts')")
+        elif not uses or any(not e.uses and not e.controls for e in self.entry_points):
+            # Beside them it may have entry points of its own (EntryPoint.controls).
+            raise ValueError("each entry point of a skill pack uses one of its hosts', but one "
+                             "of its own (argv or shim), which calls no model (model: false) "
+                             "and says its controls")
         if any(not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,62}", i) or i == self.id or not w.strip()
                for i, w in self.pack.requires.items()):
             raise ValueError("pack.requires names the vendor programs it needs by their ids, "
@@ -3540,6 +3686,13 @@ class EntryManifest(_Strict):
                 self.install.method == "release" and self.install.lockfile)):
             raise ValueError("a skill pack's pack.python is its own Python environment "
                              "(install.method pip-venv, or a release with a lockfile)")
+        if self.pack.python_source and not (self.pack.python
+                                            and self.install.source_use == "path"):
+            raise ValueError("pack.python_source puts the source of a project run from it "
+                             "(install.source_use: path) on its own pack.python's path")
+        if set(self.pack.accounts_apart) - set(self.accounts):
+            raise ValueError("pack.accounts_apart names accounts of the entry that its host's "
+                             "jail is not given")
         c = self.pack.checkout
         if c is not None:
             stray = sorted({*((c.optional,) if c.optional else ()), *c.data.values()}
@@ -3578,6 +3731,13 @@ class EntryManifest(_Strict):
                          *(self.pack.platform_tools.get(plat, {}).values() if plat else
                            (v for named in self.pack.platform_tools.values()
                             for v in named.values())))
+                # One run by Haskap's own shim of its name (pack.adapter_tools), which pack.env
+                # tells where it is (VHS).
+                by_shim = [v.removeprefix("{install}/") for v in self.pack.env.values()
+                           if self.pack.adapter_tools and v.startswith("{install}/")]
+                given += tuple(by_shim)
+                if plat.startswith("windows"):
+                    given += tuple(p + ".exe" for p in by_shim)
                 if plat.startswith("windows"):
                     # On Windows a tool is also its .exe or .bat (harness.entries.packs.tools
                     # finds either where the name alone is not there).
@@ -3591,8 +3751,6 @@ class EntryManifest(_Strict):
         elif self.install.method != "none":
             raise ValueError("a skill pack installs nothing (install.method: none) unless it "
                              "gives its host tools")
-        if len(uses) != len(self.entry_points) and not mode:
-            raise ValueError("every entry point of a skill pack uses one of its host's")
         if _TIER_ORDER.index(self.risk.tier) < _TIER_ORDER.index(self.pack.tier):
             raise ValueError(f"risk.tier {self.risk.tier} is below its riskiest skill's "
                              f"({self.pack.tier})")
@@ -3677,12 +3835,37 @@ def on_host(m, point=None) -> bool:
     return point is not None and bool(point.uses)
 
 
+# Returns: Whether entry point ``point`` (an EntryPoint, or its id) of skill pack ``m`` is one of
+#   its own: its project's program, with no host agent and no model (EntryPoint.controls).
+def own_point(m, point) -> bool:
+    if isinstance(point, str):
+        point = next((p for p in m.entry_points if p.id == point), None)
+    return m.kind == "skill-pack" and point is not None and not point.uses
+
+
+# Returns: Whether a host's run with skill pack ``m`` reads public web pages itself: its entry
+#   does (network.web: public), or its entry point that runs on a host does (EntryPoint.web:
+#   auto-editor's agent mode, its own runs being offline). The second not on macOS, whose jail
+#   cannot send every connection to the way out (harness.entries.needs.MAC_NETWORK): there the
+#   run goes on without the web.
+def agent_web(m) -> bool:
+    if getattr(getattr(m, "network", None), "web", "none") == "public":
+        return True
+    return sys.platform != "darwin" and any(
+        getattr(p, "uses", "") and getattr(p, "web", "") == "public"
+        for p in getattr(m, "entry_points", ()) or ())
+
+
 # Returns: The controls entry point ``point`` (an EntryPoint, or its id; its first when None) of
-#   manifest ``m`` delivers: its agent mode's (pack.controls) where it runs on a host
-#   (on_host), else the entry's own.
+#   manifest ``m`` delivers: its own (a skill pack's own entry point: EntryPoint.controls), its
+#   agent mode's (pack.controls) where it runs on a host (on_host), else the entry's own.
 def controls_of(m, point=None) -> dict[str, str]:
+    if isinstance(point, str):
+        point = next((p for p in m.entry_points if p.id == point), None)
     if point is None and m.entry_points:
         point = m.entry_points[0]
+    if own := getattr(point, "controls", None):
+        return dict(own)
     mode = getattr(getattr(m, "pack", None), "controls", None)
     return dict(mode) if mode and on_host(m, point) else dict(m.controls)
 

@@ -782,6 +782,22 @@ def test_mutmut_keeps_its_results_and_applies_a_mutant(tmp_path, monkeypatch):
     assert not (ws / "mutants").exists()
 
 
+# Pynguin's Fandango layer is Windows' too: its lock holds what Windows pins otherwise (pyreadline3
+# for gnureadline), and the three packages published only as source are built in the install's
+# jail there, the build tools' own Windows wheels in the build lock.
+def test_pynguins_fandango_layer_is_windows_too():
+    from harness.entries import py_source_build
+
+    e = registry.get("pynguin")
+    layer = e.manifest.install.environments["fandango"]
+    assert set(layer.platforms) == {"linux-x64", "linux-arm64", "windows-x64"}
+    lock = (e.adapter_dir / layer.lockfile).read_text(encoding="utf-8")
+    assert re.search(r"^pyreadline3==\S+ ; sys_platform == 'win32'", lock, re.MULTILINE)
+    assert re.search(r"^gnureadline==\S+ ; sys_platform != 'win32'", lock, re.MULTILINE)
+    assert [a.filename.split("-")[0] for a in py_source_build.read_builds(
+        e.adapter_dir / layer.builds)] == ["py010parser", "accumulation_tree", "pyudorandom"]
+
+
 @pytest.mark.skipif(not _ready("pynguin"), reason="Pynguin is not installed here, or no sandbox")
 # Every module the task names is kept (none dropped), however many; without a "module:" line
 # the project's own modules are used, capped at MAX_MODULES so a large repo stays bounded.

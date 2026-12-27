@@ -357,7 +357,8 @@ _APPLIED_LOCK = threading.Lock()
 #   upgradable entry's pin record's (mtime, size) (None when it has none or its folder
 #   cannot be read, as applied() then keeps the shipped pin).
 def _pins_signature(local_pins) -> tuple:
-    out: list = [bool(os.environ.get(local_pins.OFF_ENV))]
+    out: list = [bool(os.environ.get(local_pins.OFF_ENV)),
+                 tuple((i, id(e)) for i, e in local_pins._TRYING.items())]
     for i, e in _checkout_entries():
         if local_pins.upgradable(e):
             try:

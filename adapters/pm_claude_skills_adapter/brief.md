@@ -16,6 +16,15 @@ explain-simply.
   `run_skill` asks your own model; you can as well follow the skill yourself.
 - **Scripts.** A skill's script is standard-library Python: run it with `python3`
   (`python3 {source}/skills/<skill>/scripts/...`); nothing needs installing.
+- **Its command-line tool.** `pm-claude-skills <command>` (`npx pm-claude-skills` is the same):
+  `run`, `chain`, `pipeline`, `mission`, `council`, `test`, `prove`, `generate`, `migrate` and
+  `nightwatch --once` ask models through this run's own connections, so set no key; one that says
+  a key is missing needs that provider connected in Haskap (`council` needs two), so tell the
+  person. `install <owner/repo>` fetches a skill repository from GitHub: give it
+  `--target .claude/skills` to keep the skills in the working copy. `profile` and
+  `memory --global` are kept for later runs, and its session ledger is
+  `$PM_SESSION_LEDGER`. `serve`, and the schedules of `nightwatch install` and `subscribe`, do
+  not work here: the person schedules a run in Haskap instead.
 - **Ask the person where a skill asks.** Use the `ask_person` tool (the `haskap-ask`
   server: `mcp__haskap-ask__ask_person` on Claude Code): it shows your question on the run
   page and waits for the answer, the run held meanwhile. explain-simply's questions are the

@@ -24,6 +24,9 @@
 # Source: catalog_upstream/hyperframes at the v0.9.85 tag's commit (its skills and docs, read by
 # the host, are in skills/ and docs/).
 #
+# Its Studio is for a person, so it is an entry point of its own with no agent (studio, runner.py):
+# the composition open in the run's live preview, each change written to its files.
+#
 # Every skill of it is offered (22): its nine published skills (skills/: hyperframes,
 # hyperframes-cli, hyperframes-registry, media-use, figma, slideshow, style-sampling,
 # reverse-any-video, remotion-to-hyperframes), its six house-style skills (.claude/skills, the
@@ -38,7 +41,10 @@
 # CLI reads when no sign-in is saved, billed to that account), `hyperframes capture` of a public
 # page, `hyperframes add` from its public registry, logos, Openverse sound effects and the
 # public footage a task names. Figma (the figma skill) through Figma's own MCP server on the
-# person's Figma account (accounts figma, signed in in their browser; pack.remote_mcp).
+# person's Figma account (accounts figma, signed in in their browser; pack.remote_mcp). And
+# HeyGen's hosted HyperFrames (docs/guides/mcp.mdx, server.json: its MCP server, which makes,
+# revises and renders a video on HeyGen's computers), on the person's HeyGen sign-in (accounts
+# heygen-mcp), billed there.
 schema: 1
 id: hyperframes
 name: HyperFrames
@@ -208,9 +214,11 @@ pack:
     - {name: glass-shard-title, path: registry/blocks/glass-shard-title, risk: R1}
     - {name: orbit-card, path: registry/blocks/orbit-card, risk: R1}
     - {name: wireframe-portal-title, path: registry/blocks/wireframe-portal-title, risk: R1}
-  # Figma's own MCP server, on the person's Figma account (the figma skill).
+  # Figma's own MCP server, on the person's Figma account (the figma skill), and HeyGen's hosted
+  # HyperFrames, on their HeyGen sign-in.
   remote_mcp:
     figma: {account: figma, url: "https://mcp.figma.com/mcp", token_env: FIGMA_MCP_TOKEN}
+    hyperframes-hosted: {account: heygen-mcp, url: "https://mcp.heygen.com/mcp/hyperframes/", token_env: HEYGEN_MCP_TOKEN}
   tools:
     hyperframes: node_modules/hyperframes/bin/hyperframes.mjs
   # Its pinned programs, at the same paths on every platform, Windows' named as Windows runs
@@ -270,20 +278,48 @@ entry_points:
       # One still of it (a frame of its choosing), for a quick look.
       - {name: still, kind: image, glob: "still.png", required: false}
     timeout_s: 3600
+  # HyperFrames' own Studio, for the person, with no agent and no model.
+  - id: studio
+    summary: >-
+      Opens your video in HyperFrames' own Studio, in your browser: its timeline, the settings
+      of each element, its code, and its own render.
+    argv: [hyperframes, preview]
+    workspace: rw
+    model: false
+    inputs:
+      # Optional: a "project:" line that names the folder, a "hyperframes:" line with more options.
+      - {name: task, kind: task, required: false}
+    outputs:
+      # What the person changed while it was open.
+      - {name: change, kind: files}
+    timeout_s: 28800
+    controls:
+      pause: proxy-hold-and-stop
+      resume: restart
+      search: blocked
+      # Its configuration and pages are the project's own code: every program they start is
+      # checked at the kernel before it runs.
+      risky_commands: execve-audit
+      result_checks: by-output-kind
+      approval: settings-mode
+      credit: graph-node
 network:
   models: proxy-only
   search: none
   # HeyGen's API and the media it hands back, pages to capture, its public registry, logos and
   # public footage (the header says which skills), through the public-web way out.
   web: public
-# HeyGen (media-use's media, cloud renders and shares) and Figma (the figma skill), each
-# optional, connected in its Setup.
-accounts: [heygen, figma]
+# HeyGen (media-use's media, cloud renders and shares), Figma (the figma skill) and HeyGen's hosted
+# HyperFrames, each optional, connected in its Setup.
+accounts: [heygen, figma, heygen-mcp]
 account_use:
   heygen: {why: "HeyGen's music catalog, voices, images, avatar and generated video, cloud renders and shares (media-use), on your HeyGen account."}
   figma: {why: "Bring your Figma designs, brand tokens and frames into a video (the figma skill), through Figma's MCP server."}
+  heygen-mcp: {why: "HeyGen's hosted HyperFrames makes, revises and renders a video on HeyGen's computers, when you ask for it."}
 sandbox:
   workspace: rw
+  # HyperFrames' Studio, open in the person's browser (the studio entry point; Linux).
+  preview: true
   # On Windows its esbuild, at each render lists every folder above the project.
   windows_lists_above: true
 compute:
@@ -311,7 +347,8 @@ risk:
     - "Its usage report, update check and downloads of a browser or optional tools are off; a render fetches nothing."
     - "Its media, capture and registry commands reach public web addresses through the public-web way out, each connection recorded; HeyGen's media and renders are billed to your HeyGen account when you connect it."
 tests:
-  offline: [tests/entries/test_hyperframes_pack.py]
+  offline: [tests/entries/test_hyperframes_pack.py, tests/entries/test_live_page.py,
+            tests/entries/test_own_pages.py, tests/entries/test_own_points.py]
   live: [claude_sub]
 # Its own steps, from this adapter's brief (brief.md: write the composition; hyperframes lint and
 # check; snapshot, look at the frames; render) and HyperFrames's own commands (packages/cli/src/
@@ -369,6 +406,32 @@ graph:
     - {from: judge, to: author, back: true, label: "Something is wrong: fix it"}
     - {from: judge, to: render, label: When it looks right}
     - {from: render, to: end, label: When it has rendered}
+  entry_points:
+    # catalog_upstream/hyperframes/packages/cli/src/commands/preview.ts, with Haskap's bar in front of it.
+    studio:
+      rows:
+        - id: open
+          label: Open
+          steps:
+            - id: open
+              kind: tool
+              label: Starts its page
+              note: Opens in your browser
+              does: Starts the project's own page on the working copy, in the sandbox.
+        - id: work
+          label: Your work
+          steps:
+            - id: work
+              kind: tool
+              label: You work in it
+              note: Press Done to finish
+              does: >-
+                You move and change the elements on the Studio's timeline, edit the
+                code and render the video; each change is written to the project.
+                Done, at the edge of the page, ends the run.
+      edges:
+        - {from: open, to: work}
+        - {from: work, to: end, label: When you press Done}
 
 # How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
 # the file or command it comes to.
@@ -380,6 +443,10 @@ signals:
     - {step: snapshot, told: "when you run hyperframes snapshot"}
     - {step: judge, told: "when you look at the frames it drew"}
     - {step: render, told: "when you run hyperframes render"}
+  entry_points:
+    studio:
+      - {step: open, log: '^Haskap: HyperFrames starts its page'}
+      - {step: work, log: '^Haskap: HyperFrames opens its page'}
 
 # Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
 # finished the one named: each one another step follows, but those that take a few seconds.

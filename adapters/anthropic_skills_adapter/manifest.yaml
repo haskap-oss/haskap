@@ -12,24 +12,28 @@
 # published sha256; nothing downloaded is run while installing):
 # * LibreOffice 26.8.2 (The Document Foundation's own Linux build, its .deb set's data only;
 #   on Windows x64 its own Windows build, taken out of its Windows Installer package, never
-#   installed) for docx, pptx and xlsx: PDF previews, legacy formats, formula recalculation.
-#   TDF builds it for Linux and Windows alone (for a Mac only as a disk image), so on a Mac
-#   those steps say LibreOffice is not there.
+#   installed; on a Mac its own Mac build, copied out of its disk image, never installed and
+#   started by shim/soffice) for docx, pptx and xlsx: PDF previews, legacy formats, formula
+#   recalculation.
 # * pandoc 3.13 (its own static builds).
 # * qpdf 12.3.2 (Ubuntu 26.04's qpdf, on the system's libqpdf30), pdftoppm (Ubuntu 26.04's
 #   poppler-utils, on the system's libpoppler) and Tesseract 5.5.0
 #   (Ubuntu 26.04's tesseract-ocr, on the system's libtesseract5, with tessdata_fast's English
-#   and orientation data), on 64-bit Intel and AMD Linux; on Windows x64, qpdf's own MinGW
+#   and orientation data), on x86-64 Linux; on Windows x64, qpdf's own MinGW
 #   build, poppler-windows (Poppler's Windows build) and the Tesseract project's own Windows
-#   build (taken out of its installer, never run) with the same language data.
+#   build (taken out of its installer, never run) with the same language data. None of the
+#   three projects publishes a Mac or a Linux arm64 build: there they are conda-forge's (qpdf 12.4.4,
+#   Poppler 26.12.0, Tesseract 5.5.6), with every library of its that they load, each package
+#   by its sha256, unpacked together into tools/ (each finds its libraries beside it), with the
+#   same language data.
 # * Node 24.21.0 (the release Haskap pins) with the Node packages docx, pptx and pdf say are
 #   preinstalled (package.json, package-lock.json: docx, pptxgenjs, react, react-dom,
 #   react-icons, sharp, pdf-lib, pdfjs-dist, jszip), found by require() from any script; pnpm
 #   10.34.7 for web-artifacts-builder.
 # * A hash-locked Python (requirements.in): Pillow, reportlab, numpy, openpyxl, pandas,
 #   markitdown, python-pptx, lxml, pypdf, pdfplumber, pypdfium2, pytesseract, Playwright and
-#   the rest; Playwright's own headless Chrome build (156.0.8078.4) for webapp-testing, on
-#   64-bit Intel and AMD Linux and Windows x64.
+#   the rest; Playwright's own headless Chrome build (156.0.8078.4) for webapp-testing.
+# Linux arm64's and the Macs' were pinned on an x86-64 Linux computer: no run was made there yet.
 # Network (network.hosts): web-artifacts-builder and mcp-builder install npm and Python
 # packages for the projects they make (the npm registry, PyPI); nothing else. algorithmic-art's
 # page loads p5.js from cdnjs when you open it in your browser.
@@ -189,6 +193,62 @@ install:
         strip: 2
         only: [opt/libreoffice26.8]
         debs: true
+      # qpdf 12.4.4, Poppler 26.12.0 and Tesseract 5.5.6 as conda-forge's arm64 packages, as on a
+      # Mac: with every library they load beside them, so they need none of the system's but
+      # glibc (Ubuntu's own arm64 packages run on Ubuntu 26.04 alone).
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/_openmp_mutex-4.5-20_gnu.conda, sha256: a2527b1d81792a0ccd2c05850960df119c2b6d8f5fdec97f2db7d25dc23b1068, size: 28926, unpack: zip, member: pkg-_openmp_mutex-4.5-20_gnu.tar.zst, to: tools, only: [lib/libgomp.so.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/bzip2-1.0.8-h4777abc_10.conda, sha256: 24eacc8a20fd7c4616566178562bef7f9344eb4a8700cfc3180fa75a6ff9d39f, size: 194694, unpack: zip, member: pkg-bzip2-1.0.8-h4777abc_10.tar.zst, to: tools, only: [lib/libbz2.so.1.0, lib/libbz2.so.1.0.8]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/fontconfig-2.18.4-ha4b22b4_0.conda, sha256: 8453f5225903af2468ae479c1ba421dc6de64a22f9d67a2771dfd8536ce44d1d, size: 309012, unpack: zip, member: pkg-fontconfig-2.18.4-ha4b22b4_0.tar.zst, to: tools, only: [lib/libfontconfig.so.1, lib/libfontconfig.so.1.17.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/giflib-6.1.3-h29ee22c_2.conda, sha256: cac553c1670f8b49f9b25f4c0b3fa0e7ed5c8e305d1277048c4160230adeabd0, size: 92205, unpack: zip, member: pkg-giflib-6.1.3-h29ee22c_2.tar.zst, to: tools, only: [lib/libgif.so.7, lib/libgif.so.7.2.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/graphite2-1.3.15-h7ac5ae9_1.conda, sha256: 5be01914b445dfbde85a4751b1d12b331740e7af68a86e4ef6313ab38a870fdd, size: 119414, unpack: zip, member: pkg-graphite2-1.3.15-h7ac5ae9_1.tar.zst, to: tools, only: [lib/libgraphite2.so.3, lib/libgraphite2.so.3.3.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/icu-79.1-py313h6ffeb17_0.conda, sha256: 3a9980bb831de258c56d6861fb7bc5aeaadb7cbc143a684b56b1d178dc9a24e9, size: 14885952, unpack: zip, member: pkg-icu-79.1-py313h6ffeb17_0.tar.zst, to: tools, only: [lib/libicudata.so.79, lib/libicudata.so.79.1, lib/libicuuc.so.79, lib/libicuuc.so.79.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/keyutils-1.6.3-h29ee22c_2.conda, sha256: 6015744c933261aa6586e62267e0de2915da91fb74edcb99e39f56f8a99ad507, size: 138354, unpack: zip, member: pkg-keyutils-1.6.3-h29ee22c_2.tar.zst, to: tools, only: [lib/libkeyutils.so.1, lib/libkeyutils.so.1.10]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/krb5-1.22.5-hd88719e_1.conda, sha256: 3293ebdd06b268f195ee234f7ab2a9b0e05e3de51106b3389e82908fc2f368f4, size: 1742401, unpack: zip, member: pkg-krb5-1.22.5-hd88719e_1.tar.zst, to: tools, only: [lib/libcom_err.so.3, lib/libcom_err.so.3.0, lib/libgssapi_krb5.so.2, lib/libgssapi_krb5.so.2.2, lib/libk5crypto.so.3, lib/libk5crypto.so.3.1, lib/libkrb5.so.3, lib/libkrb5.so.3.3, lib/libkrb5support.so.0, lib/libkrb5support.so.0.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/lcms2-2.20-h137c43b_0.conda, sha256: a290aca8d241587bff48c8b5b31f2682f3b2d83f5f587aad17af07d5e5b16182, size: 303216, unpack: zip, member: pkg-lcms2-2.20-h137c43b_0.tar.zst, to: tools, only: [lib/liblcms2.so.2, lib/liblcms2.so.2.0.20]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/leptonica-1.87.0-h775db3d_2.conda, sha256: 1c152c68eb27ffe41880de2ac5a2840b11965d07f12b3946e795d742a0eb797a, size: 1649936, unpack: zip, member: pkg-leptonica-1.87.0-h775db3d_2.tar.zst, to: tools, only: [lib/libleptonica.so.6, lib/libleptonica.so.6.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/lerc-4.3.0-h0e9b339_0.conda, sha256: 1a4dc695b608c9ca12d15b2566230f0b3798701810b2e1c27d7acdde42a60f7b, size: 260853, unpack: zip, member: pkg-lerc-4.3.0-h0e9b339_0.tar.zst, to: tools, only: [lib/libLerc.so.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libarchive-3.8.12-gpl_h0a26f7f_100.conda, sha256: 64000492eea6caa5b493ffb07b043a8899cac51d74fc38caf4d34ed0e2ee331f, size: 1033226, unpack: zip, member: pkg-libarchive-3.8.12-gpl_h0a26f7f_100.tar.zst, to: tools, only: [lib/libarchive.so.13, lib/libarchive.so.13.8.12]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libbrotlicommon-1.2.1-h384ecca_1.conda, sha256: f2fdfc09d04a4d2c705d931615955ef7b0e03e4c3e2a96b8cbacf9bdfd9b44b6, size: 80752, unpack: zip, member: pkg-libbrotlicommon-1.2.1-h384ecca_1.tar.zst, to: tools, only: [lib/libbrotlicommon.so.1, lib/libbrotlicommon.so.1.2.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libbrotlidec-1.2.1-h011f0d3_1.conda, sha256: 204d6f6722074f8fe4f37e9e20eaa8101b3f9127faa43d3d53e4817cf96600df, size: 34516, unpack: zip, member: pkg-libbrotlidec-1.2.1-h011f0d3_1.tar.zst, to: tools, only: [lib/libbrotlidec.so.1, lib/libbrotlidec.so.1.2.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libcurl-8.24.0-he5fbe06_0.conda, sha256: f30c604e0aabab43eb149a03d002de3a1150f97fa22efec0fd6d48e7ec425caf, size: 541907, unpack: zip, member: pkg-libcurl-8.24.0-he5fbe06_0.tar.zst, to: tools, only: [lib/libcurl.so.4, lib/libcurl.so.4.8.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libdeflate-1.27-h479e24b_0.conda, sha256: e603b0528f0bb8213d8e4716dad7545d2c150b37f0ca1bcc72698857457f1357, size: 74988, unpack: zip, member: pkg-libdeflate-1.27-h479e24b_0.tar.zst, to: tools, only: [lib/libdeflate.so.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libexpat-2.11.0-h4154aff_0.conda, sha256: 7366ffd7532a5b4698267a0b7f1aee3204aa0755d2dd2b0e6109e7e2958c9c57, size: 84960, unpack: zip, member: pkg-libexpat-2.11.0-h4154aff_0.tar.zst, to: tools, only: [lib/libexpat.so.1, lib/libexpat.so.1.14.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libfreetype6-2.15.0-h2ad04f2_2.conda, sha256: 4fbe3bf2c795f3bdb89aae8625528c476d39a97c2c5f8f4e36f93b5cc54d70f3, size: 545817, unpack: zip, member: pkg-libfreetype6-2.15.0-h2ad04f2_2.tar.zst, to: tools, only: [lib/libfreetype.so.6, lib/libfreetype.so.6.20.7]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libgcc-16.2.0-h205dda4_10.conda, sha256: 38a4745c743e4bb6b3bf2aaa8f9945674326389199f51c15d1ee870ea9efc1a3, size: 632304, unpack: zip, member: pkg-libgcc-16.2.0-h205dda4_10.tar.zst, to: tools, only: [lib/libgcc_s.so.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libglib-2.90.3-h417b6b3_0.conda, sha256: ebbc8c48130963caccb7a1459a151a89933dd39a9bc6ee7dbace30818c0a99d7, size: 4908434, unpack: zip, member: pkg-libglib-2.90.3-h417b6b3_0.tar.zst, to: tools, only: [lib/libglib-2.0.so.0, lib/libglib-2.0.so.0.9000.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libgomp-16.2.0-h8acb6b2_10.conda, sha256: c10c513e44fd295b05f2f5528aa2b9beb564ecf377823f8cbde475e30447f590, size: 620974, unpack: zip, member: pkg-libgomp-16.2.0-h8acb6b2_10.tar.zst, to: tools, only: [lib/libgomp.so.1.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libharfbuzz-15.2.0-h6547967_1.conda, sha256: 5e563d9f2f034e0095f3f6ca289faf69c005db28a4a2089e8ce6d4b03dfed52e, size: 1774993, unpack: zip, member: pkg-libharfbuzz-15.2.0-h6547967_1.tar.zst, to: tools, only: [lib/libharfbuzz-subset.so.0, lib/libharfbuzz-subset.so.0.61520.0, lib/libharfbuzz.so.0, lib/libharfbuzz.so.0.61520.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libiconv-1.18-h1ea5142_3.conda, sha256: d22c666eb887afd2119aac2110e23a0e817e9391bda99293421f7c46dab1564c, size: 785924, unpack: zip, member: pkg-libiconv-1.18-h1ea5142_3.tar.zst, to: tools, only: [lib/libiconv.so.2, lib/libiconv.so.2.7.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libjpeg-turbo-3.2.2-h29ee22c_2.conda, sha256: c41cf6d772dcd9efdad4c0651903062ccc0fb173184cb338489aac432eb9182e, size: 810176, unpack: zip, member: pkg-libjpeg-turbo-3.2.2-h29ee22c_2.tar.zst, to: tools, only: [lib/libjpeg.so.8, lib/libjpeg.so.8.3.2]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/liblzma-5.8.5-h5bc82ec_0.conda, sha256: f7514ec0062c4515e503084d4bfdc9ce0e4d53ba12b2e4321ee7e700f70d4dcb, size: 131829, unpack: zip, member: pkg-liblzma-5.8.5-h5bc82ec_0.tar.zst, to: tools, only: [lib/liblzma.so.5]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libnghttp2-1.72.0-h0d23a54_0.conda, sha256: dbbc6e3c83f7d669cdba429dea5f71cf10b9e1aacd77c47c87aa681db8e35b2b, size: 951121, unpack: zip, member: pkg-libnghttp2-1.72.0-h0d23a54_0.tar.zst, to: tools, only: [lib/libnghttp2.so.14, lib/libnghttp2.so.14.31.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libpng-1.6.59-hf9b7768_0.conda, sha256: 11a8f519c148e9ce968b78ee718965a1166af135321e1803941ee6f92bd5862c, size: 333207, unpack: zip, member: pkg-libpng-1.6.59-hf9b7768_0.tar.zst, to: tools, only: [lib/libpng16.so.16, lib/libpng16.so.16.59.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libpsl-0.23.3-h37fd031_0.conda, sha256: b402989d296a6f1b90138e143f75a071fddb554d585de6ad34741f4e9844f70a, size: 73946, unpack: zip, member: pkg-libpsl-0.23.3-h37fd031_0.tar.zst, to: tools, only: [lib/libpsl.so.5, lib/libpsl.so.5.3.8]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libssh2-1.11.1-h82fc6c2_3.conda, sha256: 8ebaacdd5fd527893afb2f2d404e69c8ce5d51fe971efd3ac9dfa1a3da66ec8a, size: 323834, unpack: zip, member: pkg-libssh2-1.11.1-h82fc6c2_3.tar.zst, to: tools, only: [lib/libssh2.so.1, lib/libssh2.so.1.0.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libstdcxx-16.2.0-hef695bb_10.conda, sha256: de463baacd0049a0f18818cddd40d3cedf5c2f979289284c5d67a87e7b3abbde, size: 6247320, unpack: zip, member: pkg-libstdcxx-16.2.0-hef695bb_10.tar.zst, to: tools, only: [lib/libstdc++.so.6, lib/libstdc++.so.6.0.36]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libtiff-4.7.2-he0136db_4.conda, sha256: 19ac87288c3f98efca1e0d2865440cbb9601bc7a2840d1adfeb355f9bcaabbe8, size: 529715, unpack: zip, member: pkg-libtiff-4.7.2-he0136db_4.tar.zst, to: tools, only: [lib/libtiff.so.6, lib/libtiff.so.6.3.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libwebp-base-1.6.0-ha2e29f5_1.conda, sha256: 4c64e6843d64876d054a28ecbab70abdf145da3c2cbdaa4a43db26cdf0fd760b, size: 357551, unpack: zip, member: pkg-libwebp-base-1.6.0-ha2e29f5_1.tar.zst, to: tools, only: [lib/libsharpyuv.so.0, lib/libsharpyuv.so.0.1.2, lib/libwebp.so.7, lib/libwebp.so.7.2.0, lib/libwebpmux.so.3, lib/libwebpmux.so.3.1.2]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libxml2-16-2.15.4-h183574b_2.conda, sha256: a4a88f5b1e464490be411003b6c4deb9d58e0def702fccd32843ea72ab64d4a6, size: 627204, unpack: zip, member: pkg-libxml2-16-2.15.4-h183574b_2.tar.zst, to: tools, only: [lib/libxml2.so.16, lib/libxml2.so.16.1.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libzlib-1.3.2-hef77f89_4.conda, sha256: faeb5886b73b781af423464b431bdcf30aa2c59cda04f9861a7c404b5d1769bf, size: 71996, unpack: zip, member: pkg-libzlib-1.3.2-hef77f89_4.tar.zst, to: tools, only: [lib/libz.so.1, lib/libz.so.1.3.2]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/lz4-c-1.11.1-hfb11796_0.conda, sha256: ea5441ecbbeac408e6e50d7a961be887846032e9097fbed14d01ed0eba7fb1af, size: 279656, unpack: zip, member: pkg-lz4-c-1.11.1-hfb11796_0.tar.zst, to: tools, only: [lib/liblz4.so.1, lib/liblz4.so.1.11.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/lzo-2.10-h29ee22c_1003.conda, sha256: 37ef465819e0a28d96a527a536106d21624ada3b15a798a98efd741be25ff4aa, size: 212884, unpack: zip, member: pkg-lzo-2.10-h29ee22c_1003.tar.zst, to: tools, only: [lib/liblzo2.so.2, lib/liblzo2.so.2.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/nspr-4.41-habf7c3c_0.conda, sha256: d1e84e768e781f6d44e7e50d43fb690f79ff0e399c75abe68eb58805be36d98a, size: 237446, unpack: zip, member: pkg-nspr-4.41-habf7c3c_0.tar.zst, to: tools, only: [lib/libnspr4.so, lib/libplc4.so, lib/libplds4.so]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/nss-3.118-h544fa81_0.conda, sha256: 48942696889367ffd448f8dccfc080fb7e130b9938a4a3b6b20ef8e6af856463, size: 2061869, unpack: zip, member: pkg-nss-3.118-h544fa81_0.tar.zst, to: tools, only: [lib], skip: ["*.a", "lib/pkgconfig/*"]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/openjpeg-2.5.4-h504851f_2.conda, sha256: d07b190935acda11419bef754a96c2fcdc0171df8c5a34ce81c7883dc195b115, size: 450421, unpack: zip, member: pkg-openjpeg-2.5.4-h504851f_2.tar.zst, to: tools, only: [lib/libopenjp2.so.2.5.4, lib/libopenjp2.so.7]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/openssl-4.1.1-he6ad1d5_0.conda, sha256: 4c6454b1fca18a2e1b6de56bfece071199cafaf8c65cf5af8a18aedacd9829ee, size: 3809704, unpack: zip, member: pkg-openssl-4.1.1-he6ad1d5_0.tar.zst, to: tools, only: [lib/libcrypto.so.4, lib/libssl.so.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/openssl-3.6.5-he6ad1d5_0.conda, sha256: 238136f1df197ecd89bafd728a34d0642176f3170423d13d8276746d675a9485, size: 3716078, unpack: zip, member: pkg-openssl-3.6.5-he6ad1d5_0.tar.zst, to: tools, only: [lib/libcrypto.so.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/pcre2-10.50-hf2b2ed0_0.conda, sha256: 2ace7acf8ade75d8612de87a034fd5b53e03747fd50ba7523318fe04ea23e457, size: 1302529, unpack: zip, member: pkg-pcre2-10.50-hf2b2ed0_0.tar.zst, to: tools, only: [lib/libpcre2-8.so.0, lib/libpcre2-8.so.0.17.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/poppler-26.12.0-h8c276d2_2.conda, sha256: 61b5b5557b79290d73c729b2f79f57ff6d5ff920960fead475840a3d204059b0, size: 2653531, unpack: zip, member: pkg-poppler-26.12.0-h8c276d2_2.tar.zst, to: tools, only: [bin/pdfimages, bin/pdfinfo, bin/pdftoppm, bin/pdftotext, lib/libpoppler.so.167, lib/libpoppler.so.167.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/qpdf-12.4.4-h4ff7f58_0.conda, sha256: 806f14b19bb5001494d6ea8e31e375c96deb61487445cca18bae21ce2e65343a, size: 1501730, unpack: zip, member: pkg-qpdf-12.4.4-h4ff7f58_0.tar.zst, to: tools, only: [bin/qpdf, lib/libqpdf.so.30, lib/libqpdf.so.30.4.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/tesseract-5.5.6-hd98b3ef_0.conda, sha256: 8678b05748d889cea7c80823e0af91adeaa439e968f7725b4a434fb5b5b7ff67, size: 181800344, unpack: zip, member: pkg-tesseract-5.5.6-hd98b3ef_0.tar.zst, to: tools, only: [bin/tesseract, lib/libtesseract.so.5, lib/libtesseract.so.5.0.5]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/zstd-1.6.0-hb4c5c4e_0.conda, sha256: 83e2fd368c85e72a3adf112eb048c1fca00c50596149e2b614ab8fa12a043f4c, size: 570314, unpack: zip, member: pkg-zstd-1.6.0-hb4c5c4e_0.tar.zst, to: tools, only: [lib/libzstd.so.1, lib/libzstd.so.1.6.0]}
+      - *tessdata-eng
+      - *tessdata-osd
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip
+        sha256: 81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476
+        size: 125711061
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248
     darwin-arm64:
       - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
         sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
@@ -201,6 +261,64 @@ install:
         unpack: zip
         to: pandoc
         strip: 1
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/mac/aarch64/LibreOffice_26.8.2.2_MacOS_aarch64.dmg
+        sha256: 9f24fe83ab1ed5c95eb3df580119f32932f713e577feeac02bf619fb00749b55
+        size: 299236406
+        unpack: dmg
+        to: libreoffice
+        only: [LibreOffice.app]
+      # qpdf, Poppler and Tesseract with the libraries they load (the header says whose).
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/bzip2-1.0.8-h4e30115_10.conda, sha256: 8ec22f0ba25cbfc2e64d70cf29459eccd7ffdf6436f6a6ff15bbfef799f7d4f6, size: 124965, unpack: zip, member: pkg-bzip2-1.0.8-h4e30115_10.tar.zst, to: tools, only: [lib/libbz2.1.0.8.dylib, lib/libbz2.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/fontconfig-2.18.4-he47a414_0.conda, sha256: 4c2f527e28e0e43d3963f4c702ec386cd29b7b3bbe9d48e9cf125ed0e4ebaf28, size: 276321, unpack: zip, member: pkg-fontconfig-2.18.4-he47a414_0.tar.zst, to: tools, only: [lib/libfontconfig.1.dylib, etc/fonts, share/fontconfig/conf.avail]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/giflib-6.1.3-h74c22ad_2.conda, sha256: 36a1605ea258ea805fd5a0f23f07ce3febcf4ac041d1ea99d0b31902b79f4358, size: 82055, unpack: zip, member: pkg-giflib-6.1.3-h74c22ad_2.tar.zst, to: tools, only: [lib/libgif.7.2.0.dylib, lib/libgif.7.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/graphite2-1.3.15-h784d473_1.conda, sha256: 471f34a187fdb4f2df33e26f2e471b16c239a5b277903f643d9c3a8c9a9f44ec, size: 86493, unpack: zip, member: pkg-graphite2-1.3.15-h784d473_1.tar.zst, to: tools, only: [lib/libgraphite2.3.3.1.dylib, lib/libgraphite2.3.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/icu-79.1-py311h7f96da7_0.conda, sha256: 45c4961b3bdf4e95b9f37f69fe9531449789a3737dc4006b8e582747c6c2dc09, size: 14115951, unpack: zip, member: pkg-icu-79.1-py311h7f96da7_0.tar.zst, to: tools, only: [lib/libicudata.79.1.dylib, lib/libicudata.79.dylib, lib/libicuuc.79.1.dylib, lib/libicuuc.79.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/krb5-1.22.5-h1ffefc8_1.conda, sha256: 30bdd0b52878db0ce6f5c743f4ad985623204bbfd55b07ffca5cf3fdc8a2269e, size: 1320654, unpack: zip, member: pkg-krb5-1.22.5-h1ffefc8_1.tar.zst, to: tools, only: [lib/libcom_err.3.0.dylib, lib/libgssapi_krb5.2.2.dylib, lib/libk5crypto.3.1.dylib, lib/libkrb5.3.3.dylib, lib/libkrb5support.1.1.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/lcms2-2.20-hce41798_0.conda, sha256: a5474fb5eea0d8d7219c29362df161327f09f02cb32f11c5ab4fa7460fe7b356, size: 213277, unpack: zip, member: pkg-lcms2-2.20-hce41798_0.tar.zst, to: tools, only: [lib/liblcms2.2.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/leptonica-1.87.0-hb65aad0_2.conda, sha256: ae3fae88f5555ad46a5f5b9deeec6b077268978456cff57fec1722b2f543d81f, size: 1237139, unpack: zip, member: pkg-leptonica-1.87.0-hb65aad0_2.tar.zst, to: tools, only: [lib/libleptonica.6.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/lerc-4.3.0-h0699d0c_0.conda, sha256: 93b1189cf3e47b93fe613dc08213cf22b892650097e8df77519e50f9301e9f62, size: 188293, unpack: zip, member: pkg-lerc-4.3.0-h0699d0c_0.tar.zst, to: tools, only: [lib/libLerc.4.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libarchive-3.8.12-gpl_h8f0630e_100.conda, sha256: e7c2c1b483c903ec613270203a001c5afa2449549f7da6f1936782d9a945ecb5, size: 814420, unpack: zip, member: pkg-libarchive-3.8.12-gpl_h8f0630e_100.tar.zst, to: tools, only: [lib/libarchive.13.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libbrotlicommon-1.2.1-h1dcdb26_1.conda, sha256: 21eb0f62d75c11e4d85b2502eae8978f6f5f918121ac114bb62fb23ed627fcfe, size: 79726, unpack: zip, member: pkg-libbrotlicommon-1.2.1-h1dcdb26_1.tar.zst, to: tools, only: [lib/libbrotlicommon.1.2.1.dylib, lib/libbrotlicommon.1.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libbrotlidec-1.2.1-h5295a6a_1.conda, sha256: 52c76b52f9dabe3ef66f146f2abf5c9a42fc119b74885eae7fde269d5194baa6, size: 29996, unpack: zip, member: pkg-libbrotlidec-1.2.1-h5295a6a_1.tar.zst, to: tools, only: [lib/libbrotlidec.1.2.1.dylib, lib/libbrotlidec.1.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libcurl-8.24.0-h287a035_0.conda, sha256: ecd93e272ac8dc2284e106b2fa1bc6050fc535495c8f834c93dba8f8648d578d, size: 435497, unpack: zip, member: pkg-libcurl-8.24.0-h287a035_0.tar.zst, to: tools, only: [lib/libcurl.4.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libcxx-23.1.7-hc645fd0_0.conda, sha256: 16f8f5fff8f2c67b46309dff79388bcb0967790dca51204cf4e862bad80e0964, size: 567415, unpack: zip, member: pkg-libcxx-23.1.7-hc645fd0_0.tar.zst, to: tools, only: [lib/libc++.1.0.dylib, lib/libc++.1.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libdeflate-1.27-h62135d0_0.conda, sha256: 96b9591cd389d24bc448c7f11fdf6f9bc5e373ebd3fa39f4d2e6c11b1764caae, size: 56170, unpack: zip, member: pkg-libdeflate-1.27-h62135d0_0.tar.zst, to: tools, only: [lib/libdeflate.0.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libexpat-2.11.0-h367fcd6_0.conda, sha256: d65a925b2a1c9356d37ee9417ff6e03bf31b91dfb0c3dc519ca5948488b17305, size: 73087, unpack: zip, member: pkg-libexpat-2.11.0-h367fcd6_0.tar.zst, to: tools, only: [lib/libexpat.1.14.0.dylib, lib/libexpat.1.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libfreetype6-2.15.0-h7b907f4_2.conda, sha256: 3df4738ba7f25aedfe030263257ed16742209d5eec24c9c5db35f6809d0db458, size: 417649, unpack: zip, member: pkg-libfreetype6-2.15.0-h7b907f4_2.tar.zst, to: tools, only: [lib/libfreetype.6.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libglib-2.90.3-h082bad5_0.conda, sha256: cd212a4caa2e4abe511dd524dabde69ed73b0871f5934a631c5ae18c1cf9fb37, size: 4509624, unpack: zip, member: pkg-libglib-2.90.3-h082bad5_0.tar.zst, to: tools, only: [lib/libglib-2.0.0.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libharfbuzz-15.2.0-h8b06bb6_1.conda, sha256: 627ab132fdaaf885d89e92b50bc71249ad2c352980e5438a9d4d2760c6d05e5b, size: 1194257, unpack: zip, member: pkg-libharfbuzz-15.2.0-h8b06bb6_1.tar.zst, to: tools, only: [lib/libharfbuzz-subset.0.dylib, lib/libharfbuzz.0.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libiconv-1.18-he4c29f2_3.conda, sha256: 689a14968267f2f97c07112fca5636e7d756036b9aee969911267c20bd3eea1f, size: 750816, unpack: zip, member: pkg-libiconv-1.18-he4c29f2_3.tar.zst, to: tools, only: [lib/libiconv.2.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libintl-1.0-hae62183_1.conda, sha256: 50cd23514846dd057c5d3d4f38e29a7948909e51b3b53b99fe4b8a541971edb0, size: 75869, unpack: zip, member: pkg-libintl-1.0-hae62183_1.tar.zst, to: tools, only: [lib/libintl.8.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libjpeg-turbo-3.2.2-h4c53d1a_2.conda, sha256: 7a162b285b453cf97c8952ed60329e7a1524aedb647d89ca1730874676a975c6, size: 640317, unpack: zip, member: pkg-libjpeg-turbo-3.2.2-h4c53d1a_2.tar.zst, to: tools, only: [lib/libjpeg.8.3.2.dylib, lib/libjpeg.8.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/liblzma-5.8.5-hd9a3630_0.conda, sha256: f56c8d1f6e7ec1bc37642a5c9d00f161320130f0f496d9a552d8b4d3a548d601, size: 93368, unpack: zip, member: pkg-liblzma-5.8.5-hd9a3630_0.tar.zst, to: tools, only: [lib/liblzma.5.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libnghttp2-1.72.0-hf8569fa_0.conda, sha256: a504ec62612a24b7120f69406b62586950a567d6fafd920f60c199d0de39b179, size: 668584, unpack: zip, member: pkg-libnghttp2-1.72.0-hf8569fa_0.tar.zst, to: tools, only: [lib/libnghttp2.14.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libpng-1.6.59-hf5e6511_0.conda, sha256: 4de4dc4cb7432c328c1eaf4f7cc9c6b48c073eab1e9c6723d4533e6d57e7d595, size: 290299, unpack: zip, member: pkg-libpng-1.6.59-hf5e6511_0.tar.zst, to: tools, only: [lib/libpng16.16.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libpsl-0.23.3-h697dbc8_0.conda, sha256: 3ba3e454d2332bef95029df2370ead30136c77e9ab5a74090a81cb49e81d5f23, size: 73189, unpack: zip, member: pkg-libpsl-0.23.3-h697dbc8_0.tar.zst, to: tools, only: [lib/libpsl.5.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libsqlite-3.55.0-hcf5279c_100.conda, sha256: 271255af7c1a7d5fb9dcc5d626124249a1fab51d3b8241fcaf2e2aa0ae4745cc, size: 967665, unpack: zip, member: pkg-libsqlite-3.55.0-hcf5279c_100.tar.zst, to: tools, only: [lib/libsqlite3.3.55.0.dylib, lib/libsqlite3.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libssh2-1.11.1-h71ff832_3.conda, sha256: d37311538f4a81faeb8c39ca10d15f63c8100dbc9f2fc8d558235187f9e14252, size: 285120, unpack: zip, member: pkg-libssh2-1.11.1-h71ff832_3.tar.zst, to: tools, only: [lib/libssh2.1.0.1.dylib, lib/libssh2.1.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libtiff-4.7.2-h9c541d4_4.conda, sha256: 9a4d62063cfec8834a794975c6c03e322fba69003ae2d64daf85cc219b7796cb, size: 381172, unpack: zip, member: pkg-libtiff-4.7.2-h9c541d4_4.tar.zst, to: tools, only: [lib/libtiff.6.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libwebp-base-1.6.0-h202fb40_1.conda, sha256: 0ff54650d470c7e54cbeffdd53a8c063e055a7bcf784388c0385ce5c4741b0f4, size: 294522, unpack: zip, member: pkg-libwebp-base-1.6.0-h202fb40_1.tar.zst, to: tools, only: [lib/libsharpyuv.0.1.2.dylib, lib/libsharpyuv.0.dylib, lib/libwebp.7.2.0.dylib, lib/libwebp.7.dylib, lib/libwebpmux.3.1.2.dylib, lib/libwebpmux.3.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libxml2-16-2.15.4-h01de95e_2.conda, sha256: e218a354fe2f9887d595aa76b0c8a2ce9659a249fbc0d176f7291731526b8e18, size: 469744, unpack: zip, member: pkg-libxml2-16-2.15.4-h01de95e_2.tar.zst, to: tools, only: [lib/libxml2.16.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/libzlib-1.3.2-hd9a3630_4.conda, sha256: 0e4f1c06ab6a229b88e87ae0bb0359303cd6ee0d61e26bdeb93fd63e4c321d6e, size: 48796, unpack: zip, member: pkg-libzlib-1.3.2-hd9a3630_4.tar.zst, to: tools, only: [lib/libz.1.3.2.dylib, lib/libz.1.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/llvm-openmp-23.1.7-ha11b98b_0.conda, sha256: dab8d391ac3e5f1fcc4ed03fa6a15a44063a578a0fc8f6c8b914a506e987239b, size: 287784, unpack: zip, member: pkg-llvm-openmp-23.1.7-ha11b98b_0.tar.zst, to: tools, only: [lib/libomp.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/lz4-c-1.11.1-ha89b795_0.conda, sha256: 9f37a2d03a872312ff1d183fa3d9c1652906e0f9f7391ab90130e49b14976d3f, size: 186300, unpack: zip, member: pkg-lz4-c-1.11.1-ha89b795_0.tar.zst, to: tools, only: [lib/liblz4.1.11.1.dylib, lib/liblz4.1.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/lzo-2.10-h74c22ad_1003.conda, sha256: 95d5f16bfa62ff50980a5e0329920bb2b5ec66d0e0d6c87954603713c3519ece, size: 154521, unpack: zip, member: pkg-lzo-2.10-h74c22ad_1003.tar.zst, to: tools, only: [lib/liblzo2.2.0.0.dylib, lib/liblzo2.2.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/nspr-4.41-hfdc29e8_0.conda, sha256: c0799616992c70813b9a863ebb62b83813c263e5f45377f6eeae67e9521b173d, size: 203150, unpack: zip, member: pkg-nspr-4.41-hfdc29e8_0.tar.zst, to: tools, only: [lib/libnspr4.dylib, lib/libplc4.dylib, lib/libplds4.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/nss-3.118-h1c710a3_0.conda, sha256: d57f7b2cf2860a2a848e3dd43cc4f5488e60050a7d62af1834da3ee43911d9c4, size: 1839904, unpack: zip, member: pkg-nss-3.118-h1c710a3_0.tar.zst, to: tools, only: [lib, info/licenses], skip: ["*.a", "lib/pkgconfig/*"]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/openjpeg-2.5.4-h4d1e80c_2.conda, sha256: e71bd04b5d0e39f39a3c039d021d3b76cd65bee3032e7f859ab7082f0ace8be5, size: 377958, unpack: zip, member: pkg-openjpeg-2.5.4-h4d1e80c_2.tar.zst, to: tools, only: [lib/libopenjp2.2.5.4.dylib, lib/libopenjp2.7.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/openssl-4.1.1-hbc83236_0.conda, sha256: d3aa1378466c6b31acbbeaada4bbe61ed6cc7ceed6f4f57d4c3ee9fb5b8189e8, size: 3198685, unpack: zip, member: pkg-openssl-4.1.1-hbc83236_0.tar.zst, to: tools, only: [lib/libcrypto.4.dylib, lib/libssl.4.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/openssl-3.6.5-h55eecbc_0.conda, sha256: 44fbc526456571a9fb8fa18157f6f269d4d4bd40eef20183a93b9c9296f94497, size: 3111573, unpack: zip, member: pkg-openssl-3.6.5-h55eecbc_0.tar.zst, to: tools, only: [lib/libcrypto.3.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/pcre2-10.50-h80ba482_0.conda, sha256: ba59a74b781a1c68a26e0136793a03121532a28e09b3e58983001cc0903de9b6, size: 964354, unpack: zip, member: pkg-pcre2-10.50-h80ba482_0.tar.zst, to: tools, only: [lib/libpcre2-8.0.17.0.dylib, lib/libpcre2-8.0.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/poppler-26.12.0-h7828424_2.conda, sha256: 4a2b1ceb9ab571a9971dba910c3b9db68c292602ca1ef2d83064b6528cbeca74, size: 1818849, unpack: zip, member: pkg-poppler-26.12.0-h7828424_2.tar.zst, to: tools, only: [bin/pdfimages, bin/pdfinfo, bin/pdftoppm, bin/pdftotext, lib/libpoppler.167.0.0.dylib, lib/libpoppler.167.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/qpdf-12.4.4-h2e5322e_0.conda, sha256: 714f82869ae40d75f05ccc62a918f821c6db22ddeb3cb944aa4de0d1d1a62803, size: 1118348, unpack: zip, member: pkg-qpdf-12.4.4-h2e5322e_0.tar.zst, to: tools, only: [bin/qpdf, lib/libqpdf.30.4.4.dylib, lib/libqpdf.30.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/tesseract-5.5.6-h7f4b94c_0.conda, sha256: fe60aba79463b3f012edb0d7fa8f2d56c2c334f634fcf5d531e659df1e2bbbfe, size: 180541495, unpack: zip, member: pkg-tesseract-5.5.6-h7f4b94c_0.tar.zst, to: tools, only: [bin/tesseract, lib/libtesseract.5.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.6.0-hc9dc16f_0.conda, sha256: b16003e36dbfc224fc06e0e789e70a8d17e97872d5b0f2dae9092d3a5394a875, size: 388749, unpack: zip, member: pkg-zstd-1.6.0-hc9dc16f_0.tar.zst, to: tools, only: [lib/libzstd.1.6.0.dylib, lib/libzstd.1.dylib]}
+      - *tessdata-eng
+      - *tessdata-osd
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-arm64/chrome-headless-shell-mac-arm64.zip
+        sha256: 94e4337b70cbc5638f0935fbc46b9f242bc7416f657e3fbe924baf348404b53d
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248
     darwin-x64:
       - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
         sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
@@ -213,6 +331,64 @@ install:
         unpack: zip
         to: pandoc
         strip: 1
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/mac/x86_64/LibreOffice_26.8.2.2_MacOS_x86-64.dmg
+        sha256: 0af062779cc17f6f852918b2424c745f7dd2d20d51d7fb8a0925eb92ec0417a7
+        size: 309690507
+        unpack: dmg
+        to: libreoffice
+        only: [LibreOffice.app]
+      # qpdf, Poppler and Tesseract with the libraries they load (the header says whose).
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/bzip2-1.0.8-h374f1ed_10.conda, sha256: 4ed83961876dc8844a6f0df49c07b408efbaea275ffb0b37133e24c006990b3a, size: 133271, unpack: zip, member: pkg-bzip2-1.0.8-h374f1ed_10.tar.zst, to: tools, only: [lib/libbz2.1.0.8.dylib, lib/libbz2.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/fontconfig-2.18.4-h0555eca_0.conda, sha256: 3da12c657f47e964f66d7613e9affc3bc5d1fb309085f3cc35ffc878dcef653c, size: 266942, unpack: zip, member: pkg-fontconfig-2.18.4-h0555eca_0.tar.zst, to: tools, only: [lib/libfontconfig.1.dylib, etc/fonts, share/fontconfig/conf.avail]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/giflib-6.1.3-had63097_2.conda, sha256: baef1e384e4c2e30d28cdca97ee53bd49a6afbcb1c32bb6b30ef2646ddffc3e6, size: 85658, unpack: zip, member: pkg-giflib-6.1.3-had63097_2.tar.zst, to: tools, only: [lib/libgif.7.2.0.dylib, lib/libgif.7.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/graphite2-1.3.15-h2fb4741_1.conda, sha256: 8cc44569368289870f3cfe4a56f543ec15468398133545eae8d8c3ca4ef87774, size: 91460, unpack: zip, member: pkg-graphite2-1.3.15-h2fb4741_1.tar.zst, to: tools, only: [lib/libgraphite2.3.3.1.dylib, lib/libgraphite2.3.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/icu-79.1-py314h75928e5_0.conda, sha256: 7fa4934226d42b1afb09734dc6269b1e03d15693568fbdc672e95e67e3bb24b9, size: 14291048, unpack: zip, member: pkg-icu-79.1-py314h75928e5_0.tar.zst, to: tools, only: [lib/libicudata.79.1.dylib, lib/libicudata.79.dylib, lib/libicuuc.79.1.dylib, lib/libicuuc.79.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/krb5-1.22.5-h456da39_1.conda, sha256: ecd69a0f1ca7f9b051670b1df9323602e304748775e8c356d0e26624bc8b13a0, size: 1340674, unpack: zip, member: pkg-krb5-1.22.5-h456da39_1.tar.zst, to: tools, only: [lib/libcom_err.3.0.dylib, lib/libgssapi_krb5.2.2.dylib, lib/libk5crypto.3.1.dylib, lib/libkrb5.3.3.dylib, lib/libkrb5support.1.1.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/lcms2-2.20-h4e6bd4b_0.conda, sha256: 3b5d0a763f5121408c0626171511e0e6635bc9c80ead798d1ef61841e9ac29cd, size: 227048, unpack: zip, member: pkg-lcms2-2.20-h4e6bd4b_0.tar.zst, to: tools, only: [lib/liblcms2.2.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/leptonica-1.87.0-h131b440_2.conda, sha256: 0f08e9f4dfc2ddf187db433ee64dfdbdfba5a8b5eca2dd5ffe749c06e12d48b7, size: 1391147, unpack: zip, member: pkg-leptonica-1.87.0-h131b440_2.tar.zst, to: tools, only: [lib/libleptonica.6.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/lerc-4.3.0-h64318d8_0.conda, sha256: 140d3da1fcbafd1ce70f216ce73e1884ac7a653dc699494d98cf8966139e1283, size: 224365, unpack: zip, member: pkg-lerc-4.3.0-h64318d8_0.tar.zst, to: tools, only: [lib/libLerc.4.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libarchive-3.8.12-gpl_h823dc86_100.conda, sha256: a180893a80d239360a43163c2479c78639595bfb790daae44bb5b4bacedb7295, size: 778958, unpack: zip, member: pkg-libarchive-3.8.12-gpl_h823dc86_100.tar.zst, to: tools, only: [lib/libarchive.13.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libbrotlicommon-1.2.1-he0616a4_1.conda, sha256: 89a5276029cbe32d5723cf6707fad6335b0b84715372904b6b252fac4b8c176e, size: 79285, unpack: zip, member: pkg-libbrotlicommon-1.2.1-he0616a4_1.tar.zst, to: tools, only: [lib/libbrotlicommon.1.2.1.dylib, lib/libbrotlicommon.1.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libbrotlidec-1.2.1-h4a2f56c_1.conda, sha256: c09406e933c5f3315a9722f05e98faa4eb297029755016057b17d84acf9b3190, size: 31601, unpack: zip, member: pkg-libbrotlidec-1.2.1-h4a2f56c_1.tar.zst, to: tools, only: [lib/libbrotlidec.1.2.1.dylib, lib/libbrotlidec.1.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libcurl-8.24.0-h50092c1_0.conda, sha256: 201b0b94d543058c18c9210486ca76f6696133776bed1a8b03da815be02dc2eb, size: 456250, unpack: zip, member: pkg-libcurl-8.24.0-h50092c1_0.tar.zst, to: tools, only: [lib/libcurl.4.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libcxx-23.1.7-h88b51c2_0.conda, sha256: 6c6399d61bc61263ef82a345d2672e3a03745d94d2d5dea3e3a1df2e3baae772, size: 561967, unpack: zip, member: pkg-libcxx-23.1.7-h88b51c2_0.tar.zst, to: tools, only: [lib/libc++.1.0.dylib, lib/libc++.1.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libdeflate-1.27-h2cdcf78_0.conda, sha256: 6d2ff173e41dc0e30e3d4f03ac933e7172ea17fa6de4f9e11ba5f4eff327acb1, size: 77328, unpack: zip, member: pkg-libdeflate-1.27-h2cdcf78_0.tar.zst, to: tools, only: [lib/libdeflate.0.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libexpat-2.11.0-h3332baf_0.conda, sha256: 865e6651370587a36e49e9bff35f35c4dd78a094f8482a7705de68d785e76943, size: 81098, unpack: zip, member: pkg-libexpat-2.11.0-h3332baf_0.tar.zst, to: tools, only: [lib/libexpat.1.14.0.dylib, lib/libexpat.1.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libfreetype6-2.15.0-h7638e2d_2.conda, sha256: f0db57cb183b9332c5be52debca69907100263af7f4ff60ae17953af645e9ec6, size: 442978, unpack: zip, member: pkg-libfreetype6-2.15.0-h7638e2d_2.tar.zst, to: tools, only: [lib/libfreetype.6.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libglib-2.90.3-hb20faa6_0.conda, sha256: 482337374107e29ad70c8e14369196a9e1edf75316c0733cf3960a6d41d5bed5, size: 4594759, unpack: zip, member: pkg-libglib-2.90.3-hb20faa6_0.tar.zst, to: tools, only: [lib/libglib-2.0.0.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libharfbuzz-15.2.0-h6814a80_1.conda, sha256: 0df32a78a7ffb41b550d9cb1f10ee5c4e49fe506bc25291c75f248b651bf55c2, size: 1361018, unpack: zip, member: pkg-libharfbuzz-15.2.0-h6814a80_1.tar.zst, to: tools, only: [lib/libharfbuzz-subset.0.dylib, lib/libharfbuzz.0.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libiconv-1.18-h4ae439b_3.conda, sha256: 2389e03a58ed0f5e8f2469eb4d4ba80d0af378b38854ae5eee65e5b641244082, size: 736150, unpack: zip, member: pkg-libiconv-1.18-h4ae439b_3.tar.zst, to: tools, only: [lib/libiconv.2.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libintl-1.0-h98e67c8_1.conda, sha256: fe38477e0ffc81b4d5c0c53afd43d8c5feedeee8d9cd132643c87529964f4756, size: 86768, unpack: zip, member: pkg-libintl-1.0-h98e67c8_1.tar.zst, to: tools, only: [lib/libintl.8.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libjpeg-turbo-3.2.2-h5a9b756_2.conda, sha256: 33c63c4057be16db924fafd1f985049f2e7561376613884cd7a81e7bda046505, size: 699500, unpack: zip, member: pkg-libjpeg-turbo-3.2.2-h5a9b756_2.tar.zst, to: tools, only: [lib/libjpeg.8.3.2.dylib, lib/libjpeg.8.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/liblzma-5.8.5-ha1762fc_0.conda, sha256: f3239ace7b17f953b8e736d20e3c0f6ca6cd560bbcd75f9f37c96c9c4b97ff4f, size: 105801, unpack: zip, member: pkg-liblzma-5.8.5-ha1762fc_0.tar.zst, to: tools, only: [lib/liblzma.5.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libnghttp2-1.72.0-hb4d0c77_0.conda, sha256: 6ea31065ab6268624808fbbf78eedc5d9c8b41dada2f38c46c4759e9b660269a, size: 719384, unpack: zip, member: pkg-libnghttp2-1.72.0-hb4d0c77_0.tar.zst, to: tools, only: [lib/libnghttp2.14.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libpng-1.6.59-h4382c61_0.conda, sha256: 4576bdf533292672b4aa955a43029343e25dcffaf8048d255b88e66b0860e602, size: 298908, unpack: zip, member: pkg-libpng-1.6.59-h4382c61_0.tar.zst, to: tools, only: [lib/libpng16.16.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libpsl-0.23.3-hea47725_0.conda, sha256: 892cafd0841877657ec51061ca5675288a25bccca4173647a8b22c580f03075d, size: 73347, unpack: zip, member: pkg-libpsl-0.23.3-hea47725_0.tar.zst, to: tools, only: [lib/libpsl.5.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libsqlite-3.55.0-h1c5d342_100.conda, sha256: f04ef5510faa979f28c37961c9e7f3dcbbea1d8afada2590e985e3cdbe324f49, size: 1036107, unpack: zip, member: pkg-libsqlite-3.55.0-h1c5d342_100.tar.zst, to: tools, only: [lib/libsqlite3.3.55.0.dylib, lib/libsqlite3.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libssh2-1.11.1-h1139c78_3.conda, sha256: 38fe47b269ca61390b3604c7b7cb7779b375c4b8841ef7394231f14c2cbc457f, size: 289921, unpack: zip, member: pkg-libssh2-1.11.1-h1139c78_3.tar.zst, to: tools, only: [lib/libssh2.1.0.1.dylib, lib/libssh2.1.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libtiff-4.7.2-h7b9c49f_4.conda, sha256: ff32b437079237fe4378316a3623c3140c2671ed3631ca28151088edd36001ce, size: 410078, unpack: zip, member: pkg-libtiff-4.7.2-h7b9c49f_4.tar.zst, to: tools, only: [lib/libtiff.6.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libwebp-base-1.6.0-hb276fe9_1.conda, sha256: 96263e9134164b6ca015a8cfba3a4cac9ca2429ddfebd25c120817fa608d2fdc, size: 364823, unpack: zip, member: pkg-libwebp-base-1.6.0-hb276fe9_1.tar.zst, to: tools, only: [lib/libsharpyuv.0.1.2.dylib, lib/libsharpyuv.0.dylib, lib/libwebp.7.2.0.dylib, lib/libwebp.7.dylib, lib/libwebpmux.3.1.2.dylib, lib/libwebpmux.3.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libxml2-16-2.15.4-h80a421c_2.conda, sha256: 5aec985f2a46eee0293a8dcfb0432d2b52962cf713341268e838dc50a915eba6, size: 501284, unpack: zip, member: pkg-libxml2-16-2.15.4-h80a421c_2.tar.zst, to: tools, only: [lib/libxml2.16.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/libzlib-1.3.2-ha1762fc_4.conda, sha256: 6251fd09aed83011533d5ad3aa5ea3734a4f6bf930284129bc95c7963cb45e05, size: 59298, unpack: zip, member: pkg-libzlib-1.3.2-ha1762fc_4.tar.zst, to: tools, only: [lib/libz.1.3.2.dylib, lib/libz.1.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/llvm-openmp-23.1.7-h6158462_0.conda, sha256: 127c799086f485fb6d742cd15d6c0645b490d5ceb49da0a007a6822578f38fc1, size: 312735, unpack: zip, member: pkg-llvm-openmp-23.1.7-h6158462_0.tar.zst, to: tools, only: [lib/libomp.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/lz4-c-1.11.1-h484783a_0.conda, sha256: 825b44a4c7a62cd0fbd22ee447aad3c49cdcbf5da728cd101be8363583c069dc, size: 194772, unpack: zip, member: pkg-lz4-c-1.11.1-h484783a_0.tar.zst, to: tools, only: [lib/liblz4.1.11.1.dylib, lib/liblz4.1.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/lzo-2.10-had63097_1003.conda, sha256: 211f4a5bb4e3a6a3dde9b71e52b658d235a02c3e536c159503fa4c77873c384c, size: 177289, unpack: zip, member: pkg-lzo-2.10-had63097_1003.tar.zst, to: tools, only: [lib/liblzo2.2.0.0.dylib, lib/liblzo2.2.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/nspr-4.41-h71d1bf3_0.conda, sha256: e9e3d7cdaedd85b39ece23fd81424fc1bbba01b6b219489fed0316dfc0066430, size: 208161, unpack: zip, member: pkg-nspr-4.41-h71d1bf3_0.tar.zst, to: tools, only: [lib/libnspr4.dylib, lib/libplc4.dylib, lib/libplds4.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/nss-3.118-h2b2a826_0.conda, sha256: 5107dd376fbbed40a0556835e7ff25d09a4931f339a075167ebf370bbc945390, size: 1927429, unpack: zip, member: pkg-nss-3.118-h2b2a826_0.tar.zst, to: tools, only: [lib, info/licenses], skip: ["*.a", "lib/pkgconfig/*"]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/openjpeg-2.5.4-he4eae51_1.conda, sha256: 2d9eef746dc20c5e829b0b10de6731c5c5ab01c55160364ecf05a1bfaea0cca6, size: 333801, unpack: zip, member: pkg-openjpeg-2.5.4-he4eae51_1.tar.zst, to: tools, only: [lib/libopenjp2.2.5.4.dylib, lib/libopenjp2.7.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/openssl-4.1.1-hcf23c39_0.conda, sha256: 7f11bd831882c7e82fa80319803db6cf2999c54defda2f347a0c1c5bfadb8727, size: 2868633, unpack: zip, member: pkg-openssl-4.1.1-hcf23c39_0.tar.zst, to: tools, only: [lib/libcrypto.4.dylib, lib/libssl.4.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/openssl-3.6.5-h332eb6d_0.conda, sha256: d992d27aec2f1beac81f792c85b449546c030f06937b5b3ea7cf58431861dde4, size: 2786968, unpack: zip, member: pkg-openssl-3.6.5-h332eb6d_0.tar.zst, to: tools, only: [lib/libcrypto.3.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/pcre2-10.50-h27abb57_0.conda, sha256: 8f91b224d2da660009d7a410fa46b50077aabe91f15ddbeb167ada9aa3f5e3b3, size: 1221702, unpack: zip, member: pkg-pcre2-10.50-h27abb57_0.tar.zst, to: tools, only: [lib/libpcre2-8.0.17.0.dylib, lib/libpcre2-8.0.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/poppler-26.12.0-h59e2a42_2.conda, sha256: c3b856c7671fbcc84f2bfa79004dbdcd6c8a02c23990f5b924dbc2239456c8f8, size: 1943723, unpack: zip, member: pkg-poppler-26.12.0-h59e2a42_2.tar.zst, to: tools, only: [bin/pdfimages, bin/pdfinfo, bin/pdftoppm, bin/pdftotext, lib/libpoppler.167.0.0.dylib, lib/libpoppler.167.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/qpdf-12.4.4-h9010d4f_0.conda, sha256: 95e532055421e6418396140c06c7678aad0f62c87bfa8a2ae456d3c3e43a0016, size: 1171275, unpack: zip, member: pkg-qpdf-12.4.4-h9010d4f_0.tar.zst, to: tools, only: [bin/qpdf, lib/libqpdf.30.4.4.dylib, lib/libqpdf.30.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/tesseract-5.5.6-h4f4a88a_0.conda, sha256: 97eccef94dc4bcc94159f7916336198619616022ce0073f42c894d8c5dcaae4b, size: 180590292, unpack: zip, member: pkg-tesseract-5.5.6-h4f4a88a_0.tar.zst, to: tools, only: [bin/tesseract, lib/libtesseract.5.dylib]}
+      - {url: https://conda.anaconda.org/conda-forge/osx-64/zstd-1.6.0-h7710f1d_0.conda, sha256: d56bf285212f994bd5a5dada92a97a417b4f8c5effdf0e4039c54ad6d57b6b06, size: 460597, unpack: zip, member: pkg-zstd-1.6.0-h7710f1d_0.tar.zst, to: tools, only: [lib/libzstd.1.6.0.dylib, lib/libzstd.1.dylib]}
+      - *tessdata-eng
+      - *tessdata-osd
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-x64/chrome-headless-shell-mac-x64.zip
+        sha256: 8a9e4a32ba5b1a796f8b16d01896e355cf6662544d9743296394fd999d782331
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248
     # Windows x64: each project's own Windows build (each by its release's published sha256).
     windows-x64:
       # Node's Windows zip, laid out as Node lays itself out there: node.exe, npm and npx (its
@@ -344,8 +520,7 @@ pack:
   # platform's own build of the rest (on Windows as Windows names them).
   tools:
     pnpm: pnpm/bin/pnpm.cjs
-  # LibreOffice is built for Linux and Windows; pdftoppm, Tesseract and the browser are pinned
-  # for 64-bit Intel and AMD Linux and Windows x64.
+  # (A Mac's soffice is platform_adapter_tools', below.)
   platform_tools:
     linux-x64:
       node: node/bin/node
@@ -365,16 +540,34 @@ pack:
       npx: node/lib/node_modules/npm/bin/npx-cli.js
       pandoc: pandoc/bin/pandoc
       soffice: libreoffice/program/soffice
+      qpdf: tools/bin/qpdf
+      pdftoppm: tools/bin/pdftoppm
+      pdfimages: tools/bin/pdfimages
+      pdftotext: tools/bin/pdftotext
+      pdfinfo: tools/bin/pdfinfo
+      tesseract: tools/bin/tesseract
     darwin-arm64:
       node: node/bin/node
       npm: node/lib/node_modules/npm/bin/npm-cli.js
       npx: node/lib/node_modules/npm/bin/npx-cli.js
       pandoc: pandoc/bin/pandoc
+      qpdf: tools/bin/qpdf
+      pdftoppm: tools/bin/pdftoppm
+      pdfimages: tools/bin/pdfimages
+      pdftotext: tools/bin/pdftotext
+      pdfinfo: tools/bin/pdfinfo
+      tesseract: tools/bin/tesseract
     darwin-x64:
       node: node/bin/node
       npm: node/lib/node_modules/npm/bin/npm-cli.js
       npx: node/lib/node_modules/npm/bin/npx-cli.js
       pandoc: pandoc/bin/pandoc
+      qpdf: tools/bin/qpdf
+      pdftoppm: tools/bin/pdftoppm
+      pdfimages: tools/bin/pdfimages
+      pdftotext: tools/bin/pdftotext
+      pdfinfo: tools/bin/pdfinfo
+      tesseract: tools/bin/tesseract
     windows-x64:
       node: node/node.exe
       npm: node/npm
@@ -387,7 +580,21 @@ pack:
       pdftotext: poppler/Library/bin/pdftotext.exe
       pdfinfo: poppler/Library/bin/pdfinfo.exe
       tesseract: tesseract/usr/share/tesseract-ocr/5/tesseract.exe
+  # A Mac's LibreOffice finds its own files only when it is started inside its app folder, not
+  # through a link to it: shim/soffice starts it there.
+  platform_adapter_tools:
+    darwin-arm64: {soffice: shim/soffice}
+    darwin-x64: {soffice: shim/soffice}
   python: venv
+  platform_env:
+    # Where shim/soffice finds the app, and the font settings of the Mac's Poppler (the place
+    # built into it is a folder only its builder had).
+    darwin-arm64: &mac-env
+      LIBREOFFICE_APP: "{install}/libreoffice/LibreOffice.app"
+      FONTCONFIG_FILE: "{install}/tools/etc/fonts/fonts.conf"
+    darwin-x64: *mac-env
+    # conda-forge's Poppler finds the system's fonts through the system's own font settings.
+    linux-arm64: {FONTCONFIG_FILE: /etc/fonts/fonts.conf}
   env:
     # Tesseract's language data (English, and orientation) in the installation.
     TESSDATA_PREFIX: "{install}/tesseract/usr/share/tesseract-ocr/5/tessdata"
@@ -429,9 +636,9 @@ sandbox:
 compute:
   local: true
   machine: true
-  # No macOS Intel wheels: cryptography and onnxruntime publish macOS wheels for Apple
-  # silicon only, and onnxruntime's needs macOS 14 or newer.
-  platforms: [linux-x64, linux-arm64, darwin-arm64, windows-x64]
+  # On an Intel Mac cryptography and onnxruntime are the last releases that publish a wheel for
+  # it (requirements.in); on Apple silicon onnxruntime's needs macOS 14 or newer.
+  platforms: [linux-x64, linux-arm64, darwin-arm64, darwin-x64, windows-x64]
   gpu: none
   memory_mb: 2048
 # Delivered by its host's adapter, exactly as the host delivers them (checked by

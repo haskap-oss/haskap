@@ -60,17 +60,18 @@ def test_its_manifest_gives_every_scan_its_reports_and_the_web_for_what_it_pulls
         pytest.skip("trivy is not listed in this checkout")
     m = e.manifest
     assert [p.id for p in m.entry_points] == ["scan", "fs", "repo", "sbom", "image",
-                                              "rootfs", "vm"]
-    for p in m.entry_points:
+                                              "rootfs", "vm", "k8s", "plugin"]
+    # (Its plugin's result is what it prints, a report; it writes no findings.)
+    for p in m.entry_points[:-1]:
         assert [(o.name, o.kind, o.glob, o.required) for o in p.outputs] == [
             ("findings", "scan-findings", scanner.FINDINGS, True),
             ("reports", "document", "reports/*", False)], p.id
     assert next(p for p in m.entry_points if p.id == "repo").inputs[0].required
     assert m.network.web == "public" and set(m.network.hosts) == set(DB_HOSTS)
-    assert set(m.accounts) == {"github", "container-registry", "trivy-server"}
-    assert set(m.account_use) == {"github", "container-registry", "trivy-server"}
+    assert set(m.accounts) == {"github", "container-registry", "trivy-server", "kubernetes", "aws"}
+    assert set(m.account_use) == set(m.accounts)
     # Its client mode: the person's own Trivy server, by the URL its account gives.
-    assert m.network.account_ports == {"TRIVY_SERVER_URL": (4954,),
+    assert m.network.account_ports == {"KUBECONFIG": (443,), "TRIVY_SERVER_URL": (4954,),
                                        "SYFT_REGISTRY_AUTH_AUTHORITY": (443, 5000, 80)}
     assert [(f.env, f.secret, f.required) for f in accounts.ACCOUNTS["trivy-server"].fields] \
         == [("TRIVY_SERVER_URL", False, True), ("TRIVY_TOKEN", True, False),

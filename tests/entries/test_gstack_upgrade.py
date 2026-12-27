@@ -64,6 +64,8 @@ def net(monkeypatch):
         "chromium": ("1255", "159.0.8154.6"), "chromium-headless-shell": ("1255", "159.0.8154.6")})
     monkeypatch.setattr(upgrade, "first_fetch",
                         lambda url: (fetched.append(url) or ("e" * 64, 1234)))
+    # (Its start is seen live in tests/entries/test_start_check.py.)
+    monkeypatch.setattr(upgrade, "starts", lambda entry: None)
     return fetched
 
 

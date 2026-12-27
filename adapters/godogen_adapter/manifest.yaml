@@ -107,6 +107,13 @@ install:
       sha256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
       unpack: zip
       to: bin
+    # Linux arm64: its arm64 zip, by GitHub's sha256 of the asset.
+    linux-arm64:
+      url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.arm64.zip
+      sha256: 5dd0d86405cf7e8adf79fb6377b38ba682a2846cb378ffe5364f38c01ad29b9d
+      size: 77008699
+      unpack: zip
+      to: bin
     # Windows x64: its win64 zip, its program and its console build, which writes to the shell
     # it is started from (the one its hosts run).
     windows-x64:
@@ -117,6 +124,7 @@ install:
       to: bin
   program: bin/Godot_v4.7.2-stable_linux.x86_64
   programs:
+    linux-arm64: bin/Godot_v4.7.2-stable_linux.arm64
     windows-x64: bin/Godot_v4.7.2-stable_win64_console.exe
   # asset-gen's Python (requirements.in says what and why), every wheel by its hash.
   lockfile: requirements.lock
@@ -380,6 +388,104 @@ install:
         unpack: tar.gz
         to: tripo/node_modules/yaml
         strip: 1
+    # Linux arm64: the same releases' own arm64 builds, by the same kind of checksum (those Game Dev
+    # Skills pins too; Ubuntu's packages by the sha256 in its archive's arm64 index).
+    # ImageMagick's project publishes no Linux arm64 build: it is conda-forge's 7.1.2-31, with
+    # every library of its it loads, each package by its sha256, unpacked together into
+    # imagemagick/ (each finds its libraries beside it), as `magick` through shim/magick. No
+    # PortAudio: lipsync, which it is for, is x86-64's. Nobody has run godogen on it yet.
+    linux-arm64:
+      - {url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_mono_linux_arm64.zip, sha256: 0dc8ad63feacc6c19d7cb5c89ae828085b0ac3fa8039bc816a08a0537744e523, size: 106869118, unpack: zip, to: mono, strip: 1}
+      - {url: https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.319/dotnet-sdk-9.0.319-linux-arm64.tar.gz, sha256: 5fcd8149d5cdd3364c1727454e641b5f73e353b85ec9379d951c4a71dfef7601, size: 213605881, unpack: tar.gz, to: dotnet}
+      - {url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-aarch64-unknown-linux-gnu.tar.xz, sha256: acdcdfe09ae1f103aa9a2b7f88903a9588bc2e99288af10e6fbf5514e2e49f25, unpack: tar.xz, to: rust, strip: 2}
+      - {url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-unknown-linux-gnu.tar.xz, sha256: e25668477083d6a9ddb87b9beb9c00742225f38233ccb4bfba3afa7a07427f52, unpack: tar.xz, to: rust, strip: 2}
+      - {url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-aarch64-unknown-linux-gnu.tar.xz, sha256: 5156832e0c1254e9b49a79edabdc6d4c35f32f8fc1cf3ca700f268ff96087ab0, unpack: tar.xz, to: rust, strip: 2}
+      - {url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-aarch64-unknown-linux-gnu.tar.xz, sha256: 26b3200b1461921415927abf7fe410202a6eda2db3e419abde59e0abfcd93fc2, unpack: tar.xz, to: rust, strip: 2}
+      - {url: https://launchpadlibrarian.net/868353887/libasound2-dev_1.2.15.3-1ubuntu1.1_arm64.deb, sha256: b9b5fb65214af4d407e8628d7f1c501ac17249d2e6acbf808e7b01086aea1fad, size: 120714, unpack: deb, to: sysroot}
+      - {url: https://launchpadlibrarian.net/868353895/libasound2t64_1.2.15.3-1ubuntu1.1_arm64.deb, sha256: cca79d8345cee6db1058f2682e9a677a5699bfb918bbf7e670acb24e955c2fa3, size: 399940, unpack: deb, to: sysroot}
+      - {url: https://launchpadlibrarian.net/878718012/libudev-dev_259.9-0ubuntu0.1_arm64.deb, sha256: 0907b811f3a4a8e5dc20bbc5363b4b75bb3af7c1b1acd2509583c2423cf90964, size: 22012, unpack: deb, to: sysroot}
+      - {url: https://launchpadlibrarian.net/878718041/libudev1_259.9-0ubuntu0.1_arm64.deb, sha256: 56e0bb7ca6c90195705924b4bc7c82ee0c0a80220a93f9384ea393afa18ef5a4, size: 146888, unpack: deb, to: sysroot}
+      - {url: https://launchpadlibrarian.net/827241340/libwayland-dev_1.24.0-2_arm64.deb, sha256: ed360391b0367823800fbb92ce3f7bda6523538ecf81cd703f35bafc861592ea, size: 75826, unpack: deb, to: sysroot}
+      - {url: https://launchpadlibrarian.net/827241348/libwayland-client0_1.24.0-2_arm64.deb, sha256: 8459ccec5bdd6aa15dd1e75ea450d97e514f8448e529c4fd08cc036f23f4235a, size: 27590, unpack: deb, to: sysroot}
+      - {url: https://launchpadlibrarian.net/827241349/libwayland-cursor0_1.24.0-2_arm64.deb, sha256: 3335233608016b05401f0c95cd81c9d830cf7be92b3681829e2f26cbf55dd394, size: 10646, unpack: deb, to: sysroot}
+      - {url: https://launchpadlibrarian.net/827241350/libwayland-egl1_1.24.0-2_arm64.deb, sha256: c45add63e3f928c6f1b11580ac10c7b06a9c3c8d5f302c409138033e8d682357, size: 6172, unpack: deb, to: sysroot}
+      - {url: https://launchpadlibrarian.net/827241351/libwayland-server0_1.24.0-2_arm64.deb, sha256: 8fe592fc0efe0a3dd8f194e88db9f04e58f810d7af77208dc825dab742b9582d, size: 35812, unpack: deb, to: sysroot}
+      - {url: https://launchpadlibrarian.net/845719662/libxkbcommon-dev_1.13.1-1_arm64.deb, sha256: 631d7b2706e83f9f2ce795c7c5364b5c8f5c9286c75d4786193d61b6356ef1bb, size: 63920, unpack: deb, to: sysroot}
+      - {url: https://launchpadlibrarian.net/845719672/libxkbcommon0_1.13.1-1_arm64.deb, sha256: 5e38f3f1edc2518779a1f687e92c105d8a75a80a3d72907b164565b9b951d264, size: 156102, unpack: deb, to: sysroot}
+      - {url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz, sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2, unpack: tar.xz, to: node, strip: 1}
+      - {url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip, sha256: 81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476, size: 125711061, unpack: zip, to: browser, strip: 1}
+      - {url: https://files.pythonhosted.org/packages/f2/22/19c9cc6cb788cf0af23d31a62e47b899ebe340d58d9c1c6a0a1f093407af/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_aarch64.whl, sha256: 52b3eb145eb259a9a5115860c478a8149cd889dd92e659cb4f0def673c53e7dd, size: 58327661, unpack: zip, member: portable_ffmpeg_full/ffmpeg.tar.xz, to: ffmpeg/bin, only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/_openmp_mutex-4.5-20_gnu.conda, sha256: a2527b1d81792a0ccd2c05850960df119c2b6d8f5fdec97f2db7d25dc23b1068, size: 28926, unpack: zip, member: pkg-_openmp_mutex-4.5-20_gnu.tar.zst, to: imagemagick, only: [lib/libgomp.so.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/aom-3.15.3-pl5321h24175d9_0.conda, sha256: 7405d822170b7ff83bedd7598591a7a67e6bf937735fd2f8f1735471eff9462c, size: 3842326, unpack: zip, member: pkg-aom-3.15.3-pl5321h24175d9_0.tar.zst, to: imagemagick, only: [lib/libaom.so.3, lib/libaom.so.3.15.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/bzip2-1.0.8-h4777abc_10.conda, sha256: 24eacc8a20fd7c4616566178562bef7f9344eb4a8700cfc3180fa75a6ff9d39f, size: 194694, unpack: zip, member: pkg-bzip2-1.0.8-h4777abc_10.tar.zst, to: imagemagick, only: [lib/libbz2.so.1.0, lib/libbz2.so.1.0.8]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/cairo-1.18.6-h3a60bb3_3.conda, sha256: 8e7a5fcb1e4900506df07f4b8e4fda9707298d8b090bbd84c6a9cda3773a2349, size: 963597, unpack: zip, member: pkg-cairo-1.18.6-h3a60bb3_3.tar.zst, to: imagemagick, only: [lib/libcairo.so.2, lib/libcairo.so.2.11806.6]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/fftw-3.3.11-nompi_h4874141_102.conda, sha256: 87cee8d85d7e44c88e7033a73117aeda50e323488c0d4eb02ebf968ece14b95f, size: 2180903, unpack: zip, member: pkg-fftw-3.3.11-nompi_h4874141_102.tar.zst, to: imagemagick, only: [lib/libfftw3.so.3, lib/libfftw3.so.3.7.11]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/fontconfig-2.18.4-ha4b22b4_0.conda, sha256: 8453f5225903af2468ae479c1ba421dc6de64a22f9d67a2771dfd8536ce44d1d, size: 309012, unpack: zip, member: pkg-fontconfig-2.18.4-ha4b22b4_0.tar.zst, to: imagemagick, only: [lib/libfontconfig.so.1, lib/libfontconfig.so.1.17.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/fribidi-1.0.18-h5bc82ec_0.conda, sha256: 775ac859c1f7bfa35a1da605c4432f46aefaa933e910f147b52eb47d59e4e0df, size: 65841, unpack: zip, member: pkg-fribidi-1.0.18-h5bc82ec_0.tar.zst, to: imagemagick, only: [lib/libfribidi.so.0, lib/libfribidi.so.0.4.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/gdk-pixbuf-2.44.8-h1aafd37_4.conda, sha256: 237f26dca406d0fe646cf5f68b315136f74351bf06c620b1f83adc97301802bf, size: 639656, unpack: zip, member: pkg-gdk-pixbuf-2.44.8-h1aafd37_4.tar.zst, to: imagemagick, only: [lib/libgdk_pixbuf-2.0.so.0, lib/libgdk_pixbuf-2.0.so.0.4400.8]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/graphite2-1.3.15-h7ac5ae9_1.conda, sha256: 5be01914b445dfbde85a4751b1d12b331740e7af68a86e4ef6313ab38a870fdd, size: 119414, unpack: zip, member: pkg-graphite2-1.3.15-h7ac5ae9_1.tar.zst, to: imagemagick, only: [lib/libgraphite2.so.3, lib/libgraphite2.so.3.3.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/graphviz-15.0.0-ha18cebe_0.conda, sha256: cc920fbbc096ab61b3e49980ba6b07e6016b6a9491d1791241320d5f087df1a4, size: 1622718, unpack: zip, member: pkg-graphviz-15.0.0-ha18cebe_0.tar.zst, to: imagemagick, only: [lib/libcdt.so.6, lib/libcdt.so.6.0.3, lib/libcgraph.so.8, lib/libcgraph.so.8.1.0, lib/libgvc.so.7, lib/libgvc.so.7.0.10, lib/libpathplan.so.4, lib/libpathplan.so.4.0.7, lib/libxdot.so.4, lib/libxdot.so.4.0.2]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/imagemagick-7.1.2_31-imagemagick_hdc0f0b5_104.conda, sha256: 334a63639c8ccb90fe403e62e06d53dc6d73e967fea6c004e6031947c46ed11b, size: 2768197, unpack: zip, member: pkg-imagemagick-7.1.2_31-imagemagick_hdc0f0b5_104.tar.zst, to: imagemagick, only: [bin/magick, lib/libMagickCore-7.Q16HDRI.so.10, lib/libMagickCore-7.Q16HDRI.so.10.0.3, lib/libMagickWand-7.Q16HDRI.so.10, lib/libMagickWand-7.Q16HDRI.so.10.0.3, etc/ImageMagick-7, lib/ImageMagick-7.1.2]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/imath-3.2.3-ha31d5d4_1.conda, sha256: 36c86c027ce92a344e45610d8791b2dc0fb510d4eecb9adc2cf87016cda0cef1, size: 156201, unpack: zip, member: pkg-imath-3.2.3-ha31d5d4_1.tar.zst, to: imagemagick, only: [lib/libImath.so.30, lib/libImath.so.30.3.2.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/lcms2-2.20-h137c43b_0.conda, sha256: a290aca8d241587bff48c8b5b31f2682f3b2d83f5f587aad17af07d5e5b16182, size: 303216, unpack: zip, member: pkg-lcms2-2.20-h137c43b_0.tar.zst, to: imagemagick, only: [lib/liblcms2.so.2, lib/liblcms2.so.2.0.20]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/lerc-4.3.0-h0e9b339_0.conda, sha256: 1a4dc695b608c9ca12d15b2566230f0b3798701810b2e1c27d7acdde42a60f7b, size: 260853, unpack: zip, member: pkg-lerc-4.3.0-h0e9b339_0.tar.zst, to: imagemagick, only: [lib/libLerc.so.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libbrotlicommon-1.2.1-h384ecca_1.conda, sha256: f2fdfc09d04a4d2c705d931615955ef7b0e03e4c3e2a96b8cbacf9bdfd9b44b6, size: 80752, unpack: zip, member: pkg-libbrotlicommon-1.2.1-h384ecca_1.tar.zst, to: imagemagick, only: [lib/libbrotlicommon.so.1, lib/libbrotlicommon.so.1.2.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libbrotlidec-1.2.1-h011f0d3_1.conda, sha256: 204d6f6722074f8fe4f37e9e20eaa8101b3f9127faa43d3d53e4817cf96600df, size: 34516, unpack: zip, member: pkg-libbrotlidec-1.2.1-h011f0d3_1.tar.zst, to: imagemagick, only: [lib/libbrotlidec.so.1, lib/libbrotlidec.so.1.2.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libbrotlienc-1.2.1-hb247b97_1.conda, sha256: 7961cb255ff5f77d27eae14406467c3cb0f0eaec1a6c13050879f3b125ce9774, size: 348522, unpack: zip, member: pkg-libbrotlienc-1.2.1-hb247b97_1.tar.zst, to: imagemagick, only: [lib/libbrotlienc.so.1, lib/libbrotlienc.so.1.2.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libde265-1.1.3-h45ce4d5_2.conda, sha256: 3f133c054be8a5e7d69e3cba2b43bb0929b0acfe3afeca6b8d49abd996056f17, size: 405529, unpack: zip, member: pkg-libde265-1.1.3-h45ce4d5_2.tar.zst, to: imagemagick, only: [lib/libde265.so.0, lib/libde265.so.0.2.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libdeflate-1.27-h479e24b_0.conda, sha256: e603b0528f0bb8213d8e4716dad7545d2c150b37f0ca1bcc72698857457f1357, size: 74988, unpack: zip, member: pkg-libdeflate-1.27-h479e24b_0.tar.zst, to: imagemagick, only: [lib/libdeflate.so.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libexpat-2.11.0-h4154aff_0.conda, sha256: 7366ffd7532a5b4698267a0b7f1aee3204aa0755d2dd2b0e6109e7e2958c9c57, size: 84960, unpack: zip, member: pkg-libexpat-2.11.0-h4154aff_0.tar.zst, to: imagemagick, only: [lib/libexpat.so.1, lib/libexpat.so.1.14.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libffi-3.7.0-hdaad0be_1.conda, sha256: b1879d78b622c5f4817fd6d77fe7ae3ab7b501542e3c2f4ac77198c54c62c189, size: 63137, unpack: zip, member: pkg-libffi-3.7.0-hdaad0be_1.tar.zst, to: imagemagick, only: [lib/libffi.so.8, lib/libffi.so.8.4.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libfreetype6-2.15.0-h2ad04f2_2.conda, sha256: 4fbe3bf2c795f3bdb89aae8625528c476d39a97c2c5f8f4e36f93b5cc54d70f3, size: 545817, unpack: zip, member: pkg-libfreetype6-2.15.0-h2ad04f2_2.tar.zst, to: imagemagick, only: [lib/libfreetype.so.6, lib/libfreetype.so.6.20.7]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libgcc-16.2.0-h205dda4_10.conda, sha256: 38a4745c743e4bb6b3bf2aaa8f9945674326389199f51c15d1ee870ea9efc1a3, size: 632304, unpack: zip, member: pkg-libgcc-16.2.0-h205dda4_10.tar.zst, to: imagemagick, only: [lib/libgcc_s.so.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libglib-2.90.3-h417b6b3_0.conda, sha256: ebbc8c48130963caccb7a1459a151a89933dd39a9bc6ee7dbace30818c0a99d7, size: 4908434, unpack: zip, member: pkg-libglib-2.90.3-h417b6b3_0.tar.zst, to: imagemagick, only: [lib/libgio-2.0.so.0, lib/libgio-2.0.so.0.9000.3, lib/libglib-2.0.so.0, lib/libglib-2.0.so.0.9000.3, lib/libgmodule-2.0.so.0, lib/libgmodule-2.0.so.0.9000.3, lib/libgobject-2.0.so.0, lib/libgobject-2.0.so.0.9000.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libgomp-16.2.0-h8acb6b2_10.conda, sha256: c10c513e44fd295b05f2f5528aa2b9beb564ecf377823f8cbde475e30447f590, size: 620974, unpack: zip, member: pkg-libgomp-16.2.0-h8acb6b2_10.tar.zst, to: imagemagick, only: [lib/libgomp.so.1.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libharfbuzz-15.2.0-h6547967_1.conda, sha256: 5e563d9f2f034e0095f3f6ca289faf69c005db28a4a2089e8ce6d4b03dfed52e, size: 1774993, unpack: zip, member: pkg-libharfbuzz-15.2.0-h6547967_1.tar.zst, to: imagemagick, only: [lib/libharfbuzz.so.0, lib/libharfbuzz.so.0.61520.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libheif-1.23.7-gpl_h4a44820_104.conda, sha256: 5841bff0f96b64e3a4d2ef1dd5b9b0c6875f1054097ff17527e84f6352930ffd, size: 1086250, unpack: zip, member: pkg-libheif-1.23.7-gpl_h4a44820_104.tar.zst, to: imagemagick, only: [lib/libheif.so.1, lib/libheif.so.1.23.7]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libhwy-1.4.0-h996897a_2.conda, sha256: def8477d34b7c6bc50ed4636c715f5401eda268473dee4fe2944123f8543e66e, size: 972939, unpack: zip, member: pkg-libhwy-1.4.0-h996897a_2.tar.zst, to: imagemagick, only: [lib/libhwy.so.1, lib/libhwy.so.1.4.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libiconv-1.18-h1ea5142_3.conda, sha256: d22c666eb887afd2119aac2110e23a0e817e9391bda99293421f7c46dab1564c, size: 785924, unpack: zip, member: pkg-libiconv-1.18-h1ea5142_3.tar.zst, to: imagemagick, only: [lib/libiconv.so.2, lib/libiconv.so.2.7.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libjpeg-turbo-3.2.2-h29ee22c_2.conda, sha256: c41cf6d772dcd9efdad4c0651903062ccc0fb173184cb338489aac432eb9182e, size: 810176, unpack: zip, member: pkg-libjpeg-turbo-3.2.2-h29ee22c_2.tar.zst, to: imagemagick, only: [lib/libjpeg.so.8, lib/libjpeg.so.8.3.2]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libjxl-0.13.0-h7a31cfc_0.conda, sha256: 20f69c3c9c38f8428e3164d08d1c106769e8f5b364608aac8ebbc84d3ed6c73c, size: 2186008, unpack: zip, member: pkg-libjxl-0.13.0-h7a31cfc_0.tar.zst, to: imagemagick, only: [lib/libjxl.so.0.13, lib/libjxl.so.0.13.0, lib/libjxl_cms.so.0.13, lib/libjxl_cms.so.0.13.0, lib/libjxl_threads.so.0.13, lib/libjxl_threads.so.0.13.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libltdl-2.4.3a-h4154aff_1.conda, sha256: eb6de0b12426ef5f8c6b18828e0437026ae7980d34a63a0c4021fed7501368ae, size: 43622, unpack: zip, member: pkg-libltdl-2.4.3a-h4154aff_1.tar.zst, to: imagemagick, only: [lib/libltdl.so.7, lib/libltdl.so.7.3.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/liblzma-5.8.5-h5bc82ec_0.conda, sha256: f7514ec0062c4515e503084d4bfdc9ce0e4d53ba12b2e4321ee7e700f70d4dcb, size: 131829, unpack: zip, member: pkg-liblzma-5.8.5-h5bc82ec_0.tar.zst, to: imagemagick, only: [lib/liblzma.so.5]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libpango-1.58.3-h1a0baab_1.conda, sha256: c7f8cfa53499ab0b740ed963b5639ec1e4d1730c60c9e62b7f5b9f875b95bbb7, size: 353836, unpack: zip, member: pkg-libpango-1.58.3-h1a0baab_1.tar.zst, to: imagemagick, only: [lib/libpango-1.0.so.0, lib/libpango-1.0.so.0.5800.3, lib/libpangocairo-1.0.so.0, lib/libpangocairo-1.0.so.0.5800.3, lib/libpangoft2-1.0.so.0, lib/libpangoft2-1.0.so.0.5800.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libpng-1.6.59-hf9b7768_0.conda, sha256: 11a8f519c148e9ce968b78ee718965a1166af135321e1803941ee6f92bd5862c, size: 333207, unpack: zip, member: pkg-libpng-1.6.59-hf9b7768_0.tar.zst, to: imagemagick, only: [lib/libpng16.so.16, lib/libpng16.so.16.59.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libraw-0.22.3-h522b604_0.conda, sha256: 4d97fcabb4a13be743cb23f3cdbea876338eb117e06079ac563c16950210c2d0, size: 797309, unpack: zip, member: pkg-libraw-0.22.3-h522b604_0.tar.zst, to: imagemagick, only: [lib/libraw_r.so.25, lib/libraw_r.so.25.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/librsvg-2.62.4-ha90e91f_0.conda, sha256: 4692f158b2a2e79f299904e0d3ce91a0b05a58c243748bef78d9d08bf4c38348, size: 4653958, unpack: zip, member: pkg-librsvg-2.62.4-ha90e91f_0.tar.zst, to: imagemagick, only: [lib/librsvg-2.so.2, lib/librsvg-2.so.2.62.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libstdcxx-16.2.0-hef695bb_10.conda, sha256: de463baacd0049a0f18818cddd40d3cedf5c2f979289284c5d67a87e7b3abbde, size: 6247320, unpack: zip, member: pkg-libstdcxx-16.2.0-hef695bb_10.tar.zst, to: imagemagick, only: [lib/libstdc++.so.6, lib/libstdc++.so.6.0.36]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libtiff-4.7.2-he0136db_4.conda, sha256: 19ac87288c3f98efca1e0d2865440cbb9601bc7a2840d1adfeb355f9bcaabbe8, size: 529715, unpack: zip, member: pkg-libtiff-4.7.2-he0136db_4.tar.zst, to: imagemagick, only: [lib/libtiff.so.6, lib/libtiff.so.6.3.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libuuid-2.42.4-hd6fdeab_1.conda, sha256: 66d4d6201d52b4e3679dcfcc73658902a1cfb1a096f9d72a7b2d93d78e13948a, size: 37956, unpack: zip, member: pkg-libuuid-2.42.4-hd6fdeab_1.tar.zst, to: imagemagick, only: [lib/libuuid.so.1, lib/libuuid.so.1.3.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libwebp-base-1.6.0-ha2e29f5_1.conda, sha256: 4c64e6843d64876d054a28ecbab70abdf145da3c2cbdaa4a43db26cdf0fd760b, size: 357551, unpack: zip, member: pkg-libwebp-base-1.6.0-ha2e29f5_1.tar.zst, to: imagemagick, only: [lib/libsharpyuv.so.0, lib/libsharpyuv.so.0.1.2, lib/libwebp.so.7, lib/libwebp.so.7.2.0, lib/libwebpdemux.so.2, lib/libwebpdemux.so.2.0.17, lib/libwebpmux.so.3, lib/libwebpmux.so.3.1.2]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libxcb-1.17.0-h3f04742_3.conda, sha256: 946a799e25b9e43553ae827e6559b452b733c69f0478f9fd12bb4919b598e4b3, size: 404836, unpack: zip, member: pkg-libxcb-1.17.0-h3f04742_3.tar.zst, to: imagemagick, only: [lib/libxcb-render.so.0, lib/libxcb-render.so.0.0.0, lib/libxcb-shm.so.0, lib/libxcb-shm.so.0.0.0, lib/libxcb.so.1, lib/libxcb.so.1.1.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libxml2-16-2.15.4-h183574b_2.conda, sha256: a4a88f5b1e464490be411003b6c4deb9d58e0def702fccd32843ea72ab64d4a6, size: 627204, unpack: zip, member: pkg-libxml2-16-2.15.4-h183574b_2.tar.zst, to: imagemagick, only: [lib/libxml2.so.16, lib/libxml2.so.16.1.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libzip-1.12.1-h139036c_0.conda, sha256: d55e6da75742660f08eeebcf5beeb8d6420b05fc48ad27495f7a6813713b0dcf, size: 125793, unpack: zip, member: pkg-libzip-1.12.1-h139036c_0.tar.zst, to: imagemagick, only: [lib/libzip.so.5, lib/libzip.so.5.6]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libzlib-1.3.2-hef77f89_4.conda, sha256: faeb5886b73b781af423464b431bdcf30aa2c59cda04f9861a7c404b5d1769bf, size: 71996, unpack: zip, member: pkg-libzlib-1.3.2-hef77f89_4.tar.zst, to: imagemagick, only: [lib/libz.so.1, lib/libz.so.1.3.2]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/openexr-3.5.5-h7af6c31_2.conda, sha256: bb98d7e56e67ff454a18d03e9fb56016c5d8290718bb24d90c278ffdb186655f, size: 1239572, unpack: zip, member: pkg-openexr-3.5.5-h7af6c31_2.tar.zst, to: imagemagick, only: [lib/libIex.so.34, lib/libIex.so.34.3.5.5, lib/libIlmThread.so.34, lib/libIlmThread.so.34.3.5.5, lib/libOpenEXR.so.34, lib/libOpenEXR.so.34.3.5.5, lib/libOpenEXRCore.so.34, lib/libOpenEXRCore.so.34.3.5.5, lib/libOpenEXRUtil.so.34, lib/libOpenEXRUtil.so.34.3.5.5]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/openjpeg-2.5.4-h504851f_2.conda, sha256: d07b190935acda11419bef754a96c2fcdc0171df8c5a34ce81c7883dc195b115, size: 450421, unpack: zip, member: pkg-openjpeg-2.5.4-h504851f_2.tar.zst, to: imagemagick, only: [lib/libopenjp2.so.2.5.4, lib/libopenjp2.so.7]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/openjph-0.33.0-hd49596f_0.conda, sha256: 0f9f84b22ac8e9bf0818e704c9b5f08236e7328da6bbb9ac77ec9bbcb910a6fe, size: 250598, unpack: zip, member: pkg-openjph-0.33.0-hd49596f_0.tar.zst, to: imagemagick, only: [lib/libopenjph.so.0.33, lib/libopenjph.so.0.33.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/openssl-3.6.5-he6ad1d5_0.conda, sha256: 238136f1df197ecd89bafd728a34d0642176f3170423d13d8276746d675a9485, size: 3716078, unpack: zip, member: pkg-openssl-3.6.5-he6ad1d5_0.tar.zst, to: imagemagick, only: [lib/libcrypto.so.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/pcre2-10.50-hf2b2ed0_0.conda, sha256: 2ace7acf8ade75d8612de87a034fd5b53e03747fd50ba7523318fe04ea23e457, size: 1302529, unpack: zip, member: pkg-pcre2-10.50-hf2b2ed0_0.tar.zst, to: imagemagick, only: [lib/libpcre2-8.so.0, lib/libpcre2-8.so.0.17.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/pixman-0.46.4-h7ac5ae9_3.conda, sha256: ed718d35c744ceef33063b5686f27b4b8d30d4065485e24efafb248658ee83b5, size: 304657, unpack: zip, member: pkg-pixman-0.46.4-h7ac5ae9_3.tar.zst, to: imagemagick, only: [lib/libpixman-1.so.0, lib/libpixman-1.so.0.46.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/x265-3.5-hfb1330e_4.conda, sha256: 3ba4a9842bd1743fe9bb9db4cad22ef1740c9923f2b1d8b61e6fa70cf20368ce, size: 840218, unpack: zip, member: pkg-x265-3.5-hfb1330e_4.tar.zst, to: imagemagick, only: [lib/libx265.so.199]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libice-1.1.2-h80f16a2_0.conda, sha256: e56bb636aefe3503a53520a0b7f3737f3a26fe0accf0befffc24d1c0ddd27008, size: 63847, unpack: zip, member: pkg-xorg-libice-1.1.2-h80f16a2_0.tar.zst, to: imagemagick, only: [lib/libICE.so.6, lib/libICE.so.6.3.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libsm-1.2.6-hf23e593_1.conda, sha256: 4978f89a764b54dc8be7a115b2d57f570f793243f3227653232742ce0946101b, size: 31476, unpack: zip, member: pkg-xorg-libsm-1.2.6-hf23e593_1.tar.zst, to: imagemagick, only: [lib/libSM.so.6, lib/libSM.so.6.0.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libx11-1.8.14-h3f04742_0.conda, sha256: 233129520952cb5b5725aa5e0f76f5dfa3c16575131ecd0373fc20c11ddd4b5b, size: 892361, unpack: zip, member: pkg-xorg-libx11-1.8.14-h3f04742_0.tar.zst, to: imagemagick, only: [lib/libX11-xcb.so.1, lib/libX11-xcb.so.1.0.0, lib/libX11.so.6, lib/libX11.so.6.4.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxau-1.0.12-h5bc82ec_2.conda, sha256: 6b22ffc0137003b41d44db995a3536737e2a2c854c8ed55c8a4eb6377d502abf, size: 19649, unpack: zip, member: pkg-xorg-libxau-1.0.12-h5bc82ec_2.tar.zst, to: imagemagick, only: [lib/libXau.so.6, lib/libXau.so.6.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxdmcp-1.1.5-h5bc82ec_2.conda, sha256: db2b37227a888d23269855409a9b2179e493c59f2ec9ee2071bf3fd198767ffd, size: 23110, unpack: zip, member: pkg-xorg-libxdmcp-1.1.5-h5bc82ec_2.tar.zst, to: imagemagick, only: [lib/libXdmcp.so.6, lib/libXdmcp.so.6.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxext-1.3.7-h5bc82ec_1.conda, sha256: e2cc4ba2b5291710f9ae3e88d917d778ce7911262450e673ba8a597a5d43490a, size: 53801, unpack: zip, member: pkg-xorg-libxext-1.3.7-h5bc82ec_1.tar.zst, to: imagemagick, only: [lib/libXext.so.6, lib/libXext.so.6.4.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxt-1.3.1-h5bc82ec_1.conda, sha256: 90cde7ffd12c2f02ec4a6b893dfa0c1fcb8f7b23b468ff575d3222df2cd187c6, size: 394356, unpack: zip, member: pkg-xorg-libxt-1.3.1-h5bc82ec_1.tar.zst, to: imagemagick, only: [lib/libXt.so.6, lib/libXt.so.6.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/zstd-1.6.0-hb4c5c4e_0.conda, sha256: 83e2fd368c85e72a3adf112eb048c1fca00c50596149e2b614ab8fa12a043f4c, size: 570314, unpack: zip, member: pkg-zstd-1.6.0-hb4c5c4e_0.tar.zst, to: imagemagick, only: [lib/libzstd.so.1, lib/libzstd.so.1.6.0]}
+      - *tripo_clack_core
+      - *tripo_clack_prompts
+      - *tripo_commander
+      - *tripo_fast_string_truncated_width
+      - *tripo_fast_string_width
+      - *tripo_fast_wrap_ansi
+      - *tripo_picocolors
+      - *tripo_sisteransi
+      - *tripo_tripo_cli
+      - *tripo_undici
+      - *tripo_yaml
     # Windows x64: each the same release's own Windows build, by the same kind of checksum (the
     # pins Haskap's other entries use): Godot's .NET build; the .NET SDK's zip; Rust's
     # windows-gnu toolchain with rust-mingw, its own linker, so Bevy builds with no Visual
@@ -503,7 +609,7 @@ install:
   # token. Every one is for Linux x86-64: godogen_assets' own setup and launchers, its CUDA
   # environments and the programs it fetches (Blender, Rhubarb, FBX2glTF) are Linux's, so on
   # Windows none is asked about and asset-gen has its paid APIs, as upstream's publish.sh sets
-  # it up without a checkout.
+  # it up without a checkout; nor on Linux arm64, for the same reason.
   optional_data:
     # godogen_assets at d637eba8 (2026-10-01), the commit these weights and environments were
     # pinned for, GitHub's archive of it, copied into the pack's checkout (pack.checkout),
@@ -1137,12 +1243,18 @@ pack:
     chrome-headless-shell: browser/chrome-headless-shell
     ffmpeg: ffmpeg/bin/ffmpeg
     ffprobe: ffmpeg/bin/ffprobe
-    magick: imagemagick/magick
     tripo: tripo/node_modules/tripo-cli/dist/cli.js
   platform_tools:
     linux-x64:
       godot: bin/Godot_v4.7.2-stable_linux.x86_64
       godot-mono: mono/Godot_v4.7.2-stable_mono_linux.x86_64
+      node: node/bin/node
+      npm: node/bin/npm
+      npx: node/bin/npx
+      magick: imagemagick/magick
+    linux-arm64:
+      godot: bin/Godot_v4.7.2-stable_linux.arm64
+      godot-mono: mono/Godot_v4.7.2-stable_mono_linux.arm64
       node: node/bin/node
       npm: node/bin/npm
       npx: node/bin/npx
@@ -1153,13 +1265,16 @@ pack:
       npm: node/node_modules/npm/bin/npm-cli.js
       npx: node/node_modules/npm/bin/npx-cli.js
       bash: shell/bash.exe
+      magick: imagemagick/magick.exe
   # publish.sh copies its skill with rsync, which Windows does not have. And rembg_matting.py
   # tries the GPU only when nvidia-smi names one, which NVIDIA's own may not do in Windows'
   # sandbox (NVML may be refused the driver's control device there): Haskap's nvidia-smi asks
   # NVIDIA's first and passes its answer on, and only when it cannot name the GPUs names them
   # by CUDA's driver, so background removal runs on a GPU the run can use, or rembg says plainly
   # that it cannot, never quietly on the CPU (shim/nvidia_smi.py says how).
+  # On Linux arm64 `magick` is told where its settings are (shim/magick).
   platform_adapter_tools:
+    linux-arm64: {magick: shim/magick}
     windows-x64: {rsync: shim/rsync.py, nvidia-smi: shim/nvidia_smi.py}
   # asset-gen's Python, first on the host's PATH.
   python: venv
@@ -1199,7 +1314,10 @@ pack:
     - {provider: gemini, base_url_env: GOOGLE_GEMINI_BASE_URL, key_env: GEMINI_API_KEY}
   # What Bevy's builds link against on Linux (ALSA, libudev, Wayland, xkbcommon), with their
   # pkg-config files.
-  libraries: [sysroot/usr/lib/x86_64-linux-gnu]
+  libraries: [sysroot/usr/lib/x86_64-linux-gnu, sysroot/usr/lib/aarch64-linux-gnu]
+  platform_env:
+    # Where shim/magick finds ImageMagick.
+    linux-arm64: {MAGICK_HOME: "{install}/imagemagick"}
   # Its toolchains' own switches: no telemetry, first-run messages or update notices, and
   # Cargo's parallel build jobs capped to fit the entry's memory.
   env:

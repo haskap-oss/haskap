@@ -43,7 +43,8 @@ install:
   # On Linux x64 and on a Mac (Apple silicon) the Graphviz project's own builds of this release
   # (its GitLab package registry, graphviz-releases 16.1.1); on Linux arm64, for which the
   # project publishes no build, Debian's own arm64 packages of this release (16.1.1-1, with no
-  # patch that changes a program). Every build lays itself out the same way once unpacked:
+  # patch that changes a program), and three small programs Debian leaves out, built here from
+  # the release's source. Every build lays itself out the same way once unpacked:
   # bin/dot and Graphviz's other programs, lib/ with its libraries, lib/graphviz/ with its
   # plugins (found beside the library that loads them, libgvc).
   method: release
@@ -68,7 +69,8 @@ install:
     # gives. This package holds dot (its layout engines' names linked to it), gvpr and nop,
     # and Debian's copyright notice for Graphviz; its libraries, plugins and other tools are
     # Debian's packages of the same build (the extras). Debian leaves acyclic, cluster and
-    # dijkstra out of its packages, so on Linux arm64 a "pipe:" line cannot name them. Its
+    # dijkstra out of its packages, so those three are built from the release's own source at
+    # install (builds). Its
     # programs carry no run path and its plugins no configuration (Debian's installer runs
     # dot -c, which writes it), so the adapter's program gives each run both (the shim's
     # --libs). Its other libraries (cairo, pango, expat, ltdl, zlib) are this computer's own.
@@ -265,6 +267,46 @@ install:
           - usr/lib/aarch64-linux-gnu/libgts-0.7.so.5
           - usr/lib/aarch64-linux-gnu/libgts-0.7.so.5.0.1
           - usr/share/doc/libgts-0.7-5t64/copyright
+      # The release's own source archive, for the three programs built below: its library and
+      # command folders and its licence.
+      - url: https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.1/graphviz-16.1.1.tar.xz
+        sha256: 52e7fb9a57b52b5c67f41dba6504ba3231e118258779421cb8f4f99104de71f6
+        size: 21011304
+        unpack: tar.xz
+        to: graphviz-src
+        strip: 1
+        only: [graphviz-16.1.1/lib, graphviz-16.1.1/cmd/tools, graphviz-16.1.1/cmd/gvmap,
+               graphviz-16.1.1/COPYING]
+  builds:
+    # acyclic, cluster and dijkstra, which Debian's packages leave out, from the release's source
+    # with the pinned Zig's C compiler: each holds what it uses of Graphviz's own libraries, so it
+    # needs none beside it but the C library. The config.h says what its configure finds on Linux
+    # of what these sources ask.
+    linux-arm64:
+      - name: Graphviz's acyclic, cluster and dijkstra
+        source: graphviz-src
+        toolchains: [zig]
+        steps:
+          - - sh
+            - -c
+            - |-
+              set -e
+              for has in DRAND48 SRAND48 SETENV UNISTD_H SYS_STAT_H SYS_TYPES_H STRINGS_H STRCASESTR MEMRCHR; do
+                echo "#define HAVE_$has 1"
+              done > config.h
+              echo '#define PACKAGE_VERSION "16.1.1"' >> config.h
+              make() {
+                name=$1; shift
+                cc -O2 -s -std=gnu17 -D_GNU_SOURCE -I. -Ilib -Ilib/util -Ilib/cdt -Ilib/cgraph \
+                  -Ilib/common -Ilib/pathplan -Ilib/gvc -Icmd/tools "$@" lib/cgraph/*.c lib/cdt/*.c \
+                  lib/util/arena.c lib/util/base64.c lib/util/gv_find_me.c lib/util/gv_fopen.c \
+                  lib/util/list.c lib/util/random.c lib/util/xml.c -lm -o "{install}/bin/$name"
+              }
+              make acyclic cmd/tools/acyclic.c
+              make dijkstra cmd/tools/dijkstra.c
+              make cluster cmd/gvmap/cluster.c lib/sparse/*.c lib/common/colxlate.c lib/common/globals.c
+              rm -rf "{install}/graphviz-src"
+        makes: [bin/acyclic, bin/cluster, bin/dijkstra]
   program: bin/dot
   programs:
     windows-x64: bin/dot.exe

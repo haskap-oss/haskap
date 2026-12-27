@@ -17,14 +17,17 @@
 #   * the skills it writes for each call into the call's .claude/skills, .codex/skills or
 #     .opencode/skills: checked and recorded by Haskap and offered read-only
 #     (harness.entries.rendered_skills);
-#   * no Docker: `container.enabled=false`, its documented local path, inside the jail;
+#   * its container mode on Haskap's container daemon, with the agent image built from
+#     container/ (its `docker` is Haskap's: shim/haskap_docker.py);
 #   * its paper: TinyTeX's pdflatex and bibtex from the installation on its PATH; its literature
 #     search reaches Semantic Scholar's and OpenAlex's APIs through the run's way out (manifest
 #     network.hosts), with the person's Semantic Scholar key (the semantic-scholar account,
 #     S2_API_KEY) and OpenAlex email (an `openalex:` task line, OPENALEX_EMAIL) when given, so it
 #     is not throttled; its scholarly (Google Scholar) fallback is not reachable;
-#   * concept figures need its Autoillustrate renderer, which is not installed: that step says
-#     so and the paper goes on with a plain figure (its own fallback);
+#   * its paper's concept figure: Autoillustrate 0.4.8 and draw.io from its agent image, in a
+#     container of its own as it always runs them, its agents the run's own and its audits and
+#     restyled picture on the person's OpenAI key, in the run's spending limit; with no
+#     connection that makes images it is the editable diagram's own export (concept_figure);
 #   * the task's settings lines (`ideas:`, `replications:`, `analyses:`, `paper: on|off`,
 #     `example: circpack`, `openalex: you@example.org`) set its budgets and its OpenAlex email.
 #   Its run folder is written under the outputs folder (study/), with Haskap's record (run.json)
@@ -132,6 +135,53 @@ def podman_way_out() -> tuple[str, int]:
     return podman_engine.WAY_OUT_ADDRESS, podman_engine.PROXY_PORT
 
 
+# What its concept figure's step clears from its container's environment
+# (src/scripts/lib/concept_figure.sh, CONCEPT_FIGURE_ENV_COMMANDS) and its agents and its Python
+# need there: where Haskap's helpers and checks are, never the run's grant (the agent's wrapper
+# finds that itself: injail/host_grant.py).
+CONCEPT_ENV = ("HASKAP_INJAIL", "HASKAP_RISK_SOCKET", "HASKAP_SKILLS_SEND", "CLAUDE_CODE_BIN",
+               "PI_CODING_AGENT_BIN", "OPENAI_BASE_URL")
+
+
+# Returns: Autoillustrate's options for what the person's connections can make, put after its
+#   script's own (the last one counts): () when ``payer`` (harness.runtime.images
+#   .connected_payer) is their OpenAI key, which pays for the picture and the audits by its
+#   vision model; the picture alone, unaudited, when it is another connection or the run is on
+#   the ChatGPT plan; and no picture, only the diagram's own export, when nothing makes images.
+def concept_options(payer: str, connection: str) -> tuple[str, ...]:
+    if not payer:
+        return ("--skip-enhance", "--panel-inspects", "0")
+    if payer != "openai" or connection == "chatgpt_sub":
+        return ("--panel-inspects", "0", "--enhancement-attempts", "1")
+    return ()
+
+
+# Returns: The text of the `autoillustrate` Haskap writes for the run, first on PATH in its
+#   agents' containers: the image's own Autoillustrate (the next one on PATH), with the variables
+#   its step cleared (CONCEPT_ENV) read back from the container's first process by ``shared``'s
+#   host_grant.py, and ``more`` options after those it is given.
+def concept_stand_in(shared: Path, more: tuple[str, ...]) -> str:
+    helper = shlex.quote(str(Path(shared) / "host_grant.py"))
+    return "\n".join([
+        "#!/bin/bash",
+        "# Written by Haskap for this run (adapters/ai_scientist_v3_adapter/runner.py): the",
+        "# agent image's own Autoillustrate, on the run's agents and way out.",
+        f"for name in {' '.join(CONCEPT_ENV)}; do",
+        '  if [ -z "${!name-}" ]; then',
+        f'    value="$(/usr/bin/python3 -I {helper} "$name")"',
+        '    if [ -n "$value" ]; then export "$name=$value"; fi',
+        "  fi",
+        "done",
+        'for real in $(type -ap autoillustrate); do',
+        '  if ! [ "$real" -ef "$0" ]; then',
+        '    if [ "$1" = --help ] || [ "$1" = --version ]; then exec "$real" "$@"; fi',
+        f'    exec "$real" "$@" {" ".join(more)}'.rstrip(),
+        "  fi",
+        "done",
+        'echo "Autoillustrate is in AI-Scientist-v3\'s agent image, not here" >&2',
+        "exit 127"]) + "\n"
+
+
 # Returns: The text of the `uv` Haskap writes for the run: its reviewer's own command
 #   (`uv run --script <source>/src/aireview.py ...`, src/agsci/review.py and the review phase),
 #   run by the pinned Python with the reviewer's hash-locked dependencies in its venv (the
@@ -142,8 +192,8 @@ def uv_stand_in(source: Path, python: Path) -> str:
         "#!/bin/sh",
         "# Written by Haskap for this run (adapters/ai_scientist_v3_adapter/runner.py): uv, only",
         "# for AI-Scientist-v3's reviewer script, from its pinned installation.",
-        'if [ "$1" = run ] && [ "$2" = --script ] && [ -n "$3" ] && '
-        f'[ "$(realpath -- "$3" 2>/dev/null)" = {script} ]; then',
+        ('if [ "$1" = run ] && [ "$2" = --script ] && [ -n "$3" ] && '
+        f'[ "$(realpath -- "$3" 2>/dev/null)" = {script} ]; then'),
         "  shift 3",
         f'  exec {shlex.quote(str(python))} -I -B {script} "$@"',
         "fi",
@@ -204,6 +254,11 @@ class _Runner:
             **host_agents.metered(host, bound))
         for name in ("npx", "headless"):
             host_agents.safe_write_program(bin_dir / name, stand_in(name, ctx.install_dir))
+        from harness.runtime import images
+
+        host_agents.safe_write_program(bin_dir / "autoillustrate", concept_stand_in(
+            HERE.parent / "_shared" / "injail",
+            concept_options(images.connected_payer(), ctx.connection)))
         python = ctx.install_dir / "venv" / "bin" / "python"
         # Its reviewer's `uv run --script src/aireview.py` (the review phase).
         host_agents.safe_write_program(bin_dir / "uv", uv_stand_in(ctx.entry.source_dir, python))
@@ -218,8 +273,8 @@ class _Runner:
             "#!/bin/sh",
             "# Written by Haskap for this run (adapters/ai_scientist_v3_adapter/runner.py): docker,",
             "# Haskap's in front of the container daemon's (shim/haskap_docker.py).",
-            f"exec {shlex.quote(str(python))} -I {shlex.quote(str(HERE / 'shim' / 'haskap_docker.py'))}"
-            ' "$@"']) + "\n")
+            (f"exec {shlex.quote(str(python))} -I {shlex.quote(str(HERE / 'shim' / 'haskap_docker.py'))}"
+            ' "$@"')]) + "\n")
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         from harness.entries import accounts
 
@@ -426,11 +481,13 @@ class _Runner:
                     **({"CLAUDE_CODE_BIN": str(bin_dir / "claude")}
                        if host == "claude-code" else {}),
                     **({"PI_CODING_AGENT_BIN": str(bin_dir / "pi")} if host == "pi" else {})},
+            # Its concept figure's OpenAI calls (Autoillustrate's audits and picture) go to
+            # Haskap's proxy, whose address is the same in a container (OPENAI_BASE_URL).
             # S2_API_KEY and OPENALEX_EMAIL (its reference-lookup skill, inside the container)
             # are passed when the orchestrator's own environment has them (by name, never on the
             # command line); absent, the lookups run anonymous, as they do without the account.
             "pass": [*grants, "HASKAP_RISK_SOCKET", rendered_skills.SOCKET_ENV,
-                     ask_person.SOCKET_ENV, "S2_API_KEY", "OPENALEX_EMAIL"],
+                     ask_person.SOCKET_ENV, "OPENAI_BASE_URL", "S2_API_KEY", "OPENALEX_EMAIL"],
             "grants": grants,
             "grant_helper": str(shared / "host_grant.py"),
             "python": IMAGE_PYTHON,

@@ -1,7 +1,7 @@
 # tests/entries/test_entry_notices.py
 # Purpose: Checks an entry's notices (its manifest's `notices`: what a person should know before
-#   using it) reach its catalog card and show in its View workflow: Trail of Bits Skills says why
-#   second-opinion's Antigravity review isn't offered.
+#   using it) reach its catalog card and show in its View workflow: Trail of Bits Skills says
+#   what second-opinion's Codex and Antigravity reviews need.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -17,9 +17,9 @@ def _entry(eid):
     return registry.entries()[eid]
 
 
-def test_trail_of_bits_says_why_antigravity_is_not_offered():
+def test_trail_of_bits_says_what_its_second_opinions_need():
     m = _entry("trail-of-bits-skills").manifest
-    assert len(m.notices) == 1 and "Antigravity isn't offered" in m.notices[0]
+    assert len(m.notices) == 1 and "without that sign-in" in m.notices[0].lower()
     card = entries_routes.card(_entry("trail-of-bits-skills"))
     assert card["notices"] == [" ".join(m.notices[0].split())]
     # An entry without notices carries an empty list.

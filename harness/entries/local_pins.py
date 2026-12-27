@@ -6,7 +6,9 @@
 #   plan(entry, source) (what of its manifest that release changes, read from that release's
 #   own source: its downloads, each by the sha256 its upstream records or, where it records
 #   none, the one Haskap records on first fetching it, and the skills it adds or drops; and,
-#   under "locks", the lockfiles it needs in place of the adapter's: {name: text}). The
+#   under "locks", the lockfiles it needs in place of the adapter's: {name: text}), and
+#   starts(entry) (the installed release started here as a run starts it, harness.entries
+#   .start_check: a ValueError saying why when it does not). The
 #   release's source is fetched at its exact commit (harness.entries.upstream.fetch) into this
 #   computer's data, with its record and tree hash as a shipped pin's, so a copy changed since
 #   is refused as one in the checkout is; its installation is the one installer's
@@ -26,7 +28,8 @@
 #   <id>/<commit>/       that release's source, with its .haskap-upstream.json
 #   <id>/<commit>.locks/ the lockfiles planned for it
 #   <id>.lock            held while it is being installed
-# Only a "ready" pin is applied. Started from a run, the installation runs in a process of its
+# Only a "ready" pin is applied, and a pin is ready only once its release was seen to start here.
+# Started from a run, the installation runs in a process of its
 # own (``python -m harness.entries.local_pins <id>``), so it goes on after the run ends; its
 # state is in its file, where the entry's Setup reads it.
 
@@ -153,6 +156,8 @@ def patched(manifest, patches: dict):
 def applied(entry):
     if entry is None or os.environ.get(OFF_ENV) or not upgradable(entry):
         return entry
+    if entry.id in _TRYING:
+        return _TRYING[entry.id]
     try:
         rec = read(entry.id)
     except Exception:  # noqa: BLE001 - no data folder here (a script): the shipped pin
@@ -173,6 +178,23 @@ def applied(entry):
 
 # The entries a ready local pin was applied to, by (id, record's mtime and size, shipped commit).
 _APPLIED: dict = {}
+# The upgraded entries this process is starting to see them work, by id, before they are ready:
+# used in place of the shipped pin in this process alone (install_upgrade).
+_TRYING: dict = {}
+
+
+# Starts ``upgraded``'s installed release as its adapter's upgrade.py says (starts), with this
+# process alone using it meanwhile.
+# Errors: ValueError with why when it does not start.
+def _seen_to_start(upgraded) -> None:
+    check = getattr(adapter_module(upgraded), "starts", None)
+    if check is None:
+        return
+    _TRYING[upgraded.id] = upgraded
+    try:
+        check(upgraded)
+    finally:
+        _TRYING.pop(upgraded.id, None)
 
 
 # Returns: ``entry`` with record ``rec``'s pin applied, or None when it cannot be (its source is
@@ -263,8 +285,9 @@ def _locked(entry_id: str) -> bool:
 
 
 # Installs entry ``entry_id``'s approved upgrade: fetches its release's source at its exact
-# commit, has its adapter plan what that release changes, and installs it with the one
-# installer; marks it ready (applied from then on) or failed with why (the shipped pin kept).
+# commit, has its adapter plan what that release changes, installs it with the one installer
+# and has its adapter start it (_seen_to_start); marks it ready (applied from then on) once it
+# was seen to start, or failed with why (the shipped pin kept).
 # Returns: The record after.
 def install_upgrade(entry_id: str) -> dict:
     from harness.entries import install, registry, upstream
@@ -304,6 +327,7 @@ def install_upgrade(entry_id: str) -> dict:
         if upgraded is None:
             raise ValueError("its release's source or manifest was refused")
         install.install(upgraded)
+        _seen_to_start(upgraded)
         rec = write(entry_id, {**rec, "state": "ready", "error": "", "at": _now()})
     except Exception as exc:  # noqa: BLE001 - kept as its error; the shipped pin stays
         rec = write(entry_id, {**(read(entry_id) or rec), "state": "failed",

@@ -1,0 +1,8 @@
+#!/bin/sh
+# adapters/anthropic_skills_adapter/shim/soffice
+# Purpose: `soffice` on a Mac: LibreOffice's own Mac build in this pack's installation
+#   (LIBREOFFICE_APP), started by its real path, for it looks for its files beside the path it is
+#   started by and a link on PATH has none.
+# Used by: adapters/anthropic_skills_adapter/manifest.yaml (pack.platform_adapter_tools, the
+#   Macs), as docx, pptx and xlsx's scripts call it.
+exec "$LIBREOFFICE_APP/Contents/MacOS/soffice" "$@"

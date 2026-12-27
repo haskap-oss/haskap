@@ -291,7 +291,7 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
         last = rs[-1] if rs and states.get(nid, "planned") != "planned" else None
         from harness.entries.manifest import calls_model
 
-        calls = not (m is not None and m.models is not None
+        calls = not (m is not None
                      and not calls_model(m, str(n.get("entry_point") or "")
                                          or (m.entry_points[0].id if m.entry_points else "")))
         # Its model: what its entry was started on, or moved to since, else what the run will start it on.

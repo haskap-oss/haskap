@@ -35,7 +35,9 @@
 # in a binfmt_misc of its own user namespace (install.emulators, harness.runtime.binfmt_jail;
 # Linux 6.7 or later), so whatever starts one runs it, the aapt2 the Android Gradle plugin
 # downloads from Maven into Gradle's cache among them; the JDK is Temurin's own arm64 build.
-# Its macOS downloads are not pinned yet, so a Mac is refused as not installed.
+# A Mac runs it in its Linux VM (harness.machines.local_vm), with Linux's parts for the Mac's own
+# processor: a Gradle build reads the public web, which macOS's own sandbox has no form for, so
+# Google's macOS downloads would never be run and none is pinned.
 # Windows x64: Google's own Windows archives of the same parts, laid out the same way. Google
 # names only a sha1 of each (repository2-3.xml), so each was fetched once (2026-12-18), its sha1
 # checked to be the one Google names, and pinned by the sha256 of what was fetched; Google no longer
@@ -390,8 +392,8 @@ sandbox:
 compute:
   local: true
   machine: true
-  # On Linux arm64 through QEMU (install.emulators), on this computer only: a machine's jail is
-  # not given the emulator yet. On Windows x64 its Windows builds.
+  # On Linux arm64 through QEMU (install.emulators). On Windows x64 its Windows builds. A Mac
+  # runs it in its Linux VM (the header says why).
   platforms: [linux-x64, linux-arm64, windows-x64]
   gpu: none
   # A Gradle build's daemon and the NDK's compilers beside its host.

@@ -12,7 +12,7 @@
 #   --python-platform x86_64-pc-windows-msvc (uv 0.13.9): every package both resolve is the
 #   same version with the same hashes; Linux's alone (keyring's jeepney and secretstorage) are
 #   marked sys_platform == 'linux', Windows' alone (keyring's pywin32-ctypes, and pywin32)
-#   sys_platform == 'win32'. The server itself runs from the read-only upstream folder
+#   sys_platform == 'win32'. Linux arm64 installs Linux's (each has a wheel there). The server itself runs from the read-only upstream folder
 #   (install.source_use: path, src/ on PYTHONPATH).
 # Used by: harness.entries.install (release lockfile: wheels only, --require-hashes, --no-deps).
 aiofile==3.12.3 \

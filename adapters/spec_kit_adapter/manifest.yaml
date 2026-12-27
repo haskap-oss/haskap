@@ -168,8 +168,8 @@ compute:
   machine: true
   # No macOS Intel wheels: cryptography publishes macOS wheels for Apple
   # silicon only.
-  # Windows x64: its init (its workflow's gates need a terminal Haskap gives only on Linux and
-  # macOS for now: runner.WINDOWS_WORKFLOW).
+  # Windows x64: its init and its workflow (whose gates ask through the shim's own stand-in for a
+  # terminal: shim/haskap_specify.py Console).
   platforms: [linux-x64, linux-arm64, darwin-arm64, windows-x64]
   gpu: none
   memory_mb: 4096

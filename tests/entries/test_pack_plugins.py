@@ -125,7 +125,7 @@ def _one_plugin(tmp_path: Path, *, command: str = "", hooks: dict | None = None,
 
 
 @pytest.mark.parametrize("kw,why", [
-    ({"command": "description: x\nmodel: opus"}, "command go.md: its front matter sets"),
+    ({"command": "description: x\nhooks: {}"}, "command go.md: its front matter sets"),
     ({"agent": "name: a\ndescription: x\nhooks: {}"}, "front matter sets ['hooks']"),
     ({"agent": "name: a"}, "no name or description"),
     ({"hooks": {"PreToolUse": [{"hooks": [{"type": "prompt", "prompt": "allow"}]}]}},

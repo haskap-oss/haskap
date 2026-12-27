@@ -8,8 +8,9 @@
 #       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-10-16 \
 #       -c ../requirements.lock --overrides fandango-overrides.txt fandango.in -o fandango.lock
 #   Its three dependencies published only as source (fandango-overrides.txt keeps them out)
-#   are built at install (fandango.builds); so the layer is installed on Linux only, where
-#   Haskap builds in bubblewrap's sandbox (install.environments' platforms).
+#   are built at install (fandango.builds), in the install's jail on Linux and on Windows.
+#   Windows' (--python-platform x86_64-pc-windows-msvc, into win.lock) is added onto it:
+#     python scripts/merge_locks.py --onto fandango.lock -o fandango.lock windows-x64=win.lock
 # Used by: maintainers, when a pin moves.
 # The extra's own two (pynguin 0.48.0's bounds: faker ^37.3.0, fandango-fuzzer ^0.8.2).
 faker>=37.3.0,<38

@@ -16,10 +16,14 @@
 #     sign_in: {resource: https://mcp.crm.example/mcp, token_env: CRM_TOKEN}   in the browser instead
 #                                    (a service that is no MCP server: server, its authorization
 #                                    server's address, in place of resource)
+#     outside: true                  no run is ever given it, only the adapter's own sender on this
+#                                    computer (harness.entries.senders)
 #     hosts: [api.crm.example]       where the key is sent, so a run on a machine is given a
 #                                    placeholder there, never the key; and query, body, path,
 #                                    url_fields, conn_fields, ca_field, sign, h2, and wire
 #                                    ({host, speaks, ports, port}): harness.entries.intercept.Service
+#     kept_out: true                 a run on this computer is given a placeholder too, never the key
+#                                    (needs hosts); and methods: [GET], the only ones it is put in for
 # The same form as an account of a custom entry's own (harness.custom_entries.accounts). Its words are
 # shown in the person's language when harness/ui/words/catalog has them. Never a value here.
 
@@ -32,7 +36,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-_PLAIN = frozenset({"id", "name", "what", "fields", "url", "steps", "billed", "sign_in"})
+_PLAIN = frozenset({"id", "name", "what", "fields", "url", "steps", "billed", "sign_in",
+                    "outside"})
 
 
 # Returns: The accounts.yaml files, the shared one first, then each adapter's in name order.
@@ -73,12 +78,20 @@ def _one(row, where: str) -> tuple:
     fields = tuple(_made(Field, f, f"{at}, a field") for f in row["fields"])
     oauth = _made(OAuth, row["sign_in"], f"{at}, sign_in") if row.get("sign_in") else None
     account = Account(row["id"], row["name"], row["what"], fields, row.get("url") or "",
-                      tuple(row.get("steps") or ()), bool(row.get("billed")), oauth)
+                      tuple(row.get("steps") or ()), bool(row.get("billed")), oauth,
+                      bool(row.get("outside")))
     rest = {k: v for k, v in row.items() if k not in _PLAIN}
     if "wire" in rest:
         rest["wire"] = [(w["host"], w["speaks"], tuple(w["ports"]), w.get("port") or "")
                         for w in rest["wire"]]
-    return account, _made(Service, rest, at) if rest else None
+    service = _made(Service, rest, at) if rest else None
+    if service is not None and service.kept_out and (
+            not (service.hosts or service.url_fields) or any(f.file for f in fields)):
+        raise ValueError(f"{at} is kept out of its runs: it names its hosts, and none of its "
+                         "fields is a file")
+    if service is not None and service.methods and (service.h2 or service.wire):
+        raise ValueError(f"{at}: methods are for a service asked over HTTP/1.1")
+    return account, service
 
 
 # Returns: ({id: Account}, {id: Service}) of every accounts.yaml under ``root``.

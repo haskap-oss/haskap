@@ -64,7 +64,8 @@ def test_its_call_analysis_hosts_are_gos_and_crates_ios_and_maven_centrals():
     assert hosts[:3] == ("api.osv.dev", "api.deps.dev", "repo.maven.apache.org")
     assert set(hosts[3:]) == {"proxy.golang.org", "sum.golang.org", "index.crates.io",
                               "static.crates.io", "repo1.maven.org",
-                              "osv-vulnerabilities.storage.googleapis.com"}
+                              "osv-vulnerabilities.storage.googleapis.com",
+                              "registry.npmjs.org", "pypi.org", "files.pythonhosted.org"}
     m = _entry().manifest
     assert m.controls["risky_commands"] == "no-commands" and m.sandbox.workspace == "ro"
     # Its offline database is kept in the entry's home across runs.

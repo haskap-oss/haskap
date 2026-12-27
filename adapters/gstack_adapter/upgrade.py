@@ -15,7 +15,7 @@
 #     note saying so.
 #   gbrain, FFmpeg, gh and glab stay as pinned: gstack-upgrade upgrades gstack alone (gbrain is
 #   setup-gbrain's own, upgraded by gbrain's).
-# Used by: harness.entries.local_pins (latest, plan), adapters/gstack_adapter/sender.py,
+# Used by: harness.entries.local_pins (latest, plan, starts), adapters/gstack_adapter/sender.py,
 #   tests/entries/test_gstack_upgrade.py.
 
 from __future__ import annotations
@@ -227,3 +227,28 @@ def plan(entry, source: Path) -> dict:
     if got != d["pack"]["skills"]:
         patches["pack.skills"] = got
     return patches
+
+
+# What the start check's page says, served in the jail itself by its Bun.
+PAGE_TEXT = "gstack reads this page"
+PAGE = "<title>Haskap</title><h1>" + PAGE_TEXT + "</h1>"
+
+
+# Starts ``entry``'s installed release: its Bun serves a page in the jail, which its compiled browser
+# opens in its Chrome and reads, and its MCP server answers.
+# Errors: ValueError with why when one does not.
+def starts(entry) -> None:
+    from harness.entries import start_check
+
+    serve = (f"Bun.serve({{port: 8771, hostname: '127.0.0.1', fetch: () => new Response("
+             f"{json.dumps(PAGE)}, {{headers: {{'content-type': 'text/html'}}}})}}); "
+             "setTimeout(() => {}, 600000)")
+    script = ("bun \"$1\" & \nbrowse goto http://127.0.0.1:8771/ && browse text; s=$?; "
+              "browse stop; exit $s")
+    code, out, said = start_check.jailed(
+        entry, ["/bin/sh", "-c", script, "sh", "{files}/page.ts"], files={"page.ts": serve},
+        env={"BROWSE_PARENT_PID": "0"})
+    if code != 0 or PAGE_TEXT not in out:
+        raise ValueError("it was installed but its browser did not open a page: "
+                         + (said or out.strip()[-600:] or f"exit code {code}"))
+    start_check.mcp(entry, "gstack")

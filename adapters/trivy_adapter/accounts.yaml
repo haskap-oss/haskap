@@ -23,3 +23,15 @@ accounts:
       - "Start your server: trivy server --listen 0.0.0.0:4954 --token <a token of your own> (or localhost:4954 for this computer alone)."
       - "Enter its address (with http:// or https://) and its token here."
     url_fields: [TRIVY_SERVER_URL]
+  # The person's Kubernetes cluster, by a kubeconfig that signs in by itself (no exec: program, no
+  # other file: adapters/trivy_adapter/cluster.py checks it): Trivy's k8s scan is given it as a
+  # private file, and reaches the API servers it names (network.account_ports KUBECONFIG).
+  - id: kubernetes
+    name: Kubernetes
+    what: "Trivy scans your Kubernetes cluster: its settings, its roles and its images."
+    fields:
+      - {env: KUBECONFIG, label: "Your cluster's kubeconfig file, with everything in it", file: true}
+    url: https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/
+    steps:
+      - "Run kubectl config view --minify --flatten and paste what it prints here."
+      - "If it has an exec: part (EKS, GKE and AKS do), give it a token instead: make a service account that may read the cluster, and put what kubectl create token prints as token: in its place."
