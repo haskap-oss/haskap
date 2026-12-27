@@ -147,8 +147,8 @@ compute:
   machine: true
   # Google publishes the SDK's Linux tools for x86-64 only: on Linux arm64 they run unmodified
   # through QEMU, which the jail registers for x86-64 programs (adapters/android_sdk_adapter,
-  # install.emulators); on Windows x64 its Windows builds; its macOS downloads are not pinned
-  # yet.
+  # install.emulators); on Windows x64 its Windows builds; a Mac runs it in its Linux VM, for a
+  # Gradle build reads the public web, which macOS's own sandbox has no form for.
   platforms: [linux-x64, linux-arm64, windows-x64]
   gpu: none
   # A Gradle build's daemon and the NDK's compilers beside its host.
