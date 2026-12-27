@@ -234,6 +234,7 @@ def test_its_japanese_is_a_linux_layer_and_its_dictionary_optional_data():
     from harness.entries import py_source_build
 
     built = py_source_build.read_builds(e.adapter_dir / ja.builds)
+    assert [a.is_built for a in built] == [False, True]      # unidic is plain Python
     assert [a.filename for a in built] == ["unidic-1.1.0.tar.gz", "pyopenjtalk-0.4.1.tar.gz"]
     assert all(a.url.startswith("https://files.pythonhosted.org/") for a in built)
     build = (e.adapter_dir / ja.build_requirements).read_text(encoding="utf-8")
@@ -243,6 +244,28 @@ def test_its_japanese_is_a_linux_layer_and_its_dictionary_optional_data():
     assert dic.size == 525943040 and dic.unpack == "zip" and dic.strip == 1
     assert dic.to == kokoro.UNIDIC_FOLDER and not any(
         d.url.endswith(".zip") for d in m.data)
+
+
+# A Mac and Windows have both too: Chinese is the same layer on every platform, jieba put in place
+# as plain Python; Japanese is a layer of their own, all wheels but plain Python unidic, with
+# pyopenjtalk-plus for pyopenjtalk. Nothing in either is built there.
+def test_a_mac_and_windows_read_chinese_and_japanese_with_nothing_built():
+    from harness.entries import py_source_build
+
+    e = _entry()
+    m = e.manifest.install
+    zh, ja = m.environments["zh"], m.environments["ja-wheels"]
+    assert zh.layered and not zh.platforms and not zh.build_requirements
+    assert ja.layered and set(ja.platforms) == {"darwin-arm64", "windows-x64"}
+    assert not set(ja.platforms) & set(m.environments["ja"].platforms)
+    assert set(kokoro.JA_LAYERS) == {"ja", "ja-wheels"}
+    for env, name in ((zh, "jieba"), (ja, "unidic")):
+        (a,) = py_source_build.read_builds(e.adapter_dir / env.builds)
+        assert a.pure == (name,) and not a.is_built
+    lock = (e.adapter_dir / ja.lockfile).read_text(encoding="utf-8")
+    names = {ln.split("==")[0] for ln in lock.splitlines() if ln and ln[0].isalpha()}
+    assert {"misaki-fork", "fugashi", "mojimoji", "pyopenjtalk-plus"} <= names
+    assert not names & {"pyopenjtalk", "unidic", "numpy"}
 
 
 def test_japanese_is_a_language_setting_on_its_japanese_voices():

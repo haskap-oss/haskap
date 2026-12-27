@@ -46,6 +46,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import wave
@@ -326,11 +327,15 @@ def words_of(timings, at: float) -> list[dict]:
 
 # Returns: A folder laid out as `python -m unidic download` leaves UniDic's (unidic's
 #   download_and_clean): each file of the pinned dictionary at ``where`` linked in, with the
-#   version it records and its dummy mecabrc, made under ``scratch``.
+#   version it records and its dummy mecabrc, made under ``scratch``. (On Windows, where a link
+#   needs an administrator or Developer Mode, each file is copied.)
 def unidic_folder(where: Path, scratch: Path) -> Path:
     out = Path(tempfile.mkdtemp(prefix="unidic-", dir=scratch))
     for f in sorted(where.iterdir()):
-        (out / f.name).symlink_to(f)
+        try:
+            (out / f.name).symlink_to(f)
+        except OSError:
+            shutil.copyfile(f, out / f.name)
     (out / "version").write_text(UNIDIC_VERSION, encoding="utf-8")
     (out / "mecabrc").write_text(UNIDIC_MECABRC, encoding="utf-8")
     return out
@@ -344,9 +349,8 @@ def japanese_g2p(unidic: str | None):
         import unidic as unidic_package
         from misaki import ja as misaki_ja
     except ImportError:
-        raise Refused("Japanese needs misaki's Japanese G2P, installed with Kokoro on Linux "
-                      "(it builds pyopenjtalk from source, which this computer does not do "
-                      "confined)") from None
+        raise Refused("Japanese needs misaki's Japanese G2P, installed with Kokoro: install "
+                      "Kokoro again") from None
     if not unidic or not Path(unidic).is_dir():
         raise Refused("Japanese needs its dictionary, UniDic, fetched the first time a "
                       "Japanese text is read")
@@ -451,9 +455,8 @@ def speak(plan: Plan, model: str, voices: str, zh: tuple[str, str, str] | None =
         try:
             from misaki import zh as misaki_zh
         except ImportError:
-            raise Refused("Chinese needs misaki's Chinese G2P, installed with Kokoro on Linux "
-                          "(it builds jieba from source, which this computer does not do "
-                          "confined)") from None
+            raise Refused("Chinese needs misaki's Chinese G2P, installed with Kokoro: install "
+                          "Kokoro again") from None
         g2p = misaki_zh.ZHG2P(version="1.1")
     elif plan.language == "ja" and not plan.phonemes:
         g2p = japanese_g2p(unidic)

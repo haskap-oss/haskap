@@ -3629,7 +3629,7 @@ def _on_mac() -> bool:
 
 # Returns: Why ``entry`` cannot be installed on this Mac ("" when it can, and always "" off a
 #   Mac): what it builds from its pinned source here (install.builds for this platform, or an
-#   environment's ``builds`` that are not wheels), each named.
+#   environment's ``builds`` that are neither wheels nor plain Python put in place), each named.
 def mac_refusal(entry: Entry) -> str:
     if not _on_mac():
         return ""
@@ -3646,7 +3646,7 @@ def mac_refusal(entry: Entry) -> str:
                 archives = py_source_build.read_builds(entry.adapter_dir / f)
             except (OSError, py_source_build.BuildError):
                 continue                  # refused with its reason where it is read
-            named += [a.filename for a in archives if not a.is_wheel]
+            named += [a.filename for a in archives if a.is_built]
     if not named:
         return ""
     return (f"{entry.manifest.name} builds {', '.join(named)} from source as it installs, and "

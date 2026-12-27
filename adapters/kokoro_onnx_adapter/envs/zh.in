@@ -7,8 +7,9 @@
 #     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
 #       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-19 \
 #       -c ../requirements.lock --overrides zh-overrides.txt zh.in -o zh.lock
-#   jieba, published only as source (zh-overrides.txt keeps it out), is built at install
-#   (zh.builds); so the layer is installed on Linux only, where Haskap builds in bubblewrap's
-#   sandbox (install.environments' platforms).
+#   The same compile for a Mac (aarch64-apple-darwin) and for Windows (x86_64-pc-windows-msvc)
+#   gives the same versions and files, so the lock is every platform's. jieba, published only as
+#   source (zh-overrides.txt keeps it out), is plain Python and put in place at install
+#   (zh.builds).
 # Used by: maintainers, when a pin moves.
 misaki-fork[zh]==0.9.6

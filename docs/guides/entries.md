@@ -379,8 +379,9 @@ Some refusals are not a cell, and each is declared and shown on the entry page t
   AI, godogen, Marp, markdownlint-cli2, Motion Canvas, OCRmyPDF, promptfoo, Scientific Writer,
   Slidev, Strudel, text-to-cad (without netgen and KiCad, published for none there), and
   Graphviz's acyclic, cluster and dijkstra. Macs and Windows: Anthropic Skills' LibreOffice,
-  qpdf, Poppler, Tesseract and browser on a Mac, OrcaSlicer in text-to-cad on Windows, and
-  promptfoo's `scan-model` on both.
+  qpdf, Poppler, Tesseract and browser on a Mac, OrcaSlicer in text-to-cad on Windows,
+  promptfoo's `scan-model` and Kokoro's Chinese and Japanese on both, and Pynguin's Fandango on
+  Windows.
   A pack skill that needs what is published or built for some of its entry's platforms alone
   names them (`platforms` in `pack.skills`: the 28 Scientific Skills skills not on Linux arm64
   and the 16 not on Windows): it is offered only there, and the entry's page lists such skills
@@ -1226,15 +1227,16 @@ machine, on either plan, they are OpenCode's terminal, re-hosted on the plan.
 **Media entries run on this computer.**
 
 * **Kokoro TTS** runs its pinned int8 weights on the CPU, with no model connection and no
-  network; with an NVIDIA graphics card it runs on the GPU (onnxruntime-gpu, installed beside
-  it on Linux, used only when the run is given an NVIDIA GPU on this computer; on a machine,
-  the CPU). A text written as `Name: line` gets one voice per character. On Linux it also reads
-  Mandarin Chinese and Japanese (`language: zh` / `language: ja`) through misaki's G2P, as
-  kokoro-onnx's own examples do; Japanese needs the UniDic dictionary (526 MB), which Haskap
-  fetches, checked by its sha256, the first time a Japanese text is read. `model: fp32` (or
-  `fp16`) reads with kokoro-onnx's full- (or half-) precision export instead, fetched the
-  first time it is asked for. It reads Hebrew (`language: he`) through renikud's G2P and the
-  kokoro-hebrew-nc model, as its examples/hebrew.py does, only for non-commercial work.
+  network; with an NVIDIA graphics card it runs on the GPU (onnxruntime-gpu, installed beside it
+  on Linux, used only when the run is given an NVIDIA GPU on this computer; on a machine, the
+  CPU). A text written as `Name: line` gets one voice per character. It also reads Mandarin
+  Chinese and Japanese (`language: zh` / `language: ja`) through misaki's G2P, as kokoro-onnx's
+  own examples do (on a Mac and on Windows pinned, not yet run there); Japanese needs the UniDic
+  dictionary (526 MB), which Haskap fetches, checked by its sha256, the first time a Japanese
+  text is read. `model: fp32` (or `fp16`) reads with kokoro-onnx's full- (or half-) precision
+  export instead, fetched the first time it is asked for. It reads Hebrew (`language: he`)
+  through renikud's G2P and the kokoro-hebrew-nc model, as its examples/hebrew.py does, only for
+  non-commercial work.
 
 **browser-use** does a task on websites in a real, headless browser: its model writes Python in
 a persistent REPL against the browser's DevTools Protocol (browser-harness's helpers and raw
