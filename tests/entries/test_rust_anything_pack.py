@@ -30,7 +30,7 @@ EVERYWHERE = ("rust-anything-v6.4.0", "uv-", "rustc-1.99.1", "rust-std-1.99.1", 
               "go1.27.4", "OpenJDK25U-jdk", "dotnet-sdk-9.0.319", "portable-ruby-3.4.5",
               "node-v24.21.0", "powershell-7.7.1")
 LINUX = ("zig-", "php-8.6.1", "libffi-3.8.3", "aarch64-linux-android", "armv7-linux-androideabi",
-         "x86_64-linux-android", "libc6-dev", "libstdc++-13-dev", "libxml2")
+         "x86_64-linux-android", "libc6-dev", "libstdc++-11-dev", "libcurl4")
 
 
 def _pack() -> registry.Entry:
@@ -110,7 +110,7 @@ def test_swift_is_fetched_only_after_a_yes():
 def shims(tmp_path) -> Path:
     here = _pack().adapter_dir / "shim"
     out = tmp_path / "inst"
-    for d in ("shims", "zig", "swift-sysroot", "swift-libs/usr/lib/x86_64-linux-gnu"):
+    for d in ("shims", "zig", "swift-sysroot", "swift-more/usr/lib/x86_64-linux-gnu"):
         (out / d).mkdir(parents=True)
     said = out / "zig" / "zig"
     said.write_text('#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done\n', encoding="utf-8")

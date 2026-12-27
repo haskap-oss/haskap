@@ -1,0 +1,17 @@
+#!/bin/sh
+# adapters/rust_anything_adapter/shim/sysroot-links
+# Purpose: Makes, inside the pinned Ubuntu C headers and libraries (the folder it is given), the
+#   links from the C library's linker names (libresolv.so) to its libraries (libresolv.so.2) that
+#   its package makes with absolute paths, which are never unpacked: each relative, to the
+#   library in the same folder.
+# Used by: the rust-anything entry's installation (manifest install.builds).
+set -e
+cd "$1/usr/lib"
+for d in *-linux-gnu; do
+  for name in libBrokenLocale libanl libc_malloc_debug libm libmvec libnss_compat libnss_hesiod \
+      libresolv libthread_db; do
+    for lib in ../../lib/"$d/$name".so.[0-9]*; do
+      if [ -e "$lib" ] && [ ! -e "$d/$name.so" ]; then ln -s "../$lib" "$d/$name.so"; fi
+    done
+  done
+done

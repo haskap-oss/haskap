@@ -1260,13 +1260,18 @@ LangSmith tracing is never turned on.
   (BSD-3-Clause), Eclipse Temurin JDK 25 (GPL-2.0 with the Classpath exception), Kotlin 2.5.0
   (Apache-2.0), the .NET 9 SDK (MIT), PowerShell 7.7.1 (MIT), Ruby 3.4.5 as Homebrew builds it (Ruby
   licence or BSD-2-Clause), Node.js 24.21.0 (MIT), uv 0.12.23 (MIT or Apache-2.0) and pytest
-  (MIT, from PyPI); on Linux also Zig 0.17.1 (MIT), GNU Make 4.4.1 (GPL-3.0-or-later) and, from
-  Ubuntu 24.04's packages, the GNU C and C++ libraries' headers and libraries (LGPL-2.1-or-later;
-  GPL-3.0 with the GCC Runtime Library Exception), the Linux headers (GPL-2.0 with the syscall
-  note), libxml2 (MIT), ICU (Unicode licence), liblzma (public domain) and zlib (zlib), with PHP
-  8.6.1 (PHP licence 3.01) and libffi 3.8.3 (MIT) built on the person's computer from their pinned
-  sources; and, once the person says yes, Swift 6.4.4 (Apache-2.0 with the Runtime Library
-  Exception, swift.org).
+  (MIT, from PyPI); on Linux also Zig 0.17.1 (MIT), GNU Make 4.4.1 (GPL-3.0-or-later; conda-forge's
+  package) and, from Ubuntu 22.04's packages, the GNU C and C++ libraries' headers and libraries
+  (LGPL-2.1-or-later; GPL-3.0 with the GCC Runtime Library Exception), the Linux headers (GPL-2.0
+  with the syscall note), and curl's library (curl licence) with what it loads: zlib (zlib), Brotli,
+  nghttp2, libpsl, cyrus-sasl's library and database module, Kerberos and libcom_err (MIT and BSD
+  licences), OpenSSL (Apache-2.0), OpenLDAP (OLDAP-2.8), libssh (LGPL-2.1-or-later), librtmp
+  (LGPL-2.1-or-later), Zstandard and p11-kit (BSD-3-Clause), GnuTLS, libtasn1, libidn2 and
+  libunistring, Nettle and GMP (LGPL), keyutils (LGPL-2.1-or-later), libffi (MIT) and Berkeley DB
+  5.3 (Sleepycat licence), with PHP 8.6.1 (PHP licence 3.01) and libffi 3.8.3 (MIT) built on the
+  person's computer from their pinned sources; and, once the person says yes, Swift 6.4.4
+  (Apache-2.0 with the Runtime Library Exception, swift.org) with Ubuntu 22.04's ncurses (MIT) and
+  the libraries of conda-forge's its programs load.
 * **Claude Skills** v0.5.4 (claude-skills; https://github.com/jeffallan/claude-skills, commit
   c2ab1d07c2fff462407b0ef85423a5422a176f94; part: plugin/ and the repository's LICENSE, all 72
   skills offered): MIT, Copyright (c) 2025 (the repository's LICENSE and plugin/LICENSE name
@@ -2372,17 +2377,17 @@ keyutils 1.6.3, libglib 2.90.3, libintl 1.0, libpango 1.58.3, librsvg 2.62.4
 (GPL-2.0-or-later); fontconfig 2.18.4, giflib 6.1.3, icu 79.1, jq 1.8.2, krb5 1.22.5, lcms2
 2.20, libbrotlicommon 1.2.1, libbrotlidec 1.2.1, libbrotlienc 1.2.1, libdeflate 1.27, libdrm
 2.4.134, libexpat 2.11.0, libffi 3.7.0, libharfbuzz 15.2.0, libnghttp2 1.72.0, libpsl 0.23.3,
-libva 2.24.1, libvpl 2.18.0, libxcb 1.17.0, libxml2-16 2.15.4, libxslt 1.1.45, pixman 0.46.4,
-xorg-libice 1.1.2, xorg-libsm 1.2.6, xorg-libx11 1.8.14, xorg-libxau 1.0.12, xorg-libxdmcp
-1.1.5, xorg-libxext 1.3.7, xorg-libxfixes 6.0.2, xorg-libxt 1.3.1 (MIT); ghostscript 10.08.0
-(AGPL-3.0-only); graphite2 1.3.15, libltdl 2.4.3a (LGPL-2.0-or-later); graphviz 15.0.0
-(EPL-1.0); imagemagick 7.1.2_31 (ImageMagick); jbig2enc 0.32, lerc 4.3.0, openssl 3.6.5 and
-4.1.1, qpdf 12.4.4, tesseract 5.5.6 (Apache-2.0); lame 4.1 (LGPL-2.0-only); libcurl 8.24.0
-(curl); libcxx 23.1.7, llvm-openmp 23.1.7 (Apache-2.0 WITH LLVM-exception); libde265 1.1.3,
-libheif 1.23.7 (LGPL-3.0-or-later); libfreetype6 2.15.0 (GPL-2.0-only OR FTL); libgcc 16.2.0,
-libgomp 16.2.0, libstdcxx 16.2.0 (GPL-3.0-only WITH GCC-exception-3.1); libhwy 1.4.0 (Apache-2.0
-OR BSD-3-Clause); libiconv 1.18, libraw 0.22.3, mpg123 1.34.1 (LGPL-2.1-only); libjpeg-turbo
-3.2.2 (IJG AND BSD-3-Clause AND Zlib); liblzma 5.8.5 (0BSD); libpng 1.6.59
+libva 2.24.1, libvpl 2.18.0, libxcb 1.17.0, libxml2 2.13.9, libxml2-16 2.15.4, libxslt 1.1.45,
+pixman 0.46.4, xorg-libice 1.1.2, xorg-libsm 1.2.6, xorg-libx11 1.8.14, xorg-libxau 1.0.12,
+xorg-libxdmcp 1.1.5, xorg-libxext 1.3.7, xorg-libxfixes 6.0.2, xorg-libxt 1.3.1 (MIT);
+ghostscript 10.08.0 (AGPL-3.0-only); graphite2 1.3.15, libltdl 2.4.3a (LGPL-2.0-or-later);
+graphviz 15.0.0 (EPL-1.0); imagemagick 7.1.2_31 (ImageMagick); jbig2enc 0.32, lerc 4.3.0,
+openssl 3.6.5 and 4.1.1, qpdf 12.4.4, tesseract 5.5.6 (Apache-2.0); lame 4.1 (LGPL-2.0-only);
+libcurl 8.24.0 (curl); libcxx 23.1.7, llvm-openmp 23.1.7 (Apache-2.0 WITH LLVM-exception);
+libde265 1.1.3, libheif 1.23.7 (LGPL-3.0-or-later); libfreetype6 2.15.0 (GPL-2.0-only OR FTL);
+libgcc 16.2.0, libgomp 16.2.0, libstdcxx 16.2.0 (GPL-3.0-only WITH GCC-exception-3.1); libhwy
+1.4.0 (Apache-2.0 OR BSD-3-Clause); libiconv 1.18, libraw 0.22.3, mpg123 1.34.1 (LGPL-2.1-only);
+libjpeg-turbo 3.2.2 (IJG AND BSD-3-Clause AND Zlib); liblzma 5.8.5 (0BSD); libpng 1.6.59
 (zlib-acknowledgement); libsqlite 3.55.0 (blessing); libtiff 4.7.2 (HPND); libzlib 1.3.2 (Zlib);
 lsof 4.99.7 (lsof); make 4.4.1, pngquant 3.0.3 (GPL-3.0-or-later); ncurses 6.6 (X11 AND
 BSD-3-Clause); nspr 4.41, nss 3.118 (MPL-2.0); tmux 3.8a_ (ISC).

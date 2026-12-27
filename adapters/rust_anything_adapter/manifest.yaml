@@ -19,7 +19,7 @@
 # PHP 8.6.1 (PHP licence) with its FFI extension, built here from its pinned source with libffi
 # 3.8.3 (MIT), as PHP publishes no Linux build. Swift 6.4.4 (Apache-2.0 with the Runtime Library
 # Exception) is 1.1 GB, so on Linux it is fetched the first time a run may use it, once the person
-# says yes (install.optional_data), and links with Zig against Ubuntu 24.04's C headers.
+# says yes (install.optional_data), and links with Zig against Ubuntu 22.04's C headers.
 # On a Mac the C compiler, the linker and Swift are Apple's own Command Line Tools, as its project
 # asks for there, and PHP is the person's own where they have one: PHP publishes no Mac build and a
 # build from source runs only in Linux's sandbox (harness.entries.source_build).
@@ -96,7 +96,7 @@ install:
     linux-x64: &builds
       - name: libffi 3.8.3
         source: libffi-src
-        path: [sysroot/usr/bin]
+        path: [make/bin]
         toolchains: [zig]
         env: {CFLAGS: "-O2 -fno-sanitize=undefined"}
         steps:
@@ -111,7 +111,7 @@ install:
       # opcache's JIT, which PHP's command line leaves off anyway.
       - name: PHP 8.6.1
         source: php-src
-        path: [sysroot/usr/bin]
+        path: [make/bin]
         toolchains: [zig]
         env:
           CFLAGS: "-O2 -fno-sanitize=undefined -Wno-error=date-time"
@@ -129,7 +129,7 @@ install:
         makes: [php/bin/php]
       - name: the C compiler and Swift commands
         source: zig
-        adapter_files: [shim/cc, shim/ra-ld, shim/swift]
+        adapter_files: [shim/cc, shim/ra-ld, shim/swift, shim/sysroot-links]
         steps:
           - [mkdir, "{install}/shims"]
           - [install, -m, "755", "{adapter}/shim/cc", "{install}/shims/cc"]
@@ -137,9 +137,11 @@ install:
           - [install, -m, "755", "{adapter}/shim/ra-ld", "{install}/shims/ra-ld"]
           - [install, -m, "755", "{adapter}/shim/swift", "{install}/shims/swift"]
           - [install, -m, "755", "{adapter}/shim/swift", "{install}/shims/swiftc"]
-          # Where the C library's own link script looks for it (/lib and /lib64 of a root).
-          - [ln, -s, usr/lib, "{install}/swift-sysroot/lib"]
-          - [ln, -s, usr/lib64, "{install}/swift-sysroot/lib64"]
+          # x86-64's loader where the C library's own link script looks for it (/lib64 of a root).
+          - [mkdir, -p, "{install}/swift-sysroot/lib64"]
+          - [ln, -s, ../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2, "{install}/swift-sysroot/lib64/"]
+          # And the C library's own links from its linker names to its libraries.
+          - [sh, "{adapter}/shim/sysroot-links", "{install}/swift-sysroot"]
         makes: [shims/cc, shims/c++, shims/ra-ld, shims/swift, shims/swiftc,
                 swift-sysroot/lib]
     linux-arm64: *builds
@@ -204,13 +206,9 @@ install:
         unpack: tar.xz
         to: node
         strip: 1
-      # GNU Make 4.4.1, which builds PHP (install.builds): Ubuntu 26.04's package, by the sha256
-      # in its archive's Packages index.
-      - url: https://launchpadlibrarian.net/830475830/make_4.4.1-3_amd64.deb
-        sha256: a86f39d57a32b7c919c0ad721fc2f17ab533a42fda348c8d81a4eea1577a014f
-        size: 196620
-        unpack: deb
-        to: sysroot
+      # GNU Make 4.4.1, which builds PHP (install.builds): conda-forge's package, one program that
+      # needs no library but glibc, so it starts on any Linux.
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/make-4.4.1-h1114479_4.conda, sha256: d6a81e5c142d7be6a992f618097351e7996f81a6295045df3f9b4f498e1066a8, size: 553374, unpack: zip, member: pkg-make-4.4.1-h1114479_4.tar.zst, to: make, only: [bin/make]}
       # Rust's standard library for the other targets rust-anything builds for: WebAssembly
       # (`bridge --kind wasm`) and Android's three default ABIs (`build --profile android`, with the
       # Android SDK of the catalog's Android Skills entry): the same channel file's sha256.
@@ -285,64 +283,222 @@ install:
         unpack: tar.gz
         to: libffi-src
         strip: 1
-      # What Swift compiles and links against (shim/swift): Ubuntu 24.04's C and C++ headers and
-      # libraries, the release Swift's build is for, and the libxml2 its package manager needs, by
-      # the sha256 in its archive's Packages index.
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/glibc/libc6_2.39-0ubuntu8_amd64.deb
-        sha256: af36c7ac770770fe3d3c10e85d6bc538e76e57570ba7db7d397fb9f654783ef3
-        size: 3264806
+      # What Swift compiles and links against (shim/swift): Ubuntu 22.04's C and C++ headers and
+      # libraries, the release Swift's build is for (its programs then start on any Linux with
+      # glibc 2.35 or newer), and the libxml2 its package manager needs, by the sha256 in its
+      # archive's Packages index.
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/glibc/libc6_2.35-0ubuntu3_amd64.deb
+        sha256: ea9a27e0ebdd0cfc9c750d94f8074f3a35d1f97dcc77ae04c370fb498a6b6db2
+        size: 3235142
         unpack: deb
         to: swift-sysroot
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/glibc/libc6-dev_2.39-0ubuntu8_amd64.deb
-        sha256: 1f03b79223d9cf1a6ed3a648f6942619dcb97b2884dba8fd12e262b6771e247a
-        size: 2123840
+        # (Its lib64 is a link to an absolute path: made again inside, install.builds.)
+        skip: ["./lib64/*"]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/glibc/libc6-dev_2.35-0ubuntu3_amd64.deb
+        sha256: cc37cab5c60bcfe4bbf289a8002f369949a41ed46e8b51a0503a001099370c56
+        size: 2099422
         unpack: deb
         to: swift-sysroot
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/l/linux/linux-libc-dev_6.8.0-31.31_amd64.deb
-        sha256: 21c631ba4da3d38d92a133e28a8a14278e1e00174ed135a20661d1e532e05ca5
-        size: 1597672
+        # (Links to absolute paths, made again inside, install.builds.)
+        skip: ["./usr/lib/*/libBrokenLocale.so", "./usr/lib/*/libanl.so",
+               "./usr/lib/*/libc_malloc_debug.so", "./usr/lib/*/libmvec.so",
+               "./usr/lib/*/libnss_compat.so", "./usr/lib/*/libnss_hesiod.so",
+               "./usr/lib/*/libresolv.so", "./usr/lib/*/libthread_db.so"]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/l/linux/linux-libc-dev_5.15.0-25.25_amd64.deb
+        sha256: 1b2a93020593c9e94a25f750ce442da5a6e8ff48a20f52cec92dfc3fa35336d8
+        size: 1305166
         unpack: deb
         to: swift-sysroot
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-14/libgcc-s1_14-20240412-0ubuntu1_amd64.deb
-        sha256: a39efdcaa2245f026dc3254ce14fcff255fc430a17064632b6ba7c5da974a912
-        size: 78484
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-12/libgcc-s1_12-20220319-1ubuntu1_amd64.deb
+        sha256: c9a93721431be07557c810d7e1b24c3b3c51f398334ded104362a68a415b9e61
+        size: 54224
         unpack: deb
         to: swift-sysroot
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-13/libgcc-13-dev_13.2.0-23ubuntu4_amd64.deb
-        sha256: d36c9acb969dd37fdc0496120715d8bba67a5cc43a0c2569717314e6ad80020c
-        size: 2687706
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-11/libgcc-11-dev_11.2.0-19ubuntu1_amd64.deb
+        sha256: adae5a301c7899c1bce8ae26b5423716a47e516df25c09d6d536607bc34853bc
+        size: 2526190
         unpack: deb
         to: swift-sysroot
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-14/libstdc++6_14-20240412-0ubuntu1_amd64.deb
-        sha256: 4863e880d6ee538e4734c430c5579c1ac933b88a42c25bc9980d0f148c54b21e
-        size: 795158
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-12/libstdc++6_12-20220319-1ubuntu1_amd64.deb
+        sha256: 035cfe195ddf3a091abbc0c323285772ccbdbb2fb75279e44a0915748b4e5726
+        size: 698528
         unpack: deb
         to: swift-sysroot
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-13/libstdc++-13-dev_13.2.0-23ubuntu4_amd64.deb
-        sha256: 0e34b7a6ad0d9db6c718301a0c30a077590decbb31099d0fd6ac957222d77a94
-        size: 2399142
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-11/libstdc++-11-dev_11.2.0-19ubuntu1_amd64.deb
+        sha256: 9bf057085dbce0f9b06157df34ca55819d8f5c0262cd7de1eac7515b5138a8a2
+        size: 2083066
         unpack: deb
         to: swift-sysroot
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libx/libxml2/libxml2_2.9.14+dfsg-1.3ubuntu3_amd64.deb
-        sha256: 8c4efd7abe155df3cf0f9b64d659f2d866215785f8e8c44234fbb341d58cc967
-        size: 762198
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/z/zlib/zlib1g_1.2.11.dfsg-2ubuntu9_amd64.deb
+        sha256: 52449467942cc943d651fd16867014e9339f3657935fc09b75b3347aa5a78066
+        size: 58236
         unpack: deb
-        to: swift-libs
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/i/icu/libicu74_74.2-1ubuntu3_amd64.deb
-        sha256: d29c97a21a3e3254731cfac186e4d4e611e5e67d2c9a0430f6acfbd9acaefa2e
-        size: 10860410
+        to: swift-more
+        only: [lib, usr/lib]
+      # libcurl and all it loads, which a Swift program's FoundationNetworking uses: given to it
+      # only where the computer has no libcurl of its own (shim/swift).
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/c/curl/libcurl4_7.81.0-1_amd64.deb
+        sha256: 4d533aaa16ea8c977f61f483ef0634f21dd38e954e39324a975c88e28969144d
+        size: 288134
         unpack: deb
-        to: swift-libs
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/x/xz-utils/liblzma5_5.6.1+really5.4.5-1_amd64.deb
-        sha256: 28851b3997e4ba74bb3197bd58796bd3041c204c21df85fe0ddafdcaced647f0
-        size: 126916
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/b/brotli/libbrotli1_1.0.9-2build6_amd64.deb
+        sha256: 8e6aa2dfd44df287b9fb227862f3b6062ec074dd39a247874edfe12e1dcc3841
+        size: 315164
         unpack: deb
-        to: swift-libs
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/z/zlib/zlib1g_1.3.dfsg-3.1ubuntu2_amd64.deb
-        sha256: 0b93d16d7498f092fa3070fbbad28cdbc6b3d640f1a7681b96fc37f20d1219f1
-        size: 62784
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/k/krb5/libgssapi-krb5-2_1.19.2-2_amd64.deb
+        sha256: 53b3c8d2599974e378416f3e837b6bf89db7e155a52aaa6761789242fa9098f6
+        size: 143724
         unpack: deb
-        to: swift-libs
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libi/libidn2/libidn2-0_2.3.2-2build1_amd64.deb
+        sha256: bc935e1871aa4a75d3f4ff549af32b7316aecfbea2200d85055878767b8398c8
+        size: 66396
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/o/openldap/libldap-2.5-0_2.5.11+dfsg-1~exp1ubuntu3_amd64.deb
+        sha256: f28638149498d6fbac35ee3f9f11ad399953b2a9ba1a47ca457dce39f091ba0b
+        size: 184278
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/n/nghttp2/libnghttp2-14_1.43.0-1build3_amd64.deb
+        sha256: 9c5bf39da4ab9981eb280405ad28bd6d4afbb2f5128a08f9de3915b4502739f1
+        size: 76252
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libp/libpsl/libpsl5_0.21.0-1.2build2_amd64.deb
+        sha256: cd29dee0eac2bdf3f944f47b3926993827dc6b3710251df76006fab2fd09f7e1
+        size: 58388
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/r/rtmpdump/librtmp1_2.4+20151223.gitfa8646d.1-2build4_amd64.deb
+        sha256: c8bdaa1e777d08888914e922f8f76441c26ee36438d3aa59161ecccc2421f77e
+        size: 58190
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libs/libssh/libssh-4_0.9.6-2build1_amd64.deb
+        sha256: 785f29b91cf96a66cd85bdd657ddeb028290eb5df0a340f907b42618eefb3493
+        size: 184366
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/o/openssl/libssl3_3.0.2-0ubuntu1_amd64.deb
+        sha256: 11a83260542e05aebbbafce9164d594287d2584be80972e08708528fe06f80d3
+        size: 1899080
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libz/libzstd/libzstd1_1.4.8+dfsg-3build1_amd64.deb
+        sha256: ae7db00ce8b093e50c994518b90203544e063b4bc574836a048bb142b950b2c9
+        size: 324024
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/e/e2fsprogs/libcom-err2_1.46.5-2ubuntu1_amd64.deb
+        sha256: fee39a879c6f2f08a7f522c75ad71e18ee6ffafe056fb781336a7dd001ecd7a4
+        size: 9846
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/k/krb5/libk5crypto3_1.19.2-2_amd64.deb
+        sha256: 8419e78a643e9414c8c90605829fb492157eac87b87c0edc1cd900f285487385
+        size: 86372
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/k/krb5/libkrb5-3_1.19.2-2_amd64.deb
+        sha256: e0f9cbd7d6e9fccd8559a82a48b1dadbd98889840710546c35067b0269f612ee
+        size: 356212
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/k/krb5/libkrb5support0_1.19.2-2_amd64.deb
+        sha256: 4736410375e20692050b7b587113e72d23bb04a6d9beea89282bc9a002629056
+        size: 32358
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libu/libunistring/libunistring2_1.0-1_amd64.deb
+        sha256: 988fb59de6a0a313844277e8a6e45d3dc16f5ea75a603a46b16b936426f0ac65
+        size: 553602
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gnutls28/libgnutls30_3.7.3-4ubuntu1_amd64.deb
+        sha256: 8d79d5790deb88b0746d6ba59be782227c1250396879e0095e7bdbb269af7bbb
+        size: 968262
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/c/cyrus-sasl2/libsasl2-2_2.1.27+dfsg2-3ubuntu1_amd64.deb
+        sha256: e68ac6059677e0356e492e0e6a6c31344a4815f03e7cf367fe35fe1e7ebc128c
+        size: 53910
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gmp/libgmp10_6.2.1+dfsg-3ubuntu1_amd64.deb
+        sha256: d199a77e11701d4d620dd4f62e05740e3072dce893856ea3bbaa6ae9fa19fef1
+        size: 250148
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/n/nettle/libhogweed6_3.7.3-1build2_amd64.deb
+        sha256: 2402ac51ebc760799b01f3fd4933126c5eb446e5b043832601fb589f5e50c363
+        size: 199324
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/n/nettle/libnettle8_3.7.3-1build2_amd64.deb
+        sha256: 6da09e685e5587f8873f662b007de45f75424fb33d2c4a51837380e683d33c7e
+        size: 158864
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/k/keyutils/libkeyutils1_1.6.1-2ubuntu3_amd64.deb
+        sha256: 940daf78ee0229549b4eabc92ffd79dd038ed96a44e2e912305a23540cf22a0a
+        size: 10376
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/p/p11-kit/libp11-kit0_0.24.0-6build1_amd64.deb
+        sha256: 70d9009af3c5cbf70c374b493f3a51f4d722757a8efe0d89af9796da78a51262
+        size: 251896
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libt/libtasn1-6/libtasn1-6_4.18.0-4build1_amd64.deb
+        sha256: c4258c87f569f6070312ad4b64a35cb00a9fffca07982b4aac5a3f340ab3e2cd
+        size: 42922
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/c/cyrus-sasl2/libsasl2-modules-db_2.1.27+dfsg2-3ubuntu1_amd64.deb
+        sha256: f6fbbba615f27b10bb12e65188e5b5160e03893ef580366e53a53dbdeedf4d17
+        size: 20796
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libf/libffi/libffi8_3.4.2-4_amd64.deb
+        sha256: b4f88c91fa6f4c942097be6abfc365fb133c5e147640168cbb7704fd855eac10
+        size: 22326
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/d/db5.3/libdb5.3_5.3.28+dfsg1-0.8ubuntu3_amd64.deb
+        sha256: ce60e446c9cb0e94bb4b4d0fe4f969e772edec250deb186bacf955e4d196548b
+        size: 721906
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
     linux-arm64:
       # Rust 1.99.1 with rustfmt and clippy, which `gate` runs: by the sha256 in
       # channel-rust-1.99.1.toml.
@@ -404,13 +560,8 @@ install:
         unpack: tar.xz
         to: node
         strip: 1
-      # GNU Make 4.4.1, which builds PHP (install.builds): Ubuntu 26.04's package, by the sha256
-      # in its archive's Packages index.
-      - url: https://launchpadlibrarian.net/830476825/make_4.4.1-3_arm64.deb
-        sha256: f6221e4b7865332ef903bbfb5763c8e2c0aa98ecf2ee78cc73ba59ad6504d077
-        size: 194068
-        unpack: deb
-        to: sysroot
+      # GNU Make 4.4.1, which builds PHP (install.builds): conda-forge's arm64 package.
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/make-4.4.1-hfbd14cd_4.conda, sha256: d2accef9d131077ad74894e05e533038e843739bd8bc3cb97a209d9f49bd176c, size: 587092, unpack: zip, member: pkg-make-4.4.1-hfbd14cd_4.tar.zst, to: make, only: [bin/make]}
       - *wasm32
       - *android-arm64
       - *android-armv7
@@ -439,61 +590,214 @@ install:
         strip: 1
       - *php
       - *libffi
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/glibc/libc6_2.39-0ubuntu8_arm64.deb
-        sha256: 04d7cb73e608b41713b63ef915577f7f5d75e95b1b33174e82e05687fdb6cfaf
-        size: 2774086
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/glibc/libc6_2.35-0ubuntu3_arm64.deb
+        sha256: b1206b51690a810efc701e1d311e0ac5fd9a9f0f8e216585362512d805d261af
+        size: 2706802
         unpack: deb
         to: swift-sysroot
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/glibc/libc6-dev_2.39-0ubuntu8_arm64.deb
-        sha256: cf8d2af040044ea5f9205a7a7a3eceabe9bc182fd780a1dac8e849f8eccee1f1
-        size: 1596150
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/glibc/libc6-dev_2.35-0ubuntu3_arm64.deb
+        sha256: 2f254d6e843e413d549f407362885171c285f08383bb7e9392da855810ff78fd
+        size: 1543666
         unpack: deb
         to: swift-sysroot
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/l/linux/linux-libc-dev_6.8.0-31.31_arm64.deb
-        sha256: 7fd438efa44a794b438e7dde7ac280166fb8d4b1cf7846393ce019714d8bb3e3
-        size: 1572188
+        skip: ["./usr/lib/*/libBrokenLocale.so", "./usr/lib/*/libanl.so",
+               "./usr/lib/*/libc_malloc_debug.so", "./usr/lib/*/libm.so",
+               "./usr/lib/*/libnss_compat.so", "./usr/lib/*/libnss_hesiod.so",
+               "./usr/lib/*/libresolv.so", "./usr/lib/*/libthread_db.so"]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/l/linux/linux-libc-dev_5.15.0-25.25_arm64.deb
+        sha256: ffbdfcd181d87b92c108cb49ca20e152c0688825b5a1aac9ecbc63391b348aeb
+        size: 1281840
         unpack: deb
         to: swift-sysroot
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-14/libgcc-s1_14-20240412-0ubuntu1_arm64.deb
-        sha256: bb1c262f2ac9aeb357d3344a06f22f1057306694f6200896775a03ecced08b13
-        size: 61720
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-12/libgcc-s1_12-20220319-1ubuntu1_arm64.deb
+        sha256: b6e9a39b0ef3302053734e3a5e52ef12151566bb42d625feab7a502b3071c13b
+        size: 39710
         unpack: deb
         to: swift-sysroot
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-13/libgcc-13-dev_13.2.0-23ubuntu4_arm64.deb
-        sha256: f8faa5fee7174ec5fdd3eecbc27f38d530f7b500ad6763e2b57a9ac88622dc37
-        size: 2469614
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-11/libgcc-11-dev_11.2.0-19ubuntu1_arm64.deb
+        sha256: ce742ecc7426fb2dd0bfc86365a7419a5c7e2aaed9c3faad9e400a1f1f7e89b1
+        size: 1150586
         unpack: deb
         to: swift-sysroot
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-14/libstdc++6_14-20240412-0ubuntu1_arm64.deb
-        sha256: cd9ad360c8eee25e1fd9869303f4782eeaa47723594e85631c3def7ec42c3b08
-        size: 747982
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-12/libstdc++6_12-20220319-1ubuntu1_arm64.deb
+        sha256: d9903f1cf4e3c0a74e0bd2f7c65e673c104833cfaaab370d3f2114ffd06728f3
+        size: 663674
         unpack: deb
         to: swift-sysroot
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-13/libstdc++-13-dev_13.2.0-23ubuntu4_arm64.deb
-        sha256: 30707afa137c328dd99c76e752068f144b124b655f4ddc649d42931e48b1acd4
-        size: 2379204
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-11/libstdc++-11-dev_11.2.0-19ubuntu1_arm64.deb
+        sha256: 4ee878910f92c6ecf70ad61cb4377502713dbb2315bba855d18c5ea751f9ec77
+        size: 2070294
         unpack: deb
         to: swift-sysroot
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libx/libxml2/libxml2_2.9.14+dfsg-1.3ubuntu3_arm64.deb
-        sha256: 6045818c821a498cfa2b9c93deeac87db5d0d6bd07f160176f1073af0c2858e4
-        size: 734754
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/z/zlib/zlib1g_1.2.11.dfsg-2ubuntu9_arm64.deb
+        sha256: 597820b01a8b019d04c9f9db2cad80d9d0ed93d39770066bd833e362c526b345
+        size: 56848
         unpack: deb
-        to: swift-libs
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/i/icu/libicu74_74.2-1ubuntu3_arm64.deb
-        sha256: 041df33ab32c57287a62ba141890a82512bf092854be455259c8034ab7ae9fbc
-        size: 10806994
+        to: swift-more
+        only: [lib, usr/lib]
+      # libcurl and all it loads, as on x86-64.
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/c/curl/libcurl4_7.81.0-1_arm64.deb
+        sha256: 5dc16620cc8a408502273092fecfeed4d66724c472d07775a631d72d0d46851d
+        size: 282824
         unpack: deb
-        to: swift-libs
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/x/xz-utils/liblzma5_5.6.1+really5.4.5-1_arm64.deb
-        sha256: 649856baf5e43a011c46b0fd3a2a1bad574f4663e0b90c39a3ac609f297d60b7
-        size: 125356
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/b/brotli/libbrotli1_1.0.9-2build6_arm64.deb
+        sha256: 6ce71a1452d7ec3ed2404db11a4d0aea1326b8fa9bb904493b49ff873b70d6a5
+        size: 313784
         unpack: deb
-        to: swift-libs
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/z/zlib/zlib1g_1.3.dfsg-3.1ubuntu2_arm64.deb
-        sha256: 66aaebb68401a88b4f70a5f48e1a516b611fdcaae15208d8aee677c556d2cf01
-        size: 61682
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/k/krb5/libgssapi-krb5-2_1.19.2-2_arm64.deb
+        sha256: 2d254fe8e03ce9cb375649cb3eb7a1dc2ffb9fd906eb01c2077679c3283d9343
+        size: 141762
         unpack: deb
-        to: swift-libs
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libi/libidn2/libidn2-0_2.3.2-2build1_arm64.deb
+        sha256: aeb29cc8deedc0710a97e44088ef0271dfe1197e77c0a0fc0c5602e14aeb938f
+        size: 66964
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/o/openldap/libldap-2.5-0_2.5.11+dfsg-1~exp1ubuntu3_arm64.deb
+        sha256: 72c54266fe0f2d4653165af6bb96da555edc2394e32212a207539378e80479d3
+        size: 181456
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/n/nghttp2/libnghttp2-14_1.43.0-1build3_arm64.deb
+        sha256: b1786c51d6b2fbd9386175fa61c633f22746ebf6143ff6bc08659c44a4e688a4
+        size: 75388
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libp/libpsl/libpsl5_0.21.0-1.2build2_arm64.deb
+        sha256: 8439cc8b11a848f91746c27b76bf55d0426d07fa4146e4bc3bc2d3e74ed7ab9e
+        size: 58278
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/r/rtmpdump/librtmp1_2.4+20151223.gitfa8646d.1-2build4_arm64.deb
+        sha256: f3b867a5a81382f8edcabfd3415465158eb952f018f960090141b5e188b8b28c
+        size: 59210
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libs/libssh/libssh-4_0.9.6-2build1_arm64.deb
+        sha256: 81795ea7e841fc6389499bcabafb42fa2dffd293a243e0ab8f825be868be347b
+        size: 183548
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/o/openssl/libssl3_3.0.2-0ubuntu1_arm64.deb
+        sha256: 9af0616c9fbb2c843892b203bc3306587ced1555be24dff154c768cdf27dfe2a
+        size: 1762502
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libz/libzstd/libzstd1_1.4.8+dfsg-3build1_arm64.deb
+        sha256: 0102eb80384c2432c4be819663341a1c4e511d05f13ec1467643696531ec6491
+        size: 311026
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/e/e2fsprogs/libcom-err2_1.46.5-2ubuntu1_arm64.deb
+        sha256: 07f5b417e636610c83d95e408f55ca6e2e8cf44649b8cd7c6dcab2c8078b6214
+        size: 9728
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/k/krb5/libk5crypto3_1.19.2-2_arm64.deb
+        sha256: 638a6cf1624d045d0df1e0d693c349ea7c60cfa571f8ee05573b621d36a047ae
+        size: 91590
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/k/krb5/libkrb5-3_1.19.2-2_arm64.deb
+        sha256: 1c638ecff15987115408c4b16715ee1bdb5fe2acf9b15146566f3cbafbe13c6c
+        size: 356430
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/k/krb5/libkrb5support0_1.19.2-2_arm64.deb
+        sha256: 379e96322c8288bdc6355c487e07a8bad82bc990ac75011e4f6e475603bede59
+        size: 32308
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libu/libunistring/libunistring2_1.0-1_arm64.deb
+        sha256: 59e4af5c1fac70d1fbc19f3c732331ace8449f1f7112887e7b56b8370bd8942b
+        size: 543770
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gnutls28/libgnutls30_3.7.3-4ubuntu1_arm64.deb
+        sha256: 72efd84cbba66adf128b8c6456add70c21ca7d558adf540b404e2ad895716f30
+        size: 923344
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/c/cyrus-sasl2/libsasl2-2_2.1.27+dfsg2-3ubuntu1_arm64.deb
+        sha256: 2e5c81e184d7db5d3405ae0b77ec46dd6d6bd05875026cf36f9470724daa1224
+        size: 55612
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gmp/libgmp10_6.2.1+dfsg-3ubuntu1_arm64.deb
+        sha256: 32233a3bf7c8b19e86ef3629334f0bece716bb163605d12e0d3a443d57a401d7
+        size: 240242
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/n/nettle/libhogweed6_3.7.3-1build2_arm64.deb
+        sha256: 844e5d093dd3982a85c134d47a9e22b129123fb817eb3eea96e936805b0f5170
+        size: 197036
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/n/nettle/libnettle8_3.7.3-1build2_arm64.deb
+        sha256: bcd667d9a51c2474f7ffc52807ab4a24f8b877b6da1a6f5b75e50e48ec4d634a
+        size: 169784
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/k/keyutils/libkeyutils1_1.6.1-2ubuntu3_arm64.deb
+        sha256: fc26b34c487ea5187585ee0f2c67c738b97e8bae434cca4b546d86743b9e6c80
+        size: 10140
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/p/p11-kit/libp11-kit0_0.24.0-6build1_arm64.deb
+        sha256: 541bdd2f81d5caaa83465c1b524ed94e8e5851eba5469a8dce23b92e8e90a0cc
+        size: 231434
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libt/libtasn1-6/libtasn1-6_4.18.0-4build1_arm64.deb
+        sha256: 702c494ab69df04a313d0942620209662c3a4b221b81e24d4137cd0b27a394aa
+        size: 42600
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/c/cyrus-sasl2/libsasl2-modules-db_2.1.27+dfsg2-3ubuntu1_arm64.deb
+        sha256: 42d1810d60f9a3ec9982180ecfa03a0317fccc42b0b512b7470161b3f75f8365
+        size: 21342
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libf/libffi/libffi8_3.4.2-4_arm64.deb
+        sha256: a0cdf938e8da19bd2252c681f80268609a32d06496a1f8d0ebe1fa41debec697
+        size: 21338
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/d/db5.3/libdb5.3_5.3.28+dfsg1-0.8ubuntu3_arm64.deb
+        sha256: e5b672aeaca690b3b7ee97b03dbc07ddb49be7b6ea0a770fa6707666ca1cef59
+        size: 713828
+        unpack: deb
+        to: swift-more
+        only: [lib, usr/lib]
     darwin-x64:
       # Rust 1.99.1 with rustfmt and clippy, which `gate` runs: by the sha256 in
       # channel-rust-1.99.1.toml.
@@ -661,33 +965,82 @@ install:
       to: kotlin
       strip: 1
   optional_data:
-    # Swift 6.4.4 as swift.org publishes it for Ubuntu 24.04 (it publishes only a signature; its
-    # sha256 is of the file fetched on 2026-12-24), without its debugger and editor services.
+    # Swift 6.4.4 as swift.org publishes it for Ubuntu 22.04, its build that runs on the most
+    # Linuxes (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora; it publishes only a
+    # signature; its sha256 is of the file fetched on 2026-12-26), without its debugger and editor
+    # services.
     swift-x64: &swift
       why: "Swift 6.4.4: porting Swift code to Rust, on Linux"
       first_use: true
       platforms: [linux-x64]
       files:
-        - url: https://download.swift.org/swift-6.4.4-release/ubuntu2404/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu24.04.tar.gz
-          sha256: d43c5cd756284117b617ffc7a2bfa262073c2777eb13c26ef5f2fc68b6e28ef6
-          size: 1126350734
+        - url: https://download.swift.org/swift-6.4.4-release/ubuntu2204/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu22.04.tar.gz
+          sha256: 6e6ee0ba923153e37d7475e38e61332089a574db96777c7ef652af6ae1f6bd5c
+          size: 1125024128
           unpack: tar.gz
           to: swift
           strip: 1
           skip: &swift-skip ["*/usr/bin/lldb*", "*/usr/lib/liblldb*", "*/usr/bin/repl_swift",
                              "*/usr/bin/sourcekit-lsp", "*/usr/bin/clangd", "*/usr/bin/docc",
                              "*/usr/lib/libsourcekitdInProc*"]
+        # The libraries Swift's own programs load, beside its own, where they look first:
+        # conda-forge's builds (glibc 2.17), and Ubuntu's ncurses, whose symbols' versions they ask
+        # for.
+        - {url: https://conda.anaconda.org/conda-forge/linux-64/libgcc-16.2.0-ha9f2e26_10.conda, sha256: 33ebbb8512f7df4586553b20f8b3639cb7c317eff04f77157a24d5c5d9b7f108, size: 1060938, unpack: zip, member: pkg-libgcc-16.2.0-ha9f2e26_10.tar.zst, to: swift/usr/lib/swift/linux, strip: 1, only: [lib/libgcc_s.so.1]}
+        - {url: https://conda.anaconda.org/conda-forge/linux-64/libiconv-1.18-h0cb94f2_3.conda, sha256: f943117edb9cd4d9c61cc972eee5a34291dc55ea7a6e9e38da104995841cbcb6, size: 789471, unpack: zip, member: pkg-libiconv-1.18-h0cb94f2_3.tar.zst, to: swift/usr/lib/swift/linux, strip: 1, only: [lib/libiconv.so.2, lib/libiconv.so.2.7.0]}
+        - {url: https://conda.anaconda.org/conda-forge/linux-64/liblzma-5.8.5-h7cc23a3_0.conda, sha256: 1c8eed71afb44eb91bb021853327bf9ae32d42087cb099a2af129000b1cebabb, size: 115804, unpack: zip, member: pkg-liblzma-5.8.5-h7cc23a3_0.tar.zst, to: swift/usr/lib/swift/linux, strip: 1, only: [lib/liblzma.so.5, lib/liblzma.so.5.8.5]}
+        - {url: https://conda.anaconda.org/conda-forge/linux-64/libsqlite-3.55.0-h0737f62_100.conda, sha256: bd0b15ef6da53c7ab1e762a19ed5ac97b24e25bc6034d5f13c011444fb375b23, size: 997917, unpack: zip, member: pkg-libsqlite-3.55.0-h0737f62_100.tar.zst, to: swift/usr/lib/swift/linux, strip: 1, only: [lib/libsqlite3.so.0, lib/libsqlite3.so.3.55.0]}
+        - {url: https://conda.anaconda.org/conda-forge/linux-64/libstdcxx-16.2.0-h934c35e_10.conda, sha256: e1f2d7ab4cbb175629a609b0386d20db4ef0b7da3dcf2775c130fd0a994ddb44, size: 6621112, unpack: zip, member: pkg-libstdcxx-16.2.0-h934c35e_10.tar.zst, to: swift/usr/lib/swift/linux, strip: 1, only: [lib/libstdc++.so.6, lib/libstdc++.so.6.0.36]}
+        - {url: https://conda.anaconda.org/conda-forge/linux-64/libuuid-2.42.4-hcfc3c73_1.conda, sha256: 0e2e8f2daa9306e67f046e31092d637431d8cf0a26c407ab22401d108c2d4631, size: 36134, unpack: zip, member: pkg-libuuid-2.42.4-hcfc3c73_1.tar.zst, to: swift/usr/lib/swift/linux, strip: 1, only: [lib/libuuid.so.1, lib/libuuid.so.1.3.0]}
+        - {url: https://conda.anaconda.org/conda-forge/linux-64/libxml2-2.13.9-h2cb61b6_0.conda, sha256: 87ba9b4620cbc7e66a67da5008476c81e8218c3affba26a520b6dcd468c80173, size: 694465, unpack: zip, member: pkg-libxml2-2.13.9-h2cb61b6_0.tar.zst, to: swift/usr/lib/swift/linux, strip: 1, only: [lib/libxml2.so.2, lib/libxml2.so.2.13.9]}
+        - {url: https://conda.anaconda.org/conda-forge/linux-64/libzlib-1.3.2-hc0fcb76_4.conda, sha256: 0b0ff174da9faea7d76cbb844cc6bc566a1bb2ab7a03d1d4d2959ea984d247c3, size: 64244, unpack: zip, member: pkg-libzlib-1.3.2-hc0fcb76_4.tar.zst, to: swift/usr/lib/swift/linux, strip: 1, only: [lib/libz.so.1, lib/libz.so.1.3.2]}
+        - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/n/ncurses/libncurses6_6.3-2_amd64.deb
+          sha256: 239fd28cbbda7c69acd680ee2228e3c8726ee811673ec0932951f8ca24de2787
+          size: 111266
+          unpack: deb
+          to: swift/usr/lib/swift/linux
+          strip: 2
+          only: [lib/x86_64-linux-gnu]
+        - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/n/ncurses/libtinfo6_6.3-2_amd64.deb
+          sha256: 5f7618187c6d1924ec758c2d5422c67377af92ecb21695008edf83a2d0c85ecd
+          size: 104134
+          unpack: deb
+          to: swift/usr/lib/swift/linux
+          strip: 2
+          only: [lib/x86_64-linux-gnu]
     swift-arm64:
       <<: *swift
       platforms: [linux-arm64]
       files:
-        - url: https://download.swift.org/swift-6.4.4-release/ubuntu2404-aarch64/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu24.04-aarch64.tar.gz
-          sha256: 7c3c966b31d94e26f526cf47d930b2915f7c1019e1090a84051b02eae689c211
-          size: 1111077322
+        - url: https://download.swift.org/swift-6.4.4-release/ubuntu2204-aarch64/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu22.04-aarch64.tar.gz
+          sha256: ae36b1c3bcd95463b7ff0050a94b40ea87599a2463717c31d48b0e13a43b4770
+          size: 1110139208
           unpack: tar.gz
           to: swift
           strip: 1
           skip: *swift-skip
+        - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libgcc-16.2.0-h205dda4_10.conda, sha256: 38a4745c743e4bb6b3bf2aaa8f9945674326389199f51c15d1ee870ea9efc1a3, size: 632304, unpack: zip, member: pkg-libgcc-16.2.0-h205dda4_10.tar.zst, to: swift/usr/lib/swift/linux, strip: 1, only: [lib/libgcc_s.so.1]}
+        - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libiconv-1.18-h1ea5142_3.conda, sha256: d22c666eb887afd2119aac2110e23a0e817e9391bda99293421f7c46dab1564c, size: 785924, unpack: zip, member: pkg-libiconv-1.18-h1ea5142_3.tar.zst, to: swift/usr/lib/swift/linux, strip: 1, only: [lib/libiconv.so.2, lib/libiconv.so.2.7.0]}
+        - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/liblzma-5.8.5-h5bc82ec_0.conda, sha256: f7514ec0062c4515e503084d4bfdc9ce0e4d53ba12b2e4321ee7e700f70d4dcb, size: 131829, unpack: zip, member: pkg-liblzma-5.8.5-h5bc82ec_0.tar.zst, to: swift/usr/lib/swift/linux, strip: 1, only: [lib/liblzma.so.5, lib/liblzma.so.5.8.5]}
+        - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libsqlite-3.55.0-hd26f1b6_100.conda, sha256: d885468db8b35c5961bcf348faf873c340ecaaddce49e14d0b8f2adc38d9d953, size: 995921, unpack: zip, member: pkg-libsqlite-3.55.0-hd26f1b6_100.tar.zst, to: swift/usr/lib/swift/linux, strip: 1, only: [lib/libsqlite3.so.0, lib/libsqlite3.so.3.55.0]}
+        - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libstdcxx-16.2.0-hef695bb_10.conda, sha256: de463baacd0049a0f18818cddd40d3cedf5c2f979289284c5d67a87e7b3abbde, size: 6247320, unpack: zip, member: pkg-libstdcxx-16.2.0-hef695bb_10.tar.zst, to: swift/usr/lib/swift/linux, strip: 1, only: [lib/libstdc++.so.6, lib/libstdc++.so.6.0.36]}
+        - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libuuid-2.42.4-hd6fdeab_1.conda, sha256: 66d4d6201d52b4e3679dcfcc73658902a1cfb1a096f9d72a7b2d93d78e13948a, size: 37956, unpack: zip, member: pkg-libuuid-2.42.4-hd6fdeab_1.tar.zst, to: swift/usr/lib/swift/linux, strip: 1, only: [lib/libuuid.so.1, lib/libuuid.so.1.3.0]}
+        - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libxml2-2.13.9-h72433aa_0.conda, sha256: d403159e2c0c0cb854a98096290c4565a143eb940594ddccc04bef1227b42a91, size: 736022, unpack: zip, member: pkg-libxml2-2.13.9-h72433aa_0.tar.zst, to: swift/usr/lib/swift/linux, strip: 1, only: [lib/libxml2.so.2, lib/libxml2.so.2.13.9]}
+        - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libzlib-1.3.2-hef77f89_4.conda, sha256: faeb5886b73b781af423464b431bdcf30aa2c59cda04f9861a7c404b5d1769bf, size: 71996, unpack: zip, member: pkg-libzlib-1.3.2-hef77f89_4.tar.zst, to: swift/usr/lib/swift/linux, strip: 1, only: [lib/libz.so.1, lib/libz.so.1.3.2]}
+        - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/n/ncurses/libncurses6_6.3-2_arm64.deb
+          sha256: 5a3c8f2e2f86727e625a66dd622b9d168da48ad72f1d93d9231440761ef51786
+          size: 106200
+          unpack: deb
+          to: swift/usr/lib/swift/linux
+          strip: 2
+          only: [lib/aarch64-linux-gnu]
+        - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/n/ncurses/libtinfo6_6.3-2_arm64.deb
+          sha256: a6411b7fe99672000a5ee51495cbee0d702d04a8bac341c973fbb82d61babc01
+          size: 102550
+          unpack: deb
+          to: swift/usr/lib/swift/linux
+          strip: 2
+          only: [lib/aarch64-linux-gnu]
   # Its Python: pytest, which records a Python project's own tests' calls (requirements.in).
   lockfile: requirements.lock
   python: "3.12"
