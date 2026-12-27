@@ -177,6 +177,32 @@ def service_request(services: dict[str, tuple[int, ...]],
     return out
 
 
+# Returns: [(host, port)] of the API servers a kubeconfig's ``text`` names (its clusters'
+#   ``server:``, https unless it says http), localhost as 127.0.0.1; [] for a text that is none.
+def kubeconfig_servers(text: str) -> list[tuple[str, int]]:
+    from urllib.parse import urlsplit
+
+    import yaml
+
+    try:
+        doc = yaml.safe_load(text or "")
+        clusters = [c.get("cluster") or {} for c in (doc or {}).get("clusters") or ()]
+        named = [str(c.get("server") or "") for c in clusters]
+    except (yaml.YAMLError, AttributeError, TypeError):
+        return []
+    out = []
+    for server in named:
+        try:
+            u = urlsplit(server if "://" in server else f"https://{server}")
+            host = (u.hostname or "").rstrip(".")
+            port = u.port or (80 if u.scheme == "http" else 443)
+        except ValueError:
+            continue
+        if port != 53 and re.fullmatch(r"[a-z0-9.:-]{1,253}", host):
+            out.append(("127.0.0.1" if host == "localhost" else host, int(port)))
+    return out
+
+
 # Returns: {host: ports} of the person's own service hosts the connected accounts of manifest
 #   ``m`` name (network.account_ports: the host in each named variable, on its ports, and on
 #   the port the account's own <PREFIX>_PORT names beside a <PREFIX>_HOST or <PREFIX>_SERVER);
@@ -190,6 +216,11 @@ def account_services(m) -> dict[str, tuple[int, ...]]:
     env = accounts.env_for(m)
     out: dict[str, set[int]] = {}
     for var, ports in named.items():
+        if var.endswith("KUBECONFIG"):
+            # A Kubernetes sign-in file: each API server it names, on its address's port.
+            for host, port in kubeconfig_servers(accounts.files_for(m).get(var, "")):
+                out.setdefault(host, set()).add(port)
+            continue
         if var.endswith("_CONNECTION_STRING"):
             # A connection string's service endpoints (Azure Storage's BlobEndpoint=https://
             # ...: a custom domain or private endpoint): each one's host on its own port (else
@@ -783,7 +814,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         # file in the run's scratch, its variable naming it; removed when the run ends. On a
         # machine the copy sent there is one of the same shape, its keys placeholders
         # (harness.entries.intercept.KeyPlan, harness.entries.remote._without_keys).
-        account_files = _write_account_files((pack or entry).manifest, plan, scratch)
+        account_files = (_write_account_files((pack or entry).manifest, plan, scratch)
+                         if plan.accounts and not plan.keys_outside else {})
         if account_files:
             from dataclasses import replace as _replace_files
 
@@ -915,7 +947,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         proxied = any(not gated_ok(c) for c in mine)
         gated = bool(gate_conn)
         target_addr = run_target(m, pack, inputs)
-        services = run_services(m, pack)
+        services = run_services(m, pack) if plan.accounts else {}
         # Its servers the person's own services call into, where their accounts are
         # connected (manifest network.inbound): listened for on this computer, on Linux and
         # Windows (a Mac jail has no network of its own to carry them into); not on a machine.

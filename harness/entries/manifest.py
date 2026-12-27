@@ -1408,7 +1408,8 @@ class Network(_Strict):
     # host (Hermes Agent's EMAIL_IMAP_HOST, IRC_SERVER), and the ports each may be reached on
     # (993; 6697, 6667): its way out reaches exactly those hosts on those ports (their names
     # looked up through it, each connection recorded), only where the person connected the
-    # account. {} (the default): none.
+    # account. A variable ending in KUBECONFIG holds a Kubernetes sign-in file: each API server
+    # it names, on its own port. {} (the default): none.
     account_ports: dict[str, tuple[int, ...]] = Field(default_factory=dict)
     # The servers it runs for the person's own services to call into (Hermes Agent's webhook
     # platforms: BlueBubbles posts each iMessage to its webhook, LINE, Teams and WhatsApp Cloud
