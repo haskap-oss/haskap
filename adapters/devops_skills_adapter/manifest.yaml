@@ -4,18 +4,34 @@
 # response), run on a host agent, unmodified at the pinned commit in
 # catalog_upstream/devops-skills.
 # A skill pack (harness.entries.packs): its skills are offered read-only to a host agent
-# entry, which does the work under the host's adapter and Haskap's controls. It installs
-# nothing: its skills write configuration (manifests, charts, Terraform modules, pipelines,
-# dashboards, alert rules, runbooks) in the working copy; they never reach a cloud account
-# or a cluster, and applying what they write is yours to do.
+# entry, which does the work under the host's adapter and Haskap's controls. Its skills write
+# configuration (manifests, charts, Terraform modules, pipelines, dashboards, alert rules,
+# runbooks) in the working copy; they never reach a cloud account or a cluster, and applying
+# what they write is yours to do.
 #
 # Imported whole (scripts/upstream_import.py, 2026-11-20): every plugin and the licence. All
 # 185 of its skills are offered: the infrastructure plugins (cloud, Kubernetes, CI/CD,
 # observability, incident response) and the rest of its plugins' skills (backend and
 # frontend patterns, Python and JavaScript, data engineering, LLM applications and
 # fine-tuning, security scanning, payments, blockchain, UI design, startup analysis and
-# more), each a guide its host follows while it writes in the working copy. Its plugins'
-# own agents and commands (sub-agent definitions and slash commands) are not given.
+# more), each a guide its host follows while it writes in the working copy.
+#
+# All 91 plugins are given whole (pack.plugins): their 199 agents (Claude Code's plugin agents,
+# Codex's agent roles, OpenCode's agents) and their 103 slash commands (a task that begins with
+# one, /full-stack-orchestration:full-stack-feature <what>, starts it on every host:
+# harness.entries.packs.command_task); a model an agent or command names is the run's.
+# Two of them have hooks, protect-mcp and review-agent-governance: before each tool call their
+# Cedar policy may refuse it, and after it a signed receipt is written. Their marketplace has a
+# person install each by itself; here they run only in a project that holds their policy or their
+# signing key (pack.hooks_when), on every host. The programs those hooks and commands start
+# through npx, protect-mcp 0.32.4 (MIT) and @veritasacta/verify 0.11.1 (Apache-2.0), are the
+# copies pinned in package-lock.json (shim/npx.mjs) on the pinned Node.
+# plugin-eval's CLI (its eval, compare and certify commands) runs from its source on a
+# hash-locked environment (requirements.in, shim/run_plugin_eval.py). Its judge and simulated runs
+# start Claude Code through claude-agent-sdk 0.2.205 (MIT, its source archive): the pinned Claude
+# Code under Haskap's controls, on the run's grant for Anthropic's models (pack.clients,
+# pack.tool_routes): the run's own on an Anthropic key or on the Claude plan, else an Anthropic key
+# the person connected.
 # What some of its skills reach that a run does not give (each one's note says which): this
 # computer's own network (connectivity-triage), an NVIDIA DGX Spark (the spark-* skills), a
 # posting account (social-publishing, hermes-tweet) and the Superself CLI. Where a skill
@@ -44,7 +60,57 @@ upstream:
 source:
   path: catalog_upstream/devops-skills
 install:
-  method: none
+  # Its plugin-eval's Python on Haskap's pinned Python 3.12; its source is run from the read-only
+  # folder, nothing built.
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: path
+  # What its hooks and audit commands run through npx (npm ci on the pinned Node, no install
+  # scripts, into node-packages/).
+  node_packages: package-lock.json
+  data:
+    - url: https://files.pythonhosted.org/packages/source/c/claude-agent-sdk/claude_agent_sdk-0.2.205.tar.gz
+      sha256: 6dd393ba1486fdaf1570f74bff1e582f03502d6466f4503899c8249633f7dbb6
+      unpack: tar.gz
+      to: claude-agent-sdk
+      strip: 1
+  # Node.js 24.21.0 (MIT, the other entries' pin), with its npm.
+  extra:
+    linux-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        unpack: tar.xz
+        to: node
+        strip: 1
+    linux-arm64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+        sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        unpack: tar.xz
+        to: node
+        strip: 1
+    darwin-arm64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
+        sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
+        unpack: tar.xz
+        to: node
+        strip: 1
+    darwin-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
+        sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
+        unpack: tar.xz
+        to: node
+        strip: 1
+    windows-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip
+        sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541
+        size: 37618919
+        unpack: zip
+        to: node/bin
+        strip: 1
+        skip: ["*/*.ps1", "*/corepack*", "*/install_tools.bat", "*/nodevars.bat",
+               "*/node_modules/corepack/*", node-v24.21.0-win-x64/npm, node-v24.21.0-win-x64/npx,
+               node-v24.21.0-win-x64/npm.cmd, node-v24.21.0-win-x64/npx.cmd]
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -281,6 +347,59 @@ pack:
     - {name: responsive-design, path: plugins/ui-design/skills/responsive-design, risk: R0}
     - {name: visual-design-foundations, path: plugins/ui-design/skills/visual-design-foundations, risk: R0}
     - {name: web-component-design, path: plugins/ui-design/skills/web-component-design, risk: R0}
+  # Its plugins whole, each under its marketplace's name.
+  plugins: [
+    plugins/accessibility-compliance, plugins/agent-orchestration, plugins/agent-teams,
+    plugins/api-scaffolding, plugins/api-testing-observability, plugins/application-performance,
+    plugins/arm-cortex-microcontrollers, plugins/avoid-ai-writing, plugins/backend-api-security,
+    plugins/backend-development, plugins/before-you-build, plugins/block-no-verify,
+    plugins/blockchain-web3, plugins/brand-landingpage, plugins/business-analytics,
+    plugins/c4-architecture, plugins/cicd-automation, plugins/cloud-infrastructure,
+    plugins/code-documentation, plugins/code-refactoring, plugins/codebase-cleanup,
+    plugins/comprehensive-review, plugins/conductor, plugins/content-marketing,
+    plugins/context-management, plugins/customer-sales-automation, plugins/data-engineering,
+    plugins/data-validation-suite, plugins/database-cloud-optimization, plugins/database-design,
+    plugins/database-migrations, plugins/debugging-toolkit, plugins/dependency-management,
+    plugins/deployment-strategies, plugins/deployment-validation, plugins/developer-essentials,
+    plugins/dgx-spark-ops, plugins/distributed-debugging, plugins/documentation-generation,
+    plugins/documentation-standards, plugins/dotnet-contribution, plugins/error-debugging,
+    plugins/error-diagnostics, plugins/file-conversion, plugins/framework-migration,
+    plugins/frontend-mobile-development, plugins/frontend-mobile-security,
+    plugins/full-stack-orchestration, plugins/functional-programming, plugins/game-development,
+    plugins/git-pr-workflows, plugins/hermes-tweet, plugins/hr-legal-compliance,
+    plugins/incident-response, plugins/javascript-typescript, plugins/julia-development,
+    plugins/jvm-languages, plugins/kubernetes-operations, plugins/llm-application-dev,
+    plugins/llm-finetuning, plugins/machine-learning-ops, plugins/multi-platform-apps,
+    plugins/observability-monitoring, plugins/operating-kit, plugins/payment-processing,
+    plugins/performance-testing-review, plugins/plugin-eval, plugins/pptx-deck-creation,
+    plugins/protect-mcp, plugins/python-development, plugins/quantitative-trading,
+    plugins/reverse-engineering, plugins/review-agent-governance, plugins/security-compliance,
+    plugins/security-scanning, plugins/seo-analysis-monitoring, plugins/seo-content-creation,
+    plugins/seo-technical-optimization, plugins/shell-scripting, plugins/ship-mate,
+    plugins/signed-audit-trails, plugins/skill-forge-essentials, plugins/social-publishing,
+    plugins/startup-business-analyst, plugins/superself, plugins/systems-programming,
+    plugins/tdd-workflows, plugins/team-collaboration, plugins/ui-design, plugins/unit-testing,
+    plugins/web-scripting
+  ]
+  hooks_when:
+    protect-mcp: [protect.cedar, protect-mcp.key]
+    review-agent-governance: [review-governance.cedar, review-governance.key]
+  tools:
+    node: node/bin/node
+    npm: node/lib/node_modules/npm/bin/npm-cli.js
+  adapter_tools:
+    npx: shim/npx.mjs
+    plugin-eval: shim/run_plugin_eval.py
+    uv: shim/uv.py
+  python: venv
+  env:
+    DEVOPS_SKILLS_INSTALL: "{install}"
+    DEVOPS_SKILLS_PLUGIN_EVAL: "{source}/plugins/plugin-eval/src"
+  # plugin-eval's model calls (the header says how).
+  tool_routes:
+    - {provider: anthropic, base_url_env: DEVOPS_ANTHROPIC_BASE_URL,
+       key_env: DEVOPS_ANTHROPIC_API_KEY, plan: true}
+  clients: [claude-code]
 entry_points:
   - id: build
     summary: Writes the infrastructure the task asks for (manifests, charts, modules, pipelines, dashboards, runbooks) in the working copy, following the pack's skills.
@@ -321,6 +440,7 @@ risk:
   reasons:
     - helm-chart-scaffolding bundles a check script its host may run in the sandbox; every command is checked.
     - A few of its skills bundle scripts its host may run in the sandbox (api-design-principles, prompt-engineering-patterns, pptx-reference-deck-analysis, the DGX Spark checks); every command is checked.
+    - Its plugin-eval asks Anthropic's models through Haskap, under the run's spending limit, and starts Claude Code in the same sandbox for it. In a project with a protect-mcp or review-agent-governance policy or key, their hooks can refuse a tool call and write a signed record of each.
     - Its other skills are instructions and templates only; nothing reaches a cloud account, a cluster or a posting account.
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_new_skill_packs.py]
