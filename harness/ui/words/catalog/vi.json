@@ -878,7 +878,6 @@
  "Make music with code": "Làm nhạc bằng code",
  "Writes the music the task describes as a Strudel pattern and renders it to a WAV file.": "Viết bản nhạc theo mô tả của tác vụ thành một pattern Strudel và render ra tệp WAV.",
  "Its host runs Strudel's renderer (Node and the Chrome it starts) in the sandbox; each command is checked first.": "Host của nó chạy bộ render của Strudel (Node và Chrome mà nó khởi chạy) trong sandbox; mỗi lệnh đều được kiểm tra trước.",
- "Reaches only raw.githubusercontent.com and felixroos.github.io (network.hosts), for the samples, soundfonts and Csound orchestras a pattern names, as the Strudel REPL does.": "Chỉ truy cập raw.githubusercontent.com và felixroos.github.io (network.hosts), để lấy các sample, soundfont và dàn nhạc Csound mà một pattern nêu tên, như Strudel REPL làm.",
  "Write the music": "Viết nhạc",
  "Composer": "Nhà soạn nhạc",
  "Writes the music as a Strudel pattern in pattern.js, as it would be typed in the Strudel REPL: its tempo, then a stack of drum, bass and chord patterns in mini notation with their sounds and effects.": "Viết nhạc thành một pattern Strudel trong pattern.js, như khi gõ trong Strudel REPL: tempo, rồi một chồng pattern trống, bass và hợp âm bằng mini notation kèm âm thanh và hiệu ứng.",
@@ -962,7 +961,6 @@
  "Make developer slides": "Làm slide cho developer",
  "Writes the deck the task describes in Slidev's Markdown, exports it to PDF, PowerPoint and slide pictures, and builds it as a web app.": "Viết bộ slide theo mô tả của tác vụ bằng Markdown của Slidev, xuất ra PDF, PowerPoint và ảnh slide, và dựng thành một web app.",
  "Its host runs Slidev (Vite, and the Chrome it starts) in the sandbox; each command is checked first.": "Host của nó chạy Slidev (Vite, và Chrome mà nó khởi chạy) trong sandbox; mỗi lệnh đều được kiểm tra trước.",
- "Reaches only Google Fonts and the PlantUML server (network.hosts): the fonts a deck names and its PlantUML diagrams' text are seen by them, as when Slidev is run by hand.": "Chỉ truy cập Google Fonts và máy chủ PlantUML (network.hosts): các font mà bộ slide nêu tên và văn bản của sơ đồ PlantUML được họ thấy, giống như khi chạy Slidev bằng tay.",
  "Write the deck": "Viết bộ slide",
  "Deck writer": "Người viết slide",
  "Writes the deck as Slidev Markdown in slides.md (its theme, layouts, code, diagrams, icons and clicks), with its pictures beside it.": "Viết bộ slide bằng Markdown của Slidev trong slides.md (theme, layout, code, sơ đồ, icon và click), với ảnh đặt bên cạnh.",
@@ -4755,5 +4753,14 @@
  "Its command-line tool": "Công cụ dòng lệnh của nó",
  "Pipelines and council": "Chuỗi việc và hội đồng",
  "When the task needs one of its pipelines or its council.": "Khi tác vụ cần một trong các chuỗi việc hoặc hội đồng của nó.",
- "Runs a pipeline of skills or a council of different makers' models on your own connections.": "Chạy một chuỗi skill hoặc một hội đồng mô hình của nhiều hãng qua các kết nối của chính bạn."
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "Chạy một chuỗi skill hoặc một hội đồng mô hình của nhiều hãng qua các kết nối của chính bạn.",
+ "Theme or add-on": "Chủ đề hoặc tiện ích",
+ "npm install": "npm install",
+ "If needed": "Nếu cần",
+ "When the deck uses a theme or add-on that is not here yet.": "Khi bản trình chiếu dùng một chủ đề hoặc tiện ích chưa có ở đây.",
+ "Installs a theme or add-on of Slidev's from npm's registry beside the deck.": "Cài một chủ đề hoặc tiện ích của Slidev từ kho npm bên cạnh bản trình chiếu.",
+ "Reaches the public web for what a deck shows from it (fonts, pictures, embeds, PlantUML diagrams, whose text the PlantUML server sees) and npm's registry for a theme or add-on, as when Slidev is run by hand; each connection is recorded.": "Truy cập web công khai để lấy những gì bản trình chiếu hiển thị từ đó (phông chữ, hình ảnh, nội dung nhúng, sơ đồ PlantUML mà máy chủ PlantUML thấy được phần chữ) và kho npm để lấy chủ đề hoặc tiện ích, giống như khi chạy Slidev bằng tay; mọi kết nối đều được ghi lại.",
+ "Fetches the sounds a pattern names from the public web, as the Strudel REPL does; Shabda sees the words a pattern has it find or speak. Each connection is recorded.": "Lấy những âm thanh mà một mẫu nêu tên từ web công khai, như REPL của Strudel; Shabda thấy những từ mà mẫu nhờ nó tìm hoặc đọc. Mọi kết nối đều được ghi lại.",
+ "HeyGen's hosted HyperFrames makes, revises and renders a video on HeyGen's computers, when you ask for it.": "HyperFrames do HeyGen lưu trữ tạo, chỉnh sửa và dựng video trên máy tính của HeyGen khi bạn yêu cầu.",
+ "HyperFrames by HeyGen": "HyperFrames by HeyGen"
 }

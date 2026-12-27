@@ -74,15 +74,17 @@ def run(tmp_path: Path, monkeypatch, pack: str, point: str, host: str, port: int
     return ws, outcome, checker
 
 
-# Runs ``lines`` one after another in ``pack``'s run on Codex (its shell tool, ``wait_ms`` each).
+# Runs ``lines`` one after another in ``pack``'s run on Codex (its shell tool, ``wait_ms`` each; one
+#   that is a step of its own, standin_responses.call's, is taken as it is: an MCP tool's call).
 #   ``other`` answers the pack's programs' own model calls ((path, body) -> (status, answer)).
 # Returns: (what each printed, its working copy, its outcome, its Checker).
-def commands(tmp_path: Path, monkeypatch, pack: str, point: str, lines: list[str], *,
+def commands(tmp_path: Path, monkeypatch, pack: str, point: str, lines: list, *,
              wait_ms: int = 120_000, other=None, **kw):
     from tests.support.standin_responses import Responses, call, text
 
-    steps = [call("exec_command", {"cmd": c, "yield_time_ms": wait_ms,
-                                   "max_output_tokens": 20_000}) for c in lines]
+    steps = [c if isinstance(c, dict) else
+             call("exec_command", {"cmd": c, "yield_time_ms": wait_ms, "max_output_tokens": 20_000})
+             for c in lines]
     stand = Responses(lambda body, n: [*steps, text("Done.")][min(_done(body), len(steps))])
     stand.other = other
     try:

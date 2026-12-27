@@ -878,7 +878,6 @@
  "Make music with code": "Kodla müzik yap",
  "Writes the music the task describes as a Strudel pattern and renders it to a WAV file.": "Görevin tarif ettiği müziği bir Strudel deseni olarak yazar ve bir WAV dosyasına işler.",
  "Its host runs Strudel's renderer (Node and the Chrome it starts) in the sandbox; each command is checked first.": "Ana makinesi Strudel'in işleyicisini (Node ve başlattığı Chrome) korumalı alanda çalıştırır; her komut önce kontrol edilir.",
- "Reaches only raw.githubusercontent.com and felixroos.github.io (network.hosts), for the samples, soundfonts and Csound orchestras a pattern names, as the Strudel REPL does.": "Bir desenin adını verdiği örnekler, soundfont'lar ve Csound orkestraları için, Strudel REPL'inin yaptığı gibi yalnızca raw.githubusercontent.com ve felixroos.github.io adreslerine ulaşır (network.hosts).",
  "Write the music": "Müziği yaz",
  "Composer": "Besteci",
  "Writes the music as a Strudel pattern in pattern.js, as it would be typed in the Strudel REPL: its tempo, then a stack of drum, bass and chord patterns in mini notation with their sounds and effects.": "Müziği, Strudel REPL'ine yazılacağı gibi pattern.js içinde bir Strudel deseni olarak yazar: önce temposu, sonra mini notasyonda sesleri ve efektleriyle davul, bas ve akor desenlerinden oluşan bir yığın.",
@@ -962,7 +961,6 @@
  "Make developer slides": "Geliştirici slaytları yap",
  "Writes the deck the task describes in Slidev's Markdown, exports it to PDF, PowerPoint and slide pictures, and builds it as a web app.": "Görevin tarif ettiği sunumu Slidev'in Markdown'ında yazar, PDF'e, PowerPoint'e ve slayt resimlerine aktarır ve bir web uygulaması olarak derler.",
  "Its host runs Slidev (Vite, and the Chrome it starts) in the sandbox; each command is checked first.": "Ana makinesi Slidev'i (Vite ve başlattığı Chrome) korumalı alanda çalıştırır; her komut önce kontrol edilir.",
- "Reaches only Google Fonts and the PlantUML server (network.hosts): the fonts a deck names and its PlantUML diagrams' text are seen by them, as when Slidev is run by hand.": "Yalnızca Google Fonts'a ve PlantUML sunucusuna ulaşır (network.hosts): Slidev elle çalıştırıldığında olduğu gibi, bir sunumun adını verdiği yazı tiplerini ve PlantUML diyagramlarının metnini onlar görür.",
  "Write the deck": "Sunumu yaz",
  "Deck writer": "Sunum yazıcı",
  "Writes the deck as Slidev Markdown in slides.md (its theme, layouts, code, diagrams, icons and clicks), with its pictures beside it.": "Sunumu slides.md içinde Slidev Markdown'ı olarak yazar (teması, düzenleri, kodu, diyagramları, simgeleri ve tıklamaları), resimleri yanında.",
@@ -4755,5 +4753,14 @@
  "Its command-line tool": "Komut satırı aracı",
  "Pipelines and council": "İş hatları ve kurul",
  "When the task needs one of its pipelines or its council.": "Görev iş hatlarından birini ya da kurulunu gerektirdiğinde.",
- "Runs a pipeline of skills or a council of different makers' models on your own connections.": "Bir beceri hattını ya da farklı üreticilerin modellerinden oluşan bir kurulu kendi bağlantılarınızda çalıştırır."
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "Bir beceri hattını ya da farklı üreticilerin modellerinden oluşan bir kurulu kendi bağlantılarınızda çalıştırır.",
+ "Theme or add-on": "Tema veya eklenti",
+ "npm install": "npm install",
+ "If needed": "Gerekirse",
+ "When the deck uses a theme or add-on that is not here yet.": "Sunum burada henüz olmayan bir tema veya eklenti kullandığında.",
+ "Installs a theme or add-on of Slidev's from npm's registry beside the deck.": "Slidev'in bir temasını veya eklentisini npm kayıt defterinden sunumun yanına kurar.",
+ "Reaches the public web for what a deck shows from it (fonts, pictures, embeds, PlantUML diagrams, whose text the PlantUML server sees) and npm's registry for a theme or add-on, as when Slidev is run by hand; each connection is recorded.": "Sunumun web'den gösterdikleri için (yazı tipleri, resimler, gömülü içerik, metnini PlantUML sunucusunun gördüğü PlantUML diyagramları) herkese açık web'e ve tema veya eklenti için npm kayıt defterine ulaşır; Slidev elle çalıştırıldığında olduğu gibi. Her bağlantı kaydedilir.",
+ "Fetches the sounds a pattern names from the public web, as the Strudel REPL does; Shabda sees the words a pattern has it find or speak. Each connection is recorded.": "Bir desenin adını verdiği sesleri, Strudel REPL'in yaptığı gibi herkese açık web'den alır; Shabda, desenin bulmasını veya söylemesini istediği sözcükleri görür. Her bağlantı kaydedilir.",
+ "HeyGen's hosted HyperFrames makes, revises and renders a video on HeyGen's computers, when you ask for it.": "HeyGen'in barındırdığı HyperFrames, istediğinizde HeyGen'in bilgisayarlarında bir video hazırlar, düzeltir ve oluşturur.",
+ "HyperFrames by HeyGen": "HyperFrames by HeyGen"
 }

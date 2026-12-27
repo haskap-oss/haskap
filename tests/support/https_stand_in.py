@@ -5,13 +5,15 @@
 #   hosts' names, by a certificate authority made for the test; the run's way out, which still
 #   decides by its own rules which hosts are reached, connecting to it in their place; and the
 #   entry's launch trusting that authority.
-# Used by: tests/entries/test_shinka_evolve_adapter.py, tests/entries/test_bambooai_adapter.py.
+# Used by: tests/entries/test_shinka_evolve_adapter.py, tests/entries/test_bambooai_adapter.py,
+#   tests/entries/test_slidev_pack.py, tests/entries/test_strudel_pack.py.
 
 from __future__ import annotations
 
 import contextlib
 import dataclasses
 import shutil
+import socket
 import ssl
 import subprocess
 import threading
@@ -43,17 +45,21 @@ def _certificates(folder: Path, hosts: tuple[str, ...]) -> None:
 # Yields: The path of the authority's certificate while ``handler`` (a BaseHTTPRequestHandler)
 #   answers for ``hosts`` over HTTPS: every host a run's way out lets through is connected to
 #   it, and every entry's launch trusts it (SSL_CERT_FILE, REQUESTS_CA_BUNDLE).
+# (With ``tls`` false it answers over plain HTTP, for a program that takes no authority from its
+# environment, as Chrome does; for an entry that may read the public web.)
 @contextlib.contextmanager
-def serving(monkeypatch, folder: Path, hosts: tuple[str, ...], handler):
+def serving(monkeypatch, folder: Path, hosts: tuple[str, ...], handler, *, tls: bool = True):
     from harness.entries import intercept, way_out
     from harness.entries import run as entry_run
+    from harness.runtime import browser_gate
 
     folder.mkdir(parents=True, exist_ok=True)
     _certificates(folder, hosts)
     srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(folder / "cert.pem", folder / "key.pem")
-    srv.socket = context.wrap_socket(srv.socket, server_side=True)
+    if tls:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(folder / "cert.pem", folder / "key.pem")
+        srv.socket = context.wrap_socket(srv.socket, server_side=True)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     ca, port = folder / "ca.pem", srv.server_address[1]
 
@@ -79,6 +85,15 @@ def serving(monkeypatch, folder: Path, hosts: tuple[str, ...], handler):
         return Trusting()
 
     monkeypatch.setattr(way_out, "HostsGate", StandInGate)
+    vetted = browser_gate.vetted
+
+    # A public-web entry's connections (network.web), vetted by their own function.
+    def standing_in(host, *args, **kw):
+        if host in hosts:
+            return ((socket.AF_INET, ("127.0.0.1", port)),), ""
+        return vetted(host, *args, **kw)
+
+    monkeypatch.setattr(browser_gate, "vetted", standing_in)
     # (An entry with model hosts stood in for trusts a bundle Haskap makes of the computer's own
     # authorities and the run's.)
     monkeypatch.setattr(intercept, "SYSTEM_BUNDLES", (str(ca),))

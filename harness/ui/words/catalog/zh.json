@@ -1051,7 +1051,6 @@
  "Make music with code": "用代码创作音乐",
  "Writes the music the task describes as a Strudel pattern and renders it to a WAV file.": "将任务描述的音乐写成 Strudel pattern，并渲染为 WAV 文件。",
  "Its host runs Strudel's renderer (Node and the Chrome it starts) in the sandbox; each command is checked first.": "它的主机在沙箱中运行 Strudel 的渲染器（Node 及其启动的 Chrome）；每条命令都会先经过检查。",
- "Reaches only raw.githubusercontent.com and felixroos.github.io (network.hosts), for the samples, soundfonts and Csound orchestras a pattern names, as the Strudel REPL does.": "只访问 raw.githubusercontent.com 和 felixroos.github.io（network.hosts），用于获取 pattern 指定的采样、音色库和 Csound 乐队文件，与 Strudel REPL 的做法相同。",
  "Makes a native, editable PowerPoint deck from your brief or documents: the agent designs each slide as SVG and ppt-master's own scripts check them and turn them into PowerPoint shapes, text, charts and tables.": "根据你的简报或文档制作原生、可编辑的 PowerPoint 演示文稿：智能体将每张幻灯片设计为 SVG，由 ppt-master 自己的脚本检查并转换为 PowerPoint 形状、文本、图表和表格。",
  "Make a slide deck": "制作幻灯片演示文稿",
  "Makes the deck the task describes with ppt-master's own route, asking you at its confirmation stops, checked by its own SVG checker and exported as a native PowerPoint deck.": "按照 ppt-master 自己的流程制作任务描述的演示文稿，在它的确认节点询问你，由它自己的 SVG 检查器检查，并导出为原生 PowerPoint 演示文稿。",
@@ -1067,7 +1066,6 @@
  "Make developer slides": "制作开发者幻灯片",
  "Writes the deck the task describes in Slidev's Markdown, exports it to PDF, PowerPoint and slide pictures, and builds it as a web app.": "用 Slidev 的 Markdown 编写任务描述的演示文稿，导出为 PDF、PowerPoint 和幻灯片图片，并构建为网页应用。",
  "Its host runs Slidev (Vite, and the Chrome it starts) in the sandbox; each command is checked first.": "它的主机在沙箱中运行 Slidev（Vite 及其启动的 Chrome）；每条命令都会先经过检查。",
- "Reaches only Google Fonts and the PlantUML server (network.hosts): the fonts a deck names and its PlantUML diagrams' text are seen by them, as when Slidev is run by hand.": "只访问 Google Fonts 和 PlantUML 服务器（network.hosts）：演示文稿指定的字体及其 PlantUML 图表的文本会被它们看到，与手动运行 Slidev 时相同。",
  "Makes slide decks from Markdown: the agent writes the deck in Marp's Markdown and Marp CLI turns it into an HTML deck, a PDF and a PowerPoint file, with Marp's themes, math and emoji.": "用 Markdown 制作幻灯片：智能体用 Marp 的 Markdown 编写演示文稿，Marp CLI 将其转换为 HTML 演示文稿、PDF 和 PowerPoint 文件，支持 Marp 的主题、数学公式和表情符号。",
  "Make slides from Markdown": "用 Markdown 制作幻灯片",
  "Writes the deck the task describes in Marp's Markdown and converts it to an HTML deck, a PDF and a PowerPoint file.": "用 Marp 的 Markdown 编写任务描述的演示文稿，并转换为 HTML 演示文稿、PDF 和 PowerPoint 文件。",
@@ -4755,5 +4753,14 @@
  "Its command-line tool": "它的命令行工具",
  "Pipelines and council": "流水线和评议会",
  "When the task needs one of its pipelines or its council.": "当任务需要它的某条流水线或评议会时。",
- "Runs a pipeline of skills or a council of different makers' models on your own connections.": "在你自己的连接上运行技能流水线，或由不同厂商模型组成的评议会。"
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "在你自己的连接上运行技能流水线，或由不同厂商模型组成的评议会。",
+ "Theme or add-on": "主题或插件",
+ "npm install": "npm install",
+ "If needed": "需要时",
+ "When the deck uses a theme or add-on that is not here yet.": "当演示文稿使用这里还没有的主题或插件时。",
+ "Installs a theme or add-on of Slidev's from npm's registry beside the deck.": "从 npm 仓库把 Slidev 的主题或插件安装到演示文稿旁边。",
+ "Reaches the public web for what a deck shows from it (fonts, pictures, embeds, PlantUML diagrams, whose text the PlantUML server sees) and npm's registry for a theme or add-on, as when Slidev is run by hand; each connection is recorded.": "为演示文稿从网上显示的内容（字体、图片、嵌入内容、PlantUML 图，其文字会被 PlantUML 服务器看到）访问公开网络，并为主题或插件访问 npm 仓库，与手动运行 Slidev 时一样；每次连接都会被记录。",
+ "Fetches the sounds a pattern names from the public web, as the Strudel REPL does; Shabda sees the words a pattern has it find or speak. Each connection is recorded.": "像 Strudel REPL 一样，从公开网络获取模式中点名的声音；Shabda 会看到模式让它查找或朗读的词。每次连接都会被记录。",
+ "HeyGen's hosted HyperFrames makes, revises and renders a video on HeyGen's computers, when you ask for it.": "HeyGen 托管的 HyperFrames 会在你提出要求时，在 HeyGen 的电脑上制作、修改并渲染视频。",
+ "HyperFrames by HeyGen": "HyperFrames by HeyGen"
 }

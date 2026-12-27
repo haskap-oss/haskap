@@ -1051,7 +1051,6 @@
  "Make music with code": "Créer de la musique avec du code",
  "Writes the music the task describes as a Strudel pattern and renders it to a WAV file.": "Écrit la musique que décrit la tâche sous forme de pattern Strudel et la rend en fichier WAV.",
  "Its host runs Strudel's renderer (Node and the Chrome it starts) in the sandbox; each command is checked first.": "Son hôte exécute le moteur de rendu de Strudel (Node et le Chrome qu’il démarre) dans le bac à sable ; chaque commande est d’abord vérifiée.",
- "Reaches only raw.githubusercontent.com and felixroos.github.io (network.hosts), for the samples, soundfonts and Csound orchestras a pattern names, as the Strudel REPL does.": "N’atteint que raw.githubusercontent.com et felixroos.github.io (network.hosts), pour les samples, soundfonts et orchestres Csound qu’un pattern nomme, comme le fait le REPL de Strudel.",
  "Makes a native, editable PowerPoint deck from your brief or documents: the agent designs each slide as SVG and ppt-master's own scripts check them and turn them into PowerPoint shapes, text, charts and tables.": "Crée une présentation PowerPoint native et modifiable à partir de votre brief ou de vos documents : l’agent conçoit chaque diapositive en SVG, et les propres scripts de ppt-master les vérifient et les transforment en formes, textes, graphiques et tableaux PowerPoint.",
  "Make a slide deck": "Créer une présentation",
  "Makes the deck the task describes with ppt-master's own route, asking you at its confirmation stops, checked by its own SVG checker and exported as a native PowerPoint deck.": "Crée la présentation que décrit la tâche en suivant la démarche propre à ppt-master, en vous consultant à ses points de confirmation, vérifiée par son propre vérificateur SVG et exportée en présentation PowerPoint native.",
@@ -1067,7 +1066,6 @@
  "Make developer slides": "Créer des diapositives pour développeurs",
  "Writes the deck the task describes in Slidev's Markdown, exports it to PDF, PowerPoint and slide pictures, and builds it as a web app.": "Écrit la présentation que décrit la tâche dans le Markdown de Slidev, l’exporte en PDF, en PowerPoint et en images de diapositives, et la construit sous forme d’application web.",
  "Its host runs Slidev (Vite, and the Chrome it starts) in the sandbox; each command is checked first.": "Son hôte exécute Slidev (Vite, et le Chrome qu’il démarre) dans le bac à sable ; chaque commande est d’abord vérifiée.",
- "Reaches only Google Fonts and the PlantUML server (network.hosts): the fonts a deck names and its PlantUML diagrams' text are seen by them, as when Slidev is run by hand.": "N’atteint que Google Fonts et le serveur PlantUML (network.hosts) : les polices qu’une présentation nomme et le texte de ses diagrammes PlantUML leur sont visibles, comme lorsque Slidev est exécuté à la main.",
  "Makes slide decks from Markdown: the agent writes the deck in Marp's Markdown and Marp CLI turns it into an HTML deck, a PDF and a PowerPoint file, with Marp's themes, math and emoji.": "Crée des présentations à partir de Markdown : l’agent écrit la présentation dans le Markdown de Marp et Marp CLI la transforme en présentation HTML, en PDF et en fichier PowerPoint, avec les thèmes, les formules mathématiques et les emoji de Marp.",
  "Make slides from Markdown": "Créer des diapositives à partir de Markdown",
  "Writes the deck the task describes in Marp's Markdown and converts it to an HTML deck, a PDF and a PowerPoint file.": "Écrit la présentation que décrit la tâche dans le Markdown de Marp et la convertit en présentation HTML, en PDF et en fichier PowerPoint.",
@@ -4755,5 +4753,14 @@
  "Its command-line tool": "Son outil en ligne de commande",
  "Pipelines and council": "Chaînes et conseil",
  "When the task needs one of its pipelines or its council.": "Quand la tâche a besoin d'une de ses chaînes ou de son conseil.",
- "Runs a pipeline of skills or a council of different makers' models on your own connections.": "Exécute une chaîne de skills ou un conseil de modèles de différents fabricants sur vos propres connexions."
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "Exécute une chaîne de skills ou un conseil de modèles de différents fabricants sur vos propres connexions.",
+ "Theme or add-on": "Thème ou module",
+ "npm install": "npm install",
+ "If needed": "Si besoin",
+ "When the deck uses a theme or add-on that is not here yet.": "Quand la présentation utilise un thème ou un module qui n’est pas encore là.",
+ "Installs a theme or add-on of Slidev's from npm's registry beside the deck.": "Installe un thème ou un module de Slidev depuis le registre npm à côté de la présentation.",
+ "Reaches the public web for what a deck shows from it (fonts, pictures, embeds, PlantUML diagrams, whose text the PlantUML server sees) and npm's registry for a theme or add-on, as when Slidev is run by hand; each connection is recorded.": "Accède au web public pour ce qu’une présentation en montre (polices, images, contenus intégrés, diagrammes PlantUML, dont le serveur PlantUML voit le texte) et au registre npm pour un thème ou un module, comme quand Slidev est lancé à la main ; chaque connexion est enregistrée.",
+ "Fetches the sounds a pattern names from the public web, as the Strudel REPL does; Shabda sees the words a pattern has it find or speak. Each connection is recorded.": "Récupère sur le web public les sons qu’un motif nomme, comme le fait le REPL de Strudel ; Shabda voit les mots qu’un motif lui fait chercher ou dire. Chaque connexion est enregistrée.",
+ "HeyGen's hosted HyperFrames makes, revises and renders a video on HeyGen's computers, when you ask for it.": "Le HyperFrames hébergé par HeyGen crée, révise et rend une vidéo sur les ordinateurs de HeyGen, quand vous le demandez.",
+ "HyperFrames by HeyGen": "HyperFrames by HeyGen"
 }

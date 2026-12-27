@@ -878,7 +878,6 @@
  "Make music with code": "Музыка кодом",
  "Writes the music the task describes as a Strudel pattern and renders it to a WAV file.": "Пишет музыку, описанную в задаче, как паттерн Strudel и рендерит её в WAV-файл.",
  "Its host runs Strudel's renderer (Node and the Chrome it starts) in the sandbox; each command is checked first.": "Его хост запускает рендерер Strudel (Node и запускаемый им Chrome) в песочнице; каждая команда сначала проверяется.",
- "Reaches only raw.githubusercontent.com and felixroos.github.io (network.hosts), for the samples, soundfonts and Csound orchestras a pattern names, as the Strudel REPL does.": "Обращается только к raw.githubusercontent.com и felixroos.github.io (network.hosts) за сэмплами, саундфонтами и оркестрами Csound, которые называет паттерн, как это делает Strudel REPL.",
  "Write the music": "Написать музыку",
  "Composer": "Композитор",
  "Writes the music as a Strudel pattern in pattern.js, as it would be typed in the Strudel REPL: its tempo, then a stack of drum, bass and chord patterns in mini notation with their sounds and effects.": "Пишет музыку как паттерн Strudel в pattern.js, как её набрали бы в Strudel REPL: темп, затем стек паттернов ударных, баса и аккордов в мини-нотации с их звуками и эффектами.",
@@ -962,7 +961,6 @@
  "Make developer slides": "Сделать слайды для разработчиков",
  "Writes the deck the task describes in Slidev's Markdown, exports it to PDF, PowerPoint and slide pictures, and builds it as a web app.": "Пишет презентацию, описанную в задаче, в Markdown для Slidev, экспортирует её в PDF, PowerPoint и картинки слайдов и собирает как веб-приложение.",
  "Its host runs Slidev (Vite, and the Chrome it starts) in the sandbox; each command is checked first.": "Его хост запускает Slidev (Vite и запускаемый им Chrome) в песочнице; каждая команда сначала проверяется.",
- "Reaches only Google Fonts and the PlantUML server (network.hosts): the fonts a deck names and its PlantUML diagrams' text are seen by them, as when Slidev is run by hand.": "Обращается только к Google Fonts и серверу PlantUML (network.hosts): им видны шрифты, которые называет презентация, и текст её диаграмм PlantUML — как при ручном запуске Slidev.",
  "Write the deck": "Написать презентацию",
  "Deck writer": "Автор презентации",
  "Writes the deck as Slidev Markdown in slides.md (its theme, layouts, code, diagrams, icons and clicks), with its pictures beside it.": "Пишет презентацию в Markdown для Slidev в slides.md (тема, макеты, код, диаграммы, иконки и клики), с картинками рядом.",
@@ -4755,5 +4753,14 @@
  "Its command-line tool": "Его инструмент командной строки",
  "Pipelines and council": "Конвейеры и совет",
  "When the task needs one of its pipelines or its council.": "Когда задаче нужен один из его конвейеров или совет.",
- "Runs a pipeline of skills or a council of different makers' models on your own connections.": "Запускает конвейер навыков или совет моделей разных производителей через ваши собственные подключения."
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "Запускает конвейер навыков или совет моделей разных производителей через ваши собственные подключения.",
+ "Theme or add-on": "Тема или дополнение",
+ "npm install": "npm install",
+ "If needed": "При необходимости",
+ "When the deck uses a theme or add-on that is not here yet.": "Когда презентация использует тему или дополнение, которых здесь ещё нет.",
+ "Installs a theme or add-on of Slidev's from npm's registry beside the deck.": "Устанавливает тему или дополнение Slidev из реестра npm рядом с презентацией.",
+ "Reaches the public web for what a deck shows from it (fonts, pictures, embeds, PlantUML diagrams, whose text the PlantUML server sees) and npm's registry for a theme or add-on, as when Slidev is run by hand; each connection is recorded.": "Обращается к открытому интернету за тем, что презентация из него показывает (шрифты, изображения, встроенные страницы, диаграммы PlantUML, текст которых видит сервер PlantUML), и к реестру npm за темой или дополнением, как при ручном запуске Slidev; каждое соединение записывается.",
+ "Fetches the sounds a pattern names from the public web, as the Strudel REPL does; Shabda sees the words a pattern has it find or speak. Each connection is recorded.": "Загружает звуки, которые называет паттерн, из открытого интернета, как это делает REPL Strudel; Shabda видит слова, которые паттерн просит найти или произнести. Каждое соединение записывается.",
+ "HeyGen's hosted HyperFrames makes, revises and renders a video on HeyGen's computers, when you ask for it.": "HyperFrames на серверах HeyGen создаёт, исправляет и рендерит видео на компьютерах HeyGen, когда вы об этом попросите.",
+ "HyperFrames by HeyGen": "HyperFrames by HeyGen"
 }

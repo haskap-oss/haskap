@@ -1051,7 +1051,6 @@
  "Make music with code": "Buat musik dengan kode",
  "Writes the music the task describes as a Strudel pattern and renders it to a WAV file.": "Menulis musik yang dijelaskan tugas sebagai pola Strudel dan merendernya menjadi file WAV.",
  "Its host runs Strudel's renderer (Node and the Chrome it starts) in the sandbox; each command is checked first.": "Host-nya menjalankan renderer Strudel (Node dan Chrome yang dimulainya) di sandbox; setiap perintah diperiksa terlebih dahulu.",
- "Reaches only raw.githubusercontent.com and felixroos.github.io (network.hosts), for the samples, soundfonts and Csound orchestras a pattern names, as the Strudel REPL does.": "Hanya menjangkau raw.githubusercontent.com dan felixroos.github.io (network.hosts), untuk sampel, soundfont, dan orkestra Csound yang disebut pola, seperti yang dilakukan REPL Strudel.",
  "Makes a native, editable PowerPoint deck from your brief or documents: the agent designs each slide as SVG and ppt-master's own scripts check them and turn them into PowerPoint shapes, text, charts and tables.": "Membuat deck PowerPoint native yang dapat diedit dari brief atau dokumen Anda: agen mendesain setiap slide sebagai SVG dan skrip ppt-master sendiri memeriksanya serta mengubahnya menjadi bentuk, teks, diagram, dan tabel PowerPoint.",
  "Make a slide deck": "Buat deck slide",
  "Makes the deck the task describes with ppt-master's own route, asking you at its confirmation stops, checked by its own SVG checker and exported as a native PowerPoint deck.": "Membuat deck yang dijelaskan tugas dengan alur ppt-master sendiri, bertanya kepada Anda di titik konfirmasinya, diperiksa oleh pemeriksa SVG-nya sendiri, dan diekspor sebagai deck PowerPoint native.",
@@ -1067,7 +1066,6 @@
  "Make developer slides": "Buat slide developer",
  "Writes the deck the task describes in Slidev's Markdown, exports it to PDF, PowerPoint and slide pictures, and builds it as a web app.": "Menulis deck yang dijelaskan tugas dalam Markdown Slidev, mengekspornya ke PDF, PowerPoint, dan gambar slide, serta membangunnya sebagai aplikasi web.",
  "Its host runs Slidev (Vite, and the Chrome it starts) in the sandbox; each command is checked first.": "Host-nya menjalankan Slidev (Vite, dan Chrome yang dimulainya) di sandbox; setiap perintah diperiksa terlebih dahulu.",
- "Reaches only Google Fonts and the PlantUML server (network.hosts): the fonts a deck names and its PlantUML diagrams' text are seen by them, as when Slidev is run by hand.": "Hanya menjangkau Google Fonts dan server PlantUML (network.hosts): font yang disebut deck dan teks diagram PlantUML-nya terlihat oleh mereka, sama seperti saat Slidev dijalankan secara manual.",
  "Makes slide decks from Markdown: the agent writes the deck in Marp's Markdown and Marp CLI turns it into an HTML deck, a PDF and a PowerPoint file, with Marp's themes, math and emoji.": "Membuat deck slide dari Markdown: agen menulis deck dalam Markdown Marp dan Marp CLI mengubahnya menjadi deck HTML, PDF, dan file PowerPoint, dengan tema, matematika, dan emoji Marp.",
  "Make slides from Markdown": "Buat slide dari Markdown",
  "Writes the deck the task describes in Marp's Markdown and converts it to an HTML deck, a PDF and a PowerPoint file.": "Menulis deck yang dijelaskan tugas dalam Markdown Marp dan mengonversinya menjadi deck HTML, PDF, dan file PowerPoint.",
@@ -4755,5 +4753,14 @@
  "Its command-line tool": "Alat baris perintahnya",
  "Pipelines and council": "Pipeline dan dewan",
  "When the task needs one of its pipelines or its council.": "Saat tugas membutuhkan salah satu pipeline atau dewannya.",
- "Runs a pipeline of skills or a council of different makers' models on your own connections.": "Menjalankan pipeline skill atau dewan model dari pembuat berbeda lewat koneksi Anda sendiri."
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "Menjalankan pipeline skill atau dewan model dari pembuat berbeda lewat koneksi Anda sendiri.",
+ "Theme or add-on": "Tema atau add-on",
+ "npm install": "npm install",
+ "If needed": "Jika perlu",
+ "When the deck uses a theme or add-on that is not here yet.": "Saat presentasi memakai tema atau add-on yang belum ada di sini.",
+ "Installs a theme or add-on of Slidev's from npm's registry beside the deck.": "Memasang tema atau add-on Slidev dari registry npm di samping presentasi.",
+ "Reaches the public web for what a deck shows from it (fonts, pictures, embeds, PlantUML diagrams, whose text the PlantUML server sees) and npm's registry for a theme or add-on, as when Slidev is run by hand; each connection is recorded.": "Mengakses web publik untuk apa yang ditampilkan presentasi darinya (font, gambar, sematan, diagram PlantUML yang teksnya dilihat server PlantUML) dan registry npm untuk tema atau add-on, seperti saat Slidev dijalankan sendiri; setiap koneksi dicatat.",
+ "Fetches the sounds a pattern names from the public web, as the Strudel REPL does; Shabda sees the words a pattern has it find or speak. Each connection is recorded.": "Mengambil suara yang disebut sebuah pola dari web publik, seperti REPL Strudel; Shabda melihat kata-kata yang diminta pola untuk dicari atau diucapkan. Setiap koneksi dicatat.",
+ "HeyGen's hosted HyperFrames makes, revises and renders a video on HeyGen's computers, when you ask for it.": "HyperFrames yang dihosting HeyGen membuat, merevisi, dan merender video di komputer HeyGen, saat Anda memintanya.",
+ "HyperFrames by HeyGen": "HyperFrames by HeyGen"
 }

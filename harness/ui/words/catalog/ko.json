@@ -1051,7 +1051,6 @@
  "Make music with code": "코드로 음악 만들기",
  "Writes the music the task describes as a Strudel pattern and renders it to a WAV file.": "작업이 설명하는 음악을 Strudel 패턴으로 작성하고 WAV 파일로 렌더링합니다.",
  "Its host runs Strudel's renderer (Node and the Chrome it starts) in the sandbox; each command is checked first.": "호스트가 샌드박스에서 Strudel 렌더러(Node와 그것이 시작하는 Chrome)를 실행합니다. 각 명령은 먼저 검사됩니다.",
- "Reaches only raw.githubusercontent.com and felixroos.github.io (network.hosts), for the samples, soundfonts and Csound orchestras a pattern names, as the Strudel REPL does.": "Strudel REPL처럼 패턴이 지정한 샘플, 사운드폰트, Csound 오케스트라를 위해 raw.githubusercontent.com과 felixroos.github.io에만 접근합니다(network.hosts).",
  "Makes a native, editable PowerPoint deck from your brief or documents: the agent designs each slide as SVG and ppt-master's own scripts check them and turn them into PowerPoint shapes, text, charts and tables.": "브리프나 문서로 편집 가능한 네이티브 PowerPoint 덱을 만듭니다. 에이전트가 각 슬라이드를 SVG로 디자인하면 ppt-master 자체 스크립트가 이를 검사해 PowerPoint 도형, 텍스트, 차트, 표로 바꿉니다.",
  "Make a slide deck": "슬라이드 덱 만들기",
  "Makes the deck the task describes with ppt-master's own route, asking you at its confirmation stops, checked by its own SVG checker and exported as a native PowerPoint deck.": "ppt-master 자체 경로로 작업이 설명하는 덱을 만들며, 확인 단계에서 사용자에게 묻고, 자체 SVG 검사기로 검사한 뒤 네이티브 PowerPoint 덱으로 내보냅니다.",
@@ -1067,7 +1066,6 @@
  "Make developer slides": "개발자용 슬라이드 만들기",
  "Writes the deck the task describes in Slidev's Markdown, exports it to PDF, PowerPoint and slide pictures, and builds it as a web app.": "작업이 설명하는 덱을 Slidev Markdown으로 작성하고, PDF, PowerPoint, 슬라이드 이미지로 내보내며, 웹 앱으로 빌드합니다.",
  "Its host runs Slidev (Vite, and the Chrome it starts) in the sandbox; each command is checked first.": "호스트가 샌드박스에서 Slidev(Vite와 그것이 시작하는 Chrome)를 실행합니다. 각 명령은 먼저 검사됩니다.",
- "Reaches only Google Fonts and the PlantUML server (network.hosts): the fonts a deck names and its PlantUML diagrams' text are seen by them, as when Slidev is run by hand.": "Google Fonts와 PlantUML 서버에만 접근합니다(network.hosts). Slidev를 직접 실행할 때처럼, 덱이 지정한 글꼴과 PlantUML 다이어그램의 텍스트는 이들이 볼 수 있습니다.",
  "Makes slide decks from Markdown: the agent writes the deck in Marp's Markdown and Marp CLI turns it into an HTML deck, a PDF and a PowerPoint file, with Marp's themes, math and emoji.": "Markdown으로 슬라이드 덱을 만듭니다. 에이전트가 Marp Markdown으로 덱을 작성하면 Marp CLI가 Marp의 테마, 수식, 이모지를 적용해 HTML 덱, PDF, PowerPoint 파일로 바꿉니다.",
  "Make slides from Markdown": "Markdown으로 슬라이드 만들기",
  "Writes the deck the task describes in Marp's Markdown and converts it to an HTML deck, a PDF and a PowerPoint file.": "작업이 설명하는 덱을 Marp Markdown으로 작성하고 HTML 덱, PDF, PowerPoint 파일로 변환합니다.",
@@ -4755,5 +4753,14 @@
  "Its command-line tool": "명령줄 도구",
  "Pipelines and council": "파이프라인과 협의회",
  "When the task needs one of its pipelines or its council.": "작업에 파이프라인이나 협의회가 필요할 때.",
- "Runs a pipeline of skills or a council of different makers' models on your own connections.": "사용자 본인의 연결로 스킬 파이프라인이나 서로 다른 회사 모델의 협의회를 실행합니다."
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "사용자 본인의 연결로 스킬 파이프라인이나 서로 다른 회사 모델의 협의회를 실행합니다.",
+ "Theme or add-on": "테마 또는 애드온",
+ "npm install": "npm install",
+ "If needed": "필요하면",
+ "When the deck uses a theme or add-on that is not here yet.": "슬라이드가 아직 여기 없는 테마나 애드온을 쓸 때.",
+ "Installs a theme or add-on of Slidev's from npm's registry beside the deck.": "Slidev의 테마나 애드온을 npm 레지스트리에서 슬라이드 옆에 설치합니다.",
+ "Reaches the public web for what a deck shows from it (fonts, pictures, embeds, PlantUML diagrams, whose text the PlantUML server sees) and npm's registry for a theme or add-on, as when Slidev is run by hand; each connection is recorded.": "슬라이드가 웹에서 보여 주는 것(글꼴, 그림, 임베드, PlantUML 다이어그램. 그 글은 PlantUML 서버가 봅니다)을 위해 공개 웹에, 테마나 애드온을 위해 npm 레지스트리에 연결합니다. Slidev를 직접 실행할 때와 같으며, 모든 연결이 기록됩니다.",
+ "Fetches the sounds a pattern names from the public web, as the Strudel REPL does; Shabda sees the words a pattern has it find or speak. Each connection is recorded.": "패턴이 이름을 댄 소리를 Strudel REPL처럼 공개 웹에서 가져옵니다. Shabda는 패턴이 찾거나 말하게 한 낱말을 봅니다. 모든 연결이 기록됩니다.",
+ "HeyGen's hosted HyperFrames makes, revises and renders a video on HeyGen's computers, when you ask for it.": "HeyGen이 호스팅하는 HyperFrames가 요청할 때 HeyGen의 컴퓨터에서 영상을 만들고 고치고 렌더링합니다.",
+ "HyperFrames by HeyGen": "HyperFrames by HeyGen"
 }

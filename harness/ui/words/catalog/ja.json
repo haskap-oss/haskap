@@ -1051,7 +1051,6 @@
  "Make music with code": "コードで音楽を作る",
  "Writes the music the task describes as a Strudel pattern and renders it to a WAV file.": "タスクが説明する音楽を Strudel のパターンとして書き、WAV ファイルにレンダリングします。",
  "Its host runs Strudel's renderer (Node and the Chrome it starts) in the sandbox; each command is checked first.": "ホストがサンドボックス内で Strudel のレンダラー（Node と、それが起動する Chrome）を実行します。各コマンドは事前にチェックされます。",
- "Reaches only raw.githubusercontent.com and felixroos.github.io (network.hosts), for the samples, soundfonts and Csound orchestras a pattern names, as the Strudel REPL does.": "Strudel REPL と同様に、パターンが指定するサンプル、サウンドフォント、Csound のオーケストラを取得するため、raw.githubusercontent.com と felixroos.github.io（network.hosts）にだけアクセスします。",
  "Makes a native, editable PowerPoint deck from your brief or documents: the agent designs each slide as SVG and ppt-master's own scripts check them and turn them into PowerPoint shapes, text, charts and tables.": "概要や資料から、ネイティブで編集可能な PowerPoint のデッキを作ります。エージェントが各スライドを SVG としてデザインし、ppt-master 独自のスクリプトがそれをチェックして PowerPoint の図形、テキスト、グラフ、表に変換します。",
  "Make a slide deck": "スライドデッキを作る",
  "Makes the deck the task describes with ppt-master's own route, asking you at its confirmation stops, checked by its own SVG checker and exported as a native PowerPoint deck.": "ppt-master 独自の手順でタスクが説明するデッキを作り、確認の区切りごとにあなたに確認します。独自の SVG チェッカーでチェックし、ネイティブの PowerPoint デッキとしてエクスポートします。",
@@ -1067,7 +1066,6 @@
  "Make developer slides": "開発者向けのスライドを作る",
  "Writes the deck the task describes in Slidev's Markdown, exports it to PDF, PowerPoint and slide pictures, and builds it as a web app.": "タスクが説明するデッキを Slidev の Markdown で書き、PDF、PowerPoint、スライド画像にエクスポートし、ウェブアプリとしてビルドします。",
  "Its host runs Slidev (Vite, and the Chrome it starts) in the sandbox; each command is checked first.": "ホストがサンドボックス内で Slidev（Vite と、それが起動する Chrome）を実行します。各コマンドは事前にチェックされます。",
- "Reaches only Google Fonts and the PlantUML server (network.hosts): the fonts a deck names and its PlantUML diagrams' text are seen by them, as when Slidev is run by hand.": "Google Fonts と PlantUML サーバー（network.hosts）にだけアクセスします。Slidev を手動で実行したときと同様に、デッキが指定するフォントと PlantUML 図のテキストがそれらに知られます。",
  "Makes slide decks from Markdown: the agent writes the deck in Marp's Markdown and Marp CLI turns it into an HTML deck, a PDF and a PowerPoint file, with Marp's themes, math and emoji.": "Markdown からスライドデッキを作ります。エージェントが Marp の Markdown でデッキを書き、Marp CLI が Marp のテーマ、数式、絵文字付きで HTML デッキ、PDF、PowerPoint ファイルに変換します。",
  "Make slides from Markdown": "Markdown からスライドを作る",
  "Writes the deck the task describes in Marp's Markdown and converts it to an HTML deck, a PDF and a PowerPoint file.": "タスクが説明するデッキを Marp の Markdown で書き、HTML デッキ、PDF、PowerPoint ファイルに変換します。",
@@ -4755,5 +4753,14 @@
  "Its command-line tool": "コマンドラインツール",
  "Pipelines and council": "パイプラインと評議会",
  "When the task needs one of its pipelines or its council.": "タスクにパイプラインか評議会が必要なとき。",
- "Runs a pipeline of skills or a council of different makers' models on your own connections.": "あなた自身の接続で、スキルのパイプラインや、異なるメーカーのモデルによる評議会を実行します。"
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "あなた自身の接続で、スキルのパイプラインや、異なるメーカーのモデルによる評議会を実行します。",
+ "Theme or add-on": "テーマまたはアドオン",
+ "npm install": "npm install",
+ "If needed": "必要なら",
+ "When the deck uses a theme or add-on that is not here yet.": "スライドが、まだここにないテーマやアドオンを使うとき。",
+ "Installs a theme or add-on of Slidev's from npm's registry beside the deck.": "Slidev のテーマやアドオンを npm のレジストリからスライドの横にインストールします。",
+ "Reaches the public web for what a deck shows from it (fonts, pictures, embeds, PlantUML diagrams, whose text the PlantUML server sees) and npm's registry for a theme or add-on, as when Slidev is run by hand; each connection is recorded.": "スライドがウェブから表示するもの（フォント、画像、埋め込み、PlantUML の図。その文字は PlantUML のサーバーに見えます）のために公開ウェブへ、テーマやアドオンのために npm のレジストリへ接続します。Slidev を手で動かすときと同じです。接続はすべて記録されます。",
+ "Fetches the sounds a pattern names from the public web, as the Strudel REPL does; Shabda sees the words a pattern has it find or speak. Each connection is recorded.": "パターンが名指しする音を、Strudel の REPL と同じように公開ウェブから取得します。Shabda には、パターンが探させたり話させたりする言葉が見えます。接続はすべて記録されます。",
+ "HeyGen's hosted HyperFrames makes, revises and renders a video on HeyGen's computers, when you ask for it.": "HeyGen がホストする HyperFrames が、頼まれたときに HeyGen のコンピューターで動画を作り、直し、レンダリングします。",
+ "HyperFrames by HeyGen": "HyperFrames by HeyGen"
 }

@@ -1051,7 +1051,6 @@
  "Make music with code": "कोड से संगीत बनाएँ",
  "Writes the music the task describes as a Strudel pattern and renders it to a WAV file.": "टास्क में बताया गया संगीत Strudel पैटर्न के रूप में लिखता है और उसे WAV फ़ाइल में रेंडर करता है।",
  "Its host runs Strudel's renderer (Node and the Chrome it starts) in the sandbox; each command is checked first.": "इसका होस्ट सैंडबॉक्स में Strudel का रेंडरर (Node और उसका शुरू किया Chrome) चलाता है; हर कमांड पहले जाँची जाती है।",
- "Reaches only raw.githubusercontent.com and felixroos.github.io (network.hosts), for the samples, soundfonts and Csound orchestras a pattern names, as the Strudel REPL does.": "सिर्फ़ raw.githubusercontent.com और felixroos.github.io (network.hosts) तक पहुँचता है, किसी पैटर्न में बताए सैंपल, साउंडफ़ॉन्ट और Csound ऑर्केस्ट्रा के लिए, जैसा Strudel REPL करता है।",
  "Makes a native, editable PowerPoint deck from your brief or documents: the agent designs each slide as SVG and ppt-master's own scripts check them and turn them into PowerPoint shapes, text, charts and tables.": "आपके ब्रीफ़ या दस्तावेज़ों से एक नेटिव, एडिट करने योग्य PowerPoint डेक बनाता है: एजेंट हर स्लाइड SVG के रूप में डिज़ाइन करता है और ppt-master की अपनी स्क्रिप्ट उन्हें जाँचकर PowerPoint आकृतियों, टेक्स्ट, चार्ट और टेबल में बदलती हैं।",
  "Make a slide deck": "स्लाइड डेक बनाएँ",
  "Makes the deck the task describes with ppt-master's own route, asking you at its confirmation stops, checked by its own SVG checker and exported as a native PowerPoint deck.": "ppt-master के अपने तरीके से टास्क में बताया गया डेक बनाता है, इसके पुष्टि वाले पड़ावों पर आपसे पूछते हुए, इसके अपने SVG चेकर से जाँचा गया और नेटिव PowerPoint डेक के रूप में एक्सपोर्ट किया गया।",
@@ -1067,7 +1066,6 @@
  "Make developer slides": "डेवलपर स्लाइड बनाएँ",
  "Writes the deck the task describes in Slidev's Markdown, exports it to PDF, PowerPoint and slide pictures, and builds it as a web app.": "टास्क में बताया गया डेक Slidev के Markdown में लिखता है, उसे PDF, PowerPoint और स्लाइड चित्रों में एक्सपोर्ट करता है, और वेब ऐप के रूप में बनाता है।",
  "Its host runs Slidev (Vite, and the Chrome it starts) in the sandbox; each command is checked first.": "इसका होस्ट सैंडबॉक्स में Slidev (Vite, और उसका शुरू किया Chrome) चलाता है; हर कमांड पहले जाँची जाती है।",
- "Reaches only Google Fonts and the PlantUML server (network.hosts): the fonts a deck names and its PlantUML diagrams' text are seen by them, as when Slidev is run by hand.": "सिर्फ़ Google Fonts और PlantUML सर्वर (network.hosts) तक पहुँचता है: किसी डेक में बताए फ़ॉन्ट और उसके PlantUML डायग्राम का टेक्स्ट वे देख सकते हैं, जैसे Slidev को हाथ से चलाने पर।",
  "Makes slide decks from Markdown: the agent writes the deck in Marp's Markdown and Marp CLI turns it into an HTML deck, a PDF and a PowerPoint file, with Marp's themes, math and emoji.": "Markdown से स्लाइड डेक बनाता है: एजेंट डेक को Marp के Markdown में लिखता है और Marp CLI उसे Marp की थीम, गणित और इमोजी के साथ HTML डेक, PDF और PowerPoint फ़ाइल में बदलता है।",
  "Make slides from Markdown": "Markdown से स्लाइड बनाएँ",
  "Writes the deck the task describes in Marp's Markdown and converts it to an HTML deck, a PDF and a PowerPoint file.": "टास्क में बताया गया डेक Marp के Markdown में लिखता है और उसे HTML डेक, PDF और PowerPoint फ़ाइल में बदलता है।",
@@ -4755,5 +4753,14 @@
  "Its command-line tool": "इसका कमांड-लाइन टूल",
  "Pipelines and council": "पाइपलाइन और परिषद",
  "When the task needs one of its pipelines or its council.": "जब कार्य को इसकी किसी पाइपलाइन या परिषद की ज़रूरत हो।",
- "Runs a pipeline of skills or a council of different makers' models on your own connections.": "आपके अपने कनेक्शनों पर स्किलों की पाइपलाइन या अलग-अलग कंपनियों के मॉडलों की परिषद चलाता है।"
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "आपके अपने कनेक्शनों पर स्किलों की पाइपलाइन या अलग-अलग कंपनियों के मॉडलों की परिषद चलाता है।",
+ "Theme or add-on": "थीम या ऐड-ऑन",
+ "npm install": "npm install",
+ "If needed": "ज़रूरत हो तो",
+ "When the deck uses a theme or add-on that is not here yet.": "जब प्रेज़ेंटेशन कोई ऐसी थीम या ऐड-ऑन इस्तेमाल करे जो अभी यहाँ नहीं है।",
+ "Installs a theme or add-on of Slidev's from npm's registry beside the deck.": "npm की रजिस्ट्री से Slidev की थीम या ऐड-ऑन प्रेज़ेंटेशन के पास इंस्टॉल करता है।",
+ "Reaches the public web for what a deck shows from it (fonts, pictures, embeds, PlantUML diagrams, whose text the PlantUML server sees) and npm's registry for a theme or add-on, as when Slidev is run by hand; each connection is recorded.": "प्रेज़ेंटेशन जो कुछ वेब से दिखाता है (फ़ॉन्ट, तस्वीरें, एम्बेड, PlantUML आरेख जिनका पाठ PlantUML सर्वर देखता है) उसके लिए सार्वजनिक वेब तक, और थीम या ऐड-ऑन के लिए npm की रजिस्ट्री तक पहुँचता है, जैसे Slidev को हाथ से चलाने पर; हर कनेक्शन दर्ज होता है।",
+ "Fetches the sounds a pattern names from the public web, as the Strudel REPL does; Shabda sees the words a pattern has it find or speak. Each connection is recorded.": "पैटर्न जिन ध्वनियों का नाम लेता है उन्हें सार्वजनिक वेब से लाता है, जैसे Strudel REPL करता है; पैटर्न Shabda से जो शब्द ढूँढवाता या बुलवाता है, वे उसे दिखते हैं। हर कनेक्शन दर्ज होता है।",
+ "HeyGen's hosted HyperFrames makes, revises and renders a video on HeyGen's computers, when you ask for it.": "HeyGen पर होस्ट किया गया HyperFrames आपके कहने पर HeyGen के कंप्यूटरों पर वीडियो बनाता, सुधारता और रेंडर करता है।",
+ "HyperFrames by HeyGen": "HyperFrames by HeyGen"
 }

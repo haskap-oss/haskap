@@ -1051,7 +1051,6 @@
  "Make music with code": "יצירת מוזיקה בקוד",
  "Writes the music the task describes as a Strudel pattern and renders it to a WAV file.": "כותב את המוזיקה שהמשימה מתארת כתבנית Strudel ומרנדר אותה לקובץ WAV.",
  "Its host runs Strudel's renderer (Node and the Chrome it starts) in the sandbox; each command is checked first.": "המארח שלו מריץ את המרנדר של Strudel (Node וה-Chrome שהוא מפעיל) בארגז החול; כל פקודה נבדקת קודם.",
- "Reaches only raw.githubusercontent.com and felixroos.github.io (network.hosts), for the samples, soundfonts and Csound orchestras a pattern names, as the Strudel REPL does.": "מגיע רק ל-raw.githubusercontent.com ול-felixroos.github.io (network.hosts), עבור הדגימות, ה-soundfonts ותזמורות ה-Csound שתבנית מציינת, כמו ש-Strudel REPL עושה.",
  "Makes a native, editable PowerPoint deck from your brief or documents: the agent designs each slide as SVG and ppt-master's own scripts check them and turn them into PowerPoint shapes, text, charts and tables.": "יוצר מצגת PowerPoint מקורית שאפשר לערוך מהתדריך או מהמסמכים שלך: הסוכן מעצב כל שקופית כ-SVG והסקריפטים של ppt-master עצמו בודקים אותן והופכים אותן לצורות, טקסט, תרשימים וטבלאות של PowerPoint.",
  "Make a slide deck": "יצירת מצגת",
  "Makes the deck the task describes with ppt-master's own route, asking you at its confirmation stops, checked by its own SVG checker and exported as a native PowerPoint deck.": "יוצר את המצגת שהמשימה מתארת במסלול של ppt-master עצמו, שואל אותך בעצירות האישור שלו, נבדק על ידי בודק ה-SVG שלו ומיוצא כמצגת PowerPoint מקורית.",
@@ -1067,7 +1066,6 @@
  "Make developer slides": "יצירת מצגת למפתחים",
  "Writes the deck the task describes in Slidev's Markdown, exports it to PDF, PowerPoint and slide pictures, and builds it as a web app.": "כותב את המצגת שהמשימה מתארת ב-Markdown של Slidev, מייצא אותה ל-PDF, ל-PowerPoint ולתמונות שקופיות, ובונה אותה כאפליקציית אינטרנט.",
  "Its host runs Slidev (Vite, and the Chrome it starts) in the sandbox; each command is checked first.": "המארח שלו מריץ את Slidev (Vite, וה-Chrome שהוא מפעיל) בארגז החול; כל פקודה נבדקת קודם.",
- "Reaches only Google Fonts and the PlantUML server (network.hosts): the fonts a deck names and its PlantUML diagrams' text are seen by them, as when Slidev is run by hand.": "מגיע רק ל-Google Fonts ולשרת ה-PlantUML (network.hosts): הגופנים שמצגת מציינת והטקסט של תרשימי ה-PlantUML שלה נראים להם, כמו כשמריצים את Slidev ידנית.",
  "Makes slide decks from Markdown: the agent writes the deck in Marp's Markdown and Marp CLI turns it into an HTML deck, a PDF and a PowerPoint file, with Marp's themes, math and emoji.": "יוצר מצגות מ-Markdown: הסוכן כותב את המצגת ב-Markdown של Marp ו-Marp CLI הופך אותה למצגת HTML, ל-PDF ולקובץ PowerPoint, עם ערכות הנושא, המתמטיקה והאמוג׳י של Marp.",
  "Make slides from Markdown": "יצירת שקופיות מ-Markdown",
  "Writes the deck the task describes in Marp's Markdown and converts it to an HTML deck, a PDF and a PowerPoint file.": "כותב את המצגת שהמשימה מתארת ב-Markdown של Marp וממיר אותה למצגת HTML, ל-PDF ולקובץ PowerPoint.",
@@ -4755,5 +4753,14 @@
  "Its command-line tool": "כלי שורת הפקודה שלו",
  "Pipelines and council": "צינורות ומועצה",
  "When the task needs one of its pipelines or its council.": "כשהמשימה צריכה אחד מהצינורות שלו או את המועצה שלו.",
- "Runs a pipeline of skills or a council of different makers' models on your own connections.": "מריץ צינור של מיומנויות או מועצה של מודלים מיצרנים שונים דרך החיבורים שלך."
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "מריץ צינור של מיומנויות או מועצה של מודלים מיצרנים שונים דרך החיבורים שלך.",
+ "Theme or add-on": "ערכת נושא או תוסף",
+ "npm install": "npm install",
+ "If needed": "במידת הצורך",
+ "When the deck uses a theme or add-on that is not here yet.": "כשהמצגת משתמשת בערכת נושא או בתוסף שעדיין אינם כאן.",
+ "Installs a theme or add-on of Slidev's from npm's registry beside the deck.": "מתקין ערכת נושא או תוסף של Slidev ממאגר npm לצד המצגת.",
+ "Reaches the public web for what a deck shows from it (fonts, pictures, embeds, PlantUML diagrams, whose text the PlantUML server sees) and npm's registry for a theme or add-on, as when Slidev is run by hand; each connection is recorded.": "מגיע לרשת הציבורית עבור מה שהמצגת מציגה ממנה (גופנים, תמונות, תוכן מוטמע, תרשימי PlantUML שאת הטקסט שלהם רואה שרת PlantUML) ולמאגר npm עבור ערכת נושא או תוסף, כמו כש-Slidev מופעל ידנית; כל חיבור נרשם.",
+ "Fetches the sounds a pattern names from the public web, as the Strudel REPL does; Shabda sees the words a pattern has it find or speak. Each connection is recorded.": "מביא מהרשת הציבורית את הצלילים שתבנית מציינת, כמו ה-REPL של Strudel; Shabda רואה את המילים שתבנית מבקשת ממנו למצוא או לומר. כל חיבור נרשם.",
+ "HeyGen's hosted HyperFrames makes, revises and renders a video on HeyGen's computers, when you ask for it.": "HyperFrames המתארח אצל HeyGen יוצר, מתקן ומרנדר סרטון במחשבים של HeyGen, כשמבקשים זאת.",
+ "HyperFrames by HeyGen": "HyperFrames by HeyGen"
 }
