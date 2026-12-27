@@ -754,6 +754,67 @@
     "People ask for this when they want URL patterns and internal links planned for pages built at scale."
    ]
   },
+  "claude-seo/seo-ahrefs": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when wanting to see which sites link to theirs, using their own Ahrefs account.",
+    "People ask for this when asking which keywords a website or a competitor already ranks for, with Ahrefs numbers.",
+    "People ask for this when looking for popular content on a topic with Ahrefs' content explorer.",
+    "People ask for this when checking backlink data from another source against Ahrefs."
+   ]
+  },
+  "claude-seo/seo-bing": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when wanting to know how their site does in Bing Webmaster Tools.",
+    "People ask for this when asking how to be found by Microsoft Copilot, which reads Bing's index.",
+    "People ask for this when wanting new or changed pages sent to Bing at once with IndexNow.",
+    "People ask for this when looking for the links and search queries Bing knows of their site."
+   ]
+  },
+  "claude-seo/seo-firecrawl": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when wanting a whole website crawled and every page of it found.",
+    "People ask for this when asking for a map of a site's pages and how they hang together.",
+    "People ask for this when looking for broken links across a full site.",
+    "People ask for this when wanting the content of many pages scraped with their Firecrawl account."
+   ]
+  },
+  "claude-seo/seo-matomo": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when wanting visitor numbers from Matomo or Piwik instead of Google Analytics.",
+    "People ask for this when asking which landing pages bring search visitors, on their own Matomo server.",
+    "People ask for this when looking at visits by device, country or referrer in Matomo.",
+    "People ask for this when wanting search traffic reported without giving data to Google."
+   ]
+  },
+  "claude-seo/seo-profound": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when wanting to know how often ChatGPT or Perplexity names their brand.",
+    "People ask for this when asking whether citations by AI assistants go up or down over time.",
+    "People ask for this when comparing their brand with competitors in AI answers, with a Profound account."
+   ]
+  },
+  "claude-seo/seo-seranking": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when wanting their share of voice in ChatGPT, Gemini, Perplexity and Google's AI answers.",
+    "People ask for this when asking which brands AI search tools mention for a question, theirs or a competitor's.",
+    "People ask for this when tracking AI search visibility with an SE Ranking account."
+   ]
+  },
+  "claude-seo/seo-unlighthouse": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when wanting a Lighthouse score for every page of a site, not only one.",
+    "People ask for this when asking which pages of a website are slow or fail accessibility checks.",
+    "People ask for this when looking for a free site-wide speed audit that runs on their own computer.",
+    "People ask for this when wanting to avoid PageSpeed's limits when checking many pages."
+   ]
+  },
   "devops-skills/accessibility-compliance": {
    "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
    "lines": [
