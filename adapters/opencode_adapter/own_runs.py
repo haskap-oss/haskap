@@ -38,7 +38,10 @@ TERMINAL, WEB = "terminal", "web"
 # The port its web page listens at in the jail (its own default), and the variable it takes the page's
 # password from.
 WEB_PORT, PASSWORD_ENV = 4096, "OPENCODE_PASSWORD"
-VALUED = ("--agent", "--file", "--session", "--title")
+VALUED = ("--agent", "--file", "--session", "--small-model", "--title")
+# Its "small_model" setting (the model that names its sessions), as an option of a task's line: another
+# model of the run's connection.
+SMALL = "--small-model"
 ALONE = ("--archived", "--continue", "--fork", "--mini", "--thinking")
 EITHER = ("--worktree",)
 ALIASES = {"-c": "--continue", "-s": "--session", "-f": "--file", "-w": "--worktree"}
@@ -52,7 +55,7 @@ REFUSED = {"--model": _MODEL, "-m": _MODEL, "--auto": _ASKS, "--yolo": _ASKS,
 # Its switches for what is still being made upstream (schedules, artifacts and the rest).
 VARIABLES = ("OPENCODE_FLAGS",)
 # Those only its terminal takes, and those only a run without it does.
-TERMINAL_ONLY = ("--mini",)
+TERMINAL_ONLY = ("--mini", SMALL)
 HEADLESS_ONLY = ("--archived", "--file", "--thinking", "--title", "--worktree")
 
 # Its built-in plugins these runs have that Haskap's other runs of it do not (runner.PLUGINS_OFF).
@@ -246,6 +249,18 @@ def configured(doc: dict, workspace: Path, terminal: bool, image_model: str, bas
             "settings": {"baseURL": base},
             "capabilities": {"input": ["text", "image"], "output": ["image"]}}}}}
     return out
+
+
+# Gives ``doc`` (the project's settings in it) the model that names its sessions, ``bare`` of the run's
+#   connection, with ``limits``: as OpenCode reads its small_model setting, its title agent's model.
+def small_model(doc: dict, bare: str, limits: dict) -> None:
+    name = next(iter(doc["providers"]))
+    provider = doc["providers"][name]
+    doc["providers"] = {name: {**provider, "models": {
+        bare: {"name": bare, **({"limit": limits} if limits else {})}, **provider["models"]}}}
+    agents = dict(doc.get("agents") or {})
+    agents["title"] = {**(agents.get("title") or {}), "model": f"{name}/{bare}"}
+    doc["agents"] = agents
 
 
 # Returns: The folders of skills the project has (SKILLS), but a link.

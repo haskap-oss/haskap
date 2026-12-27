@@ -96,7 +96,7 @@ import shlex
 import sys
 from pathlib import Path
 
-from adapters._shared import grant_env, jail_path, model_env, skills
+from adapters._shared import grant_env, jail_path, model_env, own_sessions, skills
 from adapters._shared import terminal as terminal_mod
 from adapters.opencode_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
@@ -204,14 +204,14 @@ def _placed(name: str, value: str) -> str:
     return "{env:" + name + "}" if sys.platform == "win32" and value else value
 
 
-# Returns: The token limits Haskap's catalogue records for ``ctx.model`` on its route
+# Returns: The token limits Haskap's catalogue records for ``ctx.model`` (or ``other`` of its connection) on its route
 #   ({"context", "output"}), or {} when it records none.
-def _limits(ctx) -> dict:
+def _limits(ctx, other: str = "") -> dict:
     from harness.catalog import capabilities
 
     route, _, bare = ctx.model.partition("/")
     try:
-        c = capabilities.capability(route, bare)
+        c = capabilities.capability(route, other or bare)
     except Exception:
         return {}
     if c is None or not c.context:
@@ -496,6 +496,9 @@ class _Runner:
             doc = own_runs.configured(doc, ctx.workspace, terminal, image_model,
                                       model_env.base_url(ctx).removesuffix("/v1") + "/v1")
         doc, project_ro, project_env = self._project(ctx, doc, conf, shell if own else None)
+        small = own_sessions.other_models(ctx.model, [given.value(own_runs.SMALL) or ""]) if own else {}
+        for name in small:
+            own_runs.small_model(doc, name, _limits(ctx, name))
         if web:
             # The terminal of its page: its command lines still go to Haskap's checked shell.
             from adapters._shared import own_pages
@@ -508,9 +511,9 @@ class _Runner:
         if own:
             inner, moved = _own_argv(ctx, str(program), given, text, terminal)
             if web:
-                if text.strip() or given.options:
-                    raise ValueError("a task of OpenCode's web page holds only opencode: --continue or "
-                                     "--session lines: what it should do is said in the page")
+                if text.strip() or any(f != own_runs.SMALL for f, _v in given.options):
+                    raise ValueError("a task of OpenCode's web page holds only opencode: --continue, "
+                                     f"--session or {own_runs.SMALL} lines: what it should do is said in the page")
                 start = shell.parent / "web.sh"
                 start.write_text(own_runs.web_script(str(program), ctx.scratch / "web.log"),
                                  encoding="utf-8")
@@ -606,7 +609,7 @@ class _Runner:
                           # npm's registry and its git packages' hosts, on port 443, for
                           # Haskap's install of its plugin packages (network.input_hosts).
                           hosts=hosts, http_hosts=http_hosts,
-                          exposed_port=own_runs.WEB_PORT if web else 0,
+                          exposed_port=own_runs.WEB_PORT if web else 0, role_models=small,
                           exec_check_marked=any(p.name == "opencode-project-server"
                                                 for p in project_ro) or own)
 
@@ -802,7 +805,7 @@ def _own_argv(ctx, program: str, given, text: str, terminal: bool) -> tuple[list
                 raise ValueError(f"the task's opencode: line names {value!r}, which is not in the "
                                  "project")
             value = str(path)
-        if flag != "--mini":
+        if flag not in ("--mini", own_runs.SMALL):
             options += [flag if value is None else f"{flag}={value}"]
     if terminal:
         mini = ["mini"] if given.value("--mini") is not None else []

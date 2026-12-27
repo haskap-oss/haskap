@@ -59,8 +59,11 @@ KEPT_OFF = {
 }
 # The task's "codex:" lines of these runs: those that take a value and those that take none.
 VALUED = ("--goal-tokens", "--resume", "--fork", "--enable", "--disable", "--plugin", "--image",
-          "--output-schema")
+          "--output-schema", "--review-model")
 ALONE = ("--goal",)
+# The one whose model its own /review works with (its review_model setting), in its terminal; a line of
+# the review entry point's task too (runner.review_args).
+REVIEW_MODEL = "--review-model"
 
 
 # What a task's "codex:" lines ask for.
@@ -76,6 +79,7 @@ class Options:
     plugins: list[str] = field(default_factory=list)
     images: list[str] = field(default_factory=list)
     output_schema: str = ""
+    review_model: str = ""
     trust: bool = False
 
 
@@ -146,6 +150,8 @@ def _take(out: Options, flag: str, value: str) -> None:
         out.plugins.append(value)
     elif flag == "--image":
         out.images.append(value)
+    elif flag == REVIEW_MODEL:
+        out.review_model = value
     else:
         out.output_schema = value
 

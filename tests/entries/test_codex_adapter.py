@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import sys
 import tempfile
@@ -41,15 +42,16 @@ if sys.platform == "win32":
              text("Done: hello.txt written.")]
 
 
-def scenario(run_dir: Path):
-    stand = Responses(lambda body, n: STEPS[min(n, len(STEPS) - 1)])
+def scenario(run_dir: Path, point: str = "change",
+             words: str = "Create hello.txt containing 'hello from codex'.\n", steps=STEPS):
+    stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = run_dir / "task.md"
-    task.write_text("Create hello.txt containing 'hello from codex'.\n", encoding="utf-8")
+    task.write_text(words, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir=None if sys.platform == "win32" else "/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
         outcome = entry_run.run_entry(
-            "codex", "change", proxy_state=proxy.ProxyState({}, generations={}),
+            "codex", point, proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=stand.port, provider="openai", workspace=run_dir / "ws",
             outputs_dir=run_dir / "out", scratch=run_dir / "scratch", inputs={"task": task},
             connection="api_key", model="openai/gpt-5.4", checker=Checker(),
@@ -120,6 +122,20 @@ def test_it_runs_jailed_and_its_hook_blocks_what_haskap_refuses(tmp_path):
     assert all(r["authorized"] for r in stand.responses())
 
 
+# Its review on another model of the run's connection; one that connection does not serve is refused.
+@pytest.mark.skipif(not _ready(), reason="Codex is not installed or listed here, or no sandbox")
+def test_its_review_runs_on_the_model_its_line_names(tmp_path):
+    (tmp_path / "ws").mkdir()
+    said = json.dumps({"findings": [], "overall_correctness": "patch is correct",
+                       "overall_explanation": "Fine.", "overall_confidence_score": 1.0})
+    outcome, stand, _results = scenario(tmp_path, "review", "Look for races.\ncodex: --review-model "
+                                        "gpt-5.4-mini\n", [text(said)])
+    assert outcome.status == "completed", outcome
+    assert {r["body"]["model"] for r in stand.responses()} == {"gpt-5.4-mini"}
+    with pytest.raises(entry_run.EntryRefused, match="connection serves"):
+        scenario(tmp_path, "review", "Look.\ncodex: --review-model claude-opus-5-5\n", [text(said)])
+
+
 def test_review_args_read_the_scope_from_a_codex_line(tmp_path):
     from adapters.codex_adapter import runner
 
@@ -133,7 +149,9 @@ def test_review_args_read_the_scope_from_a_codex_line(tmp_path):
     # A trust line is left for trusts_project; with no scope flag, none is chosen.
     task.write_text("Review error handling.\ncodex: --trust-project\n")
     assert runner.review_args(task) == ([], False)
-    for line in ("codex: --model gpt-x", "codex: --base"):
+    task.write_text("codex: --base main --review-model gpt-5.4-mini\n")
+    assert runner.review_args(task) == (["--base", "main", "--review-model", "gpt-5.4-mini"], True)
+    for line in ("codex: --model gpt-x", "codex: --base", "codex: --review-model"):
         task.write_text("Do it.\n" + line + "\n")
         with pytest.raises(ValueError):
             runner.review_args(task)
@@ -172,6 +190,10 @@ def test_the_review_entry_point_runs_codex_exec_review(tmp_path, monkeypatch):
     # No scope and task text: the task is its custom review instructions.
     argv = _review_argv(tmp_path, monkeypatch, "Review the error handling for races.\n")
     assert argv[argv.index("review"):] == ["review", "Review the error handling for races."]
+    # Its reviewing model is its own setting, not one of the review command's options.
+    argv = _review_argv(tmp_path, monkeypatch, "codex: --base main --review-model gpt-5.4-mini\n")
+    assert argv[argv.index("review"):] == ["review", "--base", "main"]
+    assert 'review_model="gpt-5.4-mini"' in argv
     # Nothing to go on: its uncommitted changes by default.
     argv = _review_argv(tmp_path, monkeypatch, "   \n")
     assert argv[argv.index("review"):] == ["review", "--uncommitted"]

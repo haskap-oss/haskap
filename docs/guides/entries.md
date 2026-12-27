@@ -504,6 +504,8 @@ run on every connection, the plans re-hosted:
     questions: start it from the entry's page, then open the run's live preview. `opencode: --mini`
     opens its smaller one. Every command it runs, your own `!` lines too, is checked first; `/exit`
     ends the run.
+  * **Its small model**, which names its sessions, is the run's own model;
+    `opencode: --small-model <model>` takes another of the run's connection.
   * **Its own web page** (its `web` entry point) opens in your browser at an address of this computer's
     own while the run is open. The run's page shows the link that signs you in: it works once, and Enter
     there makes a new one. The page's sessions are the kept ones; an `opencode: --continue` line brings the
@@ -641,6 +643,8 @@ run on every connection, the plans re-hosted:
   * **Plugins of your project:** `codex: --plugin <folder>` gives a Codex plugin's skills, MCP
     servers and hooks, the servers and hooks through Haskap's checks. Its apps are not given: they
     need Codex signed in to ChatGPT, which never enters the sandbox.
+  * **Its review model:** `codex: --review-model <model>` has its reviews (`/review`, and its
+    `review` entry point) use another model of the run's own connection.
   * `codex: --image <file>` shows it a picture of the project, `codex: --output-schema <file>` has
     it answer as a JSON schema says, and `codex: --disable <feature>` turns one of these off.
   * **Its own terminal** (its `terminal` entry point) opens in your browser: start it from the

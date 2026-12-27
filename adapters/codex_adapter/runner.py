@@ -104,7 +104,7 @@ import shlex
 import sys
 from pathlib import Path
 
-from adapters._shared import model_env, skills
+from adapters._shared import model_env, own_sessions, skills
 from adapters._shared import terminal as terminal_mod
 from adapters.codex_adapter import own_runs, system_skills
 from harness.entries.contract import LaunchPlan, Outcome
@@ -238,6 +238,8 @@ def trusts_project(ctx) -> bool:
 # The scope flags the `review` entry point's task line may give `codex exec review`
 # (codex-rs/exec/src/cli.rs ReviewArgs): which changes it looks at, and a title for a commit.
 REVIEW_FLAGS = ("--uncommitted", "--base", "--commit", "--title")
+# (And the model that reviews, another of the run's connection: its review_model setting.)
+REVIEW_MODEL = own_runs.REVIEW_MODEL
 
 
 # Returns: (the arguments for `codex exec review` from the task's "codex:" lines, whether one of
@@ -266,10 +268,10 @@ def review_args(task: Path) -> tuple[list[str], bool]:
         i = 0
         while i < len(args):
             flag, eq, inline = args[i].partition("=")
-            if flag not in REVIEW_FLAGS:
+            if flag not in (*REVIEW_FLAGS, REVIEW_MODEL):
                 raise ValueError(f"the task's codex: line gives {flag}, which Haskap does not "
                                  "take for a review (only --uncommitted, --base, --commit, "
-                                 "--title)")
+                                 f"--title, {REVIEW_MODEL})")
             if flag == "--uncommitted":
                 out.append(flag)
                 scoped = True
@@ -644,9 +646,23 @@ class _Runner:
         # Whether the model is OpenAI's own, reached as Codex asks it, and one Codex knows: only
         # then are its sub-agents' second version and its incremental tool lists understood.
         openai = own and known is not None and a.id in ("openai", "chatgpt") and not rehosted
+        # Another model of the run's connection for its reviews (its review entry point; its terminal's
+        # /review), which run.py checks that connection serves.
+        review = ctx.entry_point.id == "review" and binary is None
+        scope, scoped, reviewer = [], False, options.review_model if own else ""
+        if review:
+            scope, scoped = review_args(Path(task))
+            while REVIEW_MODEL in scope:
+                at = scope.index(REVIEW_MODEL)
+                reviewer = scope[at + 1]
+                del scope[at:at + 2]
+        elif reviewer and not terminal:
+            raise ValueError(f"a codex: {REVIEW_MODEL} line is for Codex's review and its terminal")
+        reviewers = own_sessions.other_models(ctx.model, [reviewer])
+        reviewer = next(iter(reviewers), "")
         catalogue, others = models_catalogue(
             ctx.entry.source_dir, bare, ctx.scratch / CATALOGUE,
-            second=own and own_runs.second_agents(options, known, openai))
+            second=own and own_runs.second_agents(options, known, openai), also=reviewer)
         over = [
             f'model_provider="{PROVIDER}"', f'{p}.name="Haskap"',
             f"{p}.base_url={_toml(model_env.base_url(ctx))}", f'{p}.env_key="{KEY_ENV}"',
@@ -663,6 +679,7 @@ class _Runner:
             # local server's), so it compacts at 90% of it, before the provider refuses it.
             *([f"model_context_window={window}"]
               if (window := _unknown_window(ctx, bare)) else []),
+            *([f"review_model={_toml(reviewer)}"] if reviewer else []),
             "check_for_update_on_startup=false", "analytics.enabled=false",
             *([] if terminal else ['history.persistence="none"']),
             *(_own_settings(options, known, openai, bare) if own else
@@ -723,11 +740,10 @@ class _Runner:
 
         if own:
             pass
-        elif ctx.entry_point.id == "review":
+        elif review:
             # Codex's own code review (codex exec review), under this adapter's same controls:
             # the scope a `codex:` line chose, else the task as custom review instructions, else
             # the uncommitted changes (build_review_request needs one of them).
-            scope, scoped = review_args(Path(task))
             prompt = without_codex_lines(text).strip()
             argv += ["review", *scope,
                      *([] if scoped else ([prompt] if prompt else ["--uncommitted"]))]
@@ -845,7 +861,7 @@ class _Runner:
                           login_shell=shell,
                           # On a Mac Codex stops at start without its managed preferences.
                           mac_grants=("codex-preferences",) if mac else (),
-                          model_names={n: bare for n in others})
+                          model_names={n: bare for n in others}, role_models=reviewers)
 
     def interpret(self, ctx, returncode, outputs, problems):
         from adapters._shared import closing
@@ -1136,7 +1152,7 @@ def known_model(source, bare: str) -> dict | None:
 #   each as the run's model).
 # Errors: ValueError when the bundled catalogue cannot be read.
 #   ``second``: the run's model keeps its sub-agents' second version (own_runs.second_agents).
-def models_catalogue(source, bare: str, out: Path, second: bool = False
+def models_catalogue(source, bare: str, out: Path, second: bool = False, also: str = ""
                      ) -> tuple[Path, tuple[str, ...]]:
     models = _bundled(source)
     version = (known_model(source, bare) or {}).get("multi_agent_version") if second else None
@@ -1154,9 +1170,11 @@ def models_catalogue(source, bare: str, out: Path, second: bool = False
         chosen = [own]
     else:
         chosen = models
+    if known and also:
+        chosen += [m for m in models if m["slug"] == also]
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"models": chosen}), encoding="utf-8")
-    others = tuple(sorted({m["slug"] for m in models} - {bare}))
+    others = tuple(sorted({m["slug"] for m in models} - {bare, also}))
     return out, others
 
 

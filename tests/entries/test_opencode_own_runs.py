@@ -146,7 +146,7 @@ def test_it_makes_a_picture(tmp_path, monkeypatch):
 # there for the next run.
 @jailed
 @pytest.mark.skipif(toolchains.ttyd() is None, reason="the terminal's page (ttyd) is not fetched here")
-@pytest.mark.parametrize("line", ["", "opencode: --mini\n"])
+@pytest.mark.parametrize("line", ["opencode: --small-model gpt-4.1-nano\n", "opencode: --mini\n"])
 def test_its_terminal(tmp_path, line):
     _repo(tmp_path / "ws")
     stand = agent_runs.Stand([
@@ -173,6 +173,10 @@ def test_its_terminal(tmp_path, line):
         s.enter("/exit")
         assert s.ended(), agent_runs.letters(s.drawn)[-800:]
     assert page.outcome.status == "completed", page.outcome
+    # Its session is named by the small model its line gives, on the run's model otherwise.
+    small = {"gpt-4.1-nano"} if "--small-model" in line else set()
+    assert {b["model"] for b in stand.seen if not b.get("tools")} - {"gpt-4.1-mini"} == small
+    assert {b["model"] for b in stand.seen if b.get("tools")} == {"gpt-4.1-mini"}
     ws = tmp_path / "ws"
     assert (ws / "typed.txt").read_text() == "typed\n" and (ws / "own.txt").read_text() == "own\n"
     assert not (ws / "blocked.txt").exists() and not (ws / "blocked-own.txt").exists()
