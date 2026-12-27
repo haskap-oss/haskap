@@ -655,9 +655,11 @@ run on every connection, the plans re-hosted:
   copy or of your Library, and your other Library files are put in its workspace. A tool server of
   your `--mcp-config` that is a program is checked before it starts and runs in the run's sandbox,
   in your working copy, where it can read neither the run's grant nor your keys; the addresses the
-  file names are reached for that run. Its `interactive` entry point is its terminal interface,
-  and `view` its own web viewer (`strix view`) on a kept test or one still running (`run: NAME`,
-  else the newest). It is not signed in to Strix's paid cloud (`strix cloud`), which runs tests on
+  file names are reached for that run. Its `interactive` entry point is its terminal interface
+  in your browser. Only your page can type there or read it, no command or tool server of the
+  run; the page can be closed and opened again, and quitting Strix there ends the run. `view` is
+  its own web viewer (`strix view`) on a kept test or one still running (`run: NAME`, else the
+  newest). It is not signed in to Strix's paid cloud (`strix cloud`), which runs tests on
   Strix's computers and not here.
 * **pr-agent:** its plain-diff mode on the working copy's change (read with git settings that
   run nothing of the repository's own) or on a diff you give. It runs no command and posts
@@ -1754,8 +1756,10 @@ yaml) and Opengrep's (json, text, gitlab-sast, gitlab-secrets, junit-xml, emacs,
   mutation score its badge command computes, and a report with each mutant the tests missed
   as a diff. It stops if the project's tests fail before any mutant is tried. Its `browse`
   entry point opens `mutmut browse`, its terminal UI over its last results, in a terminal in
-  your browser (Linux): retest a mutant, its function or its module, see the tests that run
-  one, or apply one, which becomes the run's change to the working copy.
+  your browser: retest a mutant, its function or its module, see the tests that run
+  one, or apply one, which becomes the run's change to the working copy. On Linux only your page
+  can type there or read it, no test of the project; on Windows it opens in ttyd's own terminal,
+  which a program of the run could reach too.
 * **Pynguin** writes pytest files for each module the task names (`module: calc`, and
   `seconds: N` for its search), else the project's own modules (at most 10, 60 seconds
   each). It imports the code it tests from a copy, and its tests are added under

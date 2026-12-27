@@ -831,9 +831,9 @@ LangSmith tracing is never turned on.
   41353df71526c8309e77521b9342a539dd434479), with the 18 wheels
   `adapters/mutmut_adapter/requirements.lock` pins (pytest, coverage Apache-2.0, libcst,
   textual and the rest MIT, BSD or Apache-2.0).
-  Its browse terminal: ttyd 1.7.7 (Shuanglei Tao, MIT, https://github.com/tsl0922/ttyd; its
-  static builds, with libwebsockets, libuv and json-c, MIT), downloaded unmodified from its
-  GitHub release at install.
+  Its browse terminal on Windows: ttyd 1.7.7 (Shuanglei Tao, MIT,
+  https://github.com/tsl0922/ttyd; its static build, with libwebsockets, libuv and json-c, MIT),
+  downloaded unmodified from its GitHub release at install.
 * **Pynguin** 0.48.0. Copyright the Pynguin contributors. MIT (its docs' files CC-BY-4.0, a
   few source files Apache-2.0 or BSD-2-Clause, as their SPDX lines say; the texts are in
   catalog_upstream/pynguin/LICENSES), run unmodified from its source in catalog_upstream/pynguin (commit
