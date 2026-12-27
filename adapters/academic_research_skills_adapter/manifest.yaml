@@ -22,8 +22,8 @@
 # skill, so Codex is given this pin instead.
 #
 # What it reaches: web search and page reading through Haskap (network.search: haskap); its
-# Semantic Scholar lookups, reads of a public API with no key, through Haskap's fetch on the
-# run's page limit (the brief says how). Its scripts that call an index themselves (its
+# Semantic Scholar lookups, reads of a public API with no key, through Haskap's fetch
+# (the brief says how). Its scripts that call an index themselves (its
 # citation gate's clients: scripts/{crossref,openalex,arxiv,semantic_scholar,
 # chinese_literature}_client.py, claim_standing_discovery.py, bootstrap_timeline_yaml.py)
 # reach those hosts through its one way out, each connection recorded, arXiv's over plain HTTP
@@ -367,7 +367,7 @@ entry_points:
 network:
   models: proxy-only
   # Its literature searches, and its pages and Semantic Scholar lookups (fetch), through
-  # Haskap, on the run's search and page limits.
+  # Haskap.
   search: haskap
   # Its cross-model calls on Gemini's native API (generateContent with Google Search
   # grounding), through Haskap's Gemini route, its searches counted and recorded.

@@ -64,7 +64,7 @@ Which search a call uses is decided from one record
 | GLM Coding Plan (Claude Code) | Z.ai's `web-search-prime` MCP server (tool `web_search_prime`, or `webSearchPrime` as its page names it). | Included in the plan; Z.ai counts each search against the plan. |
 | GitHub Copilot plan (Copilot CLI) | GitHub's own `web_search`, the one tool of the CLI's built-in GitHub MCP server a search session is given. Results are the sources the CLI reports (`citableSources`). Not on an account whose organization turns that server off. | Each search is one prompt on the plan, on the model the account offers that uses the least of it; GitHub may charge past the plan where paid usage is allowed. |
 | Kimi Platform (paid API) | Kimi Platform web search, sent by Haskap with the API key. | Paid per search ([Paid search](#paid-search)). |
-
+| Your own SearXNG, Kagi, or an address of yours that answers with JSON | Sent by Haskap to that engine (`harness/providers/search/engine_search.py`), with your key where it takes one; no run is given the key or the address. Used before every plan once it is connected and chosen. Settings has no place for this choice yet. | Whatever the engine charges your account there, outside a run's spending limit. |
 | API keys (Kimi, GLM, OpenRouter, OpenAI, Anthropic) | The vendor's own web search, sent by Haskap with the key. | Billed to the key, only when no plan can search and Paid web search is on ([Paid search](#paid-search)). |
 
 A Gemini key, a Qwen key and a local model have no search

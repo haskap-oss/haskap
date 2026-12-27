@@ -480,6 +480,10 @@ class Swap:
     # (host:port, its SHA-256 as 64 hex digits: harness.entries.accounts.tls_pin), taken in
     # place of a check for its name there alone; () for none.
     pin: tuple = ()
+    # Its key is the token of a sign-in, which ends (harness.entries.mcp_oauth): the variable of the
+    # account that holds it, and the tokens it had before (KeyGate._renew).
+    signed_in: str = ""
+    was: list = field(default_factory=list)
 
 
 # What a launch on a machine is given of the accounts of ``manifests`` (an entry's own, its
@@ -507,7 +511,7 @@ class KeyPlan:
     #   stand-in of the same shape, or "" for one not given), longest first.
     def replacing(self) -> dict[str, str]:
         out = dict(self.shaped)
-        out.update({s.value: s.placeholder for s in self.swaps if s.value not in out})
+        out.update({v: s.placeholder for s in self.swaps for v in (s.value, *s.was) if v not in out})
         out.update({v: r for v, r in self.withheld.items() if v not in out})
         return dict(sorted(out.items(), key=lambda kv: -len(kv[0])))
 
@@ -634,9 +638,12 @@ def _wires(svc, mine: dict) -> tuple[tuple[str, int, str], ...]:
 #   address from its settings, the hosts of the pack's remote MCP servers on it with the header
 #   each names, a protocol of its own at the host its settings name), else withheld.
 #   ``here``: for a jail on this computer, the accounts whose key stays out of it alone
-#   (Service.kept_out); none of the others is in the plan. ``apart``: accounts its jail is given
-#   nothing of, not even a stand-in (pack.accounts_apart).
-def plan(*manifests, here: bool = False, apart: tuple[str, ...] = ()) -> KeyPlan:
+#   (Service.kept_out); none of the others is in the plan. ``signed_in``: for such a jail, instead,
+#   the other accounts the person signed in to, as far as Haskap stands in for their service
+#   (signed_in). ``apart``: accounts its jail is given nothing of, not even a stand-in
+#   (pack.accounts_apart).
+def plan(*manifests, here: bool = False, signed_in: bool = False,
+         apart: tuple[str, ...] = ()) -> KeyPlan:
     from harness.entries import accounts
 
     out = KeyPlan()
@@ -655,7 +662,10 @@ def plan(*manifests, here: bool = False, apart: tuple[str, ...] = ()) -> KeyPlan
             if not mine and not any(files.get(f.env) for f in a.fields):
                 continue
             svc = SERVICES.get(account_id)
-            if here and not (svc and svc.kept_out):
+            if signed_in and (a.oauth is None or (svc and svc.kept_out)
+                              or not accounts.connected(account_id)):
+                continue
+            if here and not signed_in and not (svc and svc.kept_out):
                 continue
             hosts = list(svc.hosts) if svc else []
             ports: list[tuple[str, int]] = []
@@ -717,6 +727,8 @@ def plan(*manifests, here: bool = False, apart: tuple[str, ...] = ()) -> KeyPlan
                 else:
                     got = _stand_in(value) if (service.hosts or wires) else None
                 if got is None:
+                    if signed_in:
+                        continue        # (Given to the run as it is, as every account is here.)
                     out.withheld[value] = ""
                     withheld.append(env)
                     continue
@@ -730,7 +742,9 @@ def plan(*manifests, here: bool = False, apart: tuple[str, ...] = ()) -> KeyPlan
                                  settings={f.env: mine[f.env] for f in a.fields
                                            if not f.secret and f.env in mine},
                                  ca=files.get(ca_field, "") if ca_field else "",
-                                 pin=accounts.tls_pin(account_id) if wires else ())
+                                 pin=accounts.tls_pin(account_id) if wires else (),
+                                 signed_in=(env if a.oauth is not None
+                                            and env == a.oauth.token_env else ""))
                         by_value[real] = s
                         out.swaps.append(s)
                     if real == value:
@@ -755,6 +769,24 @@ def plan(*manifests, here: bool = False, apart: tuple[str, ...] = ()) -> KeyPlan
                                (f"{a.name} is not given on a machine: Haskap does not stand in "
                                 "for its service, and its key never goes to a machine"))})
     return out
+
+
+# Returns: The KeyPlan of a launch on this computer of ``manifests`` (None ones skipped), all on one gate:
+#   the accounts whose key stays out of its jail (Service.kept_out) and, with ``renewed``, those the
+#   person signed in to whose service Haskap stands in for, so that the run's gate puts the sign-in's
+#   token of the moment in each request: one lasts an hour or so, a run longer. ``apart`` as in plan.
+#   None when there is neither.
+def here(*manifests, renewed: bool, apart: tuple[str, ...] = ()) -> KeyPlan | None:
+    out = plan(*manifests, here=True, apart=apart)
+    if renewed:
+        more = plan(*manifests, here=True, signed_in=True, apart=apart)
+        if more.swaps:
+            for owner, values in more.given.items():
+                out.given.setdefault(owner, {}).update(values)
+            out.swaps += more.swaps
+            out.shaped.update(more.shaped)
+            out.said += more.said
+    return out if out.given else None
 
 
 # The gate a run on a machine reaches its way out through when its jail holds placeholders for
@@ -870,6 +902,19 @@ class KeyGate:
         if host_matches(host, MINTING_HOSTS):
             return []
         return [s for s in self.swaps if host_matches(host, s.service.hosts)]
+
+    # Has each of ``swaps`` that is a sign-in's token be the one good now, refreshed when it is near its
+    # end. (One that cannot be is left as it is: its service says so to the run.)
+    def _renew(self, swaps: list[Swap]) -> None:
+        from harness.entries import accounts, mcp_oauth
+
+        for s in swaps:
+            if not s.signed_in:
+                continue
+            mcp_oauth.fresh(s.account)
+            now = accounts._read().get(s.account, {}).get(s.signed_in, "")
+            if now and now != s.value:
+                s.was, s.value = [*s.was, s.value], now
 
     # Returns: A TLS server context with ``host``'s certificate, signed by the run's authority
     #   (made once; its key file removed once loaded), offering HTTP/2 when ``h2`` (else
@@ -1002,6 +1047,7 @@ class KeyGate:
                 from harness.entries import key_h2
 
                 swaps = self._on(host)
+                self._renew(swaps)
                 return key_h2.relay(cli, srv, swaps, _target, _header,
                                     lambda m, path, used: self._record(host, m, path, used),
                                     body=_h2_body, answer=_scrub_fn(swaps))
@@ -1032,6 +1078,7 @@ class KeyGate:
             swaps = [s for s in every if not s.service.methods
                      or method.upper() in s.service.methods]
             used: list[tuple[str, str]] = []
+            self._renew(swaps)
             # (Recorded as the jail sent it: its placeholder, never the key.)
             shown, target = target, _target(target, swaps, used)
             original = headers
@@ -1129,7 +1176,10 @@ class KeyGate:
             "method": method, "path": path[:300], "status": status,
             "accounts": accounts_used, "where": sorted({w for _, w in used}),
             "reason": (f"{', '.join(accounts_used)}'s key put in a request to {host} on "
-                       f"this computer; {self.holder} holds only a placeholder")}
+                       "this computer"
+                       + (", the sign-in's token of that moment" if any(
+                           s.signed_in and s.account in accounts_used for s in self.swaps) else "")
+                       + f"; {self.holder} holds only a placeholder")}
         with self._lock:
             self.records.append(record)
         return record
@@ -1705,6 +1755,8 @@ def _scrub_pairs(swaps) -> list[tuple[bytes, bytes]]:
         if len(s.value or "") < SCRUB_MIN:
             continue
         real, ph = s.value.encode("utf-8"), s.placeholder.encode("utf-8")
+        for v in s.was:
+            pairs.setdefault(v.encode("utf-8"), ph)
         forms = [(real, ph),
                  (json.dumps(s.value)[1:-1].encode(), json.dumps(s.placeholder)[1:-1].encode()),
                  (quote(s.value, safe="").encode(), quote(s.placeholder, safe="").encode()),

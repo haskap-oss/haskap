@@ -679,8 +679,9 @@ class _Launch:
     # socket is bound where in its jail, its memory limit), or None.
     machine_appliance: dict | None = None
     # On a machine, for an entry or its skill pack with accounts (on this computer, those kept
-    # out of its jail here too: Broker._kept_keys): what its jail is given of them and the
-    # run's KeyGate (harness.entries.intercept.KeyPlan, remote.Launch.keys), or None.
+    # out of its jail here too and those the person signed in to: Broker._kept_keys): what its
+    # jail is given of them and the run's KeyGate (harness.entries.intercept.KeyPlan,
+    # remote.Launch.keys), or None.
     machine_keys: object = None
     # On a machine, for a skill pack with programs of the person's own (pack.own_programs: its
     # own and its companions'): each folder as the person saved it, found and checked there by
@@ -2081,7 +2082,10 @@ class Broker:
                        and reads_web and any(
                            m is not None and getattr(m.sandbox, "windows_web_calls", False)
                            for m in (entry.manifest, pack_m)))
-        transparent = ((reads_web and not web_by_proxy) or whois or bool(service_ports)
+        # (Its program's own connections to its run's hosts, where it takes no proxy setting:
+        # LaunchPlan.direct.)
+        direct = bool(plan.get("direct")) and sys.platform == "linux" and root is None
+        transparent = ((reads_web and not web_by_proxy) or whois or bool(service_ports) or direct
                        or (intercept_dir is not None and not intercept_by_proxy))
         appliance_launch = "machine-appliance" in sandbox_needs
         # The way out's forwarder natively where the binary is chosen for it (Linux, built and
@@ -2098,7 +2102,9 @@ class Broker:
         # Accounts whose keys stay out of the jail on this computer too (accounts.yaml kept_out):
         # its way out goes through the run's KeyGate, as a machine's does.
         kept_keys = None if remote else self._kept_keys(
-            entry, pack_m, proxy_sock, intercept_dir, mounts, env, closers)
+            entry, pack_m, proxy_sock, intercept_dir, mounts, env, closers,
+            renewed=sys.platform == "linux" and root is None and proxy_sock is not None
+            and not self.keys_ca)
         if kept_keys is not None and kept_keys.gate is not None:
             proxy_sock = Path(kept_keys.gate.path)
         forward = None if proxy_sock is None else jail.Forward(
@@ -2274,6 +2280,10 @@ class Broker:
                     same = False
                 if same:
                     tokens[k] = env[k]
+        if machine_keys is not None and not remote:
+            # (A variable that holds a sign-in's token among other words, or one its adapter set.)
+            for held in (tokens, env):
+                held.update({k: machine_keys.scrub(v) for k, v in list(held.items())})
         from harness.entries import needs as entry_needs
 
         gpu = entry_needs.gpu_mode(entry.manifest)
@@ -2377,48 +2387,51 @@ class Broker:
             return None
         keys = intercept_mod.plan(pack, entry.manifest,
                                   apart=pack.pack.accounts_apart if pack is not None else ())
-        if keys.swaps and proxy_sock is not None:
+        return self._key_gate(keys, proxy_sock, Path(intercept_mod.KEYS_CA_INSIDE), b"", mounts,
+                              env, closers, "the machine")
 
-            gate = intercept_mod.KeyGate(proxy_sock, keys.swaps, parent=self.private_tmp)
+    # Starts the KeyGate of ``keys`` before ``proxy_sock`` when it gives a placeholder and there is a way
+    #   out: its authority (with ``also``, another's the jail trusts) bound read-only at ``inside``
+    #   (None: at its own folder's path), its TLS clients pointed at it in ``env``, and the gate closed
+    #   and that folder removed by ``closers``. ``holder``: what holds only the placeholders.
+    # Returns: ``keys``.
+    def _key_gate(self, keys, proxy_sock, inside: Path | None, also: bytes, mounts: list, env: dict,
+                  closers: list, holder: str):
+        from harness.entries import intercept as intercept_mod
+
+        if keys.swaps and proxy_sock is not None:
+            gate = intercept_mod.KeyGate(proxy_sock, keys.swaps, parent=self.private_tmp,
+                                         holder=holder)
             closers.append(gate.close)
             where = Path(self.private_tmp) / f"keys-ca-{os.urandom(6).hex()}"
-            gate.write_ca(where)
+            gate.write_ca(where, also)
             closers.append(lambda: file_lock.rmtree(where, ignore_errors=True))
-            mounts.append(("--ro-bind", str(where), intercept_mod.KEYS_CA_INSIDE))
-            env.update(intercept_mod.keys_env(Path(intercept_mod.KEYS_CA_INSIDE), env))
+            inside = inside or where
+            mounts.append(("--ro-bind", str(where), str(inside)))
+            env.update(intercept_mod.keys_env(inside, env))
             keys.gate = gate
             keys.ca_dir = where
         return keys
 
     # Returns: The KeyPlan of a launch of ``entry`` (with skill pack ``pack_m``, or None) on this
-    #   computer, of the connected accounts whose keys stay out of its jail alone
-    #   (intercept.Service.kept_out), its KeyGate started before ``proxy_sock`` as _machine_keys'
-    #   is, its authority read from its own folder and trusted beside the run's interception's
-    #   (``intercept_dir``, or None); None when it has none. Without a way out the jail holds the
-    #   placeholders alone.
+    #   computer (harness.entries.intercept.here): the connected accounts whose keys stay out of its
+    #   jail and, with ``renewed`` (Linux), those the person signed in to, whose tokens its KeyGate
+    #   renews as the run goes on. The gate's authority is trusted beside the run's interception's (``intercept_dir``,
+    #   or None). None when it has neither. Without a way out the jail holds the placeholders alone.
     def _kept_keys(self, entry, pack_m, proxy_sock, intercept_dir, mounts: list, env: dict,
-                   closers: list):
+                   closers: list, renewed: bool):
         from harness.entries import intercept as intercept_mod
 
         pack = pack_m if pack_m is not None and pack_m.pack is not None else None
-        keys = intercept_mod.plan(pack, entry.manifest, here=True,
-                                  apart=pack.pack.accounts_apart if pack is not None else ())
-        if not keys.given:
+        keys = intercept_mod.here(
+            pack, entry.manifest, renewed=renewed,
+            apart=pack.pack.accounts_apart if pack is not None else ())
+        if keys is None:
             return None
-        if keys.swaps and proxy_sock is not None:
-            gate = intercept_mod.KeyGate(proxy_sock, keys.swaps, parent=self.private_tmp,
-                                         holder="the run's sandbox")
-            closers.append(gate.close)
-            where = Path(self.private_tmp) / f"keys-ca-{os.urandom(6).hex()}"
-            also = (Path(intercept_dir) / intercept_mod.CA_FILE).read_bytes() \
-                if intercept_dir is not None else b""
-            gate.write_ca(where, also)
-            closers.append(lambda: file_lock.rmtree(where, ignore_errors=True))
-            mounts.append(("--ro-bind", str(where), str(where)))
-            env.update(intercept_mod.keys_env(where, env))
-            keys.gate = gate
-            keys.ca_dir = where
-        return keys
+        also = (Path(intercept_dir) / intercept_mod.CA_FILE).read_bytes() \
+            if intercept_dir is not None else b""
+        return self._key_gate(keys, proxy_sock, None, also, mounts, env, closers,
+                              "the run's sandbox")
 
     # The model cache a launch of ``entry`` (with skill pack ``pack``, or None) keeps between
     # runs (manifest cache, the pack's or its own: harness.entries.entry_cache), named here from

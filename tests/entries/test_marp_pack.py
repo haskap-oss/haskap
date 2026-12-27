@@ -45,11 +45,15 @@ def test_it_is_a_sound_pack_of_the_pinned_cli():
     assert set(m.pack.platform_tools) == set(m.platforms) and all(
         {"node", "chromium"} <= set(t) for t in m.pack.platform_tools.values())
     # Only Marp's own switches: Chrome without its own sandbox (the jail confines it), and where
-    # LibreOffice is, for its editable PowerPoint (Linux and Windows).
+    # LibreOffice is, for its editable PowerPoint: a Mac's inside its app, which a link would not find.
     assert m.pack.env == {"CHROME_NO_SANDBOX": "1",
                           "SOFFICE_PATH": "{install}/libreoffice/program/soffice"}
     assert {p for p, t in m.pack.platform_tools.items() if "soffice" in t} == {
-        "linux-x64", "windows-x64"}
+        "linux-x64", "linux-arm64", "windows-x64"}
+    assert {p: e["SOFFICE_PATH"] for p, e in m.pack.platform_env.items()} == dict.fromkeys(
+        ("darwin-arm64", "darwin-x64"),
+        "{install}/libreoffice/LibreOffice.app/Contents/MacOS/soffice")
+    assert all(any(d.to == "libreoffice" for d in ds) for ds in m.install.extra.values())
     assert set(m.network.hosts) == {"cdn.jsdelivr.net", "fonts.bunny.net"}
     point = m.entry_points[0]
     assert {(o.kind, o.glob, o.required) for o in point.outputs} >= {

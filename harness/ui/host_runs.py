@@ -427,8 +427,8 @@ def _accounts_missing(entry_id: str) -> tuple[list[dict], list[dict]]:
 
 # Returns: What an entry's start form says of web search through Haskap for manifest ``m``:
 #   {"offered" (it, or a skill pack's host, uses Haskap's search or fetch), "searches" (None:
-#   a run's searches have no limit, each is recorded), "pages" (the pages it may have Haskap
-#   open)}. A run started with it turned off gets neither
+#   a run's searches have no limit, each is recorded), "pages" (the same, of the pages it has
+#   Haskap open)}. A run started with it turned off gets neither
 #   (`harness host run --no-search`).
 def web_search_of(m) -> dict:
     from harness.entries import registry, search_service
@@ -438,7 +438,7 @@ def web_search_of(m) -> dict:
         nets += [h.manifest.network for h in (registry.get(x) for x in m.pack.hosts) if h]
     offered = any("haskap" in (n.search, n.fetch) for n in nets)
     return {"offered": offered, "searches": search_service.run_limit(),
-            "pages": search_service.FETCH_LIMIT,
+            "pages": search_service.run_limit(),
             # The key a search of its run would bill, with its price ("" when none).
             "bills": search_bills([m]) if offered else ""}
 

@@ -126,10 +126,6 @@ PRINTED = {
         ("Writing the introduction and conclusion", "writer"),
         ("Checking the report's facts", "facts"), ("Adding charts", "charts"),
         ("Publishing the report", "publisher")],
-    ("jcode", "change"): [("Google: reads gmail.googleapis.com", "google")],
-    ("jcode", "selfdev"): [
-        ("Crates: Its crates are here.", "crates"),
-        ("Build: Later runs of jcode use its build 1.", "offer")],
     ("openhands", "solve"): [
         ("Choosing its next step", "agent"), ("Running a command", "terminal"),
         ("Working on a file", "editor"), ("Updating its plan", "tracker"),
@@ -202,6 +198,13 @@ PRINTED = {
         ("  ▸ [review-spec] gate …", "review-spec"), ("  ▸ [plan] speckit.plan …", "plan"),
         ("  ▸ [review-plan] gate …", "review-plan"), ("  ▸ [tasks] speckit.tasks …", "tasks"),
         ("  ▸ [implement] speckit.implement …", "implement")],
+    ("jcode", "change"): [("Google: reads mail", "google"),
+                          ("Google: asks to change the calendar", "google")],
+    ("jcode", "selfdev"): [("Crates: fetches what it is built from", "crates"),
+                           ("Build: asks whether later runs use it", "offer")],
+    ("jcode", "ambient"): [
+        ("Message: I am looking around.", "message"), ("Asks: edit: Fix the typo", "permission"),
+        ("Google: reads the calendar", "google"), ("Cycle: Fixed the typo.", "schedule")],
     ("strix", "test"): [("│  Penetration test initiated            │", "sandbox")],
     ("videolingo", "subtitle-video"): [
         ("Recognising the speech", "asr"), ("Taking your subtitles", "given"),
@@ -249,6 +252,12 @@ def _texts(source: str) -> set[str]:
     return out
 
 
+# Returns: The texts a JavaScript shim holds, each line and each part between filled-in values apart.
+def _texts_js(source: str) -> set[str]:
+    return {t for a, b in re.findall(r"`([^`]*)`|'([^'\n]*)'", source)
+            for t in re.split(r"\$\{[^}]*\}|\\n", a or b)}
+
+
 # A rule by a line waits for one its shim holds: a line reworded there and not in the manifest
 # would leave its step dark.
 @pytest.mark.parametrize("entry", [e for e in ADAPTERS if e not in OWN_LINES])
@@ -257,9 +266,9 @@ def test_each_line_a_rule_waits_for_is_in_its_shim(entry):
     folder = harness_root() / "adapters" / f"{entry.replace('-', '_')}_adapter"
     texts = {t for f in (folder / FOLDERS.get(entry, "shim")).glob("*.py")
              for t in _texts(f.read_text(encoding="utf-8"))}
-    # (A shim in JavaScript: how each text in it begins.)
-    texts |= {t for f in (folder / "shim").glob("*.mjs")
-              for t in re.findall(r"[`'\"]([^`'\"$\n]+)", f.read_text(encoding="utf-8"))}
+    # (A shim in JavaScript: how each text in it begins, and jcode's each part of one.)
+    source = "".join(f.read_text(encoding="utf-8") for f in sorted((folder / "shim").glob("*.mjs")))
+    texts |= set(re.findall(r"[`'\"]([^`'\"$\n]+)", source)) | _texts_js(source)
     lines = [BEFORE.get(entry, "") + t for t in texts] + sorted(texts)
     for p in m.entry_points:
         if (entry, p.id) in (("spec-kit", "workflow"), ("crewai", "report")):
