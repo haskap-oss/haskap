@@ -585,6 +585,46 @@ def plugin_parts(pack: registry.Entry) -> tuple[tuple[str, Path], ...]:
     return tuple(out)
 
 
+# Returns: The agent files of ``pack``'s plugin kept outside its agents folder (manifest
+#   pack.plugin more_agents), links resolved; () for a pack with none.
+# Errors: ValueError for one that is missing, not a Markdown file or leads out of the source.
+def more_agents(pack: registry.Entry) -> tuple[Path, ...]:
+    m = pack.manifest
+    p = m.pack.plugin if m.pack is not None else None
+    if p is None or not p.more_agents or pack.source_dir is None:
+        return ()
+    root = pack.source_dir.resolve()
+    out = tuple((root / rel).resolve() for rel in p.more_agents)
+    bad = [f.name for f in out if root not in f.parents or not f.is_file() or f.suffix != ".md"]
+    if bad:
+        raise ValueError(f"{m.name}: plugin agents {bad} are not Markdown files of its source")
+    return out
+
+
+# Returns: The shell line command hook ``h`` of a hooks.json runs: its command, or, for one in
+#   Claude Code's exec form (a program and its ``args``, each given whole with no shell:
+#   code.claude.com/docs/en/hooks), the program and each argument as one word. An argument that
+#   names the plugin's folder still does; any other placeholder of it (${tool_input.file_path})
+#   is given as written, never put in a line a shell reads: the hook has the same in its JSON
+#   on stdin.
+def hook_line(h: dict) -> str:
+    import shlex
+
+    command, args = str(h.get("command") or ""), h.get("args")
+    if not isinstance(args, list):
+        return command
+    root = "${CLAUDE_PLUGIN_ROOT}"
+
+    def word(text: str) -> str:
+        if not text.startswith(root + "/"):
+            return shlex.quote(text)
+        rest = text[len(root):]
+        return f'"{root}{rest}"' if re.fullmatch(r"[A-Za-z0-9_./-]+", rest) \
+            else f'"{root}"{shlex.quote(rest)}'
+
+    return " ".join(word(str(a)) for a in (command, *args))
+
+
 # Returns: ``pack``'s plugin hooks document ({"hooks": {event: [groups]}}): its hooks folder's
 #   hooks.json, or, for a pack whose hooks are in a project settings file (pack.plugin
 #   hooks_settings), that file's "hooks" with each "$CLAUDE_PROJECT_DIR/<hooks folder>/" (as
@@ -633,6 +673,15 @@ def plugin_problems(pack: registry.Entry) -> list[str]:
         every = pack.manifest.pack.plugin.everywhere
         out += _agent_problems(parts["agents"], "plugin agent", any_model=every,
                                keys=PROJECT_AGENT_KEYS if every else PLUGIN_AGENT_KEYS)
+        try:
+            extra = more_agents(pack)
+        except ValueError as exc:
+            return [*out, str(exc)]
+        out += _agent_problems(extra, "plugin agent", any_model=every,
+                               keys=PROJECT_AGENT_KEYS if every else PLUGIN_AGENT_KEYS)
+        twice = {f.name for f in extra} & {f.name for f in parts["agents"].iterdir()}
+        if twice or len({f.name for f in extra}) != len(extra):
+            out.append(f"two of its plugin agents have one file name {sorted(twice)}")
         if not any(parts["agents"].iterdir()):
             out.append("its plugin agents folder is empty")
     if "hooks" in parts:
@@ -644,7 +693,7 @@ def plugin_problems(pack: registry.Entry) -> list[str]:
     return out
 
 
-# Returns: A line for each agent file in ``folder`` that does not hold up (``said`` names
+# Returns: A line for each agent file in ``folder`` (or of those files) that does not hold up (``said`` names
 #   it): a Markdown file with a name and a description and only ``keys``, its model "inherit"
 #   if any unless ``any_model`` (a pack of several plugins, or agents given everywhere: every
 #   sub-agent runs on the run's model whatever it names, CLAUDE_CODE_SUBAGENT_MODEL).
@@ -653,10 +702,10 @@ def plugin_problems(pack: registry.Entry) -> list[str]:
 #   its file and described as "Agent from <plugin> plugin" (code.claude.com/docs/en/plugins/
 #   components, "Frontmatter that doesn't parse"; `claude plugin validate` says the same), so
 #   it has its host's tools and the run's model, and nothing more.
-def _agent_problems(folder: Path, said: str, any_model: bool = False,
+def _agent_problems(folder: Path | tuple[Path, ...], said: str, any_model: bool = False,
                     keys: frozenset = PLUGIN_AGENT_KEYS) -> list[str]:
     out: list[str] = []
-    for f in sorted(folder.iterdir()):
+    for f in sorted(folder.iterdir() if isinstance(folder, Path) else folder):
         if f.suffix != ".md" or not f.is_file() or f.is_symlink():
             out.append(f"{said} {f.name}: not a Markdown file")
             continue
@@ -699,7 +748,7 @@ def _hook_problems(hooks: Path, parts: dict, said: str, prompts: bool = False,
                 if not isinstance(h, dict) or h.get("type") != "command":
                     out.append(f"{said} {event} hook is not a command")
                     continue
-                found = _ROOT_PATH.findall(str(h.get("command") or ""))
+                found = _ROOT_PATH.findall(hook_line(h))
                 if not found:
                     out.append(f"{said} {event} hook runs nothing of the plugin's own")
                 for rel in found:
@@ -765,6 +814,13 @@ class PackPlugin:
     agents: Path | None                     # its agents folder, if any
     commands: Path | None                   # its slash commands folder, if any
     workflows: Path | None                  # its Workflow scripts folder, if any
+    more_agents: tuple[Path, ...] = ()      # agent files of it kept elsewhere (more_agents)
+
+    # Its agents' Markdown files, in name order.
+    @property
+    def agent_files(self) -> list[Path]:
+        own = self.agents.glob("*.md") if self.agents is not None else ()
+        return sorted((*own, *self.more_agents), key=lambda f: f.name)
 
 
 # Returns: The plugins of pack ``pack`` (manifest pack.plugins), each read from its folder in
@@ -828,7 +884,8 @@ def role_sets(pack: registry.Entry) -> tuple[PackPlugin, ...]:
         return got
     agents = dict(plugin_parts(pack)).get("agents")
     return (PackPlugin(name=m.id, root=pack.source_dir.resolve(), parts=(), hooks=None,
-                       agents=agents, commands=None, workflows=None),)
+                       agents=agents, commands=None, workflows=None,
+                       more_agents=more_agents(pack)),)
 
 
 # Returns: Whether some skill of ``skills`` ((name, folder) pairs) names ``key`` in its front
@@ -945,14 +1002,16 @@ def checked_hooks_of(hooks: Path, shared: Path, doc: dict | None = None,
         for group in groups if isinstance(groups, list) else []:
             for h in group.get("hooks", []) if isinstance(group, dict) else []:
                 if isinstance(h, dict) and h.get("type") == "command":
+                    # (The exec form's arguments are in the line the check is shown and runs.)
+                    line = hook_line(h)
+                    h.pop("args", None)
                     if sys.platform == "win32":
                         h["command"] = windows_hook(windows_hook_line(
                             codex_runtime.system_python(), shared, busybox,
-                            plugin or hooks.parent,
-                            str(h["command"]), bash=bash))
+                            plugin or hooks.parent, line, bash=bash))
                         h["shell"] = "powershell"
                     else:
-                        h["command"] = f"{check} {shlex.quote(str(h['command']))}"
+                        h["command"] = f"{check} {shlex.quote(line)}"
     return doc
 
 
@@ -1622,7 +1681,8 @@ def _windows_arg(arg: str, root: str) -> str:
 #   and "language" when it runs code too), as the shared pre-tool hook
 #   (adapters/_shared/injail/pretooluse_hook.py) and OpenCode's plugin read it. What of a
 #   server needs one of the pack's accounts (its by_account) is in it only when the person
-#   connected that account: those tools added, those variables of its env left out. A server
+#   connected that account: those tools added, those variables of its env left out; a whole
+#   server on one of them (its account) is given only then too. A server
 #   whose tool waits for the person (its asks) has the run's ask socket in its env and
 #   "tool_timeout_s" too.
 # Errors: ValueError when its installation is not the pinned one, or a server's program is
@@ -1655,13 +1715,15 @@ def mcp_servers(pack: registry.Entry) -> dict[str, dict]:
 
     # The accounts the person connected, for what of a server needs one (its by_account).
     connected: set[str] = set()
-    if any(s.by_account for s in m.pack.mcp.values()):
+    if any(s.by_account or s.account for s in m.pack.mcp.values()):
         from harness.entries import accounts
 
         saved = accounts.env_for(m)
         connected = {a for a in m.accounts if (acc := accounts.ACCOUNTS.get(a)) is not None
                      and all(saved.get(f.env) for f in acc.fields if f.required)}
     for name, server in sorted(m.pack.mcp.items()):
+        if server.account and server.account not in connected:
+            continue
         # Its program on this platform (its platform_commands', else its command).
         command = Path(found) / server.platform_commands.get(install.platform_key(),
                                                              server.command)

@@ -34,6 +34,12 @@ enabled; its MCP server is `godot`. Build what the task at the end asks for.
 Leave `addons/godot_ai` and the project's renderer as they are. `godot` (the same Godot) is on
 your PATH for a headless check; run it under `timeout`.
 
+When the task asks for it (and only then), two tools of the `godot-setup` server act on the
+person's own computer, each after they said yes to exactly what it does: `client_manage` sets up
+one of their AI apps to use Godot AI with their own Godot editor (`op="status"`, then
+`op="configure"` or `"remove"` with `params={"client": id}`), and `update_godot_ai` installs Godot
+AI's newest release for the next runs. Report what each one answered.
+
 No network: Godot's asset library and any download are not available here. Make everything
 from Godot's own nodes, meshes, materials and scripts.
 

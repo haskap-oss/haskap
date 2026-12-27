@@ -10,7 +10,7 @@
 #   code is in another language maps to {"arg", "language"} instead, and GDScript is shown as
 #   the script Godot runs (`godot --headless --script /dev/stdin <<'GDSCRIPT' ...`). Code
 #   that is not text (a list of editor commands) is shown as its JSON. A tool offered for some
-#   of its ops alone (a spec with "ops": Godot AI's client_manage, status only) is refused
+#   of its ops alone (a spec with "ops": a read-only status alone, say) is refused
 #   for any other op (the call's "op" argument) before anything is asked; with no "arg" it
 #   runs no code, and an allowed op runs.
 #   An allowed command's answer may carry a steering note from the person or Haskap

@@ -93,8 +93,8 @@ usage:
 # Its own steps, from the premortem skill (catalog_upstream/premortem/skills/premortem/SKILL.md:
 # gather context, frame the failure six months on, list the reasons, one investigator a reason
 # ("always spawn all failure agents in parallel", inline one by one where the host cannot),
-# then the synthesis), on your coding agent as this pack's host. Its questions to you cannot
-# be asked in a run without you, so it works from the task and the working copy. No rounds.
+# then the synthesis), on your coding agent as this pack's host, which can ask you its questions
+# on the run's page. No rounds.
 graph:
   rows:
     - id: context

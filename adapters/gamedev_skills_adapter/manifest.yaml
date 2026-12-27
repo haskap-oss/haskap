@@ -2295,12 +2295,11 @@ tests:
 usage:
   - {entry_point: design, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
      measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15"}
-# Its own steps, from the skills this pack offers (catalog_upstream/gamedev-skills/skills/): no
-# router here, so your agent picks skills by their descriptions; game-docs (look, pick a
+# Its own steps, from the skills this pack offers (catalog_upstream/gamedev-skills/skills/): its
+# router and their descriptions, by which your agent picks skills; game-docs (look, pick a
 # mode, write, check_docs.py: "fix each ERROR"), prototype-fast and game-jam (their Workflow
 # and Verify sections), and the discipline, genre and web-engine skills used while building.
-# Their steps that ask you to confirm a brief or play the build cannot happen in a run
-# without you; the run ends on the skills' own checks.
+# The run ends on the skills' own checks.
 graph:
   rows:
     - id: choose

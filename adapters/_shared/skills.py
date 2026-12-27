@@ -73,15 +73,24 @@ def link_plugin_parts(pack_id: str, plugin: Path, shared: Path) -> tuple[Path, .
 
     pack = registry.get(pack_id)
     parts = packs.plugin_parts(pack) if pack is not None else ()
+    more = packs.more_agents(pack) if parts else ()
     for name, target in parts:
         place = plugin / name
         _unlink(place)
         if name == "hooks":
             checked_hooks_folder(target, place, shared, doc=packs.hooks_doc(pack),
                                  bash=windows_bash(pack))
+        elif name == "agents" and more:
+            # Its agents folder's files with those it keeps elsewhere (pack.plugin
+            # more_agents), each a link in a folder made for this run.
+            place.mkdir(parents=True, exist_ok=True)
+            for f in (*sorted(target.iterdir()), *more):
+                _unlink(place / f.name)
+                link_to(f, place / f.name)
         else:
             link_to(target, place)
-    return tuple(target for _name, target in parts)
+    return tuple(dict.fromkeys((*(target for _name, target in parts),
+                                *(f.parent for f in more))))
 
 
 # Returns: On Windows, the bash.exe pack ``pack`` pins for its hook scripts (its tool ``bash``,

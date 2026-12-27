@@ -51,10 +51,8 @@ from harness.runtime import file_lock
 HERE = Path(__file__).resolve().parent
 
 
-# The paper types it indexes and reads without extras (its IndexSettings.files_filter and
-# readers; Word, Excel and PowerPoint need its "office" extra, which is not installed).
-# Its index's own default files (its settings' files_filter): with its office extra installed,
-# Word, PowerPoint and Excel too.
+# The paper types it indexes and reads: its index's own default files (its settings'
+# files_filter), Word, PowerPoint and Excel among them with its office extra, installed here.
 PAPER_TYPES = frozenset({"pdf", "txt", "md", "html", "docx", "pptx", "xlsx"})
 
 

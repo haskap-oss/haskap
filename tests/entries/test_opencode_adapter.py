@@ -454,7 +454,7 @@ def test_a_platforms_extra_downloads_need_its_release_and_move_no_other_pin():
             install.install_dir(gitleaks).name.endswith(install.lock_sha256(gitleaks)[:12])
 
 
-# A tool offered for some of its ops alone (Godot AI's client_manage, status only): the plugin
+# A tool offered for some of its ops alone (its read-only status, say): the plugin
 # rejects any other op before asking anything, and lets status run with no question.
 @pytest.mark.skipif(_node() is None, reason="no Node to load the plugin module with")
 def test_its_plugin_lets_an_ops_limited_tool_run_only_those_ops(tmp_path):

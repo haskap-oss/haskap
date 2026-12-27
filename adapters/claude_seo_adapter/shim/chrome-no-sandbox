@@ -1,0 +1,9 @@
+#!/bin/sh
+# adapters/claude_seo_adapter/shim/chrome-no-sandbox
+# Haskap's Chrome for claude-seo's Lighthouse and Unlighthouse: the pinned Chrome Headless Shell its
+# own scripts use (Playwright's folder, browsers/), without Chrome's own sandbox, which cannot start
+# inside Haskap's jail (the jail is its sandbox). Self-locating: <install>/bin/chrome -> <install>.
+here=$(dirname "$(readlink -f "$0")")
+for shell in "$here"/../browsers/chromium_headless_shell-*/*/chrome-headless-shell; do
+  exec "$shell" --no-sandbox "$@"
+done

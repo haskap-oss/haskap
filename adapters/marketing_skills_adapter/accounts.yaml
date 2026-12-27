@@ -26,13 +26,6 @@ accounts:
       - {env: ADOBE_CLIENT_ID, label: "Adobe Client Id", secret: false, required: false}
       - {env: ADOBE_COMPANY_ID, label: "Adobe Company Id", secret: false, required: false}
     hosts: [analytics.adobe.io]
-  - id: ahrefs
-    name: Ahrefs
-    what: Marketing Skills' Ahrefs tool (ahrefs.js) works with your Ahrefs account.
-    fields:
-      - {env: AHREFS_API_KEY, label: "Ahrefs Api Key"}
-    billed: true
-    hosts: [api.ahrefs.com]
   - id: airops
     name: AirOps
     what: Marketing Skills' AirOps tool (airops.js) works with your AirOps account.

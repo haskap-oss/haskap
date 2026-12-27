@@ -890,9 +890,7 @@ def agent_roles(ctx, folder: Path) -> int:
     plugins = packs.role_sets(pack) if pack is not None else ()
     n = 0
     for p in plugins:
-        if p.agents is None:
-            continue
-        for f in sorted(p.agents.glob("*.md")):
+        for f in p.agent_files:
             fm = packs.frontmatter(f)
             if not fm.get("name") or not fm.get("description"):
                 continue

@@ -1474,6 +1474,10 @@ class Broker:
                 # (pack.home_links: gstack's ~/.claude/skills/gstack), each a link there,
                 # read-only with the installation its tools bind.
                 pack_mounts = [*pack_mounts, *_home_links(pack_entry, jail_home)]
+            if pack_m.pack.keeps and not remote:
+                # What its scripts keep for a later run under the home (pack.keeps), from the
+                # home Haskap keeps for the pack; a machine's run starts without it.
+                mounts += _kept_mounts(pack_entry, jail_home)
             if pack_m.pack.own_programs and not remote:
                 more, own_env, its_path = _own_program_mounts(pack_entry)
                 pack_mounts = [*pack_mounts, *more]
@@ -3445,7 +3449,8 @@ def _pack_skills(pack_id: str, host_id: str, base: Path | None):
         # Workflow scripts and what they use) for Claude Code, its agents (and commands) for
         # Codex and OpenCode, which are given them as agent roles and agents.
         plugins = tuple((p.name, p.root) for p in packs.pack_plugins(pack))
-        return (*packs.skills(pack), *parts, *plugins)
+        more = tuple(("agents", f.parent) for f in packs.more_agents(pack)) if parts else ()
+        return (*packs.skills(pack), *parts, *more, *plugins)
     except ValueError as exc:
         raise Refused(str(exc)) from exc
 
@@ -3767,6 +3772,33 @@ def _home_links(pack, home: Path) -> list[tuple[str, ...]]:
         if root not in src.parents or not src.is_dir():
             raise Refused(f"{pack.manifest.name}: {rel} is not in its installation")
         out.append(("--symlink", str(src), str(home / where)))
+    return out
+
+
+# Returns: The jail arguments giving pack ``pack`` the folders it keeps across its runs (manifest
+#   pack.keeps) in a jail whose home is ``home``: each from the home Haskap holds for the pack
+#   (harness.entries.homes, made when missing), read-write at its place under ``home`` (on
+#   Windows a junction there, made now: vendor_signins.link_home).
+# Errors: Refused when one cannot be put there.
+def _kept_mounts(pack, home: Path) -> list[tuple[str, ...]]:
+    from harness.entries import vendor_signins
+
+    out: list[tuple[str, ...]] = []
+    (held,) = _homes(pack)
+    for rel in pack.manifest.pack.keeps:
+        kept = held / rel
+        kept.mkdir(parents=True, exist_ok=True)
+        if held not in kept.resolve().parents:
+            raise Refused(f"{pack.manifest.name}: what it keeps in {rel} leads out of its home")
+        if sys.platform == "win32" and home != Path.home():
+            try:
+                vendor_signins.link_home(kept, home / rel)
+            except (OSError, ValueError) as exc:
+                raise Refused(f"what {pack.manifest.name} keeps cannot be given to this run: "
+                              f"{exc}") from exc
+            out.append(("--bind", str(kept), str(kept)))
+        else:
+            out.append(("--bind", str(kept), str(home / rel)))
     return out
 
 

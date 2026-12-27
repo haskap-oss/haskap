@@ -270,7 +270,7 @@ def lock_sha256(entry: Entry) -> str:
         if m.lockfile:
             # A release with a Python environment of its own: its lockfile pins it too.
             pinned["lockfile_sha256"] = hashlib.sha256(
-                (entry.adapter_dir / m.lockfile).read_bytes()).hexdigest()
+                _lockfile(entry, m.lockfile).read_bytes()).hexdigest()
             pinned["python"] = m.python
         if m.node_lockfile and entry.source_dir is not None:
             # Its Node packages: the project's own lock in its pinned source.
@@ -294,7 +294,7 @@ def lock_sha256(entry: Entry) -> str:
         return hashlib.sha256(json.dumps(_by_content(pinned), sort_keys=True).encode()).hexdigest()
     if not m.lockfile:
         return ""
-    lock = hashlib.sha256((entry.adapter_dir / m.lockfile).read_bytes()).hexdigest()
+    lock = hashlib.sha256(_lockfile(entry, m.lockfile).read_bytes()).hexdigest()
     interpreter = _pinned_interpreter(m.python)
     if not m.data and not m.build and not interpreter and not m.extra and not m.record_source \
             and not m.node_packages and not m.environments and not m.source_builds \
@@ -1117,13 +1117,20 @@ def _compiled(entry: Entry) -> list[str]:
     return [] if getattr(entry, "custom", False) else compile_bytecode()
 
 
+# Returns: ``entry``'s Python lockfile ``name``: of the release the person upgraded it to
+#   (harness.entries.local_pins), when it has one of its own, else its adapter's.
+def _lockfile(entry: Entry, name: str) -> Path:
+    own = getattr(entry, "lock_dir", None)
+    return own / name if own is not None and (own / name).is_file() else entry.adapter_dir / name
+
+
 # Builds ``entry``'s Python environment at ``work``/venv with the pinned ``uv``: its
 # lockfile's wheels only, each checked against its hash, then (source_use "package") the
 # upstream source built from a copy. ``tmp`` holds uv's cache and that copy.
 # Errors: InstallError when uv fails or the build changed the upstream copy.
 def _venv_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "") -> None:
     m = entry.manifest.install
-    lock = entry.adapter_dir / m.lockfile
+    lock = _lockfile(entry, m.lockfile)
     # The person's HOME stays, so uv finds the Python versions it already manages
     # instead of downloading one; its cache and configuration do not apply.
     base = {"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
@@ -1264,7 +1271,7 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
         if dest != work / "venv":
             _say(said_kept(saying("Installing its {name} environment", name=name)), n, len(jobs))
             dest.parent.mkdir(parents=True, exist_ok=True)
-            venv(name, dest, python, entry.adapter_dir / env.lockfile, layered=env.layered)
+            venv(name, dest, python, _lockfile(entry, env.lockfile), layered=env.layered)
             if env.preload:
                 _preload_in(dest, env.preload, work)
             if env.layered and not env.gpu:
@@ -1289,7 +1296,7 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
         # it builds is installed into both, so a later archive may build on an earlier one,
         # and the environment kept holds no build tool.
         builder = tmp / f"build-{name}"
-        locks = [entry.adapter_dir / env.lockfile]
+        locks = [_lockfile(entry, env.lockfile)]
         if env.build_requirements:
             locks.append(entry.adapter_dir / env.build_requirements)
         venv(name, builder, python, *locks, layered=env.layered)

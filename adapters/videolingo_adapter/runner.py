@@ -28,8 +28,9 @@
 #     OpenAI's voices at Haskap's speech route (on the person's OpenAI API key); and on the
 #     person's own accounts (harness.entries.accounts, connected on its page), Fish Audio,
 #     SiliconFlow's FishSpeech and CosyVoice2, and 302.ai's F5-TTS, each key written into
-#     config.yaml only when the task picks its service. GPT-SoVITS (a server of its own the
-#     person runs) and custom_tts (code the person writes into its source) are not offered;
+#     config.yaml only when the task picks its service; or the person's own GPT-SoVITS server
+#     on this computer (SOVITS_PORT). custom_tts (code the person writes into its source) is
+#     not offered;
 #   * its FFmpeg and FFprobe are the pinned build in its installation (VIDEOLINGO_FFMPEG_DIR);
 #   * its vocal separation (Demucs, installed as its installer installs it by default, its
 #     htdemucs weights pinned and given in its torch hub cache): always for the dubbing's

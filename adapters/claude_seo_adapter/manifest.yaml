@@ -1,28 +1,42 @@
 # adapters/claude_seo_adapter/manifest.yaml
 # Purpose: claude-seo ("Review a page's SEO"): AgriciDaniel/claude-seo, unmodified at its
-#   v2.6.1 release in catalog_upstream/claude-seo (its scripts and its seo-page skill), run for a
-#   host agent (Claude Code or Codex).
+#   v2.6.1 release in catalog_upstream/claude-seo, run for a host agent (Claude Code, Codex or
+#   OpenCode).
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
 #   harness.entries.run, tests/entries/test_claude_seo_pack.py.
 #
-# claude-seo's scripts fetch pages themselves (requests, with their own DNS pinning) and
-# refuse any proxy that is not a public address, so they cannot be pointed at Haskap's fetch
-# without changing them. What runs here instead is its documented offline mode: the host
-# reads each page through Haskap's fetch, offered to it as a tool (network.fetch: haskap;
-# adapters/_shared/web_tool.py), which saves the page as served and its headers in the
-# working copy, and claude-seo's own checks (page_checks.py, parse_html.py) run on that
-# file with --file. So only its single-page review is offered (seo-page, the one skill with
-# a saved-page mode); its site audits, crawls, browser rendering and API extensions are not.
+# All 26 of its skills and its 19 specialist agents are offered, with its 7 extensions' skills and
+# its Matomo specialist (extensions/). Two entry points:
+# * audit-page: its seo-page skill on one page. The host reads the page through Haskap's fetch,
+#   offered to it as a tool (network.fetch: haskap; adapters/_shared/web_tool.py), which saves it
+#   as served with its headers in the working copy; claude-seo's own renderer (render_page.py
+#   --mode auto, as its skills say) opens it in the pinned Chrome Headless Shell when its scripts
+#   write its words; and its checks (page_checks.py, parse_html.py) run on the page a visitor
+#   gets, page_checks.py with its documented --file;
+# * audit-site: its seo-audit skill on a whole site. Its scripts fetch and crawl pages themselves
+#   (requests, with their own DNS pinning) through the public-web way out (network.web: public).
+#   They refuse a proxy that is not a public address, so they are run with no proxy set.
+# Its browser is the pinned Chrome Headless Shell (screenshots, rendering, visual checks). Its
+# services work on the person's own accounts (accounts below, each optional): DataForSEO's MCP
+# server, and its extensions' own, Ahrefs' and Firecrawl's (each given only with its account), SE
+# Ranking and Profound; its Gemini pictures go through Haskap's Gemini route. Its Unlighthouse
+# extension and its skills' `npx lighthouse` run the copies pinned here (shim/npx.mjs), and its
+# image labels the pinned ExifTool (on Linux and macOS on the computer's own Perl).
 # Its scripts' packages are a hash-locked Python environment on Haskap's Python 3.12 (its
 # own launcher would install them unpinned from the network), first on its host's PATH
-# (pack.python). It sends no telemetry (its PRIVACY.md).
+# (pack.python). What its scripts keep for a later run (seo-drift's baselines, its Common Crawl
+# cache, its spending ledger) is kept (pack.keeps). It sends no telemetry (its PRIVACY.md).
+# Its edit hook (hooks/hooks.json: it checks JSON-LD in a web page the agent writes) runs on Claude
+# Code, the only host with plugin hooks; the brief has the other hosts run the same script.
+# Not given: Google Ads' Keyword Planner (scripts/keyword_planner.py): it takes only a sign-in made
+# by claude-seo's own OAuth flow, which would leave the person's Google token readable in the jail.
 schema: 1
 id: claude-seo
 name: claude-seo
 summary: >-
-  Reviews a page's or a whole site's SEO: for a page, the agent reads it through Haskap and
-  runs claude-seo's own 47 on-page checks and HTML parser on it; for a site, claude-seo's
-  audit crawls it and runs its technical, content, schema, sitemap, AI-search and other
+  Reviews a page's or a whole site's SEO: for a page, the agent reads it through Haskap,
+  claude-seo opens it in its own browser when scripts write its words, and its 47 on-page
+  checks and HTML parser run on it; for a site, claude-seo's audit crawls it and runs its technical, content, schema, sitemap, AI-search and other
   checks. Each finding comes with its evidence, and the report says what was not checked.
 outcome: Review my site's SEO
 kind: skill-pack
@@ -54,13 +68,61 @@ upstream:
 source:
   path: catalog_upstream/claude-seo
 install:
-  # Its single-page scripts' packages as a hash-locked Python environment (requirements.in
-  # says which and why): 22 wheels on Haskap's pinned Python 3.12.
-  method: pip-venv
+  # Node.js 24.21.0 (MIT, the other entries' pin), for its extensions' programs and its edit hook.
+  method: release
+  release:
+    linux-x64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+      unpack: tar.xz
+      to: node
+      strip: 1
+    linux-arm64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+      sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+      unpack: tar.xz
+      to: node
+      strip: 1
+    darwin-arm64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
+      sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
+      unpack: tar.xz
+      to: node
+      strip: 1
+    darwin-x64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
+      sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
+      unpack: tar.xz
+      to: node
+      strip: 1
+    # Windows x64: nodejs.org's zip of the same release (sha256 from its SHASUMS256.txt),
+    # unpacked into node/bin, so node/bin/node is node.exe there (its MCP server's command,
+    # packs.mcp_servers) and npm is node/bin/node_modules/npm. Node's own npm and npx launchers
+    # (sh, .cmd and PowerShell scripts) are left out: a host runs npm-cli.js and Haskap's npx
+    # through programs of their names (broker._windows_tool_programs), so a shell's `npx` is
+    # never npm's own; corepack and the setup scripts too.
+    windows-x64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip
+      sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541
+      size: 37618919
+      unpack: zip
+      to: node/bin
+      strip: 1
+      skip: ["*/*.ps1", "*/corepack*", "*/install_tools.bat", "*/nodevars.bat",
+             "*/node_modules/corepack/*", node-v24.21.0-win-x64/npm, node-v24.21.0-win-x64/npx,
+             node-v24.21.0-win-x64/npm.cmd, node-v24.21.0-win-x64/npx.cmd]
+  program: node/bin/node
+  programs:
+    windows-x64: node/bin/node.exe
+  # Its Python: its requirements.txt as a hash-locked environment (requirements.in says which and
+  # why) on Haskap's pinned Python 3.12. Its scripts run from the read-only upstream folder.
   lockfile: requirements.lock
   python: "3.12"
-  # Nothing is built from the source: its scripts run from the read-only upstream folder.
   source_use: path
+  # Unlighthouse 0.13.5, Ahrefs' MCP server 0.0.11 and Firecrawl's 3.11.0, the versions its
+  # extensions pin, and Lighthouse 13.9.0, which its skills run as `npx lighthouse@latest`
+  # (package.json beside it): npm ci on the pinned Node, into node-packages/.
+  node_packages: package-lock.json
   # Its image extension (seo-image-gen's "banana": AgriciDaniel/banana-claude, MIT, unmodified at
   # commit 08e329b37dae, by the sha256 of its source archive), whose standard-library MCP server
   # makes Gemini images through Haskap's Gemini route.
@@ -71,6 +133,15 @@ install:
       unpack: tar.gz
       to: banana
       strip: 1
+    # ExifTool 13.71 (Perl's own licence: the Artistic License or the GPL), which its image labels
+    # run (scripts/iptc_ai_label.py): its repository at that tag's commit.
+    - url: https://codeload.github.com/exiftool/exiftool/tar.gz/e326221318b6a720bc2009e9594a32975968f3da
+      sha256: a156f05c07ee8066384537f52a187989a542921e4fea2bde172663421ac1bfd6
+      size: 8817922
+      unpack: tar.gz
+      to: exiftool
+      strip: 1
+      skip: ["*/t/*", "*/html/*"]
   # Its browser: Chrome Headless Shell 156.0.8078.4, the build Playwright 1.64.1 pins
   # (chromium-headless-shell revision 1248), the same files and sha256 as Playwright Test's.
   extra:
@@ -102,6 +173,50 @@ install:
         size: 123826519
         unpack: zip
         to: browsers/chromium_headless_shell-1248
+      # ExifTool's own Windows build of 13.71, with its Perl (sha256 as exiftool.org's checksums).
+      - url: https://downloads.sourceforge.net/project/exiftool/exiftool-13.71_64.zip
+        sha256: 5f3fbd6803f8e5850aa7c998e3d482b7c3cd6bd2729d642cfa3d7fd85953bd09
+        size: 11305215
+        unpack: zip
+        to: exiftool-windows
+        strip: 1
+  # Haskap's npx (shim/npx.mjs), its Chrome without Chrome's own sandbox (shim/chrome-no-sandbox)
+  # and its ExifTool (shim/exiftool), written into the installation by the pinned Node from the
+  # base64 below (no network, no adapter files; tests/entries/test_claude_seo_pack.py checks each
+  # is the committed shim). On Windows ExifTool is its own program, named as it is run.
+  builds:
+    linux-x64: &shims
+      - name: Haskap's npx, Chrome and ExifTool for claude-seo
+        source: node
+        path: [node/bin]
+        steps:
+          - [node, "-e", 'const fs=require("node:fs"),p=require("node:path");const o=process.argv[1];fs.mkdirSync(p.dirname(o),{recursive:true});fs.writeFileSync(o,Buffer.from(process.argv[2],"base64"));fs.chmodSync(o,0o755);',
+             "{install}/bin/npx",
+             "IyEvdXNyL2Jpbi9lbnYgbm9kZQovLyBhZGFwdGVycy9jbGF1ZGVfc2VvX2FkYXB0ZXIvc2hpbS9ucHgubWpzCi8vIEhhc2thcCdzIG5weCBmb3IgY2xhdWRlLXNlbzogaXRzIHNjcmlwdHMvdW5saWdodGhvdXNlX3J1bi5weSBydW5zIGBucHggLS15ZXMgLS1wYWNrYWdlCi8vIHVubGlnaHRob3VzZUAwLjEzLjUgdW5saWdodGhvdXNlLWNpIC4uLmAsIGl0cyBza2lsbHMgbmFtZSBgbnB4IGxpZ2h0aG91c2VAbGF0ZXN0IDx1cmw+YCwgYW5kIGl0cwovLyBBaHJlZnMgYW5kIEZpcmVjcmF3bCBleHRlbnNpb25zIHN0YXJ0IGBucHggLS15ZXMgLS1wYWNrYWdlPUBhaHJlZnMvbWNwQDAuMC4xMSBtY3BgIGFuZAovLyBgbnB4IC15IGZpcmVjcmF3bC1tY3BAMy4xMS4wYDogZWFjaCBvZiB0aG9zZSBydW5zIHRoZSBjb3B5IHBpbm5lZCBpbiB0aGlzIGluc3RhbGxhdGlvbgovLyAobm9kZS1wYWNrYWdlcy8sIGJ5IHRoZSBsb2NrZmlsZSdzIGludGVncml0eSBoYXNoZXMpLCB3aXRoIG5vdGhpbmcgZmV0Y2hlZC4gQW55dGhpbmcgZWxzZSBpcyBucG0ncwovLyBvd24gbnB4LCB1bmNoYW5nZWQgKG5wbSBpcyBpbiBub2RlL2xpYi9ub2RlX21vZHVsZXMsIG9yIG9uIFdpbmRvd3MsIHdoZXJlIE5vZGUncyB6aXAgaXMgdW5wYWNrZWQKLy8gaW50byBub2RlL2JpbiwgaW4gbm9kZS9iaW4vbm9kZV9tb2R1bGVzKS4gTGlnaHRob3VzZSBmaW5kcyBpdHMgYnJvd3NlciBieSBDSFJPTUVfUEFUSDogdGhlIHBpbm5lZAovLyBvbmUgKGJpbi9jaHJvbWUpIHVubGVzcyB0aGUgY2FsbGVyIG5hbWVzIGFub3RoZXIuIFNlbGYtbG9jYXRpbmc6IDxpbnN0YWxsPi9iaW4vbnB4IC0+IDxpbnN0YWxsPi4KaW1wb3J0IHsgcmVhbHBhdGhTeW5jIH0gZnJvbSAibm9kZTpmcyI7CmltcG9ydCB7IGRpcm5hbWUsIGpvaW4gfSBmcm9tICJub2RlOnBhdGgiOwppbXBvcnQgeyBzcGF3blN5bmMgfSBmcm9tICJub2RlOmNoaWxkX3Byb2Nlc3MiOwoKY29uc3Qgcm9vdCA9IGRpcm5hbWUoZGlybmFtZShyZWFscGF0aFN5bmMocHJvY2Vzcy5hcmd2WzFdKSkpOwpjb25zdCBtb2R1bGVzID0gam9pbihyb290LCAibm9kZS1wYWNrYWdlcyIsICJub2RlX21vZHVsZXMiKTsKLy8gcGFja2FnZTogW3RoZSBwaW5uZWQgdmVyc2lvbiwge2NvbW1hbmQ6IGl0cyBwcm9ncmFtIGluIG5vZGUtcGFja2FnZXMvbm9kZV9tb2R1bGVzfV07IHRoZSBmaXJzdAovLyBjb21tYW5kIGlzIHRoZSBvbmUgYG5weCA8cGFja2FnZT5gIHJ1bnMuCmNvbnN0IFBJTk5FRCA9IHsKICAidW5saWdodGhvdXNlIjogWyIwLjEzLjUiLCB7ICJ1bmxpZ2h0aG91c2UiOiAidW5saWdodGhvdXNlL2Jpbi91bmxpZ2h0aG91c2UuY2pzIiwKICAgICJ1bmxpZ2h0aG91c2UtY2kiOiAidW5saWdodGhvdXNlL2Jpbi91bmxpZ2h0aG91c2UtY2kuY2pzIiB9XSwKICAibGlnaHRob3VzZSI6IFsiMTMuOS4wIiwgeyAibGlnaHRob3VzZSI6ICJsaWdodGhvdXNlL2NsaS9pbmRleC5qcyIgfV0sCiAgIkBhaHJlZnMvbWNwIjogWyIwLjAuMTEiLCB7ICJtY3AiOiAiQGFocmVmcy9tY3AvYnVpbGQvaW5kZXguanMiIH1dLAogICJmaXJlY3Jhd2wtbWNwIjogWyIzLjExLjAiLCB7ICJmaXJlY3Jhd2wtbWNwIjogImZpcmVjcmF3bC1tY3AvZGlzdC9pbmRleC5qcyIgfV0sCn07CmNvbnN0IGFyZ3YgPSBwcm9jZXNzLmFyZ3Yuc2xpY2UoMik7Ci8vIG5weCdzIGZsYWdzIHRoYXQgdGFrZSBubyB2YWx1ZTsgd2l0aCAtLWNhbGwgKC1jKSBvciBhbnkgb3RoZXIgZmxhZyBpdCBpcyBucG0ncyBvd24gbnB4Lgpjb25zdCBmbGFncyA9IG5ldyBTZXQoWyIteSIsICItLXllcyIsICItcSIsICItLXF1aWV0IiwgIi0tcHJlZmVyLW9mZmxpbmUiLCAiLS1vZmZsaW5lIl0pOwoKLy8gUmV0dXJuczogW3RoZSBwYWNrYWdlIHNwZWMsIHRoZSBjb21tYW5kIGl0IG5hbWVzIG9yICIiLCB0aGUgY29tbWFuZCdzIGFyZ3VtZW50c10gb2YgYW4gbnB4IGxpbmUKLy8gICBmb3Igb25lIHBhY2thZ2UsIG9yIG51bGwgZm9yIGEgbGluZSBvbmx5IG5wbSdzIG93biBucHggcmVhZHMuCmZ1bmN0aW9uIHBhcnNlZChhcmdzKSB7CiAgbGV0IHNwZWMgPSAiIjsKICBsZXQgaSA9IDA7CiAgZm9yICg7IGkgPCBhcmdzLmxlbmd0aDsgaSsrKSB7CiAgICBjb25zdCBhID0gYXJnc1tpXTsKICAgIGlmIChhID09PSAiLS0iKSB7IGkrKzsgYnJlYWs7IH0KICAgIGlmIChhID09PSAiLXAiIHx8IGEgPT09ICItLXBhY2thZ2UiKSB7IGlmIChzcGVjKSByZXR1cm4gbnVsbDsgc3BlYyA9IGFyZ3NbKytpXSB8fCAiIjsgY29udGludWU7IH0KICAgIGlmIChhLnN0YXJ0c1dpdGgoIi0tcGFja2FnZT0iKSkgeyBpZiAoc3BlYykgcmV0dXJuIG51bGw7IHNwZWMgPSBhLnNsaWNlKDEwKTsgY29udGludWU7IH0KICAgIGlmIChmbGFncy5oYXMoYSkpIGNvbnRpbnVlOwogICAgaWYgKGEuc3RhcnRzV2l0aCgiLSIpKSByZXR1cm4gbnVsbDsKICAgIGJyZWFrOwogIH0KICBpZiAoc3BlYykgcmV0dXJuIFtzcGVjLCBhcmdzW2ldIHx8ICIiLCBhcmdzLnNsaWNlKGkgKyAxKV07CiAgcmV0dXJuIGFyZ3NbaV0gPyBbYXJnc1tpXSwgIiIsIGFyZ3Muc2xpY2UoaSArIDEpXSA6IG51bGw7Cn0KCi8vIFJldHVybnM6IFRoZSBwaW5uZWQgcHJvZ3JhbSBvZiBgYHNwZWNgYCdzIHBhY2thZ2UgZm9yIGBgY29tbWFuZGBgLCBvciAiIiB3aGVuIGl0IGlzIG5vdCBwaW5uZWQgaGVyZS4KZnVuY3Rpb24gcHJvZ3JhbShzcGVjLCBjb21tYW5kKSB7CiAgY29uc3QgYXQgPSBzcGVjLmxhc3RJbmRleE9mKCJAIik7CiAgY29uc3QgcGlubmVkID0gUElOTkVEW2F0ID4gMCA/IHNwZWMuc2xpY2UoMCwgYXQpIDogc3BlY107CiAgaWYgKCFwaW5uZWQgfHwgIVsiIiwgImxhdGVzdCIsIHBpbm5lZFswXV0uaW5jbHVkZXMoYXQgPiAwID8gc3BlYy5zbGljZShhdCArIDEpIDogIiIpKSByZXR1cm4gIiI7CiAgcmV0dXJuIHBpbm5lZFsxXVtjb21tYW5kIHx8IE9iamVjdC5rZXlzKHBpbm5lZFsxXSlbMF1dIHx8ICIiOwp9Cgpjb25zdCBsaW5lID0gcGFyc2VkKGFyZ3YpOwpjb25zdCBmb3VuZCA9IGxpbmUgPyBwcm9ncmFtKGxpbmVbMF0sIGxpbmVbMV0pIDogIiI7CmNvbnN0IG5wbSA9IHByb2Nlc3MucGxhdGZvcm0gPT09ICJ3aW4zMiIgPyBqb2luKHJvb3QsICJub2RlIiwgImJpbiIsICJub2RlX21vZHVsZXMiLCAibnBtIikKICA6IGpvaW4ocm9vdCwgIm5vZGUiLCAibGliIiwgIm5vZGVfbW9kdWxlcyIsICJucG0iKTsKY29uc3QgZW52ID0geyBDSFJPTUVfUEFUSDogcHJvY2Vzcy5lbnYuUFVQUEVURUVSX0VYRUNVVEFCTEVfUEFUSCB8fCBqb2luKHJvb3QsICJiaW4iLCAiY2hyb21lIiksCiAgLi4ucHJvY2Vzcy5lbnYgfTsKY29uc3QgciA9IHNwYXduU3luYyhwcm9jZXNzLmV4ZWNQYXRoLCBmb3VuZCA/IFtqb2luKG1vZHVsZXMsIGZvdW5kKSwgLi4ubGluZVsyXV0KICA6IFtqb2luKG5wbSwgImJpbiIsICJucHgtY2xpLmpzIiksIC4uLmFyZ3ZdLCB7IHN0ZGlvOiAiaW5oZXJpdCIsIC4uLihmb3VuZCA/IHsgZW52IH0gOiB7fSkgfSk7CnByb2Nlc3MuZXhpdChyLnN0YXR1cyA9PT0gbnVsbCA/IDEgOiByLnN0YXR1cyk7Cg=="]
+          - [node, "-e", 'const fs=require("node:fs"),p=require("node:path");const o=process.argv[1];fs.mkdirSync(p.dirname(o),{recursive:true});fs.writeFileSync(o,Buffer.from(process.argv[2],"base64"));fs.chmodSync(o,0o755);',
+             "{install}/bin/chrome",
+             "IyEvYmluL3NoCiMgYWRhcHRlcnMvY2xhdWRlX3Nlb19hZGFwdGVyL3NoaW0vY2hyb21lLW5vLXNhbmRib3gKIyBIYXNrYXAncyBDaHJvbWUgZm9yIGNsYXVkZS1zZW8ncyBMaWdodGhvdXNlIGFuZCBVbmxpZ2h0aG91c2U6IHRoZSBwaW5uZWQgQ2hyb21lIEhlYWRsZXNzIFNoZWxsIGl0cwojIG93biBzY3JpcHRzIHVzZSAoUGxheXdyaWdodCdzIGZvbGRlciwgYnJvd3NlcnMvKSwgd2l0aG91dCBDaHJvbWUncyBvd24gc2FuZGJveCwgd2hpY2ggY2Fubm90IHN0YXJ0CiMgaW5zaWRlIEhhc2thcCdzIGphaWwgKHRoZSBqYWlsIGlzIGl0cyBzYW5kYm94KS4gU2VsZi1sb2NhdGluZzogPGluc3RhbGw+L2Jpbi9jaHJvbWUgLT4gPGluc3RhbGw+LgpoZXJlPSQoZGlybmFtZSAiJChyZWFkbGluayAtZiAiJDAiKSIpCmZvciBzaGVsbCBpbiAiJGhlcmUiLy4uL2Jyb3dzZXJzL2Nocm9taXVtX2hlYWRsZXNzX3NoZWxsLSovKi9jaHJvbWUtaGVhZGxlc3Mtc2hlbGw7IGRvCiAgZXhlYyAiJHNoZWxsIiAtLW5vLXNhbmRib3ggIiRAIgpkb25lCg=="]
+          - [node, "-e", 'const fs=require("node:fs"),p=require("node:path");const o=process.argv[1];fs.mkdirSync(p.dirname(o),{recursive:true});fs.writeFileSync(o,Buffer.from(process.argv[2],"base64"));fs.chmodSync(o,0o755);',
+             "{install}/bin/exiftool",
+             "IyEvYmluL3NoCiMgYWRhcHRlcnMvY2xhdWRlX3Nlb19hZGFwdGVyL3NoaW0vZXhpZnRvb2wKIyBFeGlmVG9vbCBmb3IgY2xhdWRlLXNlbydzIGltYWdlIGxhYmVscyAoc2NyaXB0cy9pcHRjX2FpX2xhYmVsLnB5KTogdGhlIHBpbm5lZCBFeGlmVG9vbCdzIFBlcmwKIyBwcm9ncmFtIG9uIHRoaXMgY29tcHV0ZXIncyBvd24gUGVybC4gU2VsZi1sb2NhdGluZzogPGluc3RhbGw+L2Jpbi9leGlmdG9vbCAtPiA8aW5zdGFsbD4vZXhpZnRvb2wuCmhlcmU9JChkaXJuYW1lICIkKHJlYWRsaW5rIC1mICIkMCIpIikKZXhlYyBwZXJsICIkaGVyZS8uLi9leGlmdG9vbC9leGlmdG9vbCIgIiRAIgo="]
+        makes: [bin/npx, bin/chrome, bin/exiftool]
+    linux-arm64: *shims
+    darwin-arm64: *shims
+    darwin-x64: *shims
+    windows-x64:
+      - name: Haskap's npx and Chrome for claude-seo, and ExifTool by its name
+        source: node
+        path: [node/bin]
+        steps:
+          - [node, "-e", 'const fs=require("node:fs"),p=require("node:path");const o=process.argv[1];fs.mkdirSync(p.dirname(o),{recursive:true});fs.writeFileSync(o,Buffer.from(process.argv[2],"base64"));fs.chmodSync(o,0o755);',
+             "{install}/bin/npx",
+             "IyEvdXNyL2Jpbi9lbnYgbm9kZQovLyBhZGFwdGVycy9jbGF1ZGVfc2VvX2FkYXB0ZXIvc2hpbS9ucHgubWpzCi8vIEhhc2thcCdzIG5weCBmb3IgY2xhdWRlLXNlbzogaXRzIHNjcmlwdHMvdW5saWdodGhvdXNlX3J1bi5weSBydW5zIGBucHggLS15ZXMgLS1wYWNrYWdlCi8vIHVubGlnaHRob3VzZUAwLjEzLjUgdW5saWdodGhvdXNlLWNpIC4uLmAsIGl0cyBza2lsbHMgbmFtZSBgbnB4IGxpZ2h0aG91c2VAbGF0ZXN0IDx1cmw+YCwgYW5kIGl0cwovLyBBaHJlZnMgYW5kIEZpcmVjcmF3bCBleHRlbnNpb25zIHN0YXJ0IGBucHggLS15ZXMgLS1wYWNrYWdlPUBhaHJlZnMvbWNwQDAuMC4xMSBtY3BgIGFuZAovLyBgbnB4IC15IGZpcmVjcmF3bC1tY3BAMy4xMS4wYDogZWFjaCBvZiB0aG9zZSBydW5zIHRoZSBjb3B5IHBpbm5lZCBpbiB0aGlzIGluc3RhbGxhdGlvbgovLyAobm9kZS1wYWNrYWdlcy8sIGJ5IHRoZSBsb2NrZmlsZSdzIGludGVncml0eSBoYXNoZXMpLCB3aXRoIG5vdGhpbmcgZmV0Y2hlZC4gQW55dGhpbmcgZWxzZSBpcyBucG0ncwovLyBvd24gbnB4LCB1bmNoYW5nZWQgKG5wbSBpcyBpbiBub2RlL2xpYi9ub2RlX21vZHVsZXMsIG9yIG9uIFdpbmRvd3MsIHdoZXJlIE5vZGUncyB6aXAgaXMgdW5wYWNrZWQKLy8gaW50byBub2RlL2JpbiwgaW4gbm9kZS9iaW4vbm9kZV9tb2R1bGVzKS4gTGlnaHRob3VzZSBmaW5kcyBpdHMgYnJvd3NlciBieSBDSFJPTUVfUEFUSDogdGhlIHBpbm5lZAovLyBvbmUgKGJpbi9jaHJvbWUpIHVubGVzcyB0aGUgY2FsbGVyIG5hbWVzIGFub3RoZXIuIFNlbGYtbG9jYXRpbmc6IDxpbnN0YWxsPi9iaW4vbnB4IC0+IDxpbnN0YWxsPi4KaW1wb3J0IHsgcmVhbHBhdGhTeW5jIH0gZnJvbSAibm9kZTpmcyI7CmltcG9ydCB7IGRpcm5hbWUsIGpvaW4gfSBmcm9tICJub2RlOnBhdGgiOwppbXBvcnQgeyBzcGF3blN5bmMgfSBmcm9tICJub2RlOmNoaWxkX3Byb2Nlc3MiOwoKY29uc3Qgcm9vdCA9IGRpcm5hbWUoZGlybmFtZShyZWFscGF0aFN5bmMocHJvY2Vzcy5hcmd2WzFdKSkpOwpjb25zdCBtb2R1bGVzID0gam9pbihyb290LCAibm9kZS1wYWNrYWdlcyIsICJub2RlX21vZHVsZXMiKTsKLy8gcGFja2FnZTogW3RoZSBwaW5uZWQgdmVyc2lvbiwge2NvbW1hbmQ6IGl0cyBwcm9ncmFtIGluIG5vZGUtcGFja2FnZXMvbm9kZV9tb2R1bGVzfV07IHRoZSBmaXJzdAovLyBjb21tYW5kIGlzIHRoZSBvbmUgYG5weCA8cGFja2FnZT5gIHJ1bnMuCmNvbnN0IFBJTk5FRCA9IHsKICAidW5saWdodGhvdXNlIjogWyIwLjEzLjUiLCB7ICJ1bmxpZ2h0aG91c2UiOiAidW5saWdodGhvdXNlL2Jpbi91bmxpZ2h0aG91c2UuY2pzIiwKICAgICJ1bmxpZ2h0aG91c2UtY2kiOiAidW5saWdodGhvdXNlL2Jpbi91bmxpZ2h0aG91c2UtY2kuY2pzIiB9XSwKICAibGlnaHRob3VzZSI6IFsiMTMuOS4wIiwgeyAibGlnaHRob3VzZSI6ICJsaWdodGhvdXNlL2NsaS9pbmRleC5qcyIgfV0sCiAgIkBhaHJlZnMvbWNwIjogWyIwLjAuMTEiLCB7ICJtY3AiOiAiQGFocmVmcy9tY3AvYnVpbGQvaW5kZXguanMiIH1dLAogICJmaXJlY3Jhd2wtbWNwIjogWyIzLjExLjAiLCB7ICJmaXJlY3Jhd2wtbWNwIjogImZpcmVjcmF3bC1tY3AvZGlzdC9pbmRleC5qcyIgfV0sCn07CmNvbnN0IGFyZ3YgPSBwcm9jZXNzLmFyZ3Yuc2xpY2UoMik7Ci8vIG5weCdzIGZsYWdzIHRoYXQgdGFrZSBubyB2YWx1ZTsgd2l0aCAtLWNhbGwgKC1jKSBvciBhbnkgb3RoZXIgZmxhZyBpdCBpcyBucG0ncyBvd24gbnB4Lgpjb25zdCBmbGFncyA9IG5ldyBTZXQoWyIteSIsICItLXllcyIsICItcSIsICItLXF1aWV0IiwgIi0tcHJlZmVyLW9mZmxpbmUiLCAiLS1vZmZsaW5lIl0pOwoKLy8gUmV0dXJuczogW3RoZSBwYWNrYWdlIHNwZWMsIHRoZSBjb21tYW5kIGl0IG5hbWVzIG9yICIiLCB0aGUgY29tbWFuZCdzIGFyZ3VtZW50c10gb2YgYW4gbnB4IGxpbmUKLy8gICBmb3Igb25lIHBhY2thZ2UsIG9yIG51bGwgZm9yIGEgbGluZSBvbmx5IG5wbSdzIG93biBucHggcmVhZHMuCmZ1bmN0aW9uIHBhcnNlZChhcmdzKSB7CiAgbGV0IHNwZWMgPSAiIjsKICBsZXQgaSA9IDA7CiAgZm9yICg7IGkgPCBhcmdzLmxlbmd0aDsgaSsrKSB7CiAgICBjb25zdCBhID0gYXJnc1tpXTsKICAgIGlmIChhID09PSAiLS0iKSB7IGkrKzsgYnJlYWs7IH0KICAgIGlmIChhID09PSAiLXAiIHx8IGEgPT09ICItLXBhY2thZ2UiKSB7IGlmIChzcGVjKSByZXR1cm4gbnVsbDsgc3BlYyA9IGFyZ3NbKytpXSB8fCAiIjsgY29udGludWU7IH0KICAgIGlmIChhLnN0YXJ0c1dpdGgoIi0tcGFja2FnZT0iKSkgeyBpZiAoc3BlYykgcmV0dXJuIG51bGw7IHNwZWMgPSBhLnNsaWNlKDEwKTsgY29udGludWU7IH0KICAgIGlmIChmbGFncy5oYXMoYSkpIGNvbnRpbnVlOwogICAgaWYgKGEuc3RhcnRzV2l0aCgiLSIpKSByZXR1cm4gbnVsbDsKICAgIGJyZWFrOwogIH0KICBpZiAoc3BlYykgcmV0dXJuIFtzcGVjLCBhcmdzW2ldIHx8ICIiLCBhcmdzLnNsaWNlKGkgKyAxKV07CiAgcmV0dXJuIGFyZ3NbaV0gPyBbYXJnc1tpXSwgIiIsIGFyZ3Muc2xpY2UoaSArIDEpXSA6IG51bGw7Cn0KCi8vIFJldHVybnM6IFRoZSBwaW5uZWQgcHJvZ3JhbSBvZiBgYHNwZWNgYCdzIHBhY2thZ2UgZm9yIGBgY29tbWFuZGBgLCBvciAiIiB3aGVuIGl0IGlzIG5vdCBwaW5uZWQgaGVyZS4KZnVuY3Rpb24gcHJvZ3JhbShzcGVjLCBjb21tYW5kKSB7CiAgY29uc3QgYXQgPSBzcGVjLmxhc3RJbmRleE9mKCJAIik7CiAgY29uc3QgcGlubmVkID0gUElOTkVEW2F0ID4gMCA/IHNwZWMuc2xpY2UoMCwgYXQpIDogc3BlY107CiAgaWYgKCFwaW5uZWQgfHwgIVsiIiwgImxhdGVzdCIsIHBpbm5lZFswXV0uaW5jbHVkZXMoYXQgPiAwID8gc3BlYy5zbGljZShhdCArIDEpIDogIiIpKSByZXR1cm4gIiI7CiAgcmV0dXJuIHBpbm5lZFsxXVtjb21tYW5kIHx8IE9iamVjdC5rZXlzKHBpbm5lZFsxXSlbMF1dIHx8ICIiOwp9Cgpjb25zdCBsaW5lID0gcGFyc2VkKGFyZ3YpOwpjb25zdCBmb3VuZCA9IGxpbmUgPyBwcm9ncmFtKGxpbmVbMF0sIGxpbmVbMV0pIDogIiI7CmNvbnN0IG5wbSA9IHByb2Nlc3MucGxhdGZvcm0gPT09ICJ3aW4zMiIgPyBqb2luKHJvb3QsICJub2RlIiwgImJpbiIsICJub2RlX21vZHVsZXMiLCAibnBtIikKICA6IGpvaW4ocm9vdCwgIm5vZGUiLCAibGliIiwgIm5vZGVfbW9kdWxlcyIsICJucG0iKTsKY29uc3QgZW52ID0geyBDSFJPTUVfUEFUSDogcHJvY2Vzcy5lbnYuUFVQUEVURUVSX0VYRUNVVEFCTEVfUEFUSCB8fCBqb2luKHJvb3QsICJiaW4iLCAiY2hyb21lIiksCiAgLi4ucHJvY2Vzcy5lbnYgfTsKY29uc3QgciA9IHNwYXduU3luYyhwcm9jZXNzLmV4ZWNQYXRoLCBmb3VuZCA/IFtqb2luKG1vZHVsZXMsIGZvdW5kKSwgLi4ubGluZVsyXV0KICA6IFtqb2luKG5wbSwgImJpbiIsICJucHgtY2xpLmpzIiksIC4uLmFyZ3ZdLCB7IHN0ZGlvOiAiaW5oZXJpdCIsIC4uLihmb3VuZCA/IHsgZW52IH0gOiB7fSkgfSk7CnByb2Nlc3MuZXhpdChyLnN0YXR1cyA9PT0gbnVsbCA/IDEgOiByLnN0YXR1cyk7Cg=="]
+          - [node, "-e", 'const fs=require("node:fs"),p=require("node:path");const o=process.argv[1];fs.mkdirSync(p.dirname(o),{recursive:true});fs.writeFileSync(o,Buffer.from(process.argv[2],"base64"));fs.chmodSync(o,0o755);',
+             "{install}/bin/chrome",
+             "IyEvYmluL3NoCiMgYWRhcHRlcnMvY2xhdWRlX3Nlb19hZGFwdGVyL3NoaW0vY2hyb21lLW5vLXNhbmRib3gKIyBIYXNrYXAncyBDaHJvbWUgZm9yIGNsYXVkZS1zZW8ncyBMaWdodGhvdXNlIGFuZCBVbmxpZ2h0aG91c2U6IHRoZSBwaW5uZWQgQ2hyb21lIEhlYWRsZXNzIFNoZWxsIGl0cwojIG93biBzY3JpcHRzIHVzZSAoUGxheXdyaWdodCdzIGZvbGRlciwgYnJvd3NlcnMvKSwgd2l0aG91dCBDaHJvbWUncyBvd24gc2FuZGJveCwgd2hpY2ggY2Fubm90IHN0YXJ0CiMgaW5zaWRlIEhhc2thcCdzIGphaWwgKHRoZSBqYWlsIGlzIGl0cyBzYW5kYm94KS4gU2VsZi1sb2NhdGluZzogPGluc3RhbGw+L2Jpbi9jaHJvbWUgLT4gPGluc3RhbGw+LgpoZXJlPSQoZGlybmFtZSAiJChyZWFkbGluayAtZiAiJDAiKSIpCmZvciBzaGVsbCBpbiAiJGhlcmUiLy4uL2Jyb3dzZXJzL2Nocm9taXVtX2hlYWRsZXNzX3NoZWxsLSovKi9jaHJvbWUtaGVhZGxlc3Mtc2hlbGw7IGRvCiAgZXhlYyAiJHNoZWxsIiAtLW5vLXNhbmRib3ggIiRAIgpkb25lCg=="]
+          - [node, "-e", 'require("node:fs").copyFileSync(process.argv[1],process.argv[2]);',
+             "{install}/exiftool-windows/exiftool(-k).exe", "{install}/exiftool-windows/exiftool.exe"]
+        makes: [bin/npx, bin/chrome, exiftool-windows/exiftool.exe]
 pack:
   hosts: [claude-code, codex, opencode]
   skills:
@@ -134,6 +249,14 @@ pack:
     - {name: seo-sxo, path: skills/seo-sxo, risk: R1}
     - {name: seo-hreflang, path: skills/seo-hreflang, risk: R1}
     - {name: seo-images, path: skills/seo-images, risk: R1}
+    # Its extensions' own skills (extensions/<name>/install.sh copies each beside the others).
+    - {name: seo-ahrefs, path: extensions/ahrefs/skills/seo-ahrefs, risk: R1}
+    - {name: seo-bing, path: extensions/bing-webmaster/skills/seo-bing, risk: R1}
+    - {name: seo-firecrawl, path: extensions/firecrawl/skills/seo-firecrawl, risk: R1}
+    - {name: seo-matomo, path: extensions/matomo/skills/seo-matomo, risk: R1}
+    - {name: seo-profound, path: extensions/profound/skills/seo-profound, risk: R1}
+    - {name: seo-seranking, path: extensions/seranking/skills/seo-seranking, risk: R1}
+    - {name: seo-unlighthouse, path: extensions/unlighthouse/skills/seo-unlighthouse, risk: R1}
   # DataForSEO's hosted MCP server (seo-dataforseo, seo-maps' Tier 1), on the person's own
   # DataForSEO account: its login and password as HTTP Basic credentials.
   remote_mcp:
@@ -151,15 +274,76 @@ pack:
         PYTHONUNBUFFERED: "1"
       tools: [banana_models, banana_plan, banana_generate, banana_edit, banana_portfolio_plan,
               banana_portfolio_generate, banana_typeset]
+    # Its Ahrefs extension's server (extensions/ahrefs), every tool it has, on the person's Ahrefs
+    # account, given only with it (shim/ahrefs-mcp.mjs says why it is started through that file).
+    ahrefs:
+      command: node/bin/node
+      args: ["{adapter}/shim/ahrefs-mcp.mjs",
+             "{install}/node-packages/node_modules/@ahrefs/mcp/build/index.js"]
+      account: ahrefs
+      tools: [rank-tracker-overview, rank-tracker-competitors-overview,
+              batch-analysis-batch-analysis, keywords-explorer-overview,
+              keywords-explorer-volume-history, keywords-explorer-volume-by-country,
+              keywords-explorer-matching-terms, keywords-explorer-related-terms,
+              keywords-explorer-search-suggestions, site-audit-projects, management-projects,
+              management-project-keywords, management-locations, management-project-competitors,
+              serp-overview-serp-overview, site-explorer-domain-rating,
+              site-explorer-backlinks-stats, site-explorer-outlinks-stats,
+              site-explorer-metrics, site-explorer-refdomains-history,
+              site-explorer-domain-rating-history, site-explorer-url-rating-history,
+              site-explorer-pages-history, site-explorer-metrics-history,
+              site-explorer-keywords-history, site-explorer-metrics-by-country,
+              site-explorer-pages-by-traffic, site-explorer-all-backlinks,
+              site-explorer-broken-backlinks, site-explorer-refdomains, site-explorer-anchors,
+              site-explorer-linkeddomains, site-explorer-linked-anchors-external,
+              site-explorer-linked-anchors-internal, site-explorer-organic-keywords,
+              site-explorer-organic-competitors, site-explorer-top-pages,
+              site-explorer-paid-pages, site-explorer-best-by-external-links,
+              site-explorer-best-by-internal-links, site-explorer-total-search-volume-history,
+              doc]
+    # Its Firecrawl extension's server (extensions/firecrawl), every tool it has, on the person's
+    # Firecrawl account, given only with it. Its browser tools run on Firecrawl's own computers.
+    firecrawl-mcp:
+      command: node/bin/node
+      args: ["{install}/node-packages/node_modules/firecrawl-mcp/dist/index.js"]
+      account: firecrawl
+      tools: [firecrawl_scrape, firecrawl_map, firecrawl_search, firecrawl_crawl,
+              firecrawl_check_crawl_status, firecrawl_extract, firecrawl_agent,
+              firecrawl_agent_status, firecrawl_browser_create, firecrawl_browser_execute,
+              firecrawl_browser_delete, firecrawl_browser_list]
   tool_routes:
     - {provider: gemini, base_url_env: BANANA_GEMINI_BASE_URL, key_env: GEMINI_API_KEY}
   intercept: [generativelanguage.googleapis.com]
-  # Its 19 specialist agents, on every host.
+  # Its 19 specialist agents and its Matomo extension's, on every host; its edit hook, on Claude
+  # Code alone (${CLAUDE_PLUGIN_ROOT}/hooks/run-python-hook.js, on the pinned Node).
   plugin:
     agents: agents
+    more_agents: [extensions/matomo/agents/seo-matomo.md]
+    hooks: hooks
     everywhere: true
+  # What its extensions and scripts run: npx (its pinned copies), Lighthouse's Chrome, ExifTool.
+  tools:
+    npx: bin/npx
+    chrome: bin/chrome
+  platform_tools:
+    linux-x64: &unix_tools {node: node/bin/node, npm: node/lib/node_modules/npm/bin/npm-cli.js,
+                            exiftool: bin/exiftool}
+    linux-arm64: *unix_tools
+    darwin-x64: *unix_tools
+    darwin-arm64: *unix_tools
+    windows-x64: {node: node/bin/node.exe, npm: node/bin/node_modules/npm/bin/npm-cli.js,
+                  exiftool: exiftool-windows/exiftool.exe}
+  # What its scripts keep for a later run (scripts/drift_baseline.py, backlinks_auth.py,
+  # dataforseo_costs.py), so seo-drift finds the baseline an earlier run stored.
+  keeps: [.cache/claude-seo, .config/claude-seo]
   python: venv
   env:
+    # Unlighthouse's browser (its npx names Lighthouse's too), and no download of another, no
+    # update notes.
+    PUPPETEER_EXECUTABLE_PATH: "{install}/bin/chrome"
+    PUPPETEER_SKIP_DOWNLOAD: "true"
+    NPM_CONFIG_UPDATE_NOTIFIER: "false"
+    NPM_CONFIG_FUND: "false"
     # Its Playwright finds the pinned Chrome Headless Shell (revision 1248, Playwright 1.64.1's).
     PLAYWRIGHT_BROWSERS_PATH: "{install}/browsers"
   brief: brief.md
@@ -167,7 +351,7 @@ entry_points:
   - id: audit-page
     summary: >-
       Reviews the page the task names with claude-seo's seo-page skill and its own checks,
-      on the page as Haskap fetched it, and writes a report.
+      on the page as it is served and as a browser shows it, and writes a report.
     uses: change
     inputs:
       - {name: task, kind: task}
@@ -183,8 +367,8 @@ entry_points:
   - id: audit-site
     summary: >-
       Audits the site the task names with claude-seo's seo-audit skill: it crawls the site
-      (its own crawler, through Haskap's public-web way out), runs its specialists' checks
-      inline and writes a scored, prioritised report.
+      (its own crawler, through Haskap's public-web way out), gives its specialist agents
+      their checks and writes a scored, prioritised report.
     uses: change
     inputs:
       - {name: task, kind: task}
@@ -196,7 +380,9 @@ entry_points:
       # Its audit folder (the full report, the action plan, its data) in the working copy.
       - {name: change, kind: files}
       - {name: report, kind: report, glob: report.md}
-    timeout_s: 3600
+    # A site of 500 pages, its skill's own most, at its own second between requests, and its
+    # specialists after it.
+    timeout_s: 14400
 network:
   models: proxy-only
   search: none
@@ -206,22 +392,36 @@ network:
   # limit and recorded; its scripts honour no proxy at a loopback address, and need none).
   fetch: haskap
   web: public
+  # An audit crawls up to 500 pages (skills/seo-audit/SKILL.md) and its browser fetches every
+  # file of the pages it opens, each a connection.
+  web_connections: 2000
   # seo-image-gen's Gemini images (its banana server), at Haskap's Gemini route.
   gemini: true
+  # How old a domain is, asked of its registry's WHOIS server (scripts/domain_history.py).
+  whois: true
+  # The person's own Matomo server, on a private network too (its address in the account).
+  account_ports:
+    MATOMO_URL: [80, 443]
 # Its services on the person's own accounts, connected in its Setup: each optional.
-accounts: [dataforseo, moz, bing-webmaster, keywords-everywhere, matomo, indexnow,
-           google-api-key, google-service-account]
+accounts: [dataforseo, ahrefs, firecrawl, seranking, profound, moz, bing-webmaster,
+           keywords-everywhere, matomo, indexnow, google-api-key, google-service-account]
 account_use:
   dataforseo: {why: "Keyword, SERP, backlink and maps data (seo-dataforseo, seo-maps, seo-backlinks)."}
+  ahrefs: {why: "Backlinks, organic keywords and domain ratings from Ahrefs (seo-ahrefs)."}
+  firecrawl: {why: "Whole-site crawls and pages Firecrawl's browsers render (seo-firecrawl)."}
+  seranking: {why: "How often AI assistants name your brand, rankings and backlinks (seo-seranking)."}
+  profound: {why: "How AI assistants cite your brand over time (seo-profound)."}
   moz: {why: "Link and domain authority data (seo-backlinks)."}
   bing-webmaster: {why: "Your sites' Bing search data (seo-google, seo-backlinks)."}
   keywords-everywhere: {why: "Keyword volumes (seo-plan, seo-cluster)."}
-  matomo: {why: "Your Matomo analytics (seo-drift, seo-google)."}
+  matomo: {why: "Your Matomo analytics (seo-matomo)."}
   indexnow: {why: "Submit changed pages to search engines (seo-technical)."}
   google-api-key: {why: "PageSpeed Insights and the Chrome UX Report (seo-google)."}
   google-service-account: {why: "Search Console and GA4 data (seo-google)."}
 sandbox:
   workspace: rw
+  # Its kept folders (pack.keeps).
+  home: true
 compute:
   local: true
   # On a machine it runs on its host agent there, with the same controls
@@ -242,7 +442,7 @@ risk:
   tier: R1
   reasons:
     - Its host runs claude-seo's Python scripts on pages saved in the working copy; each command is checked before it runs.
-    - It reads public web pages through Haskap's fetch, on the run's page limit, and its scripts reach public pages through Haskap's public-web way out, on the run's web limit; its sandbox has no other way out.
+    - It reads public web pages through Haskap's fetch, on the run's page limit, and its scripts and browser reach public pages through Haskap's public-web way out, on the run's web limit; its sandbox has no other way out.
 tests:
   offline: [tests/entries/test_claude_seo_pack.py]
   live: [claude_sub, chatgpt_sub]
@@ -257,14 +457,14 @@ usage:
      measured: "the proxy's log: on Codex, a 3-page audit of www.iana.org, its scripts through the public-web way out (3 connections), 2026-11-15"}
 # Its own steps, per entry point. A page: its seo-page skill (catalog_upstream/claude-seo/skills/
 # seo-page/SKILL.md: "Run the Deterministic Checks" first, page_checks.py on saved HTML with
-# --file, its 47 checks and what was not checked; then what to analyse; its score card, issues
-# by priority, recommendations and schema suggestions), on the page read through Haskap's fetch
-# and its parse_html.py, as this adapter's brief says. A site: its seo-audit skill (skills/
-# seo-audit/SKILL.md: the home page, the business type, the crawl, the specialists inline, the
-# SEO Health Score by its weights, the audit folder and its action plan), with the crawl kept
-# to 20 pages and only the specialists that need no account or browser (brief.md;
-# pack.skills). One agent, on your host agent; what needs another service is skipped and
-# said.
+# --file, its 47 checks and what was not checked; the page rendered first when its scripts write
+# it; then what to analyse; its score card, issues by priority, recommendations and schema
+# suggestions), on the page read through Haskap's fetch and rendered by its render_page.py, and
+# its parse_html.py, as this adapter's brief says. A site: its seo-audit skill (skills/
+# seo-audit/SKILL.md: the home page, the business type, the crawl of up to 500 pages, its
+# specialist agents, the SEO Health Score by its weights, the audit folder and its action plan).
+# What needs an account that is not
+# connected is skipped and said.
 graph:
   rows:
     - id: read
@@ -275,6 +475,16 @@ graph:
           label: Fetch the page
           note: Saved with its headers
           does: Reads the page through Haskap's fetch and saves it as served, with its headers.
+    - id: render
+      label: Render the page
+      steps:
+        - id: render
+          kind: tool
+          label: Render the page
+          note: render_page.py
+          does: >-
+            Its own renderer sees whether scripts write the page's words; if they do, it opens
+            the page in its headless Chrome and saves what a visitor gets.
     - id: checks
       label: Its checks
       steps:
@@ -313,7 +523,8 @@ graph:
             A score card out of 100, the issues by priority with their evidence, the fixes,
             schema to add, and what was not checked and why.
   edges:
-    - {from: fetch, to: [page-checks, parse]}
+    - {from: fetch, to: render}
+    - {from: render, to: [page-checks, parse]}
     - {from: page-checks, to: analyst}
     - {from: parse, to: analyst}
     - {from: analyst, to: report}
@@ -326,8 +537,10 @@ graph:
             - id: home
               kind: tool
               label: Home page
-              note: fetch_page.py
-              does: Its own script fetches the home page (as served; no browser rendering here).
+              note: render_page.py
+              does: >-
+                Its own renderer fetches the home page, and opens it in its browser when
+                scripts write its words.
             - id: business
               kind: agent
               label: Business type
@@ -341,10 +554,10 @@ graph:
             - id: crawl
               kind: tool
               label: Crawl the site
-              note: Up to 20 pages
+              note: Up to 500 pages
               does: >-
                 Follows the site's own links page by page with its fetch script, keeping to
-                robots.txt, up to 20 pages unless the task says otherwise, every request
+                robots.txt, up to 500 pages or as many as the task says, every request
                 through Haskap's way out.
         - id: specialists
           label: Specialists
@@ -352,10 +565,11 @@ graph:
             - id: specialists
               kind: agent
               label: Specialists
-              note: One after another
+              note: Its own sub-agents
               does: >-
-                Runs its specialists inline, one after another, with their scripts: technical,
-                content, schema, sitemap, AI search, search experience, hreflang and images.
+                Each of its specialist agents does its part with its scripts: technical,
+                content, schema, sitemap, speed, screenshots, AI search and search experience,
+                and more for a shop, a local business or a connected account.
         - id: score
           label: Score
           steps:
@@ -390,6 +604,7 @@ graph:
 signals:
   rules:
     - {step: fetch, told: "when you fetch the page with save_as"}
+    - {step: render, told: "when you run render_page.py"}
     - {step: page-checks, told: "when you run page_checks.py"}
     - {step: parse, told: "when you run parse_html.py"}
     - {step: analyst, told: "when you have the checks' results and begin reviewing the page as seo-page says"}

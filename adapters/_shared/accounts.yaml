@@ -233,6 +233,13 @@ accounts:
       - {env: DATAFORSEO_PASSWORD, label: "Dataforseo Password"}
     billed: true
     hosts: [api.dataforseo.com, sandbox.dataforseo.com]
+  - id: ahrefs
+    name: Ahrefs
+    what: Marketing Skills' Ahrefs tool (ahrefs.js) works with your Ahrefs account.
+    fields:
+      - {env: AHREFS_API_KEY, label: "Ahrefs Api Key"}
+    billed: true
+    hosts: [api.ahrefs.com]
   - id: firecrawl
     name: Firecrawl
     what: Marketing Skills' Firecrawl tool (firecrawl.js) works with your Firecrawl account.

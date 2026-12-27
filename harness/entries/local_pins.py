@@ -5,7 +5,8 @@
 #   upgraded has an upgrade.py: latest() (its upstream's newest release: {"tag", "commit"}) and
 #   plan(entry, source) (what of its manifest that release changes, read from that release's
 #   own source: its downloads, each by the sha256 its upstream records or, where it records
-#   none, the one Haskap records on first fetching it, and the skills it adds or drops). The
+#   none, the one Haskap records on first fetching it, and the skills it adds or drops; and,
+#   under "locks", the lockfiles it needs in place of the adapter's: {name: text}). The
 #   release's source is fetched at its exact commit (harness.entries.upstream.fetch) into this
 #   computer's data, with its record and tree hash as a shipped pin's, so a copy changed since
 #   is refused as one in the checkout is; its installation is the one installer's
@@ -13,14 +14,17 @@
 #   was, so going back is at once.
 # Used by: harness.entries.registry (applied: the entries this computer loads),
 #   adapters/gstack_adapter/sender.py (approve, start: gstack-upgrade in a run),
+#   adapters/godot_ai_adapter/sender.py (the same: Godot AI's own update),
 #   harness.entries.setup and harness.ui.entry_setup_routes (its Setup's Version row, Go back),
 #   tests/entries/test_local_pins.py.
 #
 # Files, in Haskap's data (entry-pins/):
 #   <id>.json            {"entry", "tag", "commit", "from": {"tag", "commit"}, "state"
 #                        (approved, installing, ready, failed), "error", "approved": {"at",
-#                        "run"}, "patches": {dotted manifest field: value}, "at"}
+#                        "run"}, "patches": {dotted manifest field: value}, "locks": {lockfile
+#                        name: its sha256}, "at"}
 #   <id>/<commit>/       that release's source, with its .haskap-upstream.json
+#   <id>/<commit>.locks/ the lockfiles planned for it
 #   <id>.lock            held while it is being installed
 # Only a "ready" pin is applied. Started from a run, the installation runs in a process of its
 # own (``python -m harness.entries.local_pins <id>``), so it goes on after the run ends; its
@@ -31,6 +35,7 @@ from __future__ import annotations
 import contextlib
 import datetime as _dt
 import functools
+import hashlib
 import importlib
 import json
 import os
@@ -57,6 +62,24 @@ def root() -> Path:
 
 def record_path(entry_id: str) -> Path:
     return root() / f"{entry_id}.json"
+
+
+# Returns: Where the lockfiles planned for release ``commit`` of entry ``entry_id`` are kept.
+def lock_dir(entry_id: str, commit: str) -> Path:
+    return root() / entry_id / f"{commit}.locks"
+
+
+# Keeps the lockfiles ``locks`` ({name: text}) planned for release ``commit`` of ``entry_id``.
+# Returns: {name: its sha256}, for the pin's record.
+def _keep_locks(entry_id: str, commit: str, locks: dict[str, str]) -> dict[str, str]:
+    folder, out = lock_dir(entry_id, commit), {}
+    for name, text in (locks or {}).items():
+        if Path(name).name != name:
+            raise ValueError(f"{name!r} is not a lockfile's name")
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(text.encode())
+        out[name] = hashlib.sha256(text.encode()).hexdigest()
+    return out
 
 
 # Returns: Where release ``commit`` of entry ``entry_id`` keeps its source.
@@ -162,7 +185,12 @@ def _with(entry, rec: dict):
     src = source_dir(entry.id, str(rec.get("commit") or ""))
     if upstream.refusal(src, str(rec.get("commit") or "")):
         return None
+    locks = lock_dir(entry.id, str(rec["commit"])) if rec.get("locks") else None
     try:
+        # (Each of its lockfiles as it was planned.)
+        if any(hashlib.sha256((locks / name).read_bytes()).hexdigest() != sha
+               for name, sha in (rec.get("locks") or {}).items()):
+            return None
         # What its Mac and Windows parts were made for moves with the person's own upgrade, which
         # their adapter planned from that release: only those behind the shipped pin stay behind.
         was, now = entry.manifest.upstream, str(rec["commit"])[:12]
@@ -173,9 +201,9 @@ def _with(entry, rec: dict):
                                      "upstream.commit": rec["commit"],
                                      "upstream.tag": rec.get("tag") or "",
                                      "upstream.other_systems": made})
-    except (ValueError, KeyError):
+    except (OSError, ValueError, KeyError):
         return None
-    return replace(entry, manifest=m, source_dir=src)
+    return replace(entry, manifest=m, source_dir=src, lock_dir=locks)
 
 
 # Records the person's approval of upgrading ``entry`` to ``target`` ({"tag", "commit"}),
@@ -269,8 +297,9 @@ def install_upgrade(entry_id: str) -> dict:
                                   tag=tag, licence=entry.manifest.upstream.licence,
                                   imported=_now()[:10])
             os.replace(work, src)
-        patches = adapter_module(entry).plan(entry, src)
-        rec = write(entry_id, {**rec, "patches": patches, "at": _now()})
+        patches = dict(adapter_module(entry).plan(entry, src))
+        locks = _keep_locks(entry_id, commit, patches.pop("locks", {}))
+        rec = write(entry_id, {**rec, "patches": patches, "locks": locks, "at": _now()})
         upgraded = _with(entry, {**rec, "state": "ready"})
         if upgraded is None:
             raise ValueError("its release's source or manifest was refused")
@@ -301,7 +330,7 @@ def forget(entry_id: str) -> None:
 def view(entry) -> dict:
     rec = read(entry.id)
     return {"shipped": shipped_pin(entry),
-            "local": ({k: v for k, v in rec.items() if k != "patches"}
+            "local": ({k: v for k, v in rec.items() if k not in ("patches", "locks")}
                       | {"busy": _locked(entry.id)}) if rec else None}
 
 

@@ -2221,7 +2221,7 @@ class PackMcp(_Strict):
     code_language: Literal["python", "gdscript"] = "python"
     # Its tools the host may call only with these ops (the call's "op" argument, as a
     #   `<domain>_manage` tool takes it): {tool: its ops}. Any other op is refused by the
-    #   host's pre-tool check before it runs (Godot AI's client_manage: its read-only status).
+    #   host's pre-tool check before it runs (a read-only status alone, say).
     ops: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     # What of it needs one of the pack's accounts (promptfoo Cloud's sharing and remote
     #   generation): {account: its tools the host may call too, and the variables of ``env``
@@ -2229,6 +2229,10 @@ class PackMcp(_Strict):
     #   (harness.entries.packs.mcp_servers). The account's own variables reach the server
     #   from its host's environment, as every account of the pack's do.
     by_account: dict[str, PackMcpAccount] = Field(default_factory=dict)
+    # The pack's account the whole server works on (Ahrefs' and Firecrawl's own): it is given to
+    #   the host only when the person connected that account, as an extension's installer adds
+    #   its server only with a key. "": it is always given.
+    account: str = ""
     # Whether a tool of it waits for the person's answer to what Haskap asks them for it (its
     #   adapter's sender on this computer: harness.entries.senders, browser-use's
     #   browser_feedback): the server is given the run's ask socket (HASKAP_ASK_SOCKET) and its
@@ -2433,6 +2437,10 @@ class PackWorkdir(_Strict):
 class PackPlugin(_Strict):
     # Its agents folder in the source: Markdown files, one agent each.
     agents: str = ""
+    # More agents of its own kept elsewhere in the source, one Markdown file each, given with
+    #   those of its agents folder under their files' names (an extension's own agent, which its
+    #   installer copies beside them: claude-seo's extensions/matomo/agents/seo-matomo.md).
+    more_agents: tuple[str, ...] = ()
     # Its hooks folder in the source, holding hooks.json.
     hooks: str = ""
     # A project settings file of the source (.claude/settings.json) whose "hooks" are its hooks
@@ -2452,9 +2460,11 @@ class PackPlugin(_Strict):
             raise ValueError("pack.plugin names its agents or its hooks folder")
         if self.everywhere and not self.agents:
             raise ValueError("pack.plugin everywhere gives its agents: name their folder")
-        for p in (self.agents, self.hooks, *self.folders):
+        for p in (self.agents, self.hooks, *self.folders, *self.more_agents):
             if p:
                 _inside(p, "a pack.plugin folder")
+        if self.more_agents and not self.agents:
+            raise ValueError("pack.plugin more_agents go beside its agents: name their folder")
         names = [Path(f).name for f in self.folders]
         if len(set(names)) != len(names) or set(names) & {"agents", "hooks", "skills",
                                                           "commands", ".claude-plugin"}:
@@ -2667,6 +2677,12 @@ class Pack(_Strict):
     #   settings or skills from it (a pack's skills are its run's only ones), and it can change
     #   nothing through it.
     home_links: dict[str, str] = Field(default_factory=dict)
+    # Folders under its host's home where its scripts keep what a later run reads (claude-seo's
+    #   drift baselines, ".cache/claude-seo"): each held in the home Haskap keeps for the pack
+    #   (sandbox.home: harness.entries.homes) and bound read-write at that place in its host's
+    #   jail home, on this computer (harness.entries.broker). A machine's run starts without
+    #   them. () (the default): what its scripts write under the home ends with the run.
+    keeps: tuple[str, ...] = ()
     # A writable copy of its pinned source its host works in (PackWorkdir); its brief names it
     #   "{workdir}".
     workdir: PackWorkdir | None = None
@@ -2831,6 +2847,14 @@ class Pack(_Strict):
             if not (self.tools or self.platform_tools):
                 raise ValueError("pack.home_links are folders of its installation, which its "
                                  "host reads with its tools: name them")
+        for where in self.keeps:
+            _inside(where, "a pack.keeps folder")
+            if len(Path(where).parts) < 2 or Path(where).parts[0] in (".ssh", ".gnupg",
+                                                                       ".haskap"):
+                raise ValueError(f"pack.keeps {where!r} is a folder of its own under a home, "
+                                 "never a home's own settings or keys")
+        if len(set(self.keeps)) != len(self.keeps):
+            raise ValueError("pack.keeps names a folder twice")
         if self.python:
             _inside(self.python, "pack.python")
         for path in self.libraries:
@@ -3377,9 +3401,12 @@ class EntryManifest(_Strict):
                 raise ValueError(f"pack.own_programs {prog.name}'s folder is a plain field of "
                                  "one of its accounts")
         stray = [f"{name}: {a}" for name, s in (self.pack.mcp if self.pack else {}).items()
-                 for a in s.by_account if a not in self.accounts]
+                 for a in (*s.by_account, *((s.account,) if s.account else ()))
+                 if a not in self.accounts]
         if stray:
             raise ValueError(f"pack.mcp by_account names accounts it does not declare: {stray}")
+        if self.pack is not None and self.pack.keeps and not self.sandbox.home:
+            raise ValueError("pack.keeps are held in the home Haskap keeps for it: sandbox.home")
         stray = [a for a in self.account_use if a not in self.accounts]
         if stray:
             raise ValueError(f"account_use names accounts it does not declare: {stray}")
