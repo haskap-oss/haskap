@@ -14,7 +14,8 @@
 #     proxy, the same socket its model requests use; nothing else of its jail reaches a
 #     search engine. The grant expires unless kept alive, is held while the entry is paused
 #     and is revoked when it ends, like every grant of its run.
-#   * With the search backends Haskap already uses (harness.providers.search.routes), never a key the
+#   * With the person's own search engine when they chose one (harness.providers.search.engine_search),
+#     else with the search backends Haskap already uses (harness.providers.search.routes), never a key the
 #     person hands an entry: one bounded helper turn of a connected plan's own client with its
 #     own web search (the ChatGPT plan through Codex, the Claude plan through Claude Code's
 #     WebSearch, the Kimi Code plan through its CLI, the GLM Coding Plan through its search
@@ -206,14 +207,18 @@ def fetched_hosts(run_dir: Path, until: float | None = None) -> set[str]:
 # ------------------------------------------------------------------ the backend
 
 # Returns: (the search route a search for an entry on provider route ``route`` uses, why
-#   none can be used): the plan chosen in Settings (Models, Web search) when it can search, else
+#   none can be used): the person's own search engine when they chose one and it is connected
+#   (harness.providers.search.engine_search), else the plan chosen in Settings (Models, Web search) when it can search, else
 #   (Automatic) the route's own plan when it can, else another connected plan that can
 #   (harness.providers.search.routes.resolve), else, with
 #   Paid web search on, the API key it uses (routes.paid_choice; billing API, never before every
 #   plan); (None, why) otherwise. ``rts`` is the connection records (read when None).
 def route_for(route: str, rts=None):
-    from harness.providers.search import routes
+    from harness.providers.search import engine_search, routes
 
+    engine = engine_search.chosen()
+    if engine is not None:
+        return engine, ""
     # No Strict search limits: web search has no search limit to keep.
     strict = False
     try:
@@ -337,12 +342,14 @@ def ways(rts=None) -> dict:
 #   route_for chose, taking from the run's search count, or a key_search.KeySearch on the API key
 #   it chose, within the run's spending limit (its ledger's); or (None, why) when there is none.
 def backend_for(state, route: str):
-    from harness.providers.search import routes
+    from harness.providers.search import engine_search, routes
     from harness.providers.search.helper_search import RuntimeSearch
 
     r, why = route_for(route)
     if r is None:
         return None, why
+    if r.billing == engine_search.OWN:
+        return engine_search.EngineSearch(r, counter_of(state)), ""
     if r.billing == routes.API:
         return _key_backend(state, r)
     model = routes.helper_model(r.connection)

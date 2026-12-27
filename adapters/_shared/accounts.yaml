@@ -5,6 +5,38 @@
 # Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
 #   privately on the person's computer.
 accounts:
+  # The person's own search engine, which Haskap's web search goes through once it is the one chosen
+  # (harness/providers/search/engine_search.py). A run is never given any of it.
+  - id: search-searxng
+    name: SearXNG
+    what: Web searches go through your own SearXNG instance.
+    fields:
+      - {env: SEARXNG_URL, label: "Its address (such as http://localhost:8888)", secret: false}
+    url: https://docs.searxng.org/admin/installation.html
+    steps:
+      - "In the instance's settings.yml, add json to the formats under search."
+  - id: search-kagi
+    name: Kagi
+    what: Web searches go through Kagi on your Kagi account.
+    fields:
+      - {env: KAGI_API_KEY, label: "Kagi API key"}
+    url: https://kagi.com/settings?p=api
+    billed: true
+  - id: search-custom
+    name: Your search address
+    what: Web searches go to an address of your choice that answers with JSON.
+    fields:
+      - {env: SEARCH_URL, label: "Its full address", secret: false}
+      - {env: SEARCH_METHOD, label: "How it is asked: GET or POST (GET if left empty)", secret: false, required: false}
+      - {env: SEARCH_QUERY_NAME, label: "The name of what you search for in the request (q if left empty)", secret: false, required: false}
+      - {env: SEARCH_COUNT_NAME, label: "The name of the number of results in the request", secret: false, required: false}
+      - {env: SEARCH_PARAMS, label: "More of the address's parameters, as JSON", secret: false, required: false}
+      - {env: SEARCH_BODY, label: "More of the request's body, as JSON (POST)", secret: false, required: false}
+      - {env: SEARCH_HEADERS, label: "Its headers with your key, as JSON", required: false}
+      - {env: SEARCH_RESULTS_POINTER, label: "Where its answer has the results (/results if left empty)", secret: false, required: false}
+      - {env: SEARCH_TITLE_POINTER, label: "Where a result has its title (/title if left empty)", secret: false, required: false}
+      - {env: SEARCH_URL_POINTER, label: "Where a result has its address (/url if left empty)", secret: false, required: false}
+      - {env: SEARCH_SNIPPET_POINTER, label: "Where a result has its text (/snippet if left empty)", secret: false, required: false}
   # Pictures, voices, video, 3D.
   - id: fal
     name: fal.ai
