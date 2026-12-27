@@ -113,33 +113,16 @@ install:
         unpack: tar.gz
         to: jre
         strip: 1
-      # xsltproc 1.1.45 and its libraries (libxslt and libexslt 1.1.45, libxml2 2.15.2, MIT):
-      # Ubuntu 26.04's own builds (xsltproc and libxslt1.1 1.1.45-0.1; libxml2-16
-      # 2.15.2+dfsg-0.1ubuntu0.3, its security update), from Launchpad, each sha256 the one
-      # Ubuntu's signed package index gives. Its program in xslt/bin, its libraries (and each
-      # package's copyright notice) in xslt/lib, which the runner names for it; their other
-      # libraries (libc, zlib, libgcrypt) are this computer's own.
-      - url: https://launchpad.net/ubuntu/+archive/primary/+files/xsltproc_1.1.45-0.1_amd64.deb
-        sha256: 780e5d4aa3c41d93f0b443daa06c4de751918a4682e4b45b687d2dfc6077944f
-        size: 14864
-        unpack: deb
-        to: xslt
-        strip: 1
-        only: [usr/bin/xsltproc, usr/share/doc/xsltproc/copyright]
-      - url: https://launchpad.net/ubuntu/+archive/primary/+files/libxslt1.1_1.1.45-0.1_amd64.deb
-        sha256: d2ad5edf215939cc0fe74ca6cb9910060915233032a7c7074d4f206702c802a1
-        size: 165368
-        unpack: deb
-        to: xslt/lib
-        strip: 3
-        only: [usr/lib/x86_64-linux-gnu, usr/share/doc/libxslt1.1/copyright]
-      - url: https://launchpad.net/ubuntu/+archive/primary/+files/libxml2-16_2.15.2+dfsg-0.1ubuntu0.3_amd64.deb
-        sha256: e82ce35fd61483c1febf83232e76e54a296a6a78391983a24a904ff640b75c09
-        size: 606694
-        unpack: deb
-        to: xslt/lib
-        strip: 3
-        only: [usr/lib/x86_64-linux-gnu, usr/share/doc/libxml2-16/copyright]
+      # xsltproc 1.1.45 (libxslt and libexslt 1.1.45, libxml2 2.15.4, MIT): conda-forge's
+      # packages with every library it loads beside it (xslt/bin, xslt/lib), each by its sha256: it
+      # needs none of the computer's but glibc, so it starts on any Linux.
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/icu-79.1-py314hb486520_0.conda, sha256: 9a339bedff62e63bb949383edc656956abef1f23663c879f7fcb66a004a18ef9, size: 14540104, unpack: zip, member: pkg-icu-79.1-py314hb486520_0.tar.zst, to: xslt, only: [lib/libicudata.so.79, lib/libicudata.so.79.1, lib/libicuuc.so.79, lib/libicuuc.so.79.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libgcc-16.2.0-ha9f2e26_10.conda, sha256: 33ebbb8512f7df4586553b20f8b3639cb7c317eff04f77157a24d5c5d9b7f108, size: 1060938, unpack: zip, member: pkg-libgcc-16.2.0-ha9f2e26_10.tar.zst, to: xslt, only: [lib/libgcc_s.so.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libiconv-1.18-h0cb94f2_3.conda, sha256: f943117edb9cd4d9c61cc972eee5a34291dc55ea7a6e9e38da104995841cbcb6, size: 789471, unpack: zip, member: pkg-libiconv-1.18-h0cb94f2_3.tar.zst, to: xslt, only: [lib/libiconv.so.2, lib/libiconv.so.2.7.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libstdcxx-16.2.0-h934c35e_10.conda, sha256: e1f2d7ab4cbb175629a609b0386d20db4ef0b7da3dcf2775c130fd0a994ddb44, size: 6621112, unpack: zip, member: pkg-libstdcxx-16.2.0-h934c35e_10.tar.zst, to: xslt, only: [lib/libstdc++.so.6, lib/libstdc++.so.6.0.36]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libxml2-16-2.15.4-h8e18bcb_2.conda, sha256: 3b856d9f0aebb61e94c5ad92796f176438f62e14054f2ce98674fabbab37adb3, size: 569555, unpack: zip, member: pkg-libxml2-16-2.15.4-h8e18bcb_2.tar.zst, to: xslt, only: [lib/libxml2.so.16, lib/libxml2.so.16.1.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libxslt-1.1.45-h8e12856_1.conda, sha256: 3beb51b5ce8d2e0690b8517d3d955972d502cfbe2899279cbb9cbb6ff134d360, size: 250314, unpack: zip, member: pkg-libxslt-1.1.45-h8e12856_1.tar.zst, to: xslt, only: [bin/xsltproc, lib/libexslt.so.0, lib/libexslt.so.0.8.25, lib/libxslt.so.1, lib/libxslt.so.1.1.45]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libzlib-1.3.2-hc0fcb76_4.conda, sha256: 0b0ff174da9faea7d76cbb844cc6bc566a1bb2ab7a03d1d4d2959ea984d247c3, size: 64244, unpack: zip, member: pkg-libzlib-1.3.2-hc0fcb76_4.tar.zst, to: xslt, only: [lib/libz.so.1, lib/libz.so.1.3.2]}
       # Rust 1.99.1 (typst2vast's build only; removed once it is built): each component by
       # the sha256 in channel-rust-1.99.1.toml.
       - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz
@@ -162,7 +145,7 @@ install:
         strip: 2
     linux-arm64:
       # The same, for Linux on ARM: Ruby (GitHub's sha256), Java (Adoptium's), xsltproc and its
-      # libraries (Ubuntu 26.04's arm64 builds, by its signed ports index), Rust 1.99.1.
+      # libraries (conda-forge's arm64 packages), Rust 1.99.1.
       - url: https://github.com/Homebrew/homebrew-portable-ruby/releases/download/3.4.6/portable-ruby-3.4.6.arm64_linux.bottle.tar.gz
         sha256: 8e99050efd36456f4740f1c5f048b75290dd646554b0c1b153eb831a9ae1e3e8
         size: 14184916
@@ -175,27 +158,10 @@ install:
         unpack: tar.gz
         to: jre
         strip: 1
-      - url: https://launchpad.net/ubuntu/+archive/primary/+files/xsltproc_1.1.45-0.1_arm64.deb
-        sha256: 3f4722110eec14572c8c5029c9720a3b2522ecc6ef982f2a09bb98eb60483951
-        size: 14956
-        unpack: deb
-        to: xslt
-        strip: 1
-        only: [usr/bin/xsltproc, usr/share/doc/xsltproc/copyright]
-      - url: https://launchpad.net/ubuntu/+archive/primary/+files/libxslt1.1_1.1.45-0.1_arm64.deb
-        sha256: d8291aa7a247935a9e3a7a4316385e414073d42afe3da9073d4694fee315e28d
-        size: 163606
-        unpack: deb
-        to: xslt/lib
-        strip: 3
-        only: [usr/lib/aarch64-linux-gnu, usr/share/doc/libxslt1.1/copyright]
-      - url: https://launchpad.net/ubuntu/+archive/primary/+files/libxml2-16_2.15.2+dfsg-0.1ubuntu0.3_arm64.deb
-        sha256: fee1ab90009a29b6fa8be40dd48c68c1ecdb021ef9439f59d91c030491518731
-        size: 606094
-        unpack: deb
-        to: xslt/lib
-        strip: 3
-        only: [usr/lib/aarch64-linux-gnu, usr/share/doc/libxml2-16/copyright]
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libiconv-1.18-h1ea5142_3.conda, sha256: d22c666eb887afd2119aac2110e23a0e817e9391bda99293421f7c46dab1564c, size: 785924, unpack: zip, member: pkg-libiconv-1.18-h1ea5142_3.tar.zst, to: xslt, only: [lib/libiconv.so.2, lib/libiconv.so.2.7.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libxml2-16-2.15.4-h183574b_2.conda, sha256: a4a88f5b1e464490be411003b6c4deb9d58e0def702fccd32843ea72ab64d4a6, size: 627204, unpack: zip, member: pkg-libxml2-16-2.15.4-h183574b_2.tar.zst, to: xslt, only: [lib/libxml2.so.16, lib/libxml2.so.16.1.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libxslt-1.1.45-h22b76d0_1.conda, sha256: 3f18581631da141a82a3066d99db8bf88e46785fa973ddfc66543e890f202fb0, size: 261281, unpack: zip, member: pkg-libxslt-1.1.45-h22b76d0_1.tar.zst, to: xslt, only: [bin/xsltproc, lib/libexslt.so.0, lib/libexslt.so.0.8.25, lib/libxslt.so.1, lib/libxslt.so.1.1.45]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libzlib-1.3.2-hef77f89_4.conda, sha256: faeb5886b73b781af423464b431bdcf30aa2c59cda04f9861a7c404b5d1769bf, size: 71996, unpack: zip, member: pkg-libzlib-1.3.2-hef77f89_4.tar.zst, to: xslt, only: [lib/libz.so.1, lib/libz.so.1.3.2]}
       - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-aarch64-unknown-linux-gnu.tar.xz
         sha256: acdcdfe09ae1f103aa9a2b7f88903a9588bc2e99288af10e6fbf5514e2e49f25
         size: 68717724

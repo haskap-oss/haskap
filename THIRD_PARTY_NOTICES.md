@@ -807,9 +807,9 @@ LangSmith tracing is never turned on.
   3.4.6, Homebrew's portable build (Ruby licence or BSD-2-Clause); the **DITA Open Toolkit**
   4.4.2 (the DITA-OT project; Apache-2.0), with its LICENSE and NOTICES.txt; **Eclipse
   Temurin** 25.0.5.1+2 Java runtime (Eclipse Adoptium; GPL-2.0 with the Classpath Exception);
-  on Linux **xsltproc**, **libxslt** 1.1.45 and **libxml2** 2.15.2 (Daniel Veillard and the
-  libxml2/libxslt contributors; MIT), Ubuntu 26.04's builds with their copyright files; on
-  Linux **typst2vast** 0.2.0 (Joseph Kato; MIT per its Cargo.toml, its repository holding no
+  on Linux **xsltproc**, **libxslt** 1.1.45 and **libxml2** 2.15.4 (Daniel Veillard and the
+  libxml2/libxslt contributors; MIT) with the libraries they load, conda-forge's packages (listed
+  under "conda-forge's packages"); on Linux **typst2vast** 0.2.0 (Joseph Kato; MIT per its Cargo.toml, its repository holding no
   licence file), built at install from its crate and 48 crates (typst-syntax, typst-utils and
   typst-timing 0.13.1 Apache-2.0; the rest MIT, MIT OR Apache-2.0, Unlicense OR MIT, or with
   Unicode-3.0), with Rust 1.99.1, which is removed once it is built; and Vale's own
@@ -1117,8 +1117,9 @@ LangSmith tracing is never turned on.
   extra (dm-tree, ml-collections Apache-2.0; omegaconf BSD-3-Clause; einops MIT), and the
   ESMFold v1 and ESM-2 3B weights (MIT, Meta), installed only on a computer with an NVIDIA GPU,
   the weights downloaded on first use.
-* **librsvg** 2.61.3 (its rsvg-convert; LGPL-2.1-or-later), Ubuntu 26.04's librsvg2-bin
-  package, for the SVG pictures of Pandoc's LaTeX PDFs; downloaded unmodified at install.
+* **librsvg** 2.62.4 (its rsvg-convert; LGPL-2.1-or-later) with the libraries it loads,
+  conda-forge's packages (listed under "conda-forge's packages"), for the SVG pictures of Pandoc's
+  LaTeX PDFs; downloaded unmodified at install.
 * **baposter** 2.0 (Brian Amberg and Reinhold Kainhofer; GPL-3.0, its COPYING), for
   Scientific Writer's latex-posters: baposter.cls and COPYING from Google's Code Archive of
   code.google.com/p/baposter (by sha256), downloaded unmodified at install.
@@ -2370,9 +2371,9 @@ libintl 1.0, libpango 1.58.3, librsvg 2.62.4 (LGPL-2.1-or-later); fftw 3.3.11, l
 26.12.0, valgrind 3.28.1, x265 3.5 (GPL-2.0-or-later); fontconfig 2.18.4, giflib 6.1.3, icu
 79.1, krb5 1.22.5, lcms2 2.20, libbrotlicommon 1.2.1, libbrotlidec 1.2.1, libbrotlienc 1.2.1,
 libdeflate 1.27, libdrm 2.4.134, libexpat 2.11.0, libffi 3.7.0, libharfbuzz 15.2.0, libnghttp2
-1.72.0, libpsl 0.23.3, libva 2.24.1, libvpl 2.18.0, libxcb 1.17.0, libxml2-16 2.15.4, pixman
-0.46.4, xorg-libice 1.1.2, xorg-libsm 1.2.6, xorg-libx11 1.8.14, xorg-libxau 1.0.12,
-xorg-libxdmcp 1.1.5, xorg-libxext 1.3.7, xorg-libxfixes 6.0.2, xorg-libxt 1.3.1 (MIT);
+1.72.0, libpsl 0.23.3, libva 2.24.1, libvpl 2.18.0, libxcb 1.17.0, libxml2-16 2.15.4, libxslt
+1.1.45, pixman 0.46.4, xorg-libice 1.1.2, xorg-libsm 1.2.6, xorg-libx11 1.8.14, xorg-libxau
+1.0.12, xorg-libxdmcp 1.1.5, xorg-libxext 1.3.7, xorg-libxfixes 6.0.2, xorg-libxt 1.3.1 (MIT);
 ghostscript 10.08.0 (AGPL-3.0-only); graphite2 1.3.15, libltdl 2.4.3a (LGPL-2.0-or-later);
 graphviz 15.0.0 (EPL-1.0); imagemagick 7.1.2_31 (ImageMagick); jbig2enc 0.32, lerc 4.3.0,
 openssl 3.6.5 and 4.1.1, qpdf 12.4.4, tesseract 5.5.6 (Apache-2.0); lame 4.1 (LGPL-2.0-only);

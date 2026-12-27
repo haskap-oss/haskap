@@ -468,12 +468,13 @@ def test_vale_checks_the_files_vale_reads_whose_reader_is_installed(tmp_path):
     assert {"rst2html", "xsltproc", "typst2vast"} <= read and "dita" not in read
     assert "asciidoctor" not in read
     env, _ro = mod.reading_env(inst, tmp_path / "bin", read)
-    assert env["PATH"].split(os.pathsep)[:2] == [str(tmp_path / "bin"), str(inst / "typst2vast")]
+    assert env["PATH"].split(os.pathsep)[:3] == [
+        str(tmp_path / "bin"), str(inst / "typst2vast"), str(inst / "xslt" / "bin")]
     assert env["VALE_GRAMMARS_PATH"] == str(inst / "styles/config/grammars")
     assert (tmp_path / "bin" / "rst2html").read_text(encoding="utf-8").startswith(
         f"#!{inst / 'venv/bin/python'}\n")
-    assert "LD_LIBRARY_PATH=" + shlex.quote(str(inst / "xslt/lib")) in (
-        tmp_path / "bin" / "xsltproc").read_text(encoding="utf-8")
+    # xsltproc finds its libraries beside it: it needs no launcher and no library path.
+    assert not (tmp_path / "bin" / "xsltproc").exists() and "LD_LIBRARY_PATH" not in env
 
 
 # ------------------------------------------------------------------ GuardDog

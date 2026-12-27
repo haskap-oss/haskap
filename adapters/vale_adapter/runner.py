@@ -123,14 +123,14 @@ FORMATS = (
 # The programs Vale reads other formats through, each by the names it looks for on its PATH
 #   (internal/lint: rst.go rstExe, adoc.go, dita.go, xml.go, typst.go): the files of the
 #   installation it needs (all of them there, else the format is not read here), and the
-#   installation's folders put on Vale's PATH for it. rst2html and xsltproc are started
+#   installation's folders put on Vale's PATH for it. rst2html is started
 #   through a launcher of the run's own (launchers).
 READERS = {
     "rst2html": (("venv/bin/python",), ()),
     "asciidoctor": (("ruby/bin/ruby", "asciidoctor/bin/asciidoctor"),
                     ("ruby/bin", "asciidoctor/bin")),
     "dita": (("jre/bin/java", "dita-ot/bin/dita"), ("jre/bin", "dita-ot/bin")),
-    "xsltproc": (("xslt/bin/xsltproc",), ()),
+    "xsltproc": (("xslt/bin/xsltproc",), ("xslt/bin",)),
     "typst2vast": (("typst2vast/typst2vast",), ("typst2vast",)),
 }
 # Where the tree-sitter grammars are in the installation (its styles' config/grammars, where
@@ -209,22 +209,15 @@ def readers(inst: Path) -> frozenset[str]:
 #   ``read`` that need one, as their own installers would write them: rst2html, Docutils'
 #   own command (its console script, as pip writes it), its first line naming the
 #   installation's Python, which Vale reads to keep one Python reading every document
-#   (internal/lint/rst.go: rstInterpreter); xsltproc, Ubuntu's build, with its libraries'
-#   folder named (its build names none of its own).
+#   (internal/lint/rst.go: rstInterpreter).
 # Returns: ``bin``.
 def launchers(inst: Path, bin: Path, read: frozenset[str]) -> Path:
-    import shlex
-
     bin.mkdir(parents=True, exist_ok=True)
     made = {}
     if "rst2html" in read:
         made["rst2html"] = (f"#!{inst / 'venv' / 'bin' / 'python'}\n"
                             "import sys\nfrom docutils.core import rst2html\n"
                             "if __name__ == '__main__':\n    sys.exit(rst2html())\n")
-    if "xsltproc" in read and (inst / "xslt" / "bin" / "xsltproc").is_file():
-        made["xsltproc"] = ("#!/bin/sh\nLD_LIBRARY_PATH="
-                            f"{shlex.quote(str(inst / 'xslt' / 'lib'))} exec "
-                            f"{shlex.quote(str(inst / 'xslt' / 'bin' / 'xsltproc'))} \"$@\"\n")
     for name, text in made.items():
         (bin / name).write_text(text, encoding="utf-8")
         (bin / name).chmod(0o755)
