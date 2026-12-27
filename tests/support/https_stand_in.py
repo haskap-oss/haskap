@@ -31,7 +31,9 @@ def _certificates(folder: Path, hosts: tuple[str, ...]) -> None:
     names = ",".join(f"DNS:{h}" for h in hosts)
     (folder / "ext").write_text(f"subjectAltName={names}\nextendedKeyUsage=serverAuth\n")
     openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-keyout", "ca.key",
-            "-out", "ca.pem", "-subj", "/CN=Haskap test authority")
+            "-out", "ca.pem", "-subj", "/CN=Haskap test authority",
+            # (Python 3.13 and later ask an authority for its key usage.)
+            "-addext", "keyUsage=critical,keyCertSign,cRLSign")
     openssl("req", "-newkey", "rsa:2048", "-nodes", "-keyout", "key.pem", "-out", "req.pem",
             "-subj", f"/CN={hosts[0]}")
     openssl("x509", "-req", "-in", "req.pem", "-CA", "ca.pem", "-CAkey", "ca.key",

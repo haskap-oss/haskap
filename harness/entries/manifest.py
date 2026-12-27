@@ -1357,6 +1357,10 @@ class Network(_Strict):
     # each on port 443 only, through the same single way out of its jail as the model proxy
     # (harness.entries.way_out): an allow-list of exactly these names.
     hosts: tuple[str, ...] = ()
+    # Of those hosts, the ones its own programs also ask over plain HTTP (a fixed http:// address
+    # in their source: Academic Research Skills' arXiv client): port 80 too, at public addresses
+    # only, within the run's web limit, each connection recorded (harness.entries.way_out).
+    http_hosts: tuple[str, ...] = ()
     # Whether it reads arbitrary public web pages itself ("public": a link checker, a site
     # audit, a page's own assets), through the same single way out: any public address on
     # ports 80 and 443 only, by the rules of Haskap's fetch and the browser relay (private,
@@ -2429,9 +2433,10 @@ class PackWorkdir(_Strict):
 # and hooks, folders of its pinned source put in the plugin folder Haskap gives Claude Code
 # (adapters/claude_code_adapter/runner.py), read-only, under the names Claude Code reads them
 # by (agents/, hooks/hooks.json), with the folders its hooks run programs from beside them
-# (${CLAUDE_PLUGIN_ROOT}/<name>). Claude Code only: Codex and OpenCode read skills alone, so on
-# them the agents' roles run as the host's own sub-agents from the skills' prompts and the hooks
-# do not run. Each agent may only narrow what Claude Code allows (its tools); each hook is a
+# (${CLAUDE_PLUGIN_ROOT}/<name>). Its hooks run on Codex and OpenCode too, each event put in Claude
+# Code's words (adapters/_shared/skills.plugin_hooks, injail/plugin_hooks.py). Its agents are
+# Claude Code's alone unless ``everywhere``: elsewhere their roles run as the host's own
+# sub-agents from the skills' prompts. Each agent may only narrow what Claude Code allows (its tools); each hook is a
 # command of the pinned source, run beside Haskap's own hooks, never instead of them
 # (harness.entries.packs.problems checks both).
 # With ``everywhere`` its agents are part of how the pack works, so every host is given them:
@@ -2445,26 +2450,36 @@ class PackPlugin(_Strict):
     #   those of its agents folder under their files' names (an extension's own agent, which its
     #   installer copies beside them: claude-seo's extensions/matomo/agents/seo-matomo.md).
     more_agents: tuple[str, ...] = ()
+    # Its slash commands folder in the source: Markdown files, one command each.
+    commands: str = ""
     # Its hooks folder in the source, holding hooks.json.
     hooks: str = ""
     # A project settings file of the source (.claude/settings.json) whose "hooks" are its hooks
-    #   instead of a hooks.json: each "$CLAUDE_PROJECT_DIR/<the hooks folder>/" it names is the
+    #   instead of a hooks.json: each "$CLAUDE_PROJECT_DIR/<the hooks folder>/" it names (or, in
+    #   an example the person fills in, "/ABSOLUTE/PATH/<a folder>/<the hooks folder>/") is the
     #   plugin's hooks folder (${CLAUDE_PLUGIN_ROOT}/hooks/), so they run its shipped scripts as
     #   a plugin's do, each checked first. "": its hooks folder's hooks.json.
     hooks_settings: str = ""
+    # More of its hooks folder's scripts to run, by event ({"SessionStart": [handoff-read.sh]}),
+    #   which its documents name for events its settings file leaves to the person.
+    more_hooks: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     # Other folders of the source its hooks run programs from, each found by its folder name
     #   at the plugin's root.
     folders: tuple[str, ...] = ()
-    # Whether its agents are given on every host it runs on, not on Claude Code alone.
+    # Whether its agents and commands are given on every host it runs on, not on Claude Code
+    #   alone (its hooks are given on every host either way).
     everywhere: bool = False
 
     @model_validator(mode="after")
     def _paths(self) -> PackPlugin:
-        if not self.agents and not self.hooks:
-            raise ValueError("pack.plugin names its agents or its hooks folder")
-        if self.everywhere and not self.agents:
-            raise ValueError("pack.plugin everywhere gives its agents: name their folder")
-        for p in (self.agents, self.hooks, *self.folders, *self.more_agents):
+        if not self.agents and not self.hooks and not self.commands:
+            raise ValueError("pack.plugin names its agents, commands or hooks folder")
+        if self.everywhere and not (self.agents or self.commands):
+            raise ValueError("pack.plugin everywhere gives its agents and commands: name a folder")
+        if self.more_hooks and not self.hooks:
+            raise ValueError("pack.plugin more_hooks are scripts of its hooks folder (hooks)")
+        for p in (self.agents, self.commands, self.hooks, *self.folders, *self.more_agents,
+                  *(f for scripts in self.more_hooks.values() for f in scripts)):
             if p:
                 _inside(p, "a pack.plugin folder")
         if self.more_agents and not self.agents:
@@ -2635,8 +2650,8 @@ class Pack(_Strict):
     platform_tools: dict[str, dict[str, str]] = Field(default_factory=dict)
     # Haskap's own shims in its adapter folder that its host runs as commands, by command name
     #   ({"browser-use": "shim/browser-use"}: a pack's CLI on its pinned environment, at its
-    #   relay browser), for a pack with MCP servers, whose adapter folder its host's jail reads:
-    #   each a link first on its host's PATH beside ``tools`` (harness.entries.packs.tools).
+    #   relay browser): each a link first on its host's PATH beside ``tools``
+    #   (harness.entries.packs.tools), the shim's folder read-only in its host's jail.
     adapter_tools: dict[str, str] = Field(default_factory=dict)
     # Haskap's own shims in its adapter folder on some platforms only (PLATFORMS), by platform
     #   then command name: a program its source's own scripts call that such a computer lacks
@@ -2716,14 +2731,26 @@ class Pack(_Strict):
     # Its Claude Code plugin's own agents and hooks (PackPlugin), for a pack that is one and
     #   runs on Claude Code; None for every other pack.
     plugin: PackPlugin | None = None
-    # For a pack that is a marketplace of several Claude Code plugins (Trail of Bits'): the
+    # For a pack that is a marketplace of several Claude Code plugins (Trail of Bits'), or one
+    #   plugin given whole ("." for the source itself): the
     #   folders of its source each holding one plugin (.claude-plugin/plugin.json naming it),
     #   each offered whole as a plugin of its own under its own name, as its marketplace
     #   installs it (harness.entries.packs.pack_plugins): its skills, sub-agents, slash
     #   commands, hooks (each command a hook runs checked by Haskap first) and Workflow
     #   scripts, read-only. On Codex its sub-agents are agent roles and on OpenCode its
-    #   sub-agents are agents and its commands commands (harness.entries.packs).
+    #   sub-agents are agents and its commands commands (harness.entries.packs); its command
+    #   hooks run on both (adapters/_shared/skills.plugin_hooks).
     plugins: tuple[str, ...] = ()
+    # For a plugin of ``plugins`` whose hooks are for a project set up for them (Cloud and DevOps
+    #   Skills' protect-mcp: a policy or a key in the project), by the plugin's name: the files of
+    #   the working copy one of which must be there for its hooks to do anything, looked for each
+    #   time. Its marketplace has a person install such a plugin by itself; here the pack's
+    #   plugins come together.
+    hooks_when: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+    # Whether its own programs write Workflow scripts as it works, which its host starts with
+    #   Claude Code's Workflow tool (Academic Research Skills' screening), where its plugins
+    #   hold none themselves. Read on Claude Code only; no other host has that tool.
+    workflow_tool: bool = False
     # Its own account with its vendor, kept for the person by Haskap (PackAccount); None for
     #   a pack with none.
     account: PackAccount | None = None
@@ -2787,9 +2814,16 @@ class Pack(_Strict):
                 raise ValueError("a pack names its plugin (pack.plugin) or its plugins "
                                  "(pack.plugins), not both")
             for p in self.plugins:
-                _inside(p, "a pack.plugins folder")
+                # ("." for a source that is one plugin itself.)
+                if p != ".":
+                    _inside(p, "a pack.plugins folder")
             if len(set(self.plugins)) != len(self.plugins):
                 raise ValueError("pack.plugins names a folder twice")
+        for files in self.hooks_when.values():
+            if not files:
+                raise ValueError("pack.hooks_when names no file")
+            for f in files:
+                _inside(f, "a pack.hooks_when file")
         unknown = [h for h in self.hosts if h not in PACK_HOSTS]
         if unknown:
             raise ValueError(f"pack.hosts {unknown} are not host agents a pack runs on "
@@ -2820,10 +2854,8 @@ class Pack(_Strict):
                                      "its own")
                 _inside(path, f"pack.platform_tools {plat} {name}")
         for name, path in self.adapter_tools.items():
-            if not _TOOL_NAME.match(name) or name in self.tools or not self.mcp:
-                raise ValueError(f"pack.adapter_tools: {name!r} is not a command name of its "
-                                 "own, or the pack has no MCP server (whose adapter folder its "
-                                 "host reads)")
+            if not _TOOL_NAME.match(name) or name in self.tools:
+                raise ValueError(f"pack.adapter_tools: {name!r} is not a command name of its own")
             _inside(path, f"pack.adapter_tools {name}")
         for plat, named in self.platform_adapter_tools.items():
             if plat not in PLATFORMS:
@@ -3421,6 +3453,9 @@ class EntryManifest(_Strict):
         stray = [a for a in self.account_use if a not in self.accounts]
         if stray:
             raise ValueError(f"account_use names accounts it does not declare: {stray}")
+        stray = [h for h in self.network.http_hosts if h not in self.network.hosts]
+        if stray:
+            raise ValueError(f"network.http_hosts are among its hosts: {stray}")
         stray = [a for a in self.network.on_request if a and a not in self.accounts]
         if stray or (self.network.on_request and not self.network.input_hosts):
             raise ValueError("network.on_request is given with input_hosts, each account it "

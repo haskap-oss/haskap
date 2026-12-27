@@ -15,7 +15,9 @@
 #   project settings file is ever read. Only the arguments skill-creator passes are taken, and
 #   those of Matt Pocock Skills' claude-handoff (`claude --bg --name NAME -- PROMPT`: a fresh
 #   agent seeded with its handoff summary, run headless here to the end of its work, within the
-#   run and under its controls, its name said on stderr); any other is refused.
+#   run and under its controls, its name said on stderr), and those claude-agent-sdk passes for a
+#   plain query (Cloud and DevOps Skills' plugin-eval: its judge and its simulated runs); any
+#   other is refused.
 #   On Windows it runs as Haskap's own Claude Code entry runs there: its shell its PowerShell
 #   tool beside Bash, both checked by the hook in the form PowerShell runs (HASKAP_NESTED_HOOK,
 #   which the broker writes), its grant kept out of what it starts by its own scrub
@@ -51,7 +53,7 @@ DENIED = ("WebSearch", "WebFetch")
 MAX_TURNS = "30"
 # The arguments taken: flags alone, and flags with a value.
 FLAGS = {"-p", "--print", "--verbose", "--include-partial-messages"}
-VALUED = {"--output-format", "--model", "--input-format", "--max-turns"}
+VALUED = {"--output-format", "--model", "--input-format", "--max-turns", "--system-prompt"}
 # A background agent's (claude --bg): run headless here, to the end of its work, with more turns
 # than a single prompt's; its display name (--name, -n) is said, never passed on.
 BACKGROUND = "--bg"
@@ -94,9 +96,11 @@ def _args(argv: list[str]) -> tuple[list[str], str]:
         else:
             out.append(a)
         i += 1
+    if not any(a in ("-p", "--print") for a in out) and (background or any(
+            a.split("=", 1)[0] == "--input-format" for a in out)):
+        # (claude-agent-sdk, which talks to it in stream-json, names no -p.)
+        out.insert(0, "-p")
     if background:
-        if not any(a in ("-p", "--print") for a in out):
-            out.insert(0, "-p")
         if not any(a.split("=", 1)[0] == "--max-turns" for a in out):
             out += ["--max-turns", BACKGROUND_TURNS]
     return out, ""

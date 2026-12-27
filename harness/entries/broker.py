@@ -1416,7 +1416,8 @@ class Broker:
         if pack_m is not None and pack_m.pack is not None:
             # Its tools' own settings (manifest pack.env, with this platform's platform_env,
             # checked to be none of Haskap's or a control's), never over one the host set; "{install}" in one is its read-only
-            # installation (a TeX tree of its own, TEXMFHOME). One that is a path in its
+            # installation, "{source}" its pinned source, "{home}" the run's home, for a file in a
+            # folder it keeps there (a TeX tree of its own, TEXMFHOME). One that is a path in its
             # installation which this platform's installation does not have (a browser pinned
             # for Linux x86-64 only) is not set, so the tool looks where it always does.
             # Its optional data sets that are here (fetched on a run of it that needed them:
@@ -1436,6 +1437,10 @@ class Broker:
                     if ready is None:
                         continue
                     v = str(ready.resolve()) + (optional.group(2) or "")
+                if "{home}" in v and remote:
+                    continue    # (a folder kept on this computer: a machine's run has none)
+                v = v.replace("{source}", str(pack_entry.source_dir)).replace(
+                    "{home}", env.get("HOME") or os.path.expanduser("~"))
                 if "{install}" in v:
                     inst = inst or install.installed(pack_entry)
                     if inst is None:
@@ -1779,7 +1784,9 @@ class Broker:
             # Its own hosts (or its skill pack's), through the same way out as the proxy
             # (harness.entries.way_out):
             # a client that honours the usual proxy variables CONNECTs through it.
-            plain = ("HTTP_PROXY", "http_proxy") if web_by_proxy else ()
+            # (Its plain HTTP hosts too, network.http_hosts: only those pass on port 80.)
+            plain = ("HTTP_PROXY", "http_proxy") if web_by_proxy or entry.manifest.network.http_hosts \
+                or (pack_m is not None and pack_m.network.http_hosts) else ()
             for name in ("HTTPS_PROXY", "https_proxy", *plain):
                 env.setdefault(name, f"http://127.0.0.1:{PROXY_PORT}")
             for name in ("NO_PROXY", "no_proxy"):
@@ -3428,9 +3435,9 @@ def _pinned_display():
 
 
 # Returns: The skills of skill pack ``pack_id`` as (name, folder) pairs, its source checked
-#   unchanged (tree hash), when ``host_id`` is one of its hosts; for Claude Code, the pack's
-#   own plugin agents and hooks and the folders its hooks run too (manifest pack.plugin,
-#   harness.entries.packs.plugin_parts), which no other host is given.
+#   unchanged (tree hash), when ``host_id`` is one of its hosts; the pack's own plugin hooks and
+#   the folders its hooks run too (manifest pack.plugin, harness.entries.packs.plugin_parts),
+#   and for Claude Code its plugin agents, which no other host reads as files.
 # Errors: Refused for an unlisted pack, a pack this entry does not host, or a changed source.
 def _pack_skills(pack_id: str, host_id: str, base: Path | None):
     from harness.entries import packs
@@ -3444,12 +3451,15 @@ def _pack_skills(pack_id: str, host_id: str, base: Path | None):
     if why:
         raise Refused(f"{pack.manifest.name}: {why}")
     try:
-        parts = packs.plugin_parts(pack) if host_id == "claude-code" else ()
+        # (Its one plugin's agents are Claude Code's; its hooks run on every host.)
+        parts = tuple(p for p in packs.plugin_parts(pack)
+                      if host_id == "claude-code" or p[0] != "agents")
         # A pack of several plugins: each plugin's folder whole (its agents, commands, hooks,
         # Workflow scripts and what they use) for Claude Code, its agents (and commands) for
         # Codex and OpenCode, which are given them as agent roles and agents.
         plugins = tuple((p.name, p.root) for p in packs.pack_plugins(pack))
-        more = tuple(("agents", f.parent) for f in packs.more_agents(pack)) if parts else ()
+        more = (tuple(("agents", f.parent) for f in packs.more_agents(pack))
+                if parts and host_id == "claude-code" else ())
         return (*packs.skills(pack), *parts, *more, *plugins)
     except ValueError as exc:
         raise Refused(str(exc)) from exc
@@ -3514,7 +3524,7 @@ def _pack_tool_mounts(req: dict, base: Path | None):
     if root is not None:
         out += [("--ro-bind", str(root), str(root)),
                 *(("--symlink", str(p), f"{packs.TOOLS_INSIDE}/{name}") for name, p in found)]
-        # (Haskap's own shims among them, pack.platform_adapter_tools: their folder in its
+        # (Haskap's own shims among them, pack.adapter_tools and platform_adapter_tools: their folder in its
         # adapter, which is read above only for a pack with MCP servers.)
         if not pack.manifest.pack.mcp:
             out += [("--ro-bind", d, d) for d in dict.fromkeys(

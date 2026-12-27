@@ -480,8 +480,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         if brief and inputs.get("task") is not None:
             scratch.mkdir(parents=True, exist_ok=True)
             briefed = scratch / "pack-task.md"
-            briefed.write_text(brief + "\n" + Path(inputs["task"]).read_text(encoding="utf-8"),
-                               encoding="utf-8")
+            # (A task that starts one of its slash commands is what that command says.)
+            asked = Path(inputs["task"]).read_text(encoding="utf-8")
+            briefed.write_text(brief + "\n" + packs.command_task(
+                pack, asked, "" if _vm is None else "the pack's source"), encoding="utf-8")
             inputs = {**inputs, "task": briefed}
         m = entry.manifest
         if _vm is None:
@@ -887,9 +889,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                     "no_proxy": "127.0.0.1,localhost", **dict(plan.env)})
         # Of those, the ones its inputs name by an http:// URL (LaunchPlan.http_hosts): port
         # 80 too, plain HTTP, public addresses only, within the run's web limit.
-        http_hosts = tuple(h for h in dict.fromkeys(str(x).strip().lower()
-                                                    for x in (plan.http_hosts or ()))
-                           if h in given_hosts)
+        # So are the ones its manifest says its own programs ask that way (network.http_hosts).
+        http_hosts = tuple(dict.fromkeys((
+            *(h for h in (str(x).strip().lower() for x in (plan.http_hosts or ()))
+              if h in given_hosts),
+            *m.network.http_hosts, *(pack.manifest.network.http_hosts if pack else ()))))
         # (An orchestrator whose agent reaches the plan re-hosted goes through the proxy there.)
         # (The plan's own client on a machine is relayed through the proxy, its sign-in kept
         # here: support.relayed_on_machine; in this Mac's Linux VM alike.)

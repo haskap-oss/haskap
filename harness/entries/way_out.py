@@ -56,6 +56,7 @@ import contextlib
 import ipaddress
 import json
 import os
+import re
 import socket
 import threading
 from datetime import UTC, datetime
@@ -410,6 +411,12 @@ class HostsGate(zai_gate.Gate):
                 # client's own requests name only a path. (Without the public web, only to a
                 # host its run's inputs name by an http:// URL.)
                 return self._plain(conn, head, parts[0], parts[1], rest)
+            if len(parts) == 3 and self.http_hosts \
+                    and re.match(r"http://(?!127\.0\.0\.1\b|localhost\b)", parts[1], re.IGNORECASE):
+                # (Any other host's plain address, asked of the way out as of a proxy.)
+                self._note(parts[1][:200], False, "not a host reached over plain HTTP", web=True)
+                conn.sendall(_FORBIDDEN)
+                return conn.close()
             if self.relay_port is None:
                 self._note(line[:120], False, "not a CONNECT")
                 conn.sendall(_FORBIDDEN)
