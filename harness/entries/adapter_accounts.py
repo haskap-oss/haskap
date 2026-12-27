@@ -20,6 +20,8 @@
 #                                    placeholder there, never the key; and query, body, path,
 #                                    url_fields, conn_fields, ca_field, sign, h2, and wire
 #                                    ({host, speaks, ports, port}): harness.entries.intercept.Service
+#     kept_out: true                 a run on this computer is given a placeholder too, never the key
+#                                    (needs hosts); and methods: [GET], the only ones it is put in for
 # The same form as an account of a custom entry's own (harness.custom_entries.accounts). Its words are
 # shown in the person's language when harness/ui/words/catalog has them. Never a value here.
 
@@ -78,7 +80,14 @@ def _one(row, where: str) -> tuple:
     if "wire" in rest:
         rest["wire"] = [(w["host"], w["speaks"], tuple(w["ports"]), w.get("port") or "")
                         for w in rest["wire"]]
-    return account, _made(Service, rest, at) if rest else None
+    service = _made(Service, rest, at) if rest else None
+    if service is not None and service.kept_out and (
+            not (service.hosts or service.url_fields) or any(f.file for f in fields)):
+        raise ValueError(f"{at} is kept out of its runs: it names its hosts, and none of its "
+                         "fields is a file")
+    if service is not None and service.methods and (service.h2 or service.wire):
+        raise ValueError(f"{at}: methods are for a service asked over HTTP/1.1")
+    return account, service
 
 
 # Returns: ({id: Account}, {id: Service}) of every accounts.yaml under ``root``.

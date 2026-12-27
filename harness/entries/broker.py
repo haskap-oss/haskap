@@ -678,9 +678,9 @@ class _Launch:
     # the images to pull on the machine's own Docker by digest, the stand-in path that daemon's
     # socket is bound where in its jail, its memory limit), or None.
     machine_appliance: dict | None = None
-    # On a machine, for an entry or its skill pack with accounts: what its jail there is given
-    # of them and the run's KeyGate (harness.entries.intercept.KeyPlan, remote.Launch.keys),
-    # or None.
+    # On a machine, for an entry or its skill pack with accounts (on this computer, those kept
+    # out of its jail here too: Broker._kept_keys): what its jail is given of them and the
+    # run's KeyGate (harness.entries.intercept.KeyPlan, remote.Launch.keys), or None.
     machine_keys: object = None
     # On a machine, for a skill pack with programs of the person's own (pack.own_programs: its
     # own and its companions'): each folder as the person saved it, found and checked there by
@@ -1413,6 +1413,7 @@ class Broker:
             from harness.entries import accounts as entry_accounts
 
             pack_secrets = entry_accounts.env_for(pack_m)
+        # (One whose key stays out of the jail here too is given as on a machine: _kept_keys.)
         if pack_m is not None and pack_m.pack is not None:
             # Its tools' own settings (manifest pack.env, with this platform's platform_env,
             # checked to be none of Haskap's or a control's), never over one the host set; "{install}" in one is its read-only
@@ -2086,6 +2087,12 @@ class Broker:
         # both, or the Python runs both.)
         if transparent and relay_native and helper_bin.binary(netjail.__file__) != relay_native:
             relay_native = None
+        # Accounts whose keys stay out of the jail on this computer too (accounts.yaml kept_out):
+        # its way out goes through the run's KeyGate, as a machine's does.
+        kept_keys = None if remote else self._kept_keys(
+            entry, pack_m, proxy_sock, intercept_dir, mounts, env, closers)
+        if kept_keys is not None and kept_keys.gate is not None:
+            proxy_sock = Path(kept_keys.gate.path)
         forward = None if proxy_sock is None else jail.Forward(
             socket=proxy_sock,
             forwarder=Path(netjail_forward.__file__) if transparent else FORWARDER,
@@ -2146,7 +2153,7 @@ class Broker:
                 stack, gate = self._stack_for(pack_entry, risk, req, rw_named)
                 if gate is not None:
                     mounts.append(("--bind", str(gate.path), packs_mod.STACK_MCP_INSIDE))
-        machine_keys = None
+        machine_keys = kept_keys
         if remote:
             # On a machine its accounts' keys (its pack's, its own, its pack's remote MCP
             # servers') stay here: its jail there holds a placeholder for each whose service
@@ -2204,8 +2211,10 @@ class Broker:
         # only until the grant is revoked), so a variable holding exactly one passes, under
         # whatever name the entry's client reads its key from.
         tokens = {k: v for k, v in env.items() if GRANT_TOKEN.fullmatch(v)}
-        # Its pack's connected accounts, never over a variable its host set.
-        tokens.update({k: v for k, v in pack_secrets.items() if k not in env})
+        # Its pack's connected accounts, never over a variable its host set (nor a key kept out).
+        out_of_it = machine_keys.replacing() if machine_keys is not None else {}
+        tokens.update({k: v for k, v in pack_secrets.items()
+                       if k not in env and v not in out_of_it})
         if pack_m is not None and pack_m.pack is not None and pack_m.accounts and not remote:
             # And its pack's accounts' files (accounts Field.file: promptfoo MCP's Google
             # service account), which its run wrote as private files named by their variables
@@ -2227,6 +2236,7 @@ class Broker:
             if pack_m is not None and pack_m.pack is not None:
                 tokens.update({k: v for k, v in machine_keys.given.get(pack_m.id, {}).items()
                                if k not in env})
+            # (On this computer, the accounts kept out of the jail alone: _kept_keys.)
             for k, v in list(env.items()):
                 kept = machine_keys.scrub(v)
                 if kept == v:
@@ -2367,6 +2377,35 @@ class Broker:
             closers.append(lambda: file_lock.rmtree(where, ignore_errors=True))
             mounts.append(("--ro-bind", str(where), intercept_mod.KEYS_CA_INSIDE))
             env.update(intercept_mod.keys_env(Path(intercept_mod.KEYS_CA_INSIDE), env))
+            keys.gate = gate
+            keys.ca_dir = where
+        return keys
+
+    # Returns: The KeyPlan of a launch of ``entry`` (with skill pack ``pack_m``, or None) on this
+    #   computer, of the connected accounts whose keys stay out of its jail alone
+    #   (intercept.Service.kept_out), its KeyGate started before ``proxy_sock`` as _machine_keys'
+    #   is, its authority read from its own folder and trusted beside the run's interception's
+    #   (``intercept_dir``, or None); None when it has none. Without a way out the jail holds the
+    #   placeholders alone.
+    def _kept_keys(self, entry, pack_m, proxy_sock, intercept_dir, mounts: list, env: dict,
+                   closers: list):
+        from harness.entries import intercept as intercept_mod
+
+        pack = pack_m if pack_m is not None and pack_m.pack is not None else None
+        keys = intercept_mod.plan(pack, entry.manifest, here=True)
+        if not keys.given:
+            return None
+        if keys.swaps and proxy_sock is not None:
+            gate = intercept_mod.KeyGate(proxy_sock, keys.swaps, parent=self.private_tmp,
+                                         holder="the run's sandbox")
+            closers.append(gate.close)
+            where = Path(self.private_tmp) / f"keys-ca-{os.urandom(6).hex()}"
+            also = (Path(intercept_dir) / intercept_mod.CA_FILE).read_bytes() \
+                if intercept_dir is not None else b""
+            gate.write_ca(where, also)
+            closers.append(lambda: file_lock.rmtree(where, ignore_errors=True))
+            mounts.append(("--ro-bind", str(where), str(where)))
+            env.update(intercept_mod.keys_env(where, env))
             keys.gate = gate
             keys.ca_dir = where
         return keys
@@ -3192,7 +3231,11 @@ class Broker:
             for r in readers:
                 r.start()
             told = len(got.stack.records) if got.stack is not None else 0
+            # Its accounts kept out of its jail here (_kept_keys), and the gate that uses them.
+            kept_keys = got.machine_keys
+            key_gate = getattr(kept_keys, "gate", None)
             send({"event": "started", "pid": proc.pid,
+                  **({"key_events": list(kept_keys.said)} if kept_keys is not None else {}),
                   # Which protections keep the grant token from its commands here.
                   "protections": _protections(),
                   **({"memory": {"limit_mb": watch.limit_mb, "unit": watch.unit,
@@ -3283,6 +3326,8 @@ class Broker:
             cache_done = got.finish_cache()
             got.unmake()
             send({"event": "exited", "returncode": code,
+                  **({"key_events": list(key_gate.records)}
+                     if key_gate is not None and key_gate.records else {}),
                   **({"cache": cache_done} if cache_done else {}),
                   "stopped": stopped.is_set() or bool(ended["why"]),
                   "output": b"".join(tail).decode("utf-8", "replace")[-4000:],

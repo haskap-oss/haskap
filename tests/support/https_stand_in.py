@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import shutil
+import socket
 import ssl
 import subprocess
 import threading
@@ -61,6 +62,12 @@ def serving(monkeypatch, folder: Path, hosts: tuple[str, ...], handler):
         def __init__(self, *args, **kw):
             super().__init__(*args, **{**kw, "resolve": lambda _host, _port: ("127.0.0.1", port)})
 
+    # A confirmed target app is connected to by its own name (HostsGate._target_open).
+    dial = socket.create_connection
+
+    def here(address, *args, **kw):
+        return dial(("127.0.0.1", port) if address[0] in hosts else address, *args, **kw)
+
     load = entry_run.load_runner
 
     def trusting(entry):
@@ -79,6 +86,7 @@ def serving(monkeypatch, folder: Path, hosts: tuple[str, ...], handler):
         return Trusting()
 
     monkeypatch.setattr(way_out, "HostsGate", StandInGate)
+    monkeypatch.setattr(socket, "create_connection", here)
     # (An entry with model hosts stood in for trusts a bundle Haskap makes of the computer's own
     # authorities and the run's.)
     monkeypatch.setattr(intercept, "SYSTEM_BUNDLES", (str(ca),))

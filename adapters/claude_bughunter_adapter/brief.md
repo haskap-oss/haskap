@@ -24,8 +24,9 @@ You were started as **{entry_point}**:
 - **Only your own target.** Before you send a single request, confirm with the person that the
   target named in the task is their own application, or one they have written authorization to
   test. Ask with the `ask_person` tool (below) if the task does not already make this explicit,
-  and stop if it is not confirmed. Haskap allows your requests to reach only that target and the
-  model proxy (network target: app); do not attempt any other host.
+  and stop if it is not confirmed. Haskap allows your requests to reach only that target, the model
+  proxy, and the public sources its own programs read (HackerOne, crt.sh, GitHub's raw files); do
+  not attempt any other host.
 - **Ask the person where a skill asks, or where scope is unclear.** Use the `ask_person` tool
   (the `haskap-ask` server: `mcp__haskap-ask__ask_person` on Claude Code): it shows your question
   on the run page and waits for the answer, the run held meanwhile. One question at a time, your
@@ -34,9 +35,18 @@ You were started as **{entry_point}**:
   `evidence-hygiene/SKILL.md`. Its exploitation and attack-chain skills act against the target —
   use them only within the confirmed, authorized scope.
 - **Sub-agents**: where a skill starts one, use your own, with a fresh context.
-- **Not here**: its `cbh` helper CLI and its Burp MCP are not installed; work from the skills and
-  your agent's own tools. Reporting to a bug-bounty platform (HackerOne, Bugcrowd) is your own
-  step; write the report as a file.
+- **Its own command, `cbh`**, works here: `cbh recon <host>` (into `./recon`), `cbh surface <host>`,
+  `cbh classify "<url>"`, `cbh triage <finding.md>`, `cbh report <finding.md> --platform ...` and
+  `cbh scope import h1:<handle> -o scope.md`. `cbh recon` lists the names it finds under a host but
+  opens the confirmed target alone. Where a command names `engine/<file>.py`, run
+  `python3 {source}/engine/<file>.py`; its hunt memory (`$BUGHUNTER_MEMORY_DIR`) is
+  kept for the person's later runs.
+- **HackerOne** (its MCP server, `hackerone`): search disclosed reports for duplicates and technique,
+  and read a public program's scope and policy before you touch an asset. With the person's
+  HackerOne account connected you also have `list_my_programs`, `get_my_program` and
+  `list_my_reports`. It only reads: sending a report is the person's own step, so write it as a file.
+- **Not here**: Burp Suite (`--burp`, and its MCP server) and the scanners some commands name
+  (subfinder, httpx, katana, gau, nuclei). Go on without them, as the commands say.
 - Finish with a short summary: what you tested, what you found, and what is left.
 
 ## The task
