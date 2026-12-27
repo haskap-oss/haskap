@@ -4786,6 +4786,7 @@
  "Has your models propose changes to the program, generation by generation, each scored by your evaluator.": "让你的模型逐代提出对程序的修改，每次修改都由你的评估器评分。",
  "When a model of yours can be reached.": "当能连接到你的某个模型时。",
  "If a model is connected": "如果已连接模型",
+ "Converts the deck to PowerPoint: each slide a picture, with its notes, or its text and shapes to edit when you ask for that.": "把演示文稿转换为 PowerPoint：每张幻灯片为一张图片并附备注，或在你要求时转换为可编辑的文字和形状。",
  "Tests your app in a real, headless browser: the agent writes Playwright tests for what you ask, starts the app inside the sandbox, runs them with Playwright Test and reports what passed and failed, with a screenshot of each check.": "在真实的无头浏览器中测试你的应用：智能体针对你的要求编写 Playwright 测试，在沙箱中启动应用，用 Playwright Test 运行测试，并报告通过和失败的项，每项检查都附有截图。",
  "Its host runs Playwright Test, the app and a headless Chrome in the sandbox; each command is checked first, and nothing reaches past 127.0.0.1.": "它的主机在沙箱中运行 Playwright Test、应用和无头 Chrome；每条命令都会先经过检查，且任何访问都不会超出 127.0.0.1。",
  "Reads one video read-only and writes only the edited copy; calls no model, reaches no network and runs no command of its own.": "以只读方式读取一个视频，只写出剪辑后的副本；不调用任何模型，不访问任何网络，也不运行它自己的任何命令。",

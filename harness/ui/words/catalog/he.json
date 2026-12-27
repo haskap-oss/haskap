@@ -4786,6 +4786,7 @@
  "Has your models propose changes to the program, generation by generation, each scored by your evaluator.": "גורם למודלים שלך להציע שינויים בתוכנית, דור אחר דור, וכל שינוי מקבל ציון מהמעריך שלך.",
  "When a model of yours can be reached.": "כשאפשר להגיע לאחד המודלים שלך.",
  "If a model is connected": "אם יש מודל מחובר",
+ "Converts the deck to PowerPoint: each slide a picture, with its notes, or its text and shapes to edit when you ask for that.": "ממיר את המצגת ל-PowerPoint: כל שקופית כתמונה, עם ההערות שלה, או הטקסט והצורות שלה לעריכה כשתבקש זאת.",
  "Tests your app in a real, headless browser: the agent writes Playwright tests for what you ask, starts the app inside the sandbox, runs them with Playwright Test and reports what passed and failed, with a screenshot of each check.": "בודק את האפליקציה שלך בדפדפן אמיתי ללא ממשק: הסוכן כותב בדיקות Playwright למה שאתם מבקשים, מפעיל את האפליקציה בתוך ארגז החול, מריץ אותן עם Playwright Test ומדווח מה עבר ומה נכשל, עם צילום מסך של כל בדיקה.",
  "Its host runs Playwright Test, the app and a headless Chrome in the sandbox; each command is checked first, and nothing reaches past 127.0.0.1.": "המארח שלו מריץ את Playwright Test, את האפליקציה ו-Chrome ללא ממשק בארגז החול; כל פקודה נבדקת קודם, ושום דבר לא מגיע מעבר ל-127.0.0.1.",
  "Reads one video read-only and writes only the edited copy; calls no model, reaches no network and runs no command of its own.": "קורא סרטון אחד לקריאה בלבד וכותב רק את העותק הערוך; לא קורא לאף מודל, לא מגיע לשום רשת ולא מריץ אף פקודה משלו.",

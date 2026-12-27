@@ -4786,6 +4786,7 @@
  "Has your models propose changes to the program, generation by generation, each scored by your evaluator.": "모델이 세대마다 프로그램 변경을 제안하게 하고, 각 변경을 평가기로 채점합니다.",
  "When a model of yours can be reached.": "사용자의 모델 중 하나에 연결할 수 있을 때.",
  "If a model is connected": "모델이 연결되어 있으면",
+ "Converts the deck to PowerPoint: each slide a picture, with its notes, or its text and shapes to edit when you ask for that.": "덱을 PowerPoint로 변환합니다. 각 슬라이드는 메모가 있는 그림이 되고, 요청하면 편집할 수 있는 텍스트와 도형이 됩니다.",
  "Tests your app in a real, headless browser: the agent writes Playwright tests for what you ask, starts the app inside the sandbox, runs them with Playwright Test and reports what passed and failed, with a screenshot of each check.": "실제 헤드리스 브라우저에서 앱을 테스트합니다. 에이전트가 요청한 내용에 대한 Playwright 테스트를 작성하고, 샌드박스 안에서 앱을 시작하고, Playwright Test로 실행한 뒤, 각 검사의 스크린샷과 함께 통과와 실패 결과를 보고합니다.",
  "Its host runs Playwright Test, the app and a headless Chrome in the sandbox; each command is checked first, and nothing reaches past 127.0.0.1.": "호스트가 샌드박스에서 Playwright Test, 앱, 헤드리스 Chrome을 실행합니다. 각 명령은 먼저 검사되며, 127.0.0.1 밖으로는 아무것도 나가지 않습니다.",
  "Reads one video read-only and writes only the edited copy; calls no model, reaches no network and runs no command of its own.": "영상 하나를 읽기 전용으로 읽고 편집된 사본만 기록합니다. 모델을 호출하지 않으며, 네트워크에 접근하지 않고, 자체 명령을 실행하지 않습니다.",

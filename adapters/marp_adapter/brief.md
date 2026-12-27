@@ -23,13 +23,18 @@ To make the deck the task asks for:
    * `marp slides.md -o slides.html` (the HTML deck, in the working copy)
    * pictures of its slides, to look at them: `marp slides.md --allow-local-files --images
      png -o {outputs}/slides.png`
+   * only when the task asks for a PowerPoint file to edit, and `soffice` is on your PATH (it is
+     on Linux and Windows), beside the one above:
+     `marp slides.md --allow-local-files --pptx-editable -o {outputs}/slides-editable.pptx`.
+     It is Marp's experimental option:
+     LibreOffice reads the slides back as text and shapes, so a complex theme or gradient can
+     come out changed, and the notes are lost. Say so in your summary.
    Fix every problem it reports and convert again.
 3. Look at the pictures of the slides, and fix what looks wrong.
 
 Its browser (`chromium`, a pinned Chrome) is on your PATH; leave `--browser-path` unset. Only
 the emoji pictures and theme fonts Marp's decks use can be reached (cdn.jsdelivr.net,
-fonts.bunny.net); nothing else is. Its `--pptx-editable` option needs LibreOffice, which is
-not here; leave it out.
+fonts.bunny.net); nothing else is.
 
 Finish with a one-paragraph summary of the deck and which files you made.
 

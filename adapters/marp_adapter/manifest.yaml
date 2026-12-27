@@ -14,9 +14,12 @@
 # What Marp Core's own decks load from the web is reached through the run's one way out, so a
 # deck is drawn as it would be anywhere: its emoji pictures (Twemoji, from cdn.jsdelivr.net at
 # a pinned version) and its gaia theme's fonts (Lato and Roboto Mono, from fonts.bunny.net).
-# Not here: its experimental editable PowerPoint (--pptx-editable), which needs LibreOffice
-# Impress beside it, and LibreOffice is not pinned in Haskap; the PowerPoint it makes is Marp's
-# own (each slide a picture, with its notes). Its watch, server and preview modes are for a
+# The PowerPoint it makes is Marp's own (each slide a picture, with its notes), or, when the task
+# asks for one to edit, its experimental editable one (--pptx-editable: the slides' text and
+# shapes, read back from its PDF by LibreOffice Impress): the pinned LibreOffice other entries
+# have, on Linux and Windows (The Document Foundation's Mac build is a disk image Haskap does
+# not unpack, so not on a Mac).
+# Its watch, server and preview modes are for a
 # person at a desk and have no use in a run.
 # Source: catalog_upstream/marp at the v4.5.1 tag.
 schema: 1
@@ -34,7 +37,7 @@ choose:
   for: [slides]
   best_at: >-
     A plain deck from Markdown, as HTML, PDF and PowerPoint in one conversion. Its PowerPoint
-    slides are usually pictures of the slides, not editable text.
+    slides are pictures of the slides, or roughly editable text and shapes when asked.
   instead:
     - {entry: ppt-master, when: "the PowerPoint file has to be edited"}
     - {entry: slidev, when: "it needs live code, animation or interactive parts"}
@@ -67,6 +70,16 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+      # LibreOffice 26.8.2 (The Document Foundation's own Linux build, its .deb set's data only,
+      # MPL-2.0), for its editable PowerPoint: the same download as the other entries'.
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/deb/x86_64/LibreOffice_26.8.2.2_Linux_x86-64_deb.tar.gz
+        sha256: 8290c8f46cb33d6df8f681cb796e0697461ea070f86ec55b63c94d7eb9d9a476
+        size: 221006208
+        unpack: tar.gz
+        to: libreoffice
+        strip: 2
+        only: [opt/libreoffice26.8]
+        debs: true
     darwin-x64:
       - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-x64/chrome-headless-shell-mac-x64.zip
         sha256: 8a9e4a32ba5b1a796f8b16d01896e355cf6662544d9743296394fd999d782331
@@ -105,6 +118,30 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-win-x64/node.exe, node-v24.21.0-win-x64/LICENSE]
+      # LibreOffice 26.8.2, The Document Foundation's own Windows build, unpacked and laid out
+      # as in the Anthropic Skills entry (its manifest says how), never installed.
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/win/x86_64/LibreOffice_26.8.2.2_Win_x86-64.msi
+        sha256: ff4b911403b67ee9e6249f820f9782c44bb32c94fdaa45b0da53a8e419e5307a
+        size: 375934976
+        unpack: msi
+        to: libreoffice
+        strip: 1
+        only: [LibreOffice]
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/win/x86_64/LibreOffice_26.8.2.2_Win_x86-64.msi
+        sha256: ff4b911403b67ee9e6249f820f9782c44bb32c94fdaa45b0da53a8e419e5307a
+        size: 375934976
+        unpack: msi
+        to: libreoffice/share/fonts/truetype
+        strip: 1
+        only: [Fonts]
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/win/x86_64/LibreOffice_26.8.2.2_Win_x86-64.msi
+        sha256: ff4b911403b67ee9e6249f820f9782c44bb32c94fdaa45b0da53a8e419e5307a
+        size: 375934976
+        unpack: msi
+        to: libreoffice/program
+        strip: 1
+        only: [System64]
+        skip: ["*.duplicate1"]
 pack:
   hosts: [claude-code, codex, opencode]
   skills: []
@@ -116,6 +153,7 @@ pack:
     linux-x64:
       node: node/bin/node
       chromium: browser/chrome-headless-shell
+      soffice: libreoffice/program/soffice
     darwin-x64:
       node: node/bin/node
       chromium: browser/chrome-headless-shell
@@ -125,11 +163,14 @@ pack:
     windows-x64:
       node: node/node.exe
       chromium: browser/chrome-headless-shell.exe
+      soffice: libreoffice/program/soffice.exe
   env:
     # Marp CLI's own switch for starting Chrome without Chrome's own sandbox, as mermaid-cli's
     # adapter does: that sandbox needs a user namespace of its own, which cannot be made
     # inside Haskap's jail ("No usable sandbox!"); the jail confines Chrome instead.
     CHROME_NO_SANDBOX: "1"
+    # Marp CLI's own switch for where LibreOffice is (on Windows it looks nowhere else here).
+    SOFFICE_PATH: "{install}/libreoffice/program/soffice"
   brief: brief.md
 entry_points:
   - id: marp-slides
@@ -158,6 +199,9 @@ network:
   hosts: [cdn.jsdelivr.net, fonts.bunny.net]
 sandbox:
   workspace: rw
+  # On Windows LibreOffice names its own pipe and searches the folder above each one it writes in.
+  windows_pipes: true
+  windows_lists_above: true
 compute:
   local: true
   machine: true
@@ -215,7 +259,9 @@ graph:
           kind: tool
           label: PowerPoint
           note: Drawn in Chrome
-          does: Converts the deck to PowerPoint, each slide a picture, with its notes.
+          does: >-
+            Converts the deck to PowerPoint: each slide a picture, with its notes, or its text
+            and shapes to edit when you ask for that.
         - {id: html, kind: tool, label: HTML deck, note: In the working copy, does: Converts the deck to one HTML file.}
         - {id: png, kind: tool, label: Slide pictures, note: Drawn in Chrome, does: Converts each slide to a PNG picture.}
     - id: look

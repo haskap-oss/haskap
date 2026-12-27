@@ -1732,6 +1732,9 @@ LangSmith tracing is never turned on.
   CLI, client, parser and its official themes (default, seriph, apple-basic, bricks,
   shibainu; MIT), Vue, Vite, Rolldown, Oxc and UnoCSS (MIT), Lightning CSS (MPL-2.0), Mermaid
   (MIT), KaTeX (MIT), Shiki (MIT), Monaco Editor (MIT), TypeScript (Apache-2.0), pdf-lib and
+* Its editable PowerPoint (`--pptx-editable`) is made by LibreOffice 26.8.2 (MPL-2.0, The Document
+  Foundation's own build for Linux x86-64 and Windows x64, by its published sha256), the same
+  as Anthropic Skills', run unmodified and not redistributed.
   pptxgenjs (MIT), playwright-chromium 1.63.0 (Apache-2.0), and the other packages its
   lockfile names (MIT, ISC, BSD, Apache-2.0, MPL-2.0; argparse Python-2.0; caniuse-lite's data
   CC-BY-4.0), each checked against its integrity hash. Iconify icon collections: Carbon

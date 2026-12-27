@@ -4,15 +4,18 @@
 #   source, by its integrity hash), with the pinned Chrome and Node, Marp Core's emoji and
 #   theme-font hosts as its only hosts, and no setting of Haskap's; and, where it is installed
 #   with Codex, the real jail against a stand-in model: Codex writes a Marp deck and converts
-#   it to a PDF, a PowerPoint deck, slide pictures and an HTML deck in the pinned Chrome.
+#   it to a PDF, a PowerPoint deck, slide pictures and an HTML deck in the pinned Chrome, and to an
+#   editable PowerPoint deck in the pinned LibreOffice.
 # Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py marp
 #   claude-code/<model> marp-slides.
 
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import tempfile
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -41,8 +44,12 @@ def test_it_is_a_sound_pack_of_the_pinned_cli():
     # Its pinned Node and Chrome Headless Shell are each platform's own (Windows' .exe files).
     assert set(m.pack.platform_tools) == set(m.platforms) and all(
         {"node", "chromium"} <= set(t) for t in m.pack.platform_tools.values())
-    # Only Marp's own switch for Chrome without its own sandbox (the jail confines it).
-    assert m.pack.env == {"CHROME_NO_SANDBOX": "1"}
+    # Only Marp's own switches: Chrome without its own sandbox (the jail confines it), and where
+    # LibreOffice is, for its editable PowerPoint (Linux and Windows).
+    assert m.pack.env == {"CHROME_NO_SANDBOX": "1",
+                          "SOFFICE_PATH": "{install}/libreoffice/program/soffice"}
+    assert {p for p, t in m.pack.platform_tools.items() if "soffice" in t} == {
+        "linux-x64", "windows-x64"}
     assert set(m.network.hosts) == {"cdn.jsdelivr.net", "fonts.bunny.net"}
     point = m.entry_points[0]
     assert {(o.kind, o.glob, o.required) for o in point.outputs} >= {
@@ -80,6 +87,15 @@ def _ready() -> bool:
             and toolchains.codex() is not None and _codex_runs_here() and _bwrap_works())
 
 
+# Returns: The text in the slides of PowerPoint file ``deck``, a line for each paragraph.
+def _words(deck: Path) -> str:
+    with zipfile.ZipFile(deck) as z:
+        pages = [z.read(n).decode("utf-8") for n in sorted(z.namelist())
+                 if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)]
+    return "\n".join("".join(re.findall(r"<a:t>([^<]*)</a:t>", part))
+                     for page in pages for part in page.split("</a:p>"))
+
+
 DECK = ("---\\nmarp: true\\ntheme: default\\npaginate: true\\nmath: mathjax\\n---\\n\\n"
         "# Haskap Berries\\n\\nA blue honeysuckle\\n\\n---\\n\\n## Hardy\\n\\n"
         "Survives winters down to about -46 C\\n\\n$$ E = mc^2 $$\\n\\n"
@@ -102,8 +118,10 @@ def test_codex_converts_a_deck_in_the_jail(tmp_path):
            f"marp slides.md --allow-local-files -o {out.as_posix()}/slides.pdf && "
            f"marp slides.md --allow-local-files --pptx -o {out.as_posix()}/slides.pptx && "
            f"marp slides.md --allow-local-files --images png -o {out.as_posix()}/slides.png && "
+           "marp slides.md --allow-local-files --pptx-editable"
+           f" -o {out.as_posix()}/slides-editable.pptx && "
            "marp slides.md -o slides.html && echo ok")
-    steps = [call("exec_command", {"cmd": cmd}), text("Done: a two-slide deck.")]
+    steps = [call("exec_command", {"cmd": cmd, "yield_time_ms": 240_000}), text("Done: a two-slide deck.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
     task.write_text("Make two slides about the haskap berry.\n", encoding="utf-8")
@@ -126,6 +144,10 @@ def test_codex_converts_a_deck_in_the_jail(tmp_path):
     assert artifacts.check_file("deck", out / "slides.pptx") == ""
     drawn = decks.preview(out / "slides.pptx", tmp_path / "previews")
     assert drawn.get("count") == 2, drawn
+    # Its editable deck holds the slides' own words, where the other holds pictures of them.
+    assert artifacts.check_file("deck", out / "slides-editable.pptx") == ""
+    assert "Haskap Berries" in _words(out / "slides-editable.pptx")
+    assert "Haskap Berries" not in _words(out / "slides.pptx")
     pictures = sorted(out.glob("slides.*.png"))
     assert len(pictures) == 2 and all(artifacts.check_file("image", p) == "" for p in pictures)
     html = (ws / "slides.html").read_text(encoding="utf-8")

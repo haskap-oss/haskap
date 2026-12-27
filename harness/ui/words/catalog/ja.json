@@ -4786,6 +4786,7 @@
  "Has your models propose changes to the program, generation by generation, each scored by your evaluator.": "モデルに世代ごとにプログラムの変更を提案させ、それぞれを評価プログラムで採点します。",
  "When a model of yours can be reached.": "お使いのモデルのいずれかに接続できるとき。",
  "If a model is connected": "モデルが接続されていれば",
+ "Converts the deck to PowerPoint: each slide a picture, with its notes, or its text and shapes to edit when you ask for that.": "デッキを PowerPoint に変換します。各スライドはノート付きの画像になり、求めれば編集できる文字と図形になります。",
  "Tests your app in a real, headless browser: the agent writes Playwright tests for what you ask, starts the app inside the sandbox, runs them with Playwright Test and reports what passed and failed, with a screenshot of each check.": "実際のヘッドレスブラウザでアプリをテストします。エージェントが求められた内容の Playwright テストを書き、サンドボックス内でアプリを起動し、Playwright Test で実行して、合格と不合格を各チェックのスクリーンショット付きで報告します。",
  "Its host runs Playwright Test, the app and a headless Chrome in the sandbox; each command is checked first, and nothing reaches past 127.0.0.1.": "ホストがサンドボックス内で Playwright Test、アプリ、ヘッドレス Chrome を実行します。各コマンドは事前にチェックされ、127.0.0.1 より外には何も届きません。",
  "Reads one video read-only and writes only the edited copy; calls no model, reaches no network and runs no command of its own.": "1 本の動画を読み取り専用で読み、編集したコピーだけを書き出します。モデルは呼び出さず、ネットワークにもアクセスせず、独自のコマンドも実行しません。",
