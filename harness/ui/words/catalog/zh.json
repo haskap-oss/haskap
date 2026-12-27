@@ -850,7 +850,6 @@
  "An open-source coding agent for any model provider: it reads the repository, runs commands and edits files in its working copy until the task is done.": "适用于任何模型提供商的开源编程智能体：它读取仓库、运行命令，并在其工作副本中编辑文件，直到任务完成。",
  "Runs any coding task or skill pack": "运行任何编程任务或技能包",
  "A minimal coding agent for any model provider: it reads the repository, runs commands and edits files in its working copy until the task is done.": "适用于任何模型提供商的极简编程智能体：它读取仓库、运行命令，并在其工作副本中编辑文件，直到任务完成。",
- "Its model requests go through Haskap's proxy; it has no web tools of its own.": "它的模型请求通过 Haskap 的代理发送；它自身没有网络工具。",
  "Google's terminal coding agent: it reads the repository, runs commands and edits files in its working copy until the task is done, with its own sub-agents, skills and context files.": "Google 的终端编程智能体：它读取仓库、运行命令，并在其工作副本中编辑文件，直到任务完成，带有它自己的子智能体、技能和上下文文件。",
  "Its web searches and page reads go through Haskap's search and fetch, each recorded; its model requests go through Haskap's proxy; its usage statistics, telemetry and update checks are off.": "它的网络搜索和页面读取通过 Haskap 的搜索和获取功能进行，每次都有记录；它的模型请求通过 Haskap 的代理发送；它的使用统计、遥测和更新检查均已关闭。",
  "Its model grant (valid only for this run, revoked when it ends) never reaches a command or hook it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied.": "它的模型授权（仅对本次运行有效，运行结束时撤销）永远不会传给它运行的命令或钩子：每个都在自己的 Landlock 域中运行，不带该授权。在内核无法做到这一点的电脑上（低于 5.19 的 Linux，或 Landlock 已关闭），命令可能从它的进程中读取该授权；运行会记录所采用的保护方式。",
@@ -872,7 +871,6 @@
  "Runs any coding task": "运行任何编程任务",
  "Opens Aider's browser GUI while it runs: you chat with it in your browser, on the working copy, and approve its edits and commands there.": "在运行期间打开 Aider 的浏览器图形界面：你在浏览器中针对工作副本与它对话，并在那里批准它的编辑和命令。",
  "Works in its sandbox on a copy of your project: every program it starts (its shell commands, git, its linter and tests) is checked first, and what it changes reaches your project only when you approve it.": "在沙箱中处理你项目的副本：它启动的每个程序（它的 shell 命令、git、linter 和测试）都会先经过检查，它的更改只有在你批准后才会进入你的项目。",
- "Its model requests go through Haskap's proxy, the pages it reads go through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "它的模型请求通过 Haskap 的代理发送，它读取的页面经由 Haskap 的出口，每次都有记录；它的更新检查、发行说明和分析均已关闭。",
  "Its model grant (valid only for this run, revoked when it ends) is read in its own process only: every program it starts runs without it, in a Landlock domain of its own.": "它的模型授权（仅对本次运行有效，运行结束时撤销）只在它自己的进程中读取：它启动的每个程序都不带该授权，在自己的 Landlock 域中运行。",
  "An open-source coding agent: it reads the repository, runs commands and edits files with its developer tools until the task is done, on the model you choose.": "开源编程智能体：它读取仓库、运行命令，并用它的开发者工具编辑文件，直到任务完成，使用你选择的模型。",
  "Reviews the working copy's change with goose review: its checks run in parallel, each finding with its severity, scoped by the project's REVIEW.md files.": "用 goose review 审查工作副本中的更改：它的各项检查并行运行，每个发现都标有严重程度，范围由项目的 REVIEW.md 文件限定。",
@@ -5236,5 +5234,6 @@
  "Client secret of your own OAuth app there": "你在那里自建的 OAuth 应用的客户端密钥",
  "Scopes to ask for, with spaces between": "要请求的权限范围（scope），用空格分隔",
  "Address of its sign-in page": "其登录页面的地址",
- "Address of its token service": "其令牌服务的地址"
+ "Address of its token service": "其令牌服务的地址",
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "它的模型请求通过 Haskap 的代理发送，网络搜索通过 Haskap 的搜索进行，它读取的页面经由 Haskap 的出口，每次都有记录；它的更新检查、发行说明和分析均已关闭。"
 }

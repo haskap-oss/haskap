@@ -20,7 +20,7 @@
 //   risk_client.py from HASKAP_INJAIL), the same question and answer; refused when that fails.
 //   There its provider's address is the one in HASKAP_PI_BASE_URL (registerProvider, baseUrl
 //   alone): the jail rewrites the proxy's port in its environment, as in no file (models.json).
-//   For an orchestrator's agent, HASKAP_PI_WEB names a file saying how Haskap's web tools are
+//   HASKAP_PI_WEB names a file saying how Haskap's web tools are
 //   offered (search and fetch, on the run's grant): each registered as a tool of pi's, a call of
 //   one answered by Haskap's own web server (injail/haskap_web_mcp.py), started for that call.
 // Used by: adapters/pi_adapter/runner.py (`pi -e <this file>`), adapters/_shared/host_agents.py

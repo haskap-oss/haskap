@@ -850,7 +850,6 @@
  "An open-source coding agent for any model provider: it reads the repository, runs commands and edits files in its working copy until the task is done.": "あらゆるモデルプロバイダーに対応したオープンソースのコーディングエージェント。タスクが完了するまで、リポジトリを読み、コマンドを実行し、作業コピーのファイルを編集します。",
  "Runs any coding task or skill pack": "あらゆるコーディングタスクやスキルパックを実行",
  "A minimal coding agent for any model provider: it reads the repository, runs commands and edits files in its working copy until the task is done.": "あらゆるモデルプロバイダーに対応した最小限のコーディングエージェント。タスクが完了するまで、リポジトリを読み、コマンドを実行し、作業コピーのファイルを編集します。",
- "Its model requests go through Haskap's proxy; it has no web tools of its own.": "モデルへのリクエストは Haskap のプロキシを経由します。独自のウェブツールは持っていません。",
  "Google's terminal coding agent: it reads the repository, runs commands and edits files in its working copy until the task is done, with its own sub-agents, skills and context files.": "Google のターミナル用コーディングエージェント。独自のサブエージェント、スキル、コンテキストファイルを使い、タスクが完了するまで、リポジトリを読み、コマンドを実行し、作業コピーのファイルを編集します。",
  "Its web searches and page reads go through Haskap's search and fetch, each recorded; its model requests go through Haskap's proxy; its usage statistics, telemetry and update checks are off.": "ウェブ検索とページの読み取りは Haskap の検索と取得を経由し、それぞれ記録されます。モデルへのリクエストは Haskap のプロキシを経由します。使用統計、テレメトリ、更新チェックはオフです。",
  "Its model grant (valid only for this run, revoked when it ends) never reaches a command or hook it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied.": "モデルの利用許可（この実行の間だけ有効で、終了時に取り消されます）が、実行するコマンドやフックに渡ることはありません。それぞれ許可なしで、専用の Landlock ドメインで実行されます。カーネルがこれに対応していないコンピューター（5.19 より古い Linux、または Landlock が無効）では、コマンドがプロセスから許可を読み取れる可能性があります。どの保護が適用されたかは実行に記録されます。",
@@ -872,7 +871,6 @@
  "Runs any coding task": "あらゆるコーディングタスクを実行",
  "Opens Aider's browser GUI while it runs: you chat with it in your browser, on the working copy, and approve its edits and commands there.": "実行中に Aider のブラウザ GUI を開きます。ブラウザで作業コピーについてチャットし、そこで編集とコマンドを承認します。",
  "Works in its sandbox on a copy of your project: every program it starts (its shell commands, git, its linter and tests) is checked first, and what it changes reaches your project only when you approve it.": "サンドボックス内でプロジェクトのコピーを使って作業します。起動するプログラム（シェルコマンド、git、リンター、テスト）はすべて事前にチェックされ、変更は承認したときにだけプロジェクトに反映されます。",
- "Its model requests go through Haskap's proxy, the pages it reads go through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "モデルへのリクエストは Haskap のプロキシを経由し、読み取るページは Haskap の出口を経由して、それぞれ記録されます。更新チェック、リリースノート、アナリティクスはオフです。",
  "Its model grant (valid only for this run, revoked when it ends) is read in its own process only: every program it starts runs without it, in a Landlock domain of its own.": "モデルの利用許可（この実行の間だけ有効で、終了時に取り消されます）は自身のプロセス内でのみ読み取られます。起動するプログラムはすべて許可なしで、それぞれ専用の Landlock ドメインで実行されます。",
  "An open-source coding agent: it reads the repository, runs commands and edits files with its developer tools until the task is done, on the model you choose.": "オープンソースのコーディングエージェント。選んだモデルで、タスクが完了するまで、リポジトリを読み、コマンドを実行し、開発者ツールでファイルを編集します。",
  "Reviews the working copy's change with goose review: its checks run in parallel, each finding with its severity, scoped by the project's REVIEW.md files.": "goose review で作業コピーの変更をレビューします。チェックは並行して実行され、各指摘には重大度が付き、対象範囲はプロジェクトの REVIEW.md ファイルで決まります。",
@@ -5236,5 +5234,6 @@
  "Client secret of your own OAuth app there": "そこで作ったあなた自身の OAuth アプリのクライアントシークレット",
  "Scopes to ask for, with spaces between": "要求するスコープ（スペース区切り）",
  "Address of its sign-in page": "サインインページのアドレス",
- "Address of its token service": "トークンサービスのアドレス"
+ "Address of its token service": "トークンサービスのアドレス",
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "モデルへのリクエストは Haskap のプロキシを、ウェブ検索は Haskap の検索を、読み取るページは Haskap の出口を経由し、それぞれ記録されます。更新チェック、リリースノート、アナリティクスはオフです。"
 }

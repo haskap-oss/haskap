@@ -31,7 +31,7 @@ SCRIPT = Path(__file__).resolve().parent / "injail" / "haskap_web_mcp.py"
 #   "fetch", and "search" too when the grant may search (a run with no search connection is
 #   given pages alone: ctx.search_refusal says why); {} for any other run. ``offered``: given
 #   whatever its own manifest needs (an orchestrator's agent, whose orchestrator's manifest is
-#   what needs them: pi, which has no web tools as an entry of its own).
+#   what needs them).
 def servers(ctx: RunContext, offered: bool = False) -> dict[str, dict]:
     if not getattr(ctx, "search_token", ""):
         return {}

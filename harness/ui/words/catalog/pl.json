@@ -50,7 +50,6 @@
  "General or explore": "General lub explore",
  "A sub-agent (one level deep) works on a part of the task, or explores the code, and reports back.": "Podagent (jeden poziom w głąb) pracuje nad częścią zadania albo przegląda kod i zdaje raport.",
  "A minimal coding agent for any model provider: it reads the repository, runs commands and edits files in its working copy until the task is done.": "Minimalny agent programistyczny dla dowolnego dostawcy modeli: czyta repozytorium, wykonuje polecenia i edytuje pliki w swojej kopii roboczej, aż zadanie będzie gotowe.",
- "Its model requests go through Haskap's proxy; it has no web tools of its own.": "Jego zapytania do modelu idą przez proxy Haskapa; nie ma własnych narzędzi sieciowych.",
  "pi": "pi",
  "Its agent reads the task and the session so far, with the last tools' results, and decides its next tool calls, or answers when the task is done.": "Jego agent czyta zadanie i dotychczasową sesję z wynikami ostatnich narzędzi i decyduje o kolejnych wywołaniach narzędzi albo odpowiada, gdy zadanie jest gotowe.",
  "Read, edit, write": "Czytanie, edycja, zapis",
@@ -106,7 +105,6 @@
  "Runs any coding task": "Wykonuje dowolne zadanie programistyczne",
  "Opens Aider's browser GUI while it runs: you chat with it in your browser, on the working copy, and approve its edits and commands there.": "Otwiera przeglądarkowe GUI Aidera, gdy działa: rozmawiasz z nim w przeglądarce, na kopii roboczej, i tam zatwierdzasz jego edycje i polecenia.",
  "Works in its sandbox on a copy of your project: every program it starts (its shell commands, git, its linter and tests) is checked first, and what it changes reaches your project only when you approve it.": "Pracuje w swoim sandboksie na kopii twojego projektu: każdy program, który uruchamia (polecenia powłoki, git, linter i testy), jest najpierw sprawdzany, a jego zmiany trafiają do projektu dopiero, gdy je zatwierdzisz.",
- "Its model requests go through Haskap's proxy, the pages it reads go through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Jego zapytania do modelu idą przez proxy Haskapa, a czytane strony przez wyjście Haskapa na zewnątrz, każde zapisane; sprawdzanie aktualizacji, informacje o wydaniach i analityka są wyłączone.",
  "Its model grant (valid only for this run, revoked when it ends) is read in its own process only: every program it starts runs without it, in a Landlock domain of its own.": "Jego grant na model (ważny tylko w tym przebiegu, unieważniany po jego zakończeniu) jest odczytywany tylko w jego własnym procesie: każdy program, który uruchamia, działa bez niego, we własnej domenie Landlock.",
  "Aider": "Aider",
  "Runs the shell commands it suggests, its linter and the project's tests, and commits each change it makes with git.": "Wykonuje proponowane przez siebie polecenia powłoki, swój linter i testy projektu, a każdą wprowadzoną zmianę commituje w git.",
@@ -5236,5 +5234,6 @@
  "Client secret of your own OAuth app there": "Klucz tajny klienta Twojej własnej aplikacji OAuth w tej usłudze",
  "Scopes to ask for, with spaces between": "Zakresy (scopes), o które prosić, rozdzielone spacjami",
  "Address of its sign-in page": "Adres jego strony logowania",
- "Address of its token service": "Adres jego usługi tokenów"
+ "Address of its token service": "Adres jego usługi tokenów",
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Jego zapytania do modelu idą przez proxy Haskapa, wyszukiwania w sieci przez wyszukiwanie Haskapa, a czytane strony przez wyjście Haskapa na zewnątrz, każde zapisane; sprawdzanie aktualizacji, informacje o wydaniach i analityka są wyłączone."
 }

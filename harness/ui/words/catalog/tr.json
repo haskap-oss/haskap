@@ -50,7 +50,6 @@
  "General or explore": "Genel veya keşif",
  "A sub-agent (one level deep) works on a part of the task, or explores the code, and reports back.": "Bir alt ajan (tek seviye derinlikte) görevin bir kısmı üzerinde çalışır ya da kodu keşfeder ve sonucu bildirir.",
  "A minimal coding agent for any model provider: it reads the repository, runs commands and edits files in its working copy until the task is done.": "Her model sağlayıcısıyla çalışan sade bir kodlama ajanı: depoyu okur, komut çalıştırır ve görev bitene kadar çalışma kopyasındaki dosyaları düzenler.",
- "Its model requests go through Haskap's proxy; it has no web tools of its own.": "Model istekleri Haskap'ın proxy'sinden geçer; kendi web araçları yoktur.",
  "pi": "pi",
  "Its agent reads the task and the session so far, with the last tools' results, and decides its next tool calls, or answers when the task is done.": "Ajanı görevi ve o ana kadarki oturumu son araçların sonuçlarıyla birlikte okur ve sonraki araç çağrılarına karar verir ya da görev bitince yanıt verir.",
  "Read, edit, write": "Okuma, düzenleme, yazma",
@@ -106,7 +105,6 @@
  "Runs any coding task": "Her kodlama görevini çalıştırır",
  "Opens Aider's browser GUI while it runs: you chat with it in your browser, on the working copy, and approve its edits and commands there.": "Aider çalışırken tarayıcı arayüzünü açar: tarayıcınızda çalışma kopyası üzerinde onunla sohbet eder, düzenlemelerini ve komutlarını orada onaylarsınız.",
  "Works in its sandbox on a copy of your project: every program it starts (its shell commands, git, its linter and tests) is checked first, and what it changes reaches your project only when you approve it.": "Korumalı alanında projenizin bir kopyası üzerinde çalışır: başlattığı her program (kabuk komutları, git, linter'ı ve testleri) önce kontrol edilir ve yaptığı değişiklikler projenize yalnızca siz onayladığınızda ulaşır.",
- "Its model requests go through Haskap's proxy, the pages it reads go through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Model istekleri Haskap'ın proxy'sinden, okuduğu sayfalar Haskap'ın dış bağlantısından geçer, her biri kaydedilir; güncelleme denetimi, sürüm notları ve analizleri kapalıdır.",
  "Its model grant (valid only for this run, revoked when it ends) is read in its own process only: every program it starts runs without it, in a Landlock domain of its own.": "Model yetkisi (yalnızca bu çalıştırma için geçerlidir, bitince iptal edilir) yalnızca kendi işleminde okunur: başlattığı her program yetki olmadan kendi Landlock alanında çalışır.",
  "Aider": "Aider",
  "Runs the shell commands it suggests, its linter and the project's tests, and commits each change it makes with git.": "Önerdiği kabuk komutlarını, linter'ını ve projenin testlerini çalıştırır, yaptığı her değişikliği git ile commit eder.",
@@ -5236,5 +5234,6 @@
  "Client secret of your own OAuth app there": "Oradaki kendi OAuth uygulamanızın istemci sırrı",
  "Scopes to ask for, with spaces between": "İstenecek kapsamlar (scope), aralarında boşlukla",
  "Address of its sign-in page": "Oturum açma sayfasının adresi",
- "Address of its token service": "Token hizmetinin adresi"
+ "Address of its token service": "Token hizmetinin adresi",
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Model istekleri Haskap'ın proxy'sinden, web aramaları Haskap'ın aramasından, okuduğu sayfalar Haskap'ın dış bağlantısından geçer, her biri kaydedilir; güncelleme denetimi, sürüm notları ve analizleri kapalıdır."
 }
