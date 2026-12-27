@@ -1540,10 +1540,12 @@ The first lines of a build's task may say:
 
 * `hats:` one of Ralph's built-in collections (`debug`, `research`, `autoresearch`,
   `pdd-to-code-assist`, `review`, `wave-review`, `hatless-baseline`, `code-assist`,
-  `code-assist-multimodel`), a file of the project, or `none`. Without it the project's own hats
+  `code-assist-multimodel`), a file of the project, a web address, or `none`. Without it the project's own hats
   run, or `code-assist` where it has none. `code-assist-multimodel` runs on Claude Code; its
   hats keep their own Claude models on the Claude plan and use the run's model elsewhere.
-* `config:` a configuration file of the project in place of `ralph.yml`.
+* `config:` a configuration file of the project, or a web address, in place of `ralph.yml`. Haskap
+  reads a web address before the run starts (Ralph's sandbox does not reach it), and what it would
+  have Ralph run is checked as your project's own is.
 * `iterations:` how many turns its loop may take: the project's own `max_iterations`, else 12.
 * `resume: on` goes on from where the project's last run ended. Ralph's state is kept per
   project outside the working copy; a project's own files in `.ralph` stay where they are.
@@ -1557,7 +1559,7 @@ its live screen, `plan` and `code-task` in your agent's own terminal, `hats`, `l
 `hooks`, `bot` and the rest. The dashboard is Ralph's own web page, built when it is installed.
 Ralph's published program keeps the dashboard's tasks as a list and does not run them: it runs
 the hat collections you make there. Three things of Ralph's are not given: `--teams` (Claude Code's
-own helper agents are off under an orchestrator), configuration or hats from a web address, and
+own helper agents are off under an orchestrator), a web address typed in its terminal, and
 the backends Haskap has no agent for (Kiro, Forge, Amp and OMP, unless you name one as a custom
 command your project holds).
 

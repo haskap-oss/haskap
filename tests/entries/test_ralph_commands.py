@@ -293,12 +293,63 @@ def answering(run_dir: Path, ended: threading.Event) -> list[str]:
     return seen
 
 
+# Serves ``pages`` ({path: (content type, text)}) on this computer. Returns: (its address, what
+# stops it).
+def web(pages: dict[str, tuple[str, str]]):
+    class Page(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            kind, said = pages.get(self.path, ("text/plain", ""))
+            data = said.encode()
+            self.send_response(200 if self.path in pages else 404)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    there = ThreadingHTTPServer(("127.0.0.1", 0), Page)
+    threading.Thread(target=there.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{there.server_address[1]}", there.shutdown
+
+
+def test_a_configuration_at_a_web_address_is_read_before_the_run(tmp_path):
+    from adapters.ralph_orchestrator_adapter import runner
+
+    base, stop = web({"/hats.yml": ("text/yaml", "hats:\n  one: {name: One}\n"),
+                      "/page": ("text/html", "<html><p>a: b</p></html>"),
+                      "/list.yml": ("text/plain", "- a\n")})
+    try:
+        got = runner.from_web(f"{base}/hats.yml", tmp_path / "hats.yml")
+        assert shim("haskap_ralph").read(got) == {"hats": {"one": {"name": "One"}}}
+        for path, why in (("/page", "a YAML file"), ("/list.yml", "a YAML file"),
+                          ("/none.yml", "a YAML file|could not be read")):
+            with pytest.raises(ValueError, match=why):
+                runner.from_web(base + path, tmp_path / "other.yml")
+        assert not (tmp_path / "other.yml").exists()
+        # An address on the person's own network is not read, whoever wrote the line.
+        with pytest.raises(ValueError, match="could not be read"):
+            runner.from_web("http://192.168.0.1/hats.yml", tmp_path / "other.yml")
+    finally:
+        stop()
+    assert runner.settings_of("hats: https://x.y/h.yml\nx")["hats"] == "https://x.y/h.yml"
+
+
 @jailed
-def test_a_projects_own_hats_hooks_and_questions_run(tmp_path, monkeypatch):
+@pytest.mark.parametrize("where", ["project", "web"])
+def test_a_projects_own_hats_hooks_and_questions_run(tmp_path, monkeypatch, where):
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
     ws, stand, ended = project(tmp_path), Responses(writer), threading.Event()
     task = tmp_path / "task.md"
     task.write_text("Write the word.\n", encoding="utf-8")
+    if where == "web":
+        # The same configuration at a web address, its hat written out in it.
+        (ws / "ralph.yml").unlink()
+        base, stop = web({"/ralph.yml": ("text/plain", CONFIG.replace(
+            "    import: .ralph/hats/writer.yml\n", "".join(
+                f"    {line}\n" for line in WRITER.splitlines())))})
+        task.write_text(f"config: {base}/ralph.yml\nWrite the word.\n", encoding="utf-8")
     seen = answering(tmp_path / "scratch", ended)
     ptmp = Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
@@ -311,6 +362,8 @@ def test_a_projects_own_hats_hooks_and_questions_run(tmp_path, monkeypatch):
             tmp=ptmp)
     finally:
         ended.set()
+        if where == "web":
+            stop()
         b.stop()
         stand.close()
         shutil.rmtree(ptmp, ignore_errors=True)

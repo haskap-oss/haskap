@@ -290,7 +290,8 @@ def resolve(argv: list[str], settings: dict, folder: Path, told: set[str]) \
         return list(argv), None
     for source in (core, hats):
         if source.startswith(("http://", "https://")):
-            raise Bad(f"{source}: this sandbox does not reach it; put the file in the project")
+            raise Bad(f"{source}: this sandbox does not reach it; put the file in the project, or "
+                      "name it in a build's config: or hats: line, which Haskap reads for you")
     path = Path(core or os.environ.get("RALPH_CONFIG") or "ralph.yml")
     config = settings.get("base") or {}
     if (folder / path).is_file():

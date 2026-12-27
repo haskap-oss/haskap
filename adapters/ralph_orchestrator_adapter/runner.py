@@ -50,6 +50,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import os
@@ -262,13 +263,15 @@ REFUSED = {
     "--rpc": "Haskap reads its loop's own lines", "-a": "it runs on its own here already",
     "--autonomous": "it runs on its own here already",
 }
+# How a web address begins.
+WEB = ("https://", "http://")
 # The settings lines each way of running Ralph takes before its task.
 SETTINGS = {"build": ("iterations", "hats", "config", "resume", "questions", "options"),
             "terminal": ("resume", "questions", "command"), "dashboard": ("resume", "questions")}
 
 
 # Returns: The hat collection a "hats:" line names, as Ralph's -H takes it: "builtin:<name>", a
-#   file or folder of the project, or "none" (no hats).
+#   file or folder of the project, a web address, or "none" (no hats).
 # Errors: ValueError for a built-in one that is not offered.
 def hats_of(value: str) -> str:
     bare = value.removeprefix("builtin:").strip()
@@ -278,8 +281,34 @@ def hats_of(value: str) -> str:
         return value
     if value.startswith("builtin:") or "/" not in value and not value.endswith((".yml", ".yaml")):
         raise ValueError(f"Ralph's built-in hat collections are {', '.join(BUILD_HATS)}; "
-                         "hats: also takes a file of the project (.ralph/hats/mine.yml) or none")
+                         "hats: also takes a file of the project (.ralph/hats/mine.yml), a web "
+                         "address or none")
     return value
+
+
+# Writes to ``to`` the configuration or hat collection at the web address ``url``, which Ralph's
+#   sandbox does not reach: read by Haskap before the run as it reads a page for an agent
+#   (harness.providers.search.fetch: public addresses alone, no sign-in sent). What it would have
+#   Ralph run goes through Haskap's checked shell, as a project's own does. Returns: ``to``.
+# Errors: ValueError when it cannot be read, or is no YAML mapping.
+def from_web(url: str, to: Path) -> Path:
+    import yaml
+
+    from harness.providers.search import fetch
+
+    try:
+        page = fetch.fetch(url)
+    except fetch.FetchError as exc:
+        raise ValueError(f"{url} could not be read: {exc.reason}") from None
+    good = False
+    if page.status == 200 and not page.html and not page.truncated:
+        with contextlib.suppress(yaml.YAMLError):
+            good = isinstance(yaml.safe_load(page.text), dict)
+    if not good:
+        raise ValueError(f"{url} is not a Ralph configuration or hat collection (a YAML file; a "
+                         "GitHub file is at its Raw address)")
+    to.write_text(page.text, encoding="utf-8")
+    return to
 
 
 # Returns: {"task" (the text without its settings), "iterations" (0: not said), "hats", "config",
@@ -535,8 +564,12 @@ class _Runner:
                 raise ValueError(f"Ralph's {point} takes no task: you start its work there")
             if not sys.platform.startswith("linux"):
                 raise ValueError(f"Ralph's {point} opens on Linux only so far")
+        front = ctx.scratch / "ralph"
+        front.mkdir(exist_ok=True)
         for key in ("hats", "config"):
-            if asked[key] and asked[key] != "none" and not asked[key].startswith("builtin:") \
+            if asked[key].startswith(WEB):
+                asked[key] = str(from_web(asked[key], front / f"web-{key}.yml"))
+            elif asked[key] and asked[key] != "none" and not asked[key].startswith("builtin:") \
                     and not (ctx.workspace / asked[key]).exists():
                 raise ValueError(f"there is no {asked[key]!r} in the working copy")
         program = install.program(ctx.entry, ctx.install_dir)
@@ -571,8 +604,6 @@ class _Runner:
             raise ValueError("the hats of code-assist-multimodel each name a Claude model: they "
                              "run on Claude Code (\"agent: claude\"); code-assist runs on any")
         inside = () if apart else hosted
-        front = ctx.scratch / "ralph"
-        front.mkdir(exist_ok=True)
         # (The jail's own Python may have no YAML reader: Haskap's own, its Python files only.)
         import yaml
 
