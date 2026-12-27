@@ -1071,6 +1071,13 @@ typed into the gate; if no answer comes, the gate takes its own reject. Every ot
 starts, such as its shell steps, runs without the run's grant, and each is checked first. A
 working copy not yet set up is set up by init first.
 
+**Spec Kit in a terminal** (entry point `terminal`, Linux only) opens its own commands in your browser:
+init with its own questions for a project not yet set up, then any command you type
+(`workflow run speckit -i spec="..."`, `extension search`, `integration list`). Its workflows run the
+same hosted agents, and you answer their gates at spec-kit's own prompt. `self upgrade` is refused
+(Haskap keeps the version it checked), and `mcp`, an experiment of upstream's whose one command is
+`version`, serves a program and not a person.
+
 **Using Spec Kit's commands in a later step.** A host workflow's agent step can be offered
 the skills Spec Kit (or any earlier step) wrote into the working copy, by naming them:
 `"skills_from_workspace": ["speckit-*"]`. Haskap copies only the named skills' text (SKILL.md
@@ -1115,13 +1122,6 @@ Playwright starts the app in the same jail and runs the tests in a pinned headle
 Chrome. You get Playwright's report and screenshots. Google publishes no digest for that
 browser build; its sha256 is the one seen at both Playwright's and Google's download
 hosts.
-**Spec Kit in a terminal** (entry point `terminal`, Linux only) opens its own commands in your browser:
-init with its own questions for a project not yet set up, then any command you type
-(`workflow run speckit -i spec="..."`, `extension search`, `integration list`). Its workflows run the
-same hosted agents, and you answer their gates at spec-kit's own prompt. `self upgrade` is refused
-(Haskap keeps the version it checked), and `mcp`, an experiment of upstream's whose one command is
-`version`, serves a program and not a person.
-
 
 **Orchestrators.** An entry that starts coding agents itself names them in its manifest
 (`agents`). Their pinned installations are read-only in its jail. It runs them by name
@@ -1216,6 +1216,38 @@ ChatGPT plan through Codex.
 * **How to ask for it:** `harness host run --second-model ROUTE/MODEL`, or a plan's second
   connection for a step whose entry takes two. Two connections that the same agent would serve are
   refused.
+
+Ralph's build, terminal and dashboard work in your project with its own configuration: its
+`ralph.yml`, its hat files, its `.ralph` folder, its lifecycle hooks, script hats and gates.
+Haskap gives Ralph that configuration with two things changed. Each backend it names is an
+agent of the run's (one the run does not hold is replaced by the run's own, and Ralph's log says
+so). Each command Ralph itself would run goes through Haskap's safety check and runs without the
+run's grant.
+
+The first lines of a build's task may say:
+
+* `hats:` one of Ralph's built-in collections (`debug`, `research`, `autoresearch`,
+  `pdd-to-code-assist`, `review`, `wave-review`, `hatless-baseline`, `code-assist`,
+  `code-assist-multimodel`), a file of the project, or `none`. Without it the project's own hats
+  run, or `code-assist` where it has none. `code-assist-multimodel` runs on Claude Code; its
+  hats keep their own Claude models on the Claude plan and use the run's model elsewhere.
+* `config:` a configuration file of the project in place of `ralph.yml`.
+* `iterations:` how many turns its loop may take: the project's own `max_iterations`, else 12.
+* `resume: on` goes on from where the project's last run ended. Ralph's state is kept per
+  project outside the working copy; a project's own files in `.ralph` stay where they are.
+* `questions:` `on` lets its hats ask you on the run's page, `telegram` through your own bot
+  (connected in this entry's Setup; only the people you allow there reach it), `off` never. A
+  project whose configuration turns them on (`RObot`) needs no line.
+* `options:` any other option of `ralph run`.
+
+The terminal takes Ralph's commands one after another (`command:` gives the first): `run` with
+its live screen, `plan` and `code-task` in your agent's own terminal, `hats`, `loops`, `events`,
+`hooks`, `bot` and the rest. The dashboard is Ralph's own web page, built when it is installed.
+Ralph's published program keeps the dashboard's tasks as a list and does not run them: it runs
+the hat collections you make there. Three things of Ralph's are not given: `--teams` (Claude Code's
+own helper agents are off under an orchestrator), configuration or hats from a web address, and
+the backends Haskap has no agent for (Kiro, Forge, Amp and OMP, unless you name one as a custom
+command your project holds).
 
 An orchestrator can also drive its agents interactively, as Gas City does in tmux. Each
 interactive session then gets the same controls as a headless one:
