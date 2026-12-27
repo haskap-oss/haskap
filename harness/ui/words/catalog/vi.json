@@ -4821,5 +4821,15 @@
  "When you ask for the full crew.": "Khi bạn yêu cầu đủ đội.",
  "Witness, Deacon and dogs": "Witness, Deacon và các dog",
  "You talk with it": "Bạn nói chuyện với nó",
- "Your city": "Thành phố của bạn"
+ "Your city": "Thành phố của bạn",
+ "Your word on it": "Ý kiến của bạn",
+ "You said yes": "Bạn đã đồng ý",
+ "Your comment": "Nhận xét của bạn",
+ "Steps until you leave": "Các bước cho đến khi bạn rời đi",
+ "Runs the command only once you press Enter; a comment sends it back to think again. In yolo mode it goes on without asking.": "Chỉ chạy lệnh khi bạn nhấn Enter; nếu bạn viết nhận xét, nó sẽ suy nghĩ lại. Ở chế độ yolo, nó tiếp tục mà không hỏi.",
+ "Reads the task and everything so far, explains its reasoning and writes its next bash command. In human mode it waits while you type the commands.": "Đọc nhiệm vụ và mọi thứ đến lúc này, giải thích suy luận và viết lệnh bash tiếp theo. Ở chế độ human, nó chờ trong khi bạn gõ lệnh.",
+ "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "Mở mini-swe-agent trong terminal trên trình duyệt của bạn, có bạn điều khiển: nó hỏi cần làm gì và hỏi trước mỗi lệnh, hoặc để bạn tự gõ lệnh; hãy ngắt nó để nói điều gì đó, và giao nhiệm vụ tiếp theo khi nó xong.",
+ "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "Chạy mini-swe-agent trên ProgramBench (mini-extra programbench): mỗi mục là một chương trình cần viết lại từ tệp nhị phân và sách hướng dẫn của nó, trong container riêng trên dịch vụ container của Haskap; những gì nó viết (submission.tar.gz, để ProgramBench đánh giá) và quỹ đạo của từng mục được giữ lại.",
+ "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "Tùy chọn: chạy các lệnh trong sandbox thuộc tài khoản Modal của bạn, tính phí tại đó (dòng đầu của nhiệm vụ \"environment: modal IMAGE\").",
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Khi nhiệm vụ yêu cầu sandbox trong tài khoản Modal của chính bạn, bản sao làm việc được gửi tới đó và Modal tính phí cho bạn: bạn được hỏi trước, mọi lệnh đều được kiểm tra như ở đây, và những gì nó thay đổi được đem về."
 }

@@ -4821,5 +4821,15 @@
  "When you ask for the full crew.": "כשמבקשים את הצוות המלא.",
  "Witness, Deacon and dogs": "Witness,‏ Deacon ו-dogs",
  "You talk with it": "מדברים איתו",
- "Your city": "העיר שלך"
+ "Your city": "העיר שלך",
+ "Your word on it": "האישור שלך",
+ "You said yes": "הסכמת",
+ "Your comment": "ההערה שלך",
+ "Steps until you leave": "צעדים עד שיוצאים",
+ "Runs the command only once you press Enter; a comment sends it back to think again. In yolo mode it goes on without asking.": "מריץ את הפקודה רק אחרי שלוחצים Enter; הערה מחזירה אותו לחשוב שוב. במצב yolo הוא ממשיך בלי לשאול.",
+ "Reads the task and everything so far, explains its reasoning and writes its next bash command. In human mode it waits while you type the commands.": "קורא את המשימה ואת כל מה שקרה עד כה, מסביר את שיקוליו וכותב את פקודת ה-bash הבאה. במצב human הוא ממתין בזמן שאתם מקלידים את הפקודות.",
+ "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "פותח את mini-swe-agent במסוף בדפדפן שלכם, איתכם מולו: הוא שואל מה לעשות ושואל לפני כל פקודה, או נותן לכם להקליד את הפקודות בעצמכם; אפשר לקטוע אותו כדי לומר לו משהו, ולתת לו משימה נוספת כשסיים.",
+ "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "מריץ את mini-swe-agent על ProgramBench ‏(mini-extra programbench): כל מופע הוא תוכנית שיש לכתוב מחדש מתוך הקובץ הבינארי והמדריך שלה, במכולה משלה בשירות המכולות של Haskap; מה שכתב (submission.tar.gz, להערכה של ProgramBench) והמסלול של כל מופע נשמרים.",
+ "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "אופציונלי: מריץ את הפקודות שלו בארגז חול בחשבון Modal שלכם, בחיוב שם (שורה ראשונה במשימה \"environment: modal IMAGE\").",
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "כשמשימה מבקשת ארגז חול בחשבון Modal שלכם, עותק העבודה נשלח לשם ו-Modal מחייבת אתכם: קודם שואלים אתכם, כל פקודה נבדקת כמו כאן, ומה שהוא שינה מוחזר."
 }

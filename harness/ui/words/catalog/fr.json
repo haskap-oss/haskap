@@ -4821,5 +4821,15 @@
  "When you ask for the full crew.": "Quand vous demandez l’équipe au complet.",
  "Witness, Deacon and dogs": "Witness, Deacon et dogs",
  "You talk with it": "Vous lui parlez",
- "Your city": "Votre ville"
+ "Your city": "Votre ville",
+ "Your word on it": "Votre feu vert",
+ "You said yes": "Vous avez dit oui",
+ "Your comment": "Votre commentaire",
+ "Steps until you leave": "Des étapes jusqu’à votre départ",
+ "Runs the command only once you press Enter; a comment sends it back to think again. In yolo mode it goes on without asking.": "N’exécute la commande que lorsque vous appuyez sur Entrée ; un commentaire le fait réfléchir de nouveau. En mode yolo, il continue sans demander.",
+ "Reads the task and everything so far, explains its reasoning and writes its next bash command. In human mode it waits while you type the commands.": "Lit la tâche et tout ce qui précède, explique son raisonnement et écrit sa prochaine commande bash. En mode human, il attend pendant que vous tapez les commandes.",
+ "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "Ouvre mini-swe-agent dans un terminal de votre navigateur, avec vous aux commandes : il demande quoi faire et demande avant chaque commande, ou vous laisse taper les commandes ; interrompez-le pour lui dire quelque chose, et donnez-lui une autre tâche quand il a fini.",
+ "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "Exécute mini-swe-agent sur ProgramBench (mini-extra programbench) : chaque instance est un programme à réécrire à partir de son binaire et de son manuel, dans son propre conteneur du service de conteneurs de Haskap ; ce qu’il a écrit (submission.tar.gz, pour l’évaluation de ProgramBench) et la trajectoire de chaque instance sont conservés.",
+ "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "Facultatif : exécute ses commandes dans un bac à sable de votre compte Modal, qui vous le facture (une première ligne de la tâche \"environment: modal IMAGE\").",
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Quand une tâche demande un bac à sable dans votre propre compte Modal, votre copie de travail y est envoyée et Modal vous facture : on vous demande d’abord, chaque commande est vérifiée comme ici, et ce qu’il a modifié est rapporté."
 }

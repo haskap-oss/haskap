@@ -14,7 +14,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 
 | Entry | What it does | Licence | Listed |
 |---|---|---|---|
-| [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) v2.4.6 | A small coding agent: makes the change a task asks for, runs SWE-bench on Haskap's container daemon, and shows its trajectories in its inspector | MIT (ttyd MIT, jless MIT, run unmodified) | Yes |
+| [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) v2.4.6 | A small coding agent: makes the change a task asks for (here, in a container or in your Modal account), alone or with you in its terminal, runs SWE-bench and ProgramBench on Haskap's container daemon, and shows its trajectories in its inspector | MIT (ttyd MIT, jless MIT, run unmodified) | Yes |
 | [OpenHands](https://github.com/OpenHands/software-agent-sdk) SDK v1.62.0 | OpenHands' coding agent (its SDK's default agent: terminal, file editor, task tracker): makes the change a task asks for; each command checked by its own PreToolUse hook | MIT | Yes |
 | [goose](https://github.com/aaif-goose/goose) v1.59.1 | Block's open-source coding agent, headless with its developer tools: makes the change a task asks for; every program it starts checked at the kernel | Apache-2.0 | Yes (Linux x86-64 and arm64) |
 | [jcode](https://github.com/1jehuang/jcode) v1.11.7 | A coding agent built to run many at once: makes the change a task asks for, headless, and can start a team of its own agents for parts of it, all in one light process; every program it starts checked at the kernel | MIT | Yes (Linux x86-64 and arm64) |
@@ -567,14 +567,59 @@ run on every connection, the plans re-hosted:
     are off. On Windows it is not offered: it
     starts commands through cmd.exe itself, where Haskap has no shell of its own to put.
 * **mini-swe-agent:** its own agent on the task, every command checked first by its
-  environment class. Its `swebench` entry point runs mini-extra's SWE-bench (`swebench:` lines
+  environment class. Its commands run in the working copy; a first task line `environment:
+  docker IMAGE` runs them in a container of that image on Haskap's container daemon, the working
+  copy at its own path in it (Linux), and `environment: modal IMAGE` in a sandbox in your own
+  Modal account: you connect Modal in the entry's Setup, each run asks you before it starts one,
+  your working copy is sent there, and what the agent changed is brought back before the sandbox
+  is ended. Its `terminal` entry point opens it with you at it, in a terminal in your browser
+  (Linux): it asks before each command, `/u` lets you type the commands, `/y` lets it go on by
+  itself, Ctrl-C interrupts it, and it takes a next task when it is done. Its `swebench` entry point runs mini-extra's SWE-bench (`swebench:` lines
   give its options: `--subset verified --split test --slice 0:5 -w 2`, or `-i <instance>` for
   one instance), each instance in its own container on Haskap's container daemon, every
   command checked before it runs there; its datasets come from the Hugging Face Hub or a
   dataset folder of the working copy, its images from Docker Hub, and its predictions
   (preds.json) and trajectories are the run's outputs. Each run's trajectories are kept in the
   entry's home, and its `inspect` entry point opens its inspector, its terminal UI, in a
-  terminal in your browser (Linux).
+  terminal in your browser (Linux). `config: swebench_modal` runs each instance in your Modal
+  account instead. Its `programbench` entry point runs mini-extra's ProgramBench (`programbench:`
+  lines: `--slice 0:5`, `--filter`, `-w 2`, `--redo-existing`); its containers ask for 20 CPUs
+  and 60 GB each, as that benchmark's rules say (`set: environment.run_args=[...]` changes it).
+* **Hermes Agent:** its `terminal` entry point opens it in a terminal in your browser (Linux): talk
+  to it, or start with one of its other commands, a line `command: sessions list`, and type the
+  next ones there. A line you type
+  after `!` is checked first, as its own commands are. In a task and in the terminal, a first line
+  `options:` gives its own chat options (`--resume latest`, `--continue NAME`, `--skills NAME`,
+  `--toolsets`, `--reasoning high`, `--image FILE`, `--max-turns`, `--worktree`, `--checkpoints`;
+  `--tui` in the terminal), and `environment:` says where its commands, files and code work: the
+  working copy, `docker IMAGE` (a container on Haskap's container daemon, Linux), or `modal` and
+  `daytona` (a sandbox in your own account, connected in Setup: each run asks you before it starts
+  one, sends your working copy there and brings back what changed). Without an image its own
+  sandbox image is used. `advisors: MODEL, MODEL` is its Mixture of Agents: other models of your
+  connection that read what you asked and advise the run's model, once for each thing you ask, or as
+  `advice: every step` or `advice: every 3 steps` says; each of their requests counts in the run's
+  limits.
+  Its `batch` entry point is its own batch runner: it answers many prompts side by side, each with
+  an agent of its own, and keeps each whole conversation with its tool calls (`trajectories.jsonl`)
+  and statistics of its tools (`statistics.json`). The prompts are the lines of the task, or the
+  file of your project a line `prompts: FILE.jsonl` names (each line a prompt, or its own object
+  with a `prompt` and, for a container, its `image`). `options:` gives its own options
+  (`--num_workers 4`, `--batch_size 10`, `--distribution research` for which tools each prompt gets,
+  `--max_turns 10`, `--run_name NAME`, `--resume`, `--max_samples`, `--reasoning_effort`,
+  `--ephemeral_system_prompt`, `--prefill_messages_file`); its work is kept in your project's
+  `data/NAME`, where `--resume` goes on with it. With `environment:` each prompt has an empty
+  container or sandbox of its own. It leaves out, as it always does, a conversation in which the
+  model showed no reasoning.
+* **Strix:** its agents' commands run in its own containers on Haskap's container engine, each
+  checked first. `strix:` lines give its options; a file one names (`--config`, `--mcp-config`,
+  `--target-list`, `--instruction-file`, `--workspace-file PATH[:DEST]`) is a file of the working
+  copy or of your Library, and your other Library files are put in its workspace. A tool server of
+  your `--mcp-config` that is a program is checked before it starts and runs in the run's sandbox,
+  in your working copy, where it can read neither the run's grant nor your keys; the addresses the
+  file names are reached for that run. Its `interactive` entry point is its terminal interface,
+  and `view` its own web viewer (`strix view`) on a kept test or one still running (`run: NAME`,
+  else the newest). It is not signed in to Strix's paid cloud (`strix cloud`), which runs tests on
+  Strix's computers and not here.
 * **pr-agent:** its plain-diff mode on the working copy's change (read with git settings that
   run nothing of the repository's own) or on a diff you give. It runs no command and posts
   nothing: its review or description is written as files, and Haskap publishes when you ask.

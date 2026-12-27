@@ -4821,5 +4821,15 @@
  "When you ask for the full crew.": "Saat Anda meminta kru lengkap.",
  "Witness, Deacon and dogs": "Witness, Deacon, dan dogs",
  "You talk with it": "Anda berbicara dengannya",
- "Your city": "Kota Anda"
+ "Your city": "Kota Anda",
+ "Your word on it": "Persetujuan Anda",
+ "You said yes": "Anda setuju",
+ "Your comment": "Komentar Anda",
+ "Steps until you leave": "Langkah sampai Anda keluar",
+ "Runs the command only once you press Enter; a comment sends it back to think again. In yolo mode it goes on without asking.": "Menjalankan perintah hanya setelah Anda menekan Enter; komentar membuatnya berpikir lagi. Dalam mode yolo ia lanjut tanpa bertanya.",
+ "Reads the task and everything so far, explains its reasoning and writes its next bash command. In human mode it waits while you type the commands.": "Membaca tugas dan semua yang sudah terjadi, menjelaskan pertimbangannya, dan menulis perintah bash berikutnya. Dalam mode human ia menunggu sementara Anda mengetik perintahnya.",
+ "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "Membuka mini-swe-agent di terminal dalam browser Anda, bersama Anda: ia bertanya apa yang harus dilakukan dan bertanya sebelum setiap perintah, atau membiarkan Anda mengetik perintahnya sendiri; hentikan sejenak untuk memberitahunya sesuatu, dan beri tugas berikutnya saat ia selesai.",
+ "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "Menjalankan mini-swe-agent pada ProgramBench (mini-extra programbench): setiap instans adalah program yang ditulis ulang dari biner dan manualnya, di kontainernya sendiri pada layanan kontainer Haskap; yang ditulisnya (submission.tar.gz, untuk evaluasi ProgramBench) dan trajektori setiap instans disimpan.",
+ "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "Opsional: menjalankan perintahnya di sandbox dalam akun Modal Anda, ditagih di sana (baris pertama tugas \"environment: modal IMAGE\").",
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Bila sebuah tugas meminta sandbox di akun Modal Anda sendiri, salinan kerja Anda dikirim ke sana dan Modal menagih Anda: Anda ditanya dulu, setiap perintah diperiksa seperti di sini, dan yang diubahnya dibawa kembali."
 }

@@ -149,6 +149,10 @@ class LaunchPlan:
     # compiler libraries) are hidden from its jail, so a build in it uses only the pinned
     # toolchain it is given (harness.entries.broker, _without_build_tools).
     system_build_tools: bool = True
+    # False: Haskap's container daemon is not started for a run that uses no container, though the
+    # manifest names it as an optional need (sandbox.optional_needs), so the run costs no memory
+    # for it and has no way to start one.
+    container_daemon: bool = True
     # macOS only: named extra Seatbelt grants its jail is given
     # (harness.platform.macos.macos_seatbelt.NAMED_GRANTS; an unknown name is refused). Linux
     # ignores them. () for most.

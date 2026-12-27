@@ -1348,7 +1348,8 @@ class Broker:
         # else left out without refusing it.
         for x in () if req.get("sender") else (entry.manifest, pack_m):
             for need in getattr(getattr(x, "sandbox", None), "optional_needs", ()) or ():
-                if need in sandbox_needs or remote or not sys.platform.startswith("linux"):
+                if need in sandbox_needs or remote or not sys.platform.startswith("linux") \
+                        or (x is entry.manifest and plan.get("no_container_daemon")):
                     continue
                 from harness.entries import needs as opt_needs
 

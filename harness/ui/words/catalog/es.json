@@ -4821,5 +4821,15 @@
  "When you ask for the full crew.": "Cuando pides el equipo completo.",
  "Witness, Deacon and dogs": "Witness, Deacon y dogs",
  "You talk with it": "Hablas con él",
- "Your city": "Tu ciudad"
+ "Your city": "Tu ciudad",
+ "Your word on it": "Tu visto bueno",
+ "You said yes": "Dijiste que sí",
+ "Your comment": "Tu comentario",
+ "Steps until you leave": "Pasos hasta que salgas",
+ "Runs the command only once you press Enter; a comment sends it back to think again. In yolo mode it goes on without asking.": "Solo ejecuta el comando cuando pulsas Enter; un comentario lo hace pensar de nuevo. En modo yolo sigue sin preguntar.",
+ "Reads the task and everything so far, explains its reasoning and writes its next bash command. In human mode it waits while you type the commands.": "Lee la tarea y todo lo ocurrido hasta ahora, explica su razonamiento y escribe su siguiente comando bash. En modo human espera mientras tú escribes los comandos.",
+ "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "Abre mini-swe-agent en una terminal en tu navegador, contigo delante: pregunta qué hacer y pregunta antes de cada comando, o te deja escribir los comandos; interrúmpelo para decirle algo y dale otra tarea cuando termine.",
+ "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "Ejecuta mini-swe-agent en ProgramBench (mini-extra programbench): cada instancia es un programa que se reescribe a partir de su binario y su manual, en su propio contenedor del servicio de contenedores de Haskap; se guardan lo que escribió (submission.tar.gz, para la evaluación de ProgramBench) y la trayectoria de cada instancia.",
+ "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "Opcional: ejecuta sus comandos en un entorno aislado de tu cuenta de Modal, que te lo cobra (una primera línea de la tarea \"environment: modal IMAGE\").",
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Cuando una tarea pide un entorno aislado en tu propia cuenta de Modal, tu copia de trabajo se envía allí y Modal te lo cobra: primero se te pregunta, cada comando se comprueba como aquí y lo que cambió se trae de vuelta."
 }

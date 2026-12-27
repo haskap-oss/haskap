@@ -9,11 +9,21 @@
 #   map off. A task's first lines may choose its configuration ("config: mini_textbased", one
 #   of its own or a YAML file of the working copy; mini.yaml by default) and set its options
 #   ("set: agent.step_limit=40", its -c key=value), except what Haskap sets for the run.
+#   Its commands run in the working copy, or, with "environment: docker IMAGE", in a container
+#   of that image on Haskap's container daemon with the working copy at its own path in it (its
+#   own docker environment), or, with "environment: modal IMAGE", in a sandbox in the person's
+#   own Modal account, the working copy sent there and brought back (its own swerex_modal
+#   environment: shim/haskap_mswea_modal.py); each command checked first, wherever it runs.
+#   With the person at it (the terminal entry point: `mini` as it starts by itself): in a
+#   terminal of the run's live preview, it asks what to do, asks before each command (its confirm
+#   mode; /y yolo, /u human, /h help), takes a comment on Ctrl-C and a next task at the end; its
+#   prompt history is kept between runs. Linux only.
 #   Its benchmarks (the swebench entry point): mini-extra swebench (or swebench-single, for a
 #   task's "-i <instance>"), each instance in its own container on Haskap's container daemon
 #   (its own docker environment, every command it runs there checked first), its datasets from
 #   the Hugging Face Hub (cached in its home) or the working copy, its options from the task's
-#   "swebench:" lines, its predictions and trajectories the run's outputs. Its trajectories are
+#   "swebench:" lines, its predictions and trajectories the run's outputs; and mini-extra
+#   programbench (the programbench entry point), its options from "programbench:" lines. Its trajectories are
 #   kept in its home after each run, and its inspector (the inspect entry point: mini-extra
 #   inspector, its Textual terminal UI) runs in a real terminal served on the jail's loopback by
 #   the pinned ttyd, opened from the run's page (Haskap's preview).
@@ -31,7 +41,7 @@ import re
 import sys
 from pathlib import Path
 
-from adapters._shared import model_env
+from adapters._shared import model_env, terminal
 from adapters._shared.jail_path import jail_path
 from harness.entries.contract import LaunchPlan, Outcome
 
@@ -53,15 +63,30 @@ def _protocol(model: str) -> str:
 CONFIGS = ("mini", "mini_textbased", "default")
 REFUSED = ("model.model_name", "model.model_kwargs.api_base", "model.model_kwargs.base_url",
            "model.model_kwargs.api_key", "model.model_class", "environment.environment_class",
-           "environment.cwd", "agent.cost_limit")
-_LINE = re.compile(r"^\s*(config|set)\s*:\s*(\S.*?)\s*$", re.IGNORECASE)
+           "environment.cwd", "environment.executable", "environment.image", "agent.cost_limit")
+_LINE = re.compile(r"^\s*(config|set|environment)\s*:\s*(\S.*?)\s*$", re.IGNORECASE)
+# Where its commands may run ("environment:"), as its environment classes name them, and the
+# class Haskap gives each (its own, every command checked).
+LOCAL, DOCKER, MODAL = "local", "docker", "modal"
+CLASSES = {LOCAL: "haskap_mswea_env.CheckedEnvironment",
+           DOCKER: "haskap_mswea_env.CheckedDockerEnvironment",
+           MODAL: "haskap_mswea_modal.CheckedModalEnvironment"}
+# How long a container's image may take to come (its own pull_timeout: two minutes) and a Modal
+# sandbox to start, its image built there first (its swebench_modal's ten minutes), in seconds.
+PULL_S, MODAL_START_S = 1800, 600
+# Where a Modal sandbox keeps the working copy.
+MODAL_FOLDER = "/workspace"
+# The hosts a Modal sandbox is reached at once it runs (harness.entries.way_out ACCOUNT_PATTERNS).
+MODAL_HOSTS = ("*.modal.host", "*.w.modal.host", "*.*.w.modal.host")
+# Its prompts' history (minisweagent.agents.utils.prompt_user), kept in its home between runs.
+HISTORY = "interactive_history.txt"
 
 
 # Its benchmarks' own configurations (src/minisweagent/config/benchmarks; swebench_modal runs
-# on Modal's cloud, not here), and its benchmark options a "swebench:" line may not give: its
+# its instances in the person's Modal account), and its benchmark options a line may not give: its
 # model, its output folder, its environment class (its docker one, checked: the run's), its
 # configuration (config: and set: lines), its cost limit and its confirmations.
-BENCH_CONFIGS = ("swebench", "swebench_backticks", "swebench_xml")
+BENCH_CONFIGS = ("swebench", "swebench_backticks", "swebench_xml", "swebench_modal")
 BENCH_REFUSED = ("-m", "--model", "--model-class", "-o", "--output", "--environment-class",
                  "-c", "--config", "-l", "--cost-limit", "-y", "--yolo", "--exit-immediately")
 # Its inspector's module (mini-extra inspector).
@@ -73,14 +98,25 @@ TRAJECTORIES = "trajectories"
 
 
 # Returns: (the task without its setting lines, its configuration (a name of ``configs`` or a
-#   file of ``workspace``), its "-c" overrides) from the task's first lines.
+#   file of ``workspace``), its "-c" overrides, (where its commands run, the image they run in))
+#   from the task's first lines.
 # Errors: ValueError for a configuration it has not, or an option it may not set.
 def task_settings(text: str, workspace: Path, configs: tuple[str, ...] = CONFIGS,
-                  default: str = "mini.yaml") -> tuple[str, str, list[str]]:
-    lines, config, sets = text.strip().splitlines(), default, []
+                  default: str = "mini.yaml") -> tuple[str, str, list[str], tuple[str, str]]:
+    lines, config, sets, where = text.strip().splitlines(), default, [], (LOCAL, "")
     while lines and (m := _LINE.match(lines[0])):
         key, value = m.group(1).lower(), m.group(2)
-        if key == "config":
+        if key == "environment":
+            kind, _, image = value.partition(" ")
+            where = (kind.lower(), image.strip())
+            if configs is not CONFIGS or where[0] not in CLASSES \
+                    or bool(where[1]) != (where[0] != LOCAL) or not re.fullmatch(
+                        r"(?!-)[\w./:@-]*", where[1]):
+                raise ValueError("environment: is local (your working copy), docker IMAGE (a "
+                                 "container on Haskap's container daemon) or modal IMAGE (a "
+                                 "sandbox in your own Modal account); a benchmark's is its "
+                                 "configuration's")
+        elif key == "config":
             name = value.removesuffix(".yaml")
             if name in configs:
                 config = f"{name}.yaml"
@@ -98,25 +134,79 @@ def task_settings(text: str, workspace: Path, configs: tuple[str, ...] = CONFIGS
                                  "model, environment class and folder are the run's)")
             sets.append(value)
         lines = lines[1:]
-    return "\n".join(lines).strip(), config, sets
+    return "\n".join(lines).strip(), config, sets, where
 
 
-# Returns: Its benchmark options from the task's "swebench:" lines, in order, a --subset that
+# Returns: The connected Modal account's variables for ``ctx``'s run (its token, which only
+#   mini-swe-agent's own process holds: each command it runs is given its environment without it;
+#   on a machine a stand-in, and Haskap puts the real one in each request) and what its client
+#   needs to go by the run's way out.
+# Errors: ValueError when the person has not connected one.
+def modal_env(ctx) -> dict[str, str]:
+    from harness.entries import accounts
+
+    got = {k: v for k, v in accounts.env_for(ctx.entry.manifest).items()
+           if k.startswith("MODAL_")}
+    if not got:
+        raise ValueError("a Modal sandbox needs your own Modal account: connect Modal in "
+                         "mini-swe-agent's Setup")
+    return {**got, "MODAL_CONFIG_PATH": str(ctx.scratch / "modal.toml")}
+
+
+# Returns: (its "-c" overrides, its environment's variables, its LaunchPlan's host patterns) for
+#   commands that run at ``where`` (task_settings), the person's own overrides ``sets``.
+# Errors: ValueError where such a place cannot be had.
+def place(ctx, where: tuple[str, str], sets: list[str]) -> tuple[list[str], dict, tuple[str, ...]]:
+    kind, image = where
+    own = [x for s in sets for x in ("-c", s)]
+    if kind == LOCAL:
+        return [*own, "-c", f"environment.cwd={ctx.workspace}"], {}, ()
+    if kind == DOCKER:
+        if not sys.platform.startswith("linux"):
+            raise ValueError("environment: docker works on Linux only: Haskap's container daemon "
+                             "runs there")
+        # The working copy at its own path, and what the run was given to read, read-only.
+        args = ["--rm", "-v", f"{ctx.workspace}:{ctx.workspace}"]
+        library = ctx.inputs.get("library")
+        if library is not None:
+            args += ["-v", f"{library}:{library}:ro"]
+        for s in sets:
+            if s.split("=", 1)[0].strip() == "environment.run_args":
+                try:
+                    more = json.loads(s.split("=", 1)[1])
+                except ValueError:
+                    more = None
+                if not isinstance(more, list) or not all(isinstance(x, str) for x in more):
+                    raise ValueError('environment.run_args is a list: ["--memory", "4g"]')
+                args += [x for x in more if x != "--rm"]
+        return ["-c", f"environment.pull_timeout={PULL_S}", *own,
+                "-c", f'environment.image="{image}"', "-c", f"environment.cwd={ctx.workspace}",
+                "-c", f"environment.run_args={json.dumps(args)}"], {}, ()
+    # (A Modal sandbox lives a day at most, Modal's own limit.)
+    life = min(ctx.entry_point.timeout_s, 86400)
+    return (["-c", f"environment.startup_timeout={MODAL_START_S}",
+             "-c", f"environment.runtime_timeout={life}",
+             "-c", f"environment.deployment_timeout={life}", *own,
+             "-c", f'environment.image="{image}"', "-c", f"environment.cwd={MODAL_FOLDER}"],
+            {**modal_env(ctx), "HASKAP_MSWEA_SEND": str(ctx.workspace)}, MODAL_HOSTS)
+
+
+# Returns: Its benchmark options from the task's "``bench``:" lines, in order, a --subset that
 #   names a folder of the working copy given as that folder's path.
 # Errors: ValueError for one Haskap sets (BENCH_REFUSED), a dataset folder outside the working
 #   copy, or a line it cannot read.
-def bench_options(text: str, workspace: Path) -> list[str]:
+def bench_options(text: str, workspace: Path, bench: str = "swebench") -> list[str]:
     import shlex
 
     out: list[str] = []
-    for m in re.finditer(r"^\s*swebench\s*:\s*(.*?)\s*$", text, re.IGNORECASE | re.MULTILINE):
+    for m in re.finditer(rf"^\s*{bench}\s*:\s*(.*?)\s*$", text, re.IGNORECASE | re.MULTILINE):
         try:
             args = shlex.split(m.group(1))
         except ValueError as exc:
-            raise ValueError(f"a swebench: line cannot be read: {exc}") from None
+            raise ValueError(f"a {bench}: line cannot be read: {exc}") from None
         for a in args:
             if a.split("=", 1)[0] in BENCH_REFUSED:
-                raise ValueError(f"a swebench: line gives {a.split('=', 1)[0]}, which Haskap "
+                raise ValueError(f"a {bench}: line gives {a.split('=', 1)[0]}, which Haskap "
                                  "sets for the run (its model, output, environment and "
                                  "configuration: use config: and set: lines)")
         out += args
@@ -232,32 +322,46 @@ class _Runner:
         point = getattr(getattr(ctx, "entry_point", None), "id", "solve")
         if point == "inspect":
             return self._inspect(ctx)
-        if point == "swebench":
-            return self._swebench(ctx)
-        task = ctx.inputs.get("task")
-        if task is None:
+        if point in ("swebench", "programbench"):
+            return self._bench(ctx, point)
+        opened, task = point == "terminal", ctx.inputs.get("task")
+        if task is None and not opened:
             raise ValueError("mini-swe-agent needs a task")
+        if opened and not sys.platform.startswith("linux"):
+            raise ValueError("a terminal of its own opens on Linux only")
         python = _python(ctx)
         shared = HERE.parent / "_shared" / "injail"
         trajectory = ctx.outputs_dir / "trajectory.traj.json"
         base = model_env.base_url(ctx)
-        text, config, sets = task_settings(Path(task).read_text(encoding="utf-8"),
-                                           ctx.workspace)
-        if not text:
+        text, config, sets, where = task_settings(
+            Path(task).read_text(encoding="utf-8") if task is not None else "", ctx.workspace)
+        if not text and not opened:
             raise ValueError("the task is empty")
-        # (On Windows through shim/haskap_mswea_run.py: prompt_toolkit with no console there.)
-        argv = (str(python), "-m", *(("haskap_mswea_run",) if sys.platform == "win32" else ()),
-                "minisweagent.run.mini", "-y", "--exit-immediately",
-                "-t", text,
+        placed, more, patterns = place(ctx, where, sets)
+        # (Through shim/haskap_mswea_run.py on Windows, for prompt_toolkit with no console there,
+        # and with a Modal sandbox, which it ends.)
+        through = sys.platform == "win32" or where[0] == MODAL
+        argv = (str(python), "-m", *(("haskap_mswea_run",) if through else ()),
+                "minisweagent.run.mini", *(() if opened else ("-y", "--exit-immediately")),
+                # (With no task it asks for one.)
+                *(("-t", text) if text else ()),
                 "-m", model_env.litellm_model(ctx, _protocol(ctx.model)),
-                "--environment-class", "haskap_mswea_env.CheckedEnvironment",
+                "--environment-class", CLASSES[where[0]],
                 "-c", config,
                 # Its own options from the task, then the run's (which no task line changes).
-                *(x for s in sets for x in ("-c", s)),
+                *placed,
                 "-c", f"model.model_kwargs.api_base={base}",
-                "-c", f"environment.cwd={ctx.workspace}",
                 "-l", "0", "-o", str(trajectory))
-        env = self._env(ctx, model=True)
+        env = {**self._env(ctx, model=True), **more}
+        if more:
+            env["HASKAP_CLIENT_ONLY"] = ",".join((*GRANT_ENV, *(k for k in more
+                                                                if k.startswith("MODAL_TOKEN"))))
+        if opened:
+            env.update(TERM="xterm-256color", COLORTERM="truecolor")
+            env.pop("NO_COLOR")
+            env.pop("MSWEA_SILENT_STARTUP")
+            self._history(ctx, back=False)
+            argv = terminal.command(ctx, argv, "mini-swe-agent")
         from harness.entries import install
 
         interpreter = install.interpreter_root(ctx.install_dir)
@@ -265,7 +369,21 @@ class _Runner:
                           ro=(ctx.install_dir, HERE / "shim", shared,
                               *((interpreter,) if interpreter else ()),
                               *((_busybox().parent,) if sys.platform == "win32" else ())),
-                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch))
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
+                          host_patterns=patterns, container_daemon=where[0] == DOCKER)
+
+    # Copies its prompts' history between its home and the run's own folder of its settings:
+    # ``back`` after the run. (Only that file: a run never writes into its home itself.)
+    def _history(self, ctx, back: bool) -> None:
+        import shutil
+
+        from harness.entries import homes
+
+        kept, here = homes.home(ctx.entry.id) / HISTORY, ctx.scratch / "mini-swe-agent" / HISTORY
+        src, to = (here, kept) if back else (kept, here)
+        if src.is_file() and not src.is_symlink():
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, to)
 
     # Returns: Its environment: its folders in the run's scratch, its first-run setup, cost
     #   lookups and LiteLLM's model map update off; with ``model``, the run's grant token for
@@ -291,41 +409,54 @@ class _Runner:
             "LITELLM_LOCAL_MODEL_COST_MAP": "True",
         }
 
-    # Returns: The launch of its benchmark (mini-extra swebench, or swebench-single for one
-    #   instance) on Haskap's container daemon, its options from the task.
-    # Errors: ValueError for an option Haskap sets, or a dataset outside the working copy.
-    def _swebench(self, ctx):
+    # Returns: The launch of its benchmark ``bench`` (mini-extra swebench, or swebench-single for
+    #   one instance; mini-extra programbench) on Haskap's container daemon, or in the person's
+    #   Modal account (config: swebench_modal), its options from the task.
+    # Errors: ValueError for an option Haskap sets, a dataset outside the working copy, or no
+    #   Modal account connected.
+    def _bench(self, ctx, bench: str):
         from harness.entries import homes, install
 
         task = ctx.inputs.get("task")
         text = Path(task).read_text(encoding="utf-8") if task is not None else ""
-        rest, config, sets = task_settings(text, ctx.workspace, BENCH_CONFIGS, "swebench.yaml")
-        options = bench_options(rest, ctx.workspace)
+        # (A benchmark's text has no task: its setting lines count wherever they stand in it.)
+        text = "\n".join(sorted(text.splitlines(), key=lambda ln: not _LINE.match(ln)))
+        rest, config, sets, _ = task_settings(
+            text, ctx.workspace, BENCH_CONFIGS if bench == "swebench" else (bench,),
+            f"{bench}.yaml")
+        options = bench_options(rest, ctx.workspace, bench)
         python = _python(ctx)
         shared = HERE.parent / "_shared" / "injail"
-        single = _single(options)
+        modal, single = config == "swebench_modal.yaml", bench == "swebench" and _single(options)
         out = (["-o", str(ctx.outputs_dir / "instance" / "trajectory.traj.json"), "-y",
                 "--exit-immediately", "-l", "0"] if single
                else ["-o", str(ctx.outputs_dir)])
         argv = (str(python), "-m", "haskap_mswea_extra",
-                "swebench-single" if single else "swebench", *options,
+                "swebench-single" if single else bench, *options,
                 "-m", model_env.litellm_model(ctx, _protocol(ctx.model)),
                 # Its docker environment (Haskap's checked one under that name: shim/
-                # haskap_mswea_extra.py), whatever a configuration says.
-                "--environment-class", "docker",
-                "-c", config, *(x for s in sets for x in ("-c", s)),
+                # haskap_mswea_extra.py), or its Modal one, whatever a configuration says.
+                "--environment-class", "swerex_modal" if modal else "docker",
+                "-c", config,
+                *(() if modal else ("-c", f"environment.pull_timeout={PULL_S}")),
+                *(x for s in sets for x in ("-c", s)),
+                # (That configuration names a model of its own by another service's class.)
+                *(("-c", "model.model_class=litellm") if modal else ()),
                 "-c", f"model.model_kwargs.api_base={model_env.base_url(ctx)}",
                 # Its own cost limit off (Haskap's proxy holds the run's limits).
                 "-c", "agent.cost_limit=0", *out)
         cache = homes.home(ctx.entry.id) / "huggingface"
         cache.mkdir(parents=True, exist_ok=True)
         env = {**self._env(ctx, model=True), "HF_HOME": str(cache),
-               "HF_HUB_DISABLE_TELEMETRY": "1", "HF_DATASETS_DISABLE_PROGRESS_BARS": "1"}
+               "HF_HUB_DISABLE_TELEMETRY": "1", "HF_DATASETS_DISABLE_PROGRESS_BARS": "1",
+               **(modal_env(ctx) if modal else {})}
         interpreter = install.interpreter_root(ctx.install_dir)
         return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch,
                           ro=(ctx.install_dir, HERE / "shim", shared, ctx.workspace,
                               *((interpreter,) if interpreter else ())),
-                          rw=(ctx.outputs_dir, ctx.scratch, cache))
+                          rw=(ctx.outputs_dir, ctx.scratch, cache),
+                          host_patterns=MODAL_HOSTS if modal else (),
+                          container_daemon=not modal)
 
     # Returns: The launch of its inspector (mini-extra inspector) in a terminal the pinned ttyd
     #   serves on INSPECT_PORT of the jail's loopback, over the trajectories given or kept.
@@ -359,7 +490,7 @@ class _Runner:
         return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch,
                           ro=(ctx.install_dir, HERE / "shim", where,
                               *((interpreter,) if interpreter else ())),
-                          rw=(ctx.outputs_dir, ctx.scratch))
+                          rw=(ctx.outputs_dir, ctx.scratch), container_daemon=False)
 
     def interpret(self, ctx, returncode, outputs, problems):
         point = getattr(getattr(ctx, "entry_point", None), "id", "solve")
@@ -370,8 +501,12 @@ class _Runner:
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail=f"mini-swe-agent's inspector exited with status {returncode}.")
         keep_trajectories(ctx)
+        if point == "programbench":
+            return self._program_outcome(ctx, returncode, outputs, problems)
         if point == "swebench":
             return self._bench_outcome(ctx, returncode, outputs, problems)
+        if point == "terminal":
+            self._history(ctx, back=True)
         # It exits 0 however it ended (a model that never called its tool, a limit): how, its
         # own trajectory says (info.exit_status).
         ended = _ended(ctx.outputs_dir / "trajectory.traj.json")
@@ -383,6 +518,20 @@ class _Runner:
                 + WHY_ENDED.get(ended, ended or "it gave no reason") + "."))
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"mini-swe-agent exited with status {returncode}.")
+
+    # Returns: How its ProgramBench run ended: completed with how many instances it handed a
+    #   program in for (each folder's submission.tar.gz).
+    def _program_outcome(self, ctx, returncode, outputs, problems):
+        done = len(list(ctx.outputs_dir.glob("*/submission.tar.gz")))
+        tried = len(list(ctx.outputs_dir.glob("*/*.traj.json")))
+        if returncode != 0 or problems or not done:
+            return Outcome(status="failed", outputs=outputs, problems=problems,
+                           detail=f"mini-swe-agent's benchmark exited with status {returncode}, "
+                                  f"with {done} of {tried} programs handed in: its log "
+                                  "(minisweagent.log) says what happened to each.")
+        return Outcome(status="completed", outputs=outputs, detail=(
+            f"mini-swe-agent worked on {tried} ProgramBench instance(s) and handed in {done} "
+            "(submission.tar.gz, for `programbench eval`)."))
 
     # Returns: How its benchmark ended: completed with how many instances it gave a patch for
     #   (its preds.json), or how its one instance ended; failed when it exited otherwise.

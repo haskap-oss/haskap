@@ -170,6 +170,9 @@ ACCOUNT_PATTERNS: dict[str, tuple[str, ...]] = {
     # sdk/lib/urls.py DEFAULT_BASE_URL), and Google Cloud Storage, where that API has the client
     # send a run's files by presigned URLs.
     "wandb": ("api.forge.coreweave.com", "storage.googleapis.com"),
+    # Modal: the public address each sandbox's own port is given (modal's Sandbox.tunnels), where
+    # the program that started it reaches it (mini-swe-agent's, by SWE-ReX).
+    "modal": ("*.modal.host", "*.w.modal.host", "*.*.w.modal.host"),
     # BambooAI's web app signs the person in to SweatStack and loads their training data from it.
     "sweatstack": ("app.sweatstack.no",),
 }

@@ -1135,6 +1135,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                             if plan.preview_exclude else {}),
                          **({} if plan.system_build_tools
                             else {"no_system_build_tools": True}),
+                         **({} if plan.container_daemon
+                            else {"no_container_daemon": True}),
                          **({"mac_grants": list(plan.mac_grants)} if plan.mac_grants else {})},
                 # Its one way out ("" for no network at all: the broker decides which from
                 # the manifest), or none even so when its agents each have their own.

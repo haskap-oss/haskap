@@ -4821,5 +4821,15 @@
  "When you ask for the full crew.": "Gdy poprosisz o pełną załogę.",
  "Witness, Deacon and dogs": "Witness, Deacon i dogs",
  "You talk with it": "Rozmawiasz z nim",
- "Your city": "Twoje miasto"
+ "Your city": "Twoje miasto",
+ "Your word on it": "Twoja zgoda",
+ "You said yes": "Zgodziłeś się",
+ "Your comment": "Twój komentarz",
+ "Steps until you leave": "Kroki, aż wyjdziesz",
+ "Runs the command only once you press Enter; a comment sends it back to think again. In yolo mode it goes on without asking.": "Uruchamia polecenie dopiero, gdy naciśniesz Enter; komentarz sprawia, że myśli od nowa. W trybie yolo działa dalej bez pytania.",
+ "Reads the task and everything so far, explains its reasoning and writes its next bash command. In human mode it waits while you type the commands.": "Czyta zadanie i wszystko, co było dotąd, wyjaśnia swoje rozumowanie i pisze następne polecenie bash. W trybie human czeka, aż sam wpiszesz polecenia.",
+ "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "Otwiera mini-swe-agent w terminalu w twojej przeglądarce, z tobą przy klawiaturze: pyta, co zrobić, i pyta przed każdym poleceniem albo pozwala ci samemu wpisywać polecenia; przerwij mu, by coś powiedzieć, a gdy skończy, daj mu następne zadanie.",
+ "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "Uruchamia mini-swe-agent na ProgramBench (mini-extra programbench): każda instancja to program do napisania od nowa na podstawie pliku binarnego i podręcznika, we własnym kontenerze usługi kontenerów Haskap; zachowywane są jego kod (submission.tar.gz, do oceny ProgramBench) i trajektoria każdej instancji.",
+ "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "Opcjonalnie: uruchamia polecenia w piaskownicy na twoim koncie Modal, które za to płaci (pierwszy wiersz zadania \"environment: modal IMAGE\").",
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Gdy zadanie prosi o piaskownicę na twoim własnym koncie Modal, twoja kopia robocza jest tam wysyłana, a Modal obciąża cię kosztem: najpierw pada pytanie, każde polecenie jest sprawdzane jak tutaj, a to, co zmienił, wraca z powrotem."
 }

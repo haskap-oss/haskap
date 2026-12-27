@@ -4821,5 +4821,15 @@
  "When you ask for the full crew.": "जब आप पूरा दल माँगते हैं।",
  "Witness, Deacon and dogs": "Witness, Deacon और dogs",
  "You talk with it": "आप इससे बात करते हैं",
- "Your city": "आपका शहर"
+ "Your city": "आपका शहर",
+ "Your word on it": "आपकी मंज़ूरी",
+ "You said yes": "आपने हाँ कहा",
+ "Your comment": "आपकी टिप्पणी",
+ "Steps until you leave": "आपके जाने तक चरण",
+ "Runs the command only once you press Enter; a comment sends it back to think again. In yolo mode it goes on without asking.": "आपके Enter दबाने पर ही कमांड चलाता है; टिप्पणी लिखने पर वह फिर से सोचता है। yolo मोड में वह बिना पूछे आगे बढ़ता है।",
+ "Reads the task and everything so far, explains its reasoning and writes its next bash command. In human mode it waits while you type the commands.": "कार्य और अब तक का सब कुछ पढ़ता है, अपना तर्क बताता है और अगला bash कमांड लिखता है। human मोड में वह रुकता है और कमांड आप लिखते हैं।",
+ "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "mini-swe-agent को आपके ब्राउज़र के टर्मिनल में खोलता है, आपके सामने: वह पूछता है कि क्या करना है और हर कमांड से पहले पूछता है, या आपको ख़ुद कमांड लिखने देता है; कुछ बताने के लिए उसे रोकें, और पूरा होने पर उसे अगला काम दें।",
+ "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "mini-swe-agent को ProgramBench पर चलाता है (mini-extra programbench): हर इंस्टेंस एक प्रोग्राम है जिसे उसकी बाइनरी और मैनुअल से दोबारा लिखना है, Haskap की कंटेनर सेवा के अपने अलग कंटेनर में; उसने जो लिखा (submission.tar.gz, ProgramBench के मूल्यांकन के लिए) और हर इंस्टेंस का ट्रैजेक्टरी रखा जाता है।",
+ "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "वैकल्पिक: अपने कमांड आपके Modal खाते के सैंडबॉक्स में चलाता है, जिसका बिल वहीं बनता है (कार्य की पहली पंक्ति \"environment: modal IMAGE\")।",
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "जब कोई कार्य आपके अपने Modal खाते में सैंडबॉक्स माँगता है, तो आपकी वर्किंग कॉपी वहाँ भेजी जाती है और Modal आपसे शुल्क लेता है: पहले आपसे पूछा जाता है, हर कमांड की यहाँ जैसी जाँच होती है, और जो बदला वह वापस लाया जाता है।"
 }

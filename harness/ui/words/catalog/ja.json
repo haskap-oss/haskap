@@ -4821,5 +4821,15 @@
  "When you ask for the full crew.": "全員体制を指定したとき。",
  "Witness, Deacon and dogs": "Witness、Deacon、dogs",
  "You talk with it": "あなたが話す相手",
- "Your city": "あなたの街"
+ "Your city": "あなたの街",
+ "Your word on it": "あなたの確認",
+ "You said yes": "承認した場合",
+ "Your comment": "あなたのコメント",
+ "Steps until you leave": "終了するまでのステップ",
+ "Runs the command only once you press Enter; a comment sends it back to think again. In yolo mode it goes on without asking.": "Enter を押したときだけコマンドを実行します。コメントを書くと考え直します。yolo モードでは確認せずに進みます。",
+ "Reads the task and everything so far, explains its reasoning and writes its next bash command. In human mode it waits while you type the commands.": "タスクとこれまでの内容をすべて読み、考えを説明して次の bash コマンドを書きます。human モードでは、あなたがコマンドを入力するのを待ちます。",
+ "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "mini-swe-agent をブラウザのターミナルで開き、あなたが操作します。何をするかを尋ね、コマンドごとに確認し、自分でコマンドを入力することもできます。途中で止めて指示を伝えたり、終わったら次のタスクを渡したりできます。",
+ "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "mini-swe-agent を ProgramBench で実行します（mini-extra programbench）。各インスタンスは、バイナリとマニュアルをもとに書き直すプログラムで、Haskap のコンテナサービス上の専用コンテナで動きます。書いたもの（ProgramBench の評価用の submission.tar.gz）と各インスタンスの軌跡が保存されます。",
+ "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "任意: あなたの Modal アカウントのサンドボックスでコマンドを実行します。料金は Modal から請求されます（タスクの最初の行に \"environment: modal IMAGE\"）。",
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "タスクがあなた自身の Modal アカウントのサンドボックスを求めると、作業コピーがそこへ送られ、Modal から請求されます。先に確認があり、コマンドはここと同じようにすべてチェックされ、変更した内容は持ち帰られます。"
 }

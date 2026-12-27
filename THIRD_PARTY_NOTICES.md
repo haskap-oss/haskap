@@ -42,6 +42,10 @@ licence.
   x86-64 build), each downloaded unmodified from its GitHub release at install. The SWE-bench
   datasets and instance images its benchmark reads are fetched by the run from the Hugging
   Face Hub and Docker Hub, under their own licences; nothing of them is redistributed.
+  For its Modal environment and its ProgramBench runs, its lockfile adds SWE-ReX 1.4.0 (MIT),
+  Modal's client 1.7.1 (Apache-2.0) and ProgramBench 1.2.5 (Meta Platforms, MIT, with its
+  instances), and what they need, all under open-source licences (MIT, Apache-2.0, BSD, ISC;
+  bashlex GPL-3.0-or-later), each installed unmodified from PyPI.
 - **pr-agent** v0.50.0, in `catalog_upstream/pr-agent/`. Copyright (c) 2026 The PR Agent. MIT
   License (its LICENSE was AGPL-3.0 until 2026-05-20 and Apache-2.0 until 2026-07-09; MIT at
   this release); the full text is in [`catalog_upstream/pr-agent/LICENSE`](catalog_upstream/pr-agent/LICENSE).
@@ -2178,15 +2182,15 @@ in Haskap requires it. The Android SDK is what Android Skills (below) needs.
 * It runs as the project's own release build, installed as pinned by sha256, which ships
   the same LICENSE. Its build entry point runs the code-assist hat collection built into that
   binary, unmodified.
-* On Windows x64, for which the project publishes no build, Haskap builds the same commit's
-  source, unmodified (GitHub's archive of it, pinned by sha256), at install in Windows'
-  sandbox with no network, and keeps only ralph.exe, its LICENSE and README. The build uses
-  **Rust** 1.100.0 for x86_64-pc-windows-gnu (rustc, cargo, the standard library and
 * Its web dashboard (frontend/ralph-web, MIT, the same project's) is built from that source,
   unmodified, at install with the pinned Node.js, from the npm packages
   `adapters/ralph_orchestrator_adapter/web/package-lock.json` pins by integrity (React, Vite,
   Tailwind CSS, React Flow and their dependencies: MIT, ISC, MPL-2.0, Apache-2.0, BSD-3-Clause,
   0BSD, BlueOak-1.0.0, and caniuse-lite's data CC-BY-4.0). Installed from the npm registry,
+* On Windows x64, for which the project publishes no build, Haskap builds the same commit's
+  source, unmodified (GitHub's archive of it, pinned by sha256), at install in Windows'
+  sandbox with no network, and keeps only ralph.exe, its LICENSE and README. The build uses
+  **Rust** 1.100.0 for x86_64-pc-windows-gnu (rustc, cargo, the standard library and
   not redistributed.
   rust-mingw, MinGW-w64's linker, dlltool and runtime; The Rust Project Developers, MIT OR
   Apache-2.0, with the third-party licences its COPYRIGHT names; GNU binutils' ld and dlltool

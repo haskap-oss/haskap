@@ -4821,5 +4821,15 @@
  "When you ask for the full crew.": "当你要求全员时。",
  "Witness, Deacon and dogs": "Witness、Deacon 和 dogs",
  "You talk with it": "你与它对话",
- "Your city": "你的城市"
+ "Your city": "你的城市",
+ "Your word on it": "你的确认",
+ "You said yes": "你同意了",
+ "Your comment": "你的意见",
+ "Steps until you leave": "一步步进行，直到你离开",
+ "Runs the command only once you press Enter; a comment sends it back to think again. In yolo mode it goes on without asking.": "只有在你按下 Enter 后才运行命令；写下意见会让它重新思考。在 yolo 模式下，它会不经询问继续进行。",
+ "Reads the task and everything so far, explains its reasoning and writes its next bash command. In human mode it waits while you type the commands.": "阅读任务和到目前为止的全部内容，说明思路并写出下一条 bash 命令。在 human 模式下，它会等你输入命令。",
+ "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "在浏览器的终端中打开 mini-swe-agent，由你亲自操作：它会询问要做什么，并在每条命令前征求你的同意，也可以由你自己输入命令；可随时打断它告诉它一些事，完成后再给它下一个任务。",
+ "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "在 ProgramBench 上运行 mini-swe-agent（mini-extra programbench）：每个实例都是一个要根据其二进制文件和手册重新编写的程序，在 Haskap 容器服务上各自的容器中进行；它写出的内容（submission.tar.gz，供 ProgramBench 评测）和每个实例的轨迹都会保留。",
+ "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "可选：在你的 Modal 账户的沙箱中运行命令，费用由 Modal 收取（任务首行写 \"environment: modal IMAGE\"）。",
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "当任务要求使用你自己 Modal 账户中的沙箱时，你的工作副本会被发送到那里，并由 Modal 向你收费：会先询问你，每条命令都像在这里一样接受检查，它所做的更改会被带回来。"
 }

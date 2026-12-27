@@ -4821,5 +4821,15 @@
  "When you ask for the full crew.": "Tam ekibi istediğinizde.",
  "Witness, Deacon and dogs": "Witness, Deacon ve dog'lar",
  "You talk with it": "Onunla konuşursunuz",
- "Your city": "Şehriniz"
+ "Your city": "Şehriniz",
+ "Your word on it": "Onayınız",
+ "You said yes": "Evet dediniz",
+ "Your comment": "Yorumunuz",
+ "Steps until you leave": "Siz çıkana kadar adımlar",
+ "Runs the command only once you press Enter; a comment sends it back to think again. In yolo mode it goes on without asking.": "Komutu yalnızca siz Enter'a basınca çalıştırır; yorum yazarsanız yeniden düşünür. yolo modunda sormadan devam eder.",
+ "Reads the task and everything so far, explains its reasoning and writes its next bash command. In human mode it waits while you type the commands.": "Görevi ve şimdiye kadarki her şeyi okur, düşüncesini açıklar ve sıradaki bash komutunu yazar. human modunda siz komutları yazarken bekler.",
+ "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "mini-swe-agent'ı tarayıcınızdaki bir terminalde, siz başındayken açar: ne yapacağını sorar ve her komuttan önce sorar ya da komutları sizin yazmanıza izin verir; bir şey söylemek için onu durdurun, bitince sıradaki görevi verin.",
+ "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "mini-swe-agent'ı ProgramBench üzerinde çalıştırır (mini-extra programbench): her örnek, ikili dosyasından ve kılavuzundan yeniden yazılacak bir programdır ve Haskap'ın kapsayıcı hizmetinde kendi kapsayıcısında çalışır; yazdıkları (ProgramBench değerlendirmesi için submission.tar.gz) ve her örneğin izi saklanır.",
+ "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "İsteğe bağlı: komutlarını Modal hesabınızdaki bir korumalı alanda çalıştırır, ücreti orada alınır (görevin ilk satırı \"environment: modal IMAGE\").",
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Bir görev kendi Modal hesabınızda korumalı alan isterse çalışma kopyanız oraya gönderilir ve Modal sizden ücret alır: önce size sorulur, her komut buradaki gibi denetlenir ve değiştirdikleri geri getirilir."
 }

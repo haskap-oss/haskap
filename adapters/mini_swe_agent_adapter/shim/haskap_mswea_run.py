@@ -8,14 +8,17 @@
 #   and reads an input that is none as it is; here such an output is the same plain text, and
 #   such an input gives end of input to a prompt (prompt_toolkit's DummyInput: the run never
 #   prompts, with -y and --exit-immediately). With a console (its inspector, in ttyd's
-#   terminal) nothing changes.
-# Used by: adapters/mini_swe_agent_adapter/runner.py on Windows
+#   terminal) nothing changes. On every platform, a run that worked in the person's Modal account
+#   (haskap_mswea_modal) has its work brought back and its sandbox ended when it is over, however
+#   it ended.
+# Used by: adapters/mini_swe_agent_adapter/runner.py on Windows, and for a run in a Modal sandbox
 #   (python -m haskap_mswea_run minisweagent.run.mini ARGS...). Runs under the entry's own
 #   Python; imports prompt_toolkit only.
 
 from __future__ import annotations
 
 import runpy
+import signal
 import sys
 
 
@@ -53,6 +56,11 @@ def without_a_console() -> None:
     input_defaults.create_input = pt_input.create_input = create_input
 
 
+# A stop (SIGTERM) ends the program as leaving it does, so what follows it still runs.
+def _stopped(*_) -> None:
+    raise SystemExit(143)
+
+
 def main() -> None:
     if len(sys.argv) < 2:
         sys.exit("usage: haskap_mswea_run MODULE [ARGS...]")
@@ -60,7 +68,12 @@ def main() -> None:
         without_a_console()
     module = sys.argv[1]
     sys.argv = [module, *sys.argv[2:]]
-    runpy.run_module(module, run_name="__main__", alter_sys=True)
+    signal.signal(signal.SIGTERM, _stopped)
+    try:
+        runpy.run_module(module, run_name="__main__", alter_sys=True)
+    finally:
+        if "haskap_mswea_modal" in sys.modules:
+            sys.modules["haskap_mswea_modal"].finish()
 
 
 if __name__ == "__main__":

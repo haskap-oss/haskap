@@ -49,7 +49,8 @@ PYTHON = ("python", "python3")
 _PLAN = {
     "argv": "texts", "env": "env", "chdir": "path", "ro": "paths", "rw": "paths",
     "agents": "names", "hidden": "paths", "sealed": "paths", "swapped": "pairs",
-    "system_build_tools": "flag", "mac_grants": "texts", "agent_jails": "jails",
+    "system_build_tools": "flag", "container_daemon": "flag", "mac_grants": "texts",
+    "agent_jails": "jails",
     "model_names": "names", "role_models": "names", "browser_uploads": "paths",
     "browser_profile": "path?", "offered_skills": "path?", "meter_bound": "number",
     "meter_grace_s": "number", "login_shell": "path?", "exec_check_marked": "flag",

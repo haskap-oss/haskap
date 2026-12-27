@@ -4821,5 +4821,15 @@
  "When you ask for the full crew.": "عندما تطلب الطاقم الكامل.",
  "Witness, Deacon and dogs": "Witness وDeacon والـ dogs",
  "You talk with it": "تتحدث معه",
- "Your city": "مدينتك"
+ "Your city": "مدينتك",
+ "Your word on it": "كلمتك",
+ "You said yes": "وافقت",
+ "Your comment": "تعليقك",
+ "Steps until you leave": "خطوات حتى تغادر",
+ "Runs the command only once you press Enter; a comment sends it back to think again. In yolo mode it goes on without asking.": "لا يشغّل الأمر إلا بعد أن تضغط Enter؛ وإذا كتبت تعليقًا عاد ليفكر من جديد. وفي وضع yolo يتابع دون أن يسأل.",
+ "Reads the task and everything so far, explains its reasoning and writes its next bash command. In human mode it waits while you type the commands.": "يقرأ المهمة وكل ما جرى حتى الآن، ويشرح تفكيره ويكتب أمر bash التالي. وفي الوضع البشري ينتظر بينما تكتب أنت الأوامر.",
+ "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "يفتح mini-swe-agent في طرفية داخل متصفحك وأنت أمامها: يسألك عمّا يفعله ويسأل قبل كل أمر، أو يتركك تكتب الأوامر بنفسك؛ قاطعه لتخبره بشيء، وأعطه مهمة تالية عندما ينتهي.",
+ "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "يشغّل mini-swe-agent على ProgramBench ‏(mini-extra programbench): كل حالة برنامج تُعاد كتابته انطلاقًا من ملفه الثنائي ودليله، في حاوية خاصة به على خدمة الحاويات في Haskap؛ ويُحفظ ما كتبه (submission.tar.gz لتقييم ProgramBench) ومسار كل حالة.",
+ "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "اختياري: يشغّل أوامره في بيئة معزولة ضمن حسابك على Modal، وتُحتسب التكلفة هناك (سطر أول في المهمة \"environment: modal IMAGE\").",
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "عندما تطلب المهمة بيئة معزولة في حسابك على Modal، تُرسل نسخة العمل إلى هناك ويحاسبك Modal: تُسأل أولًا، ويُفحص كل أمر كما هنا، ويُعاد ما غيّره."
 }

@@ -78,8 +78,15 @@ class CheckedEnvironment(LocalEnvironment):
 
 
 # Its docker environment (minisweagent.environments.docker), each command checked before it
-# runs in the instance's container.
+# runs in the instance's container; a configuration's forward_env (variables of this process given to
+# every command there) never gives the run's grant or an account's key.
 class CheckedDockerEnvironment(DockerEnvironment):
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        kept = {n.strip() for n in os.environ.get("HASKAP_CLIENT_ONLY", "").split(",")}
+        kept.update(GUARD["held"])
+        self.config.forward_env = [n for n in self.config.forward_env if n not in kept]
 
     def execute(self, action: dict, cwd: str = "", *, timeout: int | None = None) -> dict:
         refused = _refused(str(action.get("command", "")), cwd or self.config.cwd)

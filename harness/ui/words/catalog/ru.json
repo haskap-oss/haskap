@@ -4821,5 +4821,15 @@
  "When you ask for the full crew.": "Когда вы просите полную команду.",
  "Witness, Deacon and dogs": "Witness, Deacon и dogs",
  "You talk with it": "Вы говорите с ним",
- "Your city": "Ваш город"
+ "Your city": "Ваш город",
+ "Your word on it": "Ваше согласие",
+ "You said yes": "Вы согласились",
+ "Your comment": "Ваш комментарий",
+ "Steps until you leave": "Шаги, пока вы не выйдете",
+ "Runs the command only once you press Enter; a comment sends it back to think again. In yolo mode it goes on without asking.": "Выполняет команду, только когда вы нажмёте Enter; комментарий заставляет его подумать ещё раз. В режиме yolo продолжает без вопросов.",
+ "Reads the task and everything so far, explains its reasoning and writes its next bash command. In human mode it waits while you type the commands.": "Читает задачу и всё, что было до этого, объясняет свои рассуждения и пишет следующую команду bash. В режиме human ждёт, пока вы сами вводите команды.",
+ "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "Открывает mini-swe-agent в терминале в вашем браузере, и вы работаете вместе с ним: он спрашивает, что делать, и спрашивает перед каждой командой или даёт вам вводить команды самим; прервите его, чтобы что-то сказать, и дайте следующую задачу, когда он закончит.",
+ "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "Запускает mini-swe-agent на ProgramBench (mini-extra programbench): каждый экземпляр — программа, которую нужно написать заново по её двоичному файлу и руководству, в собственном контейнере службы контейнеров Haskap; сохраняются написанное (submission.tar.gz для оценки ProgramBench) и траектория каждого экземпляра.",
+ "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "Необязательно: выполняет команды в песочнице в вашем аккаунте Modal, с оплатой там (первая строка задачи \"environment: modal IMAGE\").",
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Когда задача просит песочницу в вашем собственном аккаунте Modal, ваша рабочая копия отправляется туда, а Modal выставляет вам счёт: сначала вас спрашивают, каждая команда проверяется как здесь, а изменения возвращаются обратно."
 }

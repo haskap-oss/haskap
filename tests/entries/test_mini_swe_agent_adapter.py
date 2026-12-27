@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -121,9 +122,11 @@ def test_its_configuration_and_options_come_from_the_task(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "my.yaml").write_text("agent:\n  step_limit: 9\n", encoding="utf-8")
-    assert runner.task_settings("Fix it.", ws) == ("Fix it.", "mini.yaml", [])
+    assert runner.task_settings("Fix it.", ws) == ("Fix it.", "mini.yaml", [],
+                                                                         ("local", ""))
     assert runner.task_settings("config: mini_textbased\nset: agent.step_limit=40\nFix it.",
-                                ws) == ("Fix it.", "mini_textbased.yaml", ["agent.step_limit=40"])
+                                ws) == ("Fix it.", "mini_textbased.yaml", ["agent.step_limit=40"],
+                                       ("local", ""))
     assert runner.task_settings("config: my.yaml\nFix it.", ws)[1] == str((ws / "my.yaml").resolve())
     for bad in ("config: nowhere.yaml\nx", "config: ../x.yaml\nx",
                 "set: model.model_kwargs.api_base=http://evil\nx", "set: environment.cwd=/\nx",
@@ -172,7 +175,8 @@ def test_a_run_that_submitted_nothing_is_not_reported_as_submitted(tmp_path):
 # the hosts its benchmarks reach, its trajectories kept in its home, its inspector previewed.
 def test_its_benchmarks_and_inspector_are_entry_points():
     m = registry.entries()["mini-swe-agent"].manifest
-    assert [p.id for p in m.entry_points] == ["solve", "swebench", "inspect"]
+    assert [p.id for p in m.entry_points] == ["solve", "terminal", "swebench",
+                                                "programbench", "inspect"]
     assert m.sandbox.optional_needs == ("container-daemon",) and m.sandbox.needs == ()
     assert m.sandbox.home and m.sandbox.preview
     assert {"huggingface.co", "registry-1.docker.io", "auth.docker.io"} <= set(m.network.hosts)
@@ -233,9 +237,12 @@ def test_its_benchmark_options_come_from_the_task(tmp_path):
             runner.bench_options(bad, ws)
     assert runner.task_settings("config: swebench_xml\nswebench: -w 2", ws,
                                 runner.BENCH_CONFIGS, "swebench.yaml")[1] == "swebench_xml.yaml"
-    with pytest.raises(ValueError):
-        runner.task_settings("config: swebench_modal\nx", ws, runner.BENCH_CONFIGS,
-                             "swebench.yaml")
+    assert runner.task_settings("config: swebench_modal\nx", ws, runner.BENCH_CONFIGS,
+                                "swebench.yaml")[1] == "swebench_modal.yaml"
+    assert runner.bench_options("programbench: --slice 0:2 -w 2", ws, "programbench") == [
+        "--slice", "0:2", "-w", "2"]
+    with pytest.raises(ValueError, match="programbench: line gives -o"):
+        runner.bench_options("programbench: -o /tmp", ws, "programbench")
 
 
 def _daemon_ready() -> bool:
@@ -245,9 +252,12 @@ def _daemon_ready() -> bool:
         Path("/usr/bin/busybox").is_file()
 
 
-# A SWE-bench image stand-in (busybox, its /testbed), built into the entry's own image store,
+# A SWE-bench image stand-in (busybox, its /testbed or ``folder``), built into the entry's own image store,
 # where its run's container daemon finds it (no pull).
-def _tiny_instance_image(tmp_path: Path, ref: str) -> None:
+# (``entry``: whose images it is put with; ``bash``: this computer's own bash and the libraries it
+# is linked to are in it, for a program that asks for bash.)
+def _tiny_instance_image(tmp_path: Path, ref: str, folder: str = "/testbed",
+                         entry: str = "mini-swe-agent", bash: bool = False) -> None:
     import subprocess
 
     from harness import paths
@@ -256,13 +266,26 @@ def _tiny_instance_image(tmp_path: Path, ref: str) -> None:
     ctx = tmp_path / "img"
     ctx.mkdir()
     shutil.copy2("/usr/bin/busybox", ctx / "busybox")
+    more = ""
+    if bash:
+        (ctx / "own").mkdir()
+        libs = subprocess.run(["ldd", "/bin/bash"], capture_output=True, text=True,
+                              check=True).stdout
+        for f in ("/bin/bash", *re.findall(r"(/\S+) \(0x", libs)):
+            put = ctx / "own" / f.lstrip("/")
+            put.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(Path(f).resolve(), put)
+        more = "COPY own /\n"
     (ctx / "Dockerfile").write_text(
         "FROM scratch\nCOPY busybox /bin/busybox\n"
         'RUN ["/bin/busybox", "--install", "-s", "/bin"]\n'
-        'RUN ["/bin/busybox", "mkdir", "-p", "/testbed", "/tmp"]\n'
-        'RUN ["/bin/busybox", "sh", "-c", "echo original > /testbed/app.txt"]\n', encoding="utf-8")
+        f'RUN ["/bin/busybox", "mkdir", "-p", "{folder}", "/tmp"]\n'
+        f'RUN ["/bin/busybox", "sh", "-c", "echo original > {folder}/app.txt"]\n'
+        # (The user ProgramBench's own images work as.)
+        'RUN ["/bin/busybox", "sh", "-c", "mkdir -p /etc && echo agent:x:1000:1000::/:/bin/sh > '
+        '/etc/passwd && chown -R 1000 /tmp ' + folder + '"]\n' + more, encoding="utf-8")
     eng = podman_engine.PodmanEngine(
-        tmp_path / "img-work", paths.data_dir() / "container-storage" / "mini-swe-agent",
+        tmp_path / "img-work", paths.data_dir() / "container-storage" / entry,
         way_out=None, writable=[ctx], socket_dir=Path("/tmp"))
     try:
         b = subprocess.run([str(toolchains.pinned_tool("docker_cli")), "build", "-q", "-t", ref,
