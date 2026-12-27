@@ -4673,5 +4673,12 @@
  "When a task line turns its memories on.": "כששורה במשימה מפעילה את הזיכרונות שלו.",
  "If turned on": "אם הופעל",
  "Writes down what earlier sessions taught it, for its next runs.": "רושם מה לימדו אותו מפגשים קודמים, להרצות הבאות שלו.",
- "When memories are on": "כשהזיכרונות מופעלים"
+ "When memories are on": "כשהזיכרונות מופעלים",
+ "When the work needs a web page.": "כשהעבודה צריכה דף אינטרנט.",
+ "Opens pages in the run's browser, reads them, clicks and fills in forms.": "פותח דפים בדפדפן של ההרצה, קורא אותם, לוחץ וממלא טפסים.",
+ "When a task line adds its workflow tool.": "כששורה במשימה מוסיפה את כלי תהליכי העבודה שלו.",
+ "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "מריץ סקריפט קצר שהוא כותב, שמחלק חלקים מהעבודה לתת-סוכנים רבים בבת אחת ומאחד את התוצאות שלהם.",
+ "Child conversations": "שיחות בת",
+ "When a task line lets it start child conversations.": "כששורה במשימה מאפשרת לו להתחיל שיחות בת.",
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "סוכנים שהוא מתחיל עובדים לצידו, כל אחד בעץ עבודה משלו של git כשאפשר; ההרצה מחכה להם ושומרת מה כל אחד ענה ושינה."
 }

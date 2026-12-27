@@ -4673,5 +4673,12 @@
  "When a task line turns its memories on.": "当任务中的一行开启它的记忆时。",
  "If turned on": "如果已开启",
  "Writes down what earlier sessions taught it, for its next runs.": "把以前会话教给它的内容写下来，供之后的运行使用。",
- "When memories are on": "当记忆已开启时"
+ "When memories are on": "当记忆已开启时",
+ "When the work needs a web page.": "当工作需要用到网页时。",
+ "Opens pages in the run's browser, reads them, clicks and fills in forms.": "在本次运行的浏览器中打开网页、阅读、点击并填写表单。",
+ "When a task line adds its workflow tool.": "当任务中的一行添加了它的工作流工具时。",
+ "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "运行它编写的一小段脚本，把工作同时分给多个子智能体，并汇总它们的结果。",
+ "Child conversations": "子对话",
+ "When a task line lets it start child conversations.": "当任务中的一行允许它启动子对话时。",
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "它启动的智能体与它并行工作，条件允许时各用自己的 git worktree；本次运行会等待它们结束，并保留每个智能体的回答和改动。"
 }

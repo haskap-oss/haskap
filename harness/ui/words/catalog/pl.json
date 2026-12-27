@@ -4673,5 +4673,12 @@
  "When a task line turns its memories on.": "Gdy wiersz zadania włącza jego wspomnienia.",
  "If turned on": "Jeśli włączone",
  "Writes down what earlier sessions taught it, for its next runs.": "Zapisuje, czego nauczyły go wcześniejsze sesje, na potrzeby kolejnych uruchomień.",
- "When memories are on": "Gdy wspomnienia są włączone"
+ "When memories are on": "Gdy wspomnienia są włączone",
+ "When the work needs a web page.": "Gdy praca wymaga strony internetowej.",
+ "Opens pages in the run's browser, reads them, clicks and fills in forms.": "Otwiera strony w przeglądarce tego uruchomienia, czyta je, klika i wypełnia formularze.",
+ "When a task line adds its workflow tool.": "Gdy wiersz zadania dodaje jego narzędzie do przepływów pracy.",
+ "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "Uruchamia krótki skrypt, który sam pisze: rozdziela części pracy między wielu podagentów naraz i łączy ich wyniki.",
+ "Child conversations": "Rozmowy podrzędne",
+ "When a task line lets it start child conversations.": "Gdy wiersz zadania pozwala mu rozpoczynać rozmowy podrzędne.",
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "Uruchomieni przez niego agenci pracują obok niego, każdy w miarę możliwości we własnym drzewie roboczym git; uruchomienie czeka na nich i zachowuje odpowiedzi i zmiany każdego z nich."
 }

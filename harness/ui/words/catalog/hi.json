@@ -4673,5 +4673,12 @@
  "When a task line turns its memories on.": "जब कार्य की कोई पंक्ति उसकी यादें चालू करे।",
  "If turned on": "अगर चालू हो",
  "Writes down what earlier sessions taught it, for its next runs.": "पिछले सत्रों से जो सीखा, उसे अपने अगले रन के लिए लिखता है।",
- "When memories are on": "जब यादें चालू हों"
+ "When memories are on": "जब यादें चालू हों",
+ "When the work needs a web page.": "जब काम को किसी वेब पेज की ज़रूरत हो।",
+ "Opens pages in the run's browser, reads them, clicks and fills in forms.": "रन के ब्राउज़र में पेज खोलता है, उन्हें पढ़ता है, क्लिक करता है और फ़ॉर्म भरता है।",
+ "When a task line adds its workflow tool.": "जब कार्य की कोई पंक्ति उसका वर्कफ़्लो टूल जोड़ती है।",
+ "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "अपनी लिखी एक छोटी स्क्रिप्ट चलाता है, जो काम के हिस्से एक साथ कई उप-एजेंटों को देती है और उनके नतीजे जोड़ती है।",
+ "Child conversations": "चाइल्ड बातचीत",
+ "When a task line lets it start child conversations.": "जब कार्य की कोई पंक्ति उसे चाइल्ड बातचीत शुरू करने देती है।",
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "उसके शुरू किए एजेंट उसके साथ-साथ काम करते हैं, जहाँ संभव हो हर एक अपने git worktree में; रन उनका इंतज़ार करता है और हर एक का जवाब और बदलाव रखता है।"
 }

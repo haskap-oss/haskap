@@ -4673,5 +4673,12 @@
  "When a task line turns its memories on.": "작업의 한 줄이 메모리를 켤 때.",
  "If turned on": "켜진 경우",
  "Writes down what earlier sessions taught it, for its next runs.": "이전 세션에서 배운 것을 다음 실행을 위해 적어 둡니다.",
- "When memories are on": "메모리가 켜져 있을 때"
+ "When memories are on": "메모리가 켜져 있을 때",
+ "When the work needs a web page.": "작업에 웹 페이지가 필요할 때.",
+ "Opens pages in the run's browser, reads them, clicks and fills in forms.": "실행의 브라우저에서 페이지를 열고, 읽고, 클릭하고, 양식을 채웁니다.",
+ "When a task line adds its workflow tool.": "작업의 한 줄이 워크플로 도구를 추가할 때.",
+ "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "직접 작성한 짧은 스크립트를 실행해 작업을 여러 하위 에이전트에 동시에 나눠 주고 결과를 합칩니다.",
+ "Child conversations": "하위 대화",
+ "When a task line lets it start child conversations.": "작업의 한 줄이 하위 대화를 시작하도록 허용할 때.",
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "시작한 에이전트들이 옆에서 함께 일하며, 가능하면 각자 자신의 git worktree를 씁니다. 실행은 이들을 기다리고 각자의 답변과 변경 내용을 보관합니다."
 }

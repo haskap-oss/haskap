@@ -4673,5 +4673,12 @@
  "When a task line turns its memories on.": "عندما يفعّل سطر في المهمة ذكرياته.",
  "If turned on": "إذا فُعّلت",
  "Writes down what earlier sessions taught it, for its next runs.": "يدوّن ما تعلّمه من الجلسات السابقة لتشغيلاته التالية.",
- "When memories are on": "عندما تكون الذكريات مفعّلة"
+ "When memories are on": "عندما تكون الذكريات مفعّلة",
+ "When the work needs a web page.": "عندما يحتاج العمل إلى صفحة ويب.",
+ "Opens pages in the run's browser, reads them, clicks and fills in forms.": "يفتح الصفحات في متصفح التشغيل ويقرؤها وينقر ويملأ النماذج.",
+ "When a task line adds its workflow tool.": "عندما يضيف سطر في المهمة أداة سير العمل الخاصة به.",
+ "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "يشغّل نصًا برمجيًا قصيرًا يكتبه، يوزّع أجزاء العمل على عدة وكلاء فرعيين في آن واحد ويجمع نتائجهم.",
+ "Child conversations": "محادثات فرعية",
+ "When a task line lets it start child conversations.": "عندما يسمح له سطر في المهمة ببدء محادثات فرعية.",
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "يعمل إلى جانبه وكلاء يبدؤهم، لكل منهم شجرة عمل git خاصة به متى أمكن؛ وينتظرهم التشغيل ويحتفظ بما أجاب به كل منهم وما غيّره."
 }

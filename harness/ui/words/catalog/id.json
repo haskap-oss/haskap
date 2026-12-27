@@ -4673,5 +4673,12 @@
  "When a task line turns its memories on.": "Saat sebuah baris tugas menyalakan ingatannya.",
  "If turned on": "Jika dinyalakan",
  "Writes down what earlier sessions taught it, for its next runs.": "Mencatat apa yang dipelajarinya dari sesi sebelumnya, untuk proses berikutnya.",
- "When memories are on": "Saat ingatan dinyalakan"
+ "When memories are on": "Saat ingatan dinyalakan",
+ "When the work needs a web page.": "Saat pekerjaannya membutuhkan halaman web.",
+ "Opens pages in the run's browser, reads them, clicks and fills in forms.": "Membuka halaman di browser proses ini, membacanya, mengeklik, dan mengisi formulir.",
+ "When a task line adds its workflow tool.": "Saat sebuah baris tugas menambahkan alat alur kerjanya.",
+ "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "Menjalankan skrip pendek yang ditulisnya, yang membagi pekerjaan ke banyak sub-agen sekaligus dan menggabungkan hasilnya.",
+ "Child conversations": "Percakapan turunan",
+ "When a task line lets it start child conversations.": "Saat sebuah baris tugas mengizinkannya memulai percakapan turunan.",
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "Agen yang dimulainya bekerja di sampingnya, masing-masing di worktree git sendiri bila bisa; proses ini menunggu mereka dan menyimpan jawaban serta perubahan masing-masing."
 }

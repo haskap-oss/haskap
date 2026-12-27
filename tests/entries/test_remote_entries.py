@@ -261,13 +261,13 @@ MODEL_ENTRIES = {
 class _StandInRelay:
     wrapped = False
 
-    def mounts(self):
+    def mounts(self, helper=None):
         return []
 
     def env(self):
         return {"HASKAP_BROWSER_CDP": "http://127.0.0.1:9222"}
 
-    def wrap(self, argv, python):
+    def wrap(self, argv, python, helper=None):
         self.wrapped = True
         return list(argv)
 

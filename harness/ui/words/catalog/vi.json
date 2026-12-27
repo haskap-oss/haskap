@@ -4673,5 +4673,12 @@
  "When a task line turns its memories on.": "Khi một dòng của nhiệm vụ bật ký ức của nó.",
  "If turned on": "Nếu được bật",
  "Writes down what earlier sessions taught it, for its next runs.": "Ghi lại những gì các phiên trước đã dạy nó, cho các lần chạy sau.",
- "When memories are on": "Khi ký ức được bật"
+ "When memories are on": "Khi ký ức được bật",
+ "When the work needs a web page.": "Khi công việc cần một trang web.",
+ "Opens pages in the run's browser, reads them, clicks and fills in forms.": "Mở trang trong trình duyệt của lượt chạy, đọc, nhấp và điền biểu mẫu.",
+ "When a task line adds its workflow tool.": "Khi một dòng trong tác vụ thêm công cụ quy trình của nó.",
+ "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "Chạy một tập lệnh ngắn do nó viết, giao các phần việc cho nhiều tác tử phụ cùng lúc và gộp kết quả của chúng.",
+ "Child conversations": "Cuộc trò chuyện con",
+ "When a task line lets it start child conversations.": "Khi một dòng trong tác vụ cho phép nó bắt đầu cuộc trò chuyện con.",
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "Các tác tử do nó khởi động làm việc song song, mỗi tác tử dùng git worktree riêng khi có thể; lượt chạy đợi chúng và giữ lại câu trả lời cùng thay đổi của từng tác tử."
 }

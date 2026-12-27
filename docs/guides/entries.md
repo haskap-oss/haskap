@@ -443,7 +443,19 @@ run on every connection, the plans re-hosted:
 * **OpenHands:** its software-agent SDK's default agent, run as the SDK's own standalone
   example runs it. Its main repository is now a desktop app, and its CLI is no longer
   maintained. Each terminal command is checked first by the SDK's PreToolUse hook (Haskap's
-  shared hook, told its shell tool is `terminal`). Its browser tool is offered, on the run's relay browser. It reads the project's own skills and AGENTS.md, and its sub-agents are offered with a `subagents: on` line. A `preset:` line picks another of its presets: `gemini`, `gpt5` (apply_patch for its edits) or `planning` (its read-only planning agent, whose PLAN.md is the run's report). A `tools:` line adds its other tools: `glob`, `grep`, `apply_patch`, `gemini` (its four file tools), `planning_file_editor`, `ask_oracle` (a second opinion from the run's model) and `tom` (its Tom agent's tom_consult and sleeptime_compute, on the run's model). Its `workflow` tool is not offered (its scripts are the model's own Python, run in the process that holds the run's grant), nor `start_child_conversation` (it needs OpenHands' agent server) or the deprecated `delegate`.
+  shared hook, told its shell tool is `terminal`). Its browser tool is offered, on the run's relay browser. It reads the project's own skills and AGENTS.md, and its sub-agents are offered with a `subagents: on` line. A `preset:` line picks another of its presets: `gemini`, `gpt5` (apply_patch for its edits) or `planning` (its read-only planning agent, whose PLAN.md is the run's report). A `tools:` line adds its other tools: `glob`, `grep`, `apply_patch`, `gemini` (its four file tools), `planning_file_editor`, `ask_oracle` (a second opinion from the run's model) and `tom` (its Tom agent's tom_consult and sleeptime_compute, on the run's model). `delegate`, which upstream keeps only to read old
+  sessions, is the one tool not offered: its task tool (`subagents: on`) replaced it.
+  * **Sub-agents:** `subagents: on` gives it OpenHands' own built-in ones (general-purpose,
+    bash-runner, code-explorer, web-researcher) and those of your project (`.openhands/agents`).
+    Their commands are checked like its own.
+  * **Workflows:** with `tools: workflow` it can write a short script that gives parts of the work
+    to many sub-agents at once. The script runs in a process of its own that can open no file, start
+    no program and reach no network; only the sub-agents it asks for do the work (Linux).
+  * **Child conversations:** with `tools: start_child_conversation` the run is on OpenHands' own
+    agent server, inside the run's sandbox, and it can start agents that work beside it, each in a
+    git worktree of its own when your project is a git repository. The run ends when all have
+    ended; `child-conversations/` in its results holds what each answered and a patch of what it
+    changed in its worktree (nothing of it is merged for you; its branch stays in the repository).
 * **Codex CLI on Linux** is driven through its own app server (`codex app-server`), the server its
   editor extension uses, so that what `codex exec` leaves out works too. In a task:
   * **Questions:** when Codex, or an MCP server it uses, needs an answer, it asks you on the run's

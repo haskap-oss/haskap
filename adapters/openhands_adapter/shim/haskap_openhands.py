@@ -15,6 +15,12 @@
 #   wires them: its Oracle the run's model in its LLM registry, its plan at HASKAP_OH_PLAN.
 #   It says on its output as each of its steps begins (Steps, on the conversation's own events),
 #   one plain line each, which Haskap's live graph reads (manifest.yaml signals).
+#   Every conversation OpenHands makes in this process, a sub-agent's or a child's too, is given
+#   the same check, steps and browser (watch): its task manager starts a sub-agent with the hooks
+#   its own definition names and no others. With sub-agents asked for, its built-in ones are
+#   registered, as its SDK's examples do. Its workflow tool runs its scripts in a process apart
+#   (haskap_oh_workflow.py), and a task that may start child conversations runs on its own agent
+#   server (haskap_oh_server.py).
 #   Nothing of OpenHands is changed.
 # Used by: adapters/openhands_adapter/runner.py (run inside the entry's jail with its own
 #   Python: python haskap_openhands.py TASK_FILE).
@@ -60,11 +66,15 @@ TOOL_MODULES = {
     "edit": "openhands.tools.gemini", "list_directory": "openhands.tools.gemini",
     "planning_file_editor": "openhands.tools.planning_file_editor",
     "ask_oracle": "openhands.tools.ask_oracle", "tom_consult": "openhands.tools.tom_consult",
-    "sleeptime_compute": "openhands.tools.tom_consult"}
+    "sleeptime_compute": "openhands.tools.tom_consult",
+    "workflow": "openhands.tools.workflow",
+    "start_child_conversation": "openhands.tools.child_conversation"}
 
 
 # What each tool's step is said as, by the tool's name (another tool's use begins no step).
 TOOL_LINES = {"terminal": "Running a command", "task_tracker": "Updating its plan",
+              "task": "Giving work to a sub-agent", "workflow": "Running a workflow",
+              "start_child_conversation": "Starting a child conversation",
               **dict.fromkeys(("file_editor", "apply_patch", "read_file", "write_file", "edit",
                                "planning_file_editor"), "Working on a file")}
 
@@ -89,9 +99,43 @@ class Steps:
         from openhands.sdk.event.llm_convertible.observation import ObservationBaseEvent
 
         if isinstance(event, ActionEvent):
-            self.say(TOOL_LINES.get(event.tool_name, ""))
+            self.say("Using its browser" if event.tool_name.startswith("browser_")
+                     else TOOL_LINES.get(event.tool_name, ""))
         elif isinstance(event, ObservationBaseEvent):
             self.say(self.CHOOSING)
+
+
+# Returns: ``agent`` with its browser tool, if it has one, on the browser at ``cdp``: its tool's
+#   own options. Its executor looks for a browser program before it reads cdp_url; the relay's
+#   is never started from here, so it is named by a path that runs nothing.
+def at_relay(agent, cdp: str):
+    from openhands.tools.browser_use import BrowserToolSet
+
+    if not any(t.name == BrowserToolSet.name for t in agent.tools):
+        return agent
+    return agent.model_copy(update={"tools": [
+        Tool(name=t.name, params={**t.params, "cdp_url": cdp,
+                                  "executable_path": "/nonexistent/haskap-relay-browser"})
+        if t.name == BrowserToolSet.name else t for t in agent.tools]})
+
+
+# Gives every conversation this process makes from now on ``hooks`` before its own, ``steps`` told
+#   of its events, the browser at ``cdp`` (when given) and ``oracle`` (when given) as its
+#   Oracle's model.
+def watch(hooks, steps, cdp: str, oracle) -> None:
+    from openhands.sdk.conversation.impl.local_conversation import LocalConversation
+
+    made = LocalConversation.__init__
+
+    def init(self, agent, *args, **kw):
+        own = kw.get("hook_config")
+        kw["hook_config"] = hooks if own is None else HookConfig.merge([hooks, own])
+        kw["callbacks"] = [*(kw.get("callbacks") or ()), steps]
+        made(self, at_relay(agent, cdp) if cdp and agent is not None else agent, *args, **kw)
+        if oracle is not None:
+            self.llm_registry.add(oracle.model_copy())
+
+    LocalConversation.__init__ = init
 
 
 # Returns: The agent of its preset ``name`` (openhands.tools.preset), on ``llm``.
@@ -139,15 +183,20 @@ def main(argv: list[str]) -> int:
                if os.environ.get("HASKAP_OH_PUBLIC_SKILLS") == "1" else {})),
     }
     tools = list(agent.tools)
-    if os.environ.get("HASKAP_OH_SUBAGENTS") == "1":
-        # Its sub-agents (its task tool set and built-in agents), as the task asks.
+    added = json.loads(os.environ.get("HASKAP_OH_TOOLS") or "[]")
+    if os.environ.get("HASKAP_OH_SUBAGENTS") == "1" or "workflow" in added:
+        # Its built-in sub-agents (the project's own, .openhands/agents, are its SDK's to read),
+        # for its task tool set, as the task asks, and its workflows.
+        from openhands.tools.preset.default import register_builtins_agents
         from openhands.tools.task import TaskToolSet
 
-        tools.append(Tool(name=TaskToolSet.name))
+        register_builtins_agents(enable_browser=bool(cdp))
+        if os.environ.get("HASKAP_OH_SUBAGENTS") == "1":
+            tools.append(Tool(name=TaskToolSet.name))
     # The tools the task adds to its preset's, each registered by importing its own module.
     import importlib
 
-    for name in json.loads(os.environ.get("HASKAP_OH_TOOLS") or "[]"):
+    for name in added:
         importlib.import_module(TOOL_MODULES[name])
         if not any(t.name == name for t in tools):
             tools.append(Tool(name=name))
@@ -165,32 +214,37 @@ def main(argv: list[str]) -> int:
 
         update["mcp_config"] = {name: MCPServer.model_validate(x) for name, x in servers.items()}
     agent = agent.model_copy(update=update)
-    if cdp:
-        from openhands.tools.browser_use import BrowserToolSet
-
-        # Its browser tool's own options: the relay's browser by its CDP address. Its executor
-        # looks for a browser program before it reads cdp_url; the relay's is never started
-        # from here, so it is named by a path that runs nothing.
-        agent = agent.model_copy(update={"tools": [
-            Tool(name=t.name, params={**t.params, "cdp_url": cdp,
-                                      "executable_path": "/nonexistent/haskap-relay-browser"})
-            if t.name == BrowserToolSet.name else t for t in agent.tools]})
     hooks = HookConfig(pre_tool_use=[HookMatcher(matcher="terminal", hooks=[
         HookDefinition(command=os.environ["HASKAP_OH_HOOK"], timeout=120)])])
     steps = Steps()
-    conversation = Conversation(
-        agent=agent, workspace=os.getcwd(), hook_config=hooks, callbacks=[steps],
-        persistence_dir=os.environ.get("HASKAP_OH_STATE"),
-        max_iteration_per_run=int(os.environ.get("HASKAP_OH_MAX_ITERATIONS", "60")))
-    if "ask_oracle" in json.loads(os.environ.get("HASKAP_OH_TOOLS") or "[]"):
+    oracle = None
+    if "ask_oracle" in added:
         # Its Oracle: the LLM profile named "oracle" its tool resolves through the
         # conversation's LLM registry, given there as the run's model at the proxy, held in
         # this process (no profile file is written, so no command can read its key).
         from openhands.tools.ask_oracle.definition import ORACLE_PROFILE_NAME
         from openhands.tools.ask_oracle.impl import ORACLE_USAGE_PREFIX
 
-        conversation.llm_registry.add(llm.model_copy(update={
-            "usage_id": f"{ORACLE_USAGE_PREFIX}:{ORACLE_PROFILE_NAME}"}))
+        oracle = llm.model_copy(update={
+            "usage_id": f"{ORACLE_USAGE_PREFIX}:{ORACLE_PROFILE_NAME}"})
+    watch(hooks, steps, cdp, oracle)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    if "workflow" in added:
+        import haskap_oh_workflow
+
+        haskap_oh_workflow.use()
+    state = os.environ.get("HASKAP_OH_STATE")
+    iterations = int(os.environ.get("HASKAP_OH_MAX_ITERATIONS", "60"))
+    if "start_child_conversation" in added:
+        import haskap_oh_server
+
+        steps.say(steps.CHOOSING)
+        haskap_oh_server.run(agent, task, Path(state), iterations,
+                             Path(os.environ["HASKAP_OH_CHILDREN"]), steps.say)
+        print("OpenHands finished its task.")
+        return 0
+    conversation = Conversation(agent=agent, workspace=os.getcwd(), persistence_dir=state,
+                                max_iteration_per_run=iterations)
     conversation.send_message(task)
     steps.say(steps.CHOOSING)
     conversation.run()

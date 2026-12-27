@@ -4673,5 +4673,12 @@
  "When a task line turns its memories on.": "Когда строка задания включает его воспоминания.",
  "If turned on": "Если включено",
  "Writes down what earlier sessions taught it, for its next runs.": "Записывает, чему его научили прошлые сеансы, для следующих запусков.",
- "When memories are on": "Когда воспоминания включены"
+ "When memories are on": "Когда воспоминания включены",
+ "When the work needs a web page.": "Когда для работы нужна веб-страница.",
+ "Opens pages in the run's browser, reads them, clicks and fills in forms.": "Открывает страницы в браузере запуска, читает их, нажимает и заполняет формы.",
+ "When a task line adds its workflow tool.": "Когда строка задачи добавляет его инструмент рабочих процессов.",
+ "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "Запускает короткий скрипт, который пишет сам: он раздаёт части работы сразу многим субагентам и сводит их результаты вместе.",
+ "Child conversations": "Дочерние беседы",
+ "When a task line lets it start child conversations.": "Когда строка задачи разрешает ему начинать дочерние беседы.",
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "Запущенные им агенты работают рядом с ним, каждый по возможности в своём рабочем дереве git; запуск ждёт их и сохраняет, что каждый ответил и изменил."
 }

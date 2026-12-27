@@ -1,10 +1,11 @@
 # adapters/openhands_adapter/manifest.yaml
 # Purpose: OpenHands ("Make this change to my code"): its default coding agent from the
 #   OpenHands software-agent SDK (OpenHands/software-agent-sdk, MIT), unmodified at its
-#   v1.62.0 release in catalog_upstream/openhands (the SDK and its tools only), run headless on the
-#   run's model.
+#   v1.62.0 release in catalog_upstream/openhands (the SDK and its tools; its agent server is
+#   downloaded at install), run headless on the run's model.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
-#   adapters/openhands_adapter/runner.py, tests/entries/test_openhands_adapter.py.
+#   adapters/openhands_adapter/runner.py, tests/entries/test_openhands_adapter.py,
+#   tests/entries/test_openhands_tools.py.
 #
 # Which OpenHands: its main repository is now its desktop app (Agent Canvas), and its own CLI
 # (OpenHands-CLI) is no longer maintained (its README, August 2026); the agent both run is the
@@ -47,8 +48,8 @@ upstream:
 source:
   path: catalog_upstream/openhands
 install:
-  # Its own uv.lock, exported unchanged for its tools package (requirements.lock says how):
-  # 344 pins (some for other platforms only) on Haskap's Python 3.12.
+  # Its own uv.lock, exported unchanged for its tools and agent server (requirements.lock says how):
+  # 350 pins (some for other platforms only) on Haskap's Python 3.12.
   method: pip-venv
   lockfile: requirements.lock
   python: "3.12"
@@ -65,6 +66,14 @@ install:
       to: pylibs
       strip: 1
       only: [func_timeout-4.3.5/func_timeout, func_timeout-4.3.5/LICENSE]
+    # Its agent server (openhands-agent-server, MIT, of the same repository and release: the wheel
+    # holds that release's openhands-agent-server/ folder unchanged), which starts child
+    # conversations ("tools: start_child_conversation"), unpacked as published into pylibs/.
+    - url: https://files.pythonhosted.org/packages/e8/a9/16c018d532c56d4954368344495db3bc7746db40104325de55239932b7cd/openhands_agent_server-1.62.0-py3-none-any.whl
+      sha256: e4df6aacb57c209d71aea26739657dd10c36c5f492f155b16cc12a6224afb29f
+      size: 426750
+      unpack: zip
+      to: pylibs
     # Its public skills (OpenHands/extensions, MIT, unmodified at commit 87bd17d7fdcf, by the
     # sha256 of its source archive): the repository its SDK's load_public_skills clones, read
     # from here instead (its own EXTENSIONS_PATH), for a task that asks for them
@@ -85,13 +94,16 @@ entry_points:
       # (harness.record.library_inputs; harness.entries.run binds them and names
       # each in the task). Optional task lines: "preset: gemini|gpt5|planning" (its other
       # presets; default its default agent) and "tools: glob, grep, apply_patch, gemini,
-      # planning_file_editor, ask_oracle, tom" (its tools beyond its preset's; runner.TOOLS,
-      # and REFUSED_TOOLS for the three it is not given and why).
+      # planning_file_editor, ask_oracle, tom, workflow, start_child_conversation" (its tools
+      # beyond its preset's; runner.TOOLS, and REFUSED_TOOLS for the one it is not given and why)
+      # and "subagents: on".
       - {name: library, kind: files, required: false}
     outputs:
       - {name: change, kind: files}
       # Its plan, by its planning preset (or its planning_file_editor tool).
       - {name: plan, kind: report, glob: PLAN.md, required: false}
+      # What each child conversation answered, and what it changed in its worktree, as a patch.
+      - {name: children, kind: files, glob: "child-conversations/*", required: false}
     timeout_s: 3600
 models:
   protocol: litellm
@@ -143,7 +155,7 @@ risk:
 limits:
   requests: 60
 tests:
-  offline: [tests/entries/test_openhands_adapter.py]
+  offline: [tests/entries/test_openhands_adapter.py, tests/entries/test_openhands_tools.py]
   live: [claude_sub, chatgpt_sub]
 usage:
   - {entry_point: solve, model: claude-code/claude-haiku-5-5, requests: [3, 3], runs: 1,
@@ -154,7 +166,8 @@ usage:
 # (openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py: run, stuck detection;
 # agent/agent.py: step; agent/response_dispatch.py: finish) and its default tools
 # (openhands-tools/openhands/tools/preset/default.py), as this adapter runs it
-# (shim/haskap_openhands.py: get_default_agent(), its browser at Haskap's relay,
+# (shim/haskap_openhands.py: get_default_agent(), its browser at Haskap's relay, its sub-agents,
+# workflows and child conversations when the task asks for them,
 # max_iteration_per_run 60). One agent: each iteration is one model request and its tool
 # calls, run one at a time; it ends with its finish tool (or a reply with no tool call), when
 # its stuck detector stops it, or at 60 iterations.
@@ -190,13 +203,47 @@ graph:
           label: Task tracker
           note: Its plan
           does: Keeps its own list of tasks and their status.
+        - id: browser
+          kind: tool
+          label: Headless browser
+          when: When the work needs a web page.
+          when_tag: If it looks
+          does: Opens pages in the run's browser, reads them, clicks and fills in forms.
+        - id: subagent
+          kind: agent
+          label: Sub-agents
+          when: When it hands part of the work to a sub-agent.
+          when_tag: If it delegates
+          does: >-
+            A sub-agent with its own conversation and tools works on a part of the task and reports
+            back.
+        - id: workflow
+          kind: tool
+          label: Workflow
+          when: When a task line adds its workflow tool.
+          when_tag: If turned on
+          does: >-
+            Runs a short script it writes, which gives parts of the work to many sub-agents at once
+            and puts their results together.
+        - id: child
+          kind: agent
+          label: Child conversations
+          when: When a task line lets it start child conversations.
+          when_tag: If turned on
+          does: >-
+            Agents it starts work beside it, each in a git worktree of its own where it can; the run
+            waits for them and keeps what each answered and changed.
   loops:
     - {id: steps, rows: [think, act], label: "Up to 60 steps"}
   edges:
-    - {from: agent, to: [terminal, editor, tracker]}
+    - {from: agent, to: [terminal, editor, tracker, browser, subagent, workflow, child]}
     - {from: terminal, to: agent, back: true, label: "The results: its next step"}
     - {from: editor, to: agent, back: true, label: "The results: its next step"}
     - {from: tracker, to: agent, back: true, label: "The results: its next step"}
+    - {from: browser, to: agent, back: true, label: "The results: its next step"}
+    - {from: subagent, to: agent, back: true, label: "The results: its next step"}
+    - {from: workflow, to: agent, back: true, label: "The results: its next step"}
+    - {from: child, to: agent, back: true, label: "The results: its next step"}
     - {from: agent, to: end, label: When it calls finish}
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
@@ -211,3 +258,7 @@ signals:
     - {step: terminal, log: '^Running a command$'}
     - {step: editor, log: '^Working on a file$'}
     - {step: tracker, log: '^Updating its plan$'}
+    - {step: browser, log: '^Using its browser$'}
+    - {step: subagent, log: '^Giving work to a sub-agent$'}
+    - {step: workflow, log: '^Running a workflow$'}
+    - {step: child, log: '^(Starting a child conversation|Waiting for its child conversations)$'}

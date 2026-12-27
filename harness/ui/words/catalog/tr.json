@@ -4673,5 +4673,12 @@
  "When a task line turns its memories on.": "Görevdeki bir satır anılarını açtığında.",
  "If turned on": "Açıksa",
  "Writes down what earlier sessions taught it, for its next runs.": "Önceki oturumların ona öğrettiklerini sonraki çalıştırmaları için yazar.",
- "When memories are on": "Anılar açık olduğunda"
+ "When memories are on": "Anılar açık olduğunda",
+ "When the work needs a web page.": "İş bir web sayfası gerektirdiğinde.",
+ "Opens pages in the run's browser, reads them, clicks and fills in forms.": "Çalıştırmanın tarayıcısında sayfalar açar, okur, tıklar ve form doldurur.",
+ "When a task line adds its workflow tool.": "Görevdeki bir satır iş akışı aracını eklediğinde.",
+ "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "Yazdığı kısa bir betiği çalıştırır; betik işin parçalarını aynı anda birçok alt ajana verir ve sonuçlarını birleştirir.",
+ "Child conversations": "Alt konuşmalar",
+ "When a task line lets it start child conversations.": "Görevdeki bir satır alt konuşmalar başlatmasına izin verdiğinde.",
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "Başlattığı ajanlar onun yanında çalışır, mümkünse her biri kendi git çalışma ağacında; çalıştırma onları bekler ve her birinin yanıtını ve değişikliklerini saklar."
 }

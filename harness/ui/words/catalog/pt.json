@@ -4673,5 +4673,12 @@
  "When a task line turns its memories on.": "Quando uma linha da tarefa ativa as memórias dele.",
  "If turned on": "Se ativado",
  "Writes down what earlier sessions taught it, for its next runs.": "Anota o que as sessões anteriores lhe ensinaram, para as próximas execuções.",
- "When memories are on": "Quando as memórias estão ativadas"
+ "When memories are on": "Quando as memórias estão ativadas",
+ "When the work needs a web page.": "Quando o trabalho precisa de uma página da web.",
+ "Opens pages in the run's browser, reads them, clicks and fills in forms.": "Abre páginas no navegador da execução, lê, clica e preenche formulários.",
+ "When a task line adds its workflow tool.": "Quando uma linha da tarefa adiciona sua ferramenta de fluxo de trabalho.",
+ "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "Executa um script curto que ele escreve, que distribui partes do trabalho a vários subagentes ao mesmo tempo e reúne os resultados.",
+ "Child conversations": "Conversas filhas",
+ "When a task line lets it start child conversations.": "Quando uma linha da tarefa permite que ele inicie conversas filhas.",
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "Os agentes que ele inicia trabalham ao lado dele, cada um em sua própria worktree do git quando possível; a execução espera por eles e guarda o que cada um respondeu e alterou."
 }
