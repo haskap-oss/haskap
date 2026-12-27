@@ -71,6 +71,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 import sys
 from pathlib import Path
 
@@ -169,10 +170,11 @@ def settings(ctx, hook: str, mode: str = "yolo", trusted: bool = False) -> dict:
     context = model_env.context_window(ctx)
     servers = mcp_servers(ctx)
     return {
-        # Its own web tools off: Haskap's are its web search and page reading.
+        # Its own web tools off: Haskap's are its web search and page reading. (Disabled, not
+        # excluded: an excluded web_fetch has it refuse every command that uses curl or wget.)
         # Every tool approved (YOLO from its settings: a project's own hooks stay withheld,
         # as Qwen Code withholds them unless YOLO is asked for on its command line).
-        "tools": {"approvalMode": mode, "exclude": ["web_search", "web_fetch"],
+        "tools": {"approvalMode": mode, "disabled": ["web_search", "web_fetch"],
                   # (On Windows its commands through Node's child processes, whose environment
                   # Haskap's preload rids of the grant, never its PTY.)
                   **({"shell": {"enableInteractiveShell": False}}
@@ -203,16 +205,18 @@ class _Runner:
         if not node.is_file() or not cli.is_file():
             raise ValueError("the pinned Qwen Code is not installed")
         task = ctx.inputs.get("task")
-        terminal = ctx.entry_point.id == own_runs.TERMINAL
+        web = ctx.entry_point.id == own_runs.WEB
+        terminal = web or ctx.entry_point.id == own_runs.TERMINAL
         own = own_runs.applies(ctx)
         if terminal and not own:
-            raise ValueError("Qwen Code's terminal opens on Linux only, and not for a skill pack")
+            raise ValueError("Qwen Code's terminal and its Web Shell open on Linux only, and not for a "
+                             "skill pack")
         if task is None and not terminal:
             raise ValueError("Qwen Code needs a task")
         text = Path(task).read_text(encoding="utf-8") if task is not None else ""
         given = None
         if own:
-            given, text = own_runs.read(text, terminal)
+            given, text = own_runs.read(text, terminal, web)
             if not text.strip() and not terminal:
                 raise ValueError("Qwen Code needs a task")
         from adapters._shared import host_agents
@@ -242,7 +246,10 @@ class _Runner:
             roles = own_runs.models(ctx.model, given)
             shell = family.write_programs(ctx.scratch / PROGRAMS, shared, [hook])
             rw = own_runs.linked(ctx.entry.id, qwen_dir, ctx.workspace)
-            options, sid = own_runs.resumed(ctx.entry.id, ctx.workspace, given, terminal)
+            if web:
+                own_runs.all_moved(ctx.entry.id, ctx.workspace)
+            options, sid = ([], "") if web else \
+                own_runs.resumed(ctx.entry.id, ctx.workspace, given, terminal)
             options += own_runs.arguments(given, ctx.workspace)
             own_runs.started(ctx.scratch / own_runs.RECORD, sid)
             if trusted:
@@ -292,6 +299,21 @@ class _Runner:
                  # One value, its names comma-separated (a second would be read as a prompt):
                  # Haskap's servers alone.
                  "--allowed-mcp-server-names", ",".join([*servers, *names] or [NO_MCP])]
+        port = 0
+        if web:
+            # (Its server takes none of those options for the sessions it starts, each a program of its own
+            # with the Node options it was started with: Haskap's start of each adds them.)
+            port, start = own_runs.web_port(), shell.parent / "web.sh"
+            session = shell.parent / "session.mjs"
+            session.write_text(own_runs.session_script(cli, inner[inner.index("--auth-type"):]),
+                               encoding="utf-8")
+            start.write_text(own_runs.web_script([str(node), *program], options, port, ctx.workspace,
+                                                 ctx.scratch / "web.log"), encoding="utf-8")
+            inner = ["/bin/bash", "--norc", str(start)]
+            from adapters._shared import own_pages
+            from adapters.roo_cli_adapter import runner as roo
+
+            theirs = own_pages.terminal_shell(shell.parent, roo.write_checked_server(shell.parent, shared))
         # A shell started as `exec`, the arguments passed as arguments: its events kept whole.
         argv = claude.streamed(inner)
         env = {
@@ -328,6 +350,10 @@ class _Runner:
                    "TERM": "xterm-256color", "COLORTERM": "truecolor",
                    **terminal_mod.editor(shell.parent, shell)}
             argv = terminal_mod.command(ctx, inner, "Qwen Code")
+        if web:
+            env.update({own_runs.KEY_ENV: secrets.token_urlsafe(32), "QWEN_CLI_ENTRY": str(session),
+                        "SHELL": str(theirs)})
+            env["HASKAP_CLIENT_ONLY"] += "," + own_runs.KEY_ENV
         pack_ro = tuple(Path(p) for _n, p in ctx.skills)
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, shared, *pack_ro,
@@ -340,7 +366,8 @@ class _Runner:
                                   *project_ro),
                           # The project's own MCP servers, marked by the checked server: every
                           # program they start checked at exec.
-                          exec_check_marked=bool(project_ro),
+                          exec_check_marked=bool(project_ro) or web,
+                          exposed_port=port,
                           # Its advisor's model and those it falls back to.
                           role_models=roles)
 
@@ -445,9 +472,10 @@ class _Runner:
         seen = events(ctx.scratch / EVENTS)
         result = next((e for e in reversed(seen) if e.get("type") == "result"), {})
         kept = withheld_said(ctx.scratch) + self._kept(ctx, result)
-        if ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
+        if ctx.entry_point.id in (own_runs.TERMINAL, own_runs.WEB) and returncode == 0 and not problems:
+            what = "Web Shell" if ctx.entry_point.id == own_runs.WEB else "terminal"
             return Outcome(status="completed", outputs=outputs,
-                           detail="Qwen Code's terminal was closed." + kept)
+                           detail=f"Qwen Code's {what} was closed." + kept)
         turns = result.get("num_turns")
         detail = f" ({turns} turns)" if turns else ""
         if returncode == 0 and not problems and result.get("subtype") == "success" \

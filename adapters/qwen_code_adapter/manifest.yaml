@@ -105,6 +105,20 @@ entry_points:
     outputs:
       - {name: change, kind: files, required: false}
     timeout_s: 28800
+  - id: web
+    summary: >-
+      Opens Qwen Code's own Web Shell in your browser, on the working copy, until you close it: this run's
+      page shows the link to it.
+    argv: [qwen, serve]
+    terminal: true
+    # Its port, on this computer's loopback for this run alone, opened by a key of the run's.
+    exposes: true
+    inputs:
+      # Optional: qwen: lines with --approval-mode, --experimental-lsp or --trust-folder.
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    timeout_s: 28800
 models:
   # Its own client speaks OpenAI's Chat Completions (its "openai" sign-in): forwarded by
   # Haskap's proxy on a provider that speaks it, translated for every other provider and plan
@@ -223,6 +237,39 @@ graph:
         - {from: shell, to: agent, back: true, label: "The results: its next step"}
         - {from: files, to: agent, back: true, label: "The results: its next step"}
         - {from: agent, to: end, label: When you leave the chat}
+    # Its Web Shell: the same loop again.
+    web:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: Qwen Code
+              note: One model request a step
+              does: >-
+                Reads your message and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers you.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs a command in the working copy (tests, builds, git), or watches one that keeps running.
+            - id: files
+              kind: tool
+              label: Files
+              note: Read, edit, write
+              does: Reads files, searches them by name or content, edits part of one or writes a whole one.
+      loops:
+        - {id: turns, rows: [think, act], label: For each message you send}
+      edges:
+        - {from: agent, to: [shell, files]}
+        - {from: shell, to: agent, back: true, label: "The results: its next step"}
+        - {from: files, to: agent, back: true, label: "The results: its next step"}
+        - {from: agent, to: end, label: When you leave the chat}
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
   between:
@@ -238,6 +285,10 @@ signals:
     - {step: agent, model: true}
   entry_points:
     terminal:
+      - {step: shell, command: '^(?!/|git -c )\S'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}
+    web:
       - {step: shell, command: '^(?!/|git -c )\S'}
       - {step: files, output: 'workspace/*'}
       - {step: agent, model: true}

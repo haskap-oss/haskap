@@ -192,7 +192,7 @@ def test_its_web_tools_are_haskaps_and_its_own_are_off(tmp_path):
     assert web["env"][runner.GRANT_ENV] == "" and "hx-grant-token" not in json.dumps(servers)
     assert web["includeTools"] == ["fetch", "search"]
     s = runner.settings(ctx, "hook")
-    assert s["tools"]["exclude"] == ["web_search", "web_fetch"]
+    assert s["tools"]["disabled"] == ["web_search", "web_fetch"] and "exclude" not in s["tools"]
     assert s["mcpServers"] == servers
     assert runner.mcp_servers(_ctx(tmp_path / "b")) == {}
     assert "mcpServers" not in runner.settings(_ctx(tmp_path / "b"), "hook")

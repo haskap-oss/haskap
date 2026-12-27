@@ -1,6 +1,6 @@
 # adapters/qwen_code_adapter/own_runs.py
-# Purpose: What Qwen Code's own runs in Haskap have beyond one headless task (its ``change`` and
-#   ``terminal`` entry points on Linux; ``applies``):
+# Purpose: What Qwen Code's own runs in Haskap have beyond one headless task (its ``change``,
+#   ``terminal`` and ``web`` entry points on Linux; ``applies``):
 #   * the task's "qwen:" lines, its own options (VALUED, ALONE, EITHER; each it is not given says
 #     why: REFUSED), read by adapters/_shared/own_sessions.py;
 #   * its sessions and its memory kept between runs in Haskap's home for the entry (KEPT): one
@@ -10,6 +10,9 @@
 #     folder as its own (moved);
 #   * its own terminal on the run's page (adapters/_shared/terminal.py), which asks the person as
 #     Qwen Code itself does;
+#   * its Web Shell (`qwen serve`: its chats, files and terminal in the browser) at an address of this
+#     computer's own for the run (LaunchPlan.exposed_port), opened with the link its terminal page shows,
+#     whose key no command in the jail can read (web_script);
 #   * a project the task trusts (`qwen: --trust-folder`): its own hooks and its language servers
 #     (.lsp.json, with --experimental-lsp), as Qwen Code gives a folder its person trusts;
 #   * extensions of the project (`qwen: --extensions <folder>`).
@@ -21,6 +24,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import shutil
 import sys
 import uuid
@@ -29,7 +33,11 @@ from pathlib import Path
 from adapters._shared import own_sessions
 
 # The name of the entry's terminal entry point.
-TERMINAL = "terminal"
+TERMINAL, WEB = "terminal", "web"
+# The port its Web Shell listens at in the jail (its own default), the variable it takes the key its pages
+# bring from, and the options a task may give it.
+WEB_PORT, KEY_ENV = 4170, "QWEN_SERVER_TOKEN"
+WEB_OPTIONS = ("--approval-mode", "--experimental-lsp", "--trust-folder")
 # In its scratch: which session a run is (started).
 RECORD = "qwen-session.json"
 
@@ -90,13 +98,19 @@ ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 # Returns: Whether this run is one of Qwen Code's own (the header).
 def applies(ctx) -> bool:
     return (sys.platform.startswith("linux") and ctx.entry.id == "qwen-code" and not ctx.pack
-            and ctx.entry_point.id in ("change", TERMINAL) and not ctx.inputs.get("hosted"))
+            and ctx.entry_point.id in ("change", TERMINAL, WEB) and not ctx.inputs.get("hosted"))
 
 
 # Returns: (what the "qwen:" lines of task ``text`` give, the text without them).
 # Errors: ValueError for an option that is not given, or not in this kind of run.
-def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
+def read(text: str, terminal: bool, web: bool = False) -> tuple[own_sessions.Given, str]:
     given, rest = own_sessions.read(text, "qwen", VALUED, ALONE, EITHER, ALIASES, REFUSED)
+    if web and rest.strip():
+        raise ValueError("a task of Qwen Code's Web Shell holds only qwen: lines: what it should do is "
+                         "said in its page")
+    if web and (other := [f for f, _v in given.options if f not in WEB_OPTIONS]):
+        raise ValueError(f"the task's qwen: line gives {other[0]}, which its Web Shell does not take: "
+                         f"it takes {', '.join(WEB_OPTIONS)}, and its page has the rest")
     for flag, value in given.options:
         if flag in (HEADLESS_ONLY if terminal else TERMINAL_ONLY):
             raise ValueError(f"the task's qwen: line gives {flag}, which works only "
@@ -107,6 +121,61 @@ def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
     if given.value("--continue") is not None and given.value("--resume") is not None:
         raise ValueError("a session is continued or resumed by name, not both")
     return given, rest
+
+
+# ---- Its Web Shell
+
+# Returns: A port free on this computer now for its Web Shell, its own default when that is: it answers only a
+#   browser that names the port it listens at, so the jail's is this computer's.
+def web_port() -> int:
+    import socket
+
+    for port in (WEB_PORT, 0):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return s.getsockname()[1]
+    raise ValueError("no port is free on this computer for Qwen Code's Web Shell")
+
+
+# Returns: The bash script that serves its Web Shell with ``inner`` (its program and what comes before `serve`)
+#   at ``port`` on the project in ``workspace``, and shows the link that opens it until the person
+#   closes it. ``log``: where what it says goes, shown when it does not start.
+def web_script(inner: list[str], options: list[str], port: int, workspace: Path, log: Path) -> str:
+    line = shlex.join([*inner, "serve", "--hostname", "127.0.0.1", "--port", str(port), "--require-auth",
+                       "--workspace", str(Path(workspace).resolve()), *options])
+    said, here = shlex.quote(str(log)), f"http://127.0.0.1:{port}"
+    return "\n".join([
+        f"{line} > {said} 2>&1 &",
+        "server=$!", "trap 'kill $server 2> /dev/null' EXIT",
+        "here() {", f"    kill -0 $server 2> /dev/null || {{ cat {said}; exit 1; }}", "}",
+        'echo "Qwen Code is starting..."',
+        f"until curl -s -o /dev/null {here}/; do", "    here; sleep 0.3", "done",
+        ("printf '\\033[2J\\033[HQwen Code is open in your browser at:\\n\\n  %s\\n\\n' "
+         f'"http://${{HASKAP_EXPOSED_ADDRESS:-127.0.0.1:{port}}}/#token=${KEY_ENV}"'),
+        'echo "The link is yours alone: whoever has it can use this run."',
+        'echo "To close Qwen Code, type q and press Enter."',
+        "while true; do",
+        "    line=; read -r -t 2 line", "    got=$?",
+        "    [ $got -eq 0 ] || [ $got -gt 128 ] || exit 0",
+        "    case $line in q|Q) exit 0;; esac", "    here", "done", ""])
+
+
+# Returns: The Node program its Web Shell starts each session with in place of ``cli``, its own: that one,
+#   with ``options`` after its arguments (Haskap's tool servers alone, whatever a settings file written
+#   during the run names).
+def session_script(cli: Path, options: list[str]) -> str:
+    return (f"process.argv[1] = {json.dumps(str(cli))};\nprocess.argv.push(...{json.dumps(options)});\n"
+            f"await import({json.dumps(Path(cli).as_uri())});\n")
+
+
+# Makes every kept session of the project in ``workspace`` this run's working copy's, so its page lists them.
+def all_moved(entry_id: str, workspace: Path) -> None:
+    for file in (project(entry_id, workspace) / "chats").glob("*.jsonl"):
+        if file.is_file() and not file.is_symlink():
+            moved(file, workspace)
 
 
 # ---- Its kept sessions
