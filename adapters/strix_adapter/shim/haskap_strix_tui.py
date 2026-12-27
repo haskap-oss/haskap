@@ -4,7 +4,7 @@
 #   from the run's page (Haskap's preview). Without arguments: ttyd, for one browser tab, running
 #   this file again with "strix" and Strix's own arguments; it ends when that tab's terminal
 #   ends (Strix quit, as closing its terminal ends it) or the run is stopped. With "strix":
-#   Strix's own `strix` command (strix.interface.main, unmodified, from its pinned source), its
+#   Strix's own `strix` command (shim/haskap_strix.py), its
 #   terminal interface's program found where Strix's own frozen builds keep it (sys._MEIPASS/
 #   strix/bin/strix-tui: the project's release build of it, from its v1.7.1 wheel), every other
 #   resource there being its pinned source's own.
@@ -22,11 +22,10 @@ import sys
 
 # Runs Strix's own command with ``args``, its terminal interface found under ``meipass``.
 def strix(args: list[str], meipass: str) -> None:
-    import runpy
+    import haskap_strix
 
     sys._MEIPASS = meipass  # type: ignore[attr-defined]
-    sys.argv = ["strix", *args]
-    runpy.run_module("strix.interface.main", run_name="__main__", alter_sys=True)
+    haskap_strix.main(args)
 
 
 # Returns: ttyd's exit status once it has ended (the run stopped: SIGTERM, SIGHUP or SIGINT,

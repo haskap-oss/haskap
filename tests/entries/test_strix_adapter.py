@@ -116,7 +116,7 @@ def _plan(tmp_path):
 def test_its_runner_builds_a_headless_plan_with_model_and_docker(tmp_path):
     _e, plan = _plan(tmp_path)
     argv_str = " ".join(str(a) for a in plan.argv)
-    assert "strix.interface.main" in argv_str
+    assert "haskap_strix.py" in argv_str
     assert "-t" in plan.argv and "http://localhost:9090" in plan.argv
     assert "-n" in plan.argv
     assert "--fail-on" in plan.argv and "medium" in plan.argv
@@ -201,7 +201,7 @@ def _strix_scan_parser():
 def test_runner_argv_parses_against_strixs_real_cli(tmp_path):
     _e, plan = _plan(tmp_path)
     parser = _strix_scan_parser()
-    strix_args = list(plan.argv[plan.argv.index("strix.interface.main") + 1:])
+    strix_args = list(plan.argv[2:])
     # Strix's own parser accepts exactly what the runner passes.
     ns = parser.parse_args(strix_args)
     assert ns.target == ["http://localhost:9090"]
@@ -285,10 +285,10 @@ def test_its_targets_instruction_and_mode_come_from_the_task(tmp_path, monkeypat
                      model="openai/gpt-5.5", proxy_port=1, proxy_token="hx-x")
     plan = runner.RUNNER.prepare(ctx)
     argv = list(plan.argv)
-    assert argv[3:7] == ["-t", "https://app.example", "-t", str(tmp_path / "ws")]
+    assert argv[2:6] == ["-t", "https://app.example", "-t", str(tmp_path / "ws")]
     assert argv[argv.index("--instruction") + 1] == "Focus on the login flow."
     assert argv[len(argv) - 1 - argv[::-1].index("-m") + 1] == "quick"
-    assert argv[argv.index("--workspace-file") + 1] == str(lib / "words.txt")
+    assert argv[argv.index("--workspace-file") + 1] == f"{lib / 'words.txt'}:words.txt"
     assert argv[argv.index("--max-turns") + 1] == "40"
     assert plan.env["EXA_API_KEY"] == "exa-key" and "OTHER" not in plan.env
     task.write_text("target: https://x\nstrix: --config other.toml\n", encoding="utf-8")
@@ -336,7 +336,7 @@ def test_its_config_file_and_resume_come_from_the_task(tmp_path, monkeypatch):
         assert copy.stat().st_mode & 0o777 == 0o600
     assert plan.env["DEDUPE_LLM_API_BASE"] == plan.env["LLM_API_BASE"]
     assert plan.chdir == tmp_path / "home" / "runs" and plan.chdir in plan.rw
-    ns = _strix_scan_parser().parse_args(argv[argv.index("strix.interface.main") + 1:])
+    ns = _strix_scan_parser().parse_args(argv[2:])
     assert ns.config == str(copy) and ns.target == ["https://app.example"]
     # A run kept in its home, resumed by name: no target of the task's, its words the
     # instruction; what it wrote there is this run's outputs.
@@ -347,7 +347,7 @@ def test_its_config_file_and_resume_come_from_the_task(tmp_path, monkeypatch):
     argv = list(plan.argv)
     assert "-t" not in argv and argv[argv.index("--resume") + 1] == "app-example_1a2b"
     assert argv[argv.index("--instruction") + 1] == "Now check the password reset too."
-    ns = _strix_scan_parser().parse_args(argv[argv.index("strix.interface.main") + 1:])
+    ns = _strix_scan_parser().parse_args(argv[2:])
     assert ns.resume == "app-example_1a2b" and not ns.target
     (runs / "app-example_1a2b" / "findings.sarif").write_text(
         json.dumps({"version": "2.1.0", "runs": [{"results": []}]}), encoding="utf-8")

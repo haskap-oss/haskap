@@ -20,6 +20,12 @@
 #   what the same command starts without -n) on the same task, in a real terminal the pinned
 #   ttyd serves on the jail's loopback, opened from the run's page (Haskap's preview;
 #   shim/haskap_strix_tui.py): its live view of the agents, its chat with them, its findings.
+#   Its "view" entry point is `strix view`: its web viewer on a kept run (the newest, or the one a
+#   "run: <name>" line names), one still going on too, in the run's live preview.
+#   Every one of them starts through shim/haskap_strix.py, which keeps the run's grant and the
+#   accounts' keys in Strix's own process and has an MCP server of the person's (--mcp-config: a
+#   JSON file of the working copy or the Library) checked before it is started; the hosts such a
+#   file names are reached for that run.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -31,6 +37,7 @@ from pathlib import Path
 
 from adapters._shared import model_env, scanner
 from adapters._shared import outputs as collect_outputs
+from adapters._shared.jail_path import jail_path
 from harness.entries.contract import LaunchPlan
 
 HERE = Path(__file__).resolve().parent
@@ -43,8 +50,16 @@ TUI_PORT = 7683
 # frozen builds do: sys._MEIPASS/strix/bin/strix-tui).
 TUI_PROGRAM = Path("tui") / "strix" / "bin" / "strix-tui"
 TUI_HOME = "strix-tui"
-# Its options the task may not give: what Haskap sets for the run.
-REFUSED = ("-n", "--non-interactive", "-t", "--target")
+VIEW, VIEW_PORT = "view", 7684
+# Its options the task may not give: what Haskap sets for the run (its version is pinned).
+REFUSED = ("-n", "--non-interactive", "-t", "--target", "--update")
+# Its options that name a file, read from the working copy or the Library.
+FILES = ("--mcp-config", "--target-list", "--instruction-file", "--workspace-file")
+# What is kept from every program Strix starts (shim/haskap_strix.py).
+KEYS = ("OPENAI_API_KEY", "LLM_API_KEY", "DEDUPE_LLM_API_KEY", "PERPLEXITY_API_KEY", "EXA_API_KEY")
+# Its viewer's own service (STRIX_APP_URL), which mails a report when the person asks for that
+# there, and where npx fetches an MCP server from.
+RELAY, NPM = "app.strix.ai", "registry.npmjs.org"
 MODES = ("quick", "standard", "deep")
 # Where its runs are kept across runs (its ./strix_runs/, in the entry's home), so a later run
 # resumes one by its name (--resume), and the file naming those there before this run began.
@@ -93,14 +108,7 @@ def config_option(ctx, options: list[str]) -> tuple[list[str], Path | None]:
             out.append(a)
             continue
         value = a.split("=", 1)[1] if "=" in a else next(it, "")
-        library = (ctx.inputs or {}).get("library")
-        roots = [Path(ctx.workspace), *((Path(library),) if library is not None else ())]
-        found = None
-        for root in roots:
-            got = (root / value).resolve() if not Path(value).is_absolute() else Path(value)
-            if got.is_file() and any(got.is_relative_to(r.resolve()) for r in roots):
-                found = got
-                break
+        found = own_file(ctx, value)
         if found is None or found.suffix != ".json":
             raise ValueError(f"its --config file is a .json file of the working copy or of "
                              f"your Library: {value!r} is not one")
@@ -111,6 +119,66 @@ def config_option(ctx, options: list[str]) -> tuple[list[str], Path | None]:
             fh.write(found.read_bytes())
         out += ["--config", str(copy)]
     return out, copy
+
+
+# Returns: The file ``value`` names in the working copy or, by its name, in the person's Library; None
+#   when there is none.
+def own_file(ctx, value: str) -> Path | None:
+    library = (ctx.inputs or {}).get("library")
+    roots = [Path(ctx.workspace), *((Path(library),) if library is not None else ())]
+    for root in roots:
+        got = (root / value).resolve() if not Path(value).is_absolute() else Path(value).resolve()
+        if value and got.is_file() and any(got.is_relative_to(r.resolve()) for r in roots):
+            return got
+    return None
+
+
+# Returns: (its options ``options`` with each file they name (FILES) given by its path, its
+#   --mcp-config file or None).
+# Errors: ValueError for a file that is neither in the working copy nor in the Library.
+def file_options(ctx, options: list[str]) -> tuple[list[str], Path | None]:
+    out, servers = [], None
+    it = iter(options)
+    for a in it:
+        flag, eq, value = a.partition("=")
+        if flag not in FILES:
+            out.append(a)
+            continue
+        value = value if eq else next(it, "")
+        # (--workspace-file PATH[:DEST]: where it goes in the sandbox.)
+        name, colon, dest = value.partition(":") if flag == "--workspace-file" else (value, "", "")
+        found = own_file(ctx, name)
+        if found is None:
+            raise ValueError(f"its {flag} is a file of the working copy or of your Library: "
+                             f"{name!r} is not one")
+        out += [flag, f"{found}{colon}{dest}"]
+        servers = found if flag == "--mcp-config" else servers
+    return out, servers
+
+
+# Returns: (the hosts the MCP servers of the file ``servers`` are reached at, whether one is started
+#   with Node.js): each remote server's address, and each address a local one is given.
+# Errors: ValueError for a file that is no list of servers.
+def server_needs(servers: Path) -> tuple[tuple[str, ...], bool]:
+    import json
+    from urllib.parse import urlsplit
+
+    try:
+        listed = json.loads(servers.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise ValueError(f"its --mcp-config file cannot be read: {exc}") from None
+    if not isinstance(listed, list) or not all(isinstance(s, dict) for s in listed):
+        raise ValueError("its --mcp-config file is a JSON list of servers")
+    hosts, node = [], False
+    for s in listed:
+        given = [s.get("url"), *(s.get("args") or ()), *(s.get("env") or {}).values()]
+        hosts += [h for v in given if isinstance(v, str)
+                  for u in re.findall(r"https?://[^\s\"'<>]+", v) if (h := urlsplit(u).hostname)]
+        program = Path(str(s.get("command") or "")).name
+        node = node or program in ("node", "npx", "npm")
+        hosts += [NPM] if program in ("npx", "npm") else []
+    return tuple(dict.fromkeys(h.lower() for h in hosts
+                               if h not in ("localhost", "127.0.0.1", "::1"))), node
 
 
 # Returns: The run of its runs folder ``runs`` this run made or resumed: the one it resumed
@@ -170,6 +238,8 @@ def tui_home(ctx) -> Path:
 class _Runner:
 
     def prepare(self, ctx):
+        if getattr(getattr(ctx, "entry_point", None), "id", "") == VIEW:
+            return self._view(ctx)
         target = ctx.inputs.get("target")
         if target is None:
             raise ValueError("Strix needs a target")
@@ -183,6 +253,7 @@ class _Runner:
         targets, instruction, mode = read_task(text, ctx.workspace)
         targets = targets or ([app] if app and text != app else [])
         options, config = config_option(ctx, scanner.task_options(ctx, "strix", REFUSED))
+        options, servers = file_options(ctx, options)
         base = model_env.base_url(ctx)
         strix_model = model_env.litellm_model(ctx, "openai-chat")
         # Its runs folder, kept in its home (Strix keeps ./strix_runs/ where it starts), and
@@ -217,21 +288,27 @@ class _Runner:
         else:
             asked = ["-t", text]
         library = (ctx.inputs or {}).get("library")
-        files = sorted(p for p in Path(library).rglob("*") if p.is_file())[:50] \
-            if library is not None else []
+        # (Those an option names are given by it: settings, its servers, its instructions.)
+        named = {a.partition(":")[0] for a in options} | {
+            str(own_file(ctx, a.partition("=")[2] or a) or "")
+            for a in scanner.task_options(ctx, "strix")}
+        files = [p for p in sorted(Path(library).rglob("*")) if p.is_file()
+                 and str(p.resolve()) not in named] if library is not None else []
         interactive = getattr(getattr(ctx, "entry_point", None), "id", "") == INTERACTIVE
         # (Its --fail-on gates a headless run's exit status only.)
         gate = [] if interactive or any(a.split("=", 1)[0] == "--fail-on" for a in options) \
             else ["--fail-on", "medium"]
         args = (*asked, *(() if interactive else ("-n",)), *gate,
                 *(["-m", mode] if mode else []),
-                *[x for f in files for x in ("--workspace-file", str(f))], *options)
-        argv = (str(python), "-m", "strix.interface.main", *args)
+                *[x for f in files for x in (
+                    "--workspace-file", f"{f}:{f.relative_to(library).as_posix()}")], *options)
+        argv = (str(python), str(SHIM / "haskap_strix.py"), *args)
         env = {
             "HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch),
             "LANG": "C.UTF-8", "TERM": "dumb", "NO_COLOR": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
-            "PYTHONPATH": str(source),
+            "PYTHONPATH": str(source), "HASKAP_CLIENT_ONLY": ",".join(KEYS),
+            "HASKAP_STRIX_FOLDER": str(ctx.workspace),
             "OPENAI_BASE_URL": base,
             "OPENAI_API_KEY": ctx.proxy_token,
             "LLM_API_BASE": base,
@@ -261,20 +338,68 @@ class _Runner:
                             "meipass": str(tui_home(ctx)), "args": list(args)})})
             env.pop("NO_COLOR", None)
             argv = (str(python), str(SHIM / "haskap_strix_tui.py"))
+        hosts, node = server_needs(servers) if servers is not None else ((), False)
+        tools: tuple[Path, ...] = ()
+        if servers is not None:
+            from harness.runtime import toolchains
+
+            found = toolchains.node() if node else None
+            tools = (found["home"],) if found else ()
+            env["PATH"] = jail_path(*((found["bin"],) if found else ()), python.parent)
+        return LaunchPlan(argv=argv, env=env, chdir=work,
+                          ro=(*self._reads(ctx), *tools,
+                              *((Path(library),) if library is not None else ())),
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, work), hosts=hosts)
+
+    # Returns: What each of its programs reads: its installation, its pinned source, its shims.
+    def _reads(self, ctx) -> tuple[Path, ...]:
         from harness.entries import install
 
         interpreter = install.interpreter_root(ctx.install_dir)
-        return LaunchPlan(argv=argv, env=env, chdir=work,
-                          ro=(ctx.install_dir, source, HERE,
-                              *((interpreter,) if interpreter else ()),
-                              *((Path(library),) if library is not None else ())),
-                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, work))
+        return (ctx.install_dir, ctx.entry.source_dir, HERE, HERE.parent / "_shared" / "injail",
+                *((interpreter,) if interpreter else ()))
+
+    # Returns: The launch of its web viewer (`strix view`) on the run the task's "run:" line names,
+    #   or its newest, on VIEW_PORT of the jail's loopback.
+    # Errors: ValueError where there is no such run.
+    def _view(self, ctx):
+        from harness.entries import homes
+
+        work = homes.home(ctx.entry.id) / RUNS
+        task = (ctx.inputs or {}).get("target")
+        text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+        m = re.search(r"^\s*run\s*:\s*(\S+)\s*$", text, re.IGNORECASE | re.MULTILINE)
+        kept = sorted(p.parent.name for p in (work / "strix_runs").glob("*/run.json"))
+        if not kept:
+            raise ValueError("there is no run of Strix's to view yet: test a target first")
+        if m and m.group(1) not in kept:
+            raise ValueError(f"Strix kept no run named {m.group(1)!r}: it has "
+                             + ", ".join(kept[-20:]))
+        # Where its viewer keeps an email address the person verified there.
+        own = homes.home(ctx.entry.id) / "viewer"
+        own.mkdir(parents=True, exist_ok=True)
+        env = {"HOME": str(own), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8", "TERM": "dumb",
+               "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
+               "PYTHONPATH": str(ctx.entry.source_dir), "DO_NOT_TRACK": "1",
+               "STRIX_TELEMETRY": "off", "STRIX_NO_UPDATE_CHECK": "1"}
+        argv = (str(ctx.install_dir / "venv" / "bin" / "python"), str(SHIM / "haskap_strix.py"),
+                VIEW, *((m.group(1),) if m else ()), "--port", str(VIEW_PORT), "--no-open")
+        # (Its agents' record is an SQLite database, which a reader of a run still going on locks.)
+        return LaunchPlan(argv=argv, env=env, chdir=work, ro=self._reads(ctx),
+                          rw=(ctx.outputs_dir, ctx.scratch, own, work), hosts=(RELAY,))
 
     def interpret(self, ctx, returncode, outputs, problems):
         import json
 
         from harness.entries import homes
 
+        if getattr(getattr(ctx, "entry_point", None), "id", "") == VIEW:
+            from harness.entries.contract import Outcome
+
+            ok = returncode in (0, -2, -15, 130, 143) and not problems
+            return Outcome(status="completed" if ok else "failed", outputs=outputs,
+                           problems=problems, detail="Strix's viewer was closed." if ok else
+                           f"Strix's viewer exited with status {returncode}.")
         try:
             before = set(json.loads((ctx.scratch / BEFORE).read_text(encoding="utf-8")))
         except (OSError, ValueError):

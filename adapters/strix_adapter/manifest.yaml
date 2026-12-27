@@ -110,7 +110,8 @@ entry_points:
       # Every file of its run: its report, each vulnerability's report, CSV, JSON, coverage.
       - {name: run, kind: data, glob: "strix/**/*", required: false}
       - {name: report, kind: data, glob: report.md, required: false}
-    timeout_s: 7200
+    # (Its docs give a deep scan, its default, 1 to 4 hours.)
+    timeout_s: 604800
     check: {findings: findings}
   - id: interactive
     summary: >-
@@ -125,6 +126,17 @@ entry_points:
       - {name: findings, kind: scan-findings, glob: findings.sarif.json, required: false}
       - {name: run, kind: data, glob: "strix/**/*", required: false}
       - {name: report, kind: data, glob: report.md, required: false}
+    timeout_s: 28800
+  - id: view
+    summary: >-
+      Opens Strix's own viewer in your browser on a test it kept, or one still running: what it
+      found, how to repeat it, each agent's work and the report. A line "run: NAME" picks the
+      test; without one it is the newest.
+    argv: [python, -m, strix.interface.main, view]
+    inputs:
+      - {name: target, kind: task, required: false}
+    outputs:
+      - {name: notes, kind: data, glob: "*.json", required: false}
     timeout_s: 28800
 models:
   protocol: litellm
@@ -145,6 +157,9 @@ network:
   target: app
   # Its own web search, on the person's Perplexity or Exa account when one is connected.
   hosts: [api.perplexity.ai, api.exa.ai]
+  # The servers of the person's own --mcp-config, and its viewer's service for a report the person
+  # has mailed there: each named by the run, for that run alone.
+  input_hosts: true
 # Its web search's providers (strix/tools/web_search), on the person's own account.
 accounts: [perplexity, exa]
 account_use:
@@ -190,6 +205,7 @@ risk:
     - Strix's containers run as Haskap container sandboxes (pinned image, every command
       risk-checked, memory-limited, torn down after the run).
     - Its containers reach only the target app plus the proxy for model requests.
+    - "Tool servers you list for it (strix: --mcp-config FILE) run in its sandbox, each checked before it starts, or are reached at the address you give; its viewer sends a report by email only when you ask it to there."
 tests:
   offline: [tests/entries/test_strix_adapter.py]
   live: [claude_sub]
