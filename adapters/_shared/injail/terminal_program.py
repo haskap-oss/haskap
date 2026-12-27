@@ -88,10 +88,13 @@ def set_size(fd, rows, cols):
 # Errors: OSError when it gives none.
 def page_of(ttyd):
     with tempfile.TemporaryDirectory(prefix="hxt-") as folder:
-        # (ttyd takes a name that ends so for a socket's, any other for a network's.)
-        at = os.path.join(folder, "t.sock")
+        # (ttyd takes a name that ends so for a socket's, any other for a network's. The socket is
+        # named from its folder on both sides: a run's folder may be longer than the 107 bytes a
+        # socket's name can have.)
+        here = os.open(folder, os.O_PATH | os.O_DIRECTORY)
+        at = f"/proc/self/fd/{here}/t.sock"
         proc = subprocess.Popen(
-            [ttyd, "--interface", at, "/bin/true"], stdin=subprocess.DEVNULL,
+            [ttyd, "--interface", "t.sock", "/bin/true"], stdin=subprocess.DEVNULL, cwd=folder,
             env=confine.without_client_only(os.environ), stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, preexec_fn=confine.dumpable_again)  # noqa: PLW1509
         try:
@@ -114,6 +117,7 @@ def page_of(ttyd):
         finally:
             proc.kill()
             proc.wait()
+            os.close(here)
     head, _, body = got.partition(b"\r\n\r\n")
     if b" 200 " not in head.split(b"\r\n", 1)[0] + b" " or not body:
         raise OSError("ttyd gave no page")
