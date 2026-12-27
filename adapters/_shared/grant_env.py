@@ -112,11 +112,15 @@ GUARDS: dict[str, tuple[str, str]] = {
     # (host_agents.orchestrator_commands_env: its grant's variables kept out).
     "bernstein": ("confined-shell", ("its Codex and Claude Code agents are Haskap's hosted "
                   "agents; the person's test command, git and its task server, which it "
-                  "starts itself, run through Haskap's tool shell")),
+                  "starts itself, run through Haskap's tool shell; in its whole "
+                  "orchestration every program its processes start but an agent or its own runs without "
+                  "the grant, in a Landlock domain of its own (its shim)")),
     "gascity": ("confined-shell", ("its agents are Haskap's hosted agents, which run the rig's "
                 "test command themselves")),
-    "ralph-orchestrator": ("confined-shell", ("its agents are Haskap's hosted agents; it runs "
-                           "no command of theirs itself (its hooks and preflight are off)")),
+    "ralph-orchestrator": ("confined-shell", ("its agents are Haskap's hosted agents; each "
+                           "command Ralph itself runs (a project's hooks, script hats, gates, a "
+                           "custom backend) goes through Haskap's checked shell, and its git "
+                           "through its tool shell")),
     "ai-scientist-v3": ("confined-shell", "its agent is Haskap's hosted Claude Code"),
     "spec-kit": ("confined-shell", ("its workflow's agents are Haskap's hosted agents; every "
                  "other program it starts (its workflow's shell steps, a project's hooks) starts "

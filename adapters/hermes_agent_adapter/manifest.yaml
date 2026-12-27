@@ -161,6 +161,8 @@ entry_points:
     summary: Does the task it is given in the working copy, with all of its tools.
     argv: [hermes, chat, --oneshot]
     inputs:
+      # Optional lines above the task: "options:" (its own chat options, as --resume latest or
+      # --skills NAME) and "environment:" (docker, modal or daytona, with an image), choices.py.
       - {name: task, kind: task}
       # Files from the person's Library, read-only, outside the working copy
       # (harness.record.library_inputs; harness.entries.run binds them and names
@@ -168,7 +170,36 @@ entry_points:
       - {name: library, kind: files, required: false}
     outputs:
       - {name: change, kind: files}
-    timeout_s: 3600
+    timeout_s: 604800
+  - id: terminal
+    summary: >-
+      Opens Hermes Agent in a terminal in your browser, with you at it: talk to it, go on with an
+      earlier session, or use any of its own commands.
+    argv: [hermes, chat]
+    inputs:
+      # Its first message, below optional lines: "options:" (its own chat options), "environment:"
+      # (docker, modal or daytona), "advisors:" (other models that advise it), or "command:" (another
+      # of its commands) alone (choices.py).
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    terminal: true
+    timeout_s: 28800
+  # Its batch runner (batch_runner.py) on many prompts: startup/haskap_batch.py.
+  - id: batch
+    summary: >-
+      Answers many prompts side by side, each with an agent of its own, and keeps each one's whole
+      conversation with its tool calls, as data to train or test a model with.
+    argv: [python, batch_runner.py]
+    inputs:
+      - {name: task, kind: task}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: trajectories, kind: document, glob: trajectories.jsonl, required: false}
+      - {name: statistics, kind: data, glob: statistics.json, required: false}
+      - {name: change, kind: files, required: false}
+    timeout_s: 604800
   - id: gateway
     summary: >-
       Its messaging gateway: it answers you through the bots you connected (Telegram, Discord,
@@ -195,7 +226,7 @@ entry_points:
     scheduled: true
     outputs:
       - {name: report, kind: report, required: false}
-    timeout_s: 3600
+    timeout_s: 604800
   - id: extras
     summary: >-
       Adds one Python extra its own lock pins to what it keeps (Setup starts it): each wheel
@@ -297,8 +328,8 @@ account_use:
   keenable: {why: "Its web search with Keenable."}
   browserbase: {why: "Its browser as a Browserbase cloud browser."}
   browser-use-cloud: {why: "Its browser as a Browser Use cloud browser."}
-  daytona: {why: "Its terminal in a Daytona sandbox."}
-  modal: {why: "Its terminal in a Modal sandbox."}
+  daytona: {why: "Its terminal in a Daytona sandbox (\"environment: daytona\" in the task)."}
+  modal: {why: "Its terminal in a Modal sandbox (\"environment: modal\" in the task)."}
   github-api: {why: "Its GitHub tools and skills, on your token."}
   tenor: {why: "GIFs its skills find with Tenor."}
 models:
@@ -368,8 +399,11 @@ sandbox:
   # Its browser, in a jail of its own behind Haskap's relay (harness.runtime.browser_relay), the
   # relay's pinned browser; a virtual display of its own for computer use.
   needs: [browser, display]
-  # Its ACP listener, its dashboard and its Webapp (the acp, dashboard and webapp entry
-  # points), each opened by the person from the run's page (Haskap's preview).
+  # Its commands in a container of an image the task names ("environment: docker IMAGE", its own
+  # docker backend), on Haskap's container daemon, started for such a run only.
+  optional_needs: [container-daemon]
+  # Its terminal, its ACP listener, its dashboard and its Webapp (the entry points of those
+  # names), each opened by the person from the run's page (Haskap's preview).
   preview: true
   # Its memory, skills, scheduled jobs, session history and packages, kept across runs
   # (harness.entries.homes).
@@ -405,8 +439,10 @@ risk:
     - It builds some extras from source, those its lock pins only that way, running their build code inside its sandbox.
     - Its dashboard, Webapp and ACP server for your editor run it as a long-lived session you drive; the first one builds its web pages from the npm packages its lockfile pins, inside its sandbox.
     - "Its terminal commands, its code and its browser code run without its model grant, each in a Landlock domain of its own, so none can read the grant from its processes; on a computer whose kernel lacks Landlock they are not confined, and the run's record says so."
+    - "With \"environment: modal\" or \"environment: daytona\" your working copy is sent to a sandbox in your own account with that service, which bills you for it; you are asked before it starts."
 tests:
-  offline: [tests/entries/test_hermes_agent_adapter.py]
+  offline: [tests/entries/test_hermes_agent_adapter.py, tests/entries/test_hermes_agent_terminal.py,
+            tests/entries/test_hermes_agent_batch.py]
 # Its own steps, from Hermes Agent's agent loop (run_agent.py, agent/; its tools in tools/ and
 # toolsets.py) as this adapter runs it (runner.py: hermes chat --oneshot with its CLI's own
 # toolsets and Haskap's web tools). One agent: each iteration is one model request and its tool
@@ -464,15 +500,25 @@ graph:
           does: >-
             A sub-agent with its own conversation and tools works on a part of the task and
             reports back.
+        - id: advisors
+          kind: agent
+          label: Advisors
+          note: Its Mixture of Agents
+          when: When the task names other models as advisors.
+          when_tag: If you name advisors
+          does: >-
+            Each other model you name gives its advice on what was asked, without using a tool; Hermes
+            Agent reads it and does the work.
   loops:
     - {id: steps, rows: [think, act], label: "Steps until it answers"}
   edges:
-    - {from: agent, to: [terminal, files, web, learn, subagents]}
+    - {from: agent, to: [terminal, files, web, learn, subagents, advisors]}
     - {from: terminal, to: agent, back: true, label: "The results: its next step"}
     - {from: files, to: agent, back: true, label: "The results: its next step"}
     - {from: web, to: agent, back: true, label: "The results: its next step"}
     - {from: learn, to: agent, back: true, label: "The results: its next step"}
     - {from: subagents, to: agent, back: true, label: "The results: its next step"}
+    - {from: advisors, to: agent, back: true, label: "Their advice: its next step"}
     - {from: agent, to: end, label: When it answers with no tool call}
   # Adding one of its Python extras (Setup's): no agent.
   entry_points:
@@ -504,13 +550,31 @@ signals:
   entry_points:
     solve:
       - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
+      - {step: advisors, asks: 'You are a reference advisor in a Mixture of Agents'}
       - {step: web, web: true}
       - {step: terminal, command: '^/\S*bash (-l )?-c (_HERMES_RUNTIME_PASSTHROUGH_|source /dev/fd/)'}
       - {step: files, output: 'workspace/*'}
       - {step: agent, model: true}
       - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}
+    terminal:
+      - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
+      - {step: advisors, asks: 'You are a reference advisor in a Mixture of Agents'}
+      - {step: web, web: true}
+      - {step: terminal, command: '^/\S*bash (-l )?-c (_HERMES_RUNTIME_PASSTHROUGH_|source /dev/fd/)'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}
+      - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}
+    batch:
+      - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
+      - {step: web, web: true}
+      - {step: terminal, command: '^/\S*bash (-l )?-c (_HERMES_RUNTIME_PASSTHROUGH_|source /dev/fd/)'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}
+      - {step: learn, unseen: 'Its memory is off for these prompts.'}
+      - {step: advisors, unseen: 'Its batch asks no advisors.'}
     gateway:
       - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
+      - {step: advisors, asks: 'You are a reference advisor in a Mixture of Agents'}
       - {step: web, web: true}
       - {step: terminal, command: '^/\S*bash (-l )?-c (_HERMES_RUNTIME_PASSTHROUGH_|source /dev/fd/)'}
       - {step: files, output: 'workspace/*'}
@@ -518,6 +582,7 @@ signals:
       - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}
     cron:
       - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
+      - {step: advisors, asks: 'You are a reference advisor in a Mixture of Agents'}
       - {step: web, web: true}
       - {step: terminal, command: '^/\S*bash (-l )?-c (_HERMES_RUNTIME_PASSTHROUGH_|source /dev/fd/)'}
       - {step: files, output: 'workspace/*'}
@@ -525,6 +590,7 @@ signals:
       - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}
     acp:
       - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
+      - {step: advisors, asks: 'You are a reference advisor in a Mixture of Agents'}
       - {step: web, web: true}
       - {step: terminal, command: '^/\S*bash (-l )?-c (_HERMES_RUNTIME_PASSTHROUGH_|source /dev/fd/)'}
       - {step: files, output: 'workspace/*'}
@@ -532,6 +598,7 @@ signals:
       - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}
     dashboard:
       - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
+      - {step: advisors, asks: 'You are a reference advisor in a Mixture of Agents'}
       - {step: web, web: true}
       - {step: terminal, command: '^/\S*bash (-l )?-c (_HERMES_RUNTIME_PASSTHROUGH_|source /dev/fd/)'}
       - {step: files, output: 'workspace/*'}
@@ -539,6 +606,7 @@ signals:
       - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}
     webapp:
       - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
+      - {step: advisors, asks: 'You are a reference advisor in a Mixture of Agents'}
       - {step: web, web: true}
       - {step: terminal, command: '^/\S*bash (-l )?-c (_HERMES_RUNTIME_PASSTHROUGH_|source /dev/fd/)'}
       - {step: files, output: 'workspace/*'}

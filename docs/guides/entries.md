@@ -14,7 +14,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 
 | Entry | What it does | Licence | Listed |
 |---|---|---|---|
-| [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) v2.4.6 | A small coding agent: makes the change a task asks for, runs SWE-bench on Haskap's container daemon, and shows its trajectories in its inspector | MIT (ttyd MIT, jless MIT, run unmodified) | Yes |
+| [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) v2.4.6 | A small coding agent: makes the change a task asks for (here, in a container or in your Modal account), alone or with you in its terminal, runs SWE-bench and ProgramBench on Haskap's container daemon, and shows its trajectories in its inspector | MIT (ttyd MIT, jless MIT, run unmodified) | Yes |
 | [OpenHands](https://github.com/OpenHands/software-agent-sdk) SDK v1.62.0 | OpenHands' coding agent (its SDK's default agent: terminal, file editor, task tracker): makes the change a task asks for; each command checked by its own PreToolUse hook | MIT | Yes |
 | [goose](https://github.com/aaif-goose/goose) v1.59.1 | Block's open-source coding agent, headless with its developer tools: makes the change a task asks for; every program it starts checked at the kernel | Apache-2.0 | Yes (Linux x86-64 and arm64) |
 | [jcode](https://github.com/1jehuang/jcode) v1.11.7 | A coding agent built to run many at once: makes the change a task asks for, headless, and can start a team of its own agents for parts of it, all in one light process; every program it starts checked at the kernel | MIT | Yes (Linux x86-64 and arm64) |
@@ -54,15 +54,15 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [D2](https://github.com/d2lang/d2) v0.9.0 | Draws diagrams written in D2 as SVG and PNG, with D2's icon library, or as you write them (`watch`) | MPL-2.0 | Yes |
 | [Mermaid](https://github.com/mermaid-js/mermaid-cli) (mermaid-cli 12.2.0) | Draws diagrams written in Mermaid as SVG, PNG and PDF | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64 and arm64) |
 | [Graphviz](https://gitlab.com/graphviz/graphviz) 16.1.1 | Draws graphs written in DOT as SVG, PNG and PDF, with every Graphviz layout | EPL-2.0 (GTS LGPL-2.0-or-later) | Yes (Linux x86-64 and arm64; macOS on Apple silicon with Homebrew's libraries: `brew install libtool gts glib gettext pango cairo harfbuzz`) |
-| [Spec Kit](https://github.com/github/spec-kit) v1.4.0 | Sets up your project for spec-driven development: templates, scripts and /speckit commands for any of its 43 coding-agent integrations, with its presets and extensions, and its own workflow engine run on your coding agent, its review gates asked of you | MIT | Yes |
-| [Bernstein](https://github.com/sipyourdrink-ltd/bernstein) v3.24.1 | Builders compete: several agents attempt the task in separate worktrees; the best attempt on the tests, then a review, is kept | Apache-2.0 | Yes |
-| [Gas City](https://github.com/gastownhall/gascity) v1.5.1 | Builders collaborate, Gas Town's successor: its Mayor files the task as beads, polecats work on them at once in their own worktrees, and its Refinery merges each into one change | MIT (beads MIT; Dolt Apache-2.0; tmux, jq and lsof Debian 13 packages, unmodified) | Yes |
+| [Spec Kit](https://github.com/github/spec-kit) v1.4.0 | Sets up your project for spec-driven development: templates, scripts and /speckit commands for any of its 43 coding-agent integrations, with its presets and extensions, and its own workflow engine run on your coding agent, its review gates asked of you; its own commands in a terminal | MIT | Yes |
+| [Bernstein](https://github.com/sipyourdrink-ltd/bernstein) v3.24.1 | Its whole orchestration: a manager splits your goal into tasks, agents work on them side by side, each checked and merged; builders compete: several agents attempt the task in separate worktrees and the best is kept; its own commands and dashboard in a terminal | Apache-2.0 | Yes |
+| [Gas City](https://github.com/gastownhall/gascity) v1.5.1 | Builders collaborate, Gas Town's successor: its Mayor files the task as beads, polecats work on them at once in their own worktrees, and its Refinery merges each into one change; or your own city in a terminal, with its Mayor, its commands and its dashboard | MIT (beads MIT; Dolt Apache-2.0; tmux, jq and lsof Debian 13 packages, unmodified) | Yes |
 | [crewAI](https://github.com/crewAIInc/crewAI) 1.15.45 | Put a crew of agents on my task: a researcher, a reporting analyst and an editor who hand their work to each other (in order, or under crewAI's own manager, with its planner and memory on request) write a sourced text from the web through Haskap and your documents; or your own crewAI crew or flow runs from a copy of the working copy | MIT | Yes (Linux x86-64 and arm64, macOS on Apple silicon) |
 | [godogen](https://github.com/htdt/godogen) 40542b6 (2026-10-16) | Turns a game idea into a playable game on Claude Code or Codex: Godot 4.7.2 (GDScript, exported for the web, or C#), Bevy, three.js or Babylon.js, each on a pinned toolchain | MIT (Godot, .NET, Node.js MIT; Rust MIT or Apache-2.0) | Yes |
 | [Blender MCP](https://github.com/ahujasid/mcp-for-blender) 8f40787 (2.2.9) | Makes 3D models and scenes in a real Blender 5.2.4 on a virtual display; .glb, .blend and a preview | MIT (Blender GPL-2.0-or-later, run unmodified) | Yes |
 | [Kokoro TTS](https://github.com/thewh1teagle/kokoro-onnx) (kokoro-onnx 0.6.1) | Read this aloud; give my characters voices | MIT; Kokoro-82M weights Apache-2.0 | Yes |
 | [VideoLingo](https://github.com/Huanshere/VideoLingo) v3.2.0 | Subtitle, translate and dub a video: its speech recognised on this computer (Qwen3-ASR 0.6B), on your ElevenLabs account, or with MAI-Transcribe on your Azure Speech account or through OpenRouter on your OpenRouter API key (`recognition: mai`, `mai: openrouter`: through Haskap's proxy, within the run's spending limit at $0.10 an hour of audio); translated by the run's model in several steps, cut into timed subtitles burned into the video, and dubbed by Kokoro TTS on this computer, Microsoft Edge's voices, OpenAI's or your accounts' cloud voices, or your own GPT-SoVITS server on this computer (`tts: gpt_sovits`); its recognition on your own audio.cpp server too (`engine: audiocpp`); a video can be named by its address (yt-dlp); its own Streamlit page can be opened in your browser (entry point app) | Apache-2.0 (Qwen3-ASR Apache-2.0; spaCy's pipelines MIT, GPL-3.0, LGPL-LR and CC BY-SA; its FFmpeg build GPL-3.0) | Yes (Linux x86-64 and arm64) |
-| [Ralph Orchestrator](https://github.com/mikeyobrien/ralph-orchestrator) v2.12.0 | Review this change: two reviewers review it independently (correctness; safety), then a coordinator weighs their verdicts into a report and a verdict (accept, revise or reject, with findings). Build in milestones: its own code-assist hats plan a task queue, build each milestone test-first, review each with a fresh-eyes critic and check the whole request | MIT | Yes |
+| [Ralph Orchestrator](https://github.com/mikeyobrien/ralph-orchestrator) v2.12.0 | Review this change: two reviewers review it independently (correctness; safety), then a coordinator weighs their verdicts into a report and a verdict (accept, revise or reject, with findings). Build in milestones: its own code-assist hats plan a task queue, build each milestone test-first, review each with a fresh-eyes critic and check the whole request, or your project's own hats, hooks and `ralph.yml` run, or another hat collection. Terminal: its own commands and live screen. Dashboard: its web page (both on Linux) | MIT | Yes |
 | [Godot AI](https://github.com/hi-godot/godot-ai) v4.4.1 (skill pack) | Build Godot scenes in a live Godot 4.7.2 editor: scenes, nodes, scripts, materials, UI, animation, screenshots | MIT (Godot MIT) | Yes |
 | [text-to-cad](https://github.com/earthtojake/text-to-cad) v0.11.10 (skill pack) | Design a part: a parametric build123d model built in its own CAD server, checked for machining, sheet metal, molding or printing when asked, exported as STEP, GLB and STL with a rendered view; and all eight of its skills: engineering drawings as PDFs, stress studies (netgen and CalculiX), KiCad boards (its headless kicad-cli, on Linux x86-64 and Apple silicon), slicing with the pinned OrcaSlicer (Linux), Blender renders (its module fetched from PyPI on first use), URDF, SRDF and MuJoCo robots, and SendCutSend preflight reports | MIT (build123d and OCP Apache-2.0, OpenCASCADE LGPL-2.1 with its exception; netgen LGPL-2.1, CalculiX GPL-2.0, KiCad GPL-3.0, OrcaSlicer AGPL-3.0, MuJoCo Apache-2.0, each run unmodified) | Yes |
 | [ppt-master](https://github.com/hugohe3/ppt-master) v6.9.0 (skill pack) | Make a slide deck: a native, editable PowerPoint deck designed slide by slide as SVG and turned into PowerPoint shapes, text, charts and tables by its own scripts; each slide shown on the run page | MIT | Yes |
@@ -117,7 +117,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) v0.23.3 | Nous Research's general agent: works in its terminal, files, a browser and the web, delegates to sub-agents, and keeps memories and skills from run to run | MIT | Yes |
 | [Codex Security](https://github.com/openai/codex-security) npm-v0.8.3 | Scan my code for vulnerabilities: each finding validated with a model, reported as SARIF with severity and evidence; its other commands, its GitHub alert import, its SonarQube Cloud issue import and its Linear publication on your own accounts, and its Codex Security Cloud publication on your ChatGPT plan (each upload shown to you and sent only on your yes); and its $cloud-findings skill, reading your Codex Security Cloud findings, reports and scan status in Codex on your ChatGPT plan (reads only) | Apache-2.0 | Yes |
 | [OWASP ZAP](https://github.com/zaproxy/zaproxy) v2.17.0 | Check my web app for vulnerabilities: ZAP's passive baseline scan (missing security headers, insecure cookies, information leaks), its full active scan, API scans and Automation Framework plans when you ask; or ZAP itself as a daemon (its API in your browser) or with its full desktop interface in your browser, reaching only your app; Proxy: point your own browser's HTTP and HTTPS proxy at the address the run's page shows (Copy address; also in zap-api.json; this computer's loopback, while the run lasts, also when the run is on a machine), trust zap-root-ca.pem from its outputs once (ZAP keeps the same root certificate for its later proxy runs here) (in a browser profile you keep for ZAP, removed afterwards), and the pages you open are reached on the public web, each connection recorded; `view: gui` shows ZAP's desktop in the preview | Apache-2.0 | Yes |
-| [Strix](https://github.com/usestrix/strix) v1.7.1 | Test my app for security vulnerabilities: an AI penetration tester that runs tools against the target and reports each finding with evidence; its runs kept, so `strix: --resume <run name>` picks one up, and `strix: --config <file>` reads its config file | Apache-2.0 | Yes (Linux x86-64 and arm64) |
+| [Strix](https://github.com/usestrix/strix) v1.7.1 | Test my app for security vulnerabilities: an AI penetration tester that runs tools against the target and reports each finding with evidence; its runs kept, so `strix: --resume <run name>` picks one up and its viewer (the `view` entry point) shows one in your browser; `strix: --config <file>` reads its config file, and `strix: --mcp-config <file>` gives its agents your own MCP servers | Apache-2.0 | Yes (Linux x86-64 and arm64) |
 | [ARTEX](https://github.com/BaaRai/ARTEX) v0.7.1 | Test my app for security vulnerabilities (autonomous): an AI penetration tester that decomposes a goal into intents, runs real tools in per-task containers against the target, and reports each finding with the request and response that prove it; its multi-service appliance runs on a machine's own Docker, driven headless by Haskap | AGPL-3.0 | Yes (Linux x86-64 and arm64, on a machine) |
 | [REA](https://github.com/morluto/rea) rea-agents-6.9.0 (skill pack) | Reverse-engineer this binary or app: REA's own skill and its analysis tools over MCP for native binaries, .NET assemblies, Android APKs, Electron apps, firmware and packet captures, in the sandbox only | MIT | Yes (Linux, macOS) |
 | [Strudel](https://codeberg.org/uzu/strudel.git) @strudel/repl@1.3.0 (skill pack) | Make music with code: a Strudel pattern rendered to an audio file, with samples from GitHub, any public address, Shabda (freesound.org, and spoken words) or your own folder; or played live in your browser (`play`) | AGPL-3.0-or-later (run unmodified) | Yes |
@@ -369,9 +369,9 @@ other cell, and fails on an exception the adapter would in fact support. Today:
 
 Some refusals are not a cell, and each is declared and shown on the entry page too:
 
-* **A second connection:** Ralph's "Build in milestones" takes one (its own code-assist hats
-  all use one backend), and on a machine an orchestrator takes one (with two, its
-  agents each need a jail of their own, given only on this computer so far).
+* **A second connection:** Ralph's terminal takes one (its agents open in Ralph's own sandbox),
+  and on a machine an orchestrator takes one (with two, its agents each need a jail of their
+  own, given only on this computer so far).
 * **Platforms:** an entry runs on the platforms its programs are pinned for; on another computer
   the matrix says so. These were pinned on an x86-64 Linux computer: every hash is checked, but
   no run was made on such a computer yet. Linux arm64 (also the Linux VM of a Mac with Apple
@@ -784,14 +784,61 @@ run on every connection, the plans re-hosted:
     are off. On Windows it is not offered: it
     starts commands through cmd.exe itself, where Haskap has no shell of its own to put.
 * **mini-swe-agent:** its own agent on the task, every command checked first by its
-  environment class. Its `swebench` entry point runs mini-extra's SWE-bench (`swebench:` lines
+  environment class. Its commands run in the working copy; a first task line `environment:
+  docker IMAGE` runs them in a container of that image on Haskap's container daemon, the working
+  copy at its own path in it (Linux), and `environment: modal IMAGE` in a sandbox in your own
+  Modal account: you connect Modal in the entry's Setup, each run asks you before it starts one,
+  your working copy is sent there, and what the agent changed is brought back before the sandbox
+  is ended. Its `terminal` entry point opens it with you at it, in a terminal in your browser
+  (Linux): it asks before each command, `/u` lets you type the commands, `/y` lets it go on by
+  itself, Ctrl-C interrupts it, and it takes a next task when it is done. Its `swebench` entry point runs mini-extra's SWE-bench (`swebench:` lines
   give its options: `--subset verified --split test --slice 0:5 -w 2`, or `-i <instance>` for
   one instance), each instance in its own container on Haskap's container daemon, every
   command checked before it runs there; its datasets come from the Hugging Face Hub or a
   dataset folder of the working copy, its images from Docker Hub, and its predictions
   (preds.json) and trajectories are the run's outputs. Each run's trajectories are kept in the
   entry's home, and its `inspect` entry point opens its inspector, its terminal UI, in a
-  terminal in your browser (Linux).
+  terminal in your browser (Linux). `config: swebench_modal` runs each instance in your Modal
+  account instead. Its `programbench` entry point runs mini-extra's ProgramBench (`programbench:`
+  lines: `--slice 0:5`, `--filter`, `-w 2`, `--redo-existing`); its containers ask for 20 CPUs
+  and 60 GB each, as that benchmark's rules say (`set: environment.run_args=[...]` changes it).
+* **Hermes Agent:** its `terminal` entry point opens it in a terminal in your browser (Linux): talk
+  to it, or start with one of its other commands, a line `command: sessions list`, and type the
+  next ones there. A line you type
+  after `!` is checked first, as its own commands are. In a task and in the terminal, a first line
+  `options:` gives its own chat options (`--resume latest`, `--continue NAME`, `--skills NAME`,
+  `--toolsets`, `--reasoning high`, `--image FILE`, `--max-turns`, `--worktree`, `--checkpoints`;
+  `--tui` in the terminal), and `environment:` says where its commands, files and code work: the
+  working copy, `docker IMAGE` (a container on Haskap's container daemon, Linux), or `modal` and
+  `daytona` (a sandbox in your own account, connected in Setup: each run asks you before it starts
+  one, sends your working copy there and brings back what changed). Without an image its own
+  sandbox image is used. `advisors: MODEL, MODEL` is its Mixture of Agents: other models of your
+  connection that read what you asked and advise the run's model, once for each thing you ask, or as
+  `advice: every step` or `advice: every 3 steps` says; each of their requests counts in the run's
+  limits.
+  Its `batch` entry point is its own batch runner: it answers many prompts side by side, each with
+  an agent of its own, and keeps each whole conversation with its tool calls (`trajectories.jsonl`)
+  and statistics of its tools (`statistics.json`). The prompts are the lines of the task, or the
+  file of your project a line `prompts: FILE.jsonl` names (each line a prompt, or its own object
+  with a `prompt` and, for a container, its `image`). `options:` gives its own options
+  (`--num_workers 4`, `--batch_size 10`, `--distribution research` for which tools each prompt gets,
+  `--max_turns 10`, `--run_name NAME`, `--resume`, `--max_samples`, `--reasoning_effort`,
+  `--ephemeral_system_prompt`, `--prefill_messages_file`); its work is kept in your project's
+  `data/NAME`, where `--resume` goes on with it. With `environment:` each prompt has an empty
+  container or sandbox of its own. It leaves out, as it always does, a conversation in which the
+  model showed no reasoning.
+* **Strix:** its agents' commands run in its own containers on Haskap's container engine, each
+  checked first. `strix:` lines give its options; a file one names (`--config`, `--mcp-config`,
+  `--target-list`, `--instruction-file`, `--workspace-file PATH[:DEST]`) is a file of the working
+  copy or of your Library, and your other Library files are put in its workspace. A tool server of
+  your `--mcp-config` that is a program is checked before it starts and runs in the run's sandbox,
+  in your working copy, where it can read neither the run's grant nor your keys; the addresses the
+  file names are reached for that run. Its `interactive` entry point is its terminal interface
+  in your browser. Only your page can type there or read it, no command or tool server of the
+  run; the page can be closed and opened again, and quitting Strix there ends the run. `view` is
+  its own web viewer (`strix view`) on a kept test or one still running (`run: NAME`, else the
+  newest). It is not signed in to Strix's paid cloud (`strix cloud`), which runs tests on
+  Strix's computers and not here.
 * **pr-agent:** its plain-diff mode on the working copy's change (read with git settings that
   run nothing of the repository's own) or on a diff you give. It runs no command and posts
   nothing: its review or description is written as files, and Haskap publishes when you ask.
@@ -864,7 +911,7 @@ What only some entries need is given there too:
 * **A virtual display:** an Xvfb of its own in the instance, in a jail with no network,
   reachable only through its socket bound into the entry's jail, stopped when it ends. Blender
   MCP, godogen, Godot AI and text-to-cad use it.
-* **A memory and process limit** (Gas City's 8 GB and 512 tasks, a container entry's): the
+* **A memory and process limit** (Gas City's 8 GB and 768 tasks, a container entry's): the
   instance's own limits.
 * **The GPU:** an Incus GPU device, when the machine has one.
 * **A browser** (browser-use): it stays on this computer with its relay and its way out, and
@@ -1245,10 +1292,12 @@ constitution) and its /speckit commands for the agent the task names (`integrati
 the default, or any other of its own integrations: `copilot`, `gemini`, `qwen`,
 `cursor-agent`, `generic` with `integration-options: --commands-dir ...`, and the rest).
 Task lines give init's other options (`preset:`, `extension:`, one a line,
-`integration-options:`, `trust-extension-urls: yes`, `trust-integration: yes`), and
+`integration-options:`, `trust-extension-urls: yes`, `trust-integration: yes`, `script: sh|ps|py`,
+`allow-symlinks: yes`), and
 `specify:` lines run its further commands after it, in order (`specify: extension add jira`,
-`specify: preset search`, its integration, bundle, artifact and event commands). Its
-catalogs and downloads are reached on GitHub alone. Its result is a code change, checked and
+`specify: workflow add bugfix`, its preset, integration, bundle, artifact and event commands). Its
+catalogs and downloads are reached on GitHub, and on the addresses a `catalog-hosts: a.example.com`
+line names, for that run alone. Its result is a code change, checked and
 approved like any other. Its init calls no model; every program it starts is checked first.
 
 **Spec Kit's workflows.** Its `workflow` entry point runs spec-kit's own workflow engine
@@ -1271,6 +1320,13 @@ appears as a question on the run page, with the gate's options as the choices. Y
 typed into the gate; if no answer comes, the gate takes its own reject. Every other program it
 starts, such as its shell steps, runs without the run's grant, and each is checked first. A
 working copy not yet set up is set up by init first.
+
+**Spec Kit in a terminal** (entry point `terminal`, Linux only) opens its own commands in your browser:
+init with its own questions for a project not yet set up, then any command you type
+(`workflow run speckit -i spec="..."`, `extension search`, `integration list`). Its workflows run the
+same hosted agents, and you answer their gates at spec-kit's own prompt. `self upgrade` is refused
+(Haskap keeps the version it checked), and `mcp`, an experiment of upstream's whose one command is
+`version`, serves a program and not a person.
 
 **Using Spec Kit's commands in a later step.** A host workflow's agent step can be offered
 the skills Spec Kit (or any earlier step) wrote into the working copy, by naming them:
@@ -1414,6 +1470,38 @@ ChatGPT plan through Codex.
   connection for a step whose entry takes two. Two connections that the same agent would serve are
   refused.
 
+Ralph's build, terminal and dashboard work in your project with its own configuration: its
+`ralph.yml`, its hat files, its `.ralph` folder, its lifecycle hooks, script hats and gates.
+Haskap gives Ralph that configuration with two things changed. Each backend it names is an
+agent of the run's (one the run does not hold is replaced by the run's own, and Ralph's log says
+so). Each command Ralph itself would run goes through Haskap's safety check and runs without the
+run's grant.
+
+The first lines of a build's task may say:
+
+* `hats:` one of Ralph's built-in collections (`debug`, `research`, `autoresearch`,
+  `pdd-to-code-assist`, `review`, `wave-review`, `hatless-baseline`, `code-assist`,
+  `code-assist-multimodel`), a file of the project, or `none`. Without it the project's own hats
+  run, or `code-assist` where it has none. `code-assist-multimodel` runs on Claude Code; its
+  hats keep their own Claude models on the Claude plan and use the run's model elsewhere.
+* `config:` a configuration file of the project in place of `ralph.yml`.
+* `iterations:` how many turns its loop may take: the project's own `max_iterations`, else 12.
+* `resume: on` goes on from where the project's last run ended. Ralph's state is kept per
+  project outside the working copy; a project's own files in `.ralph` stay where they are.
+* `questions:` `on` lets its hats ask you on the run's page, `telegram` through your own bot
+  (connected in this entry's Setup; only the people you allow there reach it), `off` never. A
+  project whose configuration turns them on (`RObot`) needs no line.
+* `options:` any other option of `ralph run`.
+
+The terminal takes Ralph's commands one after another (`command:` gives the first): `run` with
+its live screen, `plan` and `code-task` in your agent's own terminal, `hats`, `loops`, `events`,
+`hooks`, `bot` and the rest. The dashboard is Ralph's own web page, built when it is installed.
+Ralph's published program keeps the dashboard's tasks as a list and does not run them: it runs
+the hat collections you make there. Three things of Ralph's are not given: `--teams` (Claude Code's
+own helper agents are off under an orchestrator), configuration or hats from a web address, and
+the backends Haskap has no agent for (Kiro, Forge, Amp and OMP, unless you name one as a custom
+command your project holds).
+
 An orchestrator can also drive its agents interactively, as Gas City does in tmux. Each
 interactive session then gets the same controls as a headless one:
 
@@ -1422,19 +1510,39 @@ interactive session then gets the same controls as a headless one:
 * **Worktrees:** each worktree is trusted by a session that sends no prompt.
 * **Requests:** each agent's requests are counted from its own transcript and held to the
   run's bound.
-* **Limits:** the whole city runs in a scope of its own held to its memory and to 512
+* **Limits:** the whole city runs in a scope of its own held to its memory and to 768
   processes and threads.
 * **Every role:** Gas City runs with its own Gastown pack, each role on the run's model: its
   Mayor is given the task as a bead (`gc sling`) and told how to file it (`gc session nudge`);
   it files the beads and slings them to the rig's polecats, each polecat hands its branch to
-  the Refinery, and the Refinery merges it into main. Its supervisor runs in the jail, its
-  Deacon, Boot and dogs are suspended, and its Claude hooks come from its pinned source, each
-  run by the pinned gc's own path. Its agents are Claude Code, or a task's named one: Codex's
+  the Refinery, and the Refinery merges it into main. Its supervisor runs in the jail, and its
+  Claude hooks come from its pinned source, each run by the pinned gc's own path. Unless the
+  task asks for the full crew, its Deacon, Boot and dogs are suspended and their orders skipped
+  (their patrols make model requests for as long as the city runs). Its agents are Claude Code, or a task's named one: Codex's
   terminal (the ChatGPT plan), OpenCode, pi, Gemini CLI, GitHub Copilot CLI or Kimi CLI, each
   in its terminal in a tmux pane, Kimi CLI as Gas City's ACP server, its default for it
   (OpenCode kept off that transport, since `opencode acp` is not what Haskap offers it). Each session's PATH has Gas City's own gc and beads
-  after the agent's own. On the ChatGPT plan its agents are Codex's terminal with Haskap's checked shell (below); on a
-machine, on either plan, they are OpenCode's terminal, re-hosted on the plan.
+  after the agent's own. On the ChatGPT plan its agents are Codex's terminal with Haskap's
+  checked shell (below), on this computer and on a machine; on a machine on the Claude plan
+  they are OpenCode's terminal, re-hosted on the plan.
+* **What a Gas City task may say,** each on a first line of its own: `beads: N` and `polecats: N`
+  (or `any`: as many beads as its Mayor finds right, the pack's own five polecats; two of each
+  when you say nothing), `crew: full` (the Deacon, Boot, the dogs and every order at work too),
+  `var: NAME=VALUE` (a variable of its formulas, `lint_command`, `build_command`,
+  `setup_command` and `integration_branch_auto_land` for example; a command is checked before
+  the city starts) and `pack: FOLDER` (your project's own Gas City pack: its agents, named
+  sessions, formulas, orders, skills, fragments and scripts, beside the Gastown pack). Every
+  command line of a pack, its orders' and its formulas' check scripts among them, runs through
+  Haskap's checked shell, without the run's grant. What Gas City would start with no check
+  (a pack's own commands, doctor checks and services) or as another agent (its providers, an
+  agent's start command) is refused by name before the city starts, as is an import that would
+  have to be fetched. A pack works with every agent but Codex and Copilot CLI, whose terminals
+  open only in folders Haskap knows before the city starts.
+* **Your own city** (its entry point `city`, Linux only) opens in a terminal in your browser: its
+  Mayor's session first, then Gas City's own commands (`session attach`, `sling`, `bd`, `mail`,
+  `formula`, `order`, `events`), with its dashboard in the live preview. What the Refinery
+  merges is put in your working copy as it is merged, what was changed in the rig's own folder
+  when you leave, and the project's beads, mail and memories are there the next time.
 * **GitHub Copilot CLI's and Kimi CLI's terminals:** Copilot CLI runs only in the city's work
   folders, each trusted in advance (so it asks nothing). What a trusted folder would load that
   starts programs outside the check (workspace MCP and language servers, repository settings
@@ -1459,7 +1567,8 @@ machine, on either plan, they are OpenCode's terminal, re-hosted on the plan.
   every other, through the user's login shell from `/etc/passwd`. So an orchestrator's
   interactive Codex runs only in a jail whose login shell is Haskap's checked shell
   (`LaunchPlan.login_shell`; the broker binds a passwd naming it, only that exact program,
-  sealed, and only on this computer so far). Each command line is checked by the run's
+  sealed; on a machine the passwd is written there for the machine's own user, and the check
+  asks home through the run's tunnel). Each command line is checked by the run's
   safety check before it runs, and refused with none to ask (no socket). An allowed line
   runs in bash with no profile, rc file or `BASH_ENV`. The terminal gets `codex exec`'s
   controls, less the exec-only ones, made another way: its configuration file read-only,
@@ -1538,7 +1647,19 @@ CDP), and answers with what it found or did (`result.md`, with its own record in
   connection, re-hosted on the plans, and Pydantic AI's Anthropic model on an Anthropic key.
 * **Off by its own settings:** its telemetry and its update check. Its own web search needs a
   Browser Use key and is off.
-* **Its task** may start with `steps: N` (its model turns, 25 by default).
+* **Its task** may start with `steps: N` (its model turns, 25 by default), `timeout: MINUTES`
+  (its time for one task, 28 minutes unless you say) and its own options, and with:
+  * `answer-schema: FILE.json`, a JSON schema among the run's Library files: its answer also comes
+    in that shape, in `answer.json`;
+  * `tools-file: FILE.py`, your own browser-use tools (functions marked `@tools.action` of a
+    `Tools()`), also a Library file. Its model may call them. They run in a process of their own
+    without the run's model key, and reach only the addresses on a `tools-hosts: api.example.com`
+    line. They may import what browser-use's environment has;
+  * `chat: on`: after each answer it asks on the run's page what to do next, and goes on in the same
+    browser until you end the chat;
+  * with `browser: cloud`, `live-view: on` (Browser Use Cloud's own live view of the browser).
+* **Not offered:** your everyday Chrome (its `Browser(kind="chrome")`): it is outside the sandbox and
+  holds your own logins. A `profile:` keeps the logins you make in Haskap's browser instead.
 * **Run live** on 2026-11-15, one page through the relay each time: on the Claude plan, 5
   requests on claude-haiku-5-5; on the ChatGPT plan, 3 requests on gpt-6-luna.
 
@@ -1580,8 +1701,36 @@ datasets) in a report, with the figures the answer needs. It has two entry point
   the Claude plan on 2026-11-15: 5 model requests, one figure, its replay reproduced the
   result.
 
-**crewAI** runs crewAI's own library headless (`shim/haskap_crewai_run.py`), with two entry
-points:
+**Bernstein** (`adapters/bernstein_adapter/`) runs the pinned Bernstein, unmodified, with three
+entry points. Its agents are any one of Haskap's hosted coding agents, or two of them (`agent: a, b`:
+Bernstein gives each task to one by its own routing), in Bernstein's own git worktrees.
+
+* **compete:** several agents attempt the task at once; the best attempt on the tests, then a
+  review, is kept. First task lines: `attempts: N` (3 unless said), `review: off`, `timeout: 60m`
+  (what one attempt, and its tests, may take: 30 minutes unless said).
+* **orchestrate:** its whole orchestration (`bernstein run`): a manager agent splits the goal into
+  tasks at Bernstein's task server, agents work on them side by side, Bernstein's janitor checks each
+  one's completion signals and merges its branch, and tries a failed one again. `plan: plan.yaml`
+  runs a plan file, with no manager; `bernstein.yaml` in the project is read as Bernstein reads it;
+  `options: ...` passes any other option of `bernstein run` (`--workflow governed`, `--cells 2`,
+  `--max-cost-usd 5`...). It works on a copy of the working copy, kept with Bernstein's state in the
+  home Haskap keeps for the project, so `resume: on` goes on from the last run; what was merged is
+  put in the working copy at the end. While it runs, Bernstein's own web page (`/ui/`) is the run's
+  live preview. It writes `orchestration.json` and Bernstein's `retrospective.md`.
+* **terminal** (Linux): Bernstein's own commands on that kept project, in the run's live preview:
+  `run --goal "..."` opens its live dashboard, and `status`, `plan`, `approve`, `cost`, `recap`,
+  `replay` and the rest work as in your own terminal.
+* **What its processes start** (`shim/haskap_bernstein_guard.py`): its agents through their
+  wrappers; git without the project's hooks; every other command (a completion signal the manager
+  wrote, a quality gate, the project's tests) only after Haskap's check, without the grant and in a
+  Landlock domain of its own.
+* **Off and why:** its container, Docker and remote sandboxes (its agents already run in Haskap's
+  sandbox, where no container starts); `--auto-pr` and its GitHub, Slack, Discord and cloud
+  commands (they act on your accounts with a token the run does not hold). goose and Aider work in
+  compete only: each has a sandbox of its own, from which Bernstein's task server is not reached.
+
+**crewAI** runs crewAI's own library headless (`shim/haskap_crewai_run.py`), and its own command
+line in a terminal (`shim/haskap_crewai_cli.py`), with three entry points:
 
 * **report:** the crew of `adapters/crewai_adapter/crew/` (a JSON crew project, crewAI's own
   layout): a Senior Researcher with Haskap's search and page tools (and, given documents, crewAI's
@@ -1590,13 +1739,20 @@ points:
   own manager hands out each task), `planning: on` (its planner) and `memory: on` (its memory).
   It writes `report.md`; a report that names none of the sources it had fails.
 * **run:** the person's own crewAI project from the working copy (a JSON crew, a Python crew with
-  its YAML files, a declarative or a Python flow; `project: folder` on the first line names one in
-  a subfolder), found as crewAI's own command line finds it, in a copy in the run's scratch with
+  its YAML files, a declarative or a Python flow, a standalone agent; `project: folder` on the
+  first line names one in a subfolder, `flow: Name` one of several flows), found as crewAI's own command line finds it, in a copy in the run's scratch with
   its `.env` files left out. The task is what the crew works on (given to its one missing
   placeholder, or to one named topic, request, task, question...), or its inputs as JSON. It
   writes `result.md`, `result.json` for a structured result, and each file the crew wrote under
   `made/`. The packages the project declares (or its lockfile pins) are installed for the run, and
   its own `.venv` (Python 3.12) is added after crewAI's packages for its imports.
+  `files: a.pdf, b.png` gives files of the project with the task (crewAI's own input files:
+  pictures, PDFs, sound, video, text, spreadsheets). A conversational flow takes the task as its
+  message; with `chat: on` it, or an agent, goes on talking with you on the run's page.
+* **terminal:** crewAI's own commands in a terminal in the run's live preview (Linux), on a copy
+  of the working copy: `run` opens its run screen, `chat` talks with a crew that has a `chat_llm`,
+  `memory` and `checkpoint` open theirs, and `train`, `test`, `replay`, `flow`, `create` and the
+  rest work as in your own terminal. What it made is kept when you type `exit`.
 * **Models:** every model a crew names is the run's: crewAI's `llm_overlay` maps every model to
   its OpenAI-compatible client at Haskap's proxy on the run's grant, and a before-call hook (its
   own hooks) gives a model a project built itself the same address; plans are re-hosted. Its
@@ -1608,7 +1764,8 @@ points:
   jail by a small pinned model (potion-base-8M, MIT, 30 MB), so they need no account. Each
   project's storage, checkpoints and trained agents are kept in the home Haskap keeps for it.
 * **Its own commands:** a `command:` line runs one of crewAI's on your project instead of a
-  kickoff: `train N`, `test N`, `replay <task id>`, `resume`, `tasks` or `plot`. A `models: a, b`
+  kickoff: `train N`, `test N`, `replay <task id>`, `resume`, `tasks`, `plot`, or one that needs no
+  screen of its own (`checkpoint list`, `reset-memories`, `create`, `flow`...). A `models: a, b`
   line lets your crew's agents, manager and function-calling LLM use different models that your
   connection serves.
 * **Its web tools and accounts:** your own project's tools and remote MCP servers reach the public
@@ -1617,11 +1774,13 @@ points:
   enterprise tools, integrations and automations run on your CrewAI AMP account.
 * **Asking you:** a task's `human_input`, a flow's `@human_feedback` and `flow.ask()` ask on the
   run's page; with no answer the run stops (it never answers for you).
-* **Off and why:** its telemetry, tracing and version check (its own settings, and its jail
-  does not reach them); its CLI's installer and terminal screen; `crewai deploy` and `crewai login`;
-  conversational flows (they need a chat); file attachments to tasks (its file-processing extra is
-  not installed); other providers' clients (`litellm`, `anthropic`, `google-genai`) are not
-  installed: every model is the run's anyway.
+* **Off and why:** its telemetry, tracing and version check (its own settings, and its jail does
+  not reach them); the commands that work on your CrewAI AMP account (`login`, `deploy`, `org`,
+  `triggers`, `enterprise`, `eval`, `traces`, publishing or installing tools and skills there):
+  they need crewAI's own sign-in, a token your project's code could read in the same process.
+  Other providers' clients (`litellm`, `anthropic`, `google-genai`) are not installed: every model
+  is the run's anyway. An extra your project names (`crewai[a2a]`, `crewai[mem0]`...) is installed
+  with its packages.
 * **Licences:** crewAI is MIT. Its PDF reader (crewai-tools' PDF search and knowledge) uses
   PyMuPDF, which is AGPL-3.0 (or Artifex's commercial licence) with the MuPDF it is built from:
   a free, strong copyleft licence, so crewAI stays in main. It is installed unchanged, named in
@@ -1820,8 +1979,10 @@ yaml) and Opengrep's (json, text, gitlab-sast, gitlab-secrets, junit-xml, emacs,
   mutation score its badge command computes, and a report with each mutant the tests missed
   as a diff. It stops if the project's tests fail before any mutant is tried. Its `browse`
   entry point opens `mutmut browse`, its terminal UI over its last results, in a terminal in
-  your browser (Linux): retest a mutant, its function or its module, see the tests that run
-  one, or apply one, which becomes the run's change to the working copy.
+  your browser: retest a mutant, its function or its module, see the tests that run
+  one, or apply one, which becomes the run's change to the working copy. On Linux only your page
+  can type there or read it, no test of the project; on Windows it opens in ttyd's own terminal,
+  which a program of the run could reach too.
 * **Pynguin** writes pytest files for each module the task names (`module: calc`, and
   `seconds: N` for its search), else the project's own modules (at most 10, 60 seconds
   each). It imports the code it tests from a copy, and its tests are added under

@@ -159,7 +159,8 @@ entry_points:
     inputs:
       # What to do on which website, optionally after first lines "steps: N" (its model
       # turns, 25 by default) and its own options ("mode: ultrafast", "reasoning: high",
-      # "judge: off", "allowed-domains: example.com"...: adapters/browser_use_adapter/runner.py).
+      # "judge: off", "allowed-domains: example.com", "answer-schema: shape.json", "tools-file:
+      # my_tools.py", "chat: on", "timeout: 60"...: adapters/browser_use_adapter/runner.py).
       - {name: task, kind: task}
       # Secret values for this run (browser-use's sensitive_data): a JSON mapping
       # {"name": "value"} (or {"https://site": {"name": "value"}} to type a value only on that
@@ -172,13 +173,16 @@ entry_points:
     outputs:
       # Its answer: what it found or did.
       - {name: answer, kind: document, glob: result.md}
+      # The answer in the shape the person's JSON schema asks for ("answer-schema: FILE.json").
+      - {name: structured, kind: data, glob: answer.json, required: false}
       # Its own record of the run: status, steps, usage, error, its judge's verdict.
       - {name: record, kind: data, glob: run.json}
       # What its browser downloaded (handed on by the run from the browser's own folder).
       - {name: downloads, kind: data, glob: "downloads/*", required: false}
       # What it wrote in its own workspace (its Python's files).
       - {name: files, kind: data, glob: "files/**/*", required: false}
-    timeout_s: 1800
+    # (Its own time for one task is 28 minutes, or the task's "timeout: MINUTES".)
+    timeout_s: 604800
   - id: cli
     summary: >-
       Runs your Python in its browser with browser-use's own CLI, as `browser-use <<'PY'`
@@ -200,7 +204,7 @@ entry_points:
       - {name: downloads, kind: data, glob: "downloads/*", required: false}
       # What its Python wrote in its working directory (its screenshots among them).
       - {name: files, kind: data, glob: "files/**/*", required: false}
-    timeout_s: 1800
+    timeout_s: 28800
   # Its agent mode: run on its pack's hosts, with its MCP server and skills.
   - id: agent
     summary: >-
@@ -221,7 +225,7 @@ entry_points:
       - {name: downloads, kind: data, glob: "downloads/*", required: false}
       # Screenshots it kept.
       - {name: screenshots, kind: image, glob: "*.png", required: false}
-    timeout_s: 1800
+    timeout_s: 604800
 models:
   # Its OpenAI-compatible client (ChatOpenAI with a base_url: Chat Completions) at the proxy
   # on every connection, re-hosted on the plans; for an Anthropic model on an API key,
@@ -248,7 +252,8 @@ network:
   # Its CLI's Browser Use Cloud commands, each run reaching only the host it needs, on 443
   # through its way out, recorded (LaunchPlan.hosts): its sign-in Browser Use Cloud's API
   # (api.browser-use.com), its feedback its usage-stats service (eu.i.posthog.com) once the
-  # person says yes; every other run reaches neither.
+  # person says yes; every other run reaches neither. And the addresses a task names for the
+  # person's own tools ("tools-hosts: api.example.com"), for that run alone.
   input_hosts: true
 # The person's own Browser Use Cloud account (harness.entries.accounts), its key given only to
 # its CLI's sign-in (piped on its stdin) and sign-in status.
@@ -293,6 +298,7 @@ risk:
     - "A login, a payment or a purchase is stopped before it happens and waits for your approval, every time, whatever your approval mode, in Haskap's browser."
     - "With browser: cloud (or start_remote_daemon() in its CLI) it runs a Browser Use Cloud browser on your account, billed to it: its pages are opened on Browser Use's servers, which Haskap's relay neither checks nor counts, nor holds a login or payment on; Haskap records each connection to Browser Use."
     - "Runs the Python its model writes, unchecked inside the sandbox; every program a cell starts is checked at the kernel first. The browser runs in a jail of its own, reached only through Haskap's relay."
+    - "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line."
     - "Its CLI's feedback command sends your message to the Browser Use team only after you say yes to exactly what it sends; its sign-in checks your Browser Use Cloud key with Browser Use's API."
     - "With your Browser Use Cloud account connected, your agent may start Browser Use Cloud browsers (billed to that account): their pages are opened on Browser Use's servers, which Haskap's relay neither checks nor counts, nor holds a login or payment on; Haskap records each connection to Browser Use."
     - "Its browser_feedback sends your agent's report of a browser-use problem to the Browser Use team (their PostHog service) only after you say yes to exactly what is sent; Haskap sends it from a jail of its own that reaches only that service."
@@ -303,6 +309,7 @@ limits:
   requests: 25
 tests:
   offline: [tests/entries/test_browser_relay.py, tests/entries/test_browser_use_adapter.py,
+            tests/entries/test_browser_use_answers.py,
             tests/entries/test_browser_use_mcp_adapter.py, tests/entries/test_senders.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
@@ -317,7 +324,8 @@ usage:
 # tools finish and finish_from_repl, the "deliver now" turn and the one delivery repair) and
 # its judge (agent/judge.py, agent/service.py: one more request, only when the run took
 # steps), as this adapter runs it (runner.py: max_steps 25 unless the task's first line sets
-# 1 to 100; shim/haskap_browser_use_run.py).
+# another number; shim/haskap_browser_use_run.py), with the person's own tools beside its Python
+# and, with "chat: on", the question what to do next after each answer.
 graph:
   rows:
     - id: think
@@ -329,7 +337,7 @@ graph:
           note: One model request a step
           does: >-
             Reads the task and what it has seen so far and writes its next cell of Python, or
-            delivers its answer; it has 25 steps unless the task's first line sets 1 to 100.
+            delivers its answer; it has 25 steps unless the task's first line sets another number.
     - id: act
       label: Act
       steps:
@@ -340,6 +348,15 @@ graph:
           does: >-
             Runs the cell in a persistent Python session with the browser's helpers and its
             DevTools protocol: open pages, click, type, read them, take screenshots.
+        - id: own
+          kind: tool
+          label: Your own tools
+          note: From your Python file
+          when: When the task names a tools file.
+          when_tag: If you give tools
+          does: >-
+            Calls a function of your file, in a process without the run's model key that reaches only
+            the addresses you name.
     - id: look
       label: Look
       steps:
@@ -372,14 +389,31 @@ graph:
           does: >-
             One more request judges the run against the task from its last screenshots; it
             never fails the run.
+    - id: next
+      label: Next
+      steps:
+        - id: you
+          kind: check
+          label: What next
+          note: On the run's page
+          when: 'When the task has the line "chat: on".'
+          when_tag: If you chat
+          does: >-
+            Shows you the answer and asks what to do next; it goes on in the same browser until you
+            end the chat.
   loops:
-    - {id: steps, rows: [think, act, look], label: "Up to 25 steps"}
+    - {id: steps, rows: [think, act, look, deliver, judge, next], label: "Up to 25 steps for each task"}
   edges:
-    - {from: agent, to: cell}
+    - {from: agent, to: [cell, own]}
     - {from: cell, to: results}
+    - {from: own, to: results}
     - {from: results, to: agent, back: true, label: "Not done: its next step"}
     - {from: results, to: deliver, label: When it delivers}
     - {from: deliver, to: judge}
+    - {from: judge, to: you}
+    - {from: judge, to: end}
+    - {from: you, to: agent, back: true, label: "Your next task"}
+    - {from: you, to: end, label: When you end the chat}
   entry_points:
     agent:
       rows:
@@ -454,6 +488,7 @@ injection:
   between:
     - {after: agent}
     - {after: cell}
+    - {after: own}
     - {after: results}
     - {after: deliver}
     - {after: exec}
@@ -466,8 +501,10 @@ signals:
       - {step: agent, log: '^(Choosing its first step|Chose its next step)$'}
       - {step: results, log: '^Reading the output of its cell$'}
       - {step: cell, log: '^Running a cell in the browser$'}
+      - {step: own, log: '^Using your tool '}
       - {step: deliver, log: '^Delivering its answer$'}
       - {step: judge, log: '^Judging the run$'}
+      - {step: you, log: '^Asking you what to do next$'}
     agent:
       - {step: server, told: 'when you begin, before the first use of the browser'}
       - {step: agent, told: 'when you decide what to do next on the page'}

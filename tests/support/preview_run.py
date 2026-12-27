@@ -72,14 +72,16 @@ class Served:
 
     # Returns: The raw HTTP answer to GET ``path`` on loopback ``port`` in the jail (b"" when
     #   the bridge refuses the port); with ``body`` (JSON), to a POST of it; ``cookie`` sent
-    #   with either.
-    def get(self, port: int, path: str, body: dict | None = None, cookie: str = "") -> bytes:
+    #   with either; ``accept``: what a browser asks a page with.
+    def get(self, port: int, path: str, body: dict | None = None, cookie: str = "",
+            accept: str = "") -> bytes:
         s = bridge_socket(self.where)
         s.settimeout(20)
         data = json.dumps(body).encode() if body is not None else b""
         s.sendall(f"{port}\n{'POST' if body is not None else 'GET'} {path} HTTP/1.1\r\n"
                   f"Host: localhost:{port}\r\nConnection: close\r\n".encode()
                   + (f"Cookie: {cookie}\r\n".encode() if cookie else b"")
+                  + (f"Accept: {accept}\r\n".encode() if accept else b"")
                   + (f"Content-Type: application/json\r\nContent-Length: {len(data)}\r\n"
                      .encode() if body is not None else b"") + b"\r\n" + data)
         got = b""
@@ -94,13 +96,15 @@ class Served:
 
 # Runs ``entry_id``'s ``point`` with ``task_text`` (None for no task; and ``inputs``; ``runner`` in place of its
 # own, ``on_event`` given its events, ``model`` a request handler standing in for the provider,
-# ``checker`` for Haskap's safety check, ``via`` its provider and model, ``scratch`` its
-# scratch folder in place of ``tmp_path``'s) until ``port`` is listed by its bridge, yields a Served,
-# then stops the run and records its outcome on it.
+# ``checker`` for Haskap's safety check; ``provider`` and ``named``, or ``via`` for both: the run's
+# provider and model, by an API key; ``scratch`` its scratch folder in place of ``tmp_path``'s)
+# until ``port`` is listed by its bridge, yields a Served, then stops the run and records its
+# outcome on it.
 @contextmanager
 def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int,
-            inputs: dict[str, Path] | None = None, runner=None, on_event=None, model=_NoModel,
-            checker=None, via=("openai", "openai/gpt-4.1-mini"), scratch: Path | None = None):
+            inputs: dict[str, Path] | None = None, runner=None, on_event=None, model=None,
+            checker=None, provider: str = "openai", named: str = "openai/gpt-4.1-mini",
+            via: tuple[str, str] | None = None, scratch: Path | None = None):
     from harness.runtime import proxy
 
     scratch = scratch or tmp_path / "scratch"
@@ -108,8 +112,9 @@ def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int
     ws = tmp_path / "ws"
     ws.mkdir(exist_ok=True)
     task = tmp_path / "task.md"
+    provider, named = via or (provider, named)
     task.write_text(task_text or "", encoding="utf-8")
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), model)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), model or _NoModel)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir=None if sys.platform == "win32" else "/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
@@ -121,10 +126,10 @@ def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int
     def go():
         box["outcome"] = entry_run.run_entry(
             entry_id, point, proxy_state=proxy.ProxyState({}, generations={}),
-            proxy_port=srv.server_address[1], provider=via[0], workspace=ws,
+            proxy_port=srv.server_address[1], provider=provider, workspace=ws,
             outputs_dir=tmp_path / "out", scratch=scratch,
             inputs={**({"task": task} if task_text is not None else {}), **(inputs or {})},
-            connection="api_key", model=via[1], checker=checker or _Checker(),
+            connection="api_key", model=named, checker=checker or _Checker(),
             broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, controls=controls, runner=runner, on_event=on_event)
 
     run = threading.Thread(target=go, daemon=True)

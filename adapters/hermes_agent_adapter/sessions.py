@@ -78,13 +78,42 @@ def _locked(db: Path):
 
 # Gives a run its copy of the home's session store: ``run_db`` to work on and ``base_db`` to
 # merge against when it ends (both copies of ``kept_db`` taken under its lock); nothing when the
-# home has none yet.
-def start_copy(kept_db: Path, run_db: Path, base_db: Path) -> None:
+# home has none yet. Its earlier sessions work in ``workspace`` there (_as_history).
+def start_copy(kept_db: Path, run_db: Path, base_db: Path, workspace: Path | None = None) -> None:
     if not kept_db.is_file():
         return
     with _locked(kept_db):
         copy_db(kept_db, run_db)
+    if workspace is not None:
+        with contextlib.closing(sqlite3.connect(run_db)) as con:
+            _as_history(con, workspace)
+            con.commit()
     copy_db(run_db, base_db)
+
+
+# Makes each session an earlier run made on this computer plain history in ``con``: without the
+# launch it was made with (its folder, its programs' paths, its settings, all of that run), which
+# Hermes would otherwise hold it to, refusing to go on where that run's folder is gone. Hermes
+# takes such history up with the settings of the run that goes on with it (its own
+# gateway/session_local_migration.py), in ``workspace``. Sessions of its messaging platforms keep
+# their routes.
+def _as_history(con, workspace: Path) -> None:
+    cols = _columns(con, "main", "sessions") if _has(con, "main", "sessions") else []
+    if not {"source", "cwd"} <= set(cols):
+        return
+    made = "COALESCE(NULLIF(created_source, 'local'), 'cli')" if "created_source" in cols else "'cli'"
+    clear = "".join(f", {c}=NULL" for c in ("session_key", "chat_id", "chat_type", "origin_json",
+                                            "user_id") if c in cols)
+    own = "source='local'" + (" OR session_key GLOB 'agent:*:local:*'" if "session_key" in cols
+                              else "")
+    con.execute(f"UPDATE sessions SET source=CASE source WHEN 'local' THEN {made} ELSE source END"
+                f"{clear} WHERE {own}")
+    con.execute("UPDATE sessions SET cwd=? WHERE cwd IS NOT NULL AND cwd != ''",
+                (str(workspace),))
+    if _has(con, "main", "state_meta"):
+        con.execute("DELETE FROM state_meta WHERE key GLOB 'gateway.local_*'")
+    if _has(con, "main", "gateway_routing"):
+        con.execute("DELETE FROM gateway_routing WHERE session_key GLOB 'agent:*:local:*'")
 
 
 def _columns(con, schema: str, table: str) -> list[str]:

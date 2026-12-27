@@ -149,6 +149,10 @@ class LaunchPlan:
     # compiler libraries) are hidden from its jail, so a build in it uses only the pinned
     # toolchain it is given (harness.entries.broker, _without_build_tools).
     system_build_tools: bool = True
+    # False: Haskap's container daemon is not started for a run that uses no container, though the
+    # manifest names it as an optional need (sandbox.optional_needs), so the run costs no memory
+    # for it and has no way to start one.
+    container_daemon: bool = True
     # macOS only: named extra Seatbelt grants its jail is given
     # (harness.platform.macos.macos_seatbelt.NAMED_GRANTS; an unknown name is refused). Linux
     # ignores them. () for most.
@@ -195,8 +199,8 @@ class LaunchPlan:
     # Codex's terminal, whose "!command" escape has no hook): Haskap's checked shell
     # (Hosted.login_shell, in one of its ``sealed`` folders), which the broker names as this
     # user's login shell in the jail's /etc/passwd, so every command line Codex runs is checked
-    # first (adapters/_shared/injail/checked_shell.py). Only that exact program is taken, and
-    # only on this computer so far (a run on a machine is refused). None for most.
+    # first (adapters/_shared/injail/checked_shell.py), here and on a machine. Only that exact
+    # program is taken. None for most.
     login_shell: Path | None = None
     # For an entry that starts programs it marks for the exec check (a Roo Code project's own
     # MCP servers, each started through adapters/_shared/injail/checked_server.py): the

@@ -488,12 +488,6 @@ def choose(ctx, offered: tuple[str, ...], index: int = 0) -> str:
         if (host == "claude-code" and getattr(ctx, "compute", "local") == "machine"
                 and "opencode" in offered):
             return "opencode"
-        # Codex driven in its terminal needs Haskap's checked shell as its login shell, given
-        # only on this computer so far: on a machine the plan is reached through OpenCode.
-        if (host == "codex" and getattr(ctx, "compute", "local") == "machine"
-                and "codex" in getattr(ctx.entry.manifest.sandbox, "terminal_agents", ())
-                and "opencode" in offered):
-            return "opencode"
         if host in offered:
             return host
         # OpenCode works on a plan re-hosted (its manifest's route), as on every connection.

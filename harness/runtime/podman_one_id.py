@@ -1,14 +1,18 @@
 # harness/runtime/podman_one_id.py
 # Purpose: The OCI runtime Haskap's container daemon (harness.runtime.podman_engine) is given:
-#   the pinned crun behind a step that changes one thing in each container's configuration before
+#   the pinned crun behind a step that changes two things in each container's configuration before
 #   crun makes it, for every container the daemon starts (a build's RUN steps and a run's
 #   containers alike): a change of a file's owner is answered as done (errno 0) and not made, by
 #   the container's seccomp filter. In that daemon this account is the only id (mapped to root),
 #   so every file there is already owned by the one owner there is, and a real change to any
 #   other id can only fail (EINVAL), which would stop what a Docker host runs: Debian's packages
 #   give files to their own users and groups as they install (dbus, fontconfig), and programs
-#   chown what they make. A container whose filter is off (--security-opt seccomp=unconfined,
-#   --privileged) keeps it off. A kind node (kind's node image: /kind/version and the runc its
+#   chown what they make. A container, or a command run in one, that asks for another user (an
+#   image's USER, --user) runs as that one owner too, with that user's folder and environment:
+#   crun could not become a user this namespace does not have (setresgid: EINVAL). It may then do
+#   what the container's own root may (--cap-drop and no-new-privileges hold as ever). A container
+#   whose filter is off (--security-opt seccomp=unconfined, --privileged) keeps it off. A kind
+#   node (kind's node image: /kind/version and the runc its
 #   containerd runs at /usr/local/sbin/runc), which kind starts privileged, gets two things more
 #   so Kubernetes' pods start in it: Haskap's runc step (adapters/_shared/injail/kind_runc.sh,
 #   copied beside this file as KIND_RUNC_FILE) bound over its runc, and its own runc's folder
@@ -58,6 +62,16 @@ def one_id(oci: dict) -> dict:
     return oci
 
 
+# Returns: OCI process ``process`` (a container's own, or a command's run in one) as the one id
+#   there is where it asks for another user or group; unchanged when it asks for none.
+def one_user(process: dict) -> dict:
+    user = process.get("user") or {}
+    if user.get("uid") or user.get("gid"):
+        process["user"] = {**{k: v for k, v in user.items() if k != "additionalGids"},
+                           "uid": 0, "gid": 0}
+    return process
+
+
 # Returns: OCI configuration ``oci`` (of the container made from bundle folder ``bundle``) given
 #   what a kind node needs on this daemon (see the header) when its root is a kind node image's
 #   and Haskap's runc step ``step`` (a file here) is given; unchanged otherwise.
@@ -88,6 +102,31 @@ def kind_node(oci: dict, bundle: str, step: str) -> dict:
     return oci
 
 
+# Returns: The file ``args`` (crun's arguments) read a command to run in a container from, or "".
+def process_of(args: list[str]) -> str:
+    if "exec" not in args:
+        return ""
+    for i, a in enumerate(args):
+        if a in ("--process", "-p") and i + 1 < len(args):
+            return args[i + 1]
+        if a.startswith("--process="):
+            return a.split("=", 1)[1]
+    return ""
+
+
+# Rewrites the JSON file at ``path`` as ``change`` gives it; leaves one it cannot read.
+def rewrite(path: str, change) -> None:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            was = json.load(fh)
+    except (OSError, ValueError):
+        return
+    tmp = path + ".haskap"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(change(was), fh)
+    os.replace(tmp, path)
+
+
 # Returns: The bundle folder ``args`` (crun's arguments) creates a container from, or "".
 def bundle_of(args: list[str]) -> str:
     if not any(a in ("create", "run") for a in args):
@@ -102,20 +141,18 @@ def bundle_of(args: list[str]) -> str:
 
 def main(argv: list[str]) -> int:
     real, args = argv[0], argv[1:]
-    bundle = bundle_of(args)
+    bundle, command = bundle_of(args), process_of(args)
     if bundle:
-        path = os.path.join(bundle, "config.json")
-        try:
-            with open(path, encoding="utf-8") as fh:
-                oci = json.load(fh)
-        except (OSError, ValueError):
-            oci = None
-        if oci is not None:
-            step = os.path.join(os.path.dirname(os.path.abspath(__file__)), KIND_RUNC_FILE)
-            tmp = path + ".haskap"
-            with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(kind_node(one_id(oci), bundle, step), fh)
-            os.replace(tmp, path)
+        step = os.path.join(os.path.dirname(os.path.abspath(__file__)), KIND_RUNC_FILE)
+
+        def change(oci: dict) -> dict:
+            if oci.get("process"):
+                oci["process"] = one_user(oci["process"])
+            return kind_node(one_id(oci), bundle, step)
+
+        rewrite(os.path.join(bundle, "config.json"), change)
+    elif command:
+        rewrite(command, one_user)
     os.execv(real, [real, *args])
     return 127
 

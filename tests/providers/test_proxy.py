@@ -324,18 +324,34 @@ def test_name_role_models_refuses_a_model_the_connection_does_not_serve(monkeypa
     g = px.Grant(grant_id="g1", role="entry:x", adapter="openai", model="openai/gpt-5")
     with st._lock:
         st._grants["tok"] = g
-    monkeypatch.setattr(capabilities, "models_on", lambda route: ["openai/gpt-5", "openai/gpt-5-mini"])
+    monkeypatch.setattr(capabilities, "models_on", lambda route: ["openai/gpt-5",
+                                                                  "openai/gpt-5-mini"])
+    monkeypatch.setattr(capabilities, "models", lambda: {
+        m: {} for m in ("openai/gpt-5", "openai/gpt-5-mini", "anthropic/claude-opus-5-5")})
     assert st.name_role_models("g1", {"fast": "gpt-5-mini"}) and g.role_models == {"fast": "gpt-5-mini"}
     import pytest
     with pytest.raises(ValueError, match="connection serves"):
         st.name_role_models("g1", {"big": "claude-opus-5-5"})
-    # As the registry really names them.
-    monkeypatch.undo()
-    real = sorted(m.split("/", 1)[1] for m in capabilities.models_on("openai"))
-    assert real and st.name_role_models("g1", {"other": real[0]})
+    # One the registry does not know at all is the connection's own to refuse.
+    assert st.name_role_models("g1", {"new": "gpt-next"})
     # An unreadable/empty registry falls back to the adapter's own check (accepts).
     monkeypatch.setattr(capabilities, "models_on", lambda route: [])
     assert st.name_role_models("g1", {"any": "whatever-model"})
+
+
+# Haskap's own registry names each model with its connection first: a model it lists on the run's
+# connection is taken by the name a request gives it, OpenRouter's with their maker.
+def test_role_models_are_taken_from_haskaps_own_registry():
+    from harness.catalog import capabilities
+    from harness.runtime import proxy as px
+
+    for route in ("openai", "anthropic", "openrouter"):
+        ref = capabilities.models_on(route)[0]
+        st = px.ProxyState({}, generations={})
+        with st._lock:
+            st._grants["tok"] = px.Grant(grant_id="g1", role="entry:x", adapter=route, model=ref)
+        bare = ref.split("/", 1)[1]
+        assert st.name_role_models("g1", {bare: bare}), ref
 
 
 # A request refused before its body is read (no grant, a path the proxy does not relay) whose

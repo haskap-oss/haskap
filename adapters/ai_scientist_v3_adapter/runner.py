@@ -17,8 +17,9 @@
 #   * the skills it writes for each call into the call's .claude/skills, .codex/skills or
 #     .opencode/skills: checked and recorded by Haskap and offered read-only
 #     (harness.entries.rendered_skills);
-#   * its container mode on Haskap's container daemon, with the agent image built from
-#     container/ (its `docker` is Haskap's: shim/haskap_docker.py);
+#   * its container mode, its default: each agent in its own container of its image, built from
+#     container/, on Haskap's container daemon (its `docker` is Haskap's: shim/haskap_docker.py,
+#     which says what each is given);
 #   * its paper: TinyTeX's pdflatex and bibtex from the installation on its PATH; its literature
 #     search reaches Semantic Scholar's and OpenAlex's APIs through the run's way out (manifest
 #     network.hosts), with the person's Semantic Scholar key (the semantic-scholar account,

@@ -19,7 +19,7 @@ choose:
   instead:
     - {entry: claude-code, when: "the task needs web search, or is more than a contained fix"}
   takes:
-    - "A SWE-bench run starts a container for each instance, for up to 24 hours"
+    - "A SWE-bench or ProgramBench run starts a container for each instance; a whole set takes many hours"
   sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/SWE-agent/mini-swe-agent
@@ -36,33 +36,21 @@ install:
   lockfile: requirements.lock
   python: "3.12"
   source_use: package
-  # Its inspector's terminal (the inspect entry point) and the JSON viewer it opens a step in,
-  # for the platforms a live preview runs on (Linux and Windows; a Mac gives none). ttyd 1.7.7
-  # (tsl0922/ttyd, MIT): the project's own builds, the sha256 its release's SHA256SUMS gives (the same
-  # pins as VHS's). jless 0.9.0 (PaulJuliusMartinez/jless, MIT), its `e`/`E` keys' viewer: the
-  # project's own Linux x86-64 build (its only Linux one; it publishes no checksums, so the
-  # sha256 is the one the download had when pinned, 2026-11-26), which reads the computer's
-  # libxcb for its clipboard; on Linux arm64 its inspector says jless is not installed, as it
-  # does wherever it is not.
+  # The JSON viewer its inspector (the inspect entry point) opens a step in: jless 0.9.0
+  # (PaulJuliusMartinez/jless, MIT), its `e`/`E` keys' viewer: the project's own Linux x86-64
+  # build (its only Linux one; it publishes no checksums, so the sha256 is the one the download
+  # had when pinned, 2026-11-26), which reads the computer's libxcb for its clipboard; on Linux
+  # arm64 its inspector says jless is not installed, as it does wherever it is not. And on
+  # Windows the inspector's terminal (on Linux it is Haskap's shared one,
+  # adapters/_shared/terminal.py; a Mac shows no live preview).
   extra:
     linux-x64:
-      - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64
-        sha256: 8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
-        size: 1362040
-        unpack: file
-        to: bin/ttyd
       - url: https://github.com/PaulJuliusMartinez/jless/releases/download/v0.9.0/jless-v0.9.0-x86_64-unknown-linux-gnu.zip
         sha256: a1e0eb63ef347adc649989ac5c7d2dc896df6d494622b953c86e3a248e733a93
         size: 1136617
         unpack: zip
         to: bin
-    linux-arm64:
-      - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.aarch64
-        sha256: b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f4b7219dd4165
-        size: 1370112
-        unpack: file
-        to: bin/ttyd
-    # Windows x64: ttyd's own Windows build of the same release (its ConPTY terminal), the
+    # Windows x64: ttyd 1.7.7's own Windows build (tsl0922/ttyd, MIT; its ConPTY terminal), the
     # sha256 its SHA256SUMS gives; no jless (it publishes no Windows build).
     windows-x64:
       - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.win32.exe
@@ -83,7 +71,21 @@ entry_points:
     outputs:
       - {name: change, kind: files}
       - {name: trajectory, kind: data, glob: trajectory.traj.json, required: false}
-    timeout_s: 3600
+    timeout_s: 604800
+  - id: terminal
+    summary: >-
+      Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and
+      asks before each command, or lets you type the commands yourself; interrupt it to tell it
+      something, and give it a next task when it is done.
+    argv: [python, -m, minisweagent.run.mini]
+    inputs:
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+      - {name: trajectory, kind: data, glob: trajectory.traj.json, required: false}
+    terminal: true
+    timeout_s: 28800
   - id: swebench
     summary: >-
       Runs mini-swe-agent on SWE-bench (mini-extra swebench, or swebench-single for one
@@ -95,19 +97,38 @@ entry_points:
       # multilingual|smith|rebench|_test, a Hugging Face dataset or a dataset folder of the
       # working copy; --split dev|test; --slice 0:5; --filter <regex>; --shuffle; -w N;
       # --redo-existing; -i <instance> for one instance, as swebench-single), "config:" (its
-      # swebench, swebench_backticks or swebench_xml, or a YAML file of the working copy) and
-      # "set: key=value" (its -c).
+      # swebench, swebench_backticks or swebench_xml; swebench_modal, each instance in a sandbox
+      # in the person's own Modal account; or a YAML file of the working copy) and "set:
+      # key=value" (its -c).
       - {name: task, kind: task, required: false}
     outputs:
       - {name: predictions, kind: data, glob: preds.json, required: false}
       - {name: trajectories, kind: data, glob: "**/*.traj.json", required: false}
       - {name: log, kind: data, glob: minisweagent.log, required: false}
-    timeout_s: 86400
+    timeout_s: 604800
+  - id: programbench
+    summary: >-
+      Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to
+      write again from its binary and its manual, in its own container on Haskap's container
+      daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each
+      instance's trajectory kept.
+    argv: [python, -m, haskap_mswea_extra, programbench]
+    inputs:
+      # Optional lines: "programbench: <its options>" (--slice 0:5; --filter <regex>; --shuffle;
+      # -w N; --redo-existing), "config:" (its programbench or a YAML file of the working copy)
+      # and "set: key=value" (its -c: environment.run_args, whose container is given 20 CPUs and
+      # 60 GB as the benchmark's rules say).
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: submissions, kind: data, glob: "*/submission.tar.gz", required: false}
+      - {name: trajectories, kind: data, glob: "**/*.traj.json", required: false}
+      - {name: log, kind: data, glob: minisweagent.log, required: false}
+    timeout_s: 604800
   - id: inspect
     summary: >-
       Opens its trajectory inspector (mini-extra inspector, its terminal UI) in a terminal in
       your browser while it runs: every trajectory its runs kept, step by step.
-    argv: [bin/ttyd]
+    argv: [python, -m, minisweagent.run.utilities.mini_extra, inspector]
     # It calls no model.
     model: false
     inputs:
@@ -116,6 +137,11 @@ entry_points:
     outputs:
       - {name: notes, kind: data, glob: "*.json", required: false}
     timeout_s: 28800
+# A sandbox in the person's own Modal account, for a task that asks for one ("environment: modal
+# IMAGE", or its swebench_modal configuration): asked again as the run starts it.
+accounts: [modal]
+account_use:
+  modal: {why: "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\")."}
 models:
   protocol: litellm
   env: {key: OPENAI_API_KEY}
@@ -142,14 +168,14 @@ network:
           production.cloudflare.docker.com, production.cloudfront.docker.com]
 sandbox:
   workspace: rw
-  # Its benchmarks' containers (the swebench entry point: one per instance, as its docker
-  # environment starts them): Haskap's container daemon, rootless Podman in a sandbox of its
-  # own (harness.runtime.podman_engine), reached by its `docker`; given where this computer can
-  # (its solve runs without it).
+  # Its benchmarks' containers (one per instance, as its docker environment starts them) and
+  # the container a task asks to work in ("environment: docker IMAGE"): Haskap's container
+  # daemon, rootless Podman in a sandbox of its own (harness.runtime.podman_engine), reached by
+  # its `docker`; given where this computer can (its solve runs without it).
   optional_needs: [container-daemon]
   # The trajectories its runs kept, for its inspector; its benchmarks' Hugging Face cache.
   home: true
-  # Its inspector's terminal (the inspect entry point), opened from the run's page; on Windows
+  # Its own terminal, and its inspector's (the inspect entry point), opened from the run's page; on Windows
   # ttyd names that terminal's pipes itself.
   preview: true
   windows_pipes: true
@@ -171,6 +197,7 @@ risk:
   tier: R0
   reasons:
     - "Works in its sandbox on a copy of your project: every command it runs is checked first, and what it changes reaches your project only when you approve it; it has no network but Haskap's model proxy and, for its benchmarks, the Hugging Face Hub and Docker Hub, each connection recorded."
+    - "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back."
     - "Its SWE-bench runs work in containers on Haskap's container daemon, in a sandbox of its own whose only way out is the run's; every command it runs in them is checked first."
 tests:
   offline: [tests/entries/test_mini_swe_agent_adapter.py]
@@ -216,9 +243,55 @@ graph:
     - {from: agent, to: bash}
     - {from: bash, to: agent, back: true, label: "Its output: the next step"}
     - {from: bash, to: end, label: When it runs the submit command}
+  entry_points:
+    # Its interactive agent (src/minisweagent/agents/interactive.py).
+    terminal:
+      rows:
+        - id: think
+          label: Think
+          steps:
+            - id: agent
+              kind: agent
+              label: mini-swe-agent
+              note: One model request a step
+              does: >-
+                Reads the task and everything so far, explains its reasoning and writes its next
+                bash command. In human mode it waits while you type the commands.
+        - id: you
+          label: Your word on it
+          steps:
+            - id: confirm
+              kind: check
+              label: Your word on it
+              does: >-
+                Runs the command only once you press Enter; a comment sends it back to think
+                again. In yolo mode it goes on without asking.
+        - id: act
+          label: Run it
+          steps:
+            - id: bash
+              kind: tool
+              label: Bash command
+              does: >-
+                Runs the command in a fresh shell in the working copy (reading files, editing them
+                with sed or heredocs, running scripts and tests); its output goes back to the
+                model.
+      loops:
+        - {id: steps, rows: [think, you, act], label: Steps until you leave}
+      edges:
+        - {from: agent, to: confirm}
+        - {from: confirm, to: agent, back: true, label: Your comment}
+        - {from: confirm, to: bash, label: You said yes}
+        - {from: bash, to: agent, back: true, label: "Its output: the next step"}
+        - {from: bash, to: end, label: When you leave the terminal}
 # How its signals map to its graph's steps (harness.entries.signals): every command it runs is
 # its Bash step, every model request its agent's turn.
 signals:
   rules:
     - {step: bash, command: "."}
     - {step: agent, model: true}
+  entry_points:
+    terminal:
+      - {step: bash, command: "."}
+      - {step: agent, model: true}
+      - {step: confirm, unseen: 'It asks you in its terminal, where Haskap does not read.'}

@@ -17,6 +17,10 @@
 #   Its secret values (Agent(sensitive_data=...)) come from --sensitive (a JSON mapping the
 #   adapter wrote): the model types each with type_secret("name") and only ever sees
 #   <secret:name>; the values travel to the REPL worker over that worker's loopback channel.
+#   With an answer schema its answer has that shape (Agent(output_model_schema=...); answer.json);
+#   with a tools file its model may call the person's own tools (haskap_browser_use_tools.py); with
+#   "chat" the person is asked on the run's page what to do next after each answer, and it goes on in
+#   the same browser and conversation (Agent.add_new_task), until they end it.
 #   Writes its answer (result.md) and its record (run.json: status, steps, usage, error,
 #   downloads, searches, browser) to the outputs folder.
 #   It says on its output as each of browser-use's steps begins (_say_steps), one plain line each,
@@ -100,9 +104,9 @@ class HaskapWebSearch:
 
 
 # Has each of browser-use's steps say that it begins, in this process: each model request (the
-#   first, or one that reads what the last cell gave), each cell it decided on, its delivery and
-#   its judge's request.
-def _say_steps() -> None:
+#   first, or one that reads what the last cell gave), each cell and each of the person's own tools
+#   (``own``, their names, known once they are read) it decided on, its delivery and its judge's request.
+def _say_steps(own: set[str]) -> None:
     from browser_use.agent import loop, service
 
     ran: list[bool] = []
@@ -116,11 +120,12 @@ def _say_steps() -> None:
 
     # Before a tool its model called.
     async def wrap_tool_execute(self, ctx, *, call, tool_def, args, handler):
-        if call.tool_name == "python" and not ctx.deps.finalizing:
+        if call.tool_name in {"python", *own} and not ctx.deps.finalizing:
             if ran:
                 print("Chose its next step", flush=True)
             ran.append(True)
-            print("Running a cell in the browser", flush=True)
+            print(f"Using your tool {call.tool_name}" if call.tool_name in own
+                  else "Running a cell in the browser", flush=True)
         return await use(self, ctx, call=call, tool_def=tool_def, args=args, handler=handler)
 
     # Before its answer is checked and delivered.
@@ -138,10 +143,32 @@ def _say_steps() -> None:
     loop.check_delivery, service.judge_run = check_delivery, judge_run
 
 
+# The choice that ends a conversation asked on the run's page.
+END_CHAT = "End the chat"
+# The longest question Haskap asks a person (harness.entries.ask_person.MAX_QUESTION).
+MAX_QUESTION = 4000
+
+
+# Asks the person, on the run's page, what to do next after ``answer``.
+# Returns: Their words, "" when they end the conversation or give none.
+def _next_task(answer: str) -> str:
+    sys.path.append(os.environ.get("HASKAP_SHARED", ""))
+    import haskap_ask_mcp
+
+    print("Asking you what to do next", flush=True)
+    asked = "What should it do next?"
+    if len(answer) > MAX_QUESTION - 200:
+        answer = answer[:MAX_QUESTION - 200] + "... (the whole answer is in result.md)"
+    got = haskap_ask_mcp.ask(f"{answer}\n\n{asked}", [END_CHAT], True)
+    said = str(got.get("answer") or "").strip() if got.get("answered") else ""
+    return "" if said == END_CHAT else said
+
+
 async def _run(args) -> int:
     from browser_use import Agent, Browser
 
-    _say_steps()
+    own: set[str] = set()
+    _say_steps(own)
 
     task = Path(args.task).read_text(encoding="utf-8").strip()
     out = Path(args.out)
@@ -161,7 +188,19 @@ async def _run(args) -> int:
     browser_opts = {k: options.pop(k) for k in ("allowed_domains", "prohibited_domains",
                                                 "block_ip_addresses", "cloud_profile_id",
                                                 "cloud_proxy_country_code", "cloud_timeout",
-                                                "captcha_solver") if k in options}
+                                                "captcha_solver", "live_view") if k in options}
+    if given.get("chat"):
+        browser_opts["keep_alive"] = True
+    if given.get("answer_schema"):
+        from pydantic_ai import StructuredDict
+
+        options["output_model_schema"] = StructuredDict(json.loads(
+            Path(given["answer_schema"]).read_text(encoding="utf-8")))
+    if given.get("tools_file"):
+        from haskap_browser_use_tools import own_tools
+
+        options["tools"] = own_tools(given["tools_file"], str(given.get("tools_way") or ""))
+        own |= {t.name for t in options["tools"].functions}
     kind = options.pop("browser", "haskap")
     library = given.get("library") or []
     if library:
@@ -175,15 +214,31 @@ async def _run(args) -> int:
                            Browser(cdp_url=os.environ["HASKAP_BROWSER_CDP"], **browser_opts)),
                   workspace=args.workspace, web_search=search is not None,
                   sensitive_data=sensitive, **options)
-    result = await agent.run(max_steps=args.max_steps, timeout=args.timeout)
-    final = result.final_result() or ""
-    (out / "result.md").write_text((final.strip() or "(browser-use gave no answer)") + "\n",
-                                   encoding="utf-8")
+    said, steps, downloads = [], 0, []
+    while True:
+        result = await agent.run(max_steps=args.max_steps, timeout=args.timeout)
+        final = (result.final_result() or "").strip() or "(browser-use gave no answer)"
+        said.append((task, final))
+        steps += int(result.steps or 0)
+        downloads += [p.name for p in result.downloads]
+        (out / "result.md").write_text(
+            (final if len(said) == 1 else "\n\n".join(
+                f"**You:** {asked}\n\n**browser-use:** {told}" for asked, told in said)) + "\n",
+            encoding="utf-8")
+        if given.get("answer_schema") and result.is_done():
+            (out / "answer.json").write_text(json.dumps(result.structured_output, indent=1,
+                                                        default=str) + "\n", encoding="utf-8")
+        task = await asyncio.to_thread(_next_task, final) if given.get("chat") else ""
+        if not task:
+            break
+        agent.add_new_task(task)
+    if given.get("chat"):
+        await agent.browser.stop()
     record = {"status": result.status, "done": bool(result.is_done()),
-              "success": result.success, "steps": result.steps,
+              "success": result.success, "steps": steps, "tasks": len(said),
               "duration_s": round(float(result.duration_s or 0), 1),
               "usage": dict(result.usage or {}), "error": result.error or "",
-              "downloads": [p.name for p in result.downloads],
+              "downloads": downloads,
               "searches": search.searches if search is not None else [],
               "browser": kind}
     judged = getattr(result, "judgement", None)

@@ -30,7 +30,7 @@ choose:
     - {entry: aide, when: "the need is a good model for data, not a paper"}
     - {entry: shinka-evolve, when: "one program has to score higher"}
   takes:
-    - "A study may run for up to 6 hours; its GPU task presets need GPUs"
+    - "A study takes hours; its GPU task presets need GPUs"
   sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/SakanaAI/AI-Scientist-v3
@@ -443,7 +443,7 @@ entry_points:
       - {name: record, kind: data, glob: run.json}
       # Its own summary of what it found, phase by phase.
       - {name: summary, kind: document, glob: summary.md}
-    timeout_s: 21600
+    timeout_s: 604800
   - id: review
     summary: >-
       Reviews a paper PDF with its automated reviewer (agsci review: The AI Scientist's

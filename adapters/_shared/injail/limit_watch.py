@@ -140,8 +140,24 @@ def running(program: str) -> list:
     return out
 
 
+# Returns: The status of ``proc`` once it ends. Raises subprocess.TimeoutExpired after ``timeout``
+#   seconds, a jump of the clock between two looks (the jail stood still) counted as one second.
+def _wait(proc: subprocess.Popen, timeout: float) -> int:
+    left, last = timeout, time.monotonic()
+    while True:
+        try:
+            return proc.wait(timeout=max(0.0, min(1.0, left)))
+        except subprocess.TimeoutExpired:
+            now = time.monotonic()
+            left -= now - last if now - last < 5 else 1.0
+            last = now
+            if left <= 0:
+                raise
+
+
 # Runs ``argv`` as subprocess.run does (``kw`` its Popen arguments), ended at ``timeout`` seconds
-# or when ``sock``'s count is over the run's limit.
+# or when ``sock``'s count is over the run's limit. Time the whole jail is held (a pause, a
+# question the person is asked) is not counted.
 # Returns: (its exit status, "timeout" or "limit", why it was stopped at the limit or "").
 def run(argv: list, sock: str, timeout: float, **kw) -> tuple:
     proc = subprocess.Popen(argv, start_new_session=True, **kw)
@@ -155,7 +171,7 @@ def run(argv: list, sock: str, timeout: float, **kw) -> tuple:
 
     watch = Watch(sock, stop)
     try:
-        code = proc.wait(timeout=timeout)
+        code = _wait(proc, timeout)
     except subprocess.TimeoutExpired:
         end(proc.pid)
         with contextlib.suppress(subprocess.TimeoutExpired):

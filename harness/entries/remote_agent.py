@@ -33,7 +33,7 @@
 #                           Bubblewrap starts with the request's "env" (home's START_ENV);
 #                           the program's own ("program_env") is written to a pipe the jail
 #                           inherits as "env_fd" (harness.runtime.env_exec), never in a start
-#                           environment. A "login" shell (Haskap's confined shell) is named in
+#                           environment. A "login" shell (Haskap's own) is named in
 #                           a passwd written here for this machine's user, bound over the
 #                           jail's /etc/passwd. Its "own_programs" (the person's own
 #                           programs' folders on this machine) are checked as home checks them
@@ -537,7 +537,7 @@ def _command(req: dict) -> list:
     own = _own_programs(req.get("own_programs") or None)
     login = req.get("login") or None
     if login:
-        # Its login shell (Haskap's confined shell, checked home), named for this machine's
+        # Its login shell (Haskap's own, checked home), named for this machine's
         # own user in a passwd of the run's own, over the one this machine's view binds.
         files = host_view.identity_files(Path(str(login["prefix"])), shell=str(login["shell"]))
         extra += ["--ro-bind", str(files["passwd"]), "/etc/passwd"]
@@ -1253,7 +1253,8 @@ def run() -> int:
           # Which protections keep the grant from its commands here.
           "protections": {"start_env": "descriptor" if req.get("env_fd") is not None
                           else "inherited", "landlock": _landlock(),
-                          **({"login_shell": "confined"} if req.get("login") else {})},
+                          **({"login_shell": str(req["login"].get("kind") or "confined")}
+                             if req.get("login") else {})},
           **({"memory": {"limit_mb": watch.limit_mb, "unit": watch.unit,
                          **({"tasks_max": int(limit["tasks_max"])}
                             if limit.get("tasks_max") else {})}} if watch else {}),

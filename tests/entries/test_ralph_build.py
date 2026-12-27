@@ -1,13 +1,13 @@
 # tests/entries/test_ralph_build.py
 # Purpose: Ralph Orchestrator's "Build in milestones" (its build entry point) through its
-#   adapter: the task's iterations line, the configuration (only the backend every hat runs
-#   on, its task queue and memories on, everything else of Ralph's own off), its own built-in
-#   code-assist hats taken unmodified from the pinned binary (-H builtin:code-assist), one
-#   connection only, and a real run of the pinned Ralph in its own bubblewrap jail on an API
+#   adapter: the task's settings lines, what a project's configuration is laid over, two
+#   connections each with an agent jail of its own, its own built-in code-assist hats taken
+#   unmodified from the pinned binary (-H builtin:code-assist), and a real run of the pinned Ralph in its own bubblewrap jail on an API
 #   key with Codex (a scripted Responses stand-in reached only through Haskap's relay on the
 #   run's grant): its Planner, Builder, Critic and Finalizer each take their turn, the change
 #   lands in the working copy, the command Haskap's check refuses is blocked, and Ralph's
-#   state is moved out of the working copy into the report and loop record.
+#   state is moved out of the working copy into the project's kept folder, the report and
+#   the loop record.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed run is skipped where Ralph,
 #   Codex or a sandbox is missing.
 
@@ -48,45 +48,69 @@ def test_the_build_entry_point_and_its_settings():
     point = next(p for p in e.manifest.entry_points if p.id == "build")
     assert [o.kind for o in point.outputs] == ["files", "report", "data"]
     r = _runner()
-    assert r.build_settings("iterations: 3\nBuild it.\n") == ("Build it.", 3, "builtin:code-assist")
-    assert r.build_settings("Build it.") == ("Build it.", r.BUILD_ITERATIONS, "builtin:code-assist")
-    with pytest.raises(ValueError, match="between 1 and"):
-        r.build_settings("iterations: 99\nx")
-    # Another of Ralph's own hat collections, bare or as builtin:<name>, in any order with
-    # iterations; each runs on the run's model (its hats name no backend of their own).
-    assert r.build_settings("hats: debug\nFix it.") == ("Fix it.", r.BUILD_ITERATIONS,
-                                                         "builtin:debug")
-    assert r.build_settings("hats: builtin:research\niterations: 5\nStudy it.") == (
-        "Study it.", 5, "builtin:research")
-    # A per-hat-model collection or one of the person's own is not run this way.
-    with pytest.raises(ValueError, match="model of its own per hat"):
-        r.build_settings("hats: code-assist-multimodel\nx")
-    with pytest.raises(ValueError, match="model of its own per hat"):
-        r.build_settings("hats: ./my-hats.yml\nx")
-    hat = r.Hat("build", "Build hats", "", "codex", "gpt-6-luna", "api_key")
-    cfg = r.build_config(hat, 600, 40)
-    assert cfg["cli"] == {"backend": "codex", "args": ["-m", "gpt-6-luna"]}
-    assert "hats" not in cfg, "the hats are Ralph's own built-in collection"
+    got = r.settings_of("iterations: 99\nhats: debug\nresume: on\nquestions: on\n"
+                        "options: --exclusive -- --fast\nBuild it.\nhats: said in the task\n")
+    assert got == {"task": "Build it.\nhats: said in the task", "iterations": 99,
+                   "hats": "builtin:debug", "config": "", "resume": True, "questions": "web",
+                   "options": ["--exclusive", "--", "--fast"], "command": ""}
+    assert r.settings_of("agent: codex\nBuild it.")["task"] == "Build it."
+    # A collection of the project's own, one folder of presets, or none.
+    for name in (".ralph/hats/mine.yml", "mine.yaml", "presets/x", "none"):
+        assert r.settings_of(f"hats: {name}\nx")["hats"] == name
+    for bad, why in (("iterations: 0", "1 or more"), ("hats: builtin:merge-loop", "built-in"),
+                     ("hats: no-such", "built-in"), ("resume: maybe", "on or off"),
+                     ("questions: mail", "telegram"), ("options: -Hx.yml", "hats:"),
+                     ("options: --backend=pi", "agent:"), ("options: --rpc", "own lines")):
+        with pytest.raises(ValueError, match=why):
+            r.settings_of(bad + "\nBuild it.")
+    cfg = r.base_config()
+    assert "hats" not in cfg and "cli" not in cfg and "hooks" not in cfg
+    assert cfg["event_loop"]["max_iterations"] == r.BUILD_ITERATIONS
     assert cfg["tasks"]["enabled"] and cfg["memories"]["enabled"]
-    assert not cfg["hooks"]["enabled"] and cfg["skills"]["enabled"]
-    assert cfg["features"]["parallel"] is True
     assert cfg["features"]["preflight"] == {"enabled": False}
 
 
-def test_a_build_runs_on_one_connection(tmp_path):
+# With a second connection a hat may name either one's agent: each in a jail of its own, with the
+# working copy writable, and neither one's grant in Ralph's own jail.
+def test_a_build_on_two_connections_gives_each_agent_its_own_jail(tmp_path, monkeypatch):
+    import dataclasses
+    from types import SimpleNamespace
+
+    from adapters._shared import host_agents
+    from harness.entries import homes, install
     from harness.entries.contract import Connection
 
     e = _entry()
     if e is None:
         pytest.skip("Ralph Orchestrator is not listed")
-    ctx = _fake_ctx(tmp_path, "api_key", "openai/gpt-5.4")
-    import dataclasses
+    r = _runner()
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    monkeypatch.setattr(install, "program", lambda *a: tmp_path / "ralph")
+    asked = []
 
+    def prepare(ctx, host, bin_dir, *, own_jail=False, **kw):
+        asked.append((host, ctx.connection, own_jail, kw.get("workdirs")))
+        return host_agents.Hosted(host=host, command=host_agents.COMMANDS[host],
+                                  binary=tmp_path / host, bin_dir=bin_dir, flags=(), env={}, ro=(), rw=(),
+                                  own_jail=own_jail)
+
+    monkeypatch.setattr(host_agents, "prepare", prepare)
+    monkeypatch.setattr(host_agents, "offered_skills", lambda hosts, own=None: None)
+    monkeypatch.setattr(r.host_agents, "agent_jail", lambda h, c, **kw: SimpleNamespace(
+        host=h.host, connection=c, **kw))
     point = next(p for p in e.manifest.entry_points if p.id == "build")
+    ctx = _fake_ctx(tmp_path, "claude_sub", "claude-code/claude-haiku-5-5")
     ctx = dataclasses.replace(ctx, entry_point=point, more=(Connection(
         connection="chatgpt_sub", model="chatgpt/gpt-6-luna", proxy_token="hx-" + "b" * 32),))
-    with pytest.raises(ValueError, match="one connection"):
-        _runner().RUNNER.prepare(ctx)
+    plan = r.RUNNER.prepare(ctx)
+    ws = ctx.workspace
+    assert asked == [("claude-code", "claude_sub", True, (ws,)),
+                     ("codex", "chatgpt_sub", True, (ws,))]
+    assert plan.agents == {"claude_sub": "claude-code", "chatgpt_sub": "codex"}
+    assert all(ws in j.rw and j.starts == (ws,) for j in plan.agent_jails)
+    assert "hx-" not in json.dumps(plan.env)
+    told = json.loads((ctx.scratch / "ralph" / "settings.json").read_text(encoding="utf-8"))
+    assert list(told["agents"]) == ["claude", "codex"] and told["backend"] == "claude"
 
 
 # Returns: The hat a Codex request is for (its instructions' header), or "".
@@ -144,9 +168,11 @@ def test_builder_starts_with_the_same_edit_for_a_file_or_inline_prompt():
 
 @pytest.mark.skipif(not _jailed_ready("codex"),
                     reason="Ralph or Codex is not installed here, or no sandbox")
-def test_the_build_hats_run_jailed_on_an_api_key(tmp_path):
+def test_the_build_hats_run_jailed_on_an_api_key(tmp_path, monkeypatch):
+    from harness.entries import homes
     from tests.support.standin_responses import Responses
 
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "calc.py").write_text(CALC, encoding="utf-8")
@@ -177,6 +203,6 @@ def test_the_build_hats_run_jailed_on_an_api_key(tmp_path):
     assert {"planner", "builder", "critic", "finalizer"} <= set(hats), hats
     loop = json.loads((tmp_path / "out" / "loop.json").read_text(encoding="utf-8"))
     assert loop["hats"] == "builtin:code-assist" and loop["ralph_exit"] == 0
-    assert (tmp_path / "scratch" / "ralph-state" / ".ralph").is_dir()
+    assert list((tmp_path / "home" / "ralph-orchestrator" / "projects").glob("*/ralph/agent"))
     assert (tmp_path / "out" / "report.md").read_text(encoding="utf-8").startswith("# Build in milestones")
     assert all(r["authorized"] for r in stand.responses())

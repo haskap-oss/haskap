@@ -442,6 +442,46 @@ def keep_grant_to_agents(agents: str) -> int:
     return 0 if child is None or getattr(child, "unconfined", False) else confine.abi()
 
 
+# What its terminal says first.
+HELLO = """Spec Kit on your project. Type its commands as you would after `specify`. For example:
+  workflow run speckit -i spec="..."   write the spec, the plan and the tasks, and build it
+  workflow list                        the workflows of your project
+  extension search                     what can be added to it
+  integration list                     the agents it can be set up for
+Your agents run its workflows' steps. `help` lists every command, `exit` closes the terminal."""
+
+
+# Returns: Why ``words`` (a specify command) is not run in its terminal, or "".
+def not_here(words: list[str]) -> str:
+    if words[:2] == ["self", "upgrade"]:
+        return "Haskap keeps Spec Kit at the version it checked: it is not upgraded here."
+    if words[:1] == ["mcp"]:
+        return "That serves another program over its input and output, which is this terminal."
+    return ""
+
+
+# Its terminal: `specify init` with its own choices first when the project is not set up, the task's
+# further commands, then those the person types, each a specify of its own (this program again, --one) with its agents'
+# grant kept to them.
+def main_terminal(path: str) -> int:
+    with open(path, encoding="utf-8") as f:
+        plan = json.load(f)
+    shared = os.environ.get("HASKAP_SHARED", "")
+    if shared and shared not in sys.path:
+        sys.path.append(shared)
+    import command_prompt
+
+    before = plan.get("before") or []
+    program = [sys.executable, "-I", os.path.abspath(__file__), "--one", plan["agents"]]
+    ran = [{"command": " ".join(c), "status": command_prompt.run([*program, *c])}
+           for c in before[:-1]]
+    ran += command_prompt.prompt("specify", program, hello=HELLO, first=(before or [[]])[-1],
+                                 refused=not_here)
+    with open(plan["record"], "w", encoding="utf-8") as f:
+        json.dump({"commands": ran}, f, indent=1, ensure_ascii=False)
+    return 0
+
+
 def main_workflow(path: str) -> int:
     with open(path, encoding="utf-8") as f:
         plan = json.load(f)
@@ -477,6 +517,11 @@ if __name__ == "__main__":
         sys.exit(main_commands(sys.argv[2]))
     if sys.argv[1:2] == ["--workflow"]:
         sys.exit(main_workflow(sys.argv[2]))
+    if sys.argv[1:2] == ["--terminal"]:
+        sys.exit(main_terminal(sys.argv[2]))
+    if sys.argv[1:2] == ["--one"]:
+        keep_grant_to_agents(sys.argv[2])
+        sys.exit(_specify(sys.argv[3:]))
     from specify_cli import main
 
     say_init_steps()

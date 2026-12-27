@@ -730,16 +730,6 @@ def _machine_gap(m: EntryManifest, connection: str) -> str:
         return kept(saying("{name} on {connection} uses the plan's own sign-in, which never "
                            "leaves this computer", name=m.name,
                            connection=_connection_said(connection)))
-    # On the ChatGPT plan its agent is the plan's own client, Codex; driven in its terminal,
-    # it needs Haskap's checked shell as its login shell (harness.entries.broker), which
-    # Haskap gives only on this computer so far.
-    if (connection == "chatgpt_sub" and "codex" in getattr(m.sandbox, "terminal_agents", ())
-            and m.models.connections.get(connection) == "native"
-            and "opencode" not in (getattr(m, "agents", ()) or ())):
-        return kept(saying("{name} on {connection} runs Codex's terminal, whose commands Haskap "
-                           "checks through a login shell of its own, given only on this "
-                           "computer so far", name=m.name,
-                           connection=_connection_said(connection)))
     return ""
 
 

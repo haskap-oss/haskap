@@ -1,0 +1,430 @@
+# tests/entries/test_ralph_commands.py
+# Purpose: Ralph Orchestrator with a project's own configuration, its terminal and its dashboard,
+#   through its adapter: what shim/haskap_ralph.py makes of a configuration (backends this run's
+#   agents, Ralph's own commands through Haskap's checked shell, hat collections laid over it as
+#   Ralph lays them); its state kept apart from the work and a project's own .ralph left there
+#   (shim/haskap_ralph_build.py State); its Telegram bot's relay letting only the allowed person
+#   in (shim/haskap_ralph_telegram.py); and, where Ralph and Codex are installed, real runs in its
+#   jail with a scripted model: a project's ralph.yml with an imported hat, a script hat, hooks and
+#   a question to the person; the terminal's commands and live screen; and the dashboard's page,
+#   its RPC and its event stream (shim/haskap_ralph_web.py). No program it starts finds the grant.
+# Used by: pytest (scripts/run_tests.py collects it). The jailed runs are skipped where Ralph or
+#   Codex is not installed or no sandbox can start.
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from harness.entries import ask_person, broker, homes
+from harness.entries import run as entry_run
+from harness.paths import harness_root
+from harness.runtime import proxy, toolchains
+from tests.entries.test_bernstein_orchestrate import PROBE
+from tests.entries.test_ralph_orchestrator_adapter import (
+    Checker,
+    _jailed_ready,
+    _read,
+    _task_file,
+)
+from tests.support.standin_responses import Responses, call, text
+
+SHIM = harness_root() / "adapters" / "ralph_orchestrator_adapter" / "shim"
+linux = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux only")
+jailed = pytest.mark.skipif(
+    not sys.platform.startswith("linux") or not _jailed_ready("codex"),
+    reason="Ralph or Codex is not installed here, or no sandbox")
+screen = pytest.mark.skipif(
+    not sys.platform.startswith("linux") or not _jailed_ready("codex")
+    or toolchains.ttyd() is None, reason="Ralph, Codex or ttyd is not installed, or no sandbox")
+
+
+# The shim module ``name``, loaded from its folder.
+def shim(name: str):
+    sys.path[:0] = [str(SHIM), str(SHIM.parents[1] / "_shared" / "injail")]
+    try:
+        return __import__(name)
+    finally:
+        del sys.path[:2]
+
+
+SETTINGS = {"ralph": "/bin/false", "backend": "codex", "agents": {"codex": ["-m", "m1"]},
+            "own_models": False, "shell": "/s/bash", "ask": "", "robot": ["web"],
+            "base": {"event_loop": {"max_iterations": 12, "idle_timeout_secs": 900}}}
+
+
+def test_a_projects_configuration_is_given_with_this_runs_agents_and_checked_commands(tmp_path):
+    front = shim("haskap_ralph")
+    (tmp_path / "hats").mkdir()
+    (tmp_path / "hats" / "one.yml").write_text(
+        "name: One\ntriggers: [go]\npublishes: [done]\ninstructions: Work.\n", encoding="utf-8")
+    (tmp_path / "ralph.yml").write_text(json.dumps({
+        "cli": {"backend": "claude", "args": ["--model", "opus", "--verbose"]},
+        "event_loop": {"max_iterations": 90},
+        "RObot": {"enabled": True, "telegram": {"bot_token": "123:abc"}},
+        "gates": [{"event": "done", "requires": [{"command": ["make", "a b"]}, {"field": "x"}]}],
+        "hooks": {"enabled": True, "events": {"pre.loop.start": [
+            {"name": "h", "command": ["./h.sh", "x"], "env": {"A": "1", "HASKAP_X": "2"}}]}},
+        "hats": {"one": {"import": "hats/one.yml", "name": "Mine", "backend": {
+                     "type": "codex", "args": ["-m", "other", "-c", "k=1"]}},
+                 "two": {"name": "Two", "triggers": ["done"], "run": "make test | tail"},
+                 "three": {"name": "Three", "triggers": ["x"], "run": ["bin/go", "it's"]},
+                 "four": {"name": "Four", "triggers": ["y"], "backend": {
+                     "command": "my-agent", "args": ["--fast"]}}}}), encoding="utf-8")
+    told: set[str] = set()
+    words, got = front.resolve(["run", "-c", "core.x=1", "-v", "-P", "p.md"], SETTINGS, tmp_path,
+                               told)
+    assert words == ["-c", "{config}", "-c", "core.x=1", "run", "-v", "-P", "p.md"]
+    assert got["cli"] == {"backend": "codex", "args": ["-m", "m1"]} and "claude" in str(told)
+    assert got["event_loop"] == {"max_iterations": 90, "idle_timeout_secs": 900}
+    assert got["RObot"] == {"enabled": True, "mode": "web", "timeout_seconds": 0}
+    hats = got["hats"]
+    assert hats["one"]["name"] == "Mine" and hats["one"]["instructions"] == "Work."
+    assert hats["one"]["backend"] == {"type": "codex", "args": ["-c", "k=1", "-m", "m1"]}
+    assert hats["two"]["run"] == ["/s/bash", "-c", "make test | tail"]
+    assert hats["three"]["run"] == ["/s/bash", "-c", f"{tmp_path}/bin/go 'it'\"'\"'s'"]
+    assert hats["four"]["backend"] == {
+        "command": "/s/bash", "args": ["-c", 'my-agent --fast "$@"', "my-agent"]}
+    hook = got["hooks"]["events"]["pre.loop.start"][0]
+    assert hook["command"] == ["/s/bash", "-c", f"{tmp_path}/h.sh x"] and hook["env"] == {"A": "1"}
+    assert got["gates"][0]["requires"] == [{"command": ["/s/bash", "-c", "make 'a b'"]},
+                                           {"field": "x"}]
+    # A collection of the project's lays its hats over it; a built-in one is Ralph's to read.
+    (tmp_path / "c.yml").write_text(json.dumps({
+        "hats": {"z": {"name": "Z", "run": "id"}}, "cli": {"backend": "custom", "command": "x"},
+        "event_loop": {"max_iterations": 5, "completion_promise": "ALL"}}), encoding="utf-8")
+    words, got = front.resolve(["-H", "c.yml", "run"], SETTINGS, tmp_path, told)
+    assert words == ["-c", "{config}", "run"] and list(got["hats"]) == ["z"]
+    assert got["hats"]["z"]["run"][0] == "/s/bash" and got["cli"]["backend"] == "codex"
+    assert got["event_loop"]["max_iterations"] == 90
+    assert got["event_loop"]["completion_promise"] == "ALL"
+    words, _ = front.resolve(["--hats=builtin:debug", "run"], SETTINGS, tmp_path, told)
+    assert words == ["-c", "{config}", "-H", "builtin:debug", "run"]
+    # A backend or a command named on the command line, and what is not this program's to change.
+    words, got = front.resolve(["run", "-b", "opencode", "-p", "x"], SETTINGS, tmp_path, told)
+    assert words[2:] == ["run", "-p", "x"] and got["cli"]["backend"] == "codex"
+    words, _ = front.resolve(["plan", "--backend=custom", "idea", "--", "sh", "-c", "id"], SETTINGS,
+                             tmp_path, told)
+    assert words[2:] == ["plan", "idea", "-b", "custom", "--", "/s/bash", "-c",
+                         "sh -c id \"$@\"", "sh"]
+    assert front.resolve(["emit", "a", "-c"], SETTINGS, tmp_path, told) == (["emit", "a", "-c"], None)
+    with pytest.raises(front.Bad, match="no configuration file"):
+        front.resolve(["-c", "none.yml", "run"], SETTINGS, tmp_path, told)
+    with pytest.raises(front.Bad, match="does not reach"):
+        front.resolve(["-H", "https://x.y/h.yml", "run"], SETTINGS, tmp_path, told)
+
+
+@linux
+def test_its_configuration_cannot_be_changed_once_given():
+    where = shim("haskap_ralph").sealed({"a": 1})
+    assert json.loads(Path(where).read_text(encoding="utf-8")) == {"a": 1}
+    with pytest.raises(OSError):
+        fd = os.open(where, os.O_WRONLY)
+        os.write(fd, b"{}")
+
+
+def test_its_state_is_kept_apart_from_the_work(tmp_path):
+    State = shim("haskap_ralph_build").State
+    ws, kept = tmp_path / "ws", tmp_path / "kept"
+    (ws / ".ralph" / "hats").mkdir(parents=True)
+    kept.mkdir()
+    (ws / ".ralph" / "hats" / "mine.yml").write_text("a", encoding="utf-8")
+    (ws / ".ralph" / "notes.md").write_text("old", encoding="utf-8")
+    s = State(ws, kept)
+    assert not s.open(True)
+    (ws / ".ralph" / "agent").mkdir()
+    (ws / ".ralph" / "agent" / "scratchpad.md").write_text("plan", encoding="utf-8")
+    (ws / ".ralph" / "notes.md").write_text("new", encoding="utf-8")
+    # A run stopped there is put away by the next one, which goes on from it.
+    s = State(ws, kept)
+    assert s.open(True)
+    assert (ws / ".ralph" / "agent" / "scratchpad.md").read_text(encoding="utf-8") == "plan"
+    s.close()
+    assert sorted(p.relative_to(ws).as_posix() for p in ws.rglob("*") if p.is_file()) == [
+        ".ralph/hats/mine.yml", ".ralph/notes.md"]
+    assert (ws / ".ralph" / "notes.md").read_text(encoding="utf-8") == "new"
+    # Not asked to go on: only the project's own.
+    assert not s.open(False) and not (ws / ".ralph" / "agent").exists()
+    s.close()
+
+
+def test_only_the_allowed_person_reaches_its_bot():
+    asked: list = []
+    rows = [{"update_id": 7, "message": {"from": {"id": 5}, "text": "mine"}},
+            {"update_id": 8, "message": {"from": {"id": 6}, "text": "not mine"}}]
+
+    class Telegram(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            asked.append((self.path, body))
+            data = json.dumps({"ok": True, "result": [
+                r for r in rows if r["update_id"] >= body.get("offset", 0)]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    there = ThreadingHTTPServer(("127.0.0.1", 0), Telegram)
+    threading.Thread(target=there.serve_forever, daemon=True).start()
+    base, server = shim("haskap_ralph_telegram").start(
+        {"5"}, f"http://127.0.0.1:{there.server_address[1]}")
+
+    def updates(offset: int) -> list:
+        ask = urllib.request.Request(f"{base}/botTOKEN/GetUpdates", method="POST", data=json.dumps(
+            {"offset": offset}).encode(), headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(ask, timeout=20) as got:
+            return [u["message"]["text"] for u in json.loads(got.read())["result"]]
+
+    try:
+        assert updates(0) == ["mine"]
+        # The one left out counts as read, so it does not come again for ever.
+        assert updates(8) == [] and asked[-1] == ("/botTOKEN/GetUpdates", {"offset": 9})
+    finally:
+        server.shutdown()
+        there.shutdown()
+
+
+CONFIG = """cli:
+  backend: claude
+event_loop:
+  starting_event: draft.start
+  completion_promise: ALL_DONE
+  max_iterations: 6
+RObot:
+  enabled: true
+hooks:
+  enabled: true
+  events:
+    pre.loop.start:
+      - name: probe
+        command: [./hook.sh, hook.found]
+        on_error: block
+      - name: refused
+        command: [touch, blocked.txt]
+        on_error: warn
+hats:
+  writer:
+    import: .ralph/hats/writer.yml
+  checker:
+    name: Checker
+    description: Checks the word.
+    triggers: [draft.done]
+    publishes: [ALL_DONE]
+    run: python3 probe.py script.found && grep -q plum word.txt && "$RALPH_BIN" emit ALL_DONE ok
+"""
+WRITER = """name: Writer
+description: Writes the word.
+triggers: [draft.start, human.response]
+publishes: [draft.done]
+instructions: |
+  ## WRITER MODE
+  Write the person's word.
+"""
+# A checker hat an agent works in, for a collection drawn on the dashboard.
+CHECKER = """  checker:
+    name: Checker
+    description: Checks the word.
+    triggers: [draft.done]
+    publishes: [LOOP_COMPLETE]
+    instructions: |
+      ## CHECKER MODE
+      Check the word.
+"""
+
+
+# The writer hat's turns: it asks for the word, then writes it.
+def writer(body: dict, n: int) -> dict:
+    flat = json.dumps(body.get("input") or [])
+    done = sum(1 for i in body.get("input") or []
+               if isinstance(i, dict) and i.get("type") == "function_call_output")
+    # (Ralph gives its agent a long prompt as a file to read.)
+    path = _task_file(flat)
+    if path and not done:
+        return call("exec_command", {"cmd": _read(path)})
+    done -= 1 if path else 0
+    todo = (["ralph emit LOOP_COMPLETE ok"] if "CHECKER MODE" in flat else
+            ["ralph emit human.interact 'Which word?'"] if "plum" not in flat else
+            ["echo plum > word.txt && python3 probe.py agent.found", "ralph emit draft.done done"])
+    return call("exec_command", {"cmd": todo[done]}) if done < len(todo) else text("Done.")
+
+
+# Returns: A working copy in ``top`` with the project's own Ralph configuration.
+def project(top: Path) -> Path:
+    ws = top / "ws"
+    (ws / ".ralph" / "hats").mkdir(parents=True)
+    (ws / "ralph.yml").write_text(CONFIG, encoding="utf-8")
+    (ws / ".ralph" / "hats" / "writer.yml").write_text(WRITER, encoding="utf-8")
+    (ws / "probe.py").write_text(PROBE, encoding="utf-8")
+    (ws / "hook.sh").write_text('#!/bin/sh\nexec python3 probe.py "$1"\n', encoding="utf-8")
+    (ws / "hook.sh").chmod(0o755)
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@localhost"]
+    subprocess.run([*git, "init", "-q"], cwd=ws, check=True)
+    subprocess.run([*git, "add", "-A"], cwd=ws, check=True)
+    subprocess.run([*git, "commit", "-qm", "start"], cwd=ws, check=True)
+    return ws
+
+
+# Answers the questions of the run in ``run_dir`` with "plum" until ``ended``. Returns: the
+# questions, as they come.
+def answering(run_dir: Path, ended: threading.Event) -> list[str]:
+    seen: list[str] = []
+
+    def go():
+        while not ended.wait(0.3):
+            for q in ask_person.pending(run_dir):
+                seen.append(q["question"])
+                ask_person.answer(run_dir, q["id"], "plum")
+
+    threading.Thread(target=go, daemon=True).start()
+    return seen
+
+
+@jailed
+def test_a_projects_own_hats_hooks_and_questions_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    ws, stand, ended = project(tmp_path), Responses(writer), threading.Event()
+    task = tmp_path / "task.md"
+    task.write_text("Write the word.\n", encoding="utf-8")
+    seen = answering(tmp_path / "scratch", ended)
+    ptmp = Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            "ralph-orchestrator", "build", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=stand.port, provider="openai", workspace=ws, outputs_dir=tmp_path / "out",
+            scratch=tmp_path / "scratch", inputs={"task": task}, connection="api_key",
+            model="openai/gpt-5.4", checker=Checker(), broker_path=str(ptmp / broker.SOCKET_NAME),
+            tmp=ptmp)
+    finally:
+        ended.set()
+        b.stop()
+        stand.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    log = tmp_path / "scratch" / "ralph.log"
+    assert outcome.status == "completed", (outcome, log.read_text(encoding="utf-8")[-3000:])
+    assert seen == ["Which word?"]
+    assert (ws / "word.txt").read_text(encoding="utf-8") == "plum\n"
+    # Neither its hook, its script hat nor its agent's command finds the grant, and a hook
+    # Haskap refuses did not run.
+    for name in ("hook", "script", "agent"):
+        assert (ws / f"{name}.found").read_text(encoding="utf-8") == "[]", name
+    assert not (ws / "blocked.txt").exists()
+    assert [p.name for p in (ws / ".ralph").rglob("*") if p.is_file()] == ["writer.yml"]
+    assert "claude: this run's agent, codex, works in its place" in log.read_text(encoding="utf-8")
+    assert all(r["authorized"] for r in stand.responses())
+
+
+@screen
+def test_its_terminal_runs_its_commands_and_live_screen(tmp_path, monkeypatch):
+    from adapters._shared import terminal
+    from tests.support import preview_run
+    from tests.support.terminal_talk import talk
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    ws, stand, ended = project(tmp_path), Responses(writer), threading.Event()
+    seen = answering(tmp_path / "scratch", ended)
+    try:
+        with preview_run.serving("ralph-orchestrator", "terminal", tmp_path,
+                                 "agent: codex\ncommand: --version\n", terminal.PORT,
+                                 model=stand.server.RequestHandlerClass, checker=Checker()) as page:
+            talk(page, terminal.PORT, (
+                (b"ralph 2.12.0", b""), (b"ralph> ", b"hats list\r"), (b"Checker", b""),
+                (b"ralph> ", b"run -p 'Write the word.'\r"), (b"DONE", b"q"),
+                (b"ralph> ", b"loops\r"), (b"ralph> ", b"exit\r")), wait=150)
+            page.run.join(90)
+            assert not page.run.is_alive()
+    finally:
+        ended.set()
+        stand.close()
+    assert page.outcome.status == "completed", page.outcome
+    assert seen == ["Which word?"] and (ws / "word.txt").is_file(), page.outcome
+    assert (ws / "agent.found").read_text(encoding="utf-8") == "[]"
+
+
+# Returns: The events of the dashboard's stream ``sub`` until one says ``until``.
+def stream(page, port: int, sub: str, until: str) -> list[dict]:
+    from tests.support import preview_run
+
+    s = preview_run.bridge_socket(page.where)
+    s.settimeout(90)
+    s.sendall(f"{port}\nGET /rpc/v1/stream?subscriptionId={sub} HTTP/1.1\r\nHost: localhost:{port}\r\n"
+              "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
+              f"Sec-WebSocket-Key: {base64.b64encode(b'k' * 16).decode()}\r\n\r\n".encode())
+    f = s.makefile("rb")
+    assert b"101" in f.readline()
+    while f.readline().strip():
+        pass
+    out = []
+    while True:
+        op, n = f.read(1)[0] & 15, f.read(1)[0]
+        n = int.from_bytes(f.read(2 if n == 126 else 8), "big") if n > 125 else n
+        data = f.read(n)
+        if op == 1:
+            out.append(json.loads(data))
+            if until in data.decode():
+                return out
+
+
+@jailed
+def test_its_dashboard_runs_a_collection_and_shows_its_hats(tmp_path, monkeypatch):
+    from tests.support import preview_run
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    ws, stand, ended = project(tmp_path), Responses(writer), threading.Event()
+    seen = answering(tmp_path / "scratch", ended)
+    port, n = 5173, 0
+    try:
+        with preview_run.serving("ralph-orchestrator", "dashboard", tmp_path, "agent: codex\n", port,
+                                 model=stand.server.RequestHandlerClass, checker=Checker()) as page:
+
+            def rpc(method: str, **params) -> dict:
+                nonlocal n
+                n += 1
+                got = page.get(port, "/rpc/v1", {"apiVersion": "v1", "id": f"r{n}",
+                                                 "method": method, "params": params})
+                doc = json.loads(got.partition(b"\r\n\r\n")[2])
+                assert "result" in doc, doc
+                return doc["result"]
+
+            assert b"<div id=\"root\">" in page.get(port, "/")
+            assert b"<div id=\"root\">" in page.get(port, "/tasks")
+            assert b" 404 " in page.get(port, "/assets/none.js").split(b"\r\n")[0]
+            assert b" 404 " in page.get(port, "/rpc/v2", {}).split(b"\r\n")[0]
+            sub = rpc("stream.subscribe", topics=["task.status.changed",
+                                                  "loop.orchestration"])["subscriptionId"]
+            events: list = []
+            follow = threading.Thread(
+                target=lambda: events.extend(stream(page, port, sub, "loop.terminate")), daemon=True)
+            follow.start()
+            assert rpc("task.create", id="t1", title="A task")["task"]["id"] == "t1"
+            # A hat collection drawn there runs on the project's own settings and questions. (Ralph
+            # draws hats an agent works in, and ends such a collection's loop on LOOP_COMPLETE.)
+            hats = WRITER.replace("import: .ralph/hats/writer.yml", "")
+            made = rpc("collection.import", name="Words", yaml=(
+                "event_loop: {starting_event: draft.start}\nhats:\n  writer:\n"
+                + "".join(f"    {x}\n" for x in hats.splitlines()) + CHECKER))
+            assert rpc("collection.run", id=made["collection"]["id"],
+                       prompt="Write the word.")["success"]
+            follow.join(100)
+    finally:
+        ended.set()
+        stand.close()
+    log = (tmp_path / "scratch" / "ralph.log").read_text(encoding="utf-8")
+    assert seen == ["Which word?"] and (ws / "word.txt").is_file(), log[-3000:]
+    assert {"draft.start", "draft.done", "LOOP_COMPLETE", "loop.terminate"} <= {
+        e["payload"]["topic"] for e in events if e["topic"] == "loop.orchestration"}, events
+    assert (ws / "agent.found").read_text(encoding="utf-8") == "[]"

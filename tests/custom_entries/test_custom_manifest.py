@@ -52,7 +52,15 @@ def test_every_catalog_entry_that_runs_could_be_a_custom_one():
             if called and name in ("kind", "entry_points", "models"):
                 continue
             assert getattr(full, name) == getattr(m, name), (i, name)
-        assert [p for p in full.entry_points if not manifest.is_call(full, p)] == list(m.entry_points)
+        points = [p for p in full.entry_points if not manifest.is_call(full, p)]
+        if called and m.kind == "skill-pack":
+            # (With a way of its own to run it is an own client, whose own controls are those its
+            # pack's own entry points name for themselves: Slidev's live editor.)
+            for own in (p for p in m.entry_points if p.controls):
+                assert {**full.controls, "resume": "restart"} == own.controls, (i, own.id)
+            assert points == [p.model_copy(update={"controls": {}}) for p in m.entry_points], i
+        else:
+            assert points == list(m.entry_points), i
     assert checked >= 90
     for i, why in refused.items():
         m = registry.get(i).manifest

@@ -133,11 +133,12 @@ def test_its_manifest_routes_and_controls():
 def test_the_attempts_and_review_lines():
     from adapters.bernstein_adapter import runner
 
-    assert runner.settings_of("Build it.") == ("Build it.", runner.ATTEMPTS, "on")
-    assert runner.settings_of("attempts: 5\nreview: off\nBuild it.\n") == ("Build it.", 5, "off")
-    assert runner.settings_of("review: off\nattempts: 3\nBuild it.") == ("Build it.", 3, "off")
-    with pytest.raises(ValueError, match="between 1 and"):
-        runner.settings_of(f"attempts: {runner.MAX_ATTEMPTS + 1}\nx")
+    assert runner.settings_of("Build it.") == ("Build it.", runner.ATTEMPTS, "on", 1800)
+    assert runner.settings_of("attempts: 5\nreview: off\nBuild it.\n") == ("Build it.", 5, "off", 1800)
+    assert runner.settings_of("review: off\nattempts: 30\ntimeout: 2h\nBuild it.") == (
+        "Build it.", 30, "off", 7200)
+    with pytest.raises(ValueError, match="1 or more"):
+        runner.settings_of("attempts: 0\nx")
     with pytest.raises(ValueError, match="attempts line must give a number"):
         runner.settings_of("attempts: lots\nx")
     with pytest.raises(ValueError, match="review: is on or off"):
