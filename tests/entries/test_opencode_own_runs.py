@@ -157,7 +157,8 @@ def test_its_terminal(tmp_path, line):
                              **RUN) as (s, page, checker):
         s.expect("FIRSTANSWER", 60)
         s.rest(1.5)
-        for words in ("echo own > own.txt", "touch blocked-own.txt"):
+        for words in ("echo own > own.txt", "touch blocked-own.txt",
+                      "opencode session list --standalone > sessions.txt 2>&1"):
             s.type("!")
             s.rest(0.8)
             s.enter(words)
@@ -171,6 +172,8 @@ def test_its_terminal(tmp_path, line):
     assert (ws / "typed.txt").read_text() == "typed\n" and (ws / "own.txt").read_text() == "own\n"
     assert not (ws / "blocked.txt").exists() and not (ws / "blocked-own.txt").exists()
     assert "touch blocked-own.txt" in checker.asked
+    # Its other commands work there too.
+    assert "ses_" in (ws / "sessions.txt").read_text(), (ws / "sessions.txt").read_text()[-600:]
     assert grant_probe.found((ws / "probe.txt").read_text(encoding="utf-8")) == "none"
     assert "opencode: --session ses_" in page.outcome.detail
     stand = agent_runs.Stand()
