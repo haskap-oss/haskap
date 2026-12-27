@@ -97,8 +97,8 @@ def test_its_programs_and_packages_do_the_skills_work_in_the_jail(tmp_path):
         "qpdf --check berry.pdf > /dev/null; echo qpdf=$?",
         "pdftoppm -png -r 200 -singlefile berry.pdf big && tesseract big.png - 2>/dev/null",
         # Tesseract's own output settings: a PDF one can search, and words with their places.
-        "tesseract big.png found pdf tsv 2>/dev/null; pdftotext found.pdf - | tr a-z A-Z; "
-        "grep -c . found.tsv",
+        ("tesseract big.png found pdf tsv 2>/dev/null; pdftotext found.pdf - | tr a-z A-Z; "
+         "grep -c . found.tsv"),
         f"{py} make_xlsx.py && {py} {recalc_py} sum.xlsx",
         f"{py} browser.py 2>&1; echo browser=$?"])
     relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
