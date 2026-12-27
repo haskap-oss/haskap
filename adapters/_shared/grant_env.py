@@ -96,8 +96,10 @@ GUARDS: dict[str, tuple[str, str]] = {
                   "the grant, in a Landlock domain of its own (its shim)")),
     "gascity": ("confined-shell", ("its agents are Haskap's hosted agents, which run the rig's "
                 "test command themselves")),
-    "ralph-orchestrator": ("confined-shell", ("its agents are Haskap's hosted agents; it runs "
-                           "no command of theirs itself (its hooks and preflight are off)")),
+    "ralph-orchestrator": ("confined-shell", ("its agents are Haskap's hosted agents; each "
+                           "command Ralph itself runs (a project's hooks, script hats, gates, a "
+                           "custom backend) goes through Haskap's checked shell, and its git "
+                           "through its tool shell")),
     "ai-scientist-v3": ("confined-shell", "its agent is Haskap's hosted Claude Code"),
     "spec-kit": ("confined-shell", ("its workflow's agents are Haskap's hosted agents; every "
                  "other program it starts (its workflow's shell steps, a project's hooks) starts "

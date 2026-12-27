@@ -122,7 +122,7 @@ def test_another_platform_is_this_computers_lack_and_said_on_the_page(monkeypatc
 def test_a_declared_one_connection_entry_point_is_refused_a_second():
     m = _manifest("ralph-orchestrator")
     assert support.second_refusal(m, "review", "local") == ""
-    assert "takes one connection" in support.second_refusal(m, "build", "local")
+    assert "takes one connection" in support.second_refusal(m, "terminal", "local")
     # Its two agents each need a jail of their own, given only on this computer so far.
     assert "on a machine" in support.second_refusal(m, "review", "machine")
     assert "takes one connection" in support.second_refusal(_manifest("codex"))

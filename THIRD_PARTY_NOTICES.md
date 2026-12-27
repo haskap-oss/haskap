@@ -2182,6 +2182,12 @@ in Haskap requires it. The Android SDK is what Android Skills (below) needs.
   source, unmodified (GitHub's archive of it, pinned by sha256), at install in Windows'
   sandbox with no network, and keeps only ralph.exe, its LICENSE and README. The build uses
   **Rust** 1.100.0 for x86_64-pc-windows-gnu (rustc, cargo, the standard library and
+* Its web dashboard (frontend/ralph-web, MIT, the same project's) is built from that source,
+  unmodified, at install with the pinned Node.js, from the npm packages
+  `adapters/ralph_orchestrator_adapter/web/package-lock.json` pins by integrity (React, Vite,
+  Tailwind CSS, React Flow and their dependencies: MIT, ISC, MPL-2.0, Apache-2.0, BSD-3-Clause,
+  0BSD, BlueOak-1.0.0, and caniuse-lite's data CC-BY-4.0). Installed from the npm registry,
+  not redistributed.
   rust-mingw, MinGW-w64's linker, dlltool and runtime; The Rust Project Developers, MIT OR
   Apache-2.0, with the third-party licences its COPYRIGHT names; GNU binutils' ld and dlltool
   GPL-3.0, run as programs; MinGW-w64's runtime under its own permissive licences), the Rust

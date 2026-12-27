@@ -245,6 +245,16 @@ def _by_content(pinned):
     return pinned
 
 
+# Returns: What pins ``entry``'s web frontends (install.node_builds): what each builds from (the
+#   source commit pins the folder), its lockfile and its scripts.
+def _node_builds_pin(entry: Entry) -> list[dict]:
+    return [{**b.model_dump(), "lockfile_sha256": hashlib.sha256(
+                 (entry.adapter_dir / b.lockfile).read_bytes()).hexdigest(),
+             "package_sha256": hashlib.sha256((entry.adapter_dir / b.lockfile).with_name(
+                 "package.json").read_bytes()).hexdigest()}
+            for b in entry.manifest.install.node_builds]
+
+
 # Returns: The sha256 of what pins the entry's installation beyond its commit: its
 #   lockfile (with its pinned data files, when it has any), or for a release its downloads
 #   and program as the manifest names them (every platform, so the folder is named the same
@@ -280,6 +290,8 @@ def lock_sha256(entry: Entry) -> str:
             pinned["node_packages_sha256"] = _node_packages_sha256(entry)
         if m.environments or m.source_builds:
             pinned["environments"] = _environments_pin(entry)
+        if m.node_builds:
+            pinned["node_builds"] = _node_builds_pin(entry)
         if m.bun_builds:
             # Its Bun builds: what each runs (the source commit pins its folder and its
             # bun.lock, which pins every package).
@@ -331,13 +343,8 @@ def lock_sha256(entry: Entry) -> str:
         # (the scripts' own code is in the pinned source commit).
         pinned["build"] = list(m.build)
     if m.node_builds:
-        # Its web frontends: what each builds from (the source commit pins the folder), its
-        # lockfile and its scripts.
-        pinned["node_builds"] = [
-            {**b.model_dump(), "lockfile_sha256": hashlib.sha256(
-                (entry.adapter_dir / b.lockfile).read_bytes()).hexdigest(),
-             "package_sha256": hashlib.sha256((entry.adapter_dir / b.lockfile).with_name(
-                 "package.json").read_bytes()).hexdigest()} for b in m.node_builds]
+        # Its web frontends.
+        pinned["node_builds"] = _node_builds_pin(entry)
     return hashlib.sha256(json.dumps(_by_content(pinned), sort_keys=True).encode()).hexdigest()
 
 
@@ -3207,6 +3214,9 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
         if m.bun_builds:
             # Its Bun projects (install.bun_builds), on its own pinned Bun.
             _bun_builds(entry, work, Path(tmp))
+        if m.node_builds:
+            _say(N_("Building its web pages"))
+            _node_builds(entry, work, Path(tmp))
         prog = program(entry, work)
         if not prog.is_file() or prog.is_symlink():
             _refuse(f"refused: {entry.manifest.name}'s download holds no "
@@ -3358,13 +3368,20 @@ def _adapter_node_packages(entry: Entry, work: Path, tmp: Path) -> None:
 # (integrity hashes checked, no install scripts, this platform's optional packages), each
 # build script run offline, what it must make checked, and its node_modules removed.
 # Upstream stays byte for byte: only the copy is built.
-# Errors: InstallError when its source changed, the pinned Node is missing, or npm ci or a
+# The pinned Node is installed first where it is not there yet.
+# Errors: InstallError when its source changed, the pinned Node cannot be had, or npm ci or a
 #   build fails or makes less than it names.
 def _node_builds(entry: Entry, work: Path, tmp: Path) -> None:
     node = toolchains.node()
     if node is None:
-        _refuse(f"refused: {entry.manifest.name}'s web pages build on the pinned Node, which "
-                "is not installed")
+        from harness.runtime import toolchain_install
+
+        try:
+            toolchain_install.install_node()
+        except (toolchain_install.InstallError, OSError) as exc:
+            _refuse(f"refused: {entry.manifest.name}'s web pages build on the pinned Node, which "
+                    f"could not be installed: {exc}")
+        node = toolchains.node()
     if entry.source_dir is None or entry.source_refusal():
         _refuse(f"refused: {entry.manifest.name}'s pinned source is not as imported "
                 "(scripts/upstream_restore.py fetches it)")

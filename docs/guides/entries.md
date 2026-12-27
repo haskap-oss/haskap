@@ -62,7 +62,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Blender MCP](https://github.com/ahujasid/mcp-for-blender) 8f40787 (2.2.9) | Makes 3D models and scenes in a real Blender 5.2.4 on a virtual display; .glb, .blend and a preview | MIT (Blender GPL-2.0-or-later, run unmodified) | Yes |
 | [Kokoro TTS](https://github.com/thewh1teagle/kokoro-onnx) (kokoro-onnx 0.6.1) | Read this aloud; give my characters voices | MIT; Kokoro-82M weights Apache-2.0 | Yes |
 | [VideoLingo](https://github.com/Huanshere/VideoLingo) v3.2.0 | Subtitle, translate and dub a video: its speech recognised on this computer (Qwen3-ASR 0.6B), on your ElevenLabs account, or with MAI-Transcribe on your Azure Speech account or through OpenRouter on your OpenRouter API key (`recognition: mai`, `mai: openrouter`: through Haskap's proxy, within the run's spending limit at $0.10 an hour of audio); translated by the run's model in several steps, cut into timed subtitles burned into the video, and dubbed by Kokoro TTS on this computer, Microsoft Edge's voices, OpenAI's or your accounts' cloud voices, or your own GPT-SoVITS server on this computer (`tts: gpt_sovits`); its recognition on your own audio.cpp server too (`engine: audiocpp`); a video can be named by its address (yt-dlp); its own Streamlit page can be opened in your browser (entry point app) | Apache-2.0 (Qwen3-ASR Apache-2.0; spaCy's pipelines MIT, GPL-3.0, LGPL-LR and CC BY-SA; its FFmpeg build GPL-3.0) | Yes (Linux x86-64 and arm64) |
-| [Ralph Orchestrator](https://github.com/mikeyobrien/ralph-orchestrator) v2.12.0 | Review this change: two reviewers review it independently (correctness; safety), then a coordinator weighs their verdicts into a report and a verdict (accept, revise or reject, with findings). Build in milestones: its own code-assist hats plan a task queue, build each milestone test-first, review each with a fresh-eyes critic and check the whole request | MIT | Yes |
+| [Ralph Orchestrator](https://github.com/mikeyobrien/ralph-orchestrator) v2.12.0 | Review this change: two reviewers review it independently (correctness; safety), then a coordinator weighs their verdicts into a report and a verdict (accept, revise or reject, with findings). Build in milestones: its own code-assist hats plan a task queue, build each milestone test-first, review each with a fresh-eyes critic and check the whole request, or your project's own hats, hooks and `ralph.yml` run, or another hat collection. Terminal: its own commands and live screen. Dashboard: its web page (both on Linux) | MIT | Yes |
 | [Godot AI](https://github.com/hi-godot/godot-ai) v4.4.1 (skill pack) | Build Godot scenes in a live Godot 4.7.2 editor: scenes, nodes, scripts, materials, UI, animation, screenshots | MIT (Godot MIT) | Yes |
 | [text-to-cad](https://github.com/earthtojake/text-to-cad) v0.11.10 (skill pack) | Design a part: a parametric build123d model built in its own CAD server, checked for machining, sheet metal, molding or printing when asked, exported as STEP, GLB and STL with a rendered view; and all eight of its skills: engineering drawings as PDFs, stress studies (netgen and CalculiX), KiCad boards (its headless kicad-cli, on Linux x86-64 and Apple silicon), slicing with the pinned OrcaSlicer (Linux), Blender renders (its module fetched from PyPI on first use), URDF, SRDF and MuJoCo robots, and SendCutSend preflight reports | MIT (build123d and OCP Apache-2.0, OpenCASCADE LGPL-2.1 with its exception; netgen LGPL-2.1, CalculiX GPL-2.0, KiCad GPL-3.0, OrcaSlicer AGPL-3.0, MuJoCo Apache-2.0, each run unmodified) | Yes |
 | [ppt-master](https://github.com/hugohe3/ppt-master) v6.9.0 (skill pack) | Make a slide deck: a native, editable PowerPoint deck designed slide by slide as SVG and turned into PowerPoint shapes, text, charts and tables by its own scripts; each slide shown on the run page | MIT | Yes |
@@ -369,9 +369,9 @@ other cell, and fails on an exception the adapter would in fact support. Today:
 
 Some refusals are not a cell, and each is declared and shown on the entry page too:
 
-* **A second connection:** Ralph's "Build in milestones" takes one (its own code-assist hats
-  all use one backend), and on a machine an orchestrator takes one (with two, its
-  agents each need a jail of their own, given only on this computer so far).
+* **A second connection:** Ralph's terminal takes one (its agents open in Ralph's own sandbox),
+  and on a machine an orchestrator takes one (with two, its agents each need a jail of their
+  own, given only on this computer so far).
 * **Platforms:** promptfoo runs on Linux x86-64, on Macs and on Windows x64, not on Linux arm64
   (nothing is pinned for it there yet); its `scan-model` runs on Linux x86-64 only. axe-core and Lighthouse CI
   pin Linux arm64 builds of their Node and Chrome Headless Shell too. On another computer the matrix says so.
@@ -1215,6 +1215,38 @@ machine, on either plan, they are OpenCode's terminal, re-hosted on the plan.
   its rules folder empty, each folder it works in without a `.codex` of its own, its shell
   snapshot off. The model's tool commands are then checked twice (by the hook, then the
   shell). Anywhere else only `codex exec` is started.
+
+Ralph's build, terminal and dashboard work in your project with its own configuration: its
+`ralph.yml`, its hat files, its `.ralph` folder, its lifecycle hooks, script hats and gates.
+Haskap gives Ralph that configuration with two things changed. Each backend it names is an
+agent of the run's (one the run does not hold is replaced by the run's own, and Ralph's log says
+so). Each command Ralph itself would run goes through Haskap's safety check and runs without the
+run's grant.
+
+The first lines of a build's task may say:
+
+* `hats:` one of Ralph's built-in collections (`debug`, `research`, `autoresearch`,
+  `pdd-to-code-assist`, `review`, `wave-review`, `hatless-baseline`, `code-assist`,
+  `code-assist-multimodel`), a file of the project, or `none`. Without it the project's own hats
+  run, or `code-assist` where it has none. `code-assist-multimodel` runs on Claude Code; its
+  hats keep their own Claude models on the Claude plan and use the run's model elsewhere.
+* `config:` a configuration file of the project in place of `ralph.yml`.
+* `iterations:` how many turns its loop may take: the project's own `max_iterations`, else 12.
+* `resume: on` goes on from where the project's last run ended. Ralph's state is kept per
+  project outside the working copy; a project's own files in `.ralph` stay where they are.
+* `questions:` `on` lets its hats ask you on the run's page, `telegram` through your own bot
+  (connected in this entry's Setup; only the people you allow there reach it), `off` never. A
+  project whose configuration turns them on (`RObot`) needs no line.
+* `options:` any other option of `ralph run`.
+
+The terminal takes Ralph's commands one after another (`command:` gives the first): `run` with
+its live screen, `plan` and `code-task` in your agent's own terminal, `hats`, `loops`, `events`,
+`hooks`, `bot` and the rest. The dashboard is Ralph's own web page, built when it is installed.
+Ralph's published program keeps the dashboard's tasks as a list and does not run them: it runs
+the hat collections you make there. Three things of Ralph's are not given: `--teams` (Claude Code's
+own helper agents are off under an orchestrator), configuration or hats from a web address, and
+the backends Haskap has no agent for (Kiro, Forge, Amp and OMP, unless you name one as a custom
+command your project holds).
 
 **Media entries run on this computer.**
 

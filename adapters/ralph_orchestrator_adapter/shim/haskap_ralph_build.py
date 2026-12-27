@@ -1,51 +1,67 @@
 # adapters/ralph_orchestrator_adapter/shim/haskap_ralph_build.py
-# Purpose: "Build in milestones" with Ralph Orchestrator, unmodified: runs one of its own
-#   built-in hat collections (`ralph run -H builtin:<name>`), code-assist by default (its
-#   documented headless command: a Planner that writes the plan and a task queue of milestones,
-#   a Builder that builds each test-first, a Fresh-Eyes Critic that reviews each and advances the
-#   queue, a Finalizer that checks the whole request), or another the task's "hats:" line names
-#   (runner.py BUILD_HATS: debug, research, autoresearch, pdd-to-code-assist, review,
-#   wave-review, hatless-baseline), each run on the one backend the configuration gives (the
-#   run's wrapped agent, --hats here), in the working copy, on the
-#   configuration adapters/ralph_orchestrator_adapter/runner.py wrote. Ralph keeps its state
-#   (plan, progress, task queue, memories, events) in the working copy's .ralph folder; once
-#   the loop ends it is moved out into the run's scratch, so the change is only the work, and
-#   its plan and progress become the report (OUT/report.md) and its iterations OUT/loop.json.
+# Purpose: Ralph Orchestrator, unmodified, in the working copy (writable), in one of its three
+#   ways: "build" runs its loop once on the task (`ralph run`), with the project's own ralph.yml
+#   and hats, a hat collection the task names, or one of its built-in ones (code-assist by
+#   default: a Planner that writes the plan and a task queue of milestones, a Builder that
+#   builds each test-first, a Fresh-Eyes Critic that reviews each and advances the queue, a
+#   Finalizer that checks the whole request); "terminal" takes its commands from the person one
+#   after another in the run's terminal (run with its live screen, plan, code-task, loops,
+#   hooks, bot, ...); "web" opens its dashboard in the run's live preview (haskap_ralph_web.py).
+#   Ralph is always started through haskap_ralph.py, which keeps its agents this run's and its
+#   own commands checked.
+#   Ralph keeps its state (plan, progress, task queue, memories, events) in the working copy's
+#   .ralph folder. A project's own .ralph (its hats, specs, notes) is used as it is; the state
+#   of the last run is laid beside it when the task says to go on; and once this ends the state
+#   is moved out into the folder Haskap keeps for the project, the project's own files staying
+#   as Ralph left them, so the change is only the work. A run stopped before that is put right by
+#   the next one. Its plan and progress become the report (OUT/report.md), its iterations
+#   OUT/loop.json.
+#   What a hat asks the person (Ralph's human.interact, its "web" way of asking: a file in
+#   .ralph/api) is asked on the run's page; their answer goes back the same way.
 # Used by: adapters/ralph_orchestrator_adapter/runner.py (run inside the entry's jail with
 #   the system Python: python3 -I haskap_ralph_build.py ...).
 #
-# Exit codes: 0 the loop ended as complete; 2 it ended without completing; 3 the working copy
-# already holds a .ralph folder of its own (nothing ran); 1 anything else. Its record (Ralph's
-# exit status, why it failed) is RECORD.
+# Exit codes: 0 the loop ended as complete (or the terminal or the page was closed); 2 it ended
+# without completing; 1 anything else. Its record (Ralph's exit status, why it failed) is RECORD.
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
+import os
+import shlex
 import shutil
 import subprocess
 import sys
 import threading
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Haskap's in-jail helpers, beside every adapter's own.
 sys.path.append(str(Path(__file__).resolve().parents[2] / "_shared" / "injail"))
+sys.path.append(str(Path(__file__).resolve().parent))
+import haskap_ralph
 import limit_watch
 
-# The hat collection: Ralph's own, as built into its pinned binary.
-# The default hat collection; the runner's --hats names another of Ralph's own (runner.py
-# BUILD_HATS), each on the one backend the config gives (the run's wrapped agent).
+# The hat collection of a task that names none, in a project with no hats of its own.
 HATS = "builtin:code-assist"
 # The event its Finalizer publishes when the whole request is done (the collection's
 # completion promise).
 COMPLETE = "LOOP_COMPLETE"
+# The longest question Haskap shows (harness.entries.ask_person: MAX_QUESTION).
+MAX_QUESTION = 4000
 
 
-# Returns: What each of Ralph's iterations reported (its hat's backend, model requests,
-#   tokens), and whether the loop published its completion, from its events files.
-def iterations(ralph_dir: Path) -> tuple[list[dict], bool]:
+# Returns: What each of Ralph's iterations since ``since`` (a file time) reported (its hat's
+#   backend, model requests, tokens), and whether the loop published its completion, from its
+#   events files.
+def iterations(ralph_dir: Path, since: float = 0) -> tuple[list[dict], bool]:
     rows, done = [], False
     for events in sorted(ralph_dir.glob("events-*.jsonl")):
+        if events.stat().st_mtime < since:
+            continue
         for line in events.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
                 e = json.loads(line)
@@ -84,8 +100,9 @@ def say_iterations(log: Path, ended: threading.Event) -> None:
 
 # Returns: The report: Ralph's own plan and progress files (each spec folder's plan.md,
 #   progress.md and context.md), else a note that it left none.
-def report_text(ralph_dir: Path, task: str) -> str:
-    parts = ["# Build in milestones", "", "What was asked:", "", task.strip(), ""]
+def report_text(ralph_dir: Path, task: str, title: str = "Build in milestones") -> str:
+    parts = [f"# {title}", "", *(("What was asked:", "", task.strip(), "") if task.strip() else ())]
+    head = len(parts)
     for spec in sorted((ralph_dir / "specs").glob("*")) if (ralph_dir / "specs").is_dir() \
             else []:
         for name in ("plan.md", "progress.md"):
@@ -93,75 +110,255 @@ def report_text(ralph_dir: Path, task: str) -> str:
             if p.is_file():
                 parts += [f"## {spec.name}: {name}", "",
                           p.read_text(encoding="utf-8", errors="replace").strip(), ""]
-    if len(parts) == 6:
+    if len(parts) == head:
         parts += ["_Ralph left no plan or progress file._", ""]
     return "\n".join(parts) + "\n"
 
 
+# Returns: Every file (or link) in folder ``top``, relative to it.
+def _files(top: Path) -> list[Path]:
+    return [Path(d, n).relative_to(top) for d, dirs, names in os.walk(top)
+            for n in (*names, *(x for x in dirs if Path(d, x).is_symlink()))]
+
+
+# Puts ``a`` (a file or a link) at ``b``, making its folder.
+def _put(a: Path, b: Path) -> None:
+    b.parent.mkdir(parents=True, exist_ok=True)
+    if os.path.lexists(b):
+        b.unlink()
+    shutil.copy2(a, b, follow_symlinks=False)
+
+
+# The working copy's .ralph folder (``own``) while Ralph works in it, and the state kept of it
+# in ``kept`` (the folder Haskap keeps for this project) between runs.
+class State:
+
+    def __init__(self, workspace: Path, kept: Path) -> None:
+        self.own, self.kept = workspace / ".ralph", kept / "ralph"
+        # What of .ralph is the project's own, noted while Ralph works in it.
+        self.note = kept / "project-files.json"
+
+    # Makes .ralph ready for Ralph: a run that was stopped is put away first; the kept state is
+    # laid beside the project's own files when ``resume``. Returns: whether there was any.
+    def open(self, resume: bool) -> bool:
+        if self.note.is_file():
+            self.close()
+        if self.own.is_symlink():
+            raise ValueError("the working copy's .ralph is a link; Ralph's state is not kept "
+                             "through one")
+        mine = _files(self.own) if self.own.is_dir() else []
+        self.note.write_text(json.dumps([p.as_posix() for p in mine]), encoding="utf-8")
+        found = self.kept.is_dir()
+        if resume and found:
+            for rel in set(_files(self.kept)) - set(mine):
+                _put(self.kept / rel, self.own / rel)
+        return resume and found
+
+    # Moves Ralph's state out of the working copy and leaves the project's own files there.
+    def close(self) -> None:
+        try:
+            mine = [Path(p) for p in json.loads(self.note.read_text(encoding="utf-8"))]
+        except (OSError, ValueError):
+            mine = []
+        if self.own.is_symlink():
+            self.own.unlink()
+        elif self.own.is_dir():
+            shutil.rmtree(self.kept, ignore_errors=True)
+            shutil.move(str(self.own), str(self.kept))
+            for rel in mine:
+                if os.path.lexists(self.kept / rel):
+                    _put(self.kept / rel, self.own / rel)
+        self.note.unlink(missing_ok=True)
+
+
+# Returns: What Ralph's question ``doc`` (its robot-question.json) asks, and the choices it gives.
+def question_of(doc: dict) -> tuple[str, list[str]]:
+    text, more, choices = str(doc.get("payload") or ""), doc.get("payload_json"), []
+    if isinstance(more, dict):
+        text = str(more.get("question") or more.get("message") or more.get("text") or text)
+        given = more.get("options") or more.get("choices")
+        if isinstance(given, list):
+            choices = [str(c.get("label") if isinstance(c, dict) else c)[:200] for c in given][:8]
+    return text.strip()[:MAX_QUESTION] or "Ralph asks for your word to go on.", choices
+
+
+# Asks the person on the run's page what Ralph's hats ask in ``api`` (.ralph/api), one question
+# at a time, and writes each answer where Ralph reads it, until ``ended``.
+def answer_questions(api: Path, ended: threading.Event) -> None:
+    import haskap_ask_mcp
+
+    seen: set[str] = set()
+    while not ended.wait(0.3):
+        try:
+            doc = json.loads((api / "robot-question.json").read_text(encoding="utf-8"))
+            token = str(doc["response_token"])
+        except (OSError, ValueError, LookupError, TypeError):
+            continue
+        if token in seen:
+            continue
+        seen.add(token)
+        text, choices = question_of(doc)
+        got = haskap_ask_mcp.ask(text, choices or None)
+        said = str(got.get("answer") or "") if got.get("answered") else (
+            "No answer came from the person. Go on with what you can do without it, and say in "
+            "your report what is still theirs to decide.")
+        new = api / "robot-response.json.haskap"
+        with contextlib.suppress(OSError):
+            new.write_text(json.dumps({
+                "id": doc.get("id"), "loop_id": doc.get("loop_id"), "response_token": token,
+                "response": said, "timestamp": datetime.now(UTC).isoformat()}), encoding="utf-8")
+            os.replace(new, api / "robot-response.json")
+
+
+# Has Ralph's bot know whom it writes to: the first person allowed (a private chat's number is
+# its person's), as it learns it from their first message otherwise.
+def know_chat(own: Path, allowed: set[str]) -> None:
+    path = own / "telegram-state.json"
+    who = next((a for a in sorted(allowed) if a.isdigit()), "")
+    if who and not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"chat_id": int(who), "last_seen": None}), encoding="utf-8")
+
+
+# Runs `ralph run` once on the task. Returns: this program's exit status.
+def build(args, front: list[str], record: dict, env: dict) -> int:
+    settings = json.loads(args.settings.read_text(encoding="utf-8"))
+    task = args.task.read_text(encoding="utf-8")
+    prompt = args.scratch / "PROMPT.md"
+    prompt.write_text(task.strip() + "\n", encoding="utf-8")
+    hats = args.hats
+    if not hats:
+        # The project's own hats, where its configuration has some.
+        path = args.workspace / (args.config or "ralph.yml")
+        own = haskap_ralph.read(path) if path.is_file() else {}
+        hats = "" if own.get("hats") else HATS
+    record["hats"] = hats or "the project's own"
+    log = args.record.with_name("ralph.log")
+    more = shlex.split(args.options)
+    words = [*front, "run", *(("-c", args.config) if args.config else ()),
+             *(("-H", hats) if hats and hats != "none" else ()), "-a",
+             *(("--max-iterations", str(args.max_iterations)) if args.max_iterations else ()),
+             *(("--continue",) if record["resumed"] else ()), *more, "-P", str(prompt)]
+    if "--" in more:
+        at = words.index("--")
+        words = [*words[:at], *words[-2:], *words[at:-2]]
+    record["limit"] = args.max_iterations or settings["base"]["event_loop"]["max_iterations"]
+    with open(log, "wb") as out:
+        ended = threading.Event()
+        teller = threading.Thread(target=say_iterations, args=(log, ended), daemon=True)
+        teller.start()
+        try:
+            record["exit"], limited = limit_watch.run(
+                words, args.meter, args.timeout, cwd=args.workspace, env=env,
+                stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+        finally:
+            ended.set()
+            teller.join(timeout=10)
+    # Ralph's own exit status: 0 when its completion promise ended the loop.
+    if record["exit"] == 0:
+        return 0
+    tail = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-3:]
+    record["why"] = limited or (
+        f"the loop ended without completing (Ralph exited with {record['exit']})"
+        + (f": {' / '.join(tail)[:400]}" if tail else ""))
+    return 2
+
+
+# Takes Ralph's commands from the person until they leave.
+def terminal(args, front: list[str], record: dict, env: dict) -> int:
+    import command_prompt
+
+    os.chdir(args.workspace)
+    hello = ("Ralph's own commands, in your project. For example:\n"
+             "  run -p 'what to build'    its loop, with its live screen (q leaves it)\n"
+             "  plan 'an idea'            plan it with your agent; code-task 'a task' likewise\n"
+             "  hats list, loops, events, init, tutorial, hooks validate\n"
+             "help lists them all; exit ends the run.")
+    first = shlex.split(args.options) or None
+    record["commands"] = command_prompt.prompt("ralph", front, hello=hello, first=first, env=env)
+    return 0
+
+
+# Serves Ralph's dashboard until the run is stopped.
+def web(args, front: list[str], record: dict, env: dict) -> int:
+    import haskap_ralph_web
+
+    os.environ.clear()
+    os.environ.update(env, HASKAP_RALPH_NO_INPUT="1")     # (haskap_ralph.py: run)
+    with open(args.record.with_name("ralph.log"), "wb") as log:
+        status = haskap_ralph_web.serve(
+            args.web, args.port, [*front, "mcp", "serve", "--workspace-root", str(args.workspace)],
+            args.workspace, log,
+            lambda: print("Ralph's dashboard is ready in the live preview", flush=True))
+    record["why"] = f"Ralph's control plane ended (status {status})"
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ralph", required=True)
-    ap.add_argument("--config", required=True, type=Path)
-    ap.add_argument("--task", required=True, type=Path)
+    ap.add_argument("--mode", choices=("build", "terminal", "web"), default="build")
+    ap.add_argument("--settings", required=True, type=Path)
+    ap.add_argument("--task", type=Path)
     ap.add_argument("--workspace", required=True, type=Path)
-    ap.add_argument("--state", required=True, type=Path)
+    ap.add_argument("--kept", required=True, type=Path)
+    ap.add_argument("--scratch", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--record", required=True, type=Path)
-    ap.add_argument("--max-iterations", type=int, default=12)
+    ap.add_argument("--max-iterations", type=int, default=0)
     ap.add_argument("--timeout", type=int, default=3500)
     ap.add_argument("--meter", default="")
-    ap.add_argument("--hats", default=HATS)
+    ap.add_argument("--agent-program", action="append", default=[])
+    ap.add_argument("--hats", default="")
+    ap.add_argument("--config", default="")
+    ap.add_argument("--options", default="")
+    ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--web", type=Path)
+    ap.add_argument("--port", type=int, default=0)
     args = ap.parse_args(argv)
-    record: dict = {"exit": None, "hats": args.hats}
-    status = 1
-    own = args.workspace / ".ralph"
+    sys.path.append(str(args.settings.parent))
+    record: dict = {"exit": None, "mode": args.mode}
+    status, began = 1, time.time() - 1
+    ended = threading.Event()
+    state, watch = State(args.workspace, args.kept), None
+    task = args.task.read_text(encoding="utf-8") if args.task else ""
+    front = [sys.executable, "-I", str(Path(haskap_ralph.__file__)), str(args.settings), "--"]
+    env = dict(os.environ)
     try:
-        if own.exists() or own.is_symlink():
-            record["why"] = ("the working copy already holds a .ralph folder of its own; "
-                             "Haskap keeps Ralph's state apart from the work")
-            return 3
-        task = args.task.read_text(encoding="utf-8")
-        prompt = args.state / "PROMPT.md"
-        args.state.mkdir(parents=True, exist_ok=True)
-        prompt.write_text(task.strip() + "\n", encoding="utf-8")
-        log = args.record.with_name("ralph.log")
-        with open(log, "wb") as out:
-            ended = threading.Event()
-            teller = threading.Thread(target=say_iterations, args=(log, ended), daemon=True)
-            teller.start()
-            try:
-                record["exit"], limited = limit_watch.run(
-                    [args.ralph, "run", "-c", str(args.config), "-H", args.hats, "-a",
-                     "--skip-preflight", "--max-iterations", str(args.max_iterations),
-                     "-P", str(prompt)], args.meter, args.timeout, cwd=args.workspace,
-                    stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
-            finally:
-                ended.set()
-                teller.join(timeout=10)
-        kept = args.state / ".ralph"
-        if own.is_dir() and not own.is_symlink():
-            shutil.rmtree(kept, ignore_errors=True)
-            shutil.move(str(own), str(kept))
-        elif own.exists() or own.is_symlink():
-            own.unlink()
-        rows, done = iterations(kept) if kept.is_dir() else ([], False)
+        record["resumed"] = state.open(args.resume)
+        allowed = {a.strip() for a in env.pop("HASKAP_RALPH_ALLOWED", "").split(",") if a.strip()}
+        if allowed:
+            import haskap_ralph_telegram
+
+            env["RALPH_TELEGRAM_API_URL"], _server = haskap_ralph_telegram.start(allowed)
+            know_chat(state.own, allowed)
+        threading.Thread(target=answer_questions, args=(state.own / "api", ended),
+                         daemon=True).start()
+        if args.mode != "build" and args.meter:
+            # (Its sessions are ended at the person's limit of model requests.)
+            watch = limit_watch.Watch(args.meter, lambda: limit_watch.end(
+                *(p for prog in args.agent_program for p in limit_watch.running(prog))))
+        try:
+            status = {"build": build, "terminal": terminal, "web": web}[args.mode](
+                args, front, record, env)
+        finally:
+            ended.set()
+            state.close()
+            if watch is not None:
+                watch.close()
+                if watch.hit.is_set():
+                    record["why"], status = watch.why, 2
+        rows, done = iterations(state.kept, began) if state.kept.is_dir() else ([], False)
         record.update(iterations=rows, complete=done)
         args.out.mkdir(parents=True, exist_ok=True)
-        (args.out / "report.md").write_text(report_text(kept, task), encoding="utf-8")
+        (args.out / "report.md").write_text(report_text(
+            state.kept, task, "Build in milestones" if args.mode == "build" else "Ralph's work"),
+            encoding="utf-8")
         (args.out / "loop.json").write_text(json.dumps(
-            {"hats": args.hats, "ralph_exit": record["exit"], "complete": done,
-             "iterations": rows}, indent=2), encoding="utf-8")
-        # Ralph's own exit status: 0 when its completion promise ended the loop.
-        if record["exit"] == 0:
-            status = 0
-        else:
-            tail = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-3:]
-            record["why"] = limited or (
-                f"the loop ended without completing (Ralph exited with {record['exit']})"
-                + (f": {' / '.join(tail)[:400]}" if tail else ""))
-            status = 2
-    except Exception as exc:
-        record["why"] = f"{type(exc).__name__}: {exc}"[:2000]
+            {"hats": record.get("hats"), "ralph_exit": record["exit"], "complete": done,
+             "iterations": rows, **({"commands": record["commands"]} if "commands" in record
+                                    else {})}, indent=2), encoding="utf-8")
+    except Exception as exc:    # noqa: BLE001 (said to the person as why it failed)
+        record["why"], status = f"{type(exc).__name__}: {exc}"[:2000], 1
     finally:
         args.record.write_text(json.dumps(record, indent=2), encoding="utf-8")
     print(json.dumps({k: record.get(k) for k in ("exit", "complete", "why") if k in record}))

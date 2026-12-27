@@ -36,11 +36,16 @@
 #   Windows the review folder's junction to the working copy is made here, before the jails,
 #   and the empty folders a hosted Roo Code CLI's adapter makes in the working copy to cover
 #   them are taken away again (the working copy is read-only to every agent in the review).
-#   "Build in milestones" (the build entry point) runs one of Ralph's own built-in hat
-#   collections, unmodified (code-assist by default: a Planner, a test-first Builder, a
-#   Fresh-Eyes Critic and a Finalizer over a task queue of milestones; or another a "hats:" task
-#   line names, BUILD_HATS), every hat on the one connection's
-#   agent, in the working copy (writable), by shim/haskap_ralph_build.py.
+#   The build, terminal and dashboard entry points give Ralph itself in the working copy
+#   (writable), by shim/haskap_ralph_build.py: its loop run once on the task, its commands typed
+#   in a terminal, or its web dashboard. They use the project's own ralph.yml, hat collections,
+#   .ralph folder, hooks, script hats and gates, the built-in collections (code-assist when
+#   nothing else is named) and its questions to the person. Every start of Ralph goes through
+#   shim/haskap_ralph.py, which gives it the project's configuration with its backends this run's
+#   agents and each command Ralph would run through Haskap's checked shell. Its state is kept
+#   between runs, one per project (adapters/_shared/project_home.py). With a second connection
+#   (build only) a hat may name either one's agent, each in a jail of its own as above, with the
+#   working copy writable.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -48,12 +53,14 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import shlex
+import shutil
 import sys
 from collections import namedtuple
 from collections.abc import Sequence
 from pathlib import Path
 
-from adapters._shared import host_agents
+from adapters._shared import host_agents, project_home
 from adapters._shared.jail_path import git_folder, jail_path
 from harness.entries import meter_service
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
@@ -230,70 +237,103 @@ def plan_of(reviewers: Sequence[Hat], coordinator: Hat) -> dict:
             "coordinator": coordinator._asdict()}
 
 
-# The build: the most iterations of Ralph's loop (each one hat's turn), unless the task's
-# first line says fewer ("iterations: N", 1 to BUILD_MAX_ITERATIONS).
+# The iterations of Ralph's loop (each one hat's turn) unless the task's "iterations:" line, or
+# the project's ralph.yml (event_loop.max_iterations), says another number.
 BUILD_ITERATIONS = 12
-BUILD_MAX_ITERATIONS = 40
 BUILD_SHIM = HERE / "shim" / "haskap_ralph_build.py"
+# Ralph's command line in the jail, in place of its binary (it says how).
+RALPH_SHIM = HERE / "shim" / "haskap_ralph.py"
+# Its dashboard's port in the jail (its own frontend's).
+WEB_PORT = 5173
+# Ralph's own hat collections (presets/, embedded in its binary) a task may name: every one but
+# "merge-loop", which Ralph itself runs to merge its parallel loops.
+BUILD_HATS = ("code-assist", "code-assist-multimodel", "debug", "research", "autoresearch",
+              "pdd-to-code-assist", "review", "wave-review", "hatless-baseline")
+# The one whose hats each name a Claude model of their own.
+MULTIMODEL = "builtin:code-assist-multimodel"
+# What of `ralph run`'s options Haskap decides, and why.
+REFUSED = {
+    "-p": "the task is its prompt", "--prompt": "the task is its prompt",
+    "-P": "the task is its prompt", "--prompt-file": "the task is its prompt",
+    "-b": "an \"agent:\" line names its agent", "--backend": "an \"agent:\" line names its agent",
+    "-c": "a \"config:\" line names the file", "--config": "a \"config:\" line names the file",
+    "-H": "a \"hats:\" line names them", "--hats": "a \"hats:\" line names them",
+    "--continue": "a line \"resume: on\" goes on from the last run",
+    "--rpc": "Haskap reads its loop's own lines", "-a": "it runs on its own here already",
+    "--autonomous": "it runs on its own here already",
+}
+# The settings lines each way of running Ralph takes before its task.
+SETTINGS = {"build": ("iterations", "hats", "config", "resume", "questions", "options"),
+            "terminal": ("resume", "questions", "command"), "dashboard": ("resume", "questions")}
 
 
-# Returns: (the task without its settings line, the iterations it asks for).
-# Errors: ValueError for an iterations line out of range.
-# Ralph's own built-in hat collections (presets/, embedded in its binary) that give every hat
-# the one backend from the config (the run's wrapped agent): their hats name no backend of their
-# own, so each runs on the run's model, as code-assist already does. "code-assist-multimodel"
-# (a different model per hat) and "merge-loop" (its internal merge loop) are not among them: the
-# first needs per-hat backends Haskap would have to wrap one by one (its own review entry point
-# already does this for two connections), the second is not a build workflow.
-BUILD_HATS = ("code-assist", "debug", "research", "autoresearch", "pdd-to-code-assist",
-              "review", "wave-review", "hatless-baseline")
+# Returns: The hat collection a "hats:" line names, as Ralph's -H takes it: "builtin:<name>", a
+#   file or folder of the project, or "none" (no hats).
+# Errors: ValueError for a built-in one that is not offered.
+def hats_of(value: str) -> str:
+    bare = value.removeprefix("builtin:").strip()
+    if bare in BUILD_HATS:
+        return f"builtin:{bare}"
+    if value == "none":
+        return value
+    if value.startswith("builtin:") or "/" not in value and not value.endswith((".yml", ".yaml")):
+        raise ValueError(f"Ralph's built-in hat collections are {', '.join(BUILD_HATS)}; "
+                         "hats: also takes a file of the project (.ralph/hats/mine.yml) or none")
+    return value
 
 
-# Returns: (the task without its leading settings, how many iterations, the hat collection to
-#   run as "builtin:<name>") from the task's first lines: "iterations: N" and "hats: <name>"
-#   (one of BUILD_HATS, bare or as "builtin:<name>"), in any order.
-# Errors: ValueError for a bad number, or a hat collection Haskap does not run on one connection.
-def build_settings(text: str) -> tuple[str, int, str]:
-    lines = text.splitlines()
-    n, hats = BUILD_ITERATIONS, "builtin:code-assist"
+# Returns: {"task" (the text without its settings), "iterations" (0: not said), "hats", "config",
+#   "resume", "questions", "options", "command"} from the first lines of ``text``, "key: value"
+#   in any order, for entry point ``point`` (SETTINGS).
+# Errors: ValueError for a value that cannot be, or an option Haskap decides (REFUSED).
+def settings_of(text: str, point: str = "build") -> dict:
+    out = {"task": "", "iterations": 0, "hats": "", "config": "", "resume": point != "build",
+           "questions": "", "options": [], "command": ""}
+    lines = text.strip().splitlines()
     while lines:
-        first = lines[0].strip()
-        low = first.lower()
-        if low.startswith("iterations:"):
-            try:
-                n = int(first.split(":", 1)[1])
-            except ValueError:
-                raise ValueError("the task's iterations line must give a number") from None
-            if not 1 <= n <= BUILD_MAX_ITERATIONS:
-                raise ValueError(f"iterations must be between 1 and {BUILD_MAX_ITERATIONS}")
-        elif low.startswith("hats:"):
-            name = first.split(":", 1)[1].strip().removeprefix("builtin:").strip()
-            if name not in BUILD_HATS:
-                raise ValueError(f"Ralph's build hat collections are {', '.join(BUILD_HATS)} "
-                                 "(each on the run's model); a collection with a model of its "
-                                 "own per hat, or one of your own, is not run this way")
-            hats = f"builtin:{name}"
-        else:
+        key, sep, value = lines[0].partition(":")
+        key, value = key.strip().lower(), value.strip()
+        if not sep or key not in (*SETTINGS[point], "agent"):
             break
         lines = lines[1:]
-    return "\n".join(lines).strip(), n, hats
+        if key == "iterations":
+            if not value.isdigit() or int(value) < 1:
+                raise ValueError("the task's iterations line must give a number, 1 or more")
+            out[key] = int(value)
+        elif key == "hats":
+            out[key] = hats_of(value)
+        elif key == "resume":
+            if value.lower() not in ("on", "off"):
+                raise ValueError("resume: is on or off")
+            out[key] = value.lower() == "on"
+        elif key == "questions":
+            if value.lower() not in ("on", "off", "telegram"):
+                raise ValueError("questions: is on (asked on the run's page), telegram or off")
+            out[key] = {"on": "web"}.get(value.lower(), value.lower())
+        elif key == "options":
+            out[key] += shlex.split(value)
+        elif key != "agent":        # (Read by host_agents.named_agent.)
+            out[key] = value
+    for word in out["options"][:(*out["options"], "--").index("--")]:
+        name = word.split("=", 1)[0]
+        name = name if name.startswith("--") else name[:2]
+        if name in REFUSED:
+            raise ValueError(f"options: {name} is not given here: {REFUSED[name]}")
+    out["task"] = "\n".join(lines).strip()
+    return out
 
 
-# Returns: Ralph's configuration for the build: its own code-assist hats come from its binary
-#   (-H builtin:code-assist, unmodified); this gives only the backend every hat runs on
-#   (``hat``'s: its model and turn limit), and the rest as by its own defaults: its task
-#   queue, memories, built-in skills and parallel loops on, no lifecycle hook configured,
-#   preflight only when asked.
-def build_config(hat: Hat, runtime: int, turns: int | None) -> dict:
-    own = backend(hat, turns)
+# Returns: What Ralph's configuration is laid over here: its own defaults (its task queue,
+#   memories, built-in skills and parallel loops on, preflight only when asked), with the
+#   iterations a run has unless told, and no end of its own to the time (the run has one).
+def base_config() -> dict:
     return {
-        "event_loop": {"max_runtime_seconds": runtime, "idle_timeout_secs": INACTIVITY},
-        "cli": {"backend": own["type"], "args": own["args"]},
+        "event_loop": {"max_iterations": BUILD_ITERATIONS, "max_runtime_seconds": 30 * 86400,
+                       "idle_timeout_secs": INACTIVITY},
         "adapters": {"default": {"timeout": INACTIVITY}},
         "memories": {"enabled": True},
         "tasks": {"enabled": True},
         "skills": {"enabled": True},
-        "hooks": {"enabled": False},
         "features": {"parallel": True, "auto_merge": False, "preflight": {"enabled": False}},
     }
 
@@ -325,8 +365,8 @@ class _Runner:
     #   this connection made ready, first on its PATH, and Ralph's configuration written.
     # Errors: ValueError without a task, or when no host agent serves the connection.
     def prepare(self, ctx):
-        if ctx.entry_point.id == "build":
-            return self._build(ctx)
+        if ctx.entry_point.id != "review":
+            return self._ralph(ctx)
         from harness.entries import install
 
         task = ctx.inputs.get("task")
@@ -473,99 +513,198 @@ class _Runner:
                           hosts=tuple(dict.fromkeys(x for h in inside for x in h.hosts)),
                           http_hosts=tuple(dict.fromkeys(x for h in inside for x in h.http_hosts)))
 
-    # Returns: The launch of the build program: Ralph's own code-assist hats in the working
-    #   copy (writable), every hat on the agent that serves this connection, through its
-    #   wrapper with its own adapter's controls, in Ralph's jail.
-    # Errors: ValueError without a task, with a second connection (its hats name no backend
-    #   of their own), or when no host agent serves the connection.
-    def _build(self, ctx):
-        from harness.entries import install
-
-        task = ctx.inputs.get("task")
-        if task is None:
-            raise ValueError("Ralph's build needs a task: what to build")
+    # Returns: The launch of Ralph in the working copy (its entry points "build", "terminal" and
+    #   "dashboard"), with the agent of each connection, through its wrapper with its own
+    #   adapter's controls, in Ralph's jail (with two connections, each in a jail of its own).
+    # Errors: ValueError for a build without a task, a setting that cannot be (settings_of), or
+    #   when no host agent serves a connection.
+    def _ralph(self, ctx):
         from adapters._shared import agent_project
+        from harness.entries import accounts, install
 
-        # (Its agents' trust lines are Haskap's to read, never their prompt.)
-        text, iterations, hats = build_settings(agent_project.without_trust_lines(
-            Path(task).read_text(encoding="utf-8")))
-        if not text:
-            raise ValueError("the task is empty")
-        if ctx.more:
-            raise ValueError("Ralph's build hats run on one connection: its own hat "
-                             "collections give no hat a backend of its own")
-        bin_dir = ctx.scratch / "bin"
-        host = host_agents.choose(ctx, ctx.entry.manifest.agents)
-        bound = host_agents.meter_bound(ctx, [(host, ctx.connection)])
-        hosted = host_agents.prepare(ctx, host, bin_dir, **host_agents.metered(host, bound))
-        bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
-        hat = Hat("build", "Build hats", "", host, bare, ctx.connection)
-        runtime = max(60, ctx.entry_point.timeout_s - 120)
-        cfg = ctx.scratch / "ralph.yml"
-        cfg.write_text(json.dumps(build_config(hat, runtime, request_bound(ctx)), indent=2),
-                       encoding="utf-8")
-        given = ctx.scratch / "build-task.md"
-        given.write_text(text + "\n", encoding="utf-8")
+        point = ctx.entry_point.id
+        task, text = ctx.inputs.get("task"), ""
+        if task is not None:
+            # (Its agents' trust lines are Haskap's to read, never their prompt.)
+            text = agent_project.without_trust_lines(Path(task).read_text(encoding="utf-8"))
+        asked = settings_of(text, point)
+        if point == "build" and not asked["task"]:
+            raise ValueError("Ralph's build needs a task: what to build")
+        if point != "build":
+            if asked["task"]:
+                raise ValueError(f"Ralph's {point} takes no task: you start its work there")
+            if not sys.platform.startswith("linux"):
+                raise ValueError(f"Ralph's {point} opens on Linux only so far")
+        for key in ("hats", "config"):
+            if asked[key] and asked[key] != "none" and not asked[key].startswith("builtin:") \
+                    and not (ctx.workspace / asked[key]).exists():
+                raise ValueError(f"there is no {asked[key]!r} in the working copy")
         program = install.program(ctx.entry, ctx.install_dir)
-        argv = ["/usr/bin/python3", "-I", str(BUILD_SHIM), "--ralph", str(program),
-                "--config", str(cfg), "--task", str(given), "--workspace", str(ctx.workspace),
-                "--state", str(ctx.scratch / "ralph-state"), "--out", str(ctx.outputs_dir),
-                "--record", str(ctx.scratch / "build.json"), "--hats", hats,
-                "--max-iterations", str(iterations), "--timeout", str(runtime + 60)]
+        bin_dir, apart = ctx.scratch / "bin", bool(ctx.more)
+        kept = project_home.folder(ctx)
+        hosted, names, conns = [], {}, []
+        # (Its built-in collection of a Claude model per hat keeps them where the plan's own
+        # Claude Code runs; everywhere else every agent uses the run's model.)
+        own_models = asked["hats"] == MULTIMODEL and ctx.connection == "claude_sub"
+        for i, c in enumerate((ctx, *(dataclasses.replace(
+                ctx, connection=x.connection, model=x.model, proxy_token=x.proxy_token, more=())
+                for x in ctx.more))):
+            host = host_agents.choose(c, ctx.entry.manifest.agents, i)
+            if any(h.host == host for h in hosted):
+                raise ValueError(f"both connections would run on {host}: a second connection must "
+                                 "be one another of its agents serves")
+            bare = c.model.split("/", 1)[1] if "/" in c.model else c.model
+            bound = host_agents.meter_bound(c, [(host, c.connection)])
+            more = dict(host_agents.metered(host, bound))
+            if host == "claude-code" and not own_models:
+                more["pin_model"] = bare
+            if point == "terminal" and host not in ("roo-cli", "qwen-code"):
+                # (Its plan and code-task open the agent's own terminal.)
+                more["interactive"] = True
+            if apart or (host == "codex" and point == "terminal"):
+                more["workdirs"] = (ctx.workspace,)
+            hosted.append(host_agents.prepare(c, host, bin_dir, own_jail=apart, **more))
+            given = backend(Hat("", "", "", host, bare, c.connection), request_bound(ctx))
+            names[given["type"]] = given["args"][2:] if host == "claude-code" else given["args"]
+            conns.append(c.connection)
+        if asked["hats"] == MULTIMODEL and "claude" not in names:
+            raise ValueError("the hats of code-assist-multimodel each name a Claude model: they "
+                             "run on Claude Code (\"agent: claude\"); code-assist runs on any")
+        inside = () if apart else hosted
+        front = ctx.scratch / "ralph"
+        front.mkdir(exist_ok=True)
+        # (The jail's own Python may have no YAML reader: Haskap's own, its Python files only.)
+        import yaml
+
+        shutil.copytree(Path(yaml.__file__).parent, front / "yaml", dirs_exist_ok=True,
+                        ignore=lambda _d, found: [n for n in found if not n.endswith(".py")])
+        shell = host_agents.write_checked_shell(front / "shell")
+        bot = accounts.env_for(ctx.entry.manifest).get("TELEGRAM_BOT_TOKEN", "")
+        settings = front / "settings.json"
+        settings.write_text(json.dumps({
+            "ralph": str(program), "backend": next(iter(names)), "agents": names,
+            "own_models": own_models, "shell": str(shell), "base": base_config(),
+            "ask": asked["questions"],
+            "robot": [] if asked["questions"] == "off" else ["web", *(("telegram",) if bot else ())],
+        }, indent=2), encoding="utf-8")
+        shared = HERE.parent / "_shared" / "injail"
+        if sys.platform != "win32":
+            python = "/usr/bin/python3"
+            host_agents.safe_write_program(bin_dir / "ralph", "\n".join((
+                "#!/bin/sh",
+                "# Written by Haskap for this run (adapters/ralph_orchestrator_adapter/runner.py).",
+                (f"exec {python} -I {shlex.quote(str(RALPH_SHIM))} {shlex.quote(str(settings))} -- "
+                 '"$@"'), "")))
+            # The git Ralph itself runs (its worktrees and merges): a hook of the project's
+            # repository then runs without the run's grant, as in an agent's own command.
+            real = shutil.which("git", path="/usr/bin:/bin")
+            if real:
+                host_agents.safe_write_program(bin_dir / "git", "\n".join((
+                    "#!/bin/sh", "# Written by Haskap for this run.",
+                    (f"exec {python} -I {shlex.quote(str(shared / 'tool_shell.py'))} {real} "
+                     '"$@"'), "")))
+        bound = host_agents.meter_bound(ctx, [(h.host, c) for h, c in zip(hosted, conns)])
+        runtime = max(60, ctx.entry_point.timeout_s - 60)
+        argv = ["/usr/bin/python3", "-I", str(BUILD_SHIM),
+                "--mode", {"dashboard": "web"}.get(point, point), "--settings", str(settings),
+                "--workspace", str(ctx.workspace), "--kept", str(kept),
+                "--scratch", str(ctx.scratch), "--out", str(ctx.outputs_dir),
+                "--record", str(ctx.scratch / "build.json"), "--timeout", str(runtime),
+                *(("--resume",) if asked["resume"] else ())]
+        if point == "build":
+            given_task = ctx.scratch / "build-task.md"
+            given_task.write_text(asked["task"] + "\n", encoding="utf-8")
+            argv += ["--task", str(given_task), "--max-iterations", str(asked["iterations"]),
+                     f"--hats={asked['hats']}", f"--config={asked['config']}",
+                     f"--options={shlex.join(asked['options'])}"]
+        elif point == "terminal":
+            argv.append(f"--options={asked['command']}")
+        else:
+            argv += ["--web", str(ctx.install_dir / "web" / "dist"), "--port", str(WEB_PORT)]
         if bound:
-            argv += ["--meter", meter_service.SOCKET_INSIDE]
-        env = {
-            # The grant token its agent's wrapper reads (never written into it).
-            **hosted.orchestrator_env,
-            "HOME": str(ctx.scratch / "home"), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
+            argv += ["--meter", meter_service.SOCKET_INSIDE,
+                     *(x for h in inside for x in ("--agent-program", str(h.binary)))]
+        temp = ctx.scratch / "tmp"
+        temp.mkdir(exist_ok=True)
+        screen = point == "terminal"
+        env: dict = {}
+        # The grant token its agents' wrappers read (never written into them).
+        for h in inside:
+            env.update(h.orchestrator_env)
+        env.update({
+            **host_agents.orchestrator_commands_env(ctx),
+            "HOME": str(ctx.scratch / "home"), "TMPDIR": str(temp), "LANG": "C.UTF-8",
             # (On Windows Ralph's temporary files go where TMP names: Rust's temp_dir.)
-            **({"TMP": str(ctx.scratch), "TEMP": str(ctx.scratch)}
-               if sys.platform == "win32" else {}),
-            "TERM": "dumb", "NO_COLOR": "1",
+            **({"TMP": str(temp), "TEMP": str(temp)} if sys.platform == "win32" else {}),
+            "TERM": "xterm-256color" if screen else "dumb",
+            **({"COLORTERM": "truecolor"} if screen else {"NO_COLOR": "1"}),
             # Its agents' wrappers, Ralph itself, then the system's (on Windows also this PC's
-            # git, which its loop, its worktrees and the review's diff run).
-            "PATH": jail_path(bin_dir, program.parent, git=True),
+            # git, which its loop and its worktrees run).
+            "PATH": jail_path(bin_dir, program.parent, git=True), "SHELL": str(shell),
             "RALPH_NO_UPDATE_CHECK": "1",
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
-        }
+            # (Its bot's token, a stand-in here: Haskap's key gate puts the real one in.)
+            **({"RALPH_TELEGRAM_BOT_TOKEN": bot, "HASKAP_RALPH_ALLOWED":
+                accounts.env_for(ctx.entry.manifest).get("TELEGRAM_ALLOWED_USERS", "")}
+               if bot and asked["questions"] != "off" else {}),
+        })
         (ctx.scratch / "home").mkdir(parents=True, exist_ok=True)
-        ro = [ctx.install_dir, HERE / "shim", HERE.parent / "_shared" / "injail", *hosted.ro,
+        ro = [ctx.install_dir, HERE / "shim", shared, *(p for h in inside for p in h.ro),
               *git_folder()]
-        rw = [ctx.workspace, ctx.outputs_dir, ctx.scratch, *hosted.rw]
-        return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.scratch,
-                          ro=tuple(dict.fromkeys(p for p in ro if p not in rw)),
-                          rw=tuple(dict.fromkeys(rw)), hidden=tuple(hosted.hidden),
-                          # Its agent's wrapper is read-only to it and to its sessions.
-                          sealed=(*hosted.sealed, bin_dir),
-                          offered_skills=host_agents.offered_skills((hosted,)),
-                          # Its agent when it runs in this jail, whose manifest's Windows needs
-                          # the jail is given (a hosted Copilot CLI's pipes by their names).
-                          hosted=host_agents.in_jail((hosted,)),
-                          login_shell=hosted.login_shell, meter_bound=bound,
-                          meter_grace_s=host_agents.METER_GRACE if bound else 0,
-                          model_names=dict(hosted.model_names),
-                          gemini_client=hosted.gemini_client,
-                          plan_rehosted=hosted.rehosted,
-                          # Its agent's marked programs (Roo Code's project MCP servers)
-                          # checked at exec.
-                          exec_check_marked=hosted.exec_check_marked,
-                          # A hosted Claude Code's project MCP servers' hosts (Hosted.hosts).
-                          hosts=hosted.hosts, http_hosts=hosted.http_hosts)
+        rw = [ctx.workspace, ctx.outputs_dir, ctx.scratch, kept,
+              *(p for h in inside for p in h.rw)]
+        # Each agent's own jail: its adapter's places, the working copy and Ralph's temporary
+        # folder (a long prompt is a file there), writable.
+        jails = tuple(host_agents.agent_jail(h, c, rw=(ctx.workspace, temp),
+                                             starts=(ctx.workspace,))
+                      for h, c in zip(hosted, conns)) if apart else ()
+        single = len(hosted) == 1
+        plan = LaunchPlan(
+            argv=tuple(argv), env=env, chdir=ctx.scratch,
+            ro=tuple(dict.fromkeys(p for p in ro if p not in rw)), rw=tuple(dict.fromkeys(rw)),
+            hidden=tuple(dict.fromkeys(p for h in inside for p in h.hidden)),
+            # Its agents' wrappers, and what Ralph is started through, are read-only to it and
+            # to its sessions.
+            sealed=tuple(dict.fromkeys((*(p for h in inside for p in h.sealed), bin_dir, front))),
+            offered_skills=host_agents.offered_skills(inside),
+            # Its agents that run in this jail, whose manifests' Windows needs the jail is given.
+            hosted=host_agents.in_jail(inside),
+            login_shell=next((h.login_shell for h in inside if h.login_shell is not None), None),
+            agents={} if single else {c: h.host for h, c in zip(hosted, conns)},
+            agent_jails=jails, meter_bound=bound,
+            meter_grace_s=host_agents.METER_GRACE if bound else 0,
+            model_names=dict(hosted[0].model_names) if single else {},
+            gemini_client=single and hosted[0].gemini_client,
+            plan_rehosted=single and hosted[0].rehosted,
+            # Its agents' marked programs (a project's MCP servers) checked at exec.
+            exec_check_marked=any(h.exec_check_marked for h in inside),
+            hosts=tuple(dict.fromkeys((*(x for h in inside for x in h.hosts),
+                                       *(("api.telegram.org",) if bot else ())))),
+            http_hosts=tuple(dict.fromkeys(x for h in inside for x in h.http_hosts)))
+        if not screen:
+            return plan
+        from adapters._shared import terminal
+
+        return dataclasses.replace(plan, argv=terminal.command(ctx, plan.argv, "Ralph"))
 
     # Returns: Completed with the coordinated verdict when the loop left a valid one; failed
     #   with what the program found otherwise (the loop's stop reason, a missing verdict).
-    #   For the build: completed when Ralph's loop ended on its completion (its exit 0).
+    #   For the build: completed when Ralph's loop ended on its completion (its exit 0); for its
+    #   terminal: when the person left it.
     def interpret(self, ctx, returncode, outputs, problems):
-        if ctx.entry_point.id == "build":
+        if ctx.entry_point.id != "review":
             record = _record(ctx.scratch / "build.json")
             its = record.get("iterations") or []
             if returncode == 0 and not problems:
-                return Outcome(status="completed", outputs=outputs, detail=(
-                    f"Ralph's build hats finished the request in {len(its)} iterations."
-                    + host_agents.not_given_said(ctx.scratch)))
+                said = (f"Ralph's terminal was closed: {len(record.get('commands') or [])} "
+                        f"command(s), {len(its)} iteration(s) of its loop."
+                        if ctx.entry_point.id == "terminal" else
+                        f"Ralph's build hats finished the request in {len(its)} iterations.")
+                return Outcome(status="completed", outputs=outputs,
+                               detail=said + host_agents.not_given_said(ctx.scratch))
             why = record.get("why") or f"it exited with status {returncode}"
             return Outcome(status="failed", outputs=outputs, problems=problems,
-                           detail=f"Ralph's build: {why}."
+                           detail=f"Ralph's {ctx.entry_point.id}: {why}."
                                   + host_agents.not_given_said(ctx.scratch))
         record = _record(ctx.scratch / "review.json")
         verdict = _record(ctx.outputs_dir / "verdict.json")

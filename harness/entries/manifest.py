@@ -756,7 +756,7 @@ class Install(_Strict):
     #   node/bin/node, node/lib/node leads to those packages: Node's own global folder
     #   ($PREFIX/lib/node), so a script anywhere finds them with require().
     node_packages: str = ""
-    # pip-venv: web frontends of its pinned source built at install (NodeBuild): each folder
+    # pip-venv, release: web frontends of its pinned source built at install (NodeBuild): each folder
     #   copied into the installation, its packages installed from the adapter's hash-locked
     #   lockfile, its build scripts run offline, and only what they made kept.
     node_builds: tuple[NodeBuild, ...] = ()
@@ -975,8 +975,9 @@ class Install(_Strict):
             if self.method not in ("pip-venv", "release"):
                 raise ValueError("install.node_packages is for install.method pip-venv and "
                                  "release only")
-        if self.node_builds and self.method != "pip-venv":
-            raise ValueError("install.node_builds is for install.method pip-venv only")
+        if self.node_builds and self.method not in ("pip-venv", "release"):
+            raise ValueError("install.node_builds is for install.method pip-venv and release "
+                             "only")
         if self.node_lockfile:
             _inside(self.node_lockfile, "install.node_lockfile")
             if Path(self.node_lockfile).name != "package-lock.json":
