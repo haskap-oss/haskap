@@ -100,11 +100,11 @@ EXTRACT_MEDIA = "--extract-media"
 SKIP = frozenset({"node_modules", "vendor", "site-packages"})
 # Its PDF engines' folders in its installation (install.extra), first on its PATH, so
 # pandoc finds each by its name as it would without Haskap: TinyTeX's programs (pdflatex,
-# xelatex, lualatex, latexmk and the helpers they start), rsvg-convert (Ubuntu's librsvg2-bin,
+# xelatex, lualatex, latexmk and the helpers they start), rsvg-convert (conda-forge's librsvg,
 # for the SVG pictures of a LaTeX PDF; Linux only) and Typst. TinyTeX's folder is named for its
 # platform (x86_64-linux, aarch64-linux, universal-darwin, windows).
 TEX_BIN = Path("tex") / "bin"
-RSVG = Path("rsvg") / "usr" / "bin"
+RSVG = Path("rsvg") / "bin"
 TYPST = Path("typst")
 # The packages pandoc's default LaTeX template uses that TinyTeX lacks, and a document's babel
 # languages (install.extra), in a TeX tree of their own beside TinyTeX's (TEXMFHOME).
@@ -299,6 +299,10 @@ def environment(ctx) -> dict[str, str]:
         env.update({"TEXMFHOME": str(ctx.install_dir / TEXMF_EXTRA),
                     "TEXMFVAR": str(home / ".texlive2026" / "texmf-var"),
                     "TEXMFCONFIG": str(home / ".texlive2026" / "texmf-config")})
+    if (ctx.install_dir / RSVG).is_dir():
+        # rsvg-convert finds the system's fonts through the system's own font settings (the
+        # place built into it is a folder only its builder had).
+        env["FONTCONFIG_FILE"] = "/etc/fonts/fonts.conf"
     return env
 
 

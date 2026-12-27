@@ -364,7 +364,7 @@ def test_its_pdf_engines_are_first_on_its_path_and_tex_writes_only_in_its_home(t
     (ctx.workspace / "docs" / "a.md").write_text("# Hi\n", encoding="utf-8")
     inst = ctx.install_dir
     # The installation as this platform's install lays it out.
-    for d in (f"tex/bin/{TEX_PLATFORM}", *(("rsvg/usr/bin",) if HAS_RSVG else ()), "typst",
+    for d in (f"tex/bin/{TEX_PLATFORM}", *(("rsvg/bin",) if HAS_RSVG else ()), "typst",
               "texmf-extra"):
         (inst / d).mkdir(parents=True)
     plan = pandoc.RUNNER.prepare(ctx)
@@ -372,7 +372,7 @@ def test_its_pdf_engines_are_first_on_its_path_and_tex_writes_only_in_its_home(t
     # Its engines first, then the jail's own PATH, each separated as this platform's PATH is.
     assert env["PATH"].split(os.pathsep) == [
         str(inst / "tex" / "bin" / TEX_PLATFORM),
-        *((str(inst / "rsvg" / "usr" / "bin"),) if HAS_RSVG else ()), str(inst / "typst"),
+        *((str(inst / "rsvg" / "bin"),) if HAS_RSVG else ()), str(inst / "typst"),
         *jail_path(git=True).split(os.pathsep)]
     # The document's folder and the working copy, separated the same way (pandoc's
     # --resource-path: ";" on Windows, ":" elsewhere).
@@ -382,6 +382,8 @@ def test_its_pdf_engines_are_first_on_its_path_and_tex_writes_only_in_its_home(t
     # The added packages' tree, and what TeX makes as it runs in its home, never the
     # read-only installation.
     assert env["TEXMFHOME"] == str(inst / "texmf-extra")
+    # rsvg-convert (conda-forge's) finds the system's fonts by the system's own settings.
+    assert env.get("FONTCONFIG_FILE") == ("/etc/fonts/fonts.conf" if HAS_RSVG else None)
     for var in ("TEXMFVAR", "TEXMFCONFIG"):
         assert Path(env[var]).is_relative_to(env["HOME"]), var
         assert not Path(env[var]).is_relative_to(inst), var
