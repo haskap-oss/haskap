@@ -81,7 +81,8 @@ PRINTED = {
     ("browser-use", "browse"): [
         ("Choosing its first step", "agent"), ("Chose its next step", "agent"),
         ("Running a cell in the browser", "cell"), ("Reading the output of its cell", "results"),
-        ("Delivering its answer", "deliver"), ("Judging the run", "judge")],
+        ("Delivering its answer", "deliver"), ("Judging the run", "judge"),
+        ("Using your tool save_note", "own"), ("Asking you what to do next", "you")],
     ("claude-code", "change"): [
         ("Choosing its next step", "agent"), ("Its sub-agent starts: Read the tests", "subagent")],
     ("codex", "change"): [

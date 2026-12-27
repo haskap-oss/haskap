@@ -1318,7 +1318,19 @@ CDP), and answers with what it found or did (`result.md`, with its own record in
   connection, re-hosted on the plans, and Pydantic AI's Anthropic model on an Anthropic key.
 * **Off by its own settings:** its telemetry and its update check. Its own web search needs a
   Browser Use key and is off.
-* **Its task** may start with `steps: N` (its model turns, 25 by default).
+* **Its task** may start with `steps: N` (its model turns, 25 by default), `timeout: MINUTES`
+  (its time for one task, 28 minutes unless you say) and its own options, and with:
+  * `answer-schema: FILE.json`, a JSON schema among the run's Library files: its answer also comes
+    in that shape, in `answer.json`;
+  * `tools-file: FILE.py`, your own browser-use tools (functions marked `@tools.action` of a
+    `Tools()`), also a Library file. Its model may call them. They run in a process of their own
+    without the run's model key, and reach only the addresses on a `tools-hosts: api.example.com`
+    line. They may import what browser-use's environment has;
+  * `chat: on`: after each answer it asks on the run's page what to do next, and goes on in the same
+    browser until you end the chat;
+  * with `browser: cloud`, `live-view: on` (Browser Use Cloud's own live view of the browser).
+* **Not offered:** your everyday Chrome (its `Browser(kind="chrome")`): it is outside the sandbox and
+  holds your own logins. A `profile:` keeps the logins you make in Haskap's browser instead.
 * **Run live** on 2026-11-15, one page through the relay each time: on the Claude plan, 5
   requests on claude-haiku-5-5; on the ChatGPT plan, 3 requests on gpt-6-luna.
 

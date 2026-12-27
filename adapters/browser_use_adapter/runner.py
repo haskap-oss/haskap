@@ -24,6 +24,11 @@
 #     low|medium|high``, ``judge: off``, ``judge-context: ...`` (its ground truth), ``vision:
 #     off``, ``system: ...`` (extend_system_message), ``highlight: off``, ``max-context: N``,
 #     ``allowed-domains: a.com, *.b.org``, ``prohibited-domains: ...``, ``block-ip: on``;
+#     and ``answer-schema: FILE.json`` (its output_model_schema, a JSON schema: the answer in that
+#     shape, answer.json), ``tools-file: FILE.py`` (its Agent's tools: functions of the person's own,
+#     run without the run's grant, reaching only the addresses of ``tools-hosts: a.com, b.org``),
+#     both files of the person's Library, ``chat: on`` (it asks what to do next after each answer) and
+#     ``timeout: MINUTES`` (its run's own time for one task, 28 minutes unless told);
 #   * the person's Library files are put in its workspace's library/ folder, which its
 #     browser may be given files from (LaunchPlan.browser_uploads: its upload_file());
 #   * secret values for the run (its Agent's sensitive_data) come from the ``sensitive`` input,
@@ -129,7 +134,15 @@ CLOUD_BROWSER_NOTE = ("its browser is a Browser Use Cloud browser on your accoun
 CLOUD_OPTIONS = {"cloud-profile": ("text", "cloud_profile_id"),
                  "cloud-proxy": ("proxy", "cloud_proxy_country_code"),
                  "cloud-timeout": ("minutes", "cloud_timeout"),
-                 "captcha-solver": ("switch", "captcha_solver")}
+                 "captcha-solver": ("switch", "captcha_solver"),
+                 "live-view": ("switch", "live_view")}
+# Haskap's own part of its run, from the same first lines: (kind, its name for the shim).
+RUN_OPTIONS = {"answer-schema": ("file", "answer_schema"), "tools-file": ("file", "tools_file"),
+               "tools-hosts": ("hosts", "tools_hosts"), "chat": ("switch", "chat"),
+               "timeout": ("minutes", "timeout")}
+_HOST = re.compile(r"^(?:[a-z0-9-]{1,63}\.)+[a-z]{2,63}$")
+# Its own time for one task (Agent.run(timeout=1700)), in seconds.
+RUN_S = 1700
 _COMMAND = re.compile(r"^\s*command\s*:\s*(\S.*?)\s*$", re.IGNORECASE)
 _FENCE = re.compile(r"```(?:python|py)?[ \t]*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 BROWSER_OPTIONS = ("allowed_domains", "prohibited_domains", "block_ip_addresses")
@@ -175,6 +188,23 @@ def options_of(text: str) -> tuple[str, dict]:
                 if value.lower() not in ("on", "off", "yes", "no", "true", "false"):
                     raise ValueError(f"{key}: is on or off")
                 out[name] = value.lower() in ("on", "yes", "true")
+            else:
+                out[name] = value
+        elif key in RUN_OPTIONS:
+            kind, name = RUN_OPTIONS[key]
+            value = m.group(2).strip()
+            if kind == "minutes":
+                if not value.isdigit() or int(value) < 1:
+                    raise ValueError(f"{key}: is whole minutes, 1 or more")
+                out[name] = int(value)
+            elif kind == "switch":
+                if value.lower() not in ("on", "off"):
+                    raise ValueError(f"{key}: is on or off")
+                out[name] = value.lower() == "on"
+            elif kind == "hosts":
+                out[name] = [x.strip().lower() for x in value.split(",") if x.strip()]
+                if bad := next((h for h in out[name] if not _HOST.match(h)), ""):
+                    raise ValueError(f"{key}: {bad} is not an address such as api.example.com")
             else:
                 out[name] = value
         elif key in OPTIONS:
@@ -439,6 +469,22 @@ def _library_into(ctx, dest: Path) -> Path | None:
     return dest
 
 
+# Returns: The path of the person's Library file ``name`` as the run has it (``uploads``: its folder).
+# Errors: ValueError when the run was given no such file, or a schema is no JSON object.
+def _own_file(uploads: Path | None, name: str) -> str:
+    path = uploads / Path(name).name if uploads else None
+    if path is None or not path.is_file():
+        raise ValueError(f"{name} is not among this run's Library files: add it to the run")
+    if path.suffix != ".py":
+        try:
+            schema = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"{name} is not JSON: {exc}") from None
+        if not isinstance(schema, dict) or schema.get("type") != "object":
+            raise ValueError(f'{name} must be a JSON schema of an object ("type": "object")')
+    return str(path)
+
+
 # Its own MCP server (`browser-use --cli-mcp`, shim/haskap_browser_use_mcp.py), as a host
 # agent is given one (manifest pack.mcp's shape: harness.entries.packs.mcp_servers): its
 # program in its installation, its arguments ("{adapter}" and "{source}" are its adapter
@@ -516,6 +562,10 @@ class _Runner:
         bound = request_bound(ctx) or request_limit.MAX
         text, options = options_of(Path(given).read_text(encoding="utf-8"))
         profile = options.pop("profile", "")
+        own = {name: options.pop(name) for _kind, name in RUN_OPTIONS.values() if name in options}
+        tools_hosts, minutes = tuple(own.pop("tools_hosts", ())), own.pop("timeout", 0)
+        if tools_hosts and "tools_file" not in own:
+            raise ValueError("tools-hosts: names what your own tools reach: a tools-file: line first")
         cloud = options.get("browser") == "cloud"
         if cloud and profile:
             raise ValueError("profile: keeps Haskap's browser's profile; a Browser Use Cloud "
@@ -538,9 +588,14 @@ class _Runner:
         workspace.mkdir(parents=True, exist_ok=True)
         # The Library's files, in its workspace's library/ folder: what it may upload.
         uploads = _library_into(ctx, workspace / "library")
+        for name in ("answer_schema", "tools_file"):
+            if name in own:
+                own[name] = _own_file(uploads, own[name])
+        if tools_hosts:
+            own["tools_way"] = f"http://127.0.0.1:{ctx.proxy_port}"
         options_file = ctx.scratch / "browser-options.json"
         options_file.write_text(json.dumps({
-            "options": options,
+            **own, "options": options,
             "library": sorted(p.name for p in uploads.iterdir()) if uploads else []}),
             encoding="utf-8")
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
@@ -550,13 +605,14 @@ class _Runner:
         argv = (str(python), "-m", "haskap_browser_use_run", "--task", str(told),
                 "--out", str(ctx.outputs_dir), "--workspace", str(workspace),
                 "--model", bare, "--provider", provider_of(ctx), "--max-steps", str(steps),
-                "--timeout", str(max(60, int(ctx.entry_point.timeout_s) - 120)),
+                "--timeout", str(minutes * 60 or RUN_S),
                 "--options", str(options_file),
                 *(("--sensitive", str(sensitive_file)) if sensitive else ()))
         env, hosts, patterns = _env(ctx, model=True), (), ()
         if cloud:
             env, hosts, patterns = {**env, **cloud_browser_env(ctx)}, (CLOUD_API,), \
                 CLOUD_PATTERNS
+        hosts = (*hosts, *tools_hosts)
         # With Haskap's grant guard in its process: the REPL its model writes Python in (a
         # worker process) neither holds nor can read the grant token. (Observable: on Windows
         # that worker waits on this process by its id, and exits at once, before a word of its
@@ -670,9 +726,12 @@ class _Runner:
         steps = record.get("steps")
         said = "" if record.get("success") is not False else " (it says it did not succeed)"
         where = f" ({CLOUD_BROWSER_NOTE})" if record.get("browser") == "cloud" else ""
+        shaped = (" (in your schema's shape in answer.json)"
+                  if (ctx.outputs_dir / "answer.json").is_file() else "")
+        tasks = f"{record['tasks']} tasks in " if (record.get("tasks") or 1) > 1 else "in "
         return Outcome(status="completed", outputs=outputs,
-                       detail=f"browser-use finished in {steps} step(s){said}{where}; its "
-                              "answer is in result.md.")
+                       detail=f"browser-use finished {tasks}{steps} step(s){said}{where}; its "
+                              f"answer is in result.md{shaped}.")
 
 
 RUNNER = _Runner()
