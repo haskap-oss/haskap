@@ -38,7 +38,10 @@
 # CLI reads when no sign-in is saved, billed to that account), `hyperframes capture` of a public
 # page, `hyperframes add` from its public registry, logos, Openverse sound effects and the
 # public footage a task names. Figma (the figma skill) through Figma's own MCP server on the
-# person's Figma account (accounts figma, signed in in their browser; pack.remote_mcp).
+# person's Figma account (accounts figma, signed in in their browser; pack.remote_mcp). And
+# HeyGen's hosted HyperFrames (docs/guides/mcp.mdx, server.json: its MCP server, which makes,
+# revises and renders a video on HeyGen's computers), on the person's HeyGen sign-in (accounts
+# heygen-mcp), billed there.
 schema: 1
 id: hyperframes
 name: HyperFrames
@@ -208,9 +211,11 @@ pack:
     - {name: glass-shard-title, path: registry/blocks/glass-shard-title, risk: R1}
     - {name: orbit-card, path: registry/blocks/orbit-card, risk: R1}
     - {name: wireframe-portal-title, path: registry/blocks/wireframe-portal-title, risk: R1}
-  # Figma's own MCP server, on the person's Figma account (the figma skill).
+  # Figma's own MCP server, on the person's Figma account (the figma skill), and HeyGen's hosted
+  # HyperFrames, on their HeyGen sign-in.
   remote_mcp:
     figma: {account: figma, url: "https://mcp.figma.com/mcp", token_env: FIGMA_MCP_TOKEN}
+    hyperframes-hosted: {account: heygen-mcp, url: "https://mcp.heygen.com/mcp/hyperframes/", token_env: HEYGEN_MCP_TOKEN}
   tools:
     hyperframes: node_modules/hyperframes/bin/hyperframes.mjs
   # Its pinned programs, at the same paths on every platform, Windows' named as Windows runs
@@ -276,12 +281,13 @@ network:
   # HeyGen's API and the media it hands back, pages to capture, its public registry, logos and
   # public footage (the header says which skills), through the public-web way out.
   web: public
-# HeyGen (media-use's media, cloud renders and shares) and Figma (the figma skill), each
-# optional, connected in its Setup.
-accounts: [heygen, figma]
+# HeyGen (media-use's media, cloud renders and shares), Figma (the figma skill) and HeyGen's hosted
+# HyperFrames, each optional, connected in its Setup.
+accounts: [heygen, figma, heygen-mcp]
 account_use:
   heygen: {why: "HeyGen's music catalog, voices, images, avatar and generated video, cloud renders and shares (media-use), on your HeyGen account."}
   figma: {why: "Bring your Figma designs, brand tokens and frames into a video (the figma skill), through Figma's MCP server."}
+  heygen-mcp: {why: "HeyGen's hosted HyperFrames makes, revises and renders a video on HeyGen's computers, when you ask for it."}
 sandbox:
   workspace: rw
   # On Windows its esbuild, at each render lists every folder above the project.

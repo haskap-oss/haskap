@@ -62,12 +62,34 @@ def test_it_is_a_sound_pack_of_the_pinned_release():
     # Its skills reach the public web (HeyGen's media, captures, its registry), HeyGen on the
     # person's key and Figma through its MCP server; its own reports and downloads are off.
     assert not m.network.hosts and m.network.web == "public"
-    assert m.accounts == ("heygen", "figma") and set(m.account_use) == {"heygen", "figma"}
+    assert m.accounts == ("heygen", "figma", "heygen-mcp") == tuple(m.account_use)
     assert m.pack.remote_mcp["figma"].url == "https://mcp.figma.com/mcp"
     assert m.pack.env == {"HYPERFRAMES_NO_TELEMETRY": "1", "HYPERFRAMES_NO_UPDATE_CHECK": "1",
                           "HYPERFRAMES_NO_AUTO_INSTALL": "1",
                           "HYPERFRAMES_NO_OPTIONAL_INSTALL": "1",
                           "HYPERFRAMES_CHROME_SANDBOX": "0"}
+
+
+# HeyGen's hosted HyperFrames, at the address upstream's own server.json names, is its host's only
+# once the person signed in to it, and by that sign-in's token alone.
+def test_heygens_hosted_server_comes_with_the_persons_sign_in(monkeypatch, tmp_path):
+    from harness.entries import accounts, packs
+
+    e = _entry()
+    said = json.loads((e.source_dir / "server.json").read_text(encoding="utf-8"))["remotes"]
+    hosted = e.manifest.pack.remote_mcp["hyperframes-hosted"]
+    account = accounts.ACCOUNTS["heygen-mcp"]
+    assert [r["url"] for r in said] == [hosted.url] == [account.oauth.resource]
+    assert account.billed and not account.oauth.client_id_env
+    store = tmp_path / "accounts.json"
+    monkeypatch.setattr(accounts, "store_path", lambda: store)
+    monkeypatch.setattr(accounts.mcp_oauth, "fresh", lambda _id: False)
+    assert packs.remote_mcp_servers(e) == {}
+    store.write_text(json.dumps({"accounts": {"heygen-mcp": {"HEYGEN_MCP_TOKEN": "stand-in"}}}),
+                     encoding="utf-8")
+    assert packs.remote_mcp_servers(e) == {"hyperframes-hosted": {
+        "url": hosted.url, "host": "mcp.heygen.com", "header": "Authorization",
+        "scheme": "Bearer", "token_env": "HEYGEN_MCP_TOKEN"}}
 
 
 # The platforms it runs on.

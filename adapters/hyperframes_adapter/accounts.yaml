@@ -1,0 +1,18 @@
+# adapters/hyperframes_adapter/accounts.yaml
+# Purpose: The account HyperFrames alone uses: the person's sign-in to HeyGen's hosted HyperFrames MCP
+#   server (beside the HeyGen API key its local command line takes, in adapters/_shared/accounts.yaml).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  - id: heygen-mcp
+    name: HyperFrames by HeyGen
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: HEYGEN_MCP_TOKEN, label: "Signed in"}
+    url: https://hyperframes.heygen.com/guides/mcp
+    billed: true
+    sign_in:
+      resource: "https://mcp.heygen.com/mcp/hyperframes/"
+      token_env: "HEYGEN_MCP_TOKEN"
