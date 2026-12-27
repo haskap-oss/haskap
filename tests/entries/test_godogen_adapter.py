@@ -86,7 +86,7 @@ def test_godogen_is_a_sound_pack_on_claude_code():
     assert m.pack.hosts == ("claude-code", "codex", "opencode")
     assert m.pack.platform_tools["linux-x64"]["godot"] == GODOT
     assert m.pack.platform_tools["windows-x64"]["godot"] == WIN_GODOT
-    assert m.platforms == ("linux-x64", "windows-x64")
+    assert m.platforms == ("linux-x64", "linux-arm64", "windows-x64")
     assert packs.problems(e) == []
     host = registry.get("claude-code").manifest
     assert m.controls == host.controls and m.risk.tier == "R1" == m.pack.tier
@@ -218,8 +218,11 @@ def _tools_in(inst: Path) -> None:
     for rel in (*p.tools.values(), *p.platform_tools.get(install.platform_key(), {}).values()):
         (inst / rel).parent.mkdir(parents=True, exist_ok=True)
         (inst / rel).write_bytes(b"#!/bin/sh\n")
+    # (An installation has this computer's own library folder, never another's.)
+    here = "aarch64" if install.platform_key().endswith("arm64") else "x86_64"
     for rel in _godogen().manifest.pack.libraries:
-        (inst / rel / "pkgconfig").mkdir(parents=True, exist_ok=True)
+        if here in rel:
+            (inst / rel / "pkgconfig").mkdir(parents=True, exist_ok=True)
 
 
 def test_the_brief_is_filled_in_for_the_run(tmp_path, monkeypatch):
@@ -719,8 +722,12 @@ def test_its_asset_gen_runs_on_haskaps_gemini_route_and_the_persons_accounts():
     # Its tools run from the pinned source: nothing of it is installed as a package (a release
     # with a lockfile would otherwise try to).
     assert m.install.source_use == "path"
-    for tool in ("ffmpeg", "ffprobe", "magick", "tripo"):
+    for tool in ("ffmpeg", "ffprobe", "tripo"):
         assert tool in m.pack.tools, tool
+    # ImageMagick lies in another place on each platform.
+    for platform in m.compute.platforms:
+        assert "magick" in {**m.pack.platform_tools.get(platform, {}),
+                            **m.pack.platform_adapter_tools.get(platform, {})}, platform
     (model,) = [d for d in m.install.data if d.url.endswith(".onnx")]
     assert model.to == "rembg/birefnet-general.onnx" and model.size == 972666916
     assert m.pack.env["U2NET_HOME"] == "{install}/rembg"
@@ -863,14 +870,59 @@ def test_its_windows_pins_are_each_toolchains_own_windows_build():
     assert not any(d.unpack == "deb" for d in i.extra["windows-x64"])
     assert "windows-x64" not in i.builds
     assert m.pack.platform_tools["windows-x64"]["bash"] == "shell/bash.exe"
-    assert m.pack.platform_adapter_tools == {"windows-x64": {
-        "rsync": "shim/rsync.py", "nvidia-smi": "shim/nvidia_smi.py"}}
+    assert m.pack.platform_adapter_tools["windows-x64"] == {
+        "rsync": "shim/rsync.py", "nvidia-smi": "shim/nvidia_smi.py"}
     # asset-gen's Python on Windows: the same pins, with colorama, which tqdm needs there alone.
     lock = (_godogen().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     assert "colorama==0.4.6 ; sys_platform == 'win32'" in lock
 
 
-# godogen_assets and what its parts fetch are Linux's alone (its setup, launchers, CUDA
+# Linux arm64: every toolchain x86-64 has, the same releases' own arm64 builds at the same places
+# (as Game Dev Skills pins them), but for PortAudio, which is lipsync's alone (x86-64's), and
+# ImageMagick, whose project builds none there: conda-forge's, unpacked together so each library
+# is found beside it, started by this pack's own shim.
+def test_linux_arm64_has_every_toolchain():
+    m = _godogen().manifest
+    arm, x64 = m.install.extra["linux-arm64"], m.install.extra["linux-x64"]
+    assert m.install.programs["linux-arm64"] == GODOT.replace("x86_64", "arm64")
+    assert set(m.pack.platform_tools["linux-arm64"]) | {"magick"} == set(
+        m.pack.platform_tools["linux-x64"])
+    own = [d for d in arm if d.to != "imagemagick"]
+    assert sorted(d.to for d in own) == sorted(
+        d.to for d in x64 if d.to not in ("imagemagick/magick", "portaudio-src"))
+    shared = {d.sha256 for d in x64 if "registry.npmjs.org" in d.url}
+    assert all("arm64" in d.url or "aarch64" in d.url for d in own if d.sha256 not in shared)
+    gamedev = {d.url: d.sha256 for d in registry.get("gamedev-skills").manifest.install.extra[
+        "linux-arm64"]}
+    assert all(gamedev[d.url] == d.sha256 for d in own if "/dotnet/" in d.url or "/dist/" in d.url
+               and "rust" in d.url or d.unpack == "deb")
+    packages = [d for d in arm if d.to == "imagemagick"]
+    assert all("/conda-forge/linux-aarch64/" in d.url and d.member for d in packages)
+    assert any("bin/magick" in d.only for d in packages)
+    assert m.pack.platform_adapter_tools["linux-arm64"] == {"magick": "shim/magick"}
+    assert m.pack.env_on("linux-arm64")["MAGICK_HOME"] == "{install}/imagemagick"
+    assert "sysroot/usr/lib/aarch64-linux-gnu" in m.pack.libraries
+
+
+# Its shim starts ImageMagick from the installation, telling it where its settings and the
+# computer's fonts are, with every argument as given.
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux arm64's shim is a shell script")
+def test_its_arm64_magick_is_told_where_its_settings_are(tmp_path):
+    home = tmp_path / "an install" / "imagemagick"
+    (home / "bin").mkdir(parents=True)
+    program = home / "bin" / "magick"
+    program.write_text('#!/bin/sh\necho "$MAGICK_CONFIGURE_PATH|$FONTCONFIG_PATH|$*"\n',
+                       encoding="utf-8")
+    program.chmod(0o755)
+    out = subprocess.run([_godogen().adapter_dir / "shim" / "magick", "a b.png", "-resize", "50%"],
+                         env={"PATH": "/usr/bin:/bin", "MAGICK_HOME": str(home)},
+                         capture_output=True, text=True, check=True).stdout.strip()
+    where, fonts, args = out.split("|")
+    assert where.split(":")[0] == f"{home}/etc/ImageMagick-7"
+    assert (fonts, args) == ("/etc/fonts", "a b.png -resize 50%")
+
+
+# godogen_assets and what its parts fetch are Linux x86-64's alone (its setup, launchers, CUDA
 # environments and programs): on Windows none is asked about, fetched or shown, and its briefs
 # say asset-gen has the paid APIs there. (asset-gen's own GPU layer, cuda, is on Windows too.)
 def test_godogen_assets_is_for_linux_alone(tmp_path, monkeypatch):

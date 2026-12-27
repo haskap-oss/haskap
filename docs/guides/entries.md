@@ -375,11 +375,12 @@ Some refusals are not a cell, and each is declared and shown on the entry page t
 * **Platforms:** an entry runs on the platforms its programs are pinned for; on another computer
   the matrix says so. These were pinned on an x86-64 Linux computer: every hash is checked, but
   no run was made on such a computer yet. Linux arm64 (also the Linux VM of a Mac with Apple
-  silicon): Anthropic Skills' qpdf, Poppler, Tesseract and browser, BambooAI, Excalidraw, Marp,
-  markdownlint-cli2, Motion Canvas, promptfoo, Scientific Writer, Slidev, Strudel, text-to-cad
-  (without netgen and KiCad, published for none there), and Graphviz's acyclic, cluster and
-  dijkstra. Macs and Windows: Anthropic Skills' LibreOffice, qpdf, Poppler, Tesseract and
-  browser on a Mac, OrcaSlicer in text-to-cad on Windows, and promptfoo's `scan-model` on both.
+  silicon): Anthropic Skills' qpdf, Poppler, Tesseract and browser, BambooAI, Excalidraw, Godot
+  AI, godogen, Marp, markdownlint-cli2, Motion Canvas, promptfoo, Scientific Writer, Slidev,
+  Strudel, text-to-cad (without netgen and KiCad, published for none there), and Graphviz's
+  acyclic, cluster and dijkstra. Macs and Windows: Anthropic Skills' LibreOffice, qpdf, Poppler,
+  Tesseract and browser on a Mac, OrcaSlicer in text-to-cad on Windows, and promptfoo's
+  `scan-model` on both.
   A pack skill that needs what is published or built for some of its entry's platforms alone
   names them (`platforms` in `pack.skills`: the 28 Scientific Skills skills not on Linux arm64
   and the 16 not on Windows): it is offered only there, and the entry's page lists such skills
