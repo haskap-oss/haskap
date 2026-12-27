@@ -210,7 +210,8 @@ def test_in_guarddogs_jail_python_whois_reaches_a_whois_server(tmp_path, monkeyp
     try:
         request = {"op": "launch", "entry": entry.id,
                    "plan": {"argv": [str(install.venv_python(inst / "venv")), "-c", client],
-                            "env": {}, "chdir": str(run_dir), "ro": [str(inst)],
+                            "env": {}, "chdir": str(run_dir),
+                            "ro": [str(inst), str(install.interpreter_root(inst))],
                             "rw": [str(run_dir)]},
                    "proxy_socket": "/tmp/" + gate.path.relative_to(ptmp).as_posix(),
                    "signin": False, "risk_socket": ""}

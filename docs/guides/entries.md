@@ -44,7 +44,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [ShellCheck](https://github.com/koalaman/shellcheck) v0.11.0 | Lint my shell scripts: quoting, word splitting, portability and likely bugs; can act as a check | GPL-3.0-or-later, run unmodified | Yes |
 | [typos](https://github.com/crate-ci/typos) v1.52.2 | Find misspellings in my code, docs and file names, from a dictionary of known ones; can act as a check | MIT OR Apache-2.0 | Yes |
 | [Bandit](https://github.com/PyCQA/bandit) 1.9.4 | Check my Python for security mistakes: every Python file checked with all its plugins; can act as a check | Apache-2.0 | Yes |
-| [GuardDog](https://github.com/DataDog/guarddog) v3.2.0 | Check my project's dependencies for malware: every dependency its dependency files name, downloaded from its registry, and each package the working copy holds, checked with its rules; can act as a check | Apache-2.0 | Yes |
+| [GuardDog](https://github.com/DataDog/guarddog) v3.2.0 | Check my project's dependencies for malware: every dependency its dependency files name, downloaded from its registry, and each package the working copy holds, checked with its rules; can act as a check; its agent mode writes and tests a new detection rule for you, with its own rule-writing skill | Apache-2.0 | Yes |
 | [mutmut](https://github.com/boxed/mutmut) 3.8.1 | How good are my tests? A mutation score and each mutant the tests miss, from the project's own tests run in a copy | BSD-3-Clause | Yes |
 | [Pynguin](https://github.com/se2p/pynguin) 0.48.0 | Write unit tests for my Python, without a model or with the run's model assisting its search: pytest files for each module, added under tests/pynguin/ | MIT | Yes |
 | [markdownlint-cli2](https://github.com/DavidAnson/markdownlint-cli2) v0.24.1 | Check my Markdown against markdownlint's rules; can act as a check | MIT (Node run unmodified) | Yes (Linux x86-64) |
@@ -1549,7 +1549,8 @@ yaml) and Opengrep's (json, text, gitlab-sast, gitlab-secrets, junit-xml, emacs,
   `GUARDDOG_MAX_FILE_COUNT=...`).
 
   Lockfiles its verify does not read (package-lock.json, poetry.lock, uv.lock and others) are
-  listed in its report as not checked.
+  listed in its report as not checked. Its `rules` entry point (its agent mode, below) writes and
+  tests a detection rule of your own in a copy of GuardDog, with GuardDog's rule-writing skill.
 * **mutmut** runs the project's own tests against small deliberate bugs in its code, in a
   copy of the working copy, with the project's own mutmut settings. Its result is the
   mutation score its badge command computes, and a report with each mutant the tests missed

@@ -814,8 +814,8 @@ LangSmith tracing is never turned on.
   grammar sources, MIT).
 * **GuardDog** 3.2.0. Copyright Datadog, Inc. Apache-2.0; its NOTICE and third-party list are
   kept in catalog_upstream/guarddog (commit 3da172679cb58b1c9a780f9f5d640f855be016dc), from which it
-  runs unmodified. Its YARA rules are its own. Its 33 locked wheels are open source; among
-  them pygit2 (GPL-2.0 with the linking exception; its wheel bundles libgit2, under the same
+  runs unmodified. Its YARA rules are its own. Its 38 locked wheels are open source; among
+  them pytest 9.2.0 (MIT, for testing a rule the person has written), pygit2 (GPL-2.0 with the linking exception; its wheel bundles libgit2, under the same
   licence, libssh2, BSD-3-Clause, and OpenSSL, Apache-2.0), yara-python (Apache-2.0; it
   bundles YARA, BSD-3-Clause, and OpenSSL 1.1's libcrypto, under the OpenSSL licence),
   nono-py (Apache-2.0), boto3 (Apache-2.0) and certifi (MPL-2.0). Installed from PyPI
