@@ -1554,10 +1554,12 @@ LangSmith tracing is never turned on.
   https://gitlab.com/graphviz/graphviz, commit b2a4eced3016a11a35020ebf8454c762745a4f8c.
   Its licence and the source of what runs (cmd/dot, lib, plugin) are fetched into
   `catalog_upstream/graphviz`.
-* The project's own Ubuntu 26.04 build is run unmodified (its dot program and libraries).
-* GTS 0.7.6 (LGPL-2.0-or-later, Stephane Popinet and contributors), Ubuntu 26.04's build
-  (libgts-0.7-5t64), is installed beside it for its neato-family layouts; its copyright
-  notice is kept with it.
+* The project's own Ubuntu 22.04 build is run unmodified (its programs, libraries and plugins).
+* On Linux x86-64 the libraries it loads are installed beside it, unmodified: conda-forge's
+  packages (GTS 0.7.6, cairo, pango and the rest: see "conda-forge's packages"), and Ubuntu
+  22.04's AAlib 1.4p5, DevIL 1.7.8, LASi 1.1.0 (LGPL-2.0-or-later), ANN 1.1.2
+  (LGPL-2.1-or-later), S-Lang 2.3.2 and gpm (GPL-2.0-or-later), ncurses (MIT), libtiff 4.3.0
+  (libtiff licence), libmng 2.0.3 (libmng licence) and JBIG-KIT 2.1 (GPL-2.0-or-later).
 * On Linux arm64: Debian's binary packages of Graphviz 16.1.1 (graphviz 16.1.1-1, EPL-2.0,
   Debian's copyright file kept at share/doc/graphviz/copyright) and Ubuntu's
   libgts-0.7-5t64 0.7.6+darcs121130-5.2build2 arm64 (LGPL-2.0-or-later, its copyright kept).
@@ -2371,25 +2373,28 @@ libssh2 1.11.1, libuuid 2.42.4, libvorbis 1.3.7, libvpx 1.17.0, libwebp-base 1.6
 1.12.1, openexr 3.5.5, pcre2 10.50, snappy 1.3.1, zstd 1.6.0 (BSD-3-Clause); aom 3.15.3,
 leptonica 1.87.0, libarchive 3.8.12, libdav1d7 1.5.5, lz4-c 1.11.1, oniguruma 6.9.10, openh264
 2.7.0, openjpeg 2.5.4, openjph 0.33.0, svt-av1 4.3.0 (BSD-2-Clause); bzip2 1.0.8 (bzip2-1.0.6);
-cairo 1.18.6 (LGPL-2.1-only OR MPL-1.1); ffmpeg 9.1.0, fribidi 1.0.18, gdk-pixbuf 2.44.8,
-keyutils 1.6.3, libglib 2.90.3, libintl 1.0, libpango 1.58.3, librsvg 2.62.4
-(LGPL-2.1-or-later); fftw 3.3.11, lzo 2.10, poppler 26.12.0, valgrind 3.28.1, x265 3.5
-(GPL-2.0-or-later); fontconfig 2.18.4, giflib 6.1.3, icu 79.1, jq 1.8.2, krb5 1.22.5, lcms2
-2.20, libbrotlicommon 1.2.1, libbrotlidec 1.2.1, libbrotlienc 1.2.1, libdeflate 1.27, libdrm
-2.4.134, libexpat 2.11.0, libffi 3.7.0, libharfbuzz 15.2.0, libnghttp2 1.72.0, libpsl 0.23.3,
-libva 2.24.1, libvpl 2.18.0, libxcb 1.17.0, libxml2 2.13.9, libxml2-16 2.15.4, libxslt 1.1.45,
-pixman 0.46.4, xorg-libice 1.1.2, xorg-libsm 1.2.6, xorg-libx11 1.8.14, xorg-libxau 1.0.12,
-xorg-libxdmcp 1.1.5, xorg-libxext 1.3.7, xorg-libxfixes 6.0.2, xorg-libxt 1.3.1 (MIT);
-ghostscript 10.08.0 (AGPL-3.0-only); graphite2 1.3.15, libltdl 2.4.3a (LGPL-2.0-or-later);
-graphviz 15.0.0 (EPL-1.0); imagemagick 7.1.2_31 (ImageMagick); jbig2enc 0.32, lerc 4.3.0,
-openssl 3.6.5 and 4.1.1, qpdf 12.4.4, tesseract 5.5.6 (Apache-2.0); lame 4.1 (LGPL-2.0-only);
-libcurl 8.24.0 (curl); libcxx 23.1.7, llvm-openmp 23.1.7 (Apache-2.0 WITH LLVM-exception);
-libde265 1.1.3, libheif 1.23.7 (LGPL-3.0-or-later); libfreetype6 2.15.0 (GPL-2.0-only OR FTL);
-libgcc 16.2.0, libgomp 16.2.0, libstdcxx 16.2.0 (GPL-3.0-only WITH GCC-exception-3.1); libhwy
+cairo 1.18.6 (LGPL-2.1-only OR MPL-1.1); epoxy 1.5.10, fontconfig 2.18.4, giflib 6.1.3, icu
+79.1, jq 1.8.2, krb5 1.22.5, lcms2 2.20, libbrotlicommon 1.2.1, libbrotlidec 1.2.1, libbrotlienc
+1.2.1, libdeflate 1.27, libdrm 2.4.134, libexpat 2.11.0, libffi 3.7.0, libharfbuzz 15.2.0,
+libnghttp2 1.72.0, libpsl 0.23.3, libva 2.24.1, libvpl 2.18.0, libxcb 1.17.0, libxml2 2.13.9,
+libxml2-16 2.15.4, libxslt 1.1.45, pixman 0.46.4, wayland 1.26.0, xorg-libice 1.1.2, xorg-libsm
+1.2.6, xorg-libx11 1.8.14, xorg-libxau 1.0.12, xorg-libxcomposite 0.4.7, xorg-libxcursor 1.2.3,
+xorg-libxdamage 1.1.7, xorg-libxdmcp 1.1.5, xorg-libxext 1.3.7, xorg-libxfixes 6.0.2, xorg-libxi
+1.8.4, xorg-libxinerama 1.1.6, xorg-libxrandr 1.5.5, xorg-libxrender 0.9.13, xorg-libxt 1.3.1
+(MIT); ffmpeg 9.1.0, fribidi 1.0.18, gdk-pixbuf 2.44.8, keyutils 1.6.3, libglib 2.90.3, libintl
+1.0, libpango 1.58.3, librsvg 2.62.4 (LGPL-2.1-or-later); fftw 3.3.11, lzo 2.10, poppler
+26.12.0, valgrind 3.28.1, x265 3.5 (GPL-2.0-or-later); ghostscript 10.08.0 (AGPL-3.0-only);
+graphite2 1.3.15, gtk3 3.24.52, gts 0.7.6, libltdl 2.4.3a (LGPL-2.0-or-later); graphviz 15.0.0
+(EPL-1.0); imagemagick 7.1.2_31 (ImageMagick); jbig2enc 0.32, lerc 4.3.0, openssl 3.6.5 and
+4.1.1, qpdf 12.4.4, tesseract 5.5.6 (Apache-2.0); lame 4.1 (LGPL-2.0-only); libcurl 8.24.0
+(curl); libcxx 23.1.7, llvm-openmp 23.1.7 (Apache-2.0 WITH LLVM-exception); libde265 1.1.3,
+libheif 1.23.7 (LGPL-3.0-or-later); libfreetype6 2.15.0 (GPL-2.0-only OR FTL); libgcc 16.2.0,
+libgomp 16.2.0, libstdcxx 16.2.0 (GPL-3.0-only WITH GCC-exception-3.1); libgd 2.3.3 (GD); libhwy
 1.4.0 (Apache-2.0 OR BSD-3-Clause); libiconv 1.18, libraw 0.22.3, mpg123 1.34.1 (LGPL-2.1-only);
 libjpeg-turbo 3.2.2 (IJG AND BSD-3-Clause AND Zlib); liblzma 5.8.5 (0BSD); libpng 1.6.59
-(zlib-acknowledgement); libsqlite 3.55.0 (blessing); libtiff 4.7.2 (HPND); libzlib 1.3.2 (Zlib);
-lsof 4.99.7 (lsof); make 4.4.1, pngquant 3.0.3 (GPL-3.0-or-later); ncurses 6.6 (X11 AND
+(zlib-acknowledgement); libsqlite 3.55.0 (blessing); libtiff 4.7.2 (HPND); libxkbcommon 1.13.3
+(MIT AND MIT-open-group AND HPND AND HPND-sell-variant AND ISC); libzlib 1.3.2 (Zlib); lsof
+4.99.7 (lsof); make 4.4.1, pngquant 3.0.3 (GPL-3.0-or-later); ncurses 6.6 (X11 AND
 BSD-3-Clause); nspr 4.41, nss 3.118 (MPL-2.0); tmux 3.8a_ (ISC).
 
 ## Project memory

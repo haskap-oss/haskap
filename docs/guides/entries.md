@@ -974,8 +974,12 @@ as `<name>.piped.gv`). With a `markdown: on` line Mermaid uses its own Markdown 
 file of the working copy that holds mermaid blocks is written again with every block drawn as
 a picture beside it (SVG, or PNG when `formats:` asks for it). Mermaid draws in the pinned Chrome Headless Shell, without Chrome's own
 sandbox (which cannot start inside Haskap's); Haskap's sandbox confines it. Graphviz runs the
-project's own Ubuntu 26.04 build and uses this computer's cairo and pango; each dot is held
-to a memory and time limit.
+project's own Ubuntu 22.04 build with every library it loads beside it, so it starts on any
+Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36) and draws the same there,
+with this computer's fonts; on Linux arm64 Debian's packages use this computer's cairo and
+pango. Each dot is held to a memory and time limit. A PostScript picture in a node (`image=`
+with an .eps file) is left out of the drawing and named: this release's own Ghostscript plugin
+stops dot at every one.
 
 **DuckDB** runs the SQL the task holds against the data folder you give it (CSV, Parquet,
 JSON), in memory (or in a database kept across runs, named by a `database:` line), and writes

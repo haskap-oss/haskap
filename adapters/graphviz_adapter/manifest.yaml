@@ -49,20 +49,28 @@ install:
   # plugins (found beside the library that loads them, libgvc).
   method: release
   release:
-    # The Graphviz project's own build for Ubuntu 26.04 (amd64), made by its release
-    # pipeline from the pinned commit and published in its GitLab package registry; the
-    # sha256 is the one GitLab records for the file (package_files' file_sha256). Only its
-    # dot program and libraries are unpacked (usr/bin/dot, usr/lib: the Graphviz libraries
-    # and its plugins, found beside dot through its $ORIGIN run path), and its other programs
-    # (its graph tools: tred, unflatten, gvpr, ccomps... beside dot, for "pipe:" lines). Its
-    # other libraries (cairo, pango, expat, ltdl, zlib) are this computer's own.
+    # The Graphviz project's own build for Ubuntu 22.04 (amd64), the oldest Linux it publishes a
+    # build with every plugin for (glibc 2.35: Ubuntu 22.04, Debian 12, Fedora 36 and newer; its
+    # builds for older Linuxes leave the ascii, devil and lasi plugins and mingle out), made by its
+    # release pipeline from the pinned commit and published in its GitLab package registry; the
+    # sha256 is the one GitLab records for the file (package_files' file_sha256). Its programs
+    # (dot, its converters and its graph tools: tred, unflatten, gvpr, ccomps... for "pipe:"
+    # lines), its libraries and its plugins are unpacked, each finding the others by its own
+    # $ORIGIN run path. The libraries they load (cairo, pango, expat, ltdl, GTS...) are put
+    # beside them in lib/ (the extras), so nothing of this computer's is needed; its window
+    # programs and its bindings for other languages, which nothing here starts, are left out.
     linux-x64:
-      url: https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.1/ubuntu_26.04_graphviz-16.1.1-cmake.deb
-      sha256: 4e6c0ae10772d90cde73514a3839d4ce981675e89c79536ebf43de12d112131d
-      size: 3074904
+      url: https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.1/ubuntu_22.04_graphviz-16.1.1-cmake.deb
+      sha256: 5fecfc3fe4f6bb1a199ba05adb414bc90d99f6b29b5dbf42f1427da295c2c7c7
+      size: 7830414
       unpack: deb
       strip: 1
       only: [usr/bin, usr/lib]
+      # (Without its Ghostscript plugin, for PostScript pictures in a node: this release's stops
+      # dot at every such picture, whatever the Ghostscript, through a variable it never sets
+      # (plugin/gs/gvloadimage_gs.c, instance), so dot draws the rest and names the picture.)
+      skip: ["*/bin/smyrna", "*/bin/gvedit", "*/lib/cmake/*", "*/lib/pkgconfig/*",
+             "*/libgvplugin_gs.so*"]
     # Debian's own build of this release for arm64 (graphviz 16.1.1-1, from Debian's
     # experimental suite, kept at snapshot.debian.org so the URL never changes), its sha256
     # and size the ones Debian's signed package index (dists/experimental, binary-arm64)
@@ -113,21 +121,150 @@ install:
       only: [Graphviz-16.1.1-win64/bin]
   extra:
     linux-x64:
-      # GTS 0.7.6 (LGPL-2.0-or-later), which Graphviz's neato, fdp, sfdp, circo, twopi,
-      # osage and patchwork layouts need and Ubuntu does not install with it: Ubuntu
-      # 26.04's own build (libgts-0.7-5t64 0.7.6+darcs121130-5.2build2), from Launchpad,
-      # its sha256 the one Launchpad publishes for the file. Its library and copyright
-      # notice land beside Graphviz's libraries.
-      - url: https://launchpad.net/ubuntu/+archive/primary/+files/libgts-0.7-5t64_0.7.6+darcs121130-5.2build2_amd64.deb
-        sha256: 712fe1df17f4d25210635831b98839770db5f2061d606dd90b494b9abdd44bf9
-        size: 163212
+      # What they load, conda-forge's builds (any Linux with glibc 2.17 or newer): cairo, pango,
+      # GTS (which the neato, fdp, sfdp, circo, twopi, osage and patchwork layouts need), gd, WebP,
+      # librsvg, GDK, Poppler, expat and libltdl, with all these load.
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/cairo-1.18.6-h9f5ca07_3.conda, sha256: 1a9ea2b390d58834e6e34c5c849ffe4d9a81da0ed478e9040242622b8194ac3a, size: 1010354, unpack: zip, member: pkg-cairo-1.18.6-h9f5ca07_3.tar.zst, to: lib, strip: 1, only: [lib/libcairo-gobject.so.2, lib/libcairo-gobject.so.2.11806.6, lib/libcairo.so.2, lib/libcairo.so.2.11806.6]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/epoxy-1.5.10-h7cc23a3_3.conda, sha256: 7e490d7a18812b23108d9dcc6083b8dd6cdab18702448a4f0c0baa5bc471a835, size: 418383, unpack: zip, member: pkg-epoxy-1.5.10-h7cc23a3_3.tar.zst, to: lib, strip: 1, only: [lib/libepoxy.so.0, lib/libepoxy.so.0.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/fontconfig-2.18.4-h4db4eae_0.conda, sha256: 0bc4c652727b3f9002d6a04c58823a3afc48ecd8c09b1ce5b2760bb5978d192e, size: 298277, unpack: zip, member: pkg-fontconfig-2.18.4-h4db4eae_0.tar.zst, to: lib, strip: 1, only: [lib/libfontconfig.so.1, lib/libfontconfig.so.1.17.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/fribidi-1.0.18-h7cc23a3_0.conda, sha256: 6cabdf62dad4973ef0fe8b0d80c4b5b5d76ac9249da91f26f663cb44acdcc6a1, size: 64767, unpack: zip, member: pkg-fribidi-1.0.18-h7cc23a3_0.tar.zst, to: lib, strip: 1, only: [lib/libfribidi.so.0, lib/libfribidi.so.0.4.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/gdk-pixbuf-2.44.8-he37c42e_4.conda, sha256: aab954771c322e156de5dde28a253df590f80fdc4dab699358a3d07a565b5e1c, size: 635834, unpack: zip, member: pkg-gdk-pixbuf-2.44.8-he37c42e_4.tar.zst, to: lib, strip: 1, only: [bin/gdk-pixbuf-query-loaders, lib/gdk-pixbuf-2.0/2.10.0/loaders, lib/libgdk_pixbuf-2.0.so.0, lib/libgdk_pixbuf-2.0.so.0.4400.8]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/graphite2-1.3.15-h54a6638_1.conda, sha256: 7fa3b6a9c081fa3e545573152a788d061a0a0ba57df7251cc0f4f75225fc93e7, size: 102835, unpack: zip, member: pkg-graphite2-1.3.15-h54a6638_1.tar.zst, to: lib, strip: 1, only: [lib/libgraphite2.so.3, lib/libgraphite2.so.3.3.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/gtk3-3.24.52-hf1e1c66_3.conda, sha256: e8bffd93ddbdc5d8e1ca00bda995a8a837d97f7aa96b21ba4866684f2fd27770, size: 5966661, unpack: zip, member: pkg-gtk3-3.24.52-hf1e1c66_3.tar.zst, to: lib, strip: 1, only: [lib/libgdk-3.so.0, lib/libgdk-3.so.0.2420.32]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/gts-0.7.6-hc66887a_5.conda, sha256: 24907ad91cafc130b1b785ad57eb970f7c9c0a45e39f37ce8489405517d4d430, size: 313973, unpack: zip, member: pkg-gts-0.7.6-hc66887a_5.tar.zst, to: lib, strip: 1, only: [lib/libgts-0.7.so.5, lib/libgts-0.7.so.5.0.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/icu-79.1-py314hb486520_0.conda, sha256: 9a339bedff62e63bb949383edc656956abef1f23663c879f7fcb66a004a18ef9, size: 14540104, unpack: zip, member: pkg-icu-79.1-py314hb486520_0.tar.zst, to: lib, strip: 1, only: [lib/libicudata.so.79, lib/libicudata.so.79.1, lib/libicuuc.so.79, lib/libicuuc.so.79.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/keyutils-1.6.3-hebe6cf0_2.conda, sha256: 924dd82710e33c07decb8e767a6ff6c2aaad812c350c8b933def7d90dc5d3e36, size: 144202, unpack: zip, member: pkg-keyutils-1.6.3-hebe6cf0_2.tar.zst, to: lib, strip: 1, only: [lib/libkeyutils.so.1, lib/libkeyutils.so.1.10]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/krb5-1.22.5-h60a1d8a_1.conda, sha256: 88d3bdc12db7b95dfd5eff2cbe100b46e570633c222b6223e377320c62422a6d, size: 1528505, unpack: zip, member: pkg-krb5-1.22.5-h60a1d8a_1.tar.zst, to: lib, strip: 1, only: [lib/libcom_err.so.3, lib/libcom_err.so.3.0, lib/libgssapi_krb5.so.2, lib/libgssapi_krb5.so.2.2, lib/libk5crypto.so.3, lib/libk5crypto.so.3.1, lib/libkrb5.so.3, lib/libkrb5.so.3.3, lib/libkrb5support.so.0, lib/libkrb5support.so.0.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/lcms2-2.20-h9073bf1_0.conda, sha256: f19bd0697093c5ba8b459f02dd3d21c5d953dc49db185fdf7a159153f7e3b7fd, size: 254943, unpack: zip, member: pkg-lcms2-2.20-h9073bf1_0.tar.zst, to: lib, strip: 1, only: [lib/liblcms2.so.2, lib/liblcms2.so.2.0.20]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/lerc-4.3.0-he78707d_0.conda, sha256: 467aa52e9ba7a438f17944909e1904399eab863778ab501cf271e30cfa4bc6f3, size: 269911, unpack: zip, member: pkg-lerc-4.3.0-he78707d_0.tar.zst, to: lib, strip: 1, only: [lib/libLerc.so.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libbrotlicommon-1.2.1-h39a168f_1.conda, sha256: c8e66e6987a9c604e4677cb044331039296b4824b0bab566d3ad0b6932eb613e, size: 80692, unpack: zip, member: pkg-libbrotlicommon-1.2.1-h39a168f_1.tar.zst, to: lib, strip: 1, only: [lib/libbrotlicommon.so.1, lib/libbrotlicommon.so.1.2.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libbrotlidec-1.2.1-ha411449_1.conda, sha256: 1c405e036e77b5ebdb5aec61cc3b36741fee0c96fe4d12509df255302d3d5c68, size: 34983, unpack: zip, member: pkg-libbrotlidec-1.2.1-ha411449_1.tar.zst, to: lib, strip: 1, only: [lib/libbrotlidec.so.1, lib/libbrotlidec.so.1.2.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libcurl-8.24.0-h4c5f8ca_0.conda, sha256: 17b711741def9240527ec039955382e4207363a6b6a94d1169ac770ed8dffd0a, size: 518992, unpack: zip, member: pkg-libcurl-8.24.0-h4c5f8ca_0.tar.zst, to: lib, strip: 1, only: [lib/libcurl.so.4, lib/libcurl.so.4.8.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libdeflate-1.27-h3e2fecd_0.conda, sha256: 2763640874e9a6b17ab691c079aef9a1e2ad12a22b3239b8e9c16f84675d5575, size: 80774, unpack: zip, member: pkg-libdeflate-1.27-h3e2fecd_0.tar.zst, to: lib, strip: 1, only: [lib/libdeflate.so.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libexpat-2.11.0-hd2095e1_0.conda, sha256: f81a13d80aa62aa6cba1ab54cce5262eea4f2a05979a0c35d0fe979f0ea94600, size: 83976, unpack: zip, member: pkg-libexpat-2.11.0-hd2095e1_0.tar.zst, to: lib, strip: 1, only: [lib/libexpat.so.1, lib/libexpat.so.1.14.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libffi-3.7.0-h81df57d_1.conda, sha256: c8c7583ef063bc3c430f1d48298e5ad24f796a35c22ed5b14183325825a61106, size: 68004, unpack: zip, member: pkg-libffi-3.7.0-h81df57d_1.tar.zst, to: lib, strip: 1, only: [lib/libffi.so.8, lib/libffi.so.8.4.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libfreetype6-2.15.0-h2c64f3f_2.conda, sha256: 27c6844f290e6ebf3db8ddc0844401b97465235e6fa55fec56eaccd9571d6394, size: 460783, unpack: zip, member: pkg-libfreetype6-2.15.0-h2c64f3f_2.tar.zst, to: lib, strip: 1, only: [lib/libfreetype.so.6, lib/libfreetype.so.6.20.7]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libgcc-16.2.0-ha9f2e26_10.conda, sha256: 33ebbb8512f7df4586553b20f8b3639cb7c317eff04f77157a24d5c5d9b7f108, size: 1060938, unpack: zip, member: pkg-libgcc-16.2.0-ha9f2e26_10.tar.zst, to: lib, strip: 1, only: [lib/libgcc_s.so.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libgd-2.3.3-h664153b_14.conda, sha256: d2e2c4205eba0f25b964948c4d2df2f5f932a95bb97ee16e492d35734e7ab94a, size: 178139, unpack: zip, member: pkg-libgd-2.3.3-h664153b_14.tar.zst, to: lib, strip: 1, only: [lib/libgd.so.3, lib/libgd.so.3.0.11]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libglib-2.90.3-hb382ddc_0.conda, sha256: ba9e5f8ffdfcd685732b3382f2f60451e1770741de6c6bff4d04c60ca5686174, size: 4840978, unpack: zip, member: pkg-libglib-2.90.3-hb382ddc_0.tar.zst, to: lib, strip: 1, only: [lib/libgio-2.0.so.0, lib/libgio-2.0.so.0.9000.3, lib/libglib-2.0.so.0, lib/libglib-2.0.so.0.9000.3, lib/libgmodule-2.0.so.0, lib/libgmodule-2.0.so.0.9000.3, lib/libgobject-2.0.so.0, lib/libgobject-2.0.so.0.9000.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libharfbuzz-15.2.0-h3ca84f1_1.conda, sha256: ae3336338cfacc44c7d4500dfeda2c2b71ca90fc4eda144952c05052d7115d16, size: 1695504, unpack: zip, member: pkg-libharfbuzz-15.2.0-h3ca84f1_1.tar.zst, to: lib, strip: 1, only: [lib/libharfbuzz-subset.so.0, lib/libharfbuzz-subset.so.0.61520.0, lib/libharfbuzz.so.0, lib/libharfbuzz.so.0.61520.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libiconv-1.18-h0cb94f2_3.conda, sha256: f943117edb9cd4d9c61cc972eee5a34291dc55ea7a6e9e38da104995841cbcb6, size: 789471, unpack: zip, member: pkg-libiconv-1.18-h0cb94f2_3.tar.zst, to: lib, strip: 1, only: [lib/libiconv.so.2, lib/libiconv.so.2.7.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libjpeg-turbo-3.2.2-hebe6cf0_2.conda, sha256: 544b3fecd378ac7396c45b0dd29f58de5607b2c081f3171b2f9bb8ab3df6366a, size: 730649, unpack: zip, member: pkg-libjpeg-turbo-3.2.2-hebe6cf0_2.tar.zst, to: lib, strip: 1, only: [lib/libjpeg.so.8, lib/libjpeg.so.8.3.2]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libltdl-2.4.3a-h5888daf_0.conda, sha256: 7620c6425d4491e17083106ca49624448fc16186c30a93cf2b58f862bba416d1, size: 38472, unpack: zip, member: pkg-libltdl-2.4.3a-h5888daf_0.tar.zst, to: lib, strip: 1, only: [lib/libltdl.so.7, lib/libltdl.so.7.3.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/liblzma-5.8.5-h7cc23a3_0.conda, sha256: 1c8eed71afb44eb91bb021853327bf9ae32d42087cb099a2af129000b1cebabb, size: 115804, unpack: zip, member: pkg-liblzma-5.8.5-h7cc23a3_0.tar.zst, to: lib, strip: 1, only: [lib/liblzma.so.5]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libnghttp2-1.72.0-he03f0d0_0.conda, sha256: 1d3a2803520f9eec279e4b65472889ef05e5e76b97ec4e9f995e8f91517dc0fa, size: 834557, unpack: zip, member: pkg-libnghttp2-1.72.0-he03f0d0_0.tar.zst, to: lib, strip: 1, only: [lib/libnghttp2.so.14, lib/libnghttp2.so.14.31.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libpango-1.58.3-hce4e988_1.conda, sha256: d2bc133c856c04e54dcee14ee19de56f0df371b1aa24d7f3bf31c07443a90eb1, size: 345278, unpack: zip, member: pkg-libpango-1.58.3-hce4e988_1.tar.zst, to: lib, strip: 1, only: [lib/libpango-1.0.so.0, lib/libpango-1.0.so.0.5800.3, lib/libpangocairo-1.0.so.0, lib/libpangocairo-1.0.so.0.5800.3, lib/libpangoft2-1.0.so.0, lib/libpangoft2-1.0.so.0.5800.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libpng-1.6.59-h922cc85_0.conda, sha256: c7381be8ef713501f6cd2f5ad473e401f2edeaec3c46788296b8dbf0de165e15, size: 316872, unpack: zip, member: pkg-libpng-1.6.59-h922cc85_0.tar.zst, to: lib, strip: 1, only: [lib/libpng16.so.16, lib/libpng16.so.16.59.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libpsl-0.23.3-h7fe8442_0.conda, sha256: 705bb5a6ecdbcf79f2d093e90c36377a04a216f481abe9dc40c287a3f8048121, size: 73411, unpack: zip, member: pkg-libpsl-0.23.3-h7fe8442_0.tar.zst, to: lib, strip: 1, only: [lib/libpsl.so.5, lib/libpsl.so.5.3.8]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/librsvg-2.62.4-ha427ee3_0.conda, sha256: b8036adad17ceddcef416790131492fd236d34c64a0b2754934903087fa84279, size: 4692221, unpack: zip, member: pkg-librsvg-2.62.4-ha427ee3_0.tar.zst, to: lib, strip: 1, only: [lib/librsvg-2.so.2, lib/librsvg-2.so.2.62.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libssh2-1.11.1-h1814cea_3.conda, sha256: b797f345ab2f93a79650d3ff867564aec7ee1b2b68fe694e07d893aa15f330f1, size: 311642, unpack: zip, member: pkg-libssh2-1.11.1-h1814cea_3.tar.zst, to: lib, strip: 1, only: [lib/libssh2.so.1, lib/libssh2.so.1.0.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libstdcxx-16.2.0-h934c35e_10.conda, sha256: e1f2d7ab4cbb175629a609b0386d20db4ef0b7da3dcf2775c130fd0a994ddb44, size: 6621112, unpack: zip, member: pkg-libstdcxx-16.2.0-h934c35e_10.tar.zst, to: lib, strip: 1, only: [lib/libstdc++.so.6, lib/libstdc++.so.6.0.36]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libtiff-4.7.2-h57b6509_4.conda, sha256: 8f75380893a07377126dd6577e9623036971b5876200a8e7ffb431cbb3966667, size: 459719, unpack: zip, member: pkg-libtiff-4.7.2-h57b6509_4.tar.zst, to: lib, strip: 1, only: [lib/libtiff.so.6, lib/libtiff.so.6.3.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libwebp-base-1.6.0-hd42ef1d_1.conda, sha256: 8415001414f488c85b72b9d8cc2071dfb3981a47bc3c8eb56ef91a57d12eae7f, size: 428430, unpack: zip, member: pkg-libwebp-base-1.6.0-hd42ef1d_1.tar.zst, to: lib, strip: 1, only: [lib/libsharpyuv.so.0, lib/libsharpyuv.so.0.1.2, lib/libwebp.so.7, lib/libwebp.so.7.2.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libxcb-1.17.0-hb83e432_3.conda, sha256: 38021f35547021762c04860d1c9f2d3186b83e090e5f1773216045de06cf10cc, size: 398900, unpack: zip, member: pkg-libxcb-1.17.0-hb83e432_3.tar.zst, to: lib, strip: 1, only: [lib/libxcb-render.so.0, lib/libxcb-render.so.0.0.0, lib/libxcb-shm.so.0, lib/libxcb-shm.so.0.0.0, lib/libxcb.so.1, lib/libxcb.so.1.1.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libxkbcommon-1.13.3-h59c2f34_0.conda, sha256: 100f06f59923c2a532787c0bb1b4d5b732eb17673a75f64dd38e35e806636048, size: 949987, unpack: zip, member: pkg-libxkbcommon-1.13.3-h59c2f34_0.tar.zst, to: lib, strip: 1, only: [lib/libxkbcommon.so.0, lib/libxkbcommon.so.0.13.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libxml2-16-2.15.4-h8e18bcb_2.conda, sha256: 3b856d9f0aebb61e94c5ad92796f176438f62e14054f2ce98674fabbab37adb3, size: 569555, unpack: zip, member: pkg-libxml2-16-2.15.4-h8e18bcb_2.tar.zst, to: lib, strip: 1, only: [lib/libxml2.so.16, lib/libxml2.so.16.1.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libzlib-1.3.2-hc0fcb76_4.conda, sha256: 0b0ff174da9faea7d76cbb844cc6bc566a1bb2ab7a03d1d4d2959ea984d247c3, size: 64244, unpack: zip, member: pkg-libzlib-1.3.2-hc0fcb76_4.tar.zst, to: lib, strip: 1, only: [lib/libz.so.1, lib/libz.so.1.3.2]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/nspr-4.41-h76ac25a_0.conda, sha256: 9085c9e707eea30f28652802b1126e05f393f8d2674cf5a1289ae318d64f2ceb, size: 232979, unpack: zip, member: pkg-nspr-4.41-h76ac25a_0.tar.zst, to: lib, strip: 1, only: [lib/libnspr4.so, lib/libplc4.so, lib/libplds4.so]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/nss-3.118-h445c969_0.conda, sha256: 44dd98ffeac859d84a6dcba79a2096193a42fc10b29b28a5115687a680dd6aea, size: 2057773, unpack: zip, member: pkg-nss-3.118-h445c969_0.tar.zst, to: lib, strip: 1, only: [lib], skip: ["*.a", "lib/pkgconfig/*"]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/openjpeg-2.5.4-heb1ab33_2.conda, sha256: 131688a88bea8da92fe418c4558c5073435e2848911bc4c836c3a9dd5994b4aa, size: 391242, unpack: zip, member: pkg-openjpeg-2.5.4-heb1ab33_2.tar.zst, to: lib, strip: 1, only: [lib/libopenjp2.so.2.5.4, lib/libopenjp2.so.7]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/openssl-3.6.5-h781a0a9_0.conda, sha256: 9c1533f1cf784f0e250919c0c9762d0b0e6bc727a79290ffb7cea1ceca1d038c, size: 3195299, unpack: zip, member: pkg-openssl-3.6.5-h781a0a9_0.tar.zst, to: lib, strip: 1, only: [lib/libcrypto.so.3, lib/libssl.so.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/pcre2-10.50-h9f2ea8b_0.conda, sha256: caec059b035e862d5e50379a92d8cb3eb380f9ed41dad87e4d4469d62ce9cb6e, size: 1328083, unpack: zip, member: pkg-pcre2-10.50-h9f2ea8b_0.tar.zst, to: lib, strip: 1, only: [lib/libpcre2-8.so.0, lib/libpcre2-8.so.0.17.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/pixman-0.46.4-h54a6638_3.conda, sha256: 829d8288764282de5a9f7b9169acb75cc7dc0b6c3fe2535cfe87dea3436bbc5d, size: 376704, unpack: zip, member: pkg-pixman-0.46.4-h54a6638_3.tar.zst, to: lib, strip: 1, only: [lib/libpixman-1.so.0, lib/libpixman-1.so.0.46.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/poppler-26.12.0-h85abfc4_2.conda, sha256: 57a4c61deed1a207d48ea563e6fc8f737608cec376eb315f1f455baf509b5b25, size: 2422398, unpack: zip, member: pkg-poppler-26.12.0-h85abfc4_2.tar.zst, to: lib, strip: 1, only: [lib/libpoppler-glib.so.8, lib/libpoppler-glib.so.8.31.0, lib/libpoppler.so.167, lib/libpoppler.so.167.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/wayland-1.26.0-hc1c935e_2.conda, sha256: df65b987979e6d7f88e756494da5a230d4f2d08d17437d04eecd35559c3a04e4, size: 340058, unpack: zip, member: pkg-wayland-1.26.0-hc1c935e_2.tar.zst, to: lib, strip: 1, only: [lib/libwayland-client.so.0, lib/libwayland-client.so.0.26.0, lib/libwayland-cursor.so.0, lib/libwayland-cursor.so.0.26.0, lib/libwayland-egl.so.1, lib/libwayland-egl.so.1.26.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libx11-1.8.14-hb83e432_0.conda, sha256: 1815dc9900bf3a4678caeb343bccbbc74cd5e5a5ff3f6e0a2c01c5e19cd9d30b, size: 846774, unpack: zip, member: pkg-xorg-libx11-1.8.14-hb83e432_0.tar.zst, to: lib, strip: 1, only: [lib/libX11-xcb.so.1, lib/libX11-xcb.so.1.0.0, lib/libX11.so.6, lib/libX11.so.6.4.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxau-1.0.12-h7cc23a3_2.conda, sha256: 3ec065b94554dc48a4ca582a960a5484bc166b26e83ce0954653e08d17e8bd53, size: 18793, unpack: zip, member: pkg-xorg-libxau-1.0.12-h7cc23a3_2.tar.zst, to: lib, strip: 1, only: [lib/libXau.so.6, lib/libXau.so.6.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxcomposite-0.4.7-h7cc23a3_1.conda, sha256: 7682b46d2cd9a8529c477e717336cccec82e4d044fb83b0dded3d150b07fe55c, size: 15644, unpack: zip, member: pkg-xorg-libxcomposite-0.4.7-h7cc23a3_1.tar.zst, to: lib, strip: 1, only: [lib/libXcomposite.so.1, lib/libXcomposite.so.1.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxcursor-1.2.3-h7cc23a3_1.conda, sha256: 5a819cd8d06656559349175be63bab398947e9755fe54692fab1bfab5385211a, size: 34792, unpack: zip, member: pkg-xorg-libxcursor-1.2.3-h7cc23a3_1.tar.zst, to: lib, strip: 1, only: [lib/libXcursor.so.1, lib/libXcursor.so.1.0.2]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxdamage-1.1.7-h7cc23a3_0.conda, sha256: e1589769408c6bafd9315ca14bb1dd9813c52ac5bf1a71422fea68566da0f2d2, size: 15162, unpack: zip, member: pkg-xorg-libxdamage-1.1.7-h7cc23a3_0.tar.zst, to: lib, strip: 1, only: [lib/libXdamage.so.1, lib/libXdamage.so.1.1.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxdmcp-1.1.5-h7cc23a3_2.conda, sha256: 8a095df9bc1d2e50f2504ce8858a047ae29ea634aad6cc0b43298c63361da6d9, size: 22606, unpack: zip, member: pkg-xorg-libxdmcp-1.1.5-h7cc23a3_2.tar.zst, to: lib, strip: 1, only: [lib/libXdmcp.so.6, lib/libXdmcp.so.6.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxext-1.3.7-h7cc23a3_1.conda, sha256: aa9bbe8b278aacc194e280ff5037f9f9a1f2c5b33ed97de8e7f01cfbe90dda43, size: 53124, unpack: zip, member: pkg-xorg-libxext-1.3.7-h7cc23a3_1.tar.zst, to: lib, strip: 1, only: [lib/libXext.so.6, lib/libXext.so.6.4.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxfixes-6.0.2-h7cc23a3_1.conda, sha256: aec84f554fc897bf4085c7bc8b8f0740e4c224e13bca3cc51c93e7699d56f83a, size: 21440, unpack: zip, member: pkg-xorg-libxfixes-6.0.2-h7cc23a3_1.tar.zst, to: lib, strip: 1, only: [lib/libXfixes.so.3, lib/libXfixes.so.3.1.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxi-1.8.4-h7cc23a3_0.conda, sha256: bb12543188be23b6e16e478d8b550d4e60bb52dc9c6f0667a5c865ceb3e7a881, size: 49659, unpack: zip, member: pkg-xorg-libxi-1.8.4-h7cc23a3_0.tar.zst, to: lib, strip: 1, only: [lib/libXi.so.6, lib/libXi.so.6.1.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxinerama-1.1.6-hd2095e1_1.conda, sha256: 4bd09fade2b2ca9f69cd6c5211f7fb172b81a43697aa1f009cab48eec5a233bf, size: 16227, unpack: zip, member: pkg-xorg-libxinerama-1.1.6-hd2095e1_1.tar.zst, to: lib, strip: 1, only: [lib/libXinerama.so.1, lib/libXinerama.so.1.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxrandr-1.5.5-h7cc23a3_1.conda, sha256: 05a7f25d7f7f5cd32b27a019233ece97167fd8ade255bc13a0e49e53387f4c30, size: 31106, unpack: zip, member: pkg-xorg-libxrandr-1.5.5-h7cc23a3_1.tar.zst, to: lib, strip: 1, only: [lib/libXrandr.so.2, lib/libXrandr.so.2.2.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxrender-0.9.13-h7cc23a3_0.conda, sha256: 008d610d6ec1d021ad678024afd5dcf534ff84d9c1e9d2877ff36d112c89896f, size: 34604, unpack: zip, member: pkg-xorg-libxrender-0.9.13-h7cc23a3_0.tar.zst, to: lib, strip: 1, only: [lib/libXrender.so.1, lib/libXrender.so.1.3.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/zstd-1.6.0-h5c3369b_0.conda, sha256: 9be09472e95d66a2785b4cea74e7705b3da1e31202d5fcf6127aaa4d8557eb61, size: 507257, unpack: zip, member: pkg-zstd-1.6.0-h5c3369b_0.tar.zst, to: lib, strip: 1, only: [lib/libzstd.so.1, lib/libzstd.so.1.6.0]}
+      # And what conda-forge has not, Ubuntu 22.04's own packages: AAlib (-Tascii), DevIL (-Ttga
+      # and more), LASi (-Tps:lasi) and ANN (mingle), with what these load.
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/a/aalib/libaa1_1.4p5-50build1_amd64.deb
+        sha256: d280fbcb75d63b46d676a482119cb41d67aa61c0c212486ef9621140221ddbd9
+        size: 51906
         unpack: deb
         to: lib
         strip: 3
-        only:
-          - usr/lib/x86_64-linux-gnu/libgts-0.7.so.5
-          - usr/lib/x86_64-linux-gnu/libgts-0.7.so.5.0.1
-          - usr/share/doc/libgts-0.7-5t64/copyright
+        only: [usr/lib/x86_64-linux-gnu]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/n/ncurses/libncurses6_6.3-2ubuntu0.3_amd64.deb
+        sha256: 38f97a45931ab6f296be017344afc45e5ccbf83f24896f79625318691a9bebf8
+        size: 111258
+        unpack: deb
+        to: lib
+        strip: 2
+        only: [lib/x86_64-linux-gnu]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/n/ncurses/libtinfo6_6.3-2ubuntu0.3_amd64.deb
+        sha256: 3b8dff43a31168f5020928f2ab9a97324c5b47ae708311781f6bd01306c96214
+        size: 104576
+        unpack: deb
+        to: lib
+        strip: 2
+        only: [lib/x86_64-linux-gnu]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/s/slang2/libslang2_2.3.2-5build4_amd64.deb
+        sha256: 94efcae66831cb9a3ac776ec9e9a95d1049e9a76c9a46b9d218f0d4de9553aed
+        size: 467748
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/x86_64-linux-gnu]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gpm/libgpm2_1.20.7-10build1_amd64.deb
+        sha256: 84f9a6ff091e295d4b92d8c71a8a78050ed7c407350123224e21bf94e293cbab
+        size: 15262
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/x86_64-linux-gnu]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/universe/d/devil/libdevil1c2_1.7.8-10build2_amd64.deb
+        sha256: ccdb8a60077d7d8260b8f84b8a273380c088aafcb0b6a9c1d30775821a379bb8
+        size: 210180
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/x86_64-linux-gnu]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/t/tiff/libtiff5_4.3.0-6ubuntu0.13_amd64.deb
+        sha256: 298a778a6a579a556f6bb4e32512cd76e0483b57b4a379ee85397f62fe21f225
+        size: 185292
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/x86_64-linux-gnu]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/universe/libm/libmng/libmng2_2.0.3+dfsg-3_amd64.deb
+        sha256: 913a9edf233e155c9afc537f0ec6557cab3c78fe146c37bf1840db8d9b99d705
+        size: 167912
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/x86_64-linux-gnu]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/j/jbigkit/libjbig0_2.1-3.1ubuntu0.22.04.1_amd64.deb
+        sha256: 4666c37d8620b6d17a2d4acf2cb1459f071e74881dc490a159e90244d7a98cc6
+        size: 29166
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/x86_64-linux-gnu]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/universe/l/lasi/liblasi0_1.1.0-2ubuntu3_amd64.deb
+        sha256: 85a493113618f880c11434c413f09c85dcfb062395ce20fca3598679e819261e
+        size: 25272
+        unpack: deb
+        to: lib
+        strip: 2
+        only: [usr/lib]
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/universe/a/ann/libann0_1.1.2+doc-7build1_amd64.deb
+        sha256: ae1b6ce23c94112c5cfd4c8234e36050305735263884dc2b63858039c199f1be
+        size: 25956
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/x86_64-linux-gnu]
     linux-arm64:
       # Debian's packages of the same build (16.1.1-1, arm64), each from snapshot.debian.org
       # with the sha256 and size of Debian's signed package index: its other tools (tred,

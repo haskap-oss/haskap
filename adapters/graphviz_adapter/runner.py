@@ -10,7 +10,8 @@
 #   writes a summary. Everything dot is given is its documented command line: the format,
 #   the output file and the source; it reads no environment of the person's (no
 #   GVBINDIR, GV_FILE_PATH or font settings), so a graph's look is what its source says.
-#   (Debian's arm64 build is given its own libraries and plugins by the shim: --libs.) On a
+#   (Debian's arm64 build is given its own libraries and plugins by the shim, and the project's
+#   x64 build the libraries put beside it: --libs.) On a
 #   Mac its build loads Homebrew's libraries (HOMEBREW), and a run where one is missing does
 #   not start: what to install is named instead. On Windows the project's own build carries
 #   every library it loads beside its programs.
@@ -32,6 +33,8 @@ SHIM = HERE / "shim" / "haskap_graphviz_render.py"
 # command from the system's binaries.
 PYTHON = "/usr/bin/python3"
 SUMMARY = "render.json"
+# A library that is in lib/ only where the entry puts what Graphviz loads beside it (Linux x64).
+BESIDE = "libcairo.so.2"
 FORMATS = ("svg", "png", "pdf")
 # Every format its build writes that a formats: line may ask for (its -T, as dot -T? lists it,
 # less x11/xlib, which open a window rather than write a file). A format may name a renderer
@@ -203,12 +206,14 @@ class _Runner:
                     "Graphviz's macOS build loads Homebrew's libraries from "
                     f"{HOMEBREW_OPT}, and this Mac lacks those of {', '.join(missing)}: "
                     f"install them with `brew install {' '.join(missing)}`")
-        # A build with no plugin configuration of its own (Debian's): the shim gives each
-        # program its libraries and writes one for the run. (The Windows build keeps its
-        # plugins and their configuration beside dot, in bin/.)
+        # A build with no plugin configuration of its own (Debian's), or with the libraries it
+        # loads put beside it (x64's, cairo among them): the shim gives each program its
+        # libraries, and Debian's a configuration written for the run. (The Windows build keeps
+        # its plugins and their configuration beside dot, in bin/.)
         lib = dot.parent.parent / "lib"
-        libs = () if ((lib / "graphviz" / "config8").is_file()
-                      or (dot.parent / "config8").is_file()) else ("--libs", str(lib))
+        whole = ((lib / "graphviz" / "config8").is_file() and not (lib / BESIDE).exists()) \
+            or (dot.parent / "config8").is_file()
+        libs = () if whole else ("--libs", str(lib))
         argv = [PYTHON, "-I", str(SHIM), "--dot", str(dot), *libs,
                 *(("--pipe", json.dumps(pipe)) if pipe else ()),
                 "--out", str(ctx.outputs_dir), *what, "--formats", ",".join(formats),
