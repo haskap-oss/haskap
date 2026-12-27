@@ -1022,6 +1022,57 @@ def pi_packages(workspace, prefix, git_root=None):
     return (specs, entries, said) + ((gits,) if git_root else ())
 
 
+# Its settings (docs/settings.md) that are the run's, each with why a project's is not given.
+PI_RUNS_OWN = {
+    **dict.fromkeys(("defaultProvider", "defaultModel", "enabledModels"),
+                    "the run's model is chosen in Haskap"),
+    **dict.fromkeys(("shellPath", "shellCommandPrefix"),
+                    "every command runs in Haskap's own shell"),
+    "npmCommand": "Haskap's pinned npm installs its packages",
+    "externalEditor": "its terminal's editor is this computer's, started without the grant",
+    "sessionDir": "Haskap keeps its sessions",
+    **dict.fromkeys(("defaultProjectTrust", "httpProxy"), "pi reads it from no project"),
+    **dict.fromkeys(("enableInstallTelemetry", "enableAnalytics", "trackingId"),
+                    "Haskap turns its telemetry off"),
+}
+# Its settings that name files to load, by the option that gives one.
+PI_LOADS = {"extensions": "--extension", "skills": "--skill", "prompts": "--prompt-template",
+            "themes": "--theme"}
+
+
+# Returns: (the settings of the project's .pi/settings.json a trusted run gives, pi's options for the
+#   files its settings name (PI_LOADS), the paths to keep read-only, ``said`` (what is not given)
+#   without them): ``workspace`` the project, which the task trusts.
+def pi_settings(workspace, said: list[str]
+                ) -> tuple[dict, list[str], tuple[Path, ...], list[str]]:
+    doc, _why = read_json(Path(workspace) / ".pi" / "settings.json")
+    if not isinstance(doc, dict):
+        return {}, [], (), said
+    root = Path(workspace).resolve()
+    said = [s for s in said if not s.startswith("its .pi/settings.json's ")]
+    given, options, ro = {}, [], []
+    for key, value in doc.items():
+        if key in PI_RUNS_OWN:
+            said.append(f"its .pi/settings.json's {key} ({PI_RUNS_OWN[key]})")
+        elif key not in PI_LOADS:
+            if key != "packages":
+                given[key] = value
+        else:
+            for name in value if isinstance(value, list) else ():
+                path = (root / ".pi" / str(name)).resolve()
+                if path.is_relative_to(root) and path.exists():
+                    options += [PI_LOADS[key], str(path)]
+                    ro.append(path)
+                else:
+                    said.append(f"its .pi/settings.json's {key} {name} (not a path in the project "
+                                "Haskap can give)")
+    themes = root / ".pi" / "themes"
+    if themes.is_dir() and not themes.is_symlink():
+        options += ["--theme", str(themes)]
+        ro.append(themes)
+    return given, options, tuple(ro), said
+
+
 # Returns: (pi's git package ``source`` as Haskap clones it ({"source", "repo", "host", "path",
 #   "ref"}: pi's own reading of it, packages/coding-agent/src/utils/git.ts parseGitUrl, its
 #   repository by https), or None; why not, then): a "git:" one in any of pi's forms

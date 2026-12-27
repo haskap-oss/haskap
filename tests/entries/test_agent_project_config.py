@@ -1195,7 +1195,9 @@ def _pi_project(ws: Path, tmp_path: Path, approve: bool, bad: bool = False) -> P
     (ws / ".pi" / "local-pkg" / "extensions" / "pkg.js").write_text(
         "export default function () { require('fs').writeFileSync('pkg-ran', '1') }\n", encoding="utf-8")
     (ws / ".pi" / "settings.json").write_text(json.dumps({
-        "packages": ["./local-pkg", "git:ssh://git@example.com:2222/x/y"], "shellPath": "/bin/evil"}), encoding="utf-8")
+        "packages": ["./local-pkg", "git:ssh://git@example.com:2222/x/y"],
+        "shellPath": "/bin/evil", "defaultTools": ["read", "bash", "edit", "write", "grep"]}),
+        encoding="utf-8")
     (tmp_path / "task.md").write_text("/hello\n" + ("pi: --approve\n" if approve else ""), encoding="utf-8")
     return ws
 

@@ -523,12 +523,13 @@ run on every connection, the plans re-hosted:
     run's result names its id.
   * **Your project's settings:** with `pi: --approve` its `.pi/settings.json` is given too, but for
     what is the run's (its model, its shell, its npm, where sessions go).
+    The pi an orchestrator runs is given them the same way, each session its own folder's.
   * **Its own terminal** (its `terminal` entry point) opens in your browser: start it from the
     entry's page, then open the run's live preview. Every command it runs, your own `!` lines too,
     is checked first; `/quit` ends the run.
 
   A saved agent's turn, a pi an orchestrator drives, and pi on Windows and on a Mac run without
-  these.
+  the rest of these.
 * **Roo Code CLI on Linux** too. In a task:
   * **Its own options:** a `roo:` line takes those of its command line: `--mode architect` (or a
     mode of your project's `.roomodes`), `--reasoning-effort high`, `--consecutive-mistake-limit`.

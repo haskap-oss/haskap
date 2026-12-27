@@ -13,7 +13,8 @@
 #     earlier run's copy is: Haskap writes this run's there first (``moved``);
 #   * its own terminal on the run's page (adapters/_shared/terminal.py): its "!" commands are
 #     checked by Haskap's extension as its shell tool's are;
-#   * the settings of a trusted project's .pi/settings.json (``project_settings``), but those
+#   * the settings of a trusted project's .pi/settings.json (injail/project_config.py,
+#     pi_settings), but those
 #     that are the run's (its model, its shell, where sessions go).
 #   A run an orchestrator hosts, a skill pack's (no session is kept), and Windows and Mac runs
 #   are as runner.py's header says.
@@ -60,22 +61,6 @@ TERMINAL_ONLY = ("--models", "--tui-mode", "--use-theme", "--verbose")
 SESSIONS = "sessions"
 _FILE = re.compile(r"[\w.-]{1,200}\.jsonl")
 _ID = re.compile(r"[A-Za-z0-9][\w-]{3,80}")
-
-# Its settings (docs/settings.md) that are the run's, each with why a project's is not given.
-RUNS_OWN = {
-    **dict.fromkeys(("defaultProvider", "defaultModel", "enabledModels"), _MODEL),
-    **dict.fromkeys(("shellPath", "shellCommandPrefix"),
-                    "every command runs in Haskap's own shell"),
-    "npmCommand": "Haskap's pinned npm installs its packages",
-    "externalEditor": "its terminal's editor is this computer's, started without the grant",
-    "sessionDir": _HOME,
-    **dict.fromkeys(("defaultProjectTrust", "httpProxy"), "pi reads it from no project"),
-    **dict.fromkeys(("enableInstallTelemetry", "enableAnalytics", "trackingId"),
-                    "Haskap turns its telemetry off"),
-}
-# Its settings that name files to load, by the option that gives one.
-LOADS = {"extensions": "--extension", "skills": "--skill", "prompts": "--prompt-template",
-         "themes": "--theme"}
 
 
 # Returns: Whether this run is one of pi's own (the header).
@@ -211,38 +196,3 @@ def arguments(given: own_sessions.Given, workspace: Path, model: str = ""
         else:
             options.append(f"{flag}={value}" if value else flag)
     return options, files, named
-
-
-# Returns: (the settings of the project's .pi/settings.json these runs give, pi's options for the
-#   files its settings name (LOADS), the paths to keep read-only, ``said`` (what is not given)
-#   without them): ``workspace`` the project, which the task trusts.
-def project_settings(workspace: Path, said: list[str]
-                     ) -> tuple[dict, list[str], tuple[Path, ...], list[str]]:
-    from adapters._shared.injail import project_config
-
-    doc, _why = project_config.read_json(Path(workspace) / ".pi" / "settings.json")
-    if not isinstance(doc, dict):
-        return {}, [], (), said
-    root = Path(workspace).resolve()
-    said = [s for s in said if not s.startswith("its .pi/settings.json's ")]
-    given, options, ro = {}, [], []
-    for key, value in doc.items():
-        if key in RUNS_OWN:
-            said.append(f"its .pi/settings.json's {key} ({RUNS_OWN[key]})")
-        elif key not in LOADS:
-            if key != "packages":
-                given[key] = value
-        else:
-            for name in value if isinstance(value, list) else ():
-                path = (root / ".pi" / str(name)).resolve()
-                if path.is_relative_to(root) and path.exists():
-                    options += [LOADS[key], str(path)]
-                    ro.append(path)
-                else:
-                    said.append(f"its .pi/settings.json's {key} {name} (not a path in the project "
-                                "Haskap can give)")
-    themes = root / ".pi" / "themes"
-    if themes.is_dir() and not themes.is_symlink():
-        options += ["--theme", str(themes)]
-        ro.append(themes)
-    return given, options, tuple(ro), said

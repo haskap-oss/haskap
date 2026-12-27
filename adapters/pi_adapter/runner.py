@@ -190,7 +190,7 @@ def models(ctx, others=()) -> dict:
 
 # Returns: Its settings.json for the run (its global settings; a project's are never read):
 #   ``packages`` its packages (a trusted project's, as Haskap gives them: pi_packages), ``more`` a
-#   trusted project's own settings (own_runs.project_settings).
+#   trusted project's own settings (project_config.pi_settings).
 def settings(shell: Path, packages=(), more: dict | None = None) -> dict:
     return {**(more or {}), "defaultProjectTrust": "never", "enableInstallTelemetry": False,
             "shellPath": str(shell), "packages": list(packages)}
@@ -473,7 +473,7 @@ class _Runner:
                             if not str(p if isinstance(p, str) else p["source"]).startswith(inside)]
                 specs, self._gits = [], []
             if own:
-                self._more, more, more_ro, said = own_runs.project_settings(ctx.workspace, said)
+                self._more, more, more_ro, said = project_config.pi_settings(ctx.workspace, said)
                 ext, ext_ro = [*ext, *more], (*ext_ro, *more_ro)
             out = ([*options, *ext], (*ro, *copied, *ext_ro), prompt, packages, specs)
         else:

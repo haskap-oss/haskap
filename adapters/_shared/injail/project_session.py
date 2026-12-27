@@ -34,8 +34,9 @@
 #     by the pinned npm, a git one cloned over https, scripts off, through the orchestrator's
 #     way out: injail/package_install.py; each by -e, which takes a package whole, and one with
 #     filters by the files its filters leave, one by one (-e, --skill, --prompt-template,
-#     --theme: injail/pi_filter.py computes them as pi does); without it, none, as its headless
-#     run;
+#     --theme: injail/pi_filter.py computes them as pi does) and its other settings, but those
+#     that are the run's (project_config.pi_settings: pi reads its own settings file with them
+#     under Haskap's, injail/file_swap.mjs); without it, none, as its headless run;
 #   * Codex: with the task's `codex: --trust-project` line, the folder's .codex/config.toml as
 #     `-c` settings (its MCP servers through Haskap's checked server, its hooks by Haskap's
 #     checked shell, PreToolUse and PermissionRequest answers filtered; never its providers,
@@ -407,6 +408,12 @@ def pi(spec: dict, folder: Path, command: list[str]):
     packages, filtered, s = pi_packages(spec, folder, command)
     said += s
     found = [*found, *(p for p in packages if pi_package_loads(p))]
+    settings, own, _ro, said = project_config.pi_settings(folder, said)
+    extra += [a for flag, v in zip(own[::2], own[1::2], strict=True) if flag != "--extension"
+              for a in (flag, v)]
+    found += [v for flag, v in zip(own[::2], own[1::2], strict=True) if flag == "--extension"]
+    if settings:
+        command = pi_with_settings(command, settings)
     # (A filtered package's files, one by one: its options, each file after its option.)
     extra += filtered
     if "SYSTEM.md" in files:
@@ -420,8 +427,18 @@ def pi(spec: dict, folder: Path, command: list[str]):
         os.environ.update(pi_check_env(command, spec))
     given = [options[i + 1] for i in range(0, len(options), 2)] + [f".pi/{n}" for n in files] \
         + [os.path.relpath(e, folder) for e in dict.fromkeys(
-            [*found, *packages, *(filtered[i + 1] for i in range(0, len(filtered), 2))])]
+            [*found, *packages, *(filtered[i + 1] for i in range(0, len(filtered), 2)),
+             *own[1::2]])] + [f"setting {k}" for k in settings]
     return extra, command, given, said
+
+
+# Returns: ``command`` (pi's, its Node first) reading its own settings file with the project's
+#   ``settings`` under it: Haskap's stay as they are (its shell, its telemetry, the project not
+#   trusted by itself), and the file, which every session reads, is not changed.
+def pi_with_settings(command: list[str], settings: dict) -> list[str]:
+    file = Path(os.environ["PI_CODING_AGENT_DIR"]) / "settings.json"
+    base = json.loads(file.read_text(encoding="utf-8"))
+    return [command[0], swap_inline({str(file): json.dumps({**settings, **base})}), *command[1:]]
 
 
 # Returns: (the folders of the packages of ``folder``'s .pi/settings.json, each for pi's -e (an

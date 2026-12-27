@@ -314,6 +314,11 @@ def _each_session(tmp_path: Path, host: str, svc) -> None:
             str(folder / ".pi" / "APPEND_SYSTEM.md")
         # Its extensions, each checked as it loads (Haskap's preload, by NODE_OPTIONS).
         assert str(folder / ".pi" / "extensions" / "x.js") in args
+        # Its other settings, under Haskap's own in what pi reads as its settings file.
+        [own] = [json.loads(v) for k, v in _inline(args[0]).items()
+                 if k.endswith("settings.json")]
+        assert "grep" in own["defaultTools"] and own["defaultProjectTrust"] == "never"
+        assert own["shellPath"] != "/bin/evil" and "shellPath" in said
     elif host == "codex":
         over = [args[i + 1] for i, a in enumerate(args) if a == "-c"]
         if sys.platform == "win32":
@@ -923,6 +928,8 @@ def test_bernsteins_attempts_get_their_worktrees_project_configuration_jailed(tm
     if host == "pi":
         # Its project skill, given by --skill in each worktree (the task trusts it).
         assert "PI-SKILL-MARK" in flat
+        # Its settings: a tool of pi's own beside the four it offers without them.
+        assert '"name": "grep"' in flat
         # Its extensions, each checked as it loaded in each worktree's session, then run.
         assert any(".pi/extensions/x.js" in c and "pi's own process" in c
                    for c in _Checker.asked), _Checker.asked
