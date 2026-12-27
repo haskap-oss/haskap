@@ -72,6 +72,12 @@ PRINTED = {
         ("Running your tests on attempt 1", "tests-1"),
         ("Running your tests on attempt 12", "tests-2"), ("Reviewing attempt 1", "review-1"),
         ("Reviewing attempt 2", "review-2"), ("Picking the winner", "pick")],
+    ("bernstein", "orchestrate"): [
+        ("Bernstein: the manager plans the tasks", "manager"),
+        ("Bernstein: backend works on Add a page", "agents"),
+        ("Bernstein: done: Add a page", "checks"),
+        ("Bernstein: not done: Add a page (its test failed)", "checks"),
+        ("Bernstein: putting what was merged in your working copy", "bring")],
     ("browser-use", "browse"): [
         ("Choosing its first step", "agent"), ("Chose its next step", "agent"),
         ("Running a cell in the browser", "cell"), ("Reading the output of its cell", "results"),
@@ -223,7 +229,8 @@ def test_every_rule_by_a_line_is_tried_above():
 # The entries whose rules wait for the project's own lines, not its shim's.
 OWN_LINES = {"aider", "codex", "codex-security", "strix", "ralph-orchestrator"}
 # What a shim's say() puts before each line, and the shim's folder where it is not "shim".
-BEFORE = {"crewai": "crewAI: ", "gascity": "10:00:00 ", "artex": "[haskap_artex] "}
+BEFORE = {"bernstein": "Bernstein: ", "crewai": "crewAI: ", "gascity": "10:00:00 ",
+          "artex": "[haskap_artex] "}
 FOLDERS = {"artex": "haskap_artex", "claude-code": "../_shared/injail"}
 
 

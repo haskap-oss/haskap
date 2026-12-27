@@ -71,14 +71,16 @@ class Served:
 
     # Returns: The raw HTTP answer to GET ``path`` on loopback ``port`` in the jail (b"" when
     #   the bridge refuses the port); with ``body`` (JSON), to a POST of it; ``cookie`` sent
-    #   with either.
-    def get(self, port: int, path: str, body: dict | None = None, cookie: str = "") -> bytes:
+    #   with either; ``accept``: what a browser asks a page with.
+    def get(self, port: int, path: str, body: dict | None = None, cookie: str = "",
+            accept: str = "") -> bytes:
         s = bridge_socket(self.where)
         s.settimeout(20)
         data = json.dumps(body).encode() if body is not None else b""
         s.sendall(f"{port}\n{'POST' if body is not None else 'GET'} {path} HTTP/1.1\r\n"
                   f"Host: localhost:{port}\r\nConnection: close\r\n".encode()
                   + (f"Cookie: {cookie}\r\n".encode() if cookie else b"")
+                  + (f"Accept: {accept}\r\n".encode() if accept else b"")
                   + (f"Content-Type: application/json\r\nContent-Length: {len(data)}\r\n"
                      .encode() if body is not None else b"") + b"\r\n" + data)
         got = b""

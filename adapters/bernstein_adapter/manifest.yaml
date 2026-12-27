@@ -1,16 +1,18 @@
 # adapters/bernstein_adapter/manifest.yaml
-# Bernstein: an orchestrator of CLI coding agents with no model in its coordination loop. Here
-# it is "Builders compete": several agents attempt the same task, each in its own git
-# worktree, and the attempt that scores best on the tests (then Bernstein's review) wins.
+# Bernstein: an orchestrator of CLI coding agents with no model in its coordination loop. Its
+# whole orchestration ("orchestrate": a manager agent splits a goal into tasks, agents work on
+# them side by side, each verified and merged), its own command line ("terminal"), and
+# "Builders compete": several agents attempt the same task, each in its own git worktree, and
+# the attempt that scores best on the tests (then Bernstein's review) wins.
 # Its agents are Haskap's pinned Claude Code or Codex, each with the controls its own adapter
 # gives it (adapters/_shared/host_agents.py).
 schema: 1
 id: bernstein
 name: Bernstein
 summary: >-
-  An orchestrator of coding agents: here, several agents attempt the same task at once in
-  separate worktrees, each attempt is scored mostly on the tests and then reviewed, and the
-  best one's change is kept.
+  An orchestrator of coding agents: a manager splits your goal into tasks and agents work on
+  them side by side, each checked and merged; or several agents attempt the same task at once
+  and the best one's change is kept.
 outcome: Builders compete
 kind: own-client
 shelf: software
@@ -64,7 +66,38 @@ entry_points:
     outputs:
       - {name: change, kind: files}
       - {name: scores, kind: data, glob: compete.json}
-    timeout_s: 5400
+    timeout_s: 28800
+  - id: orchestrate
+    summary: >-
+      Bernstein's whole orchestration: a manager agent splits your goal into tasks, agents work on
+      them side by side, each in its own worktree, and what they make is checked, merged and put in
+      the working copy. First lines can say more: "plan: plan.yaml" for a plan file, "resume: on"
+      to go on from the last run, and "options: ..." for any of its own.
+    argv: [python, -m, haskap_bernstein_run]
+    inputs:
+      - {name: task, kind: task}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+      - {name: tasks, kind: data, glob: orchestration.json}
+      # Its own account of the run.
+      - {name: retrospective, kind: document, glob: retrospective.md, required: false}
+    timeout_s: 28800
+  - id: terminal
+    summary: >-
+      Opens Bernstein's own commands and its live dashboard in a terminal in your browser, on the
+      project as its last run left it: start a goal, watch it, approve, look at costs, logs and
+      replays.
+    argv: [python, -m, haskap_bernstein_run, --terminal]
+    inputs:
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+      - {name: tasks, kind: data, glob: orchestration.json, required: false}
+      - {name: retrospective, kind: document, glob: retrospective.md, required: false}
+    terminal: true
+    timeout_s: 28800
 # The agents it starts: the plan's own client on a plan, else the one whose protocol the
 # run's model speaks, else OpenCode (each provider's own protocol); on a machine on the Claude
 # plan, OpenCode re-hosted on the plan (Claude Code's own sign-in never leaves this computer);
@@ -101,6 +134,11 @@ network:
   input_hosts: true
 sandbox:
   workspace: rw
+  # Its web page (its task server's /ui/) while it orchestrates, and its terminal.
+  preview: true
+  # Its copy of each project with its state (tasks, costs, audit, memory), for the next run and
+  # its terminal (harness.entries.homes).
+  home: true
   # Claude Code's own sign-in, for its agents on the Claude plan.
   signin: claude-code
 compute:
@@ -225,6 +263,87 @@ graph:
     - {from: review-1, to: pick}
     - {from: review-2, to: pick}
     - {from: pick, to: end, label: "When the winner made a change (and passed your tests, if given)"}
+  entry_points:
+    # Its orchestrator's own order (core/orchestration/orchestrator.py; its manager's prompt,
+    # core/quality/janitor.py's completion signals, core/agents/spawner_merge.py).
+    orchestrate:
+      rows:
+        - id: plan
+          label: Plan
+          steps:
+            - id: manager
+              kind: agent
+              label: Manager
+              note: Splits the goal into tasks
+              does: >-
+                One agent reads the project and files a task for each part, with who it is for,
+                what it waits for and how to tell that it is done. A plan file's own tasks need
+                no manager.
+        - id: work
+          label: Work
+          steps:
+            - id: agents
+              kind: agent
+              label: Agents side by side
+              note: Each in its own worktree
+              does: >-
+                An agent of the task's role works on it in a git worktree of its own, several at
+                once, and reports to Bernstein's task server when it is done.
+        - id: check
+          label: Check
+          steps:
+            - id: checks
+              kind: check
+              label: Check and merge
+              note: Its files and its tests
+              does: >-
+                Bernstein checks that the files are there and the tests the task names pass, and
+                merges the agent's branch. A task that fails its checks is tried again; one that
+                still fails is named when the run ends.
+        - id: bring
+          label: Bring back
+          steps:
+            - id: bring
+              kind: tool
+              label: Your working copy
+              note: What was merged
+              does: What was merged is put in your working copy, for you to look at.
+      loops:
+        - {id: tasks, rows: [work, check], label: Until no task is left}
+      edges:
+        - {from: manager, to: agents}
+        - {from: agents, to: checks}
+        - {from: checks, to: agents, back: true, label: The next task}
+        - {from: checks, to: bring}
+        - {from: bring, to: end}
+    terminal:
+      rows:
+        - id: work
+          label: Work
+          steps:
+            - id: agents
+              kind: agent
+              label: Manager and agents
+              note: Each in its own worktree
+              does: >-
+                The agents a run you start puts to work, the manager that plans among them.
+        - id: check
+          label: Check
+          steps:
+            - id: own-checks
+              kind: check
+              label: Check and merge
+              note: Its files and its tests
+              does: >-
+                Bernstein checks that the files are there and the tests the task names pass, and
+                merges the agent's branch. A task that fails its checks is tried again; one that
+                still fails is named when the run ends.
+      loops:
+        - {id: tasks, rows: [work, check], label: For each command you type}
+      edges:
+        - {from: agents, to: own-checks}
+        - {from: own-checks, to: agents, back: true, label: The next task}
+        - {from: own-checks, to: end, label: When you leave the terminal}
 # A note while it runs and a step's spending cap cannot reach its agents on the Claude plan
 # (harness.entries.injection, harness.host.modifiers).
 injection:
@@ -236,6 +355,9 @@ injection:
     - {after: tests-2}
     - {after: review-1}
     - {after: review-2}
+    - {after: manager}
+    - {after: agents}
+    - {after: checks}
   inside:
     # On the Claude plan its Claude Code agents use their own sign-in, not Haskap's proxy: a
     # note reaches them with the answer of their next command's check (their PreToolUse hook
@@ -251,12 +373,22 @@ injection:
 # prints as each begins. An attempt is also known by its own working folder, which its agent's
 # instructions name, so two at once are both shown; a third or later is drawn as the second.
 signals:
-  rules:
-    - {step: server, log: '^Starting the task server$'}
-    - {step: attempt-1, log: '^Attempt 1 (starts|is working)$', asks: '(?s)^(?!.*The candidate diff:).*/attempt-1\b'}
-    - {step: attempt-2, log: '^Attempt ([2-9]|\d\d+) (starts|is working)$', asks: '(?s)^(?!.*The candidate diff:).*/attempt-([2-9]|\d\d+)\b'}
-    - {step: tests-1, log: '^Running your tests on attempt 1$'}
-    - {step: tests-2, log: '^Running your tests on attempt ([2-9]|\d\d+)$'}
-    - {step: review-1, log: '^Reviewing attempt 1$'}
-    - {step: review-2, log: '^Reviewing attempt ([2-9]|\d\d+)$'}
-    - {step: pick, log: '^Picking the winner$'}
+  entry_points:
+    compete:
+      - {step: server, log: '^Starting the task server$'}
+      - {step: attempt-1, log: '^Attempt 1 (starts|is working)$', asks: '(?s)^(?!.*The candidate diff:).*/attempt-1\b'}
+      - {step: attempt-2, log: '^Attempt ([2-9]|\d\d+) (starts|is working)$', asks: '(?s)^(?!.*The candidate diff:).*/attempt-([2-9]|\d\d+)\b'}
+      - {step: tests-1, log: '^Running your tests on attempt 1$'}
+      - {step: tests-2, log: '^Running your tests on attempt ([2-9]|\d\d+)$'}
+      - {step: review-1, log: '^Reviewing attempt 1$'}
+      - {step: review-2, log: '^Reviewing attempt ([2-9]|\d\d+)$'}
+      - {step: pick, log: '^Picking the winner$'}
+    # The lines shim/haskap_bernstein_run.py prints as its task server says each begins or ends.
+    orchestrate:
+      - {step: manager, log: '^Bernstein: the manager plans the tasks$'}
+      - {step: agents, log: '^Bernstein: \S+ works on '}
+      - {step: checks, log: '^Bernstein: (done|not done): '}
+      - {step: bring, log: '^Bernstein: putting what was merged in your working copy$'}
+    terminal:
+      - {step: agents, model: true}
+      - {step: own-checks, unseen: "Its checks are shown on its own dashboard."}

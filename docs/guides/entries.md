@@ -55,7 +55,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Mermaid](https://github.com/mermaid-js/mermaid-cli) (mermaid-cli 12.2.0) | Draws diagrams written in Mermaid as SVG, PNG and PDF | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64 and arm64) |
 | [Graphviz](https://gitlab.com/graphviz/graphviz) 16.1.1 | Draws graphs written in DOT as SVG, PNG and PDF, with every Graphviz layout | EPL-2.0 (GTS LGPL-2.0-or-later) | Yes (Linux x86-64 and arm64; macOS on Apple silicon with Homebrew's libraries: `brew install libtool gts glib gettext pango cairo harfbuzz`) |
 | [Spec Kit](https://github.com/github/spec-kit) v1.4.0 | Sets up your project for spec-driven development: templates, scripts and /speckit commands for any of its 43 coding-agent integrations, with its presets and extensions, and its own workflow engine run on your coding agent, its review gates asked of you | MIT | Yes |
-| [Bernstein](https://github.com/sipyourdrink-ltd/bernstein) v3.24.1 | Builders compete: several agents attempt the task in separate worktrees; the best attempt on the tests, then a review, is kept | Apache-2.0 | Yes |
+| [Bernstein](https://github.com/sipyourdrink-ltd/bernstein) v3.24.1 | Its whole orchestration: a manager splits your goal into tasks, agents work on them side by side, each checked and merged; builders compete: several agents attempt the task in separate worktrees and the best is kept; its own commands and dashboard in a terminal | Apache-2.0 | Yes |
 | [Gas City](https://github.com/gastownhall/gascity) v1.5.1 | Builders collaborate, Gas Town's successor: its Mayor files the task as beads, polecats work on them at once in their own worktrees, and its Refinery merges each into one change | MIT (beads MIT; Dolt Apache-2.0; tmux, jq and lsof Debian 13 packages, unmodified) | Yes |
 | [crewAI](https://github.com/crewAIInc/crewAI) 1.15.45 | Put a crew of agents on my task: a researcher, a reporting analyst and an editor who hand their work to each other (in order, or under crewAI's own manager, with its planner and memory on request) write a sourced text from the web through Haskap and your documents; or your own crewAI crew or flow runs from a copy of the working copy | MIT | Yes (Linux x86-64 and arm64, macOS on Apple silicon) |
 | [godogen](https://github.com/htdt/godogen) 40542b6 (2026-10-16) | Turns a game idea into a playable game on Claude Code or Codex: Godot 4.7.2 (GDScript, exported for the web, or C#), Bevy, three.js or Babylon.js, each on a pinned toolchain | MIT (Godot, .NET, Node.js MIT; Rust MIT or Apache-2.0) | Yes |
@@ -1327,6 +1327,34 @@ datasets) in a report, with the figures the answer needs. It has two entry point
   with the grant token; every other connection uses its OpenAI-compatible client. Run live on
   the Claude plan on 2026-11-15: 5 model requests, one figure, its replay reproduced the
   result.
+
+**Bernstein** (`adapters/bernstein_adapter/`) runs the pinned Bernstein, unmodified, with three
+entry points. Its agents are any one of Haskap's hosted coding agents, or two of them (`agent: a, b`:
+Bernstein gives each task to one by its own routing), in Bernstein's own git worktrees.
+
+* **compete:** several agents attempt the task at once; the best attempt on the tests, then a
+  review, is kept. First task lines: `attempts: N` (3 unless said), `review: off`, `timeout: 60m`
+  (what one attempt, and its tests, may take: 30 minutes unless said).
+* **orchestrate:** its whole orchestration (`bernstein run`): a manager agent splits the goal into
+  tasks at Bernstein's task server, agents work on them side by side, Bernstein's janitor checks each
+  one's completion signals and merges its branch, and tries a failed one again. `plan: plan.yaml`
+  runs a plan file, with no manager; `bernstein.yaml` in the project is read as Bernstein reads it;
+  `options: ...` passes any other option of `bernstein run` (`--workflow governed`, `--cells 2`,
+  `--max-cost-usd 5`...). It works on a copy of the working copy, kept with Bernstein's state in the
+  home Haskap keeps for the project, so `resume: on` goes on from the last run; what was merged is
+  put in the working copy at the end. While it runs, Bernstein's own web page (`/ui/`) is the run's
+  live preview. It writes `orchestration.json` and Bernstein's `retrospective.md`.
+* **terminal** (Linux): Bernstein's own commands on that kept project, in the run's live preview:
+  `run --goal "..."` opens its live dashboard, and `status`, `plan`, `approve`, `cost`, `recap`,
+  `replay` and the rest work as in your own terminal.
+* **What its processes start** (`shim/haskap_bernstein_guard.py`): its agents through their
+  wrappers; git without the project's hooks; every other command (a completion signal the manager
+  wrote, a quality gate, the project's tests) only after Haskap's check, without the grant and in a
+  Landlock domain of its own.
+* **Off and why:** its container, Docker and remote sandboxes (its agents already run in Haskap's
+  sandbox, where no container starts); `--auto-pr` and its GitHub, Slack, Discord and cloud
+  commands (they act on your accounts with a token the run does not hold). goose and Aider work in
+  compete only: each has a sandbox of its own, from which Bernstein's task server is not reached.
 
 **crewAI** runs crewAI's own library headless (`shim/haskap_crewai_run.py`), and its own command
 line in a terminal (`shim/haskap_crewai_cli.py`), with three entry points:
