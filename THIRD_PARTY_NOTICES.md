@@ -1594,10 +1594,9 @@ LangSmith tracing is never turned on.
     lxml, pycparser: BSD-3-Clause. pygments: BSD-2-Clause. packaging: Apache-2.0 or
     BSD-2-Clause. typing_extensions: PSF-2.0. The rest (pdfminer.six, pydantic, rich,
     fonttools, jsonschema and others): MIT.
-* Tesseract 5.5.0 (Apache-2.0, the Tesseract contributors), as Ubuntu's own packages
-  tesseract-ocr and libtesseract5 (5.5.0-1build1), with Leptonica 1.86.0 (BSD-2-Clause,
-  Copyright (C) 2001 Leptonica) as libleptonica6; each package's copyright file is kept with
-  it. Its other libraries are the computer's own.
+* On Linux x86-64, Tesseract 5.5.6 (Apache-2.0, the Tesseract contributors) with Leptonica 1.87.0
+  (BSD-2-Clause) and every library it loads, conda-forge's packages (listed under "conda-forge's
+  packages"). On Linux arm64, Debian 13's packages, below.
 * Tesseract's language data from tessdata_fast, commit
   87416418657359cb625c412a48b6e1d6d41c29bd (English, orientation and 16 more languages):
   Apache-2.0, Google and the Tesseract contributors.
@@ -1611,14 +1610,19 @@ LangSmith tracing is never turned on.
 * RapidOCR's other models, fetched on request: PaddlePaddle's PP-LCNet_x1_0_doc_ori (Apache-2.0,
   huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx at 7330ab70) and the PP-OCRv5/v4
   recognition models (Apache-2.0, RapidAI/RapidOCR on ModelScope, tag v3.10.0).
-* Its helper programs, Ubuntu 26.04's own packages, unmodified and run as separate programs, each
-  package's copyright file kept with it: unpaper 7.0.0 (GPL-2.0); jbig2enc 0.30 (Apache-2.0);
-  pngquant 2.18.0 and libimagequant 4.4.1 (GPL-3.0-or-later); Ghostscript 10.06.0
-  (10.06.0~dfsg-3ubuntu1.2, AGPL-3.0-or-later, Artifex Software; source at
-  https://launchpad.net/ubuntu/+source/ghostscript) with libijs 0.35 (MIT), jbig2dec 0.20
-  (AGPL-3.0-or-later), libidn 1.43 (LGPL-3.0-or-later or GPL-2.0-or-later), libpaper 2.2.5
-  (GPL-3.0), the URW base 35 fonts 20200910 (AGPL-3.0 with a font exception) and poppler-data
-  0.4.12's CMaps (BSD-3-Clause, Adobe).
+* Its helper programs on Linux x86-64, each run as a separate program: conda-forge's packages of
+  jbig2enc 0.32 (Apache-2.0), pngquant 3.0.3 with libimagequant (GPL-3.0-or-later) and Ghostscript
+  10.08.0 (AGPL-3.0-or-later, Artifex Software; source at
+  https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/tag/gs10080) with the URW base 35
+  fonts (AGPL-3.0 with a font exception) and Adobe's CMaps (BSD-3-Clause) inside it, unmodified;
+  and unpaper 7.0.0 (GPL-2.0-only), built at install from its release's source archive, by sha256
+  (https://github.com/unpaper/unpaper/releases/tag/unpaper-7.0.0), with conda-forge's FFmpeg 9.1
+  libraries (LGPL-2.1-or-later).
+* On Linux arm64, Debian 13's own packages of Tesseract 5.5.0, unpaper 7.0.0 (GPL-2.0), jbig2enc
+  0.30 (Apache-2.0), pngquant 2.18.0 (GPL-3.0-or-later) and Ghostscript 10.05.1
+  (AGPL-3.0-or-later), from snapshot.debian.org, with every library they load, each package's
+  copyright file kept with it; and Ubuntu's packages of the URW base 35 fonts 20200910 (AGPL-3.0
+  with a font exception) and poppler-data 0.4.12's CMaps (BSD-3-Clause, Adobe).
 * On Windows, its helper programs jbig2enc 0.32 (Apache-2.0) and pngquant 3.0.3 with
   libimagequant (GPL-3.0-or-later) are MSYS2's UCRT64 packages, unmodified and run as separate
   programs, with the libraries they load, each package's licence files kept with it: leptonica
@@ -2355,26 +2359,29 @@ redistributed; only the files a program loads are unpacked. Each package's licen
 the package, and the source it was built from is named, with its sha256, in its recipe
 (https://github.com/conda-forge/<package>-feedstock).
 
-_openmp_mutex 4.5, imath 3.2.3, libjxl 0.13.0, libssh2 1.11.1, libuuid 2.42.4, libwebp-base
-1.6.0, libzip 1.12.1, openexr 3.5.5, pcre2 10.50, zstd 1.6.0 (BSD-3-Clause); aom 3.15.3,
-leptonica 1.87.0, libarchive 3.8.12, lz4-c 1.11.1, openjpeg 2.5.4, openjph 0.33.0
-(BSD-2-Clause); bzip2 1.0.8 (bzip2-1.0.6); cairo 1.18.6 (LGPL-2.1-only OR MPL-1.1); fftw 3.3.11,
-lzo 2.10, poppler 26.12.0, valgrind 3.28.1, x265 3.5 (GPL-2.0-or-later); fontconfig 2.18.4,
-giflib 6.1.3, icu 79.1, krb5 1.22.5, lcms2 2.20, libbrotlicommon 1.2.1, libbrotlidec 1.2.1,
-libbrotlienc 1.2.1, libdeflate 1.27, libexpat 2.11.0, libffi 3.7.0, libharfbuzz 15.2.0,
-libnghttp2 1.72.0, libpsl 0.23.3, libxcb 1.17.0, libxml2-16 2.15.4, pixman 0.46.4, xorg-libice
-1.1.2, xorg-libsm 1.2.6, xorg-libx11 1.8.14, xorg-libxau 1.0.12, xorg-libxdmcp 1.1.5,
-xorg-libxext 1.3.7, xorg-libxt 1.3.1 (MIT); fribidi 1.0.18, gdk-pixbuf 2.44.8, keyutils 1.6.3,
-libglib 2.90.3, libintl 1.0, libpango 1.58.3, librsvg 2.62.4 (LGPL-2.1-or-later); graphite2
-1.3.15, libltdl 2.4.3a (LGPL-2.0-or-later); graphviz 15.0.0 (EPL-1.0); imagemagick 7.1.2_31
-(ImageMagick); lerc 4.3.0, openssl 3.6.5 and 4.1.1, qpdf 12.4.4, tesseract 5.5.6 (Apache-2.0);
+_openmp_mutex 4.5, imath 3.2.3, libjxl 0.13.0, libogg 1.3.6, libopus 1.6.1, libssh2 1.11.1,
+libuuid 2.42.4, libvorbis 1.3.7, libvpx 1.17.0, libwebp-base 1.6.0, libzip 1.12.1, openexr
+3.5.5, pcre2 10.50, snappy 1.3.1, zstd 1.6.0 (BSD-3-Clause); aom 3.15.3, leptonica 1.87.0,
+libarchive 3.8.12, libdav1d7 1.5.5, lz4-c 1.11.1, openh264 2.7.0, openjpeg 2.5.4, openjph
+0.33.0, svt-av1 4.3.0 (BSD-2-Clause); bzip2 1.0.8 (bzip2-1.0.6); cairo 1.18.6 (LGPL-2.1-only OR
+MPL-1.1); ffmpeg 9.1.0, fribidi 1.0.18, gdk-pixbuf 2.44.8, keyutils 1.6.3, libglib 2.90.3,
+libintl 1.0, libpango 1.58.3, librsvg 2.62.4 (LGPL-2.1-or-later); fftw 3.3.11, lzo 2.10, poppler
+26.12.0, valgrind 3.28.1, x265 3.5 (GPL-2.0-or-later); fontconfig 2.18.4, giflib 6.1.3, icu
+79.1, krb5 1.22.5, lcms2 2.20, libbrotlicommon 1.2.1, libbrotlidec 1.2.1, libbrotlienc 1.2.1,
+libdeflate 1.27, libdrm 2.4.134, libexpat 2.11.0, libffi 3.7.0, libharfbuzz 15.2.0, libnghttp2
+1.72.0, libpsl 0.23.3, libva 2.24.1, libvpl 2.18.0, libxcb 1.17.0, libxml2-16 2.15.4, pixman
+0.46.4, xorg-libice 1.1.2, xorg-libsm 1.2.6, xorg-libx11 1.8.14, xorg-libxau 1.0.12,
+xorg-libxdmcp 1.1.5, xorg-libxext 1.3.7, xorg-libxfixes 6.0.2, xorg-libxt 1.3.1 (MIT);
+ghostscript 10.08.0 (AGPL-3.0-only); graphite2 1.3.15, libltdl 2.4.3a (LGPL-2.0-or-later);
+graphviz 15.0.0 (EPL-1.0); imagemagick 7.1.2_31 (ImageMagick); jbig2enc 0.32, lerc 4.3.0,
+openssl 3.6.5 and 4.1.1, qpdf 12.4.4, tesseract 5.5.6 (Apache-2.0); lame 4.1 (LGPL-2.0-only);
 libcurl 8.24.0 (curl); libcxx 23.1.7, llvm-openmp 23.1.7 (Apache-2.0 WITH LLVM-exception);
 libde265 1.1.3, libheif 1.23.7 (LGPL-3.0-or-later); libfreetype6 2.15.0 (GPL-2.0-only OR FTL);
 libgcc 16.2.0, libgomp 16.2.0, libstdcxx 16.2.0 (GPL-3.0-only WITH GCC-exception-3.1); libhwy
-1.4.0 (Apache-2.0 OR BSD-3-Clause); libiconv 1.18, libraw 0.22.3 (LGPL-2.1-only); libjpeg-turbo
-3.2.2 (IJG AND BSD-3-Clause AND Zlib); liblzma 5.8.5 (0BSD); libpng 1.6.59
+1.4.0 (Apache-2.0 OR BSD-3-Clause); libiconv 1.18, libraw 0.22.3, mpg123 1.34.1 (LGPL-2.1-only);
+libjpeg-turbo 3.2.2 (IJG AND BSD-3-Clause AND Zlib); liblzma 5.8.5 (0BSD); libpng 1.6.59
 (zlib-acknowledgement); libsqlite 3.55.0 (blessing); libtiff 4.7.2 (HPND); libzlib 1.3.2 (Zlib);
-make 4.4.1 (GPL-3.0-or-later); nspr 4.41, nss 3.118 (MPL-2.0).
+make 4.4.1, pngquant 3.0.3 (GPL-3.0-or-later); nspr 4.41, nss 3.118 (MPL-2.0).
 
 ## Project memory
 

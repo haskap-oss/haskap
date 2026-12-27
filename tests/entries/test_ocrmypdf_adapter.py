@@ -1,7 +1,7 @@
 # tests/entries/test_ocrmypdf_adapter.py
 # Purpose: Checks the OCRmyPDF entry ("Make a scanned PDF searchable"): its manifest and pins
 #   (MPL-2.0; Tesseract and its libraries, and its helper programs unpaper, jbig2enc, pngquant
-#   and Ghostscript, as Ubuntu's own packages by their archive's sha256; English, orientation
+#   and Ghostscript, pinned by sha256 with every library they load; English, orientation
 #   and 16 more languages' data at a pinned tessdata_fast commit, every other one of that
 #   commit an optional data set, as are RapidOCR's other models; no model service, no command
 #   of its own), only languages it has data for accepted (each other one's data linked in
@@ -67,25 +67,33 @@ def test_its_manifest_and_pins():
     assert m.upstream.licence == "MPL-2.0"
     assert_source(e)
     assert m.models.protocol == "none" and m.controls["risky_commands"] == "no-commands"
-    assert m.install.release["linux-x64"].url.endswith("tesseract-ocr_5.5.0-1build1_amd64.deb")
+    assert "/conda-forge/linux-64/tesseract-5.5.6-" in m.install.release["linux-x64"].url
     assert {Path(d.to).name for d in m.install.data} == {
         f"{lang}.traineddata" for lang in (
             "eng", "osd", "deu", "fra", "spa", "ita", "por", "nld", "pol", "rus", "ukr", "tur",
             "jpn", "chi_sim", "chi_tra", "kor", "ara", "hin")}
     assert support.refusal(m, "api_key") == ""
     assert m.compute.machine is True
-    # Its helper programs: Ubuntu 26.04's own packages, into tools/, at permanent addresses
-    # (Launchpad's librarian or the snapshot service: the archive drops superseded versions).
-    tools = {Path(d.url).name.split("_")[0]: d for d in m.install.extra["linux-x64"]
-             if d.to == "tools"}
-    assert {"unpaper", "jbig2", "pngquant", "ghostscript", "libgs10", "libgs10-common",
-            "fonts-urw-base35"} <= set(tools)
-    hosts = ("https://launchpadlibrarian.net/", "https://snapshot.ubuntu.com/ubuntu/")
-    assert all(d.url.startswith(hosts) and len(d.sha256) == 64
-               and d.unpack == "deb" and d.size and d.only for d in tools.values())
-    assert "10.06.0~dfsg-3ubuntu1.2" in tools["ghostscript"].url
-    # No Resource/CMap: Ubuntu's is a link out of the package, to /var/lib/ghostscript.
-    assert not any("CMap" in o for o in tools["libgs10-common"].only)
+    # Its helper programs: conda-forge's packages, each with every library it loads beside it in
+    # tools/, so they need none of the system's but glibc (any x86-64 Linux); and unpaper, built
+    # from its release for glibc 2.28 and newer.
+    x64 = [m.install.release["linux-x64"], *m.install.extra["linux-x64"]]
+    tools = {d.url.rsplit("/", 1)[1].rsplit("-", 2)[0]: d for d in x64 if d.to == "tools"}
+    assert {"tesseract", "jbig2enc", "pngquant", "ghostscript", "ffmpeg", "leptonica",
+            "libstdcxx", "libgcc"} <= set(tools)
+    assert all("/conda-forge/linux-64/" in d.url and len(d.sha256) == 64 and d.member and d.size
+               and d.only for d in tools.values())
+    placed = [o for d in tools.values() for o in d.only]
+    assert len(placed) == len(set(placed)), "a file is unpacked from two packages"
+    assert {"bin/tesseract", "bin/gs", "bin/jbig2", "bin/pngquant"} <= set(placed)
+    assert m.install.programs["linux-x64"] == "tools/bin/tesseract"
+    [unpaper] = m.install.builds["linux-x64"]
+    assert unpaper.makes == ("tools/bin/unpaper",) and unpaper.toolchains == ("zig",)
+    assert "x86_64-linux-gnu.2.28" in unpaper.steps[2]
+    # Tesseract's own output settings beside the language data, as on every platform.
+    configs = next(d for d in x64 if d.strip and "tesseract-5.5.6" in d.url)
+    assert configs.to == "tesseract/usr/share/tesseract-ocr/5"
+    assert "share/tessdata/configs" in configs.only
     # Every other tessdata_fast language and script, at the same commit, on request.
     sets = m.install.optional_data
     tess = {n: d for n, d in sets.items() if n.startswith("tessdata-")}
@@ -132,8 +140,7 @@ def test_linux_arm64_has_its_programs_and_every_library_they_load():
     m = _entry().manifest
     tesseract, extra = m.install.release["linux-arm64"], m.install.extra["linux-arm64"]
     assert tesseract.url.endswith("/tesseract-ocr_5.5.0-1+b1_arm64.deb")
-    assert tesseract.to == m.install.release["linux-x64"].to and "linux-arm64" not in \
-        m.install.programs
+    assert tesseract.to == "tesseract" and "linux-arm64" not in m.install.programs
     debian = [d for d in extra if "debian" in d.url]
     assert all(d.url.startswith("https://snapshot.debian.org/archive/debian/2026")
                and d.unpack == "deb" and d.to == "tools" and d.size and len(d.sha256) == 64
@@ -147,9 +154,8 @@ def test_linux_arm64_has_its_programs_and_every_library_they_load():
             "libarchive.so.13", "libpng16.so.16"} <= libs
     # glibc and GCC's runtime stay the computer's.
     assert not {"libc.so.6", "libm.so.6", "libstdc++.so.6", "libgcc_s.so.1"} & libs
-    x64 = m.install.extra["linux-x64"]
-    assert {d.url for d in x64 if "fonts-urw" in d.url or "poppler-data" in d.url} == {
-        d.url for d in extra if "ubuntu" in d.url or "launchpad" in d.url}
+    assert {d.url.rsplit("/", 1)[1].split("_")[0] for d in extra if "debian" not in d.url} == {
+        "fonts-urw-base35", "poppler-data"}
 
 
 # Returns: {package name: its download} of the manifest's MSYS2 packages, by their file names
@@ -399,6 +405,29 @@ def test_pdfa_is_internal_unless_the_task_names_ghostscript(tmp_path, monkeypatc
     argv = r.RUNNER.prepare(ctx).argv
     assert argv[-1] == ("-" if sys.platform == "win32" else os.devnull)
     assert "--pdfa-backend" not in argv
+
+
+# On x86-64 Linux its programs are conda-forge's in tools/bin, which find their libraries beside
+# them: no library path is set (a system program they start keeps the system's own), and
+# Ghostscript looks through the system's fonts for one a PDF names but does not carry.
+def test_its_linux_programs_need_no_library_path(tmp_path, monkeypatch):
+    r = _runner()
+    task = tmp_path / "task.md"
+    task.write_text("ocrmypdf: --clean\n", encoding="utf-8")
+    inst = tmp_path / "inst"
+    (inst / "tools" / "bin").mkdir(parents=True)
+    (inst / "tools" / "bin" / "gs").write_text("", encoding="utf-8")
+    monkeypatch.setattr(r, "pdfs", lambda ctx: [(tmp_path / "scan.pdf", "scan.pdf")])
+    monkeypatch.setattr(r, "language", lambda ctx, engine="tesseract": "eng")
+    monkeypatch.setattr(r, "language_data", lambda ctx, lang: (tmp_path, []))
+    monkeypatch.setattr(install, "interpreter_root", lambda p: None)
+    monkeypatch.setattr(sys, "platform", "linux")
+    ctx = SimpleNamespace(inputs={"task": task}, install_dir=inst, outputs_dir=tmp_path / "out",
+                          scratch=tmp_path / "scratch", workspace=tmp_path, entry=_entry())
+    env = r.RUNNER.prepare(ctx).env
+    assert env["PATH"] == f"{inst / 'tools' / 'bin'}:/usr/bin:/bin"
+    assert "LD_LIBRARY_PATH" not in env and env["GS_FONTPATH"] == "/usr/share/fonts"
+    assert "GS_LIB" not in env
 
 
 # On Windows its helper programs are found on its PATH: Tesseract's folder, Ghostscript's, then
