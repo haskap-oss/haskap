@@ -2300,6 +2300,11 @@ ce92fb43e4ade9c701f4c869e286f13fce743c72.
   (adapters/claude_seo_adapter/requirements.lock), under their own licences: requests,
   trafilatura, htmldate, courlan, regex and tzdata (Apache-2.0); beautifulsoup4, urllib3,
   charset-normalizer, pytz and tzlocal (MIT); lxml, lxml-html-clean, babel, dateparser, idna
+* A video named by its address is downloaded with three programs, each fetched unmodified by its
+  sha256 the first time and not redistributed: yt-dlp 2026.12.12's own build (The Unlicense; the
+  parts it bundles under the licences its THIRD_PARTY_LICENSES.txt lists, so the build as a whole
+  is under GPL-3.0-or-later), Deno 2.9.10 (MIT), and FFmpeg and FFprobe (GPL-3.0-or-later; the
+  corresponding source named in SOURCE.txt beside them).
   and python-dateutil (BSD-3-Clause); jusText (BSD-2-Clause); certifi (MPL-2.0); tld
   (MPL-1.1, GPL-2.0 or LGPL-2.1-or-later, used under MPL-1.1); since its whole
   requirements.txt is installed, also Playwright 1.64.1 (Apache-2.0), WeasyPrint (BSD-3-Clause),

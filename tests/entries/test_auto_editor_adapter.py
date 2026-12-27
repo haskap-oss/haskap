@@ -46,7 +46,7 @@ def test_auto_editor_is_a_tool_that_calls_no_model():
     assert_source(e)
     assert m.models.protocol == "none" and m.network.hosts == () and m.network.fetch == "none"
     assert m.controls["risky_commands"] == "no-commands" and m.sandbox.workspace == "ro"
-    assert m.risk.tier == "R0"
+    assert m.risk.tier == "R1"    # (its agent mode's; its own runs run no command)
     assert {o.name: (o.kind, o.glob) for o in m.entry_points[0].outputs} == {
         "video": ("video", "edited.mp4"), "edit": ("data", "edited*")}
     b = m.install.release["linux-x64"]
