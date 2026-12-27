@@ -104,6 +104,33 @@ def test_no_command_types_in_the_persons_terminal(opened, tmp_path, monkeypatch)
     assert not terminal_words._file(tmp_path / "scratch").exists()
 
 
+# Returns: A folder below ``at`` as long as a real run's, whose ``scratch`` is longer than the 107 bytes
+#   a Unix socket's name can have.
+def _as_long_as_a_real_runs(at):
+    folder = at / "host-runs" / "host-20261224-153946-4c5611" / "host" / "nodes" / "add-mini-swe-agent-2-1"
+    while len(str(folder / "scratch")) <= 107:
+        folder = folder.with_name(folder.name + "-1")
+    return _home(folder)
+
+
+# A run's own folder is longer than a Unix socket's name can be: the terminal opens there and takes the
+# person's keys all the same.
+@linux
+@pytest.mark.parametrize("opened", [_goose, _codex, _jcode], ids=["goose", "codex", "jcode"])
+def test_it_opens_in_a_folder_as_long_as_a_real_runs(opened, tmp_path, monkeypatch):
+    monkeypatch.setattr(homes, "home", lambda entry_id: _home(tmp_path / "home" / entry_id))
+    folder = _as_long_as_a_real_runs(tmp_path)
+    (folder / "ws").mkdir()
+    with opened(folder, monkeypatch, "echo ran > ran.txt") as (page, _asked, at):
+        assert page.run.is_alive(), page.run
+        assert len(str(page.where)) > 107
+        assert b"<title>" in page.get(terminal.PORT, "/")
+        drawn = terminal_session(page, terminal.PORT, at + 12, (
+            (at, b"Begin now"), (at + 0.7, b"\r")))
+        assert b"FIRSTANSWER" in drawn, drawn[-3000:]
+    assert (folder / "ws" / "ran.txt").read_text() == "ran\n"
+
+
 # A command that puts a socket of its own where the bridge is hears nothing: the page only ends.
 @linux
 def test_a_socket_in_the_bridges_place_is_not_spoken_to(tmp_path, monkeypatch):
