@@ -55,6 +55,11 @@ def main() -> None:
 
     added = [Path(d) for d in json.loads(os.environ.get(DIRS_ENV) or "[]")]
     install(Path(agent), added)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from haskap_kimi_start import with_values
+
+    # (Its MCP servers' variables: see haskap_kimi_start.)
+    with_values()
     # Its worker module on the session it is given, as `python -m kimi_cli.web.runner.worker`.
     sys.argv = ["kimi_cli.web.runner.worker", *sys.argv[1:]]
     runpy.run_module("kimi_cli.web.runner.worker", run_name="__main__", alter_sys=True)

@@ -159,8 +159,9 @@ def test_its_configuration_is_haskaps_and_nothing_of_the_persons(tmp_path):
     else:
         assert argv[:3] == ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"']
     guard = next(i for i, a in enumerate(argv) if a.endswith("grant_run.py"))
-    assert argv[guard + 1] == "kimi_cli"
-    assert "--print" in argv and "--afk" in argv
+    assert argv[guard + 1].endswith("haskap_kimi_start.py")
+    # (Print mode is away-from-keyboard of itself: kimi_cli/cli, runtime_afk.)
+    assert "--print" in argv
     assert argv[argv.index("--output-format") + 1] == "stream-json"
     assert argv[argv.index("-p") + 1] == "Say hello."
     # Its folder in the run's scratch, nothing of the person's.

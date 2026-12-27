@@ -10,6 +10,8 @@
 #   * the name a project has in that home, the same for every working copy of it
 #     (``project_key``), and the session a "last" means (``newest``; or Haskap's own note of each
 #     project's last one: ``note_last``, ``last``).
+#   * the other models an agent is given for its helpers (a fallback, an advisor), each one the
+#     run's own connection serves (``other_models``).
 #   What each agent's options, files and sessions are stays in its adapter.
 # Used by: the coding agents' adapters (adapters/<id>_adapter/runner.py, own_runs.py);
 #   tests/entries/test_own_sessions.py.
@@ -133,6 +135,16 @@ def project_key(workspace: Path) -> str:
         return f"git-{first[:40]}"
     slug = re.sub(r"[^A-Za-z0-9_]+", "-", ws.name).strip("-")[:30] or "project"
     return f"{slug}-{hashlib.sha256(str(ws).encode()).hexdigest()[:20]}"
+
+
+# Returns: The models ``names`` (each bare or after its provider) as a LaunchPlan's role_models: the
+#   run's grant lets the agent ask for each by its bare name, checked at launch to be one the run's
+#   connection serves (harness.runtime.proxy.name_role_models). The run's own ``model`` needs none.
+def other_models(model: str, names) -> dict[str, str]:
+    run = model.split("/", 1)[-1]
+    bare = [n.strip().removeprefix(model.split("/", 1)[0] + "/") if "/" in model else n.strip()
+            for n in names]
+    return {n: n for n in bare if n and n != run}
 
 
 # Makes folder ``name`` of entry ``entry_id``'s home (harness.entries.homes) ready for a run: only

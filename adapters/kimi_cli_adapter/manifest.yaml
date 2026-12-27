@@ -95,6 +95,19 @@ entry_points:
     outputs:
       - {name: change, kind: files}
     timeout_s: 3600
+  - id: terminal
+    summary: >-
+      Opens Kimi CLI's own terminal in your browser, on the working copy: you talk with it
+      there, with its own commands, until you leave it.
+    argv: [kimi]
+    terminal: true
+    inputs:
+      # Optional: words it starts on, and the same option lines as change's.
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    timeout_s: 28800
   - id: web
     summary: >-
       Opens Kimi CLI's web interface while it runs: you chat with it in your browser, on the
@@ -141,6 +154,8 @@ network:
   search: haskap
 sandbox:
   workspace: rw
+  # Its sessions, kept across runs on Linux (own_runs.py).
+  home: true
   # Its web interface and tracing visualizer (the web and vis entry points), opened by the
   # person from the run's page while it runs (Haskap's preview of its loopback port).
   preview: true
@@ -169,7 +184,7 @@ risk:
     - "Its model requests go through Haskap's proxy on your connection, never to Moonshot AI: it signs in to nothing, and its telemetry and update checks are off; its web searches and page reads are Haskap's, each recorded."
     - "Its model grant (valid only for this run, revoked when it ends) is read in its own process only: every command, hook and server it starts runs without it, in a Landlock domain of its own. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
 tests:
-  offline: [tests/entries/test_kimi_cli_adapter.py]
+  offline: [tests/entries/test_kimi_cli_adapter.py, tests/entries/test_kimi_own_runs.py]
   live: [api_key]
 # Its own steps, as this adapter runs it (`kimi --print`, its non-interactive mode): one
 # agent; each step is one model request, its tool calls run before the next; it ends when a
@@ -215,6 +230,45 @@ graph:
     - {from: agent, to: end, label: When it answers with no tool call}
   # Its session visualizer: a page only, no agent.
   entry_points:
+    # Its own terminal: the same loop, for each message you send.
+    terminal:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: Kimi CLI
+              note: One model request a step
+              does: >-
+                Reads your message and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers you.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs a command in the working copy (tests, builds, git), in the foreground or the background, each checked by Haskap first.
+            - id: files
+              kind: tool
+              label: Files
+              note: Read, search, write
+              does: Reads files and images, finds them by name or content, replaces part of one or writes a whole one.
+            - id: subagents
+              kind: agent
+              label: Sub-agents
+              note: Coder, explorer, planner
+              does: Its own sub-agents (coder, explore, plan), each given a focused subtask with the tools of its role, report back to it.
+      loops:
+        - {id: steps, rows: [think, act], label: For each message you send}
+      edges:
+        - {from: agent, to: [shell, files, subagents]}
+        - {from: shell, to: agent, back: true, label: "The results: its next step"}
+        - {from: files, to: agent, back: true, label: "The results: its next step"}
+        - {from: subagents, to: agent, back: true, label: "Their summary: its next step"}
+        - {from: agent, to: end, label: When you leave the chat}
     vis:
       rows:
         - id: viewer
@@ -239,6 +293,11 @@ injection:
 signals:
   entry_points:
     change:
+      - {step: subagents, asks: 'You are now running as a subagent'}
+      - {step: shell, command: '^(?!/|git -c )\S'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}
+    terminal:
       - {step: subagents, asks: 'You are now running as a subagent'}
       - {step: shell, command: '^(?!/|git -c )\S'}
       - {step: files, output: 'workspace/*'}

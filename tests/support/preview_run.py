@@ -92,7 +92,7 @@ class Served:
         return got
 
 
-# Runs ``entry_id``'s ``point`` with ``task_text`` (and ``inputs``; ``runner`` in place of its
+# Runs ``entry_id``'s ``point`` with ``task_text`` (None for no task; and ``inputs``; ``runner`` in place of its
 # own, ``on_event`` given its events, ``model`` a request handler standing in for the provider,
 # ``checker`` for Haskap's safety check, ``via`` its provider and model) until ``port`` is listed by its bridge, yields a Served,
 # then stops the run and records its outcome on it.
@@ -105,7 +105,7 @@ def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int
     ws = tmp_path / "ws"
     ws.mkdir(exist_ok=True)
     task = tmp_path / "task.md"
-    task.write_text(task_text, encoding="utf-8")
+    task.write_text(task_text or "", encoding="utf-8")
     srv = ThreadingHTTPServer(("127.0.0.1", 0), model)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir=None if sys.platform == "win32" else "/tmp"))
@@ -120,9 +120,9 @@ def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int
             entry_id, point, proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=srv.server_address[1], provider=via[0], workspace=ws,
             outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
-            inputs={"task": task, **(inputs or {})}, connection="api_key", model=via[1],
-            checker=checker or _Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp,
-            controls=controls, runner=runner, on_event=on_event)
+            inputs={**({"task": task} if task_text is not None else {}), **(inputs or {})},
+            connection="api_key", model=via[1], checker=checker or _Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, controls=controls, runner=runner, on_event=on_event)
 
     run = threading.Thread(target=go, daemon=True)
     run.start()

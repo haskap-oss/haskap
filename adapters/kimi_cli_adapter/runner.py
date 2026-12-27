@@ -41,6 +41,8 @@
 #     (neither takes its options); its web server's session workers each run under the grant
 #     guard handed on from the server's (grant_run.py --hand-on), with Haskap's agent file
 #     (shim/haskap_kimi_web_worker.py); its visualizer is given no grant (served_plan).
+#   * its own runs on Linux keep its sessions, take its own options, plugins, MCP servers and
+#     agent files from the task's "kimi:" lines, and open its own terminal (own_runs.py).
 #   For a skill pack the pack's skills are its user skills (~/.kimi/skills), read-only. Project
 #   notes from Haskap's memory (the "notes" input) are its agent's additional role
 #   instructions (its system prompt's ROLE_ADDITIONAL). A project's own AGENTS.md and skills
@@ -63,14 +65,20 @@ import os
 import sys
 from pathlib import Path
 
-from adapters._shared import grant_env, model_env
+from adapters._shared import grant_env, model_env, own_sessions
+from adapters._shared import terminal as terminal_mod
 from adapters._shared.injail import helper_bin
+from adapters.kimi_cli_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
 # Its JSON messages, kept whole in its scratch for ``interpret``.
 EVENTS = "kimi-events.jsonl"
 HOME_DIR = "kimi-home"
+# What of the project's its own runs' lines name that it was not given, why (own_plan).
+NOT_GIVEN = "kimi-not-given.json"
+# Which of those servers ended before they answered, why (shim/haskap_kimi_server.py).
+ENDED = "kimi-ended.txt"
 CONFIG = "kimi-config.toml"
 MCP_CONFIG = "kimi-mcp.json"
 AGENT_DIR = "kimi-agent"
@@ -173,6 +181,10 @@ def mcp_config(ctx) -> dict:
     from adapters._shared import ask_tool, web_tool
 
     own = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
+    if own_runs.applies(ctx):
+        # (Named, not written into the file, which a command could read:
+        # shim/haskap_kimi_start.py fills it in.)
+        own, _held = grant_env.web_servers(ctx, own, "${%s}")
     if sys.platform == "win32":
         # Windows: Haskap's interpreter, each value a variable of its environment the grant
         # guard fills in (grant_guard.windows_values; the jail rewrites an environment, never
@@ -191,15 +203,18 @@ def mcp_config(ctx) -> dict:
 # Returns: Its agent files for the run in ``folder`` (its main agent's path): its default
 #   agent (``package``/agents/default) extended, and each of its sub-agents too, each with
 #   its own web tools off; ``notes`` (text) its additional role instructions.
-def write_agent(folder: Path, package: Path, notes: str = "") -> Path:
+#   ``base`` another agent file it is instead (own_runs.agent_of's reading of it, its path).
+def write_agent(folder: Path, package: Path, notes: str = "",
+                base: tuple[dict, Path] | None = None) -> Path:
     import yaml
 
     folder.mkdir(parents=True, exist_ok=True)
     default = package / "agents" / "default"
-    main = (yaml.safe_load((default / "agent.yaml").read_text(encoding="utf-8")) or {})["agent"]
+    main = (yaml.safe_load((default / "agent.yaml").read_text(encoding="utf-8")) or {})["agent"] \
+        if base is None else base[0]
     subagents = {}
     for name, sub in (main.get("subagents") or {}).items():
-        path = (default / sub["path"]).resolve()
+        path = (default / sub["path"]).resolve()    # (A path of its own file's is whole.)
         own = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("agent") or {}
         spec: dict = {"extend": str(path)}
         if own.get("allowed_tools") is not None:
@@ -209,7 +224,10 @@ def write_agent(folder: Path, package: Path, notes: str = "") -> Path:
         (folder / f"{name}.yaml").write_text(json.dumps({"version": 1, "agent": spec},
                                                         indent=2) + "\n", encoding="utf-8")
         subagents[name] = {"path": f"./{name}.yaml", "description": sub["description"]}
-    agent: dict = {"extend": "default", "exclude_tools": list(WEB_TOOLS),
+    agent: dict = {"extend": "default" if base is None else str(base[1]),
+                   "exclude_tools": list(dict.fromkeys((
+                       *((base[0].get("exclude_tools") or ()) if base is not None else ()),
+                       *WEB_TOOLS))),
                    "subagents": subagents}
     if notes:
         agent["system_prompt_args"] = {"ROLE_ADDITIONAL": notes}
@@ -289,6 +307,9 @@ def environment(ctx, share: Path, python: Path) -> dict[str, str]:
         GRANT_ENV: ctx.proxy_token,
         "HASKAP_SHELL_TOOLS": json.dumps(SHELL_TOOLS),
         **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
+        # Its web tools' search grant (mcp_config), kept from its commands as the other one is.
+        **({grant_env.OWN_SEARCH: ctx.search_token}
+           if ctx.search_token and own_runs.applies(ctx) else {}),
     }
 
 
@@ -378,6 +399,13 @@ def served_plan(ctx):
     shared = HERE.parent / "_shared" / "injail"
     hook = hook_line(shared / "pretooluse_hook.py", shared)
     share, sealed = write_home(ctx, ctx.scratch)
+    # Its sessions of earlier runs, in its page (own_runs.py).
+    own = own_runs.applies(ctx)
+    if own:
+        own_runs.all_moved(ctx.entry.id, ctx.workspace)
+        own_runs.linked(ctx.entry.id, share, ctx.workspace,
+                        own_sessions.last(ctx.entry.id, ctx.workspace, own_runs.ID))
+        own_runs.started(ctx.scratch / own_runs.RECORD, "")
     config = share / "config.toml"
     config.write_text(config_text(ctx, hook), encoding="utf-8")
     mcp = share / "mcp.json"
@@ -406,7 +434,8 @@ def served_plan(ctx):
             *(Path(p) for _n, p in ctx.skills),
             *((Path(notes),) if notes is not None else ()),
             *((Path(library),) if library is not None else ())),
-        rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
+        rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
+            *((own_runs.sessions(ctx.entry.id),) if own else ())),
         # Its configuration, MCP servers, agent files and the folders that would add plugins,
         # programs or skills are read-only (on Windows its shell too).
         sealed=(config, mcp, agent.parent, *sealed, *windows_sealed(ctx))))
@@ -426,6 +455,10 @@ class _Runner:
     def prepare(self, ctx):
         if ctx.entry_point.id in SERVED:
             return served_plan(ctx)
+        if own_runs.applies(ctx):
+            return own_plan(ctx)
+        if ctx.entry_point.id == own_runs.TERMINAL:
+            raise ValueError("Kimi CLI's terminal opens on Linux only, and not for a skill pack")
         python, package = installed(ctx)
         task = ctx.inputs.get("task")
         if task is None or not Path(task).read_text(encoding="utf-8").strip():
@@ -471,9 +504,13 @@ class _Runner:
     # Returns: completed when it exited 0 (its web interface or visualizer: also when it was
     #   closed); failed otherwise, saying what it reported.
     def interpret(self, ctx, returncode, outputs, problems):
+        kept = _kept(ctx) if own_runs.applies(ctx) else ""
         if ctx.entry_point.id in SERVED and not problems and returncode in (0, -15, 143):
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"Kimi CLI's {SERVED[ctx.entry_point.id]} was closed.")
+                           detail=f"Kimi CLI's {SERVED[ctx.entry_point.id]} was closed." + kept)
+        if ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
+            return Outcome(status="completed", outputs=outputs,
+                           detail="Kimi CLI's terminal was closed." + kept)
         from adapters._shared import closing
 
         seen, said = messages(ctx.scratch / EVENTS)
@@ -481,12 +518,127 @@ class _Runner:
         detail = f" ({steps} steps)" if steps else ""
         if returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"Kimi CLI finished its task{detail}.",
+                           detail=f"Kimi CLI finished its task{detail}." + kept,
                            said=closing.last(seen, lambda m: m.get("role") == "assistant"))
         why = " ".join(said[-3:])[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Kimi CLI exited with status {returncode}{detail}"
-                              + (f": {why}" if why else "."))
+                              + (f": {why}" if why else ".") + kept)
+
+
+# Returns: The LaunchPlan of one of its own runs (own_runs.py): its print mode, or its terminal, on
+#   a session kept for the next run, with what the task's "kimi:" lines give.
+# Errors: ValueError as own_runs' readers say, or for a run with no task that needs one.
+def own_plan(ctx):
+    import dataclasses
+
+    from adapters._shared import host_agents
+    from adapters.roo_cli_adapter import runner as roo
+    from harness.entries import install
+
+    python, package = installed(ctx)
+    terminal = ctx.entry_point.id == own_runs.TERMINAL
+    task = ctx.inputs.get("task")
+    given, text = own_runs.read(
+        Path(task).read_text(encoding="utf-8") if task is not None else "", terminal)
+    if not text.strip() and not terminal:
+        raise ValueError("Kimi CLI needs a task")
+    shared = HERE.parent / "_shared" / "injail"
+    share, sealed = write_home(ctx, ctx.scratch)
+    sid, _goes_on = own_runs.resumed(ctx.entry.id, ctx.workspace, given)
+    if terminal:
+        own_runs.all_moved(ctx.entry.id, ctx.workspace)
+    own_runs.linked(ctx.entry.id, share, ctx.workspace, sid)
+    own_runs.started(ctx.scratch / own_runs.RECORD, sid)
+    config = ctx.scratch / CONFIG
+    config.write_text(config_text(ctx, hook_line(shared / "pretooluse_hook.py", shared)),
+                      encoding="utf-8")
+    # What the task's lines name of the project: plugins, MCP servers, skills, an agent file.
+    server = roo.write_checked_server(ctx.scratch / "checked-server", shared)
+    for folder in given.values("--plugin"):
+        own_runs.plugin(own_runs.in_project(ctx.workspace, folder, True), share / "plugins", server)
+    doc, said, ro = mcp_config(ctx), [], []
+    for name in given.values("--mcp-config-file"):
+        more, why = own_runs.servers(own_runs.in_project(ctx.workspace, name, False), server,
+                                     ctx.risk_socket, GRANT_ENV, ctx.scratch / ENDED,
+                                     tuple(doc["mcpServers"]))
+        doc["mcpServers"].update(more)
+        said += why
+    mcp = ctx.scratch / MCP_CONFIG
+    mcp.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    (ctx.scratch / NOT_GIVEN).write_text(json.dumps(said), encoding="utf-8")
+    base = None
+    named = given.pop("--agent-file")
+    path = own_runs.in_project(ctx.workspace, named, False) if named else \
+        package / "agents" / "okabe" / "agent.yaml" if given.value("--agent") == "okabe" else None
+    given.pop("--agent")
+    if path is not None:
+        base = (own_runs.agent_of(path, package, Path(ctx.workspace).resolve()), path)
+        ro += [path] if named else []
+    notes = ctx.inputs.get("notes")
+    agent = write_agent(ctx.scratch / AGENT_DIR, package,
+                        Path(notes).read_text(encoding="utf-8") if notes is not None else "", base)
+    library = ctx.inputs.get("library")
+    for name in given.values("--skills-dir"):
+        ro.append(own_runs.in_project(ctx.workspace, name, True))
+    options = [x for flag, value in given.options if flag not in ("--plugin", "--mcp-config-file")
+               for x in (flag, *(() if value is None else
+                                 (str((Path(ctx.workspace) / value).resolve()),)
+                                 if flag == "--skills-dir" else (value,)))]
+    argv = [str(python), str(own_runs.LAUNCHER),
+            *(() if terminal else ("--print", "--output-format", "stream-json")),
+            "--config-file", str(config), "--agent-file", str(agent),
+            "--mcp-config-file", str(mcp), "--session", sid,
+            *(("--add-dir", str(library)) if library is not None else ()), *options,
+            *(() if terminal else ("-p", text.strip()))]
+    env = {**environment(ctx, share, python), "HASKAP_STREAM": str(ctx.scratch / EVENTS)}
+    shell = None
+    if terminal:
+        shell = host_agents.write_checked_shell(ctx.scratch / "checked-shell")
+        first = ctx.scratch / "kimi-first.md"
+        first.write_text(text, encoding="utf-8")
+        env = {**{k: v for k, v in env.items() if k != "NO_COLOR"}, "TERM": "xterm-256color",
+               "COLORTERM": "truecolor", "HASKAP_KIMI_FIRST": str(first),
+               **terminal_mod.editor(shell.parent, shell)}
+    interpreter = install.interpreter_root(ctx.install_dir)
+    plan = grant_env.guard_python(LaunchPlan(
+        argv=tuple(argv), env=env, chdir=ctx.workspace,
+        ro=(ctx.install_dir, shared, own_runs.LAUNCHER.parent,
+            *((interpreter,) if interpreter else ()),
+            *((Path(notes),) if notes is not None else ()),
+            *((Path(library),) if library is not None else ())),
+        rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, own_runs.sessions(ctx.entry.id)),
+        # As runner.prepare's, with what its lines name of the project (read before it starts).
+        sealed=(config, mcp, agent.parent, server.parent, *sealed, *ro,
+                *((shell.parent,) if shell is not None else ())),
+        exec_check_marked=True))
+    if not terminal:
+        return _streamed(plan)
+    # (Its shell mode's lines, which no hook of its sees, through Haskap's checked shell.)
+    return dataclasses.replace(plan, argv=tuple(terminal_mod.command(
+        ctx, [*plan.argv[:2], "--checked-shell", str(shell), "--unchecked-shell-from",
+              host_agents.KIMI_HOOKS_MODULE, *plan.argv[2:]], "Kimi CLI")))
+
+
+# Returns: What the outcome says of the session one of its own runs left, noted as its project's
+#   last, and of what of the project it was not given; "" for nothing.
+def _kept(ctx) -> str:
+    share = ctx.scratch / HOME_DIR / ".kimi"
+    sid = "" if ctx.entry_point.id == "vis" else \
+        own_runs.session_of(ctx.entry.id, ctx.scratch / own_runs.RECORD, share)
+    out = ""
+    if ctx.entry_point.id != "vis" and own_runs.ended(ctx.entry.id, ctx.workspace, sid):
+        out = f" Its session is kept: a `kimi: --session {sid}` line goes on with it."
+    try:
+        said = json.loads((ctx.scratch / NOT_GIVEN).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        said = []
+    try:
+        ended = (ctx.scratch / ENDED).read_text(encoding="utf-8", errors="replace").splitlines()
+        said += [f"its MCP server {line}" for line in dict.fromkeys(ended)]
+    except OSError:
+        pass
+    return out + (f" Not given: {'; '.join(said)}." if said else "")
 
 
 # Returns: ``plan`` with its output written to HASKAP_STREAM: /bin/sh started as `exec`, the

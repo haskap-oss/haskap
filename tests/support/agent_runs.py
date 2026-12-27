@@ -2,8 +2,8 @@
 # Purpose: Runs a coding agent's entry in its real jail against a scripted stand-in of its model,
 #   for tests of the agents' own runs (kept sessions, task options, their terminals):
 #   * Stand: a model that does the steps it is given, one an answer: a text, or (tool, input).
-#     It speaks the Messages API and Chat Completions, streamed or whole, and keeps what it was
-#     sent (``seen``). A request with no tools (a title, a summary) gets a short text; one for a
+#     It speaks the Messages API, Chat Completions and Gemini's API, streamed or whole, and keeps
+#     what it was sent (``seen``). A request with no tools (a title, a summary) gets a short text; one for a
 #     picture (``pictures``) gets PNG;
 #   * Checker: Haskap's safety check, refusing what holds the word "blocked", what it was asked
 #     kept (``asked``);
@@ -38,6 +38,7 @@ PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4
                        "awAAAABJRU5ErkJggg==")
 ANTHROPIC = ("anthropic", "anthropic/claude-sonnet-5-5")
 OPENAI = ("openai", "openai/gpt-4.1-mini")
+GEMINI = ("gemini", "gemini/gemini-2.5-pro")
 
 
 class Checker:
@@ -53,7 +54,8 @@ class Checker:
 
 # Returns: How many tool results request ``body`` holds, in either API.
 def _results(body: dict) -> int:
-    n = 0
+    n = sum(1 for m in body.get("contents") or [] for p in m.get("parts") or []
+            if "functionResponse" in p)
     for m in body.get("messages") or []:
         n += m.get("role") == "tool"
         c = m.get("content")
@@ -89,6 +91,9 @@ class Stand:
                     return
                 outer.seen.append(body)
                 step = outer.step(body)
+                if "enerateContent" in self.path:
+                    self._send(*_gemini(step, "stream" in self.path))
+                    return
                 chat = "chat/completions" in self.path
                 data, kind = (_chat if chat else _messages)(body, step)
                 self._send(data, kind)
@@ -158,9 +163,21 @@ def _chat(body: dict, step) -> tuple[bytes, str]:
         + b"data: [DONE]\n\n", "text/event-stream"
 
 
+# Returns: (one answer of Gemini's API doing ``step``, its content type).
+def _gemini(step, streamed: bool) -> tuple[bytes, str]:
+    part = {"text": step} if isinstance(step, str) else \
+        {"functionCall": {"name": step[0], "args": step[1]}}
+    out = json.dumps({"candidates": [{"content": {"role": "model", "parts": [part]},
+                                      "finishReason": "STOP", "index": 0}],
+                      "usageMetadata": {"promptTokenCount": 90, "candidatesTokenCount": 9,
+                                        "totalTokenCount": 99}}).encode()
+    return (b"data: " + out + b"\r\n\r\n", "text/event-stream") if streamed else \
+        (out, "application/json")
+
+
 # Runs ``entry_id``'s ``point`` on ``task`` in the project ``tmp``/ws with model ``stand`` to its
 # end.
-# ``answers``: what the person answers its questions, in order, each question kept in the checker's
+# ``answers``: what the person answers its questions (words, or a choice's number), in order, each kept in the checker's
 # ``questions`` (without it the run cannot ask).
 # Returns: (its outcome, what its commands were checked by).
 def run(entry_id: str, point: str, tmp: Path, task: str, stand: Stand, via=ANTHROPIC,
@@ -204,7 +221,9 @@ def _person(checker: Checker, answers: list, stop: threading.Event) -> None:
         for q in ask_person.pending(checker.run_dir):
             if q["id"] not in [x["id"] for x in checker.questions] and answers:
                 checker.questions.append(q)
-                ask_person.answer(checker.run_dir, q["id"], answers.pop(0))
+                said = answers.pop(0)
+                ask_person.answer(checker.run_dir, q["id"],
+                                  **({"choice": said} if isinstance(said, int) else {"text": said}))
 
 
 # Keeps every entry's kept home in ``folder`` (a test's own) by ``monkeypatch``.
@@ -339,17 +358,17 @@ class Screen:
         return not self.run.is_alive()
 
 
-# Opens ``entry_id``'s own terminal on ``task``.
+# Opens ``entry_id``'s own terminal (its entry point ``point``) on ``task``.
 # Yields: (the terminal's Screen, the served run (its ``outcome`` once the block ends), what its
 #   commands were checked by).
 @contextmanager
-def terminal(entry_id: str, tmp: Path, task: str, stand: Stand, via=ANTHROPIC,
-             checker: Checker | None = None):
+def terminal(entry_id: str, tmp: Path, task: str | None, stand: Stand, via=ANTHROPIC,
+             checker: Checker | None = None, point: str = "terminal"):
     from adapters._shared import terminal as own_terminal
 
     checker = checker or Checker()
     shutil.rmtree(tmp / "scratch", ignore_errors=True)
-    with preview_run.serving(entry_id, "terminal", tmp, task, own_terminal.PORT,
+    with preview_run.serving(entry_id, point, tmp, task, own_terminal.PORT,
                              model=stand.handler, checker=checker, via=via) as page:
         assert own_terminal.PORT in page.ports, "the terminal's page did not open"
         yield Screen(page, own_terminal.PORT), page, checker
