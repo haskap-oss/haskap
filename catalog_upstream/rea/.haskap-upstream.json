@@ -3,9 +3,10 @@
   "commit": "d74549e495c58eb4a560279fd9f05508401ea0a0",
   "tag": "rea-agents-6.9.0",
   "licence": "MIT",
-  "imported": "2026-11-17",
-  "tree_sha256": "821c5c78c5665f9b8365a6c328bda0c37584d8b40c0e806e8ddfc823c9694602",
+  "imported": "2026-12-27",
+  "tree_sha256": "035084cc514367309d7d4d894721596ae6b344cb38a4c8acf1f48b12f5fe0a40",
   "paths": [
+    ".agents/skills/reverse-engineer-anything",
     "DISCLAIMER.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",

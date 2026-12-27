@@ -48,6 +48,17 @@ def test_its_manifest_is_a_skill_pack_on_claude_code_and_codex():
     assert [o.glob for o in p.outputs] == ["analysis.md"]
 
 
+# Its own skill goes with its MCP server, as published; its setup and the terms of the
+# analysers it can use stay the person's (brief.md).
+def test_it_gives_its_own_skill():
+    e = _entry()
+    assert [s.name for s in e.manifest.pack.skills] == ["reverse-engineer-anything"]
+    said = (e.source_dir / e.manifest.pack.skills[0].path / "SKILL.md").read_text("utf-8")
+    assert "name: reverse-engineer-anything" in said
+    brief = (e.adapter_dir / "brief.md").read_text("utf-8").lower()
+    assert "reverse-engineer-anything" in brief and "terms" in brief
+
+
 def test_its_mcp_server_names_all_its_tools():
     e = _entry()
     m = e.manifest

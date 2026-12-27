@@ -60,9 +60,9 @@ install:
   # (clean -> tsc -p tsconfig.build.json -> record digests/MCP catalog -> bundle runtime);
   # it writes dist/ (dist/mcp/main.js and the cli-runtime modules rea.mjs loads) offline
   # from the pinned devDependencies. The install runs it on a copy of the pinned source,
-  # which becomes the installation the MCP server runs from. Only the MCP server is used
-  # (no pack skills), so skills/ (REA's `artifacts:skills`, generated from .agents/, which
-  # the import leaves out) is not built.
+  # which becomes the installation the MCP server runs from. Its skill is given from
+  # .agents/skills/ as its source has it (pack.skills), so skills/ (REA's `artifacts:skills`, the
+  # same files copied for its npm package) is not built.
   build: [compile]
   # The Node REA's engines require (engine-strict): 22.23.4, from nodejs.org by sha256, only
   # its node binary and licence, each platform's own build (each sha256 is that of
@@ -123,6 +123,13 @@ optional_tools:
     programs your system installs); REA finds them on its next run.
 pack:
   hosts: [claude-code, codex, opencode]
+  # REA's own guide for a coding agent: which of its tools answers which question, for each kind of
+  # target, and how to write down what was found.
+  skills:
+    - name: reverse-engineer-anything
+      path: .agents/skills/reverse-engineer-anything
+      risk: R2
+      note: "Says how to work with REA's tools; use it only on something you are allowed to analyse."
   tools: {}
   mcp:
     rea:
