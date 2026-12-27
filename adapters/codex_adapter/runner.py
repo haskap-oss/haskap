@@ -87,6 +87,14 @@
 #   model, approvals, sandbox, features, profiles or anything else of Haskap's
 #   (CODEX_NOT_GIVEN), each named in the outcome, as are its exec policies (.codex/rules:
 #   --ignore-rules). Without the line its file is named there too, with the line that gives it.
+#   Its own runs on Linux (the ``change`` entry point as a person or a workflow starts it, and
+#   ``terminal``: own_runs.applies) go further than `codex exec`: the first is driven through its
+#   app server (shim/codex_turns.py), the second is its terminal (its TUI) on the run's page; both
+#   have the features own_runs.settings turns on, a home kept across runs, and the task's
+#   "codex:" lines (own_runs.read_options). Everything above holds for them too, but: its home's
+#   files are Haskap's read-only copies (LaunchPlan.swapped), its command rules and plugins
+#   folders are covered, and its terminal's login shell is Haskap's checked shell. Every other
+#   run (a review, an orchestrator's, another entry's, Windows, a Mac) is `codex exec`.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -96,7 +104,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import model_env, skills
-from adapters.codex_adapter import system_skills
+from adapters.codex_adapter import own_runs, system_skills
 from harness.entries.contract import LaunchPlan, Outcome
 from harness.runtime import file_lock
 
@@ -129,6 +137,14 @@ COMMAND_ENV_EXCLUDE = (KEY_ENV,
 CONFINED_SHELL_DIR = "confined-shell"
 # The most sub-agents it may run at once (agents.max_threads), one level deep.
 MAX_AGENTS = 4
+# The checked shell its terminal's login shell is, and the folders of its scratch holding the
+# files Haskap gives its own runs and its project's plugins.
+CHECKED_SHELL_DIR = "checked-shell"
+OWN_FILES = "codex-own"
+PLUGINS = "codex-plugins"
+# Its terminal asks for no approval but an MCP server's own questions (codex_turns.py APPROVALS).
+TERMINAL_APPROVALS = ("approval_policy={granular={sandbox_approval=false, rules=false, "
+                      "skill_approval=false, request_permissions=false, mcp_elicitations=true}}")
 # Its model catalogue, written in its scratch (models_catalogue).
 CATALOGUE = "codex-models.json"
 
@@ -351,7 +367,10 @@ def _toml_list(items) -> str:
 #   their tools that run code, {hook tool name: the argument holding the code}); ([], [], {})
 #   for a run with none.
 # Errors: ValueError when the pack's server is not installed as pinned.
-def _mcp(ctx, hook: str, http: dict | None = None) -> tuple[list[str], list[str], dict]:
+#   ``held``: given, it takes each server's variable that holds the run's search grant, for
+#   Codex's own environment, passed on by its name: a command line is read by every program.
+def _mcp(ctx, hook: str, http: dict | None = None, held: dict | None = None
+         ) -> tuple[list[str], list[str], dict]:
     from adapters._shared import ask_tool, web_tool
     from harness.entries import packs, registry
 
@@ -381,9 +400,15 @@ def _mcp(ctx, hook: str, http: dict | None = None) -> tuple[list[str], list[str]
             over += [f"{k}.url={_toml(f'http://127.0.0.1:{http[name]["port"]}/mcp')}",
                      f"{k}.bearer_token_env_var={_toml(MCP_TOKEN_ENV)}"]
         else:
+            secret = {e: v for e, v in s["env"].items() if held is not None
+                      and name not in own and v == getattr(ctx, "search_token", "")}
+            if held is not None:
+                held.update(secret)
             over += [f"{k}.command={_toml(command)}", f"{k}.args={_toml_list(s['args'])}",
-                     *(f"{k}.env.{e}={_toml(v)}" for e, v in sorted(s["env"].items())),
-                     f"{k}.env_vars={_toml_list(passed)}", f"{k}.cwd={_toml(ctx.workspace)}"]
+                     *(f"{k}.env.{e}={_toml(v)}" for e, v in sorted(s["env"].items())
+                       if e not in secret),
+                     f"{k}.env_vars={_toml_list((*passed, *secret))}",
+                     f"{k}.cwd={_toml(ctx.workspace)}"]
         over += [f"{k}.required=true",
                  f"{k}.startup_timeout_sec={MCP_STARTUP_S}",
                  # (Haskap's question to the person waits as long as its answer takes.)
@@ -512,17 +537,23 @@ MAC_SETTINGS = ("allow_login_shell=false", "features.unified_exec_tty=false")
 WINDOWS_SETTINGS = ("allow_login_shell=false",)
 
 
-# Returns: The `-c` setting that keeps COMMAND_ENV_EXCLUDE out of every command's environment
+# Returns: The `-c` setting that keeps COMMAND_ENV_EXCLUDE and ``more`` out of every command's environment
 #   (shell_environment_policy.exclude, codex-rs/protocol/src/shell_environment.rs).
-def command_env_exclude() -> str:
-    return "shell_environment_policy.exclude=" + _toml_list(COMMAND_ENV_EXCLUDE)
+def command_env_exclude(*more: str) -> str:
+    return "shell_environment_policy.exclude=" + _toml_list((*COMMAND_ENV_EXCLUDE, *more))
 
 
 class _Runner:
 
+    # The plan as `codex exec` runs it, whatever the entry point (harness.host.extracted: its
+    # extracted agent is that run's).
+    def prepare_headless(self, ctx):
+        return self.prepare(ctx, headless=True)
+
     # ``binary``: another pinned Codex to start in its place (a catalog entry's own, in its
     # installation: Codex Security's, for its $cloud-findings skill), with the same settings.
-    def prepare(self, ctx, binary: Path | None = None):
+    # ``headless``: as `codex exec` runs it, whatever the entry point (an extraction's original).
+    def prepare(self, ctx, binary: Path | None = None, headless: bool = False):
         from harness import providers
         from harness.providers import translation, wire
 
@@ -544,8 +575,19 @@ class _Runner:
                 and not rehosted:
             raise ValueError(f"Haskap cannot carry Codex's Responses API requests to {ctx.model}")
         task = ctx.inputs.get("task")
-        if task is None:
+        # Its own runs (own_runs.py): driven through its app server, or in its own terminal.
+        own = not headless and not mac and own_runs.applies(ctx, binary)
+        terminal = own and ctx.entry_point.id == own_runs.TERMINAL
+        if ctx.entry_point.id == own_runs.TERMINAL and not own:
+            raise ValueError("Codex's terminal opens on Linux only")
+        if task is None and not terminal:
             raise ValueError("Codex needs a task")
+        text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+        options, asked = own_runs.read_options(text, TRUST) if own else (None, "")
+        if not own and binary is None and not headless and not ctx.inputs.get("hosted") \
+                and ctx.entry_point.id == "change" and own_runs.needs_linux(text, TRUST):
+            raise ValueError("Codex's goals, kept sessions, memories, plugins and the other codex: "
+                             f"lines are for Linux runs; here only `codex: {TRUST}`")
         shared = HERE.parent / "_shared" / "injail"
         from adapters._shared.injail import helper_bin
 
@@ -566,10 +608,17 @@ class _Runner:
         # A pack's MCP servers (MCP for Blender's), only their named tools, each that runs
         # code checked by the same hook first.
         http: dict | None = {} if sys.platform == "win32" else None
-        mcp_over, mcp_hooks, code_tools = _mcp(ctx, hook, http)
+        held: dict | None = {} if ctx.entry.id == "codex" and http is None \
+            and not ctx.inputs.get("hosted") else None
+        mcp_over, mcp_hooks, code_tools = _mcp(ctx, hook, http, held)
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
-        catalogue, others = models_catalogue(ctx.entry.source_dir, bare,
-                                             ctx.scratch / CATALOGUE)
+        known = known_model(ctx.entry.source_dir, bare) if own else None
+        # Whether the model is OpenAI's own, reached as Codex asks it, and one Codex knows: only
+        # then are its sub-agents' second version and its incremental tool lists understood.
+        openai = own and known is not None and a.id in ("openai", "chatgpt") and not rehosted
+        catalogue, others = models_catalogue(
+            ctx.entry.source_dir, bare, ctx.scratch / CATALOGUE,
+            second=own and own_runs.second_agents(options, known, openai))
         over = [
             f'model_provider="{PROVIDER}"', f'{p}.name="Haskap"',
             f"{p}.base_url={_toml(model_env.base_url(ctx))}", f'{p}.env_key="{KEY_ENV}"',
@@ -577,9 +626,9 @@ class _Runner:
             f"{p}.supports_websockets=false",
             'approval_policy="never"', 'sandbox_mode="danger-full-access"',
             'web_search="disabled"',
-            # Its sub-agents, the first version, one level deep, on the run's model alone.
+            # Its sub-agents, one level deep, on the run's model alone.
             "agents.enabled=true", f"agents.max_threads={MAX_AGENTS}", "agents.max_depth=1",
-            "features.multi_agent=true", "features.multi_agent_v2=false",
+            "features.multi_agent=true",
             f"model_catalog_json={_toml(str(catalogue))}",
             # A model its catalogue does not know has Codex's fallback window (272,000 tokens,
             # models-manager/src/model_info.rs): told the model's own when it is smaller (a
@@ -587,10 +636,11 @@ class _Runner:
             *([f"model_context_window={window}"]
               if (window := _unknown_window(ctx, bare)) else []),
             "check_for_update_on_startup=false", "analytics.enabled=false",
-            'history.persistence="none"',
-            # Headless: nothing that waits for a person.
-            "tools.experimental_request_user_input.enabled=false",
-            *(f"features.{f}=false" for f in FEATURES_OFF),
+            *([] if terminal else ['history.persistence="none"']),
+            *(_own_settings(options, known, openai, bare) if own else
+              # Headless: nothing that waits for a person.
+              ["tools.experimental_request_user_input.enabled=false",
+               *(f"features.{f}=false" for f in FEATURES_OFF)]),
             "features.hooks=true",
             "hooks.PreToolUse=[{matcher=" + _toml("^Bash$") + ", hooks=[{type=\"command\", "
             f"command={_toml(hook)}, timeout={HOOK_TIMEOUT}}}]}}"
@@ -601,7 +651,7 @@ class _Runner:
             *(["skills.bundled.enabled=false"] if ctx.skills else []),
             "project_root_markers=[]",
             # The grant token never reaches a command (or a hook) it runs.
-            command_env_exclude(),
+            command_env_exclude(*(held or ())),
             *mcp_over,
             *_nested_codex_home(ctx),
             *(MAC_SETTINGS if mac else ()),
@@ -610,7 +660,18 @@ class _Runner:
         # The project's own .codex/config.toml, a key Haskap sets kept Haskap's; its PreToolUse
         # hooks after Haskap's own.
         project_over, project_pre, project_ro = self._project(
-            ctx, mac, {o.split("=", 1)[0] for o in over}, http)
+            ctx, mac, {o.split("=", 1)[0] for o in over}, http, own and options.trust)
+        # The project's plugins a `codex: --plugin` line names, the same way.
+        plugged = self._plugins(ctx, options, {o.split("=", 1)[0] for o in (*over, *project_over)}
+                                ) if own and options.plugins else None
+        if plugged is not None:
+            project_over = own_runs.joined_hooks([*project_over, *plugged[0]])
+            project_pre = [*project_pre, *plugged[1]]
+            project_ro = (*project_ro, *plugged[2])
+        if own:
+            # (Asked about as its server says: every other is approved, being Haskap's to check.)
+            project_over += [f'mcp_servers.{n}.default_tools_approval_mode="approve"'
+                             for n in _unsaid_approval([*over, *project_over])]
         if project_pre:
             at = next(i for i, o in enumerate(over) if o.startswith("hooks.PreToolUse=["))
             over[at] = over[at][:-1] + "".join(", " + h for h in project_pre) + "]"
@@ -626,8 +687,9 @@ class _Runner:
             argv += ["-c", o]
         from adapters._shared import agent_project
 
-        text = Path(task).read_text(encoding="utf-8")
-        if ctx.entry_point.id == "review":
+        if own:
+            pass
+        elif ctx.entry_point.id == "review":
             # Codex's own code review (codex exec review), under this adapter's same controls:
             # the scope a `codex:` line chose, else the task as custom review instructions, else
             # the uncommitted changes (build_review_request needs one of them).
@@ -638,7 +700,13 @@ class _Runner:
         else:
             # (Its `codex: --trust-project` line is Haskap's to read, not its prompt.)
             argv.append(agent_project.without_flag(text, "codex", TRUST))
-        home = ctx.scratch / "codex-home"
+        # Its home: of its own runs, the one Haskap keeps for it (its sessions, its memories);
+        # with a pack's or a step's skills or sub-agents, and of any other run, one of its own.
+        kept = own and not ctx.pack and not ctx.skills
+        if own and not kept and (options.resume or options.fork or own_runs.MEMORIES in options.on):
+            raise ValueError("a run with skills of a pack or of a step keeps no session and no "
+                             "memory of Codex's")
+        home = own_runs.kept_home(ctx.entry.id) if kept else ctx.scratch / "codex-home"
         home.mkdir(parents=True, exist_ok=True)
         # The skills offered, or with none its own bundled ones as it would install them
         # (system_skills): its skills folder is read-only to it.
@@ -648,7 +716,17 @@ class _Runner:
             file_lock.rmtree(home / "skills" / system_skills.FOLDER, ignore_errors=True)
         else:
             system_skills.install(ctx.entry.source_dir, home / "skills")
-        write_notes(ctx, home)
+        given: tuple = ()
+        if own:
+            # Its settings are the ones above alone: its home's own files are Haskap's copies,
+            # read-only; its notes with them.
+            notes = ctx.inputs.get("notes")
+            folder = ctx.scratch / OWN_FILES
+            given = own_runs.given_files(
+                home, folder, _config_toml(ctx.workspace if terminal else None),
+                Path(notes).read_text(encoding="utf-8") if notes is not None else "")
+        else:
+            write_notes(ctx, home)
         # A pack of several Claude Code plugins: their sub-agents as its agent roles, in its
         # agents folder, read-only to it (agent_roles); else that folder is covered, empty.
         roles = agent_roles(ctx, home / "agents")
@@ -664,6 +742,7 @@ class _Runner:
         from adapters._shared import host_agents
 
         shell = None if mac or sys.platform == "win32" \
+            else host_agents.write_checked_shell(ctx.scratch / CHECKED_SHELL_DIR) if terminal \
             else host_agents.write_confined_shell(ctx.scratch / CONFINED_SHELL_DIR)
         # A sound client a program it runs may start (a browser's) keeps its runtime folder in
         # the scratch, never a link to an absolute path there (which what is brought back
@@ -672,7 +751,8 @@ class _Runner:
                "PULSE_RUNTIME_PATH": str(ctx.scratch / "pulse"),
                "LANG": "C.UTF-8", "NO_COLOR": "1", KEY_ENV: ctx.proxy_token,
                **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
-               **({"HASKAP_CODE_TOOLS": json.dumps(code_tools)} if code_tools else {})}
+               **({"HASKAP_CODE_TOOLS": json.dumps(code_tools)} if code_tools else {}),
+               **(held or {})}
         if mac:
             # Certificates checked in-process against macOS's own bundle, as Haskap's own
             # native Codex sessions are (native_codex.TLS_ENVIRONMENT; readable in every
@@ -685,13 +765,30 @@ class _Runner:
             (ctx.scratch / "tmp").mkdir(exist_ok=True)
             env["TMPDIR"] = str(ctx.scratch / "tmp")
         served = ()
+        if terminal:
+            argv = _terminal_argv(ctx, found["binary"], bare, over, options, asked)
+            env.update(TERM="xterm-256color", COLORTERM="truecolor", 
+                       HASKAP_CLIENT_ONLY=",".join((KEY_ENV, *(held or ()))))
+            env.pop("NO_COLOR")
+        elif own:
+            argv = _turns_argv(ctx, found["binary"], bare, over, options, asked, shared, home)
+        own_skills = ctx.scratch / ".agents" / "skills"
+        if plugged is not None and plugged[3]:
+            skills.link(plugged[3], own_skills)
         if http:
             argv, served = _windows_mcp(ctx, http, argv, env)
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
-                          ro=(ctx.install_dir, shared, *pack_ro),
-                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
+                          ro=(ctx.install_dir, shared, *pack_ro,
+                              *((own_runs.TURNS.parent,) if own and not terminal else ())),
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
+                              *((home,) if kept else ())),
                           hidden=(*repo_skill_folders(ctx.workspace),
-                                  ctx.scratch / ".agents" / "skills",
+                                  *(() if plugged is not None and plugged[3] else (own_skills,)),
+                                  # Its own command rules: Haskap's check decides each command.
+                                  *((home / "rules", home / "plugins") if own else ()),
+                                  # (Its terminal opens in a folder marked trusted, so it asks
+                                  # nothing: nothing of the folder's .codex is loaded by that.)
+                                  *((ctx.workspace / ".codex",) if terminal else ()),
                                   # No agent role of its own (one could name another model):
                                   # only a pack plugin's, written by Haskap.
                                   *(() if roles or cover_empty else (home / "agents",)),
@@ -699,7 +796,10 @@ class _Runner:
                           sealed=(home / "skills",
                                   *((home / "agents",) if roles or cover_empty else ()),
                                   *((shell.parent,) if shell is not None else ()),
+                                  *((ctx.scratch / OWN_FILES,) if own else ()),
+                                  *((own_skills,) if plugged is not None and plugged[3] else ()),
                                   *project_ro, *served),
+                          swapped=given,
                           # The project's own MCP servers, marked by the checked server: every
                           # program they start checked at exec.
                           exec_check_marked=bool(project_ro),
@@ -711,12 +811,18 @@ class _Runner:
     def interpret(self, ctx, returncode, outputs, problems):
         from adapters._shared import closing
 
+        session = own_runs.session_said(ctx.scratch)
+        if ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
+            return Outcome(status="completed", outputs=outputs,
+                           detail="Codex's terminal was closed. A `codex: --resume last` line goes "
+                                  "on with its last session." + withheld_said(ctx.scratch))
         if returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
-                           detail="Codex finished its turn." + withheld_said(ctx.scratch),
+                           detail="Codex finished its turn." + session
+                                  + withheld_said(ctx.scratch),
                            said=closing.of_file(ctx.outputs_dir / "last_message.md"))
         return Outcome(status="failed", outputs=outputs, problems=problems,
-                       detail=f"Codex exited with status {returncode}."
+                       detail=f"Codex exited with status {returncode}." + session
                               + withheld_said(ctx.scratch))
 
     # Returns: (the `-c` settings giving the project's own .codex/config.toml, its PreToolUse
@@ -728,28 +834,31 @@ class _Runner:
     #   Linux ones), named for the outcome. On Windows (``http``, the servers _windows_mcp
     #   serves) its servers are served over HTTP, and its hooks run by Haskap's checked
     #   PowerShell (Windows PowerShell, which Codex runs its hooks in there).
-    def _project(self, ctx, mac: bool, taken=(), http: dict | None = None
-                 ) -> tuple[list[str], list[str], tuple[Path, ...]]:
+    def _project(self, ctx, mac: bool, taken=(), http: dict | None = None,
+                 trusted: bool = False) -> tuple[list[str], list[str], tuple[Path, ...]]:
         from adapters._shared import ask_tool, host_agents, web_tool
-        from adapters.roo_cli_adapter import runner as roo
 
         if ctx.inputs.get("hosted") or ctx.inputs.get("task") is None:
             return [], [], ()
         said: list[str] = []
         out: tuple[list[str], list[str], tuple[Path, ...]] = ([], [], ())
         present = (Path(ctx.workspace) / PROJECT_CONFIG).exists()
-        if trusts_project(ctx) and not mac:
+        if (trusted or trusts_project(ctx)) and not mac:
             folder = ctx.scratch / "codex-project"
             if sys.platform == "win32":
                 server = host_agents.write_checked_server(folder / "server")
                 shell = host_agents.write_checked_powershell(folder / "shell")
             else:
-                server = roo.write_checked_server(folder / "server",
-                                                  HERE.parent / "_shared" / "injail")
-                shell = host_agents.write_checked_shell(folder / "shell")
+                server, shell = _checked(folder)
             own = {*web_tool.servers(ctx), *ask_tool.servers(ctx)}
             over, pre, started, said = project_config(ctx.workspace, server, shell,
                                                       ctx.risk_socket or "", own, taken, http)
+            if trusted:
+                roles, not_given = own_runs.project_roles(ctx.workspace,
+                                                          ctx.scratch / OWN_FILES / "roles")
+                over = [*over, *roles]
+                # (Its [agents] table is given as its roles.)
+                said = [x for x in said if not x.startswith("its agents (")] + not_given
             out = (over, pre, (folder,) if over or pre else ())
             del started
         elif present:
@@ -760,6 +869,39 @@ class _Runner:
         ctx.scratch.mkdir(parents=True, exist_ok=True)
         (ctx.scratch / WITHHELD).write_text(json.dumps(said) + "\n", encoding="utf-8")
         return out
+
+    # Returns: (the `-c` settings of the project's plugins ``options`` names, their PreToolUse hook
+    #   entries, the folders to keep read-only, their skills as (name, folder) pairs), each
+    #   plugin's servers and hooks through Haskap's checked server and shell, as the project's
+    #   own are; what is not given is added to what the outcome says.
+    # Errors: ValueError for a folder that is no plugin (own_runs.plugin).
+    def _plugins(self, ctx, options, taken) -> tuple[list[str], list[str], tuple, tuple]:
+        from adapters._shared import ask_tool, web_tool
+        from adapters._shared.injail import project_config as config
+
+        folder = ctx.scratch / PLUGINS
+        file_lock.rmtree(folder, ignore_errors=True)
+        server, shell = _checked(folder / "haskap")
+        said = json.loads((ctx.scratch / WITHHELD).read_text(encoding="utf-8")) \
+            if (ctx.scratch / WITHHELD).is_file() else []
+        over: list[str] = []
+        pre: list[str] = []
+        offered: dict[str, Path] = {}
+        # (Haskap's own hooks' events stay taken; a project's hooks go beside a plugin's.)
+        taken = {t for t in taken if not t.startswith("hooks.")}
+        for name in options.plugins:
+            p = own_runs.plugin(ctx.workspace, name, folder / "plugins",
+                                ctx.scratch / "plugin-data")
+            names = {*web_tool.servers(ctx), *ask_tool.servers(ctx)}
+            o, h, _started, not_given = config.codex_config(
+                ctx.workspace, server, shell, ctx.risk_socket or "", names, KEY_ENV,
+                {*taken, *(x.split("=", 1)[0] for x in over if not x.startswith("hooks."))},
+                doc=p.config)
+            over, pre = [*over, *o], [*pre, *h]
+            offered.update({n: f for n, f in p.skills if n not in offered})
+            said += [f"plugin {p.name}: {x}" for x in (*p.said, *not_given)]
+        (ctx.scratch / WITHHELD).write_text(json.dumps(said) + "\n", encoding="utf-8")
+        return over, pre, (folder,), tuple(offered.items())
 
     # Returns: This runner with Codex's own sub-agents off (and its own bundled catalogue), as
     #   an orchestrator's agent runs it (adapters/_shared/host_agents.without_subagents): the
@@ -779,7 +921,7 @@ class _WithoutSubagents:
 
         from adapters._shared import host_agents
 
-        plan = self.inner.prepare(ctx)
+        plan = self.inner.prepare(ctx, headless=True)
         argv = list(plan.argv)
         # (After the program serving its MCP servers on Windows, when there is one.)
         at = argv.index("exec") - 1
@@ -789,6 +931,94 @@ class _WithoutSubagents:
 
     def interpret(self, *a):
         return self.inner.interpret(*a)
+
+
+# Returns: (Haskap's checked server, its checked shell), written in ``folder``.
+def _checked(folder: Path) -> tuple[Path, Path]:
+    from adapters._shared import host_agents
+    from adapters.roo_cli_adapter import runner as roo
+
+    return (roo.write_checked_server(folder / "server", HERE.parent / "_shared" / "injail"),
+            host_agents.write_checked_shell(folder / "shell"))
+
+
+# Returns: The `-c` settings of an own run's features (own_runs.settings).
+def _own_settings(options, known: dict | None, openai: bool, bare: str) -> list[str]:
+    from harness.runtime import images
+
+    return own_runs.settings(options, known, openai, bool(images.connected_payer()), bare)
+
+
+# Returns: The MCP servers ``over`` (`-c` settings) gives that say nothing of approval.
+def _unsaid_approval(over: list[str]) -> list[str]:
+    keys = [o.split("=", 1)[0].split(".") for o in over if o.startswith("mcp_servers.")]
+    return [n for n in dict.fromkeys(k[1] for k in keys)
+            if not any(k[1] == n and k[2] == "default_tools_approval_mode" for k in keys)]
+
+
+# Returns: The config.toml Codex finds in its home: nothing (its settings are on its command
+#   line), or for its terminal ``trusted``, the folder it opens in with no question.
+def _config_toml(trusted: Path | None) -> str:
+    text = "# Haskap: Codex's settings are its command line's (read-only).\n"
+    for d in dict.fromkeys((str(trusted), str(Path(trusted).resolve()))) if trusted else ():
+        text += f"[projects.{json.dumps(d)}]\ntrust_level = \"trusted\"\n"
+    return text
+
+
+# Returns: The command of an own run without a terminal: Codex's app server, driven for the task
+#   (shim/codex_turns.py), its request in a file of the run's scratch.
+# Errors: ValueError for a picture or a schema that is not in the working copy.
+def _turns_argv(ctx, binary, bare: str, over: list[str], options, asked: str, shared: Path,
+                home: Path) -> list[str]:
+    from harness.entries import ask_person
+
+    schema = None
+    if options.output_schema:
+        path = own_runs.in_workspace(ctx.workspace, options.output_schema, "a file")
+        try:
+            schema = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"the output schema {options.output_schema} cannot be read: {exc}") \
+                from None
+    spec = ctx.scratch / OWN_FILES / "task.json"
+    spec.write_text(json.dumps({
+        "prompt": asked, "cwd": str(ctx.workspace), "model": bare, "provider": PROVIDER,
+        "last_message": str(ctx.outputs_dir / "last_message.md"),
+        "session": str(ctx.scratch / own_runs.SESSION), "confine": str(shared),
+        "kept": home.parent != ctx.scratch,
+        "ask": ask_person.SOCKET_INSIDE if ctx.asks else "",
+        "goal": options.goal, "goal_tokens": options.goal_tokens,
+        "resume": options.resume, "fork": options.fork, "output_schema": schema,
+        "images": [str(own_runs.in_workspace(ctx.workspace, i, "a picture"))
+                   for i in options.images],
+        "pictures": str(ctx.outputs_dir / "images"),
+        "memories": str(home) if own_runs.MEMORIES in options.on else ""}), encoding="utf-8")
+    return ["/usr/bin/python3", "-I", str(own_runs.TURNS), str(spec), "--", str(binary),
+            "app-server", *(x for o in over for x in ("-c", o))]
+
+
+# Returns: The command of Codex's own terminal (its TUI), opened from the run's page, as an
+#   orchestrator's interactive Codex is started (adapters/_shared/host_agents.py): in one process,
+#   each line it runs, its "!" lines too, checked by the jail's login shell.
+# Errors: ValueError for an option its terminal has its own command for.
+def _terminal_argv(ctx, binary, bare: str, over: list[str], options, asked: str) -> tuple[str, ...]:
+    from adapters._shared import terminal
+
+    if options.goal or options.output_schema:
+        raise ValueError("in Codex's terminal a goal is set with its /goal command, and there is no "
+                         "output schema")
+    which = options.resume or options.fork
+    start = [] if not which else ["resume" if options.resume else "fork",
+                                  *(["--last", "--all"] if which.lower() == "last" else [which])]
+    argv = [str(binary), *start, "--no-daemon", "--dangerously-bypass-hook-trust", "-m", bare,
+            "-C", str(ctx.workspace),
+            *(x for i in options.images
+              for x in ("-i", str(own_runs.in_workspace(ctx.workspace, i, "a picture"))))]
+    for o in (*over, "features.shell_snapshot=false", TERMINAL_APPROVALS):
+        argv += ["-c", o]
+    if asked.strip():
+        argv += ["--", asked]
+    return terminal.command(ctx, argv, "Codex")
 
 
 # Returns: {"before": [...], "after": [...]}: the `-c` settings a nested Codex (a skill pack's
@@ -840,6 +1070,24 @@ def _unknown_window(ctx, bare: str) -> int:
 FALLBACK_WINDOW = 272_000
 
 
+# Returns: The models of the catalogue bundled in the pinned Codex's ``source``.
+# Errors: ValueError when it cannot be read.
+def _bundled(source) -> list[dict]:
+    try:
+        bundled = json.loads((Path(source) / "codex-rs" / "models-manager" / "models.json")
+                             .read_text(encoding="utf-8"))
+        return [dict(m) for m in bundled["models"] if isinstance(m, dict) and m.get("slug")]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError(f"Codex's bundled model catalogue cannot be read: {exc}") from None
+
+
+# Returns: Model ``bare`` in that catalogue (by the longest name it starts with, as Codex finds
+#   one), or None.
+def known_model(source, bare: str) -> dict | None:
+    known = [m for m in _bundled(source) if bare.startswith(m["slug"])]
+    return max(known, key=lambda m: len(m["slug"])) if known else None
+
+
 # Writes the model catalogue Codex is given for a run on model ``bare`` to ``out``, from the
 #   bundled one in its pinned source (``source``/codex-rs/models-manager/models.json, the
 #   catalogue the pinned binary is built with), each model's sub-agents set to their first
@@ -850,13 +1098,11 @@ FALLBACK_WINDOW = 272_000
 # Returns: (the file written, the other model names a sub-agent could ask for: the proxy reads
 #   each as the run's model).
 # Errors: ValueError when the bundled catalogue cannot be read.
-def models_catalogue(source, bare: str, out: Path) -> tuple[Path, tuple[str, ...]]:
-    try:
-        bundled = json.loads((Path(source) / "codex-rs" / "models-manager" / "models.json")
-                             .read_text(encoding="utf-8"))
-        models = [dict(m) for m in bundled["models"] if isinstance(m, dict) and m.get("slug")]
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise ValueError(f"Codex's bundled model catalogue cannot be read: {exc}") from None
+#   ``second``: the run's model keeps its sub-agents' second version (own_runs.second_agents).
+def models_catalogue(source, bare: str, out: Path, second: bool = False
+                     ) -> tuple[Path, tuple[str, ...]]:
+    models = _bundled(source)
+    version = (known_model(source, bare) or {}).get("multi_agent_version") if second else None
     for m in models:
         # Its sub-agents' first version, and every tool described to the model directly (with
         # tool search, the pinned Codex leaves deferred tools, its sub-agents' among them, out
@@ -867,6 +1113,7 @@ def models_catalogue(source, bare: str, out: Path) -> tuple[Path, tuple[str, ...
         own = dict(max(known, key=lambda m: len(m["slug"])), slug=bare)
         if own.get("display_name") is not None:
             own["display_name"] = bare
+        own["multi_agent_version"] = version
         chosen = [own]
     else:
         chosen = models

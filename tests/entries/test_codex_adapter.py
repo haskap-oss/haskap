@@ -89,7 +89,9 @@ def test_its_manifest_routes_and_controls():
     assert support.refusal(e.manifest, "local") == ""
 
 
-def test_it_keeps_its_shell_code_mode_and_hooks_and_nothing_else():
+# What `codex exec` itself is given (a review, an orchestrator's Codex, Windows and Mac runs; its
+# own Linux runs: tests/entries/test_codex_own_runs.py).
+def test_exec_keeps_its_shell_code_mode_and_hooks_and_nothing_else():
     from adapters.codex_adapter import runner
 
     for kept in ("shell_tool", "unified_exec", "hooks", "code_mode", "code_mode_only",

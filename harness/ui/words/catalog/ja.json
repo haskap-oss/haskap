@@ -4659,5 +4659,19 @@
  "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "goose の対話チャット（goose session）を、作業コピー上でブラウザのターミナルに開きます。終了するまで、goose 自身のコマンドも使いながらそこで会話できます。",
  "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "あなたのメッセージとこれまでの会話、直前のツールの結果を読み、次のツール呼び出しを決めるか、あなたに答えます。",
  "For each message you send": "送信するメッセージごとに",
- "When you leave the chat": "チャットを終了したとき"
+ "When you leave the chat": "チャットを終了したとき",
+ "Opens Codex's own terminal in your browser, on the working copy: you talk with it there, with its own commands (/goal, /plan, /review and the rest), until you leave it.": "Codex 自身のターミナルを、作業コピー上でブラウザーに開きます。終了するまで、そこで Codex 自身のコマンド（/goal、/plan、/review など）を使って会話できます。",
+ "Question to you": "あなたへの質問",
+ "When it, or a tool server it uses, needs your answer.": "Codex、または Codex が使うツールサーバーがあなたの回答を必要とするとき。",
+ "Asks you a question on the run's page and waits for your answer.": "実行ページであなたに質問し、回答を待ちます。",
+ "Picture": "画像",
+ "When the work needs a picture and a connection that makes images is on.": "作業に画像が必要で、画像を作れる接続がオンのとき。",
+ "If it makes one": "画像を作る場合",
+ "Makes or edits a picture with its own image tool.": "自身の画像ツールで画像を作成または編集します。",
+ "Remember": "記憶",
+ "Memories": "メモリー",
+ "When a task line turns its memories on.": "タスクの行でメモリーをオンにしたとき。",
+ "If turned on": "オンの場合",
+ "Writes down what earlier sessions taught it, for its next runs.": "以前のセッションで学んだことを、次の実行のために書き留めます。",
+ "When memories are on": "メモリーがオンのとき"
 }

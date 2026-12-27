@@ -4659,5 +4659,19 @@
  "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Abre o chat interativo do goose (goose session) em um terminal no seu navegador, na cópia de trabalho: você conversa com ele ali, com os comandos dele, até sair.",
  "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "Lê sua mensagem e a conversa até agora, com os resultados das últimas ferramentas, e decide suas próximas chamadas de ferramentas, ou responde a você.",
  "For each message you send": "Para cada mensagem que você envia",
- "When you leave the chat": "Quando você sai do chat"
+ "When you leave the chat": "Quando você sai do chat",
+ "Opens Codex's own terminal in your browser, on the working copy: you talk with it there, with its own commands (/goal, /plan, /review and the rest), until you leave it.": "Abre o terminal do próprio Codex no seu navegador, na cópia de trabalho: você conversa com ele ali, com os comandos dele (/goal, /plan, /review e os demais), até sair.",
+ "Question to you": "Pergunta para você",
+ "When it, or a tool server it uses, needs your answer.": "Quando ele, ou um servidor de ferramentas que ele usa, precisa da sua resposta.",
+ "Asks you a question on the run's page and waits for your answer.": "Faz uma pergunta na página da execução e espera a sua resposta.",
+ "Picture": "Imagem",
+ "When the work needs a picture and a connection that makes images is on.": "Quando o trabalho precisa de uma imagem e uma conexão que cria imagens está ativada.",
+ "If it makes one": "Se criar uma",
+ "Makes or edits a picture with its own image tool.": "Cria ou edita uma imagem com a própria ferramenta de imagens.",
+ "Remember": "Lembrar",
+ "Memories": "Memórias",
+ "When a task line turns its memories on.": "Quando uma linha da tarefa ativa as memórias dele.",
+ "If turned on": "Se ativado",
+ "Writes down what earlier sessions taught it, for its next runs.": "Anota o que as sessões anteriores lhe ensinaram, para as próximas execuções.",
+ "When memories are on": "Quando as memórias estão ativadas"
 }

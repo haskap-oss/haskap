@@ -26,6 +26,7 @@ from typing import ClassVar
 import pytest
 
 from harness.entries import broker, install, registry, support
+from harness.runtime import toolchains
 from tests.support import grant_probe
 from tests.support.sources import assert_source
 
@@ -545,7 +546,8 @@ def test_a_recipes_own_mcp_server_runs_with_no_grant_to_read(tmp_path, monkeypat
 # Its interactive chat in the run's live preview: the person types in goose's own terminal from
 # their browser, its commands run under the same check, a page opened again shows what was
 # there and the chat goes on, and leaving it ends the run, its session kept.
-@pytest.mark.skipif(not _ready(), reason="goose, bubblewrap or the exec check is missing")
+@pytest.mark.skipif(not _ready() or toolchains.ttyd() is None,
+                    reason="goose, bubblewrap, the exec check or the terminal's page is missing")
 def test_its_chat_is_a_terminal_in_the_preview(tmp_path, monkeypatch):
     from adapters._shared import grant_relay, terminal
     from harness.entries import homes

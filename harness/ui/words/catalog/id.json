@@ -4659,5 +4659,19 @@
  "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Membuka obrolan interaktif goose (goose session) di terminal pada browser Anda, di salinan kerja: Anda berbicara dengannya di sana, dengan perintahnya sendiri, sampai Anda keluar.",
  "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "Membaca pesan Anda dan percakapan sejauh ini, beserta hasil alat terakhir, lalu memutuskan panggilan alat berikutnya, atau menjawab Anda.",
  "For each message you send": "Untuk setiap pesan yang Anda kirim",
- "When you leave the chat": "Saat Anda keluar dari obrolan"
+ "When you leave the chat": "Saat Anda keluar dari obrolan",
+ "Opens Codex's own terminal in your browser, on the working copy: you talk with it there, with its own commands (/goal, /plan, /review and the rest), until you leave it.": "Membuka terminal milik Codex sendiri di browser Anda, pada salinan kerja: Anda berbicara dengannya di sana, dengan perintahnya sendiri (/goal, /plan, /review, dan lainnya), sampai Anda meninggalkannya.",
+ "Question to you": "Pertanyaan untuk Anda",
+ "When it, or a tool server it uses, needs your answer.": "Saat ia, atau server alat yang dipakainya, memerlukan jawaban Anda.",
+ "Asks you a question on the run's page and waits for your answer.": "Mengajukan pertanyaan di halaman proses dan menunggu jawaban Anda.",
+ "Picture": "Gambar",
+ "When the work needs a picture and a connection that makes images is on.": "Saat pekerjaan memerlukan gambar dan koneksi pembuat gambar aktif.",
+ "If it makes one": "Jika ia membuatnya",
+ "Makes or edits a picture with its own image tool.": "Membuat atau mengedit gambar dengan alat gambarnya sendiri.",
+ "Remember": "Mengingat",
+ "Memories": "Ingatan",
+ "When a task line turns its memories on.": "Saat sebuah baris tugas menyalakan ingatannya.",
+ "If turned on": "Jika dinyalakan",
+ "Writes down what earlier sessions taught it, for its next runs.": "Mencatat apa yang dipelajarinya dari sesi sebelumnya, untuk proses berikutnya.",
+ "When memories are on": "Saat ingatan dinyalakan"
 }

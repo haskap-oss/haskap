@@ -777,9 +777,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
             plan = _replace_files(plan, env={**dict(plan.env),
                                              **{k: str(v) for k, v in account_files.items()}})
-        if pack is not None and makes_images and token:
+        if pack is not None and getattr(pack.manifest.network, "images", False) and token:
             # A skill pack that makes images: its tools find OpenAI's Images API at the proxy,
-            # on the run's grant (harness.runtime.images), unless its host set them itself.
+            # on the run's grant (harness.runtime.images), unless its host set them itself. (Not
+            # because its host makes images with a tool of its own: the grant then stays the
+            # host's, out of every command.)
             from dataclasses import replace as _replace_env
 
             plan = _replace_env(plan, env={

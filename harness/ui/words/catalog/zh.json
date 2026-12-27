@@ -4659,5 +4659,19 @@
  "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "在浏览器的终端中打开 goose 的交互式聊天（goose session），作用于工作副本：你在那里与它对话，也可使用它自己的命令，直到你退出。",
  "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "读取你的消息、到目前为止的对话以及最近工具的结果，决定接下来的工具调用，或回答你。",
  "For each message you send": "针对你发送的每条消息",
- "When you leave the chat": "当你退出聊天时"
+ "When you leave the chat": "当你退出聊天时",
+ "Opens Codex's own terminal in your browser, on the working copy: you talk with it there, with its own commands (/goal, /plan, /review and the rest), until you leave it.": "在浏览器中打开 Codex 自己的终端，对工作副本进行操作：你在那里用它自己的命令（/goal、/plan、/review 等）与它对话，直到你退出。",
+ "Question to you": "向你提问",
+ "When it, or a tool server it uses, needs your answer.": "当它或它使用的工具服务器需要你的回答时。",
+ "Asks you a question on the run's page and waits for your answer.": "在运行页面上向你提问并等待你的回答。",
+ "Picture": "图片",
+ "When the work needs a picture and a connection that makes images is on.": "当工作需要图片，且能生成图片的连接已开启时。",
+ "If it makes one": "如果它生成图片",
+ "Makes or edits a picture with its own image tool.": "用自己的图像工具生成或编辑图片。",
+ "Remember": "记住",
+ "Memories": "记忆",
+ "When a task line turns its memories on.": "当任务中的一行开启它的记忆时。",
+ "If turned on": "如果已开启",
+ "Writes down what earlier sessions taught it, for its next runs.": "把以前会话教给它的内容写下来，供之后的运行使用。",
+ "When memories are on": "当记忆已开启时"
 }

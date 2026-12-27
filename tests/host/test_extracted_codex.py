@@ -127,7 +127,7 @@ def test_the_runner_launches_codexs_own_plan_on_the_system_python(tmp_path):
 
     ctx = _ctx(tmp_path)
     agent = hx.find("codex", AGENT)
-    own = entry_run.load_runner(ctx.entry).prepare(ctx)
+    own = entry_run.load_runner(ctx.entry).prepare_headless(ctx)
     plan = hx.Runner(agent).prepare(ctx)
     folder = tmp_path / "node"
     staged = folder / hx.STAGED

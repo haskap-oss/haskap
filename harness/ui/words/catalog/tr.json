@@ -4659,5 +4659,19 @@
  "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "goose'un etkileşimli sohbetini (goose session) çalışma kopyası üzerinde, tarayıcınızdaki bir terminalde açar: siz çıkana kadar onunla orada, kendi komutlarıyla konuşursunuz.",
  "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "Mesajınızı ve şimdiye kadarki konuşmayı, son araçların sonuçlarıyla birlikte okur ve sonraki araç çağrılarına karar verir ya da size yanıt verir.",
  "For each message you send": "Gönderdiğiniz her mesaj için",
- "When you leave the chat": "Sohbetten çıktığınızda"
+ "When you leave the chat": "Sohbetten çıktığınızda",
+ "Opens Codex's own terminal in your browser, on the working copy: you talk with it there, with its own commands (/goal, /plan, /review and the rest), until you leave it.": "Codex'in kendi terminalini tarayıcınızda, çalışma kopyası üzerinde açar: çıkana kadar onunla orada, kendi komutlarıyla (/goal, /plan, /review ve diğerleri) konuşursunuz.",
+ "Question to you": "Size soru",
+ "When it, or a tool server it uses, needs your answer.": "Kendisinin veya kullandığı bir araç sunucusunun yanıtınıza ihtiyacı olduğunda.",
+ "Asks you a question on the run's page and waits for your answer.": "Çalıştırma sayfasında size bir soru sorar ve yanıtınızı bekler.",
+ "Picture": "Resim",
+ "When the work needs a picture and a connection that makes images is on.": "İş bir resim gerektirdiğinde ve görüntü oluşturan bir bağlantı açık olduğunda.",
+ "If it makes one": "Bir tane yaparsa",
+ "Makes or edits a picture with its own image tool.": "Kendi görüntü aracıyla bir resim yapar veya düzenler.",
+ "Remember": "Hatırla",
+ "Memories": "Anılar",
+ "When a task line turns its memories on.": "Görevdeki bir satır anılarını açtığında.",
+ "If turned on": "Açıksa",
+ "Writes down what earlier sessions taught it, for its next runs.": "Önceki oturumların ona öğrettiklerini sonraki çalıştırmaları için yazar.",
+ "When memories are on": "Anılar açık olduğunda"
 }

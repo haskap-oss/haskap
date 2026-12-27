@@ -4659,5 +4659,19 @@
  "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Mở cuộc trò chuyện tương tác của goose (goose session) trong một terminal trên trình duyệt của bạn, trên bản sao làm việc: bạn nói chuyện với nó ở đó, bằng cả các lệnh riêng của nó, cho đến khi bạn thoát.",
  "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "Đọc tin nhắn của bạn và cuộc trò chuyện đến lúc này, cùng kết quả của các công cụ gần nhất, rồi quyết định các lệnh gọi công cụ tiếp theo, hoặc trả lời bạn.",
  "For each message you send": "Cho mỗi tin nhắn bạn gửi",
- "When you leave the chat": "Khi bạn thoát cuộc trò chuyện"
+ "When you leave the chat": "Khi bạn thoát cuộc trò chuyện",
+ "Opens Codex's own terminal in your browser, on the working copy: you talk with it there, with its own commands (/goal, /plan, /review and the rest), until you leave it.": "Mở terminal của chính Codex trong trình duyệt của bạn, trên bản sao làm việc: bạn trò chuyện với nó ở đó, bằng các lệnh của nó (/goal, /plan, /review và các lệnh khác), cho đến khi bạn thoát.",
+ "Question to you": "Câu hỏi cho bạn",
+ "When it, or a tool server it uses, needs your answer.": "Khi nó, hoặc một máy chủ công cụ mà nó dùng, cần câu trả lời của bạn.",
+ "Asks you a question on the run's page and waits for your answer.": "Hỏi bạn một câu trên trang của lần chạy và chờ câu trả lời.",
+ "Picture": "Hình ảnh",
+ "When the work needs a picture and a connection that makes images is on.": "Khi công việc cần một hình ảnh và một kết nối tạo hình ảnh đang bật.",
+ "If it makes one": "Nếu nó tạo",
+ "Makes or edits a picture with its own image tool.": "Tạo hoặc chỉnh sửa hình ảnh bằng công cụ hình ảnh của chính nó.",
+ "Remember": "Ghi nhớ",
+ "Memories": "Ký ức",
+ "When a task line turns its memories on.": "Khi một dòng của nhiệm vụ bật ký ức của nó.",
+ "If turned on": "Nếu được bật",
+ "Writes down what earlier sessions taught it, for its next runs.": "Ghi lại những gì các phiên trước đã dạy nó, cho các lần chạy sau.",
+ "When memories are on": "Khi ký ức được bật"
 }

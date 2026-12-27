@@ -4659,5 +4659,19 @@
  "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Otwiera interaktywny czat goose (goose session) w terminalu w Twojej przeglądarce, na kopii roboczej: rozmawiasz z nim tam, także jego własnymi poleceniami, aż wyjdziesz.",
  "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "Czyta Twoją wiadomość i dotychczasową rozmowę z wynikami ostatnich narzędzi, po czym decyduje o kolejnych wywołaniach narzędzi albo Ci odpowiada.",
  "For each message you send": "Dla każdej wysłanej wiadomości",
- "When you leave the chat": "Gdy wychodzisz z czatu"
+ "When you leave the chat": "Gdy wychodzisz z czatu",
+ "Opens Codex's own terminal in your browser, on the working copy: you talk with it there, with its own commands (/goal, /plan, /review and the rest), until you leave it.": "Otwiera własny terminal Codex w przeglądarce, na kopii roboczej: rozmawiasz tam z nim, używając jego poleceń (/goal, /plan, /review i pozostałych), aż go opuścisz.",
+ "Question to you": "Pytanie do ciebie",
+ "When it, or a tool server it uses, needs your answer.": "Gdy on lub serwer narzędzi, którego używa, potrzebuje twojej odpowiedzi.",
+ "Asks you a question on the run's page and waits for your answer.": "Zadaje ci pytanie na stronie uruchomienia i czeka na odpowiedź.",
+ "Picture": "Obraz",
+ "When the work needs a picture and a connection that makes images is on.": "Gdy praca wymaga obrazu, a połączenie tworzące obrazy jest włączone.",
+ "If it makes one": "Jeśli jakiś tworzy",
+ "Makes or edits a picture with its own image tool.": "Tworzy lub edytuje obraz własnym narzędziem do obrazów.",
+ "Remember": "Zapamiętaj",
+ "Memories": "Wspomnienia",
+ "When a task line turns its memories on.": "Gdy wiersz zadania włącza jego wspomnienia.",
+ "If turned on": "Jeśli włączone",
+ "Writes down what earlier sessions taught it, for its next runs.": "Zapisuje, czego nauczyły go wcześniejsze sesje, na potrzeby kolejnych uruchomień.",
+ "When memories are on": "Gdy wspomnienia są włączone"
 }

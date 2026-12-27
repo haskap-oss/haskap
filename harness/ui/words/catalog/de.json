@@ -4659,5 +4659,19 @@
  "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Öffnet den interaktiven Chat von goose (goose session) in einem Terminal in deinem Browser, auf der Arbeitskopie: Dort sprichst du mit ihm, mit seinen eigenen Befehlen, bis du ihn verlässt.",
  "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "Liest deine Nachricht und das bisherige Gespräch mit den letzten Werkzeugergebnissen und entscheidet über seine nächsten Werkzeugaufrufe oder antwortet dir.",
  "For each message you send": "Für jede Nachricht, die du sendest",
- "When you leave the chat": "Wenn du den Chat verlässt"
+ "When you leave the chat": "Wenn du den Chat verlässt",
+ "Opens Codex's own terminal in your browser, on the working copy: you talk with it there, with its own commands (/goal, /plan, /review and the rest), until you leave it.": "Öffnet das eigene Terminal von Codex in deinem Browser, auf der Arbeitskopie: Dort sprichst du mit ihm, mit seinen eigenen Befehlen (/goal, /plan, /review und den übrigen), bis du es verlässt.",
+ "Question to you": "Frage an dich",
+ "When it, or a tool server it uses, needs your answer.": "Wenn er oder ein Werkzeugserver, den er nutzt, deine Antwort braucht.",
+ "Asks you a question on the run's page and waits for your answer.": "Stellt dir auf der Seite des Laufs eine Frage und wartet auf deine Antwort.",
+ "Picture": "Bild",
+ "When the work needs a picture and a connection that makes images is on.": "Wenn die Arbeit ein Bild braucht und eine Verbindung, die Bilder erstellt, eingeschaltet ist.",
+ "If it makes one": "Falls er eins erstellt",
+ "Makes or edits a picture with its own image tool.": "Erstellt oder bearbeitet ein Bild mit seinem eigenen Bildwerkzeug.",
+ "Remember": "Merken",
+ "Memories": "Erinnerungen",
+ "When a task line turns its memories on.": "Wenn eine Zeile der Aufgabe seine Erinnerungen einschaltet.",
+ "If turned on": "Falls eingeschaltet",
+ "Writes down what earlier sessions taught it, for its next runs.": "Schreibt für seine nächsten Läufe auf, was ihn frühere Sitzungen gelehrt haben.",
+ "When memories are on": "Wenn Erinnerungen eingeschaltet sind"
 }

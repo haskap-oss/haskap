@@ -4659,5 +4659,19 @@
  "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Открывает интерактивный чат goose (goose session) в терминале в вашем браузере, на рабочей копии: вы общаетесь с ним там, с его собственными командами, пока не выйдете.",
  "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "Читает ваше сообщение и разговор до этого момента с результатами последних инструментов и решает, какие инструменты вызвать дальше, или отвечает вам.",
  "For each message you send": "Для каждого вашего сообщения",
- "When you leave the chat": "Когда вы выходите из чата"
+ "When you leave the chat": "Когда вы выходите из чата",
+ "Opens Codex's own terminal in your browser, on the working copy: you talk with it there, with its own commands (/goal, /plan, /review and the rest), until you leave it.": "Открывает собственный терминал Codex в вашем браузере, на рабочей копии: вы общаетесь с ним там, его же командами (/goal, /plan, /review и другими), пока не выйдете.",
+ "Question to you": "Вопрос вам",
+ "When it, or a tool server it uses, needs your answer.": "Когда ему или серверу инструментов, которым он пользуется, нужен ваш ответ.",
+ "Asks you a question on the run's page and waits for your answer.": "Задаёт вам вопрос на странице запуска и ждёт ответа.",
+ "Picture": "Изображение",
+ "When the work needs a picture and a connection that makes images is on.": "Когда для работы нужно изображение и включено подключение, создающее изображения.",
+ "If it makes one": "Если создаёт",
+ "Makes or edits a picture with its own image tool.": "Создаёт или правит изображение своим инструментом для изображений.",
+ "Remember": "Запомнить",
+ "Memories": "Воспоминания",
+ "When a task line turns its memories on.": "Когда строка задания включает его воспоминания.",
+ "If turned on": "Если включено",
+ "Writes down what earlier sessions taught it, for its next runs.": "Записывает, чему его научили прошлые сеансы, для следующих запусков.",
+ "When memories are on": "Когда воспоминания включены"
 }

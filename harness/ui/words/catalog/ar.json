@@ -4659,5 +4659,19 @@
  "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "يفتح محادثة goose التفاعلية (goose session) في طرفية داخل متصفحك، على نسخة العمل: تتحدث معه هناك بأوامره الخاصة إلى أن تغادرها.",
  "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "يقرأ رسالتك والمحادثة حتى الآن، مع نتائج آخر الأدوات، ويقرر استدعاءات الأدوات التالية أو يجيبك.",
  "For each message you send": "لكل رسالة ترسلها",
- "When you leave the chat": "عندما تغادر المحادثة"
+ "When you leave the chat": "عندما تغادر المحادثة",
+ "Opens Codex's own terminal in your browser, on the working copy: you talk with it there, with its own commands (/goal, /plan, /review and the rest), until you leave it.": "يفتح طرفية Codex الخاصة به في متصفحك، على نسخة العمل: تتحدث معه هناك بأوامره الخاصة (‎/goal و‎/plan و‎/review وغيرها) إلى أن تغادرها.",
+ "Question to you": "سؤال لك",
+ "When it, or a tool server it uses, needs your answer.": "عندما يحتاج هو، أو خادم أدوات يستخدمه، إلى إجابتك.",
+ "Asks you a question on the run's page and waits for your answer.": "يسألك سؤالاً في صفحة التشغيل وينتظر إجابتك.",
+ "Picture": "صورة",
+ "When the work needs a picture and a connection that makes images is on.": "عندما يحتاج العمل إلى صورة ويكون هناك اتصال مفعّل ينشئ الصور.",
+ "If it makes one": "إذا أنشأ واحدة",
+ "Makes or edits a picture with its own image tool.": "ينشئ صورة أو يعدّلها بأداة الصور الخاصة به.",
+ "Remember": "تذكّر",
+ "Memories": "الذكريات",
+ "When a task line turns its memories on.": "عندما يفعّل سطر في المهمة ذكرياته.",
+ "If turned on": "إذا فُعّلت",
+ "Writes down what earlier sessions taught it, for its next runs.": "يدوّن ما تعلّمه من الجلسات السابقة لتشغيلاته التالية.",
+ "When memories are on": "عندما تكون الذكريات مفعّلة"
 }

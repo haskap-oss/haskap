@@ -1145,6 +1145,7 @@ CODEX_NOT_GIVEN = {
 # An MCP server's settings given as they are (but its command, args, env and env_vars).
 CODEX_MCP_KEYS = frozenset({"cwd", "enabled", "required", "startup_timeout_sec",
                             "tool_timeout_sec", "enabled_tools", "disabled_tools", "tools", "url",
+                            "default_tools_approval_mode",
                             "http_headers", "env_http_headers", "bearer_token_env_var", "scopes",
                             "oauth_resource"})
 # The hook events whose hooks may decide a tool call: their answers filtered.
@@ -1272,22 +1273,25 @@ def _codex_mcp_hook(event: str, matcher, h: dict, servers) -> tuple[str | None, 
 #   (name, the wrapped server, the project's table) gives a server it would start, as the `-c`
 #   settings of where it is served (its cwd with it); ``line`` makes a hook's command of its
 #   arguments (``python`` running the filter) in the shell Codex runs hooks in, a POSIX
-#   shell's by default.
+#   shell's by default. ``doc``: a configuration read from elsewhere (a plugin's servers and
+#   hooks: adapters/codex_adapter/own_runs.py) in place of that file.
 def codex_config(workspace, server, shell, risk_socket: str, own=(),
                  key_env: str = "HASKAP_CODEX_GRANT", taken=(), *, serve=None, line=None,
-                 python: str = "/usr/bin/python3"
+                 python: str = "/usr/bin/python3", doc: dict | None = None
                  ) -> tuple[list[str], list[str], bool, list[str]]:
     import tomllib
 
-    path = Path(workspace) / CODEX_CONFIG
-    if path.is_symlink():
-        return [], [], False, [f"its {CODEX_CONFIG} (a link, which Haskap does not follow)"]
-    try:
-        doc = tomllib.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return [], [], False, []
-    except (OSError, ValueError) as exc:
-        return [], [], False, [f"its {CODEX_CONFIG} (not TOML Codex would read: {exc})"]
+    project = doc is None
+    if project:
+        path = Path(workspace) / CODEX_CONFIG
+        if path.is_symlink():
+            return [], [], False, [f"its {CODEX_CONFIG} (a link, which Haskap does not follow)"]
+        try:
+            doc = tomllib.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return [], [], False, []
+        except (OSError, ValueError) as exc:
+            return [], [], False, [f"its {CODEX_CONFIG} (not TOML Codex would read: {exc})"]
     over: list[str] = []
     said: list[str] = []
     started = False
@@ -1402,7 +1406,7 @@ def codex_config(workspace, server, shell, risk_socket: str, own=(),
             said += s
         else:
             said.append(f"its {key} ({CODEX_NOT_GIVEN.get(key, 'not a setting Haskap gives')})")
-    if (Path(workspace) / ".codex" / "rules").exists():
+    if project and (Path(workspace) / ".codex" / "rules").exists():
         said.append("its .codex/rules (exec policies: Haskap's check decides every command)")
     return over, pre, started, said
 
