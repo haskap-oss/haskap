@@ -583,8 +583,20 @@ run on every connection, the plans re-hosted:
     the screen runs a copy of the pinned program in which that one address is Haskap's own.
   * **Its Jev decisions**, in every run once you connect TypeSafe: they pick the memories a task needs
     (without them jcode has its memories but no search in them) and take over parts of its browser work.
-  * **Not offered yet:** its ambient mode (off in jcode
-    itself until switched on: a background agent that finds itself work); its desktop helpers (a
+  * **Its ambient mode:** the `ambient` entry point has it look after a project in the background. It
+    is off until you start it on that project (with words of your own for it, if you like). It then
+    merges and corrects its memories, reads what the last sessions did, does small work it thinks you
+    want, and says itself when it wants to look again: at the soonest in 5 minutes, and in 2 hours
+    when it names no time, as jcode's own. Haskap starts that next cycle as a run of its own on the
+    project as it is then, on its scheduled jobs' spending limit, while no other jcode run is going;
+    each change waits for you. Before it changes code it asks for your permission, with its plan. What
+    it tells you comes as a notification in Haskap, and to your Telegram, a Discord channel, your
+    phone through ntfy, or your email, once you connect them on jcode's page. Its Setup lists each
+    project it looks after, with its next time and Turn off.
+    Such a cycle searches the web through Haskap and reads pages in its browser; jcode gives it no
+    MCP servers. What you write back in Telegram, Discord or by email does not reach it: you answer
+    in Haskap.
+  * **Not offered yet:** its desktop helpers (a
     talk key that works in every window, the Waybar meter). Haskap's web search and
     page reading take the place of its own two. Its telemetry, update checks and transcript sharing
     are off. On Windows it is not offered: it

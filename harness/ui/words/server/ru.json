@@ -3484,5 +3484,11 @@
  "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode хочет использовать микрофон этого компьютера каждый раз, когда вы начинаете с ним говорить (/voice или Ctrl+Пробел). То, что вы говорите, отправляется в Nari Labs через ваш аккаунт и превращается в текст.",
  "jcode wants to speak to you through this computer's speakers.": "jcode хочет говорить с вами через динамики этого компьютера.",
  "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode хочет знать, какие окна у вас открыты: их названия, заголовки и расположение, пока открыт его экран. Что в них, он не видит.",
- "Allow for this run": "Разрешить для этого запуска"
+ "Allow for this run": "Разрешить для этого запуска",
+ "A message from jcode": "Сообщение от jcode",
+ "jcode, looking after your project in the background, asks for your permission. A yes tells it to go on: what it changes in the project still waits for you, and what it sends or does outside is asked of you by itself.": "jcode, присматривающий за вашим проектом в фоне, просит вашего разрешения. «Да» означает, что он продолжит: то, что он меняет в проекте, всё равно ждёт вас, а о том, что он отправляет или делает вовне, вас спросят отдельно.",
+ "when it decides": "когда сам решит",
+ "Yes, go on": "Да, продолжай",
+ "Looks after {project} in the background": "Присматривает за {project} в фоне",
+ "Looks after its memory in the background": "Присматривает за своей памятью в фоне"
 }

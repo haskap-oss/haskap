@@ -3154,5 +3154,11 @@
  "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode が、あなたが話しかけるたびに（/voice または Ctrl+Space）、このコンピューターのマイクを使うことを求めています。話した内容はあなたのアカウントで Nari Labs に送られ、文字になります。",
  "jcode wants to speak to you through this computer's speakers.": "jcode が、このコンピューターのスピーカーで話すことを求めています。",
  "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode が、画面が開いている間、開いているウィンドウの名前、タイトル、位置を知ることを求めています。ウィンドウの中身は見ません。",
- "Allow for this run": "この実行で許可"
+ "Allow for this run": "この実行で許可",
+ "A message from jcode": "jcode からのメッセージ",
+ "jcode, looking after your project in the background, asks for your permission. A yes tells it to go on: what it changes in the project still waits for you, and what it sends or does outside is asked of you by itself.": "バックグラウンドであなたのプロジェクトの面倒を見ている jcode が許可を求めています。「はい」なら続行します。プロジェクトへの変更は引き続きあなたの判断を待ち、外部への送信や操作は個別に確認します。",
+ "when it decides": "jcode が決めたとき",
+ "Yes, go on": "はい、続けて",
+ "Looks after {project} in the background": "バックグラウンドで {project} の面倒を見る",
+ "Looks after its memory in the background": "バックグラウンドで記憶の手入れをする"
 }

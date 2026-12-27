@@ -3160,5 +3160,11 @@
  "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode רוצה להשתמש במיקרופון של המחשב הזה בכל פעם שמתחילים לדבר אליו (/voice או Ctrl+Space). מה שנאמר עובר ל-Nari Labs בחשבון שלך, שהופכת את זה למילים.",
  "jcode wants to speak to you through this computer's speakers.": "jcode רוצה לדבר אליך דרך הרמקולים של המחשב הזה.",
  "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode רוצה לדעת אילו חלונות פתוחים אצלך: השמות שלהם, הכותרות שלהם והמיקום שלהם, כל עוד המסך שלו פתוח. הוא לא רואה מה יש בהם.",
- "Allow for this run": "לאפשר בהרצה הזאת"
+ "Allow for this run": "לאפשר בהרצה הזאת",
+ "A message from jcode": "הודעה מ-jcode",
+ "jcode, looking after your project in the background, asks for your permission. A yes tells it to go on: what it changes in the project still waits for you, and what it sends or does outside is asked of you by itself.": "jcode, שמטפל בפרויקט שלך ברקע, מבקש את רשותך. כן אומר לו להמשיך: מה שהוא משנה בפרויקט עדיין ממתין לך, ועל מה שהוא שולח או עושה בחוץ שואלים אותך בנפרד.",
+ "when it decides": "כשהוא מחליט",
+ "Yes, go on": "כן, להמשיך",
+ "Looks after {project} in the background": "מטפל ב-{project} ברקע",
+ "Looks after its memory in the background": "מטפל בזיכרון שלו ברקע"
 }

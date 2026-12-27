@@ -89,6 +89,8 @@ WAY_PORT = 7682
 DOOR_PORT = 7683
 # The key of the folder its run keeps its wake-ups in (wakes.begin), in TOOLS_DIR.
 QUEUE_KEY = "queue"
+# How a cycle of its ambient mode went (settle), in TOOLS_DIR.
+CYCLE = "cycle.json"
 # The version of the person's own build a run uses (selfdev.chosen), in TOOLS_DIR.
 OWN_BUILD = "own-build"
 # Its folders kept across runs, in the home Haskap keeps for it.
@@ -376,7 +378,9 @@ def resumed(ctx, which: str, more: dict | None = None) -> str:
         found = sorted(((p.lstat().st_mtime, p) for p in folder.glob("session_*.json")),
                        reverse=True)
         sid = next((p.stem for _t, p in found
-                    if (d := _session(p)) and not d.get("parent_id")), "")
+                    if (d := _session(p)) and not d.get("parent_id")
+                    # (One of its ambient mode's is marked so: no session of the person's.)
+                    and not d.get("is_debug")), "")
     else:
         sid = which if _SESSION.match(which) else ""
     path = folder / f"{sid}.json"
@@ -520,6 +524,7 @@ class _Runner:
         from adapters._shared.injail import project_config
         from adapters.claude_code_adapter import runner as claude
         from adapters.jcode_adapter import (
+            ambient,
             google_account,
             person_browser,
             selfdev,
@@ -531,7 +536,8 @@ class _Runner:
         from harness.runtime import browser_relay
 
         task, screen = ctx.inputs.get("task"), ctx.entry_point.id == SCREEN
-        if task is None and not screen:
+        cycle = ctx.entry_point.id == ambient.POINT
+        if task is None and not screen and not cycle:
             raise ValueError("jcode needs a task")
         words = Path(task).read_text(encoding="utf-8") if task is not None else ""
         job = None
@@ -541,11 +547,12 @@ class _Runner:
                                                                          ctx.install_dir)
         if ctx.entry_point.id == "wake":
             jid, words = wakes.read_task(words)
-            job = wakes.take(kept, jid)
+            cycle = jid.startswith(ambient.PREFIX)
+            job = None if cycle else wakes.take(kept, jid)
         found, text = read_task(words)
         if job is not None and not (job["again"] and text):
             text = wakes.message(job["item"], ctx.workspace)
-        if not text and not screen:
+        if not text and not screen and not cycle:
             raise ValueError("jcode needs a task")
         effort = (found.get("effort") or [""])[-1]
         if effort and not _EFFORT.match(effort):
@@ -558,7 +565,9 @@ class _Runner:
             (kept / d).mkdir(parents=True, exist_ok=True)
             if not (home / d).is_symlink():
                 (home / d).symlink_to(kept / d, target_is_directory=True)
-        queue = wakes.begin(kept, ctx.scratch)
+        queue = wakes.begin(kept, ctx.scratch, cycle)
+        if cycle:
+            ambient.begin(kept, ctx.scratch, queue, text, ctx.entry_point.id == ambient.POINT)
         (home / wakes.FOLDER).unlink(missing_ok=True)
         (home / wakes.FOLDER).symlink_to(queue, target_is_directory=True)
         which = wakes.session_of(kept, job) if job is not None \
@@ -579,8 +588,10 @@ class _Runner:
         mode = voice.jarvis((found.get("jarvis") or [""])[-1])
         voiced = voice.offered() if ctx.asks else ()
         (home / "config.toml").write_text(config(
-            ctx, (*google, *SELFDEV_TOOLS.get(itself, ())),
-            voice.speech(ctx.entry) if screen and voiced else None), encoding="utf-8")
+            ctx, (*google, *SELFDEV_TOOLS.get(itself, ()),
+                  *(("websearch",) if cycle and ambient.searches(ctx) else ())),
+            voice.speech(ctx.entry) if screen and voiced else None)
+            + (ambient.config(ctx) if cycle else ""), encoding="utf-8")
         own = {**web_tool.servers(ctx), **ask_tool.servers(ctx), **asking_tools(ctx)}
         # (Those variables emptied, so no server holds the grant token or its voice's word.)
         (home / "mcp.json").write_text(json.dumps({"mcpServers": {
@@ -612,6 +623,8 @@ class _Runner:
             swapped.append((copy, path))
 
         starter, way = google_way(home, tools, ctx.install_dir) if google else ([], {})
+        if cycle and ambient.searches(ctx):
+            way[ambient.SEARCH_ENV] = f"Bearer {ctx.search_token}"
         path, ro = [str(shell.parent)], []
         if ctx.asks and (screen or voice.JEV in voiced):
             program, more = self._voice(ctx, program, tools, voiced, mode, screen)
@@ -639,7 +652,11 @@ class _Runner:
                 text += note
         # (Its screen in its terminal; what goes around jcode goes around that, where it can be read.)
         argv = starter + (self._screen(ctx, home, program, sid, marked, text, clips, mode)
-                          if screen else claude.streamed([
+                          if screen else [
+            node(ctx.install_dir), str(SHIM / "haskap_jcode_ambient.mjs"), "--",
+            str(program), "--no-update", *([] if marked else ["--no-selfdev"]),
+            "--provider-profile", PROFILE, "-m", _bare(ctx), "serve"]
+                          if cycle else claude.streamed([
             str(program), "--quiet", "--no-update", *([] if marked else ["--no-selfdev"]),
             "--provider-profile", PROFILE, "-m", _bare(ctx), *session, "run", "--ndjson",
             *(["--effort", effort] if effort else []),
@@ -666,7 +683,8 @@ class _Runner:
             GRANT_ENV: ctx.proxy_token,
             **way,
             "HASKAP_CLIENT_ONLY": ",".join(
-                (GRANT_ENV, *(voice.WORDS if voice.WORD_ENV in way else ()))),
+                (GRANT_ENV, *(voice.WORDS if voice.WORD_ENV in way else ()),
+                 *((ambient.SEARCH_ENV,) if ambient.SEARCH_ENV in way else ()))),
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
         }
         if screen:
@@ -772,6 +790,14 @@ class _Runner:
                            problems=problems, detail=(
                 "jcode's screen was closed." if well else
                 f"jcode's screen ended with status {returncode}.") + said)
+        if (went := settle(ctx, "")) is not None:
+            how, summary = went
+            well = returncode == 0 and bool(how) and not problems
+            return Outcome(status="completed" if well else "failed", outputs=outputs,
+                           problems=problems, detail=(
+                f"jcode's background cycle ended: {summary[:1000]}" if how else
+                f"jcode's background cycle did not end (status {returncode}).")
+                           + withheld_said(ctx.scratch) + build_said(ctx.scratch))
         seen = events(ctx.scratch / EVENTS)
         done = next((e for e in reversed(seen) if e.get("type") == "done"), None)
         sid = str((done or next((e for e in seen if e.get("type") == "start"), {}))
@@ -829,18 +855,27 @@ def home_forget(home: Path, item: str) -> None:
 
 # Reads back the wake-ups the run set or cancelled, and, for a wake-up's own run, keeps the session
 # ``sid`` it went on in.
-def settle(ctx, sid: str) -> None:
-    from adapters.jcode_adapter import wakes
+# Returns: For a cycle of its ambient mode, how it went and its summary (wakes.end); None for any other
+#   run.
+def settle(ctx, sid: str) -> tuple[str, str] | None:
+    from adapters.jcode_adapter import ambient, wakes
 
     kept = kept_root(ctx)
     try:
         key = (ctx.scratch / TOOLS_DIR / QUEUE_KEY).read_text(encoding="utf-8").strip()
     except OSError:
-        return
-    wakes.end(kept, kept / wakes.FOLDER / "runs" / key)
-    if ctx.entry_point.id == "wake" and _SESSION.match(sid):
-        jid, _ = wakes.read_task(Path(ctx.inputs["task"]).read_text(encoding="utf-8"))
+        return None
+    jid = wakes.read_task(Path(ctx.inputs["task"]).read_text(encoding="utf-8"))[0] \
+        if ctx.entry_point.id == "wake" else ""
+    went = ctx.scratch / TOOLS_DIR / CYCLE
+    got = wakes.end(kept, kept / wakes.FOLDER / "runs" / key)
+    if jid.startswith(ambient.PREFIX) or ctx.entry_point.id == ambient.POINT:
+        if got[0] or not went.is_file():
+            went.write_text(json.dumps(got) + "\n", encoding="utf-8")
+        return tuple(json.loads(went.read_text(encoding="utf-8")))
+    if jid and _SESSION.match(sid):
         wakes.went_on_in(kept, jid, sid)
+    return None
 
 
 # Returns: What its home holds, for its Setup (harness.entries.setup): its memory's Markdown files and the

@@ -3160,5 +3160,11 @@
  "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "O jcode quer usar o microfone deste computador cada vez que você começar a falar com ele (/voice ou Ctrl+Espaço). O que você diz vai para a Nari Labs na sua conta, que transforma em palavras.",
  "jcode wants to speak to you through this computer's speakers.": "O jcode quer falar com você pelos alto-falantes deste computador.",
  "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "O jcode quer saber quais janelas você tem abertas: os nomes, os títulos e onde estão, enquanto a tela dele está aberta. Ele não vê o que há nelas.",
- "Allow for this run": "Permitir nesta execução"
+ "Allow for this run": "Permitir nesta execução",
+ "A message from jcode": "Uma mensagem do jcode",
+ "jcode, looking after your project in the background, asks for your permission. A yes tells it to go on: what it changes in the project still waits for you, and what it sends or does outside is asked of you by itself.": "O jcode, que cuida do seu projeto em segundo plano, pede a sua permissão. Um sim diz a ele para continuar: o que ele altera no projeto ainda espera por você, e o que ele envia ou faz fora é perguntado a você à parte.",
+ "when it decides": "quando ele decide",
+ "Yes, go on": "Sim, continue",
+ "Looks after {project} in the background": "Cuida de {project} em segundo plano",
+ "Looks after its memory in the background": "Cuida da sua memória em segundo plano"
 }

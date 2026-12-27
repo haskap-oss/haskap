@@ -3154,5 +3154,11 @@
  "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode가 말을 걸기 시작할 때마다(/voice 또는 Ctrl+Space) 이 컴퓨터의 마이크를 쓰려고 합니다. 말한 내용은 내 계정으로 Nari Labs에 전송되어 글로 바뀝니다.",
  "jcode wants to speak to you through this computer's speakers.": "jcode가 이 컴퓨터의 스피커로 말하려고 합니다.",
  "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode가 화면이 열려 있는 동안 어떤 창이 열려 있는지 알려고 합니다. 창의 이름, 제목, 위치입니다. 창 안의 내용은 보지 않습니다.",
- "Allow for this run": "이 실행에서 허용"
+ "Allow for this run": "이 실행에서 허용",
+ "A message from jcode": "jcode의 메시지",
+ "jcode, looking after your project in the background, asks for your permission. A yes tells it to go on: what it changes in the project still waits for you, and what it sends or does outside is asked of you by itself.": "백그라운드에서 프로젝트를 돌보는 jcode가 허락을 구합니다. 예라고 하면 계속합니다. 프로젝트에서 바꾸는 것은 여전히 사용자를 기다리고, 외부로 보내거나 하는 일은 따로 물어봅니다.",
+ "when it decides": "스스로 정할 때",
+ "Yes, go on": "예, 계속하세요",
+ "Looks after {project} in the background": "백그라운드에서 {project} 돌보기",
+ "Looks after its memory in the background": "백그라운드에서 기억 돌보기"
 }

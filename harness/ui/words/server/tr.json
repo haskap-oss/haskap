@@ -3154,5 +3154,11 @@
  "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode, onunla her konuşmaya başladığınızda (/voice veya Ctrl+Boşluk) bu bilgisayarın mikrofonunu kullanmak istiyor. Söyledikleriniz hesabınızla Nari Labs'e gidip yazıya çevrilir.",
  "jcode wants to speak to you through this computer's speakers.": "jcode sizinle bu bilgisayarın hoparlörlerinden konuşmak istiyor.",
  "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode, ekranı açık olduğu sürece hangi pencerelerinizin açık olduğunu bilmek istiyor: adları, başlıkları ve yerleri. İçlerinde ne olduğunu görmez.",
- "Allow for this run": "Bu çalıştırma için izin ver"
+ "Allow for this run": "Bu çalıştırma için izin ver",
+ "A message from jcode": "jcode'dan bir mesaj",
+ "jcode, looking after your project in the background, asks for your permission. A yes tells it to go on: what it changes in the project still waits for you, and what it sends or does outside is asked of you by itself.": "Projenizle arka planda ilgilenen jcode izninizi istiyor. Evet derseniz devam eder: projede değiştirdikleri yine sizi bekler, dışarıya gönderdikleri veya dışarıda yaptıkları ise size ayrıca sorulur.",
+ "when it decides": "kendi karar verdiğinde",
+ "Yes, go on": "Evet, devam et",
+ "Looks after {project} in the background": "Arka planda {project} ile ilgilenir",
+ "Looks after its memory in the background": "Arka planda belleğiyle ilgilenir"
 }

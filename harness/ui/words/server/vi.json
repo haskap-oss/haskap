@@ -3154,5 +3154,11 @@
  "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode muốn dùng micrô của máy tính này mỗi khi bạn bắt đầu nói với nó (/voice hoặc Ctrl+Space). Điều bạn nói được gửi tới Nari Labs bằng tài khoản của bạn để chuyển thành chữ.",
  "jcode wants to speak to you through this computer's speakers.": "jcode muốn nói với bạn qua loa của máy tính này.",
  "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode muốn biết bạn đang mở những cửa sổ nào: tên, tiêu đề và vị trí của chúng, khi màn hình của nó còn mở. Nó không thấy nội dung bên trong.",
- "Allow for this run": "Cho phép trong lượt chạy này"
+ "Allow for this run": "Cho phép trong lượt chạy này",
+ "A message from jcode": "Tin nhắn từ jcode",
+ "jcode, looking after your project in the background, asks for your permission. A yes tells it to go on: what it changes in the project still waits for you, and what it sends or does outside is asked of you by itself.": "jcode, đang chăm sóc dự án của bạn ở chế độ nền, xin phép bạn. Trả lời có nghĩa là nó tiếp tục: những gì nó thay đổi trong dự án vẫn chờ bạn, còn những gì nó gửi hoặc làm ra bên ngoài sẽ được hỏi bạn riêng.",
+ "when it decides": "khi nó quyết định",
+ "Yes, go on": "Có, tiếp tục",
+ "Looks after {project} in the background": "Chăm sóc {project} ở chế độ nền",
+ "Looks after its memory in the background": "Chăm sóc bộ nhớ của nó ở chế độ nền"
 }

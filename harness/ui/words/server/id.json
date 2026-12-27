@@ -3154,5 +3154,11 @@
  "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode ingin memakai mikrofon komputer ini setiap kali Anda mulai berbicara kepadanya (/voice atau Ctrl+Spasi). Yang Anda ucapkan dikirim ke Nari Labs dengan akun Anda, yang mengubahnya menjadi kata-kata.",
  "jcode wants to speak to you through this computer's speakers.": "jcode ingin berbicara kepada Anda lewat pengeras suara komputer ini.",
  "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode ingin tahu jendela apa saja yang Anda buka: namanya, judulnya, dan letaknya, selama layarnya terbuka. Ia tidak melihat isinya.",
- "Allow for this run": "Izinkan untuk eksekusi ini"
+ "Allow for this run": "Izinkan untuk eksekusi ini",
+ "A message from jcode": "Pesan dari jcode",
+ "jcode, looking after your project in the background, asks for your permission. A yes tells it to go on: what it changes in the project still waits for you, and what it sends or does outside is asked of you by itself.": "jcode, yang merawat proyek Anda di latar belakang, meminta izin Anda. Jawaban ya memintanya melanjutkan: yang diubahnya di proyek tetap menunggu Anda, dan yang dikirim atau dilakukannya di luar ditanyakan tersendiri kepada Anda.",
+ "when it decides": "saat ia memutuskan",
+ "Yes, go on": "Ya, lanjutkan",
+ "Looks after {project} in the background": "Merawat {project} di latar belakang",
+ "Looks after its memory in the background": "Merawat memorinya di latar belakang"
 }

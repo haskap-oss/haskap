@@ -3154,5 +3154,11 @@
  "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode 想在你每次开始对它说话时（/voice 或 Ctrl+Space）使用这台电脑的麦克风。你说的话会通过你的账户发送给 Nari Labs 变成文字。",
  "jcode wants to speak to you through this computer's speakers.": "jcode 想通过这台电脑的扬声器对你说话。",
  "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode 想在它的界面打开期间知道你打开了哪些窗口：它们的名称、标题和位置。它看不到窗口里的内容。",
- "Allow for this run": "允许本次运行"
+ "Allow for this run": "允许本次运行",
+ "A message from jcode": "来自 jcode 的消息",
+ "jcode, looking after your project in the background, asks for your permission. A yes tells it to go on: what it changes in the project still waits for you, and what it sends or does outside is asked of you by itself.": "jcode 正在后台照看你的项目，请求你的许可。回答“是”表示让它继续：它在项目中所做的更改仍会等待你，它向外发送或在外部做的事会另行问你。",
+ "when it decides": "由它决定时",
+ "Yes, go on": "是，继续",
+ "Looks after {project} in the background": "在后台照看 {project}",
+ "Looks after its memory in the background": "在后台整理它的记忆"
 }

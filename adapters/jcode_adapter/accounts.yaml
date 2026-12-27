@@ -1,9 +1,10 @@
 # adapters/jcode_adapter/accounts.yaml
 # Purpose: The accounts jcode itself uses, each connected once by the person on its page: their Google
-#   account, for its mail and calendar tools, and those of its voice (voice.py). None of their keys
+#   account, for its mail and calendar tools, those of its voice (voice.py), and where the messages
+#   of its ambient mode go (ambient.py). None of their keys
 #   reaches jcode's sandbox: Haskap does each request.
 # Used by: harness.entries.adapter_accounts, adapters/jcode_adapter/google_account.py,
-#   adapters/jcode_adapter/voice.py.
+#   adapters/jcode_adapter/voice.py, adapters/jcode_adapter/ambient.py.
 #
 # Google: as jcode's own sign-in (crates/jcode-base/src/auth/google.rs): the person's own OAuth client (Google
 # lets no other app read mail without a review of it), the same scopes and the same words asked of
@@ -68,3 +69,36 @@ accounts:
     url: https://typesafe.ai/
     billed: true
     hosts: [api.typesafe.ai]
+  # Where its ambient mode's messages to the person go besides Haskap ([safety] in jcode's config.toml).
+  - id: jcode-telegram
+    name: Telegram
+    what: "What jcode tells you while it looks after a project also comes to your Telegram, from a bot of yours."
+    fields:
+      - {env: JCODE_TELEGRAM_BOT_TOKEN, label: "Your bot's token (from @BotFather)"}
+      - {env: JCODE_TELEGRAM_CHAT_ID, label: "The id of your chat with it", secret: false}
+    url: https://core.telegram.org/bots#how-do-i-create-a-bot
+    hosts: [api.telegram.org]
+  - id: jcode-discord
+    name: Discord
+    what: "What jcode tells you while it looks after a project also comes to a Discord channel; everyone in that channel can read it."
+    fields:
+      - {env: JCODE_DISCORD_BOT_TOKEN, label: "Your bot's token"}
+      - {env: JCODE_DISCORD_CHANNEL_ID, label: "The channel's id", secret: false}
+    url: https://discord.com/developers/applications
+    hosts: [discord.com]
+  - id: jcode-ntfy
+    name: ntfy
+    what: "Your phone shows that jcode has a message for you, not what it says: anyone who knows the topic can read it."
+    fields:
+      - {env: JCODE_NTFY_TOPIC, label: "Your topic", secret: false}
+      - {env: JCODE_NTFY_SERVER, label: "Your own ntfy server, if you have one (https://ntfy.sh without)", secret: false, required: false}
+    url: https://docs.ntfy.sh/
+  - id: jcode-email
+    name: Email
+    what: "What jcode tells you while it looks after a project also comes to you as an email, through your own mail server."
+    fields:
+      - {env: JCODE_EMAIL_TO, label: "The address it goes to", secret: false}
+      - {env: JCODE_EMAIL_FROM, label: "The address it comes from", secret: false}
+      - {env: JCODE_EMAIL_SMTP, label: "Your mail server (such as smtp.gmail.com:587)", secret: false}
+      - {env: JCODE_SMTP_PASSWORD, label: "Its password, if it takes one", required: false}
+    url: https://support.google.com/mail/answer/185833
