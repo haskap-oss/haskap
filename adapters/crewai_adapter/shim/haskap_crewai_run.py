@@ -2,8 +2,10 @@
 # Purpose: Runs one crewAI project (unmodified crewAI, its pinned release) headless through its own
 #   library API, in the project's folder: a JSON crew (crewai.project.crew_loader.load_crew), a
 #   Python crew (crewai.utilities.project_utils.get_crews, its own discovery), a declarative flow
-#   (Flow.from_declaration) or a Python flow (get_flows), then kickoff(inputs=...). Around it,
-#   through crewAI's own extension points only:
+#   (Flow.from_declaration), a Python flow (get_flows) or a standalone agent (load_agent_project),
+#   then kickoff(inputs=...); a conversational flow or an agent may talk with the person instead
+#   (converse), and a "command:" line runs one of crewAI's commands (run_command,
+#   haskap_crewai_cli). Around it, through crewAI's own extension points only:
 #   * every model is the run's connection's: crewAI's llm_overlay maps every LLM built from any
 #     model name ("model:*") to its OpenAI-compatible client at Haskap's proxy
 #     (HASKAP_CREWAI_MODEL, its hosted_vllm provider: VLLM_BASE_URL, VLLM_API_KEY, the run's
@@ -24,13 +26,15 @@
 #   What it leaves in the outputs folder: the result (report.md or result.md), result.json for a
 #   structured one, made/ (each file the crew wrote in its project, sorted by kind) and run.json.
 # Used by: adapters/crewai_adapter/runner.py (`python -m haskap_crewai_run SETTINGS.json` in the
-#   entry's jail, under its own Python, with Haskap's grant guard in the process).
+#   entry's jail, under its own Python, with Haskap's grant guard in the process);
+#   adapters/crewai_adapter/shim/haskap_crewai_cli.py (world, restore, keep, snapshot, keep_made).
 #
 # Exit status: 0 with a result; 2 for a project or inputs it cannot run (said); 3 without a
 # result; 4 when the person did not answer; 1 when crewAI failed.
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import os
@@ -49,12 +53,12 @@ KINDS = {"text": {".md", ".txt", ".html", ".htm", ".rst", ".py", ".js", ".ts", "
                   ".yml", ".toml", ".xml", ".sql", ".sh", ".csv", ".tsv", ".log", ""},
          "images": {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"},
          "pdf": {".pdf"}, "data": {".json"}}
-MAX_FILES = 200
-MAX_FILE = 64 * 1024 * 1024
 SKIPPED = {".git", ".venv", "venv", "__pycache__", "node_modules", ".crewai"}
 MAX_ROWS = 5000
 # The longest question Haskap asks a person (harness.entries.ask_person.MAX_QUESTION).
 MAX_QUESTION = 4000
+# The choice that ends a chat asked on the run's page.
+END_CHAT = "End the chat"
 
 
 class Refused(Exception):
@@ -329,10 +333,11 @@ def tune_models(window: int, wait: float, allowed: list[str]) -> None:
 
 # ---------------------------------------------------------------- the project
 
-# Returns: (what it is, its crew or flow, its own default inputs) for the project in the
-#   current folder, found the way crewAI's own command line finds it.
-# Errors: Refused when there is none, or it is of a kind this entry does not run.
-def load() -> tuple[str, object, dict]:
+# Returns: (what it is, its crew, flow or agent, its own default inputs) for the project in the
+#   current folder, found the way crewAI's own command line finds it; ``named``: the class of
+#   the flow meant, where its files hold several.
+# Errors: Refused when there is none, or it cannot be loaded.
+def load(named: str = "") -> tuple[str, object, dict]:
     from crewai_core.project import (
         ProjectDefinitionError,
         configured_project_definition,
@@ -349,8 +354,12 @@ def load() -> tuple[str, object, dict]:
         config = get_crewai_project_config(toml)
     kind = config.get("type")
     if kind == "agent":
-        raise Refused("it is a standalone agent project, which is experimental in crewAI; give "
-                      "it a crew or a flow")
+        from crewai.project import load_agent_project
+
+        try:
+            return "agent", load_agent_project(), {}
+        except (ProjectDefinitionError, ValueError, ImportError) as exc:
+            raise Refused(f"its agent cannot be loaded: {exc}") from None
     try:
         crew_file = configured_project_definition("crew") if kind == "crew" else None
         flow_file = configured_project_definition("flow") if kind == "flow" else None
@@ -372,12 +381,16 @@ def load() -> tuple[str, object, dict]:
     from crewai.utilities.project_utils import get_crews, get_flows
 
     if kind != "crew":
-        flows = [f for f in get_flows() if type(f).__module__ == "flow_module"]
-        if len(flows) > 1:
-            raise Refused("its main.py holds more than one flow: "
-                          + ", ".join(sorted(type(f).__name__ for f in flows)))
+        flows = {type(f).__name__: f for f in get_flows()
+                 if type(f).__module__ == "flow_module"}
+        if named and named not in flows:
+            raise Refused(f"it has no flow {named!r}"
+                          + (" (it has " + ", ".join(sorted(flows)) + ")" if flows else ""))
+        if len(flows) > 1 and not named:
+            raise Refused("it has more than one flow: say which with a first line like \"flow: "
+                          + min(flows) + "\" (it has " + ", ".join(sorted(flows)) + ")")
         if flows:
-            return "flow", flows[0], {}
+            return "flow", flows[named] if named else next(iter(flows.values())), {}
     if kind != "flow":
         crews = get_crews()
         if crews:
@@ -421,15 +434,86 @@ def crew_inputs(crew, defaults: dict, given: dict, words: str) -> dict:
     return out
 
 
+# Returns: Whether ``flow`` is a conversational one (it takes messages, not inputs).
+def conversational(flow) -> bool:
+    definition = getattr(flow, "_definition", None)
+    return bool(getattr(getattr(definition, "conversational", None), "enabled", False)
+                or getattr(type(flow), "conversational", False) is True)
+
+
+# Returns: The kickoff argument that gives ``files`` (paths in the project) with the task,
+#   crewAI's own input files, each named after itself; none for no files.
+def attached(files: list[str]) -> dict:
+    if not files:
+        return {}
+    from crewai_files import File
+
+    out: dict = {}
+    for name in files:
+        stem = "".join(c if c.isalnum() else "_" for c in Path(name).stem) or "file"
+        while stem in out:
+            stem += "_2"
+        out[stem] = File(source=str(Path(name).resolve()))
+    return {"input_files": out}
+
+
+# A standalone agent's kickoff on ``message`` with the project's ``files``. crewAI shows an agent
+#   a picture or another kind its model takes, and drops the rest; a crew's agents read those
+#   with its read_file tool, so an agent alone is given that tool too.
+def agent_with_files(agent, message, files: list[str]):
+    given = attached(files)
+    if given and isinstance(message, str):
+        from crewai.tools.agent_tools.read_file_tool import ReadFileTool
+
+        reader = ReadFileTool()
+        reader.set_files(given["input_files"])
+        agent.tools = [*(agent.tools or []), reader]
+        message += "\n\nYou are given these files (read_file reads one): " + ", ".join(
+            given["input_files"])
+    return agent.kickoff(message, **given)
+
+
+# Talks with ``thing`` (a conversational flow or a standalone agent) through its own chat():
+#   the first message is ``words``; with ``on``, each next one is asked of the person on the
+#   run's page, until they end the chat or give no answer.
+# Returns: The conversation, as Markdown (its one answer alone when there is one).
+def converse(thing, words: str, on: bool) -> str:
+    said: list[tuple[str, str]] = []
+    waiting = [words]
+
+    def next_message(_prompt: str) -> str:
+        if waiting:
+            said.append(("You", waiting.pop()))
+            return said[-1][1]
+        if not on:
+            raise EOFError
+        try:
+            text = ask((said[-1][1] if said else "What do you want to say?"), [END_CHAT])
+        except NoAnswer:
+            raise EOFError from None
+        if text.strip() == END_CHAT:
+            raise EOFError
+        said.append(("You", text))
+        return text
+
+    def answer(text: str) -> None:
+        if str(text).strip():
+            said.append(("Assistant", str(text).strip()))
+
+    if not words and not on:
+        raise Refused("it takes a message: write it in the task")
+    if not words:
+        waiting.clear()
+    # (exit and quit are words like any other here: END_CHAT ends it.)
+    thing.chat(input_fn=next_message, output_fn=answer, assistant_prefix="", exit_commands=())
+    if len(said) == 2:
+        return said[1][1]
+    return "\n\n".join(f"**{who}:** {text}" for who, text in said)
+
+
 # Returns: The inputs for a flow: the given ones, and the person's words for its state's field
 #   whose name comes first in WORDS.
-# Errors: Refused for a conversational flow.
 def flow_inputs(flow, given: dict, words: str) -> dict:
-    definition = getattr(flow, "_definition", None)
-    conversational = getattr(getattr(definition, "conversational", None), "enabled", False)
-    if conversational or getattr(type(flow), "conversational", False) is True:
-        raise Refused("it is a conversational flow, which needs a chat; give it a crew or a "
-                      "flow that runs once")
     out = dict(given)
     state = getattr(flow, "state", None)
     fields = set(getattr(type(state), "model_fields", {}) or {})
@@ -476,7 +560,7 @@ def keep_made(root: Path, before: dict, out: Path) -> tuple[list[str], list[str]
                 json.loads(src.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 kind = ""
-        if not kind or not stat[0] or stat[0] > MAX_FILE or len(kept) >= MAX_FILES:
+        if not kind or not stat[0]:
             left.append(rel)
             continue
         dest = out / "made" / kind / rel
@@ -517,6 +601,10 @@ def _no_answer(exc: BaseException | None) -> bool:
         exc = exc.__cause__ or exc.__context__
     return False
 
+
+# The commands of crewAI's this runs on the project it loaded itself; every other goes through
+# its own command line.
+COMMANDS = ("train", "test", "replay", "resume", "tasks", "plot")
 
 # The project's checkpoints (its CheckpointConfig's default location) and trained agents file
 # (its TRAINED_AGENTS_DATA_FILE), as its own commands find them in the project's folder.
@@ -572,10 +660,24 @@ def stored_tasks() -> list[dict]:
 def run_command(command: list[str], kind: str, thing, inputs: dict, out: Path,
                 storage: Path | None):
     import asyncio
-    import contextlib
     import io
 
     name, args = command[0], command[1:]
+    if name not in COMMANDS:
+        # Any other of its command line's (checkpoint, reset-memories, create...), as it is.
+        import haskap_crewai_cli
+
+        why = haskap_crewai_cli.refused(command)
+        if why:
+            raise Refused(why)
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
+            code = haskap_crewai_cli.cli(command)
+        print(printed.getvalue(), end="")
+        if code:
+            raise Refused(f"crewai {name} ended with status {code}: "
+                          + _short(printed.getvalue()[-1000:], 1000))
+        return printed.getvalue().strip() or f"crewai {' '.join(command)} is done."
     crew_only, flow_only = ("train", "test", "replay", "tasks"), ("plot",)
     if (name in crew_only and kind != "crew") or (name in flow_only and kind != "flow"):
         raise Refused(f"{name} is a {'crew' if name in crew_only else 'flow'}'s command; "
@@ -644,6 +746,43 @@ def run_command(command: list[str], kind: str, thing, inputs: dict, out: Path,
     return text or f"crewAI's {name} ran {n} iteration(s)."
 
 
+# Serves its default embedder's answers on loopback from the pinned model of settings ``s``, and
+#   names it to crewAI, which reads it when it is imported.
+# Returns: whether it is served.
+def serve_embedder(s: dict) -> bool:
+    import haskap_crewai_embed
+
+    base = haskap_crewai_embed.serve(Path(s["embedder"]))
+    for name in ("OPENAI_BASE_URL", "EMBEDDINGS_OPENAI_API_BASE"):
+        os.environ[name] = base or "http://127.0.0.1:9"
+    # Its embedder's client asks for a key; this one is nobody's (the jail is given no key).
+    os.environ["OPENAI_API_KEY"] = "haskap-local"
+    return bool(base)
+
+
+# crewAI ready to run a project with settings ``s``, for as long as the block lasts: its models
+#   on the run's connection, its web tools Haskap's, what happens kept in ``rec``. Off a
+#   ``terminal`` it says each step on its output and asks the person on the run's page; in one it
+#   shows and asks everything there itself.
+@contextlib.contextmanager
+def world(s: dict, rec: Record, *, terminal: bool = False):
+    import haskap_crewai_tools
+    from crewai.llm_overlay import llm_overlay
+
+    listen(rec)
+    if not terminal:
+        say_steps()
+        say("loading the project")
+        ask_the_person_instead_of_the_terminal()
+    tune_models(int(s.get("context") or 0), float(s.get("wait") or 0), s.get("allowed") or [])
+    haskap_crewai_tools.stand_in()
+    # model:* puts every model on the run's own; a "models:" task line adds a key per model it
+    # named, so an agent, the manager or the function-calling LLM a crew gives one runs on it
+    # (each at the proxy, on the run's connection).
+    with llm_overlay({"model:*": os.environ["HASKAP_CREWAI_MODEL"], **(s.get("roles") or {})}):
+        yield
+
+
 def main(argv: list[str]) -> int:
     s = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
     project, out = Path(s["project"]), Path(s["out"])
@@ -652,14 +791,8 @@ def main(argv: list[str]) -> int:
     command = list(s.get("command") or [])
     if storage is not None:
         restore(project, storage)
-    import haskap_crewai_embed
-
     # Before crewAI is imported: where its OpenAI embedder finds its address.
-    base = haskap_crewai_embed.serve(Path(s["embedder"]))
-    for name in ("OPENAI_BASE_URL", "EMBEDDINGS_OPENAI_API_BASE"):
-        os.environ[name] = base or "http://127.0.0.1:9"
-    # Its embedder's client asks for a key; this one is nobody's (the jail is given no key).
-    os.environ["OPENAI_API_KEY"] = "haskap-local"
+    base = serve_embedder(s)
     os.chdir(project)
     before = snapshot(project)
     rec = Record()
@@ -667,36 +800,35 @@ def main(argv: list[str]) -> int:
               "not_kept": []}
     code = 1
     try:
-        import haskap_crewai_tools
-        from crewai.llm_overlay import llm_overlay
-
-        listen(rec)
-        say_steps()
-        say("loading the project")
-        ask_the_person_instead_of_the_terminal()
-        tune_models(int(s.get("context") or 0), float(s.get("wait") or 0),
-                    s.get("allowed") or [])
-        haskap_crewai_tools.stand_in()
-        # model:* puts every model on the run's own; a "models:" task line adds a key per model
-        # it named, so an agent, the manager or the function-calling LLM a crew gives one runs on
-        # it (each at the proxy, on the run's connection).
-        with llm_overlay({"model:*": os.environ["HASKAP_CREWAI_MODEL"],
-                          **(s.get("roles") or {})}):
-            kind, thing, defaults = load()
+        with world(s, rec):
+            words, given = s.get("words") or "", s.get("inputs") or {}
+            alone = command and command[0] not in COMMANDS
+            kind, thing, defaults = ("project", None, {}) if alone else load(s.get("flow") or "")
             record["kind"] = kind
-            if kind == "crew":
-                inputs = crew_inputs(thing, defaults, s.get("inputs") or {}, s.get("words") or "")
+            if alone:
+                inputs = given
+            elif kind == "crew":
+                inputs = crew_inputs(thing, defaults, given, words)
                 record["process"] = str(getattr(thing.process, "value", thing.process))
                 record["planning"] = bool(thing.planning)
                 record["memory"] = bool(thing.memory)
+            elif kind == "agent":
+                inputs = {"messages": given.get("messages") or words}
             else:
-                inputs = flow_inputs(thing, s.get("inputs") or {}, s.get("words") or "")
+                inputs = flow_inputs(thing, given, words)
             record["inputs"] = sorted(inputs)
             if command:
                 record["command"] = " ".join(command)
                 result = run_command(command, kind, thing, inputs, out, storage)
+            elif kind == "agent" and not s.get("chat"):
+                if not inputs["messages"]:
+                    raise Refused("it takes a message: write it in the task")
+                result = agent_with_files(thing, inputs["messages"], s.get("files") or [])
+            elif kind == "agent" or (kind == "flow" and conversational(thing)):
+                result = converse(thing, str(inputs.get("messages") or words),
+                                  bool(s.get("chat")))
             else:
-                result = thing.kickoff(inputs=inputs or None)
+                result = thing.kickoff(inputs=inputs or None, **attached(s.get("files") or []))
             if hasattr(result, "get_full_text") or type(result).__name__.endswith("StreamingOutput"):
                 # A crew or flow that streams: its chunks read to the end, then its result.
                 for _chunk in result:

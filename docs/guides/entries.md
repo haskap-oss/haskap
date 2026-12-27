@@ -1328,8 +1328,8 @@ datasets) in a report, with the figures the answer needs. It has two entry point
   the Claude plan on 2026-11-15: 5 model requests, one figure, its replay reproduced the
   result.
 
-**crewAI** runs crewAI's own library headless (`shim/haskap_crewai_run.py`), with two entry
-points:
+**crewAI** runs crewAI's own library headless (`shim/haskap_crewai_run.py`), and its own command
+line in a terminal (`shim/haskap_crewai_cli.py`), with three entry points:
 
 * **report:** the crew of `adapters/crewai_adapter/crew/` (a JSON crew project, crewAI's own
   layout): a Senior Researcher with Haskap's search and page tools (and, given documents, crewAI's
@@ -1338,13 +1338,20 @@ points:
   own manager hands out each task), `planning: on` (its planner) and `memory: on` (its memory).
   It writes `report.md`; a report that names none of the sources it had fails.
 * **run:** the person's own crewAI project from the working copy (a JSON crew, a Python crew with
-  its YAML files, a declarative or a Python flow; `project: folder` on the first line names one in
-  a subfolder), found as crewAI's own command line finds it, in a copy in the run's scratch with
+  its YAML files, a declarative or a Python flow, a standalone agent; `project: folder` on the
+  first line names one in a subfolder, `flow: Name` one of several flows), found as crewAI's own command line finds it, in a copy in the run's scratch with
   its `.env` files left out. The task is what the crew works on (given to its one missing
   placeholder, or to one named topic, request, task, question...), or its inputs as JSON. It
   writes `result.md`, `result.json` for a structured result, and each file the crew wrote under
   `made/`. The packages the project declares (or its lockfile pins) are installed for the run, and
   its own `.venv` (Python 3.12) is added after crewAI's packages for its imports.
+  `files: a.pdf, b.png` gives files of the project with the task (crewAI's own input files:
+  pictures, PDFs, sound, video, text, spreadsheets). A conversational flow takes the task as its
+  message; with `chat: on` it, or an agent, goes on talking with you on the run's page.
+* **terminal:** crewAI's own commands in a terminal in the run's live preview (Linux), on a copy
+  of the working copy: `run` opens its run screen, `chat` talks with a crew that has a `chat_llm`,
+  `memory` and `checkpoint` open theirs, and `train`, `test`, `replay`, `flow`, `create` and the
+  rest work as in your own terminal. What it made is kept when you type `exit`.
 * **Models:** every model a crew names is the run's: crewAI's `llm_overlay` maps every model to
   its OpenAI-compatible client at Haskap's proxy on the run's grant, and a before-call hook (its
   own hooks) gives a model a project built itself the same address; plans are re-hosted. Its
@@ -1356,7 +1363,8 @@ points:
   jail by a small pinned model (potion-base-8M, MIT, 30 MB), so they need no account. Each
   project's storage, checkpoints and trained agents are kept in the home Haskap keeps for it.
 * **Its own commands:** a `command:` line runs one of crewAI's on your project instead of a
-  kickoff: `train N`, `test N`, `replay <task id>`, `resume`, `tasks` or `plot`. A `models: a, b`
+  kickoff: `train N`, `test N`, `replay <task id>`, `resume`, `tasks`, `plot`, or one that needs no
+  screen of its own (`checkpoint list`, `reset-memories`, `create`, `flow`...). A `models: a, b`
   line lets your crew's agents, manager and function-calling LLM use different models that your
   connection serves.
 * **Its web tools and accounts:** your own project's tools and remote MCP servers reach the public
@@ -1365,11 +1373,13 @@ points:
   enterprise tools, integrations and automations run on your CrewAI AMP account.
 * **Asking you:** a task's `human_input`, a flow's `@human_feedback` and `flow.ask()` ask on the
   run's page; with no answer the run stops (it never answers for you).
-* **Off and why:** its telemetry, tracing and version check (its own settings, and its jail
-  does not reach them); its CLI's installer and terminal screen; `crewai deploy` and `crewai login`;
-  conversational flows (they need a chat); file attachments to tasks (its file-processing extra is
-  not installed); other providers' clients (`litellm`, `anthropic`, `google-genai`) are not
-  installed: every model is the run's anyway.
+* **Off and why:** its telemetry, tracing and version check (its own settings, and its jail does
+  not reach them); the commands that work on your CrewAI AMP account (`login`, `deploy`, `org`,
+  `triggers`, `enterprise`, `eval`, `traces`, publishing or installing tools and skills there):
+  they need crewAI's own sign-in, a token your project's code could read in the same process.
+  Other providers' clients (`litellm`, `anthropic`, `google-genai`) are not installed: every model
+  is the run's anyway. An extra your project names (`crewai[a2a]`, `crewai[mem0]`...) is installed
+  with its packages.
 * **Licences:** crewAI is MIT. Its PDF reader (crewai-tools' PDF search and knowledge) uses
   PyMuPDF, which is AGPL-3.0 (or Artifex's commercial licence) with the MuPDF it is built from:
   a free, strong copyleft licence, so crewAI stays in main. It is installed unchanged, named in

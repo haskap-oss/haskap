@@ -1,7 +1,7 @@
 # adapters/crewai_adapter/manifest.yaml
 # Purpose: crewAI ("A crew of agents for my task"): crewAI (crewAIInc/crewAI, MIT), unmodified at
 #   its 1.15.45 release, run headless through its own library API: a research and writing crew,
-#   or the person's own crew or flow project.
+#   or the person's own crew, flow or agent project, also in its own command line and screens.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
 #   adapters/crewai_adapter/runner.py, tests/entries/test_crewai_adapter.py.
 #
@@ -91,10 +91,10 @@ entry_points:
     timeout_s: 3600
   - id: run
     summary: >-
-      Runs your own crewAI crew or flow from the working copy, in a copy of it. The task is what
-      it works on, or its inputs as JSON; a first line "project: folder" names where it is, and a
-      "models: a, b" line lets its agents, its manager and its function-calling LLM use different
-      models, each one your connection serves.
+      Runs your own crewAI crew, flow or standalone agent from the working copy, in a copy of it.
+      The task is what it works on, or its inputs as JSON. First lines can say more: "project:
+      folder", "flow: Name", "files: a.pdf, b.png", "chat: on" to talk with it on the run's page,
+      and "models: a, b" for the models its agents may use.
     argv: [python, -m, haskap_crewai_run]
     inputs:
       - {name: task, kind: task}
@@ -110,6 +110,24 @@ entry_points:
       - {name: pdfs_made, kind: pdf, glob: "made/pdf/**/*", required: false}
       - {name: data_made, kind: data, glob: "made/data/**/*", required: false}
     timeout_s: 3600
+  - id: terminal
+    summary: >-
+      Opens crewAI's own commands and screens in a terminal in your browser, on a copy of the
+      working copy: run your crew, chat with it, see its memories and checkpoints, train it, or
+      create a project.
+    argv: [python, -m, haskap_crewai_cli]
+    terminal: true
+    inputs:
+      # Optional: "project:", "models:" and "command:" lines as run's (the first command it runs).
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: files_made, kind: document, glob: "made/text/**/*", required: false}
+      - {name: images_made, kind: image, glob: "made/images/**/*", required: false}
+      - {name: pdfs_made, kind: pdf, glob: "made/pdf/**/*", required: false}
+      - {name: data_made, kind: data, glob: "made/data/**/*", required: false}
+    timeout_s: 28800
 models:
   # Its OpenAI-compatible client (its hosted_vllm provider, Chat Completions) at VLLM_BASE_URL,
   # the proxy, with the run's grant as its key; on a plan, re-hosted.
@@ -364,6 +382,36 @@ graph:
         - {from: delegate, to: agents, back: true, label: "The coworker's answer"}
         - {from: you, to: agents, back: true, label: "Your words: it tries again"}
         - {from: agents, to: collect, label: When every task is done}
+    # Its own command line, typed by the person: each command runs the project's agents, or shows
+    # what it kept.
+    terminal:
+      rows:
+        - id: steps
+          label: Your crew or flow
+          steps:
+            - id: agents
+              kind: agent
+              label: Your agents
+              note: Every model is the run's
+              does: >-
+                Each task's agent works on it, one model request a turn, in order, side by side
+                or under a manager, as your crew says.
+        - id: act
+          label: Act
+          steps:
+            - id: tools
+              kind: tool
+              label: Their tools
+              note: In the sandbox
+              does: >-
+                Your own tools, crewAI's tools and MCP servers started in the sandbox; its
+                SerperDevTool and ScrapeWebsiteTool go through Haskap.
+      loops:
+        - {id: work, rows: [steps, act], label: For each command you type}
+      edges:
+        - {from: agents, to: tools}
+        - {from: tools, to: agents, back: true, label: "Its result: the next turn"}
+        - {from: agents, to: end, label: When you leave the terminal}
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
   between:
@@ -397,3 +445,6 @@ signals:
       - {step: agents, log: '^crewAI: .+ is working$'}
       - {step: delegate, log: '^crewAI: .+ asks a coworker, '}
       - {step: tools, log: '^crewAI: .+ (uses |looks in your documents$)'}
+    terminal:
+      - {step: agents, model: true}
+      - {step: tools, web: true}

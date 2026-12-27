@@ -624,20 +624,21 @@ are Haskap's own, written from the skills' descriptions.
   opentelemetry-api 1.45.2 (Apache-2.0); and on the four packages published only as source that
   `adapters/bambooai_adapter/source-builds.txt` pins, among them fitparse 1.2.0 (MIT).
 
-**crewAI 1.15.45 (crewai, crewai-core, crewai-cli, crewai-tools)**
+**crewAI 1.15.45 (crewai, crewai-core, crewai-cli, crewai-files, crewai-tools)**
 
 * Source: https://github.com/crewAIInc/crewAI, commit
   29311aeb08c5ec0079d95d1fad05f3b227518f52 (1.15.45).
 * Copyright (c) 2025 crewAI, Inc. Licence: MIT (LICENSE).
 * Kept unmodified in catalog_upstream/crewai (its four packages' sources, licence, README,
-  pyproject files and uv.lock; its tests, docs and other packages are not imported), and
-  installed from the project's own release wheels of that commit, which are that source byte for
+  pyproject files and uv.lock; its tests, docs and other packages, crewai-files among them, are
+  not imported), and installed from the project's own release wheels of that commit, which are that source byte for
   byte.
-* Run on the 124 wheels `adapters/crewai_adapter/requirements.lock` pins (its own uv.lock's
+* Run on the 138 wheels `adapters/crewai_adapter/requirements.lock` pins (its own uv.lock's
   versions), installed from PyPI by hash and not redistributed, each under its own licence (all
   open source): among them lancedb, pyarrow, qdrant-client, openai, tokenizers, requests and
-  tenacity (Apache-2.0), pydantic, instructor, mcp, rich, tiktoken and pdfplumber (MIT), numpy,
-  lxml and click (BSD), certifi (MPL-2.0) and pytube (Unlicense).
+  tenacity (Apache-2.0), pydantic, instructor, mcp, rich, textual, tinytag, python-magic,
+  python-calamine, tiktoken and pdfplumber (MIT), numpy, pandas, pypdf, aiocache, PyAV (whose
+  wheels hold FFmpeg with x264 and x265, GPL), lxml and click (BSD), certifi (MPL-2.0) and pytube (Unlicense).
 * PyMuPDF 1.26.7 (https://github.com/pymupdf/PyMuPDF, Artifex Software, Inc.), which
   crewai-tools' PDF readers use, is under the GNU Affero General Public License 3.0 (or
   Artifex's commercial licence, which Haskap does not use), with the MuPDF it is built from

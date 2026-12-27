@@ -69,11 +69,10 @@ def test_its_manifest_upstream_copy_and_lockfile():
     assert ("crewai", "1.15.45") in pins and ("crewai-tools", "1.15.45") in pins
     assert len(pins) == lock.count("==") - lock.count("python_full_version") \
         or all(n for n, _ in pins)
-    # Every pin is hash-locked, and its installer, its terminal screen and another provider's
-    # client are not among them.
+    # Every pin is hash-locked, and its installer and another provider's client are not among them.
     blocks = re.split(r"\n(?=[a-z])", lock[lock.index("\ncrewai==") + 1:])
     assert all("--hash=sha256:" in b for b in blocks)
-    for absent in ("uv", "textual", "litellm", "chromadb", "anthropic", "google-genai"):
+    for absent in ("uv", "litellm", "chromadb", "anthropic", "google-genai"):
         assert absent not in dict(pins), absent
     assert dict(pins)["pymupdf"] == "1.26.7"
 
@@ -107,14 +106,21 @@ def test_its_settings_and_a_run_tasks_inputs():
         runner.settings_of("memory: maybe\nWhy?")
     assert runner.run_task("project: crews/news\nhaskap berries") == {
         "project": "crews/news", "inputs": {}, "words": "haskap berries", "command": [],
-        "models": []}
+        "models": [], "flow": "", "chat": False, "files": []}
     # Its own commands (its command line's), with their arguments.
     assert runner.run_task("command: train 3\nproject: crews/news\nx")["command"] == [
         "train", "3"]
     assert runner.run_task("command: replay 7f3a-1b\nx")["command"] == ["replay", "7f3a-1b"]
     assert runner.run_task("command: resume\nx")["command"] == ["resume"]
-    for bad in ("command: deploy\nx", "command: train\nx", "command: test 900\nx",
-                "command: replay a;b\nx"):
+    # As many iterations as the person asks for: the run's own limits bound them.
+    assert runner.run_task("command: crewai test 900\nx")["command"] == ["test", "900"]
+    # Any other of its command line's goes to it as it is written.
+    assert runner.run_task("command: checkpoint prune --keep 3\nx")["command"] == [
+        "checkpoint", "prune", "--keep", "3"]
+    got = runner.run_task("flow: Second\nchat: on\nhello")
+    assert (got["flow"], got["chat"], got["words"]) == ("Second", True, "hello")
+    for bad in ("command: login\nx", "command: chat\nx", "command: train\nx",
+                "command: test 0\nx", "command: replay a;b\nx"):
         with pytest.raises(ValueError):
             runner.run_task(bad)
     # A "models:" line names the per-role models a crew gives its agents, manager or
@@ -122,13 +128,14 @@ def test_its_settings_and_a_run_tasks_inputs():
     assert runner.run_task("models: gpt-4.1, openai/o3\nproject: crews/news\nx")["models"] == [
         "gpt-4.1", "openai/o3"]
     assert runner.run_task("models: a b a c\nx")["models"] == ["a", "b", "c"]
-    for bad in ("models: bad*char\nx", "models: " + " ".join(f"m{i}" for i in range(21)) + "\nx"):
-        with pytest.raises(ValueError):
-            runner.run_task(bad)
+    assert len(runner.run_task("models: " + " ".join(f"m{i}" for i in range(40)) + "\nx")[
+        "models"]) == 40
+    with pytest.raises(ValueError):
+        runner.run_task("models: bad*char\nx")
     assert runner.run_task('{"topic": "x", "n": 2}')["inputs"] == {"topic": "x", "n": 2}
     got = runner.run_task('Do it.\n```json\n{"topic": "x"}\n```')
     assert got == {"project": ".", "inputs": {"topic": "x"}, "words": "Do it.", "command": [],
-                   "models": []}
+                   "models": [], "flow": "", "chat": False, "files": []}
     with pytest.raises(ValueError, match="not JSON"):
         runner.run_task("{topic}")
     with pytest.raises(ValueError, match="JSON object"):
@@ -642,36 +649,12 @@ def test_its_own_web_tools_go_through_haskap(tmp_path, monkeypatch):
 
 @jailed
 def test_a_task_that_asks_the_person_waits_for_their_answer(tmp_path, monkeypatch):
-    from harness.entries import ask_person
-
-    answers = iter(["Make it shorter", "Accept it as it is"])
-    asked = []
-
-    stop = threading.Event()
-
-    # The person, on the run's page: each question answered once (a question just answered can
-    # still be listed as waiting for a moment).
-    def answer():
-        rec, done = tmp_path / "record", set()
-        while not stop.wait(0.2):
-            for q in ask_person.pending(rec):
-                if q["id"] in done:
-                    continue
-                done.add(q["id"])
-                asked.append(q["question"])
-                ask_person.answer(rec, q["id"], next(answers, "Accept it as it is"))
-
-    t = threading.Thread(target=answer, daemon=True)
-    t.start()
-
     def script(body, n):
         return cw.say("Short." if "Make it shorter" in cw.text_of(body) else "A long text.")
 
-    try:
+    with cw.person(tmp_path, "Make it shorter", "Accept it as it is") as asked:
         r = cw.run(tmp_path, monkeypatch, "run", "haskap", script,
                    files=json_crew(task={"human_input": True}))
-    finally:
-        stop.set()
     assert r.outcome.status == "completed", (r.outcome, r.record)
     assert (r.out / "result.md").read_text(encoding="utf-8") == "Short.\n"
     assert len(asked) == 2 and "A long text." in asked[0] and "Short." in asked[1], asked
@@ -683,10 +666,11 @@ def test_a_task_that_asks_the_person_waits_for_their_answer(tmp_path, monkeypatc
     (json_crew(task={"description": "{topic} {place} {who}"}), '{"topic": "x"}',
      "it needs place, who"),
     ({"pyproject.toml": "[tool.crewai\n"}, "x", "pyproject.toml cannot be read"),
-    ({"pyproject.toml": '[tool.crewai]\ntype = "agent"\n'}, "x", "standalone agent"),
+    ({"pyproject.toml": '[tool.crewai]\ntype = "agent"\n'}, "x", "its agent cannot be loaded"),
     (json_crew(nonsense=1), "x", "unsupported field"),
     ({**FLOW_FILES, "src/fl/main.py": FLOW + "\nclass Other(Flow):\n    @start()\n"
       "    def a(self): return 1\n"}, "x", "more than one flow"),
+    ({**FLOW_FILES}, "flow: Missing\nx", "it has no flow 'Missing' (it has Content)"),
     ({**FLOW_FILES, "src/fl/main.py": "raise SystemExit(0)\n"}, "x", ""),
 ])
 def test_a_project_it_cannot_run_is_refused_in_words(tmp_path, monkeypatch, files, task, why):
