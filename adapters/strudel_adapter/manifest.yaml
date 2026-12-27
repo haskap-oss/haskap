@@ -16,13 +16,16 @@
 # it names, and its piano), its microtonal tunings (xen), Csound instruments and Mondo
 # notation. The renderer serves them to the page on loopback under one import map.
 #
-# Its sounds are fetched from where Strudel names them, through the run's one way out: sample
-# banks and their maps on raw.githubusercontent.com (Strudel's own dough-samples and
-# uzu-drumkit, and any `samples('github:<user>/<repo>')` a pattern loads; Csound orchestras
-# loaded with loadOrc('github:...')) and the soundfonts on felixroos.github.io. Not here: the
-# Shabda sample and speech service (shabda.ndre.gr, a third party's service); samples from any
-# other address; and what reaches beyond sound: MIDI and OSC output to other devices, Hydra
-# visuals, the pianoroll and other drawings (they draw on a screen), and live playing.
+# Its sounds are fetched from where Strudel and the pattern name them, through the run's one way
+# out (network.web: public addresses, each connection checked and recorded): sample banks and
+# their maps on raw.githubusercontent.com (Strudel's own dough-samples and uzu-drumkit, and any
+# `samples('github:<user>/<repo>')`; Csound orchestras loaded with loadOrc('github:...')), the
+# soundfonts on felixroos.github.io, a strudel.json map or an audio file at any other address
+# (`samples('https://...')`), and Shabda (shabda.ndre.gr), which finds samples on freesound.org
+# by the words a pattern gives (`samples('shabda:bass:4')`) and speaks words
+# (`samples('shabda/speech/fr-FR/m:magnifique')`). Not here: what reaches beyond sound: MIDI and
+# OSC output to other devices, Hydra visuals, the pianoroll and other drawings (they draw on a
+# screen), and live playing.
 # Source: catalog_upstream/strudel at the commit npm's 1.3.0 packages were published from (tagged
 # @strudel/repl@1.3.0, @strudel/web@1.3.0 and the other packages' tags): its packages and its
 # documentation's pages.
@@ -148,10 +151,12 @@ entry_points:
 network:
   models: proxy-only
   search: none
-  # Where Strudel's sounds are: its sample banks and their maps (and any GitHub sample pack or
-  # Csound orchestra a pattern names), and its General MIDI soundfonts, on 443 through
-  # Haskap's way out.
-  hosts: [raw.githubusercontent.com, felixroos.github.io]
+  # Where the sounds each render loads are: the REPL's sample banks and their maps (and any
+  # GitHub sample pack or Csound orchestra a pattern names), its General MIDI soundfonts, and
+  # Shabda.
+  hosts: [raw.githubusercontent.com, felixroos.github.io, shabda.ndre.gr]
+  # The sample maps and audio files a pattern names at any other address.
+  web: public
 sandbox:
   workspace: rw
 compute:
@@ -173,8 +178,7 @@ risk:
   tier: R1
   reasons:
     - Its host runs Strudel's renderer (Node and the Chrome it starts) in the sandbox; each command is checked first.
-    - "Reaches only raw.githubusercontent.com and felixroos.github.io (network.hosts), for the
-      samples, soundfonts and Csound orchestras a pattern names, as the Strudel REPL does."
+    - "Fetches the sounds a pattern names from the public web, as the Strudel REPL does; Shabda sees the words a pattern has it find or speak. Each connection is recorded."
 tests:
   offline: [tests/entries/test_strudel_pack.py]
   live: [claude_sub, chatgpt_sub]

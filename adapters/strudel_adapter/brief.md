@@ -33,9 +33,14 @@ soundfonts (`gm_acoustic_bass`, `gm_epiano1`, ...), and Csound instruments (`loa
 `loadOrc`). Your own sounds work too: put a sample folder in the working copy with a
 `strudel.json` map (as Strudel's `samples.mdx` describes) and load it with
 `samples('./my-samples')`, naming any path inside the working copy. A sample pack on GitHub can
-be loaded with `samples('github:<user>/<repo>')`. Samples at any other web address, and Shabda,
-cannot be reached. Strudel's MIDI and OSC output,
-Hydra visuals and drawings have no use here: only the sound is rendered.
+be loaded with `samples('github:<user>/<repo>')`, and a `strudel.json` map or audio files at any
+other public address with `samples('https://...')` or
+`samples({ name: ['https://.../a.wav'] })`. Shabda works too, as `samples.mdx` describes:
+`samples('shabda:bass:4,hihat:4')` finds samples on freesound.org by name, and
+`samples('shabda/speech/fr-FR/m:magnifique')` speaks words (its server sees those words). Say in
+your summary where sounds from other addresses came from and their licence, when it is given.
+Strudel's MIDI and OSC output, Hydra visuals and drawings have no use here: only the sound is
+rendered.
 
 Finish with a one-paragraph summary of the music and which files you made.
 
