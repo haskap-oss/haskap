@@ -98,7 +98,8 @@ class Responses:
         self.models = list(models)
         self.requests: list[dict] = []
         self.stalls: list[dict] = []
-        # Answers a POST of any other path (an image's): (path, body) -> (status, JSON answer).
+        # Answers a POST of any other path (an image's): (path, body) -> (status, JSON answer, or
+        # a text sent as an event stream).
         self.other = None
         self._lock = threading.Lock()
         outer = self
@@ -150,7 +151,10 @@ class Responses:
                 idx = self._record(body)
                 if not self.path.rstrip("/").endswith("/responses"):
                     status, out = outer.other(self.path, body) if outer.other else (404, {})
-                    self._send(status, json.dumps(out).encode(), "application/json")
+                    if isinstance(out, str):
+                        self._send(status, out.encode(), "text/event-stream")
+                    else:
+                        self._send(status, json.dumps(out).encode(), "application/json")
                     return
                 reply = outer.script(body, idx) or text("")
                 if "status" in reply:

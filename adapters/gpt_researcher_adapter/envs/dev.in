@@ -1,0 +1,16 @@
+# adapters/gpt_researcher_adapter/envs/dev.in
+# Purpose: What working on GPT Researcher takes beyond running it (its agent mode, entry point
+#   agent): its "test" extra as its pinned pyproject.toml declares it, and ddgs, which its
+#   requirements.txt names for its DuckDuckGo retriever; as a layer over its main environment
+#   (install.environments "dev", layered: each finds the other's packages). Compiled for each
+#   platform into dev.lock with the main lockfile as its constraints, then the packages the main
+#   lockfile pins removed and the three merged (scripts/merge_locks.py):
+#     uv pip compile --python-version 3.12 --python-platform PLATFORM --only-binary :all: \
+#       --generate-hashes --no-header --exclude-newer 2026-12-12 -c ../requirements.lock \
+#       dev.in -o PLATFORM.lock
+# Used by: maintainers, when a pin moves.
+pytest>=8.0
+pytest-asyncio>=0.24
+pytest-timeout>=2.3
+pytest-forked>=1.6
+ddgs>=9.0.0

@@ -816,7 +816,7 @@ ships, so every card says a size, installed or not (`tests/entries/test_install_
 checks it). An entry whose appliance runs on a machine's own Docker (ARTEX) has a second figure,
 what its images take there, said beside its own ("about 23 MB · about 9.5 GB on its machine")
 and never counted in this computer's space. On 24 December 2026, all 116 (the 115 entries and
-the Android SDK) had been measured (about 176 GB in all). Run the script again after a pin
+the Android SDK) had been measured (about 178 GB in all). Run the script again after a pin
 changes, then `scripts/install_sizes.py`.
 
 **Files installations share are kept once.** Many entries install the same files (the same
@@ -1875,10 +1875,19 @@ server started inside the jail.
   viewer page's own) takes code, as its jailed test checks; a model's code runs only through
   `cad run`, each call checked.
 
-**An own client's agent mode.** browser-use, promptfoo, PDFMathTranslate and OSV-Scanner are
+**Frontend Slides' last step** is its own two scripts, unmodified. Its PDF export runs on the
+pinned Playwright and browser in the jail. Its sharing puts a deck on your own Vercel account
+(connect it in the entry's Setup): the deck's files are handed to Haskap, you are asked with the
+list of them (and again when a site of that name is there already), and on your yes Haskap puts
+those same bytes online and gives the deck's link. Your token and a way to Vercel are never in
+the jail; `.env` files are never sent. The deck stays online until you delete its project on
+Vercel.
+
+**An own client's agent mode.** browser-use, promptfoo, PDFMathTranslate, OSV-Scanner, GuardDog,
+auto-editor, ShinkaEvolve, Docling and GPT Researcher are
 programs of their own whose projects also give a coding agent their tools: one entry each, its
 own entry points run its program and its agent-mode entry point (one that `uses` a host's) runs
-on Claude Code, Codex or OpenCode with the project's MCP server (and browser-use's skill),
+on Claude Code, Codex or OpenCode with the project's MCP server or skills,
 delivering its hosts' controls (the manifest's `pack.controls`) beside the entry's own.
 browser-use's agent mode's server drives the run's relay browser (its host's run is
 given the browser); with your Browser Use Cloud account connected, its browser_login and cloud browsers
@@ -1887,8 +1896,16 @@ would be sent, and on your yes Haskap sends it with browser-use's own feedback c
 jail of its own that reaches only the Browser Use team's PostHog. promptfoo's agent mode offers every tool but share_evaluation,
 which it offers with your promptfoo Cloud account connected; its telemetry and update check are
 off, and its sharing and remote generation too unless that account is connected; its providers reach their models through the
-run's tool routes and interception, as promptfoo's own runs' do; its evals are kept in the run's
-own HOME.
+run's tool routes and interception, as promptfoo's own runs' do; its history of evals is kept
+between runs, beside its viewer's.
+GuardDog's, ShinkaEvolve's and GPT Researcher's skills work in a writable copy of their project in
+the run's scratch, with its own command line and tests; the pinned source stays as it is.
+Docling's offers its MCP server's tools on this computer and its skill, on the same pinned models
+as its own conversions. auto-editor's edits in the working copy, and like its own cut downloads a
+video by its address on Linux and Windows (on a Mac only in its own cut). The models
+ShinkaEvolve's and GPT Researcher's programs call themselves go through the run's tool routes.
+The accounts only an entry's own runs use (`pack.accounts_apart`: Docling's KServe OCR server,
+GPT Researcher's ModelsLab, ShinkaEvolve's W&B, auto-editor's licence key) are never given to its agent mode, not even as a stand-in.
 
 **GPT Researcher MCP** gives its host gptr-mcp's server as `mcp run server.py` starts it, on
 GPT Researcher 0.17.0 (what its requirements.txt installs), with GPT Researcher's own defaults:

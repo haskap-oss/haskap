@@ -23,6 +23,8 @@
 # langdetect for unstructured's documents, docopt) are built at install time in a jail with no
 # network on the pinned Zig (install.source_builds), so it reads every document type its
 # loader knows.
+# Its agent mode (entry point agent) gives a coding agent its own development skill
+# (.claude/SKILL.md) and a copy of GPT Researcher to extend, debug and run.
 schema: 1
 id: gpt-researcher
 name: GPT Researcher
@@ -71,6 +73,10 @@ install:
   # of the wheel lock): built in the install's jail with no network on the pinned Zig.
   source_builds: source-builds.txt
   source_build_requirements: build-requirements.lock
+  environments:
+    # What its agent mode tests it with: its own "test" extra, and the DuckDuckGo search its
+    # requirements.txt names (envs/dev.in).
+    dev: {lockfile: envs/dev.lock, layered: true}
   # What its document reader (unstructured) splits Markdown, Word and PowerPoint files into
   # sentences with: spaCy's small English model (MIT), the one release unstructured itself pins
   # (unstructured/nlp/tokenize.py, the same sha256) and would download at the first such file, where
@@ -290,6 +296,49 @@ install:
           - ucrt64/bin/zlib1.dll
           - ucrt64/share/licenses/zlib
         size: 924740
+pack:
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - name: gpt-researcher
+      path: .claude
+      risk: R2
+      note: "Changes and runs GPT Researcher itself, in a copy of it that is yours."
+  python: venv
+  # The copy of GPT Researcher it works in, with the language model its document reader loads.
+  workdir:
+    name: gpt-researcher
+    links:
+      en_core_web_sm: language/en_core_web_sm
+      en_core_web_sm-3.8.0.dist-info: language/en_core_web_sm-3.8.0.dist-info
+  # Its search when it runs there: DuckDuckGo, which needs no key; no tracing or telemetry.
+  env:
+    RETRIEVER: duckduckgo
+    LANGSMITH_TRACING: "false"
+    LANGCHAIN_TRACING_V2: "false"
+    SCARF_NO_ANALYTICS: "true"
+    DO_NOT_TRACK: "true"
+    ANONYMIZED_TELEMETRY: "false"
+    HF_HUB_DISABLE_TELEMETRY: "1"
+    LITELLM_LOCAL_MODEL_COST_MAP: "True"
+    TIKTOKEN_CACHE_DIR: "{install}/venv/lib/python3.12/site-packages/litellm/litellm_core_utils/tokenizers"
+  # Its models and embeddings when it runs there, on a grant of the run, paid by the person's
+  # own connections under the run's spending limit.
+  tool_routes:
+    - {provider: openai, base_url_env: OPENAI_BASE_URL, key_env: OPENAI_API_KEY, plan: true}
+    - {provider: anthropic, base_url_env: ANTHROPIC_BASE_URL, key_env: ANTHROPIC_API_KEY,
+       plan: true}
+  accounts_apart: [modelslab]
+  brief: brief.md
+  # Its entry points that run on its hosts (those that use a host's) deliver its hosts' own
+  # controls (checked by tests/entries/test_skill_packs.py), beside its own below.
+  controls:
+    pause: proxy-hold-and-stop
+    resume: restart
+    search: recorded
+    risky_commands: hooks
+    result_checks: by-output-kind
+    approval: settings-mode
+    credit: graph-node
 entry_points:
   - id: research
     summary: Answers the question in a cited report, from the web and the documents it is given.
@@ -353,6 +402,24 @@ entry_points:
       - {name: answer, kind: report, glob: "answer.md"}
       - {name: sources, kind: data, glob: "answer.json"}
     timeout_s: 600
+  # Its agent mode: run on its pack's hosts, with its development skill.
+  - id: agent
+    summary: >-
+      Your coding agent works on GPT Researcher itself with its own skill: explains it, adds a
+      search source or a feature, fixes a problem, tests it, or builds it into your project.
+    uses: change
+    workspace: rw
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy.
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: report, kind: report, glob: report.md}
+      - {name: patch, kind: data, glob: gpt-researcher.patch, required: false}
+      - {name: change, kind: files, required: false}
+    # (The pages its own searches find, when it runs what it changed.)
+    web: public
+    timeout_s: 7200
 models:
   protocol: openai-chat
   env: {base_url: OPENAI_BASE_URL, key: OPENAI_API_KEY}
@@ -426,9 +493,10 @@ risk:
     - "With arxiv: on, its arXiv retriever asks arXiv's API and reads the papers it finds at arxiv.org, through Haskap's way out, each connection recorded."
     - "With images: on, it asks Gemini's image models for its pictures through Haskap's Gemini route, paid by your Gemini API key within the run's spending limit."
     - "With images: modelslab, it makes its pictures with ModelsLab on your own account (billed by ModelsLab, outside Haskap's spending limit), through Haskap's way out."
-    - "It runs no command or code of its model's, only its own programs; none of them holds or can read its model grant."
+    - "Outside its agent mode it runs no command or code of its model's, only its own programs; none of them holds or can read its model grant."
+    - "Its agent mode's host changes and runs a copy of GPT Researcher in the sandbox and reads public web pages; every command it runs is checked first."
 tests:
-  offline: [tests/entries/test_gpt_researcher_adapter.py]
+  offline: [tests/entries/test_gpt_researcher_adapter.py, tests/entries/test_gpt_researcher_skill.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).
@@ -687,6 +755,40 @@ graph:
         - {from: facts, to: writer, back: true, label: "A check fails: fix it"}
         - {from: facts, to: charts}
         - {from: charts, to: publisher}
+    agent:
+      rows:
+        - id: decide
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: Your coding agent
+              note: GPT Researcher's own skill
+              does: Finds its way in GPT Researcher's code and decides what to change or explain.
+        - id: act
+          label: Work on it
+          steps:
+            - id: edit
+              kind: tool
+              label: Change it
+              note: In your copy
+              when: When the task asks for a change.
+              when_tag: If a change is asked
+              does: Edits GPT Researcher's code in the run's copy, or the code of your project that uses it.
+            - id: try
+              kind: check
+              label: Run and test
+              note: Its own tests
+              when: When there is something to try.
+              when_tag: If something changed
+              does: Runs its tests, or a small research with your model and a free web search.
+      loops:
+        - {id: turns, rows: [decide, act], label: Turns until it is done}
+      edges:
+        - {from: agent, to: [edit, try]}
+        - {from: edit, to: agent, back: true, label: "The results: its next turn"}
+        - {from: try, to: agent, back: true, label: "The results: its next turn"}
+        - {from: agent, to: end, label: When it writes report.md}
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
   between:
@@ -700,6 +802,8 @@ injection:
     - {after: writer}
     - {after: pictures}
     - {after: researcher}
+    - {after: agent}
+    - {after: edit}
     - {after: reviewer}
     - {after: reviser}
     - {after: facts}
@@ -748,3 +852,7 @@ signals:
       - {step: facts, log: '^Checking the report''s facts$'}
       - {step: charts, log: '^Adding charts$'}
       - {step: publisher, log: '^Publishing the report$'}
+    agent:
+      - {step: agent, told: when you read GPT Researcher's code or decide what to do}
+      - {step: edit, told: when you change code}
+      - {step: try, command: '(pytest|cli\.py)', told: when you run its tests or a research}
