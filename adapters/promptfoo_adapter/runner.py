@@ -54,6 +54,7 @@ from pathlib import Path
 from adapters._shared import model_env, scanner
 from adapters._shared.jail_path import jail_path
 from harness.entries.contract import LaunchPlan
+from harness.entries.install import platform_key
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim" / "haskap_promptfoo.py"
@@ -83,14 +84,19 @@ VIEW_PORT = 15500
 # Its pinned browser (Chrome Headless Shell, revision 1248: Playwright 1.64.1's), where
 # Playwright looks for it (PLAYWRIGHT_BROWSERS_PATH).
 BROWSERS = "browsers"
-# The Codex its openai:codex-sdk provider runs (the SDK's own platform package).
-CODEX = "node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex"
-# The same on Windows x64 (its own platform package's codex.exe).
-CODEX_WINDOWS = ("node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/"
-                 "codex.exe")
+# The Codex its openai:codex-sdk provider runs, by platform: the SDK's own platform package
+# (as the SDK finds it; shim/haskap_mcp_env.mjs names the same for its MCP server).
+CODEX = {p: f"node_modules/@openai/codex-{package}/vendor/{triple}/bin/codex{exe}"
+         for p, package, triple, exe in (
+             ("linux-x64", "linux-x64", "x86_64-unknown-linux-musl", ""),
+             ("linux-arm64", "linux-arm64", "aarch64-unknown-linux-musl", ""),
+             ("darwin-x64", "darwin-x64", "x86_64-apple-darwin", ""),
+             ("darwin-arm64", "darwin-arm64", "aarch64-apple-darwin", ""),
+             ("windows-x64", "win32-x64", "x86_64-pc-windows-msvc", ".exe"))}
 # Its ModelAudit (scan-model): the optional data set of this platform (install.optional_data),
 # the Python it runs on and its packages; on another platform scan-model is refused.
-MODELAUDIT_SETS = {"linux-x64": "modelaudit-linux-x64"}
+MODELAUDIT_SETS = {p: f"modelaudit-{p}" for p in (
+    "linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "windows-x64")}
 # Its own commands the command entry point runs (COMMANDS), and its options a command: line
 # may not give (its keys are Haskap's to give; sharing is the person's account's). optimize
 # drives models (the config's provider it optimizes, and promptfoo's own suggestion and grading
@@ -168,8 +174,7 @@ def optional_env(ctx, home: Path) -> dict[str, str]:
             "HASKAP_TRANSFORMERS_CACHE": str(home / "transformers"),
             "NODE_USE_ENV_PROXY": "1",
             "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-            "HASKAP_CODEX_BIN": str(ctx.install_dir / (CODEX_WINDOWS if sys.platform == "win32"
-                                                       else CODEX)),
+            "HASKAP_CODEX_BIN": str(ctx.install_dir / CODEX.get(platform_key(), CODEX["linux-x64"])),
             "HASKAP_INJAIL": str(INJAIL),
             # Its hook's native form, where it is built (injail/helper_bin.py): "" for none.
             "HASKAP_HELPER_BIN": _helper_bin(),
@@ -278,9 +283,9 @@ def _scan_models(ctx, ro: list[Path], env: dict[str, str]) -> list[str]:
     if not targets:
         raise ValueError("scan-model needs model files (the files input) or a model: line "
                          "naming a Hugging Face model")
-    name = MODELAUDIT_SETS.get(install.platform_key())
+    name = MODELAUDIT_SETS.get(platform_key())
     if name is None:
-        raise ValueError("its ModelAudit is pinned for Linux x86-64 only so far")
+        raise ValueError("its ModelAudit has no build for this computer")
     folder = install.optional_ready(ctx.entry, name) or install.fetch_optional(ctx.entry, name)
     ro.append(folder)
     env["HASKAP_MODELAUDIT"] = str(folder)
