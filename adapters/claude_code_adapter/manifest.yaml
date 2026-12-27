@@ -52,6 +52,19 @@ entry_points:
     outputs:
       - {name: change, kind: files}
     timeout_s: 3600
+  - id: terminal
+    summary: >-
+      Opens Claude Code's own terminal in your browser, on the working copy: you talk with it
+      there, with its own commands, until you leave it.
+    argv: [claude]
+    terminal: true
+    inputs:
+      # Optional: words it starts on, and the same claude: lines as change's.
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    timeout_s: 28800
 models:
   protocol: anthropic-messages
   # Its grant token as ANTHROPIC_AUTH_TOKEN (which Claude Code reads before an API key, with
@@ -82,6 +95,9 @@ network:
 sandbox:
   workspace: rw
   signin: claude-code
+  # Its sessions and its memory of each project, kept across runs on Linux (own_runs.py); on a
+  # Claude plan they are in its own configuration folder, with its sign-in.
+  home: true
 compute:
   local: true
   machine: true
@@ -109,7 +125,8 @@ risk:
 limits:
   requests: 60
 tests:
-  offline: [tests/entries/test_claude_code_adapter.py, tests/entries/test_host_subagents.py,
+  offline: [tests/entries/test_claude_code_adapter.py, tests/entries/test_claude_own_runs.py,
+            tests/entries/test_host_subagents.py,
             tests/entries/test_host_web_tools.py]
   live: [api_key, claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
@@ -173,6 +190,52 @@ graph:
     - {from: files, to: agent, back: true, label: "The results: its next turn"}
     - {from: subagent, to: agent, back: true, label: "The results: its next turn"}
     - {from: agent, to: end, label: When it answers with no tool call}
+  entry_points:
+    # Its own terminal: the same turn loop, for each message you send.
+    terminal:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: Claude Code
+              note: One model request a step
+              does: >-
+                Reads your message and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers you.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Bash
+              note: Runs commands
+              does: Runs a shell command in the working copy (tests, builds, git).
+            - id: files
+              kind: tool
+              label: Files
+              note: Read, edit, search
+              does: >-
+                Reads files, finds them by name or content, edits part of one or writes a
+                whole one.
+            - id: subagent
+              kind: agent
+              label: Sub-agents
+              note: Its built-in ones
+              when: When it hands part of the work to a sub-agent.
+              when_tag: If it delegates
+              does: >-
+                A sub-agent on the same model works on a part of the task with its own context and
+                reports back; its requests count toward the run's 60.
+      loops:
+        - {id: turns, rows: [think, act], label: For each message you send}
+      edges:
+        - {from: agent, to: [shell, files, subagent]}
+        - {from: shell, to: agent, back: true, label: "The results: its next step"}
+        - {from: files, to: agent, back: true, label: "The results: its next step"}
+        - {from: subagent, to: agent, back: true, label: "The results: its next step"}
+        - {from: agent, to: end, label: When you leave the chat}
 # Where Haskap or the person can step in beside the points every entry has
 # (harness.entries.injection): on the Claude plan, where its requests go through its own
 # sign-in, not Haskap's proxy, a note reaches it as a user turn of its own session (its
@@ -209,3 +272,9 @@ signals:
     - {step: files, output: 'workspace/*'}
     - {step: agent, log: '^Choosing its next step$'}
     - {step: agent, model: true}
+  entry_points:
+    terminal:
+      - {step: subagent, asks: 'You are an agent for Claude Code|file search specialist for Claude Code|software architect and planning specialist for Claude Code|web-reading specialist for Claude Code'}
+      - {step: shell, command: '^(?!/|git -c |env$)\S'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}

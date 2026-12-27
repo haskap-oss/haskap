@@ -1,0 +1,160 @@
+# adapters/_shared/own_sessions.py
+# Purpose: What the coding agents' own runs share, so each keeps its sessions between runs and
+#   takes its project's own options from the task:
+#   * the task's "<agent>:" lines ("claude: --effort high"), read as a shell would split them,
+#     each option one the agent's adapter knows: given, or refused with the adapter's reason
+#     (``read``). A line whose words do not start with an option is the task's own;
+#   * the home the agent's sessions are kept in between runs (manifest sandbox.home), with
+#     nothing else in it: what an earlier run left that the agent would read as its settings,
+#     plugins or instructions is taken away first (``kept``);
+#   * the name a project has in that home, the same for every working copy of it
+#     (``project_key``), and the session a "last" means (``newest``).
+#   What each agent's options, files and sessions are stays in its adapter.
+# Used by: the coding agents' adapters (adapters/<id>_adapter/runner.py, own_runs.py);
+#   tests/entries/test_own_sessions.py.
+
+from __future__ import annotations
+
+import hashlib
+import re
+import shlex
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+# What a task's "<agent>:" lines give: its options in order ((flag, value), None for one that
+# takes none) and its variables.
+@dataclass
+class Given:
+
+    options: list[tuple[str, str | None]] = field(default_factory=list)
+    env: dict[str, str] = field(default_factory=dict)
+
+    # Returns: The last value of option ``flag`` ("" given without one), or None when not given.
+    def value(self, flag: str) -> str | None:
+        found = [v or "" for f, v in self.options if f == flag]
+        return found[-1] if found else None
+
+    # Returns: Every value of option ``flag``.
+    def values(self, flag: str) -> list[str]:
+        return [v or "" for f, v in self.options if f == flag]
+
+    # Returns: The value of ``flag`` as ``value`` gives it, the option taken out.
+    def pop(self, flag: str) -> str | None:
+        got = self.value(flag)
+        self.options = [(f, v) for f, v in self.options if f != flag]
+        return got
+
+    # Returns: The options as the program's own arguments (``--flag=value``, so a value that
+    #   starts with a dash is one; a short form apart).
+    def args(self) -> list[str]:
+        return [x for f, v in self.options
+                for x in ((f,) if v is None else (f"{f}={v}",) if f.startswith("--") else (f, v))]
+
+
+# Reads the "``name``:" lines of task ``text``. ``valued``, ``alone`` and ``either`` are the
+# options that take a value, that take none, and that may go without; ``aliases`` the short
+# forms ({"-c": "--continue"}); ``refused`` {option: why it is not given}; ``variables`` the
+# environment variables a line may set (NAME=value).
+# Returns: (what they give, the text without them).
+# Errors: ValueError, naming the option, for one that is refused, not known, or wrongly given.
+def read(text: str, name: str, valued=(), alone=(), either=(), aliases: dict | None = None,
+         refused: dict | None = None, variables=()) -> tuple[Given, str]:
+    out, kept = Given(), []
+    aliases, refused = aliases or {}, refused or {}
+    line_of = re.compile(rf"^[ \t]*{re.escape(name)}[ \t]*:[ \t]*(.+?)[ \t]*\r?\n?$",
+                         re.IGNORECASE)
+    for line in text.splitlines(keepends=True):
+        m = line_of.match(line)
+        words = m.group(1) if m else ""
+        if not words.startswith("-") and not any(words.startswith(v + "=") for v in variables):
+            kept.append(line)
+            continue
+        try:
+            args = shlex.split(words)
+        except ValueError as exc:
+            raise ValueError(f"the task's {name}: line cannot be read: {exc}") from None
+        i = 0
+        while i < len(args):
+            flag, eq, value = args[i].partition("=")
+            i += 1
+            if flag in variables:
+                out.env[flag] = value
+                continue
+            flag = aliases.get(flag, flag)
+            if flag in refused:
+                raise ValueError(f"the task's {name}: line gives {flag}: {refused[flag]}")
+            if flag in alone:
+                if eq:
+                    raise ValueError(f"the task's {name}: line gives {flag} a value it does not "
+                                     "take")
+                out.options.append((flag, None))
+                continue
+            if flag not in valued and flag not in either:
+                raise ValueError(f"the task's {name}: line gives {flag}, which Haskap does not "
+                                 f"know ({', '.join(sorted((*valued, *alone, *either)))})")
+            if not eq:
+                more = i < len(args) and (flag in valued or not args[i].startswith("-"))
+                if not more and flag in valued:
+                    raise ValueError(f"the task's {name}: line gives {flag} with no value")
+                value = args[i] if more else ""
+                i += 1 if more else 0
+                eq = "=" if more else ""
+            out.options.append((flag, value if eq else None))
+    return out, "".join(kept).strip("\n") + ("\n" if "".join(kept).strip() else "")
+
+
+# Returns: A project's name in an agent's home: its folder's name and, where it is a git
+#   repository, its first commit, so each working copy of it has the same one; else its path.
+#   (Letters, digits, "-" and "_", at most 60.)
+def project_key(workspace: Path) -> str:
+    ws = Path(workspace).resolve()
+    first = ""
+    if (ws / ".git").exists():
+        try:
+            got = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(ws), "rev-list",
+                                  "--max-parents=0", "HEAD"], capture_output=True, text=True,
+                                 timeout=30, check=False)
+            first = (got.stdout.split() or [""])[-1] if got.returncode == 0 else ""
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    if first:
+        return f"git-{first[:40]}"
+    slug = re.sub(r"[^A-Za-z0-9_]+", "-", ws.name).strip("-")[:30] or "project"
+    return f"{slug}-{hashlib.sha256(str(ws).encode()).hexdigest()[:20]}"
+
+
+# Makes folder ``name`` of entry ``entry_id``'s home (harness.entries.homes) ready for a run: only
+# what ``keep`` (a pattern of whole names) allows stays, and no link.
+# Returns: The folder.
+def kept(entry_id: str, name: str, keep: re.Pattern) -> Path:
+    from harness.entries import homes
+
+    home = homes.home(entry_id) / name
+    home.mkdir(mode=0o700, exist_ok=True)
+    for p in list(home.iterdir()):
+        if p.is_symlink() or not keep.fullmatch(p.name):
+            remove(p)
+    return home
+
+
+# Takes away file, link or folder ``p``, if it is there.
+def remove(p: Path) -> None:
+    if p.is_dir() and not p.is_symlink():
+        shutil.rmtree(p, ignore_errors=True)
+    else:
+        p.unlink(missing_ok=True)
+
+
+# Returns: The file changed last among ``files``, or None.
+def newest(files) -> Path | None:
+    found = []
+    for f in files:
+        try:
+            if not f.is_symlink() and f.is_file():
+                found.append((f.stat().st_mtime, str(f), f))
+        except OSError:
+            continue
+    return max(found)[2] if found else None

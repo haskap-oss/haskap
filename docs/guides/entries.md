@@ -456,6 +456,29 @@ run on every connection, the plans re-hosted:
     git worktree of its own when your project is a git repository. The run ends when all have
     ended; `child-conversations/` in its results holds what each answered and a patch of what it
     changed in its worktree (nothing of it is merged for you; its branch stays in the repository).
+* **Claude Code on Linux** goes further than one headless turn. In a task:
+  * **Its own options:** a `claude:` line takes its command line's own (`claude: --effort high
+    --add-dir docs`, `--agent`, `--permission-mode plan`, `--system-prompt`, `--json-schema`,
+    `--worktree` and the rest). One that Haskap decides (`--model`), that would turn a check off,
+    or that needs your screen or claude.ai account is refused, with the reason.
+  * **Sessions** are kept in the home Haskap keeps for it (on a Claude plan, in its own
+    configuration folder): `claude: --continue` goes on with the project's last one, and `claude:
+    --resume <id>` with the one named; `--fork-session` branches it. The run's result names its id.
+  * **Memory:** it keeps its notes about each project from run to run, as it does by itself; every
+    working copy of a git project shares them.
+  * **Plugins:** `claude: --plugin-dir <folder>` gives a plugin of your project, and the plugins its
+    settings turn on (`enabledPlugins`) come from the marketplaces they name, each pinned the first
+    time. Their hooks, tool servers, language servers and watchers start through Haskap's checks; a
+    hooks module, which is code inside Claude Code itself, is not given.
+  * **Workflow scripts, agents' memory, worktrees and tool servers of their own** work, and so do a
+    skill's `!` lines, each checked first. `claude: CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` turns
+    its agent teams on.
+  * **Its own terminal** (its `terminal` entry point) opens in your browser: start it from the
+    entry's page, then open the run's live preview. It asks you there about what your settings do
+    not allow; every command it runs, your own `!` lines too, is checked first; `/exit` ends the run.
+
+  A saved agent's turn, a Claude Code an orchestrator drives, and Claude Code on Windows and on a Mac
+  run without these.
 * **Codex CLI on Linux** is driven through its own app server (`codex app-server`), the server its
   editor extension uses, so that what `codex exec` leaves out works too. In a task:
   * **Questions:** when Codex, or an MCP server it uses, needs an answer, it asks you on the run's

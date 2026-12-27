@@ -113,6 +113,9 @@ class Project:
     # skill's ({its file: (its frontmatter, its body)}), as written (agent_hooks, write_plugin
     # give them through Haskap's controls).
     agent_hooks: dict = field(default_factory=dict)
+    # What of each agent's file only some runs give ({agent name: {key of AGENT_NOT_GIVEN: value}}:
+    # claude_code_adapter/own_runs.agents), said among ``withheld`` until then.
+    agent_more: dict = field(default_factory=dict)
     hooked: dict = field(default_factory=dict)
     # Whether a command or skill names a model, or Claude Code's question tool.
     names_model: bool = False
@@ -184,6 +187,11 @@ def _tools(value) -> list[str]:
     return [str(t) for t in value or []]
 
 
+# Returns: What the outcome says of agent ``name``'s key ``k`` of AGENT_NOT_GIVEN.
+def _agent_said(name: str, k: str) -> str:
+    return f"its agent {name}'s {k} ({AGENT_NOT_GIVEN[k]})"
+
+
 def _read_agents(folder: Path, p: Project) -> None:
     root = folder / AGENTS
     if root.is_symlink() or not root.is_dir():
@@ -207,8 +215,9 @@ def _read_agents(folder: Path, p: Project) -> None:
             if k in data:
                 agent[k] = _tools(data[k]) if k in ("tools", "disallowedTools", "skills") \
                     else data[k]
-        p.withheld += [f"its agent {name}'s {k} ({why})" for k, why in AGENT_NOT_GIVEN.items()
+        p.withheld += [_agent_said(name, k) for k, _why in AGENT_NOT_GIVEN.items()
                        if k in data and not (k == "model" and data[k] == "inherit")]
+        p.agent_more[name] = {k: data[k] for k in (*AGENT_NOT_GIVEN, "observer") if k in data}
         if data.get("hooks"):
             p.agent_hooks[name] = data["hooks"]
         p.agents[name] = agent

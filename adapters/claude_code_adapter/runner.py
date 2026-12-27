@@ -107,8 +107,10 @@ import json
 import sys
 from pathlib import Path
 
-from adapters._shared import model_env, skills
+from adapters._shared import grant_env, model_env, own_sessions, skills
+from adapters._shared import terminal as terminal_mod
 from adapters._shared.injail import helper_bin
+from adapters.claude_code_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome, OutputFile, request_bound
 from harness.runtime import request_limit
 
@@ -139,6 +141,8 @@ METER_HOOK = "meter_hook.py"
 # The documented switch that turns its built-in sub-agents off (harness.subscription
 # .claude_code.QUIET sets it for Haskap's own sessions): left out here.
 BUILTIN_AGENTS_OFF = "CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS"
+# The switch that turns off its memory of a project, which its own runs keep (own_runs.py).
+AUTO_MEMORY_OFF = "CLAUDE_CODE_DISABLE_AUTO_MEMORY"
 STREAM = "claude-stream.jsonl"
 # The plugin folder in its scratch that names a skill pack's skills to it. The plugin is
 # named by the pack's id, so its skills are "<pack>:<skill>", as the pack's own plugin names
@@ -208,6 +212,10 @@ PROJECT_CONFIG_ROOT = "project-config"
 # -arm64, darwin-arm64 and -x64). A pin moved without checking it again keeps the plugin route.
 PROJECT_CONFIG_ROOT_VERSION = "2.1.332"
 NOT_GIVEN = "project-claude-not-given.json"
+# In its scratch, sealed: Haskap's checked shell and checked server, for a project's hooks and tool
+# servers (_project) and for a plugin's and the task's (_own): programs that check what they run.
+OWN_PROGRAMS = (("own-shell", "bash"), ("own-server", "checked-server"),
+                ("project-shell", "bash"), ("project-server", "checked-server"))
 PROJECT_MCP_LOG = "project-mcp.jsonl"
 # The folder in its scratch whose CLAUDE.md imports the working copy's CLAUDE.local.md
 # (claude_project.local_md_stub).
@@ -281,8 +289,20 @@ class _Runner:
 
             bare = rehost.bare_model(bare)
         task = ctx.inputs.get("task")
-        if task is None:
+        # Its own runs (own_runs.py): the task's "claude:" lines, kept sessions, its terminal.
+        own = own_runs.applies(ctx)
+        terminal = own and ctx.entry_point.id == own_runs.TERMINAL
+        if ctx.entry_point.id == own_runs.TERMINAL and not own:
+            raise ValueError("Claude Code's terminal opens on Linux only")
+        if task is None and not terminal:
             raise ValueError("Claude Code needs a task")
+        text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+        given = None
+        if own:
+            given, text = own_runs.read(text, terminal)
+        elif sys.platform != "linux" and ctx.entry_point.id == "change" \
+                and any(own_runs.read(text, terminal)[0].__dict__.values()):
+            raise ValueError("Claude Code's claude: lines work on Linux only")
         plan = ctx.connection == "claude_sub"
         if plan:
             if claude_runtime.credit_billed(bare):
@@ -297,7 +317,8 @@ class _Runner:
         settings = {"hooks": {"PreToolUse": [{"matcher": "|".join(SHELLS), "hooks": [
             {"type": "command", "command": hook, "timeout": HOOK_TIMEOUT, **HOOK_SHELL}]}],
             **_meter_hooks(shared)},
-            "disableSkillShellExecution": True, **_library_settings(ctx)}
+            # (In its own runs each "!" line of a skill is checked as it starts: own_runs.)
+            **({} if own else {"disableSkillShellExecution": True}), **_library_settings(ctx)}
         stream = ctx.scratch / STREAM
         tools, pack_args, pack_ro, denied, made = TOOLS, [], (), DENIED, None
         if ctx.skills:
@@ -332,9 +353,19 @@ class _Runner:
                 # them (Haskap's own ask tool is the run's way to ask the person).
                 if made.commands:
                     denied = (*DENIED, "AskUserQuestion")
+        if own:
+            # A project's or a plugin's Workflow scripts, and those it writes, each agent of theirs
+            # on the run's model.
+            tools = tuple(dict.fromkeys((*tools, WORKFLOW_TOOL)))
+            if terminal:
+                # Its own question and plan tools ask the person in its terminal.
+                denied = tuple(t for t in denied if t != "AskUserQuestion")
         # A pack's MCP servers (MCP for Blender's): given by --mcp-config, only their named
         # tools allowed, and each tool that runs code checked by the same hook first.
-        mcp_args, code_tools = _mcp(ctx, settings, hook)
+        # (On Windows its servers' values are its environment's already: _windows_servers.)
+        held: dict = {}
+        mcp_args, code_tools = _mcp(ctx, settings, hook, held if sys.platform != "win32"
+                                    and not ctx.inputs.get(HOSTED) else None)
         tools = (*tools, *mcp_args[2:])
         if ctx.capabilities is not None:
             # A saved agent: only the built-in tools its capabilities name.
@@ -347,25 +378,28 @@ class _Runner:
         # user-turn). Elsewhere the proxy adds a note to its next request, and it takes the task
         # as its prompt.
         first = (["--input-format", "stream-json", "--replay-user-messages"] if plan
-                 else [Path(task).read_text(encoding="utf-8")])
+                 else [text])
         # (On a Mac the program where it really is: an official install's ~/.local/bin/claude
         # is a link into ~/.local/share/claude/versions, and only its own folder is bound.)
         program = Path(found["binary"]).resolve() if found.get("native_macos") \
             else Path(found["binary"])
-        inner = [str(program), "-p", *first,
-                 "--output-format", "stream-json", "--verbose", "--model", bare,
+        bound = request_bound(ctx)
+        inner = [str(program), *(([text.strip()] if text.strip() else []) if terminal else
+                                 ["-p", *first, "--output-format", "stream-json", "--verbose"]),
+                 "--model", bare,
                  "--setting-sources", "", "--settings", json.dumps(settings),
-                 *mcp_args[:2], "--strict-mcp-config", "--permission-mode", "dontAsk",
+                 *mcp_args[:2], "--strict-mcp-config",
+                 "--permission-mode", "manual" if terminal else "dontAsk",
                  "--allowedTools", ",".join(tools), "--disallowedTools", ",".join(denied),
-                 *(["--max-turns", str(bound)] if (bound := request_bound(ctx)) else []),
+                 *(["--max-turns", str(bound)] if bound and not terminal else []),
                  *pack_args, *_notes_args(ctx)]
         # Its stream (every message with its usage) kept whole in its scratch for
         # ``interpret``: a shell started as `exec`, the arguments passed as arguments.
-        if plan:
-            given = ctx.scratch / "task.md"
-            given.write_text(Path(task).read_text(encoding="utf-8"), encoding="utf-8")
+        if plan and not terminal:
+            asked = ctx.scratch / "task.md"
+            asked.write_text(text, encoding="utf-8")
             argv = ["/usr/bin/python3", "-I", str(shared / "session_notes.py"), str(stream),
-                    str(given), "--", *inner]
+                    str(asked), "--", *inner]
         else:
             argv = streamed(inner)
         home = ctx.scratch / "home"
@@ -374,20 +408,23 @@ class _Runner:
         # the scratch, never a link to an absolute path there (which what is brought back
         # from a machine refuses).
         # Haskap's own Claude Code sessions have its built-in sub-agents off; an entry's are on.
-        quiet = {k: v for k, v in cc.QUIET.items() if k != BUILTIN_AGENTS_OFF}
+        # So is its memory of each project, but in its own runs.
+        quiet = {k: v for k, v in cc.QUIET.items() if k != BUILTIN_AGENTS_OFF
+                 and not (own and k == AUTO_MEMORY_OFF)}
         env = {**quiet, "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
                # Its own temporary folder (claude-<uid>), which it otherwise makes in /tmp
                # whatever TMPDIR says: on a Mac /tmp/claude-<uid> is the person's own Claude
                # Code's, which the jail does not give it.
                "CLAUDE_CODE_TMPDIR": str(ctx.scratch),
                "PULSE_RUNTIME_PATH": str(ctx.scratch / "pulse"),
-               "TERM": "dumb", "NO_COLOR": "1", "HASKAP_STREAM": str(stream),
+               **({"TERM": "xterm-256color", "COLORTERM": "truecolor"} if terminal
+                  else {"TERM": "dumb", "NO_COLOR": "1"}), "HASKAP_STREAM": str(stream),
                "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1",
                # Its sub-agents on the run's model, whatever a sub-agent type would choose.
                "CLAUDE_CODE_SUBAGENT_MODEL": bare,
                # And the agents a pack plugin's Workflow script starts, whatever it asks for.
                **({"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": bare}
-                  if made is not None and made.workflows else {}),
+                  if own or (made is not None and made.workflows) else {}),
                # Its MCP tools (Haskap's web tools, a pack's) given whole, never deferred
                # behind ToolSearch, which is not among its allowed tools: ENABLE_TOOL_SEARCH
                # "false loads all tools upfront" (code.claude.com/docs/en/env-vars, read
@@ -400,7 +437,7 @@ class _Runner:
                **({} if sys.platform == "win32" else {
                    "CLAUDE_CODE_SHELL_PREFIX": helper_bin.program(
                        shared / TOOL_SHELL, ctx.scratch / TOOL_SHELL_DIR)}),
-               "HASKAP_CLIENT_ONLY": OWN_KEY,
+               "HASKAP_CLIENT_ONLY": ",".join((OWN_KEY, *held)), **held,
                **({"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"} if ctx.skills else {}),
                **({"HASKAP_CODE_TOOLS": json.dumps(code_tools), "MCP_TIMEOUT": "90000"}
                   if mcp_args else {}),
@@ -417,17 +454,38 @@ class _Runner:
                                       "ANTHROPIC_DEFAULT_SONNET_MODEL",
                                       "ANTHROPIC_DEFAULT_OPUS_MODEL"), bare))
         rw = [ctx.workspace, ctx.outputs_dir, ctx.scratch]
+        if own:
+            prefix, editor = own_runs.write_shell(ctx, shared)
+            env.update({"CLAUDE_CODE_SHELL_PREFIX": str(prefix), **given.env,
+                        "CLAUDE_CODE_PROJECT_DIR_NAME": own_sessions.project_key(ctx.workspace)})
+            if terminal:
+                # (Its working copy is Haskap's to trust: its own hooks, servers and settings
+                # come through Haskap's checks, so its first question has nothing to ask.)
+                env.update({"CLAUDE_CODE_SANDBOXED": "1", "EDITOR": str(editor),
+                            "VISUAL": str(editor),
+                            **dict.fromkeys(("ANTHROPIC_DEFAULT_HAIKU_MODEL",
+                                             "ANTHROPIC_DEFAULT_SONNET_MODEL",
+                                             "ANTHROPIC_DEFAULT_OPUS_MODEL"), bare)})
+        # The configuration folder of a run with no sign-in of its own in it: kept between its own
+        # runs (but a skill pack's), else its scratch's.
+        config = ctx.scratch / "config"
+        if own and not ctx.pack and not (plan and ctx.compute != "machine"):
+            config = own_runs.kept_config(ctx)
+            rw.append(config)
+        else:
+            config.mkdir(parents=True, exist_ok=True)
+            if terminal:
+                own_runs.first_start(config)
         if plan and getattr(ctx, "compute", "local") == "machine":
             # On a machine its own sign-in stays on this computer: it reaches Haskap's proxy here
             # (through the machine's tunnel) holding only the run's grant as its OAuth token, so
             # it makes its requests exactly as on a Claude sign-in, and the proxy sends each,
             # checked to be in its own shape, with the plan's sign-in (harness.subscription
             # .claude_relay). Its configuration folder is its scratch's, empty of any sign-in.
-            env["CLAUDE_CONFIG_DIR"] = str(ctx.scratch / "config")
-            (ctx.scratch / "config").mkdir(parents=True, exist_ok=True)
+            env["CLAUDE_CONFIG_DIR"] = str(config)
             env.update({"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{ctx.proxy_port}",
                         RELAY_KEY: ctx.proxy_token,
-                        "HASKAP_CLIENT_ONLY": f"{OWN_KEY},{RELAY_KEY}"})
+                        "HASKAP_CLIENT_ONLY": ",".join((OWN_KEY, RELAY_KEY, *held))})
         elif plan:
             config = cc.config_dir()
             env["CLAUDE_CONFIG_DIR"] = str(config)
@@ -437,8 +495,7 @@ class _Runner:
             env.update(HTTPS_PROXY=out, HTTP_PROXY=out, NO_PROXY="127.0.0.1,localhost")
             rw.append(config)
         else:
-            env["CLAUDE_CONFIG_DIR"] = str(ctx.scratch / "config")
-            (ctx.scratch / "config").mkdir(parents=True, exist_ok=True)
+            env["CLAUDE_CONFIG_DIR"] = str(config)
             env.update(model_env.for_manifest(ctx))
             if ctx.entry.manifest.models.connections.get(ctx.connection) == "rehost" \
                     or model_env.translated(ctx):
@@ -461,9 +518,35 @@ class _Runner:
         # The working copy's own Claude Code project configuration (its settings, MCP servers,
         # instructions, agents, commands and skills), which no setting sources withhold, given
         # through Haskap's controls (adapters/_shared/claude_project.py), its files read-only.
+        said: list[str] = []
+        plugins = own_runs.Plugins()
+        if own:
+            if not ctx.pack:
+                inner += own_runs.resumed(given, config, ctx.workspace, terminal)
+            elif given.value("--continue") is not None or given.value("--resume") is not None:
+                raise ValueError("a skill pack's run keeps no session, so it goes on with none")
+            inner, plugins = _own(ctx, inner, given, env, said)
+            if plugins.names_model:
+                env.update(dict.fromkeys(("ANTHROPIC_DEFAULT_HAIKU_MODEL",
+                                          "ANTHROPIC_DEFAULT_SONNET_MODEL",
+                                          "ANTHROPIC_DEFAULT_OPUS_MODEL"), bare))
         inner, own_project = _project(ctx, inner, env, shared, bare,
-                                      config_root=config_root_verified(found))
-        if plan:
+                                      config_root=config_root_verified(found), own=own)
+        if own:
+            own_runs.trust(ctx, inner, (ctx.scratch / d / p for d, p in OWN_PROGRAMS))
+            hosts, left = _project_hosts(ctx, (), {}, plugins.servers) if plugins.servers \
+                else ((), [])
+            said += left
+            own_project["hosts"] = tuple(dict.fromkeys((*own_project["hosts"], *hosts)))
+            own_project["marked"] |= bool(plugins.servers or plugins.languages)
+            if hosts:
+                _way_out(ctx, env)
+            rw += plugins.data
+            _add_not_given(ctx, said)
+            (ctx.scratch / own_runs.STARTED).touch()
+        if terminal:
+            argv = terminal_mod.command(ctx, inner, "Claude Code")
+        elif plan:
             argv = [*argv[:argv.index("--") + 1], *inner]
         else:
             argv = streamed(inner)
@@ -472,12 +555,14 @@ class _Runner:
         # On a Mac the pinned Claude Code is Haskap's own copy under the person's home
         # (backend-data/toolchains/native-claude/<version>), which the jail otherwise hides:
         # its own version folder, read-only, at its own path, so the program can be started.
-        own = (Path(found["binary"]).resolve().parent,) if found.get("native_macos") else ()
+        mac_only = (Path(found["binary"]).resolve().parent,) if found.get("native_macos") else ()
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
-                          ro=(ctx.install_dir, shared, *own, *pack_ro), rw=tuple(rw),
+                          ro=(ctx.install_dir, shared, *mac_only, *pack_ro,
+                              *((own_runs.SHELL.parent,) if own else ())), rw=tuple(rw),
                           sealed=((ctx.scratch / PACK_PLUGIN,
                                    *((ctx.scratch / PACK_PLUGINS,) if made is not None else ()))
                                   if ctx.skills else ()) + own_project["sealed"]
+                                 + (own_runs.sealed(ctx) if own else ())
                                  + ((ctx.scratch / TOOL_SHELL_DIR,)
                                     if (ctx.scratch / TOOL_SHELL_DIR).is_dir() else ()),
                           meter_bound=request_bound(ctx) or request_limit.NO_LIMIT,
@@ -487,6 +572,12 @@ class _Runner:
 
     def interpret(self, ctx, returncode, outputs, problems):
         result = _result(ctx.scratch / STREAM)
+        own = own_runs.applies(ctx)
+        kept = own_runs.session_said(ctx, _config(ctx), str(result.get("session_id") or "")) \
+            if own and not ctx.pack else ""
+        if own and ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
+            return Outcome(status="completed", outputs=outputs,
+                           detail="Claude Code's terminal was closed." + kept + _not_given(ctx))
         if ctx.capabilities is not None:
             # A saved agent's last message is its answer: kept, and handed to the next step.
             outputs = (*outputs, *_answer(ctx, result))
@@ -500,12 +591,82 @@ class _Runner:
             " (stop_reason: refusal)" if result.get("stop_reason") == "refusal" else "")
         if returncode == 0 and not problems and result and not result.get("is_error"):
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"Claude Code finished its task{said}.{_not_given(ctx)}"
+                           detail=f"Claude Code finished its task{said}.{kept}{_not_given(ctx)}"
                                   + tail, said=last)
         why = str(result.get("subtype") or result.get("result") or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Claude Code exited with status {returncode}{said}"
-                              + (f": {why}" if why else ".") + _not_given(ctx))
+                              + (f": {why}" if why else ".") + kept + _not_given(ctx))
+
+
+# Returns: The configuration folder one of its own runs kept its session in (prepare's).
+def _config(ctx) -> Path:
+    from harness.entries import homes
+    from harness.subscription import claude_code as cc
+
+    if ctx.connection == "claude_sub" and ctx.compute != "machine":
+        return Path(cc.config_dir())
+    return homes.home(ctx.entry.id) / "config"
+
+
+# Returns: (its command ``inner`` with what the task's "claude:" lines gave (own_runs.options)
+#   and its plugins, ``given``'s and those the project's settings turn on, their tool servers
+#   beside Haskap's in --mcp-config; the plugins). ``env`` is updated for them; what is not
+#   given is added to ``said``.
+def _own(ctx, inner: list[str], given, env: dict, said: list[str]):
+    inner = own_runs.options(ctx, inner, given, env, lambda: _own_program(ctx, 0), said)
+    out = own_runs.Plugins()
+    found = [(own_runs.in_workspace(ctx, name), {}) for name in given.values("--plugin-dir")]
+    found += [(p, entry) for _n, p, entry in own_runs.from_marketplaces(ctx.workspace, said)]
+    for source, entry in found:
+        own_runs.plugin(ctx, source, entry, _own_program(ctx, 0), _own_program(ctx, 1),
+                        _session_tools(inner), out, said)
+    i = inner.index("--allowedTools") + 1
+    more = [*(("Skill",) if out.folders else ()), *(("LSP",) if out.languages else ()),
+            *(f"mcp__{n}" for n in out.servers)]
+    inner[i] = ",".join(dict.fromkeys((*inner[i].split(","), *more)))
+    for p in out.folders:
+        inner += ["--plugin-dir", str(p)]
+    if out.servers:
+        if "--mcp-config" not in inner:
+            path = ctx.scratch / "pack-mcp.json"
+            path.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
+            j = inner.index("--strict-mcp-config")
+            inner[j:j] = ["--mcp-config", str(path)]
+        path = Path(inner[inner.index("--mcp-config") + 1])
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc["mcpServers"].update(out.servers)
+        path.write_text(json.dumps(doc), encoding="utf-8")
+    return inner, out
+
+
+# Returns: OWN_PROGRAMS[``i``]: Haskap's checked shell (0) or checked server (1), written once.
+def _own_program(ctx, i: int) -> Path:
+    from adapters._shared import host_agents
+
+    folder, place = OWN_PROGRAMS[i]
+    path = ctx.scratch / folder / place
+    write = host_agents.write_checked_server if i else host_agents.write_checked_shell
+    return path if path.is_file() else write(path.parent)
+
+
+# Sets ``env``'s way out for a client that reaches a project's server off this computer (the run's
+# own, which opens those hosts alone).
+def _way_out(ctx, env: dict) -> None:
+    for k in ("HTTPS_PROXY", "https_proxy"):
+        env.setdefault(k, f"http://127.0.0.1:{ctx.proxy_port}")
+    for k in ("NO_PROXY", "no_proxy"):
+        env.setdefault(k, "127.0.0.1,localhost")
+
+
+# Adds ``said`` to what the run's outcome says was not given (_not_given).
+def _add_not_given(ctx, said: list[str]) -> None:
+    path = ctx.scratch / NOT_GIVEN
+    try:
+        before = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        before = []
+    path.write_text(json.dumps([*before, *said]), encoding="utf-8")
 
 
 # Returns: The hooks of Haskap's meter on its requests and its sub-agents'
@@ -533,7 +694,9 @@ def _meter_hooks(shared: Path) -> dict:
 #   holds a grant for them (web_tool); adding a PreToolUse entry for the tools that run code
 #   to ``settings``. ([], {}) for a run with none.
 # Errors: ValueError when the pack's server is not installed as pinned.
-def _mcp(ctx, settings: dict, hook: str) -> tuple[list[str], dict[str, str]]:
+#   ``env``: its environment, which then holds the run's search grant (grant_env.web_servers).
+def _mcp(ctx, settings: dict, hook: str, env: dict | None = None
+         ) -> tuple[list[str], dict[str, str]]:
     from adapters._shared import ask_tool, web_tool
     from harness.entries import packs, registry
 
@@ -550,6 +713,9 @@ def _mcp(ctx, settings: dict, hook: str) -> tuple[list[str], dict[str, str]]:
         servers = _windows_servers(servers)
     # Each server's environment with its grant's variables emptied (OWN_KEY, RELAY_KEY): whatever
     # Claude Code passes a server of its own environment, no server holds the grant token.
+    if env is not None:
+        servers, held = grant_env.web_servers(ctx, servers, "${%s}")
+        env.update(held)
     config.write_text(json.dumps({"mcpServers": {
         **{name: {"type": "stdio", "command": s["command"], "args": s["args"],
                   "env": {**s["env"], OWN_KEY: "", RELAY_KEY: ""}}
@@ -638,7 +804,7 @@ _pack_mcp = _mcp
 #   "project" ("/project:<name>"). What is not given is written to NOT_GIVEN in its scratch, for
 #   the run's outcome.
 def _project(ctx, inner: list[str], env: dict, shared: Path, bare: str,
-             config_root: bool = False) -> tuple[list[str], dict]:
+             config_root: bool = False, own: bool = False) -> tuple[list[str], dict]:
     from adapters._shared import claude_project, host_agents
     from adapters._shared.injail import claude_project_mcp
 
@@ -646,9 +812,18 @@ def _project(ctx, inner: list[str], env: dict, shared: Path, bare: str,
         # Hosted for an orchestrator: host_agents gives it, after the orchestrator's own.
         return inner, {"sealed": (), "marked": False, "hosts": ()}
     project = claude_project.read(ctx.workspace)
+    marked = False
+    if own:
+        # (Its plugins are given: own_runs.from_marketplaces.)
+        project.settings = {k: v for k, v in project.settings.items()
+                            if k not in ("enabledPlugins", "extraKnownMarketplaces")}
+        servers = own_runs.agents(ctx, project, lambda: _own_program(ctx, 1))
+        marked = bool(servers)
+        i = inner.index("--allowedTools") + 1
+        inner = [*inner[:i], ",".join(dict.fromkeys(
+            (*inner[i].split(","), *(f"mcp__{n}" for n in servers)))), *inner[i + 1:]]
     said = list(project.withheld)
     sealed: tuple[Path, ...] = ()
-    marked = False
     hosts: tuple[str, ...] = ()
     # Its commands and skills by Haskap's project configuration root (config_root: its pinned
     # binary the checked one) with the project setting source: as a project's, their own names.
@@ -705,11 +880,7 @@ def _project(ctx, inner: list[str], env: dict, shared: Path, bare: str,
             hosts, left = _project_hosts(ctx, approvals["disabled"], given)
             said += left
             if hosts:
-                way = f"http://127.0.0.1:{ctx.proxy_port}"
-                for k in ("HTTPS_PROXY", "https_proxy"):
-                    env.setdefault(k, way)
-                for k in ("NO_PROXY", "no_proxy"):
-                    env.setdefault(k, "127.0.0.1,localhost")
+                _way_out(ctx, env)
             spec = {"all": True, "enabled": approvals["enabled"],
                     "disabled": approvals["disabled"], "server": str(server),
                     "risk_socket": ctx.risk_socket or "", "env": given,
@@ -759,7 +930,8 @@ def _project(ctx, inner: list[str], env: dict, shared: Path, bare: str,
             said.append("its commands and skills under the plugin name \"project\" "
                         "(\"/project:<name>\": Claude Code names a plugin's so)")
         j = inner.index("--disallowedTools") + 1
-        if project.asks and "AskUserQuestion" not in inner[j].split(","):
+        if project.asks and not (own and ctx.entry_point.id == own_runs.TERMINAL) \
+                and "AskUserQuestion" not in inner[j].split(","):
             # Its question tool needs a terminal: refused, so no command's allowed-tools brings
             # it back (Haskap's own ask tool asks the person).
             inner[j] = f"{inner[j]},AskUserQuestion"
@@ -802,13 +974,18 @@ def config_root_verified(found: dict | None) -> bool:
 #   only from its own settings' env, ``env``, so no variable of the session's, its grant among
 #   them, can name a host), each a host the run's way out may open for this run (never a model
 #   provider's, at most MAX_HOSTS with its manifest's own); those it may not, each said).
-def _project_hosts(ctx, disabled, env: dict) -> tuple[tuple[str, ...], list[str]]:
+#   ``servers``: the servers to look at in the place of its .mcp.json's (a plugin's).
+def _project_hosts(ctx, disabled, env: dict, servers: dict | None = None
+                   ) -> tuple[tuple[str, ...], list[str]]:
     from adapters._shared import claude_project
     from adapters._shared.injail import claude_project_mcp
     from harness.entries.manifest import MAX_HOSTS, MODEL_HOSTS
 
-    found = [h for h in claude_project_mcp.url_hosts(ctx.workspace / claude_project.MCP_JSON,
-                                                     disabled, env)
+    source = ctx.workspace / claude_project.MCP_JSON
+    if servers is not None:
+        source = ctx.scratch / "plugin-mcp.json"
+        source.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    found = [h for h in claude_project_mcp.url_hosts(source, disabled, env)
              if not (ctx.proxy_token and ctx.proxy_token in h)]
     room = MAX_HOSTS - len(ctx.entry.manifest.network.hosts)
     kept = [h for h in found if h not in MODEL_HOSTS][:max(room, 0)]

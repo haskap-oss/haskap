@@ -4745,5 +4745,6 @@
  "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "Yazdığı kısa bir betiği çalıştırır; betik işin parçalarını aynı anda birçok alt ajana verir ve sonuçlarını birleştirir.",
  "Child conversations": "Alt konuşmalar",
  "When a task line lets it start child conversations.": "Görevdeki bir satır alt konuşmalar başlatmasına izin verdiğinde.",
- "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "Başlattığı ajanlar onun yanında çalışır, mümkünse her biri kendi git çalışma ağacında; çalıştırma onları bekler ve her birinin yanıtını ve değişikliklerini saklar."
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "Başlattığı ajanlar onun yanında çalışır, mümkünse her biri kendi git çalışma ağacında; çalıştırma onları bekler ve her birinin yanıtını ve değişikliklerini saklar.",
+ "Opens Claude Code's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Claude Code uygulamasının kendi terminalini çalışma kopyası üzerinde, tarayıcınızda açar: siz çıkana kadar onunla orada, kendi komutlarıyla konuşursunuz."
 }

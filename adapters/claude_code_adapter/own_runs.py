@@ -1,0 +1,581 @@
+# adapters/claude_code_adapter/own_runs.py
+# Purpose: What Claude Code's own runs in Haskap have beyond one headless turn (its ``change`` and
+#   ``terminal`` entry points on Linux; ``applies``):
+#   * the task's "claude:" lines, its own options (OPTIONS; each it is not given says why:
+#     REFUSED), read by adapters/_shared/own_sessions.py;
+#   * its configuration folder kept between runs (on a key connection Haskap's home for the
+#     entry, cleaned to KEPT; on a Claude plan its own, which holds its sign-in): its sessions
+#     and its memory of each project, one folder for every working copy of a project
+#     (CLAUDE_CODE_PROJECT_DIR_NAME: own_sessions.project_key), so `claude: --continue` and
+#     `claude: --resume <id>` go on with an earlier run's session;
+#   * its own terminal on the run's page (adapters/_shared/terminal.py): what its settings do not
+#     allow is asked of the person there;
+#   * the shell prefix that checks each line no hook of Haskap's sees (shim/claude_shell.py), so
+#     a skill's and a command's own "!" lines, and a person's in the terminal, work;
+#   * its plugins: a folder of the project named by `claude: --plugin-dir`, and those the
+#     project's settings turn on (enabledPlugins, from the marketplaces they name, each pinned on
+#     first use: adapters/copilot_cli_adapter/plugins.py), each a sealed copy whose hooks, servers and
+#     watchers start through Haskap's checks (plugin).
+#   A saved agent's turn, a run an orchestrator hosts, and Windows and Mac runs are as
+#   runner.py's header says.
+# Used by: adapters/claude_code_adapter/runner.py; tests/entries/test_claude_own_runs.py.
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+import shutil
+import sys
+from pathlib import Path
+
+from adapters._shared import own_sessions
+from adapters._shared.injail import claude_settings, helper_bin
+
+HERE = Path(__file__).resolve().parent
+SHELL = HERE / "shim" / "claude_shell.py"
+# The name of the entry's terminal entry point.
+TERMINAL = "terminal"
+# In its scratch: the shell prefix, what it lets by unchecked, the editor its terminal opens; and
+# the plugins it is given.
+SHELL_DIR = "claude-shell"
+PLUGINS = "claude-plugins"
+# The start of a run, to tell its session from earlier ones (session_said).
+STARTED = "claude-started"
+
+# Its options a task may give (claude --help, the pinned 2.1.332): with a value, with none, with
+# or without.
+VALUED = ("--add-dir", "--agent", "--allowedTools", "--append-system-prompt", "--autocompact",
+          "--disallowedTools", "--effort", "--json-schema", "--max-budget-usd", "--max-turns",
+          "--name", "--permission-mode", "--plugin-dir", "--settings", "--system-prompt",
+          "--system-prompt-snapshot", "--tools")
+ALONE = ("--ax-screen-reader", "--brief", "--continue", "--disable-slash-commands",
+         "--exclude-dynamic-system-prompt-sections", "--fork-session")
+EITHER = ("--resume", "--worktree")
+ALIASES = {"-c": "--continue", "-r": "--resume", "-n": "--name", "-w": "--worktree",
+           "--allowed-tools": "--allowedTools", "--disallowed-tools": "--disallowedTools"}
+_MODEL = "the run's model is chosen in Haskap, and its grant holds no other"
+_CHECKS = "it would turn off Haskap's check"
+_ACCOUNT = ("it works on Anthropic's own computers with your account's sign-in, which a run in "
+            "Haskap's sandbox does not reach")
+_SCREEN = "it opens a program of your own computer, which the sandbox does not reach"
+_OUTPUT = "Haskap reads its output"
+REFUSED = {
+    "--model": _MODEL, "--fallback-model": _MODEL,
+    "--dangerously-skip-permissions": _CHECKS, "--allow-dangerously-skip-permissions": _CHECKS,
+    "--bare": _CHECKS, "--safe-mode": _CHECKS, "--restricted": _CHECKS,
+    "--setting-sources": "the project's settings are given through Haskap's checks already",
+    "--strict-mcp-config": "it always runs with it",
+    "--mcp-config": "name the servers in the project's .mcp.json, which is given",
+    "--agents": "write the agents in the project's .claude/agents, which are given",
+    "--betas": "the pinned version sends the ones its features need",
+    **dict.fromkeys(("--cloud", "--environment", "--teleport", "--remote-control",
+                     "--remote-control-session-name-prefix", "--file", "--from-pr"), _ACCOUNT),
+    **dict.fromkeys(("--chrome", "--no-chrome", "--desktop", "--ide"), _SCREEN),
+    "--plugin-url": "put the plugin in the project and name its folder with --plugin-dir",
+    "--bg": "a run's Claude Code ends with the run", "--background": "a run's Claude Code ends "
+    "with the run", "--tmux": "the run's page shows one terminal",
+    "--session-id": "each run's session has a name of its own already",
+    "--no-session-persistence": "remove its session with /purge in its terminal instead",
+    **dict.fromkeys(("--print", "-p", "--output-format", "--input-format", "--verbose",
+                     "--include-hook-events", "--include-partial-messages",
+                     "--forward-subagent-text", "--replay-user-messages", "--debug", "-d",
+                     "--debug-file", "--permission-prompts", "--prompt-suggestions"), _OUTPUT),
+}
+# Its own switches for what is still being made upstream.
+VARIABLES = ("CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS",)
+# Those only a run without its terminal takes, and those only its terminal does.
+HEADLESS_ONLY = ("--json-schema", "--max-budget-usd", "--max-turns")
+TERMINAL_ONLY = ("--ax-screen-reader",)
+MODES = ("acceptEdits", "auto", "manual", "dontAsk", "plan")
+
+# What of its configuration folder is kept between runs on a key connection: its sessions, the
+# memory in them, its plans, tasks and to-do lists, what it changed (for its rewind) and its
+# prompt history. Anything else (settings, plugins, skills, agents, commands, a sign-in) goes, so
+# nothing a command wrote there is read as its own configuration by the next run.
+KEPT = re.compile(r"projects|sessions|session-env|todos|tasks|teams|plans|file-history"
+                  r"|agent-memory|history\.jsonl|shell-snapshots|paste-cache|image-cache|stats-cache\.json")
+# A session's name (its transcript's file).
+_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+# Returns: Whether this run is one of Claude Code's own (the header).
+def applies(ctx) -> bool:
+    return (sys.platform.startswith("linux") and ctx.entry.id == "claude-code"
+            and ctx.entry_point.id in ("change", TERMINAL) and not ctx.inputs.get("hosted")
+            and ctx.capabilities is None)
+
+
+# Returns: (what the "claude:" lines of task ``text`` give, the text without them).
+# Errors: ValueError for an option that is not given, or not in this kind of run.
+def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
+    given, rest = own_sessions.read(text, "claude", VALUED, ALONE, EITHER, ALIASES, REFUSED,
+                                    VARIABLES)
+    for flag, value in given.options:
+        if flag in (HEADLESS_ONLY if terminal else TERMINAL_ONLY):
+            raise ValueError(f"the task's claude: line gives {flag}, which works only "
+                             + ("without its terminal" if terminal else "in its terminal"))
+        if flag == "--permission-mode" and value not in MODES:
+            raise ValueError(f"the task's claude: line gives --permission-mode {value}, not one of "
+                             f"{', '.join(MODES)}")
+    if given.value("--continue") is not None and given.value("--resume") is not None:
+        raise ValueError("a session is continued or resumed by name, not both")
+    return given, rest
+
+
+# ---- Its kept configuration folder
+
+# Returns: Its configuration folder on a key connection, kept between runs, with the answers to
+#   its first-start questions (its theme, that this folder is trusted) already in it.
+def kept_config(ctx) -> Path:
+    config = own_sessions.kept(ctx.entry.id, "config", KEPT)
+    first_start(config)
+    return config
+
+
+# Writes ``config``'s .claude.json so its terminal opens without its first-start questions.
+def first_start(config: Path) -> None:
+    (config / ".claude.json").write_text(json.dumps(
+        {"hasCompletedOnboarding": True, "theme": "dark"}), encoding="utf-8")
+
+
+# Returns: The folder of ``config`` that holds the sessions and memory of the project in
+#   ``workspace``.
+def project_folder(config: Path, workspace: Path) -> Path:
+    return config / "projects" / own_sessions.project_key(workspace)
+
+
+# Returns: The arguments that go on with an earlier session (none for a run that starts one):
+#   --continue the project's last one, or where it has none the last of all; --resume the one
+#   named, by its id or in the terminal by a part of its name (or its list, for no value). A
+#   session of another project is copied to this one's, where Claude Code looks for it.
+# Errors: ValueError when there is none.
+def resumed(given: own_sessions.Given, config: Path, workspace: Path, terminal: bool) -> list[str]:
+    fork = ["--fork-session"] if given.pop("--fork-session") is not None else []
+    last, named = given.pop("--continue") is not None, given.pop("--resume")
+    if not last and named is None:
+        if fork:
+            raise ValueError("a claude: --fork-session line goes with --continue or --resume")
+        return []
+    here = project_folder(config, workspace)
+    if named is not None and named.lower() == "last":
+        last = True
+    if last:
+        found = own_sessions.newest(here.glob("*.jsonl")) \
+            or own_sessions.newest((config / "projects").glob("*/*.jsonl"))
+        if found is None:
+            raise ValueError("there is no earlier session of Claude Code to go on with")
+    elif not _ID.fullmatch(named.lower()):
+        if not terminal:
+            raise ValueError(f"{named!r} is no session's id (its terminal, with a "
+                             "`claude: --resume` line, lists them)")
+        return ["--resume", *([named] if named else []), *fork]
+    else:
+        found = next((p for p in (here / f"{named.lower()}.jsonl",
+                                  *(config / "projects").glob(f"*/{named.lower()}.jsonl"))
+                      if p.is_file() and not p.is_symlink()), None)
+        if found is None:
+            raise ValueError(f"Claude Code has no session {named} in Haskap")
+    if found.parent != here:
+        here.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(found, here / found.name)
+        if (found.parent / found.stem).is_dir():
+            shutil.copytree(found.parent / found.stem, here / found.stem, dirs_exist_ok=True)
+    return ["--resume", found.stem, *fork]
+
+
+# Returns: What the outcome says of the run's session: its line for a next run; "" when it kept
+#   none. ``sid``: the id its output named ("" in its terminal: the project's one changed since
+#   the run started).
+def session_said(ctx, config: Path, sid: str = "") -> str:
+    try:
+        since = (ctx.scratch / STARTED).stat().st_mtime
+    except OSError:
+        return ""
+    here = project_folder(config, ctx.workspace)
+    if not sid:
+        found = own_sessions.newest(here.glob("*.jsonl"))
+        sid = found.stem if found is not None and found.stat().st_mtime >= since else ""
+    if not _ID.fullmatch(sid) or not (here / f"{sid}.jsonl").is_file():
+        return ""
+    return f" Its session is kept: a `claude: --resume {sid}` line goes on with it."
+
+
+# ---- Its options
+
+# Returns: ``inner`` (its command: runner.prepare) with what the task's lines gave, ``given``:
+#   its tool rules and settings under Haskap's (injail/claude_settings.py: a rule that allows
+#   what Haskap's controls do not is not given), a schema or folder of the working copy by its
+#   path, the others as they are; what is not given is added to ``said``. ``shell``: a function
+#   that writes Haskap's checked shell.
+# Errors: ValueError for a file or folder that is not in the working copy.
+def options(ctx, inner: list[str], given: own_sessions.Given, env: dict, shell, said: list[str]
+            ) -> list[str]:
+    at = {k: inner.index(k) + 1 for k in ("--settings", "--allowedTools", "--disallowedTools")}
+    allow = _listed(given.values("--allowedTools"))
+    deny = _listed(given.values("--disallowedTools"))
+    settings: dict = {}
+    for name in given.values("--settings"):
+        try:
+            doc = json.loads(name) if name.lstrip().startswith("{") \
+                else json.loads(in_workspace(ctx, name).read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"the settings {name[:80]!r} cannot be read: {exc}") from None
+        if not isinstance(doc, dict):
+            raise ValueError(f"the settings {name[:80]!r} are not a JSON object")  # noqa: TRY004
+        settings = claude_settings.merge(settings, doc)
+    if allow or deny:
+        settings = claude_settings.merge(settings, {"permissions": {
+            **({"allow": allow} if allow else {}), **({"deny": deny} if deny else {})}})
+    if settings:
+        flags = tuple(x for k, i in at.items() for x in (k, inner[i]))
+        flags, _approvals, left = claude_settings.with_project_settings(flags, env, settings,
+                                                                        shell())
+        said += [f"of the task's claude: line {s}" for s in left]
+        for k, v in zip(flags[::2], flags[1::2], strict=True):
+            inner[at[k]] = v
+    for flag, value in given.options:
+        if flag in ("--allowedTools", "--disallowedTools", "--settings", "--plugin-dir",
+                    "--permission-mode", "--max-turns"):
+            continue
+        if flag == "--add-dir":
+            value = str(in_workspace(ctx, value))
+        elif flag == "--json-schema" and not value.lstrip().startswith("{"):
+            value = in_workspace(ctx, value).read_text(encoding="utf-8")
+        inner = [*inner, flag if value is None else f"{flag}={value}"]
+    if given.value("--permission-mode"):
+        inner[inner.index("--permission-mode") + 1] = given.value("--permission-mode")
+    turns = given.value("--max-turns")
+    if turns is not None:
+        if not turns.isdigit() or not int(turns):
+            raise ValueError(f"--max-turns takes a number, not {turns!r}")
+        if "--max-turns" in inner:
+            i = inner.index("--max-turns") + 1
+            inner[i] = str(min(int(inner[i]), int(turns)))
+        else:
+            inner += ["--max-turns", turns]
+    return inner
+
+
+# Returns: The tool rules of ``values`` (each "Bash(git *) Edit" or comma separated), one each.
+def _listed(values: list[str]) -> list[str]:
+    return [r for v in values for r in re.findall(r"[^\s,(]+(?:\([^)]*\))?", v)]
+
+
+# Returns: The file or folder ``name`` of the working copy.
+# Errors: ValueError for one outside it or missing.
+def in_workspace(ctx, name: str) -> Path:
+    root = Path(ctx.workspace).resolve()
+    path = (root / name).resolve()
+    if not path.is_relative_to(root) or not path.exists():
+        raise ValueError(f"the task's claude: line names {name!r}, which is not in the project")
+    return path
+
+
+# ---- What its shell prefix lets by
+
+# Writes Haskap's shell prefix (SHELL) in ``ctx``'s scratch, to be sealed.
+# Returns: (its program, for CLAUDE_CODE_SHELL_PREFIX; the editor its terminal opens, a program
+#   that starts it without the run's grant).
+def write_shell(ctx, shared: Path) -> tuple[Path, Path]:
+    folder = ctx.scratch / SHELL_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    trusted = folder / "trusted.json"
+    if not trusted.is_file():
+        trusted.write_text(json.dumps({"lines": [], "programs": []}), encoding="utf-8")
+
+    def program(name: str, *line) -> Path:
+        path = folder / name
+        path.write_text("#!/bin/sh\n# Written by Haskap (claude_code_adapter/own_runs.py).\n"
+                        f'exec {shlex.join(map(str, line))} "$@"\n', encoding="utf-8")
+        path.chmod(0o755)
+        return path
+
+    editor = next((p for p in ("/usr/bin/nano", "/usr/bin/vim", "/usr/bin/vi")
+                   if os.path.exists(p)), "/usr/bin/vi")
+    return (program("shell", "/usr/bin/python3", "-I", SHELL, shared, trusted),
+            program("editor", *helper_bin.argv(shared / "tool_shell.py"), editor))
+
+
+# Says what of the final command ``inner`` the shell prefix lets by: Haskap's own hooks and tool
+# servers, each as its line's words, and ``programs``, Haskap's own that check what they are given.
+def trust(ctx, inner: list[str], programs) -> None:
+    lines = []
+    for doc in [json.loads(inner[inner.index("--settings") + 1]),
+                *(_json(p) for p in (ctx.scratch / PLUGINS).glob("*/hooks/hooks.json"))]:
+        for entries in (doc.get("hooks") or {}).values():
+            for e in entries:
+                for h in e.get("hooks") or []:
+                    if isinstance(h.get("command"), str):
+                        lines.append(shlex.split(h["command"]))
+    if "--mcp-config" in inner:
+        for s in (_json(Path(inner[inner.index("--mcp-config") + 1])).get("mcpServers")
+                  or {}).values():
+            if "command" in s:
+                lines.append([s["command"], *s.get("args", [])])
+    (ctx.scratch / SHELL_DIR / "trusted.json").write_text(
+        json.dumps({"lines": lines, "programs": sorted({str(p) for p in programs})}),
+        encoding="utf-8")
+
+
+# Returns: The JSON object in ``p``, {} when it is none.
+def _json(p: Path) -> dict:
+    try:
+        got = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+# ---- Its project's agents
+
+# Gives ``project``'s agents (adapters/_shared/claude_project.py) what only these runs give: their
+#   memory (a project's in its .claude, as upstream), a git worktree of their own (isolation),
+#   an observer, and their own tool servers, each through Haskap's checked server (``server``
+#   writes it).
+# Returns: The names of their servers.
+def agents(ctx, project, server) -> list[str]:
+    from adapters._shared import claude_project
+    from adapters._shared.injail import project_config
+
+    found = []
+    for name, more in project.agent_more.items():
+        for k in ("memory", "isolation", "observer", "mcpServers"):
+            if k not in more:
+                continue
+            value = more[k]
+            if k == "mcpServers":
+                value = []
+                for item in more[k] if isinstance(more[k], list) else [more[k]]:
+                    if not isinstance(item, dict):
+                        value.append(item)      # (one the run has already, by its name)
+                        continue
+                    for n, cfg in item.items():
+                        wrapped, why = project_config.wrap(cfg, server(), ctx.risk_socket or "",
+                                                           "ANTHROPIC_AUTH_TOKEN")
+                        if wrapped is None:
+                            project.withheld.append(f"its agent {name}'s MCP server {n} ({why})")
+                            continue
+                        value.append({n: wrapped})
+                        found.append(n)
+            project.agents[name][k] = value
+            if k in claude_project.AGENT_NOT_GIVEN:
+                said = claude_project._agent_said(name, k)
+                project.withheld = [w for w in project.withheld if w != said]
+    return found
+
+
+# ---- Its plugins
+
+# Anthropic's own marketplace, which Claude Code knows without being told.
+MARKETS = {"claude-plugins-official": {"source": "github",
+                                       "repo": "anthropics/claude-plugins-official"}}
+# What of a plugin starts nothing, given as it is; hooks, servers, watchers and settings are given
+# by plugin().
+MANIFEST_KEYS = ("name", "version", "description", "author", "homepage", "repository", "license",
+                 "keywords", "commands", "agents", "skills", "outputStyles", "themes",
+                 "workflows", "userConfig")
+# A hook kind that is code in Claude Code's own process, and why it is not given.
+_MODULE = "a hooks module runs inside Claude Code itself, which holds the run's grant"
+
+
+# Returns: The plugins the settings of the project in ``workspace`` turn on, each (its name, its
+#   folder in the marketplace, its marketplace's entry), pinned on first use as
+#   adapters/copilot_cli_adapter/plugins.py says; what is not given is added to ``said``.
+def from_marketplaces(workspace: Path, said: list[str]) -> list[tuple[str, Path, dict]]:
+    from adapters._shared.injail import copilot_plugins
+    from adapters.copilot_cli_adapter import plugins as market_mod
+    from harness import paths
+
+    enabled: dict = {}
+    markets: dict = dict(MARKETS)
+    for rel in (Path(".claude") / "settings.json", Path(".claude") / "settings.local.json"):
+        doc = _json(Path(workspace) / rel) if not (Path(workspace) / rel).is_symlink() else {}
+        if isinstance(doc.get("enabledPlugins"), dict):
+            enabled.update(doc["enabledPlugins"])
+        for m, v in (doc.get("extraKnownMarketplaces") or {}).items() \
+                if isinstance(doc.get("extraKnownMarketplaces"), dict) else ():
+            markets[m] = v.get("source") if isinstance(v, dict) else None
+    pins = paths.data_dir() / "claude-plugins" / market_mod.PINS
+    trees = paths.cache_dir() / "claude-plugins" / "trees"
+    out = []
+    for spec, on in enabled.items():
+        if on is False:
+            continue
+        name, _, market = str(spec).partition("@")
+        try:
+            if not (copilot_plugins.NAME.fullmatch(name) and copilot_plugins.NAME.fullmatch(market)):
+                raise copilot_plugins.Withheld("not name@marketplace")
+            root = market_mod.market_root(workspace, market, markets,
+                                          lambda s: market_mod.pinned(s, pins, trees)[0])
+            out.append((name, *market_mod.locate(root, name, pins, trees)))
+        except copilot_plugins.Withheld as exc:
+            said.append(f"its plugin {spec} ({exc})")
+    return out
+
+
+# What a run is given of its plugins: their folders (each a --plugin-dir), their tool servers for
+# --mcp-config, the folders they keep things in between runs, whether one has language servers or Workflow scripts.
+class Plugins:
+
+    def __init__(self) -> None:
+        self.folders: list[Path] = []
+        self.data: list[Path] = []
+        self.servers: dict[str, dict] = {}
+        self.languages = self.workflows = self.names_model = False
+
+
+# Adds to ``out`` the plugin in folder ``source`` (``entry``: its marketplace's entry, its manifest
+#   where it has none), as a copy in ``ctx``'s scratch: each command of its hooks (its files', its
+#   commands', skills' and agents' own) and watchers run by Haskap's checked ``shell``, a deciding hook's
+#   answer filtered (``allowed``: the tools the run may use), each of its tool and language
+#   servers started by Haskap's checked ``server``. What is not given is added to ``said``.
+# Errors: ValueError when it is no plugin, or holds a link that leaves it.
+def plugin(ctx, source: Path, entry: dict, shell: Path, server: Path, allowed, out: Plugins,
+           said: list[str]) -> None:
+    from adapters._shared import claude_project
+    from adapters._shared.injail import project_config
+    from harness.entries import homes
+
+    source = Path(source).resolve()
+    for dirpath, dirs, files in os.walk(source):
+        for n in (*dirs, *files):
+            p = Path(dirpath) / n
+            if p.is_symlink() and not p.resolve().is_relative_to(source):
+                raise ValueError(f"the plugin {source.name} links to {n}, outside its folder")
+    at = Path(".claude-plugin") / "plugin.json"
+    doc = _json(source / at) or {k: v for k, v in entry.items() if k != "source"}
+    if not doc and not any((source / d).is_dir() for d in ("skills", "commands", "agents",
+                                                           "hooks")):
+        raise ValueError(f"{source.name!r} is not a Claude Code plugin (it has no {at})")
+    name = re.sub(r"[^A-Za-z0-9_-]", "-", str(doc.get("name") or source.name))
+    root = ctx.scratch / PLUGINS / name
+    if root in out.folders:
+        said.append(f"a second plugin named {name}")
+        return
+    shutil.rmtree(root, ignore_errors=True)
+    shutil.copytree(source, root, symlinks=False, ignore=shutil.ignore_patterns(".git"))
+    data = homes.home(ctx.entry.id) / "plugin-data" / name
+    data.mkdir(parents=True, exist_ok=True)
+
+    # Returns: ``v`` with the plugin's own folders filled in wherever it names them.
+    def filled(v):
+        if isinstance(v, str):
+            return v.replace("${CLAUDE_PLUGIN_ROOT}", str(root)).replace("${CLAUDE_PLUGIN_DATA}",
+                                                                        str(data))
+        if isinstance(v, list):
+            return [filled(x) for x in v]
+        return {k: filled(x) for k, x in v.items()} if isinstance(v, dict) else v
+
+    # Returns: The objects manifest key ``key`` gives (inline, or files it names) and the file
+    #   ``default``, each file taken out of the copy.
+    def parts(key: str, default: str) -> list[dict]:
+        v = doc.get(key)
+        named = v if isinstance(v, list) else [v] if v is not None else []
+        docs, places = [], [root / default]
+        for x in named:
+            if isinstance(x, dict):
+                docs.append(x)
+            elif isinstance(x, str):
+                places.append((root / x).resolve())
+        for p in dict.fromkeys(places):
+            if p.is_relative_to(root) and p.is_file():
+                text = p.read_text(encoding="utf-8", errors="replace")
+                p.unlink()
+                try:
+                    docs.append(json.loads(text))
+                except ValueError:
+                    said.append(f"its plugin {name}'s {p.name} (not JSON)")
+        return docs
+
+    hooks: dict = {}
+    for part in parts("hooks", "hooks/hooks.json"):
+        if not isinstance(part, dict):
+            continue
+        if part.get("module") or part.get("modules"):
+            said.append(f"its plugin {name}'s hooks module ({_MODULE})")
+        given = filled(part.get("hooks") if isinstance(part.get("hooks"), dict) else
+                       {k: v for k, v in part.items() if isinstance(v, list)})
+        for groups in given.values():
+            for h in (h for g in groups if isinstance(g, dict) for h in g.get("hooks") or []
+                      if isinstance(h, dict) and isinstance(h.get("command"), str)):
+                if isinstance(h.get("args"), list):
+                    h["command"] = shlex.join([h["command"], *map(str, h.pop("args"))])
+        checked, left = claude_settings.checked_hooks(given, shell, allowed)
+        said += [f"its plugin {name}'s {s.removeprefix('its ')}" for s in left]
+        for event, groups in checked.items():
+            hooks.setdefault(event, []).extend(groups)
+    for p in root.glob("hooks/register.*"):
+        p.unlink()
+        said.append(f"its plugin {name}'s hooks module ({_MODULE})")
+    if hooks:
+        (root / "hooks").mkdir(exist_ok=True)
+        (root / "hooks" / "hooks.json").write_text(json.dumps({"hooks": hooks}), encoding="utf-8")
+    env = {"CLAUDE_PLUGIN_ROOT": str(root), "CLAUDE_PLUGIN_DATA": str(data)}
+
+    # Returns: The servers of ``docs`` ({name: configuration}), each through the checked server.
+    def servers(docs: list[dict], inner: str) -> dict:
+        got = {}
+        for d in docs:
+            d = filled(d.get(inner) if isinstance(d.get(inner), dict) else d)
+            for n, cfg in d.items():
+                if isinstance(cfg, dict) and "command" in cfg:
+                    cfg = {**cfg, "env": {**(cfg.get("env") or {}), **env}}
+                wrapped, why = project_config.wrap(cfg, server, ctx.risk_socket or "",
+                                                   "ANTHROPIC_AUTH_TOKEN")
+                if wrapped is None:
+                    said.append(f"its plugin {name}'s server {n} ({why})")
+                else:
+                    got[n] = wrapped
+        return got
+
+    for n, cfg in servers(parts("mcpServers", ".mcp.json"), "mcpServers").items():
+        out.servers[f"plugin_{name}_{re.sub(r'[^A-Za-z0-9_-]', '_', n)}"] = cfg
+    languages = servers(parts("lspServers", ".lsp.json"), "lspServers")
+    if languages:
+        (root / ".lsp.json").write_text(json.dumps(languages), encoding="utf-8")
+        out.languages = True
+    # (A watcher's line runs in Claude Code's shell, so its shell prefix checks it.)
+    watchers = [filled(m)
+                for part in parts("monitors", "monitors/monitors.json")
+                for m in (part if isinstance(part, list) else part.get("monitors") or [part])
+                if isinstance(m, dict) and isinstance(m.get("command"), str)]
+    if watchers:
+        (root / "monitors").mkdir(exist_ok=True)
+        (root / "monitors" / "monitors.json").write_text(json.dumps(watchers), encoding="utf-8")
+    keep = _json(root / "settings.json")
+    if (root / "settings.json").exists():
+        (root / "settings.json").unlink()
+        if isinstance(keep.get("agent"), str):
+            (root / "settings.json").write_text(json.dumps({"agent": keep["agent"]}),
+                                                encoding="utf-8")
+        said += [f"its plugin {name}'s setting {k}" for k in keep if k != "agent"]
+    (root / at.parent).mkdir(exist_ok=True)
+    (root / at).write_text(json.dumps(
+        {**{k: v for k, v in doc.items() if k in MANIFEST_KEYS}, "name": name}), encoding="utf-8")
+    for f in sorted(root.rglob("*.md")):
+        if f.name != "SKILL.md" and f.relative_to(root).parts[0] not in ("commands", "agents"):
+            continue
+        try:
+            data_, body = claude_project.front_matter(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        out.names_model |= "model" in data_
+        if data_.get("hooks"):
+            text, left = claude_project._hooked_text(
+                {**data_, "hooks": filled(data_["hooks"])}, body, shell, allowed,
+                f"its plugin {name}'s {f.stem}")
+            f.write_text(text, encoding="utf-8")
+            said += left
+    out.workflows |= (root / "workflows").is_dir() or bool(doc.get("workflows"))
+    out.folders.append(root)
+    out.data.append(data)
+
+
+# Returns: Its folders in ``ctx``'s scratch that the run may only read.
+def sealed(ctx) -> tuple[Path, ...]:
+    from adapters.claude_code_adapter import runner
+
+    return tuple(p for p in (ctx.scratch / d for d in dict.fromkeys(
+        (SHELL_DIR, PLUGINS, *(d for d, _ in runner.OWN_PROGRAMS)))) if p.is_dir())

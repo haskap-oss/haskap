@@ -4745,5 +4745,6 @@
  "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "Uruchamia krótki skrypt, który sam pisze: rozdziela części pracy między wielu podagentów naraz i łączy ich wyniki.",
  "Child conversations": "Rozmowy podrzędne",
  "When a task line lets it start child conversations.": "Gdy wiersz zadania pozwala mu rozpoczynać rozmowy podrzędne.",
- "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "Uruchomieni przez niego agenci pracują obok niego, każdy w miarę możliwości we własnym drzewie roboczym git; uruchomienie czeka na nich i zachowuje odpowiedzi i zmiany każdego z nich."
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "Uruchomieni przez niego agenci pracują obok niego, każdy w miarę możliwości we własnym drzewie roboczym git; uruchomienie czeka na nich i zachowuje odpowiedzi i zmiany każdego z nich.",
+ "Opens Claude Code's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Otwiera własny terminal Claude Code w Twojej przeglądarce, na kopii roboczej: rozmawiasz z nim tam, także jego własnymi poleceniami, aż wyjdziesz."
 }

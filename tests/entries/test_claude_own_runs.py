@@ -1,0 +1,260 @@
+# tests/entries/test_claude_own_runs.py
+# Purpose: Claude Code's own runs (adapters/claude_code_adapter/own_runs.py), the pinned program
+#   in its real jail against a scripted stand-in of its model: its sessions are kept and gone on
+#   with from another copy of the project; a skill's own "!" lines and a plugin's hooks and tool
+#   servers work, each checked, none seeing the run's grant; its plugins come from a folder of
+#   the project and from a marketplace its settings name; its agents keep their memory and their
+#   own servers; the task's "claude:" lines; and its terminal on the run's page.
+# Used by: pytest (scripts/run_tests.py collects it). Skipped where bubblewrap cannot start a
+#   sandbox here or Claude Code (or, for its terminal, ttyd) is not installed.
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from adapters.claude_code_adapter import own_runs
+from harness.runtime import toolchains
+from harness.subscription import claude_code
+from tests.entries.test_run_entry import _bwrap_works
+from tests.support import agent_runs, grant_probe
+
+jailed = pytest.mark.skipif(not (sys.platform.startswith("linux") and _bwrap_works()
+                                 and claude_code.installed()),
+                            reason="Claude Code is not installed here, or no sandbox")
+
+# A tool server of one tool, which writes down whether it sees the grant.
+SERVER = '''import json, os, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m:
+        continue
+    r = {}
+    if m["method"] == "initialize":
+        r = {"protocolVersion": m["params"]["protocolVersion"], "capabilities": {"tools": {}},
+             "serverInfo": {"name": "s", "version": "1"}}
+    elif m["method"] == "tools/list":
+        r = {"tools": [{"name": "say", "description": "says", "inputSchema": {"type": "object"}}]}
+    elif m["method"] == "tools/call":
+        r = {"content": [{"type": "text", "text": "SERVERSAYS"
+                          + str(os.environ.get("ANTHROPIC_AUTH_TOKEN") or "nothing")}]}
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)
+'''
+
+
+# A language server that knows one hover, and writes in it whether it sees the grant.
+LANGUAGE = '''import json, os, sys
+while True:
+    size = 0
+    while line := sys.stdin.buffer.readline().strip():
+        if line.lower().startswith(b"content-length:"):
+            size = int(line.split(b":")[1])
+    if not size:
+        break
+    m = json.loads(sys.stdin.buffer.read(size))
+    if "id" not in m or "method" not in m:
+        continue
+    r = {"initialize": {"capabilities": {"hoverProvider": True, "textDocumentSync": 1}},
+         "textDocument/hover": {"contents": "HOVERSAYS"
+                                + str(os.environ.get("ANTHROPIC_AUTH_TOKEN") or "nothing")}}
+    b = json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r.get(m["method"])})
+    sys.stdout.write(f"Content-Length: {len(b)}\\r\\n\\r\\n{b}")
+    sys.stdout.flush()
+'''
+
+
+# The home the entry keeps, in the test's folder.
+@pytest.fixture(autouse=True)
+def _home(tmp_path, monkeypatch):
+    from harness.entries import homes
+
+    def home(entry_id: str) -> Path:
+        p = tmp_path / "homes" / entry_id
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    monkeypatch.setattr(homes, "home", home)
+
+
+# A plugin in ``folder`` with a skill, a hook that writes ``note`` in the project, and a server.
+#   Its watcher, which only its terminal starts, writes ``note``.watch.
+def _plugin(folder: Path, name: str, note: str) -> None:
+    for d in (".claude-plugin", "hooks", "skills/hi", "monitors"):
+        (folder / d).mkdir(parents=True)
+    (folder / ".claude-plugin" / "plugin.json").write_text(json.dumps(
+        {"name": name, "version": "1.0.0", "description": "a test's",
+         "mcpServers": {"srv": {"command": "/usr/bin/python3",
+                                "args": ["${CLAUDE_PLUGIN_ROOT}/server.py"]}}}))
+    (folder / "server.py").write_text(SERVER)
+    (folder / "monitors" / "monitors.json").write_text(json.dumps(
+        [{"name": "w", "description": "watches", "command": f'echo WATCHED > "{note}.watch"'}]))
+    (folder / ".lsp.json").write_text(json.dumps({"foo": {
+        "command": "/usr/bin/python3", "args": ["${CLAUDE_PLUGIN_ROOT}/language.py"],
+        "extensionToLanguage": {".foo": "foo"}}}))
+    (folder / "language.py").write_text(LANGUAGE)
+    (folder / "hooks" / "hooks.json").write_text(json.dumps({"hooks": {"SessionStart": [{"hooks": [
+        {"type": "command", "command": f'echo "hook [$ANTHROPIC_AUTH_TOKEN]" > "{note}"'}]}]}}))
+    (folder / "skills" / "hi" / "SKILL.md").write_text(
+        "---\nname: hi\ndescription: says hi\n---\nHI-SKILL\n")
+
+
+# One session over two runs: the second goes on with the first's, and each program it started was
+# checked once and saw no grant.
+@jailed
+def test_a_session_goes_on_in_the_next_run(tmp_path):
+    ws = tmp_path / "ws"
+    (ws / ".claude" / "skills" / "look").mkdir(parents=True)
+    (ws / ".claude" / "skills" / "look" / "SKILL.md").write_text(
+        "---\nname: look\ndescription: looks\n---\nThe sum is !`echo inline-$((40+2))`.\n")
+    (ws / ".claude" / "skills" / "bad").mkdir()
+    (ws / ".claude" / "skills" / "bad" / "SKILL.md").write_text(
+        "---\nname: bad\ndescription: bad\n---\n!`touch blocked.txt`\n")
+    _plugin(ws / "tools" / "mine", "mine", str(ws / "hook.txt"))
+    (ws / "a.foo").write_text("some words\n")
+    probe = f"{grant_probe.command()} > probe.txt"
+    stand = agent_runs.Stand([
+        ("Bash", {"command": probe}), ("Skill", {"skill": "look"}), ("Skill", {"skill": "bad"}),
+        ("Skill", {"skill": "mine:hi"}), ("mcp__plugin_mine_srv__say", {}),
+        ("LSP", {"operation": "hover", "filePath": "a.foo", "line": 1, "character": 1})],
+        done="FIRSTRUN")
+    out, checker = agent_runs.run("claude-code", "change", tmp_path,
+                                  "claude: --plugin-dir tools/mine --effort low\nLook.\n", stand)
+    assert out.status == "completed", out
+    said = stand.said()
+    assert "inline-42" in said and "HI-SKILL" in said and "SERVERSAYSnothing" in said
+    assert "HOVERSAYSnothing" in said
+    assert "the test says no" in said and not (ws / "blocked.txt").exists()
+    assert (ws / "hook.txt").read_text() == "hook []\n"
+    assert grant_probe.found((ws / "probe.txt").read_text(encoding="utf-8")) == "none"
+    # (Its hook checked it; its shell's own asking was answered from that.)
+    assert checker.asked.count(probe) == 1 and "echo inline-$((40+2))" in checker.asked
+
+    sid = out.detail.split("claude: --resume ")[1].split("`")[0]
+    for line in ("--continue", f"--resume {sid} --fork-session"):
+        stand = agent_runs.Stand(done="SECONDRUN")
+        out, _ = agent_runs.run("claude-code", "change", tmp_path, f"claude: {line}\nMore.\n", stand)
+        assert out.status == "completed", out
+        assert "FIRSTRUN" in stand.said() and "More." in stand.said()
+        assert (sid in out.detail) == (line == "--continue")
+    # (Another project has none of its own: the last one of all.)
+    (tmp_path / "two").mkdir()
+    stand = agent_runs.Stand()
+    out, _ = agent_runs.run("claude-code", "change", tmp_path / "two", "claude: --continue\nOn.\n",
+                            stand)
+    assert out.status == "completed" and "FIRSTRUN" in stand.said(), out
+
+
+# A plugin the project's settings turn on, from a marketplace in the project; and an agent of its
+# own with its memory and its own server.
+@jailed
+def test_its_marketplace_plugins_and_agents(tmp_path):
+    ws = tmp_path / "ws"
+    _plugin(ws / "market" / "plugins" / "other", "other", str(ws / "hook.txt"))
+    (ws / "market" / ".claude-plugin").mkdir()
+    (ws / "market" / ".claude-plugin" / "marketplace.json").write_text(json.dumps(
+        {"name": "ours", "owner": {"name": "t"}, "plugins": [
+            {"name": "other", "source": "./plugins/other"}]}))
+    (ws / ".claude" / "agents").mkdir(parents=True)
+    (ws / ".claude" / "settings.json").write_text(json.dumps(
+        {"enabledPlugins": {"other@ours": True, "gone@ours": True},
+         "extraKnownMarketplaces": {"ours": {"source": {"source": "directory",
+                                                        "path": "market"}}}}))
+    (ws / "own.py").write_text(SERVER)
+    (ws / ".claude" / "agents" / "helper.md").write_text(
+        "---\nname: helper\ndescription: helps\nmemory: project\nmcpServers:\n  - own:\n"
+        "      command: /usr/bin/python3\n      args: [own.py]\n---\nHELPERPROMPT\n")
+
+    def steps(body):
+        said = json.dumps(body)
+        if "HELPERPROMPT" in json.dumps(body.get("system")):
+            return None if "SERVERSAYS" in said else ("mcp__own__say", {})
+        return None if "tool_result" in said else (
+            "Agent", {"subagent_type": "helper", "description": "h", "prompt": "help"})
+
+    stand = agent_runs.Stand(steps, done="ALLDONE")
+    out, _ = agent_runs.run("claude-code", "change", tmp_path, "Ask the helper.\n", stand)
+    assert out.status == "completed", out
+    helper = [json.dumps(b) for b in stand.seen if "HELPERPROMPT" in json.dumps(b.get("system"))]
+    assert "SERVERSAYSnothing" in helper[-1], stand.said()[-1500:]
+    assert "agent-memory" in helper[0]
+    assert "mcp__plugin_other_srv__say" in json.dumps(stand.seen)
+    assert "its plugin gone@ours (its marketplace does not list it)" in out.detail
+    assert "memory" not in out.detail and "mcpServers" not in out.detail
+
+
+# Its own terminal: what it does and what the person's "!" lines run is checked, the grant is seen
+# by neither, and its session is there for the next run.
+@jailed
+@pytest.mark.skipif(toolchains.ttyd() is None, reason="the terminal's page (ttyd) is not fetched here")
+def test_its_terminal(tmp_path):
+    stand = agent_runs.Stand([
+        ("Bash", {"command": f"echo typed > typed.txt; {grant_probe.command()} > probe.txt"}),
+        ("Bash", {"command": "touch blocked.txt"})], done="FIRSTANSWER")
+    _plugin(tmp_path / "ws" / "mine", "mine", str(tmp_path / "ws" / "hook.txt"))
+    with agent_runs.terminal("claude-code", tmp_path,
+                             "claude: --plugin-dir mine\nWrite typed.txt.\n", stand) as (s, page, _c):
+        s.expect("FIRSTANSWER")
+        s.rest(3)
+        for line in ("echo own > own.txt", "touch blocked-own.txt"):
+            s.rest(1.5)
+            s.type("!")
+            s.rest(1.0)
+            s.enter(line)
+        s.expect("Haskap's safety check refused this command")
+        s.rest(1.5)
+        s.enter("/exit")
+        assert s.ended(), agent_runs.letters(s.drawn)[-800:]
+    assert page.outcome.status == "completed", page.outcome
+    ws = tmp_path / "ws"
+    assert (ws / "hook.txt.watch").read_text() == "WATCHED\n"
+    assert (ws / "typed.txt").read_text() == "typed\n" and (ws / "own.txt").read_text() == "own\n"
+    assert not (ws / "blocked.txt").exists() and not (ws / "blocked-own.txt").exists()
+    assert grant_probe.found((ws / "probe.txt").read_text(encoding="utf-8")) == "none"
+    stand = agent_runs.Stand()
+    out, _ = agent_runs.run("claude-code", "change", tmp_path, "claude: --continue\nMore.\n", stand)
+    assert out.status == "completed" and "FIRSTANSWER" in stand.said(), out
+
+
+@pytest.mark.parametrize("line, terminal, why", [
+    ("--model opus", False, "chosen in Haskap"), ("--chrome", True, "own computer"),
+    ("--dangerously-skip-permissions", False, "turn off"), ("--max-turns 3", True, "without its"),
+    ("--permission-mode bypassPermissions", False, "not one of"),
+    ("--continue --resume last", False, "not both")])
+def test_an_option_that_is_not_given_says_why(line, terminal, why):
+    with pytest.raises(ValueError, match=why):
+        own_runs.read(f"claude: {line}\n", terminal)
+
+
+# Every option of the pinned version is given, or refused with a reason.
+@pytest.mark.skipif(not claude_code.installed(), reason="Claude Code is not installed here")
+def test_every_option_of_the_pinned_version_is_known():
+    import re
+    import subprocess
+
+    text = subprocess.run([str(claude_code.installed()["binary"]), "--help"], capture_output=True,
+                          text=True, timeout=60, check=True, env={"HOME": "/nonexistent"}).stdout
+    named = set(re.findall(r"^  (?:-\w, )?(--[a-z-]+)", text, re.MULTILINE)) \
+        | set(re.findall(r"^  -\w, (--[a-z-]+)", text, re.MULTILINE)) \
+        | set(re.findall(r"^  --[a-zA-Z-]+, (--[a-z-]+)", text, re.MULTILINE))
+    known = {*own_runs.VALUED, *own_runs.ALONE, *own_runs.EITHER, *own_runs.REFUSED,
+             *own_runs.ALIASES, "--help", "--version", "--allowed", "--disallowed"}
+    assert named - known == set()
+
+
+# The shell prefix reads the command inside Claude Code's own shell line, and takes no other for one.
+def test_the_shell_prefix_reads_its_command():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("claude_shell", own_runs.SHELL)
+    shell = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(shell)
+    line = "source /s/x.sh 2>/dev/null || true && eval 'echo '\"'\"'a b'\"'\"' && ls' < /dev/null " \
+        "&& pwd -P >| /t/cwd"
+    assert shell.inner(line) == "echo 'a b' && ls"
+    assert shell.inner("source /s && eval 'x' ; rm -rf y") is None
+    assert shell.words("/usr/bin/python3 -I '/a b' \"c\"") == ["/usr/bin/python3", "-I", "/a b", "c"]
+    for bad in ("a; b", "a $(b)", "a `b`", "a | b", "a > b", "a\nb"):
+        assert shell.words(bad) is None, bad

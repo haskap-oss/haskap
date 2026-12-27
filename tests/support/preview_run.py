@@ -6,7 +6,8 @@
 #   harness.ui.previews reaches it there (winsock_unix), and the broker's folder is made in the
 #   system's temporary folder (there is no /tmp).
 # Used by: tests/entries/test_videolingo_adapter.py, tests/entries/test_promptfoo_adapter.py,
-#   tests/entries/test_shinka_evolve_adapter.py, tests/entries/test_bambooai_adapter.py.
+#   tests/entries/test_shinka_evolve_adapter.py, tests/entries/test_bambooai_adapter.py,
+#   tests/support/agent_runs.py.
 
 from __future__ import annotations
 
@@ -93,12 +94,12 @@ class Served:
 
 # Runs ``entry_id``'s ``point`` with ``task_text`` (and ``inputs``; ``runner`` in place of its
 # own, ``on_event`` given its events, ``model`` a request handler standing in for the provider,
-# ``checker`` for Haskap's safety check) until ``port`` is listed by its bridge, yields a Served,
+# ``checker`` for Haskap's safety check, ``via`` its provider and model) until ``port`` is listed by its bridge, yields a Served,
 # then stops the run and records its outcome on it.
 @contextmanager
 def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int,
             inputs: dict[str, Path] | None = None, runner=None, on_event=None, model=_NoModel,
-            checker=None):
+            checker=None, via=("openai", "openai/gpt-4.1-mini")):
     from harness.runtime import proxy
 
     ws = tmp_path / "ws"
@@ -117,9 +118,9 @@ def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int
     def go():
         box["outcome"] = entry_run.run_entry(
             entry_id, point, proxy_state=proxy.ProxyState({}, generations={}),
-            proxy_port=srv.server_address[1], provider="openai", workspace=ws,
+            proxy_port=srv.server_address[1], provider=via[0], workspace=ws,
             outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
-            inputs={"task": task, **(inputs or {})}, connection="api_key", model="openai/gpt-4.1-mini",
+            inputs={"task": task, **(inputs or {})}, connection="api_key", model=via[1],
             checker=checker or _Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp,
             controls=controls, runner=runner, on_event=on_event)
 

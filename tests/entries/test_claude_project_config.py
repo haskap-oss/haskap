@@ -733,6 +733,7 @@ def test_haskaps_project_root_gives_its_commands_and_skills_alone(tmp_path):
     from adapters.claude_code_adapter import runner as cc_runner
     from harness.subscription import claude_code as cc
 
+    TOOL_SHELL = Path(cc_runner.HERE).parent / "_shared" / "injail" / "tool_shell.py"
     if not cc_runner.config_root_verified(cc.installed()):
         pytest.fail("the pinned Claude Code is not the one --project-config-root was checked on: "
                     "check it again and move cc_runner.PROJECT_CONFIG_ROOT_VERSION")
@@ -742,7 +743,9 @@ def test_haskaps_project_root_gives_its_commands_and_skills_alone(tmp_path):
             plan = super().prepare(ctx)
             argv = list(plan.argv)
             at = argv.index("--project-config-root")
-            return dataclasses.replace(plan, argv=tuple(argv[:at] + argv[at + 2:]))
+            # (And without the shell prefix that checks what no hook of Haskap's sees.)
+            env = {**plan.env, "CLAUDE_CODE_SHELL_PREFIX": str(TOOL_SHELL)}
+            return dataclasses.replace(plan, argv=tuple(argv[:at] + argv[at + 2:]), env=env)
 
     control = tmp_path / "control"
     control.mkdir()

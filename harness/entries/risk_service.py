@@ -6,7 +6,10 @@
 #   A host the same run already read through Haskap's own fetch is known to the checker's
 #   first-seen-host trigger, and to nothing else (_know_fetched). What the run's browser
 #   downloaded (harness.runtime.browser_relay) counts as downloaded this run, so running one
-#   of those files is checked as running any download is (_downloaded).
+#   of those files is checked as running any download is (_downloaded). A command an agent's hook
+#   had checked and its own shell asks about again as it starts it (``again``:
+#   adapters/claude_code_adapter/shim/claude_shell.py) is answered from the first answer, once,
+#   within AGAIN_S.
 # Used by: harness.entries.run (one service per entry run, bound into the jail for
 #   adapters/_shared/injail/risk_client.py).
 
@@ -19,12 +22,17 @@ import os
 import socket
 import tempfile
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
 from harness.runtime import risk_checker, sock_compat
 
 MAX_REQUEST = 64 * 1024
+# How long an allowed command may be asked about again without a second check, and how many such
+# are remembered.
+AGAIN_S = 120.0
+AGAIN_KEPT = 256
 
 
 # A socket answering command checks with ``checker`` on a loop of its own, one request per
@@ -46,6 +54,9 @@ class RiskService:
         self.goal = goal
         # The known hosts the checker was made with (_know_fetched adds the run's fetches).
         self._made_with = tuple(getattr(checker, "known_hosts", ()) or ())
+        # The commands allowed a moment ago and when, each for one more asking (decide).
+        self._allowed: list[tuple[str, float]] = []
+        self._allowed_lock = threading.Lock()
         self._srv: socket.socket | None = None
         self._loop = asyncio.new_event_loop()
         self._loop_thread: threading.Thread | None = None
@@ -78,6 +89,8 @@ class RiskService:
             command = req.get("command") if isinstance(req, dict) else None
             if not isinstance(command, str) or not command.strip():
                 return {"allowed": False, "reason": "No command was given to check."}
+            if req.get("again") is True and self._was_allowed(command):
+                return {"allowed": True, "reason": "Checked a moment ago."}
             action = risk_checker.ActionMetadata(kind="command", command=command[
                 :risk_checker.MAX_COMMAND_CHARS])
             self._know_fetched()
@@ -89,6 +102,9 @@ class RiskService:
             return {"allowed": False,
                     "reason": f"The safety check failed ({type(exc).__name__}); not run."}
         answer = {"allowed": bool(decision.allowed), "reason": decision.reason}
+        if decision.allowed and req.get("again") is not True:
+            with self._allowed_lock:
+                self._allowed = [*self._allowed, (command, time.monotonic())][-AGAIN_KEPT:]
         if decision.allowed and self.notes is not None and req.get("notes") is True \
                 and self.notes[2] == "hook":
             # Only with an allowed command (a refused one's answer is about the command), and only
@@ -102,6 +118,17 @@ class RiskService:
                     answer["note"] = "\n\n".join(steering.marked(n) for n in taken)
                     box.delivered(taken, via="hook", point=point)
         return answer
+
+    # Returns: Whether ``command`` was allowed within AGAIN_S and not asked about again since.
+    def _was_allowed(self, command: str) -> bool:
+        with self._allowed_lock:
+            since = time.monotonic() - AGAIN_S
+            self._allowed = [a for a in self._allowed if a[1] >= since]
+            for i, (c, _at) in enumerate(self._allowed):
+                if c == command:
+                    del self._allowed[i]
+                    return True
+        return False
 
     # Returns: The notes waiting for the step, taken and recorded as given (via its session,
     #   by its inside point), for an entry whose host program gives each as a user turn of

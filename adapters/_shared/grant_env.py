@@ -19,6 +19,27 @@ from pathlib import Path
 
 SHARED = Path(__file__).resolve().parent / "injail"
 GRANT_RUN = SHARED / "grant_run.py"
+# The variable an agent holds the run's search grant in, for its web tools' server alone
+# (web_servers).
+OWN_SEARCH = "HASKAP_OWN_SEARCH"
+
+
+# Returns: (Haskap's tool ``servers`` ({name: {"env", ...}}) with the run's search grant, wherever
+#   one's environment holds it, named as the agent's own variable OWN_SEARCH, written as the agent
+#   writes one in its settings (``named``: "${%s}", "{env:%s}"), so its settings file, which a
+#   command can read, holds no grant; the variables to add to the agent's environment, each of
+#   which its commands must not be given (HASKAP_CLIENT_ONLY)).
+def web_servers(ctx, servers: dict, named: str) -> tuple[dict, dict[str, str]]:
+    held: dict[str, str] = {}
+
+    def value(v):
+        if not ctx.search_token or v != ctx.search_token:
+            return v
+        held[OWN_SEARCH] = v
+        return named % OWN_SEARCH
+
+    return {name: {**s, "env": {k: value(v) for k, v in dict(s["env"]).items()}}
+            for name, s in servers.items()}, held
 
 # What keeps the grant from a program's commands:
 MECHANISMS = {

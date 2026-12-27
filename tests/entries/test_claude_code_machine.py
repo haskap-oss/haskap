@@ -331,16 +331,18 @@ def test_its_machine_launch_holds_the_grant_as_its_oauth_token(tmp_path, monkeyp
     env = dict(plan.env)
     assert env["CLAUDE_CODE_OAUTH_TOKEN"] == grant
     assert env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:4141"
-    # Its grant kept from every command it runs (its tool shell drops these).
+    # Its grant kept from every command it runs (its shell prefix drops these).
     assert set(env["HASKAP_CLIENT_ONLY"].split(",")) == {"ANTHROPIC_AUTH_TOKEN",
                                                          "CLAUDE_CODE_OAUTH_TOKEN"}
     if sys.platform == "win32":
         # (On Windows by its own documented scrub of its credentials: adapters/claude_code_adapter.)
         assert env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "1"
     else:
-        assert env["CLAUDE_CODE_SHELL_PREFIX"].endswith("tool_shell.py")
-    # No sign-in of this computer's, and no gate: its own configuration folder in the scratch.
-    assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "scratch" / "config")
+        prefix = Path(env["CLAUDE_CODE_SHELL_PREFIX"])
+        assert prefix.name == "tool_shell.py" or "claude_shell.py" in prefix.read_text("utf-8")
+    # No sign-in of this computer's, and no gate: its own configuration folder, which on Linux
+    # keeps its sessions and nothing else.
+    assert env["CLAUDE_CONFIG_DIR"] == str(_own_config(tmp_path / "scratch"))
     assert "HTTPS_PROXY" not in env and "ANTHROPIC_AUTH_TOKEN" not in env
     assert str(config) not in json.dumps([[str(x) for x in (*plan.rw, *plan.ro)], env])
     # Its steering notes still reach it as user turns of its own session.
@@ -452,6 +454,15 @@ def test_claude_code_runs_on_a_machine_on_the_claude_plan(anthropic, tmp_path, m
     check_machine_run(got, b"".join(t.sent))
 
 
+# Returns: The configuration folder a run without the plan's sign-in has: its kept one on Linux
+#   (adapters/claude_code_adapter/own_runs.py), elsewhere its scratch's.
+def _own_config(scratch: Path) -> Path:
+    from harness.entries import homes
+
+    return homes.home("claude-code") / "config" if sys.platform.startswith("linux") \
+        else scratch / "config"
+
+
 # A stand-in for this Mac's Linux VM session (harness.machines.vm_session.Session): its entry
 # installed and prepared here by its own adapter; the launch it is sent is kept, and refused.
 class _StandinVm:
@@ -462,6 +473,9 @@ class _StandinVm:
         from harness.entries import install
 
         return install.installed(entry)
+
+    def there(self, path):
+        return str(path)
 
     def prepare(self, ctx, extra=()):
         from harness.entries.run import load_runner
@@ -511,7 +525,7 @@ def test_in_the_macs_linux_vm_claude_code_is_relayed_as_on_a_machine(tmp_path, m
     assert vm.ctx.compute == "machine"
     env = vm.request["plan"]["env"]
     assert env["CLAUDE_CODE_OAUTH_TOKEN"].startswith("hx-")
-    assert env["CLAUDE_CONFIG_DIR"] == str(scratch / "config")
+    assert env["CLAUDE_CONFIG_DIR"] == str(_own_config(scratch))
     # Not through a gate with the sign-in in its jail: relayed by the proxy on the Mac.
     assert not vm.request.get("signin") and relayed
     assert str(config) not in json.dumps(vm.request)

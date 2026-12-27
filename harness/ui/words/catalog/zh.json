@@ -4745,5 +4745,6 @@
  "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "运行它编写的一小段脚本，把工作同时分给多个子智能体，并汇总它们的结果。",
  "Child conversations": "子对话",
  "When a task line lets it start child conversations.": "当任务中的一行允许它启动子对话时。",
- "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "它启动的智能体与它并行工作，条件允许时各用自己的 git worktree；本次运行会等待它们结束，并保留每个智能体的回答和改动。"
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "它启动的智能体与它并行工作，条件允许时各用自己的 git worktree；本次运行会等待它们结束，并保留每个智能体的回答和改动。",
+ "Opens Claude Code's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "在浏览器中打开 Claude Code 自己的终端，作用于工作副本：你在那里与它对话，也可使用它自己的命令，直到你退出。"
 }
