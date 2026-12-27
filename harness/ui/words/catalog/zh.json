@@ -4829,5 +4829,6 @@
  "Your own Discord user id, to write back to jcode: only what you write in that channel is taken": "你自己的 Discord 用户 ID，用于回复 jcode：只接收你在那个频道里写的内容",
  "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)": "接收你邮件的服务器，用于回复 jcode 的邮件（如 imap.gmail.com:993）",
  "Opens GitHub Copilot CLI's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "在浏览器中打开 GitHub Copilot CLI 自己的终端，作用于工作副本：你在那里与它对话，也可使用它自己的命令，直到你退出。",
- "With GitHub connected on its page, it reads on GitHub what your token can see, and asks you before it changes anything there. Your token never enters its sandbox.": "在其页面上连接 GitHub 后，它会读取你的令牌在 GitHub 上能看到的内容，并在更改任何内容之前先询问你。你的令牌绝不会进入它的沙盒。"
+ "With GitHub connected on its page, it reads on GitHub what your token can see, and asks you before it changes anything there. Your token never enters its sandbox.": "在其页面上连接 GitHub 后，它会读取你的令牌在 GitHub 上能看到的内容，并在更改任何内容之前先询问你。你的令牌绝不会进入它的沙盒。",
+ "Opens Qwen Code's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "在浏览器中打开 Qwen Code 自己的终端，作用于工作副本：你在那里与它对话，也可使用它自己的命令，直到你退出。"
 }

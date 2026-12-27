@@ -144,20 +144,6 @@ def test_its_settings_are_haskaps_and_nothing_of_the_persons(tmp_path):
     assert plan.argv[plan.argv.index("-m") + 1] == "gpt-4.1-mini"
 
 
-@pytest.mark.skipif(_installed() is None, reason="Qwen Code is not installed here")
-@pytest.mark.parametrize("settings,why", [
-    ({"disableAllHooks": True}, "turns Qwen Code's hooks off"),
-])
-def test_a_project_that_would_turn_haskaps_check_off_is_refused(tmp_path, settings, why):
-    from adapters.qwen_code_adapter import runner
-
-    ctx = _ctx(tmp_path)
-    (ctx.workspace / ".qwen").mkdir()
-    (ctx.workspace / ".qwen" / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
-    with pytest.raises(ValueError, match=why):
-        runner.RUNNER.prepare(ctx)
-
-
 # A project's own tool commands are given through Haskap's checked shell (its discovery) and
 # Haskap's tool caller (its calls), as Gemini CLI's are: in Haskap's copy of its settings, read
 # in place of the file, the tool caller told the call command in Qwen Code's environment.

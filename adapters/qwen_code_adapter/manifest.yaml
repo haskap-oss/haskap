@@ -92,6 +92,19 @@ entry_points:
     outputs:
       - {name: change, kind: files}
     timeout_s: 3600
+  - id: terminal
+    summary: >-
+      Opens Qwen Code's own terminal in your browser, on the working copy: you talk with it
+      there, with its own commands, until you leave it.
+    argv: [qwen]
+    terminal: true
+    inputs:
+      # Optional: words it starts on, and the same option lines as change's.
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    timeout_s: 28800
 models:
   # Its own client speaks OpenAI's Chat Completions (its "openai" sign-in): forwarded by
   # Haskap's proxy on a provider that speaks it, translated for every other provider and plan
@@ -114,6 +127,8 @@ network:
   search: haskap
 sandbox:
   workspace: rw
+  # Its sessions, kept across runs on Linux (own_runs.py).
+  home: true
 compute:
   local: true
   machine: true
@@ -136,7 +151,7 @@ risk:
     - "Its web searches and page reads go through Haskap's search and fetch, each recorded; its model requests go through Haskap's proxy; its usage statistics, telemetry, update checks and model-catalogue download are off."
     - "Its model grant (valid only for this run, revoked when it ends) never reaches a command or hook it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
 tests:
-  offline: [tests/entries/test_qwen_code_adapter.py]
+  offline: [tests/entries/test_qwen_code_adapter.py, tests/entries/test_qwen_own_runs.py]
   live: [api_key]
 # Its own steps, from its agent loop (packages/core/src/core/client.ts, turn.ts) and its
 # headless mode (packages/cli/src/nonInteractiveCli.ts), as this adapter runs it: one agent;
@@ -174,6 +189,40 @@ graph:
     - {from: shell, to: agent, back: true, label: "The results: its next turn"}
     - {from: files, to: agent, back: true, label: "The results: its next turn"}
     - {from: agent, to: end, label: When it answers with no tool call}
+  entry_points:
+    # Its own terminal: the same loop, for each message you send.
+    terminal:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: Qwen Code
+              note: One model request a step
+              does: >-
+                Reads your message and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers you.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs a command in the working copy (tests, builds, git), or watches one that keeps running.
+            - id: files
+              kind: tool
+              label: Files
+              note: Read, edit, write
+              does: Reads files, searches them by name or content, edits part of one or writes a whole one.
+      loops:
+        - {id: turns, rows: [think, act], label: For each message you send}
+      edges:
+        - {from: agent, to: [shell, files]}
+        - {from: shell, to: agent, back: true, label: "The results: its next step"}
+        - {from: files, to: agent, back: true, label: "The results: its next step"}
+        - {from: agent, to: end, label: When you leave the chat}
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
   between:
@@ -187,3 +236,8 @@ signals:
     - {step: shell, command: '^(?!/|git -c )\S'}
     - {step: files, output: 'workspace/*'}
     - {step: agent, model: true}
+  entry_points:
+    terminal:
+      - {step: shell, command: '^(?!/|git -c )\S'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}

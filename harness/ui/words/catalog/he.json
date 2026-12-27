@@ -4829,5 +4829,6 @@
  "Your own Discord user id, to write back to jcode: only what you write in that channel is taken": "מזהה המשתמש שלך ב-Discord, כדי לענות ל-jcode: נלקח רק מה שכתבת בעצמך בערוץ הזה",
  "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)": "השרת שאליו מגיע הדואר שלך, כדי לענות למיילים של jcode (למשל imap.gmail.com:993)",
  "Opens GitHub Copilot CLI's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "פותח את המסוף של GitHub Copilot CLI בדפדפן שלך, על עותק העבודה: מדברים איתו שם, עם הפקודות שלו, עד שיוצאים.",
- "With GitHub connected on its page, it reads on GitHub what your token can see, and asks you before it changes anything there. Your token never enters its sandbox.": "כש-GitHub מחובר בעמוד שלו, הוא קורא ב-GitHub את מה שהאסימון שלך יכול לראות, ושואל אותך לפני שהוא משנה שם משהו. האסימון שלך לא נכנס אף פעם לארגז החול שלו."
+ "With GitHub connected on its page, it reads on GitHub what your token can see, and asks you before it changes anything there. Your token never enters its sandbox.": "כש-GitHub מחובר בעמוד שלו, הוא קורא ב-GitHub את מה שהאסימון שלך יכול לראות, ושואל אותך לפני שהוא משנה שם משהו. האסימון שלך לא נכנס אף פעם לארגז החול שלו.",
+ "Opens Qwen Code's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "פותח את המסוף של Qwen Code בדפדפן שלך, על עותק העבודה: מדברים איתו שם, עם הפקודות שלו, עד שיוצאים."
 }

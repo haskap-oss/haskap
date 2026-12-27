@@ -33,8 +33,8 @@
 #     one naming the grant's variable not given, named in the outcome (``project_servers``).
 #     Hosted for an orchestrator (whose agent may work in other folders), each session's own
 #     folder's the same way as it starts (adapters/_shared/injail/project_session.py);
-#     a project whose own settings would turn every hook off (disableAllHooks) is refused,
-#     saying why (project_refusal); its tools.discoveryCommand (plain words, as Qwen Code
+#     a project's own disableAllHooks does not turn Haskap's check off (its system settings, which
+#     outrank the project's, say false); its tools.discoveryCommand (plain words, as Qwen Code
 #     splits them; one with an operator, variable or glob not given, named) run by Haskap's
 #     checked shell, and each call of a tool it declares by Haskap's tool caller
 #     (injail/project_tool_call.py: `<callCommand> <tool>` by the checked shell, told it in its
@@ -47,6 +47,9 @@
 #   * every command it runs, and every hook, through `bash` on its PATH: Haskap's confined shell
 #     (adapters/_shared/host_agents.write_confined_shell), in a Landlock domain of its own and
 #     without the grant (HASKAP_CLIENT_ONLY names OPENAI_API_KEY).
+#   Its own runs on Linux keep its sessions and memory, take its own options from the task's
+#   "qwen:" lines, and open its own terminal (own_runs.py); every line they start goes through a
+#   `bash` that checks it.
 #   For a skill pack the pack's skills are given in its user skills folder, read-only. Project
 #   notes from Haskap's memory (the "notes" input) are its user QWEN.md, its global context.
 #   On Windows (sys.platform == "win32") it runs on the pinned Node's win32-x64 build, in
@@ -71,7 +74,10 @@ import json
 import sys
 from pathlib import Path
 
-from adapters._shared import model_env
+from adapters._shared import gemini_family as family
+from adapters._shared import grant_env, model_env
+from adapters._shared import terminal as terminal_mod
+from adapters.qwen_code_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -103,20 +109,15 @@ def _bare(ctx) -> str:
     return ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
 
 
-# Returns: Why the project's own settings (its .qwen/settings.json) cannot be run with Haskap's
-#   check, or "": they would turn every hook off, or run tool commands of their own outside it
-#   (injail/project_config.qwen_refusal).
-def project_refusal(workspace: Path) -> str:
-    from adapters._shared.injail import project_config
-
-    return project_config.qwen_refusal(workspace)
-
-
 # The project's files that name MCP servers (its settings over its .mcp.json), and where
 # Haskap keeps its copies of them and what was not given (in the run's scratch, read-only).
 PROJECT_SETTINGS = Path(".qwen") / "settings.json"
 PROJECT_MCP = Path(".mcp.json")
 PROJECT_DIR = "qwen-project"
+# The folder of the programs an own run finds first (family.write_programs).
+PROGRAMS = "qwen-programs"
+# Its extension's manifest.
+EXTENSION = "qwen-extension.json"
 
 
 # Returns: ({each of the project's files in ``workspace`` that names MCP servers: Haskap's copy
@@ -137,7 +138,7 @@ def withheld_said(scratch: Path) -> str:
         said = json.loads((Path(scratch) / PROJECT_DIR / "withheld.json").read_text("utf-8"))
     except (OSError, ValueError):
         return ""
-    return (" Of the project's own MCP servers, not given: " + "; ".join(said) + ".") \
+    return (" Of what the project names, not given: " + "; ".join(said) + ".") \
         if said else ""
 
 
@@ -147,6 +148,9 @@ def mcp_servers(ctx) -> dict:
     from adapters._shared import ask_tool, web_tool
 
     own = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
+    if own_runs.applies(ctx):
+        # (Named, not written into its settings, which a command could read.)
+        own, _held = grant_env.web_servers(ctx, own, "${%s}")
     if sys.platform == "win32":
         # (By Haskap's own interpreter, its values by variables it expands: as Gemini CLI's.)
         from adapters.gemini_cli_adapter import runner as gemini
@@ -159,15 +163,16 @@ def mcp_servers(ctx) -> dict:
             for name, s in own.items()}
 
 
-# Returns: Its system settings for the run.
-def settings(ctx, hook: str) -> dict:
+# Returns: Its system settings for the run: ``mode`` how much it asks (its tools.approvalMode),
+#   ``trusted`` whether its person trusts the project (own_runs.py).
+def settings(ctx, hook: str, mode: str = "yolo", trusted: bool = False) -> dict:
     context = model_env.context_window(ctx)
     servers = mcp_servers(ctx)
     return {
         # Its own web tools off: Haskap's are its web search and page reading.
         # Every tool approved (YOLO from its settings: a project's own hooks stay withheld,
         # as Qwen Code withholds them unless YOLO is asked for on its command line).
-        "tools": {"approvalMode": "yolo", "exclude": ["web_search", "web_fetch"],
+        "tools": {"approvalMode": mode, "exclude": ["web_search", "web_fetch"],
                   # (On Windows its commands through Node's child processes, whose environment
                   # Haskap's preload rids of the grant, never its PTY.)
                   **({"shell": {"enableInteractiveShell": False}}
@@ -177,7 +182,8 @@ def settings(ctx, hook: str) -> dict:
         "privacy": {"usageStatisticsEnabled": False},
         "telemetry": {"enabled": False, "logPrompts": False},
         "ide": {"enabled": False},
-        "security": {"auth": {"selectedType": "openai", "enforcedType": "openai"}},
+        "security": {"auth": {"selectedType": "openai", "enforcedType": "openai"},
+                     **({"folderTrust": {"enabled": True}} if trusted else {})},
         "disableAllHooks": False,
         "hooks": {"PreToolUse": [{"matcher": "^(run_shell_command|monitor)$", "hooks": [
             {"type": "command", "name": "haskap-check", "command": hook,
@@ -197,11 +203,18 @@ class _Runner:
         if not node.is_file() or not cli.is_file():
             raise ValueError("the pinned Qwen Code is not installed")
         task = ctx.inputs.get("task")
-        if task is None:
+        terminal = ctx.entry_point.id == own_runs.TERMINAL
+        own = own_runs.applies(ctx)
+        if terminal and not own:
+            raise ValueError("Qwen Code's terminal opens on Linux only, and not for a skill pack")
+        if task is None and not terminal:
             raise ValueError("Qwen Code needs a task")
-        why = project_refusal(ctx.workspace)
-        if why:
-            raise ValueError(why)
+        text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+        given = None
+        if own:
+            given, text = own_runs.read(text, terminal)
+            if not text.strip() and not terminal:
+                raise ValueError("Qwen Code needs a task")
         from adapters._shared import host_agents
 
         home = ctx.scratch / HOME_DIR
@@ -217,8 +230,24 @@ class _Runner:
 
         hook = claude.hook_line(shared / "pretooluse_hook.py", shared)
         settings_file = ctx.scratch / SYSTEM_SETTINGS
-        settings_file.write_text(json.dumps(settings(ctx, hook), indent=2) + "\n",
+        trusted = own and given.value("--trust-folder") is not None
+        mode = (given.value("--approval-mode") or ("default" if terminal else "yolo")) if own \
+            else "yolo"
+        settings_file.write_text(json.dumps(settings(ctx, hook, mode, trusted), indent=2) + "\n",
                                  encoding="utf-8")
+        options: list[str] = []
+        rw: tuple[Path, ...] = ()
+        roles: dict[str, str] = {}
+        if own:
+            roles = own_runs.models(ctx.model, given)
+            shell = family.write_programs(ctx.scratch / PROGRAMS, shared, [hook])
+            rw = own_runs.linked(ctx.entry.id, qwen_dir, ctx.workspace)
+            options, sid = own_runs.resumed(ctx.entry.id, ctx.workspace, given, terminal)
+            options += own_runs.arguments(given, ctx.workspace)
+            own_runs.started(ctx.scratch / own_runs.RECORD, sid)
+            if trusted:
+                (qwen_dir / "trustedFolders.json").write_text(json.dumps(
+                    {str(Path(ctx.workspace).resolve()): "TRUST_FOLDER"}), encoding="utf-8")
         # A pack's skills, its only user skills (each a link to its read-only folder).
         if ctx.skills:
             skills_dir = qwen_dir / "skills"
@@ -243,11 +272,23 @@ class _Runner:
         project_ro: tuple[Path, ...] = ()
         tool_env: dict[str, str] = {}
         if not ctx.inputs.get("hosted"):
-            names, node_options, project_ro, tool_env = self._project(ctx, servers)
+            names, node_options, project_ro, tool_env = self._project(ctx, servers, given)
+        if own:
+            more, extra, sealed = self._lines(ctx, given, servers, qwen_dir)
+            names += more
+            options += extra
+            project_ro = (*project_ro, *sealed)
+            off = given.values("--disable-mcp-server")
+            names = [n for n in names if n not in off]
+            servers = [n for n in servers if n not in off]
         program = ([*node_options, "--expose-gc", str(ctx.install_dir / WINDOWS_CLI)]
                    if windows else [*node_options, str(cli)])
-        inner = [str(node), *program, "-p", Path(task).read_text(encoding="utf-8"),
-                 "--output-format", "stream-json", "--auth-type", "openai", "-m", _bare(ctx),
+        ask = [*(["-i", text.strip()] if text.strip() else [])] if terminal else \
+            ["-p", text, "--output-format", "stream-json"]
+        library = ctx.inputs.get("library")
+        inner = [str(node), *program, *ask, *options,
+                 *(["--include-directories", str(library)] if own and library is not None else []),
+                 "--auth-type", "openai", "-m", _bare(ctx),
                  # One value, its names comma-separated (a second would be read as a prompt):
                  # Haskap's servers alone.
                  "--allowed-mcp-server-names", ",".join([*servers, *names] or [NO_MCP])]
@@ -278,25 +319,39 @@ class _Runner:
             **tool_env,
             **mcp_values(ctx),
         }
+        if own and ctx.search_token:
+            # (Its web tools' search grant, kept from its commands as its model's is.)
+            env[grant_env.OWN_SEARCH] = ctx.search_token
+            env["HASKAP_CLIENT_ONLY"] += "," + grant_env.OWN_SEARCH
+        if terminal:
+            env = {**{k: v for k, v in env.items() if k not in ("NO_COLOR", "CI")},
+                   "TERM": "xterm-256color", "COLORTERM": "truecolor",
+                   **terminal_mod.editor(shell.parent, shell)}
+            argv = terminal_mod.command(ctx, inner, "Qwen Code")
         pack_ro = tuple(Path(p) for _n, p in ctx.skills)
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, shared, *pack_ro,
+                              *((Path(library),) if own and library is not None else ()),
                               *((Path(notes),) if notes is not None else ())),
-                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, *rw),
                           # Its settings and its confined shell are read-only to it, as are
                           # Haskap's copies of the project's files and its checked server.
                           sealed=(settings_file, *((shell.parent,) if shell else ()),
                                   *project_ro),
                           # The project's own MCP servers, marked by the checked server: every
                           # program they start checked at exec.
-                          exec_check_marked=bool(project_ro))
+                          exec_check_marked=bool(project_ro),
+                          # Its advisor's model and those it falls back to.
+                          role_models=roles)
 
     # Returns: (the project's MCP server names given, the Node options that have Qwen Code read
     #   Haskap's copies of its files, the paths to keep read-only, the variables for Haskap's
     #   tool caller) for ``ctx``'s working copy (project_servers; its tool commands through
     #   Haskap's checked shell, project_config.qwen_tools), ``own`` Haskap's servers' names;
     #   nothing for a project that names none. What is not given is kept for the outcome.
-    def _project(self, ctx, own: list[str]
+    #   ``given``: an own run's options (its disableAllHooks then holds for the project's own hooks,
+    #   and a trusted project's language servers are given).
+    def _project(self, ctx, own: list[str], given=None
                  ) -> tuple[list[str], list[str], tuple[Path, ...], dict[str, str]]:
         from adapters._shared import agent_project, host_agents
         from adapters._shared.injail import project_config
@@ -320,6 +375,17 @@ class _Runner:
             ctx.workspace, copies, shell, GRANT_ENV,
             host_agents.write_tool_call(folder / "tool-call"))
         said += s
+        if given is not None and given.value("--trust-folder") is not None:
+            path = Path(ctx.workspace) / PROJECT_SETTINGS
+            doc = copies.get(path) or project_config.read_json(path)[0] or {}
+            if doc.get("disableAllHooks") is True and doc.get("hooks"):
+                copies[path] = {k: v for k, v in doc.items() if k != "hooks"}
+            path = Path(ctx.workspace) / ".lsp.json"
+            doc, why = project_config.read_json(path)
+            said += [f"its .lsp.json ({why})"] if why else []
+            if doc is not None or why:
+                copies[path] = family.languages(doc, folder / "languages", server,
+                                                ctx.risk_socket or "", GRANT_ENV, said, "its")
         (folder / "withheld.json").write_text(json.dumps(said) + "\n", encoding="utf-8")
         if not copies:
             return [], [], (), {}
@@ -330,22 +396,69 @@ class _Runner:
         option = agent_project.swap_option(served, folder / "swap.json")
         return names, [option], (folder,), tool_env
 
+    # Gives an own run what its lines (``given``) name of the project: its tool servers and
+    #   extensions, each server through Haskap's checked one (``own``: Haskap's servers' names),
+    #   in ``qwen_dir``, its user folder.
+    # Returns: (the servers' names, its options, the paths to keep read-only).
+    def _lines(self, ctx, given, own: list[str], qwen_dir: Path
+               ) -> tuple[list[str], list[str], tuple[Path, ...]]:
+        from adapters.roo_cli_adapter import runner as roo
+
+        folder = ctx.scratch / PROJECT_DIR
+        files, extensions = given.values("--mcp-config"), given.values("--extensions")
+        if not files and not extensions:
+            return [], [], ()
+        server = roo.write_checked_server(folder / "server", HERE.parent / "_shared" / "injail")
+        withheld = folder / "withheld.json"
+        said = json.loads(withheld.read_text("utf-8")) if withheld.is_file() else []
+        names, options, sealed = [], [], [folder]
+        found: dict = {}
+        for name in files:
+            found.update(own_runs.servers(ctx.workspace, name, server, ctx.risk_socket or "",
+                                          GRANT_ENV, own, said))
+        if found:
+            names += found
+            config = folder / "mcp-config.json"
+            config.write_text(json.dumps({"mcpServers": found}, indent=2), encoding="utf-8")
+            options.append(f"--mcp-config={config}")
+        for name in extensions:
+            got, theirs = family.extension(
+                own_runs.in_project(ctx.workspace, name), qwen_dir / "extensions", EXTENSION,
+                server, ctx.risk_socket or "", GRANT_ENV, said)
+            names += [n for n in theirs if n not in own]
+            sealed.append(qwen_dir / "extensions" / got)
+        withheld.write_text(json.dumps(said) + "\n", encoding="utf-8")
+        return names, options, tuple(sealed)
+
+    # Returns: What the outcome says of the session one of its own runs left; "" for nothing.
+    def _kept(self, ctx, result: dict) -> str:
+        if not own_runs.applies(ctx):
+            return ""
+        sid = own_runs.ended(ctx.entry.id, ctx.workspace, ctx.scratch / own_runs.RECORD,
+                             ctx.scratch / HOME_DIR / ".qwen", str(result.get("session_id") or ""))
+        return f" Its session is kept: a `qwen: --resume {sid}` line goes on with it." \
+            if sid else ""
+
     # Returns: completed when its result says success; failed otherwise, saying what it
     #   reported.
     def interpret(self, ctx, returncode, outputs, problems):
         seen = events(ctx.scratch / EVENTS)
         result = next((e for e in reversed(seen) if e.get("type") == "result"), {})
+        kept = withheld_said(ctx.scratch) + self._kept(ctx, result)
+        if ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
+            return Outcome(status="completed", outputs=outputs,
+                           detail="Qwen Code's terminal was closed." + kept)
         turns = result.get("num_turns")
         detail = f" ({turns} turns)" if turns else ""
         if returncode == 0 and not problems and result.get("subtype") == "success" \
                 and not result.get("is_error"):
             return Outcome(status="completed", outputs=outputs,
                            detail=f"Qwen Code finished its task{detail}."
-                                  + withheld_said(ctx.scratch))
+                                  + kept)
         why = str((result.get("error") or {}).get("message") or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Qwen Code exited with status {returncode}{detail}"
-                              + (f": {why}" if why else ".") + withheld_said(ctx.scratch))
+                              + (f": {why}" if why else ".") + kept)
 
 
 # Returns: On Windows, {variable: value} of Haskap's MCP servers' values, as mcp_servers names
