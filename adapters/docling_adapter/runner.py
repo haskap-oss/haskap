@@ -607,7 +607,6 @@ class _Runner:
         inst = ctx.install_dir
         python = install.venv_python(inst / "venv")
         tess = inst / "tesseract"
-        libs = next((str(p.parent) for p in tess.glob("usr/lib/*/libtesseract.so*")), "")
         if sys.platform == "win32":
             # The Tesseract project's Windows build (its DLLs beside tesseract.exe, in the folder
             # its tessdata is in), the pinned FFmpeg, then Windows' own programs; no library path.
@@ -672,9 +671,10 @@ class _Runner:
         env = {
             "HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
             "TERM": "dumb", "NO_COLOR": "1",
-            # Its OCR engine: the pinned Tesseract first on PATH, its libraries and its
-            # language data the installation's; and the pinned FFmpeg its ASR pipeline starts.
-            "PATH": path, **({"LD_LIBRARY_PATH": libs} if sys.platform != "win32" else {}),
+            # Its OCR engine: the pinned Tesseract first on PATH (it finds its libraries beside
+            # it), its language data the installation's; and the pinned FFmpeg its ASR pipeline
+            # starts.
+            "PATH": path,
             "TESSDATA_PREFIX": str(tessdata(inst)),
             "HASKAP_DOCLING_OCR_LANG": lang,
             "HASKAP_DOCLING_OUTPUTS": ",".join(outputs), "HASKAP_DOCLING_IMAGES": images,

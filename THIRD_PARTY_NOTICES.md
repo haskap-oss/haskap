@@ -1438,7 +1438,8 @@ LangSmith tracing is never turned on.
   * docling-layout-heron (commit 8f39ad3c): Apache-2.0, IBM Research.
   * TableFormer, accurate and fast, from docling-models v2.3.0 (commit fc0f2d45):
     CDLA-Permissive-2.0, IBM Research.
-* Its OCR: Tesseract 5.5.0 and Leptonica 1.86 (Ubuntu 26.04's packages, amd64 and arm64) and the tessdata_fast
+* Its OCR: Tesseract 5.5.6 and Leptonica 1.87 with the libraries they load (conda-forge's packages,
+  x86-64 and arm64, listed under "conda-forge's packages") and the tessdata_fast
   language data, the same pins and licences as OCRmyPDF's below.
 * Its other engines and models: openai-whisper 20250625 (MIT), built from source, and the
   Whisper checkpoints (MIT, fetched on request); tesserocr 2.12.0 (MIT; it bundles libtesseract
