@@ -26,6 +26,9 @@
 # Kept but not offered: code-review, intended-vs-implemented and shipping-artifacts
 # (pm-ai-shipping) are notices that the skills moved to phuryn/product-engineering; they do
 # not do the work themselves.
+# Its nine plugins are given whole (pack.plugins), so their 42 slash commands work on every host:
+# a task that begins with one (/pm-execution:write-prd <what>, or /write-prd where only one plugin
+# has that name) starts it (harness.entries.packs.command_task).
 schema: 1
 id: pm-skills
 name: PM Skills
@@ -62,6 +65,8 @@ pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
   brief: brief.md
+  plugins: [pm-ai-shipping, pm-data-analytics, pm-execution, pm-go-to-market, pm-market-research,
+            pm-marketing-growth, pm-product-discovery, pm-product-strategy, pm-toolkit]
   # AskOne's MCP server, on the person's AskOne account (live-polls, live-qa).
   remote_mcp:
     askone: {account: askone, url: "https://askone.org/api/mcp", token_env: ASKONE_MCP_TOKEN}
