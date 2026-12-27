@@ -21,8 +21,12 @@
 # uzu-drumkit, and any `samples('github:<user>/<repo>')` a pattern loads; Csound orchestras
 # loaded with loadOrc('github:...')) and the soundfonts on felixroos.github.io. Not here: the
 # Shabda sample and speech service (shabda.ndre.gr, a third party's service); samples from any
-# other address; and what reaches beyond sound: MIDI and OSC output to other devices, Hydra
-# visuals, the pianoroll and other drawings (they draw on a screen), and live playing.
+# other address; and MIDI and OSC output to other devices. A rendered file holds the sound
+# alone: Hydra's visuals, the pianoroll and the other drawings are seen when the person plays.
+#
+# Playing live is an entry point of its own with no agent (play, runner.py and play.mjs): Strudel's
+# live editor on the pattern's file, open in the run's live preview, its sound and visuals made
+# by the person's own browser, and each change written to the file.
 # Source: catalog_upstream/strudel at the commit npm's 1.3.0 packages were published from (tagged
 # @strudel/repl@1.3.0, @strudel/web@1.3.0 and the other packages' tags): its packages and its
 # documentation's pages.
@@ -145,6 +149,30 @@ entry_points:
       - {name: change, kind: files}
       - {name: music, kind: audio, glob: "*.wav"}
     timeout_s: 1800
+  # Strudel's own live editor, for the person, with no agent and no model.
+  - id: play
+    summary: >-
+      Opens your pattern in Strudel's own live editor, in your browser: play it, change it
+      while it plays, and see its visuals; what you write is saved to the pattern's file.
+    argv: [node, play.mjs]
+    workspace: rw
+    model: false
+    inputs:
+      # Optional: a "pattern:" line that names the pattern to open.
+      - {name: task, kind: task, required: false}
+    outputs:
+      # What the person changed while it was open.
+      - {name: change, kind: files}
+    timeout_s: 28800
+    controls:
+      pause: proxy-hold-and-stop
+      resume: restart
+      search: blocked
+      # It starts one program, its page's server; every other is checked at the kernel.
+      risky_commands: execve-audit
+      result_checks: by-output-kind
+      approval: settings-mode
+      credit: graph-node
 network:
   models: proxy-only
   search: none
@@ -154,6 +182,8 @@ network:
   hosts: [raw.githubusercontent.com, felixroos.github.io]
 sandbox:
   workspace: rw
+  # Strudel's live editor, open in the person's browser (the play entry point; Linux).
+  preview: true
 compute:
   local: true
   machine: true
@@ -176,7 +206,8 @@ risk:
     - "Reaches only raw.githubusercontent.com and felixroos.github.io (network.hosts), for the
       samples, soundfonts and Csound orchestras a pattern names, as the Strudel REPL does."
 tests:
-  offline: [tests/entries/test_strudel_pack.py]
+  offline: [tests/entries/test_strudel_pack.py, tests/entries/test_live_page.py,
+            tests/entries/test_own_pages.py, tests/entries/test_own_points.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own live checks, for estimates before you have runs of
 # your own (harness.host.estimate).
@@ -237,6 +268,32 @@ graph:
     - {from: evaluate, to: wav}
     - {from: wav, to: composer, back: true, label: "A sound it cannot find: fix and render again"}
     - {from: wav, to: end, label: When it renders cleanly}
+  entry_points:
+    # play.mjs: @strudel/repl's editor, with Haskap's bar in front of it.
+    play:
+      rows:
+        - id: open
+          label: Open
+          steps:
+            - id: open
+              kind: tool
+              label: Starts its page
+              note: Opens in your browser
+              does: Starts the project's own page on the working copy, in the sandbox.
+        - id: work
+          label: Your work
+          steps:
+            - id: work
+              kind: tool
+              label: You work in it
+              note: Press Done to finish
+              does: >-
+                You play the pattern and change it while it plays, with the visuals
+                it draws; each change is written to its file. Done, at the edge of
+                the page, ends the run.
+      edges:
+        - {from: open, to: work}
+        - {from: work, to: end, label: When you press Done}
 
 # How each of its steps is seen (harness.entries.signals): its host agent says when it writes and
 # when it renders; the render (render.mjs) is one command, whose end is seen by the WAV it writes.
@@ -246,6 +303,10 @@ signals:
     - {step: sounds, told: "when you run haskap-render.mjs"}
     - {step: evaluate, unseen: "It happens inside the one render command, which starts and writes nothing for it."}
     - {step: wav, output: 'music.wav'}
+  entry_points:
+    play:
+      - {step: open, log: '^Haskap: Strudel starts its page'}
+      - {step: work, log: '^Haskap: Strudel opens its page'}
 
 # Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
 # finished the one named: the pattern, before it is rendered (the rest is one command).
