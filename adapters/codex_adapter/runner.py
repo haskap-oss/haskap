@@ -767,7 +767,7 @@ class _Runner:
         served = ()
         if terminal:
             argv = _terminal_argv(ctx, found["binary"], bare, over, options, asked)
-            env.update(TERM="xterm-256color", COLORTERM="truecolor", 
+            env.update(TERM="xterm-256color", COLORTERM="truecolor",
                        HASKAP_CLIENT_ONLY=",".join((KEY_ENV, *(held or ()))))
             env.pop("NO_COLOR")
         elif own:
