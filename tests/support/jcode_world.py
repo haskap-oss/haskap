@@ -146,3 +146,6 @@ def run(folder: Path, task: str, *, choose=None, asked: list | None = None,
         b.stop()
         model.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
+        # (What the broker keeps beside it for the jail's login shell.)
+        for left in ptmp.parent.glob(f"{ptmp.name}.*"):
+            left.unlink(missing_ok=True)
