@@ -21,7 +21,7 @@ import json
 import re
 from collections.abc import Iterable, Mapping
 
-from harness.providers.search.search import Hit, SearchResult, _now, _text
+from harness.providers.search.search import MAX_QUERY, Hit, SearchResult, _now, _text
 
 URL = re.compile(r"https?://[^\s<>\"')\]]+")
 MAX_HITS = 20
@@ -145,7 +145,7 @@ def query_of(item: Mapping) -> str:
         q = a.get("query") or " | ".join(str(x) for x in a.get("queries") or [])
     if not q and isinstance(item.get("arguments"), Mapping):
         q = item["arguments"].get("query") or item["arguments"].get("search_query")
-    return " ".join(str(q or "").split())[:500]
+    return " ".join(str(q or "").split())[:MAX_QUERY]
 
 
 # Whether an item is a webSearch whose action is a search (or has no type); Codex's

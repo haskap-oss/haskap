@@ -785,8 +785,9 @@ on the same grant and way out, fetched by Haskap's own process under the researc
 rules (http and https only; every address the name resolves to must be public, so private,
 local, loopback, link-local and cloud metadata addresses are refused, each redirect checked
 the same; no cookie or credential sent; size and time capped). A search engine's results
-page is refused. Each page counts against the run's fetch limit (`harness host run
---max-fetches N`, 10 by default); a refused one is given back. Its text is saved in the run
+page is refused. Pages have no limit unless a run is started with one
+(`harness host run --max-fetches N`); a refused page does not count. A page of up to 5 MB is read, in 30
+seconds, or up to 120 when it is asked for longer. Its text is saved in the run
 folder (`pages/<sha256>.txt`) and recorded in `searches.jsonl` with its link, the link it
 ended at, when, and the sha256 of the page and of its text.
 
@@ -1082,7 +1083,9 @@ and read pages through Haskap, and they can run their own sub-agents.
   page reading as MCP tools (Claude Code's `mcp__haskap-web__search` and `…__fetch`, the same
   for Codex, `haskap-web_search` and `haskap-web_fetch` in OpenCode). Searches and pages go
   through the run's one way out, and each one is recorded with the run. Searches have no
-  limit; pages count against the run's fetch limit (`--max-fetches`, 10 pages by default). With no search connection, it can still read pages. Turn
+  limit, and neither have pages, unless the run is started with one (`--max-searches`, `--max-fetches`).
+  A search gives up to 20 results. A page comes back as Markdown with the whole address of each link, or as
+  plain text or HTML when asked; text files of any kind and PDFs are read too. With no search connection, it can still read pages. Turn
   both off for a run with `harness host run --no-search`. A skill pack run on a host gets the same tools.
 * **Sub-agents.** Claude Code's Agent tool, Codex's multi-agent tools (`spawn_agent`,
   `wait_agent`: one level deep, at most four at once) and OpenCode's

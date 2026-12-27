@@ -6,7 +6,7 @@
 # host's adapter and Haskap's controls. Its connections are its hosts'.
 #
 # Its skills that research the web do it through their host's web search and page reading,
-# which are Haskap's (adapters/_shared/web_tool.py, on the run's search and page limits).
+# which are Haskap's (adapters/_shared/web_tool.py).
 # Its free collectors (reverse-engineer-marketing's teardown.mjs: sitemaps, the Wayback
 # Machine, public job boards and ad libraries) run on Node.js 24.21.0 (Haskap's pin, its one
 # installed program, `node` on its host's PATH) through the public-web way out (network.web

@@ -24,8 +24,8 @@
 # five skills at this pin instead.
 #
 # What it reaches: web search and page reading through Haskap (network.search: haskap); its
-# Semantic Scholar lookups, reads of a public API with no key, through Haskap's fetch on the
-# run's page limit (the brief says how). Its scripts that call an index themselves (its
+# Semantic Scholar lookups, reads of a public API with no key, through Haskap's fetch
+# (the brief says how). Its scripts that call an index themselves (its
 # citation gate's clients) have no way out and say so; ARS records such an index as not
 # checked.
 # Its cross-model verification (shared/cross_model_verification.md: citation samples at the
@@ -366,7 +366,7 @@ entry_points:
 network:
   models: proxy-only
   # Its literature searches, and its pages and Semantic Scholar lookups (fetch), through
-  # Haskap, on the run's search and page limits.
+  # Haskap.
   search: haskap
   # Its cross-model calls on Gemini's native API (generateContent with Google Search
   # grounding), through Haskap's Gemini route, its searches counted and recorded.

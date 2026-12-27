@@ -259,8 +259,9 @@ def request(conn: str, model: str, query: str, limit: int) -> tuple[str, dict]:
             "messages": [{"role": "system", "content": INSTRUCTIONS},
                          {"role": "user", "content": ask}],
             "tools": [{"type": "openrouter:web_search", "parameters": {
-                "engine": "exa", "mode": "auto", "max_results": limit,
-                "max_total_results": limit, "max_uses": 1,
+                # (Its price is for at most ten: config/search-prices.yaml.)
+                "engine": "exa", "mode": "auto", "max_results": min(limit, 10),
+                "max_total_results": min(limit, 10), "max_uses": 1,
                 "max_characters": OPENROUTER_CHARS}}]}
     raise SearchUnavailable(f"{key_name(conn)} has no web search Haskap can use")
 

@@ -114,10 +114,6 @@ SELFDEV = {"is_canary": True, "testing_build": "self-dev"}
 ON_GOOGLE = ("gmail", "calendar")
 # The browsers its bridge works in (crates/jcode-base/src/browser.rs, BrowserKind).
 BROWSERS = ("firefox", "chrome", "chromium", "edge", "brave", "safari")
-# How long it waits for one answer of Haskap's web tool, past the 120 seconds that tool itself waits
-# (adapters/_shared/injail/haskap_web_mcp.py): jcode's own limit is 30 seconds. A question to the
-# person waits as long as ask_tool.tool_timeout_s.
-WEB_TIMEOUT_S = 150
 # The project's files that name MCP servers, in the order it reads them (each over the last).
 PROJECT_MCP = (Path(".jcode") / "mcp.json", Path(".mcp.json"), Path(".claude") / "mcp.json")
 _LINE = re.compile(r"^\s*(resume|effort|video|mcp|browser|jarvis)\s*:\s*(.*?)\s*$", re.IGNORECASE)
@@ -593,11 +589,12 @@ class _Runner:
             voice.speech(ctx.entry) if screen and voiced else None)
             + (ambient.config(ctx) if cycle else ""), encoding="utf-8")
         own = {**web_tool.servers(ctx), **ask_tool.servers(ctx), **asking_tools(ctx)}
-        # (Those variables emptied, so no server holds the grant token or its voice's word.)
+        # (Each waits as long as its tool may take: jcode's own limit is 30 seconds. Those variables
+        # emptied, so no server holds the grant token or its voice's word.)
         (home / "mcp.json").write_text(json.dumps({"mcpServers": {
             **{name: {"command": s["command"], "args": list(s["args"]),
                       "env": {**dict(s["env"]), **dict.fromkeys((GRANT_ENV, *voice.WORDS), "")},
-                      "timeout_secs": int(s.get("tool_timeout_s") or WEB_TIMEOUT_S)} for name, s in own.items()},
+                      "timeout_secs": int(s["tool_timeout_s"])} for name, s in own.items()},
             **remote}}, indent=2) + "\n", encoding="utf-8")
 
         tools = ctx.scratch / TOOLS_DIR

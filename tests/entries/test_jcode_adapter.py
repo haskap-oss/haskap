@@ -130,7 +130,7 @@ def test_its_web_tools_and_the_persons_remote_servers(context):
     web = servers[web_tool.NAME]
     assert [web["command"], *web["args"]] == helper_bin.argv(web_tool.SCRIPT)
     assert web["env"][runner.GRANT_ENV] == ""
-    assert web["timeout_secs"] == runner.WEB_TIMEOUT_S      # (jcode's own limit is 30 seconds.)
+    assert web["timeout_secs"] == web_tool.TOOL_TIMEOUT_S      # (jcode's own limit is 30 seconds.)
     assert servers["mcp-example-com"] == {"type": "http", "url": "https://mcp.example.com/mcp"}
     assert plan.hosts == ("mcp.example.com",)
     with pytest.raises(ValueError, match="https address"):
