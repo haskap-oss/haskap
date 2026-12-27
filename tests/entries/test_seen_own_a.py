@@ -181,7 +181,10 @@ PRINTED = {
         ("ITERATION 1 | 🎭 planner | 0s elapsed | 1/12", "planner"),
         ("ITERATION 2 | 🔨 builder | 1m 4s elapsed | 2/12", "builder"),
         ("ITERATION 3 | 🎭 critic | 3m 0s elapsed | 3/12", "critic"),
-        ("ITERATION 4 | 🎭 finalizer | 5m 9s elapsed | 4/12", "finalizer")],
+        ("ITERATION 4 | 🎭 finalizer | 5m 9s elapsed | 4/12", "finalizer"),
+        ("ITERATION 5 | 🧪 my-own-hat | 6m 2s elapsed | 5/12", "other")],
+    ("ralph-orchestrator", "dashboard"): [
+        ("Ralph's dashboard is ready in the live preview", "page")],
     ("shinka-evolve", "evolve"): [
         ("Starting initial program evaluation: gen=0", "first"),
         ("Generating proposal for generation 3", "parent"),
