@@ -1373,7 +1373,9 @@ Each review gate
 appears as a question on the run page, with the gate's options as the choices. Your choice is
 typed into the gate; if no answer comes, the gate takes its own reject. Every other program it
 starts, such as its shell steps, runs without the run's grant, and each is checked first. A
-working copy not yet set up is set up by init first.
+workflow's `github` step (a label on an issue or a pull request) works on the GitHub account you
+connect on Spec Kit's page: you are asked before the label is put on, and no command of the
+workflow can read your token. A working copy not yet set up is set up by init first.
 
 **Spec Kit in a terminal** (entry point `terminal`, Linux only) opens its own commands in your browser:
 init with its own questions for a project not yet set up, then any command you type
