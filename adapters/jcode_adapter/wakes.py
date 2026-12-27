@@ -10,11 +10,13 @@
 #     cancelled there is dropped. Those files are Haskap's: no sandbox holds them;
 #   * at its time the ``wake`` run goes on with the session that set it, as jcode's server would,
 #     told its task in upstream's words (``message``); one set to "spawn" starts a session of its
-#     own from that one's messages (``spawned``), one for "ambient" a fresh session.
+#     own from that one's messages (``spawned``), one for "ambient" is done by the agent of its
+#     ambient mode when that looks after the project (ambient.py), else in a fresh session.
 # Used by: adapters/jcode_adapter/runner.py, tests/entries/test_jcode_wakes.py.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import secrets
@@ -25,7 +27,8 @@ from pathlib import Path
 
 FOLDER = "ambient"
 # Haskap's list of its wake-ups: {"jobs": {id: {"item" (as jcode wrote it), "from" (the Haskap run
-# it was set in), "folder" (that run's queue folder), "on", "taken" (when it was fired, else 0),
+# it was set in), "project" (what tells that run's project apart: ambient.project), "folder" (that run's
+# queue folder), "on", "taken" (when it was fired, else 0),
 # "session" (the one it went on in, once fired)}}}.
 JOBS = "jobs.json"
 # A fired wake-up is kept this long, so that asking for changes to what it did still finds it.
@@ -118,6 +121,7 @@ def _gather(folder: Path, doc: dict) -> None:
         for jid, item in queue.items():
             if jid not in given and jid not in jobs:
                 jobs[jid] = {"item": item, "from": str(note.get("run") or ""),
+                             "project": str(note.get("project") or ""),
                              "folder": path.stem, "on": True, "taken": 0}
         for jid, j in list(jobs.items()):
             if j.get("folder") == path.stem:
@@ -149,10 +153,15 @@ def collect(kept: Path) -> dict[str, dict]:
 
 
 # Returns: A folder for the run whose scratch is ``scratch`` to keep its queue in, with the
-#   wake-ups that wait in it for its tool to list and cancel.
-def begin(kept: Path, scratch: Path) -> Path:
+#   wake-ups that wait in it for its tool to list and cancel. ``cycle``: a cycle of its ambient mode,
+#   whose agent is given what is due for it instead.
+def begin(kept: Path, scratch: Path, cycle: bool = False) -> Path:
+    from adapters.jcode_adapter import ambient
+
     folder = Path(kept) / FOLDER
-    waiting = {jid: j for jid, j in collect(kept).items() if not j.get("taken")}
+    project = ambient.project(scratch)[0]
+    waiting = ambient.due(kept, project) if cycle else {
+        jid: j for jid, j in collect(kept).items() if not j.get("taken")}
     key = secrets.token_hex(8)
     own = folder / "runs" / key
     own.mkdir(parents=True)
@@ -160,30 +169,46 @@ def begin(kept: Path, scratch: Path) -> Path:
         [{**j["item"], "target": {"kind": "ambient"}} for j in waiting.values()], indent=1),
         encoding="utf-8")
     _save(folder / "runs" / f"{key}.json", {
-        "scratch": str(scratch), "run": run_of(scratch), "given": list(waiting)})
+        "scratch": str(scratch), "run": run_of(scratch), "project": project,
+        "given": list(waiting), "cycle": project if cycle else ""})
     return own
 
 
 # Notes that the run whose queue folder is ``own`` is over, and reads its queue.
-def end(kept: Path, own: Path) -> None:
+# Returns: For a cycle of its ambient mode: how it went and its summary (ambient.end); else ("", "").
+def end(kept: Path, own: Path) -> tuple[str, str]:
+    from adapters.jcode_adapter import ambient
     from adapters.jcode_adapter.runner import _read
 
     path = Path(kept) / FOLDER / "runs" / f"{Path(own).name}.json"
-    note = _json(_read(path))
+    note, went = _json(_read(path)), ("", "")
     if note:
+        if note.get("cycle") and not note.get("over"):
+            went = ambient.end(kept, own, str(note["cycle"]))
         _save(path, {**note, "over": True})
     collect(kept)
+    if went[0]:
+        # (What was due for that cycle has been done in it.)
+        for jid in note.get("given") or []:
+            with contextlib.suppress(ValueError):
+                take(kept, str(jid))
+    return went
 
 
 # Returns: The wake-ups that wait, soonest first, as Haskap's schedules show and fire them
 #   (harness.entries.schedules): "run" says which run of Haskap's one goes on from, and the task
 #   its own run is given; "next" is empty while the run that set it is still going, since that
-#   run's own server may fire it.
+#   run's own server may fire it. The projects its ambient mode looks after are among them.
 def jobs(kept: Path) -> list[dict]:
-    out = []
+    from adapters.jcode_adapter import ambient
+
+    out, mine, projects = [], [], ambient.watched(kept)
     for jid, j in collect(kept).items():
         item = j["item"]
         if j.get("taken"):
+            continue
+        if ambient.its_own(j, projects):
+            mine.append(j)
             continue
         out.append({
             "id": jid, "name": str(item.get("task_description") or item.get("context") or jid),
@@ -191,12 +216,17 @@ def jobs(kept: Path) -> list[dict]:
             "next": "" if j.get("folder") else str(item.get("scheduled_for")),
             "enabled": j.get("on") is not False, "created_at": str(item.get("created_at") or ""),
             "run": {"from": str(j.get("from") or ""), "task": f"wake: {jid}"}})
-    return sorted(out, key=lambda r: _due({"scheduled_for": r["next_run_at"]}) or 0.0)
+    busy = any((Path(kept) / FOLDER / "runs").glob("*.json"))
+    return sorted(out + ambient.jobs(kept, mine, busy), key=lambda r: _due({"scheduled_for": r["next_run_at"]}) or 0.0)
 
 
 # Turns wake-up ``jid`` off or on: turned off it waits, and fires once it is on again.
 # Returns: What it is for.  Errors: ValueError for one it does not have.
 def turn(kept: Path, jid: str, on: bool) -> str:
+    from adapters.jcode_adapter import ambient
+
+    if jid.startswith(ambient.PREFIX):
+        return ambient.turn(kept, jid, on)
     folder = Path(kept) / FOLDER
     collect(kept)
     with _locked(folder):

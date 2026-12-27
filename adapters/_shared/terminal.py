@@ -6,9 +6,11 @@
 #   the entry's adapter; this gives it a terminal (injail/terminal_program.py) and a page
 #   (Haskap's pinned ttyd, config/toolchains.yaml, fetched by the first such run). Linux only: the
 #   program is kept in a pseudo-terminal, which Windows' Python cannot open, and a Mac's jail
-#   shows no live preview.
+#   shows no live preview. Only the person's own page types in it: nothing else in the jail can
+#   (harness/entries/terminal_words.py).
 # Used by: adapters/goose_adapter/runner.py; adapters/codex_adapter/runner.py;
-#   harness/entries/run.py (ready); tests/entries/test_goose_adapter.py.
+#   adapters/jcode_adapter/runner.py; harness/entries/run.py (ready);
+#   tests/entries/test_goose_adapter.py.
 
 from __future__ import annotations
 
@@ -48,7 +50,11 @@ def ready(emit=None) -> None:
 #   titled ``title``. The launch plan needs INJAIL read-only besides what the program needs.
 # Errors: ValueError off Linux, or when the page's program cannot be had.
 def command(ctx, argv, title: str) -> tuple[str, ...]:
+    from harness.entries import terminal_words
+
     ready()
+    if not (ctx.scratch / terminal_words.KNOWN).is_file():
+        terminal_words.begin(ctx.scratch, PORT)
     served = ttyd.runnable(toolchains.ttyd(), ctx.scratch / "bin" / "ttyd")
     return ("/usr/bin/python3", "-I", str(SCRIPT), "--ttyd", str(served), "--port", str(PORT),
-            "--title", title, "--", *(str(a) for a in argv))
+            "--title", title, "--word", terminal_words.known(ctx.scratch), "--", *(str(a) for a in argv))

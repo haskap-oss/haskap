@@ -668,6 +668,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                        if h not in m.network.hosts)
     # The hosts of its remote MCP servers whose accounts the person connected (manifest
     # pack.remote_mcp), on port 443 only, beside them.
+    remote: list[str] = []
     if pack is not None and pack.manifest.pack is not None and pack.manifest.pack.remote_mcp:
         from harness.entries import packs as _packs
 
@@ -720,6 +721,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # (In this Mac's Linux VM it runs as on a machine: away from the plan's sign-in,
             # its places shipped there and back.)
             compute="machine" if machine or _vm is not None else "local", as_check=as_check)
+        if point.terminal:
+            # Only the person's own page may type in its terminal.
+            from adapters._shared import terminal as _terminal
+            from harness.entries import terminal_words
+
+            terminal_words.begin(scratch, _terminal.PORT)
         try:
             # In the VM its adapter prepares it there, on Linux, with its places shipped.
             plan = (runner.prepare(ctx) if _vm is None else _vm.prepare(
@@ -877,14 +884,15 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             emit({"event": "adapter_control", "control": "hosts_allowed",
                   "hosts": list(account_hosts), "patterns": list(host_patterns),
                   "grant_id": grant_id, "reason": why_patterns})
-            if pack is not None and not pack.manifest.network.hosts:
-                # (A pack with hosts of its own has these set by the broker.)
-                from dataclasses import replace as _replace_proxy
+        if (host_patterns or account_hosts or remote) and pack is not None \
+                and not pack.manifest.network.hosts:
+            # (A pack with hosts of its own has these set by the broker.)
+            from dataclasses import replace as _replace_proxy
 
-                way = f"http://127.0.0.1:{broker.PROXY_PORT}"
-                plan = _replace_proxy(plan, env={
-                    "HTTPS_PROXY": way, "https_proxy": way, "NO_PROXY": "127.0.0.1,localhost",
-                    "no_proxy": "127.0.0.1,localhost", **dict(plan.env)})
+            way = f"http://127.0.0.1:{broker.PROXY_PORT}"
+            plan = _replace_proxy(plan, env={
+                "HTTPS_PROXY": way, "https_proxy": way, "NO_PROXY": "127.0.0.1,localhost",
+                "no_proxy": "127.0.0.1,localhost", **dict(plan.env)})
         # Of those, the ones its inputs name by an http:// URL (LaunchPlan.http_hosts): port
         # 80 too, plain HTTP, public addresses only, within the run's web limit.
         http_hosts = tuple(h for h in dict.fromkeys(str(x).strip().lower()
@@ -1137,6 +1145,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                             else {"no_system_build_tools": True}),
                          **({} if plan.container_daemon
                             else {"no_container_daemon": True}),
+                         **({"direct": True} if plan.direct else {}),
                          **({"mac_grants": list(plan.mac_grants)} if plan.mac_grants else {})},
                 # Its one way out ("" for no network at all: the broker decides which from
                 # the manifest), or none even so when its agents each have their own.
@@ -1250,6 +1259,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 except ValueError as exc:
                     raise EntryRefused("{name}: {error}", name=m.name,
                                        error=getattr(exc, "say", None) or str(exc)) from exc
+            if point.terminal:
+                terminal_words.pin(scratch, scratch / PREVIEW_DIR, bool(machine) or _vm is not None)
             exited = _launch_and_wait(request, broker_path,
                                       _KeepAlive(proxy_state,
                                                  [*second_grants, *tool_grants, *searching]),
@@ -1311,6 +1322,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         for f in (account_files or {}).values():
             with contextlib.suppress(OSError):
                 f.unlink(missing_ok=True)
+        if point.terminal:
+            from harness.entries import terminal_words
+
+            with contextlib.suppress(OSError):
+                terminal_words.end(scratch)
         if not ran:
             account_slots.release(places)
             with contextlib.suppress(Exception):

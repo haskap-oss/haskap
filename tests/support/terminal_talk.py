@@ -15,6 +15,7 @@ import re
 import struct
 import time
 
+from harness.entries import terminal_words
 from tests.support import preview_run
 
 # What a program writes to colour and place its text.
@@ -39,11 +40,13 @@ def _frame(payload: bytes, opcode: int = 2) -> bytes:
 # Returns: Everything drawn.
 # Errors: AssertionError naming the text that did not come in ``wait`` seconds.
 def talk(served, port: int, steps, wait: float = 90.0, size=(120, 40)) -> bytes:
-    s = preview_run.bridge_socket(served.where)
+    # (As Haskap's preview opens it: with the word only the person's page brings.)
+    s = terminal_words.bridge(served.where, port) or preview_run.bridge_socket(served.where)
     key = base64.b64encode(os.urandom(16)).decode()
-    s.sendall(f"{port}\nGET /ws HTTP/1.1\r\nHost: localhost:{port}\r\nUpgrade: websocket\r\n"
-              f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
-              "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: tty\r\n\r\n".encode())
+    s.sendall(f"{port}\n".encode() + terminal_words.head_for(served.where, port, (
+        f"GET /ws HTTP/1.1\r\nHost: localhost:{port}\r\nUpgrade: websocket\r\n"
+        f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
+        "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: tty\r\n\r\n").encode()))
     s.settimeout(0.5)
     buf, end = b"", time.monotonic() + wait
     while b"\r\n\r\n" not in buf and time.monotonic() < end:

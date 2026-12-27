@@ -252,12 +252,14 @@ def use_ui(state) -> None:
 def _backend(connection: str, conv=None):
     from harness.entries import search_service
     from harness.haskap_agents import hosting
-    from harness.providers.search import routes
+    from harness.providers.search import engine_search, routes
     from harness.providers.search.helper_search import RuntimeSearch, SearchCounter
 
     r, why = search_service.route_for(hosting.split(connection)[0])
     if r is None:
         raise ResearchError(f"no web search can be used now: {why}")
+    if r.billing == engine_search.OWN:
+        return engine_search.EngineSearch(r, SearchCounter(limit=None))
     if r.billing == routes.API:
         # No plan can search, and Paid web search is on: the person's key, within this
         # conversation's spending limit.

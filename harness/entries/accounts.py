@@ -92,6 +92,15 @@ class Field:
     # given it as a private file in its own folder, the variable naming its path
     # (harness.entries.run), never as the variable's value.
     file: bool = False
+    # Asked for only once Haskap may be reached from another device (harness.runtime.remote_access
+    # .offered): what it is for is off for everyone until then, so it is not shown nor taken.
+    from_afar: bool = False
+
+    # Returns: Whether the person is asked for it now.
+    def asked(self) -> bool:
+        from harness.runtime import remote_access
+
+        return not self.from_afar or remote_access.offered()
 
 
 @dataclass(frozen=True)
@@ -228,7 +237,8 @@ def connected(account_id: str) -> bool:
 # Errors: ValueError for an unknown account or a field it does not have.
 def save(account_id: str, values: dict[str, str]) -> None:
     a = _account(account_id)
-    known = {f.env for f in a.fields if a.oauth is None or f.env != a.oauth.token_env}
+    known = {f.env for f in a.fields
+             if (a.oauth is None or f.env != a.oauth.token_env) and f.asked()}
     bad = [k for k in values if k not in known]
     if bad:
         raise ValueError(f"{a.name} has no field {bad[0]!r}")
@@ -416,7 +426,7 @@ def status(ids=None) -> list[dict]:
                         "required": f.required, "allows": f.allows, "set": bool(mine.get(f.env)),
                         "masked": (_masked(mine[f.env]) if f.secret else mine[f.env])
                         if mine.get(f.env) else ""} for f in a.fields
-                       if a.oauth is None or f.env != a.oauth.token_env],
+                       if (a.oauth is None or f.env != a.oauth.token_env) and f.asked()],
             "entries": users.get(a.id, []),
             # A database server's certificate trusted by its fingerprint (None for an account
             # that has no such server): where its settings name it, and the one trusted there.

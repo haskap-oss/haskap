@@ -682,6 +682,8 @@ class _Launch:
     # of them and the run's KeyGate (harness.entries.intercept.KeyPlan, remote.Launch.keys),
     # or None.
     machine_keys: object = None
+    # On this computer, for accounts the person signed in to: the same (intercept.signed_in), or None.
+    signed_in: object = None
     # On a machine, for a skill pack with programs of the person's own (pack.own_programs: its
     # own and its companions'): each folder as the person saved it, found and checked there by
     # the machine's agent and bound read-only in its jail (remote.Launch.own_programs).
@@ -2060,7 +2062,10 @@ class Broker:
                        and reads_web and any(
                            m is not None and getattr(m.sandbox, "windows_web_calls", False)
                            for m in (entry.manifest, pack_m)))
-        transparent = ((reads_web and not web_by_proxy) or whois or bool(service_ports)
+        # (Its program's own connections to its run's hosts, where it takes no proxy setting:
+        # LaunchPlan.direct.)
+        direct = bool(plan.get("direct")) and sys.platform == "linux" and root is None
+        transparent = ((reads_web and not web_by_proxy) or whois or bool(service_ports) or direct
                        or (intercept_dir is not None and not intercept_by_proxy))
         appliance_launch = "machine-appliance" in sandbox_needs
         # The way out's forwarder natively where the binary is chosen for it (Linux, built and
@@ -2150,6 +2155,19 @@ class Broker:
             mounts.append(("--ro-bind", str(Path(self.keys_ca).resolve()),
                            intercept_mod.KEYS_CA_INSIDE))
             env.update(intercept_mod.keys_env(Path(intercept_mod.KEYS_CA_INSIDE), env))
+        signed_in = None
+        if sys.platform == "linux" and not remote and root is None and forward is not None \
+                and not self.keys_ca:
+            # The accounts the person signed in to: their tokens end within the hour, so its jail
+            # holds a placeholder for each too, and the run's KeyGate, before its way out, puts
+            # the one good at that moment in each request (intercept.signed_in).
+            from harness.entries import intercept as intercept_mod
+
+            pack = pack_m if pack_m is not None and pack_m.pack is not None else None
+            signed_in = self._key_gate(intercept_mod.signed_in(pack, entry.manifest), proxy_sock,
+                                       mounts, env, closers, here=True)
+            if signed_in is not None:
+                forward = dataclasses.replace(forward, socket=signed_in.gate.path)
         cache, cache_report = self._cache_for(entry, pack_entry, remote, mounts, env)
         if plan.get("no_system_build_tools"):
             # Its builds use only the pinned toolchain it is given: the computer's own
@@ -2244,6 +2262,9 @@ class Broker:
                     same = False
                 if same:
                     tokens[k] = env[k]
+        if signed_in is not None:
+            for held in (tokens, env):
+                held.update({k: signed_in.scrub(v) for k, v in list(held.items())})
         from harness.entries import needs as entry_needs
 
         gpu = entry_needs.gpu_mode(entry.manifest)
@@ -2287,7 +2308,7 @@ class Broker:
                        cache=cache, cache_report=cache_report, endpoints=tuple(endpoints),
                        daemon=daemon_req, machine_engine=machine_engine,
                        machine_stack=machine_stack, machine_appliance=machine_appliance,
-                       machine_keys=machine_keys,
+                       machine_keys=machine_keys, signed_in=signed_in,
                        machine_own=tuple(machine_own), closers=tuple(closers),
                        preview=preview)
 
@@ -2345,10 +2366,15 @@ class Broker:
         pack = pack_m if pack_m is not None and pack_m.pack is not None else None
         if not getattr(entry.manifest, "accounts", ()) and not getattr(pack, "accounts", ()):
             return None
-        keys = intercept_mod.plan(pack, entry.manifest)
-        if keys.swaps and proxy_sock is not None:
+        return self._key_gate(intercept_mod.plan(pack, entry.manifest), proxy_sock, mounts, env, closers)
 
-            gate = intercept_mod.KeyGate(proxy_sock, keys.swaps, parent=self.private_tmp)
+    # Starts the KeyGate of ``keys`` (_machine_keys), or of a run on this computer (``here``).
+    # Returns: ``keys``.
+    def _key_gate(self, keys, proxy_sock, mounts: list, env: dict, closers: list, here: bool = False):
+        from harness.entries import intercept as intercept_mod
+
+        if keys is not None and keys.swaps and proxy_sock is not None:
+            gate = intercept_mod.KeyGate(proxy_sock, keys.swaps, parent=self.private_tmp, here=here)
             closers.append(gate.close)
             where = Path(self.private_tmp) / f"keys-ca-{os.urandom(6).hex()}"
             gate.write_ca(where)
@@ -3276,6 +3302,9 @@ class Broker:
                   "output": b"".join(tail).decode("utf-8", "replace")[-4000:],
                   **({"stack_events": stack_events, "stack_problems": stack_problems}
                      if stack_events or stack_problems else {}),
+                  # Each request its gate put a sign-in's token in.
+                  **({"key_events": list(got.signed_in.gate.records)}
+                     if got.signed_in is not None else {}),
                   **({"why": ended["why"]} if ended["why"] else {}),
                   **({"left_running": left_running} if left_running else {}),
                   **({"browser_memory": browser_memory} if browser_memory else {}),

@@ -9,6 +9,9 @@
 #     {"version": 1,
 #      "fallback": "",               # the plan web searches go through (Web search in Settings,
 #                                    # Models), while it can search; "" = Automatic
+#      "engine": "",                 # the person's own search engine web searches go through
+#                                    # before every plan (engine_search.ENGINES), while it is
+#                                    # connected; "" = none
 #      "paid": {"enabled": false,    # searches may be sent on an API key (Paid web search in
 #                                    # Settings, Models: off until the person turns it on)
 #               "confirmed": true,   # the person was told it bills the key and turned it on
@@ -59,6 +62,8 @@ def _default_limit() -> int | None:
 @dataclass(frozen=True)
 class Settings:
     fallback: str = ""
+    # The person's own search engine web searches go through (engine_search.ENGINES), "" for none.
+    engine: str = ""
     # No search limit: retired with Strict search limits (None and False, whatever was saved).
     limit_per_run: int | None = None
     paid_enabled: bool = False
@@ -87,7 +92,7 @@ class Settings:
         notice = " ".join(x for x in (
             private_json.problems_note(NAME, self.problems),
             private_json.env_note(ENV)) if x)
-        return {"fallback": self.fallback, "paid_enabled": self.paid_enabled,
+        return {"fallback": self.fallback, "engine": self.engine, "paid_enabled": self.paid_enabled,
                 "agent_line": ("Web search is on for every agent that can search, with no "
                                "search limit; each search is recorded in the run's Activity."),
                 "profiles": {p.id: {"mode": self.mode_of(p.id)} for p in ap.PROFILES},
@@ -116,7 +121,7 @@ def _read() -> dict:
 # - the retired strict, limit_per_run and profiles (Web search choices) are ignored.
 # A saved_at that is not a number reads as 0. Keys the reader does not know are ignored.
 def _of(doc: dict, source: str = "file") -> Settings:
-    from harness.providers.search import routes
+    from harness.providers.search import engine_search, routes
 
     problems: list[str] = []
 
@@ -143,11 +148,15 @@ def _of(doc: dict, source: str = "file") -> Settings:
         problems.append("The plan chosen for web search is not one Haskap can search with, so "
                         "Automatic is used")
         fallback = ""
+    engine = doc.get("engine", "")
+    if not (isinstance(engine, str) and (engine == "" or engine in engine_search.ENGINES)):
+        problems.append("The search engine chosen for web search is not one Haskap knows, so none is used")
+        engine = ""
     # The retired per-profile Web search choices, kept as saved and never applied (mode_of).
     raw = doc.get("profiles", {})
     profiles = {k: v for k, v in raw.items() if isinstance(k, str)} \
         if isinstance(raw, dict) else {}
-    return Settings(fallback=fallback, limit_per_run=lim, paid_enabled=paid,
+    return Settings(fallback=fallback, engine=engine, limit_per_run=lim, paid_enabled=paid,
                     paid_on=bool(paid and confirmed), paid_connection=key,
                     strict=False, profiles=profiles,
                     saved_at=private_json.number(doc.get("saved_at")),
@@ -194,7 +203,8 @@ def _write(doc: dict) -> None:
 
 
 # Saves Settings > Web search values; keys not given keep their saved value.
-# Inputs: changes may hold paid_enabled (bool) and fallback ("" for Automatic, or a
+# Inputs: changes may hold paid_enabled (bool), engine ("" for none, or one of the person's own search
+#   engines, which must be connected) and fallback ("" for Automatic, or a
 #   subscription route; space is stripped). Other keys are ignored, the retired strict and
 #   limit_per_run among them (web search has no search limit). A new fallback must be selectable now
 #   (routes.route_for(conn, rts)); re-saving the saved fallback skips that check. Kimi
@@ -208,7 +218,7 @@ def _write(doc: dict) -> None:
 #   every other key, an unusable one included, is written back as it was. With ENV set, the
 #   saved value applies once ENV is removed.
 def save(changes: dict, rts=None) -> dict:
-    from harness.providers.search import routes
+    from harness.providers.search import engine_search, routes
 
     if not isinstance(changes, dict):
         return {"ok": False, "error": "send the settings as an object"}
@@ -223,6 +233,15 @@ def save(changes: dict, rts=None) -> dict:
                     new[k] = changes[k]
                 else:
                     errors[k] = "must be on or off"
+        if "engine" in changes:
+            engine = changes["engine"]
+            if engine and (engine not in engine_search.ENGINES
+                           or not engine_search.route_for(engine).available):
+                errors["engine"] = tr("{name} can't be used: {why}.",
+                                      name=engine_search.ENGINES.get(engine, str(engine)[:60]),
+                                      why=tr("it cannot search now"))
+            else:
+                new["engine"] = engine or ""
         if "fallback" in changes:
             conn = changes["fallback"]
             conn = conn.strip() if isinstance(conn, str) else None

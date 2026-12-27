@@ -35,12 +35,16 @@ def results(body: dict) -> list[str]:
 # (a tool, its arguments), ("text", its answer), or a function of the results so far giving one.
 class ScriptedModel(BaseHTTPRequestHandler):
     seen: ClassVar[list[dict]] = []
+    searched: ClassVar[list[tuple]] = []
     scripts: ClassVar[dict[str, list]] = {}
     turns: ClassVar[dict[str, int]] = {}
     lock: ClassVar[threading.Lock] = threading.Lock()
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        if self.path.endswith("/haskap/search"):
+            self._search(body)
+            return
         first = json.dumps([m for m in body["messages"] if m["role"] == "user"])
         with self.lock:
             self.seen.append({"path": self.path, "auth": self.headers.get("Authorization"),
@@ -67,6 +71,17 @@ class ScriptedModel(BaseHTTPRequestHandler):
         self.wfile.write(b"data: " + json.dumps({**base, "choices": [], "usage": {
             "prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}}).encode()
             + b"\n\ndata: [DONE]\n\n")
+
+    # Haskap's search service, standing in: one result for any query, kept in ``searched``.
+    def _search(self, body: dict):
+        self.searched.append((self.headers.get("Authorization"), body))
+        out = json.dumps({"results": [{"title": "A page", "url": "https://example.org/a",
+                                       "snippet": "What it says"}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
 
     def log_message(self, *a):
         pass
@@ -119,6 +134,7 @@ def run(folder: Path, task: str, *, choose=None, asked: list | None = None,
     from harness.runtime import proxy
 
     ScriptedModel.seen, ScriptedModel.turns, Checker.asked = [], {}, []
+    ScriptedModel.searched = []
     model = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
     threading.Thread(target=model.serve_forever, daemon=True).start()
     n = len(list(folder.glob("task*.md")))

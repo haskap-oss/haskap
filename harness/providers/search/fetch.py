@@ -18,7 +18,7 @@
 # Redirects are followed here, at most MAX_REDIRECTS, each hop vetted like the first.
 # The body is capped in bytes, the connect in seconds and the whole fetch in seconds
 # (a watchdog shuts the socket at the deadline); a body cut at the cap is marked
-# truncated. Only HTML, plain text, JSON and PDF are read.
+# truncated. Only HTML, text of any kind (also JSON, XML, YAML and scripts) and PDF are read.
 # In a local-only process (harness.paths.local_only: the demo and the test suite) the
 # rule is inverted: only loopback names and addresses are fetched, and any other name is
 # refused before it is resolved.
@@ -57,7 +57,14 @@ LOCAL_ONLY_REFUSAL = "this instance only reaches local stand-ins"
 
 _REDIRECTS = (301, 302, 303, 307, 308)
 _ACCEPT = ("text/html, application/xhtml+xml, text/plain, application/json, "
-           "application/pdf;q=0.9")
+           "application/pdf;q=0.9, text/*;q=0.9, application/xml;q=0.9")
+# Text served under a type of its own, beside text/* and any +json, +xml or +yaml.
+_TEXTS = frozenset({
+    "application/json", "application/ld+json", "application/x-ndjson", "application/jsonl",
+    "application/xml", "application/yaml", "application/x-yaml", "application/toml",
+    "application/javascript", "application/x-javascript", "application/ecmascript",
+    "application/typescript", "application/x-sh", "application/x-shellscript", "application/sql",
+    "application/graphql", "application/x-tex", "application/x-latex", "application/x-httpd-php"})
 _CHUNK = 64 * 1024
 
 # The addresses cloud providers serve instance credentials from. Both are in
@@ -452,7 +459,7 @@ def _result(url: str, target: _Target, address: str, resp: http_client.HTTPRespo
     kind = _reader_for(ctype)
     if kind is None:
         raise FetchRefused(url, f"{ctype or 'a response with no content type'} is not "
-                                "read: only HTML, plain text, JSON and PDF are")
+                                "read: only HTML, text and PDF are")
     coding = (headers.get("Content-Encoding") or "identity").strip().lower()
     if coding not in ("identity", "gzip", "x-gzip", "deflate"):
         raise FetchRefused(url, f"the body is encoded as {coding!r}, which is not decoded")
@@ -473,7 +480,8 @@ def _result(url: str, target: _Target, address: str, resp: http_client.HTTPRespo
     html = ""
     if ctype in ("text/html", "application/xhtml+xml"):
         try:
-            html = body.decode(headers.get_content_charset() or "utf-8", errors="replace")
+            html = body.decode(_charset(body, headers.get_content_charset()) or "utf-8",
+                               errors="replace")
         except LookupError:
             html = body.decode("utf-8", errors="replace")
     return FetchResult(
@@ -504,12 +512,12 @@ def _decoded(raw: bytes, coding: str, cap: int, gaps: list[str]) -> tuple[bytes,
 
 # ------------------------------------------------------------------ reading
 
-# Returns the reader for a content type (_html, _plain for plain text and JSON, _pdf),
+# Returns the reader for a content type (_html, _plain for text of any other kind, _pdf),
 # or None for any other.
 def _reader_for(ctype: str):
     if ctype in ("text/html", "application/xhtml+xml"):
         return _html
-    if ctype == "text/plain" or ctype == "application/json" or ctype.endswith("+json"):
+    if ctype.startswith("text/") or ctype in _TEXTS or ctype.endswith(("+json", "+xml", "+yaml")):
         return _plain
     if ctype == "application/pdf":
         return _pdf
@@ -526,7 +534,7 @@ def _decode(body: bytes, charset: str | None, gaps: list[str]) -> str:
         return body.decode("utf-8", errors="replace")
 
 
-# Returns (the decoded body, no title) for plain text and JSON.
+# Returns (the decoded body, no title) for text that is no page.
 def _plain(body: bytes, charset: str | None, truncated: bool,
            gaps: list[str]) -> tuple[str, str]:
     return _decode(body, charset, gaps), ""
@@ -536,15 +544,18 @@ _META_CHARSET = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?([A-Za-z0-9_.:-]+)"
                            re.IGNORECASE)
 
 
-# Returns (the readable text, the title) of an HTML body; the charset comes from the
-# header, else a <meta> tag in the first 4096 bytes.
+# Returns the charset of an HTML body: the header's, else a <meta> tag's in the first 4096
+# bytes, else None.
+def _charset(body: bytes, charset: str | None) -> str | None:
+    m = None if charset else _META_CHARSET.search(body[:4096])
+    return m.group(1).decode("ascii").lower() if m else charset
+
+
+# Returns (the readable text, the title) of an HTML body.
 def _html(body: bytes, charset: str | None, truncated: bool,
           gaps: list[str]) -> tuple[str, str]:
-    if not charset:
-        m = _META_CHARSET.search(body[:4096])
-        charset = m.group(1).decode("ascii").lower() if m else None
     parser = _Readable()
-    parser.feed(_decode(body, charset, gaps))
+    parser.feed(_decode(body, _charset(body, charset), gaps))
     parser.close()
     return parser.text(), parser.title()
 
@@ -562,6 +573,8 @@ class _Readable(HTMLParser):
     # Breaks are marked while parsing and settled at the end, so a list
     # item's end and the next one's start make one line break, not two.
     _P, _L = "\x00P", "\x00L"
+    # The parts a line's text begins after.
+    _FRESH = frozenset({_P, _L, "- ", *("#" * n + " " for n in range(1, 7))})
 
     # Starts empty parts and title, with character references converted.
     def __init__(self) -> None:
@@ -619,7 +632,7 @@ class _Readable(HTMLParser):
             return
         if not self._pre:
             data = re.sub(r"\s+", " ", data)
-            if not self._parts or self._parts[-1] in (self._P, self._L, "- "):
+            if not self._parts or self._parts[-1] in self._FRESH:
                 data = data.lstrip()
         if data:
             self._parts.append(data)
@@ -635,6 +648,113 @@ class _Readable(HTMLParser):
     # Returns the page's first title, whitespace collapsed.
     def title(self) -> str:
         return re.sub(r"\s+", " ", "".join(self._title)).strip()
+
+
+# The longest address a link keeps: a page past it could not be asked for either
+# (harness.entries.search_service._fetch); it is data in the shape of an address.
+MAX_LINK = 2000
+
+
+# The same text with what its markup says, as Markdown: each link's address (whole, whatever the
+# page wrote), headings, code, bold and italic. A link with no words (an icon) is left out; one
+# within the page, or to no page (a script, a mail address's is kept), is its words alone.
+class _Marked(_Readable):
+    _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
+    _MARKS = frozenset("#" * n + " " for n in range(1, 7))
+    _AROUND = {"strong": "**", "b": "**", "em": "*", "i": "*", "code": "`"}  # noqa: RUF012 - read only
+
+    # Starts it for a page at ``base``.
+    def __init__(self, base: str) -> None:
+        super().__init__()
+        self._base = base
+        self._open: list[tuple[str, int, str]] = []      # (tag, where it begins, its address)
+
+    # As the plain text's; notes where a link or marked words begin.
+    def handle_starttag(self, tag, attrs):
+        if tag == "base" and (href := dict(attrs).get("href")):
+            self._base = self._join(href) or self._base
+        if tag == "a":
+            # (One that was never closed ends where the next begins.)
+            self._end("a")
+        super().handle_starttag(tag, attrs)
+        if self._drop or self._in_title:
+            return
+        if tag in self._HEADINGS:
+            self._parts.append("#" * int(tag[1]) + " ")
+        elif tag == "pre":
+            self._parts.append("```\n")
+        elif tag == "img" and any(t == "a" for t, _at, _to in self._open):
+            # (A picture that is a link says what it is by its other words.)
+            self._parts.append(" ".join(str(dict(attrs).get("alt") or "").replace("\x00", "").split()))
+        elif not self._pre and (tag == "a" or tag in self._AROUND):
+            self._open.append((tag, len(self._parts), str(dict(attrs).get("href") or "")))
+
+    # As the plain text's; puts the marks around what the tag held.
+    def handle_endtag(self, tag):
+        if not self._drop and not self._in_title:
+            if tag == "a" or tag in self._AROUND:
+                self._end(tag)
+            elif tag == "pre" and self._pre:
+                self._parts.append("\n```")
+            elif tag in self._HEADINGS and self._parts and self._parts[-1] in self._MARKS:
+                # (An empty heading.)
+                self._parts.pop()
+        super().handle_endtag(tag)
+
+    # Ends a link that was never closed too.
+    def close(self) -> None:
+        super().close()
+        self._end("a")
+
+    # Puts the marks of the last open ``tag`` around the words since.
+    def _end(self, tag: str) -> None:
+        at = next((n for n in range(len(self._open) - 1, -1, -1) if self._open[n][0] == tag), None)
+        if at is None:
+            return
+        _tag, start, href = self._open[at]
+        # (Tags closed out of order: those within it mark nothing.)
+        del self._open[at:]
+        parts = self._parts[start:]
+        broken = any(p in (self._P, self._L) for p in parts)
+        whole = "".join(parts)
+        if tag == "a":
+            words = " ".join("".join(" " if p in self._FRESH else p for p in parts).split())
+            to = self._join(href) if href.strip()[:1] not in ("", "#") else ""
+            if not to or (not words and not broken):
+                return
+            # (Around several blocks, as a card is: one line, in their place.)
+            new = f"[{words}]({to})" if words else ""
+        else:
+            if broken or not whole.strip():
+                return
+            mark = self._AROUND[tag]
+            words, new = whole.strip(), f"{mark}{whole.strip()}{mark}"
+        lead = " " if whole[:1].isspace() else ""
+        trail = " " if whole[-1:].isspace() else ""
+        self._parts[start:] = [x for x in (lead, new, trail) if x]
+
+    # Returns: ``href`` as a whole address, "" for one that leads to no page.
+    def _join(self, href: str) -> str:
+        try:
+            to = urljoin(self._base, "".join(href.split()))
+            scheme = urlsplit(to).scheme
+        except ValueError:
+            return ""
+        if scheme not in ("http", "https", "mailto") or len(to) > MAX_LINK:
+            return ""
+        return to.replace("(", "%28").replace(")", "%29")
+
+
+# Returns: A fetched page's text with its links' addresses, headings and code as Markdown; its plain
+#   text for anything but an HTML page. The saved text, which quotations are checked against, is the
+#   plain one.
+def markdown(page: FetchResult) -> str:
+    if not page.html:
+        return page.text
+    parser = _Marked(page.final_url)
+    parser.feed(page.html)
+    parser.close()
+    return parser.text()
 
 
 # Returns (the text layer of a PDF page by page, its metadata title), read with pypdf.

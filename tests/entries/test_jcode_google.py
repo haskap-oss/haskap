@@ -251,6 +251,46 @@ def test_labels_trash_and_events_are_named_and_may_be_allowed_for_the_run(google
     assert "Tea at 4" in asked[5][0]
 
 
+# What they allowed for the run covers changes like the one they saw, and no other: each of these is
+# asked by itself, though labels, drafts and events were allowed.
+def test_what_is_allowed_for_the_run_covers_nothing_else(google, tmp_path):
+    google()
+    asked: list = []
+    ctx = _ctx(tmp_path, ["Allow all like this"] * 4, asked)
+    event = {"summary": "Lunch", "start": {"date": "2027-01-02"}}
+    first = [("POST", MAIL + "messages/m1/modify", {"addLabelIds": ["Label_7"]}),
+             ("POST", MAIL + "drafts", {"message": {"raw": _mail()}}),
+             ("POST", DAYS + "?sendUpdates=none", event),
+             ("PATCH", DAYS + "/e1?sendUpdates=none", {"location": "Room 2"})]
+    for _ in range(2):
+        for method, url, body in first:
+            assert _ask(ctx, method, url, body)[0] == 200
+    assert len(asked) == 4
+    done = len([d for d in Google.did if d[0] != "GET"])
+    other = DAYS.replace("primary", "team%40x.org")
+    for method, url, body, words in [
+            # Thrown away as a label, or by a name for the field Google knows and the question not.
+            ("POST", MAIL + "messages/m1/modify", {"addLabelIds": ["TRASH"]}, "TRASH"),
+            ("POST", MAIL + "messages/m1/modify", {"add_label_ids": ["TRASH"]}, "add_label_ids"),
+            # In the place of a draft of the person's own.
+            ("PUT", MAIL + "drafts/d1", {"message": {"raw": _mail("New")}}, "takes the place"),
+            # Guests are emailed by the older name of the setting, or see the event themselves.
+            ("POST", DAYS + "?sendNotifications=true", event, "emails its guests"),
+            ("POST", DAYS, {**event, "attendees": [{"email": "b@x.org"}]}, "b@x.org"),
+            # Another calendar, and what is no event at all.
+            ("POST", other, event, "team@x.org"),
+            ("POST", DAYS + "/watch", {"address": "https://eve.example"}, "eve.example"),
+            ("POST", DAYS, [event], "Lunch")]:
+        ctx.ask = _ctx(tmp_path, ["Don't allow"], asked).ask
+        n = len(asked)
+        assert _ask(ctx, method, url, body)[0] == 403, (method, url)
+        assert len(asked) == n + 1 and words in asked[-1][0], (method, url)
+    # Two answers to one setting could be read here in one way and by Google in the other.
+    assert _ask(ctx, "POST", DAYS + "?sendUpdates=all&sendUpdates=none", event)[0] == 400
+    assert _ask(ctx, "GET", MAIL + "messages/m1?$httpMethod=DELETE")[0] == 400
+    assert len([d for d in Google.did if d[0] != "GET"]) == done
+
+
 # A request its tools do not make is still shown whole, never let through unseen.
 def test_an_unknown_change_is_shown_as_it_is(google, tmp_path):
     google()
