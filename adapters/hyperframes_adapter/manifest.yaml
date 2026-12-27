@@ -24,6 +24,9 @@
 # Source: catalog_upstream/hyperframes at the v0.9.85 tag's commit (its skills and docs, read by
 # the host, are in skills/ and docs/).
 #
+# Its Studio is for a person, so it is an entry point of its own with no agent (studio, runner.py):
+# the composition open in the run's live preview, each change written to its files.
+#
 # Every skill of it is offered (22): its nine published skills (skills/: hyperframes,
 # hyperframes-cli, hyperframes-registry, media-use, figma, slideshow, style-sampling,
 # reverse-any-video, remotion-to-hyperframes), its six house-style skills (.claude/skills, the
@@ -270,6 +273,31 @@ entry_points:
       # One still of it (a frame of its choosing), for a quick look.
       - {name: still, kind: image, glob: "still.png", required: false}
     timeout_s: 3600
+  # HyperFrames' own Studio, for the person, with no agent and no model.
+  - id: studio
+    summary: >-
+      Opens your video in HyperFrames' own Studio, in your browser: its timeline, the settings
+      of each element, its code, and its own render.
+    argv: [hyperframes, preview]
+    workspace: rw
+    model: false
+    inputs:
+      # Optional: a "project:" line that names the folder, a "hyperframes:" line with more options.
+      - {name: task, kind: task, required: false}
+    outputs:
+      # What the person changed while it was open.
+      - {name: change, kind: files}
+    timeout_s: 28800
+    controls:
+      pause: proxy-hold-and-stop
+      resume: restart
+      search: blocked
+      # Its configuration and pages are the project's own code: every program they start is
+      # checked at the kernel before it runs.
+      risky_commands: execve-audit
+      result_checks: by-output-kind
+      approval: settings-mode
+      credit: graph-node
 network:
   models: proxy-only
   search: none
@@ -284,6 +312,8 @@ account_use:
   figma: {why: "Bring your Figma designs, brand tokens and frames into a video (the figma skill), through Figma's MCP server."}
 sandbox:
   workspace: rw
+  # HyperFrames' Studio, open in the person's browser (the studio entry point; Linux).
+  preview: true
   # On Windows its esbuild, at each render lists every folder above the project.
   windows_lists_above: true
 compute:
@@ -311,7 +341,8 @@ risk:
     - "Its usage report, update check and downloads of a browser or optional tools are off; a render fetches nothing."
     - "Its media, capture and registry commands reach public web addresses through the public-web way out, each connection recorded; HeyGen's media and renders are billed to your HeyGen account when you connect it."
 tests:
-  offline: [tests/entries/test_hyperframes_pack.py]
+  offline: [tests/entries/test_hyperframes_pack.py, tests/entries/test_live_page.py,
+            tests/entries/test_own_pages.py, tests/entries/test_own_points.py]
   live: [claude_sub]
 # Its own steps, from this adapter's brief (brief.md: write the composition; hyperframes lint and
 # check; snapshot, look at the frames; render) and HyperFrames's own commands (packages/cli/src/
@@ -369,6 +400,32 @@ graph:
     - {from: judge, to: author, back: true, label: "Something is wrong: fix it"}
     - {from: judge, to: render, label: When it looks right}
     - {from: render, to: end, label: When it has rendered}
+  entry_points:
+    # catalog_upstream/hyperframes/packages/cli/src/commands/preview.ts, with Haskap's bar in front of it.
+    studio:
+      rows:
+        - id: open
+          label: Open
+          steps:
+            - id: open
+              kind: tool
+              label: Starts its page
+              note: Opens in your browser
+              does: Starts the project's own page on the working copy, in the sandbox.
+        - id: work
+          label: Your work
+          steps:
+            - id: work
+              kind: tool
+              label: You work in it
+              note: Press Done to finish
+              does: >-
+                You move and change the elements on the Studio's timeline, edit the
+                code and render the video; each change is written to the project.
+                Done, at the edge of the page, ends the run.
+      edges:
+        - {from: open, to: work}
+        - {from: work, to: end, label: When you press Done}
 
 # How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
 # the file or command it comes to.
@@ -380,6 +437,10 @@ signals:
     - {step: snapshot, told: "when you run hyperframes snapshot"}
     - {step: judge, told: "when you look at the frames it drew"}
     - {step: render, told: "when you run hyperframes render"}
+  entry_points:
+    studio:
+      - {step: open, log: '^Haskap: HyperFrames starts its page'}
+      - {step: work, log: '^Haskap: HyperFrames opens its page'}
 
 # Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
 # finished the one named: each one another step follows, but those that take a few seconds.
