@@ -5116,5 +5116,6 @@
  "Runs one of its scheduled recipes at its time (Haskap starts it).": "スケジュールされたレシピの 1 つを、その時刻に実行します（Haskap が開始します）。",
  "Serves goose to an editor or goose's own app on this computer (the Agent Client Protocol), on the working copy, until you close it.": "このコンピューターのエディターや goose 自身のアプリに、作業コピー上の goose を提供します（Agent Client Protocol）。閉じるまで続きます。",
  "Its Telegram gateway: goose answers you there, once you connected your bot and gave it the pairing code from this run's page.": "Telegram ゲートウェイ: 自分のボットを接続し、この実行のページにあるペアリングコードを伝えると、goose がそこで応答します。",
- "Opens Aider's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Aider 自身のターミナルを、作業コピー上でブラウザに開きます。終了するまで、そのコマンドも使いながらそこで会話できます。"
+ "Opens Aider's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Aider 自身のターミナルを、作業コピー上でブラウザに開きます。終了するまで、そのコマンドも使いながらそこで会話できます。",
+ "Opens OpenCode's own web page in your browser, on the working copy, until you close it: this run's page shows the link that signs you in.": "OpenCode 自身のウェブページを、作業コピー上でブラウザに開きます。閉じるまで使えます。サインインするためのリンクは、この実行のページに表示されます。"
 }

@@ -5116,5 +5116,6 @@
  "Runs one of its scheduled recipes at its time (Haskap starts it).": "يشغّل إحدى وصفاته المجدولة في موعدها (يبدؤها Haskap).",
  "Serves goose to an editor or goose's own app on this computer (the Agent Client Protocol), on the working copy, until you close it.": "يتيح goose لمحرر أو لتطبيق goose نفسه على هذا الحاسوب (Agent Client Protocol)، على نسخة العمل، إلى أن تغلقه.",
  "Its Telegram gateway: goose answers you there, once you connected your bot and gave it the pairing code from this run's page.": "بوابته على Telegram: يجيبك goose هناك، بعد أن تصل البوت الخاص بك وتعطيه رمز الاقتران من صفحة هذا التشغيل.",
- "Opens Aider's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "يفتح الطرفية الخاصة بـ Aider في متصفحك، على نسخة العمل: تتحدث معه هناك بأوامره الخاصة إلى أن تغادرها."
+ "Opens Aider's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "يفتح الطرفية الخاصة بـ Aider في متصفحك، على نسخة العمل: تتحدث معه هناك بأوامره الخاصة إلى أن تغادرها.",
+ "Opens OpenCode's own web page in your browser, on the working copy, until you close it: this run's page shows the link that signs you in.": "يفتح صفحة الويب الخاصة بـ OpenCode في متصفحك، على نسخة العمل، إلى أن تغلقها: تعرض صفحة هذا التشغيل الرابط الذي يسجّل دخولك."
 }

@@ -143,6 +143,20 @@ entry_points:
     outputs:
       - {name: change, kind: files, required: false}
     timeout_s: 28800
+  - id: web
+    summary: >-
+      Opens OpenCode's own web page in your browser, on the working copy, until you close it: this run's
+      page shows the link that signs you in.
+    argv: [opencode, serve]
+    terminal: true
+    # Its port, on this computer's loopback for this run alone, opened by a link that is good once.
+    exposes: true
+    inputs:
+      # Optional: an opencode: --continue or --session line.
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    timeout_s: 28800
 models:
   # Its own provider runtimes: Chat Completions on every connection but an Anthropic key,
   # where it speaks Anthropic Messages (runner.py, _wire).
@@ -322,6 +336,58 @@ graph:
         - {from: picture, to: agent, back: true, label: "The results: its next step"}
         - {from: subagent, to: agent, back: true, label: "The results: its next step"}
         - {from: agent, to: end, label: When you leave the chat}
+    # Its web page: the same loop again.
+    web:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: opencode
+              note: One model request a step
+              does: >-
+                Reads your message and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers you.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs a command in the working copy (tests, builds, git).
+            - id: files
+              kind: tool
+              label: Files
+              note: Read, edit, search
+              does: >-
+                Reads files, finds them by name or content, edits part of one or writes a
+                whole one.
+            - id: picture
+              kind: tool
+              label: Picture
+              when: When the work needs a picture and a connection that makes images is on.
+              when_tag: If it makes one
+              does: Makes or edits a picture with its own image tool.
+            - id: subagent
+              kind: agent
+              label: Sub-agents
+              note: General or explore
+              when: When it hands part of the work to a sub-agent.
+              when_tag: If it delegates
+              does: >-
+                A sub-agent (one level deep) works on a part of the task, or explores the code, and
+                reports back.
+      loops:
+        - {id: steps, rows: [think, act], label: For each message you send}
+      edges:
+        - {from: agent, to: [shell, files, picture, subagent]}
+        - {from: shell, to: agent, back: true, label: "The results: its next step"}
+        - {from: files, to: agent, back: true, label: "The results: its next step"}
+        - {from: picture, to: agent, back: true, label: "The results: its next step"}
+        - {from: subagent, to: agent, back: true, label: "The results: its next step"}
+        - {from: agent, to: end, label: When you leave the chat}
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
   between:
@@ -341,6 +407,13 @@ signals:
     - {step: agent, model: true}
   entry_points:
     terminal:
+      - {step: subagent, asks: 'You are a subagent spawned by another session|You are a file search specialist'}
+      - {step: shell, command: '^(?!/|git -c )\S'}
+      - {step: picture, output: '*.png'}
+      - {step: picture, output: '*.jpg'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}
+    web:
       - {step: subagent, asks: 'You are a subagent spawned by another session|You are a file search specialist'}
       - {step: shell, command: '^(?!/|git -c )\S'}
       - {step: picture, output: '*.png'}

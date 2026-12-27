@@ -5116,5 +5116,6 @@
  "Runs one of its scheduled recipes at its time (Haskap starts it).": "अपनी किसी शेड्यूल की हुई रेसिपी को उसके समय पर चलाता है (Haskap उसे शुरू करता है)।",
  "Serves goose to an editor or goose's own app on this computer (the Agent Client Protocol), on the working copy, until you close it.": "इस कंप्यूटर पर किसी एडिटर या goose के अपने ऐप को goose उपलब्ध कराता है (Agent Client Protocol), वर्किंग कॉपी पर, जब तक आप इसे बंद न करें।",
  "Its Telegram gateway: goose answers you there, once you connected your bot and gave it the pairing code from this run's page.": "उसका Telegram गेटवे: अपना बॉट जोड़ने और इस रन के पेज का पेयरिंग कोड देने के बाद goose आपको वहीं जवाब देता है।",
- "Opens Aider's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Aider का अपना टर्मिनल आपके ब्राउज़र में, वर्किंग कॉपी पर खोलता है: आप वहीं उससे उसके अपने कमांड के साथ बात करते हैं, जब तक आप उसे छोड़ न दें।"
+ "Opens Aider's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Aider का अपना टर्मिनल आपके ब्राउज़र में, वर्किंग कॉपी पर खोलता है: आप वहीं उससे उसके अपने कमांड के साथ बात करते हैं, जब तक आप उसे छोड़ न दें।",
+ "Opens OpenCode's own web page in your browser, on the working copy, until you close it: this run's page shows the link that signs you in.": "OpenCode का अपना वेब पेज आपके ब्राउज़र में, कार्य प्रति पर, तब तक खोलता है जब तक आप उसे बंद न करें: इस रन का पेज वह लिंक दिखाता है जिससे आप साइन इन होते हैं।"
 }

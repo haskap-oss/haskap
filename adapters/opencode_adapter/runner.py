@@ -81,7 +81,7 @@
 #   sockets is a variable in its configuration ({env:...}), as the jail puts their real place in
 #   an environment, never in a file. A project's plugin file is loaded in place through a file of
 #   one import (a symbolic link needs an administrator there), a plugin folder by a junction.
-#   Its own runs (its change and terminal entry points on Linux; not a pack's, not an
+#   Its own runs (its change, terminal and web entry points on Linux; not a pack's, not an
 #   orchestrator's) go further: kept sessions, the options of its command line, the project's
 #   skills, formatters and experimental settings, its Code Mode, and its terminal on the run's
 #   page: own_runs.py's header.
@@ -91,6 +91,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import shlex
 import sys
 from pathlib import Path
@@ -463,9 +464,11 @@ class _Runner:
         task = ctx.inputs.get("task")
         # Its own runs (own_runs.py): the task's "opencode:" lines, kept sessions, its terminal.
         own = own_runs.applies(ctx)
-        terminal = own and ctx.entry_point.id == own_runs.TERMINAL
-        if ctx.entry_point.id == own_runs.TERMINAL and not own:
-            raise ValueError("OpenCode's terminal opens on Linux only, and not for a skill pack")
+        web = own and ctx.entry_point.id == own_runs.WEB
+        terminal = web or own and ctx.entry_point.id == own_runs.TERMINAL
+        if ctx.entry_point.id in (own_runs.TERMINAL, own_runs.WEB) and not own:
+            raise ValueError("OpenCode's terminal and its web page open on Linux only, and not for a "
+                             "skill pack")
         if task is None and not terminal:
             raise ValueError("OpenCode needs a task")
         home, conf = ctx.scratch / "home", ctx.scratch / "opencode-config"
@@ -493,9 +496,25 @@ class _Runner:
             doc = own_runs.configured(doc, ctx.workspace, terminal, image_model,
                                       model_env.base_url(ctx).removesuffix("/v1") + "/v1")
         doc, project_ro, project_env = self._project(ctx, doc, conf, shell if own else None)
+        if web:
+            # The terminal of its page: its command lines still go to Haskap's checked shell.
+            from adapters._shared import own_pages
+            from adapters.roo_cli_adapter import runner as roo
+
+            # (And its SHELL, which its server starts until it has read its settings.)
+            doc["shell"] = str(own_pages.terminal_shell(shell.parent, roo.write_checked_server(
+                shell.parent, HERE.parent / "_shared" / "injail"), Path(doc["shell"])))
         (conf / "opencode.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
         if own:
             inner, moved = _own_argv(ctx, str(program), given, text, terminal)
+            if web:
+                if text.strip() or given.options:
+                    raise ValueError("a task of OpenCode's web page holds only opencode: --continue or "
+                                     "--session lines: what it should do is said in the page")
+                start = shell.parent / "web.sh"
+                start.write_text(own_runs.web_script(str(program), ctx.scratch / "web.log"),
+                                 encoding="utf-8")
+                inner = ["/bin/bash", "--norc", str(start)]
         else:
             extra = task_options(Path(task))
             # The task without its "opencode:" lines (they are its options, not its message).
@@ -534,7 +553,7 @@ class _Runner:
             "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
             **({"TERM": "xterm-256color", "COLORTERM": "truecolor",
                 **terminal_mod.editor(shell.parent, shell)} if terminal
-               else {"TERM": "dumb", "NO_COLOR": "1"}), **({} if windows else {"SHELL": "/bin/bash"}),
+               else {"TERM": "dumb", "NO_COLOR": "1"}), **({} if windows else {"SHELL": doc["shell"] if web else "/bin/bash"}),
             # Its bundled ripgrep first: its search tools find it there and download none.
             "PATH": jail_path.jail_path(program.parent, *((shell.parent,) if windows else ()),
                                         git=True),
@@ -545,7 +564,9 @@ class _Runner:
             # The grant token, named only in its configuration's {env:...} (never a key), and
             # kept out of every shell it starts by Haskap's plugin (HASKAP_CLIENT_ONLY).
             GRANT_ENV: ctx.proxy_token,
-            "HASKAP_CLIENT_ONLY": ",".join((GRANT_ENV, *held)), **held,
+            "HASKAP_CLIENT_ONLY": ",".join((GRANT_ENV, *held,
+                                            *((own_runs.PASSWORD_ENV,) if web else ()))), **held,
+            **({own_runs.PASSWORD_ENV: secrets.token_urlsafe(24)} if web else {}),
             **(given.env if own else {}),
             # The shell Haskap's plugin starts every command in: Haskap's confined shell
             # (host_agents.confined_shell_text), in a folder sealed read-only.
@@ -585,6 +606,7 @@ class _Runner:
                           # npm's registry and its git packages' hosts, on port 443, for
                           # Haskap's install of its plugin packages (network.input_hosts).
                           hosts=hosts, http_hosts=http_hosts,
+                          exposed_port=own_runs.WEB_PORT if web else 0,
                           exec_check_marked=any(p.name == "opencode-project-server"
                                                 for p in project_ro) or own)
 
@@ -724,14 +746,16 @@ class _Runner:
         seen = events(ctx.scratch / EVENTS)
         kept = ""
         if own_runs.applies(ctx):
-            terminal = ctx.entry_point.id == own_runs.TERMINAL
+            terminal = ctx.entry_point.id in (own_runs.TERMINAL, own_runs.WEB)
             sid = _session(ctx, seen, terminal)
             if sid:
                 own_runs.ended(ctx.entry.id, ctx.workspace, sid)
                 kept = f" Its session is kept: an `opencode: --session {sid}` line goes on with it."
             if terminal and returncode == 0 and not problems:
                 return Outcome(status="completed", outputs=outputs,
-                               detail="OpenCode's terminal was closed." + kept
+                               detail=("OpenCode's web page was closed."
+                                       if ctx.entry_point.id == own_runs.WEB
+                                       else "OpenCode's terminal was closed.") + kept
                                       + withheld_said(ctx.scratch))
         steps = sum(1 for e in seen if e.get("type") == "step_finish")
         errors = [e for e in seen if e.get("type") == "error"]

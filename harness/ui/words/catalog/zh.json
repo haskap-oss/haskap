@@ -5116,5 +5116,6 @@
  "Runs one of its scheduled recipes at its time (Haskap starts it).": "在预定时间运行它的一个定时配方（由 Haskap 启动）。",
  "Serves goose to an editor or goose's own app on this computer (the Agent Client Protocol), on the working copy, until you close it.": "把 goose 提供给这台电脑上的编辑器或 goose 自己的应用（Agent Client Protocol），作用于工作副本，直到你关闭。",
  "Its Telegram gateway: goose answers you there, once you connected your bot and gave it the pairing code from this run's page.": "它的 Telegram 网关：连接你的机器人并把此次运行页面上的配对码发给它后，goose 会在那里回复你。",
- "Opens Aider's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "在浏览器中打开 Aider 自己的终端，作用于工作副本：你在那里与它对话，也可使用它自己的命令，直到你退出。"
+ "Opens Aider's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "在浏览器中打开 Aider 自己的终端，作用于工作副本：你在那里与它对话，也可使用它自己的命令，直到你退出。",
+ "Opens OpenCode's own web page in your browser, on the working copy, until you close it: this run's page shows the link that signs you in.": "在浏览器中打开 OpenCode 自己的网页，作用于工作副本，直到你关闭它：本次运行的页面会显示让你登录的链接。"
 }

@@ -1,6 +1,6 @@
 # adapters/opencode_adapter/own_runs.py
 # Purpose: What OpenCode's own runs in Haskap have beyond one headless turn with its file tools
-#   (its ``change`` and ``terminal`` entry points on Linux; ``applies``):
+#   (its ``change``, ``terminal`` and ``web`` entry points on Linux; ``applies``):
 #   * the task's "opencode:" lines, the options of `opencode run` and of its terminal (OPTIONS;
 #     each not given says why: REFUSED), read by adapters/_shared/own_sessions.py;
 #   * its data and state kept between runs in Haskap's home for the entry (its sessions, saved
@@ -8,6 +8,10 @@
 #     an earlier run's session (Haskap keeps which session was each project's last);
 #   * its own terminal on the run's page (adapters/_shared/terminal.py), with its question tool and
 #     its undo (snapshots);
+#   * its web page (`opencode serve`: its sessions, files, changes and terminals in the browser) at an
+#     address of this computer's own for the run (LaunchPlan.exposed_port), signed in to with the link
+#     its terminal page shows, good once (`opencode pair`'s): a command in the jail reaches the port and
+#     is let in by nothing it can read (web_script);
 #   * the tools a run of one turn has no use for or Haskap's sessions keep off: Code Mode (its web
 #     fetch refused: web pages are read by Haskap's tool), its session, worktree and model tools,
 #     schedules and artifacts (off upstream too until its flags turn them on), and pictures
@@ -30,7 +34,10 @@ from pathlib import Path
 
 from adapters._shared import own_sessions
 
-TERMINAL = "terminal"
+TERMINAL, WEB = "terminal", "web"
+# The port its web page listens at in the jail (its own default), and the variable it takes the page's
+# password from.
+WEB_PORT, PASSWORD_ENV = 4096, "OPENCODE_PASSWORD"
 VALUED = ("--agent", "--file", "--session", "--title")
 ALONE = ("--archived", "--continue", "--fork", "--mini", "--thinking")
 EITHER = ("--worktree",)
@@ -74,7 +81,7 @@ SKILLS = (".opencode/skill", ".opencode/skills", ".agents/skills", ".claude/skil
 # Returns: Whether this run is one of OpenCode's own (the header).
 def applies(ctx) -> bool:
     return (sys.platform.startswith("linux") and ctx.entry.id == "opencode" and not ctx.pack
-            and ctx.entry_point.id in ("change", TERMINAL) and not ctx.inputs.get("hosted"))
+            and ctx.entry_point.id in ("change", TERMINAL, WEB) and not ctx.inputs.get("hosted"))
 
 
 # Returns: (what the "opencode:" lines of task ``text`` give, the text without them).
@@ -96,6 +103,34 @@ def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
             and given.value("--session") is None:
         raise ValueError("an opencode: --fork line goes with --continue or --session")
     return given, rest
+
+
+# Returns: The bash script that serves its web page from ``program`` and shows the link that signs a browser in
+#   (a new one each time the person presses Enter: one is good once, for five minutes), until they close
+#   it. ``log``: where what its server says goes, shown when it does not start.
+def web_script(program: str, log: Path) -> str:
+    here, name, said = f"http://127.0.0.1:{WEB_PORT}", shlex.quote(program), shlex.quote(str(log))
+    return "\n".join([
+        f"{name} serve --hostname 127.0.0.1 --port {WEB_PORT} > {said} 2>&1 &",
+        "server=$!", "trap 'kill $server 2> /dev/null' EXIT",
+        f"at=${{HASKAP_EXPOSED_ADDRESS:-127.0.0.1:{WEB_PORT}}}",
+        "link() {",
+        f"    code=$({name} api --server {here} POST /api/pair 2> /dev/null \\",
+        "        | sed -n 's/.*\"code\" *: *\"\\([^\"]*\\)\".*/\\1/p')",
+        '    [ -n "$code" ]', "}",
+        'echo "OpenCode is starting..."',
+        "until link; do",
+        f"    kill -0 $server 2> /dev/null || {{ cat {said}; exit 1; }}", "    sleep 0.3", "done",
+        "while true; do",
+        '    printf \'\\033[2J\\033[HOpenCode is open in your browser at:\\n\\n  %s\\n\\n\' "http://$at/auth/connect/$code"',
+        '    echo "The link works once, within 5 minutes. Press Enter for a new one."',
+        '    echo "To close OpenCode, type q and press Enter."',
+        "    while true; do",
+        "        line=; read -r -t 2 line", "        got=$?",
+        "        [ $got -eq 0 ] && break",
+        "        [ $got -gt 128 ] || exit 0",
+        f"        kill -0 $server 2> /dev/null || {{ cat {said}; exit 1; }}", "    done",
+        '    case $line in q|Q) exit 0;; esac', "    link", "done", ""])
 
 
 # ---- Its kept home
