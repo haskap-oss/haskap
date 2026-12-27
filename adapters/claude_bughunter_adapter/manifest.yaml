@@ -8,7 +8,7 @@
 # A skill pack (harness.entries.packs): its 84 skills are offered read-only to a host agent
 # entry, which does the work under the host's adapter and Haskap's controls. It installs
 # nothing (its "cbh" helper CLI and its optional Burp MCP are not installed; the skills are
-# offered as the author ships them). Its code is MIT and its skill content is CC BY 4.0, both
+# offered as the author ships them; its 15 slash commands are given on every host). Its code is MIT and its skill content is CC BY 4.0, both
 # free (harness.entries.areas: main); it is run unmodified.
 #
 # Offensive security: its skills direct the host agent to probe a live target for
@@ -56,6 +56,14 @@ pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
   brief: brief.md
+  # Its 15 slash commands (commands/) on every host: a task may begin with one, "/hunt
+  # target.example.com" or "/report". They are instructions its host reads; its "cbh" helper CLI
+  # and the recon scanners some of them name (subfinder, nuclei and the like) are not installed,
+  # so those commands' deterministic steps fall back to what the host's own tools can do (the
+  # brief says so).
+  plugin:
+    commands: commands
+    everywhere: true
   skills:
     - {name: apk-redteam-pipeline, path: skills/apk-redteam-pipeline, risk: R3}
     - {name: bb-local-toolkit, path: skills/bb-local-toolkit, risk: R2}
