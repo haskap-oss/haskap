@@ -97,6 +97,19 @@ entry_points:
     outputs:
       - {name: change, kind: files}
     timeout_s: 3600
+  - id: terminal
+    summary: >-
+      Opens pi's own terminal in your browser, on the working copy: you talk with it
+      there, with its own commands, until you leave it.
+    argv: [pi]
+    terminal: true
+    inputs:
+      # Optional: words it starts on, and the same option lines as change's.
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    timeout_s: 28800
 models:
   # Its own provider runtimes: Chat Completions on every connection but an Anthropic key,
   # where it speaks Anthropic Messages (runner.py, _wire).
@@ -126,6 +139,8 @@ network:
   input_hosts: true
 sandbox:
   workspace: rw
+  # Its sessions, kept across runs on Linux (own_runs.py).
+  home: true
 compute:
   local: true
   machine: true
@@ -187,6 +202,40 @@ graph:
     - {from: shell, to: agent, back: true, label: "The results: its next turn"}
     - {from: files, to: agent, back: true, label: "The results: its next turn"}
     - {from: agent, to: end, label: When it answers with no tool call}
+  entry_points:
+    # Its own terminal: the same loop, for each message you send.
+    terminal:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: pi
+              note: One model request a step
+              does: >-
+                Reads your message and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers you.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs a command in the working copy (tests, builds, git).
+            - id: files
+              kind: tool
+              label: Files
+              note: Read, edit, write
+              does: Reads files, finds them by name or content, edits part of one or writes a whole one.
+      loops:
+        - {id: turns, rows: [think, act], label: For each message you send}
+      edges:
+        - {from: agent, to: [shell, files]}
+        - {from: shell, to: agent, back: true, label: "The results: its next step"}
+        - {from: files, to: agent, back: true, label: "The results: its next step"}
+        - {from: agent, to: end, label: When you leave the chat}
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
   between:
@@ -200,3 +249,8 @@ signals:
     - {step: shell, command: '^(?!/|git -c )\S'}
     - {step: files, output: 'workspace/*'}
     - {step: agent, model: true}
+  entry_points:
+    terminal:
+      - {step: shell, command: '^(?!/|git -c )\S'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}

@@ -34,9 +34,12 @@
 #     and every module Node loads from outside pi's installation and Haskap's folders to
 #     Haskap's check before it runs, the code checked the code run; one refused is not run, so
 #     pi does without the extension that needed it, named. pi itself still trusts no project
-#     (--no-approve), so its .pi/settings.json (its packages, installed and loaded as
-#     extensions, and its other settings) is not given, named in the outcome; without the line
-#     its resources are named there too, with the line that gives them.
+#     (--no-approve): Haskap gives its .pi/settings.json's packages (with_packages), and in its
+#     own runs its other settings; what is not given is named in the outcome, and without the
+#     line all of its resources are, with the line that gives them.
+#   Its own runs (its change and terminal entry points on Linux; not a pack's, not an
+#   orchestrator's) go further: kept sessions, the options of its command line, a trusted
+#   project's own settings, and its terminal on the run's page: own_runs.py's header.
 #   For a skill pack (harness.entries.packs) the pack's skills are its only skills, each given
 #   by its --skill option, read-only. Project notes from Haskap's memory (the "notes" input) are
 #   appended to its system prompt (--append-system-prompt), the working copy untouched.
@@ -62,6 +65,8 @@ import sys
 from pathlib import Path
 
 from adapters._shared import jail_path, model_env
+from adapters._shared import terminal as terminal_mod
+from adapters.pi_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -182,9 +187,10 @@ def models(ctx) -> dict:
 
 
 # Returns: Its settings.json for the run (its global settings; a project's are never read):
-#   ``packages`` its packages (a trusted project's, as Haskap gives them: pi_packages).
-def settings(shell: Path, packages=()) -> dict:
-    return {"defaultProjectTrust": "never", "enableInstallTelemetry": False,
+#   ``packages`` its packages (a trusted project's, as Haskap gives them: pi_packages), ``more`` a
+#   trusted project's own settings (own_runs.project_settings).
+def settings(shell: Path, packages=(), more: dict | None = None) -> dict:
+    return {**(more or {}), "defaultProjectTrust": "never", "enableInstallTelemetry": False,
             "shellPath": str(shell), "packages": list(packages)}
 
 
@@ -321,7 +327,12 @@ class _Runner:
         if not node.is_file() or not cli.is_file():
             raise ValueError("the pinned pi is not installed")
         task = ctx.inputs.get("task")
-        if task is None:
+        # Its own runs (own_runs.py): the task's "pi:" lines, kept sessions, its terminal.
+        own = own_runs.applies(ctx)
+        terminal = own and ctx.entry_point.id == own_runs.TERMINAL
+        if ctx.entry_point.id == own_runs.TERMINAL and not own:
+            raise ValueError("pi's terminal opens on Linux only, and not for a skill pack")
+        if task is None and not terminal:
             raise ValueError("pi needs a task")
         from adapters._shared import host_agents
 
@@ -337,31 +348,49 @@ class _Runner:
         skills = [a for _n, p in ctx.skills for a in ("--skill", str(p))]
         notes = ctx.inputs.get("notes")
         self._gits: list = []
-        project, project_ro, prompt, packages, specs = self._project(ctx, agent, Path(task))
-        (agent / "settings.json").write_text(json.dumps(settings(shell, packages), indent=2)
-                                             + "\n", encoding="utf-8")
+        given, resumed, asked = None, [], []
+        if own:
+            given, _text = own_runs.read(
+                Path(task).read_text(encoding="utf-8") if task is not None else "", terminal)
+            resumed = own_runs.resumed(ctx.entry.id, ctx.workspace, given)
+        self._more: dict = {}
+        project, project_ro, prompt, packages, specs = self._project(
+            ctx, agent, Path(task) if task is not None else None, own,
+            given is not None and given.value("--approve") is not None)
+        if own:
+            prompt = _text.strip("\n")
+            options, asked, named = own_runs.arguments(given, ctx.workspace)
+            project, project_ro = [*project, *options], (*project_ro, *named)
+        # (Words that start with "@" name a file on pi's own command line: a line break first.)
+        prompt = "\n" + prompt if prompt.startswith(("@", "-")) else prompt
+        (agent / "settings.json").write_text(json.dumps(settings(shell, packages, self._more),
+                                                        indent=2) + "\n", encoding="utf-8")
         # (Its extensions, when the project's or its packages' are given, each checked as it
         # loads; its packages, as its settings name them, read only without its --no-* options,
         # its agent folder and home holding nothing else.)
-        extensions = "-e" in project or bool(packages)
+        extensions = "-e" in project or "--extension" in project or bool(packages)
         quiet = ("--no-approve",) if packages else QUIET_FLAGS
         inner = [str(node), *((f"--import={PRELOAD.as_uri()}",) if extensions else ()),
-                 str(cli), "-p", "--mode", "json", "--no-session",
+                 str(cli), *(() if terminal else ("-p", "--mode", "json")),
+                 *(("--session-dir", str(own_runs.sessions(ctx.entry.id)), *resumed) if own
+                   else ("--no-session",)),
                  "--provider", PROVIDER, "--model", bare, *quiet,
                  "-e", str(EXTENSION), *skills, *project,
                  *(("--append-system-prompt", Path(notes).read_text(encoding="utf-8"))
                    if notes is not None else ()),
-                 prompt]
+                 *(("--", *asked, *([prompt] if prompt.strip() else ())) if own else (prompt,))]
         # A shell started as `exec`, the arguments passed as arguments: its events kept whole.
         from adapters.claude_code_adapter import runner as claude
 
-        argv = claude.streamed(inner)
+        argv = list(terminal_mod.command(ctx, inner, "pi")) if terminal else claude.streamed(inner)
         gits, self._gits = self._gits, []
         argv, npm_env, npm_ro = with_packages(ctx, node, argv, specs, gits)
         env = {
             **QUIET_ENV,
-            "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8", "TERM": "dumb",
-            "NO_COLOR": "1", "SHELL": str(shell) if windows else "/bin/bash",
+            "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
+            **({"TERM": "xterm-256color", "COLORTERM": "truecolor",
+                **terminal_mod.editor(shell.parent, shell)} if terminal
+               else {"TERM": "dumb", "NO_COLOR": "1"}), "SHELL": str(shell) if windows else "/bin/bash",
             "PATH": windows_path(node, shell) if windows else f"{node.parent}:/usr/bin:/bin",
             "PI_CODING_AGENT_DIR": str(agent),
             "HASKAP_STREAM": str(ctx.scratch / EVENTS),
@@ -386,7 +415,8 @@ class _Runner:
                           ro=(ctx.install_dir, EXTENSION.parent, PRELOAD.parent, shared, *pack_ro,
                               *((Path(notes),) if notes is not None else ()),
                               *(jail_path.git_folder() if windows else ())),
-                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
+                              *((own_runs.sessions(ctx.entry.id),) if own else ())),
                           # Its settings and models are read-only to it (its sessions folder is
                           # off: --no-session); its confined shell's folder too.
                           sealed=(agent / "models.json", agent / "settings.json",
@@ -401,18 +431,20 @@ class _Runner:
     #   task trusts the project (approves); nothing otherwise, the project's resources then
     #   named for the outcome. Hosted for an orchestrator, none here (each session's own
     #   folder's, as it starts: adapters/_shared/injail/project_session.py).
-    def _project(self, ctx, agent: Path, task: Path
-                 ) -> tuple[list[str], tuple[Path, ...], str, list, list[str]]:
+    #   ``own``: one of its own runs, which gives the project's settings too (own_runs.py).
+    #   ``trusted``: its task says so among other options (approves reads a line of its own).
+    def _project(self, ctx, agent: Path, task: Path | None, own: bool = False,
+                 trusted: bool = False) -> tuple[list[str], tuple[Path, ...], str, list, list[str]]:
         import shutil
 
-        text = task.read_text(encoding="utf-8")
+        text = task.read_text(encoding="utf-8") if task is not None else ""
         if ctx.inputs.get("hosted"):
             return [], (), text, [], []
         from adapters._shared import agent_project
 
         prompt = agent_project.without_flag(text, "pi", APPROVE, "-a")
         options, files, ro, said = project_resources(ctx.workspace)
-        if approves(ctx):
+        if trusted or approves(ctx):
             from adapters._shared.injail import project_config
 
             copied = []
@@ -436,6 +468,9 @@ class _Runner:
                 packages = [p for p in packages
                             if not str(p if isinstance(p, str) else p["source"]).startswith(inside)]
                 specs, self._gits = [], []
+            if own:
+                self._more, more, more_ro, said = own_runs.project_settings(ctx.workspace, said)
+                ext, ext_ro = [*ext, *more], (*ext_ro, *more_ro)
             out = ([*options, *ext], (*ro, *copied, *ext_ro), prompt, packages, specs)
         else:
             if options or files or (Path(ctx.workspace) / ".pi" / "extensions").exists() \
@@ -454,6 +489,16 @@ class _Runner:
         from adapters._shared import closing
 
         seen = events(ctx.scratch / EVENTS)
+        kept = ""
+        if own_runs.applies(ctx):
+            terminal = ctx.entry_point.id == own_runs.TERMINAL
+            sid = own_runs.session_of(ctx.entry.id, seen, _started(ctx) if terminal else None)
+            if own_runs.ended(ctx.entry.id, ctx.workspace, sid):
+                kept = f" Its session is kept: a `pi: --session {sid}` line goes on with it."
+            if terminal and returncode == 0 and not problems:
+                return Outcome(status="completed", outputs=outputs,
+                               detail="pi's terminal was closed." + kept
+                                      + withheld_said(ctx.scratch))
         said = [e["message"] for e in seen if e.get("type") == "message_end"
                 and isinstance(e.get("message"), dict) and e["message"].get("role") == "assistant"]
         steps = len(said)
@@ -463,12 +508,20 @@ class _Runner:
         detail = f" in {steps} model requests" if steps else ""
         if returncode == 0 and not problems and ended and steps and not bad:
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"pi finished its task{detail}." + withheld_said(ctx.scratch),
+                           detail=f"pi finished its task{detail}." + kept + withheld_said(ctx.scratch),
                            said=closing.text_of(last.get("content")))
         why = str(last.get("errorMessage") or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"pi exited with status {returncode}{detail}"
-                              + (f": {why}" if why else ".") + withheld_said(ctx.scratch))
+                              + (f": {why}" if why else ".") + kept + withheld_said(ctx.scratch))
+
+
+# Returns: When the run started (its WITHHELD file is written as it does), in seconds.
+def _started(ctx) -> float:
+    try:
+        return (ctx.scratch / WITHHELD).stat().st_mtime
+    except OSError:
+        return float("inf")
 
 
 # Returns: The system Python as Windows' sandbox runs it: Haskap's own interpreter.
