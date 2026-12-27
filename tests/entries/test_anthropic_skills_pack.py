@@ -169,13 +169,26 @@ def test_its_windows_builds_and_what_windows_leaves_out():
     assert all(not s.platforms for s in m.pack.skills if s.name != "skill-creator")
 
 
-# Linux arm64: the same programs as on x86-64, at the same places, from the same releases built
-# for arm64 (LibreOffice's own, Ubuntu 26.04's packages, pandoc's, Node's and Playwright's Chrome).
+# Linux arm64: the same programs as on x86-64, from the same releases built for arm64 (LibreOffice's
+# own, pandoc's, Node's and Playwright's Chrome); qpdf, Poppler and Tesseract are conda-forge's, as
+# on a Mac, with every library they load beside them, so any arm64 Linux can run them.
 def test_linux_arm64_has_every_program_x86_64_has():
     m = registry.get("anthropic-skills").manifest
     arm, x64 = (m.install.extra[p] for p in ("linux-arm64", "linux-x64"))
-    assert m.pack.platform_tools["linux-arm64"] == m.pack.platform_tools["linux-x64"]
-    assert [(d.to, d.unpack) for d in arm] == [(d.to, d.unpack) for d in x64]
+    tools, theirs = (m.pack.platform_tools[p] for p in ("linux-arm64", "linux-x64"))
+    assert set(tools) == set(theirs)
+    own = {n for n, p in tools.items() if p.startswith("tools/bin/")}
+    assert own == {"qpdf", "pdftoppm", "pdfimages", "pdftotext", "pdfinfo", "tesseract"}
+    assert {n: p for n, p in tools.items() if n not in own} == {
+        n: p for n, p in theirs.items() if n not in own}
+    conda = [d for d in arm if d.to == "tools"]
+    assert all("/conda-forge/linux-aarch64/" in d.url and d.member for d in conda)
+    placed = [f"tools/{o}" for d in conda for o in d.only]
+    assert len(placed) == len(set(placed)) and {tools[n] for n in own} <= set(placed)
+    assert m.pack.env_on("linux-arm64")["FONTCONFIG_FILE"] == "/etc/fonts/fonts.conf"
+    ubuntu = [d for d in x64 if d.unpack == "deb"]
+    assert [(d.to, d.unpack) for d in arm if d not in conda] == [
+        (d.to, d.unpack) for d in x64 if d not in ubuntu]
     shared = [d.sha256 for d in x64 if d.url.endswith(".traineddata")]
     assert [d.sha256 for d in arm if d in x64] == shared
     assert all("arm64" in d.url or "aarch64" in d.url for d in arm if d.sha256 not in shared)
