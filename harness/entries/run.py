@@ -720,6 +720,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # (In this Mac's Linux VM it runs as on a machine: away from the plan's sign-in,
             # its places shipped there and back.)
             compute="machine" if machine or _vm is not None else "local", as_check=as_check)
+        if point.terminal:
+            # Only the person's own page may type in its terminal.
+            from adapters._shared import terminal as _terminal
+            from harness.entries import terminal_words
+
+            terminal_words.begin(scratch, _terminal.PORT)
         try:
             # In the VM its adapter prepares it there, on Linux, with its places shipped.
             plan = (runner.prepare(ctx) if _vm is None else _vm.prepare(
@@ -1249,6 +1255,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 except ValueError as exc:
                     raise EntryRefused("{name}: {error}", name=m.name,
                                        error=getattr(exc, "say", None) or str(exc)) from exc
+            if point.terminal:
+                terminal_words.pin(scratch, scratch / PREVIEW_DIR, bool(machine) or _vm is not None)
             exited = _launch_and_wait(request, broker_path,
                                       _KeepAlive(proxy_state,
                                                  [*second_grants, *tool_grants, *searching]),
@@ -1310,6 +1318,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         for f in (account_files or {}).values():
             with contextlib.suppress(OSError):
                 f.unlink(missing_ok=True)
+        if point.terminal:
+            from harness.entries import terminal_words
+
+            with contextlib.suppress(OSError):
+                terminal_words.end(scratch)
         if not ran:
             account_slots.release(places)
             with contextlib.suppress(Exception):

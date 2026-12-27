@@ -479,7 +479,7 @@ run on every connection, the plans re-hosted:
   * **Its own terminal** (its `terminal` entry point) opens in your browser: start it from the
     entry's page, then open the run's live preview. Every command it runs, your own `!` lines too,
     is checked first; `/quit` ends the run. The lines above work there, but for `--goal` (use its
-    `/goal`) and `--output-schema`.
+    `/goal`) and `--output-schema`. Only your page can type there or read it, no command of the run.
 
   A review, a Codex an orchestrator drives, and Codex on Windows and on a Mac run as `codex exec`
   without these. Codex's own browser and computer use belong to its desktop app and are not in the
@@ -496,7 +496,8 @@ run on every connection, the plans re-hosted:
     `/edit`...), under the same sandbox, checks and limits as any run. Closing or reloading the
     page ends nothing; `/exit` ends the run. A task is optional: with one (or a `recipe:` line)
     it starts on that and goes on as a chat, and every line above works there too
-    (`resume: last` continues a kept session).
+    (`resume: last` continues a kept session). Only your page can type there or read it, no command of
+    the run.
   * **MCP servers and plugins of your own** run in it on Linux: a recipe's own extensions, a
     `goose: --with-extension "<command>"` line, `/extension` in its chat, and the hooks and MCP
     servers of the project's plugins (`.agents/plugins`). goose there holds no model grant for
@@ -565,8 +566,8 @@ run on every connection, the plans re-hosted:
     computer, in a page of your browser that you type in, with its commands, its session list, its
     agents and its pictures and diagrams. It works on the working copy in the same sandbox: every
     tool above works there, a line you begin with `!` is checked as its own commands are, and
-    nothing it starts can read the run's grant. A page you close or reload ends nothing; `/quit`
-    does, and the session is kept. A file it opens for you to edit opens in this computer's own
+    nothing it starts can read the run's grant. Only your page can type there or read it, no command
+    of the run. A page you close or reload ends nothing; `/quit` does, and the session is kept. A file it opens for you to edit opens in this computer's own
     editor (nano, vim...), there. Once you leave it, jcode reads the conversation through on the run's
     model and keeps what is worth remembering, as it does anywhere; its screen says so and closes
     when it has.

@@ -27,6 +27,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
+from harness.entries import terminal_words
 from harness.runtime import file_lock
 from harness.ui.words import tr
 
@@ -183,8 +184,10 @@ class Preview:
             if not secrets.compare_digest(cookies.get(self.cookie, ""), self.token):
                 return self._reply(conn, "403 Forbidden", {"Content-Type": "text/plain"},
                                    b"Open this preview from its run in Haskap.\n")
-            up = connect(self.where)
-            up.sendall(f"{self.port}\n".encode() + head)
+            # (A terminal of the person's own: over the run's own bridge, with the word that opens it.)
+            up = terminal_words.bridge(self.where, self.port) or connect(self.where)
+            up.sendall(f"{self.port}\n".encode()
+                       + terminal_words.head_for(self.where, self.port, head))
         except OSError:
             conn.close()
             return
