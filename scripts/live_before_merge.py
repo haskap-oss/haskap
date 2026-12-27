@@ -89,13 +89,36 @@ def test_slug():
 """
 
 
-# Runs git in ``cwd``, with ``env`` added to its environment. Returns: what it printed.
+# The first commit's subject, and on GitHub what tells a repository of this check's from any other.
+FIRST = "Add an unfinished slug module, its test and a CI workflow"
+MARK = "This repository is a test project: its contents are replaced each time the test runs."
+
+
+# Who this check's own commits are by (harness.github.identity.resolve): the account of its GitHub, set
+# before the first one (sign_as).
+WHO: dict = {}
+
+
+# Signs this check's commits as the account ``client`` is connected as.
+# Errors: SystemExit when GitHub does not say whose it is.
+def sign_as(client) -> None:
+    from harness.github import identity
+
+    who = identity.resolve(client.viewer())
+    if who is None:
+        raise SystemExit("FAIL GitHub does not say whose this connection is, so nothing can be committed")
+    WHO.update(who)
+
+
+# Runs git in ``cwd``, with ``env`` added to its environment, by the connected account (sign_as).
+# Returns: what it printed.
 def git(cwd: Path, *args: str, env: dict | None = None) -> str:
+    from harness.github.identity import commit_env
     from harness.runtime.run_env import subprocess_env
 
-    return subprocess.run(["git", "-C", str(cwd), "-c", "user.name=Haskap", "-c",
-                           "user.email=haskap@example.invalid", *args], check=True, text=True,
-                          capture_output=True, env={**subprocess_env(), **(env or {})}).stdout.strip()
+    who = commit_env(WHO, f"@{int(time.time())} +0000") if WHO else {}
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, text=True, capture_output=True,
+                          env={**subprocess_env(), **who, **(env or {})}).stdout.strip()
 
 
 # The unfinished module, committed in a new Git repository at ``project`` whose origin is ``url``.
@@ -106,7 +129,7 @@ def start_project(project: Path, url: str) -> None:
         (project / name).parent.mkdir(parents=True, exist_ok=True)
         (project / name).write_text(text, encoding="utf-8")
     git(project, "add", ".")
-    git(project, "commit", "-q", "-m", "An unfinished module")
+    git(project, "commit", "-q", "-m", FIRST)
     git(project, "remote", "add", "origin", url)
 
 
@@ -122,12 +145,13 @@ class StandIn:
         self.bare.parent.mkdir(parents=True)
         git(tmp, "init", "-q", "--bare", "-b", "main", str(self.bare))
         self.git_base = f"file://{tmp / 'github'}"
-        start_project(self.project, f"{self.git_base}/{FULL}.git")
-        self.git("push", "-q", "origin", "main")
         self.fake = FakeGitHub(self.bare)
         # (The stand-in's token, for this process alone.)
         auth.load_token = lambda: (TOKEN, "file")
         self.client = lambda: GitHubClient(TOKEN, api="https://api.test", transport=self.fake)
+        sign_as(self.client())
+        start_project(self.project, f"{self.git_base}/{FULL}.git")
+        self.git("push", "-q", "origin", "main")
 
     # Runs git in the project's folder. Returns: what it printed.
     def git(self, *args: str) -> str:
@@ -187,19 +211,21 @@ class RealGitHub:
         repo = self.client().repo(full)
         if not repo.private or not repo.can_push:
             raise SystemExit(f"FAIL {full} must be private, and yours to push to")
+        sign_as(self.client())
         start_project(self.project, git_url(full))
         if not self.client().is_empty(full):
             # A check before this one: its project is started over on top, nothing is forced.
             self.git("fetch", "-q", "origin", "main")
-            if "about to be merged by Haskap's live check" not in git(
-                    self.project, "log", "--format=%B", "origin/main"):
+            # (Its first commit says so, in today's words or an earlier version's.)
+            said = git(self.project, "log", "--format=%B", "origin/main")
+            if not any(mark in said for mark in (MARK, "about to be merged by Haskap's live check")):
                 raise SystemExit(f"FAIL {full} holds something else: use an empty repository")
             tree = git(self.project, "rev-parse", "HEAD^{tree}")
             git(self.project, "reset", "-q", "--hard", git(
-                self.project, "commit-tree", tree, "-p", "origin/main", "-m", "Start over"))
+                self.project, "commit-tree", tree, "-p", "origin/main", "-m",
+                "Put back the unfinished slug module and its test"))
         else:
-            git(self.project, "commit", "-q", "--amend", "-m",
-                "An unfinished module, about to be merged by Haskap's live check")
+            git(self.project, "commit", "-q", "--amend", "-m", f"{FIRST}\n\n{MARK}")
         self.git("push", "-q", "origin", "main")
         self.old = {p["number"] for p in self.client().open_pulls(full)}      # an earlier check's
         self.numbers: set[int] = set()

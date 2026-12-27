@@ -67,13 +67,14 @@ def is_generated(path: str) -> bool:
 # Runs git confined (host_git.run_confined) in the working copy or a worktree, whose config,
 # attributes and .git pointers builders can write.
 # Inputs: writable is all that git, or a filter or driver the repository names, may change;
-#   () for a read.
+#   () for a read; extra_env is added to its environment.
 # Returns: stdout (not stripped).
 # Errors: GitError on a non-zero exit when check; ConfinementRefused, GitUnsafe through
 #   host_git.run_confined.
 def _agent_git(repo: Path, *args: str, writable: tuple[Path, ...] = (),
-               check: bool = True) -> str:
-    proc = host_git.run_confined(repo, *args, writable=writable)
+               check: bool = True, extra_env: dict[str, str] | None = None) -> str:
+    proc = host_git.run_confined(repo, *args, writable=writable,
+                                 **({"extra_env": extra_env} if extra_env else {}))
     if check and proc.returncode != 0:
         raise GitError(f"git {' '.join(args)} failed in {repo}: {proc.stderr.strip()}")
     return proc.stdout
@@ -167,7 +168,8 @@ def _unstage_generated(git, base_ref: str) -> list[str]:
 
 # Stages and commits the worktree's changes, confined (staging runs the copy's clean
 # filters, committing its signing program).
-# Inputs: exclude are worktree-relative paths kept out of the commit (literal pathspecs).
+# Inputs: exclude are worktree-relative paths kept out of the commit (literal pathspecs);
+#   env says who the commit is by (harness.github.identity.commit_env).
 # Returns: The sha of the new commit; or HEAD when nothing was staged but HEAD has moved
 #   past the base (the builder committed its own work). The sha is a claim until freeze
 #   has fetched that object into a repository the harness owns.
@@ -175,10 +177,11 @@ def _unstage_generated(git, base_ref: str) -> list[str]:
 #   excluded files, set-aside files or untracked artifacts the add leaves out changed);
 #   GitError through _agent_git for a git failure.
 # Side effects: Changes the worktree's index and branch.
-def commit_all(*, worktree: Worktree, message: str, exclude: tuple[str, ...] = ()) -> str:
+def commit_all(*, worktree: Worktree, message: str, exclude: tuple[str, ...] = (),
+               env: dict[str, str] | None = None) -> str:
     # Confined git in the worktree, writable the worktree and git_dir; returns stdout.
     def git(*args: str) -> str:
-        return _agent_git(worktree.path, *args, writable=worktree.writable)
+        return _agent_git(worktree.path, *args, writable=worktree.writable, extra_env=env)
 
     git("add", "-A", "--", ".", *_ARTIFACT_EXCLUDES,
         *(f":(exclude,literal){p}" for p in exclude))

@@ -1773,7 +1773,8 @@ class UIState:
     # reads them as a pair).
     # Side effects: With remember, keeps the choice for the next start
     #   (harness.runtime.ui_target: path, test command and the GitHub name and branch; never
-    #   a token).
+    #   a token). Takes the name Haskap once wrote to its git configuration out of it
+    #   (harness.github.person.drop_old).
     def set_target(self, path: str, test_command: str = "", *, github: dict | None = None,
                    remember: bool = True) -> dict:
         test_command = (test_command or "").strip()
@@ -1781,6 +1782,9 @@ class UIState:
         found["test_command"] = test_command or self.config.test_command
         if not found["ok"]:
             return found
+        from harness.github import person
+
+        person.drop_old(found["path"])
         # Together, under the lock: `cli_argv` reads them as a pair, and a run
         # started between the two writes would pair one repository with
         # another's test command.

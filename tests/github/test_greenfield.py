@@ -59,6 +59,51 @@ def test_the_commit_does_not_depend_on_a_global_git_identity(tmp_path, monkeypat
     assert greenfield.has_commits(proj)
 
 
+# Checks that a new project's first commit is by the person, says what it is and nothing of Haskap
+#   (nor does a file of it), and that nobody's name is written to its configuration: the person's own
+#   later commits there are by whoever their git says.
+def test_the_first_commit_is_the_persons(tmp_path, monkeypatch):
+    from harness.github import person
+
+    git = lambda *a: subprocess.run(["git", "-C", str(proj), *a], capture_output=True, text=True, check=True).stdout
+    for name in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.delenv(name)
+    mine = tmp_path / "gitconfig"
+    mine.write_text("")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(mine))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setattr(person, "_computer_account", lambda: ("Ada Lovelace", "ada"))
+    proj = greenfield.ensure(objective="a thing", root=tmp_path / "p")
+    assert git("log", "--format=%an <%ae>|%cn <%ce>|%B").strip() == (
+        "Ada Lovelace <ada@localhost>|Ada Lovelace <ada@localhost>|Initial commit")
+    assert "user." not in git("config", "--local", "--list") and mine.read_text() == ""
+    said = "".join(p.read_text() for p in proj.rglob("*") if p.is_file() and ".git" not in p.parts).lower()
+    assert "haskap" not in said and "harness" not in said and (proj / "README.md").read_text() == "# thing\n"
+    mine.write_text("[user]\n\tname = Ada G\n\temail = ada@global.example\n")
+    (proj / "x.txt").write_text("x\n")
+    git("add", "-A")
+    git("commit", "-qm", "Mine")
+    assert git("log", "-1", "--format=%an <%ae>").strip() == "Ada G <ada@global.example>"
+    other = greenfield.ensure(objective="another", root=tmp_path / "p")
+    said = subprocess.run(["git", "-C", str(other), "log", "--format=%an <%ae>"], capture_output=True, text=True,
+                          check=True).stdout
+    assert said.strip() == "Ada G <ada@global.example>"
+
+
+# Checks that opening a project an older Haskap made takes its name out of the configuration, and
+#   makes no commit.
+def test_an_older_projects_configuration_loses_the_old_name(tmp_path):
+    proj = greenfield.ensure(objective="a thing", root=tmp_path)
+    for k, v in (("user.name", "haskap harness"), ("user.email", "harness@localhost"), ("user.signingkey", "K")):
+        subprocess.run(["git", "-C", str(proj), "config", k, v], check=True)
+    head = (proj / ".git" / "refs" / "heads").iterdir().__next__().read_text()
+    assert greenfield.ensure(objective="a thing", root=tmp_path) == proj
+    kept = subprocess.run(["git", "-C", str(proj), "config", "--local", "--get-regexp", "^user"],
+                          capture_output=True, text=True, check=True).stdout
+    assert kept == "user.signingkey K\n"
+    assert (proj / ".git" / "refs" / "heads").iterdir().__next__().read_text() == head
+
+
 # Checks that slug_for turns objectives into short readable directory names, with "project"
 #   for an empty one.
 @pytest.mark.parametrize("objective,expected", [

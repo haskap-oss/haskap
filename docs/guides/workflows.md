@@ -646,11 +646,18 @@ request** (Settings, Machines & keys) is off: then the change stays on a branch 
 computer, and a pull request can be opened later from Deliverables. Nothing is
 pushed to the default branch, and nothing is force-pushed.
 
-**Commit author.** The commit's author and committer are the connected GitHub
-account: its name (or username) and its public GitHub email, or else its
-noreply address (`ID+username@users.noreply.github.com`). Haskap never makes up
-an email and does not read or change Git configuration. With no GitHub account
-connected, Haskap makes no commit.
+**Commit author.** The author and committer of a commit pushed to GitHub are the
+connected GitHub account: its name (or username) and its public GitHub email, or
+else its noreply address (`ID+username@users.noreply.github.com`). Haskap never
+makes up an email for it and does not read Git configuration. With no GitHub account
+connected, nothing is pushed.
+
+The commit on the branch in your own repository, and the first commit of a project
+Haskap creates for you, are yours too: by the connected GitHub account (remembered,
+so approving works offline), else by the name and email in your Git configuration,
+else by the name of your account on this computer. It is one commit on the state the
+run started from, and its message is about the change. Haskap never writes a name to
+your Git configuration.
 
 **Pull request text.** The description says what was asked, who did the work
 (each catalog entry with its credit and pinned version), what Haskap's checks

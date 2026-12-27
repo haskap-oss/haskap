@@ -623,6 +623,9 @@ def _run(args) -> int:
     host_dir = run_dir / graph.HOST_DIR
     workspace = None
     if args.repo:
+        from harness.github import person
+
+        person.drop_old(args.repo)
         workspace = host_dir / "workspace"
         try:
             left = working_copy(Path(args.repo), workspace)

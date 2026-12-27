@@ -2707,7 +2707,8 @@ to every run whose checks finish from then on, runs under way included; a run al
 for you still waits. Real-world actions, such as a live trade or a payment (Very high risk),
 always ask, whatever the mode, and Haskap never publishes to GitHub for you: a project with a
 GitHub origin is always yours to approve. Help has the same, under Your approval mode. An approved
-change becomes the branch `haskap/<run id>` in your repository; your checked-out branch
+change becomes the branch `haskap/<run id>` in your repository, as one commit by you
+([Commit author](workflows.md#publishing)); your checked-out branch
 and files are not touched. An approval never stands in for a failed check, or for a
 change made after the check.
 

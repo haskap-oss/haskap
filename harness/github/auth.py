@@ -114,7 +114,7 @@ def looks_like_token(token: str) -> bool:
 
 
 # Writes the token file (0600, atomic, 0700 directory) and removes the
-# disconnection marker.
+# disconnection marker and the account remembered for the token before.
 # Returns: The path written.
 # Errors: Raises ValueError when the token fails looks_like_token();
 #   harness.paths.RealDataRefused under a test, before anything is written, when
@@ -136,6 +136,8 @@ def save_token(token: str) -> Path:
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+    # (Whose the new token is, GitHub says when it is next asked: harness.github.person.)
+    identity_path().unlink(missing_ok=True)
     # Connecting again is what ends a disconnection.
     _marker_path().unlink(missing_ok=True)
     return p
@@ -145,6 +147,12 @@ def save_token(token: str) -> Path:
 #   sandbox with it). While it exists, no token (file or exported) is used.
 def _marker_path() -> Path:
     return token_path().with_name("github-disconnected")
+
+
+# Returns: Where the connected account's name and email are remembered (harness.github.person),
+#   beside the token file and hidden from the sandbox with it.
+def identity_path() -> Path:
+    return token_path().with_name("github-identity.json")
 
 
 # Returns: The marker's JSON object ({"at": ...}) when the person disconnected
@@ -166,7 +174,7 @@ def disconnected() -> dict | None:
     return data if isinstance(data, dict) else {"at": ""}
 
 
-# Disconnects GitHub: deletes the token file and writes the disconnection
+# Disconnects GitHub: deletes the token file and the remembered account, and writes the disconnection
 # marker (0600, atomic), so an exported GITHUB_TOKEN is not used either until
 # the person connects again. Holders of the old token stop at their next
 # require_current() check. The token is not revoked on GitHub (the documented
@@ -184,6 +192,7 @@ def forget_token() -> bool:
     if p.exists():
         p.unlink()
         had = True
+    identity_path().unlink(missing_ok=True)
     from datetime import UTC, datetime
 
     marker = _marker_path()

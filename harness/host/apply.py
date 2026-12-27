@@ -4,8 +4,8 @@
 #   harness.runtime.approval_settings) decides first: ask every time, approve when every one of Haskap's checks
 #   passed, or full auto, and a run whose entries can act in the real world (risk tier R3)
 #   always asks. An approved code change is then put into the person's repository as a
-#   branch holding the checked candidate commit, fetched from the frozen candidate
-#   Haskap owns; the person's working tree, index and checked-out branch are never written,
+#   branch holding the checked candidate commit (the person's own: harness.host.checks), fetched
+#   from the frozen candidate Haskap owns; the person's working tree, index and checked-out branch are never written,
 #   and nothing is pushed (publishing it to GitHub is each time the person's own step:
 #   harness.host.publish). Under an automatic mode, a change to a project with a GitHub
 #   origin is left for the person to approve, so nothing that publishes

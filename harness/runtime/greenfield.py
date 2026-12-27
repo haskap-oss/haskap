@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import time
 import unicodedata
 from pathlib import Path
 
@@ -25,8 +26,7 @@ _STOP = {"a", "an", "the", "to", "for", "of", "and", "in", "on", "with",
 # harness does not get an opinion about the project's design, only about there
 # being a commit to diff against.
 _SEED = {
-    "README.md": "# {name}\n\nCreated by the harness. The first commit is "
-                 "deliberately empty of behaviour.\n",
+    "README.md": "# {name}\n",
     ".gitignore": "__pycache__/\n*.pyc\n.venv/\n.pytest_cache/\n",
     "tests/.gitkeep": "",
 }
@@ -76,16 +76,20 @@ def fresh(*, objective: str, root: Path) -> Path:
 # Errors: OSError from creating folders or seed files; subprocess errors through host_git.run
 # (for example a timeout). A failing git command is not detected: the path is returned anyway.
 # Side effects: Creates the folder, runs git init when there is no .git, and when HEAD does
-# not resolve writes the missing _SEED files, sets repository-local user.email and user.name
-# when unset, and commits everything. Runs git on the host.
-# Idempotent: an existing repository with a commit is returned unchanged.
+# not resolve writes the missing _SEED files and commits everything, by the person
+# (harness.github.person), whose identity is given to that one command. Runs git on the host.
+# Idempotent: an existing repository with a commit is returned unchanged, but for the name Haskap
+# once wrote to its configuration (person.drop_old).
 def ensure(*, objective: str, root: Path, name: str | None = None) -> Path:
+    from harness.github import identity, person
+
     root = Path(root).expanduser()
     path = root / (name or slug_for(objective))
     path.mkdir(parents=True, exist_ok=True)
 
     if not (path / ".git").exists():
         _git(path, "init", "--quiet")
+    person.drop_old(path)
     if has_commits(path):
         return path
 
@@ -95,16 +99,8 @@ def ensure(*, objective: str, root: Path, name: str | None = None) -> Path:
         if not target.exists():
             target.write_text(body.format(name=path.name), encoding="utf-8")
 
-    # Identity is set on the repository so the commit does not depend on the
-    # operator having configured a global one; a run that fails at `git commit`
-    # because of an unset user.email is a confusing first experience.
-    if not _git(path, "config", "user.email").stdout.strip():
-        _git(path, "config", "user.email", "harness@localhost")
-    if not _git(path, "config", "user.name").stdout.strip():
-        _git(path, "config", "user.name", "haskap harness")
-
     _git(path, "add", "-A")
-    _git(path, "commit", "--quiet", "-m",
-         "Initial commit\n\nCreated by the harness so there is a base to diff "
-         "and revert against.")
+    # (Given to this one command: with none configured, git would refuse to commit.)
+    host_git.run(path, "commit", "--quiet", "-m", "Initial commit",
+                 extra_env=identity.commit_env(person.of(path), f"@{int(time.time())} +0000"))
     return path
