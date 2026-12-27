@@ -59,7 +59,7 @@ def test_its_tools_are_pinned_for_every_computer_their_projects_publish_for():
         for part in (*EVERYWHERE, RUBY.get(plat, "portable-ruby-3.4.5")):
             assert any(part in n for n in names), (plat, part)
         # LLVM publishes no macOS x86-64 build; on Windows it is llvm-mingw's build of the same
-        # LLVM. Valgrind and Make come from Ubuntu's packages, Make on Windows from llvm-mingw.
+        # LLVM. Valgrind and Make are conda-forge's (below), Make on Windows from llvm-mingw.
         llvm = "llvm-mingw-20261104-ucrt-x86_64.zip" if plat == "windows-x64" else "LLVM-23.1.5"
         assert any(llvm in n for n in names) == (plat != "darwin-x64"), plat
         assert ("clang" in m.pack.platform_tools[plat]) == (plat != "darwin-x64"), plat
@@ -77,6 +77,13 @@ def test_its_tools_are_pinned_for_every_computer_their_projects_publish_for():
                 "trailmark==", "yara-python=="):
         assert pin in lock, pin
     assert m.pack.python == "venv" and m.network.web == "public"
+    # Valgrind and Make are conda-forge's, which need no library but glibc (any Linux), with
+    # Ubuntu's Valgrind for 32-bit programs, which conda-forge's leaves out, beside its tools.
+    for plat, conda in (("linux-x64", "linux-64"), ("linux-arm64", "linux-aarch64")):
+        own = [d for d in m.install.extra[plat] if d.to in ("valgrind", "make")]
+        assert [d.to for d in own if f"/conda-forge/{conda}/" in d.url] == ["valgrind", "make"]
+    tools32 = next(d for d in m.install.extra["linux-x64"] if d.to == "valgrind" and d.strip)
+    assert "usr/libexec/valgrind/memcheck-x86-linux" in tools32.only
 
 
 # On Windows x64: each tool is that project's own Windows build, by the checksum its project
@@ -198,6 +205,8 @@ FILES = {
     "sample.txt": "a haskap berry\n",
     "Proof.lean": "theorem two_add_two : 2 + 2 = 4 := rfl\n",
     "hello.c": '#include <stdio.h>\nint main(void) { puts("hello"); return 0; }\n',
+    # A 32-bit program that asks nothing of the system: it only ends.
+    "hello32.S": ".globl _start\n_start: mov $1,%eax\nxor %ebx,%ebx\nint $0x80\n",
 }
 
 
@@ -221,6 +230,9 @@ def test_the_jail_runs_each_tool_from_path(tmp_path):
         "slither --version; crytic-compile --version; trailmark --version; "
         "cc -O0 -o hello hello.c 2>/dev/null || clang -O0 -o hello hello.c; "
         "valgrind --error-exitcode=9 ./hello > valgrind.txt 2>&1; cat valgrind.txt; "
+        "valgrind --version; clang --target=i386-linux-gnu -nostdlib -static -fuse-ld=lld "
+        "-o hello32 hello32.S; valgrind ./hello32 > valgrind32.txt 2>&1; "
+        "grep -q '0 errors' valgrind32.txt && echo valgrind-32-bit-ok; "
         "make --version | head -1; "
         "cargo --version; go version; java -version 2>&1 | head -1; mvn -v | head -1; "
         "dotnet --version; ruby --version; node --version; gh --version | head -1; "
@@ -229,7 +241,7 @@ def test_the_jail_runs_each_tool_from_path(tmp_path):
     out = proc.stdout
     for said in ("1.184.0", "clang version 23.1.5", "Done 200 runs", "berry sample.txt",
                  "lean-ok", "1.10.0", "Echidna 2.4.0", "0.11.6", "0.7.1",
-                 "ERROR SUMMARY: 0 errors",
+                 "ERROR SUMMARY: 0 errors", "valgrind-3.28.1", "valgrind-32-bit-ok",
                  "GNU Make 4.4.1", "cargo 1.99.1", "go1.27.4", "25.0.5", "3.9.16", "9.0.319",
                  "ruby 3.4.5", "v24.21.0", "2.105.0", "uv 0.12.23", "4.4.4", "1.13.2"):
         assert said in out, said

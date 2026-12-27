@@ -21,8 +21,9 @@
 # (Apache-2.0); the .NET 9 SDK (MIT); Node.js 24.21.0 (MIT); Ruby 3.4.5 (Ruby licence or
 # BSD-2-Clause, Homebrew's portable build); Foundry 1.10.0 (MIT or Apache-2.0); Echidna 2.4.0
 # (AGPL-3.0); Lean 4.36.0 (Apache-2.0); YARA-X 1.24.0 (BSD-3-Clause); GitHub CLI 2.105.0
-# (MIT); apktool 3.0.3 (Apache-2.0); CMake 4.4.4 and Ninja 1.13.2; and on Linux Valgrind 3.26.0
-# (GPL-2.0) and GNU Make 4.4.1 (GPL-3.0) from Ubuntu 26.04's packages; and on Linux AFL++ 5.03c
+# (MIT); apktool 3.0.3 (Apache-2.0); CMake 4.4.4 and Ninja 1.13.2; and on Linux Valgrind 3.28.1
+# (GPL-2.0) and GNU Make 4.4.1 (GPL-3.0), conda-forge's packages, which start on any Linux, with
+# Valgrind 3.26.0's 32-bit tools from Ubuntu's package; and on Linux AFL++ 5.03c
 # (AGPL-3.0-or-later), built here from its pinned source on the pack's own LLVM, and ProVerif 2.05
 # (GPL-2.0), built here with OCaml 5.5.2 (LGPL-2.1 with the OCaml linking exception), itself built
 # from its source on the pinned Zig (install.builds); ProVerif's GTK simulator (proverif_interact)
@@ -161,7 +162,7 @@ install:
     linux-x64: &afl
       - name: AFL++ 5.03c
         source: aflplusplus-src
-        path: [llvm/bin, sysroot/usr/bin]
+        path: [llvm/bin, make/bin]
         env:
           CC: clang
           CXX: clang++
@@ -193,7 +194,7 @@ install:
       # proveriftotex in its folder.
       - name: OCaml 5.5.2
         source: ocaml-src
-        path: [sysroot/usr/bin]
+        path: [make/bin]
         toolchains: [zig]
         steps:
           - [sh, ./configure, "--prefix={install}/ocaml", --disable-ocamltest]
@@ -204,7 +205,7 @@ install:
         makes: [ocaml/bin/ocamlopt, ocaml/bin/ocamllex, ocaml/bin/ocamlyacc]
       - name: ProVerif 2.05
         source: proverif-src
-        path: [ocaml/bin, sysroot/usr/bin]
+        path: [ocaml/bin, make/bin]
         toolchains: [zig]
         steps:
           - [sh, ./build, -nointeract]
@@ -345,18 +346,34 @@ install:
         sha256: 5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6
         unpack: zip
         to: ninja
-      # Valgrind 3.26.0 (constant-time-testing's Timecop) and GNU Make 4.4.1: Ubuntu
-      # 26.04's packages, by the sha256 in its archive's Packages index.
+      # Valgrind 3.28.1 (constant-time-testing's Timecop) and GNU Make 4.4.1: conda-forge's
+      # packages, whose programs need no library but glibc, so they start on any Linux.
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/valgrind-3.28.1-h02f0aee_0.conda, sha256: 2af7a0104510328a3ea21a1cf8dd819d9fca87b98c5c582e64998dcdd5167d89, size: 59515996, unpack: zip, member: pkg-valgrind-3.28.1-h02f0aee_0.tar.zst, to: valgrind, only: [bin, libexec/valgrind, include/valgrind]}
+      # Valgrind's tools for 32-bit programs, which conda-forge's package leaves out: Ubuntu
+      # 26.04's Valgrind 3.26.0, each a program or a library that needs nothing of the system.
       - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/v/valgrind/valgrind_3.26.0-0ubuntu1_amd64.deb
         sha256: 70b10c31307700a388262baa9cff7a3b27814a9716b6f19e8f748a56bcbfa442
         size: 15654046
         unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/830475830/make_4.4.1-3_amd64.deb
-        sha256: a86f39d57a32b7c919c0ad721fc2f17ab533a42fda348c8d81a4eea1577a014f
-        size: 196620
-        unpack: deb
-        to: sysroot
+        to: valgrind
+        strip: 1
+        only: [usr/libexec/valgrind/cachegrind-x86-linux,
+               usr/libexec/valgrind/callgrind-x86-linux,
+               usr/libexec/valgrind/dhat-x86-linux, usr/libexec/valgrind/drd-x86-linux,
+               usr/libexec/valgrind/exp-bbv-x86-linux,
+               usr/libexec/valgrind/getoff-x86-linux,
+               usr/libexec/valgrind/helgrind-x86-linux,
+               usr/libexec/valgrind/lackey-x86-linux,
+               usr/libexec/valgrind/massif-x86-linux,
+               usr/libexec/valgrind/memcheck-x86-linux,
+               usr/libexec/valgrind/none-x86-linux,
+               usr/libexec/valgrind/vgpreload_core-x86-linux.so,
+               usr/libexec/valgrind/vgpreload_dhat-x86-linux.so,
+               usr/libexec/valgrind/vgpreload_drd-x86-linux.so,
+               usr/libexec/valgrind/vgpreload_helgrind-x86-linux.so,
+               usr/libexec/valgrind/vgpreload_massif-x86-linux.so,
+               usr/libexec/valgrind/vgpreload_memcheck-x86-linux.so]
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/make-4.4.1-h1114479_4.conda, sha256: d6a81e5c142d7be6a992f618097351e7996f81a6295045df3f9b4f498e1066a8, size: 553374, unpack: zip, member: pkg-make-4.4.1-h1114479_4.tar.zst, to: make, only: [bin/make]}
       # AFL++ 5.03c (AGPL-3.0-or-later; aflpp and the fuzzing skills): published only as
       # source, so its release's source archive (GitHub's archive of the tag, pinned by its
       # sha256 as downloaded on 2026-11-21) is built here (install.builds below).
@@ -495,18 +512,10 @@ install:
         sha256: fd2cacc8050a7f12a16a2e48f9e06fca5c14fc4c2bee2babb67b58be17a607fc
         unpack: zip
         to: ninja
-      # Valgrind 3.26.0 (constant-time-testing's Timecop) and GNU Make 4.4.1: Ubuntu
-      # 26.04's packages, by the sha256 in its archive's Packages index.
-      - url: https://launchpadlibrarian.net/848254997/valgrind_3.26.0-0ubuntu1_arm64.deb
-        sha256: c0c8e59b65d0cccf096f1d68187cb96b7ce34f880ae566eef7e97685a8427194
-        size: 9563596
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/830476825/make_4.4.1-3_arm64.deb
-        sha256: f6221e4b7865332ef903bbfb5763c8e2c0aa98ecf2ee78cc73ba59ad6504d077
-        size: 194068
-        unpack: deb
-        to: sysroot
+      # Valgrind 3.28.1 (constant-time-testing's Timecop) and GNU Make 4.4.1: conda-forge's
+      # packages, whose programs need no library but glibc, so they start on any Linux.
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/valgrind-3.28.1-hd830eb5_0.conda, sha256: a9cd29731173df5d6413c82f3174397a0a4621248bd3d1a3f9b308de34d1ef96, size: 55767303, unpack: zip, member: pkg-valgrind-3.28.1-hd830eb5_0.tar.zst, to: valgrind, only: [bin, libexec/valgrind, include/valgrind]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/make-4.4.1-hfbd14cd_4.conda, sha256: d2accef9d131077ad74894e05e533038e843739bd8bc3cb97a209d9f49bd176c, size: 587092, unpack: zip, member: pkg-make-4.4.1-hfbd14cd_4.tar.zst, to: make, only: [bin/make]}
       # AFL++ 5.03c (AGPL-3.0-or-later; aflpp and the fuzzing skills): published only as
       # source, so its release's source archive (GitHub's archive of the tag, pinned by its
       # sha256 as downloaded on 2026-11-21) is built here (install.builds below).
@@ -1073,7 +1082,9 @@ pack:
       risk: R1
       note: >-
         Valgrind is installed on Linux only: it publishes no build for current Macs or for
-        Windows; dudect runs everywhere.
+        Windows; on Debian and Ubuntu it checks a program that loads the system's C library
+        once the system has that library's symbols (the libc6-dbg package), as Valgrind itself
+        asks. dudect runs everywhere.
     - {name: coverage-analysis, path: plugins/testing-handbook-skills/skills/coverage-analysis, risk: R1}
     - name: fuzzing-dictionary
       path: plugins/testing-handbook-skills/skills/fuzzing-dictionary
@@ -1181,9 +1192,8 @@ pack:
       llvm-cov: llvm/bin/llvm-cov
       llvm-objdump: llvm/bin/llvm-objdump
       llvm-ar: llvm/bin/llvm-ar
-      # Ubuntu's valgrind is a script that starts valgrind.bin beside itself; the program itself.
-      valgrind: sysroot/usr/bin/valgrind.bin
-      make: sysroot/usr/bin/make
+      valgrind: valgrind/bin/valgrind
+      make: make/bin/make
       # ProVerif, built here from its pinned source with OCaml (install.builds).
       proverif: proverif-src/proverif
       proveriftotex: proverif-src/proveriftotex
@@ -1358,7 +1368,7 @@ pack:
     NPM_CONFIG_FUND: "false"
     CARGO_BUILD_JOBS: "4"
     CARGO_TERM_COLOR: never
-    VALGRIND_LIB: "{install}/sysroot/usr/libexec/valgrind"
+    VALGRIND_LIB: "{install}/valgrind/libexec/valgrind"
     # AFL++'s own documented switches for a computer whose settings it may not change (a
     # sandbox cannot run afl-system-config as root): no CPU frequency check, and no refusal
     # when crashes are handed to the system's crash reporter rather than kept as core files.

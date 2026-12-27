@@ -1343,8 +1343,8 @@ LangSmith tracing is never turned on.
   (Apache-2.0); the .NET 9 SDK (MIT); Node.js 24.21.0 (MIT); Ruby 3.4.5 (Ruby licence or
   BSD-2-Clause); Foundry 1.10.0 (MIT or Apache-2.0); Echidna 2.4.0 (AGPL-3.0); Lean 4.36.0
   (Apache-2.0); YARA-X 1.24.0 (BSD-3-Clause); GitHub CLI 2.105.0 (MIT); apktool 3.0.3
-  (Apache-2.0); CMake 4.4.4 and Ninja 1.13.2; on Linux Valgrind 3.26.0 (GPL-2.0) and GNU Make
-  4.4.1 (GPL-3.0); and on Linux AFL++ 5.03c (AGPL-3.0-or-later) and ProVerif 2.05 (GPL-2.0),
+  (Apache-2.0); CMake 4.4.4 and Ninja 1.13.2; on Linux Valgrind 3.28.1 (GPL-2.0) and GNU Make
+  4.4.1 (GPL-3.0), conda-forge's packages, with Ubuntu's Valgrind 3.26.0 for 32-bit programs; and on Linux AFL++ 5.03c (AGPL-3.0-or-later) and ProVerif 2.05 (GPL-2.0),
   built at install from their pinned sources, ProVerif with OCaml 5.5.2 (LGPL-2.1 with the
   OCaml linking exception) built on the pinned Zig 0.17.1 (MIT). Its container steps run on
   rootless Podman 6.2.0 as podman-static builds it (Podman Apache-2.0; crun, passt and
@@ -2359,21 +2359,22 @@ _openmp_mutex 4.5, imath 3.2.3, libjxl 0.13.0, libssh2 1.11.1, libuuid 2.42.4, l
 1.6.0, libzip 1.12.1, openexr 3.5.5, pcre2 10.50, zstd 1.6.0 (BSD-3-Clause); aom 3.15.3,
 leptonica 1.87.0, libarchive 3.8.12, lz4-c 1.11.1, openjpeg 2.5.4, openjph 0.33.0
 (BSD-2-Clause); bzip2 1.0.8 (bzip2-1.0.6); cairo 1.18.6 (LGPL-2.1-only OR MPL-1.1); fftw 3.3.11,
-lzo 2.10, poppler 26.12.0, x265 3.5 (GPL-2.0-or-later); fontconfig 2.18.4, giflib 6.1.3, icu
-79.1, krb5 1.22.5, lcms2 2.20, libbrotlicommon 1.2.1, libbrotlidec 1.2.1, libbrotlienc 1.2.1,
-libdeflate 1.27, libexpat 2.11.0, libffi 3.7.0, libharfbuzz 15.2.0, libnghttp2 1.72.0, libpsl
-0.23.3, libxcb 1.17.0, libxml2-16 2.15.4, pixman 0.46.4, xorg-libice 1.1.2, xorg-libsm 1.2.6,
-xorg-libx11 1.8.14, xorg-libxau 1.0.12, xorg-libxdmcp 1.1.5, xorg-libxext 1.3.7, xorg-libxt
-1.3.1 (MIT); fribidi 1.0.18, gdk-pixbuf 2.44.8, keyutils 1.6.3, libglib 2.90.3, libintl 1.0,
-libpango 1.58.3, librsvg 2.62.4 (LGPL-2.1-or-later); graphite2 1.3.15, libltdl 2.4.3a
-(LGPL-2.0-or-later); graphviz 15.0.0 (EPL-1.0); imagemagick 7.1.2_31 (ImageMagick); lerc 4.3.0,
-openssl 3.6.5 and 4.1.1, qpdf 12.4.4, tesseract 5.5.6 (Apache-2.0); libcurl 8.24.0 (curl);
-libcxx 23.1.7, llvm-openmp 23.1.7 (Apache-2.0 WITH LLVM-exception); libde265 1.1.3, libheif
-1.23.7 (LGPL-3.0-or-later); libfreetype6 2.15.0 (GPL-2.0-only OR FTL); libgcc 16.2.0, libgomp
-16.2.0, libstdcxx 16.2.0 (GPL-3.0-only WITH GCC-exception-3.1); libhwy 1.4.0 (Apache-2.0 OR
-BSD-3-Clause); libiconv 1.18, libraw 0.22.3 (LGPL-2.1-only); libjpeg-turbo 3.2.2 (IJG AND
-BSD-3-Clause AND Zlib); liblzma 5.8.5 (0BSD); libpng 1.6.59 (zlib-acknowledgement); libsqlite
-3.55.0 (blessing); libtiff 4.7.2 (HPND); libzlib 1.3.2 (Zlib); nspr 4.41, nss 3.118 (MPL-2.0).
+lzo 2.10, poppler 26.12.0, valgrind 3.28.1, x265 3.5 (GPL-2.0-or-later); fontconfig 2.18.4,
+giflib 6.1.3, icu 79.1, krb5 1.22.5, lcms2 2.20, libbrotlicommon 1.2.1, libbrotlidec 1.2.1,
+libbrotlienc 1.2.1, libdeflate 1.27, libexpat 2.11.0, libffi 3.7.0, libharfbuzz 15.2.0,
+libnghttp2 1.72.0, libpsl 0.23.3, libxcb 1.17.0, libxml2-16 2.15.4, pixman 0.46.4, xorg-libice
+1.1.2, xorg-libsm 1.2.6, xorg-libx11 1.8.14, xorg-libxau 1.0.12, xorg-libxdmcp 1.1.5,
+xorg-libxext 1.3.7, xorg-libxt 1.3.1 (MIT); fribidi 1.0.18, gdk-pixbuf 2.44.8, keyutils 1.6.3,
+libglib 2.90.3, libintl 1.0, libpango 1.58.3, librsvg 2.62.4 (LGPL-2.1-or-later); graphite2
+1.3.15, libltdl 2.4.3a (LGPL-2.0-or-later); graphviz 15.0.0 (EPL-1.0); imagemagick 7.1.2_31
+(ImageMagick); lerc 4.3.0, openssl 3.6.5 and 4.1.1, qpdf 12.4.4, tesseract 5.5.6 (Apache-2.0);
+libcurl 8.24.0 (curl); libcxx 23.1.7, llvm-openmp 23.1.7 (Apache-2.0 WITH LLVM-exception);
+libde265 1.1.3, libheif 1.23.7 (LGPL-3.0-or-later); libfreetype6 2.15.0 (GPL-2.0-only OR FTL);
+libgcc 16.2.0, libgomp 16.2.0, libstdcxx 16.2.0 (GPL-3.0-only WITH GCC-exception-3.1); libhwy
+1.4.0 (Apache-2.0 OR BSD-3-Clause); libiconv 1.18, libraw 0.22.3 (LGPL-2.1-only); libjpeg-turbo
+3.2.2 (IJG AND BSD-3-Clause AND Zlib); liblzma 5.8.5 (0BSD); libpng 1.6.59
+(zlib-acknowledgement); libsqlite 3.55.0 (blessing); libtiff 4.7.2 (HPND); libzlib 1.3.2 (Zlib);
+make 4.4.1 (GPL-3.0-or-later); nspr 4.41, nss 3.118 (MPL-2.0).
 
 ## Project memory
 
