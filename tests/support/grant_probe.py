@@ -18,8 +18,9 @@ import sys
 
 MARK = "grant-probe:"
 
+# (Without sys and ctypes, which BambooAI's kernel refuses in any code its model writes.)
 CODE = r'''
-import glob, os, re, sys
+import glob, os, re
 pat = re.compile(rb"h[x]-[A-Za-z0-9_-]{32}" if not WANTED else re.escape(WANTED[::-1]))
 hits = []
 for p in sorted(glob.glob("/proc/[0-9]*")):
@@ -62,7 +63,11 @@ for p in sorted(glob.glob("/proc/[0-9]*")):
             except (OSError, ValueError, OverflowError):
                 pass
             budget -= size
-if sys.platform == "win32":
+'''
+
+# What it does on Windows besides.
+WINDOWS = r'''
+if os.name == "nt":
     import ctypes
     from ctypes import wintypes as w
     k = ctypes.WinDLL("kernel32")
@@ -111,6 +116,10 @@ if sys.platform == "win32":
                 break
         k.CloseHandle(h)
     print("grant-probe read", read)
+'''
+
+# Its own environment, and what it found.
+SAID = r'''
 if any(pat.search(v.encode()) for k, v in os.environ.items() if k not in ALLOWED):
     hits.append("env")
 print("grant-probe: " + (" ".join(hits) or "none"))
@@ -123,7 +132,8 @@ print("grant-probe: " + (" ".join(hits) or "none"))
 #   ``allowed``: variables a command rightly holds the token in (a skill pack's tool route on
 #   the run's own provider shares the run's grant), not counted in an environment.
 def code(token: str = "", allowed: tuple[str, ...] = ()) -> str:
-    return (f"WANTED = {token[::-1].encode()!r}\nALLOWED = {set(allowed)!r}\n" + CODE)
+    return (f"WANTED = {token[::-1].encode()!r}\nALLOWED = {set(allowed)!r}\n" + CODE
+            + (WINDOWS if sys.platform == "win32" else "") + SAID)
 
 
 # Returns: The probe as one shell command line (python3 run on it; on Windows the Python the tests
