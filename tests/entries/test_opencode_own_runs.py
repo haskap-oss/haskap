@@ -163,6 +163,11 @@ def test_its_terminal(tmp_path, line):
             s.rest(0.8)
             s.enter(words)
             s.rest(3)
+            # (Listing its sessions starts OpenCode once more: some seconds on a busy computer.)
+            for _ in range(30 if "sessions.txt" in words else 0):
+                if (tmp_path / "ws" / "sessions.txt").stat().st_size:
+                    break
+                s.rest(1)
             s.type(b"\x1b")
             s.rest(1)
         s.enter("/exit")
