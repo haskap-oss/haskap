@@ -292,7 +292,8 @@ def withheld_said(scratch: Path) -> str:
 #   agent only ever narrows what the run allows) and each plugin's slash commands as its
 #   commands ("<plugin>:<command>", named as Claude Code names them, a sub-folder's command
 #   "<plugin>:<folder>:<command>": harness.entries.packs.plugin_commands; their body the
-#   template, ${CLAUDE_PLUGIN_ROOT} filled in as Claude Code fills it); {} for any other run.
+#   template, ${CLAUDE_PLUGIN_ROOT} filled in as Claude Code fills it); and the sub-agents its
+#   author wrote for Codex (pack.codex_agents), under their own names; {} for any other run.
 def plugin_parts(ctx) -> dict:
     from harness.entries import packs, registry
 
@@ -313,6 +314,9 @@ def plugin_parts(ctx) -> dict:
             commands[f"{p.name}:{name}"] = {
                 "template": packs.body(f).replace("${CLAUDE_PLUGIN_ROOT}", str(p.root)),
                 **({"description": str(fm["description"])} if fm.get("description") else {})}
+    for a in packs.codex_agents(pack) if pack is not None else ():
+        agents[a.dashed] = {"description": a.description, "mode": "subagent",
+                            "system": a.instructions}
     return {**({"agents": agents} if agents else {}),
             **({"commands": commands} if commands else {})}
 

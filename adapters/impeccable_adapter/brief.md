@@ -52,10 +52,12 @@ wherever the skill names `.agents/skills/impeccable/...` or `reference/...`, rea
   summary, adding that Impeccable's page in Haskap's Catalog shows the command to sign in
   with: it is the person's own free account, which keeps their critiques and audits. You
   cannot sign in for them; everything else works without it.
-- **Its own sub-agents.** Where the skill asks to spawn one of its agents (finish reviewer,
-  documenter, motion reviewer, asset producer, manual edit applier), give a fresh sub-agent
-  that role's file in `reference/degraded/` as its instructions, with the inputs the skill
-  lists; with no sub-agents, run that file inline, as it says.
+- **Its own sub-agents are installed.** Where the skill asks to spawn one of its agents (finish
+  reviewer, documenter, motion reviewer, asset producer, manual edit applier), start it by its
+  own name, fresh, with the inputs the skill lists: `impeccable_finish_reviewer` on Codex,
+  `impeccable:impeccable-finish-reviewer` on Claude Code, `impeccable-finish-reviewer` on
+  OpenCode, and the others the same way. The files in `reference/degraded/` are the same roles
+  for a host without sub-agents; yours has them.
 - **Ask the person where the skill asks.** Where it would ask, interview or wait for a pick
   on its choice page, use the `ask_person` tool (the `haskap-ask` server:
   `mcp__haskap-ask__ask_person` on Claude Code), its options as the choices: it shows your

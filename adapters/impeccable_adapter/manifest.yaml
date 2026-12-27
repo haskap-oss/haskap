@@ -23,10 +23,10 @@
 # IMPECCABLE_BIN (pack.env), which it runs without downloading anything; the engine is also
 # on the host's PATH as `impeccable`. Its screenshots, detector scans and live-browser work use
 # the pinned Chrome Headless Shell (IMPECCABLE_BROWSER, its own documented setting).
-# Its agents/*.toml are Codex's definitions of its own sub-agents, which Haskap does not
-# install as agents: the host gives a fresh sub-agent each role's file in reference/degraded/,
-# which is the same role written for any harness. agents/openai.yaml is Codex's display name
-# for it.
+# Its agents/*.toml are its own five sub-agents (finish reviewer, documenter, motion reviewer,
+# asset producer, manual edit applier) as its author wrote them for Codex: given on every host as
+# that host's own sub-agents, by the names its skill calls them (pack.codex_agents).
+# agents/openai.yaml is Codex's display name for it.
 schema: 1
 id: impeccable
 name: Impeccable
@@ -130,6 +130,9 @@ pack:
     - name: impeccable
       path: .agents/skills/impeccable
       risk: R1
+  # Its own sub-agents: impeccable_finish_reviewer and the rest on Codex, and
+  # impeccable-finish-reviewer on Claude Code (as impeccable:...) and OpenCode.
+  codex_agents: .agents/skills/impeccable/agents
   # The engine, by the name its own messages and the skill's PATH fallback call it (Windows'
   # named as Windows runs it).
   platform_tools:
@@ -233,14 +236,15 @@ risk:
     - "It makes images with OpenAI's image models, paid by your OpenAI API key (not your text model's connection), each reserved and charged inside the run's spending limit."
     - "Its host runs the engine and a headless Chrome in the sandbox, starts the project's own dev server or build to look at the result, and its hooks command writes hook settings into the working copy; every command is checked first."
 tests:
-  offline: [tests/entries/test_impeccable_pack.py, tests/entries/test_skill_packs.py]
+  offline: [tests/entries/test_impeccable_pack.py, tests/entries/test_impeccable_agents.py,
+            tests/entries/test_skill_packs.py]
   live: [claude_sub]
 # Its own steps, from its skill (catalog_upstream/impeccable/.agents/skills/impeccable/
 # SKILL.md: Setup steps 1-3 through its engine's `context`, Modes, Commands, Routing;
 # reference/new-work.md for a new surface or a redesign, with its finish review;
 # reference/critique.md and audit.md for the reports; reference/craft-floor.md before every
 # edit; and its principle "Verify by looking at the rendered result"). One agent, your coding
-# agent as this pack's host, with a fresh sub-agent for the finish review where it has them.
+# agent as this pack's host, with its own finish reviewer started fresh for the finish review.
 graph:
   rows:
     - id: context
@@ -345,7 +349,7 @@ signals:
     - {step: direction, told: "when you begin choosing the direction with impeccable concept-seed"}
     - {step: build, told: "when you open reference/craft-floor.md, just before you edit, and again each time you change it"}
     - {step: look, told: "when you begin looking at the result with impeccable shot or detect"}
-    - {step: finish, told: "when you start the finish reviewer (reference/degraded/finish-reviewer.md)"}
+    - {step: finish, told: "when you start its finish reviewer sub-agent (impeccable-finish-reviewer)"}
 
 # Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
 # finished the one named: each one another step follows, but those that take a few seconds.

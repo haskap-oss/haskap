@@ -518,6 +518,10 @@ def problems(pack: registry.Entry, base: Path | None = None) -> list[str]:
         if not str(fm.get("description") or "").strip():
             out.append(f"skill {name}: its SKILL.md does not say when to use it")
     out += plugin_problems(pack)
+    try:
+        codex_agents(pack)
+    except ValueError as exc:
+        out.append(str(exc))
     return out
 
 
@@ -979,6 +983,65 @@ def role_sets(pack: registry.Entry) -> tuple[PackPlugin, ...]:
     return (PackPlugin(name=m.id, root=pack.source_dir.resolve(), parts=(), hooks=None,
                        agents=parts.get("agents"), commands=parts.get("commands"), workflows=None,
                        more_agents=more_agents(pack)),)
+
+
+# A sub-agent a pack's author wrote for Codex (manifest pack.codex_agents).
+@dataclass(frozen=True)
+class CodexAgent:
+    name: str           # as Codex calls it ("impeccable_finish_reviewer")
+    description: str
+    instructions: str
+    path: Path          # its TOML file in the pinned source
+
+    # Its name on Claude Code and OpenCode, whose names have "-" for "_".
+    @property
+    def dashed(self) -> str:
+        return self.name.replace("_", "-")
+
+
+# What such an agent's file may set: what it is told and how it is shown, and how hard it thinks.
+# Its model, tools, servers and permissions stay the run's.
+CODEX_AGENT_KEYS = frozenset({"name", "description", "developer_instructions",
+                              "model_reasoning_effort", "nickname_candidates"})
+
+
+# Returns: The sub-agents of ``pack``'s own Codex agents folder (manifest pack.codex_agents), one per
+#   TOML file, in name order; () for a pack without one.
+# Errors: ValueError for a folder that is missing, empty or leads out of its source, or a file that
+#   does not read, lacks its name, description or instructions, or sets anything else
+#   (CODEX_AGENT_KEYS).
+def codex_agents(pack: registry.Entry) -> tuple[CodexAgent, ...]:
+    import tomllib
+
+    m = pack.manifest
+    rel = m.pack.codex_agents if m.pack is not None else ""
+    if not rel or pack.source_dir is None:
+        return ()
+    src = pack.source_dir.resolve()
+    folder = (src / rel).resolve()
+    if src not in folder.parents or not folder.is_dir():
+        raise ValueError(f"{m.name}: its Codex agents folder {rel} is not a folder of its source")
+    out = []
+    for f in sorted(folder.glob("*.toml")):
+        try:
+            if f.is_symlink():
+                raise ValueError("a link")
+            doc = tomllib.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"{m.name}: its agent {f.name} cannot be read ({exc})") from exc
+        parts = [doc.get(k) for k in ("name", "description", "developer_instructions")]
+        if not all(isinstance(v, str) and v.strip() for v in parts) \
+                or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", parts[0]):
+            raise ValueError(f"{m.name}: its agent {f.name} needs a plain name, a description and "
+                             "its instructions")
+        if odd := sorted(set(doc) - CODEX_AGENT_KEYS):
+            raise ValueError(f"{m.name}: its agent {f.name} sets {odd}, which stay the run's")
+        out.append(CodexAgent(*parts, path=f))
+    if not out:
+        raise ValueError(f"{m.name}: its Codex agents folder {rel} holds none")
+    if len({a.dashed for a in out}) != len(out):
+        raise ValueError(f"{m.name}: two of its Codex agents have one name")
+    return tuple(out)
 
 
 # Returns: Whether some skill of ``skills`` ((name, folder) pairs) names ``key`` in its front

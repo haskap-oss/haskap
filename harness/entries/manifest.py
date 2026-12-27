@@ -2738,6 +2738,11 @@ class Pack(_Strict):
     # Its Claude Code plugin's own agents and hooks (PackPlugin), for a pack that is one and
     #   runs on Claude Code; None for every other pack.
     plugin: PackPlugin | None = None
+    # A folder of its source holding its own sub-agents as its author wrote them for Codex, one
+    #   TOML file each (harness.entries.packs.codex_agents), given on every host as that host's
+    #   own sub-agents: on Codex as written, on Claude Code and OpenCode under the same name with
+    #   "-" for "_" and the same instructions (impeccable's skill calls them so on each).
+    codex_agents: str = ""
     # For a pack that is a marketplace of several Claude Code plugins (Trail of Bits'), or one
     #   plugin given whole ("." for the source itself): the
     #   folders of its source each holding one plugin (.claude-plugin/plugin.json naming it),
