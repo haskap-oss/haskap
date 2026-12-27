@@ -28,6 +28,11 @@
 #   (its publish_output_progress, on as upstream has it) are writes like any other: each is
 #   shown first, and one the person keeps back is left out as upstream leaves it out when
 #   they are off.
+#   Its pull-request mode (the pull-request entry point) does the same on the person's other code
+#   hosts, the one the URL names among those they connected: a GitLab merge request (gitlab.com or
+#   their own server), a Bitbucket Cloud or Data Center, Gitea or Forgejo, Azure DevOps (or its
+#   server) or AWS CodeCommit pull request, or a Gerrit change, each on their account there and each
+#   write asked first (shim/haskap_pr_agent_hosts.py).
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -99,6 +104,8 @@ def task_settings(ctx) -> tuple[str, list[str]]:
 # Its GitHub mode (the github entry point): the one host it reaches beside Haskap's proxy.
 GITHUB_API = "api.github.com"
 GITHUB_POINT = "github"
+# Its mode on the person's other code hosts (the pull-request entry point).
+HOSTS_POINT = "pull-request"
 # What it runs on: a pull request or an issue on github.com, or on the person's GitHub
 # Enterprise Server (its URL as pr-agent takes it): its host (and port), and its kind.
 TARGET_URL = re.compile(r"https://([A-Za-z0-9.-]+(?::\d{1,5})?)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
@@ -200,24 +207,19 @@ def vectordb(args: list[str]) -> str:
     return got[-1] if got else "lancedb"
 
 
-# Returns: (pr-agent's arguments for the task's "command:" line: --pr_url=<url> or
-#   --issue_url=<url>, its --config-branch if given, its command and the command's own
-#   arguments, with the task's "pr-agent:" settings and its words as the command's extra
-#   instructions or question; whether the task asks for a dry run, "post: no").
-#   ``enterprise`` is the person's GitHub Enterprise Server ("<host>[:<port>]", or ""): a
-#   pull request or issue there is taken as on github.com.
-# Errors: ValueError for a task with no command: line, a URL that is not a github.com (or
-#   their server's) pull request or issue, a command pr-agent does not run on it, or an
-#   option the run sets.
-def github_command(ctx, enterprise: str = "") -> tuple[list[str], bool]:
+# Returns: (the task's text; the URL its "command:" line names; the flag naming it, --pr_url or
+#   --issue_url, "" for none; its --config-branch, or ""; the words after them, the command first).
+#   ``example`` is a command: line of the entry point, shown when the task has none.
+# Errors: ValueError for a task with no command: line, or one that gives an option the run sets.
+def command_line(ctx, example: str) -> tuple[str, str, str, str, list[str]]:
     import shlex
 
     task = ctx.inputs.get("task")
     text = Path(task).read_text(encoding="utf-8") if task is not None else ""
     m = re.search(r"^\s*command:\s*(.+?)\s*$", text, re.MULTILINE | re.IGNORECASE)
     if not m:
-        raise ValueError("its github entry point needs a command: line (command: --pr_url="
-                         "https://github.com/<owner>/<repo>/pull/<n> review)")
+        raise ValueError(f"its {ctx.entry_point.id} entry point needs a command: line (command: "
+                         f"{example})")
     try:
         words = shlex.split(m.group(1))
     except ValueError as exc:
@@ -242,7 +244,45 @@ def github_command(ctx, enterprise: str = "") -> tuple[list[str], bool]:
     if not words:
         raise ValueError("its command: line names no pr-agent command (review, describe, "
                          "improve, ask, update_changelog, similar_issue...)")
-    command, rest = words[0].lstrip("/").lower(), words[1:]
+    return text, url, kind, branch, [words[0].lstrip("/").lower(), *words[1:]]
+
+
+# Returns: ``rest`` (the command's own arguments) with the task's "pr-agent:" settings, each checked,
+#   and its words as the command's extra instructions, or as ask's question when it has none.
+# Errors: ValueError (checked_settings).
+def with_words(ctx, text: str, command: str, rest: list[str]) -> list[str]:
+    from adapters._shared import scanner
+
+    rest = checked_settings([*rest, *checked_settings(scanner.task_options(ctx, "pr-agent"))])
+    words_of_task = "\n".join(
+        line for line in text.splitlines()
+        if not re.match(r"\s*(command|post|pr-agent|base|qdrant)\s*:", line,
+                        re.IGNORECASE)).strip()
+    if words_of_task:
+        if command in ("ask", "ask_question") and not any(not a.startswith("-") for a in rest):
+            rest.append(words_of_task[:4000])
+        elif command in GITHUB_EXTRA:
+            rest.append(f"--{GITHUB_EXTRA[command]}.extra_instructions={words_of_task[:4000]}")
+    return rest
+
+
+# Returns: Whether the task asks for a dry run ("post: no": nothing is posted, nothing asked).
+def dry_run(text: str) -> bool:
+    return bool(re.search(r"^\s*post:\s*(no|false|off)\s*$", text, re.MULTILINE | re.IGNORECASE))
+
+
+# Returns: (pr-agent's arguments for the task's "command:" line: --pr_url=<url> or
+#   --issue_url=<url>, its --config-branch if given, its command and the command's own
+#   arguments, with the task's "pr-agent:" settings and its words as the command's extra
+#   instructions or question; whether the task asks for a dry run, "post: no").
+#   ``enterprise`` is the person's GitHub Enterprise Server ("<host>[:<port>]", or ""): a
+#   pull request or issue there is taken as on github.com.
+# Errors: ValueError for a task with no command: line, a URL that is not a github.com (or
+#   their server's) pull request or issue, a command pr-agent does not run on it, or an
+#   option the run sets.
+def github_command(ctx, enterprise: str = "") -> tuple[list[str], bool]:
+    text, url, kind, branch, (command, *rest) = command_line(
+        ctx, "--pr_url=https://github.com/<owner>/<repo>/pull/<n> review")
     got = TARGET_URL.fullmatch(url) if kind else None
     on = (got.group(1).lower() if got else "").removesuffix(":443")
     where = "github.com" + (f" or {enterprise}" if enterprise else "")
@@ -261,25 +301,13 @@ def github_command(ctx, enterprise: str = "") -> tuple[list[str], bool]:
     else:
         raise ValueError("its command: line names no pull request or issue (--pr_url=<url> "
                          "or --issue_url=<url>)")
-    from adapters._shared import scanner
-
-    rest = checked_settings([*rest, *checked_settings(scanner.task_options(ctx, "pr-agent"))])
-    words_of_task = "\n".join(
-        line for line in text.splitlines()
-        if not re.match(r"\s*(command|post|pr-agent|base|qdrant)\s*:", line,
-                        re.IGNORECASE)).strip()
-    if words_of_task:
-        if command in ("ask", "ask_question") and not any(not a.startswith("-") for a in rest):
-            rest.append(words_of_task[:4000])
-        elif command in GITHUB_EXTRA:
-            rest.append(f"--{GITHUB_EXTRA[command]}.extra_instructions={words_of_task[:4000]}")
+    rest = with_words(ctx, text, command, rest)
     # A "qdrant:" line picks its Qdrant backend for similar_issue when no setting names one.
     if command in ISSUE_COMMANDS and re.search(r"^\s*qdrant:", text, re.MULTILINE | re.IGNORECASE) \
             and not any(a.startswith("--pr_similar_issue.vectordb=") for a in rest):
         rest.append("--pr_similar_issue.vectordb=qdrant")
-    dry = bool(re.search(r"^\s*post:\s*(no|false|off)\s*$", text, re.MULTILINE | re.IGNORECASE))
     return [f"{kind}={url.rstrip('/')}", *((f"--config-branch={branch}",) if branch else ()),
-            command, *rest], dry
+            command, *rest], dry_run(text)
 
 
 # Returns: (the hosts its GitHub mode reaches beyond Haskap's proxy, the environment that
@@ -314,6 +342,16 @@ def github_account(ctx, args: list[str] | None = None) -> tuple[tuple[str, ...],
                              "pr-agent's page")
         hosts, env = [GITHUB_API], {"GH_TOKEN": saved["GH_TOKEN"],
                                     "GITHUB__BASE_URL": f"https://{GITHUB_API}"}
+    more, keys = tickets(saved)
+    return (*hosts, *more), {**env, **keys}
+
+
+# Returns: (the hosts, the environment) of its ticket context on the person's connected accounts: their
+#   Jira Cloud site, Linear and Asana.
+# Errors: ValueError when their Jira account's site or cloud ID is not one.
+def tickets(saved: dict) -> tuple[tuple[str, ...], dict[str, str]]:
+    hosts: list[str] = []
+    env: dict[str, str] = {}
     jira = {k: saved[k].strip() for k in JIRA_KEYS if saved.get(k, "").strip()}
     if {"JIRA__JIRA_SITE", "JIRA__JIRA_API_EMAIL", "JIRA__JIRA_API_TOKEN"} <= set(jira):
         site, cloud = jira["JIRA__JIRA_SITE"], jira.get("JIRA__CLOUD_ID", "")
@@ -420,6 +458,160 @@ def vector_store(ctx, db: str) -> tuple[tuple[str, ...], dict[str, str]]:
     return (host,), env
 
 
+# How each code host's URLs name what pr-agent runs on (the entry point pull-request).
+CODECOMMIT = re.compile(r"([a-z]{2}-(?:gov-)?[a-z]+-\d)\.console\.aws\.amazon\.com")
+GERRIT_REF = re.compile(r"([A-Za-z0-9][A-Za-z0-9._/-]*):(refs/changes/\d{2}/\d+/\d+)")
+GERRIT_PAGE = re.compile(r"/c/([A-Za-z0-9][A-Za-z0-9._/-]*)/\+/(\d+)/(\d+)/?")
+# Its commands that work on any code host (help and similar_issue read GitHub's own).
+HOST_COMMANDS = tuple(c for c in PR_COMMANDS if c != "help")
+
+
+# Returns: "<host>" or "<host>:<port>" of the server an account's address ``given`` names (a bare
+#   host too, with the account's ``port``), lower case, without a scheme's own port.
+# Errors: ValueError for one that is no address, saying ``whose`` it is.
+def server_of(given: str, whose: str, port: str = "") -> str:
+    from urllib.parse import urlsplit
+
+    try:
+        u = urlsplit(given if "://" in given else f"https://{given}")
+        at = u.port or (int(port) if port else None)
+    except ValueError:
+        u, at = None, None
+    if u is None or not u.hostname or u.username or not re.fullmatch(r"[a-z0-9.:-]+", u.hostname):
+        raise ValueError(f"your {whose} account's address {given!r} is not a server's address")
+    own = {"https": 443, "http": 80, "ssh": 22}.get(u.scheme)
+    return u.hostname if at in (None, own) else f"{u.hostname}:{at}"
+
+
+# Returns: (pr-agent's arguments, whether the task asks for a dry run, the hosts it reaches beside the
+#   person's own servers, its environment) for the task's "command:" line on a merge or pull request
+#   of one of the person's code hosts: the provider pr-agent runs with, that host's address and the
+#   person's token on it, by pr-agent's own setting names.
+# Errors: ValueError for a task with no command: line, a command pr-agent does not run there, a page
+#   that is on none of the hosts they connected, or a setting the run sets.
+def host_command(ctx) -> tuple[list[str], bool, tuple[str, ...], dict[str, str]]:
+    from harness.entries import accounts
+
+    text, url, kind, branch, (command, *rest) = command_line(
+        ctx, "--pr_url=https://gitlab.com/<group>/<project>/-/merge_requests/<n> review")
+    if kind != "--pr_url":
+        raise ValueError("its command: line names the merge or pull request to run on "
+                         "(--pr_url=<url>); similar_issue runs on GitHub issues, with the github "
+                         "entry point")
+    if command not in HOST_COMMANDS:
+        raise ValueError(f"pr-agent does not run {command!r} on a pull request there")
+    saved = {k: str(v).strip() for k, v in accounts.env_for(ctx.entry.manifest).items()}
+    provider, url, hosts, env = code_host(url.rstrip("/"), saved)
+    more = tickets(saved)
+    hosts, env = (*hosts, *more[0]), {**env, **more[1]}
+    rest = with_words(ctx, text, command, rest)
+    env.update(HASKAP_CODE_HOST=provider, CONFIG__GIT_PROVIDER=provider)
+    return [f"--pr_url={url}", *((f"--config-branch={branch}",) if branch else ()), command,
+            *rest], dry_run(text), hosts, env
+
+
+# Returns: (pr-agent's provider, the address as pr-agent takes it, the hosts of the service itself,
+#   the environment that signs it in) for ``url`` on one of the hosts in the person's accounts
+#   ``saved``. Their own servers are reached as their accounts' service hosts (network.account_ports).
+#   (Their files, a server's own certificate authority and the Gerrit key, are given to the run by
+#   Haskap itself, under their fields' names.)
+# Errors: ValueError when it is on none of them.
+def code_host(url: str, saved: dict) -> tuple[str, str, tuple[str, ...], dict[str, str]]:
+    from urllib.parse import urlsplit
+
+    ref = GERRIT_REF.fullmatch(url)
+    try:
+        u = urlsplit("" if ref else url)
+        on = server_of(f"{u.scheme}://{u.netloc}", "") if u.netloc else ""
+    except ValueError:
+        u, on = urlsplit(""), ""
+    if not ref and (u.scheme not in ("http", "https") or not on):
+        raise ValueError(f"{url!r} is not the address of a merge or pull request")
+    gerrit = saved.get("GERRIT_URL", "")
+    page = GERRIT_PAGE.fullmatch(u.path)
+    if ref or page:
+        if not gerrit or not saved.get("GERRIT_USER"):
+            raise ValueError("a Gerrit change needs your Gerrit account: connect it on pr-agent's page")
+        at = urlsplit(gerrit if "://" in gerrit else f"ssh://{gerrit}")
+        server_of(at.geturl(), "Gerrit")
+        if at.scheme != "ssh" or not at.port:
+            raise ValueError("your Gerrit account's address is its ssh one, with its port "
+                             "(ssh://gerrit.example.com:29418)")
+        if page and u.hostname != at.hostname:
+            raise ValueError(f"{url!r} is not on your Gerrit server ({at.hostname})")
+        if page:
+            project, change, patchset = page.groups()
+            url = f"{project}:refs/changes/{int(change) % 100:02d}/{change}/{patchset}"
+        env = {"GERRIT__URL": f"ssh://{at.hostname}:{at.port}",
+               "GERRIT__USER": saved["GERRIT_USER"],
+               **({"GERRIT_HOST_KEY": saved["GERRIT_HOST_KEY"]} if saved.get("GERRIT_HOST_KEY")
+                  else {})}
+        if saved.get("GERRIT_PATCH_SERVER_URL"):
+            env["GERRIT__PATCH_SERVER_ENDPOINT"] = saved["GERRIT_PATCH_SERVER_URL"]
+            env["GERRIT__PATCH_SERVER_TOKEN"] = saved.get("GERRIT_PATCH_SERVER_TOKEN", "")
+        return "gerrit", url, (), env
+    region = CODECOMMIT.fullmatch(on)
+    if region and "/codecommit/" in u.path:
+        if not saved.get("AWS_ACCESS_KEY_ID"):
+            raise ValueError("a CodeCommit pull request needs your AWS account: connect it on "
+                             "pr-agent's page")
+        return "codecommit", url, (f"codecommit.{region.group(1)}.amazonaws.com",), {
+            **{k: saved[k] for k in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
+                                     "AWS_SESSION_TOKEN") if saved.get(k)},
+            "AWS_DEFAULT_REGION": region.group(1)}
+    if "/merge_requests/" in u.path:
+        where = server_of(saved.get("GITLAB_HOST") or "gitlab.com", "GitLab",
+                          saved.get("GITLAB_PORT", ""))
+        if saved.get("GITLAB_TOKEN") and on == where:
+            return ("gitlab", url, ("gitlab.com",) if where == "gitlab.com" else (),
+                    {"GITLAB__URL": f"{u.scheme}://{u.netloc}",
+                     "GITLAB__PERSONAL_ACCESS_TOKEN": saved["GITLAB_TOKEN"]})
+        raise ValueError(f"{url!r} is not on the GitLab you connected" if saved.get("GITLAB_TOKEN")
+                         else "a merge request needs your GitLab account: connect it on "
+                              "pr-agent's page")
+    if "/pullrequest/" in u.path:
+        org = saved.get("AZURE_DEVOPS_ORG_URL", "").rstrip("/")
+        if saved.get("AZURE_DEVOPS_PAT") and org and f"{url}/".lower().startswith(f"{org}/".lower()):
+            # (An organisation's services may answer from its older address.)
+            name = urlsplit(org).path.strip("/") if on == "dev.azure.com" else ""
+            older = (f"{name.lower()}.visualstudio.com",) if re.fullmatch(
+                r"[A-Za-z0-9][A-Za-z0-9-]{0,61}", name) else ()
+            return "azure", url, older, {"AZURE_DEVOPS__ORG": org,
+                                         "AZURE_DEVOPS__PAT": saved["AZURE_DEVOPS_PAT"]}
+        raise ValueError(f"{url!r} is not in the Azure DevOps organisation you connected" if org
+                         else "an Azure DevOps pull request needs your Azure DevOps account: "
+                              "connect it on pr-agent's page")
+    if "/pull-requests/" in u.path:
+        where = server_of(saved.get("BITBUCKET_HOST") or "bitbucket.org", "Bitbucket",
+                          saved.get("BITBUCKET_PORT", ""))
+        token, email = saved.get("BITBUCKET_TOKEN", ""), saved.get("BITBUCKET_USERNAME", "")
+        if token and on == where == "bitbucket.org":
+            import base64
+
+            basic = base64.b64encode(f"{email}:{token}".encode()).decode()
+            return "bitbucket", url, ("api.bitbucket.org", "bitbucket.org"), (
+                {"BITBUCKET__AUTH_TYPE": "basic", "BITBUCKET__BASIC_TOKEN": basic} if email
+                else {"BITBUCKET__AUTH_TYPE": "bearer", "BITBUCKET__BEARER_TOKEN": token})
+        if token and on == where:
+            return "bitbucket_server", url, (), {
+                "BITBUCKET_SERVER__URL": f"{u.scheme}://{u.netloc}",
+                "BITBUCKET_SERVER__BEARER_TOKEN": token}
+        raise ValueError(f"{url!r} is not on the Bitbucket you connected" if token
+                         else "a Bitbucket pull request needs your Bitbucket account: connect it "
+                              "on pr-agent's page")
+    if "/pulls/" in u.path:
+        base = saved.get("GITEA_URL", "").rstrip("/")
+        if saved.get("GITEA_TOKEN") and base and f"{url}/".lower().startswith(f"{base}/".lower()):
+            return "gitea", url, (), {"GITEA__URL": base,
+                                      "GITEA__PERSONAL_ACCESS_TOKEN": saved["GITEA_TOKEN"]}
+        raise ValueError(f"{url!r} is not on the Gitea server you connected" if base
+                         else "a Gitea pull request needs your Gitea account: connect it on "
+                              "pr-agent's page")
+    raise ValueError(f"{url!r} is not a GitLab merge request, a Bitbucket, Gitea, Azure DevOps or "
+                     "CodeCommit pull request, or a Gerrit change (a GitHub one runs with the github "
+                     "entry point)")
+
+
 # Returns: What it needs on Windows: this computer's git (host_git.git_binary) named to its
 #   shim (HASKAP_GIT) and to GitPython, which its local git provider reads the clone with; and
 #   Python's UTF-8 mode, as its output (emoji among it) is written to the jail's pipe, which
@@ -461,6 +653,8 @@ class _Runner:
     def prepare(self, ctx):
         if ctx.entry_point.id == GITHUB_POINT:
             return self._github(ctx)
+        if ctx.entry_point.id == HOSTS_POINT:
+            return self._pull_request(ctx)
         from harness.entries import install
 
         tool = ctx.entry_point.id if ctx.entry_point.id in TOOLS else "review"
@@ -520,7 +714,7 @@ class _Runner:
     #   their Pinecone or Qdrant (vector_store).
     # Errors: ValueError (github_command, github_account, vector_store).
     def _github(self, ctx):
-        from harness.entries import accounts, ask_person, homes, install
+        from harness.entries import accounts, homes
 
         args, dry = github_command(ctx, enterprise_host(accounts.env_for(ctx.entry.manifest)))
         hosts, signed = github_account(ctx, args)
@@ -528,21 +722,44 @@ class _Runner:
         if args[0].startswith("--issue_url=") and db != "lancedb":
             more, store = vector_store(ctx, db)
             hosts, signed = (*hosts, *more), {**signed, **store}
-        out, scratch = ctx.outputs_dir, ctx.scratch
         index = homes.home(ctx.entry.id) / "lancedb"
         index.mkdir(parents=True, exist_ok=True)
+        env = {**signed, "CONFIG__GIT_PROVIDER": "github", "GITHUB__DEPLOYMENT_TYPE": "user",
+               # Its similar_issue tool's embeddings (its OpenAI client) at Haskap's proxy, and
+               # its LanceDB index kept across runs, as upstream keeps ./lancedb.
+               "OPENAI_BASE_URL": model_env.base_url(ctx), "LANCEDB__URI": str(index)}
+        # (Its index's folder in the entry's home, which the broker allows it to write.)
+        return self._asked_first(ctx, "haskap_pr_agent_github.py", args, dry, hosts, env, (index,))
+
+    # Returns: The launch plan of its mode on the person's other code hosts: the same, on the merge
+    #   or pull request the task names, with their account on that host (host_command).
+    # Errors: ValueError (host_command).
+    def _pull_request(self, ctx):
+        from harness.entries import homes
+
+        args, dry, hosts, env = host_command(ctx)
+        # (Where a Gerrit server's host key is kept from its first run on.)
+        known = homes.home(ctx.entry.id) / "gerrit"
+        known.mkdir(parents=True, exist_ok=True)
+        env["HASKAP_KNOWN_HOSTS"] = str(known / "known_hosts")
+        return self._asked_first(ctx, "haskap_pr_agent_hosts.py", args, dry, hosts, env, (known,))
+
+    # Returns: The launch plan of pr-agent's own CLI with ``args`` through ``shim``, which holds each
+    #   write for the person's yes (its progress comments too, on as upstream has them), reaching
+    #   ``hosts`` (and their accounts' own servers) through the run's one way out, with ``env``, and
+    #   ``kept`` (folders of the entry's home) to write.
+    def _asked_first(self, ctx, shim: str, args, dry: bool, hosts, env: dict, kept) -> LaunchPlan:
+        from harness.entries import ask_person, install
+
+        out, scratch = ctx.outputs_dir, ctx.scratch
         proxy = f"http://127.0.0.1:{ctx.proxy_port}"
         shared = HERE.parent / "_shared" / "injail"
-        env = {**self._env(ctx), **signed,
-               "CONFIG__GIT_PROVIDER": "github", "GITHUB__DEPLOYMENT_TYPE": "user",
+        env = {**self._env(ctx), **env,
                # Its progress comments, on as upstream has them (each shown first).
                "CONFIG__PUBLISH_OUTPUT_PROGRESS": "true",
                # A tool's failure ends the run with an error rather than nothing.
                "CONFIG__PROPAGATE_TOOL_ERRORS": "true",
-               # Its similar_issue tool's embeddings (its OpenAI client) at Haskap's proxy, and
-               # its LanceDB index kept across runs, as upstream keeps ./lancedb.
-               "OPENAI_BASE_URL": model_env.base_url(ctx), "LANCEDB__URI": str(index),
-               # GitHub (and Jira) through the run's one way out; its model on loopback.
+               # Its code host (and Jira) through the run's one way out; its model on loopback.
                "HTTPS_PROXY": proxy, "https_proxy": proxy,
                "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost",
                # Haskap's ask tool, which each write waits on.
@@ -550,7 +767,7 @@ class _Runner:
                **({ask_person.SOCKET_ENV: ask_person.SOCKET_INSIDE}
                   if getattr(ctx, "asks", False) else {})}
         python = install.venv_python(ctx.install_dir / "venv")
-        argv = (str(python), "-I", str(HERE / "shim" / "haskap_pr_agent_github.py"), str(out),
+        argv = (str(python), "-I", str(HERE / "shim" / shim), str(out),
                 *(("--dry-run",) if dry else ()), "--", *args)
         task = ctx.inputs.get("task")
         ro = [ctx.install_dir, ctx.entry.source_dir, HERE / "shim", shared,
@@ -558,12 +775,11 @@ class _Runner:
         interpreter = install.interpreter_root(ctx.install_dir)
         if interpreter is not None:
             ro.append(interpreter)
-        # (Its index's folder in the entry's home, which the broker allows it to write.)
         return LaunchPlan(argv=argv, env=env, chdir=scratch, ro=tuple(ro),
-                          rw=(out, scratch, index), hosts=hosts)
+                          rw=(out, scratch, *kept), hosts=hosts)
 
     def interpret(self, ctx, returncode, outputs, problems):
-        if ctx.entry_point.id == GITHUB_POINT:
+        if ctx.entry_point.id in (GITHUB_POINT, HOSTS_POINT):
             return github_outcome(ctx, returncode, outputs, problems)
         if returncode == 3:
             return Outcome(status="failed", outputs=outputs, problems=problems,
@@ -585,11 +801,13 @@ class _Runner:
 
 
 # Returns: How its GitHub mode ended, from its exit status and its record of each write
-#   (github.json: what it posted, and what it did not, by the person's no, no answer or the
-#   task's dry run).
+#   (github.json, or on another code host posts.json: what it posted, and what it did not, by the
+#   person's no, no answer or the task's dry run).
 def github_outcome(ctx, returncode, outputs, problems) -> Outcome:
     import json
 
+    name, service = (("github", "GitHub") if ctx.entry_point.id == GITHUB_POINT
+                     else ("posts", "your code host"))
     if returncode == 6:
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail="pr-agent's GitHub mode had no GitHub token.")
@@ -605,7 +823,7 @@ def github_outcome(ctx, returncode, outputs, problems) -> Outcome:
                               "Pinecone account on pr-agent's page and run it again: "
                               "nothing was sent to the index yet.")
     try:
-        record = json.loads((ctx.outputs_dir / "github.json").read_text(encoding="utf-8"))
+        record = json.loads((ctx.outputs_dir / f"{name}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         record = {}
     writes = [w for w in record.get("writes") or [] if isinstance(w, dict)]
@@ -621,8 +839,8 @@ def github_outcome(ctx, returncode, outputs, problems) -> Outcome:
                "unanswered": "no answer came",
                "dry-run": "a dry run"}.get(str(held[-1].get("decision")), "not confirmed")
         said += ("; " if said else "") + (f"held back {len(held)} ({why}): what it would "
-                                          "have posted is in github.md")
-    said = said or "posted nothing to GitHub"
+                                          f"have posted is in {name}.md")
+    said = said or f"posted nothing to {service}"
     # A refused write ends some of its tools with an error: the run did what the person said.
     if (returncode == 0 or held) and not problems:
         return Outcome(status="completed", outputs=outputs,

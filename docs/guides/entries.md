@@ -18,7 +18,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [OpenHands](https://github.com/OpenHands/software-agent-sdk) SDK v1.62.0 | OpenHands' coding agent (its SDK's default agent: terminal, file editor, task tracker): makes the change a task asks for; each command checked by its own PreToolUse hook | MIT | Yes |
 | [goose](https://github.com/aaif-goose/goose) v1.59.1 | Block's open-source coding agent, headless with its developer tools: makes the change a task asks for; every program it starts checked at the kernel | Apache-2.0 | Yes (Linux x86-64 and arm64) |
 | [jcode](https://github.com/1jehuang/jcode) v1.11.7 | A coding agent built to run many at once: makes the change a task asks for, headless, and can start a team of its own agents for parts of it, all in one light process; every program it starts checked at the kernel | MIT | Yes (Linux x86-64 and arm64) |
-| [pr-agent](https://github.com/The-PR-Agent/pr-agent) v0.50.0 | Review this change, describe it, suggest improvements to it, or answer a question about it: PR-Agent's review or description of the working copy's change (or a diff you give), written as files; or on your GitHub pull request or issue, posting only what you say yes to; a GitHub Enterprise Server on your organisation's own certificate authority (its certificate pasted in the account, trusted beside the usual ones) | MIT | Yes |
+| [pr-agent](https://github.com/The-PR-Agent/pr-agent) v0.50.0 | Review this change, describe it, suggest improvements to it, or answer a question about it: PR-Agent's review or description of the working copy's change (or a diff you give), written as files; or on your GitHub pull request or issue, your GitLab merge request, or your Bitbucket, Gitea, Azure DevOps or CodeCommit pull request or Gerrit change, posting only what you say yes to; a GitHub Enterprise Server on your organisation's own certificate authority (its certificate pasted in the account, trusted beside the usual ones) | MIT | Yes |
 | [Codex CLI](https://github.com/openai/codex) 0.171.0 | OpenAI's coding agent, run as itself; reads your project's AGENTS.md, and with a task's `codex: --trust-project` line (your project marked trusted) its .codex/config.toml's MCP servers, hooks (command and MCP tool hooks), how-it-works settings and agent roles through Haskap's controls; its own terminal, goals, memories and pictures on Linux (see Coding agents) | Apache-2.0 | Yes |
 | [Claude Code](https://github.com/anthropics/claude-code) 2.1.332 | Anthropic's coding agent, run as itself; your project's own Claude Code settings, hooks, MCP servers (one by https off this computer through the run's way out at its host alone), CLAUDE.md and CLAUDE.local.md, agents, commands and skills (their own hooks too) given through Haskap's controls (commands and skills by their own names) | Proprietary: pinned by its binary's hash, never copied | Yes |
 | [OpenCode](https://github.com/anomalyco/opencode) v2.2.7 | An open-source coding agent for any provider, run as itself; also a host for skill packs; reads your project's AGENTS.md, its .opencode agents and commands (their shell blocks through Haskap's checked shell), its opencode.json's MCP servers through Haskap's checked server and its how-it-works settings, and loads its plugins, each file checked by Haskap as it loads | MIT | Yes |
@@ -596,6 +596,15 @@ run on every connection, the plans re-hosted:
 
 Settings → Models → **Local model** works one of two ways:
 
+  Its `pull-request` entry point does the same on your other code hosts, the one the URL names
+  among those you connected: a merge request on gitlab.com or your own GitLab, a pull request on
+  Bitbucket Cloud or your Data Center server, on gitea.com or your own Gitea or Forgejo, on Azure
+  DevOps or your own server, or on AWS CodeCommit, or a Gerrit change
+  (`command: --pr_url=<url> review`, the change's page or `<project>:refs/changes/NN/<change>/<patchset>`)
+  over ssh with a key you give it. A server of your own is reached on its own port and, with its
+  certificate pasted in the account, its own certificate authority. Every write waits for your
+  "Post it" there too. (Its Gitea client is Haskap's own: the package pr-agent uses names no licence.
+  Tested on Linux.)
 * **Haskap runs it for you.** Pick a runtime (llama.cpp, Ollama or vLLM) and Install it, then
   Download one of its pinned models. Each model says its size, the memory it needs, whether it
   fits this computer and its licence. Haskap starts the model server when a request needs it.

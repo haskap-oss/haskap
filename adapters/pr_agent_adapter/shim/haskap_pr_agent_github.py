@@ -22,7 +22,8 @@
 #   the person's Pinecone account does not name yet stops the run (exit 7), its host kept in
 #   pinecone.json for them to enter, before anything is sent to it.
 # Used by: adapters/pr_agent_adapter/runner.py (run in the entry's jail with its own Python:
-#   python -I haskap_pr_agent_github.py OUT [--dry-run] -- <pr-agent's arguments>).
+#   python -I haskap_pr_agent_github.py OUT [--dry-run] -- <pr-agent's arguments>),
+#   adapters/pr_agent_adapter/shim/haskap_pr_agent_hosts.py (its gate and what it starts with).
 #
 # Files written to OUT: github.md (each write, what it is, whether it was posted, and its
 #   whole text) and github.json ({"target", "command", "writes": [{"n", "verb", "path",
@@ -118,6 +119,15 @@ def describe(verb: str, path: str, body) -> tuple[str, str]:
 
 # Every write pr-agent makes to GitHub in this run, held for the person's yes.
 class Gate:
+    # The service in words, the person's account on it, and the name of its records' files (another
+    # code host's gate has its own: haskap_pr_agent_hosts.py).
+    service, account, file = "GitHub", "GitHub account", "github"
+
+    # Returns: (what a write is, its text), as describe does.
+    @staticmethod
+    def described(verb: str, path: str, body) -> tuple[str, str]:
+        return describe(verb, path, body)
+
     def __init__(self, out: Path, target: str, command: str, dry: bool, ask) -> None:
         self.out, self.target, self.command, self.dry, self.ask = out, target, command, dry, ask
         self.writes: list[dict] = []
@@ -139,7 +149,7 @@ class Gate:
     # Returns: The write's record (its "decision" "posted" when it may go out), recorded.
     def decide(self, verb: str, url: str, body) -> dict:
         path = re.sub(r"^/api/v3", "", urlsplit(url).path)
-        what, text = describe(verb.upper(), path, body)
+        what, text = self.described(verb.upper(), path, body)
         if self.progress and what == "a comment":
             what = "a progress comment (pr-agent replaces or removes it when it is done)"
         w = {"n": len(self.writes) + 1, "verb": verb.upper(), "path": path, "what": what,
@@ -148,14 +158,14 @@ class Gate:
         if self.refusing:
             w["decision"] = self.refusing
         else:
-            head = (f"pr-agent would post this to {self.target} on your GitHub account "
+            head = (f"pr-agent would post this to {self.target} on your {self.account} "
                     f"({what}):\n\n")
-            tail = ("\n\nPost it? Nothing goes to GitHub unless you say so; all it would post "
-                    "is in the run's outputs (github.md).")
+            tail = (f"\n\nPost it? Nothing goes to {self.service} unless you say so; all it "
+                    f"would post is in the run's outputs ({self.file}.md).")
             room = max(200, min(MAX_SHOWN, MAX_QUESTION - len(head) - len(tail) - 20))
             shown = text if len(text) <= room else text[:room].rstrip() + "\n[...]"
             got = self.ask(head + (shown or "(no text)") + tail,
-                           [{"label": POST, "detail": "Send this to GitHub now."},
+                           [{"label": POST, "detail": f"Send this to {self.service} now."},
                             {"label": DONT, "detail": "Keep this one back; it stays in the "
                                                       "outputs."},
                             {"label": STOP, "detail": "Keep this and everything else it "
@@ -178,7 +188,7 @@ class Gate:
 
     def save(self) -> None:
         self.out.mkdir(parents=True, exist_ok=True)
-        (self.out / "github.json").write_text(json.dumps(
+        (self.out / f"{self.file}.json").write_text(json.dumps(
             {"target": self.target, "command": self.command, "writes": self.writes},
             indent=1), encoding="utf-8")
         words = {"posted": "posted", "declined": "not posted: you said no",
@@ -187,15 +197,15 @@ class Gate:
                  "dry-run": "not posted: a dry run (post: no)"}
         lines = [f"# pr-agent {self.command} on {self.target}", ""]
         if not self.writes:
-            lines.append("It posted nothing to GitHub.")
+            lines.append(f"It posted nothing to {self.service}.")
         for w in self.writes:
             state = words.get(w["decision"], w["decision"])
             if w["decision"] == "posted" and w["status"] is not None and \
                     not 200 <= int(w["status"]) < 300:
-                state = f"sent; GitHub answered {w['status']}"
+                state = f"sent; {self.service} answered {w['status']}"
             lines += [f"## {w['n']}. {w['what'][:1].upper() + w['what'][1:]} ({state})", "",
                       f"`{w['verb']} {w['path']}`", "", w["text"] or "(no text)", ""]
-        (self.out / "github.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        (self.out / f"{self.file}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 # Returns: The person's answer to ``question`` through Haskap's ask tool
@@ -337,18 +347,20 @@ CA_VARIABLES = ("REQUESTS_CA_BUNDLE", "SSL_CERT_FILE", "CURL_CA_BUNDLE", "GIT_SS
 # trust the person's GitHub Enterprise Server's own certificate authority when their account
 # gives one (GH_ENTERPRISE_CA_FILE: a private file of the run): a bundle in ``scratch`` of the
 # authorities they trusted before and it, named by each of CA_VARIABLES.
-def install_ca(scratch: Path) -> None:
-    given = os.environ.pop("GH_ENTERPRISE_CA_FILE", "")
+# (Another code host's account gives its own in ``variable``.)
+def install_ca(scratch: Path, variable: str = "GH_ENTERPRISE_CA_FILE",
+               account: str = "GitHub Enterprise") -> None:
+    given = os.environ.pop(variable, "")
     if not given:
         return
     try:
         ca = Path(given).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
-        print("Your GitHub Enterprise account's certificate authority could not be read.",
+        print(f"Your {account} account's certificate authority could not be read.",
               file=sys.stderr)
         return
     if "-----BEGIN CERTIFICATE-----" not in ca:
-        print("Your GitHub Enterprise account's certificate authority is not a PEM "
+        print(f"Your {account} account's certificate authority is not a PEM "
               "certificate; it is not trusted.", file=sys.stderr)
         return
     before = next((v for v in (os.environ.get(n, "") for n in CA_VARIABLES[:2])
@@ -373,25 +385,28 @@ def say_steps() -> None:
     mod.say_steps()
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = list(sys.argv[1:] if argv is None else argv)
+# Returns: (the outputs folder, whether it is a dry run, pr-agent's arguments) of ``argv``.
+def arguments(argv: list[str]) -> tuple[Path, bool, list[str]]:
+    args = list(argv)
     out = Path(args.pop(0))
     dry = bool(args and args[0] == "--dry-run")
     if dry:
         args.pop(0)
     if args and args[0] == "--":
         args.pop(0)
-    # Its github.com token, or the person's token on their GitHub Enterprise Server.
-    token = os.environ.pop("GH_TOKEN", "") or os.environ.pop("GH_ENTERPRISE_TOKEN", "")
-    if not token:
-        print("pr-agent's GitHub mode needs your GitHub account's token.", file=sys.stderr)
-        return 6
-    # Its own setting for a user deployment's token (github.user_token).
-    os.environ["GITHUB__USER_TOKEN"] = token
-    install_ca(Path(os.environ.get("TMPDIR") or "/tmp"))
+    return out, dry, args
+
+
+# Makes pr-agent's pinned source importable (this program runs isolated).
+def find_pr_agent() -> None:
     for p in reversed([p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]):
         if p not in sys.path:
             sys.path.insert(0, p)
+
+
+# Returns: (what its arguments name it to run on, its command, the arguments with its own
+#   --json-output where that command writes one).
+def with_result(out: Path, args: list[str]) -> tuple[str, str, list[str]]:
     target = next((a.split("=", 1)[1] for a in args
                    if a.startswith(("--pr_url=", "--issue_url="))), "")
     command = next((a for a in args if not a.startswith("-")), "")
@@ -401,22 +416,42 @@ def main(argv: list[str] | None = None) -> int:
     if spec is not None and spec.json_output and "--pr_url=" in "".join(args[:1]):
         # Its parsed result as JSON (its --json-output, before the command).
         args = [args[0], "--json-output", str(out / "result.json"), *args[1:]]
+    return target, command, args
+
+
+# Runs pr-agent's own CLI with ``args``, saying first that it reads the page on ``gate``'s service.
+# Returns: Its exit code.
+def run_cli(gate: Gate, args: list[str]) -> int:
+    gate.save()
+    say_steps()
+    print(f"Reading it from {gate.service}", flush=True)
+    sys.argv = ["pr-agent", *args]
+    try:
+        runpy.run_module("pr_agent.cli", run_name="__main__", alter_sys=True)
+        return 0
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+    finally:
+        gate.save()
+
+
+def main(argv: list[str] | None = None) -> int:
+    out, dry, args = arguments(sys.argv[1:] if argv is None else argv)
+    # Its github.com token, or the person's token on their GitHub Enterprise Server.
+    token = os.environ.pop("GH_TOKEN", "") or os.environ.pop("GH_ENTERPRISE_TOKEN", "")
+    if not token:
+        print("pr-agent's GitHub mode needs your GitHub account's token.", file=sys.stderr)
+        return 6
+    # Its own setting for a user deployment's token (github.user_token).
+    os.environ["GITHUB__USER_TOKEN"] = token
+    install_ca(Path(os.environ.get("TMPDIR") or "/tmp"))
+    find_pr_agent()
+    target, command, args = with_result(out, args)
     gate = Gate(out, target, command, dry, ask_person)
     install(gate)
     install_progress(gate)
     install_accounts(out)
-    gate.save()
-    say_steps()
-    print("Reading it from GitHub", flush=True)
-    sys.argv = ["pr-agent", *args]
-    try:
-        runpy.run_module("pr_agent.cli", run_name="__main__", alter_sys=True)
-        code = 0
-    except SystemExit as exc:
-        code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
-    finally:
-        gate.save()
-    return code
+    return run_cli(gate, args)
 
 
 if __name__ == "__main__":

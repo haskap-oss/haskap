@@ -50,3 +50,48 @@ accounts:
     steps:
       - "In Asana, open My apps (Developer console) and create a personal access token."
       - "Paste it here."
+  # The person's other code hosts, for pr-agent's own Gitea, Azure DevOps and Gerrit providers (its
+  # gitea, azure_devops and gerrit settings; adapters/pr_agent_adapter/runner.py code_host). GitLab,
+  # Bitbucket and AWS (CodeCommit) are in adapters/_shared/accounts.yaml. Each server is reached at
+  # the address given here, through the entry's network.account_ports.
+  - id: gitea
+    name: Gitea
+    what: "pr-agent works on your pull requests on gitea.com, or on your own Gitea or Forgejo server."
+    fields:
+      - {env: GITEA_URL, label: "Server address (https://gitea.com, or your own server's)", secret: false}
+      - {env: GITEA_TOKEN, label: "Gitea access token"}
+      - {env: GITEA_CA_FILE, label: "Its certificate authority's certificate (PEM), when the server's certificate is from your own CA", required: false, file: true}
+    url: https://docs.gitea.com/development/api-usage
+    steps:
+      - "In Gitea or Forgejo, open Settings, Applications, and generate a token with read and write access to repositories and issues."
+      - "Enter the server's address and paste the token here."
+    url_fields: [GITEA_URL]
+    ca_field: "GITEA_CA_FILE"
+  - id: azure-devops
+    name: Azure DevOps
+    what: "pr-agent works on your pull requests in Azure DevOps, or on your own Azure DevOps Server."
+    fields:
+      - {env: AZURE_DEVOPS_ORG_URL, label: "Your organisation's address (https://dev.azure.com/<organisation>, or your server's collection)", secret: false}
+      - {env: AZURE_DEVOPS_PAT, label: "Azure DevOps personal access token"}
+      - {env: AZURE_DEVOPS_CA_FILE, label: "Its certificate authority's certificate (PEM), when the server's certificate is from your own CA", required: false, file: true}
+    url: https://learn.microsoft.com/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate
+    steps:
+      - "In Azure DevOps, open User settings, Personal access tokens, and create a token with Code (read and write) and Work items (read)."
+      - "Enter your organisation's address and paste the token here."
+    hosts: [dev.azure.com]
+    url_fields: [AZURE_DEVOPS_ORG_URL]
+    ca_field: "AZURE_DEVOPS_CA_FILE"
+  - id: gerrit
+    name: Gerrit
+    what: "pr-agent reviews your Gerrit changes over ssh, with your key."
+    fields:
+      - {env: GERRIT_URL, label: "Server's ssh address (ssh://gerrit.example.com:29418)", secret: false}
+      - {env: GERRIT_USER, label: "Your user name on it", secret: false}
+      - {env: GERRIT_SSH_KEY_FILE, label: "A private ssh key of yours with no passphrase (best one made for this)", file: true}
+      - {env: GERRIT_HOST_KEY, label: "The server's public host key, when you have it (else the one it first shows is kept and checked from then on)", secret: false, required: false}
+      - {env: GERRIT_PATCH_SERVER_URL, label: "Your patch server's address, for suggested changes (improve)", secret: false, required: false}
+      - {env: GERRIT_PATCH_SERVER_TOKEN, label: "Your patch server's token", required: false}
+    url: https://gerrit-review.googlesource.com/Documentation/user-upload.html
+    steps:
+      - "Make an ssh key with no passphrase (ssh-keygen -t ed25519) and add its public half in Gerrit under Settings, SSH Keys."
+      - "Enter the server's ssh address and your user name there, and paste the private key here."
