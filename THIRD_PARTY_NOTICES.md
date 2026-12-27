@@ -1187,8 +1187,9 @@ LangSmith tracing is never turned on.
   unmodified in catalog_upstream/anthropic-skills. What its skills run is downloaded at install,
   each by its project's published sha256, and not redistributed: LibreOffice 26.8.2 (The
   Document Foundation's Linux build, MPL-2.0); pandoc 3.13 (its static build,
-  GPL-2.0-or-later); qpdf 12.3.2 (Apache-2.0), poppler-utils 26.01 (GPL-2.0-or-later) and
-  Tesseract 5.5.0 (Apache-2.0), Ubuntu 26.04's packages, with tessdata_fast's English and
+  GPL-2.0-or-later); qpdf 12.4.4 (Apache-2.0), Poppler 26.12.0 (GPL-2.0-or-later) and
+  Tesseract 5.5.6 (Apache-2.0) with the libraries they load, conda-forge's packages on Linux and
+  Macs (listed under "conda-forge's packages"), with tessdata_fast's English and
   orientation data (Apache-2.0, the same commit as OCRmyPDF's); Node 24.21.0 (MIT) with the 77
   packages `adapters/anthropic_skills_adapter/package-lock.json` pins (docx, pptxgenjs, React,
   sharp, pdf-lib, pdfjs-dist and jszip among them; mostly MIT, Apache-2.0 and ISC, with sharp's
