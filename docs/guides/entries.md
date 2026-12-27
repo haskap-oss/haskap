@@ -2084,7 +2084,9 @@ game), other add-ons' tools (`custom_manage`), reloading its plugin and screensh
   Qoder and ZCode, Godot AI gives you the text to add by hand. The app starts Godot AI with
   [uv](https://docs.astral.sh/uv/), which it needs on your computer. The run itself never sees your files.
 * **Its update:** ask for it in the task, and Haskap installs Godot AI's newest release on this computer
-  once you say yes. The next runs use it, and its Setup can take you back to the version Haskap ships.
+  once you say yes. The next runs use it only once Haskap has started the new version here and its editor
+  has answered; until then, and if it does not start, they keep the version you have. Its Setup can
+  take you back to the version Haskap ships.
 * Telemetry and update checks are off in a run. It works wherever Claude Code or Codex does, given a
   virtual display; both plans have been run live.
 

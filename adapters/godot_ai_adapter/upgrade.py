@@ -9,7 +9,7 @@
 #   * its tools: the offered ones the release still has, and each one it adds, whose arguments
 #     Haskap's command check sees before every call, as Haskap has not reviewed them.
 #   The Godot editor stays the pinned one: Godot AI's update never replaces it.
-# Used by: harness.entries.local_pins (latest, plan), adapters/godot_ai_adapter/sender.py,
+# Used by: harness.entries.local_pins (latest, plan, starts), adapters/godot_ai_adapter/sender.py,
 #   tests/entries/test_godot_ai_setup.py.
 
 from __future__ import annotations
@@ -151,3 +151,12 @@ def plan(entry, source: Path) -> dict:
     return {"pack.mcp.godot.tools": [*(t for t in server.tools if t in has), *added],
             "pack.mcp.godot.code_tools": code,
             "locks": {m.install.lockfile: lock(source, m.install.python)}}
+
+
+# Starts ``entry``'s installed release as a run does (shim/serve.py): its server, the Godot editor on
+# a display with its plugin connected, and its bridge answering; the editor is asked its state.
+# Errors: ValueError with why when it does not.
+def starts(entry) -> None:
+    from harness.entries import start_check
+
+    start_check.mcp(entry, "godot", "editor_state")
