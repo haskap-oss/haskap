@@ -663,7 +663,7 @@ signals:
       - {step: fit, log: '^Fitting the diff into one request$'}
       - {step: labels, log: '^Choosing labels$'}
     github:
-      - {step: pull, log: '^Reading it from GitHub$'}
+      - {step: pull, log: '^Reading it from '}
       - {step: agent, log: '^pr-agent asks its model$'}
       - {step: you, log: '^Asking you before it posts$'}
     pull-request:
