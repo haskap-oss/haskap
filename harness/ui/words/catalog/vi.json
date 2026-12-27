@@ -4818,5 +4818,8 @@
  "Where its answer has the results (/results if left empty)": "Vị trí của kết quả trong câu trả lời (để trống là /results)",
  "Where a result has its title (/title if left empty)": "Vị trí của tiêu đề trong một kết quả (để trống là /title)",
  "Where a result has its address (/url if left empty)": "Vị trí của địa chỉ trong một kết quả (để trống là /url)",
- "Where a result has its text (/snippet if left empty)": "Vị trí của đoạn văn bản trong một kết quả (để trống là /snippet)"
+ "Where a result has its text (/snippet if left empty)": "Vị trí của đoạn văn bản trong một kết quả (để trống là /snippet)",
+ "Your own Telegram user id, if that chat is a group: only what you write there is taken": "Id người dùng Telegram của chính bạn, nếu cuộc trò chuyện đó là một nhóm: chỉ những gì bạn viết ở đó được nhận",
+ "Your own Discord user id, to write back to jcode: only what you write in that channel is taken": "Id người dùng Discord của chính bạn, để trả lời jcode: chỉ những gì bạn viết trong kênh đó được nhận",
+ "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)": "Máy chủ nhận email của bạn, để trả lời email của jcode (chẳng hạn imap.gmail.com:993)"
 }

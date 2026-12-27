@@ -4818,5 +4818,8 @@
  "Where its answer has the results (/results if left empty)": "היכן נמצאות התוצאות בתשובה (אם ריק: ‎/results)",
  "Where a result has its title (/title if left empty)": "היכן נמצאת הכותרת של תוצאה (אם ריק: ‎/title)",
  "Where a result has its address (/url if left empty)": "היכן נמצאת הכתובת של תוצאה (אם ריק: ‎/url)",
- "Where a result has its text (/snippet if left empty)": "היכן נמצא הטקסט של תוצאה (אם ריק: ‎/snippet)"
+ "Where a result has its text (/snippet if left empty)": "היכן נמצא הטקסט של תוצאה (אם ריק: ‎/snippet)",
+ "Your own Telegram user id, if that chat is a group: only what you write there is taken": "מזהה המשתמש שלך ב-Telegram, אם הצ'אט הזה הוא קבוצה: נלקח רק מה שכתבת שם בעצמך",
+ "Your own Discord user id, to write back to jcode: only what you write in that channel is taken": "מזהה המשתמש שלך ב-Discord, כדי לענות ל-jcode: נלקח רק מה שכתבת בעצמך בערוץ הזה",
+ "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)": "השרת שאליו מגיע הדואר שלך, כדי לענות למיילים של jcode (למשל imap.gmail.com:993)"
 }

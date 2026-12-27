@@ -4818,5 +4818,8 @@
  "Where its answer has the results (/results if left empty)": "Letak hasil dalam jawabannya (/results jika kosong)",
  "Where a result has its title (/title if left empty)": "Letak judul dalam satu hasil (/title jika kosong)",
  "Where a result has its address (/url if left empty)": "Letak alamat dalam satu hasil (/url jika kosong)",
- "Where a result has its text (/snippet if left empty)": "Letak teks dalam satu hasil (/snippet jika kosong)"
+ "Where a result has its text (/snippet if left empty)": "Letak teks dalam satu hasil (/snippet jika kosong)",
+ "Your own Telegram user id, if that chat is a group: only what you write there is taken": "Id pengguna Telegram Anda sendiri, jika obrolan itu sebuah grup: hanya yang Anda tulis di sana yang diterima",
+ "Your own Discord user id, to write back to jcode: only what you write in that channel is taken": "Id pengguna Discord Anda sendiri, untuk membalas jcode: hanya yang Anda tulis di kanal itu yang diterima",
+ "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)": "Server tempat email Anda tiba, untuk membalas email jcode (misalnya imap.gmail.com:993)"
 }

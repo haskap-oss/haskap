@@ -3166,5 +3166,10 @@
  "when it decides": "wenn es das entscheidet",
  "Yes, go on": "Ja, weitermachen",
  "Looks after {project} in the background": "Kümmert sich im Hintergrund um {project}",
- "Looks after its memory in the background": "Kümmert sich im Hintergrund um sein Gedächtnis"
+ "Looks after its memory in the background": "Kümmert sich im Hintergrund um sein Gedächtnis",
+ "jcode has your words for {project}. It goes on with them as soon as it is free.": "jcode hat deine Worte zu {project}. Es macht damit weiter, sobald es frei ist.",
+ "jcode has your words. It goes on with them as soon as it is free.": "jcode hat deine Worte. Es macht damit weiter, sobald es frei ist.",
+ "jcode no longer looks after that project. Turn it on again on jcode's page in Haskap.": "jcode kümmert sich nicht mehr um dieses Projekt. Schalte es auf der Seite von jcode in Haskap wieder ein.",
+ "Discord gave me no text of that message. Switch on Message Content Intent for your bot in Discord's Developer Portal, under Bot.": "Discord hat mir keinen Text dieser Nachricht gegeben. Schalte im Developer Portal von Discord unter Bot für deinen Bot Message Content Intent ein.",
+ "jcode cannot read what you write in {service}": "jcode kann nicht lesen, was du in {service} schreibst"
 }

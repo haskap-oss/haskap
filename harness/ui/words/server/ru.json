@@ -3490,5 +3490,10 @@
  "when it decides": "когда сам решит",
  "Yes, go on": "Да, продолжай",
  "Looks after {project} in the background": "Присматривает за {project} в фоне",
- "Looks after its memory in the background": "Присматривает за своей памятью в фоне"
+ "Looks after its memory in the background": "Присматривает за своей памятью в фоне",
+ "jcode has your words for {project}. It goes on with them as soon as it is free.": "jcode получил ваши слова о {project}. Он займётся ими, как только освободится.",
+ "jcode has your words. It goes on with them as soon as it is free.": "jcode получил ваши слова. Он займётся ими, как только освободится.",
+ "jcode no longer looks after that project. Turn it on again on jcode's page in Haskap.": "jcode больше не следит за этим проектом. Включите его снова на странице jcode в Haskap.",
+ "Discord gave me no text of that message. Switch on Message Content Intent for your bot in Discord's Developer Portal, under Bot.": "Discord не передал мне текст этого сообщения. Включите Message Content Intent для своего бота в Developer Portal Discord, в разделе Bot.",
+ "jcode cannot read what you write in {service}": "jcode не может прочитать то, что вы пишете в {service}"
 }

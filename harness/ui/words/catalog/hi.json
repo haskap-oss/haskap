@@ -4818,5 +4818,8 @@
  "Where its answer has the results (/results if left empty)": "उसके जवाब में परिणाम कहाँ हैं (खाली छोड़ने पर /results)",
  "Where a result has its title (/title if left empty)": "परिणाम में शीर्षक कहाँ है (खाली छोड़ने पर /title)",
  "Where a result has its address (/url if left empty)": "परिणाम में पता कहाँ है (खाली छोड़ने पर /url)",
- "Where a result has its text (/snippet if left empty)": "परिणाम में पाठ कहाँ है (खाली छोड़ने पर /snippet)"
+ "Where a result has its text (/snippet if left empty)": "परिणाम में पाठ कहाँ है (खाली छोड़ने पर /snippet)",
+ "Your own Telegram user id, if that chat is a group: only what you write there is taken": "आपकी अपनी Telegram यूज़र आईडी, अगर वह चैट एक ग्रुप है: वहाँ केवल आपका लिखा ही लिया जाता है",
+ "Your own Discord user id, to write back to jcode: only what you write in that channel is taken": "आपकी अपनी Discord यूज़र आईडी, jcode को जवाब लिखने के लिए: उस चैनल में केवल आपका लिखा ही लिया जाता है",
+ "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)": "वह सर्वर जहाँ आपका ईमेल आता है, jcode के ईमेल का जवाब देने के लिए (जैसे imap.gmail.com:993)"
 }

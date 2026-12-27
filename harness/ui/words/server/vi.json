@@ -3160,5 +3160,10 @@
  "when it decides": "khi nó quyết định",
  "Yes, go on": "Có, tiếp tục",
  "Looks after {project} in the background": "Chăm sóc {project} ở chế độ nền",
- "Looks after its memory in the background": "Chăm sóc bộ nhớ của nó ở chế độ nền"
+ "Looks after its memory in the background": "Chăm sóc bộ nhớ của nó ở chế độ nền",
+ "jcode has your words for {project}. It goes on with them as soon as it is free.": "jcode đã nhận lời của bạn về {project}. Nó sẽ tiếp tục với lời đó ngay khi rảnh.",
+ "jcode has your words. It goes on with them as soon as it is free.": "jcode đã nhận lời của bạn. Nó sẽ tiếp tục với lời đó ngay khi rảnh.",
+ "jcode no longer looks after that project. Turn it on again on jcode's page in Haskap.": "jcode không còn chăm sóc dự án đó. Hãy bật lại trên trang của jcode trong Haskap.",
+ "Discord gave me no text of that message. Switch on Message Content Intent for your bot in Discord's Developer Portal, under Bot.": "Discord không đưa cho tôi nội dung tin nhắn đó. Hãy bật Message Content Intent cho bot của bạn trong Developer Portal của Discord, ở mục Bot.",
+ "jcode cannot read what you write in {service}": "jcode không đọc được những gì bạn viết trong {service}"
 }

@@ -3160,5 +3160,10 @@
  "when it decides": "由它决定时",
  "Yes, go on": "是，继续",
  "Looks after {project} in the background": "在后台照看 {project}",
- "Looks after its memory in the background": "在后台整理它的记忆"
+ "Looks after its memory in the background": "在后台整理它的记忆",
+ "jcode has your words for {project}. It goes on with them as soon as it is free.": "jcode 已收到你关于 {project} 的话。它一有空就会接着处理。",
+ "jcode has your words. It goes on with them as soon as it is free.": "jcode 已收到你的话。它一有空就会接着处理。",
+ "jcode no longer looks after that project. Turn it on again on jcode's page in Haskap.": "jcode 不再照看那个项目。请在 Haskap 中 jcode 的页面上重新开启。",
+ "Discord gave me no text of that message. Switch on Message Content Intent for your bot in Discord's Developer Portal, under Bot.": "Discord 没有给我那条消息的文字。请在 Discord 的 Developer Portal 的 Bot 下，为你的机器人开启 Message Content Intent。",
+ "jcode cannot read what you write in {service}": "jcode 读不到你在 {service} 中写的内容"
 }

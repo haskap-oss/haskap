@@ -77,6 +77,8 @@ accounts:
     fields:
       - {env: JCODE_TELEGRAM_BOT_TOKEN, label: "Your bot's token (from @BotFather)"}
       - {env: JCODE_TELEGRAM_CHAT_ID, label: "The id of your chat with it", secret: false}
+      # (The three marked from_afar are for writing back to it, which is off: replies.py.)
+      - {env: JCODE_TELEGRAM_USER_ID, label: "Your own Telegram user id, if that chat is a group: only what you write there is taken", secret: false, required: false, from_afar: true}
     url: https://core.telegram.org/bots#how-do-i-create-a-bot
     hosts: [api.telegram.org]
   - id: jcode-discord
@@ -85,6 +87,7 @@ accounts:
     fields:
       - {env: JCODE_DISCORD_BOT_TOKEN, label: "Your bot's token"}
       - {env: JCODE_DISCORD_CHANNEL_ID, label: "The channel's id", secret: false}
+      - {env: JCODE_DISCORD_USER_ID, label: "Your own Discord user id, to write back to jcode: only what you write in that channel is taken", secret: false, required: false, from_afar: true}
     url: https://discord.com/developers/applications
     hosts: [discord.com]
   - id: jcode-ntfy
@@ -102,4 +105,5 @@ accounts:
       - {env: JCODE_EMAIL_FROM, label: "The address it comes from", secret: false}
       - {env: JCODE_EMAIL_SMTP, label: "Your mail server (such as smtp.gmail.com:587)", secret: false}
       - {env: JCODE_SMTP_PASSWORD, label: "Its password, if it takes one", required: false}
+      - {env: JCODE_EMAIL_IMAP, label: "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)", secret: false, required: false, from_afar: true}
     url: https://support.google.com/mail/answer/185833

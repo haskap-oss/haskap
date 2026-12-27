@@ -4818,5 +4818,8 @@
  "Where its answer has the results (/results if left empty)": "结果在回答中的位置（留空则为 /results）",
  "Where a result has its title (/title if left empty)": "标题在一条结果中的位置（留空则为 /title）",
  "Where a result has its address (/url if left empty)": "地址在一条结果中的位置（留空则为 /url）",
- "Where a result has its text (/snippet if left empty)": "正文在一条结果中的位置（留空则为 /snippet）"
+ "Where a result has its text (/snippet if left empty)": "正文在一条结果中的位置（留空则为 /snippet）",
+ "Your own Telegram user id, if that chat is a group: only what you write there is taken": "如果那个聊天是群组，填你自己的 Telegram 用户 ID：只接收你在那里写的内容",
+ "Your own Discord user id, to write back to jcode: only what you write in that channel is taken": "你自己的 Discord 用户 ID，用于回复 jcode：只接收你在那个频道里写的内容",
+ "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)": "接收你邮件的服务器，用于回复 jcode 的邮件（如 imap.gmail.com:993）"
 }

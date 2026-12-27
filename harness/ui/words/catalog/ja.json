@@ -4818,5 +4818,8 @@
  "Where its answer has the results (/results if left empty)": "回答の中で結果がある場所（空欄なら /results）",
  "Where a result has its title (/title if left empty)": "結果の中でタイトルがある場所（空欄なら /title）",
  "Where a result has its address (/url if left empty)": "結果の中でアドレスがある場所（空欄なら /url）",
- "Where a result has its text (/snippet if left empty)": "結果の中で本文がある場所（空欄なら /snippet）"
+ "Where a result has its text (/snippet if left empty)": "結果の中で本文がある場所（空欄なら /snippet）",
+ "Your own Telegram user id, if that chat is a group: only what you write there is taken": "そのチャットがグループの場合の、あなた自身の Telegram ユーザー ID：そこであなたが書いたものだけを受け取ります",
+ "Your own Discord user id, to write back to jcode: only what you write in that channel is taken": "jcode に返事を書くための、あなた自身の Discord ユーザー ID：そのチャンネルであなたが書いたものだけを受け取ります",
+ "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)": "jcode のメールに返信するための、あなたのメールが届くサーバー（imap.gmail.com:993 など）"
 }

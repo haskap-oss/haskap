@@ -11,7 +11,9 @@
 #   It waits while any other run of jcode's goes on, as jcode's waits for the person's sessions.
 #   What its agent tells the person reaches them in the run, as a notification of Haskap's, and on
 #   the Telegram, Discord, ntfy or email they connected; what it asks permission for is a question.
-# Used by: adapters/jcode_adapter/runner.py, wakes.py, sender.py, tests/entries/test_jcode_ambient.py.
+#   What they write back there is replies.py's, which is off.
+# Used by: adapters/jcode_adapter/runner.py, wakes.py, sender.py, replies.py,
+#   tests/entries/test_jcode_ambient.py.
 
 from __future__ import annotations
 
@@ -41,6 +43,7 @@ CYCLES = 20
 RECORD = "messages.jsonl"
 # The variable that holds the run's search grant, as jcode sends it; no command is given it.
 SEARCH_ENV = "HASKAP_JCODE_SEARCH"
+TELEGRAM_API, DISCORD_API = "https://api.telegram.org", "https://discord.com/api/v10"
 TELEGRAM, DISCORD, NTFY, EMAIL = "jcode-telegram", "jcode-discord", "jcode-ntfy", "jcode-email"
 
 
@@ -94,6 +97,7 @@ def its_own(job: dict, projects) -> bool:
 # it, which switches it on.
 # Returns: The project's key.
 def begin(kept: Path, scratch: Path, own: Path, words: str, start: bool) -> str:
+    from adapters.jcode_adapter import replies
     from adapters.jcode_adapter.runner import _read
 
     key, name = project(scratch)
@@ -108,10 +112,11 @@ def begin(kept: Path, scratch: Path, own: Path, words: str, start: bool) -> str:
             to = own / path.relative_to(was)
             to.parent.mkdir(exist_ok=True)
             to.write_text(text, encoding="utf-8")
-    if words:
-        (own / "directives.json").write_text(json.dumps([{
-            "id": "dir_haskap", "text": words, "received_at": _iso(time.time()),
-            "in_reply_to_cycle": str(row.get("last") or "none"), "consumed": False}]), "utf-8")
+    said = [{"id": "dir_haskap", "text": words, "received_at": _iso(time.time()),
+             "in_reply_to_cycle": str(row.get("last") or "none"), "consumed": False}] if words else []
+    said += replies.give(kept, key)
+    if said:
+        (own / "directives.json").write_text(json.dumps(said), "utf-8")
     return key
 
 
@@ -126,8 +131,13 @@ def due(kept: Path, key: str) -> dict[str, dict]:
 # Keeps what the cycle of project ``key`` left in ``own``: how it went, and when it wakes next.
 # Returns: (jcode's word for how it went, "" when it never ended; its summary).
 def end(kept: Path, own: Path, key: str) -> tuple[str, str]:
+    from adapters.jcode_adapter import replies
     from adapters.jcode_adapter.runner import _read
 
+    try:
+        replies.done(kept, json.loads(_read(own / "directives.json") or "[]"))
+    except (ValueError, TypeError, RecursionError):
+        pass        # (What it was told goes to the next cycle too.)
     was = Path(kept) / wakes.FOLDER / KEPT / key
     before = {p.name for p in (was / "transcripts").glob("*.json")}
     docs = {p.name: wakes._json(_read(p)) for p in sorted((own / "transcripts").glob("*.json"))}
@@ -155,12 +165,13 @@ def end(kept: Path, own: Path, key: str) -> tuple[str, str]:
 # Returns: Its projects as Haskap's schedules show and start them (wakes.jobs); ``mine``: the wake-ups
 #   that are the ambient agent's; ``busy``: whether a run of jcode's goes on.
 def jobs(kept: Path, mine: list[dict], busy: bool) -> list[dict]:
+    from adapters.jcode_adapter import replies
     from harness.ui.words import tr
 
     out = []
     for key, r in _load(Path(kept) / wakes.FOLDER).items():
         # (What was set for it while it worked may be sooner than the time it named.)
-        times = [t for t in (wakes._due({"scheduled_for": r.get("next")}),
+        times = [t for t in (wakes._due({"scheduled_for": r.get("next")}), replies.waiting(kept, key),
                              *(wakes._due(j["item"]) for j in mine if j.get("project") == key))
                  if t is not None]
         at = _iso(min(times)) if times else ""
@@ -208,6 +219,8 @@ def config(ctx) -> str:
 
 # Tells the person what its agent has to say: {"text"}.
 def message(req: dict, ctx) -> dict:
+    from adapters.jcode_adapter import replies
+    from adapters.jcode_adapter.runner import kept_root
     from harness.entries import accounts
     from harness.runtime import notifications
     from harness.ui.words import tr
@@ -228,8 +241,10 @@ def message(req: dict, ctx) -> dict:
             if not accounts.connected(account):
                 continue
             try:
-                way(ctx, saved, text)
+                refs = way(ctx, saved, text)
                 went.append(account)
+                if replies.offered():
+                    replies.sent(kept_root(ctx), account, project(ctx.folder)[0], refs)
             except (OSError, ValueError) as exc:
                 failed.append(f"{account.removeprefix('jcode-')}: {exc}")
         asking.keep(ctx, RECORD, {"message": text, "sent": went, "failed": failed})
@@ -240,8 +255,9 @@ def message(req: dict, ctx) -> dict:
 
 
 # Sends ``data`` (``kind``: its content type) to ``url``, never on to where an answer points.
+# Returns: What it answered, {} when that is no JSON.
 # Errors: OSError when it was not taken; its words never hold the address, which may hold a key.
-def _post(ctx, url: str, data: bytes, headers: dict[str, str]) -> None:
+def _post(ctx, url: str, data: bytes, headers: dict[str, str]) -> dict:
     import urllib.error
     import urllib.request
 
@@ -252,11 +268,12 @@ def _post(ctx, url: str, data: bytes, headers: dict[str, str]) -> None:
         raise ValueError("its address must begin with https://")
     try:
         with urlopen(urllib.request.Request(url, data=data, headers=headers, method="POST"),
-                     timeout=30, redirects=False):
-            pass
+                     timeout=30, redirects=False) as r:
+            got = r.read(1 << 20)
     except urllib.error.HTTPError as exc:
         raise OSError(f"it answered {exc.code}") from None
     _reached(ctx, where.hostname or "")
+    return wakes._json(got.decode("utf-8", "replace"))
 
 
 # Returns: ``word`` as one part of an address.
@@ -271,20 +288,27 @@ def _reached(ctx, host: str) -> None:
 
 
 # Its message on the person's Telegram, from their own bot (4096 characters a message at most).
-def _telegram(ctx, saved: dict, text: str) -> None:
-    for i in range(0, len(text), 4000):
-        _post(ctx, f"https://api.telegram.org/bot{_part(saved['JCODE_TELEGRAM_BOT_TOKEN'])}/sendMessage",
-              json.dumps({"chat_id": saved["JCODE_TELEGRAM_CHAT_ID"],
-                          "text": text[i:i + 4000]}).encode(), {"Content-Type": "application/json"})
+# Returns: The ids Telegram gave its messages.
+def _telegram(ctx, saved: dict, text: str) -> list:
+    got = [_post(ctx, f"{TELEGRAM_API}/bot{_part(saved['JCODE_TELEGRAM_BOT_TOKEN'])}/sendMessage",
+                 json.dumps({"chat_id": saved["JCODE_TELEGRAM_CHAT_ID"],
+                             "text": text[i:i + 4000]}).encode(), {"Content-Type": "application/json"})
+           for i in range(0, len(text), 4000)]
+    return [(g.get("result") or {}).get("message_id") for g in got if g]
+
+
+# Returns: What each request to Discord as the person's bot says.
+def discord_headers(saved: dict) -> dict[str, str]:
+    return {"User-Agent": "DiscordBot (Haskap, 1)", "Authorization": f"Bot {saved['JCODE_DISCORD_BOT_TOKEN']}"}
 
 
 # The same in a Discord channel (2000 characters a message at most).
-def _discord(ctx, saved: dict, text: str) -> None:
-    for i in range(0, len(text), 1900):
-        _post(ctx, f"https://discord.com/api/v10/channels/{_part(saved['JCODE_DISCORD_CHANNEL_ID'])}/messages",
-              json.dumps({"content": text[i:i + 1900], "allowed_mentions": {"parse": []}}).encode(),
-              {"Content-Type": "application/json", "User-Agent": "DiscordBot (Haskap, 1)",
-               "Authorization": f"Bot {saved['JCODE_DISCORD_BOT_TOKEN']}"})
+def _discord(ctx, saved: dict, text: str) -> list:
+    got = [_post(ctx, f"{DISCORD_API}/channels/{_part(saved['JCODE_DISCORD_CHANNEL_ID'])}/messages",
+                 json.dumps({"content": text[i:i + 1900], "allowed_mentions": {"parse": []}}).encode(),
+                 {"Content-Type": "application/json", **discord_headers(saved)})
+           for i in range(0, len(text), 1900)]
+    return [g.get("id") for g in got if g]
 
 
 # A push through ntfy: that there is a message, not what it says, since anyone may read a topic (as
@@ -296,14 +320,20 @@ def _ntfy(ctx, saved: dict, text: str) -> None:
 
 
 # The same as an email, from the person's own mail server to themselves.
-def _email(ctx, saved: dict, text: str) -> None:
+# Returns: The word an answer to it holds, when answers are read.
+def _email(ctx, saved: dict, text: str) -> list:
     import smtplib
     import ssl
+
+    from adapters.jcode_adapter import replies
 
     mail = EmailMessage()
     mail["Subject"] = "jcode: " + " ".join(text.split())[:80]
     mail["From"], mail["To"] = saved["JCODE_EMAIL_FROM"], saved["JCODE_EMAIL_TO"]
     mail.set_content(text)
+    words = [replies.word()] if EMAIL in (replies.whose(saved) if replies.offered() else ()) else []
+    for word in words:
+        mail["Message-ID"] = f"<ambient-{word}{replies.MARK}>"
     host, _, port = saved["JCODE_EMAIL_SMTP"].partition(":")
     safe = ssl.create_default_context()
     if port == "465":
@@ -316,6 +346,7 @@ def _email(ctx, saved: dict, text: str) -> None:
             conn.login(saved["JCODE_EMAIL_FROM"], saved["JCODE_SMTP_PASSWORD"])
         conn.send_message(mail)
     _reached(ctx, host)
+    return words
 
 
 WAYS = {TELEGRAM: _telegram, DISCORD: _discord, NTFY: _ntfy, EMAIL: _email}

@@ -4818,5 +4818,8 @@
  "Where its answer has the results (/results if left empty)": "Onde estão os resultados na resposta (/results se ficar vazio)",
  "Where a result has its title (/title if left empty)": "Onde está o título de um resultado (/title se ficar vazio)",
  "Where a result has its address (/url if left empty)": "Onde está o endereço de um resultado (/url se ficar vazio)",
- "Where a result has its text (/snippet if left empty)": "Onde está o texto de um resultado (/snippet se ficar vazio)"
+ "Where a result has its text (/snippet if left empty)": "Onde está o texto de um resultado (/snippet se ficar vazio)",
+ "Your own Telegram user id, if that chat is a group: only what you write there is taken": "O seu próprio id de usuário do Telegram, se essa conversa for um grupo: só vale o que você escreve ali",
+ "Your own Discord user id, to write back to jcode: only what you write in that channel is taken": "O seu próprio id de usuário do Discord, para responder ao jcode: só vale o que você escreve nesse canal",
+ "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)": "O servidor onde chega o seu e-mail, para responder aos e-mails do jcode (como imap.gmail.com:993)"
 }

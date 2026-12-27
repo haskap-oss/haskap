@@ -9,10 +9,12 @@
 //   * what it asks permission for (its request_permission tool, which writes it into a file and goes
 //     on) is asked of the person at once (sender jcode-permission). Their answer reaches the agent
 //     as jcode's own replies to its messages do: as a directive, first in its next cycle, which
-//     follows right away.
+//     follows right away;
+//   * what the person writes to it meanwhile in Telegram, in Discord or by email (``--replies``, which is
+//     off: replies.py) reaches it the same way (sender jcode-replies).
 // Used by: adapters/jcode_adapter/runner.py, for the entry point ``ambient``.
 //
-//   node haskap_jcode_ambient.mjs -- <jcode's command>
+//   node haskap_jcode_ambient.mjs [--replies] -- <jcode's command>
 
 import {spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
@@ -26,6 +28,8 @@ import {send} from './haskap_send.mjs';
 const HOME = process.env.JCODE_HOME;
 const AMBIENT = path.join(HOME, 'ambient');
 const command = process.argv.slice(process.argv.indexOf('--') + 1);
+const replies = process.argv.slice(2, process.argv.indexOf('--')).includes('--replies');
+let looked = 0;
 const word = randomBytes(16).toString('hex');
 const asked = new Set();
 let telling = Promise.resolve();
@@ -73,6 +77,20 @@ const relay = http.createServer(async (req, res) => {
   res.end('{"events":[],"next_after":0}');
 });
 
+// Gives its agent what the person wrote to it meanwhile, asked for every five seconds, or ``now``.
+async function written(now = false) {
+  if (!replies || (!now && Date.now() - looked < 5000)) return;
+  looked = Date.now();
+  const got = await send('jcode-replies', {}).catch(() => ({sent: false}));
+  if (!got.sent) return;
+  let more = [];
+  try { more = JSON.parse(got.text); } catch { /* none */ }
+  if (!more.length) return;
+  for (const d of more) console.log(`You wrote: ${d.text}\n`);
+  const file = path.join(AMBIENT, 'directives.json');
+  write(file, [...read(file, []), ...more]);
+}
+
 // Asks the person each thing its agent newly asks permission for, and gives it their answers.
 async function permissions() {
   for (const r of read(path.join(HOME, 'safety', 'queue.json'), [])) {
@@ -112,6 +130,7 @@ async function cycle() {
   while (!fresh.length && server.exitCode === null && server.signalCode === null) {
     await wait(300);
     await permissions();
+    await written();
     fresh = cycles().filter((n) => n.endsWith('.json') && !before.has(n)
       && read(path.join(AMBIENT, 'transcripts', n), null));
   }
@@ -135,6 +154,10 @@ fs.appendFileSync(path.join(HOME, 'config.toml'), ['[safety]', 'desktop_notifica
   'jade_relay_enabled = true', `jade_relay_api_base = "http://127.0.0.1:${relay.address().port}/"`,
   `jade_relay_token = "${word}"`, 'jade_relay_session_id = "haskap"', ''].join('\n'));
 let well = await cycle();
+await written(true);
 while (well && !stopped
-  && read(path.join(AMBIENT, 'directives.json'), []).some((d) => !d.consumed)) well = await cycle();
+  && read(path.join(AMBIENT, 'directives.json'), []).some((d) => !d.consumed)) {
+  well = await cycle();
+  await written(true);
+}
 process.exit(well ? 0 : 1);

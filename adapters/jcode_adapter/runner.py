@@ -525,6 +525,7 @@ class _Runner:
             fenced,
             google_account,
             person_browser,
+            replies,
             selfdev,
             voice,
             wakes,
@@ -662,7 +663,8 @@ class _Runner:
         # (Its screen in its terminal; what goes around jcode goes around that, where it can be read.)
         argv = starter + (self._screen(ctx, home, program, sid, marked, text, clips, mode, str(found_in))
                           if screen else [
-            node(ctx.install_dir), str(SHIM / "haskap_jcode_ambient.mjs"), "--",
+            node(ctx.install_dir), str(SHIM / "haskap_jcode_ambient.mjs"),
+            *(["--replies"] if replies.offered() else []), "--",
             str(program), "--no-update", *([] if marked else ["--no-selfdev"]),
             "--provider-profile", PROFILE, "-m", _bare(ctx), "serve"]
                           if cycle else claude.streamed([
@@ -903,6 +905,13 @@ def home_jobs(home: Path) -> list[dict]:
     from adapters.jcode_adapter import wakes
 
     return wakes.jobs(Path(home) / HOME_DIR)
+
+
+# Looks for what the person wrote to its ambient mode (harness.entries.listening; off: replies.py).
+def home_listen(home: Path) -> bool:
+    from adapters.jcode_adapter import replies
+
+    return replies.listen(Path(home) / HOME_DIR)
 
 
 # Turns one of its wake-ups off or on (harness.entries.schedules.turn_job).

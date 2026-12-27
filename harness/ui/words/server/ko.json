@@ -3160,5 +3160,10 @@
  "when it decides": "스스로 정할 때",
  "Yes, go on": "예, 계속하세요",
  "Looks after {project} in the background": "백그라운드에서 {project} 돌보기",
- "Looks after its memory in the background": "백그라운드에서 기억 돌보기"
+ "Looks after its memory in the background": "백그라운드에서 기억 돌보기",
+ "jcode has your words for {project}. It goes on with them as soon as it is free.": "jcode가 {project}에 대한 말씀을 받았습니다. 여유가 생기는 대로 이어서 진행합니다.",
+ "jcode has your words. It goes on with them as soon as it is free.": "jcode가 말씀을 받았습니다. 여유가 생기는 대로 이어서 진행합니다.",
+ "jcode no longer looks after that project. Turn it on again on jcode's page in Haskap.": "jcode는 더 이상 그 프로젝트를 돌보지 않습니다. Haskap의 jcode 페이지에서 다시 켜세요.",
+ "Discord gave me no text of that message. Switch on Message Content Intent for your bot in Discord's Developer Portal, under Bot.": "Discord가 그 메시지의 내용을 주지 않았습니다. Discord의 Developer Portal에서 Bot 항목의 Message Content Intent를 봇에 대해 켜세요.",
+ "jcode cannot read what you write in {service}": "{service}에 쓰신 내용을 jcode가 읽을 수 없습니다"
 }

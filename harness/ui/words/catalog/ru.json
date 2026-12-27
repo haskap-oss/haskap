@@ -4818,5 +4818,8 @@
  "Where its answer has the results (/results if left empty)": "Где в ответе находятся результаты (если пусто: /results)",
  "Where a result has its title (/title if left empty)": "Где в результате находится заголовок (если пусто: /title)",
  "Where a result has its address (/url if left empty)": "Где в результате находится адрес (если пусто: /url)",
- "Where a result has its text (/snippet if left empty)": "Где в результате находится текст (если пусто: /snippet)"
+ "Where a result has its text (/snippet if left empty)": "Где в результате находится текст (если пусто: /snippet)",
+ "Your own Telegram user id, if that chat is a group: only what you write there is taken": "Ваш собственный id пользователя Telegram, если этот чат — группа: берётся только то, что пишете там вы",
+ "Your own Discord user id, to write back to jcode: only what you write in that channel is taken": "Ваш собственный id пользователя Discord, чтобы отвечать jcode: берётся только то, что пишете в этом канале вы",
+ "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)": "Сервер, на который приходит ваша почта, чтобы отвечать на письма jcode (например, imap.gmail.com:993)"
 }

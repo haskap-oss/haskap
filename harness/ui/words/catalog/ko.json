@@ -4818,5 +4818,8 @@
  "Where its answer has the results (/results if left empty)": "응답에서 결과가 있는 위치(비워 두면 /results)",
  "Where a result has its title (/title if left empty)": "결과에서 제목이 있는 위치(비워 두면 /title)",
  "Where a result has its address (/url if left empty)": "결과에서 주소가 있는 위치(비워 두면 /url)",
- "Where a result has its text (/snippet if left empty)": "결과에서 본문이 있는 위치(비워 두면 /snippet)"
+ "Where a result has its text (/snippet if left empty)": "결과에서 본문이 있는 위치(비워 두면 /snippet)",
+ "Your own Telegram user id, if that chat is a group: only what you write there is taken": "그 채팅이 그룹인 경우 본인의 Telegram 사용자 ID: 그곳에서 본인이 쓴 것만 받습니다",
+ "Your own Discord user id, to write back to jcode: only what you write in that channel is taken": "jcode에 답장하기 위한 본인의 Discord 사용자 ID: 그 채널에서 본인이 쓴 것만 받습니다",
+ "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)": "jcode의 이메일에 답장하기 위한, 이메일이 도착하는 서버(예: imap.gmail.com:993)"
 }
