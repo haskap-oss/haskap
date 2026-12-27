@@ -1,0 +1,16 @@
+# adapters/docling_adapter/envs/mcp.in
+# Purpose: Its MCP server, docling-mcp 3.5.1 (MIT, the Docling project's own), which gives the host
+#   of its agent mode Docling's conversion and its document-building and editing tools, as a layer
+#   over its main environment (install.environments "mcp", layered: each finds the other's
+#   packages), whose Docling it runs on. Its extras (retrieval with Llama Index or Llama Stack,
+#   cloud storage sources) are not here. Compiled for each platform into mcp.lock with the main
+#   lockfile as its constraints and docling-slim left out (it is built from the pinned source;
+#   websockets is what docling-mcp asks of it beyond the main lockfile), then the packages the
+#   main lockfile pins removed and the three merged (scripts/merge_locks.py):
+#     printf "docling-slim ; sys_platform == 'never'\n" > overrides.txt
+#     uv pip compile --python-version 3.12 --python-platform PLATFORM --only-binary :all: \
+#       --generate-hashes --no-header --exclude-newer 2026-12-12 -c ../requirements.lock \
+#       --overrides overrides.txt mcp.in -o PLATFORM.lock
+# Used by: maintainers, when a pin moves.
+docling-mcp==3.5.1
+websockets>=14.0,<18.0

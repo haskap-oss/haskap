@@ -1450,6 +1450,11 @@ LangSmith tracing is never turned on.
     Intel oneMKL, Intel Simplified Software License, and oneDNN, Apache-2.0); PyAV 19.0.2
     (BSD-3-Clause; its wheel bundles FFmpeg's libraries, LGPL-2.1-or-later).
   * Resemblyzer 0.1.4 and its bundled voice encoder weights (Apache-2.0); webrtcvad 2.0.10
+* Its MCP server for a coding agent (`adapters/docling_adapter/envs/mcp.lock`, from PyPI by hash, in a
+  layer of its own): docling-mcp 3.5.1 (MIT, the Docling contributors), the MCP Python SDK 2.3.0
+  with mcp-types, PyJWT and truststore (MIT), cryptography (Apache-2.0 or BSD-3-Clause),
+  opentelemetry-api and python-multipart (Apache-2.0), and httpx2, httpcore2, Starlette,
+  sse-starlette, Uvicorn and websockets (BSD-3-Clause).
     (MIT; its WebRTC VAD code BSD-3-Clause), built from source; librosa 1.0.0 (ISC);
     soundfile 0.14.0 (BSD-3-Clause; it bundles libsndfile, LGPL-2.1); scikit-learn 1.9.1,
     joblib, threadpoolctl (BSD-3-Clause); soxr 1.1.0 (LGPL-2.1, libsoxr); pooch, decorator,
