@@ -5235,5 +5235,18 @@
  "Scopes to ask for, with spaces between": "要请求的权限范围（scope），用空格分隔",
  "Address of its sign-in page": "其登录页面的地址",
  "Address of its token service": "其令牌服务的地址",
- "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "它的模型请求通过 Haskap 的代理发送，网络搜索通过 Haskap 的搜索进行，它读取的页面经由 Haskap 的出口，每次都有记录；它的更新检查、发行说明和分析均已关闭。"
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "它的模型请求通过 Haskap 的代理发送，网络搜索通过 Haskap 的搜索进行，它读取的页面经由 Haskap 的出口，每次都有记录；它的更新检查、发行说明和分析均已关闭。",
+ "Does what a schedule you had it set says, at its time (Haskap starts it).": "到点执行你让它设置的计划任务（由 Haskap 启动）。",
+ "Files the dated result and what changed since the last one, or the morning brief, for you to decide on.": "保存带日期的结果和自上次以来的变化，或晨间简报，供你决定。",
+ "If Nightwatch": "如果是 Nightwatch",
+ "Its playground opens in your browser: a model it asks there is one you set in the page, not Haskap's.": "它的试用页面在你的浏览器中打开：它在那里询问的模型由你在页面中设置，不是 Haskap 的。",
+ "Opens its playground in your browser: browse and search every skill, your own beside them, try one with a model of your own, and review results together.": "在你的浏览器中打开它的试用页面：浏览和搜索所有技能（你自己的也在其中），用你自己的模型试用，并一起评审结果。",
+ "Runs the command of the schedule that is due, in a new working copy of your project.": "在你项目的新工作副本中运行到期计划任务的命令。",
+ "Settles predictions that are due against your files, looks into open hunches, and drafts the one document the project needs most.": "根据你的文件核定到期的预测，调查未决的猜想，并起草项目最需要的那份文档。",
+ "Standing orders, in order": "常设指令，按顺序执行",
+ "The night shift": "夜班",
+ "The schedule's command": "计划任务的命令",
+ "What is due": "到期的任务",
+ "When it is Nightwatch's schedule.": "当它是 Nightwatch 的计划任务时。",
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "你浏览和试用它的技能并编写自己的技能；评审会话会保留。页面边缘的“完成”会结束此运行。"
 }

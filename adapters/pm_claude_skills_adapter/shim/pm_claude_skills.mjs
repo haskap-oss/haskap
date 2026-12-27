@@ -5,8 +5,11 @@
 //   go to the run's own routes to each provider (manifest pack.tool_routes: PM_CLI_*), never to a
 //   provider with a key: its Anthropic client reads the address from its environment, and the fixed
 //   addresses its council has are sent there here. Its downloads go out through the run's proxy.
+//   Its schedules are kept by Haskap (schedules.mjs), its Nightwatch's shift is done by the agent
+//   that starts it (agent_sdk.mjs), and its playground is built before it is served (serve.mjs).
 // Used by: the pm-claude-skills pack (manifest pack.adapter_tools), shim/npx.mjs,
 //   tests/entries/test_pm_claude_skills.py.
+import { registerHooks } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -53,6 +56,24 @@ globalThis.fetch = (input, init) => {
   return real(input, init);
 };
 
-const cli = join(source, "bin", "cli.mjs");
-process.argv[1] = cli;
-await import(pathToFileURL(cli).href);
+// What a run has for two of its modules, by the name they are imported by.
+const OURS = { "./lib/scheduler.mjs": "schedules.mjs", "@anthropic-ai/claude-agent-sdk": "agent_sdk.mjs" };
+registerHooks({
+  resolve: (name, context, next) => OURS[name]
+    ? { url: pathToFileURL(join(import.meta.dirname, OURS[name])).href, shortCircuit: true }
+    : next(name, context),
+});
+
+const args = process.argv.slice(2);
+if (args[0] === "nightwatch") {
+  // (It asks for a key before it asks for its agent, which needs none here.)
+  process.env.ANTHROPIC_API_KEY ||= "the-runs-own-agent";
+}
+if (args[0] === "serve" && !args.includes("--bundle")) {
+  const { serve } = await import("./serve.mjs");
+  serve(source, args.slice(1));
+} else {
+  const cli = join(source, "bin", "cli.mjs");
+  process.argv[1] = cli;
+  await import(pathToFileURL(cli).href);
+}

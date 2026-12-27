@@ -5235,5 +5235,18 @@
  "Scopes to ask for, with spaces between": "Запрашиваемые области доступа (scopes) через пробел",
  "Address of its sign-in page": "Адрес его страницы входа",
  "Address of its token service": "Адрес его службы токенов",
- "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Его запросы к модели идут через прокси Haskap, веб-поиск — через поиск Haskap, а страницы, которые он читает, — через выход Haskap, каждое записывается; проверка обновлений, заметки о выпуске и аналитика выключены."
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Его запросы к модели идут через прокси Haskap, веб-поиск — через поиск Haskap, а страницы, которые он читает, — через выход Haskap, каждое записывается; проверка обновлений, заметки о выпуске и аналитика выключены.",
+ "Does what a schedule you had it set says, at its time (Haskap starts it).": "Делает то, что задано в расписании, которое он создал по вашей просьбе, в назначенное время (запускает Haskap).",
+ "Files the dated result and what changed since the last one, or the morning brief, for you to decide on.": "Сохраняет результат с датой и то, что изменилось с прошлого раза, или утреннюю сводку, чтобы вы приняли решение.",
+ "If Nightwatch": "Если это Nightwatch",
+ "Its playground opens in your browser: a model it asks there is one you set in the page, not Haskap's.": "Его песочница открывается в вашем браузере: модель, к которой он там обращается, задаёте вы на странице, это не модель Haskap.",
+ "Opens its playground in your browser: browse and search every skill, your own beside them, try one with a model of your own, and review results together.": "Открывает свою песочницу в вашем браузере: просматривайте все навыки и ищите среди них, ваши собственные рядом, пробуйте любой на своей модели и вместе проверяйте результаты.",
+ "Runs the command of the schedule that is due, in a new working copy of your project.": "Выполняет команду расписания, время которого настало, в новой рабочей копии вашего проекта.",
+ "Settles predictions that are due against your files, looks into open hunches, and drafts the one document the project needs most.": "Подводит итог прогнозам, срок которых настал, по вашим файлам, проверяет открытые догадки и готовит черновик документа, который нужен проекту больше всего.",
+ "Standing orders, in order": "Постоянные поручения, по порядку",
+ "The night shift": "Ночная смена",
+ "The schedule's command": "Команда расписания",
+ "What is due": "Что пора сделать",
+ "When it is Nightwatch's schedule.": "Когда это расписание Nightwatch.",
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Вы просматриваете и пробуете его навыки и пишете свои; его сеансы проверки сохраняются. «Готово» у края страницы завершает запуск."
 }

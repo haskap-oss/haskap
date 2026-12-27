@@ -23,9 +23,14 @@ PRESS_DONE = """
 """
 
 
-# Returns: (status, body) of the raw HTTP answer ``raw``.
+# Returns: (status, body) of the raw HTTP answer ``raw``, a body sent in chunks put together.
 def parts(raw: bytes) -> tuple[int, bytes]:
     head, _, body = raw.partition(b"\r\n\r\n")
+    if b"transfer-encoding: chunked" in head.lower():
+        rest, body = body, b""
+        while (size := int(rest.partition(b"\r\n")[0] or b"0", 16)):
+            rest = rest.partition(b"\r\n")[2]
+            body, rest = body + rest[:size], rest[size + 2:]
     return int(head.split(b" ")[1]), body
 
 

@@ -5235,5 +5235,18 @@
  "Scopes to ask for, with spaces between": "Étendues (scopes) à demander, séparées par des espaces",
  "Address of its sign-in page": "Adresse de sa page de connexion",
  "Address of its token service": "Adresse de son service de jetons",
- "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Ses requêtes au modèle passent par le proxy de Haskap, ses recherches web par la recherche de Haskap et les pages qu’il lit par la sortie de Haskap, chacune enregistrée ; sa vérification de mises à jour, ses notes de version et ses statistiques d’analyse sont désactivées."
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Ses requêtes au modèle passent par le proxy de Haskap, ses recherches web par la recherche de Haskap et les pages qu’il lit par la sortie de Haskap, chacune enregistrée ; sa vérification de mises à jour, ses notes de version et ses statistiques d’analyse sont désactivées.",
+ "Does what a schedule you had it set says, at its time (Haskap starts it).": "Fait ce que prévoit une planification que vous lui avez fait créer, à son heure (Haskap le lance).",
+ "Files the dated result and what changed since the last one, or the morning brief, for you to decide on.": "Enregistre le résultat daté et ce qui a changé depuis le précédent, ou le point du matin, pour que vous décidiez.",
+ "If Nightwatch": "Si c’est Nightwatch",
+ "Its playground opens in your browser: a model it asks there is one you set in the page, not Haskap's.": "Son bac à sable s’ouvre dans votre navigateur : le modèle qu’il y interroge est celui que vous réglez dans la page, pas celui de Haskap.",
+ "Opens its playground in your browser: browse and search every skill, your own beside them, try one with a model of your own, and review results together.": "Ouvre son bac à sable dans votre navigateur : parcourez et cherchez toutes les compétences, les vôtres à côté, essayez-en une avec un modèle à vous et relisez les résultats à plusieurs.",
+ "Runs the command of the schedule that is due, in a new working copy of your project.": "Exécute la commande de la planification arrivée à échéance, dans une nouvelle copie de travail de votre projet.",
+ "Settles predictions that are due against your files, looks into open hunches, and drafts the one document the project needs most.": "Tranche les prédictions arrivées à échéance d’après vos fichiers, creuse les intuitions en suspens et rédige le document dont le projet a le plus besoin.",
+ "Standing orders, in order": "Consignes permanentes, dans l’ordre",
+ "The night shift": "L’équipe de nuit",
+ "The schedule's command": "La commande de la planification",
+ "What is due": "Ce qui est à faire",
+ "When it is Nightwatch's schedule.": "Quand c’est la planification de Nightwatch.",
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Vous parcourez et essayez ses compétences et écrivez les vôtres ; ses sessions de relecture sont conservées. Terminé, au bord de la page, met fin à l’exécution."
 }

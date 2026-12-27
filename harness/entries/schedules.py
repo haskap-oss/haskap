@@ -17,6 +17,8 @@
 #   "run": {"from": that run's id, "task"}): it is given a run of its own, with that task, on what
 #   that run worked on (``works_on``), and a change it makes waits for the person's decision as
 #   any run's does. One whose project is gone is said, and waits.
+#   An entry with no program of its own that moves a job on to its next time (PM Claude Skills)
+#   is told which run a job was started as (its adapter's home_job_started).
 # Used by: harness.ui.server (UIState's run-control loop, every TICK_SECONDS),
 #   harness.ui.entry_setup_routes (jobs_view, turn_job), tests/entries/test_entry_services.py,
 #   tests/entries/test_entry_setup.py.
@@ -229,6 +231,16 @@ def _group(state, e, jobs: list, doc: dict, now: float) -> tuple[list, dict]:
     return _group(state, e, [j for j in jobs if j is not first], doc, now)
 
 
+# Tells an adapter that keeps its jobs' times with Haskap's help (its runner's home_job_started: a job
+# that no program of its own moves on) that ``jobs`` were started as run ``run``.
+def _say_started(entry, jobs: list, run: str) -> None:
+    from harness.entries import setup
+
+    fn = getattr(setup._adapter_module(entry), "home_job_started", None)
+    for j in jobs if fn is not None else ():
+        fn(setup.home_path(entry), str(j.get("id") or ""), run)
+
+
 # Returns: What sorts ``job`` by its next time.
 def _soonest(job: dict) -> tuple:
     t = _when(job.get("next"))
@@ -279,6 +291,8 @@ def _start(state, e, point: str, jobs: list, doc: dict, now: float) -> tuple[str
         doc["runs"].append(run)
         doc["spent"][run] = 0.0
         doc["skipped_for"] = ""
+    if status in (200, 202) and run:
+        _say_started(e, jobs, run)
     elif status not in (200, 202) and doc.get("skipped_for") != first:
         doc["skipped_for"] = first
         services._event(doc, "skipped", saying(

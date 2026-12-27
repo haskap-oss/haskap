@@ -5235,5 +5235,18 @@
  "Scopes to ask for, with spaces between": "ההרשאות (scopes) לבקש, מופרדות ברווחים",
  "Address of its sign-in page": "כתובת דף ההתחברות שלו",
  "Address of its token service": "כתובת שירות האסימונים (token) שלו",
- "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "בקשות המודל שלו עוברות דרך ה-proxy של Haskap, החיפושים באינטרנט דרך החיפוש של Haskap והדפים שהוא קורא דרך נתיב היציאה של Haskap, וכל אחד מתועד; בדיקת העדכון, הערות הגרסה והאנליטיקה שלו כבויות."
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "בקשות המודל שלו עוברות דרך ה-proxy של Haskap, החיפושים באינטרנט דרך החיפוש של Haskap והדפים שהוא קורא דרך נתיב היציאה של Haskap, וכל אחד מתועד; בדיקת העדכון, הערות הגרסה והאנליטיקה שלו כבויות.",
+ "Does what a schedule you had it set says, at its time (Haskap starts it).": "מבצע את מה שקובע תזמון שביקשתם ממנו להגדיר, בזמנו (Haskap מפעיל אותו).",
+ "Files the dated result and what changed since the last one, or the morning brief, for you to decide on.": "שומר את התוצאה עם התאריך ומה שהשתנה מאז הקודמת, או את תדריך הבוקר, כדי שתחליטו.",
+ "If Nightwatch": "אם זה Nightwatch",
+ "Its playground opens in your browser: a model it asks there is one you set in the page, not Haskap's.": "מגרש הניסויים שלו נפתח בדפדפן שלכם: המודל שהוא פונה אליו שם הוא זה שהגדרתם בדף, לא של Haskap.",
+ "Opens its playground in your browser: browse and search every skill, your own beside them, try one with a model of your own, and review results together.": "פותח את מגרש הניסויים שלו בדפדפן שלכם: עיינו וחפשו בכל המיומנויות, ושלכם לצידן, נסו אחת עם מודל משלכם וסקרו תוצאות יחד.",
+ "Runs the command of the schedule that is due, in a new working copy of your project.": "מריץ את הפקודה של התזמון שהגיע זמנו, בעותק עבודה חדש של הפרויקט שלכם.",
+ "Settles predictions that are due against your files, looks into open hunches, and drafts the one document the project needs most.": "מכריע תחזיות שהגיע מועדן לפי הקבצים שלכם, בודק השערות פתוחות ומנסח את המסמך שהפרויקט הכי צריך.",
+ "Standing orders, in order": "הוראות קבע, לפי הסדר",
+ "The night shift": "משמרת הלילה",
+ "The schedule's command": "הפקודה של התזמון",
+ "What is due": "מה שהגיע זמנו",
+ "When it is Nightwatch's schedule.": "כשזה התזמון של Nightwatch.",
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "אתם מעיינים במיומנויות שלו, מנסים אותן וכותבים משלכם; מפגשי הסקירה שלו נשמרים. „סיום” בשולי הדף מסיים את ההרצה."
 }

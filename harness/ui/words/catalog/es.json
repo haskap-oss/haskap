@@ -5235,5 +5235,18 @@
  "Scopes to ask for, with spaces between": "Permisos (scopes) que pedir, separados por espacios",
  "Address of its sign-in page": "Dirección de su página de inicio de sesión",
  "Address of its token service": "Dirección de su servicio de tokens",
- "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Sus solicitudes al modelo pasan por el proxy de Haskap, sus búsquedas web por la búsqueda de Haskap y las páginas que lee por la salida de Haskap, y cada una queda registrada; su comprobación de actualizaciones, sus notas de versión y sus analíticas están desactivadas."
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Sus solicitudes al modelo pasan por el proxy de Haskap, sus búsquedas web por la búsqueda de Haskap y las páginas que lee por la salida de Haskap, y cada una queda registrada; su comprobación de actualizaciones, sus notas de versión y sus analíticas están desactivadas.",
+ "Does what a schedule you had it set says, at its time (Haskap starts it).": "Hace lo que indica una programación que le pediste crear, a su hora (Haskap lo inicia).",
+ "Files the dated result and what changed since the last one, or the morning brief, for you to decide on.": "Guarda el resultado con fecha y lo que cambió desde el anterior, o el informe de la mañana, para que decidas.",
+ "If Nightwatch": "Si es Nightwatch",
+ "Its playground opens in your browser: a model it asks there is one you set in the page, not Haskap's.": "Su zona de pruebas se abre en tu navegador: el modelo que consulta allí es uno que tú configuras en la página, no el de Haskap.",
+ "Opens its playground in your browser: browse and search every skill, your own beside them, try one with a model of your own, and review results together.": "Abre su zona de pruebas en tu navegador: explora y busca entre todas las habilidades, con las tuyas al lado, prueba una con un modelo tuyo y revisa resultados en grupo.",
+ "Runs the command of the schedule that is due, in a new working copy of your project.": "Ejecuta el comando de la programación que toca, en una copia de trabajo nueva de tu proyecto.",
+ "Settles predictions that are due against your files, looks into open hunches, and drafts the one document the project needs most.": "Resuelve las predicciones que vencen con tus archivos, investiga las corazonadas abiertas y redacta el documento que más necesita el proyecto.",
+ "Standing orders, in order": "Órdenes permanentes, en orden",
+ "The night shift": "El turno de noche",
+ "The schedule's command": "El comando de la programación",
+ "What is due": "Lo que toca",
+ "When it is Nightwatch's schedule.": "Cuando es la programación de Nightwatch.",
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Exploras y pruebas sus habilidades y escribes las tuyas; sus sesiones de revisión se conservan. Listo, en el borde de la página, termina la ejecución."
 }

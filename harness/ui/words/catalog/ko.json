@@ -5235,5 +5235,18 @@
  "Scopes to ask for, with spaces between": "요청할 범위(scope), 공백으로 구분",
  "Address of its sign-in page": "로그인 페이지 주소",
  "Address of its token service": "토큰 서비스 주소",
- "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "모델 요청은 Haskap 프록시를, 웹 검색은 Haskap의 검색을, 읽는 페이지는 Haskap의 외부 연결 경로를 거치며 하나하나 기록됩니다. 업데이트 확인, 릴리스 노트, 분석은 꺼져 있습니다."
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "모델 요청은 Haskap 프록시를, 웹 검색은 Haskap의 검색을, 읽는 페이지는 Haskap의 외부 연결 경로를 거치며 하나하나 기록됩니다. 업데이트 확인, 릴리스 노트, 분석은 꺼져 있습니다.",
+ "Does what a schedule you had it set says, at its time (Haskap starts it).": "부탁해서 설정한 예약의 일을 정해진 시간에 합니다(Haskap이 시작합니다).",
+ "Files the dated result and what changed since the last one, or the morning brief, for you to decide on.": "날짜가 붙은 결과와 지난번 이후 달라진 점, 또는 아침 보고를 남겨 결정하실 수 있게 합니다.",
+ "If Nightwatch": "Nightwatch인 경우",
+ "Its playground opens in your browser: a model it asks there is one you set in the page, not Haskap's.": "플레이그라운드는 내 브라우저에서 열립니다. 거기서 묻는 모델은 페이지에서 직접 설정한 것이며 Haskap의 것이 아닙니다.",
+ "Opens its playground in your browser: browse and search every skill, your own beside them, try one with a model of your own, and review results together.": "플레이그라운드를 브라우저에서 엽니다. 모든 스킬을 내 스킬과 함께 둘러보고 검색하고, 내 모델로 하나를 써 보고, 결과를 함께 검토하세요.",
+ "Runs the command of the schedule that is due, in a new working copy of your project.": "시간이 된 예약의 명령을 프로젝트의 새 작업 사본에서 실행합니다.",
+ "Settles predictions that are due against your files, looks into open hunches, and drafts the one document the project needs most.": "기한이 된 예측을 파일을 근거로 판정하고, 열린 가설을 살펴보고, 프로젝트에 가장 필요한 문서 하나의 초안을 씁니다.",
+ "Standing orders, in order": "상시 지시를 순서대로",
+ "The night shift": "야간 근무",
+ "The schedule's command": "예약의 명령",
+ "What is due": "할 때가 된 일",
+ "When it is Nightwatch's schedule.": "Nightwatch의 예약일 때.",
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "스킬을 둘러보고 써 보며 내 스킬을 작성합니다. 검토 세션은 보관됩니다. 페이지 가장자리의 완료를 누르면 실행이 끝납니다."
 }

@@ -5235,5 +5235,18 @@
  "Scopes to ask for, with spaces between": "要求するスコープ（スペース区切り）",
  "Address of its sign-in page": "サインインページのアドレス",
  "Address of its token service": "トークンサービスのアドレス",
- "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "モデルへのリクエストは Haskap のプロキシを、ウェブ検索は Haskap の検索を、読み取るページは Haskap の出口を経由し、それぞれ記録されます。更新チェック、リリースノート、アナリティクスはオフです。"
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "モデルへのリクエストは Haskap のプロキシを、ウェブ検索は Haskap の検索を、読み取るページは Haskap の出口を経由し、それぞれ記録されます。更新チェック、リリースノート、アナリティクスはオフです。",
+ "Does what a schedule you had it set says, at its time (Haskap starts it).": "頼んで設定させたスケジュールの内容を、その時刻に行います(Haskap が開始します)。",
+ "Files the dated result and what changed since the last one, or the morning brief, for you to decide on.": "日付付きの結果と前回からの変化、または朝の報告を保存し、あなたの判断を待ちます。",
+ "If Nightwatch": "Nightwatch の場合",
+ "Its playground opens in your browser: a model it asks there is one you set in the page, not Haskap's.": "プレイグラウンドはあなたのブラウザで開きます。そこで使うモデルはページであなたが設定したもので、Haskap のものではありません。",
+ "Opens its playground in your browser: browse and search every skill, your own beside them, try one with a model of your own, and review results together.": "プレイグラウンドをブラウザで開きます。すべてのスキルを、あなた自身のものと並べて閲覧・検索し、自分のモデルで試し、結果を一緒にレビューできます。",
+ "Runs the command of the schedule that is due, in a new working copy of your project.": "時刻になったスケジュールのコマンドを、プロジェクトの新しい作業コピーで実行します。",
+ "Settles predictions that are due against your files, looks into open hunches, and drafts the one document the project needs most.": "期限の来た予測をあなたのファイルで判定し、未解決の仮説を調べ、プロジェクトに最も必要な文書を一つ下書きします。",
+ "Standing orders, in order": "常設の指示を順番に",
+ "The night shift": "夜勤",
+ "The schedule's command": "スケジュールのコマンド",
+ "What is due": "時刻になったもの",
+ "When it is Nightwatch's schedule.": "Nightwatch のスケジュールの場合。",
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "スキルを閲覧して試し、自分のスキルを書きます。レビューのセッションは保存されます。ページの端の「完了」で実行が終わります。"
 }

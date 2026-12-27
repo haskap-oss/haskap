@@ -5235,5 +5235,18 @@
  "Scopes to ask for, with spaces between": "İstenecek kapsamlar (scope), aralarında boşlukla",
  "Address of its sign-in page": "Oturum açma sayfasının adresi",
  "Address of its token service": "Token hizmetinin adresi",
- "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Model istekleri Haskap'ın proxy'sinden, web aramaları Haskap'ın aramasından, okuduğu sayfalar Haskap'ın dış bağlantısından geçer, her biri kaydedilir; güncelleme denetimi, sürüm notları ve analizleri kapalıdır."
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Model istekleri Haskap'ın proxy'sinden, web aramaları Haskap'ın aramasından, okuduğu sayfalar Haskap'ın dış bağlantısından geçer, her biri kaydedilir; güncelleme denetimi, sürüm notları ve analizleri kapalıdır.",
+ "Does what a schedule you had it set says, at its time (Haskap starts it).": "Ona kurdurduğunuz bir zamanlamanın söylediğini zamanı gelince yapar (Haskap başlatır).",
+ "Files the dated result and what changed since the last one, or the morning brief, for you to decide on.": "Tarihli sonucu ve öncekinden bu yana değişenleri ya da sabah özetini, karar vermeniz için kaydeder.",
+ "If Nightwatch": "Nightwatch ise",
+ "Its playground opens in your browser: a model it asks there is one you set in the page, not Haskap's.": "Deneme alanı tarayıcınızda açılır: orada sorduğu model, sayfada sizin ayarladığınız modeldir, Haskap'ınki değil.",
+ "Opens its playground in your browser: browse and search every skill, your own beside them, try one with a model of your own, and review results together.": "Deneme alanını tarayıcınızda açar: tüm becerilere, yanlarında kendinizinkilere göz atıp arayın, birini kendi modelinizle deneyin ve sonuçları birlikte inceleyin.",
+ "Runs the command of the schedule that is due, in a new working copy of your project.": "Zamanı gelen zamanlamanın komutunu, projenizin yeni bir çalışma kopyasında çalıştırır.",
+ "Settles predictions that are due against your files, looks into open hunches, and drafts the one document the project needs most.": "Vadesi gelen tahminleri dosyalarınıza göre sonuçlandırır, açık sezgileri araştırır ve projenin en çok ihtiyaç duyduğu tek belgenin taslağını hazırlar.",
+ "Standing orders, in order": "Sürekli talimatlar, sırayla",
+ "The night shift": "Gece vardiyası",
+ "The schedule's command": "Zamanlamanın komutu",
+ "What is due": "Zamanı gelenler",
+ "When it is Nightwatch's schedule.": "Nightwatch'ın zamanlaması olduğunda.",
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Becerilerine göz atıp dener, kendi becerilerinizi yazarsınız; inceleme oturumları saklanır. Sayfanın kenarındaki Bitti, çalıştırmayı sona erdirir."
 }

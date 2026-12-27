@@ -5235,5 +5235,18 @@
  "Scopes to ask for, with spaces between": "Escopos a pedir, separados por espaços",
  "Address of its sign-in page": "Endereço da página de entrada dele",
  "Address of its token service": "Endereço do serviço de tokens dele",
- "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "As solicitações ao modelo dele passam pelo proxy do Haskap, as pesquisas na web pela pesquisa do Haskap e as páginas que ele lê pela saída do Haskap, cada uma registrada; a verificação de atualização, as notas de versão e as análises de uso dele estão desativadas."
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "As solicitações ao modelo dele passam pelo proxy do Haskap, as pesquisas na web pela pesquisa do Haskap e as páginas que ele lê pela saída do Haskap, cada uma registrada; a verificação de atualização, as notas de versão e as análises de uso dele estão desativadas.",
+ "Does what a schedule you had it set says, at its time (Haskap starts it).": "Faz o que diz um agendamento que você pediu para ele criar, na hora marcada (o Haskap o inicia).",
+ "Files the dated result and what changed since the last one, or the morning brief, for you to decide on.": "Arquiva o resultado com data e o que mudou desde o anterior, ou o resumo da manhã, para você decidir.",
+ "If Nightwatch": "Se for o Nightwatch",
+ "Its playground opens in your browser: a model it asks there is one you set in the page, not Haskap's.": "O playground dele abre no seu navegador: o modelo que ele consulta ali é um que você define na página, não o do Haskap.",
+ "Opens its playground in your browser: browse and search every skill, your own beside them, try one with a model of your own, and review results together.": "Abre o playground dele no seu navegador: explore e pesquise todas as habilidades, com as suas ao lado, teste uma com um modelo seu e revise resultados em grupo.",
+ "Runs the command of the schedule that is due, in a new working copy of your project.": "Executa o comando do agendamento que chegou à hora, em uma nova cópia de trabalho do seu projeto.",
+ "Settles predictions that are due against your files, looks into open hunches, and drafts the one document the project needs most.": "Resolve as previsões que venceram com base nos seus arquivos, investiga palpites em aberto e redige o documento de que o projeto mais precisa.",
+ "Standing orders, in order": "Ordens permanentes, em ordem",
+ "The night shift": "O turno da noite",
+ "The schedule's command": "O comando do agendamento",
+ "What is due": "O que está na hora",
+ "When it is Nightwatch's schedule.": "Quando é o agendamento do Nightwatch.",
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Você explora e testa as habilidades dele e escreve as suas; as sessões de revisão são mantidas. Concluído, na borda da página, encerra a execução."
 }

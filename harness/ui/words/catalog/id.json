@@ -5235,5 +5235,18 @@
  "Scopes to ask for, with spaces between": "Scope yang diminta, dipisahkan spasi",
  "Address of its sign-in page": "Alamat halaman masuknya",
  "Address of its token service": "Alamat layanan tokennya",
- "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Permintaan modelnya melalui proxy Haskap, penelusuran webnya melalui penelusuran Haskap, dan halaman yang dibacanya melalui jalur keluar Haskap, masing-masing dicatat; pemeriksaan pembaruan, catatan rilis, dan analitiknya dinonaktifkan."
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Permintaan modelnya melalui proxy Haskap, penelusuran webnya melalui penelusuran Haskap, dan halaman yang dibacanya melalui jalur keluar Haskap, masing-masing dicatat; pemeriksaan pembaruan, catatan rilis, dan analitiknya dinonaktifkan.",
+ "Does what a schedule you had it set says, at its time (Haskap starts it).": "Melakukan isi jadwal yang Anda minta dibuatnya, pada waktunya (Haskap yang memulainya).",
+ "Files the dated result and what changed since the last one, or the morning brief, for you to decide on.": "Menyimpan hasil bertanggal dan apa yang berubah sejak hasil terakhir, atau ringkasan pagi, untuk Anda putuskan.",
+ "If Nightwatch": "Jika Nightwatch",
+ "Its playground opens in your browser: a model it asks there is one you set in the page, not Haskap's.": "Playground-nya terbuka di browser Anda: model yang ditanyainya di sana adalah yang Anda atur di halaman itu, bukan milik Haskap.",
+ "Opens its playground in your browser: browse and search every skill, your own beside them, try one with a model of your own, and review results together.": "Membuka playground-nya di browser Anda: jelajahi dan cari semua skill, dengan milik Anda di sampingnya, coba satu dengan model Anda sendiri, dan tinjau hasilnya bersama.",
+ "Runs the command of the schedule that is due, in a new working copy of your project.": "Menjalankan perintah jadwal yang sudah tiba waktunya, di salinan kerja baru proyek Anda.",
+ "Settles predictions that are due against your files, looks into open hunches, and drafts the one document the project needs most.": "Menilai prediksi yang jatuh tempo berdasarkan berkas Anda, menelusuri dugaan yang masih terbuka, dan menyusun satu dokumen yang paling dibutuhkan proyek.",
+ "Standing orders, in order": "Perintah tetap, berurutan",
+ "The night shift": "Giliran malam",
+ "The schedule's command": "Perintah jadwal",
+ "What is due": "Yang tiba waktunya",
+ "When it is Nightwatch's schedule.": "Saat itu jadwal Nightwatch.",
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Anda menjelajahi dan mencoba skill-nya serta menulis milik Anda; sesi tinjauannya disimpan. Selesai, di tepi halaman, mengakhiri eksekusi."
 }

@@ -5235,5 +5235,18 @@
  "Scopes to ask for, with spaces between": "माँगे जाने वाले स्कोप, बीच में स्पेस के साथ",
  "Address of its sign-in page": "इसके साइन-इन पेज का पता",
  "Address of its token service": "इसकी टोकन सेवा का पता",
- "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "इसके मॉडल अनुरोध Haskap की प्रॉक्सी से, इसकी वेब सर्च Haskap के सर्च से और यह जो पेज पढ़ता है वे Haskap के बाहर जाने के रास्ते से होकर जाते हैं, हर एक दर्ज होता है; इसकी अपडेट जाँच, रिलीज़ नोट्स और एनालिटिक्स बंद हैं।"
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "इसके मॉडल अनुरोध Haskap की प्रॉक्सी से, इसकी वेब सर्च Haskap के सर्च से और यह जो पेज पढ़ता है वे Haskap के बाहर जाने के रास्ते से होकर जाते हैं, हर एक दर्ज होता है; इसकी अपडेट जाँच, रिलीज़ नोट्स और एनालिटिक्स बंद हैं।",
+ "Does what a schedule you had it set says, at its time (Haskap starts it).": "आपके कहने पर इसने जो शेड्यूल बनाया, उसका काम उसके समय पर करता है (Haskap इसे शुरू करता है)।",
+ "Files the dated result and what changed since the last one, or the morning brief, for you to decide on.": "तारीख वाला नतीजा और पिछली बार से क्या बदला, या सुबह का सार रखता है, ताकि आप फ़ैसला करें।",
+ "If Nightwatch": "अगर Nightwatch हो",
+ "Its playground opens in your browser: a model it asks there is one you set in the page, not Haskap's.": "इसका प्लेग्राउंड आपके ब्राउज़र में खुलता है: वहाँ यह जिस मॉडल से पूछता है वह आपका पेज में चुना हुआ है, Haskap का नहीं।",
+ "Opens its playground in your browser: browse and search every skill, your own beside them, try one with a model of your own, and review results together.": "इसका प्लेग्राउंड आपके ब्राउज़र में खोलता है: हर स्किल देखें और खोजें, साथ में अपनी भी, किसी एक को अपने मॉडल से आज़माएँ, और नतीजों की मिलकर समीक्षा करें।",
+ "Runs the command of the schedule that is due, in a new working copy of your project.": "जिस शेड्यूल का समय आ गया है, उसका कमांड आपके प्रोजेक्ट की एक नई वर्किंग कॉपी में चलाता है।",
+ "Settles predictions that are due against your files, looks into open hunches, and drafts the one document the project needs most.": "जिन अनुमानों का समय आ गया है उन्हें आपकी फ़ाइलों से परखता है, खुले अंदाज़ों की जाँच करता है, और प्रोजेक्ट को जिस एक दस्तावेज़ की सबसे ज़्यादा ज़रूरत है उसका मसौदा बनाता है।",
+ "Standing orders, in order": "स्थायी निर्देश, क्रम से",
+ "The night shift": "रात की पाली",
+ "The schedule's command": "शेड्यूल का कमांड",
+ "What is due": "जिसका समय आ गया है",
+ "When it is Nightwatch's schedule.": "जब यह Nightwatch का शेड्यूल हो।",
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "आप इसकी स्किल देखते और आज़माते हैं और अपनी लिखते हैं; इसके समीक्षा सत्र रखे जाते हैं। पेज के किनारे का “हो गया” रन को ख़त्म करता है।"
 }

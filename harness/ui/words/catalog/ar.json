@@ -5235,5 +5235,18 @@
  "Scopes to ask for, with spaces between": "النطاقات المطلوبة، مفصولة بمسافات",
  "Address of its sign-in page": "عنوان صفحة تسجيل الدخول الخاصة به",
  "Address of its token service": "عنوان خدمة الرموز (token) الخاصة به",
- "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "تمر طلبات النموذج الخاصة به عبر الوكيل الشبكي في Haskap، وعمليات البحث على الويب عبر البحث في Haskap، والصفحات التي يقرؤها عبر منفذ الخروج في Haskap، وتُسجَّل كل منها؛ والتحقق من التحديثات وملاحظات الإصدار والتحليلات لديه معطّلة."
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "تمر طلبات النموذج الخاصة به عبر الوكيل الشبكي في Haskap، وعمليات البحث على الويب عبر البحث في Haskap، والصفحات التي يقرؤها عبر منفذ الخروج في Haskap، وتُسجَّل كل منها؛ والتحقق من التحديثات وملاحظات الإصدار والتحليلات لديه معطّلة.",
+ "Does what a schedule you had it set says, at its time (Haskap starts it).": "ينفذ ما يحدده جدول طلبت منه ضبطه، في وقته (يبدأه Haskap).",
+ "Files the dated result and what changed since the last one, or the morning brief, for you to decide on.": "يحفظ النتيجة المؤرخة وما تغير منذ السابقة، أو موجز الصباح، لتقرر بشأنه.",
+ "If Nightwatch": "إذا كان Nightwatch",
+ "Its playground opens in your browser: a model it asks there is one you set in the page, not Haskap's.": "تُفتح ساحة التجربة الخاصة به في متصفحك: النموذج الذي يسأله هناك هو نموذج تضبطه أنت في الصفحة، وليس نموذج Haskap.",
+ "Opens its playground in your browser: browse and search every skill, your own beside them, try one with a model of your own, and review results together.": "يفتح ساحة التجربة الخاصة به في متصفحك: تصفح كل المهارات وابحث فيها، ومهاراتك إلى جانبها، وجرّب واحدة بنموذج من عندك، وراجع النتائج مع غيرك.",
+ "Runs the command of the schedule that is due, in a new working copy of your project.": "يشغّل أمر الجدول الذي حان وقته، في نسخة عمل جديدة من مشروعك.",
+ "Settles predictions that are due against your files, looks into open hunches, and drafts the one document the project needs most.": "يحسم التوقعات التي حان موعدها بالرجوع إلى ملفاتك، ويبحث في التخمينات المفتوحة، ويكتب مسودة المستند الأكثر حاجة في المشروع.",
+ "Standing orders, in order": "التعليمات الدائمة، بالترتيب",
+ "The night shift": "المناوبة الليلية",
+ "The schedule's command": "أمر الجدول",
+ "What is due": "ما حان وقته",
+ "When it is Nightwatch's schedule.": "عندما يكون الجدول خاصًا بـ Nightwatch.",
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "تتصفح مهاراته وتجربها وتكتب مهاراتك؛ وتُحفظ جلسات المراجعة الخاصة به. ينهي زر «تم» في حافة الصفحة التشغيل."
 }

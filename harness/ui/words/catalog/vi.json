@@ -5235,5 +5235,18 @@
  "Scopes to ask for, with spaces between": "Các scope cần yêu cầu, cách nhau bằng dấu cách",
  "Address of its sign-in page": "Địa chỉ trang đăng nhập của nó",
  "Address of its token service": "Địa chỉ dịch vụ token của nó",
- "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Các lượt gọi model của nó đi qua proxy của Haskap, các lượt tìm kiếm trên web đi qua chức năng tìm kiếm của Haskap và các trang nó đọc đi qua lối ra ngoài của Haskap, mỗi lượt đều được ghi lại; kiểm tra cập nhật, ghi chú phát hành và analytics của nó đều bị tắt."
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Các lượt gọi model của nó đi qua proxy của Haskap, các lượt tìm kiếm trên web đi qua chức năng tìm kiếm của Haskap và các trang nó đọc đi qua lối ra ngoài của Haskap, mỗi lượt đều được ghi lại; kiểm tra cập nhật, ghi chú phát hành và analytics của nó đều bị tắt.",
+ "Does what a schedule you had it set says, at its time (Haskap starts it).": "Làm việc mà một lịch bạn nhờ nó đặt quy định, đúng giờ (Haskap khởi chạy).",
+ "Files the dated result and what changed since the last one, or the morning brief, for you to decide on.": "Lưu kết quả có ghi ngày và những gì đã thay đổi so với lần trước, hoặc bản tin buổi sáng, để bạn quyết định.",
+ "If Nightwatch": "Nếu là Nightwatch",
+ "Its playground opens in your browser: a model it asks there is one you set in the page, not Haskap's.": "Sân thử của nó mở trong trình duyệt của bạn: mô hình nó hỏi ở đó là mô hình bạn đặt trên trang, không phải của Haskap.",
+ "Opens its playground in your browser: browse and search every skill, your own beside them, try one with a model of your own, and review results together.": "Mở sân thử của nó trong trình duyệt của bạn: xem và tìm mọi kỹ năng, cùng với kỹ năng của riêng bạn, thử một kỹ năng bằng mô hình của bạn và cùng nhau xem xét kết quả.",
+ "Runs the command of the schedule that is due, in a new working copy of your project.": "Chạy lệnh của lịch đã đến giờ, trong một bản sao làm việc mới của dự án của bạn.",
+ "Settles predictions that are due against your files, looks into open hunches, and drafts the one document the project needs most.": "Phân định các dự đoán đã đến hạn dựa trên tệp của bạn, xem xét các phỏng đoán còn mở và soạn nháp tài liệu mà dự án cần nhất.",
+ "Standing orders, in order": "Các chỉ thị thường trực, theo thứ tự",
+ "The night shift": "Ca đêm",
+ "The schedule's command": "Lệnh của lịch",
+ "What is due": "Việc đã đến giờ",
+ "When it is Nightwatch's schedule.": "Khi đó là lịch của Nightwatch.",
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Bạn xem và thử các kỹ năng của nó và viết kỹ năng của riêng bạn; các phiên xem xét được giữ lại. Nút Xong ở mép trang kết thúc lượt chạy."
 }

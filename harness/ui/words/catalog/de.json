@@ -5235,5 +5235,18 @@
  "Scopes to ask for, with spaces between": "Angeforderte Scopes, durch Leerzeichen getrennt",
  "Address of its sign-in page": "Adresse seiner Anmeldeseite",
  "Address of its token service": "Adresse seines Token-Dienstes",
- "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Seine Modellanfragen laufen über Haskaps Proxy, seine Websuchen über Haskaps Suche und die Seiten, die er liest, über Haskaps Weg nach außen, jeweils aufgezeichnet; seine Update-Prüfung, Release Notes und Analytics sind aus."
+ "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off.": "Seine Modellanfragen laufen über Haskaps Proxy, seine Websuchen über Haskaps Suche und die Seiten, die er liest, über Haskaps Weg nach außen, jeweils aufgezeichnet; seine Update-Prüfung, Release Notes und Analytics sind aus.",
+ "Does what a schedule you had it set says, at its time (Haskap starts it).": "Tut, was ein Zeitplan vorsieht, den du von ihm anlegen ließest, zu seiner Zeit (Haskap startet es).",
+ "Files the dated result and what changed since the last one, or the morning brief, for you to decide on.": "Legt das datierte Ergebnis und was sich seit dem letzten geändert hat oder den Morgenbericht ab, damit du darüber entscheidest.",
+ "If Nightwatch": "Bei Nightwatch",
+ "Its playground opens in your browser: a model it asks there is one you set in the page, not Haskap's.": "Sein Playground öffnet sich in deinem Browser: Ein Modell, das er dort fragt, stellst du auf der Seite ein, es ist nicht das von Haskap.",
+ "Opens its playground in your browser: browse and search every skill, your own beside them, try one with a model of your own, and review results together.": "Öffnet seinen Playground in deinem Browser: Durchstöbere und durchsuche alle Skills, deine eigenen daneben, probiere einen mit einem eigenen Modell aus und prüft Ergebnisse gemeinsam.",
+ "Runs the command of the schedule that is due, in a new working copy of your project.": "Führt den Befehl des fälligen Zeitplans in einer neuen Arbeitskopie deines Projekts aus.",
+ "Settles predictions that are due against your files, looks into open hunches, and drafts the one document the project needs most.": "Prüft fällige Vorhersagen anhand deiner Dateien, geht offenen Vermutungen nach und entwirft das eine Dokument, das dem Projekt am meisten fehlt.",
+ "Standing orders, in order": "Daueraufträge, der Reihe nach",
+ "The night shift": "Die Nachtschicht",
+ "The schedule's command": "Der Befehl des Zeitplans",
+ "What is due": "Was fällig ist",
+ "When it is Nightwatch's schedule.": "Wenn es der Zeitplan von Nightwatch ist.",
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Du stöberst in seinen Skills, probierst sie aus und schreibst eigene; seine Prüfsitzungen bleiben erhalten. „Fertig“ am Rand der Seite beendet den Lauf."
 }
