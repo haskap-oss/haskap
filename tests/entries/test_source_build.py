@@ -308,7 +308,7 @@ def _gamedev() -> registry.Entry:
 # the lock records), built offline with the pack's Rust and the pinned Zig.
 def test_game_dev_skills_builds_selene_on_linux_arm_from_its_locked_crates():
     m = _gamedev().manifest
-    (b,) = m.install.builds["linux-arm64"]
+    b = m.install.builds["linux-arm64"][0]
     assert b.name == "selene 0.32.0" and b.makes == ("selene/selene",)
     assert b.toolchains == ("zig",) and b.path == ("rust/bin",)
     assert ["cargo", "build", "--release", "--locked", "--offline", "-p", "selene"] == list(
@@ -321,7 +321,7 @@ def test_game_dev_skills_builds_selene_on_linux_arm_from_its_locked_crates():
         d.url.startswith("https://static.crates.io/crates/") and d.unpack == "tar.gz"
         for d in crates)
     assert m.pack.platform_tools["linux-arm64"]["selene"] == "selene/selene"
-    assert "linux-x64" not in m.install.builds
+    assert all("selene" not in x.name for x in m.install.builds["linux-x64"])
 
 
 def _installed_gamedev() -> Path | None:
@@ -349,7 +349,7 @@ def test_the_sandbox_builds_selene_from_its_pinned_source_and_crates(tmp_path):
             pytest.skip(f"{d.url} could not be fetched: {exc}")
         install._place(d, got, work)
     (work / "rust").symlink_to(have / "rust")
-    (b,) = m.install.builds["linux-arm64"]
+    b = m.install.builds["linux-arm64"][0]
     source_build.build(_gamedev(), b, work, dest, tmp_path / "scratch", extra_ro=(have,))
     selene = work / "selene" / "selene"
     assert selene.is_file()

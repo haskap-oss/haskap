@@ -121,9 +121,10 @@ install:
   #   (lgrenc.dfu, UTF-8 Greek in LGR). Type 1 fonts for Cyrillic (T2A/T2B/T2C/X2) and EC
   #   (T1/TS1): cm-super, so pdflatex's Cyrillic text is outline fonts, extractable, not lh's
   #   bitmaps. Their font maps enabled by updmap-sys at install.
-  # * rsvg-convert: Ubuntu 26.04's librsvg2-bin (by its archive's sha256; librsvg built in,
-  #   on the system's cairo, pango and glib), for the SVG pictures of a LaTeX PDF. Linux only:
-  #   librsvg publishes no macOS or Windows build.
+  # * rsvg-convert: conda-forge's librsvg 2.62.4 with every library it loads beside it (cairo,
+  #   pango, glib and theirs; each package by its sha256), so it needs none of the computer's but
+  #   glibc and starts on any Linux, for the SVG pictures of a LaTeX PDF. Linux only: librsvg
+  #   publishes no macOS or Windows build.
   # TinyTeX's macOS build (bin/universal-darwin) is pinned by its sha256 but not yet run on a
   # Mac. Its Windows build (bin/windows) runs in Windows' sandbox as on Linux (runner.py).
   extra:
@@ -549,12 +550,33 @@ install:
       - &tl_cm_super {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/cm-super.tar.xz,
           sha256: 70867904e38451ab1a11ba4677dd5891914f128170b53fac26d3e9dca9d326e4, size: 64562404,
           unpack: tar.xz, to: texmf-extra}
-      - url: https://launchpadlibrarian.net/879586942/librsvg2-bin_2.61.3+dfsg-3ubuntu0.1_amd64.deb
-        sha256: 74da60b52892039de753fec813df20d6a80b1395b5a054fd56c12caac20cd976
-        size: 2019356
-        unpack: deb
-        to: rsvg
-        only: [usr/bin/rsvg-convert, usr/share/doc/librsvg2-bin/copyright]
+      # rsvg-convert and every library it loads (the comment above says whose).
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/cairo-1.18.6-h9f5ca07_3.conda, sha256: 1a9ea2b390d58834e6e34c5c849ffe4d9a81da0ed478e9040242622b8194ac3a, size: 1010354, unpack: zip, member: pkg-cairo-1.18.6-h9f5ca07_3.tar.zst, to: rsvg, only: [lib/libcairo.so.2, lib/libcairo.so.2.11806.6]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/fontconfig-2.18.4-h4db4eae_0.conda, sha256: 0bc4c652727b3f9002d6a04c58823a3afc48ecd8c09b1ce5b2760bb5978d192e, size: 298277, unpack: zip, member: pkg-fontconfig-2.18.4-h4db4eae_0.tar.zst, to: rsvg, only: [lib/libfontconfig.so.1, lib/libfontconfig.so.1.17.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/fribidi-1.0.18-h7cc23a3_0.conda, sha256: 6cabdf62dad4973ef0fe8b0d80c4b5b5d76ac9249da91f26f663cb44acdcc6a1, size: 64767, unpack: zip, member: pkg-fribidi-1.0.18-h7cc23a3_0.tar.zst, to: rsvg, only: [lib/libfribidi.so.0, lib/libfribidi.so.0.4.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/graphite2-1.3.15-h54a6638_1.conda, sha256: 7fa3b6a9c081fa3e545573152a788d061a0a0ba57df7251cc0f4f75225fc93e7, size: 102835, unpack: zip, member: pkg-graphite2-1.3.15-h54a6638_1.tar.zst, to: rsvg, only: [lib/libgraphite2.so.3, lib/libgraphite2.so.3.3.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/icu-79.1-py314hb486520_0.conda, sha256: 9a339bedff62e63bb949383edc656956abef1f23663c879f7fcb66a004a18ef9, size: 14540104, unpack: zip, member: pkg-icu-79.1-py314hb486520_0.tar.zst, to: rsvg, only: [lib/libicudata.so.79, lib/libicudata.so.79.1, lib/libicuuc.so.79, lib/libicuuc.so.79.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libbrotlicommon-1.2.1-h39a168f_1.conda, sha256: c8e66e6987a9c604e4677cb044331039296b4824b0bab566d3ad0b6932eb613e, size: 80692, unpack: zip, member: pkg-libbrotlicommon-1.2.1-h39a168f_1.tar.zst, to: rsvg, only: [lib/libbrotlicommon.so.1, lib/libbrotlicommon.so.1.2.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libbrotlidec-1.2.1-ha411449_1.conda, sha256: 1c405e036e77b5ebdb5aec61cc3b36741fee0c96fe4d12509df255302d3d5c68, size: 34983, unpack: zip, member: pkg-libbrotlidec-1.2.1-ha411449_1.tar.zst, to: rsvg, only: [lib/libbrotlidec.so.1, lib/libbrotlidec.so.1.2.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libexpat-2.11.0-hd2095e1_0.conda, sha256: f81a13d80aa62aa6cba1ab54cce5262eea4f2a05979a0c35d0fe979f0ea94600, size: 83976, unpack: zip, member: pkg-libexpat-2.11.0-hd2095e1_0.tar.zst, to: rsvg, only: [lib/libexpat.so.1, lib/libexpat.so.1.14.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libffi-3.7.0-h81df57d_1.conda, sha256: c8c7583ef063bc3c430f1d48298e5ad24f796a35c22ed5b14183325825a61106, size: 68004, unpack: zip, member: pkg-libffi-3.7.0-h81df57d_1.tar.zst, to: rsvg, only: [lib/libffi.so.8, lib/libffi.so.8.4.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libfreetype6-2.15.0-h2c64f3f_2.conda, sha256: 27c6844f290e6ebf3db8ddc0844401b97465235e6fa55fec56eaccd9571d6394, size: 460783, unpack: zip, member: pkg-libfreetype6-2.15.0-h2c64f3f_2.tar.zst, to: rsvg, only: [lib/libfreetype.so.6, lib/libfreetype.so.6.20.7]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libgcc-16.2.0-ha9f2e26_10.conda, sha256: 33ebbb8512f7df4586553b20f8b3639cb7c317eff04f77157a24d5c5d9b7f108, size: 1060938, unpack: zip, member: pkg-libgcc-16.2.0-ha9f2e26_10.tar.zst, to: rsvg, only: [lib/libgcc_s.so.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libglib-2.90.3-hb382ddc_0.conda, sha256: ba9e5f8ffdfcd685732b3382f2f60451e1770741de6c6bff4d04c60ca5686174, size: 4840978, unpack: zip, member: pkg-libglib-2.90.3-hb382ddc_0.tar.zst, to: rsvg, only: [lib/libgio-2.0.so.0, lib/libgio-2.0.so.0.9000.3, lib/libglib-2.0.so.0, lib/libglib-2.0.so.0.9000.3, lib/libgmodule-2.0.so.0, lib/libgmodule-2.0.so.0.9000.3, lib/libgobject-2.0.so.0, lib/libgobject-2.0.so.0.9000.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libharfbuzz-15.2.0-h3ca84f1_1.conda, sha256: ae3336338cfacc44c7d4500dfeda2c2b71ca90fc4eda144952c05052d7115d16, size: 1695504, unpack: zip, member: pkg-libharfbuzz-15.2.0-h3ca84f1_1.tar.zst, to: rsvg, only: [lib/libharfbuzz.so.0, lib/libharfbuzz.so.0.61520.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libiconv-1.18-h0cb94f2_3.conda, sha256: f943117edb9cd4d9c61cc972eee5a34291dc55ea7a6e9e38da104995841cbcb6, size: 789471, unpack: zip, member: pkg-libiconv-1.18-h0cb94f2_3.tar.zst, to: rsvg, only: [lib/libiconv.so.2, lib/libiconv.so.2.7.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libpango-1.58.3-hce4e988_1.conda, sha256: d2bc133c856c04e54dcee14ee19de56f0df371b1aa24d7f3bf31c07443a90eb1, size: 345278, unpack: zip, member: pkg-libpango-1.58.3-hce4e988_1.tar.zst, to: rsvg, only: [lib/libpango-1.0.so.0, lib/libpango-1.0.so.0.5800.3, lib/libpangocairo-1.0.so.0, lib/libpangocairo-1.0.so.0.5800.3, lib/libpangoft2-1.0.so.0, lib/libpangoft2-1.0.so.0.5800.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libpng-1.6.59-h922cc85_0.conda, sha256: c7381be8ef713501f6cd2f5ad473e401f2edeaec3c46788296b8dbf0de165e15, size: 316872, unpack: zip, member: pkg-libpng-1.6.59-h922cc85_0.tar.zst, to: rsvg, only: [lib/libpng16.so.16, lib/libpng16.so.16.59.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/librsvg-2.62.4-ha427ee3_0.conda, sha256: b8036adad17ceddcef416790131492fd236d34c64a0b2754934903087fa84279, size: 4692221, unpack: zip, member: pkg-librsvg-2.62.4-ha427ee3_0.tar.zst, to: rsvg, only: [bin/rsvg-convert]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libstdcxx-16.2.0-h934c35e_10.conda, sha256: e1f2d7ab4cbb175629a609b0386d20db4ef0b7da3dcf2775c130fd0a994ddb44, size: 6621112, unpack: zip, member: pkg-libstdcxx-16.2.0-h934c35e_10.tar.zst, to: rsvg, only: [lib/libstdc++.so.6, lib/libstdc++.so.6.0.36]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libxcb-1.17.0-hb83e432_3.conda, sha256: 38021f35547021762c04860d1c9f2d3186b83e090e5f1773216045de06cf10cc, size: 398900, unpack: zip, member: pkg-libxcb-1.17.0-hb83e432_3.tar.zst, to: rsvg, only: [lib/libxcb-render.so.0, lib/libxcb-render.so.0.0.0, lib/libxcb-shm.so.0, lib/libxcb-shm.so.0.0.0, lib/libxcb.so.1, lib/libxcb.so.1.1.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libxml2-16-2.15.4-h8e18bcb_2.conda, sha256: 3b856d9f0aebb61e94c5ad92796f176438f62e14054f2ce98674fabbab37adb3, size: 569555, unpack: zip, member: pkg-libxml2-16-2.15.4-h8e18bcb_2.tar.zst, to: rsvg, only: [lib/libxml2.so.16, lib/libxml2.so.16.1.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libzlib-1.3.2-hc0fcb76_4.conda, sha256: 0b0ff174da9faea7d76cbb844cc6bc566a1bb2ab7a03d1d4d2959ea984d247c3, size: 64244, unpack: zip, member: pkg-libzlib-1.3.2-hc0fcb76_4.tar.zst, to: rsvg, only: [lib/libz.so.1, lib/libz.so.1.3.2]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/pcre2-10.50-h9f2ea8b_0.conda, sha256: caec059b035e862d5e50379a92d8cb3eb380f9ed41dad87e4d4469d62ce9cb6e, size: 1328083, unpack: zip, member: pkg-pcre2-10.50-h9f2ea8b_0.tar.zst, to: rsvg, only: [lib/libpcre2-8.so.0, lib/libpcre2-8.so.0.17.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/pixman-0.46.4-h54a6638_3.conda, sha256: 829d8288764282de5a9f7b9169acb75cc7dc0b6c3fe2535cfe87dea3436bbc5d, size: 376704, unpack: zip, member: pkg-pixman-0.46.4-h54a6638_3.tar.zst, to: rsvg, only: [lib/libpixman-1.so.0, lib/libpixman-1.so.0.46.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libx11-1.8.14-hb83e432_0.conda, sha256: 1815dc9900bf3a4678caeb343bccbbc74cd5e5a5ff3f6e0a2c01c5e19cd9d30b, size: 846774, unpack: zip, member: pkg-xorg-libx11-1.8.14-hb83e432_0.tar.zst, to: rsvg, only: [lib/libX11-xcb.so.1, lib/libX11-xcb.so.1.0.0, lib/libX11.so.6, lib/libX11.so.6.4.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxau-1.0.12-h7cc23a3_2.conda, sha256: 3ec065b94554dc48a4ca582a960a5484bc166b26e83ce0954653e08d17e8bd53, size: 18793, unpack: zip, member: pkg-xorg-libxau-1.0.12-h7cc23a3_2.tar.zst, to: rsvg, only: [lib/libXau.so.6, lib/libXau.so.6.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxdmcp-1.1.5-h7cc23a3_2.conda, sha256: 8a095df9bc1d2e50f2504ce8858a047ae29ea634aad6cc0b43298c63361da6d9, size: 22606, unpack: zip, member: pkg-xorg-libxdmcp-1.1.5-h7cc23a3_2.tar.zst, to: rsvg, only: [lib/libXdmcp.so.6, lib/libXdmcp.so.6.0.0]}
     # Typst, TinyTeX and rsvg-convert of its own platform, and linux-x64's TeX packages.
     linux-arm64:
       [{url: https://github.com/typst/typst/releases/download/v0.15.1/typst-aarch64-unknown-linux-musl.tar.xz,
@@ -563,10 +585,30 @@ install:
        {url: https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-linux-arm64-v2026.11.tar.xz,
         sha256: a493b548ba82aafd715f297397de959bc8131c16a9be9e4b90fa6454e5d57fb1,
         size: 158464028, unpack: tar.xz, to: tex, strip: 1},
-       {url: https://launchpadlibrarian.net/879587516/librsvg2-bin_2.61.3+dfsg-3ubuntu0.1_arm64.deb,
-        sha256: cab49eac74c13dbe3670e21c20d376d21a49db4a77caee8189a560b1795dcf75,
-        size: 1881858, unpack: deb, to: rsvg,
-        only: [usr/bin/rsvg-convert, usr/share/doc/librsvg2-bin/copyright]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/cairo-1.18.6-h3a60bb3_3.conda, sha256: 8e7a5fcb1e4900506df07f4b8e4fda9707298d8b090bbd84c6a9cda3773a2349, size: 963597, unpack: zip, member: pkg-cairo-1.18.6-h3a60bb3_3.tar.zst, to: rsvg, only: [lib/libcairo.so.2, lib/libcairo.so.2.11806.6]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/fontconfig-2.18.4-ha4b22b4_0.conda, sha256: 8453f5225903af2468ae479c1ba421dc6de64a22f9d67a2771dfd8536ce44d1d, size: 309012, unpack: zip, member: pkg-fontconfig-2.18.4-ha4b22b4_0.tar.zst, to: rsvg, only: [lib/libfontconfig.so.1, lib/libfontconfig.so.1.17.0]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/fribidi-1.0.18-h5bc82ec_0.conda, sha256: 775ac859c1f7bfa35a1da605c4432f46aefaa933e910f147b52eb47d59e4e0df, size: 65841, unpack: zip, member: pkg-fribidi-1.0.18-h5bc82ec_0.tar.zst, to: rsvg, only: [lib/libfribidi.so.0, lib/libfribidi.so.0.4.0]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/graphite2-1.3.15-h7ac5ae9_1.conda, sha256: 5be01914b445dfbde85a4751b1d12b331740e7af68a86e4ef6313ab38a870fdd, size: 119414, unpack: zip, member: pkg-graphite2-1.3.15-h7ac5ae9_1.tar.zst, to: rsvg, only: [lib/libgraphite2.so.3, lib/libgraphite2.so.3.3.1]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libbrotlicommon-1.2.1-h384ecca_1.conda, sha256: f2fdfc09d04a4d2c705d931615955ef7b0e03e4c3e2a96b8cbacf9bdfd9b44b6, size: 80752, unpack: zip, member: pkg-libbrotlicommon-1.2.1-h384ecca_1.tar.zst, to: rsvg, only: [lib/libbrotlicommon.so.1, lib/libbrotlicommon.so.1.2.1]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libbrotlidec-1.2.1-h011f0d3_1.conda, sha256: 204d6f6722074f8fe4f37e9e20eaa8101b3f9127faa43d3d53e4817cf96600df, size: 34516, unpack: zip, member: pkg-libbrotlidec-1.2.1-h011f0d3_1.tar.zst, to: rsvg, only: [lib/libbrotlidec.so.1, lib/libbrotlidec.so.1.2.1]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libexpat-2.11.0-h4154aff_0.conda, sha256: 7366ffd7532a5b4698267a0b7f1aee3204aa0755d2dd2b0e6109e7e2958c9c57, size: 84960, unpack: zip, member: pkg-libexpat-2.11.0-h4154aff_0.tar.zst, to: rsvg, only: [lib/libexpat.so.1, lib/libexpat.so.1.14.0]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libffi-3.7.0-hdaad0be_1.conda, sha256: b1879d78b622c5f4817fd6d77fe7ae3ab7b501542e3c2f4ac77198c54c62c189, size: 63137, unpack: zip, member: pkg-libffi-3.7.0-hdaad0be_1.tar.zst, to: rsvg, only: [lib/libffi.so.8, lib/libffi.so.8.4.0]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libfreetype6-2.15.0-h2ad04f2_2.conda, sha256: 4fbe3bf2c795f3bdb89aae8625528c476d39a97c2c5f8f4e36f93b5cc54d70f3, size: 545817, unpack: zip, member: pkg-libfreetype6-2.15.0-h2ad04f2_2.tar.zst, to: rsvg, only: [lib/libfreetype.so.6, lib/libfreetype.so.6.20.7]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libgcc-16.2.0-h205dda4_10.conda, sha256: 38a4745c743e4bb6b3bf2aaa8f9945674326389199f51c15d1ee870ea9efc1a3, size: 632304, unpack: zip, member: pkg-libgcc-16.2.0-h205dda4_10.tar.zst, to: rsvg, only: [lib/libgcc_s.so.1]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libglib-2.90.3-h417b6b3_0.conda, sha256: ebbc8c48130963caccb7a1459a151a89933dd39a9bc6ee7dbace30818c0a99d7, size: 4908434, unpack: zip, member: pkg-libglib-2.90.3-h417b6b3_0.tar.zst, to: rsvg, only: [lib/libgio-2.0.so.0, lib/libgio-2.0.so.0.9000.3, lib/libglib-2.0.so.0, lib/libglib-2.0.so.0.9000.3, lib/libgmodule-2.0.so.0, lib/libgmodule-2.0.so.0.9000.3, lib/libgobject-2.0.so.0, lib/libgobject-2.0.so.0.9000.3]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libharfbuzz-15.2.0-h6547967_1.conda, sha256: 5e563d9f2f034e0095f3f6ca289faf69c005db28a4a2089e8ce6d4b03dfed52e, size: 1774993, unpack: zip, member: pkg-libharfbuzz-15.2.0-h6547967_1.tar.zst, to: rsvg, only: [lib/libharfbuzz.so.0, lib/libharfbuzz.so.0.61520.0]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libiconv-1.18-h1ea5142_3.conda, sha256: d22c666eb887afd2119aac2110e23a0e817e9391bda99293421f7c46dab1564c, size: 785924, unpack: zip, member: pkg-libiconv-1.18-h1ea5142_3.tar.zst, to: rsvg, only: [lib/libiconv.so.2, lib/libiconv.so.2.7.0]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libpango-1.58.3-h1a0baab_1.conda, sha256: c7f8cfa53499ab0b740ed963b5639ec1e4d1730c60c9e62b7f5b9f875b95bbb7, size: 353836, unpack: zip, member: pkg-libpango-1.58.3-h1a0baab_1.tar.zst, to: rsvg, only: [lib/libpango-1.0.so.0, lib/libpango-1.0.so.0.5800.3, lib/libpangocairo-1.0.so.0, lib/libpangocairo-1.0.so.0.5800.3, lib/libpangoft2-1.0.so.0, lib/libpangoft2-1.0.so.0.5800.3]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libpng-1.6.59-hf9b7768_0.conda, sha256: 11a8f519c148e9ce968b78ee718965a1166af135321e1803941ee6f92bd5862c, size: 333207, unpack: zip, member: pkg-libpng-1.6.59-hf9b7768_0.tar.zst, to: rsvg, only: [lib/libpng16.so.16, lib/libpng16.so.16.59.0]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/librsvg-2.62.4-ha90e91f_0.conda, sha256: 4692f158b2a2e79f299904e0d3ce91a0b05a58c243748bef78d9d08bf4c38348, size: 4653958, unpack: zip, member: pkg-librsvg-2.62.4-ha90e91f_0.tar.zst, to: rsvg, only: [bin/rsvg-convert]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libxcb-1.17.0-h3f04742_3.conda, sha256: 946a799e25b9e43553ae827e6559b452b733c69f0478f9fd12bb4919b598e4b3, size: 404836, unpack: zip, member: pkg-libxcb-1.17.0-h3f04742_3.tar.zst, to: rsvg, only: [lib/libxcb-render.so.0, lib/libxcb-render.so.0.0.0, lib/libxcb-shm.so.0, lib/libxcb-shm.so.0.0.0, lib/libxcb.so.1, lib/libxcb.so.1.1.0]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libxml2-16-2.15.4-h183574b_2.conda, sha256: a4a88f5b1e464490be411003b6c4deb9d58e0def702fccd32843ea72ab64d4a6, size: 627204, unpack: zip, member: pkg-libxml2-16-2.15.4-h183574b_2.tar.zst, to: rsvg, only: [lib/libxml2.so.16, lib/libxml2.so.16.1.4]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libzlib-1.3.2-hef77f89_4.conda, sha256: faeb5886b73b781af423464b431bdcf30aa2c59cda04f9861a7c404b5d1769bf, size: 71996, unpack: zip, member: pkg-libzlib-1.3.2-hef77f89_4.tar.zst, to: rsvg, only: [lib/libz.so.1, lib/libz.so.1.3.2]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/pcre2-10.50-hf2b2ed0_0.conda, sha256: 2ace7acf8ade75d8612de87a034fd5b53e03747fd50ba7523318fe04ea23e457, size: 1302529, unpack: zip, member: pkg-pcre2-10.50-hf2b2ed0_0.tar.zst, to: rsvg, only: [lib/libpcre2-8.so.0, lib/libpcre2-8.so.0.17.0]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/pixman-0.46.4-h7ac5ae9_3.conda, sha256: ed718d35c744ceef33063b5686f27b4b8d30d4065485e24efafb248658ee83b5, size: 304657, unpack: zip, member: pkg-pixman-0.46.4-h7ac5ae9_3.tar.zst, to: rsvg, only: [lib/libpixman-1.so.0, lib/libpixman-1.so.0.46.4]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libx11-1.8.14-h3f04742_0.conda, sha256: 233129520952cb5b5725aa5e0f76f5dfa3c16575131ecd0373fc20c11ddd4b5b, size: 892361, unpack: zip, member: pkg-xorg-libx11-1.8.14-h3f04742_0.tar.zst, to: rsvg, only: [lib/libX11-xcb.so.1, lib/libX11-xcb.so.1.0.0, lib/libX11.so.6, lib/libX11.so.6.4.0]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxau-1.0.12-h5bc82ec_2.conda, sha256: 6b22ffc0137003b41d44db995a3536737e2a2c854c8ed55c8a4eb6377d502abf, size: 19649, unpack: zip, member: pkg-xorg-libxau-1.0.12-h5bc82ec_2.tar.zst, to: rsvg, only: [lib/libXau.so.6, lib/libXau.so.6.0.0]},
+       {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxdmcp-1.1.5-h5bc82ec_2.conda, sha256: db2b37227a888d23269855409a9b2179e493c59f2ec9ee2071bf3fd198767ffd, size: 23110, unpack: zip, member: pkg-xorg-libxdmcp-1.1.5-h5bc82ec_2.tar.zst, to: rsvg, only: [lib/libXdmcp.so.6, lib/libXdmcp.so.6.0.0]},
        *tl_cancel, *tl_luacolor, *tl_lua_ul, *tl_selnolig, *tl_xurl, *tl_xecjk, *tl_ctex,
        *tl_luatexja, *tl_luatexbase, *tl_ctablestack, *tl_everyhook, *tl_haranoaji,
        *tl_babel_albanian, *tl_babel_azerbaijani, *tl_babel_basque, *tl_babel_belarusian,
@@ -603,8 +645,8 @@ install:
        *tl_cbfonts_fd, *tl_greek_inputenc, *tl_cm_super]
     # Typst of its own platform, TinyTeX's macOS build (one for Intel and Apple silicon) and
     # linux-x64's TeX packages but its hyphenation and Type 1 fonts (configured by a build,
-    # which Haskap runs on Linux only: install.builds); no rsvg-convert (Ubuntu's is a Linux
-    # build).
+    # which Haskap runs on Linux only: install.builds); no rsvg-convert (pinned for
+    # Linux only).
     darwin-x64:
       [{url: https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-apple-darwin.tar.xz,
         sha256: 7f9fdd9584866245de9a79e0add8f9236fae6f40a8a45e2c4771ccc14db4e0fa, size: 15635600,

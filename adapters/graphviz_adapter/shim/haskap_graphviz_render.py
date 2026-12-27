@@ -9,10 +9,10 @@
 #   such limit for one process, to the time limit alone, its jail's job holding them all to the
 #   entry's memory). A source dot could not draw leaves no file (a partial one is removed) and
 #   is named, with dot's own words, in the summary.
-#   With --libs (a build whose programs carry no run path and whose plugins have no
-#   configuration: Debian's arm64 packages), each program finds the build's libraries
-#   through LD_LIBRARY_PATH, and its plugins through a configuration dot -c writes into a
-#   folder of this run's own first, as Debian's own installer does.
+#   With --libs, each program finds the libraries of the build's own folder through
+#   LD_LIBRARY_PATH (the x64 build with all it loads beside it; Debian's arm64 packages, whose
+#   programs carry no run path). Where the build's plugins have no configuration (Debian's),
+#   dot -c writes it into a folder of this run's own first, as Debian's own installer does.
 # Used by: adapters/graphviz_adapter/runner.py (the launch it prepares).
 #
 #   python3 -I haskap_graphviz_render.py --dot PROGRAM --out DIR [--sources DIR | --task
@@ -103,12 +103,34 @@ def _limits(memory_mb: int, seconds: int) -> dict:
     return {"preexec_fn": apply}
 
 
+# Returns: What tells the libraries put beside the x64 build (``libs``) where they find the
+#   rest: this computer's own font settings (they are built for another place of theirs), and
+#   the picture formats GDK writes (bmp, ico, tiff), listed by its own program into ``folder``.
+def beside_env(libs: Path, folder: Path, timeout: int) -> dict:
+    env = {"FONTCONFIG_FILE": "/etc/fonts/fonts.conf"}
+    lister = libs / "gdk-pixbuf-query-loaders"
+    if not lister.is_file():
+        return env
+    loaders = sorted(str(p) for p in (libs / "gdk-pixbuf-2.0").rglob("libpixbufloader-*.so"))
+    try:
+        done = subprocess.run([str(lister), *loaders], capture_output=True, text=True,
+                              timeout=timeout, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return env
+    if done.returncode == 0 and done.stdout.strip():
+        listed = folder / "loaders.cache"
+        listed.write_text(done.stdout, encoding="utf-8")
+        env["GDK_PIXBUF_MODULE_FILE"] = str(listed)
+    return env
+
+
 # Returns: None (every program runs with this environment) when ``libs`` is None; else the
-#   environment each program of a build laid out as Debian's packages are (no run path, no
-#   plugin configuration) runs with: this one, LD_LIBRARY_PATH at ``libs`` and its graphviz/
-#   folder of plugins, and GVBINDIR at a new folder holding a link to each plugin and the
-#   configuration ``dot`` -c wrote there (the plugins that load on this computer), as
-#   Debian's installer writes it beside them.
+#   environment each program runs with: this one, LD_LIBRARY_PATH at ``libs`` (and beside_env's
+#   where the build has its plugins' configuration, the x64 one). A build laid out as Debian's
+#   packages are (no run path, no plugin configuration) gets its graphviz/ folder of plugins
+#   too, and GVBINDIR at a new folder holding a link to each plugin and the configuration
+#   ``dot`` -c wrote there (the plugins that load on this computer), as Debian's installer
+#   writes it beside them.
 # Errors: RuntimeError with dot's own words when it wrote no configuration.
 def runtime_env(dot: str, libs: Path | None, timeout: int, memory_mb: int) -> dict | None:
     if libs is None:
@@ -116,6 +138,8 @@ def runtime_env(dot: str, libs: Path | None, timeout: int, memory_mb: int) -> di
     import tempfile
 
     plugins = Path(tempfile.mkdtemp(prefix="haskap-gvplugins-"))
+    if (libs / "graphviz" / "config8").is_file():
+        return {**os.environ, "LD_LIBRARY_PATH": str(libs), **beside_env(libs, plugins, timeout)}
     for p in sorted((libs / "graphviz").glob("libgvplugin_*.so.8")):
         (plugins / p.name).symlink_to(p)
     env = {**os.environ, "LD_LIBRARY_PATH": f"{libs}:{libs / 'graphviz'}",
@@ -271,8 +295,8 @@ def main(argv: list[str] | None = None) -> int:
     # Graphviz's own tools each source is piped through first (JSON: [[tool, args...]]),
     # each one beside dot in its pinned build.
     ap.add_argument("--pipe", default="")
-    # Its build's libraries folder, for a build laid out as Debian's packages are (no run path,
-    # no plugin configuration: runtime_env).
+    # Its build's libraries folder, for a build that does not find all of them by itself
+    # (runtime_env).
     ap.add_argument("--libs", type=Path)
     args = ap.parse_args(argv)
     pipe = json.loads(args.pipe) if args.pipe else []

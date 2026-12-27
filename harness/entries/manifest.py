@@ -252,7 +252,7 @@ class Download(_Strict):
     to: str = ""
     # An archive's leading folders left out when it is unpacked (its one top folder named
     #   by version and platform), so the program has the same path on every platform.
-    strip: int = Field(default=0, ge=0, le=3)
+    strip: int = Field(default=0, ge=0, le=6)
     # Only these members of an archive are unpacked (paths as the archive names them,
     #   before ``strip``), for a download of which an entry uses a small part (one
     #   platform's export templates of an engine's all-platform bundle); () unpacks all.
@@ -433,10 +433,11 @@ class OptionalData(_Strict):
             if isinstance(d, HubFile):
                 continue
             # (``member``: an archive inside one, as the FFmpeg wheel carries its programs.)
-            if d.unpack not in ("file", "zip", "tar.gz", "tar.xz") or d.debs \
-                    or (d.member and d.unpack != "zip") or not d.to or d.to.startswith("/") or ".." in d.to.split("/"):
+            if d.unpack not in ("file", "zip", "tar.gz", "tar.xz", "deb") or d.debs \
+                    or (d.member and d.unpack != "zip") or not d.to or d.to.startswith("/") \
+                    or ".." in d.to.split("/"):
                 raise ValueError("an optional data set's files are plain files or archives "
-                                 "(zip, tar.gz, tar.xz) at a path inside it")
+                                 "(zip, tar.gz, tar.xz, deb) at a path inside it")
         if self.hub and not re.fullmatch(r"[A-Za-z0-9][\w.-]*/[\w.-]+@[0-9a-f]{40}", self.hub):
             raise ValueError(f"an optional data set's hub is <org>/<repo>@<commit>: {self.hub!r}")
         if not re.fullmatch(r"[A-Za-z0-9][\w.-]{0,99}", self.hub_ref) or ".." in self.hub_ref \

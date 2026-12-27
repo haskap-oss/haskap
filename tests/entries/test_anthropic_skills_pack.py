@@ -96,6 +96,9 @@ def test_its_programs_and_packages_do_the_skills_work_in_the_jail(tmp_path):
         "pandoc -t plain berry.docx",
         "qpdf --check berry.pdf > /dev/null; echo qpdf=$?",
         "pdftoppm -png -r 200 -singlefile berry.pdf big && tesseract big.png - 2>/dev/null",
+        # Tesseract's own output settings: a PDF one can search, and words with their places.
+        ("tesseract big.png found pdf tsv 2>/dev/null; pdftotext found.pdf - | tr a-z A-Z; "
+         "grep -c . found.tsv"),
         f"{py} make_xlsx.py && {py} {recalc_py} sum.xlsx",
         f"{py} browser.py 2>&1; echo browser=$?"])
     relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
@@ -117,6 +120,8 @@ def test_its_programs_and_packages_do_the_skills_work_in_the_jail(tmp_path):
     assert (ws / "berry.pdf").read_bytes()[:5] == b"%PDF-" and list(ws.glob("page*.png")), why
     assert "HASKAP BERRIES" in out and "qpdf=0" in out, why
     assert "HASKAP" in out.split("qpdf=0", 1)[1], why             # Tesseract read it back
+    assert (ws / "found.pdf").stat().st_size and (ws / "found.tsv").stat().st_size, why
+    assert out.split("qpdf=0", 1)[1].count("HASKAP") >= 2, why    # and in the PDF it made
     recalc, _end = json.JSONDecoder().raw_decode(out, out.index("{"))
     assert recalc.get("status") == "success", (recalc, why)
     assert "browser jailed" in out, why
@@ -162,33 +167,39 @@ def test_its_windows_builds_and_what_windows_leaves_out():
     assert win["tesseract"] == f"{tess.to}/tesseract.exe"
     # Its language data the same pinned files as Linux's, where TESSDATA_PREFIX names them.
     data = [d for d in m.install.extra["windows-x64"] if d.url.endswith(".traineddata")]
-    assert data == [d for d in m.install.extra["linux-x64"] if d.url.endswith(".traineddata")]
+    assert [d.sha256 for d in data] == [
+        d.sha256 for d in m.install.extra["linux-x64"] if d.url.endswith(".traineddata")]
+    assert m.pack.env_on("windows-x64")["TESSDATA_PREFIX"] == f"{{install}}/{tess.to}/tessdata"
     assert all(d.to.startswith(f"{tess.to}/tessdata/") for d in data)
     creator = next(s for s in m.pack.skills if s.name == "skill-creator")
     assert "windows-x64" not in creator.platforms
     assert all(not s.platforms for s in m.pack.skills if s.name != "skill-creator")
 
 
-# Linux arm64: the same programs as on x86-64, from the same releases built for arm64 (LibreOffice's
-# own, pandoc's, Node's and Playwright's Chrome); qpdf, Poppler and Tesseract are conda-forge's, as
-# on a Mac, with every library they load beside them, so any arm64 Linux can run them.
-def test_linux_arm64_has_every_program_x86_64_has():
+# Linux: qpdf, Poppler and Tesseract are conda-forge's on x86-64 and on arm64, as on a Mac, with
+# every library they load beside them, so any Linux can run them; the other programs from the
+# same releases built for each (LibreOffice's own, pandoc's, Node's and Playwright's Chrome).
+def test_any_linux_has_every_program_with_its_libraries():
     m = registry.get("anthropic-skills").manifest
     arm, x64 = (m.install.extra[p] for p in ("linux-arm64", "linux-x64"))
     tools, theirs = (m.pack.platform_tools[p] for p in ("linux-arm64", "linux-x64"))
-    assert set(tools) == set(theirs)
+    assert tools == theirs
     own = {n for n, p in tools.items() if p.startswith("tools/bin/")}
     assert own == {"qpdf", "pdftoppm", "pdfimages", "pdftotext", "pdfinfo", "tesseract"}
-    assert {n: p for n, p in tools.items() if n not in own} == {
-        n: p for n, p in theirs.items() if n not in own}
-    conda = [d for d in arm if d.to == "tools"]
-    assert all("/conda-forge/linux-aarch64/" in d.url and d.member for d in conda)
-    placed = [f"tools/{o}" for d in conda for o in d.only]
-    assert len(placed) == len(set(placed)) and {tools[n] for n in own} <= set(placed)
-    assert m.pack.env_on("linux-arm64")["FONTCONFIG_FILE"] == "/etc/fonts/fonts.conf"
-    ubuntu = [d for d in x64 if d.unpack == "deb"]
-    assert [(d.to, d.unpack) for d in arm if d not in conda] == [
-        (d.to, d.unpack) for d in x64 if d not in ubuntu]
+    places = []
+    for extra, conda in ((x64, "linux-64"), (arm, "linux-aarch64")):
+        packages = [d for d in extra if d.to == "tools"]
+        assert all(f"/conda-forge/{conda}/" in d.url and d.member for d in packages)
+        placed = [f"tools/{o}" for d in packages for o in d.only]
+        assert len(placed) == len(set(placed)) and {tools[n] for n in own} <= set(placed)
+        # Tesseract's own output settings (pdf, hocr, tsv) beside its language data.
+        assert "tools/share/tessdata/configs" in placed
+        places.append([(d.to, d.unpack) for d in extra if d not in packages])
+    assert places[0] == places[1]
+    for plat in ("linux-x64", "linux-arm64"):
+        env = m.pack.env_on(plat)
+        assert env["FONTCONFIG_FILE"] == "/etc/fonts/fonts.conf"
+        assert env["TESSDATA_PREFIX"] == "{install}/tools/share/tessdata"
     shared = [d.sha256 for d in x64 if d.url.endswith(".traineddata")]
     assert [d.sha256 for d in arm if d in x64] == shared
     assert all("arm64" in d.url or "aarch64" in d.url for d in arm if d.sha256 not in shared)
@@ -216,6 +227,7 @@ def test_a_mac_has_every_program_too(plat, cpu, conda):
     placed = [f"tools/{o}" for d in packages for o in d.only]
     assert {p for p in tools.values() if p.startswith("tools/")} <= set(placed)
     assert "tools/etc/fonts" in placed                    # FONTCONFIG_FILE's folder
+    assert "tools/share/tessdata/configs" in placed       # Tesseract's output settings
     assert any(f"mac-{cpu}.zip" in d.url for d in extra)  # Playwright's Chrome
 
 

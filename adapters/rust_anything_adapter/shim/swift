@@ -15,10 +15,17 @@ if [ -z "${RUST_PORT_SWIFT:-}" ]; then
 fi
 bin="$RUST_PORT_SWIFT/swift/usr/bin"
 sys=$(readlink -f "$here/../swift-sysroot")
-# Swift's package manager needs a libxml2 of its time: Ubuntu's, beside it.
-for d in "$here"/../swift-libs/usr/lib/*-linux-gnu; do
-  export LD_LIBRARY_PATH="$d"
-done
+# A Swift program's FoundationNetworking loads libcurl: the computer's own, or Ubuntu's where it
+# has none. All else Swift's own programs load is beside them (install.optional_data).
+case "$(PATH="$PATH:/usr/sbin:/sbin" ldconfig -p 2>/dev/null)" in
+  *"libcurl.so.4 "*) ;;
+  *) for d in "$here"/../swift-more/usr/lib/*-linux-gnu "$here"/../swift-more/lib/*-linux-gnu; do
+       if [ -d "$d" ]; then
+         d=$(readlink -f "$d")
+         export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$d"
+       fi
+     done ;;
+esac
 case "$name:${1:-}" in
   swift:build | swift:run | swift:test)
     sub=$1; shift

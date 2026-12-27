@@ -73,7 +73,7 @@ ASSET_LIMIT = 2 << 30
 ASSETS_PER_RELEASE = 1000
 
 REGISTRY_HOSTS = ("registry.npmjs.org", "files.pythonhosted.org", "pypi.org",
-                  "static.crates.io", "crates.io", "api.nuget.org")
+                  "static.crates.io", "crates.io", "api.nuget.org", "conda.anaconda.org")
 COPYLEFT = re.compile(r"GPL|MPL|EPL")
 _DATED = re.compile(r"nightly|\d{4}-\d{2}-\d{2}|/\d{8}/")
 

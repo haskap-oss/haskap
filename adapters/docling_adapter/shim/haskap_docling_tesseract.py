@@ -16,7 +16,5 @@ if sys.platform == "win32":
     # The Tesseract project's Windows build: its program and DLLs beside its data.
     raise SystemExit(subprocess.run([str(DATA / "tesseract.exe"), *sys.argv[1:]], env=env,
                                     check=False).returncode)
-libs = [str(p.parent) for p in ROOT.glob("lib/*/libtesseract.so*")][:1]
-env["LD_LIBRARY_PATH"] = os.pathsep.join(
-    [*libs, *filter(None, [os.environ.get("LD_LIBRARY_PATH")])])
+# (It finds its libraries beside it: no library path.)
 os.execve(str(ROOT / "bin" / "tesseract"), ["tesseract", *sys.argv[1:]], env)

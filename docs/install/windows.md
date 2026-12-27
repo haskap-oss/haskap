@@ -278,7 +278,7 @@ win64 build of the pinned Chrome Headless Shell; its host runs the skill's own W
 `scripts\impeccable.cmd`, which its `IMPECCABLE_BIN` points at the installed engine.
 
 A Python package that an entry needs and whose project publishes only its source (Docling's
-webrtcvad, GPT Researcher's sgmllib3k) is built as the entry installs, in a jail of its own
+webrtcvad) is built as the entry installs, in a jail of its own
 with no network, as on Linux: the pinned Zig (`config/toolchains.yaml`, Zig's own Windows build)
 is its C and C++ compiler, named to setuptools as its MinGW compiler, so neither Visual Studio
 nor any other compiler on your PC is used. The first build of an installation takes a few

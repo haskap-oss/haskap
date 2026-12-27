@@ -42,7 +42,8 @@
 # "{source}" in a --env value is the archive's unpacked source folder (a build finds its own
 # dependencies there: CMAKE_PREFIX_PATH naming a `+` wheel's CMake package, Kimodo's Eigen).
 # ` --pure <path>[,<path>]` last on a source archive's line says its package is plain Python (the
-# folder or the single module at that path of the archive) and is put in place without a build:
+# folder or the single module at that path of the archive; another single file is a command of
+# it: fitparse's scripts/fitdump) and is put in place without a build:
 # Haskap writes the wheel itself (pure_wheel), its files as the archive has them, and runs
 # nothing of the archive's, so it needs no sandbox and works on a Mac too.
 # ` --npm <folder> [--legacy-peer-deps] --npx <command...>` last on a source archive's line is
@@ -115,8 +116,8 @@ class Archive:
     npm_legacy_peer_deps: bool = False
     # The command `npm exec` runs in that folder to build it (`--npx`: vite build ...).
     npx: tuple[str, ...] = ()
-    # The archive's plain Python folders and modules put in place without a build (`--pure`:
-    #   jieba's jieba, docopt's docopt.py); () for an archive that is built.
+    # The archive's plain Python folders, modules and commands put in place without a build
+    #   (`--pure`: jieba's jieba, docopt's docopt.py); () for an archive that is built.
     pure: tuple[str, ...] = ()
 
     # Whether it is unpacked to be built (its extras, a subfolder, or a web client to build
@@ -190,7 +191,7 @@ def read_builds(path: Path) -> list[Archive]:
             raise BuildError(f"{path.name} line {n}: a wheel has no web client to build")
         pure = tuple(m.group(8).split(",")) if m.group(8) else ()
         if any(not p or p.startswith("/") or ".." in Path(p).parts for p in pure):
-            raise BuildError(f"{path.name} line {n}: --pure names folders or modules of the "
+            raise BuildError(f"{path.name} line {n}: --pure names folders and files of the "
                              "archive")
         if pure and (sub or env or npm
                      or not m.group(1).split("#")[0].split("?")[0].endswith((".tar.gz", ".zip"))):
@@ -240,9 +241,26 @@ def _files_of(path: Path) -> dict[str, bytes]:
     return out
 
 
+# Returns: The "Requires-Dist" lines of a setuptools requires.txt ``text`` (an archive's
+#   *.egg-info), as a build writes them: "[extra:marker]" heads the packages of an extra, of a
+#   marker, or of both.
+def _requires_dist(text: str) -> str:
+    out, when = [], ""
+    for line in filter(None, map(str.strip, text.splitlines())):
+        if line.startswith("["):
+            extra, _, marker = line[1:-1].partition(":")
+            extra = extra and f'extra == "{re.sub(r"[-_.]+", "-", extra).lower()}"'
+            when = f"({marker}) and {extra}" if marker and extra else marker or extra
+        else:
+            out.append(f"Requires-Dist: {line}{f'; {when}' if when else ''}\n")
+    return "".join(out)
+
+
 # Writes the wheel of ``a``, a plain Python package (``--pure``), into ``out`` from its source
 # archive at ``source``: the folders and modules it names, each file as the archive has it (at
-# the top of site-packages: src/x is x), with the archive's own PKG-INFO as its metadata.
+# the top of site-packages: src/x is x), its commands (a file it names that is no module), with
+# the archive's own PKG-INFO as its metadata, and the packages it needs and the entry points it
+# declares from the archive's own *.egg-info where it has one.
 # Nothing of the archive is run: neither its setup.py nor its package.
 # Returns: The wheel.
 # Errors: BuildError when a named path is not there, its folder holds something to compile, or it
@@ -259,8 +277,14 @@ def pure_wheel(a: Archive, source: Path, out: Path) -> Path:
         raise BuildError(f"{a.filename} does not say its name and version (PKG-INFO)")
     name, version = (re.sub(r"[^A-Za-z0-9.+!]+", "_", s.group(1)) for s in said)
     placed: dict[str, bytes] = {}
+    commands: dict[str, bytes] = {}
     for p in (p.rstrip("/") for p in a.pure):
         top = p.rsplit("/", 1)[-1]
+        if p in files and not p.endswith(".py"):
+            # (A wheel's own mark for the environment's Python, which its installer fills in.)
+            commands[f"{name}-{version}.data/scripts/{top}"] = re.sub(
+                rb"\A#!.*python[\d.]*", b"#!python", files[p])
+            continue
         here = {top + f[len(p):]: d for f, d in files.items() if f == p or f.startswith(p + "/")}
         if not here:
             raise BuildError(f"{a.filename} has no {p}")
@@ -268,12 +292,22 @@ def pure_wheel(a: Archive, source: Path, out: Path) -> Path:
     compiled = sorted(f for f in placed if f.lower().endswith(_COMPILED))
     if compiled:
         raise BuildError(f"{a.filename} is not plain Python alone: {', '.join(compiled[:3])}")
+    placed.update(commands)
     folder = f"{name}-{version}.dist-info"
-    placed[f"{folder}/METADATA"] = files["PKG-INFO"]
+    about = {f.rsplit("/", 1)[1]: d for f, d in files.items()
+             if re.fullmatch(r"(?:src/)?[^/]+\.egg-info/(?:requires|entry_points)\.txt", f)}
+    head, gap, body = files["PKG-INFO"].partition(b"\n\n")
+    if b"\nRequires-Dist:" not in head:
+        head = head.rstrip(b"\n") + b"\n" + _requires_dist(
+            about.get("requires.txt", b"").decode("utf-8")).encode("utf-8").rstrip(b"\n")
+    placed[f"{folder}/METADATA"] = head.rstrip(b"\n") + (gap + body if gap else b"\n")
+    if about.get("entry_points.txt", b"").strip():
+        placed[f"{folder}/entry_points.txt"] = about["entry_points.txt"]
     placed[f"{folder}/WHEEL"] = (b"Wheel-Version: 1.0\nGenerator: haskap\n"
                                  b"Root-Is-Purelib: true\nTag: py3-none-any\n")
     for f, d in files.items():
-        if "/" not in f and f.upper().startswith(("LICEN", "COPYING", "NOTICE")):
+        if "/" not in f and f.upper().startswith(("LICEN", "COPYING", "NOTICE",
+                                                                "AUTHORS")):
             placed[f"{folder}/licenses/{f}"] = d
     # (Each file's sha256 as a wheel's RECORD writes it: url-safe base64 without padding.)
     rows = [f"{f},sha256="

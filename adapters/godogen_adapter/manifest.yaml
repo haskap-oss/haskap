@@ -20,11 +20,10 @@
 #   SDK 9.0.319 (MIT) as `dotnet`;
 # * Bevy (make-game-bevy): Rust 1.99.1 (rustc, its standard library, cargo, rustfmt; MIT or
 #   Apache-2.0) as `cargo`, `rustc`, `rustfmt` and `cargo-fmt`, with the ALSA and libudev
-#   files Bevy links against on Linux, with Wayland's and xkbcommon's (Ubuntu 26.04's
-#   libasound2-dev, libasound2t64, libudev-dev, libudev1, LGPL-2.1-or-later; libwayland-dev
-#   and its libraries, libxkbcommon-dev and libxkbcommon0, MIT) unpacked into sysroot/ and named to its
-#   builds by the broker (pack.libraries: PKG_CONFIG_PATH and LIBRARY_PATH); Cargo's parallel
-#   build jobs capped (CARGO_BUILD_JOBS) to fit its memory;
+#   files Bevy links against on Linux (LGPL-2.1-or-later), with Wayland's and xkbcommon's (MIT),
+#   conda-forge's builds, unpacked into sysroot/ and named to its builds by the broker
+#   (pack.libraries: PKG_CONFIG_PATH and LIBRARY_PATH); Cargo's parallel build jobs capped
+#   (CARGO_BUILD_JOBS) to fit its memory;
 # * three.js and Babylon.js (make-game-threejs, make-game-babylon): Node.js 24.21.0 (MIT) as
 #   `node`, `npm` and `npx`, and the Chrome Headless Shell 156 (BSD-3-Clause, Chromium's) as
 #   `chrome-headless-shell` for its browser captures.
@@ -222,54 +221,19 @@ install:
         unpack: tar.xz
         to: rust
         strip: 2
-      # What Bevy links against on Linux (ALSA, libudev): Ubuntu 26.04's packages, each by the
-      # sha256 in its archive's Packages index, the headers and pkg-config files with the
-      # libraries their links lead to.
-      - url: https://launchpadlibrarian.net/868353926/libasound2-dev_1.2.15.3-1ubuntu1.1_amd64.deb
-        sha256: 8e4bca41a403957cece9c42c494d3e994fd6a4a72e7eb34481acd08e8eb95c02
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/868353933/libasound2t64_1.2.15.3-1ubuntu1.1_amd64.deb
-        sha256: 96e20cf5c9095ef54ba46fccffea5c01cf2de17a1012c5683a67e43504a6d726
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/878717710/libudev-dev_259.9-0ubuntu0.1_amd64.deb
-        sha256: e9e142b9b0f287a58dc0cef550bc8200cddad495fdf9ba6245c76be615d24048
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/878717744/libudev1_259.9-0ubuntu0.1_amd64.deb
-        sha256: 578af34e1b720ffdf3e816e168dd4719d06f2efd15cc0c193a34b9d9ee6237ca
-        unpack: deb
-        to: sysroot
-      # Bevy's windowing on Wayland (wayland-sys) and its keyboard maps (xkbcommon), the same way.
-      - url: https://launchpadlibrarian.net/827238526/libwayland-dev_1.24.0-2_amd64.deb
-        sha256: a548bfe425ed52952a3f4317e4c18b8d85ae10e9455745ff49062523ba8c177e
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/827238532/libwayland-client0_1.24.0-2_amd64.deb
-        sha256: 094db0e190b53872e4d5310cd5fa09ca28ee3936386cd09e5f7d13e645aa12ab
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/827238533/libwayland-cursor0_1.24.0-2_amd64.deb
-        sha256: 941affa9ef61b0cca5cfac1fab13e8e78168af306709df4adf546c76be82a1de
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/827238534/libwayland-egl1_1.24.0-2_amd64.deb
-        sha256: 692358c252186b132f6807548cffffe6f358d5b2139e8d57d0763b1f3ba28c61
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/827238535/libwayland-server0_1.24.0-2_amd64.deb
-        sha256: 9f0278d02d401c9fd0f2b4b06d37ea0b1e7cecbb6a8d2539427f810d80c409dc
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845718598/libxkbcommon-dev_1.13.1-1_amd64.deb
-        sha256: dff586e787d464b6b9870d1f0958d97a296af0e3900ecaae1ba17616199936e9
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845718609/libxkbcommon0_1.13.1-1_amd64.deb
-        sha256: 7988d2375d10277ab4a54641aa6181accfaf3f5d25e48b050bf42a9583d4f926
-        unpack: deb
-        to: sysroot
+      # What Bevy links against on Linux (ALSA and libudev; Wayland and xkbcommon for its
+      # windows and keyboard maps): conda-forge's builds, which a compiler links on any Linux
+      # with glibc 2.17 or newer, the headers and pkg-config files with the libraries and what
+      # these load.
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/alsa-lib-1.2.16.1-h7cc23a3_1.conda, sha256: a35bddac04be093769e81814465a537961c6ed0f8d3cc23d6dce6ecdfaf71821, size: 594986, unpack: zip, member: pkg-alsa-lib-1.2.16.1-h7cc23a3_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libffi-3.7.0-h81df57d_1.conda, sha256: c8c7583ef063bc3c430f1d48298e5ad24f796a35c22ed5b14183325825a61106, size: 68004, unpack: zip, member: pkg-libffi-3.7.0-h81df57d_1.tar.zst, to: sysroot/usr, only: [lib/libffi.so.8, lib/libffi.so.8.4.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libudev-263-h26e0ef7_0.conda, sha256: 24e0a13133e25e97e51affc78c0506d9f8ceb57ece763db2aeda28e16f09d99d, size: 39864, unpack: zip, member: pkg-libudev-263-h26e0ef7_0.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libudev1-263-h26e0ef7_0.conda, sha256: 27bf2f36a8a2cd59ca7ef82f1dd20af68d8bf8beb7409ffc6fb84c61f9d8e00d, size: 194960, unpack: zip, member: pkg-libudev1-263-h26e0ef7_0.tar.zst, to: sysroot/usr, only: [lib/libudev.so.1, lib/libudev.so.1.7.16]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libxcb-1.17.0-hb83e432_3.conda, sha256: 38021f35547021762c04860d1c9f2d3186b83e090e5f1773216045de06cf10cc, size: 398900, unpack: zip, member: pkg-libxcb-1.17.0-hb83e432_3.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libxkbcommon-1.13.3-h59c2f34_0.conda, sha256: 100f06f59923c2a532787c0bb1b4d5b732eb17673a75f64dd38e35e806636048, size: 949987, unpack: zip, member: pkg-libxkbcommon-1.13.3-h59c2f34_0.tar.zst, to: sysroot/usr, only: [include, lib], skip: ["*xkbregistry*"]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/wayland-1.26.0-hc1c935e_2.conda, sha256: df65b987979e6d7f88e756494da5a230d4f2d08d17437d04eecd35559c3a04e4, size: 340058, unpack: zip, member: pkg-wayland-1.26.0-hc1c935e_2.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxau-1.0.12-h7cc23a3_2.conda, sha256: 3ec065b94554dc48a4ca582a960a5484bc166b26e83ce0954653e08d17e8bd53, size: 18793, unpack: zip, member: pkg-xorg-libxau-1.0.12-h7cc23a3_2.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxdmcp-1.1.5-h7cc23a3_2.conda, sha256: 8a095df9bc1d2e50f2504ce8858a047ae29ea634aad6cc0b43298c63361da6d9, size: 22606, unpack: zip, member: pkg-xorg-libxdmcp-1.1.5-h7cc23a3_2.tar.zst, to: sysroot/usr, only: [include, lib]}
       # Node.js 24.21.0 (Haskap's own pin, config/toolchains.yaml), checked against its
       # SHASUMS256.txt.
       - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
@@ -401,17 +365,15 @@ install:
       - {url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-unknown-linux-gnu.tar.xz, sha256: e25668477083d6a9ddb87b9beb9c00742225f38233ccb4bfba3afa7a07427f52, unpack: tar.xz, to: rust, strip: 2}
       - {url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-aarch64-unknown-linux-gnu.tar.xz, sha256: 5156832e0c1254e9b49a79edabdc6d4c35f32f8fc1cf3ca700f268ff96087ab0, unpack: tar.xz, to: rust, strip: 2}
       - {url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-aarch64-unknown-linux-gnu.tar.xz, sha256: 26b3200b1461921415927abf7fe410202a6eda2db3e419abde59e0abfcd93fc2, unpack: tar.xz, to: rust, strip: 2}
-      - {url: https://launchpadlibrarian.net/868353887/libasound2-dev_1.2.15.3-1ubuntu1.1_arm64.deb, sha256: b9b5fb65214af4d407e8628d7f1c501ac17249d2e6acbf808e7b01086aea1fad, size: 120714, unpack: deb, to: sysroot}
-      - {url: https://launchpadlibrarian.net/868353895/libasound2t64_1.2.15.3-1ubuntu1.1_arm64.deb, sha256: cca79d8345cee6db1058f2682e9a677a5699bfb918bbf7e670acb24e955c2fa3, size: 399940, unpack: deb, to: sysroot}
-      - {url: https://launchpadlibrarian.net/878718012/libudev-dev_259.9-0ubuntu0.1_arm64.deb, sha256: 0907b811f3a4a8e5dc20bbc5363b4b75bb3af7c1b1acd2509583c2423cf90964, size: 22012, unpack: deb, to: sysroot}
-      - {url: https://launchpadlibrarian.net/878718041/libudev1_259.9-0ubuntu0.1_arm64.deb, sha256: 56e0bb7ca6c90195705924b4bc7c82ee0c0a80220a93f9384ea393afa18ef5a4, size: 146888, unpack: deb, to: sysroot}
-      - {url: https://launchpadlibrarian.net/827241340/libwayland-dev_1.24.0-2_arm64.deb, sha256: ed360391b0367823800fbb92ce3f7bda6523538ecf81cd703f35bafc861592ea, size: 75826, unpack: deb, to: sysroot}
-      - {url: https://launchpadlibrarian.net/827241348/libwayland-client0_1.24.0-2_arm64.deb, sha256: 8459ccec5bdd6aa15dd1e75ea450d97e514f8448e529c4fd08cc036f23f4235a, size: 27590, unpack: deb, to: sysroot}
-      - {url: https://launchpadlibrarian.net/827241349/libwayland-cursor0_1.24.0-2_arm64.deb, sha256: 3335233608016b05401f0c95cd81c9d830cf7be92b3681829e2f26cbf55dd394, size: 10646, unpack: deb, to: sysroot}
-      - {url: https://launchpadlibrarian.net/827241350/libwayland-egl1_1.24.0-2_arm64.deb, sha256: c45add63e3f928c6f1b11580ac10c7b06a9c3c8d5f302c409138033e8d682357, size: 6172, unpack: deb, to: sysroot}
-      - {url: https://launchpadlibrarian.net/827241351/libwayland-server0_1.24.0-2_arm64.deb, sha256: 8fe592fc0efe0a3dd8f194e88db9f04e58f810d7af77208dc825dab742b9582d, size: 35812, unpack: deb, to: sysroot}
-      - {url: https://launchpadlibrarian.net/845719662/libxkbcommon-dev_1.13.1-1_arm64.deb, sha256: 631d7b2706e83f9f2ce795c7c5364b5c8f5c9286c75d4786193d61b6356ef1bb, size: 63920, unpack: deb, to: sysroot}
-      - {url: https://launchpadlibrarian.net/845719672/libxkbcommon0_1.13.1-1_arm64.deb, sha256: 5e38f3f1edc2518779a1f687e92c105d8a75a80a3d72907b164565b9b951d264, size: 156102, unpack: deb, to: sysroot}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/alsa-lib-1.2.16.1-h5bc82ec_1.conda, sha256: ac5d76b14009cd6591f39dd4e07ea641a91bb3759889fed34f7750e7a7e9a929, size: 629950, unpack: zip, member: pkg-alsa-lib-1.2.16.1-h5bc82ec_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libffi-3.7.0-hdaad0be_1.conda, sha256: b1879d78b622c5f4817fd6d77fe7ae3ab7b501542e3c2f4ac77198c54c62c189, size: 63137, unpack: zip, member: pkg-libffi-3.7.0-hdaad0be_1.tar.zst, to: sysroot/usr, only: [lib/libffi.so.8, lib/libffi.so.8.4.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libudev-263-hd1ea486_0.conda, sha256: dfc47e05dd5031665dc67ec2acc612ca1783ffe863d94841dd814cd31b49eb1b, size: 40175, unpack: zip, member: pkg-libudev-263-hd1ea486_0.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libudev1-263-hd1ea486_0.conda, sha256: 65e6493bb7a0f9c07994798e4bc9c73e4a360256ad84d9d99f7b7ef5d7332b06, size: 207111, unpack: zip, member: pkg-libudev1-263-hd1ea486_0.tar.zst, to: sysroot/usr, only: [lib/libudev.so.1, lib/libudev.so.1.7.16]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libxcb-1.17.0-h3f04742_3.conda, sha256: 946a799e25b9e43553ae827e6559b452b733c69f0478f9fd12bb4919b598e4b3, size: 404836, unpack: zip, member: pkg-libxcb-1.17.0-h3f04742_3.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libxkbcommon-1.13.3-hf473b4f_0.conda, sha256: 0e2531342257a630623420843ee6cf3eca8dfd1b9fa499cec67077f3447be195, size: 985604, unpack: zip, member: pkg-libxkbcommon-1.13.3-hf473b4f_0.tar.zst, to: sysroot/usr, only: [include, lib], skip: ["*xkbregistry*"]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/wayland-1.26.0-h637a836_2.conda, sha256: 0692327145e39b3484382c2b069003b08398e961575bb6d35d3246f1cafa5d58, size: 339803, unpack: zip, member: pkg-wayland-1.26.0-h637a836_2.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxau-1.0.12-h5bc82ec_2.conda, sha256: 6b22ffc0137003b41d44db995a3536737e2a2c854c8ed55c8a4eb6377d502abf, size: 19649, unpack: zip, member: pkg-xorg-libxau-1.0.12-h5bc82ec_2.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxdmcp-1.1.5-h5bc82ec_2.conda, sha256: db2b37227a888d23269855409a9b2179e493c59f2ec9ee2071bf3fd198767ffd, size: 23110, unpack: zip, member: pkg-xorg-libxdmcp-1.1.5-h5bc82ec_2.tar.zst, to: sysroot/usr, only: [include, lib]}
       - {url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz, sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2, unpack: tar.xz, to: node, strip: 1}
       - {url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip, sha256: 81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476, size: 125711061, unpack: zip, to: browser, strip: 1}
       - {url: https://files.pythonhosted.org/packages/f2/22/19c9cc6cb788cf0af23d31a62e47b899ebe340d58d9c1c6a0a1f093407af/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_aarch64.whl, sha256: 52b3eb145eb259a9a5115860c478a8149cd889dd92e659cb4f0def673c53e7dd, size: 58327661, unpack: zip, member: portable_ffmpeg_full/ffmpeg.tar.xz, to: ffmpeg/bin, only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]}
@@ -570,6 +532,37 @@ install:
               cp LICENSE.txt '{install}/portaudio/LICENSE.txt'
               rm -rf '{install}/portaudio-src'
         makes: [portaudio/libportaudio.so.2, portaudio/LICENSE.txt]
+      - name: where Bevy's builds find the libraries they link against
+        source: sysroot/usr
+        steps:
+          - - sh
+            - -c
+            # (Their pkg-config files name the folder they were built in: here, their own.)
+            - |-
+              set -e
+              for f in lib/pkgconfig/*.pc share/pkgconfig/*.pc; do
+                if [ -f "$f" ]; then
+                  sed -i 's#/home/conda/[^ ]*_env_placehold[a-z_]*#${pcfiledir}/../..#g' "$f"
+                fi
+              done
+              test -f lib/pkgconfig/alsa.pc
+        makes: [sysroot/usr/lib/pkgconfig/alsa.pc]
+    linux-arm64:
+      - name: where Bevy's builds find the libraries they link against
+        source: sysroot/usr
+        steps:
+          - - sh
+            - -c
+            # (Their pkg-config files name the folder they were built in: here, their own.)
+            - |-
+              set -e
+              for f in lib/pkgconfig/*.pc share/pkgconfig/*.pc; do
+                if [ -f "$f" ]; then
+                  sed -i 's#/home/conda/[^ ]*_env_placehold[a-z_]*#${pcfiledir}/../..#g' "$f"
+                fi
+              done
+              test -f lib/pkgconfig/alsa.pc
+        makes: [sysroot/usr/lib/pkgconfig/alsa.pc]
   data:
     # rembg's birefnet-general model (asset-gen's background removal), the file rembg 2.0.87
     # downloads (its own md5 7a35a0141cbbc80de11d9c9a28f52697 matched), under U2NET_HOME.
@@ -1314,7 +1307,7 @@ pack:
     - {provider: gemini, base_url_env: GOOGLE_GEMINI_BASE_URL, key_env: GEMINI_API_KEY}
   # What Bevy's builds link against on Linux (ALSA, libudev, Wayland, xkbcommon), with their
   # pkg-config files.
-  libraries: [sysroot/usr/lib/x86_64-linux-gnu, sysroot/usr/lib/aarch64-linux-gnu]
+  libraries: [sysroot/usr/lib]
   platform_env:
     # Where shim/magick finds ImageMagick.
     linux-arm64: {MAGICK_HOME: "{install}/imagemagick"}

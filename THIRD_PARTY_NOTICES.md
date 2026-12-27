@@ -547,7 +547,7 @@ are Haskap's own, written from the skills' descriptions.
   unmodified in catalog_upstream/gptr-mcp and run on the 198 wheels
   `adapters/gptr_mcp_adapter/requirements.lock` pins (gpt-researcher 0.17.0 among them: its
   LICENSE is Apache-2.0, its metadata says MIT; and PyMuPDF, AGPL-3.0, as for GPT Researcher
-  above), with sgmllib3k, langdetect and docopt built from their PyPI sources; installed from
+  above), with sgmllib3k, langdetect and docopt from their PyPI sources (plain Python, unmodified); installed from
   PyPI by hash, not redistributed.
 * **AI-Scientist-v3** (https://github.com/SakanaAI/AI-Scientist-v3, commit
   df8313889a004f8a44a472e19a833cd547bb828a, its main branch; it has no tags or releases).
@@ -813,9 +813,9 @@ LangSmith tracing is never turned on.
   3.4.6, Homebrew's portable build (Ruby licence or BSD-2-Clause); the **DITA Open Toolkit**
   4.4.2 (the DITA-OT project; Apache-2.0), with its LICENSE and NOTICES.txt; **Eclipse
   Temurin** 25.0.5.1+2 Java runtime (Eclipse Adoptium; GPL-2.0 with the Classpath Exception);
-  on Linux **xsltproc**, **libxslt** 1.1.45 and **libxml2** 2.15.2 (Daniel Veillard and the
-  libxml2/libxslt contributors; MIT), Ubuntu 26.04's builds with their copyright files; on
-  Linux **typst2vast** 0.2.0 (Joseph Kato; MIT per its Cargo.toml, its repository holding no
+  on Linux **xsltproc**, **libxslt** 1.1.45 and **libxml2** 2.15.4 (Daniel Veillard and the
+  libxml2/libxslt contributors; MIT) with the libraries they load, conda-forge's packages (listed
+  under "conda-forge's packages"); on Linux **typst2vast** 0.2.0 (Joseph Kato; MIT per its Cargo.toml, its repository holding no
   licence file), built at install from its crate and 48 crates (typst-syntax, typst-utils and
   typst-timing 0.13.1 Apache-2.0; the rest MIT, MIT OR Apache-2.0, Unlicense OR MIT, or with
   Unicode-3.0), with Rust 1.99.1, which is removed once it is built; and Vale's own
@@ -1122,12 +1122,14 @@ LangSmith tracing is never turned on.
   extra (dm-tree, ml-collections Apache-2.0; omegaconf BSD-3-Clause; einops MIT), and the
   ESMFold v1 and ESM-2 3B weights (MIT, Meta), installed only on a computer with an NVIDIA GPU,
   the weights downloaded on first use.
-* **librsvg** 2.61.3 (its rsvg-convert; LGPL-2.1-or-later), Ubuntu 26.04's librsvg2-bin
-  package, for the SVG pictures of Pandoc's LaTeX PDFs; downloaded unmodified at install.
+* **librsvg** 2.62.4 (its rsvg-convert; LGPL-2.1-or-later) with the libraries it loads,
+  conda-forge's packages (listed under "conda-forge's packages"), for the SVG pictures of Pandoc's
+  LaTeX PDFs; downloaded unmodified at install.
 * **baposter** 2.0 (Brian Amberg and Reinhold Kainhofer; GPL-3.0, its COPYING), for
   Scientific Writer's latex-posters: baposter.cls and COPYING from Google's Code Archive of
   code.google.com/p/baposter (by sha256), downloaded unmodified at install.
-* **poppler-utils** 26.01 (GPL-2.0-or-later), Ubuntu's package, for their slide pictures.
+* **Poppler** 26.12.0 (its pdftoppm; GPL-2.0-or-later) with the libraries it loads, conda-forge's
+  packages (listed under "conda-forge's packages"), for their slide pictures.
 * knowledge-work-plugins (anthropics/knowledge-work-plugins, commit
   ac1fedc80c3113d3e2dee55b7c5a17ff887d0c25; for the knowledge-work entry, Knowledge Work):
   Apache-2.0, Anthropic, PBC (the manifests' authors; its LICENSE is the Apache License 2.0 text
@@ -1191,8 +1193,9 @@ LangSmith tracing is never turned on.
   unmodified in catalog_upstream/anthropic-skills. What its skills run is downloaded at install,
   each by its project's published sha256, and not redistributed: LibreOffice 26.8.2 (The
   Document Foundation's Linux build, MPL-2.0); pandoc 3.13 (its static build,
-  GPL-2.0-or-later); qpdf 12.3.2 (Apache-2.0), poppler-utils 26.01 (GPL-2.0-or-later) and
-  Tesseract 5.5.0 (Apache-2.0), Ubuntu 26.04's packages, with tessdata_fast's English and
+  GPL-2.0-or-later); qpdf 12.4.4 (Apache-2.0), Poppler 26.12.0 (GPL-2.0-or-later) and
+  Tesseract 5.5.6 (Apache-2.0) with the libraries they load, conda-forge's packages on Linux and
+  Macs (listed under "conda-forge's packages"), with tessdata_fast's English and
   orientation data (Apache-2.0, the same commit as OCRmyPDF's); Node 24.21.0 (MIT) with the 77
   packages `adapters/anthropic_skills_adapter/package-lock.json` pins (docx, pptxgenjs, React,
   sharp, pdf-lib, pdfjs-dist and jszip among them; mostly MIT, Apache-2.0 and ISC, with sharp's
@@ -1262,13 +1265,18 @@ LangSmith tracing is never turned on.
   (BSD-3-Clause), Eclipse Temurin JDK 25 (GPL-2.0 with the Classpath exception), Kotlin 2.5.0
   (Apache-2.0), the .NET 9 SDK (MIT), PowerShell 7.7.1 (MIT), Ruby 3.4.5 as Homebrew builds it (Ruby
   licence or BSD-2-Clause), Node.js 24.21.0 (MIT), uv 0.12.23 (MIT or Apache-2.0) and pytest
-  (MIT, from PyPI); on Linux also Zig 0.17.1 (MIT), GNU Make 4.4.1 (GPL-3.0-or-later) and, from
-  Ubuntu 24.04's packages, the GNU C and C++ libraries' headers and libraries (LGPL-2.1-or-later;
-  GPL-3.0 with the GCC Runtime Library Exception), the Linux headers (GPL-2.0 with the syscall
-  note), libxml2 (MIT), ICU (Unicode licence), liblzma (public domain) and zlib (zlib), with PHP
-  8.6.1 (PHP licence 3.01) and libffi 3.8.3 (MIT) built on the person's computer from their pinned
-  sources; and, once the person says yes, Swift 6.4.4 (Apache-2.0 with the Runtime Library
-  Exception, swift.org).
+  (MIT, from PyPI); on Linux also Zig 0.17.1 (MIT), GNU Make 4.4.1 (GPL-3.0-or-later; conda-forge's
+  package) and, from Ubuntu 22.04's packages, the GNU C and C++ libraries' headers and libraries
+  (LGPL-2.1-or-later; GPL-3.0 with the GCC Runtime Library Exception), the Linux headers (GPL-2.0
+  with the syscall note), and curl's library (curl licence) with what it loads: zlib (zlib), Brotli,
+  nghttp2, libpsl, cyrus-sasl's library and database module, Kerberos and libcom_err (MIT and BSD
+  licences), OpenSSL (Apache-2.0), OpenLDAP (OLDAP-2.8), libssh (LGPL-2.1-or-later), librtmp
+  (LGPL-2.1-or-later), Zstandard and p11-kit (BSD-3-Clause), GnuTLS, libtasn1, libidn2 and
+  libunistring, Nettle and GMP (LGPL), keyutils (LGPL-2.1-or-later), libffi (MIT) and Berkeley DB
+  5.3 (Sleepycat licence), with PHP 8.6.1 (PHP licence 3.01) and libffi 3.8.3 (MIT) built on the
+  person's computer from their pinned sources; and, once the person says yes, Swift 6.4.4
+  (Apache-2.0 with the Runtime Library Exception, swift.org) with Ubuntu 22.04's ncurses (MIT) and
+  the libraries of conda-forge's its programs load.
 * **Claude Skills** v0.5.4 (claude-skills; https://github.com/jeffallan/claude-skills, commit
   c2ab1d07c2fff462407b0ef85423a5422a176f94; part: plugin/ and the repository's LICENSE, all 72
   skills offered): MIT, Copyright (c) 2025 (the repository's LICENSE and plugin/LICENSE name
@@ -1346,8 +1354,8 @@ LangSmith tracing is never turned on.
   (Apache-2.0); the .NET 9 SDK (MIT); Node.js 24.21.0 (MIT); Ruby 3.4.5 (Ruby licence or
   BSD-2-Clause); Foundry 1.10.0 (MIT or Apache-2.0); Echidna 2.4.0 (AGPL-3.0); Lean 4.36.0
   (Apache-2.0); YARA-X 1.24.0 (BSD-3-Clause); GitHub CLI 2.105.0 (MIT); apktool 3.0.3
-  (Apache-2.0); CMake 4.4.4 and Ninja 1.13.2; on Linux Valgrind 3.26.0 (GPL-2.0) and GNU Make
-  4.4.1 (GPL-3.0); and on Linux AFL++ 5.03c (AGPL-3.0-or-later) and ProVerif 2.05 (GPL-2.0),
+  (Apache-2.0); CMake 4.4.4 and Ninja 1.13.2; on Linux Valgrind 3.28.1 (GPL-2.0) and GNU Make
+  4.4.1 (GPL-3.0), conda-forge's packages, with Ubuntu's Valgrind 3.26.0 for 32-bit programs; and on Linux AFL++ 5.03c (AGPL-3.0-or-later) and ProVerif 2.05 (GPL-2.0),
   built at install from their pinned sources, ProVerif with OCaml 5.5.2 (LGPL-2.1 with the
   OCaml linking exception) built on the pinned Zig 0.17.1 (MIT). Its container steps run on
   rootless Podman 6.2.0 as podman-static builds it (Podman Apache-2.0; crun, passt and
@@ -1441,7 +1449,8 @@ LangSmith tracing is never turned on.
   * docling-layout-heron (commit 8f39ad3c): Apache-2.0, IBM Research.
   * TableFormer, accurate and fast, from docling-models v2.3.0 (commit fc0f2d45):
     CDLA-Permissive-2.0, IBM Research.
-* Its OCR: Tesseract 5.5.0 and Leptonica 1.86 (Ubuntu 26.04's packages, amd64 and arm64) and the tessdata_fast
+* Its OCR: Tesseract 5.5.6 and Leptonica 1.87 with the libraries they load (conda-forge's packages,
+  x86-64 and arm64, listed under "conda-forge's packages") and the tessdata_fast
   language data, the same pins and licences as OCRmyPDF's below.
 * Its other engines and models: openai-whisper 20250625 (MIT), built from source, and the
   Whisper checkpoints (MIT, fetched on request); tesserocr 2.12.0 (MIT; it bundles libtesseract
@@ -1550,10 +1559,12 @@ LangSmith tracing is never turned on.
   https://gitlab.com/graphviz/graphviz, commit b2a4eced3016a11a35020ebf8454c762745a4f8c.
   Its licence and the source of what runs (cmd/dot, lib, plugin) are fetched into
   `catalog_upstream/graphviz`.
-* The project's own Ubuntu 26.04 build is run unmodified (its dot program and libraries).
-* GTS 0.7.6 (LGPL-2.0-or-later, Stephane Popinet and contributors), Ubuntu 26.04's build
-  (libgts-0.7-5t64), is installed beside it for its neato-family layouts; its copyright
-  notice is kept with it.
+* The project's own Ubuntu 22.04 build is run unmodified (its programs, libraries and plugins).
+* On Linux x86-64 the libraries it loads are installed beside it, unmodified: conda-forge's
+  packages (GTS 0.7.6, cairo, pango and the rest: see "conda-forge's packages"), and Ubuntu
+  22.04's AAlib 1.4p5, DevIL 1.7.8, LASi 1.1.0 (LGPL-2.0-or-later), ANN 1.1.2
+  (LGPL-2.1-or-later), S-Lang 2.3.2 and gpm (GPL-2.0-or-later), ncurses (MIT), libtiff 4.3.0
+  (libtiff licence), libmng 2.0.3 (libmng licence) and JBIG-KIT 2.1 (GPL-2.0-or-later).
 * On Linux arm64: Debian's binary packages of Graphviz 16.1.1 (graphviz 16.1.1-1, EPL-2.0,
   Debian's copyright file kept at share/doc/graphviz/copyright) and Ubuntu's
   libgts-0.7-5t64 0.7.6+darcs121130-5.2build2 arm64 (LGPL-2.0-or-later, its copyright kept).
@@ -1597,10 +1608,9 @@ LangSmith tracing is never turned on.
     lxml, pycparser: BSD-3-Clause. pygments: BSD-2-Clause. packaging: Apache-2.0 or
     BSD-2-Clause. typing_extensions: PSF-2.0. The rest (pdfminer.six, pydantic, rich,
     fonttools, jsonschema and others): MIT.
-* Tesseract 5.5.0 (Apache-2.0, the Tesseract contributors), as Ubuntu's own packages
-  tesseract-ocr and libtesseract5 (5.5.0-1build1), with Leptonica 1.86.0 (BSD-2-Clause,
-  Copyright (C) 2001 Leptonica) as libleptonica6; each package's copyright file is kept with
-  it. Its other libraries are the computer's own.
+* On Linux x86-64, Tesseract 5.5.6 (Apache-2.0, the Tesseract contributors) with Leptonica 1.87.0
+  (BSD-2-Clause) and every library it loads, conda-forge's packages (listed under "conda-forge's
+  packages"). On Linux arm64, Debian 13's packages, below.
 * Tesseract's language data from tessdata_fast, commit
   87416418657359cb625c412a48b6e1d6d41c29bd (English, orientation and 16 more languages):
   Apache-2.0, Google and the Tesseract contributors.
@@ -1614,14 +1624,19 @@ LangSmith tracing is never turned on.
 * RapidOCR's other models, fetched on request: PaddlePaddle's PP-LCNet_x1_0_doc_ori (Apache-2.0,
   huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx at 7330ab70) and the PP-OCRv5/v4
   recognition models (Apache-2.0, RapidAI/RapidOCR on ModelScope, tag v3.10.0).
-* Its helper programs, Ubuntu 26.04's own packages, unmodified and run as separate programs, each
-  package's copyright file kept with it: unpaper 7.0.0 (GPL-2.0); jbig2enc 0.30 (Apache-2.0);
-  pngquant 2.18.0 and libimagequant 4.4.1 (GPL-3.0-or-later); Ghostscript 10.06.0
-  (10.06.0~dfsg-3ubuntu1.2, AGPL-3.0-or-later, Artifex Software; source at
-  https://launchpad.net/ubuntu/+source/ghostscript) with libijs 0.35 (MIT), jbig2dec 0.20
-  (AGPL-3.0-or-later), libidn 1.43 (LGPL-3.0-or-later or GPL-2.0-or-later), libpaper 2.2.5
-  (GPL-3.0), the URW base 35 fonts 20200910 (AGPL-3.0 with a font exception) and poppler-data
-  0.4.12's CMaps (BSD-3-Clause, Adobe).
+* Its helper programs on Linux x86-64, each run as a separate program: conda-forge's packages of
+  jbig2enc 0.32 (Apache-2.0), pngquant 3.0.3 with libimagequant (GPL-3.0-or-later) and Ghostscript
+  10.08.0 (AGPL-3.0-or-later, Artifex Software; source at
+  https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/tag/gs10080) with the URW base 35
+  fonts (AGPL-3.0 with a font exception) and Adobe's CMaps (BSD-3-Clause) inside it, unmodified;
+  and unpaper 7.0.0 (GPL-2.0-only), built at install from its release's source archive, by sha256
+  (https://github.com/unpaper/unpaper/releases/tag/unpaper-7.0.0), with conda-forge's FFmpeg 9.1
+  libraries (LGPL-2.1-or-later).
+* On Linux arm64, Debian 13's own packages of Tesseract 5.5.0, unpaper 7.0.0 (GPL-2.0), jbig2enc
+  0.30 (Apache-2.0), pngquant 2.18.0 (GPL-3.0-or-later) and Ghostscript 10.05.1
+  (AGPL-3.0-or-later), from snapshot.debian.org, with every library they load, each package's
+  copyright file kept with it; and Ubuntu's packages of the URW base 35 fonts 20200910 (AGPL-3.0
+  with a font exception) and poppler-data 0.4.12's CMaps (BSD-3-Clause, Adobe).
 * On Windows, its helper programs jbig2enc 0.32 (Apache-2.0) and pngquant 3.0.3 with
   libimagequant (GPL-3.0-or-later) are MSYS2's UCRT64 packages, unmodified and run as separate
   programs, with the libraries they load, each package's licence files kept with it: leptonica
@@ -1792,9 +1807,9 @@ LangSmith tracing is never turned on.
   the SDK's ThirdPartyNotices.txt). Downloaded unmodified from Microsoft's builds at install.
 * **Rust 1.99.1** (rustc, its standard library, Cargo, rustfmt): © The Rust Project
   Developers, MIT or Apache-2.0. Downloaded unmodified from static.rust-lang.org at install.
-* **alsa-lib 1.2.15.3 and libudev (systemd 259.9)**: LGPL-2.1-or-later. Ubuntu 26.04's
-  packages (libasound2-dev, libasound2t64, libudev-dev, libudev1), downloaded unmodified from
-  archive.ubuntu.com at install, for Bevy's builds to link against.
+* **alsa-lib, libudev, Wayland and libxkbcommon** (LGPL-2.1-or-later and MIT), and for Game Dev
+  Skills the X11 and GL libraries (MIT and libglvnd's licence): conda-forge's packages (see
+  "conda-forge's packages"), at install, for Bevy's and Ebitengine's builds to link against.
 * **Node.js 24.21.0** and the **Chrome Headless Shell 156**: as listed for the entries that
   pin them; godogen's web targets use the same pins.
 * A godogen game's own libraries (crates, npm and NuGet packages) are the game's, installed
@@ -1869,7 +1884,8 @@ in Haskap requires it. The Android SDK is what Android Skills (below) needs.
   docling-models v2.1.0 (docling-project, commit 36bebf56681740529abd09f5473a93a69373fbf0,
   CDLA-Permissive-2.0), EasyOCR's craft_mlt_25k and latin_g2 (JaidedAI, Apache-2.0), tiktoken's
   o200k_base and cl100k_base (OpenAI, MIT), Chromium Headless Shell 134.0.6998.35 (Playwright's
-  build 1161), and LibreOffice 26.8.2 and poppler-utils 26.01.0 as for Anthropic Skills. For
+  build 1161), LibreOffice 26.8.2 as for Anthropic Skills, and Poppler 26.12.0 (GPL-2.0-or-later) with
+  the libraries it loads, conda-forge's packages (listed under "conda-forge's packages"). For
   Paper2Video, on a computer with an NVIDIA GPU: Tectonic 0.17.0 (MIT) and FFmpeg 9.0.2
   (GPL-3.0-or-later, the portable-ffmpeg-full 0.5.0 wheel) as above; an environment of its own
   hash-locked in `adapters/paper2all_adapter/envs/paper2video.lock` (PyTorch 2.7.0 BSD-3-Clause
@@ -2188,8 +2204,12 @@ in Haskap requires it. The Android SDK is what Android Skills (below) needs.
 * **Firefox** 157.0 (MPL-2.0), **WebKit** 27.2 (LGPL-2.1 and BSD) and **FFmpeg** (LGPL-2.1, its
   licence in its archive), Playwright's own builds of each for Linux (revisions 1555, 2370 and
   1013), downloaded at install from Playwright's address by their sha256, not redistributed; with
-  WebKit, four of Ubuntu 26.04's libraries, each with its copyright file: Enchant (LGPL-2.1+),
-  libmanette (LGPL-2.1+), HIDAPI (BSD-3-Clause) and libevdev (MIT).
+  WebKit, the libraries it loads: about 210 packages of Ubuntu 22.04, unmodified, downloaded from
+  Ubuntu's own archive (snapshot.ubuntu.com) by their sha256, not redistributed, each with its
+  copyright file beside it (among them GLib, Enchant and libmanette, LGPL-2.1+; GStreamer and its
+  plugins, LGPL-2.1+; Ubuntu's build of FFmpeg with x264 and x265, GPL-2.0+; Mesa, MIT; LLVM 15,
+  Apache-2.0 with LLVM exceptions; HarfBuzz, HIDAPI and libevdev, MIT and BSD; the DejaVu fonts,
+  Bitstream Vera's licence).
 * **Node.js** 24.21.0: MIT. Its `LICENSE` is kept in the installation.
 
 **Ralph Orchestrator** v2.12.0 (https://github.com/mikeyobrien/ralph-orchestrator, commit
@@ -2231,10 +2251,10 @@ in Haskap requires it. The Android SDK is what Android Skills (below) needs.
   catalog_upstream/gascity, and its adapter in adapters/gascity_adapter.
 * **beads** v1.3.2 (https://github.com/gastownhall/beads): MIT, release binary.
 * **Dolt** v2.7.3 (https://github.com/dolthub/dolt): Apache-2.0, DoltHub. Release binary.
-* **tmux** 3.5a (ISC), **libevent-core** 2.1.13 (BSD-3-Clause), **jemalloc** 5.3.0
-  (BSD-2-Clause), **jq** and **libjq** 1.7.1 (MIT), **Oniguruma** 6.9.9 (BSD-2-Clause),
-  **lsof** 4.99.4 (its own permissive licence) and **libtirpc** 1.3.6 (BSD-3-Clause): Debian
-  13 (trixie) packages from snapshot.debian.org, downloaded at install, not redistributed.
+* **tmux** 3.8a (ISC), **libevent** 2.1.13 (BSD-3-Clause), **ncurses** 6.6 (X11), **jq** 1.8.2
+  (MIT), **Oniguruma** 6.9.10 (BSD-2-Clause) and **lsof** 4.99.7 (its own permissive licence):
+  conda-forge's packages (listed under "conda-forge's packages"), downloaded at install, not
+  redistributed.
 
 **Android Skills** (https://github.com/android/skills) v1.0.24, commit
 7f7b21730a605d112ca9f79b6e40105ce7b670ee.
@@ -2353,6 +2373,46 @@ redistributed: **bayespy** 0.6.2 (MIT, © 2011-2015 BayesPy developers), **trunc
 notice in its LICENSE.md), with setuptools, wheel and setuptools-scm (MIT) as build
 requirements.
 
+
+## conda-forge's packages
+
+Programs and libraries that catalog entries take from conda-forge (https://conda-forge.org), so
+that they start on any Linux whatever its version. Each package is conda-forge's own unmodified
+build, downloaded at install from https://conda.anaconda.org/conda-forge by its sha256 and not
+redistributed; only the files a program loads are unpacked. Each package's licence files are in
+the package, and the source it was built from is named, with its sha256, in its recipe
+(https://github.com/conda-forge/<package>-feedstock).
+
+_openmp_mutex 4.5, imath 3.2.3, libevent 2.1.13, libjxl 0.13.0, libogg 1.3.6, libopus 1.6.1,
+libssh2 1.11.1, libuuid 2.42.4, libvorbis 1.3.7, libvpx 1.17.0, libwebp-base 1.6.0, libzip
+1.12.1, openexr 3.5.5, pcre2 10.50, snappy 1.3.1, zstd 1.6.0 (BSD-3-Clause); alsa-lib 1.2.16.1,
+ffmpeg 9.1.0, fribidi 1.0.18, gdk-pixbuf 2.44.8, keyutils 1.6.3, libglib 2.90.3, libintl 1.0,
+libpango 1.58.3, librsvg 2.62.4, libudev 263, libudev1 263 (LGPL-2.1-or-later); aom 3.15.3,
+leptonica 1.87.0, libarchive 3.8.12, libdav1d7 1.5.5, lz4-c 1.11.1, oniguruma 6.9.10, openh264
+2.7.0, openjpeg 2.5.4, openjph 0.33.0, svt-av1 4.3.0 (BSD-2-Clause); bzip2 1.0.8 (bzip2-1.0.6);
+cairo 1.18.6 (LGPL-2.1-only OR MPL-1.1); epoxy 1.5.10, fontconfig 2.18.4, giflib 6.1.3, icu
+79.1, jq 1.8.2, krb5 1.22.5, lcms2 2.20, libbrotlicommon 1.2.1, libbrotlidec 1.2.1, libbrotlienc
+1.2.1, libdeflate 1.27, libdrm 2.4.134, libexpat 2.11.0, libffi 3.7.0, libharfbuzz 15.2.0,
+libnghttp2 1.72.0, libpsl 0.23.3, libva 2.24.1, libvpl 2.18.0, libxcb 1.17.0, libxml2 2.13.9,
+libxml2-16 2.15.4, libxslt 1.1.45, pixman 0.46.4, wayland 1.26.0, xorg-libice 1.1.2, xorg-libsm
+1.2.6, xorg-libx11 1.8.14, xorg-libxau 1.0.12, xorg-libxcomposite 0.4.7, xorg-libxcursor 1.2.3,
+xorg-libxdamage 1.1.7, xorg-libxdmcp 1.1.5, xorg-libxext 1.3.7, xorg-libxfixes 6.0.2, xorg-libxi
+1.8.4, xorg-libxinerama 1.1.6, xorg-libxrandr 1.5.5, xorg-libxrender 0.9.13, xorg-libxt 1.3.1,
+xorg-libxxf86vm 1.1.7, xorg-xorgproto 2025.1, xorg-xtrans 1.6.0 (MIT); fftw 3.3.11, lzo 2.10,
+poppler 26.12.0, valgrind 3.28.1, x265 3.5 (GPL-2.0-or-later); ghostscript 10.08.0
+(AGPL-3.0-only); graphite2 1.3.15, gtk3 3.24.52, gts 0.7.6, libltdl 2.4.3a (LGPL-2.0-or-later);
+graphviz 15.0.0 (EPL-1.0); imagemagick 7.1.2_31 (ImageMagick); jbig2enc 0.32, lerc 4.3.0,
+openssl 3.6.5 and 4.1.1, qpdf 12.4.4, tesseract 5.5.6 (Apache-2.0); lame 4.1 (LGPL-2.0-only);
+libcurl 8.24.0 (curl); libcxx 23.1.7, llvm-openmp 23.1.7 (Apache-2.0 WITH LLVM-exception);
+libde265 1.1.3, libheif 1.23.7 (LGPL-3.0-or-later); libfreetype6 2.15.0 (GPL-2.0-only OR FTL);
+libgcc 16.2.0, libgomp 16.2.0, libstdcxx 16.2.0 (GPL-3.0-only WITH GCC-exception-3.1); libgd
+2.3.3 (GD); libgl 1.7.1, libgl-devel 1.7.1, libglvnd 1.7.1, libglx 1.7.1, libglx-devel 1.7.1
+(LicenseRef-libglvnd); libhwy 1.4.0 (Apache-2.0 OR BSD-3-Clause); libiconv 1.18, libraw 0.22.3,
+mpg123 1.34.1 (LGPL-2.1-only); libjpeg-turbo 3.2.2 (IJG AND BSD-3-Clause AND Zlib); liblzma
+5.8.5 (0BSD); libpng 1.6.59 (zlib-acknowledgement); libsqlite 3.55.0 (blessing); libtiff 4.7.2
+(HPND); libxkbcommon 1.13.3 (MIT AND MIT-open-group AND HPND AND HPND-sell-variant AND ISC);
+libzlib 1.3.2 (Zlib); lsof 4.99.7 (lsof); make 4.4.1, pngquant 3.0.3 (GPL-3.0-or-later); ncurses
+6.6 (X11 AND BSD-3-Clause); nspr 4.41, nss 3.118 (MPL-2.0); tmux 3.8a_ (ISC).
 
 ## Project memory
 

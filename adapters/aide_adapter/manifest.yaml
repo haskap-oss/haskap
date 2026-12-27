@@ -49,10 +49,9 @@ install:
   # torchvision 0.24.0 and torchaudio 2.9.0 as the PyTorch project's own CPU-only builds, for
   # x86-64 and for arm64 (requirements.in says what and why); bayespy 0.6.2 (its own pin,
   # 0.5.1, cannot be imported beside its scipy pin), its truncnorm and gym 0.26.2, published
-  # only as source, are built into wheels at install with no network (source-builds.txt).
+  # only as source, are plain Python, put in place without a build (source-builds.txt).
   source_use: path
   source_builds: source-builds.txt
-  source_build_requirements: build-requirements.lock
   environments:
     # Its NVIDIA GPU: PyTorch 2.9.0, torchvision 0.24.0 and torchaudio 2.9.0 as the PyTorch
     # project's CUDA 12.8 builds (download.pytorch.org, cu128: the CUDA PyPI's torch 2.9.0 is

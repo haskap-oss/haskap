@@ -29,7 +29,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Kimi CLI](https://github.com/MoonshotAI/kimi-cli) 1.51.0 | Moonshot AI's terminal coding agent, run as itself from its own release wheel through its OpenAI-compatible provider at Haskap's proxy: forwarded on a provider that speaks Chat Completions, translated on every other connection, re-hosted on plans; telemetry and updates off, every command checked by its own PreToolUse hook, its grant kept in its own process; also an agent of Bernstein and of Gas City in its terminal (a task's `agent: kimi` line); its web interface (`kimi web`) and tracing visualizer (`kimi vis`) open from the run's page, and on Linux its own terminal does too, its sessions kept between runs, each session's worker holding the grant under Haskap's guard | Apache-2.0 | Yes (Linux) |
 | [Roo Code CLI](https://github.com/RooCodeInc/Roo-Code) cli-v0.1.17 | Roo Code's agent in the terminal (its extension run headless), run as itself from its release (on Windows, which Roo Code publishes no build for, its same JavaScript on Node's Windows build with ripgrep's) through its Roo Code Router provider at Haskap's proxy: forwarded on a provider that speaks Chat Completions, translated on every other connection, re-hosted on plans; telemetry off, every command checked by Haskap's checked shell (its terminal shell), its grant kept in its own process; a project's own MCP servers start through Haskap's checked server (each program a server starts checked at exec on Linux), and its custom tools are checked by Haskap before it starts and loaded from Haskap's read-only copy, every file they load (their node_modules imports, a .ts tool's bundle) checked as it loads; kept sessions, its questions put to you and its own terminal on Linux (see Coding agents); also an agent of Ralph (a task's `agent: roo` line; with two connections, one per connection: `agent: roo, codex`) | Apache-2.0 | Yes (Linux, macOS Apple silicon, Windows x64) |
 | [Aider](https://github.com/Aider-AI/aider) v0.86.2 | AI pair programming in the terminal, run as itself headless on the task, in its own terminal on Linux (its own options from `aider:` lines, its /help answering from its documentation, the pages a task names read in a pinned Chromium) or in its browser GUI; every program it starts checked at the kernel | Apache-2.0 (PyTorch BSD-3-Clause, Chrome Headless Shell BSD-3-Clause, pandoc GPL-2.0-or-later, run unmodified) | Yes |
-| [Playwright Test](https://github.com/microsoft/playwright) v1.64.1 (tools pack) | Test my app in a browser: tests written and run headless against the app, with a report and screenshots, in Chrome and, on Linux, Firefox and WebKit (WebKit needs Ubuntu 26.04 or a system with its libraries); with Playwright's own planner, generator and healer agents, its test MCP server and its three skills (command-line browser, component tests, traces) | Apache-2.0 | Yes (Linux x86-64 and arm64) |
+| [Playwright Test](https://github.com/microsoft/playwright) v1.64.1 (tools pack) | Test my app in a browser: tests written and run headless against the app, with a report and screenshots, in Chrome and, on Linux, Firefox and WebKit (WebKit with every library it loads, so on any Linux with glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36); with Playwright's own planner, generator and healer agents, its test MCP server and its three skills (command-line browser, component tests, traces) | Apache-2.0 | Yes (Linux x86-64 and arm64) |
 | [GPT Researcher](https://github.com/assafelovic/gpt-researcher) v3.7.0 | Researches a question on the web (through Haskap's search, each search recorded) and in the documents you give it, and writes a cited report; or answers it in a short paragraph with numbered citations (its `quick` way of working, which the Researcher agent uses); its agent mode has your coding agent change GPT Researcher itself in a copy, with its own development skill and tests | Apache-2.0 | Yes |
 | [GPT Researcher MCP](https://github.com/assafelovic/gptr-mcp) v0.0.1 (skill pack) | Research the web with my coding agent: GPT Researcher's own MCP server (conduct_research, write_report and its sources and context) on GPT Researcher 0.17.0, its searches on your Tavily account, its models OpenAI's through Haskap's proxy | MIT (GPT Researcher Apache-2.0) | Yes (Linux) |
 | [PaperQA](https://github.com/Future-House/paper-qa) v2026.08.12 | Answers a question from your papers and the web pages one search finds (through Haskap, within your run's limits), citing the passages it used | Apache-2.0 | Yes |
@@ -78,7 +78,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Lighthouse CI](https://github.com/GoogleChrome/lighthouse-ci) v0.16.1 | Check how my site performs and looks: Lighthouse's scores and full report for each page, asserted against its recommended preset or the site's own lighthouserc; uploads to your LHCI server, temporary-public-storage or a folder when asked (`lhci-upload:`); its own server (lhci server, entry point `server`) to open while it runs; can act as a check | Apache-2.0 (Lighthouse 13.6.0 Apache-2.0) | Yes (Linux x86-64 and arm64) |
 | [DuckDB](https://github.com/duckdb/duckdb) v2.0.0 | Ask my data with SQL: your SQL over the CSV, Parquet, JSON, Excel, SQLite, Avro, Delta, Iceberg, Lance, Vortex and spatial files you give it, and over your own database servers (PostgreSQL, MySQL, SQL Server and others by ODBC, another DuckDB by quack), the answer as result.csv; or your database served to your other DuckDBs; no model | MIT | Yes (Linux x86-64 and arm64) |
 | [MotherDuck](https://motherduck.com) (DuckDB v1.5.6 with MotherDuck's extension) | Ask my MotherDuck databases with SQL: your SQL on your MotherDuck databases and your data files together, on your MotherDuck account, the answer as result.csv; no model | MotherDuck Terms (non-free; accepted before it is installed) | Yes (Linux x86-64 and arm64) |
-| [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) v17.14.1 | Make a scanned PDF searchable: a text layer added with Tesseract 5.5.0 (English by default, 16 more languages installed, every other Tesseract language fetched on request) or RapidOCR, and the text on its own; no model service, offline | MPL-2.0 (Tesseract Apache-2.0, Leptonica BSD-2-Clause, fpdf2 and img2pdf LGPL-3.0; its helper programs unpaper GPL-2.0, pngquant GPL-3.0, Ghostscript AGPL-3.0, run unmodified) | Yes (Linux) |
+| [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) v17.14.1 | Make a scanned PDF searchable: a text layer added with Tesseract (English by default, 16 more languages installed, every other Tesseract language fetched on request) or RapidOCR, and the text on its own; no model service, offline | MPL-2.0 (Tesseract Apache-2.0, Leptonica BSD-2-Clause, fpdf2 and img2pdf LGPL-3.0; its helper programs unpaper GPL-2.0, pngquant GPL-3.0, Ghostscript AGPL-3.0, run unmodified) | Yes (Linux) |
 | [Pandoc](https://github.com/jgm/pandoc) 3.14 | Convert my documents to Word, PDF, web, slides or e-book: any format it reads to any it writes (.docx, .html, .epub, pptx, odt, LaTeX, beamer, reveal.js, Typst...), or a PDF through LaTeX (pdflatex, xelatex, lualatex or latexmk: TinyTeX, pinned for Linux, macOS and Windows) or Typst; its pictures, citations, templates and filters; no model | GPL-2.0-or-later, run unmodified | Yes |
 | [Excalidraw](https://github.com/excalidraw/cli) d1e716f (Excalidraw CLI 0.3.0, skill pack) | Draw an editable diagram: written as Mermaid, turned into an editable .excalidraw scene by Excalidraw's own CLI and rendered as SVG and PNG, offline | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64 and arm64) |
 | [Homelab Diagram](https://github.com/Goblinmine/homelab-diagram) v0.6.1 (skill pack) | Draw a map of my home network: its own MCP server's 18 tools on its editor, open in a headless browser in the sandbox, with five more that open, save and export its files; it asks for what your notes or device list leave out, checks the result for clashing addresses and broken links, and delivers a project file you can go on editing, a picture in the colours of your Haskap theme with your private details replaced, and a device list | MIT (Chrome Headless Shell run unmodified) | Yes |
@@ -380,7 +380,7 @@ Some refusals are not a cell, and each is declared and shown on the entry page t
   Slidev, Strudel, text-to-cad (without netgen and KiCad, published for none there), and
   Graphviz's acyclic, cluster and dijkstra. Macs and Windows: Anthropic Skills' LibreOffice,
   qpdf, Poppler, Tesseract and browser on a Mac, OrcaSlicer in text-to-cad on Windows,
-  promptfoo's `scan-model` and Kokoro's Chinese and Japanese on both, and Pynguin's Fandango on
+  Kimi CLI on a Mac, promptfoo's `scan-model` and Kokoro's Chinese and Japanese on both, and Pynguin's Fandango on
   Windows.
   A pack skill that needs what is published or built for some of its entry's platforms alone
   names them (`platforms` in `pack.skills`: the 28 Scientific Skills skills not on Linux arm64
@@ -1135,7 +1135,7 @@ harness entries install <entry>    # install one exactly as pinned
 **Docling's convert calls no hosted model.** It reads PDFs through its standard pipeline with its
 own small task models, pinned and run offline on the CPU: its layout model (docling-layout-heron,
 Apache-2.0), TableFormer (accurate, or fast with `tables: fast`; CDLA-Permissive-2.0), and for
-scanned pages and pictures of text the command-line Tesseract 5.5.0 (the pins OCRmyPDF uses), or
+scanned pages and pictures of text the command-line Tesseract (the pins OCRmyPDF uses), or
 the engine an `ocr-engine:` line names: tesserocr, RapidOCR (ONNX Runtime, PP-OCRv6), EasyOCR
 or `auto`, each on the models Docling fetches by default, pinned by sha256; `ocr-option:
 psm=6` passes an engine option as its CLI's --ocr-option does. `ocr-engine: kserve_v2_ocr`
@@ -1205,8 +1205,12 @@ as `<name>.piped.gv`). With a `markdown: on` line Mermaid uses its own Markdown 
 file of the working copy that holds mermaid blocks is written again with every block drawn as
 a picture beside it (SVG, or PNG when `formats:` asks for it). Mermaid draws in the pinned Chrome Headless Shell, without Chrome's own
 sandbox (which cannot start inside Haskap's); Haskap's sandbox confines it. Graphviz runs the
-project's own Ubuntu 26.04 build and uses this computer's cairo and pango; each dot is held
-to a memory and time limit.
+project's own Ubuntu 22.04 build with every library it loads beside it, so it starts on any
+Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36) and draws the same there,
+with this computer's fonts; on Linux arm64 Debian's packages use this computer's cairo and
+pango. Each dot is held to a memory and time limit. A PostScript picture in a node (`image=`
+with an .eps file) is left out of the drawing and named: this release's own Ghostscript plugin
+stops dot at every one.
 
 **DuckDB** runs the SQL the task holds against the data folder you give it (CSV, Parquet,
 JSON), in memory (or in a database kept across runs, named by a `database:` line), and writes
@@ -1270,9 +1274,11 @@ the others it needs fetched once). A task line `output: pdfa` (or `pdfa-1`, `pdf
 `auto`) asks for PDF/A, made by OCRmyPDF's own internal backend unless an `ocrmypdf:` line names
 `--pdfa-backend` or a Ghostscript-only option; `output: none` writes the text alone. Its optional
 steps work as upstream: `ocrmypdf: --clean` (unpaper), `--optimize 3` (jbig2 and pngquant),
-`--rasterizer ghostscript`. Tesseract, unpaper, jbig2enc, pngquant and Ghostscript are Ubuntu
-26.04's own builds, pinned by their packages' sha256 and run unmodified as separate programs
-(Ghostscript is AGPL-3.0); unpaper uses the computer's FFmpeg libraries. On Windows, Tesseract
+`--rasterizer ghostscript`. Tesseract, jbig2enc, pngquant and Ghostscript are
+conda-forge's builds, pinned by their packages' sha256 with every library they load, so they start
+on any x86-64 Linux, and run unmodified as separate programs (Ghostscript is AGPL-3.0); unpaper is
+built from its release's source with conda-forge's FFmpeg libraries. On Linux arm64 they are
+Debian 13's, with their libraries (glibc 2.38 or newer). On Windows, Tesseract
 and Ghostscript are their projects' own Windows builds, and unpaper, jbig2enc and pngquant
 MSYS2's, with the libraries they load (for unpaper, MSYS2's FFmpeg 9.1 and what it loads). A PDF
 that already has text is said so (`mode: skip`, `redo` or `force` says what to do with it).
@@ -2097,7 +2103,7 @@ its installation:
 * **Godot C#** (`make-game-csharp`): Godot 4.7.2's .NET build as `godot-mono`, the .NET 9 SDK
   (9.0.319) as `dotnet`; it delivers the project and a screenshot of it running.
 * **Bevy** (`make-game-bevy`): Rust 1.99.1 (`cargo`, `rustc`, `rustfmt`), with the ALSA and
-  libudev files Bevy links against on Linux (Ubuntu 26.04's packages, pinned) named to Cargo
+  libudev files Bevy links against on Linux (conda-forge's builds, pinned) named to Cargo
   by the brief's setting; Cargo runs four compiler jobs at a time. It delivers the project and
   a frame from its offscreen capture.
 * **three.js and Babylon.js** (`make-game-threejs`, `make-game-babylon`): Node.js 24.21.0 and
@@ -3523,7 +3529,7 @@ would break for good. Haskap's mirror covers that. It is built locally and is no
   * `manifest.json`: every item's name, sha256, size, original URL and licence, plus a
     per-item licence table.
 * **Licences.** Every item is decided by its licence:
-  * Permanent registries (PyPI, npm, crates.io, NuGet) are listed but not copied.
+  * Permanent registries (PyPI, npm, crates.io, NuGet, conda-forge) are listed but not copied.
   * Anything whose terms forbid redistribution is recorded with the reason, in the manifest
     and in its entry's tag message, and nothing of it is copied. Today that is Claude
     Code, Chrome Headless Shell (Google's Chrome for Testing build) and Google Chrome.

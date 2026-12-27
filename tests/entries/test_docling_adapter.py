@@ -20,7 +20,7 @@
 #   Also checks its manifest (no hosted model, no commands, read-only workspace), its
 #   lockfile (PyTorch as the CPU-only builds, no GPU package), its pinned models, Tesseract
 #   and FFmpeg (by revision and sha256, Tesseract's the pins OCRmyPDF uses, FFmpeg's
-#   VideoLingo's; on Linux arm64 Ubuntu's arm64 Tesseract and FFmpeg's arm64 wheel, and the
+#   VideoLingo's; on Linux arm64 conda-forge's arm64 Tesseract and FFmpeg's arm64 wheel, and the
 #   arm64 CPU PyTorch), that its upstream copy is the pinned commit unchanged, and the runner's
 #   task lines, refusals and OCR language.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed runs are skipped where the
@@ -355,46 +355,32 @@ def test_its_models_and_tesseract_are_pinned(monkeypatch):
     theirs = {(d.url, d.sha256) for d in (o.release["linux-x64"], *o.extra["linux-x64"],
                                           *o.data)}
     ours = {(d.url, d.sha256) for d in x64 if not d.to.startswith(("models/", "ffmpeg/"))}
-    assert ours <= theirs and any("/tesseract-ocr_5.5.0" in u for u, _s in ours)
+    assert ours <= theirs and any("/tesseract-5.5.6-" in u for u, _s in ours)
 
 
-# The sha256 of each Ubuntu 26.04 Tesseract package for arm64, as the signed resolute
-# universe binary-arm64 index (ports.ubuntu.com) records it, with its size.
-ARM64_DEBS = {
-    "t/tesseract/tesseract-ocr_5.5.0-1build1_arm64.deb":
-        ("da0385ae21197adefd321827d52263f0bae5f782e7034983ed274713a5d49dfd", 307340),
-    "t/tesseract/libtesseract5_5.5.0-1build1_arm64.deb":
-        ("9a473b63377449305533599397a1a2748790294a9d3c5968fa30130d3dbfaaf9", 1290630),
-    "l/leptonlib/libleptonica6_1.86.0-1_arm64.deb":
-        ("9e7a38ce5269f0cea97e2d85aeeb7f38fd9c842f0e75af5e1ed1b52ddce91fad", 1141458),
-}
-
-
-# Its programs on each platform: on Linux arm64 the same Tesseract (Ubuntu's arm64 packages,
-# laid out as x86-64's are) and the arm64 build of the FFmpeg wheel Haskap's own FFmpeg pins
-# for aarch64; the rest of its data is every platform's.
+# Its programs on each platform: conda-forge's Tesseract for that processor with every library it
+# loads beside it (so any Linux can run it) and its own output settings beside its language data;
+# and the build of the FFmpeg wheel Haskap's own FFmpeg pins for it; the rest is every platform's.
 def test_each_linux_gets_its_own_tesseract_and_ffmpeg():
     m = _entry().manifest
     assert m.compute.platforms == ("linux-x64", "linux-arm64", "windows-x64")
     assert set(m.install.extra) == {"linux-x64", "linux-arm64", "windows-x64"}
     assert not [d for d in m.install.data if d.unpack == "deb" or d.to == "ffmpeg/bin"]
     x64, arm = m.install.extra["linux-x64"], m.install.extra["linux-arm64"]
-    assert [d.to for d in x64] == [d.to for d in arm] == ["tesseract"] * 3 + ["ffmpeg/bin"]
-    # Each by https from Ubuntu's ports archive, Launchpad or the snapshot service, pinned.
-    hosts = ("https://ports.ubuntu.com/", "https://launchpadlibrarian.net/",
-             "https://snapshot.ubuntu.com/")
-    assert all(d.url.startswith(hosts) and len(d.sha256) == 64 for d in arm[:3])
-    assert {d.url.rsplit("/", 1)[1]: (d.sha256, d.size) for d in arm[:3]} == {
-        k.rsplit("/", 1)[1]: v for k, v in ARM64_DEBS.items()}
-    assert all(d.unpack == "deb" for d in arm[:3])
-    # Each is the amd64 package's arm64 build: the same package and version.
-    assert [d.url.rsplit("/", 1)[1].replace("_arm64", "") for d in arm[:3]] == [
-        d.url.rsplit("/", 1)[1].replace("_amd64", "") for d in x64[:3]]
+    for extra, conda in ((x64, "linux-64"), (arm, "linux-aarch64")):
+        assert [d.to for d in extra][-2:] == ["tesseract/usr/share/tesseract-ocr/5", "ffmpeg/bin"]
+        assert {d.to for d in extra[:-2]} == {"tesseract/usr"}
+        assert all(f"/conda-forge/{conda}/" in d.url and d.member and d.only and d.size
+                   and len(d.sha256) == 64 for d in extra[:-1])
+        placed = [o for d in extra[:-2] for o in d.only]
+        assert {"bin/tesseract", "lib/libtesseract.so.5", "lib/libleptonica.so.6",
+                "lib/libstdc++.so.6"} <= set(placed) and len(placed) == len(set(placed))
+        assert extra[-2].strip == 1 and "share/tessdata/configs" in extra[-2].only
     import yaml
 
     pin = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "toolchains.yaml"
                           ).read_text(encoding="utf-8"))["ffmpeg"]
-    for d, own in ((x64[3], pin), (arm[3], pin["aarch64"])):
+    for d, own in ((x64[-1], pin), (arm[-1], pin["aarch64"])):
         assert (d.url, d.sha256, d.size) == (own["url"], own["sha256"], own["size"])
         assert d.member == "portable_ffmpeg_full/ffmpeg.tar.xz" and set(d.only) == {
             "ffmpeg", "ffprobe", "FFmpeg-GPL-3.0.txt", "SOURCE.txt"}
@@ -539,11 +525,11 @@ def test_its_launch_holds_no_token_and_downloads_nothing(tmp_path):
     assert plan.env["HF_HUB_OFFLINE"] == "1"
     assert plan.env["DOCLING_ARTIFACTS_PATH"] == str(tmp_path / "install" / "models")
     tess = tmp_path / "install" / "tesseract" / "usr"
-    # Its Tesseract first on PATH: Ubuntu's in usr/bin on Linux, the Tesseract project's
-    # Windows build beside its language data on Windows (with no library path there).
+    # Its Tesseract first on PATH: in usr/bin on Linux, the Tesseract project's Windows build
+    # beside its language data on Windows; each finds its libraries beside it (no library path).
     first = tess / "share" / "tesseract-ocr" / "5" if sys.platform == "win32" else tess / "bin"
     assert plan.env["PATH"].split(os.pathsep)[0] == str(first)
-    assert ("LD_LIBRARY_PATH" in plan.env) == (sys.platform != "win32")
+    assert "LD_LIBRARY_PATH" not in plan.env
     assert plan.env["HASKAP_DOCLING_OCR_LANG"] == "eng"
     assert not any(k.endswith(("_KEY", "_TOKEN")) for k in plan.env)
     assert plan.rw == (tmp_path / "out", tmp_path / "scratch")

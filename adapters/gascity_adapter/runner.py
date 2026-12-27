@@ -127,6 +127,8 @@ PACK_POLECATS = 5
 # pinned here.
 SYSTEM_TOOLS = ("git", "flock", "pgrep")
 PINNED_TOOLS = ("tmux", "jq", "lsof")
+# Where Linux distributions keep their terminal descriptions, for the pinned tmux.
+TERMINFO = "/etc/terminfo:/lib/terminfo:/usr/share/terminfo:/usr/lib/terminfo"
 # The git identity of the city's commits, in every home its programs and agents have.
 GITCONFIG = ("[user]\n\tname = Haskap Gas City\n\temail = gascity@haskap.invalid\n"
              "[init]\n\tdefaultBranch = main\n")
@@ -169,8 +171,9 @@ def hooks(source: Path, gc: Path, meter: Path) -> dict:
 
 # Returns: The folder of the run's own tools, after the agent wrapper on PATH, and the folders
 #   the jail must read for them: tmux, jq and lsof, the computer's own when it has all three,
-#   else the installation's pinned packages (install_dir/tools, unpacked when installed), each
-#   through a script that finds its pinned libraries; and a `systemctl` that refuses, so Gas
+#   else the installation's pinned ones (install_dir/tools, unpacked when installed), each
+#   through a script that says where the system's terminal descriptions are (tmux's build names
+#   only its builder's); and a `systemctl` that refuses, so Gas
 #   City never installs a service of its own. On a machine (``compute`` "machine") the scripts
 #   decide there, as each tool starts: the machine's own when it has all three, else the
 #   pinned one (its tree is among the folders, so the run ships it).
@@ -190,10 +193,9 @@ def tools(install_dir: Path, scratch: Path,
     if not machine and all(shutil.which(t, path="/usr/bin:/bin") for t in PINNED_TOOLS):
         return bin_dir, ()
     tree = install_dir / "tools"
-    if not all((tree / "usr" / "bin" / t).is_file() for t in PINNED_TOOLS):
+    if not all((tree / "bin" / t).is_file() for t in PINNED_TOOLS):
         raise ValueError("Gas City needs tmux, jq and lsof: install them (the tmux, jq and "
                          "lsof packages), or install the entry again for its pinned ones")
-    lib = next((p.parent for p in tree.glob("usr/lib/*/libevent_core-*.so*")), tree / "usr/lib")
     # On a machine: its own three when it has them all (as on this computer), found where this
     # computer looks for them.
     own = ("for d in /usr/bin /bin; do\n"
@@ -203,10 +205,11 @@ def tools(install_dir: Path, scratch: Path,
         # A program of its own, not a link: a link to an absolute path is refused when what
         # the city wrote is brought back from a machine.
         host_agents.safe_write_program(bin_dir / t, (
-            f"#!/bin/sh\n# The pinned {t}, with its pinned libraries"
+            f"#!/bin/sh\n# The pinned {t}, its libraries beside it"
             + (" (the machine's own when it has tmux, jq and lsof).\n" if machine else ".\n")
             + own.replace("{t}", t)
-            + f"LD_LIBRARY_PATH={lib} exec {os.path.realpath(tree / 'usr' / 'bin' / t)} \"$@\"\n"))
+            + f"TERMINFO_DIRS=\"${{TERMINFO_DIRS:-{TERMINFO}}}\" "
+            + f"exec {os.path.realpath(tree / 'bin' / t)} \"$@\"\n"))
     return bin_dir, (tree,)
 
 

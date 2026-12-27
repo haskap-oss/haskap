@@ -313,12 +313,12 @@
   },
   "gascity": {
    "basis": "measured",
-   "bytes": 532189184,
+   "bytes": 530980864,
    "images": 0,
-   "install": 421801984,
-   "measured": "2026-11-27",
-   "pin": "4f698fe2a7ee-f98b666fbe6d",
-   "source": 110387200
+   "install": 420589568,
+   "measured": "2026-12-27",
+   "pin": "4f698fe2a7ee-c4b0bff2cdeb",
+   "source": 110391296
   },
   "gemini-cli": {
    "basis": "measured",
@@ -387,11 +387,11 @@
   },
   "graphviz": {
    "basis": "measured",
-   "bytes": 17092608,
+   "bytes": 145141760,
    "images": 0,
-   "install": 9867264,
-   "measured": "2026-11-27",
-   "pin": "b2a4eced3016-01788fbfc6f3",
+   "install": 137916416,
+   "measured": "2026-12-27",
+   "pin": "b2a4eced3016-d3bb51793082",
    "source": 7225344
   },
   "gstack": {
@@ -460,11 +460,11 @@
   },
   "kimi-cli": {
    "basis": "measured",
-   "bytes": 261193728,
+   "bytes": 255676416,
    "images": 0,
-   "install": 240427008,
-   "measured": "2026-11-27",
-   "pin": "5c7db06c24a1-0c8fb7af6989",
+   "install": 234909696,
+   "measured": "2026-12-27",
+   "pin": "5c7db06c24a1-9720411c49f7",
    "source": 20766720
   },
   "knowledge-work": {
@@ -716,11 +716,11 @@
   },
   "playwright-test": {
    "basis": "measured",
-   "bytes": 901328896,
+   "bytes": 1311309824,
    "images": 0,
-   "install": 900931584,
+   "install": 1310912512,
    "measured": "2026-12-27",
-   "pin": "cfe490d941f9-fb6962555115",
+   "pin": "cfe490d941f9-c67a42db8697",
    "source": 397312
   },
   "pm-claude-skills": {
@@ -833,11 +833,11 @@
   },
   "rust-anything": {
    "basis": "measured",
-   "bytes": 3547418624,
+   "bytes": 3521523712,
    "images": 0,
-   "install": 3538558976,
-   "measured": "2026-12-24",
-   "pin": "fd46a0fc8378-19c70e9a1e33",
+   "install": 3512664064,
+   "measured": "2026-12-27",
+   "pin": "fd46a0fc8378-cb70463ae95b",
    "source": 8859648
   },
   "scientific-skills": {
@@ -1062,5 +1062,5 @@
  "format": 1,
  "measured": "2026-12-27",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 177960878080
+ "total_bytes": 178466287616
 }

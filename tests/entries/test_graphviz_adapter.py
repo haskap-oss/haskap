@@ -238,8 +238,8 @@ DEBIAN_EXTRAS = ("graphviz-tools", "libcdt6", "libcgraph10", "libpathplan4", "li
                  "libgvplugin-neato-layout8", "libgvplugin-rsvg8", "libgvplugin-webp8",
                  "libgvplugin-xlib8", "libgvplugin-vt8", "libgvplugin-devil8",
                  "libgvplugin-gs8", "libgvplugin-poppler8")
-# GTS for the neato family of layouts: Ubuntu 26.04's own build, by processor.
-GTS = "https://launchpad.net/ubuntu/+archive/primary/+files/libgts-0.7-5t64_0.7.6+darcs121130-5.2build2_{}.deb"
+# GTS for the neato family of layouts on arm64: Ubuntu 26.04's own build.
+GTS = "https://launchpad.net/ubuntu/+archive/primary/+files/libgts-0.7-5t64_0.7.6+darcs121130-5.2build2_arm64.deb"
 
 
 def test_its_builds_are_pinned_for_linux_x64_linux_arm64_macos_and_windows_x64():
@@ -248,14 +248,19 @@ def test_its_builds_are_pinned_for_linux_x64_linux_arm64_macos_and_windows_x64()
     assert sorted(i.extra) == ["linux-arm64", "linux-x64"]
     every = [*i.release.values(), *(d for ds in i.extra.values() for d in ds)]
     assert all(len(d.sha256) == 64 and d.size for d in every)
-    # Linux x64: the project's own Ubuntu 26.04 build, and Ubuntu's GTS.
+    # Linux x64: the project's own Ubuntu 22.04 build, and every library it loads beside it, so
+    # it starts on another Linux too: conda-forge's builds, and Ubuntu's for what it has not.
     x64 = i.release["linux-x64"]
-    assert x64.url == REGISTRY + "ubuntu_26.04_graphviz-16.1.1-cmake.deb"
+    assert x64.url == REGISTRY + "ubuntu_22.04_graphviz-16.1.1-cmake.deb"
     assert (x64.sha256, x64.size) == (
-        "4e6c0ae10772d90cde73514a3839d4ce981675e89c79536ebf43de12d112131d", 3074904)
+        "5fecfc3fe4f6bb1a199ba05adb414bc90d99f6b29b5dbf42f1427da295c2c7c7", 7830414)
     assert x64.unpack == "deb" and x64.strip == 1 and x64.only == ("usr/bin", "usr/lib")
-    (gts,) = i.extra["linux-x64"]
-    assert gts.url == GTS.format("amd64") and gts.to == "lib" and gts.strip == 3
+    beside = {Path(d.url).name.split("-")[0].split("_")[0]: d for d in i.extra["linux-x64"]}
+    assert {"gts", "cairo", "libpango", "libexpat", "libltdl", "librsvg", "poppler", "libgd",
+            "gtk3", "libaa1", "libdevil1c2", "liblasi0", "libann0"} <= set(beside)
+    assert all(d.to == "lib" and d.url.startswith((
+        "https://conda.anaconda.org/conda-forge/", "https://snapshot.ubuntu.com/ubuntu/"))
+        for d in beside.values())
     # Linux arm64: Debian's packages of the same release (the project publishes none), their
     # programs into bin/, their libraries and plugins into lib/ and lib/graphviz/, as on x64.
     arm = i.release["linux-arm64"]
@@ -270,7 +275,7 @@ def test_its_builds_are_pinned_for_linux_x64_linux_arm64_macos_and_windows_x64()
     assert tools.strip == 1 and tools.only == ("usr/bin",) and tools.to == ""
     assert all(d.unpack == "deb" and d.to == "lib" and d.strip == 3
                and d.only == ("usr/lib/aarch64-linux-gnu",) for d in libs)
-    assert gts.url == GTS.format("arm64") and gts.to == "lib" and gts.strip == 3
+    assert gts.url == GTS and gts.to == "lib" and gts.strip == 3
     assert (gts.sha256, gts.size) == (
         "6f4ab98230f2b6075e3adecd73ec9ca6a89e79a985923a7e50df36245aa85bbd", 151742)
     assert all("aarch64-linux-gnu" in o for o in gts.only if o.startswith("usr/lib"))
@@ -397,6 +402,30 @@ def test_a_build_with_no_plugin_configuration_is_given_its_libraries(tmp_path):
     debian = _fake_install(tmp_path / "debian", configured=False)
     argv = list(runner.prepare(_ctx(ws, tmp_path / "r2", {}, debian)).argv)
     assert argv[argv.index("--libs") + 1] == str(debian / "lib")
+    # So is one with the libraries it loads put beside it (Linux x64).
+    (own / "lib" / "libcairo.so.2").write_bytes(b"\x7fELF")
+    argv = list(runner.prepare(_ctx(ws, tmp_path / "r3", {}, own)).argv)
+    assert argv[argv.index("--libs") + 1] == str(own / "lib")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell scripts, for Linux")
+def test_the_libraries_beside_it_use_this_computers_fonts_and_its_own_picture_formats(tmp_path):
+    shim = _module("shim/haskap_graphviz_render.py")
+    own = _fake_install(tmp_path / "own", configured=True)
+    libs = own / "lib"
+    env = shim.runtime_env(str(own / "bin" / "dot"), libs, 5, 64)
+    assert env["LD_LIBRARY_PATH"] == str(libs) and "GVBINDIR" not in env
+    assert env["FONTCONFIG_FILE"] == "/etc/fonts/fonts.conf"
+    assert "GDK_PIXBUF_MODULE_FILE" not in env
+    loaders = libs / "gdk-pixbuf-2.0" / "2.10.0" / "loaders"
+    loaders.mkdir(parents=True)
+    (loaders / "libpixbufloader-bmp.so").write_bytes(b"\x7fELF")
+    lister = libs / "gdk-pixbuf-query-loaders"
+    lister.write_text('#!/bin/sh\necho "$@"\n', encoding="utf-8")
+    lister.chmod(0o755)
+    env = shim.runtime_env(str(own / "bin" / "dot"), libs, 5, 64)
+    listed = Path(env["GDK_PIXBUF_MODULE_FILE"]).read_text(encoding="utf-8").split()
+    assert listed == [str(loaders / "libpixbufloader-bmp.so")]
 
 
 def test_a_pipe_tool_its_build_lacks_is_named_before_it_starts(tmp_path):

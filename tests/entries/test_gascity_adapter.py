@@ -175,11 +175,16 @@ def test_its_manifest_pins_and_routes():
         assert any(n.startswith("beads_1.3.2_") for n in names), platform
         assert any(n.startswith("dolt-linux-") and "v2.7.3" in d.url
                    for n, d in zip(names, extra, strict=True))
-        debs = {n.split("_", 1)[0] for n in names if n.endswith(".deb")}
-        assert debs == {"tmux", "libevent-core-2.1-7t64", "libjemalloc2", "jq", "libjq1",
-                        "libonig5", "lsof", "liblsof0", "libtirpc3t64"}, platform
+        # tmux, jq and lsof with every library they load beside them (conda-forge's packages), so
+        # they start on any Linux.
+        conda = {"linux-x64": "linux-64", "linux-arm64": "linux-aarch64"}[platform]
+        tools = [d for d in extra if d.to == "tools"]
+        assert all(f"/conda-forge/{conda}/" in d.url and d.member for d in tools), platform
+        assert {o for d in tools for o in d.only if o.startswith("bin/")} == {
+            "bin/tmux", "bin/jq", "bin/lsof"}, platform
+        assert {"lib/libevent_core-2.1.so.7", "lib/libtinfow.so.6", "lib/libonig.so.5"} <= {
+            o for d in tools for o in d.only}, platform
         assert all(d.size and d.url.startswith("https://") for d in extra)
-        assert {d.to for d in extra if d.unpack == "deb"} == {"tools"}
     # Every connection, on this computer and on a machine: there, both plans through OpenCode
     # re-hosted (the Claude plan's sign-in and Codex's terminal shell stay here).
     for c in EIGHT:

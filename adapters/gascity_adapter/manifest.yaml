@@ -21,26 +21,15 @@
 #          own BD_VERSION (deps.env); a fresh city needs bd >= 1.3.0.
 #   dolt   Dolt v2.7.3 (Apache-2.0), DoltHub's own release build (the release asset's
 #          published sha256 digest); Gas City needs >= 2.1.0.
-#   tmux, jq, lsof and the libraries they need that a computer without them may lack
-#          (libevent-core, libjemalloc2, libjq1, libonig5, liblsof0, libtirpc3t64): Debian 13
-#          (trixie)'s own packages (.deb), built for glibc 2.41 (their programs and libraries
-#          need at most GLIBC_2.39, so they run on Debian 13, Ubuntu 24.04 and later), their
-#          data unpacked into the installation (their control files and scripts are never read
-#          or run): tmux 3.5a-3, jq and libjq1 1.7.1-6+deb13u4, libonig5 6.9.9-1+b1, lsof and
-#          liblsof0 4.99.4+dfsg-2, libtirpc3t64 1.3.6+ds-1, libevent-core-2.1-7t64
-#          2.1.13-stable-1~deb13u1, libjemalloc2 5.3.0-3. tmux ISC, libevent BSD-3-Clause,
-#          jemalloc BSD-2-Clause, jq and libjq MIT, Oniguruma BSD-2-Clause, lsof its own
-#          permissive licence, libtirpc BSD-3-Clause. Each from snapshot.debian.org at the one
-#          snapshot 20261122T203011Z, its sha256 and size from that snapshot's trixie main
-#          Packages index for the platform (amd64 sha256 be3d7d96a040eda0505c1808cccc67f1
-#          83bbc05dff0842c50f88e6c396557412, arm64 5b9a010e6730e4019e90fcb81c92ad59f0619558
-#          90d691b7d111637d3f8d3dab), each index checked against the snapshot's InRelease
-#          (sha256 bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870), whose
-#          signatures (Debian Archive Automatic Signing Keys 12/bookworm and 13/trixie, Debian
-#          Stable Release Key 13/trixie) gpgv verified against the snapshot's own
-#          debian-archive-keyring 2025.1 on 2026-11-27. A computer's own tmux, jq and lsof, when
-#          it has all three, are used instead; on a machine that is decided there, as the city
-#          starts (runner.tools).
+#   tmux, jq, lsof and every library they load (libevent-core, ncurses, libjq, Oniguruma):
+#          conda-forge's own packages, each by its sha256, their programs and libraries alone
+#          unpacked into the installation (tools/bin, tools/lib): each finds its libraries
+#          beside it and needs none of the computer's but glibc (2.17 or newer), so they start on
+#          any Linux: tmux 3.8a, libevent 2.1.13, ncurses 6.6, jq 1.8.2, Oniguruma 6.9.10,
+#          lsof 4.99.7. tmux ISC, libevent BSD-3-Clause, ncurses X11, jq MIT, Oniguruma
+#          BSD-2-Clause, lsof its own permissive licence. A computer's own tmux, jq and lsof,
+#          when it has all three, are used instead; on a machine that is decided there, as the
+#          city starts (runner.tools).
 schema: 1
 id: gascity
 name: Gas City
@@ -113,51 +102,12 @@ install:
         to: dolt
         strip: 1
         size: 44108427
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/t/tmux/tmux_3.5a-3_amd64.deb
-        sha256: e6b6aa51780044e2c4a0e618c33f832b70ec80caa30303e6c254a0c851b5af78
-        unpack: deb
-        to: tools
-        size: 490296
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libe/libevent/libevent-core-2.1-7t64_2.1.13-stable-1~deb13u1_amd64.deb
-        sha256: faa7d20cc8fa05ac3b0497065fa60bc920eacd3711ff039649d43a7aa34421ce
-        unpack: deb
-        to: tools
-        size: 132868
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/j/jemalloc/libjemalloc2_5.3.0-3_amd64.deb
-        sha256: e7d64919e620e8ea46960104efe1e9c977d751e5b610a5d89b0b51aeae9530d7
-        unpack: deb
-        to: tools
-        size: 274324
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/j/jq/jq_1.7.1-6+deb13u4_amd64.deb
-        sha256: 7350392f700e20e46b7ae174a57f54e4ea106dd559753646d629b4e618bf2bff
-        unpack: deb
-        to: tools
-        size: 78900
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/j/jq/libjq1_1.7.1-6+deb13u4_amd64.deb
-        sha256: 70bb2cbd66d5ada4349067ae9f61d0560b3b359d4203f2c051ca5773153ae0ba
-        unpack: deb
-        to: tools
-        size: 167808
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libo/libonig/libonig5_6.9.9-1+b1_amd64.deb
-        sha256: 3abee130696244050500bcc7870e3b4cb82ddd87149ece3fd55010c3d4e1d18c
-        unpack: deb
-        to: tools
-        size: 189396
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lsof/lsof_4.99.4+dfsg-2_amd64.deb
-        sha256: 76ca9b82da6d5dabd66609937675768a593c20c5e544171a2d9544060a1780b7
-        unpack: deb
-        to: tools
-        size: 315732
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lsof/liblsof0_4.99.4+dfsg-2_amd64.deb
-        sha256: 9d21722d696fb8c7fd92f389ab84f0919455c77ea736c6f43d8e98b6751cca5a
-        unpack: deb
-        to: tools
-        size: 133732
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libt/libtirpc/libtirpc3t64_1.3.6+ds-1_amd64.deb
-        sha256: ef4536c09bf5063554310e22d586ae90990100ba66d2fe7c35660e9e658913b6
-        unpack: deb
-        to: tools
-        size: 83300
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/jq-1.8.2-h280c20c_1.conda, sha256: f14c52155ba14ccb41fdd6f71d74b21153c35e131185434da7334cf25b3eef46, size: 317374, unpack: zip, member: pkg-jq-1.8.2-h280c20c_1.tar.zst, to: tools, only: [bin/jq, lib/libjq.so.1, lib/libjq.so.1.0.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libevent-2.1.13-h5348a74_0.conda, sha256: 57ed3320311043c9bc829825fa6e30db3e17307acdd8f5b7bbc917bb36247bf4, size: 431599, unpack: zip, member: pkg-libevent-2.1.13-h5348a74_0.tar.zst, to: tools, only: [lib/libevent_core-2.1.so.7, lib/libevent_core-2.1.so.7.0.2]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/lsof-4.99.7-pl5321h8c9361a_0.conda, sha256: 0cdd5a5a343b57b67810ad4ed78a23d76592a0fa07483edda19ed7669947d080, size: 103267, unpack: zip, member: pkg-lsof-4.99.7-pl5321h8c9361a_0.tar.zst, to: tools, only: [bin/lsof]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/ncurses-6.6-hdb14827_1.conda, sha256: 5d46557214ed184381dafe835b7c94a474a1c3b307a08a250b1ea4779b44ffb3, size: 911196, unpack: zip, member: pkg-ncurses-6.6-hdb14827_1.tar.zst, to: tools, only: [lib/libtinfow.so.6, lib/libtinfow.so.6.6]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/oniguruma-6.9.10-hebe6cf0_1.conda, sha256: 098de630b10d3276d52b075360fa8492574ac3f60ff098a8f32cc1738274f1dd, size: 281251, unpack: zip, member: pkg-oniguruma-6.9.10-hebe6cf0_1.tar.zst, to: tools, only: [lib/libonig.so.5, lib/libonig.so.5.5.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/tmux-3.8a_-hcd00331_0.conda, sha256: 16ee3e3a8e0828ba27378984a8c9e756d90430fd39275d98ee389c25fa515696, size: 680362, unpack: zip, member: pkg-tmux-3.8a_-hcd00331_0.tar.zst, to: tools, only: [bin/tmux]}
     linux-arm64:
       - url: https://github.com/gastownhall/beads/releases/download/v1.3.2/beads_1.3.2_linux_arm64.tar.gz
         sha256: 39b34a1246b7216031a98ae838c785a7dbba29cf9f50f109114ac462a4b85e7c
@@ -171,51 +121,12 @@ install:
         to: dolt
         strip: 1
         size: 40829258
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/t/tmux/tmux_3.5a-3_arm64.deb
-        sha256: 835d23b320f5d0457f7a695d90d1c5cca5c2b4a6481fa28b06ad14b18dcabff2
-        unpack: deb
-        to: tools
-        size: 454600
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libe/libevent/libevent-core-2.1-7t64_2.1.13-stable-1~deb13u1_arm64.deb
-        sha256: 6e278da8ab4c1b4e15689483a0727f76146d7b9d9b11df4cd53f90034a649517
-        unpack: deb
-        to: tools
-        size: 126560
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/j/jemalloc/libjemalloc2_5.3.0-3_arm64.deb
-        sha256: 437c48a6d591579bc812fc583ff0f28ac34a7d5c36b7d4e9f4f8809650430f3e
-        unpack: deb
-        to: tools
-        size: 216460
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/j/jq/jq_1.7.1-6+deb13u4_arm64.deb
-        sha256: 5d77ae282441d3ef0560141d55b4ac562d2cba7a873eb9ad7572ccfe69471ebf
-        unpack: deb
-        to: tools
-        size: 78424
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/j/jq/libjq1_1.7.1-6+deb13u4_arm64.deb
-        sha256: 400a7367f8acf48d48776a877a8d08b237804546ab598affd0fe15e6e7ab84e5
-        unpack: deb
-        to: tools
-        size: 151980
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libo/libonig/libonig5_6.9.9-1+b1_arm64.deb
-        sha256: 137e708575c0622d347815d19cb471a107546b16e9602805ee27afad7bba107f
-        unpack: deb
-        to: tools
-        size: 180512
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lsof/lsof_4.99.4+dfsg-2_arm64.deb
-        sha256: c15929d5a0263ca10659f6549d9f1037e2d62871837a1819b0d26db0e6807706
-        unpack: deb
-        to: tools
-        size: 306172
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lsof/liblsof0_4.99.4+dfsg-2_arm64.deb
-        sha256: a1ab035a948e010207680635ad7fedfb27cd69a43ab53bd5a4d647775bdf3020
-        unpack: deb
-        to: tools
-        size: 127540
-      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libt/libtirpc/libtirpc3t64_1.3.6+ds-1_arm64.deb
-        sha256: ae390ce96435829f0d5252305fb9b22001f5bcc85477e452373ddb2a4fa4dbc1
-        unpack: deb
-        to: tools
-        size: 79084
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/jq-1.8.2-h80f16a2_1.conda, sha256: b5fc3d450f05eda27f1d667a435425e84c66d0bd3a04f0ac28aaa4ba88e58e2a, size: 350336, unpack: zip, member: pkg-jq-1.8.2-h80f16a2_1.tar.zst, to: tools, only: [bin/jq, lib/libjq.so.1, lib/libjq.so.1.0.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libevent-2.1.13-h5c01fa6_0.conda, sha256: 07f8561c8fbe2b3b349080aa90ee306d9bad0e148d4fbd0a0ffc680b02e7a989, size: 442341, unpack: zip, member: pkg-libevent-2.1.13-h5c01fa6_0.tar.zst, to: tools, only: [lib/libevent_core-2.1.so.7, lib/libevent_core-2.1.so.7.0.2]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/lsof-4.99.7-pl5321h94c2cf5_0.conda, sha256: 11cbb19f2a20bfd706dad9275d096695c769ca869e5395deda19a562e8137ac2, size: 119057, unpack: zip, member: pkg-lsof-4.99.7-pl5321h94c2cf5_0.tar.zst, to: tools, only: [bin/lsof]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/ncurses-6.6-h2b6f883_1.conda, sha256: d69a04914139627f0a6bfd19412d6c7f1e37edc896af84a6011e07e8bc1e69fa, size: 955422, unpack: zip, member: pkg-ncurses-6.6-h2b6f883_1.tar.zst, to: tools, only: [lib/libtinfow.so.6, lib/libtinfow.so.6.6]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/oniguruma-6.9.10-h29ee22c_1.conda, sha256: f1d29e8b76a612b3b5c11a8c90199fa7045ad16802a7a9f3e2d4a229a5ccae20, size: 299786, unpack: zip, member: pkg-oniguruma-6.9.10-h29ee22c_1.tar.zst, to: tools, only: [lib/libonig.so.5, lib/libonig.so.5.5.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/tmux-3.8a_-h895c1ed_0.conda, sha256: 1ac3fe146bff1ad074ba20d71f4adf8fcdb03ca4e04f04680a39c059cfb27c19, size: 767764, unpack: zip, member: pkg-tmux-3.8a_-h895c1ed_0.tar.zst, to: tools, only: [bin/tmux]}
 entry_points:
   - id: collaborate
     summary: >-

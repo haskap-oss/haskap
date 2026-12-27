@@ -218,11 +218,8 @@ def _tools_in(inst: Path) -> None:
     for rel in (*p.tools.values(), *p.platform_tools.get(install.platform_key(), {}).values()):
         (inst / rel).parent.mkdir(parents=True, exist_ok=True)
         (inst / rel).write_bytes(b"#!/bin/sh\n")
-    # (An installation has this computer's own library folder, never another's.)
-    here = "aarch64" if install.platform_key().endswith("arm64") else "x86_64"
     for rel in _godogen().manifest.pack.libraries:
-        if here in rel:
-            (inst / rel / "pkgconfig").mkdir(parents=True, exist_ok=True)
+        (inst / rel / "pkgconfig").mkdir(parents=True, exist_ok=True)
 
 
 def test_the_brief_is_filled_in_for_the_run(tmp_path, monkeypatch):
@@ -375,13 +372,12 @@ def test_its_targets_toolchains_are_pinned_and_open_source():
         "rust-std-1.99.1-x86_64-unknown-linux-gnu.tar.xz",
         "cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz",
         "rustfmt-1.99.1-x86_64-unknown-linux-gnu.tar.xz",
-        "libasound2-dev_1.2.15.3-1ubuntu1.1_amd64.deb",
-        "libasound2t64_1.2.15.3-1ubuntu1.1_amd64.deb",
-        "libudev-dev_259.9-0ubuntu0.1_amd64.deb", "libudev1_259.9-0ubuntu0.1_amd64.deb",
-        "libwayland-dev_1.24.0-2_amd64.deb", "libwayland-client0_1.24.0-2_amd64.deb",
-        "libwayland-cursor0_1.24.0-2_amd64.deb", "libwayland-egl1_1.24.0-2_amd64.deb",
-        "libwayland-server0_1.24.0-2_amd64.deb", "libxkbcommon-dev_1.13.1-1_amd64.deb",
-        "libxkbcommon0_1.13.1-1_amd64.deb",
+        # What Bevy's builds link against: conda-forge's builds, for any Linux.
+        "alsa-lib-1.2.16.1-h7cc23a3_1.conda", "libudev-263-h26e0ef7_0.conda",
+        "libudev1-263-h26e0ef7_0.conda", "wayland-1.26.0-hc1c935e_2.conda",
+        "libxkbcommon-1.13.3-h59c2f34_0.conda", "libffi-3.7.0-h81df57d_1.conda",
+        "libxcb-1.17.0-hb83e432_3.conda", "xorg-libxau-1.0.12-h7cc23a3_2.conda",
+        "xorg-libxdmcp-1.1.5-h7cc23a3_2.conda",
         "node-v24.21.0-linux-x64.tar.xz", "chrome-headless-shell-linux64.zip",
         # asset-gen's tools: FFmpeg (Haskap's own pin), ImageMagick, and Tripo's CLI with its
         # dependencies.
@@ -392,7 +388,8 @@ def test_its_targets_toolchains_are_pinned_and_open_source():
         "sisteransi-2.0.0.tgz", "undici-6.29.1.tgz", "yaml-2.9.1.tgz",
         # PortAudio's source, built at install for lipsync's environment.
         "v19.7.0.tar.gz"}
-    (pa,) = m.install.builds["linux-x64"]
+    (pa, pc) = m.install.builds["linux-x64"]
+    assert pc.source == "sysroot/usr" and pc.makes == ("sysroot/usr/lib/pkgconfig/alsa.pc",)
     assert pa.source == extra["v19.7.0.tar.gz"].to and "portaudio/libportaudio.so.2" in pa.makes
     assert "-Wl,-soname,libportaudio.so.2" in pa.steps[0][2] and "alsa" not in pa.steps[0][2]
     assert m.install.environments["assets-lipsync"].preload == (
@@ -403,7 +400,7 @@ def test_its_targets_toolchains_are_pinned_and_open_source():
     # beside it, never over the system's.
     assert {d.to for n, d in extra.items() if n.startswith(("rust", "cargo"))} == {"rust"}
     assert all(d.strip == 2 for n, d in extra.items() if n.startswith(("rust", "cargo")))
-    assert {d.to for d in extra.values() if d.unpack == "deb"} == {"sysroot"}
+    assert {d.to for d in extra.values() if d.url.endswith(".conda")} == {"sysroot/usr"}
     # Node.js and the Chrome Headless Shell are the pins Haskap's other entries use.
     excalidraw = {d.url: d.sha256 for d in registry.get("excalidraw-cli").manifest.install.extra["linux-x64"]}
     for n in ("node-v24.21.0-linux-x64.tar.xz", "chrome-headless-shell-linux64.zip"):
@@ -452,13 +449,33 @@ def test_each_targets_brief_publishes_its_engine_and_is_filled_in(tmp_path, monk
     assert "--engine godot-gdscript" in gd
 
 
+# conda-forge's pkg-config files name the folder each was built in: its install step makes each
+# name the folder it is in, as godogen's and Game Dev Skills' builds read them.
+@pytest.mark.skipif(sys.platform == "win32", reason="a POSIX shell step, for Linux")
+@pytest.mark.parametrize("pack_id", ["godogen", "gamedev-skills"])
+def test_its_libraries_pkg_config_files_name_their_own_folder(tmp_path, pack_id):
+    built = "/home/conda/feedstock_root/build_artifacts/alsa_1/_h_env_placehold_placehold_pl"
+    pc = tmp_path / "lib" / "pkgconfig" / "alsa.pc"
+    pc.parent.mkdir(parents=True)
+    pc.write_text(f"prefix={built}\nexec_prefix={built}\nlibdir=${{exec_prefix}}/lib\n"
+                  f"Libs: -L${{libdir}} -L{built}/lib -lasound\n", encoding="utf-8")
+    builds = registry.get(pack_id).manifest.install.builds
+    steps = {b.steps for bs in builds.values() for b in bs if b.source == "sysroot/usr"}
+    [[step]] = steps
+    subprocess.run(list(step), cwd=tmp_path, check=True, timeout=30)
+    here = "${pcfiledir}/../.."
+    assert pc.read_text(encoding="utf-8") == (
+        f"prefix={here}\nexec_prefix={here}\nlibdir=${{exec_prefix}}/lib\n"
+        f"Libs: -L${{libdir}} -L{here}/lib -lasound\n")
+
+
 @LINUX_ONLY
 @pytest.mark.skipif(sys.platform == "darwin",
                     reason="needs a virtual X display: on a Mac it runs in this Mac's Linux "
                            "VM, and natively is refused (test_sandbox_needs)")
 def test_the_broker_names_its_libraries_to_the_hosts_builds(tmp_path, monkeypatch):
     b, req, inst = _broker_req(tmp_path, monkeypatch)
-    lib = (inst / "sysroot" / "usr" / "lib" / "x86_64-linux-gnu").resolve()
+    lib = (inst / "sysroot" / "usr" / "lib").resolve()
     req["plan"]["env"] = {"PKG_CONFIG_PATH": "/host/pc"}
     _cmd, env, _tok = b.command(req, display=_Screen())
     # After the host's own, never before; never where programs are loaded from.
@@ -470,8 +487,8 @@ def test_the_broker_names_its_libraries_to_the_hosts_builds(tmp_path, monkeypatc
     _cmd, env, _tok = b.command(req, display=_Screen())
     assert env["PKG_CONFIG_PATH"] == "/host/pc" and "LIBRARY_PATH" not in env
     (tmp_path / "outside").mkdir()
-    (inst / "sysroot" / "usr" / "lib").mkdir(parents=True)
-    (inst / "sysroot" / "usr" / "lib" / "x86_64-linux-gnu").symlink_to(tmp_path / "outside")
+    (inst / "sysroot" / "usr").mkdir(parents=True)
+    (inst / "sysroot" / "usr" / "lib").symlink_to(tmp_path / "outside")
     with pytest.raises(broker.Refused, match="not in its installation"):
         b.command(req, display=_Screen())
 
@@ -895,13 +912,14 @@ def test_linux_arm64_has_every_toolchain():
     gamedev = {d.url: d.sha256 for d in registry.get("gamedev-skills").manifest.install.extra[
         "linux-arm64"]}
     assert all(gamedev[d.url] == d.sha256 for d in own if "/dotnet/" in d.url or "/dist/" in d.url
-               and "rust" in d.url or d.unpack == "deb")
+               and "rust" in d.url)
     packages = [d for d in arm if d.to == "imagemagick"]
     assert all("/conda-forge/linux-aarch64/" in d.url and d.member for d in packages)
     assert any("bin/magick" in d.only for d in packages)
     assert m.pack.platform_adapter_tools["linux-arm64"] == {"magick": "shim/magick"}
     assert m.pack.env_on("linux-arm64")["MAGICK_HOME"] == "{install}/imagemagick"
-    assert "sysroot/usr/lib/aarch64-linux-gnu" in m.pack.libraries
+    assert m.pack.libraries == ("sysroot/usr/lib",)
+    assert any("/linux-aarch64/alsa-lib-" in d.url and d.to == "sysroot/usr" for d in arm)
 
 
 # Its shim starts ImageMagick from the installation, telling it where its settings and the

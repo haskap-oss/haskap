@@ -351,12 +351,14 @@ def ghostscript_files(scratch: Path, tools: Path) -> Path | None:
 #   package, built to look in /usr/share/ghostscript and /var/lib/ghostscript) find its own
 #   initialization files, resources, fonts and ICC profiles: GS_LIB, its search path in
 #   Ubuntu's order (with ``files``, ghostscript_files, where /var/lib/ghostscript would be),
-#   and GS_OPTIONS, the resource and profile folders it is started with; {} when the
-#   installation has none.
+#   and GS_OPTIONS, the resource and profile folders it is started with. Where it is
+#   conda-forge's (tools/bin/gs, on x86-64 Linux), whose resources and fonts are in the program,
+#   only GS_FONTPATH: the system's fonts, which it looks through for a font a PDF names but does
+#   not carry. {} when the installation has none.
 def ghostscript_env(tools: Path, files: Path | None) -> dict[str, str]:
     init = next(tools.glob("usr/share/ghostscript/*/Resource/Init"), None)
     if init is None:
-        return {}
+        return {"GS_FONTPATH": "/usr/share/fonts"} if (tools / "bin" / "gs").is_file() else {}
     home = init.parent.parent
     path = (init, home / "lib", home / "Resource" / "Font", *((files,) if files else ()),
             tools / "usr" / "share" / "fonts")
@@ -433,6 +435,10 @@ class _Runner:
             # FFmpeg and what it loads too), then Windows' own programs; no library path.
             path = os.pathsep.join([str(tessdata(inst).parent), str(tools / "gs" / "bin"),
                                     str(tools / "msys2"), *_system32()])
+        elif (tools / "bin").is_dir():
+            # x86-64: conda-forge's programs and the unpaper built here, each finding its
+            # libraries beside it (tools/lib), so no library path.
+            path = f"{tools / 'bin'}:/usr/bin:/bin"
         else:
             path = f"{tess / 'usr' / 'bin'}:{tools / 'usr' / 'bin'}:/usr/bin:/bin"
         env = {"HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
@@ -441,7 +447,7 @@ class _Runner:
                # Its engine and helper programs: the pinned Tesseract first on PATH, then the
                # pinned unpaper, jbig2, pngquant and gs; their libraries and Tesseract's
                # language data the installation's.
-               "PATH": path, **({"LD_LIBRARY_PATH": libs} if sys.platform != "win32" else {}),
+               "PATH": path, **({"LD_LIBRARY_PATH": libs} if libs and sys.platform != "win32" else {}),
                "TESSDATA_PREFIX": str(data),
                "OMP_THREAD_LIMIT": "1",
                **ghostscript_env(tools, ghostscript_files(ctx.scratch, tools))}

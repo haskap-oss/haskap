@@ -251,6 +251,24 @@ def test_plain_python_is_put_in_place_and_nothing_of_it_runs(tmp_path, monkeypat
             "pkg/__init__.py", "pkg/data/words.txt", "one.py", f"{info}/METADATA",
             f"{info}/WHEEL", f"{info}/RECORD", f"{info}/licenses/LICENSE"}
         assert z.read("pkg/__init__.py") == b"X = 1\n"
+    # A command it names, the packages it needs and its entry points are in the wheel too, as a
+    # build writes them (fitparse's fitdump, bayespy's entry points).
+    f.write_text(line + " --pure one.py,scripts/dump\n", encoding="utf-8")
+    _archive_of(tmp_path / "pkg-1.0.tar.gz", {
+        "PKG-INFO": "Metadata-Version: 2.1\nName: pkg\nVersion: 1.0\n\nWords.\n", "one.py": "",
+        "scripts/dump": "#!/usr/bin/env python\nprint(1)\n",
+        "pkg.egg-info/requires.txt": 'six\n\n[:python_version < "3"]\nold\n\n[my_x]\nh5py>=2\n',
+        "pkg.egg-info/entry_points.txt": "[console_scripts]\none = one:main\n"})
+    wheel = py_source_build.pure_wheel(py_source_build.read_builds(f)[0],
+                                       tmp_path / "pkg-1.0.tar.gz", tmp_path)
+    with zipfile.ZipFile(wheel) as z:
+        assert z.read("pkg-1.0.data/scripts/dump") == b"#!python\nprint(1)\n"
+        assert z.read("pkg-1.0.dist-info/METADATA").decode() == (
+            "Metadata-Version: 2.1\nName: pkg\nVersion: 1.0\nRequires-Dist: six\n"
+            'Requires-Dist: old; python_version < "3"\n'
+            'Requires-Dist: h5py>=2; extra == "my-x"\n\nWords.\n')
+        assert b"one:main" in z.read("pkg-1.0.dist-info/entry_points.txt")
+    f.write_text(line + " --pure src/pkg,one.py\n", encoding="utf-8")
     # What is not there, holds something to compile, or leaves its archive is refused.
     for files, why in (({"PKG-INFO": "Name: p\nVersion: 1\n"}, "has no src/pkg"),
                        ({"PKG-INFO": "Name: p\nVersion: 1\n", "one.py": "",

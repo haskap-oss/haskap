@@ -296,6 +296,7 @@ def test_the_mirror_is_built_only_outside_the_repository(world):
      "refused", "proprietary"),
     ("https://registry.npmjs.org/pnpm/-/pnpm-10.34.7.tgz", "registry", "per package"),
     ("https://files.pythonhosted.org/packages/x/y.whl", "registry", "per package"),
+    ("https://conda.anaconda.org/conda-forge/linux-64/x-1-0.conda", "registry", "per package"),
     (CFT, "refused", "Google Chrome for Testing terms"),
     ("https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz", "mirror", "MIT"),
     ("https://example.net/unknown.tar.gz", "held", "not determined"),
@@ -326,7 +327,7 @@ def test_the_catalog_plan_refuses_the_proprietary_entry_and_chrome():
     # Playwright's own Firefox, WebKit and FFmpeg builds, and Ubuntu's libraries for WebKit, wait for
     # the owner's decision (their source would be mirrored beside them): never copied until then.
     held = {i.url.split("/")[2] for i in items if i.status == "held"}
-    assert held == {"cdn.playwright.dev", "launchpadlibrarian.net"}
+    assert held == {"cdn.playwright.dev", "snapshot.ubuntu.com"}
     assert all(i.status in ("mirror", "registry", "refused", "held") for i in items)
 
 

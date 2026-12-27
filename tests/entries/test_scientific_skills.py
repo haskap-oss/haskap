@@ -528,9 +528,9 @@ def test_the_programs_its_later_skills_run_are_pinned():
                       ("make", "")):
         d = extra[to]
         if to == "make":
-            # Ubuntu's package by https, from the archive, Launchpad or the snapshot service.
-            assert re.fullmatch(r"https://(?:archive\.ubuntu\.com|launchpadlibrarian\.net|"
-                                r"snapshot\.ubuntu\.com)/\S*/make_[\w.+~-]+_amd64\.deb", d.url), d.url
+            # conda-forge's package: one program that needs no library but glibc.
+            assert re.fullmatch(r"https://conda\.anaconda\.org/conda-forge/linux-64/"
+                                r"make-[\w.-]+\.conda", d.url) and d.only == ("bin/make",), d.url
         else:
             assert d.url.startswith(start), to
         assert len(d.sha256) == 64 and d.size, to
@@ -540,7 +540,7 @@ def test_the_programs_its_later_skills_run_are_pinned():
     assert {"MPICH 4.3.2", "FFTW 3.3.10", "RELION 5.0.1"} <= set(builds)
     assert "relion/bin/relion_refine_mpi" in builds["RELION 5.0.1"].makes
     assert bcf.source == "bcftools-src" and bcf.toolchains == ("zig",) \
-        and bcf.path == ("make/usr/bin",) and "bcftools/bin/bcftools" in bcf.makes
+        and bcf.path == ("make/bin",) and "bcftools/bin/bcftools" in bcf.makes
     assert m.install.node_packages == "node-packages/package-lock.json"
     lock = (_entry().adapter_dir / m.install.node_packages).read_text(encoding="utf-8")
     assert '"node_modules/@earendil-works/pi-coding-agent"' in lock and '"integrity"' in lock
@@ -555,7 +555,7 @@ def test_the_programs_its_later_skills_run_are_pinned():
     assert m.pack.env["JAVA_HOME"] == "{install}/jdk"
     envs = m.install.environments
     assert envs["pathml"].build_path == ("jdk/bin",) and envs["mageck"].build_path == (
-        "make/usr/bin",)
+        "make/bin",)
     assert "container-daemon" in m.sandbox.optional_needs and "container-daemon" not in m.sandbox.needs
     assert m.pack.account is not None and m.pack.account.vendor == "Paperzilla"
     assert "PZ_TOKENS_PATH" in m.pack.account.env
@@ -597,6 +597,14 @@ def test_it_runs_on_linux_arm64_with_the_skills_that_work_there(monkeypatch):
         assert arm[to].sha256 != x64[to].sha256 and re.search(r"arm64|aarch64", arm[to].url), to
     for to in ("nextflow/nextflow", "nf-test", "bcftools-src"):
         assert arm[to] == x64[to], to
+    # Poppler with every library it loads (conda-forge's packages): it starts on any Linux.
+    for plat, conda in (("linux-x64", "linux-64"), ("linux-arm64", "linux-aarch64")):
+        poppler = [d for d in m.install.extra[plat] if d.to == "poppler"]
+        assert all(f"/conda-forge/{conda}/" in d.url and d.member for d in poppler), plat
+        assert {"bin/pdftoppm", "lib/libpoppler.so.167", "lib/libstdc++.so.6"} <= {
+            o for d in poppler for o in d.only}, plat
+        assert m.pack.platform_tools[plat]["pdftoppm"] == "poppler/bin/pdftoppm"
+        assert m.pack.env_on(plat)["FONTCONFIG_FILE"] == "/etc/fonts/fonts.conf"
 
     def texmf(plat):
         return sorted(d.sha256 for d in m.install.extra[plat] if d.to == "texmf-extra")

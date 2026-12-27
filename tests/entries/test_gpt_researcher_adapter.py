@@ -173,7 +173,7 @@ def test_its_manifest_and_upstream_copy():
     built = [a.filename for a in py_source_build.read_builds(e.adapter_dir
                                                            / m.install.source_builds)]
     assert built == ["sgmllib3k-1.0.0.tar.gz", "langdetect-1.0.9.tar.gz", "docopt-0.6.2.tar.gz"]
-    assert m.install.source_build_requirements == "build-requirements.lock"
+    assert not m.install.source_build_requirements      # plain Python, never built
     # Every connection, a local model's server too (its client speaks Chat Completions), on
     # every platform it names, Windows x64 among them.
     assert {"linux-x64", "linux-arm64", "windows-x64"} <= set(m.platforms)
