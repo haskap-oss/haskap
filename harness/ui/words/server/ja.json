@@ -3147,5 +3147,6 @@
  "Changes {where} to:": "{where} を次に変更:",
  "A new file.": "新しいファイルです。",
  "The file as it is now is kept beside it as {name}.": "今のファイルは {name} として隣に残します。",
- "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI がファイルを書き直すため、空白や改行は変わることがありますが、ほかの内容は変わりません。"
+ "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI がファイルを書き直すため、空白や改行は変わることがありますが、ほかの内容は変わりません。",
+ "It takes the place of this draft:": "次の下書きを置き換えます:"
 }

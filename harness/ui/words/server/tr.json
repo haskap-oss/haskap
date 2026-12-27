@@ -3147,5 +3147,6 @@
  "Changes {where} to:": "{where} şuna değişir:",
  "A new file.": "Yeni bir dosya.",
  "The file as it is now is kept beside it as {name}.": "Dosyanın şimdiki hali yanında {name} olarak saklanır.",
- "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI dosyayı yeniden yazar, bu yüzden boşlukları değişebilir; içinde başka hiçbir şey değişmez."
+ "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI dosyayı yeniden yazar, bu yüzden boşlukları değişebilir; içinde başka hiçbir şey değişmez.",
+ "It takes the place of this draft:": "Şu taslağın yerini alır:"
 }

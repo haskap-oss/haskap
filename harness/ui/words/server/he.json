@@ -3153,5 +3153,6 @@
  "Changes {where} to:": "משנה את {where} ל:",
  "A new file.": "קובץ חדש.",
  "The file as it is now is kept beside it as {name}.": "הקובץ כפי שהוא עכשיו נשמר לידו בשם {name}.",
- "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI כותב את הקובץ מחדש, ולכן הרווחים בו עשויים להשתנות; שום דבר אחר בו לא משתנה."
+ "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI כותב את הקובץ מחדש, ולכן הרווחים בו עשויים להשתנות; שום דבר אחר בו לא משתנה.",
+ "It takes the place of this draft:": "היא מחליפה את הטיוטה הזאת:"
 }

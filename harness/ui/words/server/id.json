@@ -3147,5 +3147,6 @@
  "Changes {where} to:": "Mengubah {where} menjadi:",
  "A new file.": "File baru.",
  "The file as it is now is kept beside it as {name}.": "File seperti sekarang disimpan di sebelahnya sebagai {name}.",
- "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI menulis ulang file itu, jadi spasinya bisa berubah; selain itu tidak ada yang berubah."
+ "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI menulis ulang file itu, jadi spasinya bisa berubah; selain itu tidak ada yang berubah.",
+ "It takes the place of this draft:": "Ini menggantikan draf ini:"
 }

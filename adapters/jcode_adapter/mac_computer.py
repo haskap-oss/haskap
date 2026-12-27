@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -210,10 +211,33 @@ def _allowed(ctx, action: str, given: dict, allowed: set[str]) -> str:
         "The person did not allow it: nothing was done."
 
 
+# Returns: Whether a question to the person waits on Haskap's page, of the run recorded at ``record`` or
+#   of another beside it: a click it was allowed must answer none of them.
+def _asks_them(record) -> bool:
+    from harness.entries import ask_person
+
+    if not record:
+        return False
+    mine = Path(record).parent
+    if ask_person.pending(mine):
+        return True
+    now = datetime.now(UTC)
+    for run in mine.parent.iterdir():
+        for q in ask_person.pending(run) if run != mine else ():
+            # (One left by a run that broke off waits for no one once its time is over.)
+            try:
+                since = (now - datetime.fromisoformat(str(q.get("asked_at")))).total_seconds()
+            except (TypeError, ValueError):
+                continue
+            if since < float(q.get("max_s") or 0):
+                return True
+    return False
+
+
 # Does ``req`` ({"input": the tool's}) of the run whose sender context is ``ctx``.
 # Returns: {"sent", "text"}: the text is JSON, {"text", "pictures": [{"type", "data"}]}.
 def act(req: dict, ctx) -> dict:
-    from harness.entries import ask_person, install
+    from harness.entries import install
 
     def answer(ok: bool, text: str, pictures=()) -> dict:
         return {"sent": ok, "text": json.dumps(
@@ -248,7 +272,7 @@ def act(req: dict, ctx) -> dict:
         why = _allowed(ctx, action, given, allowed)
         if why:
             return answer(False, why)
-        if action not in LOOKS and ctx.record and ask_person.pending(Path(ctx.record).parent):
+        if action not in LOOKS and _asks_them(ctx.record):
             return answer(False, "Another question to the person is waiting on this screen: "
                                  "nothing was done. Try again once it is answered.")
         # (Answering put Haskap's window in front: the app that was there is put back.)

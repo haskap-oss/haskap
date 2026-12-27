@@ -3147,5 +3147,6 @@
  "Changes {where} to:": "将 {where} 更改为：",
  "A new file.": "新文件。",
  "The file as it is now is kept beside it as {name}.": "当前文件会保留在旁边，名为 {name}。",
- "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI 会重新写出该文件，因此空格和换行可能变化；其他内容不变。"
+ "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI 会重新写出该文件，因此空格和换行可能变化；其他内容不变。",
+ "It takes the place of this draft:": "它会取代这份草稿："
 }

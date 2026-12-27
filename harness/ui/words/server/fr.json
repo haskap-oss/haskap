@@ -3153,5 +3153,6 @@
  "Changes {where} to:": "Change {where} en :",
  "A new file.": "Un nouveau fichier.",
  "The file as it is now is kept beside it as {name}.": "Le fichier tel qu'il est maintenant est gardé à côté sous le nom {name}.",
- "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI réécrit le fichier, donc ses espaces peuvent changer ; rien d'autre n'y change."
+ "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI réécrit le fichier, donc ses espaces peuvent changer ; rien d'autre n'y change.",
+ "It takes the place of this draft:": "Il remplace ce brouillon :"
 }

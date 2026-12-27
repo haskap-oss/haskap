@@ -3147,5 +3147,6 @@
  "Changes {where} to:": "Đổi {where} thành:",
  "A new file.": "Một tệp mới.",
  "The file as it is now is kept beside it as {name}.": "Tệp như hiện tại được giữ bên cạnh với tên {name}.",
- "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI ghi lại tệp nên khoảng trắng có thể thay đổi; không có gì khác trong tệp thay đổi."
+ "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI ghi lại tệp nên khoảng trắng có thể thay đổi; không có gì khác trong tệp thay đổi.",
+ "It takes the place of this draft:": "Nó thay cho bản nháp này:"
 }
