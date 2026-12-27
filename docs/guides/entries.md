@@ -2593,6 +2593,8 @@ or `harness host answer <run> --choice <n>`, `--text <words>`, or both). While i
 * the run is held as a pause holds it: its model requests wait unsent at the proxy and its
   whole jail is stopped; its grants are kept alive, and the time does not count against its
   time limit;
+  An entry that shows a page of its own (a live preview or a terminal) goes on instead, so the
+  person can look at that page to answer; its agent waits for the tool's answer all the same;
 * your answer is given back to the tool as your own words and recorded: an `adapter_question`
   event (asked, then answered, unanswered or withdrawn, with the answer) and the run folder's
   `questions/done/<id>.json`;

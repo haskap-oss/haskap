@@ -3,7 +3,8 @@
 #   its tool (adapters/_shared/injail/haskap_ask_mcp.py, an MCP server or a command in its jail)
 #   posts the question, with choices or not, to a socket of its run bound into the jail; the
 #   run page shows it as a question card; the tool waits, with the whole run held (its way out
-#   and its jail, as a pause holds it: harness.entries.run), until the person answers, the
+#   and its jail, as a pause holds it: harness.entries.run; one that shows the person a page of
+#   its own goes on, so they can look at it to answer), until the person answers, the
 #   question's time runs out, or the run is stopped; the answer goes back to the tool and is
 #   recorded in the run's events (adapter_question) and its folder.
 # Used by: harness.entries.run (one service per entry run, held while a question waits),
@@ -325,7 +326,7 @@ class AskService:
         with contextlib.suppress(FileNotFoundError):
             self.path.unlink()
 
-    # Whether a question waits for the person (the run is held meanwhile).
+    # Whether a question waits for the person (the run is held meanwhile, unless it shows them a page).
     def waiting(self) -> bool:
         with self._lock:
             return bool(self._waiting)

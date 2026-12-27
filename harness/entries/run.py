@@ -7,7 +7,9 @@
 #   jail, keeps the grant alive while it runs, pauses, resumes or stops it on request,
 #   holds it (as a pause does, its grants kept alive) while a question it asked the person
 #   waits for their answer (harness.entries.ask_person: the person's own pause still holds it
-#   after they answer; the question's own time limit, not the pause limit, applies to it),
+#   after they answer; the question's own time limit, not the pause limit, applies to it; an
+#   entry with a page of its own, a live preview or a terminal, is not held, for the page is
+#   often what they need to see to answer: the agent alone waits, for its tool's answer),
 #   then collects and checks its outputs and asks the adapter how it ended. Each grant's
 #   revocation is emitted (adapter_grant_revoked: what it was for, how many requests it
 #   carried, and why it ended) before adapter_finished.
@@ -2832,6 +2834,9 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
         # Since when it has been held by the person's pause or its browser's approval (the
         # holds pause_max limits); a question it asked has its own limit (ask_person).
         limited_since: float | None = None
+        # Whether it shows the person a page of its own, which works on while a question waits.
+        shows = bool(request.get("preview_dir"))
+        looked = time.monotonic()
         why = ""
         stop_sent = False
         lines_seen = 0
@@ -2861,11 +2866,15 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                 for ev in asking.drain():
                     emit({**ev, "grant_id": grant_id})
                 if not paused:
-                    deadline += asking.waited()
+                    # (Time it waits for its answers does not count against its limit either.)
+                    waited = asking.waited()
+                    deadline += max(waited, now - looked if shows and asking.waiting() else 0.0)
+            looked = now
             limited = controls.paused.is_set() or (browser is not None and browser.holding())
             limited_since = (limited_since or now) if limited else None
-            # A question waiting for the person holds it as a pause does.
-            asks = asking is not None and asking.waiting()
+            # A question waiting for the person holds it as a pause does, but where that would
+            # freeze the page it shows them.
+            asks = asking is not None and not shows and asking.waiting()
             want = limited or asks
             if want != paused and not stop_sent:
                 paused = want

@@ -534,6 +534,47 @@ def test_the_jail_is_held_while_it_waits_and_the_answer_reaches_it(jailed):
     assert any(e.get("control") == "resume" for e in events)
 
 
+# A run that shows a page of its own is not held by its question: the page is what the person looks
+# at to answer it (Frontend Slides' three styles). Its limit does not run meanwhile.
+@needs_jail
+def test_a_runs_page_still_opens_while_its_question_waits(jailed):
+    from harness.ui import previews
+
+    m = _m()
+    m["sandbox"] = {**(m.get("sandbox") or {}), "preview": True}
+    m["entry_points"][0]["timeout_s"] = 10
+    (jailed["co"] / "adapters" / "echo_agent_adapter" / "manifest.yaml").write_text(
+        yaml.safe_dump(m), encoding="utf-8")
+    source = jailed["co"] / "catalog_upstream" / "echo-agent" / "asker.py"
+    source.write_text('''
+import os, subprocess, time
+open("index.html", "w").write("STYLES TO CHOOSE FROM")
+p = subprocess.Popen(["/usr/bin/python3", "-m", "http.server", "8000", "--bind", "127.0.0.1"])
+time.sleep(1)
+''' + ASKER + "p.terminate()\n", encoding="utf-8")
+    seen: dict = {}
+    events: list[dict] = []
+
+    def person() -> None:
+        q = _wait_pending(jailed["run"], tries=600)[0]
+        time.sleep(11)
+        try:
+            with previews.connect(jailed["run"] / "scratch" / entry_run.PREVIEW_DIR) as s:
+                s.settimeout(5)
+                s.sendall(b"8000\nGET / HTTP/1.0\r\n\r\n")
+                seen["page"] = b"".join(iter(lambda: s.recv(65536), b""))
+        except OSError as exc:
+            seen["page"] = repr(exc).encode()
+        ask_person.answer(jailed["run"], q["id"], choice=1)
+
+    threading.Thread(target=person, daemon=True).start()
+    outcome = _run(jailed, on_event=events.append)
+    assert b"STYLES TO CHOOSE FROM" in seen["page"], seen
+    assert outcome.status == "completed", outcome
+    assert "answer: Blue" in (jailed["run"] / "out" / "report.md").read_text(encoding="utf-8")
+    assert not [e for e in events if e.get("control") == "pause"]
+
+
 # In a real jail: what the agent told Haskap comes back with its result, the run neither held nor ended.
 @needs_jail
 def test_what_an_agent_says_it_cannot_do_reaches_haskap_from_its_jail(jailed):
