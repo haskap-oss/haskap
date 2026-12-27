@@ -1866,7 +1866,8 @@ in Haskap requires it. The Android SDK is what Android Skills (below) needs.
   docling-models v2.1.0 (docling-project, commit 36bebf56681740529abd09f5473a93a69373fbf0,
   CDLA-Permissive-2.0), EasyOCR's craft_mlt_25k and latin_g2 (JaidedAI, Apache-2.0), tiktoken's
   o200k_base and cl100k_base (OpenAI, MIT), Chromium Headless Shell 134.0.6998.35 (Playwright's
-  build 1161), and LibreOffice 26.8.2 and poppler-utils 26.01.0 as for Anthropic Skills. For
+  build 1161), LibreOffice 26.8.2 as for Anthropic Skills, and Poppler 26.12.0 (GPL-2.0-or-later) with
+  the libraries it loads, conda-forge's packages (listed under "conda-forge's packages"). For
   Paper2Video, on a computer with an NVIDIA GPU: Tectonic 0.17.0 (MIT) and FFmpeg 9.0.2
   (GPL-3.0-or-later, the portable-ffmpeg-full 0.5.0 wheel) as above; an environment of its own
   hash-locked in `adapters/paper2all_adapter/envs/paper2video.lock` (PyTorch 2.7.0 BSD-3-Clause

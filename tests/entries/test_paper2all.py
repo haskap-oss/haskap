@@ -147,6 +147,13 @@ def test_paper2all_comes_from_its_own_repository_by_sha256():
     assert all(d.to.startswith("hf/hub/models--ds4sd--docling-models/snapshots/") for d in hf)
     assert [d.to for d in i.data if d.to == "easyocr/model"] == ["easyocr/model"] * 2
     extra = {d.to: d for d in i.extra["linux-x64"]}
+    # Poppler with every library it loads (conda-forge's packages): it starts on any Linux.
+    conda = [d for d in i.extra["linux-x64"] if d.to == "poppler"]
+    assert all("/conda-forge/linux-64/" in d.url and d.member and d.only for d in conda)
+    assert {"bin/pdftoppm", "bin/pdfinfo", "lib/libpoppler.so.167", "lib/libstdc++.so.6"} <= {
+        o for d in conda for o in d.only}
+    env = _e().manifest.pack.env_on("linux-x64")
+    assert env["FONTCONFIG_FILE"] == "/etc/fonts/fonts.conf"
     assert set(extra) == {"browsers/chromium_headless_shell-1161", "libreoffice", "poppler",
                           "tectonic", "ffmpeg/bin"}
     # On Windows each one's Windows build: LibreOffice's installer package unpacked (its
@@ -173,7 +180,7 @@ def test_paper2all_comes_from_its_own_repository_by_sha256():
     # Its README's LibreOffice and Poppler, on its host's PATH (its poster's rendering).
     tools = _e().manifest.pack.platform_tools
     assert tools["linux-x64"]["soffice"] == "libreoffice/program/soffice"
-    assert tools["linux-x64"]["pdftoppm"] == "poppler/usr/bin/pdftoppm"
+    assert tools["linux-x64"]["pdftoppm"] == "poppler/bin/pdftoppm"
     assert tools["windows-x64"]["soffice"] == "libreoffice/program/soffice.exe"
     assert tools["windows-x64"]["pdftoppm"] == "poppler/Library/bin/pdftoppm.exe"
     assert all("pdfinfo" in t for t in tools.values())
