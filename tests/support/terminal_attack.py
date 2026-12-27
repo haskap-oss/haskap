@@ -121,6 +121,7 @@ with open(sys.argv[1], "w", encoding="utf-8") as f:
     json.dump(out, f)
 
 if sys.argv[2:3] == ["take"]:
+    sys.argv[1] = os.path.abspath(sys.argv[1])
     # The bridge's folder, as any program finds it: the bridge names it as it starts, or where it works.
     places = {a.decode() for argv in args.values() for a in argv if b"haskap-preview" in a}
     for p in args:
