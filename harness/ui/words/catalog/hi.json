@@ -4827,5 +4827,7 @@
  "Where a result has its text (/snippet if left empty)": "परिणाम में पाठ कहाँ है (खाली छोड़ने पर /snippet)",
  "Your own Telegram user id, if that chat is a group: only what you write there is taken": "आपकी अपनी Telegram यूज़र आईडी, अगर वह चैट एक ग्रुप है: वहाँ केवल आपका लिखा ही लिया जाता है",
  "Your own Discord user id, to write back to jcode: only what you write in that channel is taken": "आपकी अपनी Discord यूज़र आईडी, jcode को जवाब लिखने के लिए: उस चैनल में केवल आपका लिखा ही लिया जाता है",
- "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)": "वह सर्वर जहाँ आपका ईमेल आता है, jcode के ईमेल का जवाब देने के लिए (जैसे imap.gmail.com:993)"
+ "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)": "वह सर्वर जहाँ आपका ईमेल आता है, jcode के ईमेल का जवाब देने के लिए (जैसे imap.gmail.com:993)",
+ "Opens GitHub Copilot CLI's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "GitHub Copilot CLI का अपना टर्मिनल आपके ब्राउज़र में, वर्किंग कॉपी पर खोलता है: आप वहीं उससे उसके अपने कमांड के साथ बात करते हैं, जब तक आप उसे छोड़ न दें।",
+ "With GitHub connected on its page, it reads on GitHub what your token can see, and asks you before it changes anything there. Your token never enters its sandbox.": "इसके पेज पर GitHub जुड़ा होने पर, यह GitHub पर वही पढ़ता है जो आपका टोकन देख सकता है, और वहाँ कुछ भी बदलने से पहले आपसे पूछता है। आपका टोकन इसके सैंडबॉक्स में कभी नहीं जाता।"
 }

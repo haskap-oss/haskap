@@ -80,6 +80,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import claude_settings
+import copilot_agents
 import pi_filter
 import project_config
 
@@ -184,6 +185,14 @@ def qwen(spec: dict, folder: Path, command: list[str]):
 
 # Returns: As ``gemini``, for GitHub Copilot CLI.
 def copilot(spec: dict, folder: Path, command: list[str]):
+    # (An agent the session is started as, which it would start the MCP servers of itself.)
+    for i, a in enumerate(command):
+        named = a.partition("=")[2] if a.startswith("--agent=") else \
+            command[i + 1] if a == "--agent" and i + 1 < len(command) else ""
+        why = copilot_agents.refusal({"tool_name": "task", "cwd": str(folder),
+                                      "tool_input": {"agent_type": named}}, {}) if named else ""
+        if why:
+            raise Refused(why)
     present = [rel for rel in project_config.COPILOT_MCP if (folder / rel).exists()]
     # (Its .github/lsp.json, which Copilot CLI reads trusted or not, over any of Haskap's, and
     # would start outside Haskap's check: its lsp tool off.)

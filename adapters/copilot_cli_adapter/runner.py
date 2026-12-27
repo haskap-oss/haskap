@@ -99,6 +99,17 @@
 #     there, as upstream's variable has none outside -p. Its `/extensions manage` and
 #     `/extensions mode` there cannot save a choice (its user settings are Haskap's, read-only),
 #     and it applies one only once saved, so the choice does not hold for the session either.
+#   * a project's own agents (.github/agents, .claude/agents, those its repository settings
+#     name) are used as without Haskap. One that brings MCP servers of its own is read as
+#     Haskap's copy: with the trust line each server through Haskap's checked server, without
+#     it the agent without them, said (project_agents); one written while it runs is refused by
+#     Haskap's hook before it starts (injail/copilot_agents.py), as is a session an orchestrator
+#     starts as one (project_session.py);
+#   * on Linux it runs behind Haskap's relay (behind_relay), so neither it nor anything it starts
+#     holds the run's grant;
+#   * its own runs on Linux keep their sessions, take its own options from "copilot:" lines, and
+#     open in its own terminal (own_runs.py); no file holds the run's search grant there: its
+#     servers' configuration names the variable (grant_env.web_servers).
 #   For a skill pack the pack's skills are given as its personal skills, read-only. Project
 #   notes from Haskap's memory (the "notes" input) are its personal custom instructions.
 #   On Windows (sys.platform == "win32") it is the pinned win32-x64 build's own package
@@ -125,7 +136,9 @@ import json
 import sys
 from pathlib import Path
 
-from adapters._shared import model_env
+from adapters._shared import grant_env, model_env
+from adapters._shared import terminal as terminal_mod
+from adapters.copilot_cli_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -144,6 +157,8 @@ SHELL_TOOLS = ["Bash", "PowerShell"] if sys.platform == "win32" else ["Bash"]
 # agent runs none (adapters/_shared/host_agents.without_subagents).
 AGENT_TOOLS = ["task", "read_agent", "write_agent", "list_agents", "run_dynamic_workflow",
                "dynamic_workflows_manage"]
+# Those of them that start one, by its own names and Claude Code's.
+AGENT_STARTS = ("task", "Task", "Agent", "run_dynamic_workflow")
 # Haskap's check before a shell command: how long it may take (seconds).
 HOOK_TIMEOUT_S = 600
 # The variable that holds the grant token, read by it alone.
@@ -202,6 +217,10 @@ DENY_ENV_ACCESS = "--deny-tool=extension-env-access"
 LSP_OFF = "--excluded-tools=lsp"
 COPILOT_LSP = ".github/lsp.json"
 LSP_COPY = "copilot-project-lsp"
+# The folder in its scratch of Haskap's copies of the project's agent files that bring MCP servers
+# of their own (project_agents), and the file there that lists them for Haskap's hook.
+AGENTS_COPY = "copilot-project-agents"
+AGENTS_LIST = "agents.json"
 
 
 # Returns: Whether the task trusts the working copy (a `copilot: --trust-folder` line).
@@ -265,12 +284,12 @@ def program_line(program: Path, package: Path | None) -> list[str]:
 
 
 # Returns: Haskap's MCP servers for the run, as its MCP configuration ({"mcpServers": {name:
-#   its entry}}): its web tools and its ask tool, when the run holds a grant for them; no
-#   servers otherwise.
-def mcp_config(ctx) -> dict:
+#   its entry}}): its web tools and its ask tool, when the run holds a grant for them, and
+#   ``github``, GitHub's own (own_runs.github); no servers otherwise.
+def mcp_config(ctx, github: dict | None = None) -> dict:
     from adapters._shared import ask_tool, web_tool
 
-    own = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
+    own = {**web_tool.servers(ctx), **ask_tool.servers(ctx), **(github or {})}
     if sys.platform == "win32":
         # By Haskap's own interpreter ("/usr/bin/python3" is aliased on a command line, never
         # in a file), each value ${HASKAP_MCP_<n>_<i>}, a variable of its environment
@@ -280,6 +299,8 @@ def mcp_config(ctx) -> dict:
         from adapters.gemini_cli_adapter import runner as gemini
 
         own = gemini.windows_servers(own)
+    elif own_runs.applies(ctx):
+        own, _held = grant_env.web_servers(ctx, own, "${%s}")
     return {"mcpServers": {name: {"type": "local", "command": s["command"],
                                   "args": list(s["args"]),
                                   # The grant's variable emptied, so no server holds it.
@@ -292,7 +313,10 @@ def mcp_config(ctx) -> dict:
 #   file of their code checked as it loads (the task's --experimental line: extensions.py),
 #   ``disabled`` the extensions the person turned off in their own settings
 #   (extensions.person_disabled), kept off.
-def settings(hook: str, checked: bool = False, disabled: tuple[str, ...] = ()) -> dict:
+#   ``agents`` is Haskap's hook before it starts an agent of its own (agents_hook),
+#   ``worktrees`` where its worktrees go.
+def settings(hook: str, checked: bool = False, disabled: tuple[str, ...] = (),
+             agents: str = "", worktrees: str = "") -> dict:
     if checked:
         # Its extensions as without Haskap: experimental on, as its --experimental flag (also
         # given) would save it in its settings (so it writes nothing into this read-only
@@ -312,20 +336,57 @@ def settings(hook: str, checked: bool = False, disabled: tuple[str, ...] = ()) -
         "ide": {"autoConnect": False},
         "disableAllHooks": False,
         **ext,
+        # (A worktree in the project, whose changes are then the run's: its own place for them is
+        # beside the project, outside the sandbox.)
+        **({"worktreePathTemplate": worktrees} if worktrees else {}),
         # Its tools that start or message other sessions are off: Haskap could not check them.
         "sessionManagementTools": {"enabled": False},
         "hooks": {"PreToolUse": [{"matcher": tool, "hooks": [
             {"type": "command", "command": hook, "timeout": HOOK_TIMEOUT_S}]}
-            for tool in SHELL_TOOLS]},
+            for tool in SHELL_TOOLS] + ([{"matcher": "|".join(AGENT_STARTS), "hooks": [
+                {"type": "command", "command": agents, "timeout": HOOK_TIMEOUT_S}]}]
+                if agents else [])},
     }
+
+
+# Returns: The line of Haskap's hook before it starts an agent (injail/copilot_agents.py), which
+#   reads what the run was given from ``scratch``'s AGENTS_LIST.
+def agents_hook(scratch: Path) -> str:
+    from adapters.claude_code_adapter import runner as claude
+
+    return claude.hook_line(HERE.parent / "_shared" / "injail" / "copilot_agents.py",
+                            scratch / AGENTS_COPY / AGENTS_LIST)
+
+
+# Returns: Whether it runs behind Haskap's relay (adapters/_shared/grant_relay.py), so nothing
+#   it starts itself can read the run's grant: on Linux, not as an orchestrator's agent (which
+#   has no agents of its own, and whose project servers all start confined).
+def relayed(ctx) -> bool:
+    from adapters._shared import grant_relay
+
+    return grant_relay.available() and not ctx.inputs.get("hosted")
+
+
+# Returns: ``inner`` (the pinned ``program`` and its arguments) behind that relay, where it runs
+#   so: the run's grant is held for its own requests, its search token for Haskap's web tools.
+def behind_relay(ctx, inner, program: Path) -> list[str]:
+    from adapters._shared import grant_relay, web_tool
+
+    if not relayed(ctx):
+        return list(inner)
+    return list(grant_relay.command(inner, ctx.proxy_port, (GRANT_ENV,), (
+        (grant_env.OWN_SEARCH,) if own_runs.applies(ctx) and ctx.search_token else ()),
+        (web_tool.SCRIPT,), of=program))
 
 
 # Returns: Its command line's options for the run (after `-p <task>`), with ``mcp`` its MCP
 #   configuration file and ``more`` further options.
-def options(ctx, mcp: Path, more: tuple[str, ...] = ()) -> list[str]:
-    return ["--model", _bare(ctx), "--output-format", "json", "--allow-all",
+#   ``terminal``: for its terminal, where it asks the person.
+def options(ctx, mcp: Path, more: tuple[str, ...] = (), terminal: bool = False) -> list[str]:
+    return ["--model", _bare(ctx), *(() if terminal else (
+                "--output-format", "json", "--allow-all", "--no-ask-user")),
             "--no-auto-update", "--disable-builtin-mcps", "--disable-client-telemetry",
-            "--no-ask-user", "--additional-mcp-config", f"@{mcp}",
+            "--additional-mcp-config", f"@{mcp}",
             f"--secret-env-vars={GRANT_ENV}", DENY_ENV_ACCESS, *more]
 
 
@@ -348,7 +409,10 @@ def environment(ctx, home: Path, shell: Path | None) -> dict[str, str]:
         # The grant token as its API key, read by it alone and kept out of every command and
         # hook it runs (HASKAP_CLIENT_ONLY), never written into a file.
         GRANT_ENV: ctx.proxy_token,
-        "HASKAP_CLIENT_ONLY": GRANT_ENV,
+        **({grant_env.OWN_SEARCH: ctx.search_token}
+           if own_runs.applies(ctx) and ctx.search_token else {}),
+        "HASKAP_CLIENT_ONLY": ",".join((GRANT_ENV, *(
+            (grant_env.OWN_SEARCH,) if own_runs.applies(ctx) else ()))),
         "HASKAP_SHELL_TOOLS": json.dumps(SHELL_TOOLS),
         # A refusal's reason given as Claude Code's JSON answer, the one it shows the model.
         "HASKAP_HOOK_DENY_JSON": "1",
@@ -400,8 +464,8 @@ def pwsh() -> Path:
 # Returns: (its folder, its settings file, its MCP configuration file, the sealed paths): its
 #   folder in ``scratch`` with Haskap's settings (``checked`` as for ``settings``), the run's
 #   pack skills and notes; ``checked``, the person's own extensions copied into its extensions
-#   folder (``person_extensions``).
-def write_home(ctx, scratch: Path, hook: str, checked: bool = False
+#   folder (``person_extensions``); ``github`` as for mcp_config.
+def write_home(ctx, scratch: Path, hook: str, checked: bool = False, github: dict | None = None
                ) -> tuple[Path, Path, Path, tuple[Path, ...]]:
     home = scratch / HOME_DIR / ".copilot"
     home.mkdir(parents=True, exist_ok=True)
@@ -411,10 +475,12 @@ def write_home(ctx, scratch: Path, hook: str, checked: bool = False
 
         disabled = tuple(extensions.person_disabled())
     settings_file = home / "settings.json"
-    settings_file.write_text(json.dumps(settings(hook, checked, disabled), indent=2) + "\n",
-                             encoding="utf-8")
+    settings_file.write_text(json.dumps(settings(
+        hook, checked, disabled, agents_hook(scratch),
+        str(Path(ctx.workspace) / own_runs.WORKTREES / "{branchSlug}") if own_runs.applies(ctx)
+        else ""), indent=2) + "\n", encoding="utf-8")
     mcp = scratch / MCP_CONFIG
-    mcp.write_text(json.dumps(mcp_config(ctx), indent=2) + "\n", encoding="utf-8")
+    mcp.write_text(json.dumps(mcp_config(ctx, github), indent=2) + "\n", encoding="utf-8")
     sealed = [settings_file, mcp]
     for name in SEALED_DIRS:
         (home / name).mkdir(exist_ok=True)
@@ -523,6 +589,58 @@ def covers(folders, top: Path) -> tuple[Path, ...]:
     return tuple(dict.fromkeys(out))
 
 
+# Gives the project's own agents (.github/agents, .claude/agents, at any depth, in its working copy
+#   and, ``trusted``, in the folders its repository settings name) that bring MCP servers of their own: Copilot CLI would start those itself,
+#   trusted folder or not, outside Haskap's check. Trusted, each through Haskap's checked
+#   server ``server``; else the agent without them. Written into AGENTS_COPY, with the list
+#   Haskap's hook reads (injail/copilot_agents.py), which refuses one written later.
+# Returns: (the files read as Haskap's copies (LaunchPlan.swapped), what is not given, each said).
+def project_agents(ctx, trusted: bool, server: Path | None
+                   ) -> tuple[tuple[tuple[Path, Path], ...], list[str]]:
+    import os
+    import shutil
+
+    from adapters._shared.injail import copilot_agents, project_config
+    from adapters.copilot_cli_adapter import plugins
+
+    folder, said, swapped = ctx.scratch / AGENTS_COPY, [], []
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    top = Path(ctx.workspace).resolve()
+    named = project_config.copilot_settings(ctx.workspace)[0].get("agentDirectories") or () \
+        if trusted else ()
+    more = [os.path.normpath(top / str(d)) for d in named]
+    for i, name in enumerate(copilot_agents.files(
+            [*(str(top / rel) for rel in copilot_agents.FOLDERS), *more])):
+        path = Path(os.path.realpath(name))
+        rel = os.path.relpath(name, top)
+        if not path.is_relative_to(top) or not path.is_file():
+            continue
+
+        def withheld(server_name: str, _cfg, rel=rel):
+            said.append(f"its agent {rel}'s MCP server {server_name} (Copilot CLI starts an "
+                        "agent's servers in any folder; Haskap gives them, each through its "
+                        f"checked server, in a folder the task trusts: `copilot: {TRUST}`)")
+
+        try:
+            text = copilot_agents.rewritten(
+                path.read_text(encoding="utf-8"), withheld if server is None else
+                plugins.checked_servers(f"its agent {rel}'s", server, project_config.risk_value(
+                    ctx.risk_socket or ""), GRANT_ENV, said))
+        except (OSError, ValueError) as exc:
+            said.append(f"its agent {rel} (Haskap cannot read what MCP servers it brings: {exc})")
+            text = ""
+        if text is None or any(path == p for _copy, p in swapped):
+            continue
+        copy = folder / f"{i}-{path.name}"
+        copy.write_text(text, encoding="utf-8")
+        swapped.append((copy, path))
+    (folder / AGENTS_LIST).write_text(json.dumps(
+        {"folders": more, "given": [str(p) for _copy, p in swapped]}, indent=2) + "\n",
+        encoding="utf-8")
+    return tuple(swapped), said
+
+
 class _Runner:
 
     # Returns: The LaunchPlan: its program in its own folder, its JSON events written to its
@@ -531,8 +649,16 @@ class _Runner:
     def prepare(self, ctx):
         program = binary()
         task = ctx.inputs.get("task")
-        if task is None:
+        own, terminal = own_runs.applies(ctx), ctx.entry_point.id == own_runs.TERMINAL
+        if terminal and not own:
+            raise ValueError("GitHub Copilot CLI's terminal opens on Linux only, and not for a "
+                             "skill pack")
+        if task is None and not terminal:
             raise ValueError("GitHub Copilot CLI needs a task")
+        text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+        lines = own_runs.own_sessions.Given()
+        if own:
+            lines, text = own_runs.read(text, terminal)
         from adapters._shared import agent_project, host_agents
 
         windows = sys.platform == "win32"
@@ -549,11 +675,21 @@ class _Runner:
         hosted = bool(ctx.inputs.get("hosted"))
         given_ext = ctx.inputs.get("copilot_extensions")
         checked = given_ext is not None if hosted \
+            else lines.value(EXPERIMENTAL) is not None if own \
             else agent_project.task_flag(ctx, "copilot", EXPERIMENTAL)
         prompt_mode = bool((given_ext or {}).get("prompt_mode")) if hosted \
+            else lines.env.get(PROMPT_MODE_ENV) == "true" if own \
             else agent_project.task_flag(ctx, "copilot", PROMPT_MODE)
-        home, settings_file, mcp, sealed = write_home(ctx, ctx.scratch, hook, checked)
-        given, more, swapped = self._project(ctx, mcp, shared, home, settings_file)
+        home, settings_file, mcp, sealed = write_home(ctx, ctx.scratch, hook, checked,
+                                                       own_runs.github(ctx, lines) if own else None)
+        given, more, swapped = self._project(ctx, mcp, shared, home, settings_file, lines,
+                                             (checked, prompt_mode or terminal))
+        kept, session, hidden = (), [], ()
+        if own:
+            kept = own_runs.linked(ctx.entry.id, home)
+            session, sid = own_runs.resumed(ctx.entry.id, ctx.workspace, lines, terminal)
+            own_runs.started(ctx.scratch / own_runs.RECORD, sid)
+            more = (*more, *session, *own_runs.arguments(lines, ctx.workspace, ctx.outputs_dir))
         ext_env: dict[str, str] = {}
         # (On Windows its package, run on Haskap's pinned Node: program_line.)
         package = None
@@ -580,21 +716,48 @@ class _Runner:
             if prompt_mode:
                 ext_env[PROMPT_MODE_ENV] = "true"
         # (Its `copilot: ...` lines are Haskap's to read, not its prompt.)
-        text = agent_project.without_flag(Path(task).read_text(encoding="utf-8"), "copilot",
-                                          TRUST, EXPERIMENTAL, PROMPT_MODE)
-        inner = [*program_line(program, package), "-p", text, *options(ctx, mcp, more)]
-        # A shell started as `exec`, the arguments passed as arguments: its events kept whole.
-        argv = claude.streamed(inner)
-        env = {**environment(ctx, home, shell), **ext_env,
-               "HASKAP_STREAM": str(ctx.scratch / EVENTS)}
+        text = agent_project.without_flag(text, "copilot", TRUST, EXPERIMENTAL, PROMPT_MODE)
+        inner = [*program_line(program, package), *(
+            ["-p", text] if not terminal else ["-i", text] if text.strip() else []),
+            *options(ctx, mcp, more, terminal)]
+        env = {**environment(ctx, home, shell), **ext_env}
+        if own:
+            # (A session goes on in this run's working copy, whatever folder it names.)
+            env["COPILOT_DISABLE_RESUME_AUTO_CD"] = "1"
+        if terminal:
+            # The working copy trusted, so it asks nothing about it, with what of the project a
+            # trusted folder would start programs from covered (_project gives it, with the
+            # task's trust line, through Haskap's checks); its bash and its SHELL (a "!" line)
+            # Haskap's checked shell, which leaves Haskap's own hooks alone.
+            write_trusted(home, (ctx.workspace,))
+            own_lsp = {p for _copy, p in swapped}
+            hidden = (*(c for c in covers((ctx.workspace,), ctx.workspace) if c not in own_lsp),
+                      ctx.workspace / ".github" / "hooks")
+            line_shell = host_agents.write_checked_shell(ctx.scratch / "checked-shell")
+            bash = host_agents.copilot_terminal_shell(
+                ctx.scratch / "terminal-shell", shell,
+                (hook, agents_hook(ctx.scratch)))
+            env = {**{k: v for k, v in env.items() if k not in ("NO_COLOR", "CI")},
+                   "TERM": "xterm-256color", "COLORTERM": "truecolor",
+                   "COPILOT_BASH_PATH": str(bash), "SHELL": str(line_shell),
+                   **terminal_mod.editor(shell.parent, shell)}
+            given = (*given, bash.parent, line_shell.parent)
+            argv = terminal_mod.command(ctx, behind_relay(ctx, inner, program),
+                                        "GitHub Copilot CLI")
+        else:
+            # A shell started as `exec`, the arguments passed as arguments: its events kept whole.
+            argv = claude.streamed(behind_relay(ctx, inner, program))
+            env["HASKAP_STREAM"] = str(ctx.scratch / EVENTS)
         pack_ro = tuple(Path(p) for _n, p in ctx.skills)
         notes = ctx.inputs.get("notes")
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, program.parent, shared, *pack_ro,
+                              *((own_runs.SHIM.parent,) if own else ()),
                               *((pwsh().parent, Path(program_line(program, package)[0]).parent,
                                  package) if package is not None else ()),
                               *((Path(notes),) if notes is not None else ())),
-                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, *kept),
+                          hidden=hidden,
                           # Its settings, its MCP servers, its folders that would add hooks,
                           # plugins or skills of its own, its confined shell and Haskap's
                           # extension bootstrap are read-only.
@@ -622,9 +785,12 @@ class _Runner:
     #   (which Copilot CLI reads trusted or not) has its lsp tool off. What is not
     #   given is kept for the outcome. Hosted for an orchestrator, none here (each session's own
     #   folder's, as it starts: adapters/_shared/injail/project_session.py).
-    def _project(self, ctx, mcp: Path, shared: Path, home: Path, settings_file: Path
+    #   ``lines`` are its own run's "copilot:" lines, ``extensions`` whether they give its
+    #   extensions, and a project's.
+    def _project(self, ctx, mcp: Path, shared: Path, home: Path, settings_file: Path, lines,
+                 extensions: tuple[bool, bool]
                  ) -> tuple[tuple[Path, ...], tuple[str, ...], tuple[tuple[Path, Path], ...]]:
-        from adapters._shared import agent_project, host_agents
+        from adapters._shared import host_agents
         from adapters._shared.injail import project_config
         from adapters.roo_cli_adapter import runner as roo
 
@@ -633,17 +799,19 @@ class _Runner:
         out: tuple[Path, ...] = ()
         swapped: tuple[tuple[Path, Path], ...] = ()
         present = [rel for rel in PROJECT_MCP if (Path(ctx.workspace) / rel).exists()]
-        if ctx.inputs.get("hosted") or ctx.inputs.get("task") is None:
+        if ctx.inputs.get("hosted"):
             return (), (), ()
         lsp = project_config.copilot_lsp(ctx.workspace)
         more: tuple[str, ...] = ()
-        if trusts_folder(ctx):
+        trusted = trusts_folder(ctx) or lines.value(TRUST) is not None
+        if trusted or lines.values("--plugin-dir"):
             # (On Windows Haskap's checked server is a program of its own, and its hooks run in
             # its pinned PowerShell 7 through Haskap's checked PowerShell, as Copilot CLI runs
             # them there; the filter of a deciding one on Haskap's own Python.)
             server = host_agents.write_checked_server(ctx.scratch / "copilot-project-server") \
                 if windows else roo.write_checked_server(ctx.scratch / "copilot-project-server",
                                                          shared)
+        if trusted:
             doc = json.loads(mcp.read_text(encoding="utf-8"))
             servers, s = project_servers(ctx.workspace, server,
                                          project_config.risk_value(ctx.risk_socket or ""),
@@ -714,18 +882,30 @@ class _Runner:
                 more = (*more, *(a for d in dirs for a in ("--plugin-dir", str(d))))
                 out = tuple(dict.fromkeys((*out, shell.parent, server.parent,
                                            ctx.scratch / plugins.COPY_DIR)))
-        elif present:
+        if lines.values("--plugin-dir"):
+            shell = host_agents.write_checked_shell(ctx.scratch / "copilot-checked-shell")
+            dirs, s = own_runs.own_plugins(
+                lines, ctx.workspace, ctx.scratch / own_runs.PLUGINS, shell, server,
+                project_config.risk_value(ctx.risk_socket or ""), GRANT_ENV)
+            said += s
+            more = (*more, *dirs)
+            out = tuple(dict.fromkeys((*out, shell.parent, server.parent,
+                                       ctx.scratch / own_runs.PLUGINS)))
+        dirs, s = project_agents(ctx, trusted, server if trusted else None)
+        said += s
+        swapped = (*swapped, *dirs)
+        out = tuple(dict.fromkeys((*out, ctx.scratch / AGENTS_COPY,
+                                   *((server.parent,) if dirs and trusted else ()))))
+        if not trusted and present:
             said.append(f"its MCP servers ({present[0]}: as without Haskap, a headless run "
                         "starts them only in a folder it trusts; a task line "
                         f"`copilot: {TRUST}` trusts it)")
-        if (Path(ctx.workspace) / PROJECT_EXTENSIONS).is_dir() and not (
-                agent_project.task_flag(ctx, "copilot", EXPERIMENTAL)
-                and agent_project.task_flag(ctx, "copilot", PROMPT_MODE)):
+        if (Path(ctx.workspace) / PROJECT_EXTENSIONS).is_dir() and not all(extensions):
             said.append(f"its extensions ({PROJECT_EXTENSIONS}: as without Haskap, a headless "
                         f"run loads a project's only with {EXPERIMENTAL} and {PROMPT_MODE}; "
                         f"task lines `copilot: {EXPERIMENTAL}` and `copilot: {PROMPT_MODE}` "
                         "give them, each file of their code checked by Haskap as it loads)")
-        if not trusts_folder(ctx):
+        if not trusted:
             said += [f"its {rel} (as without Haskap, a headless run loads it only in a folder "
                      f"it trusts; a task line `copilot: {TRUST}` trusts it)"
                      for rel in TRUSTED_ONLY if (Path(ctx.workspace) / rel).exists()
@@ -754,6 +934,13 @@ class _Runner:
         turns = sum(1 for e in seen if e.get("type") == "assistant.turn_start")
         detail = f" ({turns} turns)" if turns else ""
         more = withheld_said(ctx.scratch) + extensions.said(ctx.scratch) + extensions.failed(seen)
+        sid = own_runs.ended(ctx.entry.id, ctx.workspace, ctx.scratch / own_runs.RECORD) \
+            if own_runs.applies(ctx) else ""
+        if sid:
+            more += f" Its session is kept: a `copilot: --resume {sid}` line goes on with it."
+        if ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
+            return Outcome(status="completed", outputs=outputs,
+                           detail="GitHub Copilot CLI's terminal was closed." + more)
         if returncode == 0 and not problems and result.get("exitCode") == 0:
             return Outcome(status="completed", outputs=outputs,
                            detail=f"GitHub Copilot CLI finished its task{detail}." + more)

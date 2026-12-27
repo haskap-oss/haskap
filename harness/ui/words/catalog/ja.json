@@ -4827,5 +4827,7 @@
  "Where a result has its text (/snippet if left empty)": "結果の中で本文がある場所（空欄なら /snippet）",
  "Your own Telegram user id, if that chat is a group: only what you write there is taken": "そのチャットがグループの場合の、あなた自身の Telegram ユーザー ID：そこであなたが書いたものだけを受け取ります",
  "Your own Discord user id, to write back to jcode: only what you write in that channel is taken": "jcode に返事を書くための、あなた自身の Discord ユーザー ID：そのチャンネルであなたが書いたものだけを受け取ります",
- "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)": "jcode のメールに返信するための、あなたのメールが届くサーバー（imap.gmail.com:993 など）"
+ "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)": "jcode のメールに返信するための、あなたのメールが届くサーバー（imap.gmail.com:993 など）",
+ "Opens GitHub Copilot CLI's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "GitHub Copilot CLI 自身のターミナルを、作業コピー上でブラウザに開きます。終了するまで、そのコマンドも使いながらそこで会話できます。",
+ "With GitHub connected on its page, it reads on GitHub what your token can see, and asks you before it changes anything there. Your token never enters its sandbox.": "ページで GitHub を接続すると、トークンで見られるものを GitHub で読み、そこで何かを変更する前にあなたに確認します。トークンがサンドボックスに入ることはありません。"
 }

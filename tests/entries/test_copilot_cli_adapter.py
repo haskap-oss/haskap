@@ -149,8 +149,10 @@ def test_its_settings_are_haskaps_and_nothing_of_the_persons(tmp_path):
     # Haskap's check is before every shell command (its bash tool, by Claude Code's names; on
     # Windows its PowerShell tool, by either).
     tools = ["Bash", "PowerShell"] if WINDOWS else ["Bash"]
-    checks = s["hooks"]["PreToolUse"]
+    *checks, agents = s["hooks"]["PreToolUse"]
     assert [c["matcher"] for c in checks] == tools
+    # And before it starts an agent of its own.
+    assert "task" in agents["matcher"] and "copilot_agents.py" in agents["hooks"][0]["command"]
     assert all("pretooluse_hook.py" in c["hooks"][0]["command"] for c in checks)
     assert json.loads(env["HASKAP_SHELL_TOOLS"]) == tools
     # Its settings and the folders that would add hooks, plugins or agents are read-only.
@@ -168,7 +170,8 @@ def test_its_settings_are_haskaps_and_nothing_of_the_persons(tmp_path):
     assert env["COPILOT_PROVIDER_BASE_URL"].startswith("http://127.0.0.1:")
     assert env["COPILOT_PROVIDER_TYPE"] == "openai"
     assert env["COPILOT_PROVIDER_API_KEY"] == "hx-grant-token"
-    assert env["HASKAP_CLIENT_ONLY"] == "COPILOT_PROVIDER_API_KEY"
+    held = env["HASKAP_CLIENT_ONLY"].split(",")
+    assert "COPILOT_PROVIDER_API_KEY" in held and "HASKAP_RISK_SOCKET" not in held
     assert "--secret-env-vars=COPILOT_PROVIDER_API_KEY" in plan.argv
     assert "hx-grant-token" not in json.dumps(list(plan.argv))
     assert plan.argv[plan.argv.index("--model") + 1] == "gpt-4.1-mini"

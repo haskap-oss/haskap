@@ -18,10 +18,12 @@
 # Used by: adapters/_shared/grant_relay.py (Linux only). Standard library only, run with the
 #   system python and -I.
 #
+#   (--of PATH: the program whose requests pass, where the one started here is another that
+#   starts it: the shell of a command line.)
 #   (--port 0: a free port, for a program that may run more than once at a time in one jail.)
 #
 #   python3 -I grant_relay.py --to PORT --port PORT [--hold NAME]... [--hold-tool NAME]...
-#       [--script PATH]... -- PROGRAM [ARGS...]
+#       [--script PATH]... [--of PATH] -- PROGRAM [ARGS...]
 
 import os
 import signal
@@ -43,7 +45,7 @@ STAND_IN = "haskap-held-{n}"
 # Reads the options before ``--``. Returns: (options, the program and its arguments).
 # Errors: ValueError for an option it does not have, or no program.
 def options(argv):
-    got = {"to": 0, "port": 0, "hold": [], "hold-tool": [], "script": []}
+    got = {"to": 0, "port": 0, "hold": [], "hold-tool": [], "script": [], "of": ""}
     i = 0
     while i < len(argv) and argv[i] != "--":
         name = argv[i][2:]
@@ -52,7 +54,7 @@ def options(argv):
         if isinstance(got[name], list):
             got[name].append(argv[i + 1])
         else:
-            got[name] = int(argv[i + 1])
+            got[name] = argv[i + 1] if name == "of" else int(argv[i + 1])
         i += 2
     if not argv[i + 1:]:
         raise ValueError("no program")
@@ -235,7 +237,7 @@ def main(argv):
     except ValueError as exc:
         sys.stderr.write(f"grant_relay: {exc}\n")
         return 2
-    relay = Relay(got, command[0])
+    relay = Relay(got, got["of"] or command[0])
     env = dict(os.environ)
     relay.held = take(env, got)
     if not confine.not_dumpable():

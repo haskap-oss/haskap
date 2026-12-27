@@ -334,35 +334,40 @@ def _first_link(root: Path) -> str:
 #   start through Haskap's checked server ``server``.
 # Returns: What is not given of it, each said.
 def _agent_servers(path: Path, server: Path, risk_socket: str, grant: str) -> list[str]:
-    import yaml
-
-    from adapters._shared.injail import project_config
+    from adapters._shared.injail import copilot_agents
 
     if path.is_symlink():
         # (A link is never read through, and not left in the copy: what it points to is not
         # the plugin's, and could change.)
         path.unlink()
         return [f"its agent {path.stem} (a link, which Haskap does not follow)"]
-    try:
-        text = path.read_text(encoding="utf-8")
-        front, body = project_config.front_matter(text)
-    except (OSError, UnicodeDecodeError, ValueError):
-        return []
-    key = next((k for k in ("mcp-servers", "mcpServers") if isinstance(front.get(k), dict)), "")
-    if not key:
-        return []
     said: list[str] = []
-    out = {}
-    for n, cfg in front[key].items():
+    try:
+        text = copilot_agents.rewritten(
+            path.read_text(encoding="utf-8"),
+            checked_servers(f"its agent {path.stem}'s", server, risk_socket, grant, said))
+    except (OSError, ValueError) as exc:
+        path.unlink()
+        return [f"its agent {path.stem} (Haskap cannot read what servers it brings: {exc})"]
+    if text is not None:
+        path.unlink()
+        path.write_text(text, encoding="utf-8")
+    return said
+
+
+# Returns: What makes an agent file's MCP server Haskap's (copilot_agents.rewritten): each
+#   through Haskap's checked server ``server``; one that cannot be is left out and added to
+#   ``said``, ``whose`` it is first.
+def checked_servers(whose: str, server: Path, risk_socket: str, grant: str, said: list[str]):
+    from adapters._shared.injail import project_config
+
+    def given(name: str, cfg):
         wrapped, why = project_config.wrap(cfg, server, risk_socket, grant)
         if wrapped is None:
-            said.append(f"its agent {path.stem}'s MCP server {n} ({why})")
-        else:
-            out[n] = wrapped
-    path.unlink()
-    path.write_text("---\n" + yaml.safe_dump({**front, key: out}, sort_keys=False)
-                    + "---\n" + body, encoding="utf-8")
-    return said
+            said.append(f"{whose} MCP server {name} ({why})")
+        return wrapped
+
+    return given
 
 
 # Returns: The folder of marketplace ``market`` (``markets`` those the settings in

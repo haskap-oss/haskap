@@ -62,6 +62,19 @@ entry_points:
     outputs:
       - {name: change, kind: files}
     timeout_s: 3600
+  - id: terminal
+    summary: >-
+      Opens GitHub Copilot CLI's own terminal in your browser, on the working copy: you talk with it
+      there, with its own commands, until you leave it.
+    argv: [copilot]
+    terminal: true
+    inputs:
+      # Optional: words it starts on, and the same option lines as change's.
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    timeout_s: 28800
 models:
   # Its custom provider speaks OpenAI's Chat Completions (COPILOT_PROVIDER_TYPE openai,
   # COPILOT_PROVIDER_WIRE_API completions): forwarded by Haskap's proxy on a provider that
@@ -83,8 +96,15 @@ network:
   # Haskap's search and fetch, offered as its MCP servers when the run's settings allow them
   # (adapters/_shared/web_tool.py); its own web tools are off in its offline mode.
   search: haskap
+# GitHub's own MCP server, on the person's token (sender.py): it stays outside the jail, and
+# anything there but reading is asked of them first. Its own runs on Linux.
+accounts: [github]
+account_use:
+  github: {why: "Your repositories, issues and pull requests, with your GitHub token."}
 sandbox:
   workspace: rw
+  # Its sessions, kept across runs on Linux (own_runs.py).
+  home: true
   # On Windows its runtime names the pipes of every program it starts itself, and its module
   # loader looks at every folder above its files (C:\ and C:\Users too).
   windows_pipes: true
@@ -112,9 +132,11 @@ risk:
   reasons:
     - "Works in its sandbox on a copy of your project: every command it runs is checked first, and what it changes reaches your project only when you approve it."
     - "Its model requests go through Haskap's proxy on your connection, never to GitHub: its offline mode is on, so it signs in to nothing and sends no telemetry, update check or session sync; its web searches and page reads are Haskap's, each recorded."
+    - "With GitHub connected on its page, it reads on GitHub what your token can see, and asks you before it changes anything there. Your token never enters its sandbox."
     - "Its model grant (valid only for this run, revoked when it ends) never reaches a command or hook it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
 tests:
-  offline: [tests/entries/test_copilot_cli_adapter.py]
+  offline: [tests/entries/test_copilot_cli_adapter.py, tests/entries/test_copilot_own_runs.py,
+            tests/entries/test_copilot_github.py]
   live: [api_key]
 # Its own steps, as this adapter runs it (`copilot -p`, its non-interactive prompt mode): one
 # agent; each turn is one model request, its tool calls run before the next; it ends when a
@@ -152,6 +174,40 @@ graph:
     - {from: shell, to: agent, back: true, label: "The results: its next turn"}
     - {from: files, to: agent, back: true, label: "The results: its next turn"}
     - {from: agent, to: end, label: When it answers with no tool call}
+  entry_points:
+    # Its own terminal: the same loop, for each message you send.
+    terminal:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: Copilot CLI
+              note: One model request a step
+              does: >-
+                Reads your message and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers you.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs a command in the working copy (tests, builds, git), each checked by Haskap first.
+            - id: files
+              kind: tool
+              label: Files
+              note: View, create, edit
+              does: Views files, searches them by name or content, edits part of one or creates a whole one.
+      loops:
+        - {id: turns, rows: [think, act], label: For each message you send}
+      edges:
+        - {from: agent, to: [shell, files]}
+        - {from: shell, to: agent, back: true, label: "The results: its next step"}
+        - {from: files, to: agent, back: true, label: "The results: its next step"}
+        - {from: agent, to: end, label: When you leave the chat}
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
   between:
@@ -165,3 +221,8 @@ signals:
     - {step: shell, command: '^(?!/|git -c )\S'}
     - {step: files, output: 'workspace/*'}
     - {step: agent, model: true}
+  entry_points:
+    terminal:
+      - {step: shell, command: '^(?!/|git -c )\S'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}

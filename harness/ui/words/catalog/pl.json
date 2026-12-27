@@ -4827,5 +4827,7 @@
  "Where a result has its text (/snippet if left empty)": "Gdzie w wyniku jest tekst (puste: /snippet)",
  "Your own Telegram user id, if that chat is a group: only what you write there is taken": "Twój własny identyfikator użytkownika Telegram, jeśli ten czat jest grupą: brane jest tylko to, co sam tam piszesz",
  "Your own Discord user id, to write back to jcode: only what you write in that channel is taken": "Twój własny identyfikator użytkownika Discord, aby odpisywać jcode: brane jest tylko to, co sam piszesz na tym kanale",
- "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)": "Serwer, na który przychodzi twoja poczta, aby odpowiadać na e-maile jcode (np. imap.gmail.com:993)"
+ "The server your email arrives at, to answer jcode's emails (such as imap.gmail.com:993)": "Serwer, na który przychodzi twoja poczta, aby odpowiadać na e-maile jcode (np. imap.gmail.com:993)",
+ "Opens GitHub Copilot CLI's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Otwiera własny terminal GitHub Copilot CLI w Twojej przeglądarce, na kopii roboczej: rozmawiasz z nim tam, także jego własnymi poleceniami, aż wyjdziesz.",
+ "With GitHub connected on its page, it reads on GitHub what your token can see, and asks you before it changes anything there. Your token never enters its sandbox.": "Gdy GitHub jest połączony na jego stronie, czyta na GitHubie to, co widzi Twój token, i pyta Cię, zanim coś tam zmieni. Twój token nigdy nie trafia do jego piaskownicy."
 }
