@@ -5230,5 +5230,11 @@
  "Qwen Code answers you on WeChat through your own account.": "Qwen Code עונה לך ב-WeChat דרך החשבון שלך.",
  "Qwen Code answers you on Email through your own account.": "Qwen Code עונה לך ב-Email דרך החשבון שלך.",
  "Review a pull request by its number, and use gh and git with your repositories. Haskap asks you before anything is sent there: a review, a comment, a push.": "סקירת pull request לפי המספר שלו, ושימוש ב-gh וב-git עם המאגרים שלך. Haskap שואל אותך לפני שמשהו נשלח לשם: סקירה, תגובה או push.",
- "The same on your own GitHub Enterprise Server.": "אותו הדבר ב-GitHub Enterprise Server משלך."
+ "The same on your own GitHub Enterprise Server.": "אותו הדבר ב-GitHub Enterprise Server משלך.",
+ "A tool server you named on an mcp: line. Signed in, your runs use its tools as you, and Haskap asks you before one changes anything.": "שרת כלים שציינת בשורת mcp:. אחרי ההתחברות ההרצות שלך משתמשות בכלים שלו בשמך, ו-Haskap שואל אותך לפני שכלי משנה משהו.",
+ "Client ID of your own OAuth app there": "מזהה הלקוח של אפליקציית ה-OAuth שלך שם",
+ "Client secret of your own OAuth app there": "סוד הלקוח של אפליקציית ה-OAuth שלך שם",
+ "Scopes to ask for, with spaces between": "ההרשאות (scopes) לבקש, מופרדות ברווחים",
+ "Address of its sign-in page": "כתובת דף ההתחברות שלו",
+ "Address of its token service": "כתובת שירות האסימונים (token) שלו"
 }

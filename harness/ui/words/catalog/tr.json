@@ -5230,5 +5230,11 @@
  "Qwen Code answers you on WeChat through your own account.": "Qwen Code, WeChat üzerinden kendi hesabınızla size yanıt verir.",
  "Qwen Code answers you on Email through your own account.": "Qwen Code, Email üzerinden kendi hesabınızla size yanıt verir.",
  "Review a pull request by its number, and use gh and git with your repositories. Haskap asks you before anything is sent there: a review, a comment, a push.": "Bir pull request'i numarasıyla inceleyin, gh ve git'i depolarınızla kullanın. Haskap oraya bir şey gönderilmeden önce size sorar: bir inceleme, bir yorum, bir push.",
- "The same on your own GitHub Enterprise Server.": "Aynısı kendi GitHub Enterprise Server'ınızda."
+ "The same on your own GitHub Enterprise Server.": "Aynısı kendi GitHub Enterprise Server'ınızda.",
+ "A tool server you named on an mcp: line. Signed in, your runs use its tools as you, and Haskap asks you before one changes anything.": "Bir mcp: satırında adını verdiğiniz araç sunucusu. Oturum açtığınızda çalıştırmalarınız araçlarını sizin adınıza kullanır ve biri bir şeyi değiştirmeden önce Haskap size sorar.",
+ "Client ID of your own OAuth app there": "Oradaki kendi OAuth uygulamanızın istemci kimliği",
+ "Client secret of your own OAuth app there": "Oradaki kendi OAuth uygulamanızın istemci sırrı",
+ "Scopes to ask for, with spaces between": "İstenecek kapsamlar (scope), aralarında boşlukla",
+ "Address of its sign-in page": "Oturum açma sayfasının adresi",
+ "Address of its token service": "Token hizmetinin adresi"
 }

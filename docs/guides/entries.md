@@ -626,7 +626,13 @@ run on every connection, the plans re-hosted:
     `auth`, `update` and `serve` are Haskap's to do, and say so.
   * **A remote MCP server** is reached once a task names it: `mcp: https://...` on a line of its own.
     From then on your runs reach that one without the line. One that needs you to sign in on its web
-    page cannot be used: give its key in the server's own headers.
+    page (Linear's, Notion's, Sentry's) is refused the first time, and the run's page has Connect: sign in
+    in your own browser, start the run again, and every run of Qwen Code has its tools, its command line
+    too (an `mcp:` line works there as well). The sign-in stays on your computer, outside the run, and is
+    renewed by itself. A tool the server says only reads is used at once; before any other you see what it
+    is given, and it is called only when you say yes. Disconnect is in Qwen Code's Setup. A service that
+    takes only sign-ins of an OAuth app of your own then asks for that app's client ID. A message the
+    server sends by itself between two requests (its list of tools changed) is seen in the next run.
   * **GitHub:** with your GitHub account connected (your own Enterprise Server too), it reviews a pull
     request by its number (`/review 12`, `qwen review`), `autofix-pr` works, and its commands have
     GitHub's own `gh`, and `git` for your repositories there. Your token stays on your computer, outside

@@ -5230,5 +5230,11 @@
  "Qwen Code answers you on WeChat through your own account.": "Qwen Code가 내 계정을 통해 WeChat에서 답합니다.",
  "Qwen Code answers you on Email through your own account.": "Qwen Code가 내 계정을 통해 이메일로 답합니다.",
  "Review a pull request by its number, and use gh and git with your repositories. Haskap asks you before anything is sent there: a review, a comment, a push.": "풀 리퀘스트를 번호로 리뷰하고, 내 저장소에서 gh와 git을 사용합니다. 리뷰, 댓글, 푸시 등 무엇이든 보내기 전에 Haskap이 먼저 묻습니다.",
- "The same on your own GitHub Enterprise Server.": "내 GitHub Enterprise Server에서도 똑같이 사용합니다."
+ "The same on your own GitHub Enterprise Server.": "내 GitHub Enterprise Server에서도 똑같이 사용합니다.",
+ "A tool server you named on an mcp: line. Signed in, your runs use its tools as you, and Haskap asks you before one changes anything.": "mcp: 줄에 지정한 도구 서버입니다. 로그인하면 실행이 내 이름으로 도구를 사용하며, 도구가 무언가를 바꾸기 전에 Haskap이 먼저 물어봅니다.",
+ "Client ID of your own OAuth app there": "그곳에 만든 내 OAuth 앱의 클라이언트 ID",
+ "Client secret of your own OAuth app there": "그곳에 만든 내 OAuth 앱의 클라이언트 시크릿",
+ "Scopes to ask for, with spaces between": "요청할 범위(scope), 공백으로 구분",
+ "Address of its sign-in page": "로그인 페이지 주소",
+ "Address of its token service": "토큰 서비스 주소"
 }

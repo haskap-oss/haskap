@@ -5230,5 +5230,11 @@
  "Qwen Code answers you on WeChat through your own account.": "Qwen Code 通过你自己的账户在 WeChat 上回复你。",
  "Qwen Code answers you on Email through your own account.": "Qwen Code 通过你自己的账户在 电子邮件 上回复你。",
  "Review a pull request by its number, and use gh and git with your repositories. Haskap asks you before anything is sent there: a review, a comment, a push.": "按编号评审拉取请求，并用 gh 和 git 操作你的仓库。向那里发送任何内容（评审、评论、推送）之前，Haskap 都会先问你。",
- "The same on your own GitHub Enterprise Server.": "在你自己的 GitHub Enterprise Server 上也一样。"
+ "The same on your own GitHub Enterprise Server.": "在你自己的 GitHub Enterprise Server 上也一样。",
+ "A tool server you named on an mcp: line. Signed in, your runs use its tools as you, and Haskap asks you before one changes anything.": "你在 mcp: 行中指定的工具服务器。登录后，你的运行会以你的身份使用它的工具，在工具更改任何内容之前 Haskap 会先询问你。",
+ "Client ID of your own OAuth app there": "你在那里自建的 OAuth 应用的客户端 ID",
+ "Client secret of your own OAuth app there": "你在那里自建的 OAuth 应用的客户端密钥",
+ "Scopes to ask for, with spaces between": "要请求的权限范围（scope），用空格分隔",
+ "Address of its sign-in page": "其登录页面的地址",
+ "Address of its token service": "其令牌服务的地址"
 }

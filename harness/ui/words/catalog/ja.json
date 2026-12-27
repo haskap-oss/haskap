@@ -5230,5 +5230,11 @@
  "Qwen Code answers you on WeChat through your own account.": "Qwen Code が、あなた自身のアカウントを通じて WeChat で返信します。",
  "Qwen Code answers you on Email through your own account.": "Qwen Code が、あなた自身のアカウントを通じて メール で返信します。",
  "Review a pull request by its number, and use gh and git with your repositories. Haskap asks you before anything is sent there: a review, a comment, a push.": "プルリクエストを番号でレビューし、自分のリポジトリで gh と git を使えます。レビュー、コメント、プッシュなど、何かを送る前に Haskap が確認します。",
- "The same on your own GitHub Enterprise Server.": "自分の GitHub Enterprise Server でも同じことができます。"
+ "The same on your own GitHub Enterprise Server.": "自分の GitHub Enterprise Server でも同じことができます。",
+ "A tool server you named on an mcp: line. Signed in, your runs use its tools as you, and Haskap asks you before one changes anything.": "mcp: の行であなたが指定したツールサーバーです。サインインすると、実行はあなたとしてそのツールを使い、何かを変更する前に Haskap があなたに確認します。",
+ "Client ID of your own OAuth app there": "そこで作ったあなた自身の OAuth アプリのクライアント ID",
+ "Client secret of your own OAuth app there": "そこで作ったあなた自身の OAuth アプリのクライアントシークレット",
+ "Scopes to ask for, with spaces between": "要求するスコープ（スペース区切り）",
+ "Address of its sign-in page": "サインインページのアドレス",
+ "Address of its token service": "トークンサービスのアドレス"
 }

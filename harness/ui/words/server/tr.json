@@ -3197,5 +3197,6 @@
  "The person said yes, but VHS could not publish it: {why}": "Kişi onayladı, ama VHS yayımlayamadı: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "Bağlı bir Google Ads hesabı yok: claude-seo'nun Kurulum bölümünde bağlayın.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo'nun Kurulum bölümündeki Google Ads müşteri kimliği geçerli değil: 123-456-7890 gibi on haneli olmalıdır.",
- "Google did not answer: {why}": "Google yanıt vermedi: {why}"
+ "Google did not answer: {why}": "Google yanıt vermedi: {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Önce tarayıcınızda {servers} için oturum açın: burada veya {name} Kurulumunda Bağla'ya basın, ardından bunu yeniden başlatın"
 }

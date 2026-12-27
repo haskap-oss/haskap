@@ -5230,5 +5230,11 @@
  "Qwen Code answers you on WeChat through your own account.": "Qwen Code menjawab Anda di WeChat melalui akun Anda sendiri.",
  "Qwen Code answers you on Email through your own account.": "Qwen Code menjawab Anda lewat email melalui akun Anda sendiri.",
  "Review a pull request by its number, and use gh and git with your repositories. Haskap asks you before anything is sent there: a review, a comment, a push.": "Tinjau pull request lewat nomornya, dan pakai gh serta git dengan repositori Anda. Haskap bertanya kepada Anda sebelum apa pun dikirim ke sana: tinjauan, komentar, atau push.",
- "The same on your own GitHub Enterprise Server.": "Hal yang sama di GitHub Enterprise Server milik Anda sendiri."
+ "The same on your own GitHub Enterprise Server.": "Hal yang sama di GitHub Enterprise Server milik Anda sendiri.",
+ "A tool server you named on an mcp: line. Signed in, your runs use its tools as you, and Haskap asks you before one changes anything.": "Server alat yang Anda sebut di baris mcp:. Setelah masuk, proses Anda memakai alatnya atas nama Anda, dan Haskap bertanya sebelum ada alat yang mengubah sesuatu.",
+ "Client ID of your own OAuth app there": "ID klien dari aplikasi OAuth Anda sendiri di sana",
+ "Client secret of your own OAuth app there": "Rahasia klien dari aplikasi OAuth Anda sendiri di sana",
+ "Scopes to ask for, with spaces between": "Scope yang diminta, dipisahkan spasi",
+ "Address of its sign-in page": "Alamat halaman masuknya",
+ "Address of its token service": "Alamat layanan tokennya"
 }

@@ -5230,5 +5230,11 @@
  "Qwen Code answers you on WeChat through your own account.": "Qwen Code आपके अपने खाते के ज़रिए WeChat पर आपको जवाब देता है।",
  "Qwen Code answers you on Email through your own account.": "Qwen Code आपके अपने खाते के ज़रिए ईमेल पर आपको जवाब देता है।",
  "Review a pull request by its number, and use gh and git with your repositories. Haskap asks you before anything is sent there: a review, a comment, a push.": "किसी pull request की उसके नंबर से समीक्षा करें, और अपनी रिपॉज़िटरी के साथ gh और git इस्तेमाल करें। वहाँ कुछ भी भेजने से पहले Haskap आपसे पूछता है: समीक्षा, टिप्पणी या push।",
- "The same on your own GitHub Enterprise Server.": "यही सब आपके अपने GitHub Enterprise Server पर।"
+ "The same on your own GitHub Enterprise Server.": "यही सब आपके अपने GitHub Enterprise Server पर।",
+ "A tool server you named on an mcp: line. Signed in, your runs use its tools as you, and Haskap asks you before one changes anything.": "एक टूल सर्वर जिसका नाम आपने mcp: लाइन पर दिया। साइन इन होने पर आपके रन आपकी ओर से उसके टूल इस्तेमाल करते हैं, और कुछ भी बदलने से पहले Haskap आपसे पूछता है।",
+ "Client ID of your own OAuth app there": "वहाँ आपके अपने OAuth ऐप की क्लाइंट ID",
+ "Client secret of your own OAuth app there": "वहाँ आपके अपने OAuth ऐप का क्लाइंट सीक्रेट",
+ "Scopes to ask for, with spaces between": "माँगे जाने वाले स्कोप, बीच में स्पेस के साथ",
+ "Address of its sign-in page": "इसके साइन-इन पेज का पता",
+ "Address of its token service": "इसकी टोकन सेवा का पता"
 }
