@@ -31,7 +31,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.entries import areas, broker, install, registry, support
+from harness.entries import areas, broker, install, registry, support, terminal_words
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from harness.runtime import proxy
@@ -479,7 +479,8 @@ def test_its_web_interface_and_visualizer_are_served_with_haskaps_controls(tmp_p
         argv, env = list(plan.argv), plan.env
         share = Path(env["KIMI_SHARE_DIR"])
         assert argv[1].endswith("grant_run.py")
-        assert argv[-3:] == ["kimi_cli", which, "--no-open"]
+        assert argv[-3:] == ["kimi_cli", which, "--no-open"] if which == "vis" else \
+            argv[-5:-1] == [str(runner.WEB_SERVER), which, "--no-open", "--port"]
         assert {share / "config.toml", share / "mcp.json"} <= set(plan.sealed)
         conf = tomllib.loads((share / "config.toml").read_text(encoding="utf-8"))
         assert conf["hooks"][0]["event"] == "PreToolUse" and "|| exit 2" in conf["hooks"][0][
@@ -491,6 +492,10 @@ def test_its_web_interface_and_visualizer_are_served_with_haskaps_controls(tmp_p
                 "HASKAP_CLIENT_ONLY"]
             assert Path(env["HASKAP_KIMI_AGENT_FILE"]).is_file()
             assert runner.WEB_WORKER.parent in plan.ro
+            # Its server's key: with the grant, kept from what it starts, and on no command line.
+            key = terminal_words.opening(ctx.scratch / "p", int(argv[-1]))["token"]
+            assert env[runner.WEB_KEY_ENV] == key and key not in " ".join(argv)
+            assert runner.WEB_KEY_ENV in env["HASKAP_CLIENT_ONLY"].split(",")
         else:
             assert "OPENAI_API_KEY" not in env and TOKEN not in json.dumps(env)
     # The person's Library files: read-only, a folder of each web session's workspace scope.
@@ -585,6 +590,10 @@ def test_its_grant_guard_hands_its_web_workers_on(tmp_path):
 
 WEB_STEPS = [_shell('echo "[${OPENAI_API_KEY:-none}]" > grant.txt'),
              _shell(grant_probe.command() + " > probe.txt"),
+             # Its server's key is nowhere a command can read it, and without it the server answers nothing.
+             _shell("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5494/api/sessions/ > tried.txt; "
+                    "cat /proc/[0-9]*/environ /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' '\\n' "
+                    "| grep -a '[K]IMI_WEB_SESSION_TOKEN=\\|^--auth-toke[n]' > key.txt; true"),
              _shell("touch blocked.txt"),
              None]
 
@@ -683,6 +692,7 @@ def test_jailed_its_web_interface_runs_a_prompt(tmp_path):
     controls = entry_run.Controls()
     where = tmp_path / "scratch" / entry_run.PREVIEW_DIR
     box: dict = {}
+    key = ""
 
     def go():
         box["outcome"] = entry_run.run_entry(
@@ -710,6 +720,7 @@ def test_jailed_its_web_interface_runs_a_prompt(tmp_path):
                 os.chdir(here)
         data = json.dumps(body).encode() if body is not None else b""
         s.sendall(f"5494\n{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:5494\r\n"
+                  f"Authorization: Bearer {key}\r\n"
                   f"Content-Type: application/json\r\nContent-Length: {len(data)}\r\n"
                   "Connection: close\r\n\r\n".encode() + data)
         s.settimeout(30)
@@ -743,9 +754,11 @@ def test_jailed_its_web_interface_runs_a_prompt(tmp_path):
                 pass
             time.sleep(0.5)
         assert 5494 in ports, (ports, box)
+        assert http("GET", "/api/sessions/")[0] == 401
+        key = terminal_words.opening(where, 5494)["token"]
         code, session = http("POST", "/api/sessions/", {"work_dir": str(ws)})
         assert code == 200, session
-        sock = _Socket(where, 5494, f"/api/sessions/{session['session_id']}/stream")
+        sock = _Socket(where, 5494, f"/api/sessions/{session['session_id']}/stream?token={key}")
         # (As its page does: initialize first, or its worker sends it no approval request.)
         sock.send({"jsonrpc": "2.0", "method": "initialize", "id": "i1",
                    "params": {"protocol_version": "1.10",
@@ -783,6 +796,8 @@ def test_jailed_its_web_interface_runs_a_prompt(tmp_path):
     assert (ws / "grant.txt").read_text(encoding="utf-8") == "[none]\n"
     if not WINDOWS:
         assert grant_probe.found((ws / "probe.txt").read_text(encoding="utf-8")) == "none"
+        assert (ws / "tried.txt").read_text(encoding="utf-8") == "401"
+        assert (ws / "key.txt").read_text(encoding="utf-8") == ""
     assert not (ws / "blocked.txt").exists()
     assert "Haskap's safety check did not allow this command" in json.dumps(
         [s["body"] for s in seen])

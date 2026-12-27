@@ -10,9 +10,12 @@
 #     read, shows and takes nothing on a connection without its word;
 #   * the preview speaks only to the bridge the run began with (``pin``): a program in the jail that puts a
 #     socket of its own in its place, to stand between the person and the terminal, is not spoken to.
+#   A page of a project whose own server asks for a key (Kimi CLI's web interface) is kept the same way: its
+#   server knows a key of the run's (``begin_key``), Haskap's preview opens the page with it (``opening``) over
+#   that same bridge, and no other program of the jail can read it.
 #   What Haskap keeps for this is a file beside the run's scratch folder, outside every jail.
-# Used by: harness.entries.run, adapters/_shared/terminal.py, harness.ui.previews,
-#   tests/entries/test_terminal_words.py.
+# Used by: harness.entries.run, adapters/_shared/terminal.py, adapters/kimi_cli_adapter/runner.py,
+#   harness.ui.previews, tests/entries/test_terminal_words.py.
 
 from __future__ import annotations
 
@@ -21,6 +24,7 @@ import json
 import os
 import secrets
 import socket
+import sys
 import threading
 import time
 from pathlib import Path
@@ -67,6 +71,23 @@ def begin(scratch: Path, port: int) -> None:
     _write(Path(scratch) / KNOWN, {"after": _at(seed, WORDS)})
 
 
+# Begins the key of the page the run with ``scratch`` serves on ``port`` of its jail, which its own server takes
+# as ``named`` in the page's address. (Its server is told it by the adapter, where no command can read it.)
+# Returns: The key.
+def begin_key(scratch: Path, port: int, named: str) -> str:
+    key = secrets.token_urlsafe(32)
+    with _LOCK:
+        _write(_file(scratch), {"port": port, "opens": {named: key}})
+    return key
+
+
+# Returns: What the address of the page on ``port`` of the preview in ``where`` is opened with: its server's key,
+#   or {} for a page that has none.
+def opening(where: Path, port: int) -> dict[str, str]:
+    got = _kept(where, port)
+    return dict(got[1].get("opens") or {}) if got is not None else {}
+
+
 # Returns: What the terminal of the run with ``scratch`` knows its words by.
 # Errors: OSError when they were not begun.
 def known(scratch: Path) -> str:
@@ -97,7 +118,7 @@ def _kept(where: Path, port: int) -> tuple[Path, dict] | None:
 def word(where: Path, port: int) -> str:
     with _LOCK:
         got = _kept(where, port)
-        if got is None or got[1]["left"] < 1:
+        if got is None or got[1].get("left", 0) < 1:
             return ""
         path, doc = got
         doc["left"] -= 1
@@ -108,7 +129,8 @@ def word(where: Path, port: int) -> str:
 # Returns: A request's head ``head`` for the page on ``port`` of the preview in ``where``: for a terminal's,
 #   with its word when it opens the connection the person types on.
 def head_for(where: Path, port: int, head: bytes) -> bytes:
-    if _kept(where, port) is None:
+    got = _kept(where, port)
+    if got is None or "seed" not in got[1]:
         return head
     line, _, rest = head.partition(b"\r\n")
     fields, end, body = rest.partition(b"\r\n\r\n")
@@ -122,10 +144,10 @@ def head_for(where: Path, port: int, head: bytes) -> bytes:
 
 # Notes, from its start, which socket is the bridge's of the run with ``scratch`` and the preview's
 # folder ``where``, before anything else runs in its jail. Its jail is on another machine (``away``):
-# the one here is Haskap's own, in no jail.
+# the one here is Haskap's own, in no jail. (Not on Windows, whose sockets tell nothing of themselves.)
 def pin(scratch: Path, where: Path, away: bool) -> None:
     path, at = _file(scratch), Path(where) / BRIDGE
-    if away or not path.is_file():
+    if away or sys.platform == "win32" or not path.is_file():
         return
     at.unlink(missing_ok=True)
     with _LOCK:

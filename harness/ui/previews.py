@@ -170,7 +170,10 @@ class Preview:
                 if not secrets.compare_digest(given, self.token):
                     return self._reply(conn, "403 Forbidden", {"Content-Type": "text/plain"},
                                        b"Open this preview from its run in Haskap.\n")
-                rest = urllib.parse.urlencode([(k, v) for k, v in query if k != QUERY])
+                # (With its own server's key, for a page that has one: terminal_words.opening.)
+                key = terminal_words.opening(self.where, self.port)
+                rest = urllib.parse.urlencode([
+                    *((k, v) for k, v in query if k != QUERY and k not in key), *key.items()])
                 where = url.path + (f"?{rest}" if rest else "")
                 return self._reply(conn, "302 Found", {
                     "Location": where or "/", "Cache-Control": "no-store",
@@ -184,7 +187,8 @@ class Preview:
             if not secrets.compare_digest(cookies.get(self.cookie, ""), self.token):
                 return self._reply(conn, "403 Forbidden", {"Content-Type": "text/plain"},
                                    b"Open this preview from its run in Haskap.\n")
-            # (A terminal of the person's own: over the run's own bridge, with the word that opens it.)
+            # (A terminal of the person's own, or a page with a key: over the run's own bridge, a
+            # terminal's with the word that opens it.)
             up = terminal_words.bridge(self.where, self.port) or connect(self.where)
             up.sendall(f"{self.port}\n".encode()
                        + terminal_words.head_for(self.where, self.port, head))

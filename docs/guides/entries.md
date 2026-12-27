@@ -550,6 +550,8 @@ run on every connection, the plans re-hosted:
   * **Sessions** are kept in the home Haskap keeps for it: `kimi: --continue` goes on with the
     project's last one, `kimi: --session <id>` with the one named. Its web page and its visualizer
     list them too.
+  * **Its web page** (its `web` entry point) opens from the run's page with a key good for one opening,
+    kept in that browser from then on. A command of the run can neither open the page nor act in it.
   * **Your project's own parts:** `kimi: --plugin <folder>` gives a plugin's skills and tools,
     `kimi: --mcp-config-file <file>` its MCP servers, and `kimi: --agent-file <file>` an agent of
     your own. Each program these start is checked first and never holds the run's key. An agent file

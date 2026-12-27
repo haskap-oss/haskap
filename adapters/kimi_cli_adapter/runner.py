@@ -375,6 +375,24 @@ SERVED = {"web": "web interface", "vis": "tracing visualizer"}
 # web server starts each worker as.
 WEB_WORKER = HERE / "shim" / "haskap_kimi_web_worker.py"
 WORKER_MODULE = "kimi_cli.web.runner.worker"
+# Haskap's script its web server starts by, its port (Kimi CLI's own), and the variable it holds its page's key in.
+WEB_SERVER = HERE / "shim" / "haskap_kimi_web.py"
+WEB_PORT, WEB_KEY_ENV = 5494, "KIMI_WEB_SESSION_TOKEN"
+
+
+# Returns: The first port from ``first`` nothing listens on here: a Windows sandbox shares this computer's
+#   ports, and its web server would else take another than the one its key is kept for.
+def _free_port(first: int) -> int:
+    import socket
+
+    for port in range(first, first + 50):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
+    raise ValueError("Kimi CLI's web interface found no free port on this computer")
 
 
 # Returns: The LaunchPlan of its web interface (`kimi web`) or visualizer (`kimi vis`), on its
@@ -390,6 +408,9 @@ WORKER_MODULE = "kimi_cli.web.runner.worker"
 #     and each worker runs Haskap's script (WEB_WORKER), which gives it Haskap's agent file (its
 #     own web tools off). The person approves its tools in the page, as Kimi CLI asks there;
 #     every shell command is checked by Haskap first, by its hook.
+#     Its server asks for a key (its own --auth-token, given by Haskap's script WEB_SERVER), which
+#     Haskap's preview opens the page with (harness/entries/terminal_words.py) and which no command
+#     can read: without it a command could speak to the server and approve its own calls there.
 #   * `kimi vis` reads its sessions' records and asks no model: it is given no grant.
 def served_plan(ctx):
     import dataclasses
@@ -424,6 +445,9 @@ def served_plan(ctx):
         # adds it as --add-dir would).
         env["HASKAP_KIMI_ADD_DIRS"] = json.dumps([str(library)])
     argv = [str(python), "-m", "kimi_cli", which, "--no-open"]
+    if which == "web":
+        port = WEB_PORT if sys.platform != "win32" else _free_port(WEB_PORT)
+        argv = [str(python), str(WEB_SERVER), which, "--no-open", "--port", str(port)]
     from harness.entries import install
 
     interpreter = install.interpreter_root(ctx.install_dir)
@@ -440,10 +464,15 @@ def served_plan(ctx):
         # programs or skills are read-only (on Windows its shell too).
         sealed=(config, mcp, agent.parent, *sealed, *windows_sealed(ctx))))
     if which == "web":
+        from harness.entries import terminal_words
+
+        key = terminal_words.begin_key(ctx.scratch, port, "token")
         at = next(i for i, a in enumerate(plan.argv) if a.endswith("grant_run.py")) + 1
         plan = dataclasses.replace(plan, argv=(*plan.argv[:at], "--hand-on",
                                                f"{WORKER_MODULE}={WEB_WORKER}",
-                                               *plan.argv[at:]))
+                                               *plan.argv[at:]),
+                                   env={**plan.env, WEB_KEY_ENV: key, "HASKAP_CLIENT_ONLY": ",".join(
+                                       (plan.env["HASKAP_CLIENT_ONLY"], WEB_KEY_ENV))})
     return plan
 
 
