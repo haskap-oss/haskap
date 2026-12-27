@@ -2261,6 +2261,9 @@ def _placed(d, got: Path, work: Path, unpacked: Path | None = None) -> None:
     elif d.unpack in ("nsis", "7z", "msi"):  # (manifest.WINDOWS_PACKED)
         target.mkdir(parents=True, exist_ok=True)
         _windows_unpacked(got, d, target, unpacked)
+    elif d.unpack == "dmg":  # (manifest.MAC_PACKED)
+        target.mkdir(parents=True, exist_ok=True)
+        _undmg(got, d, target)
     elif getattr(d, "debs", False):
         target.mkdir(parents=True, exist_ok=True)
         _untar_debs(got, d, target)
@@ -2410,6 +2413,72 @@ def _place_unpacked(out: Path, d, target: Path, name: str) -> None:
         _refuse(f"refused: {name} holds none of " + (", ".join(d.only) or "its files"))
 
 
+# macOS's own tool that opens a disk image.
+HDIUTIL = "/usr/bin/hdiutil"
+
+
+# Copies the files of the checked macOS disk image ``got`` (download ``d``, "dmg") into
+#   ``target``: macOS's hdiutil opens it read-only at a folder of Haskap's own beside
+#   ``target``, seen by no Finder window, and it is closed again whatever happens. Nothing in
+#   it is run. An image that asks for its licence to be agreed to first is refused, never
+#   answered (hdiutil reads nothing).
+# Errors: InstallError off a Mac, when the image cannot be opened, or for a file refused.
+def _undmg(got: Path, d, target: Path) -> None:
+    name = Path(d.url).name
+    if sys.platform != "darwin":
+        _refuse(f"refused: {name} is a macOS disk image, opened on a Mac only")
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        mount = Path(tmp) / "volume"
+        mount.mkdir()
+        done = subprocess.run([HDIUTIL, "attach", "-readonly", "-nobrowse", "-noautoopen",
+                               "-mountpoint", str(mount), str(got)], check=False,
+                              capture_output=True, text=True, errors="replace",
+                              stdin=subprocess.DEVNULL, timeout=900)
+        if done.returncode:
+            _refuse(f"refused: macOS could not open {name}: {done.stderr.strip()[-300:]}")
+        try:
+            _place_mounted(mount, d, target, name)
+        finally:
+            subprocess.run([HDIUTIL, "detach", "-force", str(mount)], check=False,
+                           capture_output=True, stdin=subprocess.DEVNULL, timeout=300)
+
+
+# Copies each file of the opened disk image at ``mount`` into ``target`` as an archive's member
+#   is (download ``d``'s ``strip``, ``only`` and ``skip`` naming the paths in the image), with
+#   its permission to run. An app's own links (a framework's Versions/Current) are made again
+#   as they are; ``name``: the download's file name, for messages.
+# Errors: InstallError for a link leading out of what is copied, a special file, or none of
+#   ``d.only`` there.
+def _place_mounted(mount: Path, d, target: Path, name: str) -> None:
+    import stat as _stat
+
+    copied = 0
+    for here, dirs, files in os.walk(mount):
+        for n in [*dirs, *files]:
+            path = Path(here) / n
+            rel = path.relative_to(mount)
+            if not _wanted(rel.as_posix(), d.only, d.skip) or len(rel.parts) <= d.strip:
+                continue
+            dest = target.joinpath(*rel.parts[d.strip:])
+            mode = os.lstat(path).st_mode
+            if _stat.S_ISLNK(mode):
+                to = os.readlink(path)
+                up = PurePosixPath(to).parts.count("..")
+                if to.startswith("/") or up > len(rel.parts) - d.strip - 1:
+                    _refuse(f"refused: {name} holds {rel.as_posix()!r}, a link leading out of it")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                os.symlink(to, dest)
+            elif _stat.S_ISREG(mode):
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, dest)
+                dest.chmod(0o755 if mode & 0o111 else 0o644)
+                copied += 1
+            elif not _stat.S_ISDIR(mode):
+                _refuse(f"refused: {name} holds {rel.as_posix()!r}, which is no plain file")
+    if not copied:
+        _refuse(f"refused: {name} holds none of " + (", ".join(d.only) or "its files"))
+
+
 # Returns: Whether ``p`` is a reparse point (a junction or a link Windows made), never followed.
 def _is_reparse(p: Path) -> bool:
     import stat as _stat
@@ -2440,7 +2509,8 @@ def _untar_member(got: Path, d, target: Path) -> None:
         except (KeyError, zipfile.BadZipFile, OSError) as exc:
             _refuse(f"refused: {name} holds no {d.member} that can be read: {exc}")
         try:
-            with tarfile.open(inner, "r:xz" if d.member.endswith(".xz") else "r:gz") as tar:
+            with _zst_tar(inner, d.member) if d.member.endswith(".zst") else \
+                    tarfile.open(inner, "r:xz" if d.member.endswith(".xz") else "r:gz") as tar:
                 if d.only and not any(_wanted(m.name, d.only) for m in tar.getmembers()):
                     _refuse(f"refused: {name}'s {d.member} holds none of {', '.join(d.only)}")
                 _extract_tar(tar, target, d.strip, d.only, d.skip, Path(d.url))

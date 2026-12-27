@@ -217,6 +217,8 @@ def _inside(v: str, what: str) -> str:
 # What only Windows unpacks (a download's ``unpack``): an NSIS installer and a 7z archive (by the
 # pinned 7-Zip) and a Windows Installer package (by the pinned lessmsi), each in its sandbox.
 WINDOWS_PACKED = ("nsis", "7z", "msi")
+# What only a Mac unpacks: a disk image, opened by macOS's own hdiutil.
+MAC_PACKED = ("dmg",)
 
 
 # One pinned download of a release install: where the project publishes it, its sha256
@@ -240,9 +242,12 @@ class Download(_Strict):
     #   Foundation publishes LibreOffice for Windows only so), its files unpacked into ``to``
     #   under the folders it would install them in by the pinned lessmsi in Windows' sandbox,
     #   never installed and none of its actions run (harness.entries.install._unmsi), for a
-    #   windows-* platform only.
+    #   windows-* platform only; "dmg": a macOS disk image (LibreOffice and OrcaSlicer publish
+    #   their Mac builds only so), opened read-only by macOS's own hdiutil and its files copied
+    #   into ``to``, nothing in it run (harness.entries.install._undmg), for a darwin-*
+    #   platform only.
     unpack: Literal["tar.gz", "tar.xz", "tar.bz2", "tar.zst", "zip", "deb", "file", "gz",
-                    "nsis", "7z", "msi"]
+                    "nsis", "7z", "msi", "dmg"]
     to: str = ""
     # An archive's leading folders left out when it is unpacked (its one top folder named
     #   by version and platform), so the program has the same path on every platform.
@@ -257,7 +262,8 @@ class Download(_Strict):
     #   an entry uses for its C and C++ tools). Applied after ``only``; () leaves out nothing.
     skip: tuple[str, ...] = ()
     # A zip whose one member is the archive meant (a Python wheel carrying a build as a
-    #   .tar.xz or .tar.gz, such as portable-ffmpeg-full's FFmpeg): that member is what is
+    #   .tar.xz or .tar.gz, such as portable-ffmpeg-full's FFmpeg; a conda package, whose files
+    #   are its pkg-….tar.zst): that member is what is
     #   unpacked into ``to``, ``strip`` and ``only`` naming its own members ("": the zip
     #   itself).
     member: str = ""
@@ -307,11 +313,15 @@ class Download(_Strict):
         if self.unpack in WINDOWS_PACKED and self.member:
             raise ValueError("a Windows installer ('nsis', 'msi') or a 7z archive has no "
                              "'member' to unpack")
+        if self.unpack in MAC_PACKED and self.member:
+            raise ValueError("a macOS disk image ('dmg') has no 'member' to unpack")
         if self.debs and self.unpack not in ("tar.gz", "tar.xz"):
             raise ValueError("a download of Debian packages ('debs') is a tar.gz or tar.xz")
         if self.member:
-            if self.unpack != "zip" or not self.member.endswith((".tar.xz", ".tar.gz")):
-                raise ValueError("a download's 'member' is a .tar.xz or .tar.gz inside a zip")
+            if self.unpack != "zip" \
+                    or not self.member.endswith((".tar.xz", ".tar.gz", ".tar.zst")):
+                raise ValueError("a download's 'member' is a .tar.xz, .tar.gz or .tar.zst "
+                                 "inside a zip")
             _inside(self.member, "a download's 'member'")
         return self
 
@@ -968,6 +978,13 @@ class Install(_Strict):
             raise ValueError("a Windows installer ('nsis', 'msi') or a 7z archive is a download "
                              "for a windows-* platform only"
                              f"{': ' + ', '.join(sorted(set(seven))) if seven else ''}")
+        # A disk image is opened on a Mac alone (by its own hdiutil).
+        images = [plat for plat, ds in [*((p, (d,)) for p, d in self.release.items()),
+                                        *self.extra.items()]
+                  for d in ds if d.unpack in MAC_PACKED and not plat.startswith("darwin-")]
+        if images or any(d.unpack in MAC_PACKED for d in self.data):
+            raise ValueError("a macOS disk image ('dmg') is a download for a darwin-* platform "
+                             "only" + (f": {', '.join(sorted(set(images)))}" if images else ""))
         if self.node_packages:
             _inside(self.node_packages, "install.node_packages")
             if Path(self.node_packages).name != "package-lock.json":
