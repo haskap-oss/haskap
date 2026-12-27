@@ -1,0 +1,43 @@
+#!/usr/bin/python3 -I
+# adapters/goose_adapter/shim/bin/docker
+# Purpose: The `docker` a goose given --container starts its extensions by (`docker exec -i [-e
+#   NAME=VALUE]... CONTAINER PROGRAM ARGS...`): one that is Haskap's own tool (its web tools, its
+#   question to the person: adapters/_shared/injail) runs in the run's sandbox, where its service
+#   is, everything else by the next `docker` of the PATH, in the container.
+# Used by: adapters/goose_adapter/container.py (GOOSE_SEARCH_PATHS), inside goose's jail.
+
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+INJAIL = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), "_shared", "injail")
+
+
+# Returns: (the variables an exec's options set, what it runs), or None for another command.
+def execed(args):
+    if args[:2] != ["exec", "-i"]:
+        return None
+    env, i = {}, 2
+    while args[i:i + 1] == ["-e"] and i + 1 < len(args):
+        name, _, env[name] = args[i + 1].partition("=")
+        i += 2
+    return env, args[i + 1:]
+
+
+def main(args):
+    got = execed(args)
+    if got is not None:
+        env, run = got
+        script = next((a for a in run[1:] if a.startswith("/")), "")
+        if run[:1] == ["/usr/bin/python3"] and os.path.dirname(os.path.realpath(script)) == INJAIL:
+            os.execve(run[0], run, {**os.environ, **env})
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        program = os.path.join(folder, "docker")
+        if folder and os.path.realpath(folder) != HERE and os.access(program, os.X_OK):
+            os.execv(program, [program, *args])
+    sys.stderr.write("docker: no container daemon is given to this run\n")
+    return 127
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -31,7 +31,8 @@
 #   person's browser in which `goose` is every command of its (configure, plugin, skills, session
 #   list and export, recipe, schedule, `goose term`'s @goose), the shell too behind Haskap's
 #   relay; ``cron``, one of its scheduled jobs at its time (Haskap starts it); ``serve``, its
-#   server (`goose serve`) at an address of this computer's own for an editor or goose's app.
+#   server (`goose serve`) at an address of this computer's own for an editor or goose's app. A
+#   "goose: --container IMAGE" line runs its extensions in a container (container.py).
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ import shlex
 from pathlib import Path
 
 from adapters._shared import model_env
-from adapters.goose_adapter import kept
+from adapters.goose_adapter import container, kept
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
 from harness.runtime import request_limit
 
@@ -65,7 +66,7 @@ MORE_BUILTINS = ("todo", "chatrecall", "summarize", "code_execution", "computerc
 REFUSED = ("--provider", "--model", "--with-streamable-http-extension",
            "--with-remote-extension", "--with-builtin", "--recipe", "--params", "--text", "-t", "--instructions", "-i", "--resume", "-r", "--profile",
            "--no-profile", "--output-format", "--max-turns", "--name", "-n", "--path", "-p",
-           "--session-id", "--id", "--interactive", "-s", "--no-session", "--container")
+           "--session-id", "--id", "--interactive", "-s", "--no-session")
 # What a "goose:" line may give only where goose runs behind Haskap's relay: programs that
 # would otherwise hold the run's grant.
 BEHIND_RELAY = ("--with-extension", "--sub-recipe")
@@ -416,6 +417,8 @@ class _Runner:
         builtins = ",".join(dict.fromkeys((*DEFAULT_BUILTINS, *more)))
         options = scanner.task_options(ctx, "goose", (
             *REFUSED, *(() if own_programs else BEHIND_RELAY)))
+        # (Its extensions in a container of the image named, on Haskap's own daemon.)
+        image, options = container.asked(options)
         recipe: list[str] = []
         if found.get("recipe"):
             recipe = ["--recipe", str(recipe_file(ctx.workspace, found["recipe"][0],
@@ -489,7 +492,7 @@ class _Runner:
             start = ["run", *asked, "--output-format", "json", "--quiet"]
         argv = [str(program), *start, *recipe, *system,
                 *session, *bare_start, "--with-builtin", builtins, *haskap_exts,
-                *remote_exts, *options,
+                *remote_exts, *options, *(("--container", container.NAME) if image else ()),
                 # (No limit: a number past any run's, as its own default is 1000.)
                 "--max-turns", str(request_bound(ctx) or request_limit.MAX),
                 "--provider", provider, "--model", bare]
@@ -512,9 +515,13 @@ class _Runner:
             editor = next((e for e in EDITORS if (Path("/usr/bin") / e).exists()), "")
             if editor:
                 env["EDITOR"] = editor
+        if image:
+            argv = container.around(ctx, image, argv, program, env)
+            hosts += container.hosts(image)
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
+                          container_daemon=bool(image),
                           preview_exclude=(grant_relay.PORT,) if chat else (),
-                          ro=(ctx.install_dir, SHARED, web_tool.SCRIPT.parent,
+                          ro=(ctx.install_dir, SHARED, web_tool.SCRIPT.parent, *container.reads(image),
                               *((model_file,) if model_file is not None else ()), *reads),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
                               data_root(ctx)),
@@ -568,6 +575,7 @@ class _Runner:
         env["XDG_CONFIG_HOME"] = str(config)
         kept.extensions(config, DEFAULT_BUILTINS, servers)
         start, tokens = ctx.scratch / SHELL_START, (search_env.TOKEN_ENV,)
+        image = ""
         start.mkdir(parents=True, exist_ok=True)
         if point == "cron":
             job = kept.take(home, data, text, ctx.workspace)
@@ -600,16 +608,22 @@ class _Runner:
                 file.write_text(serve_script(ctx, program), encoding="utf-8")
                 argv = ["/bin/sh", str(file)]
             else:
+                # (A "goose: --container IMAGE" line starts it, for the commands typed there.)
+                image, text = container.line(text)
                 file.write_text(shell_start(program, text), encoding="utf-8")
                 argv = ["/bin/bash", "--rcfile", str(file), "-i"]
             argv = terminal.command(ctx, behind_relay(ctx, argv, tokens, program),
                                     "goose's commands" if point == "commands" else "goose serve")
+        if image:
+            argv = container.around(ctx, image, argv, program, env)
+            hosts += container.hosts(image)
         return LaunchPlan(
+            container_daemon=bool(image),
             argv=tuple(argv), env=env, chdir=ctx.workspace,
             preview_exclude=(grant_relay.PORT,),
             exposed_port=SERVE_PORT if point == "serve" else 0,
             keys_outside="full" if point == "gateway" else "",
-            ro=(ctx.install_dir, SHARED, web_tool.SCRIPT.parent, *reads),
+            ro=(ctx.install_dir, SHARED, web_tool.SCRIPT.parent, *container.reads(image), *reads),
             rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, data_root(ctx), *writes),
             sealed=(*sealed(ctx), start), hosts=tuple(dict.fromkeys(hosts)))
 
@@ -675,7 +689,7 @@ class _Runner:
         plan = self.prepare_env(ctx)
         env = {**plan, "HASKAP_REVIEW": str(ctx.outputs_dir / "review.md")}
         reads, hosts = self._set_up(ctx, ()) if own(ctx) else ((), [])
-        return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
+        return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace, container_daemon=False,
                           ro=(ctx.install_dir, SHARED, ctx.workspace, *reads),
                           rw=(ctx.outputs_dir, ctx.scratch, data_root(ctx)),
                           sealed=sealed(ctx), hosts=tuple(dict.fromkeys(hosts)))

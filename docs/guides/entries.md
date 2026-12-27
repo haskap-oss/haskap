@@ -691,8 +691,14 @@ run on every connection, the plans re-hosted:
   * **Its server** (its `serve` entry point, Linux) gives goose to an editor or to goose's own app
     on this computer. The run's page shows the address and the key to enter there. It closes with
     the run.
-  * Its Telegram gateway is off until messaging from a phone is tested. `--container` runs commands
-    in your own Docker, which is outside the sandbox, so it is refused.
+  * **Extensions in a container** (Linux): a `goose: --container <image>` line runs its extensions, its
+    own built-in ones too, in a container of that image on Haskap's own container daemon, with the
+    working copy at its own path. The daemon starts with the run and ends with it; your own Docker is
+    outside the sandbox, so a container already running there cannot be named. The image comes from
+    Docker Hub, GitHub, GitLab or Quay, or from the registry its name gives. goose's shell and file
+    tools stay in the run's sandbox, as goose itself has it. In its command line the container is
+    called `haskap-goose` (`goose session --container haskap-goose`).
+  * Its Telegram gateway is off until messaging from a phone is tested.
 * **jcode:** its own release build, headless (`jcode run`), its model through a provider profile
   of its own at Haskap's proxy. Its own tool hook lets a call through when the hook fails, so
   Haskap does not rely on it: every program jcode starts is checked at the kernel (execve-audit),

@@ -204,6 +204,9 @@ sandbox:
   # for a task's "resume:" line (its `goose run --resume`), and on Linux its settings, plugins,
   # skills and schedules (kept.py).
   home: true
+  # The container its extensions run in with a "goose: --container IMAGE" line (container.py):
+  # Haskap's container daemon, rootless Podman in a sandbox of its own, started for such a run only.
+  optional_needs: [container-daemon]
 compute:
   local: true
   machine: true
