@@ -3147,5 +3147,13 @@
  "Changes {where} to:": "Đổi {where} thành:",
  "A new file.": "Một tệp mới.",
  "The file as it is now is kept beside it as {name}.": "Tệp như hiện tại được giữ bên cạnh với tên {name}.",
- "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI ghi lại tệp nên khoảng trắng có thể thay đổi; không có gì khác trong tệp thay đổi."
+ "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI ghi lại tệp nên khoảng trắng có thể thay đổi; không có gì khác trong tệp thay đổi.",
+ "VHS is not installed as pinned here: nothing was published.": "VHS chưa được cài đúng bản ghim ở đây: không có gì được đăng.",
+ "Nothing was published: {why}": "Không có gì được đăng: {why}",
+ "Publish the recording {name} ({size}) on vhs.charm.sh? It is uploaded to Charm, the makers of VHS, and anyone with its link can see it. Haskap cannot take it down again.": "Đăng bản ghi {name} ({size}) lên vhs.charm.sh? Nó được tải lên Charm, nhà phát triển VHS, và ai có liên kết đều xem được. Haskap không thể gỡ nó xuống sau đó.",
+ "Publish it": "Đăng",
+ "Don't publish it": "Không đăng",
+ "The person chose not to publish it: nothing was sent.": "Người dùng chọn không đăng: không có gì được gửi.",
+ "The person did not answer: nothing was published.": "Người dùng không trả lời: không có gì được đăng.",
+ "The person said yes, but VHS could not publish it: {why}": "Người dùng đồng ý, nhưng VHS không đăng được: {why}"
 }

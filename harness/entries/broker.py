@@ -2030,7 +2030,12 @@ class Broker:
         # (Not for a run that drives Apple devices: on a Mac they would need the transparent
         # way out a Mac jail cannot be given, and its work on the device needs none of them.)
         asked = () if apple else req.get("service_ports") or ()
-        if asked and not declared:
+        if req.get("sender"):
+            # Its sender's own hosts (network.sender_ports), on the ports declared alone.
+            named = getattr(getattr(entry.manifest, "network", None), "sender_ports", {}) or {}
+            if not {*asked} <= {p for ports in named.values() for p in ports}:
+                raise Refused(f"{entry.manifest.name}'s sender names no such ports")
+        elif asked and not declared:
             raise Refused(f"{entry.manifest.name} names no service hosts of its accounts")
         if any(not isinstance(p, int) or isinstance(p, bool) or not 1 <= p <= 65535 or p == 53
                for p in asked):

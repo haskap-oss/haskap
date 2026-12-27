@@ -1417,6 +1417,11 @@ class Network(_Strict):
     # at the port the account names (or the default upstream gives) and carried into the jail,
     # to its server on its own loopback there (harness.entries.inbound). () (the default): none.
     inbound: tuple[InboundPort, ...] = ()
+    # Hosts only its sender reaches (its adapter's sender.py, harness.entries.senders), and the
+    # TCP ports it reaches them on, when they are not on 443: where VHS's `vhs publish` uploads
+    # a recording by SSH, on the person's yes, from a jail of its own. A run's jail never does.
+    # {} (the default): none.
+    sender_ports: dict[str, tuple[int, ...]] = Field(default_factory=dict)
     # Whether it reaches hosts named by the run's own inputs (the remote MCP servers the person
     # or the plan gives GPT Researcher: its adapter's LaunchPlan.hosts), through the same single
     # way out: exactly those hosts, each on port 443 only, never a model provider's, recorded
@@ -1461,6 +1466,17 @@ class Network(_Strict):
                     or any(isinstance(p, bool) or not 1 <= p <= 65535 or p == 53 for p in ports):
                 raise ValueError("network.account_ports maps an account's host variable to "
                                  "the TCP ports (not 53) it may be reached on")
+        return v
+
+    # Returns: ``v`` when each is a public host's name with TCP ports. Errors: ValueError.
+    @field_validator("sender_ports")
+    @classmethod
+    def _sender_ports(cls, v: dict[str, tuple[int, ...]]) -> dict[str, tuple[int, ...]]:
+        for host, ports in v.items():
+            if not re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,}", host) or not ports \
+                    or any(isinstance(p, bool) or not 1 <= p <= 65535 or p == 53 for p in ports):
+                raise ValueError("network.sender_ports maps a host's name to the TCP ports "
+                                 "(not 53) its sender reaches it on")
         return v
 
     # Returns: ``v`` when every port is a distinct unprivileged one. Errors: ValueError.
@@ -3636,6 +3652,13 @@ class EntryManifest(_Strict):
                          *(self.pack.platform_tools.get(plat, {}).values() if plat else
                            (v for named in self.pack.platform_tools.values()
                             for v in named.values())))
+                # One run by Haskap's own shim of its name (pack.adapter_tools), which pack.env
+                # tells where it is (VHS).
+                by_shim = [v.removeprefix("{install}/") for v in self.pack.env.values()
+                           if self.pack.adapter_tools and v.startswith("{install}/")]
+                given += tuple(by_shim)
+                if plat.startswith("windows"):
+                    given += tuple(p + ".exe" for p in by_shim)
                 if plat.startswith("windows"):
                     # On Windows a tool is also its .exe or .bat (harness.entries.packs.tools
                     # finds either where the name alone is not there).

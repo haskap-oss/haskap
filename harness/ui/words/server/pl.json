@@ -3537,5 +3537,13 @@
  "Changes {where} to:": "Zmienia {where} na:",
  "A new file.": "Nowy plik.",
  "The file as it is now is kept beside it as {name}.": "Obecny plik zostaje obok jako {name}.",
- "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI zapisuje plik na nowo, więc mogą się zmienić odstępy; nic innego się w nim nie zmienia."
+ "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI zapisuje plik na nowo, więc mogą się zmienić odstępy; nic innego się w nim nie zmienia.",
+ "VHS is not installed as pinned here: nothing was published.": "VHS nie jest tu zainstalowany w przypiętej wersji: nic nie opublikowano.",
+ "Nothing was published: {why}": "Nic nie opublikowano: {why}",
+ "Publish the recording {name} ({size}) on vhs.charm.sh? It is uploaded to Charm, the makers of VHS, and anyone with its link can see it. Haskap cannot take it down again.": "Opublikować nagranie {name} ({size}) w vhs.charm.sh? Trafi do Charm, twórców VHS, i zobaczy je każdy, kto ma link. Haskap nie może go potem usunąć.",
+ "Publish it": "Opublikuj",
+ "Don't publish it": "Nie publikuj",
+ "The person chose not to publish it: nothing was sent.": "Osoba postanowiła tego nie publikować: nic nie wysłano.",
+ "The person did not answer: nothing was published.": "Osoba nie odpowiedziała: nic nie opublikowano.",
+ "The person said yes, but VHS could not publish it: {why}": "Osoba się zgodziła, ale VHS nie mógł tego opublikować: {why}"
 }

@@ -48,21 +48,24 @@ def test_it_is_a_sound_pack_of_the_pinned_release():
     assert list(m.install.release) == list(m.install.extra) == ["linux-x64", "linux-arm64",
                                                                 "windows-x64"]
     assert m.platforms == ("linux-x64", "linux-arm64", "windows-x64") and m.compute.machine
-    # The same four tools on each platform, Windows' named as Windows runs them (.exe).
+    # The same tools on each platform, Windows' named as Windows runs them (.exe); and VHS itself
+    # by the shim that hands its publishing to Haskap (tests/entries/test_vhs_publish.py).
+    assert m.pack.adapter_tools == {"vhs": "shim/vhs.py"}
     assert set(m.pack.platform_tools) == set(m.platforms) and not m.pack.tools
     for platform, tools in m.pack.platform_tools.items():
-        assert set(tools) == {"vhs", "ttyd", "chrome", "ffmpeg"}, platform
+        assert set(tools) == {"ttyd", "chrome", "ffmpeg"}, platform
         assert all(p.endswith(".exe") == platform.startswith("windows")
                    for p in tools.values()), platform
     # Only VHS's own switch for Chrome without its own sandbox (the jail confines it).
-    assert m.pack.env == {"VHS_NO_SANDBOX": "true"}
+    assert m.pack.env == {"VHS_NO_SANDBOX": "true", "VHS_PROGRAM": "{install}/vhs"}
     assert (m.shelf, m.group) == ("content", "video")
     # The tape decides which recordings it writes, so each is optional (a GIF, MP4, WebM, or
     # the text/ASCII golden files), and the frames of an "Output frames/" are collected too.
     assert [(o.kind, o.glob, o.required) for o in m.entry_points[0].outputs] == [
         ("image", "*.gif", False), ("video", "*.mp4", False), ("video", "*.webm", False),
         ("data", "*.txt", False), ("data", "*.ascii", False), ("image", "**/*.png", False)]
-    # No host of its own: `vhs publish` has no way out.
+    # No host of its own in a run: `vhs publish` is its sender's, on the person's yes.
+    assert m.network.sender_ports == {"ghost.charm.sh": (22,)}
     assert m.network.hosts == () and m.network.search == "none"
     hashes = {Path(d.url).name: d.sha256 for d in m.install.extra["linux-x64"]}
     assert hashes["ttyd.x86_64"] == \

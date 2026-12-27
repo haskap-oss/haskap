@@ -3147,5 +3147,13 @@
  "Changes {where} to:": "{where} を次に変更:",
  "A new file.": "新しいファイルです。",
  "The file as it is now is kept beside it as {name}.": "今のファイルは {name} として隣に残します。",
- "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI がファイルを書き直すため、空白や改行は変わることがありますが、ほかの内容は変わりません。"
+ "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI がファイルを書き直すため、空白や改行は変わることがありますが、ほかの内容は変わりません。",
+ "VHS is not installed as pinned here: nothing was published.": "VHS が固定版どおりにインストールされていないため、何も公開されませんでした。",
+ "Nothing was published: {why}": "何も公開されませんでした: {why}",
+ "Publish the recording {name} ({size}) on vhs.charm.sh? It is uploaded to Charm, the makers of VHS, and anyone with its link can see it. Haskap cannot take it down again.": "録画 {name}（{size}）を vhs.charm.sh で公開しますか？VHS の開発元 Charm にアップロードされ、リンクを知る人は誰でも見られます。Haskap が後から取り下げることはできません。",
+ "Publish it": "公開する",
+ "Don't publish it": "公開しない",
+ "The person chose not to publish it: nothing was sent.": "本人が公開しないことを選んだため、何も送信されませんでした。",
+ "The person did not answer: nothing was published.": "本人から回答がなかったため、何も公開されませんでした。",
+ "The person said yes, but VHS could not publish it: {why}": "本人は承認しましたが、VHS は公開できませんでした: {why}"
 }

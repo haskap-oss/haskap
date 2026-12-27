@@ -2089,8 +2089,9 @@ registry, HeyGen on your account and Figma through its MCP server on yours.
 host writes a tape for the demo in the working copy and runs `vhs` on it: VHS plays the tape
 in ttyd, a real terminal served on the jail's own loopback, takes each frame from the pinned
 Chrome and joins them with FFmpeg into a GIF and an MP4, with stills of chosen moments. It
-has no network, and `vhs publish`, which would upload a recording to a Charm service, cannot
-reach it. What a tape types runs in VHS's own shell, which its host's hooks never see, so the
+has no network. When you ask for a link, its `vhs publish` asks you first, with the recording's
+name and size; on your yes Haskap uploads it to vhs.charm.sh (Charm's service, where anyone with
+the link can see it) from a sandbox of its own, and tells you the link. What a tape types runs in VHS's own shell, which its host's hooks never see, so the
 pack asks for the exec check over its host's whole sandbox too (`pack.exec_check`): every
 program a typed command starts is checked by Haskap's command check before it runs, and a
 refused one fails with the reason on the recording, and is recorded.

@@ -3153,5 +3153,13 @@
  "Changes {where} to:": "משנה את {where} ל:",
  "A new file.": "קובץ חדש.",
  "The file as it is now is kept beside it as {name}.": "הקובץ כפי שהוא עכשיו נשמר לידו בשם {name}.",
- "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI כותב את הקובץ מחדש, ולכן הרווחים בו עשויים להשתנות; שום דבר אחר בו לא משתנה."
+ "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI כותב את הקובץ מחדש, ולכן הרווחים בו עשויים להשתנות; שום דבר אחר בו לא משתנה.",
+ "VHS is not installed as pinned here: nothing was published.": "VHS אינו מותקן כאן כפי שנקבע: לא פורסם דבר.",
+ "Nothing was published: {why}": "לא פורסם דבר: {why}",
+ "Publish the recording {name} ({size}) on vhs.charm.sh? It is uploaded to Charm, the makers of VHS, and anyone with its link can see it. Haskap cannot take it down again.": "לפרסם את ההקלטה {name} ({size}) ב-vhs.charm.sh? היא מועלית אל Charm, יוצרי VHS, וכל מי שיש לו הקישור יכול לראות אותה. Haskap לא יכול להסיר אותה לאחר מכן.",
+ "Publish it": "לפרסם",
+ "Don't publish it": "לא לפרסם",
+ "The person chose not to publish it: nothing was sent.": "האדם בחר לא לפרסם אותה: לא נשלח דבר.",
+ "The person did not answer: nothing was published.": "האדם לא ענה: לא פורסם דבר.",
+ "The person said yes, but VHS could not publish it: {why}": "האדם הסכים, אך VHS לא הצליח לפרסם אותה: {why}"
 }

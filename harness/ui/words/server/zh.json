@@ -3147,5 +3147,13 @@
  "Changes {where} to:": "将 {where} 更改为：",
  "A new file.": "新文件。",
  "The file as it is now is kept beside it as {name}.": "当前文件会保留在旁边，名为 {name}。",
- "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI 会重新写出该文件，因此空格和换行可能变化；其他内容不变。"
+ "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI 会重新写出该文件，因此空格和换行可能变化；其他内容不变。",
+ "VHS is not installed as pinned here: nothing was published.": "此处未按固定版本安装 VHS：未发布任何内容。",
+ "Nothing was published: {why}": "未发布任何内容：{why}",
+ "Publish the recording {name} ({size}) on vhs.charm.sh? It is uploaded to Charm, the makers of VHS, and anyone with its link can see it. Haskap cannot take it down again.": "将录像 {name}（{size}）发布到 vhs.charm.sh？它会上传到 VHS 的开发者 Charm，任何拥有链接的人都能看到。Haskap 之后无法将其撤下。",
+ "Publish it": "发布",
+ "Don't publish it": "不发布",
+ "The person chose not to publish it: nothing was sent.": "用户选择不发布：未发送任何内容。",
+ "The person did not answer: nothing was published.": "用户未回答：未发布任何内容。",
+ "The person said yes, but VHS could not publish it: {why}": "用户已同意，但 VHS 无法发布：{why}"
 }

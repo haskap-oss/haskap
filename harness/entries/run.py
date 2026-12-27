@@ -1119,7 +1119,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                     folder=scratch / "senders",
                     emit=lambda e: emit({**e, "grant_id": grant_id}),
                     record=(Path(checker.run_dir) / way_out_record()
-                            if getattr(checker, "run_dir", None) else None)), team=team,
+                            if getattr(checker, "run_dir", None) else None),
+                    places=tuple(p for p in (workspace, workdir if pack else None, outputs_dir)
+                                 if p)), team=team,
                 tools=tools.handle if tools is not None else None,
                 steps=ctx.steps, on_step=live.told))
             # On a machine, its live preview (manifest sandbox.preview, its own or its pack's, or

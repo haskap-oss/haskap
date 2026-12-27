@@ -3147,5 +3147,13 @@
  "Changes {where} to:": "{where} şuna değişir:",
  "A new file.": "Yeni bir dosya.",
  "The file as it is now is kept beside it as {name}.": "Dosyanın şimdiki hali yanında {name} olarak saklanır.",
- "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI dosyayı yeniden yazar, bu yüzden boşlukları değişebilir; içinde başka hiçbir şey değişmez."
+ "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI dosyayı yeniden yazar, bu yüzden boşlukları değişebilir; içinde başka hiçbir şey değişmez.",
+ "VHS is not installed as pinned here: nothing was published.": "VHS burada sabitlenen sürümle kurulu değil: hiçbir şey yayımlanmadı.",
+ "Nothing was published: {why}": "Hiçbir şey yayımlanmadı: {why}",
+ "Publish the recording {name} ({size}) on vhs.charm.sh? It is uploaded to Charm, the makers of VHS, and anyone with its link can see it. Haskap cannot take it down again.": "{name} kaydı ({size}) vhs.charm.sh'de yayımlansın mı? VHS'yi yapan Charm'a yüklenir ve bağlantısı olan herkes görebilir. Haskap onu sonradan kaldıramaz.",
+ "Publish it": "Yayımla",
+ "Don't publish it": "Yayımlama",
+ "The person chose not to publish it: nothing was sent.": "Kişi yayımlamamayı seçti: hiçbir şey gönderilmedi.",
+ "The person did not answer: nothing was published.": "Kişi yanıt vermedi: hiçbir şey yayımlanmadı.",
+ "The person said yes, but VHS could not publish it: {why}": "Kişi onayladı, ama VHS yayımlayamadı: {why}"
 }

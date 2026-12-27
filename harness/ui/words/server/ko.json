@@ -3147,5 +3147,13 @@
  "Changes {where} to:": "{where}을(를) 다음으로 변경:",
  "A new file.": "새 파일입니다.",
  "The file as it is now is kept beside it as {name}.": "지금의 파일은 옆에 {name}(으)로 보관됩니다.",
- "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI가 파일을 다시 쓰므로 공백이 바뀔 수 있지만, 다른 내용은 바뀌지 않습니다."
+ "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI가 파일을 다시 쓰므로 공백이 바뀔 수 있지만, 다른 내용은 바뀌지 않습니다.",
+ "VHS is not installed as pinned here: nothing was published.": "VHS가 고정된 버전으로 설치되어 있지 않아 아무것도 게시되지 않았습니다.",
+ "Nothing was published: {why}": "아무것도 게시되지 않았습니다: {why}",
+ "Publish the recording {name} ({size}) on vhs.charm.sh? It is uploaded to Charm, the makers of VHS, and anyone with its link can see it. Haskap cannot take it down again.": "녹화 {name}({size})을(를) vhs.charm.sh에 게시할까요? VHS를 만든 Charm에 업로드되며 링크가 있는 누구나 볼 수 있습니다. Haskap은 이후 이를 내릴 수 없습니다.",
+ "Publish it": "게시하기",
+ "Don't publish it": "게시하지 않기",
+ "The person chose not to publish it: nothing was sent.": "사용자가 게시하지 않기로 해 아무것도 보내지 않았습니다.",
+ "The person did not answer: nothing was published.": "사용자가 답하지 않아 아무것도 게시되지 않았습니다.",
+ "The person said yes, but VHS could not publish it: {why}": "사용자가 승인했지만 VHS가 게시하지 못했습니다: {why}"
 }

@@ -3147,5 +3147,13 @@
  "Changes {where} to:": "Mengubah {where} menjadi:",
  "A new file.": "File baru.",
  "The file as it is now is kept beside it as {name}.": "File seperti sekarang disimpan di sebelahnya sebagai {name}.",
- "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI menulis ulang file itu, jadi spasinya bisa berubah; selain itu tidak ada yang berubah."
+ "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI menulis ulang file itu, jadi spasinya bisa berubah; selain itu tidak ada yang berubah.",
+ "VHS is not installed as pinned here: nothing was published.": "VHS tidak terpasang di sini sesuai versi tetapnya: tidak ada yang diterbitkan.",
+ "Nothing was published: {why}": "Tidak ada yang diterbitkan: {why}",
+ "Publish the recording {name} ({size}) on vhs.charm.sh? It is uploaded to Charm, the makers of VHS, and anyone with its link can see it. Haskap cannot take it down again.": "Terbitkan rekaman {name} ({size}) di vhs.charm.sh? Rekaman diunggah ke Charm, pembuat VHS, dan siapa pun yang memiliki tautannya dapat melihatnya. Haskap tidak dapat menghapusnya lagi.",
+ "Publish it": "Terbitkan",
+ "Don't publish it": "Jangan terbitkan",
+ "The person chose not to publish it: nothing was sent.": "Orang tersebut memilih tidak menerbitkannya: tidak ada yang dikirim.",
+ "The person did not answer: nothing was published.": "Orang tersebut tidak menjawab: tidak ada yang diterbitkan.",
+ "The person said yes, but VHS could not publish it: {why}": "Orang tersebut setuju, tetapi VHS tidak dapat menerbitkannya: {why}"
 }
