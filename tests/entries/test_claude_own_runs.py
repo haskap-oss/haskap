@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import sys
 from pathlib import Path
@@ -251,3 +252,29 @@ def test_the_shell_prefix_reads_its_command():
     assert shell.words("/usr/bin/python3 -I '/a b' \"c\"") == ["/usr/bin/python3", "-I", "/a b", "c"]
     for bad in ("a; b", "a $(b)", "a `b`", "a | b", "a > b", "a\nb"):
         assert shell.words(bad) is None, bad
+
+
+# While the run's model is overloaded, the one its line names answers.
+@jailed
+def test_another_model_answers_while_its_own_is_overloaded(tmp_path):
+    stand = agent_runs.Stand(done="OTHERANSWERS")
+
+    class Busy(stand.handler):
+        def do_POST(self):
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self.rfile = io.BytesIO(raw)
+            if json.loads(raw).get("model") != "claude-sonnet-5-5":
+                super().do_POST()
+                return
+            data = b'{"type": "error", "error": {"type": "overloaded_error", "message": "busy"}}'
+            self.send_response(529)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    stand.handler = Busy
+    out, _ = agent_runs.run("claude-code", "change", tmp_path,
+                            "claude: --fallback-model anthropic/claude-haiku-5-5\nGo.\n", stand)
+    assert out.status == "completed" and "OTHERANSWERS" in out.said, out
+    assert {b["model"] for b in stand.seen} == {"claude-haiku-5-5"}

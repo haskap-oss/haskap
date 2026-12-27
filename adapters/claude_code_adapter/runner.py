@@ -566,6 +566,9 @@ class _Runner:
                                  + ((ctx.scratch / TOOL_SHELL_DIR,)
                                     if (ctx.scratch / TOOL_SHELL_DIR).is_dir() else ()),
                           meter_bound=request_bound(ctx) or request_limit.NO_LIMIT,
+                          # (On the Claude plan its own sign-in serves them.)
+                          role_models={} if plan or not own
+                          else own_runs.fallbacks(ctx.model, given),
                           exec_check_marked=own_project["marked"],
                           # Its project's own MCP servers' hosts (_project_hosts).
                           hosts=own_project["hosts"])

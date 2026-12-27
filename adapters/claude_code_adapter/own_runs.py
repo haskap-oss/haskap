@@ -47,7 +47,7 @@ STARTED = "claude-started"
 # Its options a task may give (claude --help, the pinned 2.1.332): with a value, with none, with
 # or without.
 VALUED = ("--add-dir", "--agent", "--allowedTools", "--append-system-prompt", "--autocompact",
-          "--disallowedTools", "--effort", "--json-schema", "--max-budget-usd", "--max-turns",
+          "--disallowedTools", "--effort", "--fallback-model", "--json-schema", "--max-budget-usd", "--max-turns",
           "--name", "--permission-mode", "--plugin-dir", "--settings", "--system-prompt",
           "--system-prompt-snapshot", "--tools")
 ALONE = ("--ax-screen-reader", "--brief", "--continue", "--disable-slash-commands",
@@ -55,14 +55,14 @@ ALONE = ("--ax-screen-reader", "--brief", "--continue", "--disable-slash-command
 EITHER = ("--resume", "--worktree")
 ALIASES = {"-c": "--continue", "-r": "--resume", "-n": "--name", "-w": "--worktree",
            "--allowed-tools": "--allowedTools", "--disallowed-tools": "--disallowedTools"}
-_MODEL = "the run's model is chosen in Haskap, and its grant holds no other"
+_MODEL = "the run's model is chosen in Haskap (--fallback-model names others of its connection)"
 _CHECKS = "it would turn off Haskap's check"
 _ACCOUNT = ("it works on Anthropic's own computers with your account's sign-in, which a run in "
             "Haskap's sandbox does not reach")
 _SCREEN = "it opens a program of your own computer, which the sandbox does not reach"
 _OUTPUT = "Haskap reads its output"
 REFUSED = {
-    "--model": _MODEL, "--fallback-model": _MODEL,
+    "--model": _MODEL,
     "--dangerously-skip-permissions": _CHECKS, "--allow-dangerously-skip-permissions": _CHECKS,
     "--bare": _CHECKS, "--safe-mode": _CHECKS, "--restricted": _CHECKS,
     "--setting-sources": "the project's settings are given through Haskap's checks already",
@@ -204,6 +204,13 @@ def session_said(ctx, config: Path, sid: str = "") -> str:
 
 # ---- Its options
 
+# Returns: The models ``given`` names to go on with while the run's is overloaded, as
+#   LaunchPlan.role_models takes them.
+def fallbacks(model: str, given: own_sessions.Given | None) -> dict[str, str]:
+    return own_sessions.other_models(model, (given.value("--fallback-model") or "").split(",")) \
+        if given is not None else {}
+
+
 # Returns: ``inner`` (its command: runner.prepare) with what the task's lines gave, ``given``:
 #   its tool rules and settings under Haskap's (injail/claude_settings.py: a rule that allows
 #   what Haskap's controls do not is not given), a schema or folder of the working copy by its
@@ -241,6 +248,8 @@ def options(ctx, inner: list[str], given: own_sessions.Given, env: dict, shell, 
             continue
         if flag == "--add-dir":
             value = str(in_workspace(ctx, value))
+        elif flag == "--fallback-model":
+            value = ",".join(fallbacks(ctx.model, given)) or ctx.model.split("/", 1)[-1]
         elif flag == "--json-schema" and not value.lstrip().startswith("{"):
             value = in_workspace(ctx, value).read_text(encoding="utf-8")
         inner = [*inner, flag if value is None else f"{flag}={value}"]
