@@ -12,6 +12,9 @@
 #   * it asks the kernel which process each connection is from, and passes on only the
 #     program's own requests (the same program file), and those of Haskap's own tool servers
 #     (--script), started by the program itself, for the values held for them (--hold-tool).
+#   * with --mark, it marks the program for the exec check (checked_server.mark,
+#     LaunchPlan.exec_check_marked): every program its tree starts is checked as it starts, also a
+#     server of a file written while it runs.
 #   The program's exit status is this one's; a stop is passed on to it. Where the kernel has no
 #   Landlock (confine.abi) the program still runs, and its entry's Risk line says what that
 #   leaves open.
@@ -23,8 +26,9 @@
 #   (--port 0: a free port, for a program that may run more than once at a time in one jail.)
 #
 #   python3 -I grant_relay.py --to PORT --port PORT [--hold NAME]... [--hold-tool NAME]...
-#       [--script PATH]... [--of PATH] -- PROGRAM [ARGS...]
+#       [--script PATH]... [--of PATH] [--mark] -- PROGRAM [ARGS...]
 
+import ctypes
 import os
 import signal
 import socket
@@ -45,10 +49,14 @@ STAND_IN = "haskap-held-{n}"
 # Reads the options before ``--``. Returns: (options, the program and its arguments).
 # Errors: ValueError for an option it does not have, or no program.
 def options(argv):
-    got = {"to": 0, "port": 0, "hold": [], "hold-tool": [], "script": [], "of": ""}
+    got = {"to": 0, "port": 0, "hold": [], "hold-tool": [], "script": [], "of": "", "mark": False}
     i = 0
     while i < len(argv) and argv[i] != "--":
         name = argv[i][2:]
+        if name == "mark":
+            got["mark"] = True
+            i += 1
+            continue
         if name not in got or i + 1 >= len(argv):
             raise ValueError(f"no option {argv[i]}")
         if isinstance(got[name], list):
@@ -252,11 +260,18 @@ def main(argv):
         for s in (signal.SIGINT, signal.SIGQUIT, signal.SIGTSTP):
             signal.signal(s, signal.SIG_IGN)
     confined = confine.prepared()
+    if got["mark"]:
+        # (Loaded here: between its fork and its start the child only makes system calls.)
+        import checked_server
+
+        libc = ctypes.CDLL(None)
 
     def ready():
         for s in (signal.SIGINT, signal.SIGQUIT, signal.SIGTSTP):
             signal.signal(s, signal.SIG_DFL)
         confined()
+        if got["mark"]:
+            checked_server.mark(libc)
 
     env[confine.CONFINED_ENV] = str(0 if getattr(confined, "unconfined", False) else
                                     confine.abi())

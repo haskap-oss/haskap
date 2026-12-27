@@ -26,11 +26,13 @@ def available() -> bool:
 #   variables ``grants`` name are held for the program's own requests, and those ``tools`` name
 #   for Haskap's tool servers too, the scripts ``scripts``. ``port``: its port there (0: a free
 #   one, where several may run in one jail). ``of``: the program whose requests pass, where
-#   ``argv`` is another that starts it (a shell).
+#   ``argv`` is another that starts it (a shell). ``mark``: every program its tree starts is
+#   checked as it starts (the launch's exec_check_marked).
 def command(argv, proxy_port: int, grants=(), tools=(), scripts=(), port: int = PORT,
-            of: Path | None = None) -> tuple[str, ...]:
+            of: Path | None = None, mark: bool = False) -> tuple[str, ...]:
     return ("/usr/bin/python3", "-I", str(SCRIPT), "--to", str(proxy_port), "--port", str(port),
             *(x for n in grants for x in ("--hold", n)),
             *(x for n in tools for x in ("--hold-tool", n)),
             *(x for s in scripts for x in ("--script", str(s))),
-            *(("--of", str(of)) if of is not None else ()), "--", *(str(a) for a in argv))
+            *(("--of", str(of)) if of is not None else ()),
+            *(("--mark",) if mark else ()), "--", *(str(a) for a in argv))

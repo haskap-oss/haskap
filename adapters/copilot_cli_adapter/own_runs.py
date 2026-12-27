@@ -10,7 +10,7 @@
 #   * its own terminal on the run's page (adapters/_shared/terminal.py), which asks the person as
 #     Copilot CLI itself does, the working copy trusted there with every file of the project that
 #     would start a program covered (runner.covers), and every command line, a "!" one of the
-#     person's too, through Haskap's checked shell (host_agents.copilot_terminal_shell);
+#     person's too, through Haskap's checked shell (host_agents.copilot_own_shell);
 #   * GitHub's own MCP server, where the person connected GitHub on its page (github): the server's
 #     program in the jail only passes requests on (shim/haskap_github_mcp.py) to Haskap's sender
 #     (sender.py), which holds their token and asks them before anything but reading;

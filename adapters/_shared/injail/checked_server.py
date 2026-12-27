@@ -50,12 +50,13 @@ class _Fprog(ctypes.Structure):
 # seccomp filter that allows every call (the kernel counts a process's filters in
 # /proc/<pid>/status, Seccomp_filters, and none can be taken off), after no_new_privs (which the
 # kernel asks of an unprivileged filter).
+# ``libc``: the C library, already opened (a caller between its fork and its start).
 # Returns: whether it is marked (False where the kernel cannot: not Linux, no seccomp filters).
-def mark() -> bool:
+def mark(libc=None) -> bool:
     if not sys.platform.startswith("linux"):
         return False
     try:
-        libc = ctypes.CDLL(None, use_errno=True)
+        libc = libc or ctypes.CDLL(None, use_errno=True)
         raw = struct.pack("=HBBI", _RET_K, 0, 0, _RET_ALLOW)
         buf = ctypes.create_string_buffer(raw, len(raw))
         prog = _Fprog(1, ctypes.cast(buf, ctypes.c_void_p))

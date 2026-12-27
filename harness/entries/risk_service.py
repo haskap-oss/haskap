@@ -9,7 +9,10 @@
 #   of those files is checked as running any download is (_downloaded). A command an agent's hook
 #   had checked and its own shell asks about again as it starts it (``again``:
 #   adapters/claude_code_adapter/shim/claude_shell.py) is answered from the first answer, once,
-#   within AGAIN_S.
+#   within AGAIN_S. Where the programs the shell itself starts are checked as they start too
+#   (``starts``: injail/gemini_shell.py in a tree marked for the exec check), the start of that
+#   very line is part of the same command: Haskap's own shells around it are read as the line
+#   they were given (own_line), and its one start in bash passes within STARTS_S.
 # Used by: harness.entries.run (one service per entry run, bound into the jail for
 #   adapters/_shared/injail/risk_client.py).
 
@@ -19,6 +22,7 @@ import asyncio
 import contextlib
 import json
 import os
+import shlex
 import socket
 import tempfile
 import threading
@@ -33,6 +37,40 @@ MAX_REQUEST = 64 * 1024
 # are remembered.
 AGAIN_S = 120.0
 AGAIN_KEPT = 256
+# How long a line Haskap's shell was just allowed to start may start.
+STARTS_S = 10.0
+# Haskap's own shells: the scripts of adapters/_shared/injail that run a line given with -c, each
+# with how many arguments of its own come first; and the program of an agent that runs the first
+# (host_agents.copilot_own_shell).
+_SHELLS = {"gemini_shell.py": 2, "tool_shell.py": 0}
+OWN_SHELL = "haskap-shell"
+
+
+# Returns: The command line Haskap's own shell in ``command`` (one start, as the exec check gives
+#   it) runs, that is what to check of it; ``command`` itself for anything else.
+def own_line(command: str) -> str:
+    if OWN_SHELL not in command and "/adapters/_shared/injail/" not in command:
+        return command
+    from adapters._shared.injail import checked_shell
+
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return command
+    if shlex.join(words) != command:
+        return command  # a line of a shell with more in it than one start
+    name = os.path.basename(words[0]) if words else ""
+    if name == OWN_SHELL:
+        given = words[1:]
+    elif name.startswith("python3") and words[1:2] == ["-I"] and len(words) > 3:
+        folder, _, script = words[2].rpartition("/")
+        if script not in _SHELLS or not folder.endswith("/adapters/_shared/injail"):
+            return command
+        given = words[3 + _SHELLS[script]:]
+    else:
+        return command
+    at = checked_shell.line_at(given)
+    return command if at is None else checked_shell.asked_line(given, at)
 
 
 # A socket answering command checks with ``checker`` on a loop of its own, one request per
@@ -56,6 +94,8 @@ class RiskService:
         self._made_with = tuple(getattr(checker, "known_hosts", ()) or ())
         # The commands allowed a moment ago and when, each for one more asking (decide).
         self._allowed: list[tuple[str, float]] = []
+        # The lines Haskap's shell is starting and when, each for one start (``starts``).
+        self._starting: list[tuple[str, float]] = []
         self._allowed_lock = threading.Lock()
         self._srv: socket.socket | None = None
         self._loop = asyncio.new_event_loop()
@@ -89,7 +129,9 @@ class RiskService:
             command = req.get("command") if isinstance(req, dict) else None
             if not isinstance(command, str) or not command.strip():
                 return {"allowed": False, "reason": "No command was given to check."}
-            if req.get("again") is True and self._was_allowed(command):
+            line = own_line(command)
+            wrapped, command = line != command, line
+            if self._was_checked(command, req, wrapped):
                 return {"allowed": True, "reason": "Checked a moment ago."}
             action = risk_checker.ActionMetadata(kind="command", command=command[
                 :risk_checker.MAX_COMMAND_CHARS])
@@ -102,7 +144,9 @@ class RiskService:
             return {"allowed": False,
                     "reason": f"The safety check failed ({type(exc).__name__}); not run."}
         answer = {"allowed": bool(decision.allowed), "reason": decision.reason}
-        if decision.allowed and req.get("again") is not True:
+        if decision.allowed and req.get("starts") is True:
+            self._starts(command)
+        elif decision.allowed and req.get("again") is not True:
             with self._allowed_lock:
                 self._allowed = [*self._allowed, (command, time.monotonic())][-AGAIN_KEPT:]
         if decision.allowed and self.notes is not None and req.get("notes") is True \
@@ -118,6 +162,33 @@ class RiskService:
                     answer["note"] = "\n\n".join(steering.marked(n) for n in taken)
                     box.delivered(taken, via="hook", point=point)
         return answer
+
+    # Returns: Whether the request ``req`` about ``command`` is part of one just allowed: the
+    #   shell asking again as it starts it, one of Haskap's shells around it starting (``wrapped``:
+    #   it asks itself before it runs the line, so nothing is used up), or its start in bash.
+    def _was_checked(self, command: str, req: dict, wrapped: bool) -> bool:
+        if req.get("again") is True:
+            if not self._was_allowed(command):
+                return False
+            if req.get("starts") is True:
+                self._starts(command)
+            return True
+        now = time.monotonic()
+        with self._allowed_lock:
+            self._starting = [a for a in self._starting if a[1] >= now - STARTS_S]
+            if wrapped and any(c == command and at >= now - AGAIN_S
+                               for c, at in (*self._allowed, *self._starting)):
+                return True
+            for i, (c, _at) in enumerate(self._starting):
+                if c == command and not wrapped:
+                    del self._starting[i]
+                    return True
+        return False
+
+    # Lets ``command`` start once in bash within STARTS_S (its shell was just allowed to run it).
+    def _starts(self, command: str) -> None:
+        with self._allowed_lock:
+            self._starting = [*self._starting, (command, time.monotonic())][-AGAIN_KEPT:]
 
     # Returns: Whether ``command`` was allowed within AGAIN_S and not asked about again since.
     def _was_allowed(self, command: str) -> bool:

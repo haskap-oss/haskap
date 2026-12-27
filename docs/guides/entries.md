@@ -594,7 +594,8 @@ run on every connection, the plans re-hosted:
     server's tools. Your token never enters the sandbox.
   * **Its own terminal** (its `terminal` entry point) opens in your browser: start it from the
     entry's page, then open the run's live preview. Every command is checked first, those you type
-    after `!` too; `/exit` ends the run.
+    after `!` too; `/exit` ends the run. An agent whose file was written while it runs can be chosen
+    there (`/agent`): what its MCP servers start is checked as it starts, and none sees the run's key.
 * **Qwen Code on Linux** too. In a task:
   * **Its own options:** a `qwen:` line takes those of its command line: `--approval-mode plan`,
     `--max-session-turns 20`, `--json-schema <file>`, `--worktree`. One that Haskap decides

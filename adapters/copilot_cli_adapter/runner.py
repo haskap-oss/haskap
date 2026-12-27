@@ -183,7 +183,7 @@ SEALED_FILES = {"mcp-config.json": {"mcpServers": {}}, "lsp-config.json": {"lspS
 # to the repository's root: an interactive Copilot CLI is started only in folders where each is
 # covered, empty and read-only (``covers``). Its project hooks (.github/hooks) are not among
 # them: they run through COPILOT_BASH_PATH, where an interactive one's every line but Haskap's
-# own hooks' is checked (adapters/_shared/host_agents.copilot_terminal_shell); its extensions
+# own hooks' is checked (adapters/_shared/host_agents.copilot_own_shell); its extensions
 # (.github/extensions) are off by its settings there (extensions.enabled false: ``settings``)
 # but with the orchestrator's task's --experimental line, when each file of their code is
 # checked as it loads (extensions.py), so they need no covering.
@@ -369,14 +369,15 @@ def relayed(ctx) -> bool:
 
 # Returns: ``inner`` (the pinned ``program`` and its arguments) behind that relay, where it runs
 #   so: the run's grant is held for its own requests, its search token for Haskap's web tools.
-def behind_relay(ctx, inner, program: Path) -> list[str]:
+#   ``mark``: every program it starts is checked as it starts (the launch's exec_check_marked).
+def behind_relay(ctx, inner, program: Path, mark: bool = False) -> list[str]:
     from adapters._shared import grant_relay, web_tool
 
     if not relayed(ctx):
         return list(inner)
     return list(grant_relay.command(inner, ctx.proxy_port, (GRANT_ENV,), (
-        (grant_env.OWN_SEARCH,) if own_runs.applies(ctx) and ctx.search_token else ()),
-        (web_tool.SCRIPT,), of=program))
+        (grant_env.OWN_SEARCH,) if ctx.search_token else ()),
+        (web_tool.SCRIPT,), of=program, mark=mark))
 
 
 # Returns: Its command line's options for the run (after `-p <task>`), with ``mcp`` its MCP
@@ -730,21 +731,21 @@ class _Runner:
             # The working copy trusted, so it asks nothing about it, with what of the project a
             # trusted folder would start programs from covered (_project gives it, with the
             # task's trust line, through Haskap's checks); its bash and its SHELL (a "!" line)
-            # Haskap's checked shell, which leaves Haskap's own hooks alone.
+            # Haskap's checked shell, which leaves Haskap's own hooks alone. An agent file written
+            # while it runs can be chosen there (/agent), where no hook sees its MCP servers: every
+            # program it starts is checked as it starts (behind_relay's mark).
             write_trusted(home, (ctx.workspace,))
             own_lsp = {p for _copy, p in swapped}
             hidden = (*(c for c in covers((ctx.workspace,), ctx.workspace) if c not in own_lsp),
                       ctx.workspace / ".github" / "hooks")
-            line_shell = host_agents.write_checked_shell(ctx.scratch / "checked-shell")
-            bash = host_agents.copilot_terminal_shell(
-                ctx.scratch / "terminal-shell", shell,
-                (hook, agents_hook(ctx.scratch)))
+            bash = host_agents.copilot_own_shell(
+                ctx.scratch / "terminal-shell", (hook, agents_hook(ctx.scratch)))
             env = {**{k: v for k, v in env.items() if k not in ("NO_COLOR", "CI")},
                    "TERM": "xterm-256color", "COLORTERM": "truecolor",
-                   "COPILOT_BASH_PATH": str(bash), "SHELL": str(line_shell),
+                   "COPILOT_BASH_PATH": str(bash), "SHELL": str(bash),
                    **terminal_mod.editor(shell.parent, shell)}
-            given = (*given, bash.parent, line_shell.parent)
-            argv = terminal_mod.command(ctx, behind_relay(ctx, inner, program),
+            given = (*given, bash.parent)
+            argv = terminal_mod.command(ctx, behind_relay(ctx, inner, program, mark=True),
                                         "GitHub Copilot CLI")
         else:
             # A shell started as `exec`, the arguments passed as arguments: its events kept whole.
@@ -756,7 +757,7 @@ class _Runner:
                           ro=(ctx.install_dir, program.parent, shared, *pack_ro,
                               *((own_runs.SHIM.parent,) if own else ()),
                               *((pwsh().parent, Path(program_line(program, package)[0]).parent,
-                                 package) if package is not None else ()),
+                                 package) if windows else ()),
                               *((Path(notes),) if notes is not None else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, *kept),
                           hidden=hidden,
@@ -768,8 +769,8 @@ class _Runner:
                           # extension bootstrap as Haskap's stub.
                           swapped=swapped,
                           # The project's own MCP and language servers, marked by the checked
-                          # server: every program they start checked at exec.
-                          exec_check_marked=any(p.name == "copilot-project-server"
+                          # server, and its terminal: every program they start checked at exec.
+                          exec_check_marked=terminal or any(p.name == "copilot-project-server"
                                                 for p in given))
 
     # Returns: (the paths to keep read-only (Haskap's checked server and shell), its further

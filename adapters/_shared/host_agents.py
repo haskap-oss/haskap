@@ -1889,6 +1889,25 @@ def copilot_terminal_shell(folder: Path, confined: Path, hooks: tuple[str, ...])
     return safe_write_program(Path(folder) / "bash", "\n".join(lines) + "\n")
 
 
+# Returns: The shell GitHub Copilot CLI's own terminal (its adapter's) runs every line in
+#   (COPILOT_BASH_PATH, and SHELL for its "!" lines), written in ``folder``: a hook of its user settings, Haskap's alone
+#   (``hooks``, their exact command lines), runs as it is; every other line (its tool's commands, a
+#   project's own hooks) is checked first, one its hook had checked not again
+#   (injail/gemini_shell.py). Every program its tree starts is checked as it starts too, so it has
+#   the name the check knows it by (harness.entries.risk_service.own_line).
+def copilot_own_shell(folder: Path, hooks: tuple[str, ...]) -> Path:
+    from harness.entries.risk_service import OWN_SHELL
+
+    injail, folder = Path(__file__).resolve().parent / "injail", Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    known = folder / "known.json"
+    known.write_text(json.dumps({"lines": list(hooks), "starts": True}), encoding="utf-8")
+    line = ["/usr/bin/python3", "-I", str(injail / "gemini_shell.py"), str(injail), str(known)]
+    return safe_write_program(folder / OWN_SHELL, "\n".join([
+        "#!/bin/sh", "# Written by Haskap (adapters/_shared/host_agents.py).",
+        f'exec {shlex.join(line)} "$@"']) + "\n")
+
+
 # The hook events an orchestrator's adapter may add to Kimi CLI's (Gas City's own workflow: its
 # session start); never PreToolUse, where Haskap's check is, or a permission request.
 KIMI_EXTRA_HOOK_EVENTS = frozenset({"SessionStart", "SessionEnd", "UserPromptSubmit",

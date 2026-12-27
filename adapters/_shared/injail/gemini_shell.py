@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
 # adapters/_shared/injail/gemini_shell.py
-# Purpose: The `bash` an own run of Gemini CLI or of Qwen Code (made from it) finds on its PATH, so
+# Purpose: The `bash` an own run of Gemini CLI or of Qwen Code (made from it) finds on its PATH, and
+#   the shell of GitHub Copilot CLI's terminal (host_agents.copilot_own_shell), so
 #   every line it starts is checked, one that no hook of its sees too: the "!" lines a person types
 #   in its terminal, a command's or a skill's own ("!{...}"), the project's and an extension's
 #   hooks.
@@ -13,7 +14,9 @@
 #     (checked_shell.py says why).
 #   It then runs in Haskap's tool shell (injail/tool_shell.py): without the run's grants, in a
 #   Landlock domain of its own. No answer, no run.
-# Used by: adapters/_shared/gemini_family.py (write_shell). Standard library only, run with
+#   KNOWN's "starts": its tree is marked for the exec check (injail/checked_server.py), which then
+#   lets the line it allowed start.
+# Used by: adapters/_shared/gemini_family.py (write_programs), host_agents.py. Standard library only, run with
 #   the system python and -I.
 #
 #   python3 -I gemini_shell.py INJAIL KNOWN BASH-ARGUMENTS...
@@ -51,7 +54,9 @@ def inner(line):
 
 # Returns: (whether the safety check allows ``command``, why not), from what it allowed a moment
 #   ago where that is the same command.
-def ask(command):
+#   ``starts``: the exec check checks the programs this one starts, and lets this line's own start
+#   by (the same service).
+def ask(command, starts=False):
     import unix_client
 
     where = os.environ.get("HASKAP_RISK_SOCKET", "")
@@ -60,7 +65,7 @@ def ask(command):
     try:
         with unix_client.connect(where, 90.0) as s:
             s.sendall(json.dumps({"command": command, "cwd": os.getcwd(),
-                                  "again": True}).encode() + b"\n")
+                                  "again": True, "starts": starts}).encode() + b"\n")
             data = b""
             while b"\n" not in data and len(data) < 65536:
                 got = s.recv(4096)
@@ -85,11 +90,12 @@ def main(argv):
     if at is None:
         return checked_shell.main(given)
     with open(known, encoding="utf-8") as f:
-        lines = json.load(f)["lines"]
+        settings = json.load(f)
+    lines = settings["lines"]
     if given[at] not in lines or given[at + 1:]:
         command = inner(given[at]) if not given[at + 1:] else \
             checked_shell.asked_line(given, at)
-        ok, why = ask(command)
+        ok, why = ask(command, settings.get("starts") is True)
         if not ok:
             sys.stderr.write(f"Haskap's safety check refused this command: "
                              f"{why or 'no reason given'}\n")
