@@ -63,6 +63,7 @@ _JAIL = {
     "host": "text", "command": "text", "connection": "text", "binary": "path", "flags": "texts",
     "env": "env", "ro": "paths", "rw": "paths", "hidden": "paths", "sealed": "paths",
     "workdirs": "paths", "exec_check_marked": "flag", "prefix": "texts",
+    "login_shell": "path?",
 }
 # The macOS grants any entry's plan may name (harness.platform.macos.macos_seatbelt).
 _MAC_GRANTS = ("tls-trust",)

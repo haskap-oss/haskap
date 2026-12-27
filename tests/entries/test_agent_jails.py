@@ -34,7 +34,7 @@ import yaml
 from adapters._shared import host_agents
 from harness.entries import agent_jails, broker, install, upstream
 from harness.entries import run as entry_run
-from harness.entries.contract import AgentJail
+from harness.entries.contract import AgentJail, LaunchPlan
 from harness.runtime import proxy, socket_path
 from tests.entries.test_manifest_and_registry import COMMIT, _m
 from tests.entries.test_run_entry import _bwrap_works
@@ -47,6 +47,22 @@ def _spec(host: str, workdirs=(Path("/w"),)) -> AgentJail:
     return AgentJail(host=host, command="claude" if host == "claude-code" else "codex",
                      connection="claude_sub", binary=Path("/opt/agent"),
                      flags=("--controls",), env={}, ro=(Path("/w"),), workdirs=workdirs)
+
+
+# An agent in a jail of its own keeps its login shell (Codex runs each command in it: Haskap's
+# confined one, where no command reads its grant), wherever its plan is carried.
+def test_an_agents_own_jail_keeps_its_login_shell():
+    from harness.custom_entries import confined
+    from harness.machines import vm_guest
+
+    hosted = host_agents.Hosted(host="codex", command="codex", binary=Path("/opt/agent"),
+                                flags=(), env={}, bin_dir=Path("/w/bin"), ro=(), rw=(),
+                                login_shell=Path("/w/shell/bash"))
+    jail = host_agents.agent_jail(hosted, "chatgpt")
+    assert jail.login_shell == Path("/w/shell/bash")
+    assert set(confined._JAIL) == {f.name for f in dataclasses.fields(AgentJail)}
+    plan = LaunchPlan(argv=("x",), env={}, chdir=Path("/w"), ro=(), rw=(), agent_jails=(jail,))
+    assert vm_guest.plan_from(vm_guest.plan_data(plan)).agent_jails == (jail,)
 
 
 # The agent's program as the launcher names it (on Windows, a path in Windows' form).

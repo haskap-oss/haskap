@@ -80,7 +80,7 @@ def plan_from(data: dict):
     # (Agents in jails of their own are refused in the VM; the plan still says it has them.)
     places = ("ro", "rw", "hidden", "sealed", "workdirs")
     jails = tuple(AgentJail(**{
-        k: (Path(v) if k == "binary" else
+        k: (Path(v) if k == "binary" or (k == "login_shell" and v) else
             tuple(Path(x) if k in places else x for x in v) if isinstance(v, list) else v)
         for k, v in j.items()}) for j in data.get("agent_jails") or ())
     known = {f.name for f in dataclasses.fields(LaunchPlan)}

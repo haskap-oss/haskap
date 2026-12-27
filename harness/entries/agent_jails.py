@@ -337,6 +337,7 @@ class Launcher:
                            "ro": [str(p) for p in spec.ro], "rw": [str(p) for p in rw],
                            "hidden": [str(p) for p in spec.hidden],
                            "sealed": [str(p) for p in sealed],
+                           **({"login_shell": str(spec.login_shell)} if spec.login_shell else {}),
                            **({"exec_check_marked": True} if spec.exec_check_marked else {})}}
         try:
             b = unix_client.connect(self.broker_path)

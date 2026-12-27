@@ -308,6 +308,9 @@ class AgentJail:
     # What its binary is started behind (on Windows, the program serving Codex's MCP servers
     # over HTTP in its jail: Codex starts no stdio MCP server in an AppContainer); () for none.
     prefix: tuple[str, ...] = ()
+    # The login shell its commands run in (LaunchPlan's login_shell: for Codex, Haskap's
+    # confined shell, so none of them can read the agent's grant); None for its jail's own.
+    login_shell: Path | None = None
 
 
 # One output the entry produced, as checked and hashed.

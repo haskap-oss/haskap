@@ -1556,7 +1556,8 @@ def agent_jail(h: Hosted, connection: str, *, ro: tuple[Path, ...] = (),
                      binary=h.launcher or h.binary,
                      flags=h.flags, env=dict(h.env), ro=mine_ro, rw=mine_rw, hidden=h.hidden,
                      sealed=h.sealed, workdirs=tuple(starts or h.workdirs),
-                     exec_check_marked=h.exec_check_marked, prefix=h.prefix)
+                     exec_check_marked=h.exec_check_marked, prefix=h.prefix,
+                     login_shell=h.login_shell)
 
 
 # Returns: Whether Haskap's agent jails (harness.entries.agent_jails.command_for) start
