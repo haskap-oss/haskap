@@ -327,7 +327,7 @@ def test_the_catalog_plan_refuses_the_proprietary_entry_and_chrome():
     # Playwright's own Firefox, WebKit and FFmpeg builds, and Ubuntu's libraries for WebKit, wait for
     # the owner's decision (their source would be mirrored beside them): never copied until then.
     held = {i.url.split("/")[2] for i in items if i.status == "held"}
-    assert held == {"cdn.playwright.dev", "launchpadlibrarian.net"}
+    assert held == {"cdn.playwright.dev", "snapshot.ubuntu.com"}
     assert all(i.status in ("mirror", "registry", "refused", "held") for i in items)
 
 

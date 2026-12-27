@@ -2199,8 +2199,12 @@ in Haskap requires it. The Android SDK is what Android Skills (below) needs.
 * **Firefox** 157.0 (MPL-2.0), **WebKit** 27.2 (LGPL-2.1 and BSD) and **FFmpeg** (LGPL-2.1, its
   licence in its archive), Playwright's own builds of each for Linux (revisions 1555, 2370 and
   1013), downloaded at install from Playwright's address by their sha256, not redistributed; with
-  WebKit, four of Ubuntu 26.04's libraries, each with its copyright file: Enchant (LGPL-2.1+),
-  libmanette (LGPL-2.1+), HIDAPI (BSD-3-Clause) and libevdev (MIT).
+  WebKit, the libraries it loads: about 210 packages of Ubuntu 22.04, unmodified, downloaded from
+  Ubuntu's own archive (snapshot.ubuntu.com) by their sha256, not redistributed, each with its
+  copyright file beside it (among them GLib, Enchant and libmanette, LGPL-2.1+; GStreamer and its
+  plugins, LGPL-2.1+; Ubuntu's build of FFmpeg with x264 and x265, GPL-2.0+; Mesa, MIT; LLVM 15,
+  Apache-2.0 with LLVM exceptions; HarfBuzz, HIDAPI and libevdev, MIT and BSD; the DejaVu fonts,
+  Bitstream Vera's licence).
 * **Node.js** 24.21.0: MIT. Its `LICENSE` is kept in the installation.
 
 **Ralph Orchestrator** v2.12.0 (https://github.com/mikeyobrien/ralph-orchestrator, commit

@@ -8,6 +8,10 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
+import sys
 import tomllib
 from types import SimpleNamespace
 
@@ -94,6 +98,30 @@ def test_agents_words_and_files_are_checked():
     assert hook._shown(spec, {"code": "x", "filename": "a b.js"}) == "node -- 'a b.js'"
 
 
+# WebKit is given its players, its OpenGL and a font from its own installation, and Playwright's look
+# for two libraries of the computer finds those installed with it; no other program is changed.
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("node"), reason="Linux with Node")
+def test_webkit_starts_with_the_libraries_installed_with_it(tmp_path):
+    lib = tmp_path / "webkit-1/minibrowser-wpe/sys/lib"
+    (lib / "gstreamer-1.0").mkdir(parents=True)
+    (lib / "libx264.so.163").touch()
+    script = tmp_path / "webkit-1/pw_run.sh"
+    script.write_text("#!/bin/sh\nenv\n", encoding="utf-8")
+    script.chmod(0o755)
+    hook = registry.get(ID).adapter_dir / "shim/browsers.cjs"
+    code = ("const s=require('child_process').spawn; for (const [c,a] of JSON.parse(process.argv[1]))"
+            " s(c,a,{stdio:'inherit',env:{...process.env,GST_PLUGIN_PATH:'/x'}})")
+    out = [subprocess.run([shutil.which("node"), "--require", str(hook), "-e", code,
+                           json.dumps([command])], check=False, capture_output=True, text=True,
+                          timeout=60, env={"PATH": os.environ["PATH"], "TMPDIR": str(tmp_path),
+                                           "PLAYWRIGHT_BROWSERS_PATH": str(tmp_path)}).stdout
+           for command in ([str(script), []], ["/sbin/ldconfig", ["-p"]], ["env", []])]
+    assert f"GST_PLUGIN_SYSTEM_PATH_1_0={lib}/gstreamer-1.0\n" in out[0]
+    assert f"LIBGL_DRIVERS_PATH={lib}/dri\n" in out[0] and "GST_PLUGIN_PATH=" not in out[0]
+    assert "libx264.so.163" in out[1]
+    assert "GST_PLUGIN_PATH=/x" in out[2] and "LIBGL_DRIVERS_PATH" not in out[2]
+
+
 ready = pytest.mark.skipif(not pack_run.ready(ID), reason="the pack, Codex or bubblewrap is missing")
 
 
@@ -117,9 +145,13 @@ def test_jailed_its_browser_in_the_shell(tmp_path, monkeypatch, browser):
         ("setsid python3 -m http.server 8791 >/dev/null 2>&1 & sleep 1; "
          f"playwright-cli open {browser} http://127.0.0.1:8791/"),
         "playwright-cli reload; playwright-cli click 'button'; playwright-cli eval \"document.querySelector('h1').textContent\"",
+        ("playwright-cli eval \"[document.createElement('video').canPlayType('video/mp4; "
+         "codecs=avc1.42E01E'), !!document.createElement('canvas').getContext('webgl')].join()\""),
         "npx playwright cli close"], files=FILES)
     assert "opened with pid" in said[0], (outcome, said)
     assert "Hello" in said[1], (outcome, said)
+    if "webkit" in browser:
+        assert "probably,true" in said[2], (outcome, said)
 
 
 @ready

@@ -252,7 +252,7 @@ class Download(_Strict):
     to: str = ""
     # An archive's leading folders left out when it is unpacked (its one top folder named
     #   by version and platform), so the program has the same path on every platform.
-    strip: int = Field(default=0, ge=0, le=3)
+    strip: int = Field(default=0, ge=0, le=6)
     # Only these members of an archive are unpacked (paths as the archive names them,
     #   before ``strip``), for a download of which an entry uses a small part (one
     #   platform's export templates of an engine's all-platform bundle); () unpacks all.
