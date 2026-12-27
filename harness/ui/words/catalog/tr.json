@@ -5213,5 +5213,22 @@
  "Its Telegram gateway: goose answers you there, once you connected your bot and gave it the pairing code from this run's page.": "Telegram ağ geçidi: Botunuzu bağlayıp bu çalıştırmanın sayfasındaki eşleştirme kodunu verdiğinizde goose size orada yanıt verir.",
  "Opens Aider's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Aider uygulamasının kendi terminalini çalışma kopyası üzerinde, tarayıcınızda açar: siz çıkana kadar onunla orada, kendi komutlarıyla konuşursunuz.",
  "Opens OpenCode's own web page in your browser, on the working copy, until you close it: this run's page shows the link that signs you in.": "OpenCode uygulamasının kendi web sayfasını çalışma kopyası üzerinde, siz kapatana kadar tarayıcınızda açar: oturumunuzu açan bağlantı bu çalıştırmanın sayfasında gösterilir.",
- "Opens Qwen Code's own Web Shell in your browser, on the working copy, until you close it: this run's page shows the link to it.": "Qwen Code uygulamasının kendi Web Shell'ini çalışma kopyası üzerinde, siz kapatana kadar tarayıcınızda açar: bağlantısı bu çalıştırmanın sayfasında gösterilir."
+ "Opens Qwen Code's own Web Shell in your browser, on the working copy, until you close it: this run's page shows the link to it.": "Qwen Code uygulamasının kendi Web Shell'ini çalışma kopyası üzerinde, siz kapatana kadar tarayıcınızda açar: bağlantısı bu çalıştırmanın sayfasında gösterilir.",
+ "Opens Qwen Code's own command line in your browser, on the working copy: its tool servers, extensions, hooks, sessions, boards, memory and reviews, and Qwen Code itself. What you set up there your other runs have too.": "Qwen Code'un kendi komut satırını çalışma kopyası üzerinde, tarayıcınızda açar: araç sunucuları, uzantıları, kancaları, oturumları, panoları, belleği ve incelemeleri ile Qwen Code'un kendisi. Orada ayarladıklarınız diğer çalıştırmalarınızda da bulunur.",
+ "Its messaging channels: Qwen Code answers you on Telegram, DingTalk, Feishu, WeCom, QQ, WeChat or email, and where you mention it on GitHub or GitLab, once you connected its account there.": "Mesajlaşma kanalları: hesabını bağladığınızda Qwen Code size Telegram, DingTalk, Feishu, WeCom, QQ, WeChat veya e-posta üzerinden ve GitHub ya da GitLab'de ondan bahsettiğiniz yerde yanıt verir.",
+ "messaging channels": "mesajlaşma kanalları",
+ "When you leave the command line": "Komut satırından çıktığınızda",
+ "When Haskap stops it": "Haskap durdurduğunda",
+ "Qwen Code answers on GitHub where the people you name mention its account.": "Qwen Code, GitHub üzerinde belirttiğiniz kişilerin onun hesabından bahsettiği yerde yanıt verir.",
+ "Qwen Code answers on GitLab where the people you name mention its account.": "Qwen Code, GitLab üzerinde belirttiğiniz kişilerin onun hesabından bahsettiği yerde yanıt verir.",
+ "Make a GitHub account of its own for Qwen Code (an account cannot give itself work), and a classic token there with the notifications and public_repo scopes (repo for private repositories).": "Qwen Code için ayrı bir GitHub hesabı (bir hesap kendine iş veremez) ve orada notifications ile public_repo kapsamlı (özel depolar için repo) klasik bir belirteç oluşturun.",
+ "Make a GitLab account of its own for Qwen Code, and a token there with the read_api and api scopes.": "Qwen Code için ayrı bir GitLab hesabı ve orada read_api ile api kapsamlı bir belirteç oluşturun.",
+ "Qwen Code answers you on DingTalk through your own account.": "Qwen Code, DingTalk üzerinden kendi hesabınızla size yanıt verir.",
+ "Qwen Code answers you on Feishu through your own account.": "Qwen Code, Feishu üzerinden kendi hesabınızla size yanıt verir.",
+ "Qwen Code answers you on WeCom through your own account.": "Qwen Code, WeCom üzerinden kendi hesabınızla size yanıt verir.",
+ "Qwen Code answers you on QQ through your own account.": "Qwen Code, QQ üzerinden kendi hesabınızla size yanıt verir.",
+ "Qwen Code answers you on WeChat through your own account.": "Qwen Code, WeChat üzerinden kendi hesabınızla size yanıt verir.",
+ "Qwen Code answers you on Email through your own account.": "Qwen Code, Email üzerinden kendi hesabınızla size yanıt verir.",
+ "Review a pull request by its number, and use gh and git with your repositories. Haskap asks you before anything is sent there: a review, a comment, a push.": "Bir pull request'i numarasıyla inceleyin, gh ve git'i depolarınızla kullanın. Haskap oraya bir şey gönderilmeden önce size sorar: bir inceleme, bir yorum, bir push.",
+ "The same on your own GitHub Enterprise Server.": "Aynısı kendi GitHub Enterprise Server'ınızda."
 }

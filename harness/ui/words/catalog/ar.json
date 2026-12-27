@@ -5213,5 +5213,22 @@
  "Its Telegram gateway: goose answers you there, once you connected your bot and gave it the pairing code from this run's page.": "بوابته على Telegram: يجيبك goose هناك، بعد أن تصل البوت الخاص بك وتعطيه رمز الاقتران من صفحة هذا التشغيل.",
  "Opens Aider's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "يفتح الطرفية الخاصة بـ Aider في متصفحك، على نسخة العمل: تتحدث معه هناك بأوامره الخاصة إلى أن تغادرها.",
  "Opens OpenCode's own web page in your browser, on the working copy, until you close it: this run's page shows the link that signs you in.": "يفتح صفحة الويب الخاصة بـ OpenCode في متصفحك، على نسخة العمل، إلى أن تغلقها: تعرض صفحة هذا التشغيل الرابط الذي يسجّل دخولك.",
- "Opens Qwen Code's own Web Shell in your browser, on the working copy, until you close it: this run's page shows the link to it.": "يفتح Web Shell الخاص بـ Qwen Code في متصفحك، على نسخة العمل، إلى أن تغلقه: تعرض صفحة هذا التشغيل الرابط إليه."
+ "Opens Qwen Code's own Web Shell in your browser, on the working copy, until you close it: this run's page shows the link to it.": "يفتح Web Shell الخاص بـ Qwen Code في متصفحك، على نسخة العمل، إلى أن تغلقه: تعرض صفحة هذا التشغيل الرابط إليه.",
+ "Opens Qwen Code's own command line in your browser, on the working copy: its tool servers, extensions, hooks, sessions, boards, memory and reviews, and Qwen Code itself. What you set up there your other runs have too.": "يفتح سطر أوامر Qwen Code الخاص في متصفحك، على نسخة العمل: خوادم الأدوات والإضافات والخطافات والجلسات واللوحات والذاكرة والمراجعات، وQwen Code نفسه. وما تعدّه هناك يتوفر في عمليات تشغيلك الأخرى أيضًا.",
+ "Its messaging channels: Qwen Code answers you on Telegram, DingTalk, Feishu, WeCom, QQ, WeChat or email, and where you mention it on GitHub or GitLab, once you connected its account there.": "قنوات المراسلة الخاصة به: يجيبك Qwen Code على Telegram أو DingTalk أو Feishu أو WeCom أو QQ أو WeChat أو البريد الإلكتروني، وحيث تذكره على GitHub أو GitLab، بعد أن تصل حسابه هناك.",
+ "messaging channels": "قنوات المراسلة",
+ "When you leave the command line": "عندما تغادر سطر الأوامر",
+ "When Haskap stops it": "عندما يوقفه Haskap",
+ "Qwen Code answers on GitHub where the people you name mention its account.": "يجيب Qwen Code على GitHub حيث يذكر حسابَه الأشخاص الذين تسميهم.",
+ "Qwen Code answers on GitLab where the people you name mention its account.": "يجيب Qwen Code على GitLab حيث يذكر حسابَه الأشخاص الذين تسميهم.",
+ "Make a GitHub account of its own for Qwen Code (an account cannot give itself work), and a classic token there with the notifications and public_repo scopes (repo for private repositories).": "أنشئ حساب GitHub خاصًا بـ Qwen Code (لا يمكن لحساب أن يكلف نفسه بعمل)، ورمزًا كلاسيكيًا فيه بالنطاقين notifications و public_repo (أو repo للمستودعات الخاصة).",
+ "Make a GitLab account of its own for Qwen Code, and a token there with the read_api and api scopes.": "أنشئ حساب GitLab خاصًا بـ Qwen Code، ورمزًا فيه بالنطاقين read_api و api.",
+ "Qwen Code answers you on DingTalk through your own account.": "يجيبك Qwen Code على DingTalk عبر حسابك الخاص.",
+ "Qwen Code answers you on Feishu through your own account.": "يجيبك Qwen Code على Feishu عبر حسابك الخاص.",
+ "Qwen Code answers you on WeCom through your own account.": "يجيبك Qwen Code على WeCom عبر حسابك الخاص.",
+ "Qwen Code answers you on QQ through your own account.": "يجيبك Qwen Code على QQ عبر حسابك الخاص.",
+ "Qwen Code answers you on WeChat through your own account.": "يجيبك Qwen Code على WeChat عبر حسابك الخاص.",
+ "Qwen Code answers you on Email through your own account.": "يجيبك Qwen Code على البريد الإلكتروني عبر حسابك الخاص.",
+ "Review a pull request by its number, and use gh and git with your repositories. Haskap asks you before anything is sent there: a review, a comment, a push.": "راجع طلب سحب برقمه، واستخدم gh وgit مع مستودعاتك. يسألك Haskap قبل إرسال أي شيء إلى هناك: مراجعة أو تعليق أو دفع (push).",
+ "The same on your own GitHub Enterprise Server.": "الشيء نفسه على خادم GitHub Enterprise Server الخاص بك."
 }

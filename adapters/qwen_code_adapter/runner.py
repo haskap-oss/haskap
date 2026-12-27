@@ -78,7 +78,7 @@ from pathlib import Path
 from adapters._shared import gemini_family as family
 from adapters._shared import grant_env, model_env
 from adapters._shared import terminal as terminal_mod
-from adapters.qwen_code_adapter import own_runs
+from adapters.qwen_code_adapter import github, own_runs, person, surfaces
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -104,6 +104,10 @@ NO_MCP = "haskap-none"
 HOOK_TIMEOUT_S = 600
 # The variable that holds the grant token, read by it alone.
 GRANT_ENV = "OPENAI_API_KEY"
+# What the outcome says of each of its other entry points once the person closed it.
+ENDED = {own_runs.TERMINAL: "Qwen Code's terminal was closed.", own_runs.WEB: "Qwen Code's Web Shell was closed.",
+         surfaces.COMMANDS: "Qwen Code's command line was closed.",
+         surfaces.CHANNEL: "Qwen Code's channels stopped."}
 
 
 def _bare(ctx) -> str:
@@ -205,6 +209,8 @@ class _Runner:
         if not node.is_file() or not cli.is_file():
             raise ValueError("the pinned Qwen Code is not installed")
         task = ctx.inputs.get("task")
+        if ctx.entry_point.id in (surfaces.COMMANDS, surfaces.CHANNEL):
+            return self._rest(ctx, node, cli, task)
         web = ctx.entry_point.id == own_runs.WEB
         terminal = web or ctx.entry_point.id == own_runs.TERMINAL
         own = own_runs.applies(ctx)
@@ -215,12 +221,14 @@ class _Runner:
             raise ValueError("Qwen Code needs a task")
         text = Path(task).read_text(encoding="utf-8") if task is not None else ""
         given, library, listed = None, ctx.inputs.get("library"), ""
+        urls: list[str] = []
         if web:
             # (Its page is told of the person's Library files in its instructions, below.)
             from harness.entries.run import without_library_note
 
             text, listed = without_library_note(text, library)
         if own:
+            urls, text = person.remote(text)
             given, text = own_runs.read(text, terminal, web)
             if not text.strip() and not terminal:
                 raise ValueError("Qwen Code needs a task")
@@ -249,7 +257,7 @@ class _Runner:
         roles: dict[str, str] = {}
         if own:
             roles = own_runs.models(ctx.model, given)
-            shell = family.write_programs(ctx.scratch / PROGRAMS, shared, [hook])
+            shell = self._shell(ctx, shared, hook)
             rw = own_runs.linked(ctx.entry.id, qwen_dir, ctx.workspace)
             if web:
                 own_runs.all_moved(ctx.entry.id, ctx.workspace)
@@ -277,8 +285,6 @@ class _Runner:
         notes = ctx.inputs.get("notes")
         told = [*([Path(notes).read_text(encoding="utf-8")] if notes is not None else []),
                 *([listed] if listed else [])]
-        if told:
-            (qwen_dir / "QWEN.md").write_text("\n\n".join(told), encoding="utf-8")
         servers = sorted(mcp_servers(ctx))
         names: list[str] = []
         node_options: list[str] = []
@@ -294,6 +300,15 @@ class _Runner:
             off = given.values("--disable-mcp-server")
             names = [n for n in names if n not in off]
             servers = [n for n in servers if n not in off]
+        theirs = person.Given()
+        if own:
+            # (The project's own hold over the person's of the same name, as in Qwen Code.)
+            theirs, checked = self._person(ctx, [*servers, *names], urls, qwen_dir)
+            names += [n for n in theirs.names if n not in names and n not in off]
+            project_ro = (*project_ro, *theirs.sealed)
+            told += [theirs.told] if theirs.told.strip() else []
+        if told:
+            (qwen_dir / "QWEN.md").write_text("\n\n".join(told), encoding="utf-8")
         program = ([*node_options, "--expose-gc", str(ctx.install_dir / WINDOWS_CLI)]
                    if windows else [*node_options, str(cli)])
         ask = [*(["-i", text.strip()] if text.strip() else [])] if terminal else \
@@ -318,17 +333,60 @@ class _Runner:
             from adapters._shared import own_pages
             from adapters.roo_cli_adapter import runner as roo
 
-            theirs = own_pages.terminal_shell(shell.parent, roo.write_checked_server(shell.parent, shared))
+            page_shell = own_pages.terminal_shell(shell.parent, roo.write_checked_server(shell.parent, shared))
         # A shell started as `exec`, the arguments passed as arguments: its events kept whole.
         argv = claude.streamed(inner)
+        env = {**self._env(ctx, home, shell, node, settings_file), **tool_env}
+        if theirs.programs:
+            own_options = [o for o in node_options if o.startswith("--import=")]
+            self._programs(ctx, env, shell, checked, (session,) if web else (), own_options)
+        if theirs.hosts:
+            way = f"http://127.0.0.1:{ctx.proxy_port}"
+            env.update(HTTPS_PROXY=way, https_proxy=way, NO_PROXY="127.0.0.1,localhost",
+                       no_proxy="127.0.0.1,localhost")
+        if terminal:
+            env = {**{k: v for k, v in env.items() if k not in ("NO_COLOR", "CI")},
+                   "TERM": "xterm-256color", "COLORTERM": "truecolor",
+                   **terminal_mod.editor(shell.parent, shell)}
+            argv = terminal_mod.command(ctx, inner, "Qwen Code")
+        if web:
+            env.update({own_runs.KEY_ENV: secrets.token_urlsafe(32), "QWEN_CLI_ENTRY": str(session),
+                        "SHELL": str(page_shell)})
+            env["HASKAP_CLIENT_ONLY"] += "," + own_runs.KEY_ENV
+        pack_ro = tuple(Path(p) for _n, p in ctx.skills)
+        return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
+                          ro=(ctx.install_dir, shared, *pack_ro, *theirs.reads,
+                              *((github.SHIM.parent,) if own else ()),
+                              *((surfaces.PRELOAD.parent,) if theirs.programs else ()),
+                              *((Path(library),) if own and library is not None else ()),
+                              *((Path(notes),) if notes is not None else ())),
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, *rw),
+                          # Its settings and its confined shell are read-only to it, as are
+                          # Haskap's copies of the project's files and its checked server.
+                          sealed=(settings_file, *((shell.parent,) if shell else ()),
+                                  *project_ro),
+                          # The project's own MCP servers, marked by the checked server: every
+                          # program they start checked at exec.
+                          exec_check_marked=bool(project_ro) or web or theirs.programs,
+                          exposed_port=port,
+                          # The remote tool servers of the person's that a task of theirs named.
+                          hosts=tuple(theirs.hosts),
+                          # (Its channels' accounts are their entry point's alone.)
+                          accounts=False,
+                          # Its advisor's model and those it falls back to.
+                          role_models=roles)
+
+    # Returns: The environment every run of its is started in: ``home`` its HOME, ``shell`` the bash it finds
+    #   on its PATH (None on Windows), ``node`` and ``settings_file`` its Node and its system settings.
+    def _env(self, ctx, home: Path, shell: Path | None, node: Path, settings_file: Path) -> dict:
         env = {
             "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8", "TERM": "dumb",
             "NO_COLOR": "1", "CI": "1",
             # Its `bash` is Haskap's confined shell: every command and hook it runs. (On Windows
             # its Node and Windows PowerShell, which ComSpec names: its shell there.)
-            "PATH": gemini_windows_path(node) if windows
+            "PATH": gemini_windows_path(node) if sys.platform == "win32"
             else f"{shell.parent}:{node.parent}:/usr/bin:/bin",
-            **({"ComSpec": windows_powershell()} if windows else {}),
+            **({"ComSpec": windows_powershell()} if sys.platform == "win32" else {}),
             "QWEN_CODE_SYSTEM_SETTINGS_PATH": str(settings_file),
             "QWEN_TELEMETRY_ENABLED": "false",
             "QWEN_CODE_MODELS_DEV_REFRESH": "off",
@@ -342,39 +400,139 @@ class _Runner:
             "HASKAP_CLIENT_ONLY": GRANT_ENV,
             "HASKAP_SHELL_TOOLS": json.dumps(SHELL_TOOLS),
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
-            # What Haskap's tool caller runs the project's tools.callCommand by.
-            **tool_env,
             **mcp_values(ctx),
         }
         if sys.platform != "win32" and ctx.search_token:
             # (Its web tools' search grant, kept from its commands as its model's is.)
             env[grant_env.OWN_SEARCH] = ctx.search_token
             env["HASKAP_CLIENT_ONLY"] += "," + grant_env.OWN_SEARCH
-        if terminal:
-            env = {**{k: v for k, v in env.items() if k not in ("NO_COLOR", "CI")},
-                   "TERM": "xterm-256color", "COLORTERM": "truecolor",
-                   **terminal_mod.editor(shell.parent, shell)}
-            argv = terminal_mod.command(ctx, inner, "Qwen Code")
-        if web:
-            env.update({own_runs.KEY_ENV: secrets.token_urlsafe(32), "QWEN_CLI_ENTRY": str(session),
-                        "SHELL": str(theirs)})
-            env["HASKAP_CLIENT_ONLY"] += "," + own_runs.KEY_ENV
-        pack_ro = tuple(Path(p) for _n, p in ctx.skills)
-        return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
-                          ro=(ctx.install_dir, shared, *pack_ro,
-                              *((Path(library),) if own and library is not None else ()),
-                              *((Path(notes),) if notes is not None else ())),
-                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, *rw),
-                          # Its settings and its confined shell are read-only to it, as are
-                          # Haskap's copies of the project's files and its checked server.
-                          sealed=(settings_file, *((shell.parent,) if shell else ()),
-                                  *project_ro),
-                          # The project's own MCP servers, marked by the checked server: every
-                          # program they start checked at exec.
-                          exec_check_marked=bool(project_ro) or web,
-                          exposed_port=port,
-                          # Its advisor's model and those it falls back to.
-                          role_models=roles)
+        return env
+
+    # Writes the programs an own run finds first: its bash and git (family.write_programs), and the gh and
+    #   git that reach GitHub with the person's account.  Returns: The bash.
+    def _shell(self, ctx, shared: Path, hook: str) -> Path:
+        from adapters._shared.injail import helper_bin
+
+        shell = family.write_programs(ctx.scratch / PROGRAMS, shared, [hook])
+        github.write(shell.parent, ctx.entry.manifest, ctx.install_dir, helper_bin.argv(shared / "tool_shell.py"),
+                     Path(ctx.outputs_dir))
+        return shell
+
+    # Has every program Qwen Code starts from a run in ``env`` go through Haskap's (surfaces.programs):
+    #   ``shell`` its bash, ``checked`` the checked server, ``entries`` other files that start it, ``more``
+    #   the run's other Node options.
+    def _programs(self, ctx, env: dict, shell: Path, checked: Path, entries=(), more=()) -> None:
+        env.update(surfaces.programs(
+            (ctx.install_dir / CLI).parent, shell, checked, (HERE.parent / "_shared" / "injail",),
+            (ctx.scratch / PROJECT_DIR,), entries, more))
+        env["HASKAP_CLIENT_ONLY"] += ",NODE_OPTIONS,HASKAP_QWEN_PROGRAMS"
+
+    # Gives a run the person's own set-up (person.given) in ``qwen_dir``, its user folder; ``own``: the
+    #   tool servers it has already; ``urls``: the remote ones its task named.
+    # Returns: (what it has of it, the checked server's program).
+    def _person(self, ctx, own: list[str], urls: list[str], qwen_dir: Path
+                ) -> tuple[person.Given, Path]:
+        from adapters.roo_cli_adapter import runner as roo
+
+        folder = ctx.scratch / PROJECT_DIR
+        folder.mkdir(parents=True, exist_ok=True)
+        server = roo.write_checked_server(folder / "server", HERE.parent / "_shared" / "injail")
+        withheld = folder / "withheld.json"
+        said = json.loads(withheld.read_text("utf-8")) if withheld.is_file() else []
+        had = person.given(ctx.entry.id, qwen_dir, server, ctx.risk_socket or "", GRANT_ENV, own, urls, said)
+        withheld.write_text(json.dumps(said) + "\n", encoding="utf-8")
+        return had, server
+
+    # Returns: The launch of its command line (surfaces.COMMANDS), whose home folder is the person's own, or
+    #   of its messaging channels (surfaces.CHANNEL).
+    # Errors: ValueError off Linux, and for channels with no account connected.
+    def _rest(self, ctx, node: Path, cli: Path, task) -> LaunchPlan:
+        from adapters._shared.injail import project_config
+        from adapters.claude_code_adapter import runner as claude
+        from harness.runtime import remote_access
+
+        channel = ctx.entry_point.id == surfaces.CHANNEL
+        if not sys.platform.startswith("linux") or ctx.pack:
+            raise ValueError("Qwen Code's commands and channels run on Linux only, and not for a skill pack")
+        shared = HERE.parent / "_shared" / "injail"
+        hook = claude.hook_line(shared / "pretooluse_hook.py", shared)
+        shell = self._shell(ctx, shared, hook)
+        settings_file = ctx.scratch / SYSTEM_SETTINGS
+        system = settings(ctx, hook, "default")
+        library, extra, sealed, reads, hosts = ctx.inputs.get("library"), {}, [], [], []
+        if channel:
+            from harness.entries import accounts, intercept
+
+            home = ctx.scratch / HOME_DIR
+            qwen_dir = home / person.DIR
+            qwen_dir.mkdir(parents=True, exist_ok=True)
+            had, server = self._person(ctx, sorted(mcp_servers(ctx)), [], qwen_dir)
+            reads, sealed, hosts = had.reads, had.sealed, had.hosts
+            if had.told.strip():
+                (qwen_dir / "QWEN.md").write_text(had.told, encoding="utf-8")
+            got = accounts.env_for(ctx.entry.manifest)
+            mine = project_config.read_json(person.folder(ctx.entry.id) / person.DIR / "settings.json")[0]
+            named = (mine or {}).get("channels")
+            channels, said = surfaces.channels(got, Path(ctx.workspace).resolve(),
+                                               named if isinstance(named, dict) else {})
+            system["channels"] = channels
+            withheld = ctx.scratch / PROJECT_DIR / "withheld.json"
+            withheld.write_text(json.dumps([*json.loads(withheld.read_text("utf-8")), *said]) + "\n",
+                                encoding="utf-8")
+            # (Each key goes in as a placeholder: LaunchPlan.keys_outside.)
+            running = [a for a in surfaces.CHANNELS if accounts.connected(a)]
+            extra = {f.env: got[f.env] for a in running for f in accounts.ACCOUNTS[a].fields if got.get(f.env)}
+            hosts += [h for a in running for h in intercept.SERVICES[a].hosts if "*" not in h]
+            keeps = person.channels(ctx.entry.id)
+            own_runs.own_sessions.remove(qwen_dir / "channels")
+            (qwen_dir / "channels").symlink_to(keeps, target_is_directory=True)
+            writes = (keeps,)
+            if got.get("WEIXIN_TOKEN"):
+                at = ctx.scratch / "weixin"
+                surfaces.weixin(at, got["WEIXIN_TOKEN"])
+                extra["WEIXIN_STATE_DIR"] = str(at)
+            argv = (str(node), str(cli), "channel", "start")
+        else:
+            from adapters.roo_cli_adapter import runner as roo
+            from harness.entries.run import without_library_note
+
+            home = person.home(ctx.entry.id)
+            qwen_dir, writes = home / person.DIR, (home,)
+            server = roo.write_checked_server(ctx.scratch / PROJECT_DIR / "server", shared)
+            text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+            text, listed = without_library_note(text, library)
+            if library is not None:
+                system["context"] = {"includeDirectories": [str(library)]}
+            spec = shell.parent / "commands.json"
+            spec.write_text(json.dumps({**surfaces.refused(remote_access.offered()), "told": listed,
+                                        "first": surfaces.first(text)}), encoding="utf-8")
+            argv = ("/usr/bin/python3", "-I", str(surfaces.SCRIPT), str(spec), "--", str(node), str(cli))
+        settings_file.write_text(json.dumps(system, indent=2) + "\n", encoding="utf-8")
+        writes += own_runs.linked(ctx.entry.id, qwen_dir, ctx.workspace)
+        own_runs.all_moved(ctx.entry.id, ctx.workspace)
+        own_runs.started(ctx.scratch / own_runs.RECORD, "")
+        env = {**self._env(ctx, home, shell, node, settings_file), **extra,
+               # (Its daemon's key, kept from every command as its grant is.)
+               own_runs.KEY_ENV: secrets.token_urlsafe(32)}
+        env["HASKAP_CLIENT_ONLY"] += "," + ",".join([own_runs.KEY_ENV, *extra])
+        self._programs(ctx, env, shell, server)
+        if channel:
+            way = f"http://127.0.0.1:{ctx.proxy_port}"
+            env.update(HTTPS_PROXY=way, https_proxy=way, NO_PROXY="127.0.0.1,localhost",
+                       no_proxy="127.0.0.1,localhost")
+        else:
+            for name in ("NO_COLOR", "CI"):
+                env.pop(name)
+            env.update(TERM="xterm-256color", COLORTERM="truecolor", **terminal_mod.editor(shell.parent, shell))
+            argv = terminal_mod.command(ctx, argv, "Qwen Code's commands")
+        return LaunchPlan(
+            argv=tuple(argv), env=env, chdir=ctx.workspace,
+            ro=(ctx.install_dir, shared, surfaces.SCRIPT, surfaces.PRELOAD.parent, github.SHIM.parent, *reads,
+                *((Path(library),) if library is not None else ())),
+            rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, *writes),
+            sealed=(settings_file, shell.parent, ctx.scratch / PROJECT_DIR, *sealed),
+            exec_check_marked=True, hosts=tuple(dict.fromkeys(hosts)), accounts=channel,
+            keys_outside="full" if channel else "")
 
     # Returns: (the project's MCP server names given, the Node options that have Qwen Code read
     #   Haskap's copies of its files, the paths to keep read-only, the variables for Haskap's
@@ -474,13 +632,14 @@ class _Runner:
     # Returns: completed when its result says success; failed otherwise, saying what it
     #   reported.
     def interpret(self, ctx, returncode, outputs, problems):
+        if ctx.entry_point.id == surfaces.COMMANDS:
+            person.home(ctx.entry.id)
         seen = events(ctx.scratch / EVENTS)
         result = next((e for e in reversed(seen) if e.get("type") == "result"), {})
         kept = withheld_said(ctx.scratch) + self._kept(ctx, result)
-        if ctx.entry_point.id in (own_runs.TERMINAL, own_runs.WEB) and returncode == 0 and not problems:
-            what = "Web Shell" if ctx.entry_point.id == own_runs.WEB else "terminal"
+        if ctx.entry_point.id in ENDED and returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"Qwen Code's {what} was closed." + kept)
+                           detail=ENDED[ctx.entry_point.id] + kept)
         turns = result.get("num_turns")
         detail = f" ({turns} turns)" if turns else ""
         if returncode == 0 and not problems and result.get("subtype") == "success" \

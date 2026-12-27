@@ -8,8 +8,8 @@
 #   its help, `exit` leaves.
 # Used by: adapters/bernstein_adapter/shim/haskap_bernstein_run.py;
 #   adapters/ralph_orchestrator_adapter/runner.py; adapters/gascity_adapter/shim (their terminal
-#   entry points), run in the jail by the system's python or the entry's own. Standard library
-#   only.
+#   entry points); adapters/hermes_agent_adapter/commands.py; adapters/qwen_code_adapter/commands.py;
+#   run in the jail by the system's python or the entry's own. Standard library only.
 #
 #   command_prompt.py --name NAME [--hello TEXT] [--first "ARGS"] [--done FILE] -- PROGRAM [ARG...]
 
@@ -77,10 +77,11 @@ def typed(name: str) -> list[str] | None:
 
 
 # Prompts until the person leaves; ``first``: a command run before the first prompt; ``refused``:
-#   given a command's words, why it is not run here ("" when it is).
+#   given a command's words, why it is not run here ("" when it is); ``change``: given them, the
+#   words the program is given instead; ``env``: its environment, or, given them, that.
 # Returns: The commands run, [{"command", "status"}].
 def prompt(name: str, program: list[str], *, hello: str = "", first: list[str] | None = None,
-           refused=None, env: dict | None = None) -> list[dict]:
+           refused=None, env=None, change=None) -> list[dict]:
     with contextlib.suppress(ImportError):
         import readline  # noqa: F401 - line editing and the session's history
 
@@ -93,7 +94,9 @@ def prompt(name: str, program: list[str], *, hello: str = "", first: list[str] |
         if why:
             print(why)
         else:
-            ran.append({"command": shlex.join(words), "status": run([*program, *words], env)})
+            given = change(words) if change is not None else words
+            ran.append({"command": shlex.join(words),
+                        "status": run([*program, *given], env(words) if callable(env) else env)})
         words = typed(name)
     return ran
 

@@ -20,13 +20,13 @@ import re
 import threading
 from pathlib import Path
 
+from adapters._shared import show_parts
+
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim" / "haskap_github_post.py"
 HOST = "api.githubcopilot.com"
 READS, ANY = "/mcp/readonly", "/mcp/"
 PROTOCOL = "2025-06-18"
-# How much of what a tool is given one question shows (harness.entries.ask_person.MAX_QUESTION).
-PART = 3400
 # The tools Copilot CLI has of it unasked, and the toolsets they are in (the pinned 1.0.119).
 TOOLS = ("get_file_contents", "search_code", "search_repositories", "get_copilot_space",
          "list_copilot_spaces", "search_users", "list_branches", "list_commits", "get_commit",
@@ -55,21 +55,13 @@ def chosen(tools: list[str], toolsets: list[str]) -> dict[str, str]:
     return {"X-MCP-Toolsets": ",".join(sets), **({"X-MCP-Tools": ",".join(tools)} if tools else {})}
 
 
-# Returns: The person's answer to calling ``tool`` with ``given``: every word of it is shown, in
-#   parts of PART where it is long, each asked with the way to the next.
+# Returns: The person's answer to calling ``tool`` with ``given``, every word of it shown.
 def asked(ctx, tool: str, given: dict) -> dict:
-    shown = "\n".join(f"{k}: {v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}"
-                      for k, v in given.items()) or "(nothing)"
-    parts = [shown[i:i + PART] for i in range(0, len(shown), PART)]
-    at = 0
-    while True:
-        where = f" (part {at + 1} of {len(parts)})" if len(parts) > 1 else ""
-        got = ctx.ask("Do this on GitHub with your account? GitHub Copilot CLI asks to use its "
-                      f"tool {tool} with{where}:\n\n{parts[at]}",
-                      ["Do it", "Don't do it", *(["Show the next part"] if where else [])])
-        if not got.get("answered") or got.get("choice") != 2:
-            return got
-        at = (at + 1) % len(parts)
+    return show_parts.asked(
+        ctx, "Do this on GitHub with your account? GitHub Copilot CLI asks to use its tool "
+        f"{tool} with",
+        "\n".join(f"{k}: {v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}"
+                  for k, v in given.items()) or "(nothing)")
 
 
 # Returns: The server's answer to ``method`` with ``params``, sent to ``path`` of it with
@@ -179,14 +171,8 @@ def github(req: dict, ctx) -> dict:
         tool = str(params.get("name") or "")
         given = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
         [tool] = names(tool) or [""]
-        if tool not in reads:
-            said = asked(ctx, tool, given)
-            if not said.get("answered") or said.get("choice") != 0:
-                return {"sent": False, "text": (
-                    "The person chose not to do this on GitHub: nothing was sent."
-                    if said.get("answered") else
-                    f"The person did not answer ({said.get('why') or 'no answer came'}): nothing "
-                    "was sent.")}
+        if tool not in reads and (no := show_parts.refused(asked(ctx, tool, given), "GitHub")):
+            return {"sent": False, "text": no}
         got = post(ctx, token, READS if tool in reads else ANY, headers, "tools/call",
                    {"name": tool, "arguments": given})
     except ValueError as exc:

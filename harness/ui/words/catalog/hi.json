@@ -5213,5 +5213,22 @@
  "Its Telegram gateway: goose answers you there, once you connected your bot and gave it the pairing code from this run's page.": "उसका Telegram गेटवे: अपना बॉट जोड़ने और इस रन के पेज का पेयरिंग कोड देने के बाद goose आपको वहीं जवाब देता है।",
  "Opens Aider's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Aider का अपना टर्मिनल आपके ब्राउज़र में, वर्किंग कॉपी पर खोलता है: आप वहीं उससे उसके अपने कमांड के साथ बात करते हैं, जब तक आप उसे छोड़ न दें।",
  "Opens OpenCode's own web page in your browser, on the working copy, until you close it: this run's page shows the link that signs you in.": "OpenCode का अपना वेब पेज आपके ब्राउज़र में, कार्य प्रति पर, तब तक खोलता है जब तक आप उसे बंद न करें: इस रन का पेज वह लिंक दिखाता है जिससे आप साइन इन होते हैं।",
- "Opens Qwen Code's own Web Shell in your browser, on the working copy, until you close it: this run's page shows the link to it.": "Qwen Code का अपना Web Shell आपके ब्राउज़र में, कार्य प्रति पर, तब तक खोलता है जब तक आप उसे बंद न करें: इस रन का पेज उसका लिंक दिखाता है।"
+ "Opens Qwen Code's own Web Shell in your browser, on the working copy, until you close it: this run's page shows the link to it.": "Qwen Code का अपना Web Shell आपके ब्राउज़र में, कार्य प्रति पर, तब तक खोलता है जब तक आप उसे बंद न करें: इस रन का पेज उसका लिंक दिखाता है।",
+ "Opens Qwen Code's own command line in your browser, on the working copy: its tool servers, extensions, hooks, sessions, boards, memory and reviews, and Qwen Code itself. What you set up there your other runs have too.": "Qwen Code की अपनी कमांड लाइन आपके ब्राउज़र में, वर्किंग कॉपी पर खोलता है: उसके टूल सर्वर, एक्सटेंशन, हुक, सेशन, बोर्ड, मेमोरी और समीक्षाएँ, और खुद Qwen Code। आप वहाँ जो सेट करते हैं, वह आपके दूसरे रन में भी होता है।",
+ "Its messaging channels: Qwen Code answers you on Telegram, DingTalk, Feishu, WeCom, QQ, WeChat or email, and where you mention it on GitHub or GitLab, once you connected its account there.": "इसके मैसेजिंग चैनल: वहाँ इसका खाता जोड़ने के बाद Qwen Code आपको Telegram, DingTalk, Feishu, WeCom, QQ, WeChat या ईमेल पर, और GitHub या GitLab पर जहाँ आप इसका ज़िक्र करें, जवाब देता है।",
+ "messaging channels": "मैसेजिंग चैनल",
+ "When you leave the command line": "जब आप कमांड लाइन छोड़ते हैं",
+ "When Haskap stops it": "जब Haskap इसे रोकता है",
+ "Qwen Code answers on GitHub where the people you name mention its account.": "Qwen Code GitHub पर वहाँ जवाब देता है जहाँ आपके बताए लोग इसके खाते का ज़िक्र करते हैं।",
+ "Qwen Code answers on GitLab where the people you name mention its account.": "Qwen Code GitLab पर वहाँ जवाब देता है जहाँ आपके बताए लोग इसके खाते का ज़िक्र करते हैं।",
+ "Make a GitHub account of its own for Qwen Code (an account cannot give itself work), and a classic token there with the notifications and public_repo scopes (repo for private repositories).": "Qwen Code के लिए उसका अपना GitHub खाता बनाएँ (कोई खाता खुद को काम नहीं दे सकता), और उसमें notifications और public_repo स्कोप (निजी रिपॉज़िटरी के लिए repo) वाला क्लासिक टोकन।",
+ "Make a GitLab account of its own for Qwen Code, and a token there with the read_api and api scopes.": "Qwen Code के लिए उसका अपना GitLab खाता बनाएँ, और उसमें read_api और api स्कोप वाला टोकन।",
+ "Qwen Code answers you on DingTalk through your own account.": "Qwen Code आपके अपने खाते के ज़रिए DingTalk पर आपको जवाब देता है।",
+ "Qwen Code answers you on Feishu through your own account.": "Qwen Code आपके अपने खाते के ज़रिए Feishu पर आपको जवाब देता है।",
+ "Qwen Code answers you on WeCom through your own account.": "Qwen Code आपके अपने खाते के ज़रिए WeCom पर आपको जवाब देता है।",
+ "Qwen Code answers you on QQ through your own account.": "Qwen Code आपके अपने खाते के ज़रिए QQ पर आपको जवाब देता है।",
+ "Qwen Code answers you on WeChat through your own account.": "Qwen Code आपके अपने खाते के ज़रिए WeChat पर आपको जवाब देता है।",
+ "Qwen Code answers you on Email through your own account.": "Qwen Code आपके अपने खाते के ज़रिए ईमेल पर आपको जवाब देता है।",
+ "Review a pull request by its number, and use gh and git with your repositories. Haskap asks you before anything is sent there: a review, a comment, a push.": "किसी pull request की उसके नंबर से समीक्षा करें, और अपनी रिपॉज़िटरी के साथ gh और git इस्तेमाल करें। वहाँ कुछ भी भेजने से पहले Haskap आपसे पूछता है: समीक्षा, टिप्पणी या push।",
+ "The same on your own GitHub Enterprise Server.": "यही सब आपके अपने GitHub Enterprise Server पर।"
 }

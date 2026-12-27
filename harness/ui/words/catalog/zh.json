@@ -5213,5 +5213,22 @@
  "Its Telegram gateway: goose answers you there, once you connected your bot and gave it the pairing code from this run's page.": "它的 Telegram 网关：连接你的机器人并把此次运行页面上的配对码发给它后，goose 会在那里回复你。",
  "Opens Aider's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "在浏览器中打开 Aider 自己的终端，作用于工作副本：你在那里与它对话，也可使用它自己的命令，直到你退出。",
  "Opens OpenCode's own web page in your browser, on the working copy, until you close it: this run's page shows the link that signs you in.": "在浏览器中打开 OpenCode 自己的网页，作用于工作副本，直到你关闭它：本次运行的页面会显示让你登录的链接。",
- "Opens Qwen Code's own Web Shell in your browser, on the working copy, until you close it: this run's page shows the link to it.": "在浏览器中打开 Qwen Code 自己的 Web Shell，作用于工作副本，直到你关闭它：本次运行的页面会显示它的链接。"
+ "Opens Qwen Code's own Web Shell in your browser, on the working copy, until you close it: this run's page shows the link to it.": "在浏览器中打开 Qwen Code 自己的 Web Shell，作用于工作副本，直到你关闭它：本次运行的页面会显示它的链接。",
+ "Opens Qwen Code's own command line in your browser, on the working copy: its tool servers, extensions, hooks, sessions, boards, memory and reviews, and Qwen Code itself. What you set up there your other runs have too.": "在浏览器中打开 Qwen Code 自己的命令行，在工作副本上运行：它的工具服务器、扩展、钩子、会话、看板、记忆和评审，以及 Qwen Code 本身。你在那里设置的内容，其他运行也会有。",
+ "Its messaging channels: Qwen Code answers you on Telegram, DingTalk, Feishu, WeCom, QQ, WeChat or email, and where you mention it on GitHub or GitLab, once you connected its account there.": "它的消息渠道：连接它在相应服务上的账户后，Qwen Code 会在 Telegram、DingTalk、Feishu、WeCom、QQ、WeChat 或电子邮件中回复你，并在 GitHub 或 GitLab 上你提到它的地方作答。",
+ "messaging channels": "消息渠道",
+ "When you leave the command line": "当你退出命令行时",
+ "When Haskap stops it": "当 Haskap 停止它时",
+ "Qwen Code answers on GitHub where the people you name mention its account.": "在你指定的人于 GitHub 上提到其账户的地方，Qwen Code 会作答。",
+ "Qwen Code answers on GitLab where the people you name mention its account.": "在你指定的人于 GitLab 上提到其账户的地方，Qwen Code 会作答。",
+ "Make a GitHub account of its own for Qwen Code (an account cannot give itself work), and a classic token there with the notifications and public_repo scopes (repo for private repositories).": "为 Qwen Code 单独创建一个 GitHub 账户（账户不能给自己派活），并在其中创建具有 notifications 和 public_repo 权限（私有仓库用 repo）的经典令牌。",
+ "Make a GitLab account of its own for Qwen Code, and a token there with the read_api and api scopes.": "为 Qwen Code 单独创建一个 GitLab 账户，并在其中创建具有 read_api 和 api 权限的令牌。",
+ "Qwen Code answers you on DingTalk through your own account.": "Qwen Code 通过你自己的账户在 DingTalk 上回复你。",
+ "Qwen Code answers you on Feishu through your own account.": "Qwen Code 通过你自己的账户在 Feishu 上回复你。",
+ "Qwen Code answers you on WeCom through your own account.": "Qwen Code 通过你自己的账户在 WeCom 上回复你。",
+ "Qwen Code answers you on QQ through your own account.": "Qwen Code 通过你自己的账户在 QQ 上回复你。",
+ "Qwen Code answers you on WeChat through your own account.": "Qwen Code 通过你自己的账户在 WeChat 上回复你。",
+ "Qwen Code answers you on Email through your own account.": "Qwen Code 通过你自己的账户在 电子邮件 上回复你。",
+ "Review a pull request by its number, and use gh and git with your repositories. Haskap asks you before anything is sent there: a review, a comment, a push.": "按编号评审拉取请求，并用 gh 和 git 操作你的仓库。向那里发送任何内容（评审、评论、推送）之前，Haskap 都会先问你。",
+ "The same on your own GitHub Enterprise Server.": "在你自己的 GitHub Enterprise Server 上也一样。"
 }

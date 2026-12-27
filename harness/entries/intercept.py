@@ -128,9 +128,18 @@ def _authority():
     return ca_key, ca_name, ca
 
 
-# Returns: ``host``'s certificate, signed by the authority (``ca_key``, ``ca_name``), and its
-#   private key, as PEM.
-def _leaf(ca_key, ca_name, host: str) -> bytes:
+# Returns: (the certificate of an authority made now for one run, a certificate of its for ``names``
+#   with its private key), as PEM: for a stand-in inside that run's own jail, which alone trusts it.
+def stand_in(names) -> tuple[bytes, bytes]:
+    from cryptography.hazmat.primitives import serialization
+
+    ca_key, ca_name, ca = _authority()
+    return ca.public_bytes(serialization.Encoding.PEM), _leaf(ca_key, ca_name, *names)
+
+
+# Returns: The certificate of ``host`` (and of ``more`` names), signed by the authority (``ca_key``,
+#   ``ca_name``), and its private key, as PEM.
+def _leaf(ca_key, ca_name, host: str, *more: str) -> bytes:
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -144,7 +153,8 @@ def _leaf(ca_key, ca_name, host: str) -> bytes:
             .serial_number(x509.random_serial_number())
             .not_valid_before(now - dt.timedelta(minutes=5))
             .not_valid_after(now + dt.timedelta(days=2))
-            .add_extension(x509.SubjectAlternativeName([x509.DNSName(host)]), critical=False)
+            .add_extension(x509.SubjectAlternativeName(
+                [x509.DNSName(n) for n in (host, *more)]), critical=False)
             .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
             .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()),
                            critical=False)

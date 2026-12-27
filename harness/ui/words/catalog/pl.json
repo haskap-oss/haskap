@@ -5213,5 +5213,22 @@
  "Its Telegram gateway: goose answers you there, once you connected your bot and gave it the pairing code from this run's page.": "Jego brama Telegram: goose odpowiada Ci tam, gdy połączysz swojego bota i podasz mu kod parowania ze strony tego uruchomienia.",
  "Opens Aider's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Otwiera własny terminal Aider w Twojej przeglądarce, na kopii roboczej: rozmawiasz z nim tam, także jego własnymi poleceniami, aż wyjdziesz.",
  "Opens OpenCode's own web page in your browser, on the working copy, until you close it: this run's page shows the link that signs you in.": "Otwiera własną stronę internetową OpenCode w twojej przeglądarce, na kopii roboczej, dopóki jej nie zamkniesz: strona tego uruchomienia pokazuje link, który cię loguje.",
- "Opens Qwen Code's own Web Shell in your browser, on the working copy, until you close it: this run's page shows the link to it.": "Otwiera własną Web Shell programu Qwen Code w twojej przeglądarce, na kopii roboczej, dopóki jej nie zamkniesz: strona tego uruchomienia pokazuje link do niej."
+ "Opens Qwen Code's own Web Shell in your browser, on the working copy, until you close it: this run's page shows the link to it.": "Otwiera własną Web Shell programu Qwen Code w twojej przeglądarce, na kopii roboczej, dopóki jej nie zamkniesz: strona tego uruchomienia pokazuje link do niej.",
+ "Opens Qwen Code's own command line in your browser, on the working copy: its tool servers, extensions, hooks, sessions, boards, memory and reviews, and Qwen Code itself. What you set up there your other runs have too.": "Otwiera własny wiersz poleceń Qwen Code w Twojej przeglądarce, na kopii roboczej: jego serwery narzędzi, rozszerzenia, hooki, sesje, tablice, pamięć i przeglądy oraz samo Qwen Code. To, co tam ustawisz, mają też Twoje inne uruchomienia.",
+ "Its messaging channels: Qwen Code answers you on Telegram, DingTalk, Feishu, WeCom, QQ, WeChat or email, and where you mention it on GitHub or GitLab, once you connected its account there.": "Jego kanały wiadomości: Qwen Code odpowiada ci w Telegramie, DingTalk, Feishu, WeCom, QQ, WeChat lub e-mailem oraz tam, gdzie wspomnisz je na GitHubie lub GitLabie, gdy połączysz jego konto.",
+ "messaging channels": "kanały wiadomości",
+ "When you leave the command line": "Gdy wychodzisz z wiersza poleceń",
+ "When Haskap stops it": "Gdy Haskap je zatrzyma",
+ "Qwen Code answers on GitHub where the people you name mention its account.": "Qwen Code odpowiada na GitHub tam, gdzie wskazane przez ciebie osoby wspominają jego konto.",
+ "Qwen Code answers on GitLab where the people you name mention its account.": "Qwen Code odpowiada na GitLab tam, gdzie wskazane przez ciebie osoby wspominają jego konto.",
+ "Make a GitHub account of its own for Qwen Code (an account cannot give itself work), and a classic token there with the notifications and public_repo scopes (repo for private repositories).": "Załóż dla Qwen Code osobne konto GitHub (konto nie może zlecić pracy samemu sobie), a na nim klasyczny token z uprawnieniami notifications i public_repo (repo dla prywatnych repozytoriów).",
+ "Make a GitLab account of its own for Qwen Code, and a token there with the read_api and api scopes.": "Załóż dla Qwen Code osobne konto GitLab, a na nim token z uprawnieniami read_api i api.",
+ "Qwen Code answers you on DingTalk through your own account.": "Qwen Code odpowiada ci w DingTalk na twoim własnym koncie.",
+ "Qwen Code answers you on Feishu through your own account.": "Qwen Code odpowiada ci w Feishu na twoim własnym koncie.",
+ "Qwen Code answers you on WeCom through your own account.": "Qwen Code odpowiada ci w WeCom na twoim własnym koncie.",
+ "Qwen Code answers you on QQ through your own account.": "Qwen Code odpowiada ci w QQ na twoim własnym koncie.",
+ "Qwen Code answers you on WeChat through your own account.": "Qwen Code odpowiada ci w WeChat na twoim własnym koncie.",
+ "Qwen Code answers you on Email through your own account.": "Qwen Code odpowiada ci przez e-mail na twoim własnym koncie.",
+ "Review a pull request by its number, and use gh and git with your repositories. Haskap asks you before anything is sent there: a review, a comment, a push.": "Przejrzyj pull request po jego numerze i używaj gh oraz git ze swoimi repozytoriami. Haskap pyta Cię, zanim cokolwiek zostanie tam wysłane: recenzja, komentarz, push.",
+ "The same on your own GitHub Enterprise Server.": "To samo na Twoim własnym GitHub Enterprise Server."
 }

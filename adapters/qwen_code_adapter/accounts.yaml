@@ -1,0 +1,90 @@
+# adapters/qwen_code_adapter/accounts.yaml
+# Purpose: The accounts only Qwen Code's channels use (its `channel` entry point; Telegram's is the shared
+#   one), each with where its service takes its key. Its channels are packages/channels/* of
+#   catalog_upstream/qwen-code. Its manifest names them (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means;
+#   adapters/qwen_code_adapter/surfaces.py (CHANNELS). Never a value: those are kept privately on the
+#   person's computer.
+accounts:
+  - id: qwen-dingtalk
+    name: DingTalk
+    what: Qwen Code answers you on DingTalk through your own account.
+    fields:
+      - {env: DINGTALK_CLIENT_ID, label: "DingTalk Client ID (app key)", secret: false}
+      - {env: DINGTALK_CLIENT_SECRET, label: "DingTalk Client Secret"}
+      - {env: DINGTALK_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, allows: true}
+    url: https://open-dev.dingtalk.com
+    hosts: [api.dingtalk.com, oapi.dingtalk.com, "*.dingtalk.com"]
+    query: [appsecret]
+    body: [appSecret, appsecret, clientSecret]
+  - id: qwen-feishu
+    name: Feishu
+    what: Qwen Code answers you on Feishu through your own account.
+    fields:
+      - {env: FEISHU_APP_ID, label: "Feishu App ID", secret: false}
+      - {env: FEISHU_APP_SECRET, label: "Feishu App Secret"}
+      - {env: FEISHU_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, allows: true}
+    url: https://open.feishu.cn/app
+    hosts: [open.feishu.cn, "*.feishu.cn"]
+    body: [app_secret, AppSecret]
+  - id: qwen-wecom
+    name: WeCom
+    what: Qwen Code answers you on WeCom through your own account.
+    fields:
+      - {env: WECOM_BOT_ID, label: "WeCom bot ID", secret: false}
+      - {env: WECOM_SECRET, label: "WeCom secret"}
+      - {env: WECOM_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, allows: true}
+    url: https://work.weixin.qq.com
+    hosts: [openws.work.weixin.qq.com, qyapi.weixin.qq.com]
+    body: [secret]
+  - id: qwen-qqbot
+    name: QQ Bot
+    what: Qwen Code answers you on QQ through your own account.
+    fields:
+      - {env: QQ_APP_ID, label: "QQ App ID", secret: false}
+      - {env: QQ_CLIENT_SECRET, label: "QQ Client Secret"}
+      - {env: QQ_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, allows: true}
+    url: https://q.qq.com
+    hosts: [bots.qq.com, api.sgroup.qq.com]
+    body: [clientSecret]
+  - id: qwen-weixin
+    name: WeChat
+    what: Qwen Code answers you on WeChat through your own account.
+    fields:
+      - {env: WEIXIN_TOKEN, label: "iLink Bot token"}
+      - {env: WEIXIN_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, allows: true}
+    hosts: [ilinkai.weixin.qq.com, novac2c.cdn.weixin.qq.com]
+  # Its mail account: IMAP and SMTP at the hosts it names, the password put in each sign-in here
+  # (harness.entries.key_wire).
+  - id: qwen-email
+    name: Email
+    what: Qwen Code answers you on Email through your own account.
+    fields:
+      - {env: EMAIL_ADDRESS, label: "Email address", secret: false}
+      - {env: EMAIL_PASSWORD, label: "Email password"}
+      - {env: EMAIL_IMAP_HOST, label: "IMAP host", secret: false}
+      - {env: EMAIL_SMTP_HOST, label: "SMTP host", secret: false}
+      - {env: EMAIL_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, allows: true}
+    wire:
+      - {host: EMAIL_IMAP_HOST, speaks: imap, ports: [993], port: ""}
+      - {host: EMAIL_SMTP_HOST, speaks: smtp, ports: [465, 587], port: ""}
+  - id: qwen-github
+    name: GitHub
+    what: Qwen Code answers on GitHub where the people you name mention its account.
+    fields:
+      - {env: QWEN_GITHUB_TOKEN, label: "GitHub token"}
+      - {env: QWEN_GITHUB_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, allows: true}
+    url: https://github.com/settings/tokens
+    steps:
+      - "Make a GitHub account of its own for Qwen Code (an account cannot give itself work), and a classic token there with the notifications and public_repo scopes (repo for private repositories)."
+    hosts: [api.github.com]
+  - id: qwen-gitlab
+    name: GitLab
+    what: Qwen Code answers on GitLab where the people you name mention its account.
+    fields:
+      - {env: QWEN_GITLAB_TOKEN, label: "GitLab personal access token"}
+      - {env: QWEN_GITLAB_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, allows: true}
+    url: https://gitlab.com/-/user_settings/personal_access_tokens
+    steps:
+      - "Make a GitLab account of its own for Qwen Code, and a token there with the read_api and api scopes."
+    hosts: [gitlab.com]

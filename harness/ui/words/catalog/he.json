@@ -5213,5 +5213,22 @@
  "Its Telegram gateway: goose answers you there, once you connected your bot and gave it the pairing code from this run's page.": "השער שלו לטלגרם: goose עונה לך שם, אחרי שחיברת את הבוט שלך ונתת לו את קוד הצימוד מהעמוד של ההרצה הזאת.",
  "Opens Aider's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "פותח את המסוף של Aider בדפדפן שלך, על עותק העבודה: מדברים איתו שם, עם הפקודות שלו, עד שיוצאים.",
  "Opens OpenCode's own web page in your browser, on the working copy, until you close it: this run's page shows the link that signs you in.": "פותח את דף האינטרנט של OpenCode בדפדפן שלך, על עותק העבודה, עד שסוגרים אותו: הדף של ההרצה הזו מציג את הקישור שמכניס אותך.",
- "Opens Qwen Code's own Web Shell in your browser, on the working copy, until you close it: this run's page shows the link to it.": "פותח את ה-Web Shell של Qwen Code בדפדפן שלך, על עותק העבודה, עד שסוגרים אותו: הדף של ההרצה הזו מציג את הקישור אליו."
+ "Opens Qwen Code's own Web Shell in your browser, on the working copy, until you close it: this run's page shows the link to it.": "פותח את ה-Web Shell של Qwen Code בדפדפן שלך, על עותק העבודה, עד שסוגרים אותו: הדף של ההרצה הזו מציג את הקישור אליו.",
+ "Opens Qwen Code's own command line in your browser, on the working copy: its tool servers, extensions, hooks, sessions, boards, memory and reviews, and Qwen Code itself. What you set up there your other runs have too.": "פותח את שורת הפקודה של Qwen Code בדפדפן שלך, על עותק העבודה: שרתי הכלים, ההרחבות, ה-hooks, השיחות, הלוחות, הזיכרון והסקירות שלו, וגם Qwen Code עצמו. מה שמגדירים שם קיים גם בהרצות האחרות שלך.",
+ "Its messaging channels: Qwen Code answers you on Telegram, DingTalk, Feishu, WeCom, QQ, WeChat or email, and where you mention it on GitHub or GitLab, once you connected its account there.": "ערוצי ההודעות שלו: Qwen Code עונה לך ב-Telegram,‏ DingTalk,‏ Feishu,‏ WeCom,‏ QQ,‏ WeChat או בדוא\"ל, ובכל מקום שבו מזכירים אותו ב-GitHub או ב-GitLab, אחרי שחיברת שם את החשבון שלו.",
+ "messaging channels": "ערוצי הודעות",
+ "When you leave the command line": "כשיוצאים משורת הפקודה",
+ "When Haskap stops it": "כש-Haskap עוצר אותו",
+ "Qwen Code answers on GitHub where the people you name mention its account.": "Qwen Code עונה ב-GitHub במקומות שבהם האנשים שציינת מזכירים את החשבון שלו.",
+ "Qwen Code answers on GitLab where the people you name mention its account.": "Qwen Code עונה ב-GitLab במקומות שבהם האנשים שציינת מזכירים את החשבון שלו.",
+ "Make a GitHub account of its own for Qwen Code (an account cannot give itself work), and a classic token there with the notifications and public_repo scopes (repo for private repositories).": "יוצרים ל-Qwen Code חשבון GitHub משלו (חשבון לא יכול לתת עבודה לעצמו), ובו אסימון קלאסי עם ההרשאות notifications ו-public_repo (‏repo למאגרים פרטיים).",
+ "Make a GitLab account of its own for Qwen Code, and a token there with the read_api and api scopes.": "יוצרים ל-Qwen Code חשבון GitLab משלו, ובו אסימון עם ההרשאות read_api ו-api.",
+ "Qwen Code answers you on DingTalk through your own account.": "Qwen Code עונה לך ב-DingTalk דרך החשבון שלך.",
+ "Qwen Code answers you on Feishu through your own account.": "Qwen Code עונה לך ב-Feishu דרך החשבון שלך.",
+ "Qwen Code answers you on WeCom through your own account.": "Qwen Code עונה לך ב-WeCom דרך החשבון שלך.",
+ "Qwen Code answers you on QQ through your own account.": "Qwen Code עונה לך ב-QQ דרך החשבון שלך.",
+ "Qwen Code answers you on WeChat through your own account.": "Qwen Code עונה לך ב-WeChat דרך החשבון שלך.",
+ "Qwen Code answers you on Email through your own account.": "Qwen Code עונה לך ב-Email דרך החשבון שלך.",
+ "Review a pull request by its number, and use gh and git with your repositories. Haskap asks you before anything is sent there: a review, a comment, a push.": "סקירת pull request לפי המספר שלו, ושימוש ב-gh וב-git עם המאגרים שלך. Haskap שואל אותך לפני שמשהו נשלח לשם: סקירה, תגובה או push.",
+ "The same on your own GitHub Enterprise Server.": "אותו הדבר ב-GitHub Enterprise Server משלך."
 }

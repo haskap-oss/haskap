@@ -2036,9 +2036,14 @@ class Broker:
         # way out a Mac jail cannot be given, and its work on the device needs none of them.)
         asked = () if apple else req.get("service_ports") or ()
         if req.get("sender"):
-            # Its sender's own hosts (network.sender_ports), on the ports declared alone.
+            # Its sender's own hosts (network.sender_ports), on the ports declared alone, and the
+            # person's own servers its connected accounts name (network.account_ports).
+            from harness.entries.run import account_services
+
             named = getattr(getattr(entry.manifest, "network", None), "sender_ports", {}) or {}
-            if not {*asked} <= {p for ports in named.values() for p in ports}:
+            if not {*asked} <= {p for ports in (*named.values(),
+                                                *account_services(entry.manifest).values())
+                                for p in ports}:
                 raise Refused(f"{entry.manifest.name}'s sender names no such ports")
         elif asked and not declared:
             raise Refused(f"{entry.manifest.name} names no service hosts of its accounts")

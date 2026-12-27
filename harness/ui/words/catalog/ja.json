@@ -5213,5 +5213,22 @@
  "Its Telegram gateway: goose answers you there, once you connected your bot and gave it the pairing code from this run's page.": "Telegram ゲートウェイ: 自分のボットを接続し、この実行のページにあるペアリングコードを伝えると、goose がそこで応答します。",
  "Opens Aider's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Aider 自身のターミナルを、作業コピー上でブラウザに開きます。終了するまで、そのコマンドも使いながらそこで会話できます。",
  "Opens OpenCode's own web page in your browser, on the working copy, until you close it: this run's page shows the link that signs you in.": "OpenCode 自身のウェブページを、作業コピー上でブラウザに開きます。閉じるまで使えます。サインインするためのリンクは、この実行のページに表示されます。",
- "Opens Qwen Code's own Web Shell in your browser, on the working copy, until you close it: this run's page shows the link to it.": "Qwen Code 自身の Web Shell を、作業コピー上でブラウザに開きます。閉じるまで使えます。リンクはこの実行のページに表示されます。"
+ "Opens Qwen Code's own Web Shell in your browser, on the working copy, until you close it: this run's page shows the link to it.": "Qwen Code 自身の Web Shell を、作業コピー上でブラウザに開きます。閉じるまで使えます。リンクはこの実行のページに表示されます。",
+ "Opens Qwen Code's own command line in your browser, on the working copy: its tool servers, extensions, hooks, sessions, boards, memory and reviews, and Qwen Code itself. What you set up there your other runs have too.": "Qwen Code 自身のコマンドラインを、作業コピー上でブラウザに開きます。ツールサーバー、拡張機能、フック、セッション、ボード、メモリ、レビューを扱え、Qwen Code 自体も使えます。そこで設定したものは、ほかの実行でも使えます。",
+ "Its messaging channels: Qwen Code answers you on Telegram, DingTalk, Feishu, WeCom, QQ, WeChat or email, and where you mention it on GitHub or GitLab, once you connected its account there.": "メッセージングチャンネル：そのサービスのアカウントを接続すると、Qwen Code が Telegram、DingTalk、Feishu、WeCom、QQ、WeChat、メールで返信し、GitHub や GitLab でメンションされた場所でも答えます。",
+ "messaging channels": "メッセージングチャンネル",
+ "When you leave the command line": "コマンドラインを終了したとき",
+ "When Haskap stops it": "Haskap が停止したとき",
+ "Qwen Code answers on GitHub where the people you name mention its account.": "指定した人が Qwen Code のアカウントにメンションした GitHub 上の場所で、Qwen Code が答えます。",
+ "Qwen Code answers on GitLab where the people you name mention its account.": "指定した人が Qwen Code のアカウントにメンションした GitLab 上の場所で、Qwen Code が答えます。",
+ "Make a GitHub account of its own for Qwen Code (an account cannot give itself work), and a classic token there with the notifications and public_repo scopes (repo for private repositories).": "Qwen Code 専用の GitHub アカウントを作り（アカウントは自分自身に作業を頼めません）、そこで notifications と public_repo（非公開リポジトリには repo）のスコープを持つクラシックトークンを作成します。",
+ "Make a GitLab account of its own for Qwen Code, and a token there with the read_api and api scopes.": "Qwen Code 専用の GitLab アカウントを作り、そこで read_api と api のスコープを持つトークンを作成します。",
+ "Qwen Code answers you on DingTalk through your own account.": "Qwen Code が、あなた自身のアカウントを通じて DingTalk で返信します。",
+ "Qwen Code answers you on Feishu through your own account.": "Qwen Code が、あなた自身のアカウントを通じて Feishu で返信します。",
+ "Qwen Code answers you on WeCom through your own account.": "Qwen Code が、あなた自身のアカウントを通じて WeCom で返信します。",
+ "Qwen Code answers you on QQ through your own account.": "Qwen Code が、あなた自身のアカウントを通じて QQ で返信します。",
+ "Qwen Code answers you on WeChat through your own account.": "Qwen Code が、あなた自身のアカウントを通じて WeChat で返信します。",
+ "Qwen Code answers you on Email through your own account.": "Qwen Code が、あなた自身のアカウントを通じて メール で返信します。",
+ "Review a pull request by its number, and use gh and git with your repositories. Haskap asks you before anything is sent there: a review, a comment, a push.": "プルリクエストを番号でレビューし、自分のリポジトリで gh と git を使えます。レビュー、コメント、プッシュなど、何かを送る前に Haskap が確認します。",
+ "The same on your own GitHub Enterprise Server.": "自分の GitHub Enterprise Server でも同じことができます。"
 }

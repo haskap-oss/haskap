@@ -50,6 +50,14 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+      # GitHub CLI 2.105.0 (sentry-skills' pin: the same file), for its reviews of pull requests by number.
+      - url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_linux_amd64.tar.gz
+        sha256: 79e7ab5db738c48777b696e374f8b428f0647debfb424f44d2f426370407fe2f
+        size: 15050573
+        unpack: tar.gz
+        to: gh
+        strip: 1
+        only: [gh_2.105.0_linux_amd64/bin/gh, gh_2.105.0_linux_amd64/LICENSE]
     linux-arm64:
       - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
         sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
@@ -57,6 +65,14 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-linux-arm64/bin/node, node-v24.21.0-linux-arm64/LICENSE]
+      # GitHub CLI 2.105.0 (sentry-skills' pin: the same file), for its reviews of pull requests by number.
+      - url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_linux_arm64.tar.gz
+        sha256: b1278c75107423d818f1937fd92cafc9e5e9b606631568f68d7fb816f5885a02
+        size: 13684308
+        unpack: tar.gz
+        to: gh
+        strip: 1
+        only: [gh_2.105.0_linux_arm64/bin/gh, gh_2.105.0_linux_arm64/LICENSE]
     darwin-x64:
       - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
         sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
@@ -121,6 +137,44 @@ entry_points:
     outputs:
       - {name: change, kind: files, required: false}
     timeout_s: 28800
+  - id: commands
+    summary: >-
+      Opens Qwen Code's own command line in your browser, on the working copy: its tool servers,
+      extensions, hooks, sessions, boards, memory and reviews, and Qwen Code itself. What you set up there
+      your other runs have too.
+    argv: [qwen]
+    terminal: true
+    inputs:
+      # Optional: the first command (`review run`), or Qwen Code's first request.
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    # Its extensions and what else its commands fetch.
+    web: public
+    timeout_s: 28800
+  # Its messaging channels (qwen channel start): off until messaging from a phone is tested.
+  - id: channel
+    summary: >-
+      Its messaging channels: Qwen Code answers you on Telegram, DingTalk, Feishu, WeCom, QQ, WeChat or
+      email, and where you mention it on GitHub or GitLab, once you connected its account there.
+    argv: [qwen, channel, start]
+    service: true
+    from_afar: true
+    service_accounts: [telegram, qwen-dingtalk, qwen-feishu, qwen-wecom, qwen-qqbot, qwen-weixin, qwen-email,
+                       qwen-github, qwen-gitlab]
+    service_name: messaging channels
+    service_does: Messaging from your phone
+    # Its services answer from addresses they name only as it runs.
+    web: public
+    outputs:
+      - {name: change, kind: files, required: false}
+    timeout_s: 604800
+accounts: [telegram, qwen-dingtalk, qwen-feishu, qwen-wecom, qwen-qqbot, qwen-weixin, qwen-email, qwen-github,
+           qwen-gitlab, github, github-enterprise]
+account_use:
+  github: {why: "Review a pull request by its number, and use gh and git with your repositories. Haskap asks you before anything is sent there: a review, a comment, a push."}
+  github-enterprise: {why: "The same on your own GitHub Enterprise Server."}
 models:
   # Its own client speaks OpenAI's Chat Completions (its "openai" sign-in): forwarded by
   # Haskap's proxy on a provider that speaks it, translated for every other provider and plan
@@ -141,9 +195,17 @@ network:
   # Haskap's search and fetch, offered as its web tools when the run's settings allow them
   # (adapters/_shared/web_tool.py); its own web_search and web_fetch stay off.
   search: haskap
+  # The person's own remote MCP servers, named on mcp: lines: exactly their hosts, port 443, through its
+  # one way out, recorded with the run.
+  input_hosts: true
+  # Its email channel's mail servers, by the hosts the account names.
+  account_ports:
+    EMAIL_SMTP_HOST: [587, 465]
+    EMAIL_IMAP_HOST: [993]
+    GH_HOST: [443]
 sandbox:
   workspace: rw
-  # Its sessions, kept across runs on Linux (own_runs.py).
+  # Its sessions (own_runs.py) and the person's own set-up of it (person.py), kept across runs on Linux.
   home: true
 compute:
   local: true
@@ -167,7 +229,7 @@ risk:
     - "Its web searches and page reads go through Haskap's search and fetch, each recorded; its model requests go through Haskap's proxy; its usage statistics, telemetry, update checks and model-catalogue download are off."
     - "Its model grant (valid only for this run, revoked when it ends) never reaches a command or hook it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
 tests:
-  offline: [tests/entries/test_qwen_code_adapter.py, tests/entries/test_qwen_own_runs.py]
+  offline: [tests/entries/test_qwen_code_adapter.py, tests/entries/test_qwen_own_runs.py, tests/entries/test_qwen_commands.py, tests/entries/test_qwen_github.py]
   live: [api_key]
 # Its own steps, from its agent loop (packages/core/src/core/client.ts, turn.ts) and its
 # headless mode (packages/cli/src/nonInteractiveCli.ts), as this adapter runs it: one agent;
@@ -272,6 +334,72 @@ graph:
         - {from: shell, to: agent, back: true, label: "The results: its next step"}
         - {from: files, to: agent, back: true, label: "The results: its next step"}
         - {from: agent, to: end, label: When you leave the chat}
+    # Its command line: a command of its own, or the same loop.
+    commands:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: Qwen Code
+              note: One model request a step
+              does: >-
+                Reads your message and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers you.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs a command in the working copy (tests, builds, git), or watches one that keeps running.
+            - id: files
+              kind: tool
+              label: Files
+              note: Read, edit, write
+              does: Reads files, searches them by name or content, edits part of one or writes a whole one.
+      loops:
+        - {id: turns, rows: [think, act], label: For each message you send}
+      edges:
+        - {from: agent, to: [shell, files]}
+        - {from: shell, to: agent, back: true, label: "The results: its next step"}
+        - {from: files, to: agent, back: true, label: "The results: its next step"}
+        - {from: agent, to: end, label: When you leave the command line}
+    # Its messaging channels: the same loop, for each message sent to it.
+    channel:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: Qwen Code
+              note: One model request a step
+              does: >-
+                Reads your message and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers you.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs a command in the working copy (tests, builds, git), or watches one that keeps running.
+            - id: files
+              kind: tool
+              label: Files
+              note: Read, edit, write
+              does: Reads files, searches them by name or content, edits part of one or writes a whole one.
+      loops:
+        - {id: turns, rows: [think, act], label: For each message you send}
+      edges:
+        - {from: agent, to: [shell, files]}
+        - {from: shell, to: agent, back: true, label: "The results: its next step"}
+        - {from: files, to: agent, back: true, label: "The results: its next step"}
+        - {from: agent, to: end, label: When Haskap stops it}
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
   between:
@@ -291,6 +419,14 @@ signals:
       - {step: files, output: 'workspace/*'}
       - {step: agent, model: true}
     web:
+      - {step: shell, command: '^(?!/|git -c )\S'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}
+    commands:
+      - {step: shell, command: '^(?!/|git -c )\S'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}
+    channel:
       - {step: shell, command: '^(?!/|git -c )\S'}
       - {step: files, output: 'workspace/*'}
       - {step: agent, model: true}
