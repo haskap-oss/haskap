@@ -681,7 +681,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 tool_grants.append(gid)
                 continue
             tok, gid = (_model_grant(m, proxy_state, entry.id, _plan_route(connection),
-                                     connection, call_id, rehost_on=connection)
+                                     connection, call_id, images=makes_images,
+                                     rehost_on=connection)
                         if on_plan else
                         _model_grant(m, proxy_state, entry.id, prov,
                                      # The person's local model is its own connection.
