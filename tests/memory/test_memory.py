@@ -427,6 +427,12 @@ def test_any_other_entry_gets_the_notes_in_its_task(tmp_path, monkeypatch):
     assert not (call["workspace"] / "notes.md").exists()
 
 
+# Returns: The file Codex reads as its own global AGENTS.md in the run of launch plan ``plan``.
+def _codex_notes(plan) -> Path:
+    place = Path(plan.env["CODEX_HOME"]) / "AGENTS.md"
+    return next((Path(copy) for copy, at in plan.swapped if Path(at) == place), place)
+
+
 @pytest.mark.parametrize("host", ["claude-code", "codex", "opencode"])
 def test_a_host_agent_gets_its_own_notes_file_and_your_claude_md_and_agents_md_are_untouched(
         tmp_path, monkeypatch, host):
@@ -470,7 +476,8 @@ def test_a_host_agent_gets_its_own_notes_file_and_your_claude_md_and_agents_md_a
         k = plan.argv.index("--append-system-prompt-file")
         given = Path(plan.argv[k + 1])
     elif host == "codex":
-        given = Path(plan.env["CODEX_HOME"]) / "AGENTS.md"
+        # (In its kept home it sees Haskap's read-only copy of the file: LaunchPlan.swapped.)
+        given = _codex_notes(plan)
     else:
         conf = json.loads((Path(plan.env["OPENCODE_CONFIG_DIR"]) / "opencode.json").read_text(encoding="utf-8"))
         # (Its own instructions: Haskap's notes, and the working copy's AGENTS.md, which it
