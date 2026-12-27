@@ -176,8 +176,8 @@ def test_agent_skills_agents_are_given_on_every_host(tmp_path, monkeypatch):
     assert set(parts["agents"]) == {f"{ADDY}/{a}" for a in AGENTS}
     assert all(a["mode"] == "subagent" and "model" not in a for a in parts["agents"].values())
     # A pack whose plugin is Claude Code's alone gives the others none, as before.
-    ars = registry.entries()["academic-research-skills"]
-    assert packs.role_sets(ars) == () and not ars.manifest.pack.plugin.everywhere
+    sentry = registry.entries()["sentry-skills"]
+    assert packs.role_sets(sentry) == () and not sentry.manifest.pack.plugin.everywhere
 
 
 def test_an_agent_given_everywhere_is_still_checked(tmp_path):

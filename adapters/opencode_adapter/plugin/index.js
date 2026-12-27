@@ -21,10 +21,15 @@
 //   Code's hook shows it (adapters/_shared/injail/pretooluse_hook.py). A tool offered for some
 //   of its ops alone (a spec with `ops`: Godot AI's client_manage, status only) is rejected for
 //   any other op (its input's `op`) before anything is asked, as that hook rejects it.
+//   A skill pack's own Claude Code plugin hooks (HASKAP_PLUGIN_HOOKS: {argv, spec, events}) run
+//   on OpenCode's like events, after Haskap's check (PluginHooks): adapters/_shared/injail/
+//   plugin_hooks.py puts each event in Claude Code's words, runs the hooks it meets (each
+//   checked first) and answers as Codex's hooks do.
 // Used by: adapters/opencode_adapter/runner.py (named in the run's OpenCode configuration,
 //   "plugins"). Runs inside the entry's jail, in OpenCode's own runtime; imports only Node's
 //   standard modules, so nothing is installed for it.
 
+import { spawn } from "node:child_process"
 import net from "node:net"
 
 // The tool names a shell call can arrive under: OpenCode's own, and the alias its input
@@ -192,6 +197,153 @@ export async function checkShell(event, allowed, ask_ = ask) {
   return event
 }
 
+// Returns: {argv, spec, events} of the skill pack's plugin hooks, from HASKAP_PLUGIN_HOOKS, or
+//   undefined for a run with none.
+export function packHooks(env = process.env) {
+  try {
+    const found = JSON.parse(env.HASKAP_PLUGIN_HOOKS || "null")
+    return found && Array.isArray(found.argv) && Array.isArray(found.events) ? found : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// Runs the pack's hooks for one event ({hook_event_name, ...}) through plugin_hooks.py, without the
+// client-only variables `hidden`. Returns: its answer, {} for none or one that cannot be read (as
+// Claude Code goes on when a hook fails).
+export function runPackHooks(found, event, hidden = clientOnly()) {
+  return new Promise((resolve) => {
+    const env = { ...process.env }
+    for (const name of [...hidden, "HASKAP_PLUGIN_HOOKS"]) delete env[name]
+    let out = ""
+    const child = spawn(found.argv[0], [...found.argv.slice(1), "opencode", found.spec],
+      { env, stdio: ["pipe", "pipe", "inherit"] })
+    child.on("error", () => resolve({}))
+    child.stdin.on("error", () => {})
+    child.stdout.on("data", (d) => (out += d))
+    child.on("close", () => {
+      try { resolve(JSON.parse(out || "{}") || {}) } catch { resolve({}) }
+    })
+    child.stdin.end(JSON.stringify(event))
+  })
+}
+
+// Returns: The words a hook's answer adds for the model.
+export function saidBy(answer) {
+  return [answer.decision === "block" ? answer.reason : "",
+    (answer.hookSpecificOutput && answer.hookSpecificOutput.additionalContext) || ""]
+    .filter(Boolean).join("\n\n")
+}
+
+// Adds `text` to a finished tool call's result, in place, after what the tool said.
+export function addToResult(result, text) {
+  const own = result.content
+  const list = Array.isArray(own) ? [...own]
+    : own !== undefined ? [{ type: "text", text: String(own) }]
+      : result.output === undefined ? []
+        : [{ type: "text", text: typeof result.output === "string" ? result.output : JSON.stringify(result.output) }]
+  result.content = [...list, { type: "text", text }]
+}
+
+// Joins the pack's plugin hooks to OpenCode's own events (`ctx` its plugin context, `home` the
+// folder it works in, `run` runPackHooks for tests):
+//   * PreToolUse: before a tool call, which a hook may refuse (returned, for the caller to await
+//     after Haskap's check);
+//   * PostToolUse: after it, its words added to the call's result;
+//   * SessionStart (a sub-agent's session: SubagentStart): before a session's first request, its
+//     words added to each request's system text;
+//   * UserPromptSubmit: on each prompt, its words added the same way;
+//   * PreCompact: before a compaction;
+//   * Stop (a sub-agent's: SubagentStop): when a session would go idle; a hook that asks for more
+//     work has its reason given as the next message, told that it did (stop_hook_active).
+// Returns: The function run before each tool call: (event) => Promise, rejecting a refused call.
+export async function joinPackHooks(ctx, found, home, run = runPackHooks) {
+  const has = (name) => found.events.includes(name)
+  const started = new Map()
+  const words = new Map()
+  const again = new Set()
+  const event = (name, sessionID, more) =>
+    run(found, { hook_event_name: name, session_id: String(sessionID), cwd: home, permission_mode: "default", ...more })
+  // A sub-agent's session's agent, named as Claude Code names a plugin's ("" for the run's own).
+  const agents = new Map()
+  const agentOf = async (sessionID) => {
+    if (!agents.has(sessionID)) {
+      let name = ""
+      try {
+        const info = await ctx.session.get({ sessionID })
+        name = info && info.parentID ? String(info.agent || "subagent").replace("/", ":") : ""
+      } catch {
+        name = ""
+      }
+      agents.set(sessionID, name)
+    }
+    return agents.get(sessionID)
+  }
+  const whose = async (sessionID) => {
+    const agent = await agentOf(sessionID)
+    return agent ? { agent_id: String(sessionID), agent_type: agent } : {}
+  }
+  const add = (sessionID, text) => {
+    if (text) words.set(sessionID, [...(words.get(sessionID) || []), text])
+  }
+  await ctx.session.hook("prompt", async (e) => {
+    again.delete(e.sessionID)
+    if (!has("UserPromptSubmit")) return
+    add(e.sessionID, saidBy(await event("UserPromptSubmit", e.sessionID,
+      { prompt: String((e.prompt && e.prompt.text) || "") })))
+  })
+  await ctx.session.hook("context", async (e) => {
+    if (!started.has(e.sessionID)) {
+      started.set(e.sessionID, (async () => {
+        const agent = await agentOf(e.sessionID)
+        const name = agent ? "SubagentStart" : "SessionStart"
+        if (has(name)) {
+          add(e.sessionID, saidBy(await event(name, e.sessionID,
+            agent ? await whose(e.sessionID) : { source: "startup" })))
+        }
+      })())
+    }
+    await started.get(e.sessionID)
+    const said = words.get(e.sessionID)
+    if (said) e.system.push({ type: "text", text: said.join("\n\n") })
+  })
+  if (has("PreCompact")) {
+    await ctx.session.hook("compaction", (e) => event("PreCompact", e.sessionID, { trigger: "auto" }))
+  }
+  if (has("Stop") || has("SubagentStop")) {
+    await ctx.session.hook("experimental.idle", async (e) => {
+      if (e.background && e.background.length) return
+      const agent = await agentOf(e.sessionID)
+      const name = agent ? "SubagentStop" : "Stop"
+      if (!has(name)) return
+      const answer = await event(name, e.sessionID, { stop_hook_active: again.has(e.sessionID),
+        ...(await whose(e.sessionID)) })
+      if (answer.decision !== "block" || answer.continue === false) return
+      again.add(e.sessionID)
+      await ctx.session.synthetic({ sessionID: e.sessionID, text: String(answer.reason || ""),
+        metadata: { source: "haskap-pack-hooks" } })
+    })
+  }
+  if (has("PostToolUse")) {
+    await ctx.tool.hook("execute.after", async (e) => {
+      if (e.status !== "completed") return
+      const text = saidBy(await event("PostToolUse", e.sessionID, { tool_name: e.tool,
+        tool_input: e.input, tool_response: e.result.output ?? e.result.content ?? "",
+        tool_use_id: String(e.id), ...(await whose(e.sessionID)) }))
+      if (text) addToResult(e.result, text)
+    })
+  }
+  return async (e) => {
+    if (!has("PreToolUse")) return
+    const answer = await event("PreToolUse", e.sessionID, { tool_name: e.tool, tool_input: e.input,
+      tool_use_id: String(e.id), ...(await whose(e.sessionID)) })
+    const more = answer.hookSpecificOutput || {}
+    if (more.permissionDecision === "deny") {
+      throw new Error(`A hook of the skill pack refused this call: ${more.permissionDecisionReason || ""}`)
+    }
+  }
+}
+
 export default {
   id: "haskap.command-check",
   // Registers the check on every tool call: a shell call (by its tool name, or any call whose
@@ -204,6 +356,8 @@ export default {
     const coded = codeTools()
     // The commands the tool hook allowed whose shell has not started yet.
     const allowedCommands = new Set()
+    const found = packHooks()
+    const packed = found ? await joinPackHooks(ctx, found, home) : undefined
     await ctx.shell.hook("create.before", async (event) => {
       await checkShell(event, allowedCommands)
       withoutClientOnly(event, hidden)
@@ -217,19 +371,27 @@ export default {
           if (!spec.ops.includes(op)) {
             throw new Error(`Haskap offers ${event.tool} only for ${spec.ops.join(", ")}, not ${JSON.stringify(op ?? null)}; not run.`)
           }
-          if (spec.arg === undefined) return
+          if (spec.arg === undefined) {
+            if (packed) await packed(event)
+            return
+          }
         }
         const { allowed, reason } = await ask(shownCode(spec, event.input), home)
         if (!allowed) throw new Error(`Haskap's safety check did not allow this code: ${reason}`)
+        if (packed) await packed(event)
         return
       }
       const command = commandOf(event.input)
-      if (!SHELL_TOOLS.has(event.tool) && command === undefined) return
+      if (!SHELL_TOOLS.has(event.tool) && command === undefined) {
+        if (packed) await packed(event)
+        return
+      }
       if (command === undefined) {
         throw new Error("Haskap's safety check could not read this shell command; not run.")
       }
       const { allowed, reason } = await ask(command, workdirOf(event.input, home))
       if (!allowed) throw new Error(`Haskap's safety check did not allow this command: ${reason}`)
+      if (packed) await packed(event)
       allowedCommands.add(command)
     })
   },

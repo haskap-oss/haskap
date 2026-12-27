@@ -394,6 +394,19 @@ def _mcp(ctx) -> dict:
     return {"mcp": {"servers": servers}, "permissions": rules}
 
 
+# In its scratch: a skill pack's own plugin as its hooks run it (skills.plugin_hooks).
+PACK_HOOKS = "pack-hooks"
+
+
+# Returns: The Python that runs Haskap's in-jail helpers: the jail's own, on Windows Haskap's.
+def _python() -> str:
+    if sys.platform != "win32":
+        return "/usr/bin/python3"
+    from harness.subscription import codex_runtime
+
+    return codex_runtime.system_python()
+
+
 # Its earlier name, kept for the tests that call it so.
 _web = _mcp
 
@@ -452,6 +465,8 @@ class _Runner:
         # A shell started as `exec`, the arguments passed as arguments: its events kept whole.
         argv = ["/usr/bin/python3", "-I", str(shared / "agent_start.py"), *inner] if windows \
             else ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
+        # A skill pack's own plugin hooks, run by Haskap's plugin on OpenCode's like events.
+        packed = skills.plugin_hooks(ctx.pack, ctx.scratch / PACK_HOOKS, shared)
         hosts: tuple[str, ...] = ()
         http_hosts: tuple[str, ...] = ()
         if self._install is not None:
@@ -485,6 +500,9 @@ class _Runner:
             "HASKAP_CONFINED_SHELL": str(shell),
             # The pack's MCP tools that run code, each checked by Haskap's plugin first.
             **({"HASKAP_CODE_TOOLS": json.dumps(code_tools(ctx))} if code_tools(ctx) else {}),
+            **({"HASKAP_PLUGIN_HOOKS": json.dumps({
+                "argv": [_python(), "-I", str(shared / "plugin_hooks.py")],
+                "spec": packed.spec, "events": sorted(packed.events)})} if packed else {}),
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
             **(self._windows_env(ctx, program) if windows else {}),
             # The project's own plugins, each checked as it loads (preload/haskap_preload.js).
@@ -502,9 +520,12 @@ class _Runner:
         # Haskap's in-jail helpers, read-only: its web tools' server is one (web_tool).
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, PLUGIN, PRELOAD.parent, shared, *pack_ro,
+                              *(packed.ro if packed is not None else ()),
                               *jail_path.git_folder()),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
                           sealed=(conf, *((folder,) if folder is not None else ()),
+                                  *((ctx.scratch / PACK_HOOKS,)
+                                    if (ctx.scratch / PACK_HOOKS).is_dir() else ()),
                                   *(() if windows else (shell.parent,)), *project_ro),
                           # The project's own MCP servers, marked by the checked server: every
                           # program they start checked at exec.

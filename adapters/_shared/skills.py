@@ -7,8 +7,9 @@
 #   .sealed), so the host reads every skill exactly as pinned, can change none and can add
 #   none.
 #   A pack that is a Claude Code plugin also has its own agents and hooks linked into that
-#   plugin folder the same way (link_plugin_parts), for Claude Code alone; a pack of several
-#   plugins (pack.plugins) has one plugin folder made per plugin (make_pack_plugins).
+#   plugin folder the same way (link_plugin_parts), for Claude Code; a pack of several
+#   plugins (pack.plugins) has one plugin folder made per plugin (make_pack_plugins). A
+#   plugin's hooks run on Codex and OpenCode too, through injail/plugin_hooks.py (plugin_hooks).
 # Used by: adapters/claude_code_adapter/runner.py (a plugin folder given by --plugin-dir),
 #   adapters/codex_adapter/runner.py ($CODEX_HOME/skills), adapters/opencode_adapter/runner.py
 #   (its "skills" setting).
@@ -60,31 +61,37 @@ def link(skills: tuple[tuple[str, Path], ...], folder: Path) -> tuple[Path, ...]
 
 
 # Puts a skill pack's own Claude Code plugin parts (harness.entries.packs.plugin_parts: its
-# agents, its hooks and the folders its hooks run programs from) in ``plugin``, the plugin
+# agents, commands, hooks and the folders its hooks run programs from) in ``plugin``, the plugin
 # folder Claude Code is given, one link each named as Claude Code reads it, leading to its
 # folder in the pack's pinned source; its hooks folder made of links to its own files with
 # Haskap's hooks.json, every command hook run through Haskap's check first (checked_hooks_folder,
 # injail folder ``shared``); nothing for a run of no pack, or a pack with none.
+# Without ``agents`` its agents and commands are left out (a host that is not Claude Code: plugin_hooks).
 # Returns: The folders the jail must bind read-only, in order.
-def link_plugin_parts(pack_id: str, plugin: Path, shared: Path) -> tuple[Path, ...]:
+def link_plugin_parts(pack_id: str, plugin: Path, shared: Path,
+                      agents: bool = True) -> tuple[Path, ...]:
     if not pack_id:
         return ()
     from harness.entries import packs, registry
 
     pack = registry.get(pack_id)
-    parts = packs.plugin_parts(pack) if pack is not None else ()
-    more = packs.more_agents(pack) if parts else ()
+    parts = tuple(p for p in (packs.plugin_parts(pack) if pack is not None else ())
+                  if agents or p[0] not in ("agents", "commands"))
+    more = packs.more_agents(pack) if parts and agents else ()
     for name, target in parts:
         place = plugin / name
         _unlink(place)
         if name == "hooks":
             checked_hooks_folder(target, place, shared, doc=packs.hooks_doc(pack),
                                  bash=windows_bash(pack))
-        elif name == "agents" and more:
+        elif name == "commands":
+            commands_on_the_runs_model(target, place)
+        elif name == "agents" and (more or (target / packs.READ_ME).exists()):
             # Its agents folder's files with those it keeps elsewhere (pack.plugin
-            # more_agents), each a link in a folder made for this run.
+            # more_agents), each a link in a folder made for this run; a note about the
+            # folder is no agent.
             place.mkdir(parents=True, exist_ok=True)
-            for f in (*sorted(target.iterdir()), *more):
+            for f in (*(f for f in sorted(target.iterdir()) if f.name != packs.READ_ME), *more):
                 _unlink(place / f.name)
                 link_to(f, place / f.name)
         else:
@@ -130,13 +137,30 @@ def checked_hooks_folder(hooks: Path, place: Path, shared: Path,
         encoding="utf-8")
 
 
+# Copies commands folder ``commands`` of a plugin to ``place`` with the model a command names left
+# out of its front matter, so that it runs on the run's, and without a note about the folder (a
+# README.md); everything else as it is.
+def commands_on_the_runs_model(commands: Path, place: Path) -> None:
+    if place.exists():
+        shutil.rmtree(place)
+    shutil.copytree(commands, place, symlinks=False,
+                    ignore=shutil.ignore_patterns("README.md"))
+    for f in place.rglob("*.md"):
+        text = f.read_text(encoding="utf-8")
+        end = text.find("\n---", 3) if text.startswith("---") else -1
+        if end > 0:
+            head = [line for line in text[:end].split("\n") if not line.startswith("model:")]
+            f.chmod(0o644)
+            f.write_text("\n".join(head) + text[end:], encoding="utf-8")
+
+
 # A pack of several Claude Code plugins made ready for one run (make_pack_plugins).
 @dataclass(frozen=True)
 class MadePlugins:
     folders: tuple[Path, ...]       # each plugin's folder, for --plugin-dir
     ro: tuple[Path, ...]            # what the jail must bind read-only
     rest: tuple[tuple[str, Path], ...]  # the skills offered that are in none of its plugins
-    workflows: bool                 # some plugin offers Workflow scripts
+    workflows: bool                 # some plugin offers Workflow scripts, or writes them
     commands: bool                  # some plugin offers slash commands
 
 
@@ -172,12 +196,76 @@ def make_pack_plugins(pack_id: str, skills: tuple[tuple[str, Path], ...], under:
         for name, target in p.parts:
             place = folder / name
             _unlink(place)
-            link_to(target, place)
+            if target == p.commands and ((target / packs.READ_ME).exists() or any(
+                    packs.frontmatter(f).get("model") for _n, f in packs.plugin_commands(target))):
+                commands_on_the_runs_model(target, place)
+            else:
+                link_to(target, place)
         # Its whole folder, read-only: every entry linked here, and its hooks, are in it.
         ro.append(p.root)
         if p.hooks is not None:
             checked_hooks_folder(p.hooks, folder / "hooks", shared, bash=windows_bash(pack))
         folders.append(folder)
     return MadePlugins(folders=tuple(folders), ro=tuple(dict.fromkeys(ro)), rest=rest,
-                       workflows=any(p.workflows is not None for p in plugins),
+                       workflows=(pack.manifest.pack.workflow_tool
+                                  or any(p.workflows is not None for p in plugins)),
                        commands=any(p.commands is not None for p in plugins))
+
+
+# A skill pack's plugin hooks for a host that is not Claude Code (plugin_hooks).
+@dataclass(frozen=True)
+class PluginHooks:
+    spec: str                           # what injail/plugin_hooks.py is told (base64)
+    events: dict[str, int]              # each event with a hook: its hooks' limits added up
+    ro: tuple[Path, ...]                # what the jail must bind read-only
+
+
+# The longest one event's hooks may take together on Codex, in seconds, where a hook names no
+# limit (injail/plugin_hooks.py DEFAULT_TIMEOUT is each one's).
+HOOK_S = 600
+
+
+# Returns: The command hooks of pack ``pack_id``'s Claude Code plugin or plugins (manifest
+#   pack.plugin hooks, pack.plugins), each command run through Haskap's check first (injail
+#   folder ``shared``), as injail/plugin_hooks.py runs them on Codex and OpenCode; a pack's one
+#   plugin made of links in ``under``. None for a run of no pack, or a pack with none. A prompt
+#   hook (a question to Claude Code's own model) has no like there and is left out.
+def plugin_hooks(pack_id: str, under: Path, shared: Path) -> PluginHooks | None:
+    import base64
+    import json
+
+    from harness.entries import packs, registry
+
+    pack = registry.get(pack_id) if pack_id else None
+    if pack is None or pack.manifest.pack is None:
+        return None
+    found: list[tuple[Path, dict]] = []
+    ro: list[Path] = []
+    if pack.manifest.pack.plugin is not None and pack.manifest.pack.plugin.hooks:
+        place = under / pack.id
+        place.mkdir(parents=True, exist_ok=True)
+        ro += link_plugin_parts(pack_id, place, shared, agents=False)
+        found.append((place, json.loads((place / "hooks" / "hooks.json").read_text(
+            encoding="utf-8"))))
+    for p in packs.pack_plugins(pack):
+        if (doc := packs.checked_hooks(p, shared)) is not None:
+            found.append((p.root, doc))
+            ro.append(p.root)
+    plugins, events = [], {}
+    for root, doc in found:
+        kept: dict[str, list] = {}
+        for event, groups in doc["hooks"].items():
+            for g in groups:
+                hooks = [{k: h[k] for k in ("command", "timeout", "shell") if k in h}
+                         for h in g["hooks"] if h.get("type") == "command"]
+                if hooks:
+                    kept.setdefault(event, []).append({"matcher": g.get("matcher") or "",
+                                                       "hooks": hooks})
+                    events[event] = events.get(event, 0) + sum(
+                        int(h.get("timeout") or HOOK_S) for h in hooks)
+        if kept:
+            plugins.append({"root": str(root), "hooks": kept})
+    if not plugins:
+        return None
+    spec = base64.b64encode(json.dumps({"plugins": plugins}).encode()).decode()
+    return PluginHooks(spec=spec, events=events, ro=tuple(dict.fromkeys(ro)))

@@ -10,24 +10,27 @@
 # kept apart in nonfree_upstream/ and Haskap asks before a plan uses it (harness.entries.areas).
 # It runs on Claude Code or Codex, so it does not need Claude Code.
 #
-# On Claude Code it runs as its plugin is installed: its five skills, and from the same pinned
-# source its four plugin agents (synthesis, research architect, report compiler, screening
-# reviewer: each with its own short list of tools) and its two hooks (the SessionStart
-# announce with its routing rules, and the PreToolUse write-scope guard, which only ever adds a
-# refusal), beside Haskap's own hooks (pack.plugin; adapters/claude_code_adapter/runner.py).
-# On Codex it runs as the skills alone: Codex reads Agent Skills, not Claude Code plugins, so
-# the agents' roles run as Codex's own sub-agents from the prompt files in the skills, without
-# their lists of tools, and neither hook runs (ARS's own "skills copy" column in
-# docs/CONTROL_AVAILABILITY.md; its routing rules are in every SKILL.md too). The repository
-# ships no Codex distribution of its own; its author's separate academic-research-skills-codex
-# repository repackages an older ARS (v3.23.1) as one router skill, so Codex is given the same
-# five skills at this pin instead.
+# Its plugin is given whole on every host (pack.plugins "."): its five skills, its four plugin
+# agents (synthesis, research architect, report compiler, screening reviewer: each with its own
+# short list of tools on Claude Code and OpenCode; agent roles on Codex), its 16 /ars-*
+# commands (a task that begins with one starts it: harness.entries.packs.command_task; a model
+# one names is the run's) and its two hooks (the SessionStart announce with its routing rules,
+# and the PreToolUse write-scope guard, which only ever adds a refusal), beside Haskap's own
+# hooks; on Codex and OpenCode through adapters/_shared/injail/plugin_hooks.py, which gives the
+# guard each file of a patch as the edit Claude Code would show it. Its author's separate
+# academic-research-skills-codex repository repackages an older ARS (v3.23.1) as one router
+# skill, so Codex is given this pin instead.
 #
 # What it reaches: web search and page reading through Haskap (network.search: haskap); its
 # Semantic Scholar lookups, reads of a public API with no key, through Haskap's fetch on the
 # run's page limit (the brief says how). Its scripts that call an index themselves (its
-# citation gate's clients) have no way out and say so; ARS records such an index as not
-# checked.
+# citation gate's clients: scripts/{crossref,openalex,arxiv,semantic_scholar,
+# chinese_literature}_client.py, claim_standing_discovery.py, bootstrap_timeline_yaml.py)
+# reach those hosts through its one way out, each connection recorded, arXiv's over plain HTTP
+# as its client writes it (network.http_hosts); with the person's own Semantic Scholar or
+# OpenAlex key where they connected it.
+# Its systematic review screening writes Workflow scripts, which Claude Code's Workflow tool
+# runs (pack.workflow_tool).
 # Its cross-model verification (shared/cross_model_verification.md: citation samples at the
 # integrity gates, the devil's advocate's blind critique, the cross-model reviewer seat, the
 # blind checks at the design freeze and the editorial decision) is on: ARS_CROSS_MODEL names
@@ -246,11 +249,9 @@ pack:
     - {name: academic-paper, path: academic-paper, risk: R1}
     - {name: academic-paper-reviewer, path: academic-paper-reviewer, risk: R1}
     - {name: sr-screener, path: sr-screener, risk: R1}
-  # Claude Code only (see above): its plugin agents, its hooks, and the scripts its hooks run.
-  plugin:
-    agents: agents
-    hooks: hooks
-    folders: [scripts]
+  # Its plugin whole (see above): the source is the plugin.
+  plugins: ["."]
+  workflow_tool: true
   # Its own documented switches: no update check (it would reach GitHub); its cross-model
   # verification on, with ARS's current OpenAI flagship as the second model.
   env:
@@ -373,7 +374,16 @@ network:
   gemini: true
   # Tectonic's TeX packages, from its versioned bundle (its PDF output), through its one way
   # out, each connection recorded.
-  hosts: [relay.fullyjustified.net, data1b.fullyjustified.net]
+  # And the indexes its own scripts look references up in.
+  hosts: [relay.fullyjustified.net, data1b.fullyjustified.net,
+          api.crossref.org, api.openalex.org, export.arxiv.org, api.semanticscholar.org,
+          doi.org, hdl.handle.net, eutils.ncbi.nlm.nih.gov]
+  http_hosts: [export.arxiv.org]
+# Optional: its reference lookups work without them, at the rate every caller shares.
+accounts: [semantic-scholar, openalex]
+account_use:
+  semantic-scholar:
+    why: Its reference checks look papers up on Semantic Scholar at your own key's rate.
 sandbox:
   workspace: rw
   # Windows: its hooks' MSYS2 bash runs in its host's jail, its runtime's named objects and
@@ -397,8 +407,8 @@ risk:
   tier: R1
   reasons:
     - Its skills run the Python scripts its repository ships, on files in the working copy; each command is checked before it runs.
-    - On Claude Code its own two hooks run its shipped scripts at the start and before each write; they can refuse a write, never allow one Haskap refuses.
-    - It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits; its sandbox has no other way out.
+    - Its own two hooks run its shipped scripts at the start and before each write or command; they can refuse one, never allow what Haskap refuses.
+    - It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits, and its scripts look references up in Crossref, OpenAlex, arXiv, Semantic Scholar, DOI and PubMed; its sandbox has no other way out.
     - It asks you questions while it runs and waits for your answers; the run is held while a question waits.
     - With your consent, its cross-model checks send parts of your manuscript, references or decisions to a second model at OpenAI or Google, through Haskap's proxy, paid by your key under the run's spending cap.
 tests:

@@ -44,9 +44,9 @@ extension's `install.sh`, everything it would install is here. Its browser works
 the pinned Chrome Headless Shell: screenshots, rendering, visual checks with
 `capture_screenshot.py` and the like), and so do `node`, `npx` and `exiftool`:
 `{source}/scripts/unlighthouse_run.py` audits every page of a site with Lighthouse, and
-`npx lighthouse <url>` one page. When you write JSON-LD into a web page, check it with
-`python3 {source}/hooks/validate-schema.py <file>` (on Claude Code its own hook does that after
-each edit).
+`npx lighthouse <url>` one page. Its own hook checks the JSON-LD of each web page you edit and
+tells you what is wrong; for a page a command wrote, run
+`python3 {source}/hooks/validate-schema.py <file>`.
 
 Its services work on the person's own accounts, connected on claude-seo's page, their keys
 already in your environment under the variables its scripts read: DataForSEO

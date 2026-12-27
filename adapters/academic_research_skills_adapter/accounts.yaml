@@ -1,0 +1,19 @@
+# adapters/academic_research_skills_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # Its OpenAlex client (nonfree_upstream/academic-research-skills/scripts/openalex_client.py) sends
+  # OPENALEX_API_KEY as the api_key of each request: ten times the daily lookups of a caller without.
+  - id: openalex
+    name: OpenAlex
+    what: Academic Research Skills looks more references up on OpenAlex each day with your own free key.
+    fields:
+      - {env: OPENALEX_API_KEY, label: "OpenAlex API key"}
+    url: https://openalex.org/settings/api
+    steps:
+      - "Sign in at OpenAlex and copy your API key from its settings."
+      - "Paste it here."
+    hosts: [api.openalex.org]
+    query: [api_key]

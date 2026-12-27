@@ -26,8 +26,8 @@
 # own launcher would install them unpinned from the network), first on its host's PATH
 # (pack.python). What its scripts keep for a later run (seo-drift's baselines, its Common Crawl
 # cache, its spending ledger) is kept (pack.keeps). It sends no telemetry (its PRIVACY.md).
-# Its edit hook (hooks/hooks.json: it checks JSON-LD in a web page the agent writes) runs on Claude
-# Code, the only host with plugin hooks; the brief has the other hosts run the same script.
+# Its edit hook (hooks/hooks.json: it checks JSON-LD in a web page the agent writes) runs on every
+# host (adapters/_shared/injail/plugin_hooks.py on Codex and OpenCode).
 # Not given: Google Ads' Keyword Planner (scripts/keyword_planner.py): it takes only a sign-in made
 # by claude-seo's own OAuth flow, which would leave the person's Google token readable in the jail.
 schema: 1
@@ -314,8 +314,8 @@ pack:
   tool_routes:
     - {provider: gemini, base_url_env: BANANA_GEMINI_BASE_URL, key_env: GEMINI_API_KEY}
   intercept: [generativelanguage.googleapis.com]
-  # Its 19 specialist agents and its Matomo extension's, on every host; its edit hook, on Claude
-  # Code alone (${CLAUDE_PLUGIN_ROOT}/hooks/run-python-hook.js, on the pinned Node).
+  # Its 19 specialist agents and its Matomo extension's, and its edit hook
+  # (${CLAUDE_PLUGIN_ROOT}/hooks/run-python-hook.js, on the pinned Node), on every host.
   plugin:
     agents: agents
     more_agents: [extensions/matomo/agents/seo-matomo.md]

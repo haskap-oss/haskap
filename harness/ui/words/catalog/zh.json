@@ -1233,8 +1233,6 @@
  "Reviews the manuscript in your files with a five-reviewer panel, then an editorial decision and a revision roadmap, or walks you through its issues one by one; the manuscript is never changed.": "由五位审稿人组成的小组审阅你文件中的稿件，然后给出编辑决定和修订路线图，或逐一带你过一遍其中的问题；稿件本身从不被更改。",
  "Screens records for a systematic, scoping or rapid review against a confirmed protocol: two blinded reviewers, an adjudicator, quality checks and PRISMA counts.": "根据已确认的方案，为系统综述、范围综述或快速综述筛选记录：两位盲审审稿人、一位裁决者、质量检查和 PRISMA 计数。",
  "Its skills run the Python scripts its repository ships, on files in the working copy; each command is checked before it runs.": "它的技能对工作副本中的文件运行其仓库附带的 Python 脚本；每条命令都会在运行前检查。",
- "On Claude Code its own two hooks run its shipped scripts at the start and before each write; they can refuse a write, never allow one Haskap refuses.": "在 Claude Code 上，它自己的两个钩子会在开始时以及每次写入前运行它附带的脚本；它们可以拒绝写入，但永远不能允许 Haskap 拒绝的写入。",
- "It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits; its sandbox has no other way out.": "它通过 Haskap 搜索和读取公共页面以及 Semantic Scholar 的公共 API，受运行的限额约束；它的沙箱没有其他出口。",
  "It asks you questions while it runs and waits for your answers; the run is held while a question waits.": "它在运行时会向你提问并等待你的回答；问题等待期间运行会暂停。",
  "With your consent, its cross-model checks send parts of your manuscript, references or decisions to a second model at OpenAI or Google, through Haskap's proxy, paid by your key under the run's spending cap.": "经你同意，它的跨模型检查会通过 Haskap 的代理，将你的部分稿件、参考文献或决定发送给 OpenAI 或 Google 的第二个模型，由你的密钥在运行的支出上限内支付。",
  "Weco AI's machine-learning engineering agent: given data and a goal with its metric, it drafts a solution script, runs it, has its model review the output, then debugs or improves the best one step by step, and keeps the best solution, its journal of every attempt and a report.": "Weco AI 的机器学习工程智能体：给定数据、目标及其指标后，它会起草一个解决方案脚本并运行，让它的模型审查输出，然后一步步调试或改进最佳方案，并保留最佳解决方案、记录每次尝试的日志和一份报告。",
@@ -4771,5 +4769,17 @@
  "Opens Marp's own server on your decks in your browser: each deck as it will be shown, drawn again as you save it, with its PDF, PowerPoint, pictures and notes; edit the decks beside it.": "在浏览器中用 Marp 自己的服务器打开你的演示文稿：每份都是放映时的样子，保存后重新绘制，并提供 PDF、PowerPoint、图片和备注；在旁边编辑它们。",
  "You see your decks drawn as you save them, and take their PDF, PowerPoint and pictures. Done, at the edge of the page, ends the run.": "你看到演示文稿在保存时重新绘制，并获取其 PDF、PowerPoint 和图片。页面边缘的“完成”会结束此运行。",
  "Opens a diagram in your browser and draws it again each time you save it, as D2's own watch mode does; edit its source beside it.": "在浏览器中打开一个图表，每次保存时重新绘制，就像 D2 自己的 watch 模式；在旁边编辑它的源代码。",
- "You change the diagram's source and see it drawn again at each save. Done, at the edge of the page, ends the run.": "你更改图表的源代码，并在每次保存时看到它重新绘制。页面边缘的“完成”会结束此运行。"
+ "You change the diagram's source and see it drawn again at each save. Done, at the edge of the page, ends the run.": "你更改图表的源代码，并在每次保存时看到它重新绘制。页面边缘的“完成”会结束此运行。",
+ "Its plugin-eval asks Anthropic's models through Haskap, under the run's spending limit, and starts Claude Code in the same sandbox for it. In a project with a protect-mcp or review-agent-governance policy or key, their hooks can refuse a tool call and write a signed record of each.": "它的 plugin-eval 在本次运行的支出上限内通过 Haskap 询问 Anthropic 的模型，并为此在同一沙箱中启动 Claude Code。在带有 protect-mcp 或 review-agent-governance 策略或密钥的项目中，它们的钩子可以拒绝工具调用，并为每次调用写入一条签名记录。",
+ "Its reference checks look papers up on Semantic Scholar at your own key's rate.": "它的参考文献检查会按你自己密钥的速率在 Semantic Scholar 上查找论文。",
+ "Its own two hooks run its shipped scripts at the start and before each write or command; they can refuse one, never allow what Haskap refuses.": "它自带的两个钩子会在开始时以及每次写入或执行命令前运行其附带的脚本；它们可以拒绝操作，但绝不会允许 Haskap 拒绝的操作。",
+ "It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits, and its scripts look references up in Crossref, OpenAlex, arXiv, Semantic Scholar, DOI and PubMed; its sandbox has no other way out.": "它在本次运行的限额内通过 Haskap 搜索并读取公开网页和 Semantic Scholar 的公开 API，其脚本会在 Crossref、OpenAlex、arXiv、Semantic Scholar、DOI 和 PubMed 中查找参考文献；其沙箱没有其他对外通道。",
+ "Academic Research Skills looks more references up on OpenAlex each day with your own free key.": "Academic Research Skills 使用你自己的免费密钥，每天可在 OpenAlex 上查找更多参考文献。",
+ "OpenAlex API key": "OpenAlex API 密钥",
+ "Sign in at OpenAlex and copy your API key from its settings.": "登录 OpenAlex，并从其设置中复制你的 API 密钥。",
+ "Its hooks and its command-line tool run in the sandbox: that tool can fetch skills from GitHub, and asks models only through your own connections.": "它的钩子和命令行工具在沙箱中运行：该工具可以从 GitHub 获取技能，并且只通过你自己的连接询问模型。",
+ "Its command-line tool": "它的命令行工具",
+ "Pipelines and council": "流水线和评议会",
+ "When the task needs one of its pipelines or its council.": "当任务需要它的某条流水线或评议会时。",
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "在你自己的连接上运行技能流水线，或由不同厂商模型组成的评议会。"
 }

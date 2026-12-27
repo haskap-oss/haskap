@@ -369,6 +369,7 @@ def test_an_approved_update_is_installed_with_its_own_lockfile(tmp_path, monkeyp
         Path(work)) and "upstream")
     monkeypatch.setattr(upgrade, "lock", lambda source, python: "anyio==1 --hash=sha256:aa\n")
     monkeypatch.setattr(install, "install", lambda entry, **kw: installed.append(entry) or "ok")
+    monkeypatch.setattr(upgrade, "starts", lambda entry: installed.append(entry))
     e = _entry()
     local_pins.approve(e, NEW)
     rec = local_pins.install_upgrade("godot-ai")
@@ -376,6 +377,7 @@ def test_an_approved_update_is_installed_with_its_own_lockfile(tmp_path, monkeyp
         assert rec["state"] == "ready", rec
         now = registry.get("godot-ai")
         assert now.manifest.upstream.tag == "v4.6.6" == installed[0].manifest.upstream.tag
+        assert len(installed) == 2 and installed[0] is installed[1]  # installed, then started
         lock = install._lockfile(now, "requirements.lock")
         assert lock.read_text() == "anyio==1 --hash=sha256:aa\n" and lock.parent == now.lock_dir
         assert install.install_dir(now) != install.install_dir(e)

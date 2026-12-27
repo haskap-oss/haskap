@@ -502,7 +502,8 @@ accounts:
       - "Enter the server's host name and paste the token here. If its certificate is from your organisation's own certificate authority, paste that authority's certificate (PEM) too."
     url_fields: [GH_HOST]
     ca_field: "GH_ENTERPRISE_CA_FILE"
-  # The person's Semantic Scholar API key (adapters/paper_qa_adapter): PaperQA's metadata lookups
+  # The person's Semantic Scholar API key (adapters/paper_qa_adapter,
+  # adapters/academic_research_skills_adapter as S2_API_KEY): PaperQA's metadata lookups
   # send it to api.semanticscholar.org as its x-api-key header when SEMANTIC_SCHOLAR_API_KEY is
   # set (paperqa/clients/semantic_scholar.py), at the key's own rate limit instead of the one
   # every caller without a key shares.
@@ -510,7 +511,7 @@ accounts:
     name: Semantic Scholar
     what: PaperQA looks its papers' details up on Semantic Scholar's API with your own key.
     fields:
-      - {env: SEMANTIC_SCHOLAR_API_KEY, label: "Semantic Scholar API key"}
+      - {env: SEMANTIC_SCHOLAR_API_KEY, label: "Semantic Scholar API key", also: [S2_API_KEY]}
     url: https://www.semanticscholar.org/product/api#api-key-form
     steps:
       - "Request an API key on Semantic Scholar's API page; it is sent to you by email."

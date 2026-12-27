@@ -1,0 +1,11 @@
+{
+  "name": "haskap-devops-skills-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The two programs the hooks and commands of its protect-mcp, review-agent-governance and signed-audit-trails plugins run through npx, at the versions they name.",
+  "license": "MIT",
+  "dependencies": {
+    "@veritasacta/verify": "0.11.1",
+    "protect-mcp": "0.32.4"
+  }
+}
