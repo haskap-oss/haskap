@@ -55,7 +55,8 @@ class _Runner:
         task = ctx.inputs.get("task")
         text = Path(task).read_text(encoding="utf-8") if task else ""
         at = tape(ctx.workspace, named_in(text, "tape", ""))
-        argv = ["/bin/sh", "-c", RECORD, "sh", ctx.scratch / "tools" / "vhs",
+        # (VHS's own program: the `vhs` of its host's PATH only adds its publishing, shim/vhs.py.)
+        argv = ["/bin/sh", "-c", RECORD, "sh", ctx.install_dir / "vhs",
                 named_in(text, "shell", "bash"), at]
         return said.plan(page.plan(ctx, terminal.command(ctx, argv, "VHS"), env),
                          ["VHS records what you type"], ["VHS wrote the tape"])

@@ -520,14 +520,19 @@ def test_a_kimi_cli_agent_gets_exactly_kimi_clis_own_controls(tmp_path):
     assert h.command == "kimi"
     # Every option its own adapter gives it but its prompt, print mode and output, which are
     # the orchestrator's.
-    # (After its program: the shell's form, or on Windows agent_start.py's, one shorter.)
-    at = 5 if own.argv[:2] == ["/bin/sh", "-c"] else 4
-    own_flags = [a for a in own.argv[at:] if a != "--print"]
+    # (After its grant guard and the program it starts, which differ by system and by kind of
+    # run; a run of its own needs no --afk beside --print.)
+    guard = next(i for i, a in enumerate(own.argv) if str(a).endswith("grant_run.py"))
+    own_flags = [a for a in own.argv[guard + 2:] if a not in ("--print", "--afk")]
+    # (Its own runs keep their sessions, each named; an orchestrator's do not.)
+    if "--session" in own_flags:
+        s = own_flags.index("--session")
+        del own_flags[s:s + 2]
     i = own_flags.index("--output-format")
     del own_flags[i:i + 2]
     del own_flags[own_flags.index("-p"):]
-    assert own_flags == list(h.flags)
-    assert h.flags[:2] == own.argv[at:at + 2] and "--afk" in h.flags
+    assert own_flags == [a for a in h.flags[2:] if a != "--afk"]
+    assert h.flags[0] == own.argv[guard] and h.flags[1] == "kimi_cli" and "--afk" in h.flags
     assert set(h.env["HASKAP_CLIENT_ONLY"].split(",")) >= {"OPENAI_API_KEY",
                                                            "HASKAP_HOST_GRANT"}
     assert h.env_refs == {"OPENAI_API_KEY": "HASKAP_HOST_GRANT"}

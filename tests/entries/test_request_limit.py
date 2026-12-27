@@ -205,14 +205,17 @@ def test_ralphs_claude_code_turns_are_given_it(tmp_path, limit, want, point):
     _needs("ralph-orchestrator", "claude-code")
     ctx = _ctx(tmp_path, "ralph-orchestrator", limit, point=point)
     entry_run.load_runner(registry.get("ralph-orchestrator")).prepare(ctx)
-    given = [json.loads(p.read_text(encoding="utf-8")) for p in ctx.scratch.rglob("ralph*.yml")]
+    given = [json.loads(p.read_text(encoding="utf-8")) for p in (
+        *ctx.scratch.rglob("ralph*.yml"), *ctx.scratch.glob("ralph/settings.json"))]
     assert given
     found = []
 
     def walk(x):
         if isinstance(x, dict):
-            if isinstance(x.get("args"), list):
-                found.append(_after(x["args"], "--max-turns"))
+            # (The review's configuration has its agents' arguments, the build's settings each
+            # agent's own.)
+            args = [x.get("args"), *(x["agents"].values() if isinstance(x.get("agents"), dict) else ())]
+            found.extend(_after(a, "--max-turns") for a in args if isinstance(a, list))
             for v in x.values():
                 walk(v)
         elif isinstance(x, list):

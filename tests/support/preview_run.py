@@ -51,6 +51,14 @@ def bridge_socket(where: Path) -> socket.socket:
 
         return winsock_unix.unix_connect(str(where / "bridge.sock"), 20)
     s = socket.socket(socket.AF_UNIX)
+    if sys.platform == "linux":
+        # Its folder by a descriptor: a short path, and no change of folder another thread sees.
+        fd = os.open(where, os.O_PATH | os.O_DIRECTORY)
+        try:
+            s.connect(f"/proc/self/fd/{fd}/bridge.sock")
+        finally:
+            os.close(fd)
+        return s
     here = Path.cwd()
     os.chdir(where)        # its socket's path, relative: a short one
     try:

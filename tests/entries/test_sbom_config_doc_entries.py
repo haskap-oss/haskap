@@ -941,7 +941,7 @@ def test_pandoc_latex_pdf_has_the_template_packages_tinytex_lacks(tmp_path, engi
     log = json.loads((out / pandoc.LOG).read_text(encoding="utf-8"))
     assert not [m for m in log if m.get("type") == "CouldNotConvertImage"], log
     if HAS_RSVG:
-        assert any(p.endswith("/rsvg/usr/bin/rsvg-convert") for p in _started(tmp_path))
+        assert any(p.endswith("/rsvg/bin/rsvg-convert") for p in _started(tmp_path))
 
 
 @pytest.mark.skipif(not _ready("pandoc"), reason="pandoc is not installed here, or no sandbox")

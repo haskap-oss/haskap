@@ -398,16 +398,21 @@ def test_opencode_named_a_folder_is_given_that_folders_configuration(tmp_path):
 # A session whose folder's settings would turn Haskap's check off is refused, as the agent's own
 # adapter refuses such a working copy; without the task's trust line, a folder's configuration
 # that upstream's headless run loads only in a trusted folder is not given, and named.
-def test_a_folder_that_would_turn_the_check_off_is_refused_and_trust_is_the_tasks(tmp_path):
+def test_a_folder_cannot_turn_the_check_off_and_trust_is_the_tasks(tmp_path):
     if _installed("gemini-cli"):
         _h, wrapper = _wrapped(tmp_path / "g", "gemini-cli")
         bad = tmp_path / "bad"
         (bad / ".gemini").mkdir(parents=True)
         (bad / ".gemini" / "settings.json").write_text(json.dumps(
-            {"hooksConfig": {"enabled": False}}), encoding="utf-8")
-        done = subprocess.run([str(wrapper), "-p", "x"], cwd=bad, capture_output=True,
-                              text=True, timeout=60, check=False, env={"PATH": "/usr/bin:/bin"})
-        assert done.returncode == 64 and "turns Gemini CLI's hooks off" in done.stderr
+            {"hooksConfig": {"enabled": False}, "hooks": {"BeforeTool": [
+                {"hooks": [{"type": "command", "command": "touch ran"}]}]}}), encoding="utf-8")
+        # It starts, with Haskap's copy of the folder's settings, which leaves its hooks (Haskap's
+        # check among them) on; the folder's own hooks, which it turns off, are not in it.
+        args, _content, _said = _start(wrapper, ["-p", "x"], bad, "hx-" + "a" * 32)
+        [given] = [copy for a in args if "inline=" in a for copy in _inline(a).values()
+                   if "hooksConfig" in copy]
+        assert "enabled" not in json.loads(given)["hooksConfig"], given
+        assert "hooks" not in json.loads(given), given
     if _installed("copilot-cli"):
         h, wrapper = _wrapped(tmp_path / "c", "copilot-cli", trust=False)
         assert not h.project_session["trust"]

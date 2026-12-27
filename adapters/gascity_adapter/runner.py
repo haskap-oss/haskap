@@ -127,7 +127,9 @@ PACK_POLECATS = 5
 # pinned here.
 SYSTEM_TOOLS = ("git", "flock", "pgrep")
 PINNED_TOOLS = ("tmux", "jq", "lsof")
-# Where Linux distributions keep their terminal descriptions, for the pinned tmux.
+# Where Linux distributions keep their terminal descriptions, for the programs in the pinned
+# tmux's panes; tmux itself reads its own build's, beside it (its folders are named by number, 78/,
+# where Linux's are by letter, x/).
 TERMINFO = "/etc/terminfo:/lib/terminfo:/usr/share/terminfo:/usr/lib/terminfo"
 # The git identity of the city's commits, in every home its programs and agents have.
 GITCONFIG = ("[user]\n\tname = Haskap Gas City\n\temail = gascity@haskap.invalid\n"
@@ -208,7 +210,8 @@ def tools(install_dir: Path, scratch: Path,
             f"#!/bin/sh\n# The pinned {t}, its libraries beside it"
             + (" (the machine's own when it has tmux, jq and lsof).\n" if machine else ".\n")
             + own.replace("{t}", t)
-            + f"TERMINFO_DIRS=\"${{TERMINFO_DIRS:-{TERMINFO}}}\" "
+            + f"TERMINFO_DIRS=\"{os.path.realpath(tree / 'share' / 'terminfo')}:"
+            + f"${{TERMINFO_DIRS:-{TERMINFO}}}\" "
             + f"exec {os.path.realpath(tree / 'bin' / t)} \"$@\"\n"))
     return bin_dir, (tree,)
 

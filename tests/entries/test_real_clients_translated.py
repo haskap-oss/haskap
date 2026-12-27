@@ -67,7 +67,11 @@ def risk():
             except OSError:
                 return
             with c:
-                asked.append(json.loads(c.makefile().readline() or "{}").get("command", ""))
+                row = json.loads(c.makefile().readline() or "{}")
+                # (What a hook had checked and the shell asks about again is no second check:
+                # harness.entries.risk_service.)
+                if not (row.get("again") is True and row.get("command") in asked):
+                    asked.append(row.get("command", ""))
                 c.sendall(json.dumps({"allowed": True, "reason": ""}).encode() + b"\n")
 
     threading.Thread(target=serve, daemon=True).start()

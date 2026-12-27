@@ -228,11 +228,13 @@ def test_it_runs_on_a_saved_machine_and_its_outputs_are_checked_here(machine, tm
         assert rows and all(r["decision"] == "allow" for r in rows), json.dumps(rows)
         # (And env_exec, which starts it there with its environment read from a descriptor,
         # as on this computer: harness.runtime.env_exec; with its way out to GitHub, the in-jail
-        # forwarder, which reads it from a descriptor the same way: --env-fd.)
+        # forwarder, which reads it from a descriptor the same way: --env-fd; and the bridge of
+        # its terminal's page.)
         assert {Path(r["argv"][0]).name for r in rows} <= {"bwrap", "python", "python3"}, \
             json.dumps(rows)
         assert all(r["argv"][2] == jail.ENV_EXEC_INSIDE
                    or (r["argv"][2] == "/run/haskap-forward.py" and r["argv"][3] == "--env-fd")
+                   or Path(r["argv"][2]).name == "preview_bridge.py"
                    for r in rows if Path(r["argv"][0]).name == "python3"), json.dumps(rows)
         assert (ws / ".specify" / "integration.json").is_file()
 

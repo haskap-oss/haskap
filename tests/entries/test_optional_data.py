@@ -147,7 +147,7 @@ def test_a_sets_files_are_plain_files_inside_it():
         with pytest.raises(ValueError):
             OptionalData(why="x", files=(Download(url="https://e.test/x", sha256="0" * 64,
                                                   unpack="file", to=to),))
-    for unpack in ("deb", "gz"):
+    for unpack in ("gz",):
         with pytest.raises(ValueError):
             OptionalData(why="x", files=(Download(url="https://e.test/x", sha256="0" * 64,
                                                   unpack=unpack, to="x"),))

@@ -565,6 +565,9 @@ pack:
     # browser that is not headless-only).
     GSTACK_CHROMIUM_PATH: "{install}/bin/chrome"
     GSTACK_CHROMIUM_NO_SANDBOX: "1"
+    # It starts a virtual display (Xvfb) for a headed browser that finds none; Haskap's Chrome
+    # shows its live view without one, so it is told of a screen that nothing opens.
+    WAYLAND_DISPLAY: "none"
     # Its design-motion's FFmpeg (gstack's own switch).
     GSTACK_FFMPEG: "{install}/ffmpeg/bin/ffmpeg"
     # Bun's and gh's and glab's own switches: no telemetry, update checks, notices or prompts.
