@@ -4745,5 +4745,8 @@
  "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "运行它编写的一小段脚本，把工作同时分给多个子智能体，并汇总它们的结果。",
  "Child conversations": "子对话",
  "When a task line lets it start child conversations.": "当任务中的一行允许它启动子对话时。",
- "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "它启动的智能体与它并行工作，条件允许时各用自己的 git worktree；本次运行会等待它们结束，并保留每个智能体的回答和改动。"
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "它启动的智能体与它并行工作，条件允许时各用自己的 git worktree；本次运行会等待它们结束，并保留每个智能体的回答和改动。",
+ "Opens jcode's own terminal screen in your browser, on the working copy: you talk with it there, with its own commands, sessions and agents, until you leave it.": "在浏览器中打开 jcode 自己的终端界面，对工作副本进行操作：你在那里用它自己的命令、会话和代理与它对话，直到你退出。",
+ "Reads your message and the session so far, with the last tools' results, and decides its next tool calls, or answers you.": "读取你的消息和到目前为止的会话，包括最近的工具结果，然后决定接下来调用哪些工具，或回答你。",
+ "When you leave it": "当你退出时"
 }

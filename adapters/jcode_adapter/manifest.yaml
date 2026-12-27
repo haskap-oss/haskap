@@ -222,6 +222,19 @@ entry_points:
     outputs:
       - {name: change, kind: files}
     timeout_s: 3600
+  - id: terminal
+    summary: >-
+      Opens jcode's own terminal screen in your browser, on the working copy: you talk with it
+      there, with its own commands, sessions and agents, until you leave it.
+    argv: [jcode]
+    terminal: true
+    inputs:
+      # Optional: words it starts on, and the same lines as change's.
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    timeout_s: 28800
   # jcode on jcode itself: it changes and builds a copy of its own source (selfdev.py). A run whose
   # project is a checkout of jcode does the same there, from the entry point change.
   - id: selfdev
@@ -307,6 +320,7 @@ tests:
     - tests/entries/test_jcode_feedback.py
     - tests/entries/test_jcode_selfdev.py
     - tests/entries/test_jcode_mac_computer.py
+    - tests/entries/test_jcode_screen.py
   live: [claude_sub]
 # Its own steps, from its agent loop (crates/jcode-app-core/src/agent/turn_loops.rs), its tools
 # (crates/jcode-app-core/src/tool/mod.rs) and its swarm (docs/SWARM_ARCHITECTURE.md), as this
@@ -393,6 +407,87 @@ graph:
     - {from: swarm, to: agent, back: true, label: "Their reports: its next turn"}
     - {from: agent, to: end, label: When it answers with no tool call}
   entry_points:
+    # Its own screen: the same agent and tools, for each message of the person's.
+    terminal:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: jcode
+              note: One model request a turn
+              does: >-
+                Reads your message and the session so far, with the last tools' results, and decides
+                its next tool calls, or answers you.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs a command in the working copy (tests, builds, git); a long one goes on while it works.
+            - id: files
+              kind: tool
+              label: Files
+              note: Read, search, edit
+              does: Reads and searches files, edits part of one, applies a patch or writes a whole one.
+            - id: browser
+              kind: tool
+              label: Browser
+              note: Opens and works web pages
+              does: >-
+                Opens a page in the browser Haskap runs for the run, reads it, clicks, fills in forms,
+                uploads files and takes pictures; a login, a payment or a purchase waits for you.
+            - id: google
+              kind: tool
+              label: Mail and calendar
+              note: On your Google account, once connected
+              does: >-
+                Searches and reads your Gmail and Google Calendar; before it sends an email or changes
+                anything there you see exactly what, and say yes or no.
+            - id: feedback
+              kind: tool
+              label: Feedback to its maker
+              note: Sent only on your yes
+              does: >-
+                Writes a report on jcode itself for its maintainer; you see exactly what would be sent
+                and say yes or no.
+            - id: mac
+              kind: tool
+              label: Your Mac
+              note: Only on a Mac, once you let it
+              does: >-
+                Looks at your screen, clicks, types and works your apps; before each thing that changes
+                something you see exactly what, and say yes or no.
+            - id: wake
+              kind: tool
+              label: Wake-ups
+              note: Schedules later work for itself
+              does: >-
+                Sets a task for itself at a later time, lists or cancels those it set; Haskap starts it
+                again at that time, in the same session, also when this run has ended.
+            - id: swarm
+              kind: agent
+              label: Its own agents
+              note: Started when the work splits
+              does: >-
+                Starts agents of its own for parts of the task, each with its own list of work, told
+                when another changes a file it has read; each reports back when it is done.
+      loops:
+        - {id: turns, rows: [think, act], label: For each message you send}
+      edges:
+        - {from: agent, to: [shell, files, browser, google, feedback, mac, wake, swarm]}
+        - {from: shell, to: agent, back: true, label: "The results: its next turn"}
+        - {from: files, to: agent, back: true, label: "The results: its next turn"}
+        - {from: browser, to: agent, back: true, label: "The page: its next turn"}
+        - {from: google, to: agent, back: true, label: "What Google answered: its next turn"}
+        - {from: feedback, to: agent, back: true, label: "Whether it was sent: its next turn"}
+        - {from: mac, to: agent, back: true, label: "What it saw or did: its next turn"}
+        - {from: wake, to: agent, back: true, label: "When it is set for: its next turn"}
+        - {from: swarm, to: agent, back: true, label: "Their reports: its next turn"}
+        - {from: agent, to: end, label: When you leave it}
     # On jcode itself: the same agent, around a build of its own source (selfdev.py).
     selfdev:
       rows:

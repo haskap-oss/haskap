@@ -8,7 +8,8 @@
 #   program is kept in a pseudo-terminal, which Windows' Python cannot open, and a Mac's jail
 #   shows no live preview.
 # Used by: adapters/goose_adapter/runner.py; adapters/codex_adapter/runner.py;
-#   harness/entries/run.py (ready); tests/entries/test_goose_adapter.py.
+#   adapters/jcode_adapter/runner.py; harness/entries/run.py (ready);
+#   tests/entries/test_goose_adapter.py.
 
 from __future__ import annotations
 

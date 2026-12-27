@@ -4745,5 +4745,8 @@
  "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "מריץ סקריפט קצר שהוא כותב, שמחלק חלקים מהעבודה לתת-סוכנים רבים בבת אחת ומאחד את התוצאות שלהם.",
  "Child conversations": "שיחות בת",
  "When a task line lets it start child conversations.": "כששורה במשימה מאפשרת לו להתחיל שיחות בת.",
- "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "סוכנים שהוא מתחיל עובדים לצידו, כל אחד בעץ עבודה משלו של git כשאפשר; ההרצה מחכה להם ושומרת מה כל אחד ענה ושינה."
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "סוכנים שהוא מתחיל עובדים לצידו, כל אחד בעץ עבודה משלו של git כשאפשר; ההרצה מחכה להם ושומרת מה כל אחד ענה ושינה.",
+ "Opens jcode's own terminal screen in your browser, on the working copy: you talk with it there, with its own commands, sessions and agents, until you leave it.": "פותח את מסך המסוף של jcode עצמו בדפדפן שלך, על עותק העבודה: מדברים איתו שם, עם הפקודות, הסשנים והסוכנים שלו, עד שיוצאים.",
+ "Reads your message and the session so far, with the last tools' results, and decides its next tool calls, or answers you.": "קורא את ההודעה שלך ואת הסשן עד כה, עם תוצאות הכלים האחרונים, ומחליט על הקריאות הבאות לכלים, או עונה לך.",
+ "When you leave it": "כשיוצאים ממנו"
 }

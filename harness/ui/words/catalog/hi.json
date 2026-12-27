@@ -4745,5 +4745,8 @@
  "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "अपनी लिखी एक छोटी स्क्रिप्ट चलाता है, जो काम के हिस्से एक साथ कई उप-एजेंटों को देती है और उनके नतीजे जोड़ती है।",
  "Child conversations": "चाइल्ड बातचीत",
  "When a task line lets it start child conversations.": "जब कार्य की कोई पंक्ति उसे चाइल्ड बातचीत शुरू करने देती है।",
- "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "उसके शुरू किए एजेंट उसके साथ-साथ काम करते हैं, जहाँ संभव हो हर एक अपने git worktree में; रन उनका इंतज़ार करता है और हर एक का जवाब और बदलाव रखता है।"
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "उसके शुरू किए एजेंट उसके साथ-साथ काम करते हैं, जहाँ संभव हो हर एक अपने git worktree में; रन उनका इंतज़ार करता है और हर एक का जवाब और बदलाव रखता है।",
+ "Opens jcode's own terminal screen in your browser, on the working copy: you talk with it there, with its own commands, sessions and agents, until you leave it.": "jcode की अपनी टर्मिनल स्क्रीन आपके ब्राउज़र में, वर्किंग कॉपी पर खोलता है: आप वहीं उससे उसके अपने कमांड, सेशन और एजेंट के साथ बात करते हैं, जब तक आप उसे छोड़ न दें।",
+ "Reads your message and the session so far, with the last tools' results, and decides its next tool calls, or answers you.": "आपका संदेश और अब तक का सेशन, पिछले टूल के नतीजों के साथ पढ़ता है और अगले टूल कॉल तय करता है, या आपको जवाब देता है।",
+ "When you leave it": "जब आप उसे छोड़ते हैं"
 }

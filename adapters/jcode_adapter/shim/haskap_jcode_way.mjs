@@ -8,6 +8,7 @@
 // Used by: adapters/jcode_adapter/runner.py, for a run whose person connected their Google account.
 //
 //   node haskap_jcode_way.mjs -- <jcode's command>      HASKAP_JCODE_CERTS: the certificates' folder
+//   HASKAP_JCODE_WAY_PORT: the port it stands on (any free one without it)
 
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
@@ -82,7 +83,7 @@ way.on('connect', (req, conn, head) => {
   google.emit('connection', secure);
 });
 
-way.listen(0, '127.0.0.1', () => {
+way.listen(Number(process.env.HASKAP_JCODE_WAY_PORT || 0), '127.0.0.1', () => {
   const at = `http://127.0.0.1:${way.address().port}`;
   const child = spawn(command[0], command.slice(1), {stdio: 'inherit', env: {...process.env,
     HTTPS_PROXY: at, https_proxy: at, NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost',

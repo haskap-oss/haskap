@@ -42,12 +42,17 @@
 #   * jcode on jcode itself: its entry point ``selfdev`` in a copy of its own source, or a project
 #     that is a checkout of it, with what it builds with (selfdev.py), and the person's own build in
 #     place of the pinned one once they chose it;
+#   * its own terminal screen (the entry point ``terminal``: `jcode`, its client and its server),
+#     which the person sees and types in from the run's page (adapters/_shared/terminal.py), with
+#     everything above the same in it; the task's words are its first message;
 #   * its telemetry, update checks and transcript sharing off.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
 
+import base64
 import json
+import mimetypes
 import os
 import re
 import secrets
@@ -75,6 +80,10 @@ PROFILE = "haskap"
 GRANT_ENV = "HASKAP_JCODE_GRANT"
 # The variable it hands a command to its shell in.
 DETACHED = "JCODE_RELOAD_DETACH_COMMAND"
+# The entry point its own screen opens in, and the port its way to Google stands on there: Haskap's
+# own, no page of the run's.
+SCREEN = "terminal"
+WAY_PORT = 7682
 # The key of the folder its run keeps its wake-ups in (wakes.begin), in TOOLS_DIR.
 QUEUE_KEY = "queue"
 # The version of the person's own build a run uses (selfdev.chosen), in TOOLS_DIR.
@@ -382,16 +391,41 @@ def resumed(ctx, which: str, more: dict | None = None) -> str:
     return sid
 
 
-# Returns: The id of a new session for a run on jcode itself: jcode gives its selfdev tool whole
-#   only to a session marked for it (`jcode self-dev`, src/cli/selfdev.rs).
-def selfdev_session(ctx) -> str:
-    now = datetime.now(UTC).isoformat()
-    sid = f"session_selfdev_{int(time.time() * 1000)}_{secrets.token_hex(8)}"
+# Returns: The id of a new session with ``more`` of what jcode keeps of one: for a run on jcode
+#   itself, as jcode gives its selfdev tool whole only to a session marked for it (`jcode self-dev`,
+#   src/cli/selfdev.rs), and for its screen to begin with.
+def new_session(ctx, more: dict) -> str:
+    now, itself = datetime.now(UTC).isoformat(), bool(more.get("is_canary"))
+    sid = f"session_{'selfdev' if itself else 'haskap'}_{int(time.time() * 1000)}_" \
+          f"{secrets.token_hex(8)}"
     _replace(kept_root(ctx) / "sessions" / f"{sid}.json", json.dumps({
-        "id": sid, "parent_id": None, "title": "Self-development session", "created_at": now,
-        "updated_at": now, "messages": [], "working_dir": str(ctx.workspace),
-        "model": _bare(ctx), "provider_key": PROFILE, **SELFDEV}))
+        "id": sid, "parent_id": None, "title": "Self-development session" if itself else None,
+        "created_at": now, "updated_at": now, "messages": [], "working_dir": str(ctx.workspace),
+        "model": _bare(ctx), "provider_key": PROFILE, **more}))
     return sid
+
+
+# Returns: The id of the kept session the person last used in this run's working copy, "" for none.
+def last_here(ctx) -> str:
+    found = sorted(((p.lstat().st_mtime, p) for p in
+                    (kept_root(ctx) / "sessions").glob("session_*.json")), reverse=True)
+    return next((p.stem for _t, p in found if (d := _session(p)) and not d.get("parent_id")
+                 and d.get("working_dir") == str(ctx.workspace)), "")
+
+
+# Returns: The program ``folder``/editor its screen opens a file in: this computer's own editor, without
+#   the run's grant, as any program it starts; None when there is none.
+def write_editor(folder: Path) -> Path | None:
+    from adapters._shared import host_agents
+    from adapters._shared.injail import helper_bin
+    from adapters.goose_adapter.runner import EDITORS
+
+    found = next((e for e in EDITORS if (Path("/usr/bin") / e).exists()), "")
+    if not found:
+        return None
+    return host_agents.safe_write_program(Path(folder) / "editor", "\n".join([
+        "#!/bin/sh", "# Written by Haskap (adapters/jcode_adapter/runner.py).",
+        f'exec {helper_bin.command(SHARED / "tool_shell.py")} /usr/bin/{found} "$@"']) + "\n")
 
 
 # Returns: The text of a file its jail wrote, or None: never through a link, which could lead to
@@ -478,11 +512,13 @@ class _Runner:
         )
         from adapters.roo_cli_adapter import runner as roo
         from harness.entries import install
+        from harness.runtime import browser_relay
 
-        task = ctx.inputs.get("task")
-        if task is None:
+        task, screen = ctx.inputs.get("task"), ctx.entry_point.id == SCREEN
+        if task is None and not screen:
             raise ValueError("jcode needs a task")
-        words, job = Path(task).read_text(encoding="utf-8"), None
+        words = Path(task).read_text(encoding="utf-8") if task is not None else ""
+        job = None
         kept = kept_root(ctx)
         own_build = selfdev.chosen(kept)
         program = own_build["program"] if own_build else install.program(ctx.entry,
@@ -493,7 +529,7 @@ class _Runner:
         found, text = read_task(words)
         if job is not None and not (job["again"] and text):
             text = wakes.message(job["item"], ctx.workspace)
-        if not text:
+        if not text and not screen:
             raise ValueError("jcode needs a task")
         effort = (found.get("effort") or [""])[-1]
         if effort and not _EFFORT.match(effort):
@@ -514,9 +550,12 @@ class _Runner:
         itself = selfdev.kind_of(ctx)
         if ctx.entry_point.id == "selfdev":
             selfdev.lay_out(ctx)
-        marked = itself == "cli"
-        sid = resumed(ctx, which, SELFDEV if marked else None) if which \
-            else selfdev_session(ctx) if marked else ""
+        marked, clips = itself == "cli", videos(ctx, found.get("video", []))
+        # (Its screen takes what it starts with from its session.)
+        more = {**(SELFDEV if marked else {}),
+                **({"reasoning_effort": effort} if screen and effort else {})}
+        sid = resumed(ctx, which, more) if which \
+            else new_session(ctx, more) if more or (screen and (text or clips)) else ""
         session = ["--resume", sid] if sid else []
         # (Each change to the account is asked of the person: only where they can be.)
         google = google_account.services()[0] if ctx.asks else ()
@@ -563,16 +602,24 @@ class _Runner:
                 way["HASKAP_JCODE_PATCH"] = str(ctx.outputs_dir / "jcode.patch")
             starter = [node(ctx.install_dir), str(SHIM / "haskap_jcode_selfdev.mjs"), "--",
                        *starter]
-            text += selfdev.NOTE.format(
+            note = selfdev.NOTE.format(
                 what="Jcode Desktop" if itself == "desktop" else "jcode itself",
                 where=ctx.workspace, more=selfdev.CLI_NOTE if marked else "")
-        argv = starter + claude.streamed([
+            if screen:
+                # (Its instructions for every session: the person may begin with any words.)
+                (home / "external").mkdir(parents=True, exist_ok=True)
+                (home / "external" / "AGENTS.md").write_text(note.strip() + "\n", encoding="utf-8")
+            else:
+                text += note
+        # (Its screen in its terminal; what goes around jcode goes around that, where it can be read.)
+        argv = starter + (self._screen(ctx, home, program, sid, marked, text, clips)
+                          if screen else claude.streamed([
             str(program), "--quiet", "--no-update", *([] if marked else ["--no-selfdev"]),
             "--provider-profile", PROFILE, "-m", _bare(ctx), *session, "run", "--ndjson",
             *(["--effort", effort] if effort else []),
-            *(x for v in videos(ctx, found.get("video", [])) for x in ("--video", v)),
+            *(x for v in clips for x in ("--video", v)),
             # (Its message last, after "--": one that begins with a dash is still its message.)
-            "--", text])
+            "--", text]))
         env = {
             "HOME": str(home / "home"), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
             "TERM": "dumb", "NO_COLOR": "1", "CI": "1",
@@ -595,6 +642,15 @@ class _Runner:
             "HASKAP_CLIENT_ONLY": GRANT_ENV,
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
         }
+        if screen:
+            for name in ("NO_COLOR", "CI"):
+                env.pop(name)
+            # (The page draws pictures in iTerm2's way, which jcode uses for the terminal named here.)
+            env.update(TERM="xterm-256color", COLORTERM="truecolor", LC_TERMINAL="WezTerm",
+                       HASKAP_JCODE_WAY_PORT=str(WAY_PORT))
+            editor = write_editor(tools / "bin")
+            if editor is not None:
+                env.update(EDITOR=str(editor), VISUAL=str(editor))
         for d in (home / "home", Path(env["JCODE_RUNTIME_DIR"])):
             if d.is_relative_to(ctx.scratch):
                 d.mkdir(parents=True, exist_ok=True)
@@ -602,10 +658,36 @@ class _Runner:
                           ro=(ctx.install_dir, SHARED, SHIM, *ro,
                               *([own_build["program"].parent] if own_build else [])),
                           browser_uploads=(ctx.workspace,),
+                          preview_exclude=(WAY_PORT, browser_relay.CDP_PORT) if screen else (),
                           # (Each kept folder by itself: neither can be put in another place.)
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
                               *(kept / d for d in KEPT), queue),
                           sealed=(tools, browser), swapped=tuple(swapped), hosts=hosts)
+
+    # Returns: The command of its own screen, opened from the run's page: session ``sid`` ("" for a new
+    #   one), which begins with ``text`` and the videos ``clips``, if there are any. As jcode hands a
+    #   message to a window it opens itself (jcode-tui, save_startup_submission_for_session).
+    def _screen(self, ctx, home: Path, program, sid: str, marked: bool, text: str,
+                clips: list[str]) -> list[str]:
+        from adapters._shared import terminal
+
+        # (Set up already: no first-run questions, and none about this computer's shortcuts.)
+        (home / "setup_hints.json").write_text(json.dumps({
+            "launch_count": 100, "onboarding_start_choice_shown": True, "hotkey_dismissed": True,
+            "alacritty_dismissed": True, "mac_ghostty_dismissed": True,
+            "desktop_shortcut_created": True, "startup_spawn_hint_dismissed": True}),
+            encoding="utf-8")
+        if text or clips:
+            marks = "".join(f"[video {n}] " for n in range(1, len(clips) + 1))
+            (home / f"client-input-{sid}").write_text(json.dumps({
+                "cursor": 0, "input": marks + text, "submit_on_restore": True, "pending_images": [
+                    {"media_type": kind, "data": base64.b64encode(Path(v).read_bytes()).decode()}
+                    for v in clips
+                    for kind in [mimetypes.guess_type(v)[0] or "video/mp4"]]}), encoding="utf-8")
+        return list(terminal.command(ctx, [
+            str(program), "--no-update", *([] if marked else ["--no-selfdev"]),
+            "--provider-profile", PROFILE, "-m", _bare(ctx),
+            *(["--resume", sid] if sid else [])], "jcode"))
 
     # Reads its wake-ups back however it ended (one stopped is not interpreted).
     def ended(self, ctx) -> None:
@@ -614,6 +696,16 @@ class _Runner:
     # Returns: completed when its last event says it is done; failed otherwise, saying what it
     #   reported. Its session's id is named for a later "resume:" line.
     def interpret(self, ctx, returncode, outputs, problems):
+        if ctx.entry_point.id == SCREEN:
+            sid = last_here(ctx)
+            settle(ctx, sid)
+            said = (f' Its session is kept: a task\'s "resume: {sid}" line continues it.'
+                    if sid else "") + withheld_said(ctx.scratch) + build_said(ctx.scratch)
+            well = returncode == 0 and not problems
+            return Outcome(status="completed" if well else "failed", outputs=outputs,
+                           problems=problems, detail=(
+                "jcode's screen was closed." if well else
+                f"jcode's screen ended with status {returncode}.") + said)
         seen = events(ctx.scratch / EVENTS)
         done = next((e for e in reversed(seen) if e.get("type") == "done"), None)
         sid = str((done or next((e for e in seen if e.get("type") == "start"), {}))

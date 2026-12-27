@@ -4745,5 +4745,8 @@
  "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "Führt ein kurzes Skript aus, das er schreibt: Es gibt Teile der Arbeit gleichzeitig an viele Unteragenten und führt ihre Ergebnisse zusammen.",
  "Child conversations": "Untergeordnete Unterhaltungen",
  "When a task line lets it start child conversations.": "Wenn eine Zeile der Aufgabe ihm erlaubt, untergeordnete Unterhaltungen zu starten.",
- "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "Agenten, die er startet, arbeiten neben ihm, jeder wenn möglich in einem eigenen Git-Worktree; der Lauf wartet auf sie und behält, was jeder geantwortet und geändert hat."
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "Agenten, die er startet, arbeiten neben ihm, jeder wenn möglich in einem eigenen Git-Worktree; der Lauf wartet auf sie und behält, was jeder geantwortet und geändert hat.",
+ "Opens jcode's own terminal screen in your browser, on the working copy: you talk with it there, with its own commands, sessions and agents, until you leave it.": "Öffnet den eigenen Terminal-Bildschirm von jcode in deinem Browser, auf der Arbeitskopie: Dort sprichst du mit ihm, mit seinen eigenen Befehlen, Sitzungen und Agenten, bis du ihn verlässt.",
+ "Reads your message and the session so far, with the last tools' results, and decides its next tool calls, or answers you.": "Liest deine Nachricht und die bisherige Sitzung mit den letzten Tool-Ergebnissen und entscheidet über seine nächsten Tool-Aufrufe oder antwortet dir.",
+ "When you leave it": "Wenn du es verlässt"
 }

@@ -43,13 +43,17 @@ KEPT = 1 << 18
 WAITING = 1 << 23
 # The terminal's size until a page says its own.
 SIZE = (30, 100)
+# How large the page draws one character, in pixels (width, height): a program that draws
+#   pictures fits them to it.
+CHARACTER = (7, 15)
 # How long the pages have to take the last of the output, in seconds.
 LAST = 1.0
 
 
 # Sets the size of terminal ``fd`` to ``rows`` and ``cols``.
 def set_size(fd, rows, cols):
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack(
+        "HHHH", rows, cols, min(cols * CHARACTER[0], 0xffff), min(rows * CHARACTER[1], 0xffff)))
 
 
 # Returns: The size of terminal ``fd``: (rows, columns).
@@ -261,6 +265,8 @@ def main(argv):
         [got["--ttyd"], "--interface", "127.0.0.1", "--port", got["--port"], "--writable",
          "--client-option", "titleFixed=" + got["--title"],
          "--client-option", "disableLeaveAlert=true",
+         # (Pictures a program draws in it, in Sixel's or iTerm2's way.)
+         "--client-option", "enableSixel=true",
          "/usr/bin/python3", "-I", os.path.abspath(__file__), "--attach", name],
         env=confine.without_client_only(os.environ), stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=confine.dumpable_again)  # noqa: PLW1509

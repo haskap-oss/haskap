@@ -4745,5 +4745,8 @@
  "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "自分で書いた短いスクリプトを実行し、作業を多数のサブエージェントに同時に振り分けて結果をまとめます。",
  "Child conversations": "子の会話",
  "When a task line lets it start child conversations.": "タスクの行で子の会話の開始を許可したとき。",
- "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "起動したエージェントが並行して作業します。可能ならそれぞれ専用の git worktree を使い、実行は全員の終了を待って、それぞれの回答と変更を残します。"
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "起動したエージェントが並行して作業します。可能ならそれぞれ専用の git worktree を使い、実行は全員の終了を待って、それぞれの回答と変更を残します。",
+ "Opens jcode's own terminal screen in your browser, on the working copy: you talk with it there, with its own commands, sessions and agents, until you leave it.": "jcode 自身のターミナル画面を、作業コピー上でブラウザーに開きます。終了するまで、そこで jcode 自身のコマンド、セッション、エージェントを使って会話できます。",
+ "Reads your message and the session so far, with the last tools' results, and decides its next tool calls, or answers you.": "あなたのメッセージとこれまでのセッションを直近のツールの結果とともに読み、次のツール呼び出しを決めるか、あなたに回答します。",
+ "When you leave it": "あなたが終了したとき"
 }

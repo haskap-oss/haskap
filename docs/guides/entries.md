@@ -561,7 +561,14 @@ run on every connection, the plans re-hosted:
     pins is never changed: when a run built one, you are asked whether jcode's later runs use it,
     and it is forgotten on jcode's Setup. Reloading a running jcode has no meaning here (none stays
     running), and Jcode Desktop's own window is not opened.
-  * **Not offered yet:** its voice mode, its terminal screen, and its ambient mode (off in jcode
+  * **Its own terminal screen** (the entry point `terminal`; Linux only): `jcode` as it is on your
+    computer, in a page of your browser that you type in, with its commands, its session list, its
+    agents and its pictures and diagrams. It works on the working copy in the same sandbox: every
+    tool above works there, a line you begin with `!` is checked as its own commands are, and
+    nothing it starts can read the run's grant. A page you close or reload ends nothing; `/quit`
+    does, and the session is kept. A file it opens for you to edit opens in this computer's own
+    editor (nano, vim...), there.
+  * **Not offered yet:** its voice mode, and its ambient mode (off in jcode
     itself until switched on: a background agent that finds itself work). Haskap's web search and
     page reading take the place of its own two. Its telemetry, update checks and transcript sharing
     are off. On Windows it is not offered: it

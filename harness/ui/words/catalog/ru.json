@@ -4745,5 +4745,8 @@
  "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "Запускает короткий скрипт, который пишет сам: он раздаёт части работы сразу многим субагентам и сводит их результаты вместе.",
  "Child conversations": "Дочерние беседы",
  "When a task line lets it start child conversations.": "Когда строка задачи разрешает ему начинать дочерние беседы.",
- "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "Запущенные им агенты работают рядом с ним, каждый по возможности в своём рабочем дереве git; запуск ждёт их и сохраняет, что каждый ответил и изменил."
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "Запущенные им агенты работают рядом с ним, каждый по возможности в своём рабочем дереве git; запуск ждёт их и сохраняет, что каждый ответил и изменил.",
+ "Opens jcode's own terminal screen in your browser, on the working copy: you talk with it there, with its own commands, sessions and agents, until you leave it.": "Открывает собственный экран терминала jcode в вашем браузере, на рабочей копии: вы общаетесь с ним там, его же командами, сессиями и агентами, пока не выйдете.",
+ "Reads your message and the session so far, with the last tools' results, and decides its next tool calls, or answers you.": "Читает ваше сообщение и сессию на данный момент вместе с результатами последних инструментов и решает, какие инструменты вызвать дальше, либо отвечает вам.",
+ "When you leave it": "Когда вы выходите"
 }
