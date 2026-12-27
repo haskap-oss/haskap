@@ -44,6 +44,17 @@ from harness.entries import registry
 from harness.entries.manifest import EntryManifest
 from harness.runtime import file_lock
 
+
+# Returns: Skill pack ``entry`` as its host's run has it: without the accounts it declares when they
+#   are for its own entry points alone (pack.host_accounts false).
+def for_host(entry: registry.Entry) -> registry.Entry:
+    import dataclasses
+
+    p = entry.manifest.pack
+    if p is None or p.host_accounts or not entry.manifest.accounts:
+        return entry
+    return dataclasses.replace(entry, manifest=entry.manifest.model_copy(update={"accounts": ()}))
+
 # A connection's provider (the route of "route/model") and the client protocol of the host
 # that speaks to it with an API key: an Anthropic key is Claude Code's, an OpenAI key Codex's.
 _PROVIDER_PROTOCOL = {"anthropic": "anthropic-messages", "openai": "openai-responses"}

@@ -2774,6 +2774,10 @@ class Pack(_Strict):
     #   mode 0600 in the run's private scratch, and removed when the run ends; never in an
     #   environment, never logged. "" for a pack whose tools take none.
     accounts_env: str = ""
+    # False: the accounts its manifest declares are for its own entry points alone (OSV-Scanner's
+    #   scan signs in to the person's registries; its pack's host agent is given none of them,
+    #   nor their servers).
+    host_accounts: bool = True
     # Host agents whose pinned client its scripts start as a command inside its host's jail
     # (skill-creator's `claude -p`): "claude-code" gives `claude`, the pinned Claude Code
     # under Haskap's controls (adapters/_shared/injail/nested_claude.py), its model requests

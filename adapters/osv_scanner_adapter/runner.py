@@ -30,6 +30,9 @@
 #   writes one format a run: shim/haskap_osv_reports.py); acting as a check
 #   (RunContext.as_check) this adapter's own configuration is given in place of any the
 #   repository holds.
+#   Private registries are the person's own accounts (registries.py): their Maven repository,
+#   their Go modules and git dependencies on their code hosts, their Go module proxy, and hosts
+#   a "hosts:" line names; its --data-source native reads each ecosystem's own registry.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ import os
 from pathlib import Path
 
 from adapters._shared import said, scanner
+from adapters.osv_scanner_adapter import registries
 
 CONFIG = Path(__file__).resolve().parent / "osv-scanner.toml"
 SHIM = Path(__file__).resolve().parent / "shim" / "haskap_osv_reports.py"
@@ -70,7 +74,7 @@ FAILED = {127: "it could not finish the scan (osv.dev or deps.dev not reachable 
 # (Haskap keeps it in the entry's home); and, acting as a check, what would read the
 # repository's configuration or leave vulnerabilities out.
 REFUSED = ("--format", "-f", "--output-file", "--output", "--serve", "--port",
-           "--maven-registry", "--data-source", "--local-db-path")
+           "--local-db-path")
 CHECK_REFUSED = ("--config", "--no-ignore", "--experimental-exclude", "--ignore-vulns",
                  "--min-severity", "--ignore-dev", "--offline", "--offline-vulnerabilities",
                  "--download-offline-databases")
@@ -95,13 +99,17 @@ CALL_ANALYSIS = {"go": True, "rust": False, "jar": False}
 BUILDS = "call-analysis"
 
 
+# Returns: The text of the run's task ("" when it has none).
+def _task(ctx) -> str:
+    task = (getattr(ctx, "inputs", None) or {}).get("task")
+    return Path(task).read_text(encoding="utf-8") if task is not None else ""
+
+
 # Returns: The task's "<key>:" line's value, or "".
 def _line(ctx, key: str) -> str:
     import re
 
-    task = (getattr(ctx, "inputs", None) or {}).get("task")
-    text = Path(task).read_text(encoding="utf-8") if task is not None else ""
-    m = re.search(rf"^\s*{key}:\s*(\S+)\s*$", text, re.MULTILINE | re.IGNORECASE)
+    m = re.search(rf"^\s*{key}:\s*(\S+)\s*$", _task(ctx), re.MULTILINE | re.IGNORECASE)
     return m.group(1) if m else ""
 
 
@@ -146,9 +154,7 @@ def reports(ctx) -> list[tuple[str, Path]]:
 def _formats_line(ctx) -> str:
     import re
 
-    task = (getattr(ctx, "inputs", None) or {}).get("task")
-    text = Path(task).read_text(encoding="utf-8") if task is not None else ""
-    m = re.search(r"^\s*formats?:[ \t]*(\S.*?)[ \t]*$", text, re.MULTILINE | re.IGNORECASE)
+    m = re.search(r"^\s*formats?:[ \t]*(\S.*?)[ \t]*$", _task(ctx), re.MULTILINE | re.IGNORECASE)
     return m.group(1) if m else ""
 
 
@@ -303,6 +309,11 @@ class _Runner:
         options = scanner.task_options(ctx, "osv-scanner",
                                        REFUSED + (() if own else CHECK_REFUSED))
         config = [] if own else ["--config", str(CONFIG)]
+        own_hosts = None
+        if point != "image":
+            own_hosts = registries.plan(ctx, _task(ctx), Path(ctx.workspace),
+                                        Path(scanner.env(ctx)["HOME"]), options)
+            options = [*(own_hosts.options if own_hosts else ()), *options]
         if point == "fix":
             manifest, lockfile = fix_files(ctx)
             given = any(a.split("=", 1)[0] == "--strategy" for a in options)
@@ -312,7 +323,9 @@ class _Runner:
                     "--format", "json"]
             argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_OSV_FIX"', "sh", *argv]
             env = scanner.env(ctx, HASKAP_OSV_FIX=str(ctx.outputs_dir / "fix.json"))
-            return said.plan(scanner.plan(ctx, argv, env, writes=True), [FINDS], CHECKED[:1])
+            argv = [*(own_hosts.before if own_hosts else ()), *argv]
+            plan = said.plan(scanner.plan(ctx, argv, env, writes=True), [FINDS], CHECKED[:1])
+            return own_hosts.on(plan) if own_hosts else plan
         if point == "image":
             from adapters.trivy_adapter.runner import library_file
 
@@ -340,11 +353,14 @@ class _Runner:
                 "--verbosity", "info" if resolves else "warn", *targets]
         rewrite = [f"{copy}={real}" for copy, real in copies]
         argv, shim = with_reports(ctx, argv, len(argv) - len(targets) - 6, rewrite)
+        argv = [*(own_hosts.before if own_hosts else ()), *argv]
         # In the working copy's copy, when it is built: an option's relative path is then the
         # copy's, as it would be the working copy's.
         here = next((c for c, real in copies if real == Path(ctx.workspace).resolve()), None)
         plan = said.plan(scanner.plan(ctx, argv, env, ro=(CONFIG, *more, *shim), chdir=here),
                          [FINDS], CHECKED, RAN)
+        if own_hosts is not None:
+            plan = own_hosts.on(plan)
         return plan if db is None else dataclasses.replace(plan, rw=(*plan.rw, db))
 
     # Returns: Completed when the scan ran (findings or none) and wrote a SARIF log;

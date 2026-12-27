@@ -328,7 +328,7 @@ out(rpc(5, "tools/call", {"name": "ignore_vulnerability", "arguments": {"verbose
 p.stdin.close()
 p.wait(60)
 try:
-    urllib.request.urlopen("https://pypi.org/simple/", timeout=20)
+    urllib.request.urlopen("https://example.org/simple/", timeout=20)
     out({"off_list": "reached"})
 except Exception as e:
     out({"off_list": type(e).__name__ + ": " + str(e)[:200]})
@@ -439,9 +439,9 @@ def test_the_jail_serves_its_tools_and_scans_through_the_way_out(tmp_path, monke
     assert "[[IgnoredVulns]]" in _text(ignore)
     assert not (tmp_path / "run" / "ws" / "osv-scanner.toml").exists()
     assert "403" in off["off_list"] or "Forbidden" in off["off_list"], off
-    # It reached only api.osv.dev, on 443, through the gate; pypi.org was refused and recorded.
+    # It reached only api.osv.dev, on 443, through the gate; example.org was refused and recorded.
     assert set(gate.reached()) == {"api.osv.dev:443"}
-    assert {"pypi.org:443"} == {r["target"] for r in rows if not r["allowed"]}
+    assert {"example.org:443"} == {r["target"] for r in rows if not r["allowed"]}
     assert "api.osv.dev:443" in {r["target"] for r in rows if r["allowed"]}
     reached = next(e for e in events if e.get("control") == "hosts_reached")
     assert set(reached["hosts"]) == {"api.osv.dev"}

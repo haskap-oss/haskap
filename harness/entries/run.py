@@ -482,7 +482,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         from harness.entries import packs
 
         try:
-            pack, entry = entry, packs.choose_host(entry, connection, model, base,
+            pack, entry = packs.for_host(entry), packs.choose_host(entry, connection, model, base,
                                                    "machine" if machine else "local")
             if _vm is not None:
                 # In the VM all of this is the guest's own: the pack installed there, the sets
@@ -1179,6 +1179,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                          **({"hosted": list(plan.hosted)} if plan.hosted else {}),
                          **({"preview_exclude": [int(p) for p in plan.preview_exclude]}
                             if plan.preview_exclude else {}),
+                         **({"keys_outside": str(plan.keys_outside)} if plan.keys_outside else {}),
                          **({} if plan.system_build_tools
                             else {"no_system_build_tools": True}),
                          **({"mac_grants": list(plan.mac_grants)} if plan.mac_grants else {})},

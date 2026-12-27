@@ -2086,6 +2086,14 @@ class Broker:
         # both, or the Python runs both.)
         if transparent and relay_native and helper_bin.binary(netjail.__file__) != relay_native:
             relay_native = None
+        machine_keys = None
+        if plan.get("keys_outside") and not remote and not self.keys_ca:
+            # Its accounts' keys stay outside its jail here too (LaunchPlan.keys_outside): its
+            # way out goes through the run's KeyGate, as a machine's does (below).
+            machine_keys = self._machine_keys(entry, pack_m, proxy_sock, mounts, env, closers,
+                                              here=True, only=plan["keys_outside"])
+            if machine_keys is not None and machine_keys.gate is not None:
+                proxy_sock = machine_keys.gate.path
         forward = None if proxy_sock is None else jail.Forward(
             socket=proxy_sock,
             forwarder=Path(netjail_forward.__file__) if transparent else FORWARDER,
@@ -2146,7 +2154,6 @@ class Broker:
                 stack, gate = self._stack_for(pack_entry, risk, req, rw_named)
                 if gate is not None:
                     mounts.append(("--bind", str(gate.path), packs_mod.STACK_MCP_INSIDE))
-        machine_keys = None
         if remote:
             # On a machine its accounts' keys (its pack's, its own, its pack's remote MCP
             # servers') stay here: its jail there holds a placeholder for each whose service
@@ -2154,7 +2161,8 @@ class Broker:
             # the tunnel home and its way out, puts the key in each request to that service's
             # hosts; its jail there trusts the gate's authority (made for this run, its
             # certificate alone bound in). A key of any other service is not given there.
-            machine_keys = self._machine_keys(entry, pack_m, proxy_sock, mounts, env, closers)
+            machine_keys = self._machine_keys(entry, pack_m, proxy_sock, mounts, env, closers,
+                                              only=plan.get("keys_outside") or "full")
         elif self.keys_ca and proxy_sock is not None:
             # (Its keys' placeholders are its accounts here: harness.machines.vm_guest.)
             from harness.entries import intercept as intercept_mod
@@ -2348,19 +2356,22 @@ class Broker:
     #   placeholder and its jail has a way out (``proxy_sock``, the gate's upstream): the gate's
     #   authority (its certificate and a bundle with this computer's, never a key) bound
     #   read-only in ``mounts`` at intercept.KEYS_CA_INSIDE, its TLS clients pointed at it in
-    #   ``env``, and the gate closed and that folder removed by ``closers``. None when neither
+    #   ``env``, and the gate closed and that folder removed by ``closers``. ``here``: for a
+    #   launch on this computer whose keys stay outside (LaunchPlan.keys_outside), its keys put in
+    #   the requests ``only`` says ("read" or "full"). None when neither
     #   names an account.
     def _machine_keys(self, entry, pack_m, proxy_sock, mounts: list, env: dict,
-                      closers: list):
+                      closers: list, here: bool = False, only: str = "full"):
         from harness.entries import intercept as intercept_mod
 
         pack = pack_m if pack_m is not None and pack_m.pack is not None else None
         if not getattr(entry.manifest, "accounts", ()) and not getattr(pack, "accounts", ()):
             return None
-        keys = intercept_mod.plan(pack, entry.manifest)
+        keys = intercept_mod.plan(pack, entry.manifest, here=here)
         if keys.swaps and proxy_sock is not None:
 
-            gate = intercept_mod.KeyGate(proxy_sock, keys.swaps, parent=self.private_tmp)
+            gate = intercept_mod.KeyGate(proxy_sock, keys.swaps, parent=self.private_tmp,
+                                         here=here, reading=only == "read")
             closers.append(gate.close)
             where = Path(self.private_tmp) / f"keys-ca-{os.urandom(6).hex()}"
             gate.write_ca(where)
@@ -3200,6 +3211,9 @@ class Broker:
                      if watch is not None else {}),
                   **({"stack_events": got.stack.records[:told]}
                      if got.stack is not None else {}),
+                  # Which accounts' keys stay outside its jail, and why (intercept.KeyPlan).
+                  **({"key_events": list(got.machine_keys.said)}
+                     if got.machine_keys is not None and got.machine_keys.said else {}),
                   # Its model cache, checked before it started (harness.entries.entry_cache).
                   **({"cache": got.cache_report} if got.cache_report else {})})
 
@@ -3281,6 +3295,9 @@ class Broker:
                                 .encode())
             # Its model cache, recorded once nothing in its jail can change it any more.
             cache_done = got.finish_cache()
+            # Each request one of its accounts' keys was put in outside its jail.
+            key_gate = getattr(got.machine_keys, "gate", None)
+            key_events = list(key_gate.records) if key_gate is not None else []
             got.unmake()
             send({"event": "exited", "returncode": code,
                   **({"cache": cache_done} if cache_done else {}),
@@ -3288,6 +3305,7 @@ class Broker:
                   "output": b"".join(tail).decode("utf-8", "replace")[-4000:],
                   **({"stack_events": stack_events, "stack_problems": stack_problems}
                      if stack_events or stack_problems else {}),
+                  **({"key_events": key_events} if key_events else {}),
                   **({"why": ended["why"]} if ended["why"] else {}),
                   **({"left_running": left_running} if left_running else {}),
                   **({"browser_memory": browser_memory} if browser_memory else {}),
@@ -3480,6 +3498,7 @@ def _pack_tool_mounts(req: dict, base: Path | None):
     pack = registry.get(str(req["pack"]), base)
     if pack is None:
         raise Refused(f"no skill pack {req['pack']!r}")
+    pack = packs.for_host(pack)
     from harness.entries import licence_accept
 
     # A licence the person must accept first (install.accept) is accepted, as pinned, before
