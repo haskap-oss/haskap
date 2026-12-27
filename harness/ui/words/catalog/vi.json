@@ -4750,5 +4750,10 @@
  "It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits, and its scripts look references up in Crossref, OpenAlex, arXiv, Semantic Scholar, DOI and PubMed; its sandbox has no other way out.": "Nó tìm và đọc các trang công khai và API công khai của Semantic Scholar qua Haskap, trong giới hạn của lần chạy, và các tập lệnh của nó tra tài liệu tham khảo trong Crossref, OpenAlex, arXiv, Semantic Scholar, DOI và PubMed; sandbox của nó không có lối ra nào khác.",
  "Academic Research Skills looks more references up on OpenAlex each day with your own free key.": "Academic Research Skills tra được nhiều tài liệu tham khảo hơn mỗi ngày trên OpenAlex bằng khóa miễn phí của riêng bạn.",
  "OpenAlex API key": "Khóa API OpenAlex",
- "Sign in at OpenAlex and copy your API key from its settings.": "Đăng nhập OpenAlex và sao chép khóa API trong phần cài đặt."
+ "Sign in at OpenAlex and copy your API key from its settings.": "Đăng nhập OpenAlex và sao chép khóa API trong phần cài đặt.",
+ "Its hooks and its command-line tool run in the sandbox: that tool can fetch skills from GitHub, and asks models only through your own connections.": "Các hook và công cụ dòng lệnh của nó chạy trong hộp cát: công cụ đó có thể tải skill từ GitHub và chỉ hỏi mô hình qua các kết nối của chính bạn.",
+ "Its command-line tool": "Công cụ dòng lệnh của nó",
+ "Pipelines and council": "Chuỗi việc và hội đồng",
+ "When the task needs one of its pipelines or its council.": "Khi tác vụ cần một trong các chuỗi việc hoặc hội đồng của nó.",
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "Chạy một chuỗi skill hoặc một hội đồng mô hình của nhiều hãng qua các kết nối của chính bạn."
 }

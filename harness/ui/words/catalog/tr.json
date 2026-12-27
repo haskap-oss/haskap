@@ -4750,5 +4750,10 @@
  "It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits, and its scripts look references up in Crossref, OpenAlex, arXiv, Semantic Scholar, DOI and PubMed; its sandbox has no other way out.": "Herkese açık sayfaları ve Semantic Scholar'ın herkese açık API'sini çalıştırmanın sınırları içinde Haskap üzerinden arar ve okur; betikleri kaynakları Crossref, OpenAlex, arXiv, Semantic Scholar, DOI ve PubMed'de arar; korumalı alanının dışarıya başka çıkışı yoktur.",
  "Academic Research Skills looks more references up on OpenAlex each day with your own free key.": "Academic Research Skills, kendi ücretsiz anahtarınla OpenAlex'te her gün daha fazla kaynak arar.",
  "OpenAlex API key": "OpenAlex API anahtarı",
- "Sign in at OpenAlex and copy your API key from its settings.": "OpenAlex'te oturum aç ve API anahtarını ayarlarından kopyala."
+ "Sign in at OpenAlex and copy your API key from its settings.": "OpenAlex'te oturum aç ve API anahtarını ayarlarından kopyala.",
+ "Its hooks and its command-line tool run in the sandbox: that tool can fetch skills from GitHub, and asks models only through your own connections.": "Kancaları ve komut satırı aracı korumalı alanda çalışır: bu araç GitHub'dan beceri getirebilir ve modellere yalnızca kendi bağlantılarınız üzerinden sorar.",
+ "Its command-line tool": "Komut satırı aracı",
+ "Pipelines and council": "İş hatları ve kurul",
+ "When the task needs one of its pipelines or its council.": "Görev iş hatlarından birini ya da kurulunu gerektirdiğinde.",
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "Bir beceri hattını ya da farklı üreticilerin modellerinden oluşan bir kurulu kendi bağlantılarınızda çalıştırır."
 }

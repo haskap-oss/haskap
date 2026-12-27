@@ -75,14 +75,16 @@ def run(tmp_path: Path, monkeypatch, pack: str, point: str, host: str, port: int
 
 
 # Runs ``lines`` one after another in ``pack``'s run on Codex (its shell tool, ``wait_ms`` each).
+#   ``other`` answers the pack's programs' own model calls ((path, body) -> (status, answer)).
 # Returns: (what each printed, its working copy, its outcome, its Checker).
 def commands(tmp_path: Path, monkeypatch, pack: str, point: str, lines: list[str], *,
-             wait_ms: int = 120_000, **kw):
+             wait_ms: int = 120_000, other=None, **kw):
     from tests.support.standin_responses import Responses, call, text
 
     steps = [call("exec_command", {"cmd": c, "yield_time_ms": wait_ms,
                                    "max_output_tokens": 20_000}) for c in lines]
     stand = Responses(lambda body, n: [*steps, text("Done.")][min(_done(body), len(steps))])
+    stand.other = other
     try:
         ws, outcome, checker = run(tmp_path, monkeypatch, pack, point, "codex", stand.port, **kw)
     finally:

@@ -4750,5 +4750,10 @@
  "It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits, and its scripts look references up in Crossref, OpenAlex, arXiv, Semantic Scholar, DOI and PubMed; its sandbox has no other way out.": "実行の上限の範囲で Haskap を通じて公開ページと Semantic Scholar の公開 API を検索・閲覧し、スクリプトは Crossref、OpenAlex、arXiv、Semantic Scholar、DOI、PubMed で参考文献を調べます。サンドボックスにはほかに外へ出る経路はありません。",
  "Academic Research Skills looks more references up on OpenAlex each day with your own free key.": "Academic Research Skills は、あなた自身の無料キーを使って OpenAlex で 1 日により多くの参考文献を調べます。",
  "OpenAlex API key": "OpenAlex API キー",
- "Sign in at OpenAlex and copy your API key from its settings.": "OpenAlex にサインインし、設定から API キーをコピーします。"
+ "Sign in at OpenAlex and copy your API key from its settings.": "OpenAlex にサインインし、設定から API キーをコピーします。",
+ "Its hooks and its command-line tool run in the sandbox: that tool can fetch skills from GitHub, and asks models only through your own connections.": "フックとコマンドラインツールはサンドボックス内で動きます。このツールは GitHub からスキルを取得でき、モデルへの問い合わせはあなた自身の接続だけを使います。",
+ "Its command-line tool": "コマンドラインツール",
+ "Pipelines and council": "パイプラインと評議会",
+ "When the task needs one of its pipelines or its council.": "タスクにパイプラインか評議会が必要なとき。",
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "あなた自身の接続で、スキルのパイプラインや、異なるメーカーのモデルによる評議会を実行します。"
 }

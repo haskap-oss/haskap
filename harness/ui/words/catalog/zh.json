@@ -4750,5 +4750,10 @@
  "It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits, and its scripts look references up in Crossref, OpenAlex, arXiv, Semantic Scholar, DOI and PubMed; its sandbox has no other way out.": "它在本次运行的限额内通过 Haskap 搜索并读取公开网页和 Semantic Scholar 的公开 API，其脚本会在 Crossref、OpenAlex、arXiv、Semantic Scholar、DOI 和 PubMed 中查找参考文献；其沙箱没有其他对外通道。",
  "Academic Research Skills looks more references up on OpenAlex each day with your own free key.": "Academic Research Skills 使用你自己的免费密钥，每天可在 OpenAlex 上查找更多参考文献。",
  "OpenAlex API key": "OpenAlex API 密钥",
- "Sign in at OpenAlex and copy your API key from its settings.": "登录 OpenAlex，并从其设置中复制你的 API 密钥。"
+ "Sign in at OpenAlex and copy your API key from its settings.": "登录 OpenAlex，并从其设置中复制你的 API 密钥。",
+ "Its hooks and its command-line tool run in the sandbox: that tool can fetch skills from GitHub, and asks models only through your own connections.": "它的钩子和命令行工具在沙箱中运行：该工具可以从 GitHub 获取技能，并且只通过你自己的连接询问模型。",
+ "Its command-line tool": "它的命令行工具",
+ "Pipelines and council": "流水线和评议会",
+ "When the task needs one of its pipelines or its council.": "当任务需要它的某条流水线或评议会时。",
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "在你自己的连接上运行技能流水线，或由不同厂商模型组成的评议会。"
 }

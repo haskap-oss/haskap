@@ -4750,5 +4750,10 @@
  "It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits, and its scripts look references up in Crossref, OpenAlex, arXiv, Semantic Scholar, DOI and PubMed; its sandbox has no other way out.": "Ia mencari dan membaca halaman publik serta API publik Semantic Scholar melalui Haskap, dalam batas proses ini, dan skripnya mencari referensi di Crossref, OpenAlex, arXiv, Semantic Scholar, DOI, dan PubMed; sandbox-nya tidak memiliki jalan keluar lain.",
  "Academic Research Skills looks more references up on OpenAlex each day with your own free key.": "Academic Research Skills mencari lebih banyak referensi per hari di OpenAlex dengan kunci gratis Anda sendiri.",
  "OpenAlex API key": "Kunci API OpenAlex",
- "Sign in at OpenAlex and copy your API key from its settings.": "Masuk ke OpenAlex dan salin kunci API Anda dari setelannya."
+ "Sign in at OpenAlex and copy your API key from its settings.": "Masuk ke OpenAlex dan salin kunci API Anda dari setelannya.",
+ "Its hooks and its command-line tool run in the sandbox: that tool can fetch skills from GitHub, and asks models only through your own connections.": "Hook dan alat baris perintahnya berjalan di sandbox: alat itu bisa mengambil skill dari GitHub, dan bertanya ke model hanya lewat koneksi Anda sendiri.",
+ "Its command-line tool": "Alat baris perintahnya",
+ "Pipelines and council": "Pipeline dan dewan",
+ "When the task needs one of its pipelines or its council.": "Saat tugas membutuhkan salah satu pipeline atau dewannya.",
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "Menjalankan pipeline skill atau dewan model dari pembuat berbeda lewat koneksi Anda sendiri."
 }

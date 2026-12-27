@@ -4750,5 +4750,10 @@
  "It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits, and its scripts look references up in Crossref, OpenAlex, arXiv, Semantic Scholar, DOI and PubMed; its sandbox has no other way out.": "यह रन की सीमाओं के भीतर Haskap के ज़रिए सार्वजनिक पेज और Semantic Scholar का सार्वजनिक API खोजता और पढ़ता है, और इसकी स्क्रिप्ट Crossref, OpenAlex, arXiv, Semantic Scholar, DOI और PubMed में संदर्भ खोजती हैं; इसके सैंडबॉक्स से बाहर जाने का कोई और रास्ता नहीं है।",
  "Academic Research Skills looks more references up on OpenAlex each day with your own free key.": "Academic Research Skills आपकी अपनी मुफ़्त कुंजी से OpenAlex पर हर दिन ज़्यादा संदर्भ खोजता है।",
  "OpenAlex API key": "OpenAlex API कुंजी",
- "Sign in at OpenAlex and copy your API key from its settings.": "OpenAlex में साइन इन करें और उसकी सेटिंग्स से अपनी API कुंजी कॉपी करें।"
+ "Sign in at OpenAlex and copy your API key from its settings.": "OpenAlex में साइन इन करें और उसकी सेटिंग्स से अपनी API कुंजी कॉपी करें।",
+ "Its hooks and its command-line tool run in the sandbox: that tool can fetch skills from GitHub, and asks models only through your own connections.": "इसके हुक और इसका कमांड-लाइन टूल सैंडबॉक्स में चलते हैं: वह टूल GitHub से स्किल ला सकता है, और मॉडलों से केवल आपके अपने कनेक्शनों के ज़रिए पूछता है।",
+ "Its command-line tool": "इसका कमांड-लाइन टूल",
+ "Pipelines and council": "पाइपलाइन और परिषद",
+ "When the task needs one of its pipelines or its council.": "जब कार्य को इसकी किसी पाइपलाइन या परिषद की ज़रूरत हो।",
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "आपके अपने कनेक्शनों पर स्किलों की पाइपलाइन या अलग-अलग कंपनियों के मॉडलों की परिषद चलाता है।"
 }

@@ -19,8 +19,11 @@ from pathlib import Path
 
 import pytest
 
+from adapters._shared import skills
+from adapters._shared.injail import plugin_hooks
 from harness.entries import broker, manifest, packs, registry, support, upstream
 from tests.entries.test_skill_packs import _codex_ready
+from tests.support import pack_run
 from tests.support.sources import assert_source
 
 ID = "pm-claude-skills"
@@ -55,8 +58,11 @@ def test_one_entry_with_every_skill_of_its_library():
     assert skill.startswith("---\nname: explain-simply\n")
     # What its MCP server reads, kept; nothing else of the repository.
     assert sorted(upstream.read_record(e.source_dir)["paths"]) == sorted([
-        "LICENSE", "skills", "mcp", "bin/lib/inputs.mjs", "package.json", "skill-tiers.json",
-        "schemas/skills", "workflows.json", "skill-dupes-allow.json"])
+        "LICENSE", "agents", "announcements", "bin", "commands", "connectors", "data",
+        "evals/cases.json", "exports", "hooks", "integrations/jev", "mcp", "missions", "org",
+        "output-styles", "package.json", "pipelines", "plugins", "schemas",
+        "skill-dupes-allow.json", "skill-sources.json", "skill-tiers.json", "skills",
+        "skills-i18n", "templates", "web/personas.json", "web/zh-pinyin.json", "workflows.json"])
 
 
 def test_its_mcp_server_is_pinned_and_reads_only_its_library():
@@ -72,7 +78,22 @@ def test_its_mcp_server_is_pinned_and_reads_only_its_library():
     # Every tool it lists is one it has, and it reaches no network and writes nothing.
     assert all(f"name: '{t}'" in text for t in server.tools)
     assert "fetch(" not in text and "writeFile" not in text
-    assert not m.network.hosts and m.network.web == "none"
+    assert m.network.web == "none"
+
+
+# Its Claude Code setup, on every host: 4 sub-agents, 27 commands and every hook its settings
+# example wires, with its two hand-off hooks; and its CLI's hosts, never a model provider's.
+def test_its_agents_commands_hooks_and_cli_are_given(tmp_path):
+    e = registry.entries()[ID]
+    p = e.manifest.pack
+    assert packs.plugin_problems(e) == [] and p.plugin.everywhere
+    assert len([f for f in (e.source_dir / "agents").glob("*.md") if f.name != "README.md"]) == 4
+    assert len(packs.plugin_commands(e.source_dir / "commands")) == 27
+    got = skills.plugin_hooks(ID, tmp_path, Path(plugin_hooks.__file__).parent)
+    assert set(got.events) == {"UserPromptSubmit", "PostToolUse", "Stop", "SessionStart",
+                               "PreCompact", "SessionEnd"}
+    assert set(p.adapter_tools) == {"pm-claude-skills", "npx"}
+    assert not set(e.manifest.network.hosts) & set(manifest.MODEL_HOSTS)
 
 
 def test_it_works_on_every_connection():
@@ -168,3 +189,35 @@ def test_codex_jailed_follows_a_pack_skill(tmp_path, point, skill, wrote):
     assert any("Read-only file system" in o or "rc=1" in o for o in outputs)
     assert (tmp_path / "ws" / wrote).is_file()
     assert_source(registry.entries()[pack_id])
+
+
+# Its CLI, jailed on Codex: it finds a skill, keeps your memory file in the folder kept for it, runs
+# a skill and its council on the run's own routes (each provider's grant, no key), and reaches no
+# host but its own; a task that begins with one of its commands starts with that command.
+@pytest.mark.skipif(not pack_run.ready(ID), reason="the pack, Codex or bubblewrap is missing")
+def test_jailed_its_cli_works_on_the_runs_routes(tmp_path, monkeypatch):
+    monkeypatch.setenv("HASKAP_HOME", str(tmp_path / "home"))
+    asked: list[tuple[str, str]] = []
+
+    # Its model calls, answered as each provider does.
+    def other(path, body):
+        asked.append((path, str(body.get("model"))))
+        if path.endswith("/v1/messages"):
+            return 200, {"content": [{"type": "text", "text": f"ANTHROPIC {len(asked)}"}]}
+        return 200, {"choices": [{"message": {"content": f"OPENAI {len(asked)}"}}]}
+
+    said, ws, outcome, _ = pack_run.commands(
+        tmp_path, monkeypatch, ID, "work",
+        ["npx pm-claude-skills find 'prep a QBR for an at-risk account'",
+         "pm-claude-skills memory set --global 'I am a product manager' && cat $PM_SKILLS_HOME/*.md",
+         "pm-claude-skills run prd-template --text 'a referral program' --out prd.md; cat prd.md",
+         "pm-claude-skills council prd-template --text 'a referral program' --models anthropic,openai",
+         "node -e 'fetch(\"https://example.org\").then(r=>console.log(r.status),e=>console.log(\"NO\"))'",
+         "env | grep -c '^ANTHROPIC_API_KEY\\|^OPENAI_API_KEY\\|^GEMINI'"],
+        other=other, task="/prd a referral program\n")
+    assert "qbr-deck" in said[0], (outcome, said)
+    assert "I am a product manager" in said[1]
+    assert "ANTHROPIC 1" in said[2] and (ws / "prd.md").is_file()
+    assert "ANTHROPIC 4" in said[3] and "openai critiqued" in said[3], said[3]
+    assert {p for p, _m in asked} == {"/v1/messages", "/v1/chat/completions"}, asked
+    assert "NO" in said[4] and "\n0" in said[5], said[4:]

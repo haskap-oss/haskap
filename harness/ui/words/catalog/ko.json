@@ -4750,5 +4750,10 @@
  "It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits, and its scripts look references up in Crossref, OpenAlex, arXiv, Semantic Scholar, DOI and PubMed; its sandbox has no other way out.": "실행 한도 안에서 Haskap을 통해 공개 페이지와 Semantic Scholar의 공개 API를 검색하고 읽으며, 스크립트는 Crossref, OpenAlex, arXiv, Semantic Scholar, DOI, PubMed에서 참고문헌을 찾습니다. 샌드박스에는 다른 외부 통로가 없습니다.",
  "Academic Research Skills looks more references up on OpenAlex each day with your own free key.": "Academic Research Skills는 사용자 본인의 무료 키로 OpenAlex에서 하루에 더 많은 참고문헌을 찾습니다.",
  "OpenAlex API key": "OpenAlex API 키",
- "Sign in at OpenAlex and copy your API key from its settings.": "OpenAlex에 로그인하고 설정에서 API 키를 복사하세요."
+ "Sign in at OpenAlex and copy your API key from its settings.": "OpenAlex에 로그인하고 설정에서 API 키를 복사하세요.",
+ "Its hooks and its command-line tool run in the sandbox: that tool can fetch skills from GitHub, and asks models only through your own connections.": "훅과 명령줄 도구는 샌드박스에서 실행됩니다. 이 도구는 GitHub에서 스킬을 가져올 수 있으며, 모델에는 사용자 본인의 연결로만 묻습니다.",
+ "Its command-line tool": "명령줄 도구",
+ "Pipelines and council": "파이프라인과 협의회",
+ "When the task needs one of its pipelines or its council.": "작업에 파이프라인이나 협의회가 필요할 때.",
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "사용자 본인의 연결로 스킬 파이프라인이나 서로 다른 회사 모델의 협의회를 실행합니다."
 }

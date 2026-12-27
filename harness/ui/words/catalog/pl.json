@@ -4750,5 +4750,10 @@
  "It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits, and its scripts look references up in Crossref, OpenAlex, arXiv, Semantic Scholar, DOI and PubMed; its sandbox has no other way out.": "Wyszukuje i czyta publiczne strony oraz publiczne API Semantic Scholar przez Haskap, w limitach uruchomienia, a jego skrypty wyszukują odwołania w Crossref, OpenAlex, arXiv, Semantic Scholar, DOI i PubMed; jego piaskownica nie ma innego wyjścia na zewnątrz.",
  "Academic Research Skills looks more references up on OpenAlex each day with your own free key.": "Academic Research Skills wyszukuje codziennie więcej odwołań w OpenAlex z twoim własnym darmowym kluczem.",
  "OpenAlex API key": "Klucz API OpenAlex",
- "Sign in at OpenAlex and copy your API key from its settings.": "Zaloguj się w OpenAlex i skopiuj klucz API z ustawień."
+ "Sign in at OpenAlex and copy your API key from its settings.": "Zaloguj się w OpenAlex i skopiuj klucz API z ustawień.",
+ "Its hooks and its command-line tool run in the sandbox: that tool can fetch skills from GitHub, and asks models only through your own connections.": "Jego hooki i narzędzie wiersza poleceń działają w piaskownicy: narzędzie może pobierać umiejętności z GitHuba i pyta modele wyłącznie przez Twoje własne połączenia.",
+ "Its command-line tool": "Jego narzędzie wiersza poleceń",
+ "Pipelines and council": "Potoki i rada",
+ "When the task needs one of its pipelines or its council.": "Gdy zadanie wymaga jednego z jego potoków lub rady.",
+ "Runs a pipeline of skills or a council of different makers' models on your own connections.": "Uruchamia potok umiejętności lub radę modeli różnych producentów przez Twoje własne połączenia."
 }
