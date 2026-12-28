@@ -30,7 +30,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Roo Code CLI](https://github.com/RooCodeInc/Roo-Code) cli-v0.1.17 | Roo Code's agent in the terminal (its extension run headless), run as itself from its release (on Windows, which Roo Code publishes no build for, its same JavaScript on Node's Windows build with ripgrep's) through its Roo Code Router provider at Haskap's proxy: forwarded on a provider that speaks Chat Completions, translated on every other connection, re-hosted on plans; telemetry off, every command checked by Haskap's checked shell (its terminal shell), its grant kept in its own process; a project's own MCP servers start through Haskap's checked server (each program a server starts checked at exec on Linux), and its custom tools are checked by Haskap before it starts and loaded from Haskap's read-only copy, every file they load (their node_modules imports, a .ts tool's bundle) checked as it loads; kept sessions, its questions put to you and its own terminal on Linux (see Coding agents); also an agent of Ralph (a task's `agent: roo` line; with two connections, one per connection: `agent: roo, codex`) | Apache-2.0 | Yes (Linux, macOS Apple silicon, Windows x64) |
 | [Aider](https://github.com/Aider-AI/aider) v0.86.2 | AI pair programming in the terminal, run as itself headless on the task, in its own terminal on Linux (its own options from `aider:` lines, its /help answering from its documentation, the pages a task names read in a pinned Chromium) or in its browser GUI; every program it starts checked at the kernel | Apache-2.0 (PyTorch BSD-3-Clause, Chrome Headless Shell BSD-3-Clause, pandoc GPL-2.0-or-later, run unmodified) | Yes |
 | [Playwright Test](https://github.com/microsoft/playwright) v1.64.1 (tools pack) | Test my app in a browser: tests written and run against the app, headless or, on Linux, in a visible browser seen live on the run's page, with a report and screenshots, in Chrome and, on Linux, Firefox and WebKit (WebKit with every library it loads, so on any Linux with glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36); with Playwright's own planner, generator and healer agents, its test MCP server and its three skills (command-line browser, component tests, traces), and its UI mode in your browser | Apache-2.0 | Yes (Linux x86-64 and arm64) |
-| [GPT Researcher](https://github.com/assafelovic/gpt-researcher) v3.7.0 | Researches a question on the web (through Haskap's search, each search recorded) and in the documents you give it, and writes a cited report; or answers it in a short paragraph with numbered citations (its `quick` way of working, which the Researcher agent uses); its agent mode has your coding agent change GPT Researcher itself in a copy, with its own development skill and tests | Apache-2.0 | Yes |
+| [GPT Researcher](https://github.com/assafelovic/gpt-researcher) v3.7.0 | Researches a question on the web (through Haskap's search, each search recorded) and in the documents you give it, and writes a cited report; or answers it in a short paragraph with numbered citations (its `quick` way of working, which the Researcher agent uses); with a search engine on your own account when you name one; its agent mode has your coding agent change GPT Researcher itself in a copy, with its own development skill and tests | Apache-2.0 | Yes |
 | [GPT Researcher MCP](https://github.com/assafelovic/gptr-mcp) v0.0.1 (skill pack) | Research the web with my coding agent: GPT Researcher's own MCP server (conduct_research, write_report and its sources and context) on GPT Researcher 0.17.0, its searches on your Tavily account, its models OpenAI's through Haskap's proxy | MIT (GPT Researcher Apache-2.0) | Yes (Linux) |
 | [PaperQA](https://github.com/Future-House/paper-qa) v2026.08.12 | Answers a question from your papers and the web pages one search finds (through Haskap, within your run's limits), citing the passages it used | Apache-2.0 | Yes |
 | [gitleaks](https://github.com/gitleaks/gitleaks) v8.30.1 | Finds leaked secrets in the working copy; secrets redacted | MIT | Yes |
@@ -997,7 +997,21 @@ too).
   The task's first lines set its report (`report: detailed_report`, `deep` for its deep
   research, `outline_report`, `resource_report`...), its tone (`tone: analytical`), its
   query domains (`domains: nature.com,nih.gov`) and its keyless academic retrievers
-  (`pubmed: on`, `semantic-scholar: on`, `openalex: on`, beside `arxiv: on`). It asks MCP servers you give it too (the `mcp` input, or an ```` ```mcp ````
+  (`pubmed: on`, `semantic-scholar: on`, `openalex: on`, beside `arxiv: on`). The rest of its
+  configuration is there by plain names (`language: french`, `words: 3000`, `citations: MLA`,
+  `rounds: 5`, `results: 8`, `subtopics: 4`, `curate: on`, `effort: high`, `temperature: 0.2`,
+  `breadth: 4` and `depth: 3` of its deep research, `role: ...`, `mcp: deep`) or its own
+  (`setting: SIMILARITY_THRESHOLD=0.5`), but for the settings Haskap makes for the run. `url:
+  https://...` lines have it read those pages (through its one way out, to their hosts alone; with
+  `also-search: on`, the web too). `search-with: serper` has it search with an engine on your own
+  account instead of Haskap's search (`tavily`, `brave`, `serpapi`, `serper`, `searchapi`, `bocha`,
+  `groundroute`, `crw`, and `xquik` or `getxapi` for posts on X; several with commas between, `haskap`
+  among them to keep Haskap's too), and `context: jev` has TypeSafe's Jev pick its passages on
+  your account; each key stays outside the sandbox. (Its Exa, Google and Bing retrievers are not
+  there: Exa's needs a package outside its requirements, Bing's API is retired, and Google's was
+  left out as Google is ending it. For a SearXNG of your own, choose it as Haskap's web search in
+  Settings.) Its multi-agent mode takes `search-with:`, `tone:` and those settings too,
+  and with `review: on` shows you its plan of sections and changes it on your words. It asks MCP servers you give it too (the `mcp` input, or an ```` ```mcp ````
   block of the task: GPT Researcher's own server configs, or `{"mcpServers": ...}`): its
   command line takes none, so its adapter's shim hands them to its `GPTResearcher`
   (`mcp_configs`). A local server's command is checked by Haskap's safety check before its MCP

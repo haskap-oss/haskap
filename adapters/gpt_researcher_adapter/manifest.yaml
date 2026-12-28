@@ -326,7 +326,8 @@ pack:
     - {provider: openai, base_url_env: OPENAI_BASE_URL, key_env: OPENAI_API_KEY, plan: true}
     - {provider: anthropic, base_url_env: ANTHROPIC_BASE_URL, key_env: ANTHROPIC_API_KEY,
        plan: true}
-  accounts_apart: [modelslab]
+  accounts_apart: [modelslab, tavily, brave-search, serpapi, serper, searchapi, bocha, groundroute,
+                   fastcrw, xquik, getxapi, jcode-typesafe]
   brief: brief.md
   # Its entry points that run on its hosts (those that use a host's) deliver its hosts' own
   # controls (checked by tests/entries/test_skill_packs.py), beside its own below.
@@ -344,7 +345,9 @@ entry_points:
     argv: [python, cli.py]
     inputs:
       # The question, optionally after first lines "arxiv: on", "images: on", "pdf: off" or
-      # "docx: off" (its settings).
+      # "docx: off" (its settings), "language: french", "words: 3000", "citations: MLA", "depth:
+      # 3" and the rest of its configuration ("setting: NAME=value"), "url: https://..." (pages to
+      # read; "also-search: on" for the web too) and "search-with: tavily" (your own account).
       - {name: task, kind: task}
       # A folder of documents (PDF, text, HTML, Markdown, Word, PowerPoint, CSV, Excel,
       # EPUB); without it, the files in its workspace; with web search, none is needed.
@@ -369,8 +372,9 @@ entry_points:
       researcher, editor, reviewer, revisor, writer and publisher) into a sectioned report.
     argv: [python, shim/haskap_gptr_multi.py]
     inputs:
-      # The question, optionally with "sections: N", "revisions: N", "guidelines: ..." and
-      # "formats: markdown,pdf,docx" lines.
+      # The question, optionally with "sections: N", "revisions: N", "guidelines: ...",
+      # "formats: markdown,pdf,docx", "tone: simple", "review: on" (you are asked about its plan
+      # of sections) and its configuration's lines ("language: french").
       - {name: task, kind: task}
     outputs:
       - {name: report, kind: report, glob: report.md}
@@ -449,15 +453,30 @@ network:
   # its one way out, recorded with the run.
   # And its ModelsLab pictures ("images: modelslab", on your ModelsLab account): its API and
   # the hosts it serves the pictures from.
+  # (The pages of "url:" lines and the search engines of "search-with:" lines are its launch's own,
+  # by input_hosts.)
   # And its keyless academic retrievers ("pubmed: on", "semantic-scholar: on", "openalex: on").
   hosts: [export.arxiv.org, arxiv.org, modelslab.com, cdn.modelslab.com, assets.modelslab.ai,
           pub-3626123a908346a7a8be8d9295f44e26.r2.dev, eutils.ncbi.nlm.nih.gov,
           www.ncbi.nlm.nih.gov, api.semanticscholar.org, api.openalex.org]
   # Its inline pictures ("images: on"): Gemini's image models through Haskap's Gemini route.
   gemini: true
-# Your ModelsLab account, for its "modelslab" pictures (harness.entries.accounts).
-accounts: [modelslab]
+# Your ModelsLab account, for its "modelslab" pictures (harness.entries.accounts); and the search
+# engines ("search-with:") and passage picker ("context: jev") it can use on yours.
+accounts: [modelslab, tavily, brave-search, serpapi, serper, searchapi, bocha, groundroute, fastcrw,
+           xquik, getxapi, jcode-typesafe]
 account_use:
+  tavily: {why: "Search with Tavily, when the task says search-with: tavily."}
+  brave-search: {why: "Search with Brave Search, when the task says search-with: brave."}
+  serpapi: {why: "Search with SerpApi, when the task says search-with: serpapi."}
+  serper: {why: "Search with Serper, when the task says search-with: serper."}
+  searchapi: {why: "Search with SearchApi, when the task says search-with: searchapi."}
+  bocha: {why: "Search with Bocha, when the task says search-with: bocha."}
+  groundroute: {why: "Search with GroundRoute, when the task says search-with: groundroute."}
+  fastcrw: {why: "Search with fastCRW, when the task says search-with: crw."}
+  xquik: {why: "Search with Xquik, when the task says search-with: xquik."}
+  getxapi: {why: "Search with GetXAPI, when the task says search-with: getxapi."}
+  jcode-typesafe: {why: "Pick the passages that answer the question with TypeSafe's Jev, when the task says context: jev."}
   modelslab: {why: "Pictures in the report made with ModelsLab, when the task says images: modelslab."}
 sandbox:
   workspace: ro
@@ -489,6 +508,8 @@ risk:
     - "With MCP servers you give it, its model calls their tools, which can do whatever those servers do: a remote server may act on an account of yours and its effects can be hard to undo."
     - "A remote MCP server is reached only at the host you name, on port 443, through Haskap's way out, each connection recorded; a local one runs in its sandbox, its command checked first."
     - "With arxiv: on, its arXiv retriever asks arXiv's API and reads the papers it finds at arxiv.org, through Haskap's way out, each connection recorded."
+    - "With url: lines, it reads those pages on their own sites, through Haskap's way out, each connection recorded."
+    - "With search-with or context: jev, what it searches for, or the passages it weighs, goes to that service on your own account (billed there, outside Haskap's spending limit); the key never enters its sandbox."
     - "With images: on, it asks Gemini's image models for its pictures through Haskap's Gemini route, paid by your Gemini API key within the run's spending limit."
     - "With images: modelslab, it makes its pictures with ModelsLab on your own account (billed by ModelsLab, outside Haskap's spending limit), through Haskap's way out."
     - "Outside its agent mode it runs no command or code of its model's, only its own programs; none of them holds or can read its model grant."
@@ -552,7 +573,16 @@ graph:
           when_tag: If it searches the web
           does: >-
             Searches each sub-query side by side, up to 5 results each, and reads the pages
-            (Haskap's search and fetch).
+            (Haskap's search and fetch, or a search engine on your own account).
+        - id: pages
+          kind: tool
+          label: Your pages
+          note: The addresses you gave
+          when: "With url: lines."
+          when_tag: If pages are given
+          does: >-
+            Reads the pages you named, through Haskap's way out; the web is searched beside them
+            only when you ask for it.
         - id: docs
           kind: tool
           label: Your documents
@@ -614,7 +644,9 @@ graph:
   edges:
     - {from: chooser, to: [first, planner]}
     - {from: first, to: planner}
+    - {from: chooser, to: pages}
     - {from: planner, to: [web, docs, arxiv, mcp]}
+    - {from: pages, to: rank}
     - {from: web, to: rank}
     - {from: arxiv, to: rank}
     - {from: docs, to: rank}
@@ -672,7 +704,7 @@ graph:
         - {from: web, to: rank}
         - {from: rank, to: writer}
     # Its team of agents (multi_agents/agents/orchestrator.py; editor.py, each section's own
-    # rounds; its task has no person check the plan).
+    # rounds; human.py, the person's look at the plan).
     multi-agent:
       rows:
         - id: plan
@@ -689,6 +721,13 @@ graph:
               label: Editor
               does: >-
                 Plans the report's sections from what the first search found.
+            - id: you
+              kind: check
+              label: You look at the plan
+              when: "With review: on."
+              when_tag: If you asked to see it
+              does: >-
+                Shows you the plan's sections and waits: your words change the plan, or it goes on.
         - id: research
           label: Research
           steps:
@@ -740,11 +779,14 @@ graph:
               does: >-
                 Puts the report together and writes its files.
       loops:
+        - {id: plans, rows: [plan], label: Until you are happy with the plan}
         - {id: drafts, rows: [research], label: Until a fresh review is clean}
         - {id: facts, rows: [write], label: Until the checks pass}
       edges:
         - {from: first, to: planner}
-        - {from: planner, to: researcher}
+        - {from: planner, to: you}
+        - {from: you, to: planner, back: true, label: Your words change the plan}
+        - {from: you, to: researcher}
         - {from: researcher, to: reviewer}
         - {from: reviewer, to: reviser}
         - {from: reviser, to: reviewer, back: true, label: Re-review}
@@ -794,6 +836,8 @@ injection:
     - {after: first}
     - {after: planner}
     - {after: web}
+    - {after: pages}
+    - {after: you}
     - {after: docs}
     - {after: arxiv}
     - {after: mcp}
@@ -815,6 +859,7 @@ signals:
       - {step: first, log: '^Searching the web for the question itself$'}
       - {step: planner, log: '^Planning its sub-queries$'}
       - {step: docs, log: '^Searching your documents for a sub-query$'}
+      - {step: pages, log: '^Reading the pages you gave$'}
       - {step: web, log: '^Searching the web for a sub-query$'}
       - {step: mcp, log: '^Asking your MCP servers$'}
       - {step: arxiv, log: '^Searching arXiv$'}
@@ -827,6 +872,7 @@ signals:
       - {step: first, log: '^Searching the web for the question itself$'}
       - {step: planner, log: '^Planning its sub-queries$'}
       - {step: docs, log: '^Searching your documents for a sub-query$'}
+      - {step: pages, log: '^Reading the pages you gave$'}
       - {step: web, log: '^Searching the web for a sub-query$'}
       - {step: mcp, log: '^Asking your MCP servers$'}
       - {step: arxiv, log: '^Searching arXiv$'}
@@ -843,6 +889,7 @@ signals:
     multi-agent:
       - {step: first, log: '^First research on the question$'}
       - {step: planner, log: '^Planning the report''s sections$'}
+      - {step: you, log: '^Showing you its plan$'}
       - {step: researcher, log: '^Researching a section$'}
       - {step: reviewer, log: '^Reviewing a section''s draft$'}
       - {step: reviser, log: '^Revising a section''s draft$'}

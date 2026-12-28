@@ -1,3 +1,4 @@
 [gpt_researcher.retrievers]
 haskap_none = haskap_gptr_retriever:NoWebSearch
 haskap = haskap_gptr_retriever:HaskapSearch
+haskap_with = haskap_gptr_retriever:SearchWith

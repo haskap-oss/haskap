@@ -59,17 +59,6 @@ accounts:
       - {env: JCODE_SPEECH_KEY, label: "Its API key, if it takes one", required: false}
     url: https://platform.openai.com/docs/guides/text-to-speech
     billed: true
-  # Its Jev decisions (crates/jcode-base/src/jev.rs).
-  - id: jcode-typesafe
-    name: TypeSafe (Jev)
-    what: >-
-      jcode picks which of its memories a task needs, hands parts of its browser work over, and, when
-      it always listens, tells what was meant for it.
-    fields:
-      - {env: TYPESAFE_API_KEY, label: "TypeSafe API key"}
-    url: https://typesafe.ai/
-    billed: true
-    hosts: [api.typesafe.ai]
   # Where its ambient mode's messages to the person go besides Haskap ([safety] in jcode's config.toml).
   - id: jcode-telegram
     name: Telegram
