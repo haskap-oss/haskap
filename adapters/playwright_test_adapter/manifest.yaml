@@ -1,9 +1,15 @@
 # adapters/playwright_test_adapter/manifest.yaml
 # Playwright Test: Microsoft's browser testing framework, given to a host agent (a skill pack
 # of tools and a brief): the agent writes tests for the app in the working copy and runs them
-# with Playwright Test, unmodified, in headless Chrome, Firefox or WebKit in the same jail, the
-# app started by Playwright's own webServer. It reports in Playwright's JSON report, with
-# screenshots.
+# with Playwright Test, unmodified, in Chrome, Firefox or WebKit in the same jail, headless or
+# visible, the app started by Playwright's own webServer. It reports in Playwright's JSON report,
+# with screenshots.
+# A visible browser (--headed, headless: false, codegen, the inspector, `playwright-cli open
+# --headed`) draws on the run's own virtual display (sandbox.optional_needs: display), and
+# shim/window.mjs serves what that display shows as a page: the person opens it from the run's page
+# (sandbox.preview), watches it live, and can click and type in it. UI mode is a web page of
+# Playwright's own: the agent can start it, and the person can open it by itself, with no agent and
+# no model (entry point ui, runner.py). Linux only, as the display and the live preview are.
 # What upstream makes for coding agents comes with it: its three test agents (planner, generator,
 # healer: packages/playwright/src/agents, what `playwright init-agents` writes) on every host, its
 # test MCP server they work with (`playwright run-test-mcp-server`), and its three skills (its
@@ -18,10 +24,10 @@ schema: 1
 id: playwright-test
 name: Playwright Test
 summary: >-
-  Tests your app in a real, headless browser (Chrome, Firefox or WebKit): the agent plans and
-  writes Playwright tests for what you ask, starts the app inside the sandbox, runs them with
-  Playwright Test, fixes tests that broke and reports what passed and failed, with a screenshot
-  of each check.
+  Tests your app in a real browser (Chrome, Firefox or WebKit), headless or in a window you
+  watch live: the agent plans and writes Playwright tests for what you ask, starts the app
+  inside the sandbox, runs them with Playwright Test, fixes tests that broke and reports what
+  passed and failed, with a screenshot of each check. On Linux its UI mode opens in your browser too.
 outcome: Test my app in a browser
 kind: skill-pack
 shelf: software
@@ -96,7 +102,15 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
-      # Firefox 157.0 (revision 1555), WebKit 27.2 (revision 2370, its headless build) and the
+      # Chrome for Testing 156.0.8078.4, the same build with a window (chromium, revision 1248), for
+      # its visible browser: the sha256 is of the file served at both download hosts when pinned.
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-linux64.zip
+        sha256: 43fd31766c7533a02dda2ded5ad50c2f861cd5400be7509c0abad71129f79d79
+        size: 200345244
+        unpack: zip
+        to: browsers/chromium-1248/chrome-linux64
+        strip: 1
+      # Firefox 157.0 (revision 1555), WebKit 27.2 (revision 2370, both its builds) and the
       # ffmpeg that records videos (revision 1013), each the build Playwright 1.64.1 pins for
       # Ubuntu, from the address it downloads it from; no digest is published for them, so each
       # sha256 is of the file as served there when pinned.
@@ -110,8 +124,6 @@ install:
         size: 108393228
         unpack: zip
         to: browsers/webkit-2370
-        # (Its build with a window is left out: there is no display in a run.)
-        skip: ["minibrowser-gtk/*"]
       - url: https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1013/ffmpeg-linux.zip
         sha256: ee986434d158f74fb5d9c5ff1092026ceedb63f324fe90b5be89460926b7b679
         size: 2302701
@@ -345,6 +357,20 @@ install:
       - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/z/zlib/zlib1g_1.2.11.dfsg-2ubuntu9.2_amd64.deb, sha256: 9dc17e51a1be2d9ed63b7b84ef0e4e29c5abe6f1bc62cb03e7181483cce8a2f2, size: 58406, unpack: deb, to: browsers/webkit-2370/minibrowser-wpe/sys/lib, strip: 2, only: [lib/x86_64-linux-gnu/libz.so.1, lib/x86_64-linux-gnu/libz.so.1.2.11, usr/share/doc/zlib1g/copyright]}
       - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-2build1_all.deb, sha256: c33fe8bf33b50d99d6448804a090123b1bbba37d7a8703c630695676d110a47d, size: 1041300, unpack: deb, to: browsers/webkit-2370/minibrowser-wpe/sys/lib, strip: 3, only: [usr/share/doc/fonts-dejavu-core/copyright, usr/share/fonts/truetype/dejavu/*.ttf]}
       - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-12/gcc-12-base_12.3.0-1ubuntu1~22.04.3_amd64.deb, sha256: 7f9253b7e0976f0526fc21346c73ee006e185a7b2f2f865048ea78a2af55bc8d, size: 215782, unpack: deb, to: browsers/webkit-2370/minibrowser-wpe/sys/lib, strip: 3, only: [usr/share/doc/gcc-12-base/copyright]}
+      # What WebKit's build with a window (minibrowser-gtk) loads beside those: GTK 4 and its few
+      # libraries, Ubuntu 22.04's packages too.
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/c/cairo/libcairo-script-interpreter2_1.16.0-5ubuntu2.1_amd64.deb, sha256: e22ba365ac25e4d43628fee83e269c10ec9ed0ee9181a53ee3acd40f909772f2, size: 62492, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/x86_64-linux-gnu/libcairo-script-interpreter.so.2, usr/lib/x86_64-linux-gnu/libcairo-script-interpreter.so.2.11600.0, usr/share/doc/libcairo-script-interpreter2/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libd/libdeflate/libdeflate0_1.10-2_amd64.deb, sha256: a64f7f93a487e57e1a01404d378a8ef1428b1c6b0ecf24fc484c89b681a051c9, size: 70884, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/x86_64-linux-gnu/libdeflate.so.0, usr/share/doc/libdeflate0/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/graphene/libgraphene-1.0-0_1.10.8-1_amd64.deb, sha256: 8af39f36795940e3fd7d5813a13955b128827fa2e7d122828b81008051886cd3, size: 48218, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/x86_64-linux-gnu/libgraphene-1.0.so.0, usr/lib/x86_64-linux-gnu/libgraphene-1.0.so.0.1000.8, usr/share/doc/libgraphene-1.0-0/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gtk4/libgtk-4-1_4.6.9+ds-0ubuntu0.22.04.2_amd64.deb, sha256: 69bbd3dbb1c437563d625ab15b43d0dd969f151fd66c772e845a8103bbe68640, size: 2865660, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/x86_64-linux-gnu/libgtk-4.so.1, usr/lib/x86_64-linux-gnu/libgtk-4.so.1.600.9, usr/share/doc/libgtk-4-1/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/j/jbigkit/libjbig0_2.1-3.1ubuntu0.22.04.1_amd64.deb, sha256: 4666c37d8620b6d17a2d4acf2cb1459f071e74881dc490a159e90244d7a98cc6, size: 29166, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/x86_64-linux-gnu/libjbig.so.0, usr/share/doc/libjbig0/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/l/lzo2/liblzo2-2_2.10-2build3_amd64.deb, sha256: 98f621d5eb3052a2468473dc3f00ac3ee451a62b85d85480575f694a5205117d, size: 53658, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 2, only: [lib/x86_64-linux-gnu/liblzo2.so.2, lib/x86_64-linux-gnu/liblzo2.so.2.0.0, usr/share/doc/liblzo2-2/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libs/libsecret/libsecret-1-0_0.20.5-2_amd64.deb, sha256: 60bd53073b4d76ce67f2990eaf1e9b9c5279349a17d7a2bae0c2f9976f4ce58a, size: 123936, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/x86_64-linux-gnu/libsecret-1.so.0, usr/lib/x86_64-linux-gnu/libsecret-1.so.0.0.0, usr/share/doc/libsecret-1-0/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/t/tiff/libtiff5_4.3.0-6ubuntu0.13_amd64.deb, sha256: 298a778a6a579a556f6bb4e32512cd76e0483b57b4a379ee85397f62fe21f225, size: 185292, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/x86_64-linux-gnu/libtiff.so.5, usr/lib/x86_64-linux-gnu/libtiff.so.5.7.0, usr/share/doc/libtiff5/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libx/libxcursor/libxcursor1_1.2.0-2build4_amd64.deb, sha256: 4ea5fa73bc989f5b8cbeecfdb650e142920859837279d0a64891cb80aff9dfc8, size: 20920, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/x86_64-linux-gnu/libXcursor.so.1, usr/lib/x86_64-linux-gnu/libXcursor.so.1.0.2, usr/share/doc/libxcursor1/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libx/libxdamage/libxdamage1_1.1.5-2build2_amd64.deb, sha256: a705af86334b9c219e5f50e21e5bc51bfbf8b8189ca88d4fcafff734de81a503, size: 7154, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/x86_64-linux-gnu/libXdamage.so.1, usr/lib/x86_64-linux-gnu/libXdamage.so.1.1.0, usr/share/doc/libxdamage1/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libx/libxinerama/libxinerama1_1.1.4-3_amd64.deb, sha256: be0caa6259a6c8d5ff75d2bd410a4cf6126b1d4dcb6a04b9c33f388d639f7b07, size: 7382, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/x86_64-linux-gnu/libXinerama.so.1, usr/lib/x86_64-linux-gnu/libXinerama.so.1.0.0, usr/share/doc/libxinerama1/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libx/libxrandr/libxrandr2_1.5.2-1build1_amd64.deb, sha256: 5fbce1f1ec150c715fd83eeef5626363580218db09cedc8ac888b172476b0c82, size: 20394, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/x86_64-linux-gnu/libXrandr.so.2, usr/lib/x86_64-linux-gnu/libXrandr.so.2.2.0, usr/share/doc/libxrandr2/copyright]}
     linux-arm64:
       - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
         sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
@@ -352,7 +378,15 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-linux-arm64/bin/node, node-v24.21.0-linux-arm64/LICENSE]
-      # Firefox 157.0 (revision 1555), WebKit 27.2 (revision 2370, its headless build) and the
+      # Chrome for Testing 156.0.8078.4, the same build with a window (chromium, revision 1248), for
+      # its visible browser: the sha256 is of the file served at Playwright's download host when pinned.
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-linux-arm64.zip
+        sha256: 910a12fff6170202195f72ef3d353801c7063d301ab80b1f51b77d791fda60ce
+        size: 199750508
+        unpack: zip
+        to: browsers/chromium-1248/chrome-linux-arm64
+        strip: 1
+      # Firefox 157.0 (revision 1555), WebKit 27.2 (revision 2370, both its builds) and the
       # ffmpeg that records videos (revision 1013), each the build Playwright 1.64.1 pins for
       # Ubuntu, from the address it downloads it from; no digest is published for them, so each
       # sha256 is of the file as served there when pinned.
@@ -366,8 +400,6 @@ install:
         size: 102001972
         unpack: zip
         to: browsers/webkit-2370
-        # (Its build with a window is left out: there is no display in a run.)
-        skip: ["minibrowser-gtk/*"]
       - url: https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1013/ffmpeg-linux-arm64.zip
         sha256: 457360e803a7d8d5f8f7f5ecf562b2d338f6b4f7f86339d0c31938a451e8878b
         size: 2037513
@@ -596,6 +628,20 @@ install:
       - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/z/zlib/zlib1g_1.2.11.dfsg-2ubuntu9.2_arm64.deb, sha256: cfd99d1ca41e710fdd3f68bfdc4d36dd24e14377656764f00b215b89cf6976e8, size: 57006, unpack: deb, to: browsers/webkit-2370/minibrowser-wpe/sys/lib, strip: 2, only: [lib/aarch64-linux-gnu/libz.so.1, lib/aarch64-linux-gnu/libz.so.1.2.11, usr/share/doc/zlib1g/copyright]}
       - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-2build1_all.deb, sha256: c33fe8bf33b50d99d6448804a090123b1bbba37d7a8703c630695676d110a47d, size: 1041300, unpack: deb, to: browsers/webkit-2370/minibrowser-wpe/sys/lib, strip: 3, only: [usr/share/doc/fonts-dejavu-core/copyright, usr/share/fonts/truetype/dejavu/*.ttf]}
       - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-12/gcc-12-base_12.3.0-1ubuntu1~22.04.3_arm64.deb, sha256: b2bc566681989941dd059d6391b01c41854857f26d83c53358287d620dfb0fd4, size: 215822, unpack: deb, to: browsers/webkit-2370/minibrowser-wpe/sys/lib, strip: 3, only: [usr/share/doc/gcc-12-base/copyright]}
+      # What WebKit's build with a window (minibrowser-gtk) loads beside those: GTK 4 and its few
+      # libraries, Ubuntu 22.04's packages too.
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/c/cairo/libcairo-script-interpreter2_1.16.0-5ubuntu2.1_arm64.deb, sha256: 3ec18f74f0f709d0dad0f260ba82db245eb41ba60363819a8372a417112b247b, size: 61044, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/aarch64-linux-gnu/libcairo-script-interpreter.so.2, usr/lib/aarch64-linux-gnu/libcairo-script-interpreter.so.2.11600.0, usr/share/doc/libcairo-script-interpreter2/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libd/libdeflate/libdeflate0_1.10-2_arm64.deb, sha256: 9f9d90c88b9f81c167c582311975a4c8d505ac85b163fc2abb1406476e88cc9e, size: 69054, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/aarch64-linux-gnu/libdeflate.so.0, usr/share/doc/libdeflate0/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/graphene/libgraphene-1.0-0_1.10.8-1_arm64.deb, sha256: 6b5a786efad1fe6ca31d5b1b3b572ae820a41c270b90d317820be533eb59d530, size: 46368, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/aarch64-linux-gnu/libgraphene-1.0.so.0, usr/lib/aarch64-linux-gnu/libgraphene-1.0.so.0.1000.8, usr/share/doc/libgraphene-1.0-0/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gtk4/libgtk-4-1_4.6.9+ds-0ubuntu0.22.04.2_arm64.deb, sha256: 0d9eff3ec473bae9d2c178b72863fcc58f60c67b4dce8e2361128dab7f1e57c1, size: 2767330, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/aarch64-linux-gnu/libgtk-4.so.1, usr/lib/aarch64-linux-gnu/libgtk-4.so.1.600.9, usr/share/doc/libgtk-4-1/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/j/jbigkit/libjbig0_2.1-3.1ubuntu0.22.04.1_arm64.deb, sha256: decef038b335ceff72e50178d128269a49b41d99724e1189f5a3926a9c2d1b92, size: 29070, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/aarch64-linux-gnu/libjbig.so.0, usr/share/doc/libjbig0/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/l/lzo2/liblzo2-2_2.10-2build3_arm64.deb, sha256: a545432ac36936d33ed8e63b79a60b25cbf6a553ffaceb8e65296e628b791582, size: 51402, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 2, only: [lib/aarch64-linux-gnu/liblzo2.so.2, lib/aarch64-linux-gnu/liblzo2.so.2.0.0, usr/share/doc/liblzo2-2/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libs/libsecret/libsecret-1-0_0.20.5-2_arm64.deb, sha256: a75bc5ca651822881b98d78ced2854baa7e37dde85c6135203d10d96b6f4774c, size: 120602, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/aarch64-linux-gnu/libsecret-1.so.0, usr/lib/aarch64-linux-gnu/libsecret-1.so.0.0.0, usr/share/doc/libsecret-1-0/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/t/tiff/libtiff5_4.3.0-6ubuntu0.13_arm64.deb, sha256: 41db53b54493c6be85f357adfae747ff5d30c443a633e2199dc6ffa4143a88b4, size: 181440, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/aarch64-linux-gnu/libtiff.so.5, usr/lib/aarch64-linux-gnu/libtiff.so.5.7.0, usr/share/doc/libtiff5/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libx/libxcursor/libxcursor1_1.2.0-2build4_arm64.deb, sha256: d2bde6fd65c2292911d8fdf0970f3a014172ff127c28430f4b1eab52f30221d3, size: 20910, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/aarch64-linux-gnu/libXcursor.so.1, usr/lib/aarch64-linux-gnu/libXcursor.so.1.0.2, usr/share/doc/libxcursor1/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libx/libxdamage/libxdamage1_1.1.5-2build2_arm64.deb, sha256: 8075485c8a60869c7490834beb3a40ee2f448b94cab00b1dca08e8103d5c5514, size: 6950, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/aarch64-linux-gnu/libXdamage.so.1, usr/lib/aarch64-linux-gnu/libXdamage.so.1.1.0, usr/share/doc/libxdamage1/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libx/libxinerama/libxinerama1_1.1.4-3_arm64.deb, sha256: d45a4e4f680361902b56e5a19ba2164ab4e90b576e03b566c74f37208b7e47cf, size: 7056, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/aarch64-linux-gnu/libXinerama.so.1, usr/lib/aarch64-linux-gnu/libXinerama.so.1.0.0, usr/share/doc/libxinerama1/copyright]}
+      - {url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libx/libxrandr/libxrandr2_1.5.2-1build1_arm64.deb, sha256: 6edc5451bbdfad37714c33eab557bbace9e0f796ed817b37d56c0b9d091da516, size: 19630, unpack: deb, to: browsers/webkit-2370/minibrowser-gtk/sys/lib, strip: 3, only: [usr/lib/aarch64-linux-gnu/libXrandr.so.2, usr/lib/aarch64-linux-gnu/libXrandr.so.2.2.0, usr/share/doc/libxrandr2/copyright]}
     darwin-x64:
       - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
         sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
@@ -724,7 +770,8 @@ entry_points:
   - id: test-app
     summary: >-
       Writes Playwright tests for what the task asks, runs them against the app started in
-      the sandbox, and reports the results with screenshots.
+      the sandbox, and reports the results with screenshots. Ask for a visible browser and you
+      watch it live from the run's page.
     uses: change
     inputs:
       - {name: task, kind: task}
@@ -737,11 +784,41 @@ entry_points:
       - {name: report, kind: data, glob: report.json}
       - {name: screenshots, kind: image, glob: "screenshots/*.png"}
     timeout_s: 3600
+  # Playwright's own UI mode, for the person, with no agent and no model.
+  - id: ui
+    summary: >-
+      Opens Playwright's UI mode on your project's tests in your browser: run them one by one or
+      all, watch them run again as files change, and see each step with the page as it was.
+    argv: [playwright, test, --ui]
+    workspace: rw
+    model: false
+    inputs:
+      # Optional: a "playwright:" line with more of Playwright Test's own options.
+      - {name: task, kind: task, required: false}
+    outputs:
+      # What the person changed while it was open.
+      - {name: change, kind: files}
+    timeout_s: 28800
+    controls:
+      pause: proxy-hold-and-stop
+      resume: restart
+      search: blocked
+      # The project's tests and the app it starts are programs of its own: every program is
+      # checked at the kernel before it runs.
+      risky_commands: execve-audit
+      result_checks: by-output-kind
+      approval: settings-mode
+      credit: graph-node
 network:
   models: proxy-only
   search: none
 sandbox:
   workspace: rw
+  # Its visible browser, on a virtual display of its own, where this computer can give one; its
+  # headless browsers need none.
+  optional_needs: [display]
+  # The page that shows that display (shim/window.mjs), and UI mode's.
+  preview: true
 compute:
   local: true
   machine: true
@@ -758,9 +835,10 @@ controls:
 risk:
   tier: R1
   reasons:
-    - Its host runs Playwright Test, the app and a headless browser in the sandbox; each command is checked first, and nothing reaches past 127.0.0.1.
+    - Its host runs Playwright Test, the app and a browser in the sandbox; each command is checked first, and nothing reaches past 127.0.0.1.
 tests:
-  offline: [tests/entries/test_playwright_test_adapter.py, tests/entries/test_playwright_test_browsers.py]
+  offline: [tests/entries/test_playwright_test_adapter.py, tests/entries/test_playwright_test_browsers.py,
+            tests/entries/test_playwright_test_window.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).
@@ -800,11 +878,11 @@ graph:
         - id: run
           kind: tool
           label: playwright test
-          note: Headless browsers
+          note: Real browsers
           does: >-
             Playwright starts the app on this computer (its webServer), runs the tests in
-            headless Chrome, and in Firefox and WebKit when asked, and writes its JSON report and
-            the screenshots.
+            Chrome, and in Firefox and WebKit when asked, headless or in a window you watch live
+            from the run's page, and writes its JSON report and the screenshots.
     - id: read
       label: Read the report
       steps:
@@ -842,6 +920,31 @@ graph:
     - {from: reader, to: healer}
     - {from: healer, to: reader, back: true, label: "Repaired and run again"}
     - {from: reader, to: end, label: "Report and screenshots"}
+  entry_points:
+    # packages/playwright/src/runner/testServer.ts (runUIMode), with Haskap's bar in front of it.
+    ui:
+      rows:
+        - id: open
+          label: Open
+          steps:
+            - id: open
+              kind: tool
+              label: Starts its page
+              note: Opens in your browser
+              does: Starts the project's own page on the working copy, in the sandbox.
+        - id: work
+          label: Your work
+          steps:
+            - id: work
+              kind: tool
+              label: You work in it
+              note: Press Done to finish
+              does: >-
+                You run your tests, see each step with the page as it was, and change the tests
+                with Edit files. Done, at the edge of the page, ends the run.
+      edges:
+        - {from: open, to: work}
+        - {from: work, to: end, label: When you press Done}
 
 # How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
 signals:
@@ -852,6 +955,10 @@ signals:
     - {step: healer, told: "when you give failing tests to the playwright-test-healer agent"}
     - {step: reader, told: "when you begin reading the test report and its failures"}
     - {step: debug, told: "when you run the tests once more with DEBUG=pw:browser"}
+  entry_points:
+    ui:
+      - {step: open, log: '^Haskap: Playwright starts its page'}
+      - {step: work, log: '^Haskap: Playwright opens its page'}
 
 # Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
 # finished the one named: every step but the last ones, which Haskap's own checks follow.

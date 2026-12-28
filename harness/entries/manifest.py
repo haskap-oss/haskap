@@ -1837,8 +1837,9 @@ class Sandbox(_Strict):
                          "browser", "service-stack", "machine-appliance"], ...] = ()
     # What its sandbox is given where this computer can give it, and its run goes on without
     # where it cannot (a pack whose few skills run containers: Scientific Skills' QIIME 2 and
-    # CellProfiler): only the container daemon so far. Never refuses a run or a connection.
-    optional_needs: tuple[Literal["container-daemon"], ...] = ()
+    # CellProfiler; a testing tool whose browsers may also be shown: Playwright Test): the
+    # container daemon and a virtual display so far. Never refuses a run or a connection.
+    optional_needs: tuple[Literal["container-daemon", "display"], ...] = ()
     # Its needs on a platform it names (install.platform_key), in place of ``needs`` there: an
     # entry that starts containers on Linux and runs natively on pinned builds of its own on
     # Windows (OWASP ZAP: its Docker image on Linux, its own release on a pinned Java on

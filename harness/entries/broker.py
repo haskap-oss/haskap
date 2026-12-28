@@ -1349,6 +1349,11 @@ class Broker:
         # else left out without refusing it.
         for x in () if req.get("sender") else (entry.manifest, pack_m):
             for need in getattr(getattr(x, "sandbox", None), "optional_needs", ()) or ():
+                if need == "display":
+                    if need not in sandbox_needs and _may_display(x, remote) \
+                            and (remote or display is not None):
+                        sandbox_needs += (need,)
+                    continue
                 if need in sandbox_needs or remote or not sys.platform.startswith("linux") \
                         or (x is entry.manifest and plan.get("no_container_daemon")):
                     continue
@@ -2941,8 +2946,10 @@ class Broker:
     def display_for(self, req: dict):
         entry = registry.get(str(req.get("entry") or ""), self.base)
         pack = registry.get(str(req.get("pack") or ""), self.base) if req.get("pack") else None
-        if entry is None or req.get("sender") or "display" not in (
-                _needs(entry.manifest) + _needs(pack.manifest if pack is not None else None)):
+        pack_m = pack.manifest if pack is not None else None
+        if entry is None or req.get("sender") or (
+                "display" not in _needs(entry.manifest) + _needs(pack_m)
+                and not any(_may_display(m, False) for m in (entry.manifest, pack_m))):
             return None
         from harness.runtime import display
 
@@ -3423,8 +3430,8 @@ class Broker:
                         "record": str(record) if record else "", "marked": marked,
                         "starts": _starts(got, req)}
                        if enforce or record or marked else None),
-                display="display" in _needs(got.entry.manifest) + _needs(
-                    _pack_manifest(req, self.base)),
+                display=any("display" in _needs(m) or _may_display(m, True) for m in (
+                    got.entry.manifest, _pack_manifest(req, self.base))),
                 display_pinned=_pinned_display(),
                 memory_mb=got.memory_mb, tasks_max=got.tasks_max,
                 need_mb=int(got.entry.manifest.compute.memory_mb),
@@ -4290,6 +4297,20 @@ def _library_paths(pack, env: dict) -> dict[str, str]:
 # Returns: The sandbox needs manifest ``m`` names (none for a manifest without them).
 def _needs(m) -> tuple[str, ...]:
     return tuple(getattr(getattr(m, "sandbox", None), "needs", ()) or ())
+
+
+# Returns: Whether manifest ``m`` asks for a virtual display where there can be one
+#   (sandbox.optional_needs) and there can: here, an X server on Linux; on a machine (``remote``)
+#   the pinned one, which is sent there.
+def _may_display(m, remote: bool) -> bool:
+    if "display" not in (getattr(getattr(m, "sandbox", None), "optional_needs", ()) or ()) \
+            or not sys.platform.startswith("linux"):
+        return False
+    if remote:
+        return _pinned_display() is not None
+    from harness.entries import needs
+
+    return not needs.problem("display")
 
 
 # Returns: ``path`` (a program or file of an installation), or on Windows, where the

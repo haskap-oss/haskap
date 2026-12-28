@@ -158,8 +158,8 @@
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 41820827852,
-   "needs_bytes": 43760832716,
+   "bytes": 42331177164,
+   "needs_bytes": 44271182028,
    "unknown_entries": 0,
    "parts": [
     {
@@ -195,7 +195,7 @@
     {
      "id": "entries",
      "name": "Catalog entries (56)",
-     "bytes": 37230608384
+     "bytes": 37740957696
     }
    ],
    "components": [
@@ -512,8 +512,8 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 172925591756,
-   "needs_bytes": 182857193676,
+   "bytes": 173435941068,
+   "needs_bytes": 183367542988,
    "unknown_entries": 0,
    "parts": [
     {
@@ -549,7 +549,7 @@
     {
      "id": "entries",
      "name": "Catalog entries (115)",
-     "bytes": 168335372288
+     "bytes": 168845721600
     }
    ],
    "components": [

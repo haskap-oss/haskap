@@ -3,13 +3,16 @@
 //   shim/playwright.mjs), it starts each of Playwright's browsers as this run's sandbox lets it
 //   start, whatever a project's configuration says: Chrome's network service inside its browser
 //   process; WebKit with this installation's own players of video and sound and its own check of
-//   https, not the computer's. Nothing else a program starts is changed.
+//   https, not the computer's. Beside the first browser with a window (not headless) it starts the
+//   page that shows the run's display live (shim/window.mjs), for the person to open from the run's
+//   page. Nothing else a program starts is changed.
 // Used by: shim/playwright.mjs. Node's own modules only.
 "use strict";
 const childProcess = require("node:child_process");
 const { existsSync, readdirSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { basename, dirname, join } = require("node:path");
+const { crc32 } = require("node:zlib");
 
 const IN_PROCESS = ["NetworkServiceInProcess2", "NetworkServiceInProcess"];
 
@@ -64,9 +67,44 @@ function webkit(command, env) {
   };
 }
 
+// Returns: What starts WebKit's build with a window (GTK's), as its own scripts do, with what is
+//   installed with its headless one beside its own libraries; null when it is not in this
+//   installation. ``command`` is its pw_run.sh and ``env`` the environment ``webkit`` made.
+function webkitWindow(command, env) {
+  const [own, lib] = [join(dirname(command), "minibrowser-gtk"), webkitLibraries()];
+  if (!existsSync(join(own, "bin", "MiniBrowser")) || !lib) return null;
+  return {
+    program: join(own, "bin", "MiniBrowser"),
+    env: { ...env, WEBKIT_FORCE_COMPLEX_TEXT: "1", WEBKIT_EXEC_PATH: join(own, "bin"),
+      WEBKIT_INJECTED_BUNDLE_PATH: join(own, "lib"), GDK_BACKEND: "x11",
+      GSETTINGS_BACKEND: "memory", GDK_PIXBUF_MODULE_FILE: "/dev/null",
+      LD_LIBRARY_PATH: [join(own, "lib"), join(own, "sys", "lib"), lib].join(":") },
+  };
+}
+
+// Whether program ``command`` with ``args`` is one of Playwright's browsers started with a window.
+function visible(command, args) {
+  const name = basename(command);
+  if (args.some((a) => /^--?headless/.test(a))) return false;
+  return name === "chrome" || name === "pw_run.sh"
+    || (name === "firefox" && args.some((a) => a.startsWith("-juggler")));
+}
+
+// Starts the page that shows this run's display (Linux: a run there has one), on a port of this run's
+//   own between 7700 and 7799; a second one ends by itself. The browser does not wait for it.
+function showDisplay() {
+  if (process.platform !== "linux" || !process.env.DISPLAY || showDisplay.done) return;
+  showDisplay.done = true;
+  const port = process.env.HASKAP_WINDOW_PORT || String(7700 + crc32(tmpdir()) % 100);
+  const { NODE_OPTIONS, ...env } = process.env;
+  spawn.call(childProcess, process.execPath, [join(__dirname, "window.mjs"), port],
+    { env, detached: true, stdio: "ignore" }).on("error", () => {}).unref();
+}
+
 const spawn = childProcess.spawn;
 childProcess.spawn = function spawnHere(command, args, options) {
-  if (Array.isArray(args) && /^chrome-headless-shell(\.exe)?$/.test(basename(String(command)))) {
+  if (Array.isArray(args) && visible(String(command), args)) showDisplay();
+  if (Array.isArray(args) && /^chrome(-headless-shell)?(\.exe)?$/.test(basename(String(command)))) {
     return spawn.call(this, command, chrome(args), options);
   }
   // Before it starts WebKit, Playwright asks the computer for two libraries by name: the ones
@@ -76,7 +114,9 @@ childProcess.spawn = function spawnHere(command, args, options) {
       options);
   }
   if (Array.isArray(args) && basename(String(command)) === "pw_run.sh") {
-    return spawn.call(this, command, args, { ...options, env: webkit(command, options?.env) });
+    const env = webkit(command, options?.env);
+    const shown = visible(String(command), args) ? webkitWindow(command, env) : null;
+    return spawn.call(this, shown?.program || command, args, { ...options, env: shown?.env || env });
   }
   return spawn.apply(this, arguments);
 };

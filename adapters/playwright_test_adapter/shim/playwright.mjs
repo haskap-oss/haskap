@@ -9,8 +9,11 @@
 //     given the run's way out as a proxy;
 //   * each browser is started as this sandbox lets it start (NODE_OPTIONS: shim/browsers.cjs);
 //   * the socket of `playwright cli`'s browser has a path short enough for one;
-//   * with no display here, the browser of `playwright cli` and `playwright mcp` is the pinned
-//     headless one unless the caller or the project names another (shim/headless.json).
+//   * the browser of `playwright cli` and `playwright mcp` is the pinned headless one unless the
+//     caller or the project names another (shim/headless.json), or the caller asks for one with a
+//     window (--headed: shim/headed.json);
+//   * a page it would open in a browser of the computer (UI mode's, a report's) is the person's to
+//     open from the run's page instead.
 // Used by: the playwright-test pack (manifest pack.adapter_tools and pack.mcp; shim/npx.mjs and
 //   shim/playwright-cli.mjs), tests/entries/test_playwright_test_browsers.py.
 import { spawnSync } from "node:child_process";
@@ -40,11 +43,14 @@ env.PLAYWRIGHT_HTML_OPEN = env.PLAYWRIGHT_HTML_OPEN || "never";
 // The socket its command-line browser is reached at from one command to the next: a Unix socket's
 // path is at most 107 characters, which the run's own temporary folder can pass, so on Linux it is
 // in the jail's own /tmp (a Mac's jail has none).
-if (process.platform === "linux") env.PWTEST_SOCKETS_DIR = "/tmp/pw";
+if (process.platform === "linux") {
+  env.PWTEST_SOCKETS_DIR = "/tmp/pw";
+  env.BROWSER = env.BROWSER || "/bin/true";
+}
 const argv = process.argv.slice(2);
 if (argv[0] === "cli" || argv[0] === "mcp") {
   env.PLAYWRIGHT_MCP_CONFIG = env.PLAYWRIGHT_MCP_CONFIG
-    || join(import.meta.dirname, "headless.json");
+    || join(import.meta.dirname, argv.includes("--headed") ? "headed.json" : "headless.json");
 }
 const r = spawnSync(process.execPath, [program, ...argv], { stdio: "inherit", env });
 process.exit(r.status === null ? 1 : r.status);

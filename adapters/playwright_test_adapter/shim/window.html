@@ -1,0 +1,163 @@
+<!doctype html>
+<!-- adapters/playwright_test_adapter/shim/window.html
+Purpose: The page of a run's visible browser windows (shim/window.mjs): what they show as it changes,
+  drawn on a canvas; the person's pointer and keys sent back; a name for each window to bring it to the
+  front, when there is more than one. While no window is open it shows Haskap's loading arcs (the same
+  as adapters/_shared/injail/page_wait.css) and waits for the next. No words of its own.
+Used by: shim/window.mjs. -->
+<html><head><meta charset="utf-8"><title>Playwright</title>
+<meta name="viewport" content="width=device-width">
+<style>
+:root{color-scheme:light dark}
+body{margin:0;font:13px system-ui,sans-serif;background:light-dark(#f4f4f6,#1d1e22);color:light-dark(#222,#ddd)}
+#names{display:flex;gap:6px;padding:6px 8px;flex-wrap:wrap}
+#names[hidden]{display:none}
+#names button{font:inherit;color:inherit;background:none;border:1px solid light-dark(#ccc,#444);
+  border-radius:8px;padding:3px 10px;max-width:22em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+#names button[aria-pressed=true]{background:light-dark(#fff,#33353d);border-color:#94AAD6}
+#seen{display:block;max-width:100%;touch-action:none}
+#keys{position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none}
+#seen[hidden]{display:none}
+#wait{display:grid;place-items:center;height:100vh}
+#wait[hidden]{display:none}
+.haskap-wait{display:inline-grid;place-items:center;width:28px;height:28px}
+.haskap-wait i{grid-area:1/1;display:block;border-radius:50%;width:28px;height:28px;
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));
+  mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));
+  background:conic-gradient(from 0deg,transparent 0 70%,#5E63AE 100%);animation:haskap-arc 1.3s linear infinite}
+.haskap-wait i+i{width:20px;height:20px;background:conic-gradient(from 180deg,transparent 0 70%,#94AAD6 100%);
+  animation:haskap-arc 1.9s linear infinite reverse}
+@keyframes haskap-arc{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.haskap-wait i{animation:none}}
+</style></head><body>
+<div id="names" hidden></div>
+<canvas id="seen" hidden></canvas>
+<textarea id="keys" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+<div id="wait" role="status" aria-busy="true"><span class="haskap-wait"><i></i><i></i></span></div>
+<script>
+const seen = document.getElementById("seen"), keys = document.getElementById("keys"), names = document.getElementById("names"),
+  wait = document.getElementById("wait"), ink = seen.getContext("2d");
+let area = null, queue = [], busy = false;
+
+// Sends what the person did, in order, one request at a time.
+async function flush() {
+  if (busy || !queue.length) return;
+  busy = true;
+  const did = queue;
+  queue = [];
+  try {
+    await fetch("/did", { method: "POST", headers: { "X-Haskap": "1" }, body: JSON.stringify(did) });
+  } catch { /* the run has ended */ }
+  busy = false;
+  flush();
+}
+
+// Keeps one thing the person did, to be sent; of moves that wait, only the last.
+function did(d) {
+  if (d.t === "at" && queue.at(-1)?.t === "at") queue.pop();
+  queue.push(d);
+  flush();
+}
+
+// Returns: Where on the display the pointer of ``e`` is.
+function at(e) {
+  const r = seen.getBoundingClientRect();
+  return { x: area.x + (e.clientX - r.left) * seen.width / r.width,
+    y: area.y + (e.clientY - r.top) * seen.height / r.height };
+}
+
+// Shows one message: which windows there are and what part of the display they cover, or a picture.
+async function take(said, picture) {
+  if ("area" in said) {
+    area = said.area;
+    wait.hidden = Boolean(area);
+    seen.hidden = !area;
+    if (area && (seen.width !== area.w || seen.height !== area.h)) [seen.width, seen.height] = [area.w, area.h];
+    names.hidden = said.windows.length < 2;
+    names.replaceChildren(...said.windows.map((w) => {
+      const b = document.createElement("button");
+      b.textContent = b.title = w.name;
+      b.setAttribute("aria-pressed", String(w.id === said.front));
+      b.onclick = () => { did({ t: "front", id: w.id }); keys.focus(); };
+      return b;
+    }));
+    document.title = said.windows.find((w) => w.id === said.front)?.name || "Playwright";
+    return;
+  }
+  const image = await createImageBitmap(new Blob([picture], { type: "image/png" }));
+  ink.drawImage(image, said.x, said.y);
+}
+
+// Reads what the display shows until the run ends, then waits for it again.
+async function watch() {
+  for (;;) {
+    try {
+      const reader = (await fetch("/seen")).body.getReader();
+      let data = new Uint8Array(0);
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const all = new Uint8Array(data.length + value.length);
+        all.set(data);
+        all.set(value, data.length);
+        data = all;
+        for (;;) {
+          if (data.length < 8) break;
+          const size = new DataView(data.buffer, data.byteOffset);
+          const [words, picture] = [size.getUint32(0, true), size.getUint32(4, true)];
+          if (data.length < 8 + words + picture) break;
+          await take(JSON.parse(new TextDecoder().decode(data.subarray(8, 8 + words))),
+            data.slice(8 + words, 8 + words + picture));
+          data = data.subarray(8 + words + picture);
+        }
+      }
+    } catch { /* tried again below */ }
+    area = null;
+    seen.hidden = names.hidden = true;
+    wait.hidden = false;
+    await new Promise((ok) => setTimeout(ok, 1000));
+  }
+}
+
+seen.addEventListener("pointermove", (e) => { if (area) did({ t: "at", ...at(e) }); });
+seen.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  keys.focus();
+  seen.setPointerCapture(e.pointerId);
+  if (area) did({ t: "down", b: e.button + 1, ...at(e) });
+});
+seen.addEventListener("pointerup", (e) => { if (area) did({ t: "up", b: e.button + 1, ...at(e) }); });
+seen.addEventListener("contextmenu", (e) => e.preventDefault());
+let [far, side] = [0, 0];
+seen.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  if (!area) return;
+  const step = e.deltaMode ? 1 : 40;
+  far += e.deltaY / step;
+  side += e.deltaX / step;
+  const [dy, dx] = [Math.trunc(far), Math.trunc(side)];
+  far -= dy;
+  side -= dx;
+  if (dy || dx) did({ t: "wheel", dx, dy, ...at(e) });
+}, { passive: false });
+// The keyboard is read by a field nobody sees, so that what is no single key works too: an accent put
+// together from two keys, a text entered with an input method, a text pasted.
+keys.addEventListener("keydown", (e) => {
+  const paste = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v";
+  if (e.isComposing || paste || ["Dead", "Process", "Unidentified"].includes(e.key)) return;
+  e.preventDefault();
+  if (area) did({ t: "key", key: e.key, code: e.code });
+});
+keys.addEventListener("keyup", (e) => did({ t: "keyup", key: e.key, code: e.code }));
+keys.addEventListener("input", (e) => {
+  if (e.isComposing) return;
+  did({ t: "text", text: keys.value });
+  keys.value = "";
+});
+keys.addEventListener("compositionend", () => {
+  did({ t: "text", text: keys.value });
+  keys.value = "";
+});
+keys.addEventListener("blur", () => did({ t: "free" }));
+watch();
+</script></body></html>

@@ -19,7 +19,7 @@ from harness.host import estimate
 
 # Each skill pack's own entry point.
 OWN = {"marp": "server", "slidev": "live", "strudel": "play", "motion-canvas": "editor",
-       "hyperframes": "studio", "vhs": "record"}
+       "hyperframes": "studio", "vhs": "record", "playwright-test": "ui"}
 
 
 # Returns: The manifest of entry ``entry_id`` as its file has it, to be changed and read again.

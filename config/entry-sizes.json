@@ -714,11 +714,11 @@
   },
   "playwright-test": {
    "basis": "measured",
-   "bytes": 1311309824,
+   "bytes": 1821659136,
    "images": 0,
-   "install": 1310912512,
+   "install": 1821261824,
    "measured": "2026-12-27",
-   "pin": "cfe490d941f9-c67a42db8697",
+   "pin": "cfe490d941f9-17c9c0ee4b57",
    "source": 397312
   },
   "pm-claude-skills": {
@@ -1060,5 +1060,5 @@
  "format": 1,
  "measured": "2026-12-27",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 168335372288
+ "total_bytes": 168845721600
 }

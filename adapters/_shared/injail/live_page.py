@@ -136,9 +136,14 @@ def whole_body(conn, pairs, rest):
         del data[:end]
 
 
-# Returns: Page ``html`` with the bar's script in it: in its head, else before all of it.
-def with_bar(html):
+# Returns: Page ``html`` with the bar's ``script`` in it: in its head, else before all of it. By its
+#   address, for a page that runs no script written in it; and written in it, for one whose service
+#   worker answers that address (the first to run is the only one: page_bar.js).
+def with_bar(html, script=b""):
     tag = f'<script src="{OWN}bar.js" defer></script>'.encode()
+    if script:
+        tag += b"<script>addEventListener('DOMContentLoaded',()=>{" \
+            + script.replace(b"</", b"<\\/") + b"})</script>"
     low = html.lower()
     at = low.find(b"</head>")
     if at < 0:
@@ -235,8 +240,12 @@ class Page:
     def own_file(self, name):
         with open(os.path.join(HERE, name), encoding="utf-8") as f:
             text = f.read()
-        given = json.dumps({"name": self.name, "opens": self.opens, "edit": self.edit is not None,
-                            "words": self.words}).replace("<", "\\u003c")
+        given = {"name": self.name, "opens": self.opens, "edit": self.edit is not None,
+                 "words": self.words}
+        if name == "page_bar.js":
+            with open(os.path.join(HERE, "page_wait.css"), encoding="utf-8") as f:
+                given["arcs"] = f.read()
+        given = json.dumps(given).replace("<", "\\u003c")
         return text.replace('"HASKAP_GIVEN"', given).encode()
 
     # Answers a request for one of the bar's own addresses.
@@ -246,6 +255,9 @@ class Page:
             return self.answer(conn, self.own_file("page_bar.js"), "text/javascript")
         if method == "GET" and what == "wait.css":
             return self.answer(conn, self.own_file("page_wait.css"), "text/css")
+        if method == "GET" and what == "blank":
+            # (The frame the bar asks from: page_bar.js.)
+            return self.answer(conn, b"<!doctype html>", "text/html")
         if method == "GET" and what == "edit" and self.edit is not None:
             return self.answer(conn, self.own_file("page_edit.html"), "text/html")
         if method == "GET" and what == "files" and self.edit is not None:
@@ -296,10 +308,11 @@ class Page:
             up = connect(self.inner)
             up.settimeout(None)
             upgrade = "upgrade" in header(pairs, "connection").lower()
-            # (A page opened in a tab of its own is read whole here, so it is asked for plain.)
+            # (A page opened in a tab of its own is read whole here, so it is asked for plain. One
+            # its service worker asks for in the tab's place says "empty", or nothing.)
             opened = method == "GET" and not upgrade and (
                 header(pairs, "sec-fetch-dest") == "document"
-                or not header(pairs, "sec-fetch-dest")
+                or header(pairs, "sec-fetch-dest") in ("", "empty")
                 and "text/html" in header(pairs, "accept"))
             if not upgrade:
                 pairs = with_headers(pairs, ("connection", "keep-alive",
@@ -316,7 +329,7 @@ class Page:
             pairs = with_headers(pairs, ("connection", "keep-alive"), [("Connection", "close")])
             if opened and "text/html" in header(pairs, "content-type").lower() \
                     and not header(pairs, "content-encoding") and " 304" not in line:
-                body = with_bar(whole_body(up, pairs, rest))
+                body = with_bar(whole_body(up, pairs, rest), self.own_file("page_bar.js"))
                 pairs = with_headers(pairs, ("content-length", "transfer-encoding"),
                                      [("Content-Length", str(len(body)))])
                 return conn.sendall(head_bytes(line, pairs) + body)
