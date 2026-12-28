@@ -109,10 +109,12 @@ def test_a_task_names_its_settings_first():
 
     assert r.parse_task("generations: 3\nmax_cost: 0.2\nMake value() bigger.") == (
         "Make value() bigger.", {"generations": 3, "max_cost": 0.2, "set": [], "config": "",
-                                 "resume": False, "jobs": {}, "models": [], "bandit": ""})
+                                 "resume": False, "jobs": {}, "models": [], "bandit": "",
+                                 "embedding": r.EMBEDDING, "debug": False})
     assert r.parse_task("Make it bigger.")[1] == {**r.DEFAULTS, "set": [], "config": "",
                                                   "resume": False, "jobs": {}, "models": [],
-                                                  "bandit": ""}
+                                                  "bandit": "", "embedding": r.EMBEDDING,
+                                                  "debug": False}
     assert r.parse_task("resume: on\nGo on.")[1]["resume"] is True
     # No upper cap on generations or cost: Haskap's own spending limit and request bound hold
     # the ceiling, so a long evolution (hundreds of generations) is allowed.
@@ -140,6 +142,51 @@ def test_a_task_names_its_settings_first():
     assert r.parse_task("Go.")[1]["models"] == [] and r.parse_task("Go.")[1]["bandit"] == ""
     with pytest.raises(ValueError, match="bandit"):
         r.parse_task("bandit: greedy\nx")
+
+
+# Its other models, its embeddings, its log and a run to resume by its name, each a line.
+def test_a_task_names_its_other_models_and_modes(tmp_path, monkeypatch):
+    from adapters.shinka_evolve_adapter import runner as r
+    from harness.entries import homes
+
+    if _entry() is None:
+        pytest.skip("ShinkaEvolve is not listed")
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    plan = _runner().prepare(_ctx(
+        tmp_path, "models: claude-haiku-5-5\nmeta_models: big-one\nnovelty_models: small-one\n"
+        "prompt_models: big-one\nembedding: off\nmax_cost: none\ndebug: on\n"
+        "evaluation_jobs: 200\nset: job.extra_cmd_args={\"seed\": 3}\nMake it bigger."))
+    url = f"http://127.0.0.1:{broker.PROXY_PORT}"
+    assert {f"--meta=local/big-one@{url}", f"--novelty=local/small-one@{url}",
+            f"--prompt=local/big-one@{url}", "--debug", "--jobs=evaluation_jobs=200"} \
+        <= set(plan.argv)
+    argv = list(plan.argv)
+    assert argv[argv.index("--embedding") + 1] == "none"
+    assert argv[argv.index("--max-cost") + 1] == "none"
+    # Each is on the run's own connection, checked and bounded with it.
+    assert plan.role_models == {"big-one": "big-one", "small-one": "small-one"}
+    ctx = _ctx(tmp_path, "resume: 20261227-103000\nGo on.")
+    old = r.results_of(ctx, ctx.workspace) / "20261227-103000"
+    (old.parent / "20261228-000000").mkdir(parents=True)
+    with pytest.raises(ValueError, match="no run 20261227-103000"):
+        _runner().prepare(ctx)
+    old.mkdir()
+    argv = list(_runner().prepare(ctx).argv)
+    assert argv[argv.index("--results") + 1] == str(old)
+
+
+# A first program in any language ShinkaEvolve knows is taken.
+def test_a_first_program_may_be_in_each_of_its_languages(tmp_path):
+    from adapters.shinka_evolve_adapter.shim import haskap_shinka_run as shim
+
+    if _entry() is None:
+        pytest.skip("ShinkaEvolve is not listed")
+    source = (_entry().source_dir / "shinka" / "cli" / "run.py").read_text(encoding="utf-8")
+    theirs = source.split("INITIAL_EXTENSION_PRIORITY: list[str] = [")[1].split("]")[0]
+    assert tuple(re.findall(r'"([^"]+)"', theirs)) == shim.EXTENSIONS
+    ctx = _ctx(tmp_path, "Make it faster.")
+    (ctx.workspace / "initial.py").rename(ctx.workspace / "initial.f90")
+    assert _runner().prepare(ctx)
 
 
 def _ctx(tmp_path: Path, text: str) -> RunContext:
@@ -341,6 +388,10 @@ def test_it_evolves_the_program_in_its_jail_and_the_score_is_measured_again(tmp_
     # Its novelty search's embeddings, its own default model, at the same proxy.
     embeds = [s for s in ScriptedModel.seen if s["path"].endswith("/embeddings")]
     assert embeds and {s["body"]["model"] for s in embeds} == {"text-embedding-3-small"}
+    # Its own figures of the evolution.
+    drawn = {p.stem for p in (tmp_path / "out" / "figures").glob("*.png")}
+    assert drawn == {"family-tree", "score", "score-by-cost", "score-by-time", "costs",
+                     "model-calls", "timeline", "workers"}, drawn
     # No evaluation of a program its model wrote could find the run's grant anywhere.
     probes = (tmp_path / "scratch" / "grant-probe.txt").read_text(encoding="utf-8").splitlines()
     assert probes and {grant_probe.found(p) for p in probes} == {"none"}, probes

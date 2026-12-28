@@ -18,7 +18,10 @@
 #   file's runner keys, set them); its prices from its own bundled table
 #   (SHINKA_PRICING_MODE=offline: it fetches none), its own cap evo.max_api_costs set; the
 #   generations as the task asks (its first lines may give "generations: N",
-#   "max_cost: X"). Haskap's own spending limit and request bound hold whatever it counts.
+#   "max_cost: X" or "max_cost: none", as upstream has it). Its meta recommendations, novelty judge
+#   and prompt evolution each on models of their own ("meta_models:", "novelty_models:",
+#   "prompt_models:"), its embeddings' model or none ("embedding:"), its extra log ("debug: on").
+#   Its own figures of the evolution (shinka.plots) are drawn at the end. Haskap's own spending limit and request bound hold whatever it counts.
 #   Its best program is put into the workspace as evolved.<ext>, its score in best.json.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
@@ -33,19 +36,25 @@ from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim" / "haskap_shinka_run.py"
-_SETTING = re.compile(r"^\s*(generations|max_cost)\s*:\s*([0-9.]+)\s*$", re.IGNORECASE)
+_SETTING = re.compile(r"^\s*(generations|max_cost)\s*:\s*([0-9.]+|none)\s*$", re.IGNORECASE)
 # Its own settings a "set:" line may give (shinka_run's --set evo.*/db.*/job.*), and its
 # configuration file a "config:" line names in the task folder; its models, costs and
 # embeddings are the run's.
 _SET = re.compile(r"^\s*set\s*:\s*((?:evo|db|job)\.[A-Za-z_.]+=.*?)\s*$", re.IGNORECASE)
 _CONFIG = re.compile(r"^\s*config\s*:\s*([A-Za-z0-9_./-]+\.ya?ml)\s*$", re.IGNORECASE)
-_RESUME = re.compile(r"^\s*resume\s*:\s*(on|off|yes|no|true|false)\s*$", re.IGNORECASE)
+# ("resume:" its last run, or the one of that name, as its viewer lists them.)
+_RESUME = re.compile(r"^\s*resume\s*:\s*(on|off|yes|no|true|false|\d{8}-\d{6})\s*$",
+                     re.IGNORECASE)
+_DEBUG = re.compile(r"^\s*debug\s*:\s*(on|off|yes|no|true|false)\s*$", re.IGNORECASE)
+# The model its novelty search embeds programs with (Haskap's proxy answers it: harness.runtime
+# .embeddings), or "off" for none, which turns that search off.
+_EMBEDDING = re.compile(r"^\s*embedding\s*:\s*([A-Za-z0-9._/-]+)\s*$", re.IGNORECASE)
+EMBEDDING = "text-embedding-3-small"
 # Its concurrency (shinka_run's --max-evaluation-jobs, --max-proposal-jobs, --max-db-workers):
 # without a line, its own defaults (4, 6 and 2, which it scales down to the computer's cores and
 # memory) or its configuration file's runner keys, as upstream runs it.
 _JOBS = re.compile(r"^\s*(evaluation_jobs|proposal_jobs|db_workers)\s*:\s*([0-9]+)\s*$",
                    re.IGNORECASE)
-JOBS_BOUNDS = (1, 64)
 # The ensemble of models its evolution draws from (a "models:" line naming several, comma- or
 # space-separated), and the bandit that selects among them generation by generation (a "bandit:"
 # line). Each model is one the run's own connection serves, never an external key: every model
@@ -53,7 +62,10 @@ JOBS_BOUNDS = (1, 64)
 # connection serves, the run's spending limit and request bound still holding (shinka_run's
 # evo.llm_models and evo.llm_dynamic_selection). Without a "models:" line its one model is the
 # run's, as before.
-_MODELS = re.compile(r"^\s*models\s*:\s*(.+?)\s*$", re.IGNORECASE)
+# "meta_models:", "novelty_models:" and "prompt_models:" name those of its meta recommendations, its
+# novelty judge and its prompt evolution (evo.meta_llm_models...), else the ensemble too.
+_MODELS = re.compile(r"^\s*(models|meta_models|novelty_models|prompt_models)\s*:\s*(.+?)\s*$",
+                     re.IGNORECASE)
 _BANDIT = re.compile(r"^\s*bandit\s*:\s*([A-Za-z0-9_]+)\s*$", re.IGNORECASE)
 # ShinkaEvolve's own selection strategies (shinka.core.async_runner: its llm_dynamic_selection,
 # default ucb), and "off" for none (it then picks uniformly at random among the ensemble).
@@ -94,7 +106,7 @@ def results_of(ctx, folder: Path) -> Path:
 REFUSED_SETS = ("evo.llm_models", "evo.meta_llm_models", "evo.novelty_llm_models",
                 "evo.prompt_llm_models", "evo.embedding_model", "evo.max_api_costs",
                 "evo.task_sys_msg", "evo.init_program_path", "evo.results_dir",
-                "job.eval_program_path", "job.extra_cmd_args")
+                "job.eval_program_path")
 # Only a floor: the run's own spending limit and request bound (Haskap's controls) hold the
 # ceiling, so an evolution can run as many generations as the task asks for, as upstream allows.
 BOUNDS = {"generations": (1, None), "max_cost": (0.01, None)}
@@ -114,17 +126,24 @@ def parse_task(text: str) -> tuple[str, dict]:
     settings.setdefault("jobs", {})
     settings.setdefault("models", [])
     settings.setdefault("bandit", "")
-    while rows and (not rows[0].strip() or _SETTING.match(rows[0]) or _SET.match(rows[0])
-                    or _CONFIG.match(rows[0]) or _RESUME.match(rows[0])
-                    or _JOBS.match(rows[0]) or _MODELS.match(rows[0])
-                    or _BANDIT.match(rows[0])):
+    settings.setdefault("embedding", EMBEDDING)
+    settings.setdefault("debug", False)
+    while rows and (not rows[0].strip() or any(p.match(rows[0]) for p in (
+            _SETTING, _SET, _CONFIG, _RESUME, _JOBS, _MODELS, _BANDIT, _EMBEDDING, _DEBUG))):
         row = rows.pop(0)
         if _MODELS.match(row):
-            names = [m.strip() for m in re.split(r"[,\s]+", _MODELS.match(row).group(1).strip())
-                     if m.strip()]
+            which, said = _MODELS.match(row).groups()
+            names = [m for m in re.split(r"[,\s]+", said) if m]
             if not names:
-                raise ValueError("models: name at least one model")
-            settings["models"] = list(dict.fromkeys(names))
+                raise ValueError(f"{which.lower()}: name at least one model")
+            settings[which.lower()] = list(dict.fromkeys(names))
+            continue
+        if _EMBEDDING.match(row):
+            value = _EMBEDDING.match(row).group(1)
+            settings["embedding"] = "" if value.lower() in ("off", "no", "none") else value
+            continue
+        if _DEBUG.match(row):
+            settings["debug"] = _DEBUG.match(row).group(1).lower() in ("on", "yes", "true")
             continue
         if _BANDIT.match(row):
             value = _BANDIT.match(row).group(1).lower()
@@ -134,13 +153,13 @@ def parse_task(text: str) -> tuple[str, dict]:
             continue
         if _JOBS.match(row):
             name, value = _JOBS.match(row).group(1).lower(), int(_JOBS.match(row).group(2))
-            low, high = JOBS_BOUNDS
-            if not low <= value <= high:
-                raise ValueError(f"{name}: must be from {low} to {high}")
+            if value < 1:
+                raise ValueError(f"{name}: must be at least 1")
             settings["jobs"][name] = value
             continue
         if _RESUME.match(row):
-            settings["resume"] = _RESUME.match(row).group(1).lower() in ("on", "yes", "true")
+            value = _RESUME.match(row).group(1).lower()
+            settings["resume"] = value if value[0].isdigit() else value in ("on", "yes", "true")
             continue
         if _SET.match(row):
             value = _SET.match(row).group(1)
@@ -153,7 +172,13 @@ def parse_task(text: str) -> tuple[str, dict]:
             continue
         m = _SETTING.match(row)
         if m:
-            name, value = m.group(1).lower(), float(m.group(2))
+            name = m.group(1).lower()
+            if m.group(2).lower() == "none":
+                if name == "generations":
+                    raise ValueError("generations: is a number")
+                settings[name] = None
+                continue
+            value = float(m.group(2))
             low, high = BOUNDS[name]
             if value < low or (high is not None and value > high):
                 raise ValueError(f"{name}: must be at least {low:g}"
@@ -171,10 +196,11 @@ def parse_task(text: str) -> tuple[str, dict]:
 #   the run's own is registered in the role models, each itself ({model: model}), so run.py checks
 #   the run's connection serves it and the proxy forwards a request naming it to that model on the
 #   run's connection, the run's spending limit and request bound still holding. All of them are the
-#   run's own connection, never an external key.
-def ensemble(ctx, settings: dict) -> tuple[list[str], dict[str, str]]:
+#   run's own connection, never an external key. ``of``: whose models: the ensemble's, or a line's
+#   of its other models ("meta_models"...), [] without one (they are the ensemble's then).
+def ensemble(ctx, settings: dict, of: str = "models") -> tuple[list[str], dict[str, str]]:
     bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
-    names = settings.get("models") or [bare]
+    names = settings.get(of) or ([bare] if of == "models" else [])
     url = model_env.base_url(ctx)
     return [f"local/{m}@{url}" for m in names], {m: m for m in names if m != bare}
 
@@ -188,8 +214,9 @@ def task_dir(ctx) -> Path:
     if not (folder / "evaluate.py").is_file():
         raise ValueError(f"{folder} holds no evaluate.py: ShinkaEvolve scores each program "
                          "with your evaluator")
-    if not any((folder / f"initial{e}").is_file() for e in (".py", ".jl", ".go", ".rs",
-                                                             ".cpp", ".json")):
+    from adapters.shinka_evolve_adapter.shim import haskap_shinka_run
+
+    if haskap_shinka_run.initial_of(folder) is None:
         raise ValueError(f"{folder} holds no initial program (initial.py, ...)")
     return folder
 
@@ -221,12 +248,21 @@ class _Runner:
         if settings.get("resume") and not runs:
             raise ValueError("resume: on, but ShinkaEvolve has no earlier run of this task to "
                              "resume")
-        results = runs[-1] if settings.get("resume") else \
+        again = settings.get("resume")
+        if isinstance(again, str) and again not in [p.name for p in runs]:
+            raise ValueError(f"resume: ShinkaEvolve has no run {again} of this task; it has "
+                             + ", ".join(p.name for p in runs[-5:]))
+        results = kept / again if isinstance(again, str) else runs[-1] if again else \
             kept / time.strftime("%Y%m%d-%H%M%S", time.gmtime())
         # The ensemble its evolution draws from (the run's one model without a "models:" line) and
         # the models it adds to the run's grant beyond the run's own, each itself on the run's
         # connection; the bandit that selects among them (its own default without a "bandit:" line).
         models, roles = ensemble(ctx, settings)
+        others = []
+        for of in ("meta", "novelty", "prompt"):
+            its, more = ensemble(ctx, settings, f"{of}_models")
+            others += [f"--{of}={m}" for m in its]
+            roles.update(more)
         # Its optional Weights & Biases logging, only once the person has connected their W&B
         # account (its key given to the run's environment, never logged; the run logs its
         # generations, scores and best programs to their W&B account).
@@ -242,9 +278,14 @@ class _Runner:
                 "--results", str(results),
                 "--model", f"local/{bare}@{model_env.base_url(ctx)}",
                 *(f"--ensemble={m}" for m in models),
+                *others,
                 *(("--bandit", settings["bandit"]) if settings.get("bandit") else ()),
+                *(() if settings["embedding"] == EMBEDDING else
+                  ("--embedding", settings["embedding"] or "none")),
+                *(("--debug",) if settings["debug"] else ()),
                 "--generations", str(settings["generations"]),
-                "--max-cost", f"{settings['max_cost']:g}",
+                "--max-cost", ("none" if settings["max_cost"] is None
+                               else f"{settings['max_cost']:g}"),
                 "--timeout", str(max(60, ctx.entry_point.timeout_s - 120)),
                 *(("--wandb",) if wandb_key else ()),
                 *(f"--set={x}" for x in settings.get("set", [])),
