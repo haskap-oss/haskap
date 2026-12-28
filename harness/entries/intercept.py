@@ -367,12 +367,18 @@ MAX_BODY = 64 * 1024 * 1024
 MAX_HEAD = 65536
 
 
+# Returns: Address ``value`` without the word package managers write before one to say how it is read
+#   ("sparse+https://...", "git+https://...").
+def bare_address(value) -> str:
+    return re.sub(r"^[a-z]+\+(?=https?://)", "", str(value or "").strip())
+
+
 # Returns: The https (or wss: a websocket over TLS) host (lower case) ``value`` names (a URL, or a
 #   bare host name), on port 443 only; "" for anything else.
 def _https_host(value: str) -> str:
     from urllib.parse import urlsplit
 
-    v = str(value or "").strip()
+    v = bare_address(value)
     if not v:
         return ""
     if "://" not in v:
@@ -394,7 +400,7 @@ def _web_address(value: str) -> tuple[str, str, int] | None:
     from urllib.parse import urlsplit
 
     try:
-        u = urlsplit(str(value or "").strip())
+        u = urlsplit(bare_address(value))
         host, port = (u.hostname or "").lower().rstrip("."), u.port
     except ValueError:
         return None

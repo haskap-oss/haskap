@@ -1900,14 +1900,19 @@ and is never run as a check because it runs the project's build scripts.
 
 Its scan and fix read your private registries too, on the accounts you connect on its page: your
 Maven repository (`--data-source native` is set for it; Maven Central stays in use when your
-`pom.xml` names your repository itself), your Go module proxy, and private Go modules and git
+`pom.xml` names your repository itself), your Go module proxy, your npm registry (its fix of a
+`package.json` or `package-lock.json`, with `--data-source native`; which packages come from it is
+what your project's `.npmrc` says, else the scopes you give, else every package), your Cargo
+registry (Rust's call analysis, a sparse index or a git one, under the name your project's
+`.cargo/config.toml` or `Cargo.toml` gives it), and private Go modules and git
 dependencies on GitHub, GitHub Enterprise Server, GitLab, Bitbucket, Gitea and Azure DevOps. A
 `hosts:` line names other servers of yours that ask for no login (a repository a `pom.xml` names),
 and a `go-private:` line the modules Go takes from their own repositories (`github.com/acme/*`;
 without one, those of your project's own owner and of your own servers). Because Rust's call
 analysis runs the project's build scripts, each key stays outside the sandbox: the sandbox has a
 placeholder, and Haskap puts the key in requests that read from that account's own server, never
-in one that publishes or pushes. Go signs in to a module proxy at an https:// address only.
+in one that publishes or pushes. An npm lockfile is scanned without asking any registry (it names
+every version), so a scan alone needs no npm account. Go signs in to a module proxy at an https:// address only.
 Its agent mode is given none of these accounts.
 
 **Tools that call no model run the same way:**

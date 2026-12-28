@@ -248,8 +248,10 @@ def account_services(m, sender: bool = False) -> dict[str, tuple[int, ...]]:
             # SIMPLEX_WS_URL): its host on its own port (else its scheme's).
             from urllib.parse import urlsplit
 
+            from harness.entries.intercept import bare_address
+
             try:
-                u = urlsplit(str(env.get(var) or "").strip())
+                u = urlsplit(bare_address(env.get(var)))
                 host, port = (u.hostname or "").lower().rstrip("."), u.port
             except ValueError:
                 continue

@@ -31,8 +31,9 @@
 #   (RunContext.as_check) this adapter's own configuration is given in place of any the
 #   repository holds.
 #   Private registries are the person's own accounts (registries.py): their Maven repository,
-#   their Go modules and git dependencies on their code hosts, their Go module proxy, and hosts
-#   a "hosts:" line names; its --data-source native reads each ecosystem's own registry.
+#   their Go modules and git dependencies on their code hosts, their Go module proxy, their npm
+#   registry (its fix), their Cargo registry (its Rust call analysis), and hosts a "hosts:" line
+#   names; its --data-source native reads each ecosystem's own registry.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -86,6 +87,8 @@ OFFLINE_DB = "offline-db"
 # What its fix remediates, at the top of the working copy, by its strategy.
 LOCKFILES = ("package-lock.json",)
 MANIFESTS = ("package.json", "pom.xml")
+# Those of them npm reads its registries' settings beside (.npmrc).
+NPM_FILES = ("package.json", "package-lock.json")
 IMAGE_SUFFIXES = (".tar", ".tar.gz", ".tgz")
 # The pinned Go's programs in its installation (install.extra, Linux), first on its PATH.
 GO_BIN = "go/bin"
@@ -311,8 +314,11 @@ class _Runner:
         config = [] if own else ["--config", str(CONFIG)]
         own_hosts = None
         if point != "image":
+            npm = [Path(f).parent for f in (fix_files(ctx) if point == "fix" else ())
+                   if Path(f).name in NPM_FILES]
             own_hosts = registries.plan(ctx, _task(ctx), Path(ctx.workspace),
-                                        Path(scanner.env(ctx)["HOME"]), options)
+                                        Path(scanner.env(ctx)["HOME"]), options, npm=npm,
+                                        rust=point == "scan" and call_analysis(options)["rust"])
             options = [*(own_hosts.options if own_hosts else ()), *options]
         if point == "fix":
             manifest, lockfile = fix_files(ctx)

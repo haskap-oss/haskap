@@ -1,7 +1,9 @@
 # adapters/osv_scanner_adapter/accounts.yaml
 # Purpose: The accounts of the person's own package registries that OSV-Scanner reads: their Maven
-#   repository (its settings.xml login: osv-scalibr clients/datasource/maven_settings.go) and
-#   their Go module proxy (GOPROXY, its login in a .netrc). Their keys stay outside its sandbox
+#   repository (its settings.xml login: osv-scalibr clients/datasource/maven_settings.go),
+#   their Go module proxy (GOPROXY, its login in a .netrc), their npm registry (an .npmrc's
+#   settings: clients/datasource/npmrc.go) and their Cargo registry (cargo's own
+#   CARGO_REGISTRIES_<NAME>_INDEX and _TOKEN). Their keys stay outside its sandbox
 #   (LaunchPlan.keys_outside: its Rust call analysis runs the project's own build scripts).
 # Used by: harness.entries.adapter_accounts (its format), adapters/osv_scanner_adapter/registries.py.
 accounts:
@@ -31,3 +33,33 @@ accounts:
       - "Enter the address your GOPROXY names, and a login that may read it."
     url_fields: [GO_PROXY_URL]
     ca_field: "GO_PROXY_CA_FILE"
+  - id: npm-registry
+    name: npm registry
+    what: OSV-Scanner's fix reads your private npm registry (Nexus, Artifactory, GitLab, GitHub Packages...) for the versions of your packages.
+    fields:
+      - {env: NPM_REGISTRY_URL, label: "Registry address (https://nexus.example.com/repository/npm/)", secret: false}
+      - {env: NPM_REGISTRY_SCOPES, label: "The scopes it is for (@acme, @acme-ui); empty: your project's .npmrc says, else every package", secret: false, required: false}
+      - {env: NPM_REGISTRY_TOKEN, label: "Access token (an .npmrc's _authToken)", required: false}
+      - {env: NPM_REGISTRY_USERNAME, label: "Username, when it takes a password and no token", secret: false, required: false}
+      - {env: NPM_REGISTRY_PASSWORD, label: "Password", required: false}
+      - {env: NPM_REGISTRY_CA_FILE, label: "Its certificate authority's certificate (PEM), when the server's certificate is from your own CA", required: false, file: true}
+    url: https://docs.npmjs.com/cli/v11/configuring-npm/npmrc
+    steps:
+      - "Enter the registry's address as your .npmrc has it, and a token or login that may read it."
+    url_fields: [NPM_REGISTRY_URL]
+    ca_field: "NPM_REGISTRY_CA_FILE"
+  - id: cargo-registry
+    name: Cargo registry
+    what: OSV-Scanner's Rust call analysis downloads your private crates from your own Cargo registry (Kellnr, Artifactory, Cloudsmith...).
+    fields:
+      - {env: CARGO_REGISTRY_INDEX_URL, label: "Index address, as your .cargo/config.toml has it (sparse+https://cargo.example.com/index/)", secret: false}
+      - {env: CARGO_REGISTRY_TOKEN, label: "Token, as cargo login takes it (with Bearer in front when your registry says so)", required: false}
+      - {env: CARGO_REGISTRY_NAME, label: "Its name in Cargo.toml, when no .cargo/config.toml of the project gives it", secret: false, required: false}
+      - {env: CARGO_REGISTRY_DOWNLOAD_URL, label: "The address it serves the crates from, when that is another server", secret: false, required: false}
+      - {env: CARGO_REGISTRY_USERNAME, label: "Username, when its index is a git repository that asks for one", secret: false, required: false}
+      - {env: CARGO_REGISTRY_CA_FILE, label: "Its certificate authority's certificate (PEM), when the server's certificate is from your own CA", required: false, file: true}
+    url: https://doc.rust-lang.org/cargo/reference/registries.html
+    steps:
+      - "Enter the index's address as your .cargo/config.toml has it, and a token that may read it."
+    url_fields: [CARGO_REGISTRY_INDEX_URL, CARGO_REGISTRY_DOWNLOAD_URL]
+    ca_field: "CARGO_REGISTRY_CA_FILE"
