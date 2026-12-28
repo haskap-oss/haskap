@@ -1453,6 +1453,10 @@ class Network(_Strict):
     # account. A variable ending in KUBECONFIG holds a Kubernetes sign-in file: each API server
     # it names, on its own port. {} (the default): none.
     account_ports: dict[str, tuple[int, ...]] = Field(default_factory=dict)
+    # The same for servers of the person's own that only its sender reaches (its adapter's sender.py,
+    # harness.entries.senders), once the person has said yes to what is sent there: Docling's
+    # Docling Serve (DOCLING_SERVICE_URL). A run's jail never does. {} (the default): none.
+    sender_account_ports: dict[str, tuple[int, ...]] = Field(default_factory=dict)
     # The servers it runs for the person's own services to call into (Hermes Agent's webhook
     # platforms: BlueBubbles posts each iMessage to its webhook, LINE, Teams and WhatsApp Cloud
     # to theirs), each where one of its accounts is connected: listened for on this computer
@@ -1500,14 +1504,14 @@ class Network(_Strict):
     #   provider's. Errors: ValueError naming the problem.
     # Returns: ``v`` when each variable is one an account may set and each port a TCP port
     #   other than DNS's. Errors: ValueError.
-    @field_validator("account_ports")
+    @field_validator("account_ports", "sender_account_ports")
     @classmethod
     def _account_ports(cls, v: dict[str, tuple[int, ...]]) -> dict[str, tuple[int, ...]]:
         for name, ports in v.items():
             if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", name) or not ports \
                     or any(isinstance(p, bool) or not 1 <= p <= 65535 or p == 53 for p in ports):
-                raise ValueError("network.account_ports maps an account's host variable to "
-                                 "the TCP ports (not 53) it may be reached on")
+                raise ValueError("network.account_ports and sender_account_ports map an account's "
+                                 "host variable to the TCP ports (not 53) it may be reached on")
         return v
 
     # Returns: ``v`` when each is a public host's name with TCP ports. Errors: ValueError.

@@ -88,7 +88,8 @@ class Context:
     # none of its sandbox needs (broker "sender"), ``ro`` and ``rw`` bound, ``env`` its
     # environment; no network at all without ``hosts``, else a way out reaching those hosts
     # alone on 443 (way_out.HostsGate), each connection recorded in the run's record; ``ports``
-    # hosts it reaches on ports of their own instead (manifest network.sender_ports).
+    # hosts it reaches on ports of their own instead (manifest network.sender_ports), and the person's
+    # own servers its accounts name (network.sender_account_ports, network.account_ports).
     # Returns: The broker's last word ({"event": "exited", "returncode", "output"} or
     #   {"event": "refused", "reason"}) and the hosts:ports its way out reached.
     def jailed(self, argv: list[str], *, env: dict[str, str], ro: list[Path],
@@ -107,8 +108,8 @@ class Context:
                             "ro": [str(p) for p in ro], "rw": [str(p) for p in rw],
                             "hidden": [], "sealed": []},
                    "proxy_socket": entry_run._as_tmp(gate.path, self.tmp) if gate else "",
-                   **({"service_ports": sorted({p for ps in ports.values() for p in ps})}
-                      if ports else {}),
+                   # (One on this computer's loopback is listened for in its jail.)
+                   **(entry_run.service_request(ports, None) if ports else {}),
                    **({} if gate else {"no_way_out": True})}
         last: dict = {"event": "refused", "reason": "the entry broker did not start it"}
         try:

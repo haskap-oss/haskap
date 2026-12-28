@@ -2042,12 +2042,13 @@ class Broker:
         asked = () if apple else req.get("service_ports") or ()
         if req.get("sender"):
             # Its sender's own hosts (network.sender_ports), on the ports declared alone, and the
-            # person's own servers its connected accounts name (network.account_ports).
+            # person's own servers its connected accounts name (network.account_ports, or for it alone
+            # network.sender_account_ports).
             from harness.entries.run import account_services
 
             named = getattr(getattr(entry.manifest, "network", None), "sender_ports", {}) or {}
             if not {*asked} <= {p for ports in (*named.values(),
-                                                *account_services(entry.manifest).values())
+                                                *account_services(entry.manifest, True).values())
                                 for p in ports}:
                 raise Refused(f"{entry.manifest.name}'s sender names no such ports")
         elif asked and not declared:

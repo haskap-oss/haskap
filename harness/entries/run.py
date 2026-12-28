@@ -215,9 +215,12 @@ def kubeconfig_servers(text: str) -> list[tuple[str, int]]:
 # Returns: {host: ports} of the person's own service hosts the connected accounts of manifest
 #   ``m`` name (network.account_ports: the host in each named variable, on its ports, and on
 #   the port the account's own <PREFIX>_PORT names beside a <PREFIX>_HOST or <PREFIX>_SERVER);
-#   {} when none is connected.
-def account_services(m) -> dict[str, tuple[int, ...]]:
-    named = getattr(m.network, "account_ports", None) or {}
+#   {} when none is connected. With ``sender``, those its sender reaches: these, and the ones only
+#   it does (network.sender_account_ports).
+def account_services(m, sender: bool = False) -> dict[str, tuple[int, ...]]:
+    named = dict(getattr(m.network, "account_ports", None) or {})
+    if sender:
+        named.update(getattr(m.network, "sender_account_ports", None) or {})
     if not named:
         return {}
     from harness.entries import accounts
@@ -1154,8 +1157,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                     emit=lambda e: emit({**e, "grant_id": grant_id}),
                     record=(Path(checker.run_dir) / way_out_record()
                             if getattr(checker, "run_dir", None) else None),
-                    places=tuple(p for p in (workspace, workdir if pack else None, outputs_dir)
-                                 if p)), team=team,
+                    # (And the folders it was given to read, its documents or Library files.)
+                    places=tuple(p for p in (
+                        workspace, workdir if pack else None, outputs_dir,
+                        *(i for i in inputs.values() if Path(i).is_dir())) if p)), team=team,
                 tools=tools.handle if tools is not None else None,
                 steps=ctx.steps, on_step=live.told))
             # On a machine, its live preview (manifest sandbox.preview, its own or its pack's, or

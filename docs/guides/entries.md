@@ -49,7 +49,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Pynguin](https://github.com/se2p/pynguin) 0.48.0 | Write unit tests for my Python, without a model or with the run's model assisting its search: pytest files for each module, added under tests/pynguin/ | MIT | Yes |
 | [markdownlint-cli2](https://github.com/DavidAnson/markdownlint-cli2) v0.24.1 | Check my Markdown against markdownlint's rules; can act as a check | MIT (Node run unmodified) | Yes (Linux x86-64 and arm64) |
 | [Vale](https://github.com/vale-cli/vale) v3.27.0 | Check the writing in my docs: Vale's rules and the Microsoft style (or Google, write-good, proselint, Readability, alex); can act as a check | MIT (Microsoft style MIT) | Yes |
-| [Docling](https://github.com/docling-project/docling) v2.150.1 | Reads your documents (PDF with its layout, tables and scanned pages, Word, PowerPoint, Excel, HTML, Markdown, CSV, AsciiDoc…), web pages by URL, and audio and video, and writes each as Markdown, structured JSON or RAG chunks; its agent mode has your coding agent work with your documents through Docling's own MCP server and skill | MIT (its layout model Apache-2.0, TableFormer and CodeFormulaV2 CDLA-Permissive-2.0, Tesseract, RapidOCR and EasyOCR Apache-2.0, Whisper and Distil-Whisper MIT, Granite Speech Apache-2.0, Nemotron NVIDIA Open Model License / OpenMDW-1.1, Parakeet CC-BY-4.0, FFmpeg GPL-3.0-or-later) | Yes (Linux x86-64 and arm64) |
+| [Docling](https://github.com/docling-project/docling) v2.150.1 | Reads your documents (PDF with its layout, tables and scanned pages, Word, PowerPoint, Excel, HTML, Markdown, CSV, AsciiDoc…), web pages by URL, and audio and video, and writes each as Markdown, structured JSON or RAG chunks; it can also have your own Docling Serve server convert them, on your yes; its agent mode has your coding agent work with your documents through Docling's own MCP server and skill | MIT (its layout model Apache-2.0, TableFormer and CodeFormulaV2 CDLA-Permissive-2.0, Tesseract, RapidOCR and EasyOCR Apache-2.0, Whisper and Distil-Whisper MIT, Granite Speech Apache-2.0, Nemotron NVIDIA Open Model License / OpenMDW-1.1, Parakeet CC-BY-4.0, FFmpeg GPL-3.0-or-later) | Yes (Linux x86-64 and arm64) |
 | [PDFMathTranslate](https://github.com/PDFMathTranslate/PDFMathTranslate) v1.9.11 | Translates a PDF into another language, keeping its layout, formulas and figures; its own HTTP API (entry point api: pdf2zh --flask with its Celery worker); its agent mode (agent) gives your coding agent its own MCP server (translate_pdf, with Google's translator) | AGPL-3.0 (copyleft; run unmodified, source kept beside it) | Yes |
 | [D2](https://github.com/d2lang/d2) v0.9.0 | Draws diagrams written in D2 as SVG and PNG, with D2's icon library, or as you write them (`watch`) | MPL-2.0 | Yes |
 | [Mermaid](https://github.com/mermaid-js/mermaid-cli) (mermaid-cli 12.2.0) | Draws diagrams written in Mermaid as SVG, PNG and PDF | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64 and arm64) |
@@ -1201,6 +1201,17 @@ Haskap's proxy with the run's grant token (re-hosted on the plans), each picture
 within the run's limits; the descriptions are in its Markdown and JSON. Its `vlm` entry point
 converts with its VLM pipeline instead: each page of a PDF or image read by the run's model (a
 vision model), through Docling's own OpenAI-compatible API options at Haskap's proxy. With an NVIDIA graphics card Docling runs on the GPU: PyTorch's CUDA 12.8 builds, installed beside it on Linux, are used only when the run is given an NVIDIA GPU on this computer; otherwise the CPU, as before. On a machine it runs on the CPU.
+Its `service` entry point has your own Docling Serve server convert the documents, with Docling's own
+client: connect the server on its page (its address, `http://` on your own network or `https://`,
+its API key, your own CA's certificate when it has one, and the address of the file storage it hands
+results out from, when it does). Every run asks you first, with the server's address, every document's
+name and size, every web address the server would fetch and every setting it would be given; on your
+yes a sender of Haskap's sends them from a jail of its own that reaches that server alone, so the
+run's own jail never holds the address, the key or a way there. `url:`, `ocr:`, `ocr-engine:`,
+`language:`, `tables:` and `enrich:` lines set it as they do here, `service-option: page_range=[1,3]` gives
+any other option of the server's by its own name, and `service-timeout:` how many seconds one document
+may take. In its agent mode the agent's `docling convert-remote` goes the same way. It runs on this
+computer only (Haskap reads the documents here to send them).
 
 **PDFMathTranslate** translates the PDFs of a documents folder, else those in its
 workspace, into the language the task names ("into French", "to: fr"; from English unless
@@ -2392,8 +2403,9 @@ Docling's offers its MCP server's tools on this computer and its skill, on the s
 as its own conversions. auto-editor's edits in the working copy, and like its own cut downloads a
 video by its address on Linux and Windows (on a Mac only in its own cut). The models
 ShinkaEvolve's and GPT Researcher's programs call themselves go through the run's tool routes.
-The accounts only an entry's own runs use (`pack.accounts_apart`: Docling's KServe OCR server,
-GPT Researcher's ModelsLab, ShinkaEvolve's W&B, auto-editor's licence key) are never given to its agent mode, not even as a stand-in.
+The accounts only an entry's own runs use (`pack.accounts_apart`: Docling's KServe OCR server and
+Docling Serve, GPT Researcher's ModelsLab, search engines and Jev, ShinkaEvolve's W&B, auto-editor's licence key) are never given to its agent mode, not even as a stand-in
+(Docling's agent's `docling convert-remote` asks Haskap to send, and Haskap asks you).
 
 **GPT Researcher MCP** gives its host gptr-mcp's server as `mcp run server.py` starts it, on
 GPT Researcher 0.17.0 (what its requirements.txt installs), with GPT Researcher's own defaults:
