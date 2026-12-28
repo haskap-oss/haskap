@@ -3714,8 +3714,11 @@ class EntryManifest(_Strict):
                 raise ValueError(f"pack.checkout names optional data it does not have: {stray}")
         self._pack_containers_coherent()
         mounted = [rel for t in self.pack.container_tools.values() for rel in t.mounts.values()]
+        # (Its own program run by Haskap's shim of its name alone: DuckDB, started with its settings.)
+        shimmed = self.pack.adapter_tools and any(
+            v.startswith("{install}/") for v in self.pack.env.values())
         if self.pack.tools or self.pack.platform_tools or self.pack.mcp or self.pack.python \
-                or mounted:
+                or mounted or shimmed:
             # Its tools and servers are its own installation's programs, installed as
             # pinned: a release (an engine, and the environment its MCP server runs in), or,
             # for an engine that is Python alone, a hash-locked Python environment, or for one
@@ -3723,7 +3726,7 @@ class EntryManifest(_Strict):
             # (On each platform it gives them on: its tools and servers everywhere, its
             # platform_tools on their own platforms, each where install.platform_method says.)
             on = (self.platforms if self.pack.tools or self.pack.mcp or self.pack.python
-                  or mounted else tuple(self.pack.platform_tools))
+                  or mounted or shimmed else tuple(self.pack.platform_tools))
             if any(self.install.method_on(p) not in ("release", "pip-venv", "npm-ci")
                    for p in on):
                 raise ValueError("a skill pack with tools installs them as a release "
