@@ -2,7 +2,7 @@
  "format": 1,
  "note": "The install sizes the desktop app's first start offers and ./setup.sh --size installs: each size's parts and catalog entries and their disk space, from harness.entries.sizes (entries) and harness.setup_sizes.part_bytes (the rest). Written by scripts/install_sizes.py; read by ./setup.sh check and the desktop app before Haskap's Python environment exists.",
  "measured": {
-  "entries": "2026-12-27",
+  "entries": "2026-12-30",
   "parts": "2026-11-22"
  },
  "default": "medium",
@@ -512,8 +512,8 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 173435941068,
-   "needs_bytes": 183367542988,
+   "bytes": 177395290316,
+   "needs_bytes": 188316729548,
    "unknown_entries": 0,
    "parts": [
     {
@@ -549,7 +549,7 @@
     {
      "id": "entries",
      "name": "Catalog entries (115)",
-     "bytes": 168845721600
+     "bytes": 172805070848
     }
    ],
    "components": [

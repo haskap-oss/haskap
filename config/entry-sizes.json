@@ -839,12 +839,13 @@
    "source": 8859648
   },
   "scientific-skills": {
-   "basis": "measured",
-   "bytes": 35431440384,
-   "images": 159744,
-   "install": 35403788288,
-   "measured": "2026-12-27",
-   "pin": "2d2065fb4520-963f5cad941b",
+   "basis": "earlier-pin",
+   "bytes": 39390789632,
+   "images": 0,
+   "install": 39363297280,
+   "measured": "2026-12-30",
+   "note": "measured from an earlier pin of it (2d2065fb4520-c4f6213a86ba); this pin is 2d2065fb4520-3fc78ca25d8e",
+   "pin": "2d2065fb4520-c4f6213a86ba",
    "source": 27492352
   },
   "scientific-writer": {
@@ -1058,7 +1059,7 @@
   }
  },
  "format": 1,
- "measured": "2026-12-27",
+ "measured": "2026-12-30",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 168845721600
+ "total_bytes": 172805070848
 }

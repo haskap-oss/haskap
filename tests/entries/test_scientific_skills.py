@@ -226,9 +226,10 @@ def test_its_service_sdks_are_hash_locked_environments_installed_with_it():
     e = _entry()
     envs = e.manifest.install.environments
     # extras: a layer of the main environment; diffdock-cuda: DiffDock's ESMFold path on an
-    # NVIDIA GPU (tests/entries/test_cuda_toolchain.py).
-    assert {name for name, _mod in SERVICE_ENVS.values()} | {"extras", "diffdock-cuda"} \
-        == set(envs)
+    # NVIDIA GPU (tests/entries/test_cuda_toolchain.py); the last four: command lines and R's
+    # converter's Python (tests/entries/test_scientific_skills_programs.py).
+    assert {name for name, _mod in SERVICE_ENVS.values()} | {
+        "extras", "diffdock-cuda", "parallel", "arbor", "multiqc", "zellkonverter"} == set(envs)
     assert envs["extras"].layered and not any(e.layered for n, e in envs.items()
                                               if n != "extras")
     for name, env in envs.items():
@@ -357,6 +358,8 @@ def _jailed_python(tmp_path: Path, code: str, timeout: int = 900, ro: tuple = ()
                               capture_output=True, text=True, timeout=timeout, check=False)
     finally:
         browser.close()
+        # Ends the container service the pack's jail was given.
+        b.stop()
         relay.close()
         import shutil
 
@@ -463,6 +466,7 @@ def test_its_public_databases_are_read_through_the_public_web_way_out(tmp_path, 
                               capture_output=True, text=True, timeout=180, check=False)
     finally:
         browser.close()
+        b.stop()
         gate.close()
         site.close()
         import shutil
@@ -624,7 +628,7 @@ def test_it_runs_on_linux_arm64_with_the_skills_that_work_there(monkeypatch):
     x64_envs = {n for n, env in envs.items()
                 if env.platforms and "linux-arm64" not in env.platforms}
     assert x64_envs == {"deeptools", "diffdock", "diffdock-cuda", "esm", "phylo", "pytdc",
-                        "tellurium", "torchdrug", "omero", "pufferlib"}
+                        "tellurium", "torchdrug", "omero", "pufferlib", "zellkonverter"}
     assert all(not env.platforms or env.platforms == ("linux-x64", "linux-arm64")
                for n, env in envs.items() if n not in x64_envs)
     for name, env in envs.items():

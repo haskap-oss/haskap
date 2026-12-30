@@ -2333,36 +2333,45 @@ Markdown, DOCX with its pinned Pandoc and PDF with its pinned Tectonic, which fe
 class and the other TeX packages from its versioned bundle; TeX Gyre faces stand in for Times New
 Roman and Courier New, which are Microsoft's.
 
-**Scientific Skills** offers all 174 skills it imports (three more, whose licences are
-not free, are entries of their own). Their scripts run on one hash-locked scientific Python
-environment (451 wheels, PyTorch on the CPU), on 42 more environments of its own where a skill
-needs another stack or a service's SDK (built from source in the install's jail on the pinned
-Zig where it must be), and its LaTeX skills on the same TinyTeX as Scientific Writer's. Its
-programs are pinned by sha256: Temurin JDK 17 (pathml's Bio-Formats, Nextflow, OMERO's
-importer), Nextflow 26.04.6 with nf-core tools and nf-test, bcftools 1.24 and RELION 5.0.1 with
-MPICH (built from source), pz, and Pi on Node 24. QIIME 2, CellProfiler, TileDB-VCF and
-Nextflow's `-profile docker` run their projects' own images on Haskap's container daemon
-(rootless Podman, Linux). On Windows x64 it runs TinyTeX's and poppler-windows' Windows builds,
-uv, pz and Node as their projects build them for Windows, and its main environment and 38 of
-its others hash-locked for Windows too (PyTorch's Windows CPU wheels); 16 skills are not
-offered there, each for want of a Windows build it needs: pysam, deeptools and geniml (htslib,
-pyBigWig and BiocPy's iranges publish none), cellxgene-census and pytdc (TileDB-SOMA is Linux's
-and macOS's), mageck (its setup runs `make` and installs Linux programs), pathml (its Java
+**Scientific Skills** offers all 174 skills it imports (three more, whose licences are not free, are
+entries of their own). Their scripts run on one hash-locked scientific Python environment (451
+wheels, PyTorch on the CPU), on 46 more environments of its own where a skill needs another stack or
+a service's SDK (built from source in the install's jail on the pinned Zig where it must be), and
+its LaTeX skills on the same TinyTeX as Scientific Writer's. Its programs are pinned by sha256:
+Temurin JDK 17 (pathml's Bio-Formats, Nextflow, OMERO's importer), Nextflow 26.04.6 with nf-core
+tools and nf-test, bcftools 1.24 and RELION 5.0.1 with MPICH (built from source), pz, and Pi on Node
+24. On Linux x86-64 the other programs its skills call are installed too, on the agent's PATH: GNU
+Octave 11.3.0 with gnuplot (matlab's code runs in it; MATLAB itself is proprietary and needs your
+own licence), R 4.5.3 with Seurat, SingleCellExperiment, zellkonverter and what MAGeCK's PDF reports
+load (scanpy's `.rds` files become `.h5ad`), MAFFT, IQ-TREE, FastTree, trimAl, BLAST+, FastQC,
+fastp, Trim Galore, Salmon, STAR, featureCounts, samtools, bedtools, dcm2niix, ExifTool, FFmpeg,
+ImageMagick, LibreOffice, Pandoc, Poppler's tools and ripgrep; and Plotly's figures are saved as
+pictures by Kaleido on a pinned browser. On every platform it has MultiQC, PDBFixer, Parallel's
+`parallel-cli` and the Arbor project's `arbor`. (None of the programs above on Linux arm64 or
+Windows.) QIIME 2, CellProfiler, TileDB-VCF and Nextflow's `-profile docker` run their projects' own
+images on Haskap's container daemon (rootless Podman, Linux). On Windows x64 it runs TinyTeX's and
+poppler-windows' Windows builds, uv, pz and Node as their projects build them for Windows, and its
+main environment and 41 of its others hash-locked for Windows too (PyTorch's Windows CPU wheels); 16
+skills are not offered there, each for want of a Windows build it needs: pysam, deeptools and geniml
+(htslib, pyBigWig and BiocPy's iranges publish none), cellxgene-census and pytdc (TileDB-SOMA is
+Linux's and macOS's), mageck (its setup runs `make` and installs Linux programs), pathml (its Java
 bridge is built against a Linux JDK), omero-integration (Glencoe's IcePy wheel is Linux's),
-diffdock, pufferlib and relion (Linux builds and archives), nextflow (a bash launcher that
-needs WSL) and the four container skills (no container daemon on Windows). Its public databases are read through the public-web way out. Its
-services (Benchling, DNAnexus, Latch, OMERO, TileDB Cloud, Open Notebook, Paperzilla, Zotero
-and 15 more) use the person's own accounts, connected in its Setup; an OMERO server is reached
-on its Ice port (4064, or the one its account names) and an Open Notebook at a `localhost`
-address too. autoskill reads the person's own Screenpipe (port 3030) and drafts on their LM
-Studio (port 1234) on this computer, each reached from its host's sandbox through Haskap's
-way out on that port alone, or on the run's model; its environment and embedding model are
-pinned. fictiv and ginkgo-cloud-lab
-quote and order in the person's own Fictiv and Ginkgo Cloud Lab accounts in Haskap's browser:
-the person signs in, or types a new card, themselves in its live view, opened from the run's
-page; their sign-in is kept for later runs, and every sign-in, payment and order waits for
-their Allow.
-DiffDock's sequence-only path (ESMFold) runs on an NVIDIA graphics card, as upstream's code does: its environment.yml's CUDA 11.7 stack (PyTorch 1.13.1+cu117, OpenFold built with NVIDIA's nvcc on Haskap's pinned CUDA build toolchain) is installed only on a computer with one, and the ESMFold and ESM-2 3B weights (8.4 GB) are downloaded the first time a run there can use them, after you say yes on the run's page.
+diffdock, pufferlib and relion (Linux builds and archives), nextflow (a bash launcher that needs
+WSL) and the four container skills (no container daemon on Windows). Its public databases are read
+through the public-web way out. Its services (Benchling, DNAnexus, Latch, OMERO, TileDB Cloud, Open
+Notebook, Paperzilla, Zotero and 15 more) use the person's own accounts, connected in its Setup; an
+OMERO server is reached on its Ice port (4064, or the one its account names) and an Open Notebook at
+a `localhost` address too. autoskill reads the person's own Screenpipe (port 3030) and drafts on
+their LM Studio (port 1234) on this computer, each reached from its host's sandbox through Haskap's
+way out on that port alone, or on the run's model; its environment and embedding model are pinned.
+fictiv and ginkgo-cloud-lab quote and order in the person's own Fictiv and Ginkgo Cloud Lab accounts
+in Haskap's browser: the person signs in, or types a new card, themselves in its live view, opened
+from the run's page; their sign-in is kept for later runs, and every sign-in, payment and order
+waits for their Allow. DiffDock's sequence-only path (ESMFold) runs on an NVIDIA graphics card, as
+upstream's code does: its environment.yml's CUDA 11.7 stack (PyTorch 1.13.1+cu117, OpenFold built
+with NVIDIA's nvcc on Haskap's pinned CUDA build toolchain) is installed only on a computer with
+one, and the ESMFold and ESM-2 3B weights (8.4 GB) are downloaded the first time a run there can use
+them, after you say yes on the run's page.
 
 **Its three skills whose own licences are not free** are features of this entry all the same,
 each a non-free part of it (`nonfree_parts`): kept apart in

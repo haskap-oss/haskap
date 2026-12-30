@@ -118,11 +118,12 @@ def test_every_lock_it_installs_on_windows_has_windows_pins():
         missing = set(linux) - set(here) - linux_only
         missing = {n for n in missing if not n.startswith(("cuequivariance", "nvidia-"))}
         assert not missing, (name, sorted(missing))
-    # The environments Windows installs: all but those whose packages or archives are Linux's.
+    # The environments Windows installs: all but those whose packages or archives are Linux's (and
+    # zellkonverter's, which goes with the pinned R, on Linux x86-64 alone).
     off = {n for n, env in m.install.environments.items()
            if env.platforms and "windows-x64" not in env.platforms}
     assert off == {"deeptools", "diffdock", "diffdock-cuda", "pytdc", "omero", "pufferlib",
-                   "mageck", "pathml"}
+                   "mageck", "pathml", "zellkonverter"}
 
 
 # The skills whose packages, programs or images have no Windows build are not offered on
