@@ -401,6 +401,14 @@ def install_for(entry) -> list[str]:
         from harness.runtime import display
 
         out.append(display.install())
+    elif "display" in m.sandbox.optional_needs and sys.platform.startswith("linux"):
+        # Only where it can be had: the entry works without, showing no window.
+        from harness.runtime import display
+
+        try:
+            out.append(display.install())
+        except display.DisplayError as exc:
+            out.append(f"No virtual display, so it shows no window here: {exc}")
     from harness.runtime import toolchain_install
 
     if "browser" in m.sandbox.needs and mac:

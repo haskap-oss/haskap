@@ -9,7 +9,8 @@
 #   (SHINKA_PRICING_MODE=offline), its own spending cap (evo.max_api_costs) beside
 #   Haskap's, and its optional Weights & Biases logging on the person's own account when
 #   --wandb (their WANDB_API_KEY in the environment). Then writes its best program into the working copy (evolved.<ext>), its best
-#   score and metrics (OUT/best.json) and a short report (OUT/report.md). ShinkaEvolve runs
+#   score and metrics (OUT/best.json), a short report (OUT/report.md) and its own figures of the
+#   evolution (OUT/figures: shinka.plots, haskap_shinka_figures.py). ShinkaEvolve runs
 #   with Haskap's grant guard in its process (injail/grant_run.py, when HASKAP_SHARED names
 #   the helpers), and this program marks itself non-dumpable, so no program it starts can
 #   read the grant token.
@@ -92,10 +93,15 @@ def _not_dumpable():
     return confine.dumpable_again if confine.not_dumpable() and sys.platform != "win32" else None
 
 
+# The languages a first program may be in, in the order ShinkaEvolve looks for them
+# (shinka/cli/run.py: INITIAL_EXTENSION_PRIORITY).
+EXTENSIONS = (".py", ".go", ".sv", ".jl", ".rs", ".cpp", ".cc", ".cxx", ".cu", ".swift",
+              ".json", ".f90", ".f95", ".f03", ".f08")
+
+
 # Returns: The task folder's initial program (initial.<ext>, ShinkaEvolve's contract), or None.
 def initial_of(folder: Path) -> Path | None:
-    for ext in (".py", ".go", ".sv", ".jl", ".rs", ".cpp", ".cc", ".cxx", ".cu", ".swift",
-                ".json", ".f90", ".f95", ".f03", ".f08"):
+    for ext in EXTENSIONS:
         p = folder / f"initial{ext}"
         if p.is_file():
             return p
@@ -123,11 +129,17 @@ def main(argv: list[str] | None = None) -> int:
     # own default.
     ap.add_argument("--ensemble", action="append", default=[])
     ap.add_argument("--bandit", default="")
+    # The models of its meta recommendations, novelty judge and prompt evolution, when they are not
+    # the ensemble's; its embeddings' model ("none" for no novelty search); its extra diagnostics.
+    for name in ("--meta", "--novelty", "--prompt"):
+        ap.add_argument(name, action="append", default=[])
+    ap.add_argument("--embedding", default="text-embedding-3-small")
+    ap.add_argument("--debug", action="store_true")
     # Its optional Weights & Biases logging, on only when the person connected their W&B account
     # (its key is already in the environment, WANDB_API_KEY; evo.enable_wandb_logging).
     ap.add_argument("--wandb", action="store_true")
     ap.add_argument("--generations", type=int, required=True)
-    ap.add_argument("--max-cost", type=float, required=True)
+    ap.add_argument("--max-cost", required=True)
     ap.add_argument("--timeout", type=int, default=7000)
     # The task's own settings (--set key=value) and its configuration file (in its task folder).
     ap.add_argument("--set", dest="extra", action="append", default=[])
@@ -156,13 +168,16 @@ def main(argv: list[str] | None = None) -> int:
     # OpenAI-compatible connection (harness.runtime.embeddings: OpenAI's on an OpenAI API key,
     # else Haskap's own embedding model).
     models = json.dumps(args.ensemble or [args.model])
-    embedding = "local/text-embedding-3-small@" + args.model.split("@", 1)[1]
+    embedding = "none" if args.embedding == "none" else \
+        f"local/{args.embedding}@" + args.model.split("@", 1)[1]
     extra = dict(x.split("=", 1) for x in args.extra if "=" in x)
-    sets = {**extra, "evo.llm_models": models, "evo.meta_llm_models": models,
-            "evo.novelty_llm_models": models, "evo.prompt_llm_models": models,
+    sets = {**extra, "evo.llm_models": models,
+            "evo.meta_llm_models": json.dumps(args.meta) if args.meta else models,
+            "evo.novelty_llm_models": json.dumps(args.novelty) if args.novelty else models,
+            "evo.prompt_llm_models": json.dumps(args.prompt) if args.prompt else models,
             "evo.embedding_model": embedding,
             "evo.task_sys_msg": args.task_text.read_text(encoding="utf-8").strip(),
-            "evo.max_api_costs": f"{args.max_cost:g}",
+            "evo.max_api_costs": args.max_cost,
             "evo.init_program_path": initial.name if initial else "initial.py"}
     if args.bandit:
         # "off" turns selection off (it then picks uniformly at random among the ensemble);
@@ -186,6 +201,7 @@ def main(argv: list[str] | None = None) -> int:
     config = ["--config-fname", str(task_dir / args.config)] if args.config else []
     cmd = [args.python, *run_module, "shinka.cli.run", "--task-dir", str(task_dir), *config,
            "--results_dir", str(results), "--num_generations", str(args.generations),
+           *(["--debug"] if args.debug else []),
            *[x for k, v in (j.split("=", 1) for j in args.jobs)
              for x in (JOBS_FLAGS[k], str(int(v)))],
            *[x for k, v in sets.items() for x in ("--set", f"{k}={v}")]]
@@ -194,6 +210,9 @@ def main(argv: list[str] | None = None) -> int:
     # Started in (its copy of) the task folder, so the evaluator it runs there reads its files
     # (its data) relative to where it runs, as Haskap's measure runs it from a copy of the result.
     code = logged(cmd, work / "shinka.log", args.timeout, cwd=task_dir, env=env, preexec_fn=again)
+    if args.debug:
+        args.out.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(work / "shinka.log", args.out / "shinka.log")
     best = results / "best"
     metrics_file = best / "results" / "metrics.json"
     programs = [p for p in best.glob("main.*") if p.is_file()] if best.is_dir() else []
@@ -219,6 +238,10 @@ def main(argv: list[str] | None = None) -> int:
         f"{metrics.get('combined_score')} on your evaluator, and is in `{evolved.name}`.\n\n"
         "Its metrics:\n\n```json\n" + json.dumps(metrics, indent=2) + "\n```\n",
         encoding="utf-8")
+    # Its figures: an extra, so their failure is only said.
+    subprocess.run([args.python, str(Path(__file__).with_name("haskap_shinka_figures.py")),
+                    str(results), str(args.out / "figures")], check=False, timeout=300, preexec_fn=again,
+                   env={k: v for k, v in env.items() if not k.endswith("_API_KEY")})
     print(json.dumps({"combined_score": metrics.get("combined_score"),
                       "generations": len(generations)}))
     return 0

@@ -28,18 +28,21 @@
 #   database in the image store, "TmpDir": path, "RunRoot": path} or absent: the places that
 #   database is made to name before the daemon starts, "ports": a Unix socket path (in a
 #   folder the plan binds) or absent: each connection to it names a port ("PORT\n") and is
-#   joined to 127.0.0.1:PORT of this namespace}.
+#   joined to 127.0.0.1:PORT of this namespace, "lifeline": true when standard input is a pipe
+#   its starter holds: the sandbox ends when that is closed, also by its starter's being killed}.
 
 import ctypes
 import ctypes.util
 import fcntl
 import json
 import os
+import select
 import signal
 import socket
 import struct
 import sys
 import threading
+import time
 
 _libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
 _libc.mount.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_ulong,
@@ -51,6 +54,8 @@ MS_REMOUNT, MS_BIND, MS_REC, MS_PRIVATE = 32, 4096, 16384, 1 << 18
 MNT_DETACH = 2
 SYS_PIVOT_ROOT = {"x86_64": 155, "aarch64": 41}.get(os.uname().machine, 155)
 PR_SET_PDEATHSIG = 1
+# How long the daemon has to stop by itself, in seconds, once what started it is gone.
+END_S = 15
 CLONE_NEWCGROUP = getattr(os, "CLONE_NEWCGROUP", 0x02000000)
 
 
@@ -418,6 +423,26 @@ def _split_cgroup(path: str) -> None:
         _write(path + "/cgroup.subtree_control", " ".join("+" + c for c in have))
 
 
+# Waits for the sandbox's PID 1 (``pid``), ending it when what started this ends without a word
+# (plan "lifeline": standard input is a pipe only that holds, so its end is read here however it
+# ended): asked first, then killed with everything in the sandbox. Not the kernel's parent-death
+# signal, which is sent when the one thread that started this ends, while its Haskap goes on.
+# Returns: Its exit status.
+def _with_starter(pid: int) -> int:
+    asked = 0.0
+    while True:
+        got, status = os.waitpid(pid, os.WNOHANG)
+        if got:
+            return os.waitstatus_to_exitcode(status)
+        if asked:
+            if time.monotonic() - asked > END_S:
+                os.kill(pid, signal.SIGKILL)
+            time.sleep(0.1)
+        elif select.select([0], [], [], 0.5)[0] and not os.read(0, 1):
+            os.kill(pid, signal.SIGTERM)
+            asked = time.monotonic()
+
+
 def main(argv: list[str]) -> int:
     with open(argv[0], encoding="utf-8") as fh:
         plan = json.load(fh)
@@ -444,11 +469,17 @@ def main(argv: list[str]) -> int:
     pid = os.fork()
     if pid == 0:
         try:
+            if plan.get("lifeline"):
+                nothing = os.open("/dev/null", os.O_RDONLY)
+                os.dup2(nothing, 0)
+                os.close(nothing)
             os._exit(_inner(plan))
         except BaseException as exc:  # noqa: BLE001 - said, then the sandbox ends
             print(f"the container daemon's sandbox could not be made: {exc}", file=sys.stderr)
             os._exit(125)
     signal.signal(signal.SIGTERM, lambda *_: os.kill(pid, signal.SIGTERM))
+    if plan.get("lifeline"):
+        return _with_starter(pid)
     _, status = os.waitpid(pid, 0)
     return os.waitstatus_to_exitcode(status)
 

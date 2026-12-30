@@ -13,7 +13,12 @@
 #   the SQL writes there (COPY ... TO 'out.parquet', EXPORT DATABASE 'dump') is kept with the
 #   run's outputs (files/). A "database: sales" line opens a database of that name kept
 #   across runs in the home Haskap keeps for it (harness.entries.homes) instead of one in
-#   memory. Its httpfs, aws and azure extensions read remote files (https://, s3://, az://,
+#   memory, and "database: old/sales.duckdb" the person's own file of that name in their data,
+#   to read. A "format:" line has the rows written another of its ways (FORMATS: result.json,
+#   result.md...), and "duckdb:" lines give its command line's other options (-nullvalue,
+#   -noheader, -storage-version...). Its format entry point lays SQL out as DuckDB's own formatter
+#   does (-format-file): the working copy's .sql files, or the task's SQL. Its agent mode's
+#   `duckdb` is shim/duckdb.py. Its httpfs, aws and azure extensions read remote files (https://, s3://, az://,
 #   hf://) through the run's way out, and its postgres and mysql scanners reach servers on the
 #   web on 443, and the person's own PostgreSQL and MySQL servers on their own ports: their
 #   accounts (postgres: libpq's PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE, PGSSLMODE;
@@ -44,10 +49,29 @@ import sys
 from pathlib import Path
 
 from adapters._shared import said, scanner
+from adapters.duckdb_adapter.shim.duckdb import quack_secret, settings
 from harness.entries.contract import Outcome
 
 OUTPUT = "result.csv"
 WORK = "work"
+# The ways its rows can be written (a "format:" line): {its name: (its .mode, the file's ending)}.
+FORMATS = {"csv": ("csv", "csv"), "tsv": ("tabs", "tsv"), "json": ("json", "json"),
+           "jsonl": ("jsonlines", "jsonl"), "markdown": ("markdown", "md"), "html": ("html", "html"),
+           "latex": ("latex", "tex"), "table": ("table", "txt"), "box": ("box", "box.txt"),
+           "line": ("line", "line.txt"), "insert": ("insert result", "sql"),
+           "quote": ("quote", "quote.txt")}
+# Its command line's options a "duckdb:" line may not give: what Haskap sets (what it runs, where
+# from, in which mode), its modes (a "format:" line's), what lets an extension in that DuckDB has
+# not signed, and what prints the logins of the person's accounts.
+REFUSED = ("-c", "-s", "-f", "-cmd", "-init", "-no-init", "-ui", "-serve", "-connect", "-agent",
+           "-interactive", "-no-stdin", "-format", "-format-file", "-manual", "-unsigned",
+           "-unredacted", "-safe", "-help", "-h", "-version", "-readonly",
+           "-ascii", "-box", "-column", "-csv", "-html", "-json", "-jsonlines", "-line", "-list",
+           "-markdown", "-quote", "-table")
+# Its options that take a value, which is the next word.
+VALUED = ("-newline", "-nullvalue", "-separator", "-storage-version")
+_DATABASE = re.compile(r"^[ \t]*database:[ \t]*(\S.*?)[ \t]*$", re.MULTILINE | re.IGNORECASE)
+_LINES = re.compile(r"^[ \t]*(database|format|duckdb)[ \t]*:.*$", re.MULTILINE | re.IGNORECASE)
 # The settings that keep untrusted or unpinned extensions out: where extensions load from, the
 # repositories they install from, and the signature and metadata checks. The task may not change
 # any of these (DuckDB cannot turn allow_community_extensions or allow_unsigned_extensions back
@@ -71,21 +95,8 @@ _PRAGMA = re.compile(r"""^\s*pragma\s+
 LINKED = ('d="$1"; shift; for f in "$d"/* "$d"/.[!.]*; do n="${f##*/}"; '
           '[ -e "$f" ] && [ ! -e "$n" ] && [ ! -L "$n" ] && ln -s "$f" "$n"; done; '
           '"$@"; rc=$?; for f in ./* ./.[!.]*; do [ -L "$f" ] && rm -f "$f"; done; exit $rc')
-# Where its pinned extensions are, in its installation (manifest install.extra).
-EXTENSIONS = "extensions"
 # The system's python3 (in a Windows jail, the trusted interpreter it is built with).
 PYTHON = "/usr/bin/python3"
-
-
-# Returns: The settings run before the SQL, its extensions in ``install_dir``.
-def settings(install_dir: Path) -> tuple[str, ...]:
-    folder = str(Path(install_dir) / EXTENSIONS).replace("'", "''")
-    return (f"SET extension_directories = ['{folder}'];",
-            "SET autoinstall_known_extensions = false;",
-            "SET autoload_known_extensions = true;",
-            "SET allow_community_extensions = false;",
-            "SET allow_unsigned_extensions = false;",
-            "SET lock_configuration = true;")
 
 
 # Returns: The settings that find the data folder's files by their own names when no link to
@@ -204,21 +215,57 @@ def _plain(value: str, what: str) -> str:
     return v
 
 
-# Returns: ``host`` and ``port`` as quack's address of a server.
-def _quack(host: str, port: str) -> str:
-    h = f"[{host}]" if ":" in host and not host.startswith("[") else host
-    return f"quack:{h}:{port}"
+# Returns: (the SQL of the task ``text``, its "database:", "format:" and "duckdb:" lines left out).
+def sql_of(text: str) -> str:
+    return _LINES.sub("", text).strip()
 
 
-# Returns: The SQL that gives quack the token of the person's quack account ``env``, for its
-#   server alone, so ATTACH 'quack:' reaches it; "" when none is connected.
-def quack_secret(env: dict[str, str]) -> str:
-    host = _plain(env.get("QUACK_HOST", ""), "server's host")
-    if not host or not env.get("QUACK_TOKEN"):
-        return ""
-    port = _plain(env.get("QUACK_PORT", ""), "server's port") or "9494"
-    return ("CREATE SECRET haskap_quack (TYPE quack, TOKEN getenv('QUACK_TOKEN'), "
-            f"SCOPE '{_quack(host, port)}');")
+# Returns: (the database a "database:" line of the task ``text`` opens: ":memory:" for none, a name's
+#   kept in ``entry``'s home, a file's of the data ``folder``; the folder to bind read-write for it, or
+#   None; its command line's option for it).
+# Errors: ValueError for a name that is neither.
+def database(entry, text: str, folder: Path) -> tuple[str, Path | None, tuple[str, ...]]:
+    m = _DATABASE.search(text)
+    if not m:
+        return ":memory:", None, ()
+    name = m.group(1)
+    if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name):
+        from harness.entries import homes
+
+        kept = homes.home(entry.id)
+        return str(kept / f"{name}.duckdb"), kept, ()
+    file = (Path(folder) / name).resolve()
+    if not file.is_relative_to(Path(folder).resolve()) or not file.is_file():
+        raise ValueError(f"a database: line names a database Haskap keeps (sales) or a DuckDB file "
+                         f"of your data, and {name!r} is neither")
+    return str(file), None, ("-readonly",)
+
+
+# Returns: (its .mode, the file it is written to) of the task ``text``'s "format:" line.
+# Errors: ValueError for one DuckDB does not write.
+def result_format(text: str) -> tuple[str, str]:
+    m = re.search(r"^[ \t]*format:[ \t]*(\S+)[ \t]*$", text, re.MULTILINE | re.IGNORECASE)
+    if not m:
+        return "csv", OUTPUT
+    if m.group(1).lower() not in FORMATS:
+        raise ValueError(f"a format: line takes {', '.join(FORMATS)}, not {m.group(1)!r} (for "
+                         "Parquet or Excel, COPY (SELECT ...) TO 'out.parquet')")
+    mode, ending = FORMATS[m.group(1).lower()]
+    return mode, f"result.{ending}"
+
+
+# Returns: The options the task's "duckdb:" lines give its command line.
+# Errors: ValueError for one Haskap sets, or one that is no option.
+def cli_options(ctx) -> list[str]:
+    given = scanner.task_options(ctx, "duckdb")
+    i = 0
+    while i < len(given):
+        flag = "-" + given[i].lstrip("-")
+        if not given[i].startswith("-") or flag in REFUSED:
+            raise ValueError(f"the task's duckdb: line gives {given[i]}, which Haskap sets for the "
+                             "run, or which is not an option of DuckDB's")
+        i += 2 if flag in VALUED else 1
+    return given
 
 
 # Returns: The text of the ODBC data source "server" of the person's odbc account ``env``, whose
@@ -250,6 +297,7 @@ def odbc_source(env: dict[str, str], freetds: str, folder: Path) -> str:
 UI_PORT = 4213
 # On Windows: the program that starts its command line (the rest of its own) with its input a
 # pipe held open, so it stays up until the run is stopped, and ends with its status.
+FORMATTER = Path(__file__).resolve().parent / "shim" / "haskap_duckdb_format.py"
 KEEP_OPEN = ("import subprocess, sys; "
              "sys.exit(subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE).wait())")
 
@@ -313,12 +361,12 @@ class _Runner:
 
         task = ctx.inputs.get("task")
         text = Path(task).read_text(encoding="utf-8") if task is not None else ""
-        m = re.search(r"^\s*database:\s*([A-Za-z0-9_-]{1,64})\s*$", text, re.MULTILINE)
-        sql = re.sub(r"^\s*database:.*$", "", text, flags=re.MULTILINE).strip()
+        sql = sql_of(text)
         data = ctx.inputs.get("data")
         folder = Path(data) if data is not None else ctx.workspace
         if folder.is_file():
             folder = folder.parent
+        opened, _kept, how = database(ctx.entry, text, folder)
         kept = homes.home(ctx.entry.id)
         ui_home = kept / "ui-home"
         (ui_home / ".duckdb").mkdir(parents=True, exist_ok=True)
@@ -356,9 +404,8 @@ class _Runner:
             body, "LOAD quack;", *call, ""]), encoding="utf-8")
         work = ctx.scratch / WORK
         work.mkdir(parents=True, exist_ok=True)
-        run = [scanner.program(ctx), *self.FLAGS, "-bail", "-cmd",
-               f".read '{script.as_posix()}'",
-               str(kept / f"{m.group(1)}.duckdb") if m else ":memory:"]
+        run = [scanner.program(ctx), *self.FLAGS, *how, "-bail", "-cmd",
+               f".read '{script.as_posix()}'", opened]
         argv = ([PYTHON, "-I", "-c", KEEP_OPEN, *run] if sys.platform == "win32" else
                 ["/bin/sh", "-c", 'tail -f /dev/null | sh -c "$0" "$@"', LINKED, "duckdb",
                  str(folder), *run])
@@ -372,20 +419,13 @@ class _Runner:
     #   "database:" line's, kept in its home) or one in memory, until the run is stopped: its
     #   command line kept reading a pipe that never ends, so it stays up.
     def _ui(self, ctx):
-        import re
-
         task = ctx.inputs.get("task")
         text = Path(task).read_text(encoding="utf-8") if task is not None else ""
-        m = re.search(r"^\s*database:\s*([A-Za-z0-9_-]{1,64})\s*$", text, re.MULTILINE)
         data = ctx.inputs.get("data")
         folder = Path(data) if data is not None else ctx.workspace
         if folder.is_file():
             folder = folder.parent
-        database = ":memory:"
-        if m:
-            from harness.entries import homes
-
-            database = str(homes.home(ctx.entry.id) / f"{m.group(1)}.duckdb")
+        opened, _kept, how = database(ctx.entry, text, folder)
         work = ctx.scratch / WORK
         work.mkdir(parents=True, exist_ok=True)
         secret = quack_secret(self.environment(ctx))
@@ -393,11 +433,11 @@ class _Runner:
                                                           "CALL start_ui_server();")),
                          *((secret,) if secret else ())))
         if sys.platform == "win32":
-            argv = [PYTHON, "-I", "-c", KEEP_OPEN, scanner.program(ctx), *self.FLAGS,
-                    "-cmd", init, database]
+            argv = [PYTHON, "-I", "-c", KEEP_OPEN, scanner.program(ctx), *self.FLAGS, *how,
+                    "-cmd", init, opened]
         else:
             argv = ["/bin/sh", "-c", 'tail -f /dev/null | sh -c "$0" "$@"', LINKED, "duckdb",
-                    str(folder), scanner.program(ctx), *self.FLAGS, "-cmd", init, database]
+                    str(folder), scanner.program(ctx), *self.FLAGS, *how, "-cmd", init, opened]
         ro = [folder] if not folder.is_relative_to(ctx.workspace) else []
         # Its own folder for its notebooks (~/.duckdb/extension_data/ui, which it makes only
         # below an existing ~/.duckdb), in its home so they are kept across runs.
@@ -417,14 +457,14 @@ class _Runner:
             return self._ui(ctx)
         if getattr(getattr(ctx, "entry_point", None), "id", "") == "serve":
             return self._serve(ctx)
+        if getattr(getattr(ctx, "entry_point", None), "id", "") == "format":
+            return self._format(ctx)
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("DuckDB needs the SQL to run (the task)")
-        import re
-
         text = Path(task).read_text(encoding="utf-8")
-        m = re.search(r"^\s*database:\s*([A-Za-z0-9_-]{1,64})\s*$", text, re.MULTILINE)
-        sql = re.sub(r"^\s*database:.*$", "", text, flags=re.MULTILINE).strip()
+        sql = sql_of(text)
+        mode, result = result_format(text)
         if not sql:
             raise ValueError("the task holds no SQL")
         data = ctx.inputs.get("data")
@@ -444,22 +484,17 @@ class _Runner:
         odbc_env, server = self._odbc(ctx, env, body, folder)
         preamble += [s for s in (quack_secret(env), server) if s]
         # (By / alone: its command line reads a \ in a dot command as an escape, as on Windows.)
-        script.write_text("\n".join([*preamble, ".mode csv",
-                                     f".output {(ctx.outputs_dir / OUTPUT).as_posix()}", body, ""]),
+        script.write_text("\n".join([*preamble, f".mode {mode}",
+                                     f".output {(ctx.outputs_dir / result).as_posix()}", body, ""]),
                           encoding="utf-8")
-        database, kept = ":memory:", ()
-        if m:
-            from harness.entries import homes
-
-            database = str(homes.home(ctx.entry.id) / f"{m.group(1)}.duckdb")
-            kept = (homes.home(ctx.entry.id),)
+        opened, kept, how = database(ctx.entry, text, folder)
         # Its folder: the data folder's entries, each a link, and room for what it writes. The
         # links are made in its jail as it starts and removed when it ends (LINKED), so they
         # name the data where it is there (on a machine too) and none is left behind.
         work = ctx.scratch / WORK
         work.mkdir(parents=True, exist_ok=True)
-        argv = [scanner.program(ctx), *self.FLAGS, "-batch", "-bail", "-f", str(script),
-                database]
+        argv = [scanner.program(ctx), *self.FLAGS, *cli_options(ctx), *how, "-batch", "-bail",
+                "-f", str(script), opened]
         if sys.platform != "win32":
             argv = ["/bin/sh", "-c", LINKED, "duckdb", str(folder), *argv]
         ro = [folder] if not folder.is_relative_to(ctx.workspace) else []
@@ -470,16 +505,38 @@ class _Runner:
         # the first statement that fails (-bail), so a run that ended well ran each of them.
         cloud = re.search(r"^[^'\n-]*\bATTACH\b[^';]*'(md|motherduck):", body,
                           re.MULTILINE | re.IGNORECASE)
-        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, *kept)),
+        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, *((kept,) if kept else ()))),
                          ["your SQL is ready", "DuckDB runs your SQL"],
                          [*(["MotherDuck ran its part"] if cloud else []),
                           "DuckDB wrote the last statement's rows"])
+
+    # Returns: The launch of its formatter (-format-file, one file a run of it: injail
+    #   shim/haskap_duckdb_format.py) over the working copy's .sql files, or over the SQL the task
+    #   holds, which it writes as formatted.sql.
+    def _format(self, ctx):
+        task = ctx.inputs.get("task")
+        text = sql_of(Path(task).read_text(encoding="utf-8")) if task is not None else ""
+        work = ctx.scratch / WORK
+        work.mkdir(parents=True, exist_ok=True)
+        argv = [PYTHON, "-I", str(FORMATTER)]
+        if text:
+            (work / "task.sql").write_text(text + "\n", encoding="utf-8")
+            argv += ["--out", str(ctx.outputs_dir / "formatted.sql"), str(work / "task.sql")]
+        else:
+            argv += [str(ctx.workspace)]
+        argv += ["--", scanner.program(ctx), *self.FLAGS]
+        return scanner.plan(ctx, argv, scanner.env(ctx), ro=(FORMATTER,), chdir=work, writes=True)
 
     def interpret(self, ctx, returncode, outputs, problems):
         import shutil
 
         from adapters._shared import outputs as collect_outputs
 
+        if getattr(getattr(ctx, "entry_point", None), "id", "") == "format":
+            ok = returncode == 0 and not problems
+            return Outcome(status="completed" if ok else "failed", outputs=outputs,
+                           problems=problems, detail="DuckDB laid out your SQL." if ok else
+                           f"DuckDB's formatter exited with status {returncode}.")
         # What its SQL wrote in its folder (never a link to the data), kept as files/.
         work = ctx.scratch / WORK
         made = [p for p in work.rglob("*") if p.is_file() and not p.is_symlink()
@@ -503,6 +560,8 @@ class _Runner:
         if returncode != 0 or problems:
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail=f"DuckDB exited with status {returncode}.")
+        if not (ctx.outputs_dir / OUTPUT).is_file():
+            return Outcome(status="completed", outputs=outputs, detail="DuckDB ran the query.")
         rows = max(0, len((ctx.outputs_dir / OUTPUT).read_text(
             encoding="utf-8", errors="replace").splitlines()) - 1)
         return Outcome(status="completed", outputs=outputs,

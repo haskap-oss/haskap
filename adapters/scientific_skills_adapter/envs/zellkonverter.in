@@ -1,0 +1,17 @@
+# adapters/scientific_skills_adapter/envs/zellkonverter.in
+# Purpose: scanpy's R objects (references/r_interop.md): the Python packages the R package
+#   zellkonverter 1.20.1 writes .h5ad files with, at the versions its zellkonverterAnnDataEnv
+#   names (install.environments "zellkonverter", envs/zellkonverter/ of the installation, where
+#   the installed R finds it in place of one it would download), on Python 3.12, compiled into
+#   zellkonverter.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-12-13 \
+#       zellkonverter.in -o zellkonverter.lock
+#   Linux x86-64's alone, as the installed R is.
+# Used by: maintainers, when a pin moves.
+anndata==0.12.3
+h5py==3.15.1
+natsort==8.4.0
+numpy==2.3.4
+pandas==2.3.3
+scipy==1.16.2

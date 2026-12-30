@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import functools
+import inspect
 
 _LAST: list[str] = [""]
 
@@ -25,19 +26,25 @@ def say(line: str) -> None:
 def _says(owner, name: str, line) -> None:
     call = getattr(owner, name)
 
+    # (A coroutine function stays one: its multi-agent mode's graph asks which its agents are.)
+    @functools.wraps(call)
+    async def waiting(*args, **kwargs):
+        say(line(*args, **kwargs) if callable(line) else line)
+        return await call(*args, **kwargs)
+
     @functools.wraps(call)
     def wrapped(*args, **kwargs):
         say(line(*args, **kwargs) if callable(line) else line)
         return call(*args, **kwargs)
 
-    setattr(owner, name, wrapped)
+    setattr(owner, name, waiting if inspect.iscoroutinefunction(call) else wrapped)
 
 
-# Returns: ``line`` when researcher skill ``skill`` has Haskap's web search among its first
-#   ``of`` retrievers, else "".
+# Returns: ``line`` when researcher skill ``skill`` has Haskap's web search or the person's own
+#   search engines among its first ``of`` retrievers, else "".
 def _on_the_web(skill, line: str, of: int | None = None) -> str:
     names = [r.__name__ for r in skill.researcher.retrievers[:of]]
-    return line if "HaskapSearch" in names else ""
+    return line if {"HaskapSearch", "SearchWith"} & set(names) else ""
 
 
 # Has each step of one research say that it begins, in this process.
@@ -59,6 +66,7 @@ def say_steps() -> None:
         "Searching your documents for a sub-query" if given else ""))
     _says(conductor, "_scrape_data_by_urls", lambda self, *_a, **_k: _on_the_web(
         self, "Searching the web for a sub-query"))
+    _says(conductor, "_get_context_by_urls", "Reading the pages you gave")
     _says(conductor, "_execute_mcp_research", "Asking your MCP servers")
     _says(ArxivSearch, "search", "Searching arXiv")
     _says(ContextManager, "get_similar_content_by_query", "Picking the passages that fit")
@@ -86,6 +94,9 @@ def say_agents() -> None:
     for owner, name, line in (
             (agents.ResearchAgent, "run_initial_research", "First research on the question"),
             (agents.EditorAgent, "plan_research", "Planning the report's sections"),
+            (agents.HumanAgent, "review_plan", lambda _self, state, *_a, **_k: (
+                "Showing you its plan" if (state.get("task") or {}).get("include_human_feedback")
+                else "")),
             (agents.ResearchAgent, "run_depth_research", "Researching a section"),
             (ReviewerAgent, "run", "Reviewing a section's draft"),
             (ReviserAgent, "run", "Revising a section's draft"),

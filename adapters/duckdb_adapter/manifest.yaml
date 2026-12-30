@@ -1,6 +1,6 @@
 # adapters/duckdb_adapter/manifest.yaml
 # Purpose: DuckDB ("Ask my data with SQL"): duckdb/duckdb, run as itself from its project's
-#   own release build of v2.0.0. It calls no model.
+#   own release build of v2.0.0. Its own runs call no model; its agent mode runs on a coding agent.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
 #   adapters/duckdb_adapter/runner.py, tests/entries/test_duckdb_adapter.py.
 #
@@ -39,7 +39,8 @@ id: duckdb
 name: DuckDB
 summary: >-
   Runs your SQL over your data files (CSV, Parquet, JSON) in an in-memory database and
-  writes the result as a table. No model.
+  writes the result as a table, with no model; or your coding agent answers your question in
+  words, with the SQL behind it.
 outcome: Ask my data with SQL
 kind: own-client
 shelf: docs
@@ -48,10 +49,10 @@ group: data
 choose:
   for: [ask-data]
   best_at: >-
-    Data questions that can be put in SQL, over CSV, Parquet and JSON files. It calls no model:
-    the task holds the SQL.
+    Data questions that can be put in SQL, over CSV, Parquet and JSON files. Its own runs call no
+    model: the task holds the SQL. Its ask has a coding agent write it.
   instead:
-    - {entry: bambooai, when: "the question is in words, or needs charts and a report"}
+    - {entry: bambooai, when: "the answer needs charts and a report"}
     - {entry: motherduck, when: "the data is in the person's MotherDuck databases"}
   sources: [manifest.yaml]
 upstream:
@@ -806,6 +807,33 @@ install:
   program: duckdb
   programs:
     windows-x64: duckdb.exe
+# Its agent mode: a coding agent answers a question about the data by SQL, with DuckDB's command
+# line as DuckDB 2 offers it to agents (compact tables, errors as JSON: -agent) on its pinned
+# extensions (shim/duckdb.py), and the person's own database servers.
+pack:
+  hosts: [claude-code, codex, opencode]
+  adapter_tools:
+    duckdb: shim/duckdb.py
+  env:
+    DUCKDB_PINNED: "{install}/duckdb"
+    DUCKDB_AGENT_MODE: "1"
+  brief: brief.md
+  # Its ODBC data source is written by its own runs, the database it serves is its serve's, and its
+  # quack client sends its token inside its own binary messages, where no placeholder can stand for
+  # it: its host's commands could read the token itself.
+  accounts_apart: [odbc, quack, quack-server]
+  # (Its PostgreSQL and MySQL passwords are put in on the way out.)
+  keys_outside: full
+  # Its entry points that run on its hosts (those that use a host's) deliver its hosts' own
+  # controls (checked by tests/entries/test_skill_packs.py), beside its own below.
+  controls:
+    pause: proxy-hold-and-stop
+    resume: restart
+    search: recorded
+    risky_commands: hooks
+    result_checks: by-output-kind
+    approval: settings-mode
+    credit: graph-node
 entry_points:
   - id: query
     summary: >-
@@ -814,6 +842,10 @@ entry_points:
     argv: [duckdb]
     inputs:
       # The SQL, such as: SELECT region, sum(amount) FROM 'sales.csv' GROUP BY region;
+      # And, on lines of their own: "database: sales" (one kept across runs) or "database:
+      # old/shop.duckdb" (a DuckDB file of the data, to read), "format: json" (or tsv, jsonl,
+      # markdown, html, latex, table, box, line, insert, quote: result.json and so on), "duckdb:
+      # -nullvalue NA -noheader" (its command line's other options).
       - {name: task, kind: task}
       # A folder (or a file in it) of CSV, Parquet or JSON files; without it, the working copy.
       - {name: data, kind: files, required: false}
@@ -821,10 +853,40 @@ entry_points:
       - {name: library, kind: files, required: false}
     library_as: data
     outputs:
-      - {name: result, kind: data, glob: result.csv}
+      - {name: result, kind: data, glob: "result.*"}
       # The files its SQL writes (COPY ... TO, EXPORT DATABASE), as files/.
       - {name: files, kind: data, glob: "files/**/*", required: false}
     timeout_s: 1800
+  - id: format
+    summary: >-
+      Lays out SQL as DuckDB's own formatter does: every .sql file of the working copy, or the
+      SQL the task holds, as formatted.sql.
+    argv: [duckdb, -format-file]
+    workspace: rw
+    inputs:
+      # Optional: the SQL to lay out; without it, the working copy's .sql files.
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: formatted, kind: data, glob: formatted.sql, required: false}
+      - {name: change, kind: files, required: false}
+    timeout_s: 600
+  # Its agent mode: run on its pack's hosts.
+  - id: ask
+    summary: >-
+      Answers your question about your data in plain words: your coding agent looks at the files,
+      writes the SQL, runs it with DuckDB and gives you the answer and the SQL behind it.
+    uses: change
+    workspace: rw
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy.
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: answer, kind: document, glob: answer.md}
+      - {name: sql, kind: data, glob: answer.sql, required: false}
+      - {name: files, kind: data, glob: "files/**/*", required: false}
+      - {name: change, kind: files, required: false}
+    timeout_s: 3600
   - id: serve
     summary: >-
       Lets your other DuckDBs read and write a database of yours over your network (its quack
@@ -921,12 +983,13 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R0
+  tier: R1
   reasons:
     - Reads the data read-only and writes only its result and what its SQL writes; calls no model and runs no command of its own; it reaches only what its SQL names, and your own database servers on your accounts.
     - Its extensions are loaded only from its pinned, read-only installation, each checked by its own signature as well; it never installs one.
+    - "Its agent mode's host runs DuckDB's commands on a copy of your project; every command is checked first, and what it changes reaches your project only when you say yes."
 tests:
-  offline: [tests/entries/test_duckdb_adapter.py]
+  offline: [tests/entries/test_duckdb_adapter.py, tests/entries/test_duckdb_agent.py]
 # Its own steps, from this adapter's runner (runner.py: settings, prepare: duckdb -batch
 # -bail -f query.sql :memory: in your data folder; extensions only from the pinned folder,
 # none installed or downloaded, the settings locked; the last statement's rows as CSV).
@@ -974,6 +1037,56 @@ graph:
     - {from: duckdb, to: csv}
   # The entry points that do other work have their own.
   entry_points:
+    format:
+      rows:
+        - id: find
+          label: Find
+          steps:
+            - id: find
+              kind: tool
+              label: SQL to lay out
+              note: The task's, or .sql files
+              does: Takes the SQL the task holds, else every .sql file of the working copy.
+        - id: format
+          label: Format
+          steps:
+            - id: format
+              kind: tool
+              label: DuckDB's formatter
+              note: Nothing is run
+              does: Lays each one out as DuckDB's own formatter does, without running it.
+      edges:
+        - {from: find, to: format}
+    ask:
+      rows:
+        - id: decide
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: Your coding agent
+              note: Your question to SQL
+              does: Decides which files answer your question and writes the SQL for it.
+        - id: act
+          label: Query
+          steps:
+            - id: look
+              kind: tool
+              label: Look at the data
+              note: SUMMARIZE, DESCRIBE
+              does: Reads each file's columns, types, ranges and missing values with DuckDB.
+            - id: query
+              kind: tool
+              label: DuckDB
+              note: Its agent mode
+              does: Runs the SQL over your files, and answers in compact tables.
+      loops:
+        - {id: turns, rows: [decide, act], label: Turns until it is done}
+      edges:
+        - {from: agent, to: [look, query]}
+        - {from: look, to: agent, back: true, label: "The results: its next turn"}
+        - {from: query, to: agent, back: true, label: "The results: its next turn"}
+        - {from: agent, to: end, label: When it writes answer.md}
     serve:
       rows:
         - id: open
@@ -1004,10 +1117,22 @@ graph:
               label: DuckDB's own page
               note: In your browser
               does: Opens DuckDB's notebooks in your browser over your files, to write and run SQL.
+# Where Haskap can hold it between two of its own steps, once it has finished the one named.
+injection:
+  between:
+    - {after: agent}
+    - {after: query}
 # How each of its steps is seen as it works (harness.entries.signals): the lines its jail prints
 # as it starts, and once it ended with a status that says it did its work (adapters/_shared/said.py).
 signals:
   entry_points:
+    format:
+      - {step: find, log: '^Haskap: SQL to lay out: '}
+      - {step: format, log: '^Haskap: DuckDB laid out '}
+    ask:
+      - {step: agent, told: when you decide what to ask of the data or write the answer}
+      - {step: look, command: 'duckdb.*(?i:summarize|describe|\.schema|\.tables)', told: when you look at what the files hold}
+      - {step: query, command: 'duckdb (?!.*(?i:summarize|describe|\.schema|\.tables|-manual|\.help))', told: when you run a query for the answer}
     query:
       - {step: sql, log: '^Haskap: your SQL is ready'}
       - {step: duckdb, log: '^Haskap: DuckDB runs your SQL'}

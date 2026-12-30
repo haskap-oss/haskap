@@ -10,7 +10,8 @@
 #   default does without a Typesafe key (CONTEXT_FILTER=keyword), or by embeddings with a
 #   "context: embeddings" task line (its OpenAI-compatible embeddings, text-embedding-3-small,
 #   at Haskap's proxy's embeddings route: OpenAI's on an OpenAI API key, else Haskap's own
-#   embedding model; harness.runtime.embeddings), or not at all ("context: none"), its three model
+#   embedding model; harness.runtime.embeddings), by TypeSafe's Jev on the person's account
+#   ("context: jev"), or not at all ("context: none"), its three model
 #   roles (FAST_LLM, SMART_LLM, STRATEGIC_LLM) the run's model at Haskap's proxy with the run's
 #   grant token, or a model a "fast:", "smart:" or "strategic:" task line names for a role, any
 #   model the run's own connection serves (role_models, checked at launch), its PDF and Word copies of the
@@ -28,6 +29,14 @@
 #   the shim (risky_commands: environment-shim); a remote one is reached through its one way out, which
 #   allows exactly the hosts the servers name (LaunchPlan.hosts, port 443, recorded with the
 #   run).
+#   Every other setting its configuration has (gpt_researcher/config/variables/default.py) is a
+#   line too: by a plain name (CONFIG: "language: french", "words: 3000", "citations: MLA",
+#   "depth: 3"...) or its own ("setting: SIMILARITY_THRESHOLD=0.5"; config_of), but those Haskap
+#   sets. "url:" lines have it read those pages (its source_urls, through its own scraper and the
+#   one way out, to those hosts alone), with "also-search: on" the web beside them; "search-with:"
+#   has it search with an engine on the person's own account (ENGINES: GPT Researcher's own
+#   retriever for it, the key kept outside the jail), "haskap" among them for Haskap's search too,
+#   the pages they find read through Haskap's fetch when the run may search.
 #   Its quick answer (the "quick" entry point) is the same research through its documented Python
 #   API instead (shim/haskap_gptr_quick.py): one round of queries on the web, then a short answer
 #   with numbered citations instead of a report (its write_report's custom_prompt). It takes only
@@ -58,16 +67,46 @@ DOCUMENT_TYPES = frozenset({"pdf", "txt", "html", "htm", "md", "doc", "docx", "p
 SETTINGS = {"arxiv": False, "images": False, "pdf": True, "docx": True,
             "pubmed": False, "semantic-scholar": False, "openalex": False,
             "report": "research_report", "tone": "objective", "domains": "",
-            "context": "keyword", "fast": "", "smart": "", "strategic": ""}
-_SETTING = re.compile(r"^\s*(arxiv|images|pdf|docx|pubmed|semantic-scholar|openalex)\s*:\s*"
+            "context": "keyword", "fast": "", "smart": "", "strategic": "",
+            "also-search": False, "search-with": (), "url": (), "config": {}}
+_SETTING = re.compile(r"^\s*(arxiv|images|pdf|docx|pubmed|semantic-scholar|openalex|"
+                      r"also-search)\s*:\s*"
                       r"(on|off|yes|no|true|false|google|modelslab)\s*$", re.IGNORECASE)
 # Its three model roles (gpt_researcher's FAST_LLM, SMART_LLM, STRATEGIC_LLM): a task may name a
 # model for each, any model the run's own connection serves (checked at launch); unset, each
 # stays the run's model, as before.
 _VALUE = re.compile(r"^\s*(report|tone|domains|context|fast|smart|strategic)\s*:\s*(\S.*?)\s*$",
                     re.IGNORECASE)
-# How it ranks its passages (its CONTEXT_FILTER; jev needs Typesafe's key, which it has not).
-CONTEXTS = ("keyword", "embeddings", "none")
+# Its configuration by plain names, and the names of it that are not a line's to set: what Haskap
+# sets for the run (its models and embeddings at the proxy, its retrievers, its folders).
+CONFIG = {"language": "LANGUAGE", "words": "TOTAL_WORDS", "citations": "REPORT_FORMAT",
+          "rounds": "MAX_ITERATIONS", "results": "MAX_SEARCH_RESULTS_PER_QUERY",
+          "subtopics": "MAX_SUBTOPICS", "curate": "CURATE_SOURCES", "effort": "REASONING_EFFORT",
+          "temperature": "TEMPERATURE", "breadth": "DEEP_RESEARCH_BREADTH",
+          "depth": "DEEP_RESEARCH_DEPTH", "role": "AGENT_ROLE", "mcp": "MCP_STRATEGY"}
+CONFIG_SET = ("RETRIEVER", "EMBEDDING", "EMBEDDING_KWARGS", "CONTEXT_FILTER", "FAST_LLM",
+              "SMART_LLM", "STRATEGIC_LLM", "REPORT_SOURCE", "DOC_PATH", "MEMORY_BACKEND",
+              "MCP_SERVERS", "MCP_ALLOWED_ROOT_PATHS", "SCRAPER", "IMAGE_GENERATION_ENABLED",
+              "IMAGE_GENERATION_PROVIDER")
+_CONFIG = re.compile(rf"^\s*({'|'.join(CONFIG)})\s*:\s*(\S.*?)\s*$", re.IGNORECASE)
+_OWN = re.compile(r"^\s*setting\s*:\s*([A-Za-z_]+)\s*=\s*(\S.*?)\s*$", re.IGNORECASE)
+_MANY = re.compile(r"^\s*(url|search-with)\s*:\s*(\S.*?)\s*$", re.IGNORECASE)
+# The search engines it has a retriever for that take a key ("search-with:"): each one's own name
+# for it, the account that holds the key, the key's variable, and the host it asks.
+ENGINES = {"tavily": ("tavily", "TAVILY_API_KEY", "api.tavily.com"),
+           "brave": ("brave-search", "BRAVE_API_KEY", "api.search.brave.com"),
+           "serpapi": ("serpapi", "SERPAPI_API_KEY", "serpapi.com"),
+           "serper": ("serper", "SERPER_API_KEY", "google.serper.dev"),
+           "searchapi": ("searchapi", "SEARCHAPI_API_KEY", "www.searchapi.io"),
+           "bocha": ("bocha", "BOCHA_API_KEY", "api.bochaai.com"),
+           "groundroute": ("groundroute", "GROUNDROUTE_API_KEY", "api.groundroute.ai"),
+           "crw": ("fastcrw", "CRW_API_KEY", "fastcrw.com"),
+           "xquik": ("xquik", "XQUIK_API_KEY", "xquik.com"),
+           "getxapi": ("getxapi", "GETXAPI_API_KEY", "api.getxapi.com")}
+# How it ranks its passages (its CONTEXT_FILTER); jev is TypeSafe's Jev on the person's account
+# (gpt_researcher/context/jev_filter.py), its key kept outside the jail as an engine's is.
+CONTEXTS = ("keyword", "embeddings", "none", "jev")
+JEV = ("jcode-typesafe", "TYPESAFE_API_KEY", "api.typesafe.ai")
 # Its embeddings for "context: embeddings": its own OpenAI-compatible client ("custom", which
 # sends the texts, not token ids) at Haskap's proxy, its default model.
 EMBEDDING = "custom:text-embedding-3-small"
@@ -77,7 +116,10 @@ REPORTS = ("research_report", "detailed_report", "resource_report", "outline_rep
            "custom_report", "subtopic_report", "deep")
 TONES = ("objective", "formal", "analytical", "persuasive", "informative", "explanatory",
          "descriptive", "critical", "comparative", "speculative", "reflective", "narrative",
-         "humorous", "optimistic", "pessimistic")
+         "humorous", "optimistic", "pessimistic", "simple", "casual")
+# The two of them its command line does not list (gpt_researcher/utils/enum.py has them): its shim
+# gives them (HASKAP_GPTR_GIVE).
+UNLISTED_TONES = ("simple", "casual")
 ACADEMIC = {"pubmed": ("pubmed_central", ("eutils.ncbi.nlm.nih.gov", "www.ncbi.nlm.nih.gov")),
             "semantic-scholar": ("semantic_scholar", ("api.semanticscholar.org",)),
             "openalex": ("openalex", ("api.openalex.org",))}
@@ -98,7 +140,17 @@ ARXIV_HOSTS = ("export.arxiv.org", "arxiv.org")
 def settings_of(text: str) -> tuple[str, dict]:
     lines = text.strip().splitlines()
     out: dict = dict(SETTINGS)
-    while lines and (_SETTING.match(lines[0]) or _VALUE.match(lines[0])):
+    out["config"], more = {}, {"url": [], "search-with": []}
+    while lines and any(p.match(lines[0]) for p in (_SETTING, _VALUE, _CONFIG, _OWN, _MANY)):
+        if _CONFIG.match(lines[0]) or _OWN.match(lines[0]):
+            out["config"].update(config_of(lines[0]))
+            lines = lines[1:]
+            continue
+        if _MANY.match(lines[0]):
+            key, value = _MANY.match(lines[0]).groups()
+            more[key.lower()] += [v for v in re.split(r"[,\s]+", value) if v]
+            lines = lines[1:]
+            continue
         if _VALUE.match(lines[0]):
             key, value = _VALUE.match(lines[0]).groups()
             key = key.lower()
@@ -119,16 +171,93 @@ def settings_of(text: str) -> tuple[str, dict]:
         else:
             out[key] = on
         lines = lines[1:]
+    if bad := [u for u in more["url"] if not _page_host(u)]:
+        raise ValueError(f"a url: line takes the https:// address of a page, not {bad[0]!r}")
+    out["url"] = tuple(dict.fromkeys(more["url"]))
+    out["search-with"] = engines_of(more["search-with"])
     return "\n".join(lines).strip(), out
 
 
+# Returns: The search engines ``said`` ("search-with:" lines' words) names, in order, each once.
+# Errors: ValueError for one it has no retriever for here.
+def engines_of(said: list[str]) -> tuple[str, ...]:
+    engines = tuple(dict.fromkeys(e.lower() for e in said))
+    if bad := [e for e in engines if e != "haskap" and e not in ENGINES]:
+        raise ValueError(f"search-with: takes haskap, {', '.join(ENGINES)}, not {bad[0]!r}")
+    return engines
+
+
+# Returns: The host of page address ``url``, "" for one that is not an https:// page of a public
+#   name on 443.
+def _page_host(url: str) -> str:
+    from urllib.parse import urlsplit
+
+    from harness.entries.manifest import _HOST, MODEL_HOSTS
+
+    try:
+        u = urlsplit(url)
+        host, port = (u.hostname or "").lower(), u.port
+    except ValueError:
+        return ""
+    ok = u.scheme == "https" and port in (None, 443) and "@" not in u.netloc \
+        and _HOST.match(host) and host not in MODEL_HOSTS
+    return host if ok else ""
+
+
+# Returns: Every setting of GPT Researcher's configuration with its default, from its own source.
+def config_defaults() -> dict:
+    import ast
+
+    file = (HERE.parents[1] / "catalog_upstream" / "gpt-researcher" / "gpt_researcher" / "config"
+            / "variables" / "default.py")
+    for node in ast.parse(file.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", "") == "DEFAULT_CONFIG":
+            return ast.literal_eval(node.value)
+    return {}
+
+
+# Returns: {setting: its value as its environment takes it} of one line of the task that names a
+#   setting of its configuration, plainly (CONFIG) or by its own name ("setting: NAME=value").
+# Errors: ValueError for a setting it has not, one Haskap sets, or a value of another kind.
+def config_of(line: str) -> dict[str, str]:
+    plain, own = _CONFIG.match(line), _OWN.match(line)
+    said, value = (plain or own).groups()
+    name = CONFIG[said.lower()] if plain else said.upper()
+    known = config_defaults()
+    if name not in known:
+        raise ValueError(f"GPT Researcher has no setting {name}: it has "
+                         + ", ".join(k for k in known if k not in CONFIG_SET))
+    if name in CONFIG_SET:
+        raise ValueError(f"{name} is one of the settings Haskap sets for the run")
+    default = known[name]
+    if isinstance(default, bool):
+        if value.lower() not in ("on", "off", "yes", "no", "true", "false"):
+            raise ValueError(f"{said}: is on or off")
+        return {name: "true" if value.lower() in ("on", "yes", "true") else "false"}
+    try:
+        if isinstance(default, (int, float)):
+            type(default)(value)
+        elif isinstance(default, (dict, list)) and type(json.loads(value)) is not type(default):
+            raise ValueError
+    except ValueError:
+        kind = {int: "a whole number", float: "a number", dict: "a JSON object",
+                list: "a JSON list"}[type(default)]
+        raise ValueError(f"{said}: is {kind}, not {value!r}") from None
+    return {name: value}
+
+
 # Returns: The accounts a run on ``task`` needs connected, each with what for: ModelsLab for
-#   "images: modelslab" ([] otherwise). A plan waits for it before Start
-#   (harness.ui.plan_runs.task_accounts_missing), as prepare refuses without it.
+#   "images: modelslab", TypeSafe for "context: jev", and each search engine's a "search-with:"
+#   line names. A plan waits for it before Start (harness.ui.plan_runs.task_accounts_missing), as
+#   prepare refuses without it.
 def accounts_needed(task: str) -> list[tuple[str, str]]:
-    _question, settings = settings_of(task)
-    return [("modelslab", "its report's ModelsLab pictures")] \
-        if settings["images"] == "modelslab" else []
+    # (Its multi-agent mode's own lines are not settings_of's.)
+    _question, settings = settings_of("\n".join(
+        ln for ln in task.splitlines() if not (_TEAM.match(ln) or _REVIEW.match(ln))))
+    return [*([("modelslab", "its report's ModelsLab pictures")]
+              if settings["images"] == "modelslab" else []),
+            *([(JEV[0], "picking its passages with Jev")] if settings["context"] == "jev" else []),
+            *((ENGINES[e][0], "its searches") for e in settings["search-with"] if e != "haskap")]
 
 
 # Returns: The wire protocol of the provider ``model`` is on (harness.providers).
@@ -147,8 +276,10 @@ QUICK = "quick"
 # Its own web app (the app entry point: main.py's server) and its port.
 APP = "app"
 APP_PORT = 8000
-# Its multi-agent mode (multi_agents/: LangGraph).
+# Its multi-agent mode (multi_agents/: LangGraph), and its own lines of the task.
 MULTI = "multi-agent"
+_TEAM = re.compile(r"^\s*(sections|revisions|guidelines?|formats)\s*:\s*(.+?)\s*$", re.IGNORECASE)
+_REVIEW = re.compile(r"^\s*review\s*:\s*(on|off|yes|no)\s*$", re.IGNORECASE)
 QUICK_SETTINGS = {"MAX_ITERATIONS": "1", "MAX_SEARCH_RESULTS_PER_QUERY": "5",
                   "KEYWORD_MAX_RESULTS": "12", "HASKAP_GPTR_ONCE": "1"}
 # The notes its retriever plugin keeps of the searches it made, in its scratch.
@@ -442,6 +573,26 @@ def _env(ctx) -> dict[str, str]:
     }
 
 
+# Returns: ``host`` with "www." before it, or without it when it has it.
+def _other_name(host: str) -> str:
+    return host.removeprefix("www.") if host.startswith("www.") else f"www.{host}"
+
+
+# Returns: The settings that send its clients through its one way out, but to this computer.
+def _out_way(ctx) -> dict[str, str]:
+    way = f"http://127.0.0.1:{ctx.proxy_port}"
+    return {"HTTPS_PROXY": way, "https_proxy": way,
+            "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
+
+
+# Returns: Its retrievers for the web with the engines ``asked`` ("search-with:"): Haskap's search
+#   when the run may search and it is asked for or nothing else is, and the person's own engines.
+def _retrievers(ctx, asked: tuple[str, ...]) -> list[str]:
+    own = any(e != "haskap" for e in asked)
+    return [*(["haskap"] if ctx.search_token and (not own or "haskap" in asked) else []),
+            *(["haskap_with"] if own else [])]
+
+
 class _Runner:
 
     # Returns: The launch of cli.py for the task's question: over the web through Haskap's
@@ -461,7 +612,13 @@ class _Runner:
         question, settings = settings_of(Path(task).read_text(encoding="utf-8"))
         if not question:
             raise ValueError("the question is empty")
-        web = bool(ctx.search_token)
+        engines, engine_env = self._engines(ctx, settings["search-with"])
+        jev = settings["context"] == "jev"
+        if jev:
+            engine_env.update(self._key(ctx, JEV, "picking its passages with Jev"))
+        pages = settings["url"]
+        search = _retrievers(ctx, settings["search-with"])
+        web = bool(search or pages)
         try:
             docs = documents_dir(ctx, optional=web)
         except ValueError as exc:
@@ -480,7 +637,12 @@ class _Runner:
             mcp_file = ctx.scratch / MCP_FILE
             mcp_file.parent.mkdir(parents=True, exist_ok=True)
             mcp_file.write_text(json.dumps(servers, indent=1), encoding="utf-8")
-        hosts = remote_hosts(servers)
+        hosts = tuple(dict.fromkeys((
+            *remote_hosts(servers), *(ENGINES[e][2] for e in engines),
+            *((JEV[2],) if jev else ()),
+            # (The pages it is given, and each one's host with or without www., where a page of
+            # its bare name often is.)
+            *(h for u in pages for h in (_page_host(u), _other_name(_page_host(u)))))))
         # Its arXiv retriever's hosts are its manifest's own (network.hosts): through its one
         # way out, like a remote MCP server's.
         academic = [k for k in ACADEMIC if settings[k]]
@@ -504,13 +666,21 @@ class _Runner:
         argv = (str(python), str(HERE / "shim" / "haskap_gptr_main.py"), str(source / "cli.py"),
                 question,
                 "--report_type", settings["report"], "--report_source", report_source,
-                "--tone", settings["tone"],
+                "--tone", ("objective" if settings["tone"] in UNLISTED_TONES
+                           else settings["tone"]),
                 *(("--query_domains", settings["domains"]) if settings["domains"] else ()),
                 *(() if settings["pdf"] else ("--no-pdf",)),
                 *(() if settings["docx"] else ("--no-docx",)))
-        retrievers = ["haskap" if web else "haskap_none", *(["arxiv"] if settings["arxiv"]
-                                                             else []),
+        retrievers = [*(search or ["haskap_none"]), *(["arxiv"] if settings["arxiv"] else []),
                       *(ACADEMIC[k][0] for k in academic)]
+        # What its command line has no option for, which its shim gives its GPTResearcher.
+        # (reached: the hosts its scraper may read, whose names only the way out can look up.)
+        reached = [*(h for u in pages for h in (_page_host(u), _other_name(_page_host(u)))),
+                   *(ARXIV_HOSTS if settings["arxiv"] else ()),
+                   *(h for k in academic for h in ACADEMIC[k][1])]
+        given = {"report_source": report_source, "tone": settings["tone"], "reached": reached,
+                 **({"source_urls": list(pages), "complement_source_urls": settings["also-search"]}
+                    if pages else {})}
         env = {
             **_env(ctx),
             # What it researches and how (gpt_researcher/config/variables/default.py).
@@ -519,17 +689,16 @@ class _Runner:
             # Its MCP retriever, on the servers it was given (its documented default strategy,
             # "fast": one round of tool calls on the question), else off.
             **context_env(ctx, settings["context"]),
-            "MCP_STRATEGY": "fast" if servers else "disabled",
+            **settings["config"], **engine_env,
+            "HASKAP_GPTR_GIVE": json.dumps(given),
+            "MCP_STRATEGY": (settings["config"].get("MCP_STRATEGY", "fast") if servers
+                             else "disabled"),
             **({"HASKAP_GPTR_MCP": str(mcp_file), "HASKAP_SHARED": str(SHARED)}
                if mcp_file is not None else {}),
             # Its remote MCP servers and its arXiv retriever through its one way out (the
             # hosts it was given and arXiv's, port 443); its model and Haskap's services on
             # loopback, never through it.
-            **({"HTTPS_PROXY": f"http://127.0.0.1:{ctx.proxy_port}",
-                "https_proxy": f"http://127.0.0.1:{ctx.proxy_port}",
-                "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
-               if out_way else {}),
-            "CURATE_SOURCES": "false",
+            **(_out_way(ctx) if out_way else {}),
             # Its inline pictures (gpt_researcher/skills/image_generator.py, its "google"
             # provider: Gemini's image models through google-genai, whose address is stood in
             # for in its jail and sent to Haskap's Gemini route; the key is the run's grant
@@ -556,11 +725,36 @@ class _Runner:
             ro.append(docs)
         # With Haskap's grant guard in its process: no program it starts holds, or can read,
         # the grant token (it runs no command or code of its model's).
-        return grant_env.guard_python(LaunchPlan(argv=argv, env=env, chdir=ctx.outputs_dir, ro=tuple(ro),
-                          rw=(ctx.outputs_dir, ctx.scratch), hosts=hosts, role_models=roles))
+        return grant_env.guard_python(LaunchPlan(
+            argv=argv, env=env, chdir=ctx.outputs_dir, ro=tuple(ro),
+            rw=(ctx.outputs_dir, ctx.scratch), hosts=hosts, role_models=roles,
+            # (An engine's key stays outside the jail, put in each request to it on the way out.)
+            keys_outside="full" if engines or jev else ""))
 
-    # Returns: The launch of its quick answer (shim/haskap_gptr_quick.py) on ``question``.
-    # Errors: ValueError without a question or without web search.
+    # Returns: (the engines of ``asked`` (a "search-with:" line's) it searches with on the person's
+    #   accounts, what its environment is given for them).
+    # Errors: ValueError for one whose account is not connected.
+    def _engines(self, ctx, asked: tuple[str, ...]) -> tuple[list[str], dict[str, str]]:
+        engines = [e for e in asked if e != "haskap"]
+        if not engines:
+            return [], {}
+        env: dict[str, str] = {}
+        for e in engines:
+            env.update(self._key(ctx, ENGINES[e], f"searching with {e}"))
+        return engines, {**env, "HASKAP_GPTR_WITH": ",".join(engines),
+                         "HASKAP_SEARCH_NOTES": str(ctx.scratch / SEARCH_NOTES)}
+
+    # Returns: {its variable: the key} of the account ``of`` (id, variable, host) that ``why`` needs.
+    # Errors: ValueError when it is not connected.
+    def _key(self, ctx, of: tuple[str, str, str], why: str) -> dict[str, str]:
+        from harness.entries import accounts
+
+        key = accounts.env_for(ctx.entry.manifest).get(of[1])
+        if not key:
+            raise ValueError(f"{why} needs your {accounts.ACCOUNTS[of[0]].name} account: connect "
+                             "it on GPT Researcher's page (Setup)")
+        return {of[1]: key}
+
     # Returns: The launch of its own web app (main.py's FastAPI server, backend.server.app, with
     #   its frontend) on APP_PORT, opened by the person from the run's page (Haskap's preview):
     #   its researches on the run's model at the proxy, its retriever Haskap's search when the
@@ -599,8 +793,9 @@ class _Runner:
     # Returns: The launch of its multi-agent mode (shim/haskap_gptr_multi.py) on the task's
     #   question: its own task.json with the question and the task's "sections: N",
     #   "revisions: N", "guidelines: ..." (follow-guidelines on with any), "formats:
-    #   markdown,pdf,docx" in its place; its retriever Haskap's search; written into the
-    #   outputs folder.
+    #   markdown,pdf,docx" in its place, "review: on" (the person is asked about its plan) and
+    #   "tone:", with its configuration's lines (config_of); its retriever Haskap's search, or a
+    #   "search-with:" line's engines; written into the outputs folder.
     # Errors: ValueError for an empty question, a value that is not one, or no web search.
     def _multi(self, ctx, text: str):
         import json
@@ -609,10 +804,22 @@ class _Runner:
         from harness.entries import install
 
         task: dict = {"include_human_feedback": False, "verbose": False}
-        words, guidelines = [], []
+        words, guidelines, config, chosen = [], [], {}, []
         for line in text.splitlines():
-            m = re.match(r"^\s*(sections|revisions|guidelines?|formats)\s*:\s*(.+?)\s*$",
-                         line, re.IGNORECASE)
+            if not any(w.strip() for w in words) and (_CONFIG.match(line) or _OWN.match(line)):
+                config.update(config_of(line))
+                continue
+            if (m := _MANY.match(line)) and m.group(1).lower() == "search-with":
+                chosen += [v for v in re.split(r"[,\s]+", m.group(2)) if v]
+                continue
+            if m := _REVIEW.match(line):
+                task["include_human_feedback"] = m.group(1).lower() in ("on", "yes")
+                continue
+            m = _VALUE.match(line)
+            if m and m.group(1).lower() == "tone" and m.group(2).lower() in TONES:
+                task["haskap_tone"] = m.group(2).capitalize()
+                continue
+            m = _TEAM.match(line)
             if not m:
                 words.append(line)
                 continue
@@ -632,14 +839,17 @@ class _Runner:
         if not task["query"]:
             raise ValueError("the question is empty")
         task["guidelines"], task["follow_guidelines"] = guidelines, bool(guidelines)
-        if not ctx.search_token:
+        engines, engine_env = self._engines(ctx, engines_of(chosen))
+        search = _retrievers(ctx, engines_of(chosen))
+        if not search:
             raise ValueError("its multi-agent research is on the web, and this run has no web "
                              "search" + (f": {ctx.search_refusal}" if ctx.search_refusal else ""))
         given = ctx.scratch / "multi-task.json"
         given.parent.mkdir(parents=True, exist_ok=True)
         given.write_text(json.dumps(task), encoding="utf-8")
-        env = {**_env(ctx), "REPORT_SOURCE": "web", "RETRIEVER": "haskap",
-               "CONTEXT_FILTER": "keyword", "MCP_STRATEGY": "disabled"}
+        env = {**_env(ctx), "REPORT_SOURCE": "web", "RETRIEVER": ",".join(search),
+               "CONTEXT_FILTER": "keyword", **config, **engine_env, "MCP_STRATEGY": "disabled",
+               **(_out_way(ctx) if engines else {})}
         python = _python(ctx)
         interpreter = install.interpreter_root(ctx.install_dir)
         return grant_env.guard_python(LaunchPlan(
@@ -648,8 +858,11 @@ class _Runner:
             env=env, chdir=ctx.outputs_dir,
             ro=(ctx.install_dir, ctx.entry.source_dir, HERE / "shim", ctx.workspace,
                 *((interpreter,) if interpreter else ())),
-            rw=(ctx.outputs_dir, ctx.scratch)))
+            rw=(ctx.outputs_dir, ctx.scratch), hosts=tuple(ENGINES[e][2] for e in engines),
+            keys_outside="full" if engines else ""))
 
+    # Returns: The launch of its quick answer (shim/haskap_gptr_quick.py) on ``question``.
+    # Errors: ValueError without a question or without web search.
     def _quick(self, ctx, question: str):
         from harness.entries import install
 
@@ -740,7 +953,13 @@ class _Runner:
         found += sorted({u for u in re.findall(r"https?://(?:export\.)?arxiv\.org/[^\s)\]]+",
                                                text) if u not in found})
         cited = [n for n in names if n in text]
-        links = [u for u in found if u in text]
+        # (And the pages it was given to read.)
+        try:
+            found += [u for u in settings_of(Path(ctx.inputs["task"]).read_text(
+                encoding="utf-8"))[1]["url"] if u not in found]
+        except (KeyError, OSError, ValueError):
+            pass
+        links = [u for u in found if u.rstrip("/") in text]
         if not cited and not links:
             what = ("the documents it was given or the links its searches returned" if found
                     else "the documents it was given")

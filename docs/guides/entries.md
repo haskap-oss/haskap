@@ -29,8 +29,8 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Kimi CLI](https://github.com/MoonshotAI/kimi-cli) 1.51.0 | Moonshot AI's terminal coding agent, run as itself from its own release wheel through its OpenAI-compatible provider at Haskap's proxy: forwarded on a provider that speaks Chat Completions, translated on every other connection, re-hosted on plans; telemetry and updates off, every command checked by its own PreToolUse hook, its grant kept in its own process; also an agent of Bernstein and of Gas City in its terminal (a task's `agent: kimi` line); its web interface (`kimi web`) and tracing visualizer (`kimi vis`) open from the run's page, and on Linux its own terminal does too, its sessions kept between runs, each session's worker holding the grant under Haskap's guard | Apache-2.0 | Yes (Linux) |
 | [Roo Code CLI](https://github.com/RooCodeInc/Roo-Code) cli-v0.1.17 | Roo Code's agent in the terminal (its extension run headless), run as itself from its release (on Windows, which Roo Code publishes no build for, its same JavaScript on Node's Windows build with ripgrep's) through its Roo Code Router provider at Haskap's proxy: forwarded on a provider that speaks Chat Completions, translated on every other connection, re-hosted on plans; telemetry off, every command checked by Haskap's checked shell (its terminal shell), its grant kept in its own process; a project's own MCP servers start through Haskap's checked server (each program a server starts checked at exec on Linux), and its custom tools are checked by Haskap before it starts and loaded from Haskap's read-only copy, every file they load (their node_modules imports, a .ts tool's bundle) checked as it loads; kept sessions, its questions put to you and its own terminal on Linux (see Coding agents); also an agent of Ralph (a task's `agent: roo` line; with two connections, one per connection: `agent: roo, codex`) | Apache-2.0 | Yes (Linux, macOS Apple silicon, Windows x64) |
 | [Aider](https://github.com/Aider-AI/aider) v0.86.2 | AI pair programming in the terminal, run as itself headless on the task, in its own terminal on Linux (its own options from `aider:` lines, its /help answering from its documentation, the pages a task names read in a pinned Chromium) or in its browser GUI; its model searches the web and reads pages with Haskap's own search and page reading; every program it starts checked at the kernel | Apache-2.0 (PyTorch BSD-3-Clause, Chrome Headless Shell BSD-3-Clause, pandoc GPL-2.0-or-later, run unmodified) | Yes |
-| [Playwright Test](https://github.com/microsoft/playwright) v1.64.1 (tools pack) | Test my app in a browser: tests written and run headless against the app, with a report and screenshots, in Chrome and, on Linux, Firefox and WebKit (WebKit with every library it loads, so on any Linux with glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36); with Playwright's own planner, generator and healer agents, its test MCP server and its three skills (command-line browser, component tests, traces) | Apache-2.0 | Yes (Linux x86-64 and arm64) |
-| [GPT Researcher](https://github.com/assafelovic/gpt-researcher) v3.7.0 | Researches a question on the web (through Haskap's search, each search recorded) and in the documents you give it, and writes a cited report; or answers it in a short paragraph with numbered citations (its `quick` way of working, which the Researcher agent uses); its agent mode has your coding agent change GPT Researcher itself in a copy, with its own development skill and tests | Apache-2.0 | Yes |
+| [Playwright Test](https://github.com/microsoft/playwright) v1.64.1 (tools pack) | Test my app in a browser: tests written and run against the app, headless or, on Linux, in a visible browser seen live on the run's page, with a report and screenshots, in Chrome and, on Linux, Firefox and WebKit (WebKit with every library it loads, so on any Linux with glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36); with Playwright's own planner, generator and healer agents, its test MCP server and its three skills (command-line browser, component tests, traces), and its UI mode in your browser | Apache-2.0 | Yes (Linux x86-64 and arm64) |
+| [GPT Researcher](https://github.com/assafelovic/gpt-researcher) v3.7.0 | Researches a question on the web (through Haskap's search, each search recorded) and in the documents you give it, and writes a cited report; or answers it in a short paragraph with numbered citations (its `quick` way of working, which the Researcher agent uses); with a search engine on your own account when you name one; its agent mode has your coding agent change GPT Researcher itself in a copy, with its own development skill and tests | Apache-2.0 | Yes |
 | [GPT Researcher MCP](https://github.com/assafelovic/gptr-mcp) v0.0.1 (skill pack) | Research the web with my coding agent: GPT Researcher's own MCP server (conduct_research, write_report and its sources and context) on GPT Researcher 0.17.0, its searches on your Tavily account, its models OpenAI's through Haskap's proxy | MIT (GPT Researcher Apache-2.0) | Yes (Linux) |
 | [PaperQA](https://github.com/Future-House/paper-qa) v2026.08.12 | Answers a question from your papers and the web pages one search finds (through Haskap, within your run's limits), citing the passages it used | Apache-2.0 | Yes |
 | [gitleaks](https://github.com/gitleaks/gitleaks) v8.30.1 | Finds leaked secrets in the working copy; secrets redacted | MIT | Yes |
@@ -49,7 +49,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Pynguin](https://github.com/se2p/pynguin) 0.48.0 | Write unit tests for my Python, without a model or with the run's model assisting its search: pytest files for each module, added under tests/pynguin/ | MIT | Yes |
 | [markdownlint-cli2](https://github.com/DavidAnson/markdownlint-cli2) v0.24.1 | Check my Markdown against markdownlint's rules; can act as a check | MIT (Node run unmodified) | Yes (Linux x86-64 and arm64) |
 | [Vale](https://github.com/vale-cli/vale) v3.27.0 | Check the writing in my docs: Vale's rules and the Microsoft style (or Google, write-good, proselint, Readability, alex); can act as a check | MIT (Microsoft style MIT) | Yes |
-| [Docling](https://github.com/docling-project/docling) v2.150.1 | Reads your documents (PDF with its layout, tables and scanned pages, Word, PowerPoint, Excel, HTML, Markdown, CSV, AsciiDoc…), web pages by URL, and audio and video, and writes each as Markdown, structured JSON or RAG chunks; its agent mode has your coding agent work with your documents through Docling's own MCP server and skill | MIT (its layout model Apache-2.0, TableFormer and CodeFormulaV2 CDLA-Permissive-2.0, Tesseract, RapidOCR and EasyOCR Apache-2.0, Whisper and Distil-Whisper MIT, Granite Speech Apache-2.0, Nemotron NVIDIA Open Model License / OpenMDW-1.1, Parakeet CC-BY-4.0, FFmpeg GPL-3.0-or-later) | Yes (Linux x86-64 and arm64) |
+| [Docling](https://github.com/docling-project/docling) v2.150.1 | Reads your documents (PDF with its layout, tables and scanned pages, Word, PowerPoint, Excel, HTML, Markdown, CSV, AsciiDoc…), web pages by URL, and audio and video, and writes each as Markdown, structured JSON or RAG chunks; it can also have your own Docling Serve server convert them, on your yes; its agent mode has your coding agent work with your documents through Docling's own MCP server and skill | MIT (its layout model Apache-2.0, TableFormer and CodeFormulaV2 CDLA-Permissive-2.0, Tesseract, RapidOCR and EasyOCR Apache-2.0, Whisper and Distil-Whisper MIT, Granite Speech Apache-2.0, Nemotron NVIDIA Open Model License / OpenMDW-1.1, Parakeet CC-BY-4.0, FFmpeg GPL-3.0-or-later) | Yes (Linux x86-64 and arm64) |
 | [PDFMathTranslate](https://github.com/PDFMathTranslate/PDFMathTranslate) v1.9.11 | Translates a PDF into another language, keeping its layout, formulas and figures; its own HTTP API (entry point api: pdf2zh --flask with its Celery worker); its agent mode (agent) gives your coding agent its own MCP server (translate_pdf, with Google's translator) | AGPL-3.0 (copyleft; run unmodified, source kept beside it) | Yes |
 | [D2](https://github.com/d2lang/d2) v0.9.0 | Draws diagrams written in D2 as SVG and PNG, with D2's icon library, or as you write them (`watch`) | MPL-2.0 | Yes |
 | [Mermaid](https://github.com/mermaid-js/mermaid-cli) (mermaid-cli 12.2.0) | Draws diagrams written in Mermaid as SVG, PNG and PDF | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64 and arm64) |
@@ -72,11 +72,11 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [AI-Scientist-v3](https://github.com/SakanaAI/AI-Scientist-v3) (commit df831388) | Run an exploratory study: from your task folder (its brief, evaluator and seed program), its circpack example, or just your words (its task drafting writes the task), its agents (Claude Code, Codex, OpenCode or pi) propose and test ideas, run baselines, ablations, the sealed final evaluation and post-hoc analyses, and write the paper with its references and its concept figure (Autoillustrate's editable draw.io diagram, restyled as a picture where a connection makes images), every agent in its own container on Haskap's container daemon, as it runs by default; a task's `agents: claude, pi` line runs its investigation alone with one of those agents drawn for each cycle; its run inspector opens in your browser on earlier runs' results | Apache-2.0 (needs Claude Code, Codex, OpenCode or pi) | Yes |
 | [browser-use](https://github.com/browser-use/browser-use) 1.0.5 | Do this on a website for me: its model does the task in a real, headless browser by writing Python against the browser's DevTools Protocol, and answers with what it found or did; every page it opens is checked, counted and recorded, and a login, payment or purchase waits for your approval; its own CLI runs your Python in the same browser; a task's profile: <name> keeps its browser's logins and storage across runs; its agent mode (agent) gives your coding agent its own MCP server (browser_exec, its Python checked first, browser_screenshot, browser_feedback sent only on your yes), its skill and its CLI on Haskap's relay browser | MIT (Chrome Headless Shell run unmodified) | Yes (Linux x86-64) |
 | [BambooAI](https://github.com/pgalko/BambooAI) v2.7.4 | Make figures from my data: answers a question about your data in a report whose numbers its own replay reproduces, with the figures the answer needs (PNG and the Plotly figure); searches through Haskap within your run's limits | MIT | Yes (Linux x86-64 and arm64, Windows x64) |
-| [ShinkaEvolve](https://github.com/SakanaAI/ShinkaEvolve) v0.0.8 | Improve a measured result: evolves your program against your evaluator, keeps the best and its score (which Haskap measures again with your evaluator); its agent mode sets a task up, runs it in steps and explains the result, with its own four skills | Apache-2.0 | Yes |
+| [ShinkaEvolve](https://github.com/SakanaAI/ShinkaEvolve) v0.0.8 | Improve a measured result: evolves your program against your evaluator, keeps the best, its score (which Haskap measures again with your evaluator) and its own figures of how it got there; its agent mode sets a task up, runs it in steps and explains the result, with its own four skills | Apache-2.0 | Yes |
 | [promptfoo](https://github.com/promptfoo/promptfoo) 0.125.1 | Refine against a rubric: grades results against your rubric with the run's model, or runs your promptfooconfig.yaml (its evals, red team and dataset generation; each provider it names on your own connection to it, its `ollama:` providers on your local model; its local Transformers.js models, its browser provider on your app, and its Claude Agent SDK, OpenAI Agents and Codex SDK agents, each agent's shell commands checked by Haskap first), on your Claude or ChatGPT plan through the plan's own client; its tests from Google Sheets (a private one on your Google service account), CSV files on your SharePoint site (your Entra app's certificate), Azure Blob Storage (az://: a SAS, your storage account's connection string or your Entra app) and Hugging Face datasets, and its results also to a Google Sheet its outputPath names (your service account); its viewer's and MCP server's evals read sheets, SharePoint files and Azure blobs (by a SAS in the address, your connection string or your Entra app) when the task says "remote tests: on"; scans model files and Hugging Face models for unsafe code (its scan-model, ModelAudit); its other commands on the evals it keeps (list, show, export, import, delete (delete eval all asks you first), validate, retry, share on your promptfoo Cloud account); can act as a check; its own web viewer opens in your browser, on every eval it has run; its agent mode (test) gives your coding agent its four skills (evals, provider setup, red-team setup and run), its command line and its own MCP server (13 of its tools; share_evaluation on your promptfoo Cloud account), on the same kept history of evals as its viewer | MIT | Yes |
 | [axe-core](https://github.com/dequelabs/axe-core) v4.14.0 | Check how my pages work for everyone: accessibility violations of each page (its WCAG tags, rules, selectors and locale as the task's lines give them), and what needs a person's review; can act as a check | MPL-2.0 (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64 and arm64) |
 | [Lighthouse CI](https://github.com/GoogleChrome/lighthouse-ci) v0.16.1 | Check how my site performs and looks: Lighthouse's scores and full report for each page, asserted against its recommended preset or the site's own lighthouserc; uploads to your LHCI server, temporary-public-storage or a folder when asked (`lhci-upload:`); its own server (lhci server, entry point `server`) to open while it runs; can act as a check | Apache-2.0 (Lighthouse 13.6.0 Apache-2.0) | Yes (Linux x86-64 and arm64) |
-| [DuckDB](https://github.com/duckdb/duckdb) v2.0.0 | Ask my data with SQL: your SQL over the CSV, Parquet, JSON, Excel, SQLite, Avro, Delta, Iceberg, Lance, Vortex and spatial files you give it, and over your own database servers (PostgreSQL, MySQL, SQL Server and others by ODBC, another DuckDB by quack), the answer as result.csv; or your database served to your other DuckDBs; no model | MIT | Yes (Linux x86-64 and arm64) |
+| [DuckDB](https://github.com/duckdb/duckdb) v2.0.0 | Ask my data with SQL: your SQL over the CSV, Parquet, JSON, Excel, SQLite, Avro, Delta, Iceberg, Lance, Vortex and spatial files you give it, and over your own database servers (PostgreSQL, MySQL, SQL Server and others by ODBC, another DuckDB by quack), the answer as result.csv; or your database served to your other DuckDBs; no model. Its agent mode (ask) has your coding agent answer a question in plain words, with DuckDB's own agent mode | MIT | Yes (Linux x86-64 and arm64) |
 | [MotherDuck](https://motherduck.com) (DuckDB v1.5.6 with MotherDuck's extension) | Ask my MotherDuck databases with SQL: your SQL on your MotherDuck databases and your data files together, on your MotherDuck account, the answer as result.csv; no model | MotherDuck Terms (non-free; accepted before it is installed) | Yes (Linux x86-64 and arm64) |
 | [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) v17.14.1 | Make a scanned PDF searchable: a text layer added with Tesseract (English by default, 16 more languages installed, every other Tesseract language fetched on request) or RapidOCR, and the text on its own; no model service, offline | MPL-2.0 (Tesseract Apache-2.0, Leptonica BSD-2-Clause, fpdf2 and img2pdf LGPL-3.0; its helper programs unpaper GPL-2.0, pngquant GPL-3.0, Ghostscript AGPL-3.0, run unmodified) | Yes (Linux) |
 | [Pandoc](https://github.com/jgm/pandoc) 3.14 | Convert my documents to Word, PDF, web, slides or e-book: any format it reads to any it writes (.docx, .html, .epub, pptx, odt, LaTeX, beamer, reveal.js, Typst...), or a PDF through LaTeX (pdflatex, xelatex, lualatex or latexmk: TinyTeX, pinned for Linux, macOS and Windows) or Typst; its pictures, citations, templates and filters; no model | GPL-2.0-or-later, run unmodified | Yes |
@@ -1011,7 +1011,21 @@ too).
   The task's first lines set its report (`report: detailed_report`, `deep` for its deep
   research, `outline_report`, `resource_report`...), its tone (`tone: analytical`), its
   query domains (`domains: nature.com,nih.gov`) and its keyless academic retrievers
-  (`pubmed: on`, `semantic-scholar: on`, `openalex: on`, beside `arxiv: on`). It asks MCP servers you give it too (the `mcp` input, or an ```` ```mcp ````
+  (`pubmed: on`, `semantic-scholar: on`, `openalex: on`, beside `arxiv: on`). The rest of its
+  configuration is there by plain names (`language: french`, `words: 3000`, `citations: MLA`,
+  `rounds: 5`, `results: 8`, `subtopics: 4`, `curate: on`, `effort: high`, `temperature: 0.2`,
+  `breadth: 4` and `depth: 3` of its deep research, `role: ...`, `mcp: deep`) or its own
+  (`setting: SIMILARITY_THRESHOLD=0.5`), but for the settings Haskap makes for the run. `url:
+  https://...` lines have it read those pages (through its one way out, to their hosts alone; with
+  `also-search: on`, the web too). `search-with: serper` has it search with an engine on your own
+  account instead of Haskap's search (`tavily`, `brave`, `serpapi`, `serper`, `searchapi`, `bocha`,
+  `groundroute`, `crw`, and `xquik` or `getxapi` for posts on X; several with commas between, `haskap`
+  among them to keep Haskap's too), and `context: jev` has TypeSafe's Jev pick its passages on
+  your account; each key stays outside the sandbox. (Its Exa, Google and Bing retrievers are not
+  there: Exa's needs a package outside its requirements, Bing's API is retired, and Google's was
+  left out as Google is ending it. For a SearXNG of your own, choose it as Haskap's web search in
+  Settings.) Its multi-agent mode takes `search-with:`, `tone:` and those settings too,
+  and with `review: on` shows you its plan of sections and changes it on your words. It asks MCP servers you give it too (the `mcp` input, or an ```` ```mcp ````
   block of the task: GPT Researcher's own server configs, or `{"mcpServers": ...}`): its
   command line takes none, so its adapter's shim hands them to its `GPTResearcher`
   (`mcp_configs`). A local server's command is checked by Haskap's safety check before its MCP
@@ -1215,6 +1229,17 @@ Haskap's proxy with the run's grant token (re-hosted on the plans), each picture
 within the run's limits; the descriptions are in its Markdown and JSON. Its `vlm` entry point
 converts with its VLM pipeline instead: each page of a PDF or image read by the run's model (a
 vision model), through Docling's own OpenAI-compatible API options at Haskap's proxy. With an NVIDIA graphics card Docling runs on the GPU: PyTorch's CUDA 12.8 builds, installed beside it on Linux, are used only when the run is given an NVIDIA GPU on this computer; otherwise the CPU, as before. On a machine it runs on the CPU.
+Its `service` entry point has your own Docling Serve server convert the documents, with Docling's own
+client: connect the server on its page (its address, `http://` on your own network or `https://`,
+its API key, your own CA's certificate when it has one, and the address of the file storage it hands
+results out from, when it does). Every run asks you first, with the server's address, every document's
+name and size, every web address the server would fetch and every setting it would be given (in parts, when it is long); on your
+yes a sender of Haskap's sends them from a jail of its own that reaches that server alone, so the
+run's own jail never holds the address, the key or a way there. `url:`, `ocr:`, `ocr-engine:`,
+`language:`, `tables:` and `enrich:` lines set it as they do here, `service-option: page_range=[1,3]` gives
+any other option of the server's by its own name, and `service-timeout:` how many seconds one document
+may take. In its agent mode the agent's `docling convert-remote` goes the same way. It runs on this
+computer only (Haskap reads the documents here to send them).
 
 **PDFMathTranslate** translates the PDFs of a documents folder, else those in its
 workspace, into the language the task names ("into French", "to: fr"; from English unless
@@ -1263,7 +1288,12 @@ stops dot at every one.
 **DuckDB** runs the SQL the task holds against the data folder you give it (CSV, Parquet,
 JSON), in memory (or in a database kept across runs, named by a `database:` line), and writes
 the last statement's answer as `result.csv`; the files its SQL writes where it runs (`COPY ...
-TO 'out.parquet'`, `EXPORT DATABASE`) are kept as `files/`. Its httpfs, aws and azure
+TO 'out.parquet'`, `EXPORT DATABASE`) are kept as `files/`. `database: old/shop.duckdb` opens a
+DuckDB file of your data instead, to read. A `format:` line writes the rows another way (`json`,
+`jsonl`, `tsv`, `markdown`, `html`, `latex`, `table`, `box`, `line`, `insert`, `quote`), and
+`duckdb:` lines give its command line's other options (`duckdb: -nullvalue NA -noheader`). Its
+`format` entry point lays SQL out with DuckDB's own formatter: every `.sql` file of your project, or
+the SQL the task holds. Its httpfs, aws and azure
 extensions read remote files (https, S3, Azure, Hugging Face) and its postgres and mysql
 scanners reach servers, through the run's way out. It attaches Iceberg REST catalogs (`ATTACH
 'warehouse' AS cat (TYPE iceberg, ENDPOINT 'https://…')`: Polaris, Lakekeeper, R2 Data Catalog,
@@ -1298,8 +1328,27 @@ point serves one here (a `database:` line's, or what your SQL makes, such as vie
 files) to your other DuckDBs until you stop it, on the token of your quack-server account: on this
 computer alone, or on your network by HTTPS when the account's address says so. Whoever has that
 token can read and change all of that database. `serve` works on Linux and Windows on this
-computer (a Mac's sandbox and a machine carry no connection in). MotherDuck is an entry of its own
+computer (a Mac's sandbox and a machine carry no connection in). Its `ask` entry point is its agent mode:
+your coding agent (Claude Code, Codex or OpenCode) gets `duckdb` as a command, in the agent mode
+DuckDB 2 has for coding agents (compact tables, errors as JSON), on the same pinned extensions, and
+answers your question about your files, or your PostgreSQL or MySQL servers, in `answer.md`
+with the SQL behind it in `answer.sql`. The agent's commands never hold those servers' passwords:
+Haskap puts them in on the run's way out. (Your ODBC and quack servers are for its own runs, since
+the agent could read their logins.) MotherDuck is an entry of its own
 (below).
+
+**ShinkaEvolve** is set by the task's first lines, each a setting of its own: `generations:`,
+`max_cost: 5` (its own cap in dollars, 1 without the line; `none` for no cap of its own, while the
+run's spending limit still holds), `models: a, b` for the models it evolves with and `bandit:` for how it
+chooses among them, `meta_models:`, `novelty_models:` and `prompt_models:` for its advice, its novelty
+judge and its prompt evolution (your connection serves every one of them), `embedding:` for the model
+its novelty search compares programs with (`off` for no such search), `evaluation_jobs:`,
+`proposal_jobs:` and `db_workers:`, `config:` for a file of settings, `set: evo.…=`, `set: db.…=` and
+`set: job.…=` for any other, `resume: on` to go on from its last run of this task (or `resume:
+20261227-101500` from the one of that name) and `debug: on` to keep its full log. The first program may
+be in any language it knows. Each run ends with its own figures: the family tree of its programs, the
+score by program, by cost and by time, what it spent, its model calls and how busy its workers were.
+(Its Slurm and conda jobs are not there: a run's sandbox has no cluster and no conda.)
 
 **MotherDuck** runs your SQL as DuckDB does (above), from DuckDB v1.5.6, the newest DuckDB
 MotherDuck supports, with MotherDuck's DuckDB extension: `ATTACH 'md:'` attaches your MotherDuck
@@ -1431,6 +1480,21 @@ Chrome (on Linux also Firefox and WebKit). You get Playwright's report and scree
 digest is published for those browser builds; Chrome's sha256 is the one seen at both
 Playwright's and Google's download hosts, Firefox's and WebKit's the one seen at
 Playwright's.
+
+On Linux a browser can also be visible: `--headed`, `headless: false`, `--debug`,
+`playwright codegen` and `playwright-cli open --headed` draw on a virtual display of the run, and
+the run's live preview shows that display as it changes (a port from 7700), where you can click, type
+and paste. The display is shared by the run's windows; the page names each, so you can bring one to
+the front. The test program, not Haskap, decides how long a browser stays open. Firefox and Chrome
+with a window also load the computer's own desktop libraries (GTK 3, Cairo, Pango, CUPS), which a
+desktop Linux has; WebKit's are in the entry. Where the virtual display cannot be given, the entry
+runs headless as before.
+
+Its entry point `ui` is Playwright's UI mode with no agent and no model: its page opens in your browser
+over your project's tests, where you pick, run and watch them, step through each action and turn on
+its watch. A `playwright:` line in the task gives it `playwright test`'s own options (`playwright:
+--headed --project=firefox`). **Edit files** on its bar changes a test beside it, and **Done** ends the
+run with your changes as its result.
 
 **Orchestrators.** An entry that starts coding agents itself names them in its manifest
 (`agents`). Their pinned installations are read-only in its jail. It runs them by name
@@ -1903,14 +1967,19 @@ and is never run as a check because it runs the project's build scripts.
 
 Its scan and fix read your private registries too, on the accounts you connect on its page: your
 Maven repository (`--data-source native` is set for it; Maven Central stays in use when your
-`pom.xml` names your repository itself), your Go module proxy, and private Go modules and git
+`pom.xml` names your repository itself), your Go module proxy, your npm registry (its fix of a
+`package.json` or `package-lock.json`, with `--data-source native`; which packages come from it is
+what your project's `.npmrc` says, else the scopes you give, else every package), your Cargo
+registry (Rust's call analysis, a sparse index or a git one, under the name your project's
+`.cargo/config.toml` or `Cargo.toml` gives it), and private Go modules and git
 dependencies on GitHub, GitHub Enterprise Server, GitLab, Bitbucket, Gitea and Azure DevOps. A
 `hosts:` line names other servers of yours that ask for no login (a repository a `pom.xml` names),
 and a `go-private:` line the modules Go takes from their own repositories (`github.com/acme/*`;
 without one, those of your project's own owner and of your own servers). Because Rust's call
 analysis runs the project's build scripts, each key stays outside the sandbox: the sandbox has a
 placeholder, and Haskap puts the key in requests that read from that account's own server, never
-in one that publishes or pushes. Go signs in to a module proxy at an https:// address only.
+in one that publishes or pushes. An npm lockfile is scanned without asking any registry (it names
+every version), so a scan alone needs no npm account. Go signs in to a module proxy at an https:// address only.
 Its agent mode is given none of these accounts.
 
 **Tools that call no model run the same way:**
@@ -2294,36 +2363,45 @@ Markdown, DOCX with its pinned Pandoc and PDF with its pinned Tectonic, which fe
 class and the other TeX packages from its versioned bundle; TeX Gyre faces stand in for Times New
 Roman and Courier New, which are Microsoft's.
 
-**Scientific Skills** offers all 174 skills it imports (three more, whose licences are
-not free, are entries of their own). Their scripts run on one hash-locked scientific Python
-environment (451 wheels, PyTorch on the CPU), on 42 more environments of its own where a skill
-needs another stack or a service's SDK (built from source in the install's jail on the pinned
-Zig where it must be), and its LaTeX skills on the same TinyTeX as Scientific Writer's. Its
-programs are pinned by sha256: Temurin JDK 17 (pathml's Bio-Formats, Nextflow, OMERO's
-importer), Nextflow 26.04.6 with nf-core tools and nf-test, bcftools 1.24 and RELION 5.0.1 with
-MPICH (built from source), pz, and Pi on Node 24. QIIME 2, CellProfiler, TileDB-VCF and
-Nextflow's `-profile docker` run their projects' own images on Haskap's container daemon
-(rootless Podman, Linux). On Windows x64 it runs TinyTeX's and poppler-windows' Windows builds,
-uv, pz and Node as their projects build them for Windows, and its main environment and 38 of
-its others hash-locked for Windows too (PyTorch's Windows CPU wheels); 16 skills are not
-offered there, each for want of a Windows build it needs: pysam, deeptools and geniml (htslib,
-pyBigWig and BiocPy's iranges publish none), cellxgene-census and pytdc (TileDB-SOMA is Linux's
-and macOS's), mageck (its setup runs `make` and installs Linux programs), pathml (its Java
+**Scientific Skills** offers all 174 skills it imports (three more, whose licences are not free, are
+entries of their own). Their scripts run on one hash-locked scientific Python environment (451
+wheels, PyTorch on the CPU), on 46 more environments of its own where a skill needs another stack or
+a service's SDK (built from source in the install's jail on the pinned Zig where it must be), and
+its LaTeX skills on the same TinyTeX as Scientific Writer's. Its programs are pinned by sha256:
+Temurin JDK 17 (pathml's Bio-Formats, Nextflow, OMERO's importer), Nextflow 26.04.6 with nf-core
+tools and nf-test, bcftools 1.24 and RELION 5.0.1 with MPICH (built from source), pz, and Pi on Node
+24. On Linux x86-64 the other programs its skills call are installed too, on the agent's PATH: GNU
+Octave 11.3.0 with gnuplot (matlab's code runs in it; MATLAB itself is proprietary and needs your
+own licence), R 4.5.3 with Seurat, SingleCellExperiment, zellkonverter and what MAGeCK's PDF reports
+load (scanpy's `.rds` files become `.h5ad`), MAFFT, IQ-TREE, FastTree, trimAl, BLAST+, FastQC,
+fastp, Trim Galore, Salmon, STAR, featureCounts, samtools, bedtools, dcm2niix, ExifTool, FFmpeg,
+ImageMagick, LibreOffice, Pandoc, Poppler's tools and ripgrep; and Plotly's figures are saved as
+pictures by Kaleido on a pinned browser. On every platform it has MultiQC, PDBFixer, Parallel's
+`parallel-cli` and the Arbor project's `arbor`. (None of the programs above on Linux arm64 or
+Windows.) QIIME 2, CellProfiler, TileDB-VCF and Nextflow's `-profile docker` run their projects' own
+images on Haskap's container daemon (rootless Podman, Linux). On Windows x64 it runs TinyTeX's and
+poppler-windows' Windows builds, uv, pz and Node as their projects build them for Windows, and its
+main environment and 41 of its others hash-locked for Windows too (PyTorch's Windows CPU wheels); 16
+skills are not offered there, each for want of a Windows build it needs: pysam, deeptools and geniml
+(htslib, pyBigWig and BiocPy's iranges publish none), cellxgene-census and pytdc (TileDB-SOMA is
+Linux's and macOS's), mageck (its setup runs `make` and installs Linux programs), pathml (its Java
 bridge is built against a Linux JDK), omero-integration (Glencoe's IcePy wheel is Linux's),
-diffdock, pufferlib and relion (Linux builds and archives), nextflow (a bash launcher that
-needs WSL) and the four container skills (no container daemon on Windows). Its public databases are read through the public-web way out. Its
-services (Benchling, DNAnexus, Latch, OMERO, TileDB Cloud, Open Notebook, Paperzilla, Zotero
-and 15 more) use the person's own accounts, connected in its Setup; an OMERO server is reached
-on its Ice port (4064, or the one its account names) and an Open Notebook at a `localhost`
-address too. autoskill reads the person's own Screenpipe (port 3030) and drafts on their LM
-Studio (port 1234) on this computer, each reached from its host's sandbox through Haskap's
-way out on that port alone, or on the run's model; its environment and embedding model are
-pinned. fictiv and ginkgo-cloud-lab
-quote and order in the person's own Fictiv and Ginkgo Cloud Lab accounts in Haskap's browser:
-the person signs in, or types a new card, themselves in its live view, opened from the run's
-page; their sign-in is kept for later runs, and every sign-in, payment and order waits for
-their Allow.
-DiffDock's sequence-only path (ESMFold) runs on an NVIDIA graphics card, as upstream's code does: its environment.yml's CUDA 11.7 stack (PyTorch 1.13.1+cu117, OpenFold built with NVIDIA's nvcc on Haskap's pinned CUDA build toolchain) is installed only on a computer with one, and the ESMFold and ESM-2 3B weights (8.4 GB) are downloaded the first time a run there can use them, after you say yes on the run's page.
+diffdock, pufferlib and relion (Linux builds and archives), nextflow (a bash launcher that needs
+WSL) and the four container skills (no container daemon on Windows). Its public databases are read
+through the public-web way out. Its services (Benchling, DNAnexus, Latch, OMERO, TileDB Cloud, Open
+Notebook, Paperzilla, Zotero and 15 more) use the person's own accounts, connected in its Setup; an
+OMERO server is reached on its Ice port (4064, or the one its account names) and an Open Notebook at
+a `localhost` address too. autoskill reads the person's own Screenpipe (port 3030) and drafts on
+their LM Studio (port 1234) on this computer, each reached from its host's sandbox through Haskap's
+way out on that port alone, or on the run's model; its environment and embedding model are pinned.
+fictiv and ginkgo-cloud-lab quote and order in the person's own Fictiv and Ginkgo Cloud Lab accounts
+in Haskap's browser: the person signs in, or types a new card, themselves in its live view, opened
+from the run's page; their sign-in is kept for later runs, and every sign-in, payment and order
+waits for their Allow. DiffDock's sequence-only path (ESMFold) runs on an NVIDIA graphics card, as
+upstream's code does: its environment.yml's CUDA 11.7 stack (PyTorch 1.13.1+cu117, OpenFold built
+with NVIDIA's nvcc on Haskap's pinned CUDA build toolchain) is installed only on a computer with
+one, and the ESMFold and ESM-2 3B weights (8.4 GB) are downloaded the first time a run there can use
+them, after you say yes on the run's page.
 
 **Its three skills whose own licences are not free** are features of this entry all the same,
 each a non-free part of it (`nonfree_parts`): kept apart in
@@ -2387,7 +2465,7 @@ the jail; `.env` files are never sent. The deck stays online until you delete it
 Vercel.
 
 **An own client's agent mode.** browser-use, promptfoo, PDFMathTranslate, OSV-Scanner, GuardDog,
-auto-editor, ShinkaEvolve, Docling and GPT Researcher are
+auto-editor, ShinkaEvolve, Docling, DuckDB and GPT Researcher are
 programs of their own whose projects also give a coding agent their tools: one entry each, its
 own entry points run its program and its agent-mode entry point (one that `uses` a host's) runs
 on Claude Code, Codex or OpenCode with the project's MCP server or skills,
@@ -2407,8 +2485,9 @@ Docling's offers its MCP server's tools on this computer and its skill, on the s
 as its own conversions. auto-editor's edits in the working copy, and like its own cut downloads a
 video by its address on Linux and Windows (on a Mac only in its own cut). The models
 ShinkaEvolve's and GPT Researcher's programs call themselves go through the run's tool routes.
-The accounts only an entry's own runs use (`pack.accounts_apart`: Docling's KServe OCR server,
-GPT Researcher's ModelsLab, ShinkaEvolve's W&B, auto-editor's licence key) are never given to its agent mode, not even as a stand-in.
+The accounts only an entry's own runs use (`pack.accounts_apart`: Docling's KServe OCR server and
+Docling Serve, GPT Researcher's ModelsLab, search engines and Jev, ShinkaEvolve's W&B, auto-editor's licence key) are never given to its agent mode, not even as a stand-in
+(Docling's agent's `docling convert-remote` asks Haskap to send, and Haskap asks you).
 
 **GPT Researcher MCP** gives its host gptr-mcp's server as `mcp run server.py` starts it, on
 GPT Researcher 0.17.0 (what its requirements.txt installs), with GPT Researcher's own defaults:

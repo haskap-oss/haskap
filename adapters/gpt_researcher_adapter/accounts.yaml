@@ -3,6 +3,8 @@
 #   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
 # Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
 #   privately on the person's computer.
+# The search engines GPT Researcher has a retriever for ("search-with:" lines) are here where Haskap
+# has no account of theirs elsewhere.
 accounts:
   - id: modelslab
     name: ModelsLab
@@ -15,3 +17,73 @@ accounts:
     billed: true
     hosts: [modelslab.com]
     body: [key]
+  - id: serper
+    name: Serper
+    what: GPT Researcher searches Google through Serper.
+    fields:
+      - {env: SERPER_API_KEY, label: "Serper API key"}
+    url: https://serper.dev/api-key
+    steps:
+      - "Create an API key in your Serper account and paste it here."
+    billed: true
+    hosts: [google.serper.dev]
+  - id: searchapi
+    name: SearchApi
+    what: GPT Researcher searches Google through SearchApi.
+    fields:
+      - {env: SEARCHAPI_API_KEY, label: "SearchApi API key"}
+    url: https://www.searchapi.io/
+    steps:
+      - "Create an API key in your SearchApi account and paste it here."
+    billed: true
+    hosts: [www.searchapi.io]
+  - id: bocha
+    name: Bocha
+    what: GPT Researcher searches the web, Chinese pages above all, through Bocha.
+    fields:
+      - {env: BOCHA_API_KEY, label: "Bocha API key"}
+    url: https://open.bochaai.com/
+    steps:
+      - "Create an API key in your Bocha account and paste it here."
+    billed: true
+    hosts: [api.bochaai.com]
+  - id: groundroute
+    name: GroundRoute
+    what: GPT Researcher searches the web through GroundRoute.
+    fields:
+      - {env: GROUNDROUTE_API_KEY, label: "GroundRoute API key"}
+    url: https://groundroute.ai/overview
+    steps:
+      - "Create an API key in your GroundRoute account and paste it here."
+    billed: true
+    hosts: [api.groundroute.ai]
+  - id: fastcrw
+    name: fastCRW
+    what: GPT Researcher searches the web and reads the pages through fastCRW.
+    fields:
+      - {env: CRW_API_KEY, label: "fastCRW API key"}
+    url: https://fastcrw.com/
+    steps:
+      - "Create an API key in your fastCRW account and paste it here."
+    billed: true
+    hosts: [fastcrw.com]
+  - id: xquik
+    name: Xquik
+    what: GPT Researcher searches posts on X through Xquik.
+    fields:
+      - {env: XQUIK_API_KEY, label: "Xquik API key"}
+    url: https://xquik.com
+    steps:
+      - "Create an API key in your Xquik account and paste it here."
+    billed: true
+    hosts: [xquik.com]
+  - id: getxapi
+    name: GetXAPI
+    what: GPT Researcher searches posts on X through GetXAPI.
+    fields:
+      - {env: GETXAPI_API_KEY, label: "GetXAPI API key"}
+    url: https://getxapi.com
+    steps:
+      - "Create an API key in your GetXAPI account and paste it here."
+    billed: true
+    hosts: [api.getxapi.com]

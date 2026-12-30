@@ -73,8 +73,8 @@ def _module(m: str) -> tuple[dict[str, bytes], str, bytes]:
 
 # A stand-in for the internet the scan reaches: api.osv.dev (package ``bad`` has one
 # vulnerability), and ``answer(host, path, query)`` for the person's own servers, asked only with
-# the login ``KEY``. What it was asked is in ``seen``: (host, method, path, the login it had).
-def _site(bad: str, vuln: dict, answer, git_root: Path | None = None):
+# the login ``KEY`` (``fixed`` a version of ``bad`` without it). What it was asked is in ``seen``: (host, method, path, the login it had).
+def _site(bad: str, vuln: dict, answer, git_root: Path | None = None, fixed: str = ""):
     seen: list[tuple[str, str, str, str]] = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -101,13 +101,14 @@ def _site(bad: str, vuln: dict, answer, git_root: Path | None = None):
                 if url.path.endswith("/querybatch"):
                     asked = json.loads(body)["queries"]
                     out = {"results": [{"vulns": [{"id": vuln["id"], "modified": vuln["modified"]}]}
-                                       if (q.get("package") or {}).get("name") == bad else {}
+                                       if (q.get("package") or {}).get("name") == bad
+                                       and not (fixed and q.get("version") == fixed) else {}
                                        for q in asked]}
                 else:
                     out = vuln
                 return self._say(200, json.dumps(out).encode(),
                                  (("Content-Type", "application/json"),))
-            if not login.endswith(":" + KEY):
+            if login not in (KEY, f"Bearer {KEY}") and not login.endswith(":" + KEY):
                 return self._say(401, b"", (("WWW-Authenticate", 'Basic realm="acme"'),))
             if git_root is not None:
                 return self._git(url, body, git_root)
@@ -144,10 +145,11 @@ def _vuln(ecosystem: str, package: str, **more) -> dict:
                                       "events": [{"introduced": "0"}]}]}]}
 
 
-# Runs its scan of the working copy ``files`` with ``saved`` accounts against ``site`` under
+# Runs its scan (or its entry point ``point``) of the working copy ``files`` with ``saved`` accounts against ``site`` under
 # ``hosts``, what its jail holds of them written down as it starts.
 # Returns: (its outcome, its findings, what the jail held, the requests).
-def _scan(tmp_path, monkeypatch, files: dict[str, str], saved: dict, hosts, site, task="\n"):
+def _scan(tmp_path, monkeypatch, files: dict[str, str], saved: dict, hosts, site, task="\n",
+          point="scan"):
     from tests.support.https_stand_in import serving
 
     for name, text in files.items():
@@ -171,13 +173,14 @@ def _scan(tmp_path, monkeypatch, files: dict[str, str], saved: dict, hosts, site
                     held = ctx.outputs_dir / "held.txt"
                     return dataclasses.replace(plan, argv=(
                         "/bin/sh", "-c", ('env > "$0"; "$@"; s=$?; cat "$HOME/.netrc" '
-                        '"$HOME/.m2/settings.xml" >> "$0" 2>/dev/null; exit $s'), str(held),
+                        '"$HOME/.m2/settings.xml" "$HOME/.npmrc" >> "$0" 2>/dev/null; exit $s'),
+                        str(held),
                         *(str(a) for a in plan.argv)))
 
             return Looking()
 
         monkeypatch.setattr(entry_run, "load_runner", looking)
-        outcome, out, _asked = _run(tmp_path, monkeypatch, "scan", task, saved=saved,
+        outcome, out, _asked = _run(tmp_path, monkeypatch, point, task, saved=saved,
                                     entry="osv-scanner")
     held = (out / "held.txt").read_text(encoding="utf-8")
     findings = (out / osv.scanner.FINDINGS)

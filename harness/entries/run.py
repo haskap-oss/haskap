@@ -215,9 +215,12 @@ def kubeconfig_servers(text: str) -> list[tuple[str, int]]:
 # Returns: {host: ports} of the person's own service hosts the connected accounts of manifest
 #   ``m`` name (network.account_ports: the host in each named variable, on its ports, and on
 #   the port the account's own <PREFIX>_PORT names beside a <PREFIX>_HOST or <PREFIX>_SERVER);
-#   {} when none is connected.
-def account_services(m) -> dict[str, tuple[int, ...]]:
-    named = getattr(m.network, "account_ports", None) or {}
+#   {} when none is connected. With ``sender``, those its sender reaches: these, and the ones only
+#   it does (network.sender_account_ports).
+def account_services(m, sender: bool = False) -> dict[str, tuple[int, ...]]:
+    named = dict(getattr(m.network, "account_ports", None) or {})
+    if sender:
+        named.update(getattr(m.network, "sender_account_ports", None) or {})
     if not named:
         return {}
     from harness.entries import accounts
@@ -245,8 +248,10 @@ def account_services(m) -> dict[str, tuple[int, ...]]:
             # SIMPLEX_WS_URL): its host on its own port (else its scheme's).
             from urllib.parse import urlsplit
 
+            from harness.entries.intercept import bare_address
+
             try:
-                u = urlsplit(str(env.get(var) or "").strip())
+                u = urlsplit(bare_address(env.get(var)))
                 host, port = (u.hostname or "").lower().rstrip("."), u.port
             except ValueError:
                 continue
@@ -799,6 +804,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         except ValueError as exc:
             raise EntryRefused("{name} cannot run this: {error}", name=m.name,
                                    error=getattr(exc, "say", None) or str(exc)) from exc
+        if pack is not None and pack.manifest.pack is not None and pack.manifest.pack.keys_outside:
+            from dataclasses import replace as _replace_keys
+
+            plan = _replace_keys(plan, keys_outside=pack.manifest.pack.keys_outside)
         if library is not None and library not in plan.ro:
             # Its Library files: read-only at the path the task names, whatever its runner
             # binds (never one of its writable places: the copies are outside them).
@@ -1144,18 +1153,24 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
             # Its tools' senders on this computer (harness.entries.senders: browser-use's
             # browser_feedback), asked through the same socket.
+            sending = senders.for_run(
+                (pack, entry), broker_path=broker_path, tmp=tmp, folder=scratch / "senders",
+                emit=lambda e: emit({**e, "grant_id": grant_id}),
+                record=(Path(checker.run_dir) / way_out_record()
+                        if getattr(checker, "run_dir", None) else None),
+                # (And the folders it was given to read, its documents or Library files.)
+                places=tuple(p for p in (
+                    workspace, workdir if pack else None, outputs_dir,
+                    *(i for i in inputs.values() if Path(i).is_dir())) if p))
+            # What they write there is written on this computer, outside its jail: its jail may
+            # read that folder and not change it, so no link of its own leads them elsewhere.
+            kept = senders.sealed(scratch / "senders", plan.rw) \
+                if sending and (not machine or _vm is not None) else ()
             asking = stack.enter_context(ask_person.serve(
                 Path(getattr(checker, "run_dir", None) or scratch),
                 entry_id=(pack or entry).id,
                 step=str(getattr(steering, "step", "") or ""), parent=tmp,
-                senders=senders.for_run(
-                    (pack, entry), broker_path=broker_path, tmp=tmp,
-                    folder=scratch / "senders",
-                    emit=lambda e: emit({**e, "grant_id": grant_id}),
-                    record=(Path(checker.run_dir) / way_out_record()
-                            if getattr(checker, "run_dir", None) else None),
-                    places=tuple(p for p in (workspace, workdir if pack else None, outputs_dir)
-                                 if p)), team=team,
+                senders=sending, team=team,
                 tools=tools.handle if tools is not None else None,
                 steps=ctx.steps, on_step=live.told))
             # On a machine, its live preview (manifest sandbox.preview, its own or its pack's, or
@@ -1207,7 +1222,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                          "chdir": str(plan.chdir), "ro": [str(p) for p in plan.ro],
                          "rw": [str(p) for p in plan.rw],
                          "hidden": [str(p) for p in plan.hidden],
-                         "sealed": [str(p) for p in plan.sealed],
+                         "sealed": [str(p) for p in (*plan.sealed, *kept)],
                          **({"swapped": [[str(c), str(d)] for c, d in plan.swapped]}
                             if plan.swapped else {}),
                          **({"login_shell": str(plan.login_shell)} if plan.login_shell else {}),

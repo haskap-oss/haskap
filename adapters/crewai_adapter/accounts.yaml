@@ -4,17 +4,6 @@
 # Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
 #   privately on the person's computer.
 accounts:
-  - id: serpapi
-    name: SerpApi
-    what: >-
-      crewAI's SerpApiGoogleSearchTool and SerpApiGoogleShoppingTool works with your SerpApi
-      account, for your own crew.
-    fields:
-      - {env: SERPAPI_API_KEY, label: "Serpapi Api Key"}
-    url: https://serpapi.com/manage-api-key
-    billed: true
-    hosts: [serpapi.com]
-    query: [api_key]
   - id: serply
     name: Serply
     what: "crewAI's the Serply search tools works with your Serply account, for your own crew."

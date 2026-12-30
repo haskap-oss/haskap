@@ -1,0 +1,13 @@
+# adapters/scientific_skills_adapter/envs/parallel.in
+# Purpose: parallel-web, research-lookup, citation-management and literature-review: Parallel's
+#   command line (parallel-cli, of parallel-web-tools), at the version their SKILL.md files name
+#   (install.environments "parallel", envs/parallel/ of the installation), compiled into
+#   parallel.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-12-13 \
+#       parallel.in -o parallel.lock
+#   On Linux arm64 and Windows x64 too: compiled again with --python-platform
+#   aarch64-manylinux_2_28 and x86_64-pc-windows-msvc and these pins as its constraints, then
+#   merged (scripts/merge_locks.py -o, and --onto for Windows).
+# Used by: maintainers, when a pin moves.
+parallel-web-tools[cli]==0.9.3

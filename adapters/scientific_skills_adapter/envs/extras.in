@@ -97,3 +97,7 @@ azure-ai-contentunderstanding
 mp-api
 # exa-search's helper tasks
 invoke
+# scientific-visualization (Plotly's pictures, drawn in the browser BROWSER_PATH names)
+kaleido==1.4.0
+# molecular-dynamics
+# (pdbfixer is published only as source: extras.builds)

@@ -20,7 +20,7 @@ summary: >-
   NVIDIA GPU when this computer has one), so reading
   order, tables and scanned pages are recovered; code and formulas and the kinds of pictures
   too when asked. It also reads web pages and documents at a URL, and transcribes audio and
-  video with Whisper. No hosted model.
+  video with Whisper. No hosted model. Or it has the Docling Serve server you run convert them.
 outcome: Read my documents
 kind: own-client
 shelf: docs
@@ -1422,8 +1422,8 @@ pack:
   tool_routes:
     - {provider: openai, base_url_env: OPENAI_BASE_URL, key_env: OPENAI_API_KEY, plan: true}
   # The person's KServe server's key is given to its own conversions alone: here the agent's
-  # commands could read it.
-  accounts_apart: [kserve-ocr]
+  # commands could read it. Their Docling Serve server's is its sender's alone (sender.py).
+  accounts_apart: [kserve-ocr, docling-serve]
   brief: brief.md
   # Its entry points that run on its hosts (those that use a host's) deliver its hosts' own
   # controls (checked by tests/entries/test_skill_packs.py), beside its own below.
@@ -1506,6 +1506,30 @@ entry_points:
       - {name: more, kind: data, glob: "documents/**/*.*", required: false}
       - {name: summary, kind: data, glob: conversion.json}
     timeout_s: 7200
+  - id: service
+    summary: >-
+      Has the Docling Serve server you run convert every document, after you say yes to what is sent
+      there, and saves them as convert does.
+    # Its server does the converting: this computer calls no model.
+    model: false
+    argv: [python, -m, haskap_docling_convert]
+    inputs:
+      # Optional, as convert's: "outputs:", "images:", "pages:", "language: de", "ocr: off" or
+      # force, "tables: fast", "ocr-engine:", "enrich: code, formula, picture-classes,
+      # picture-description, chart-extraction", chunks' lines and "url:" lines (fetched by the
+      # server); "service-option: name=value", one a line, for any other option of the server's
+      # ("service-option: pipeline=vlm", "service-option: vlm_pipeline_preset=granite_docling"),
+      # and "service-timeout: 1800", the seconds one document may take there.
+      - {name: task, kind: task, required: false}
+      - {name: documents, kind: files, required: false}
+      - {name: library, kind: files, required: false}
+    library_as: documents
+    outputs:
+      - {name: markdown, kind: document, glob: "documents/**/*.md", required: false}
+      - {name: structure, kind: data, glob: "documents/**/*.json", required: false}
+      - {name: more, kind: data, glob: "documents/**/*.*", required: false}
+      - {name: summary, kind: data, glob: conversion.json}
+    timeout_s: 7200
   # Its agent mode: run on its pack's hosts, with its skill and its MCP server.
   - id: agent
     summary: >-
@@ -1552,10 +1576,17 @@ network:
   # jail), through the same way out, each connection recorded.
   account_ports:
     KSERVE_OCR_URL: [8000, 8001]
+  # The person's own Docling Serve server, and the file storage it may hand results out from, each by
+  # its URL's host and port: reached by the adapter's sender alone (sender.py), once the person has
+  # said yes to what is sent, never by a run.
+  sender_account_ports:
+    DOCLING_SERVICE_URL: [5001]
+    DOCLING_SERVICE_STORAGE_URL: [443]
 # The person's own KServe v2 inference server, optional: its address, protocol, OCR model and
 # what authenticates to it (harness.entries.accounts kserve-ocr).
-accounts: [kserve-ocr]
+accounts: [kserve-ocr, docling-serve]
 account_use:
+  docling-serve: {why: "Convert documents on the Docling Serve server you run, after you say yes to what is sent there."}
   kserve-ocr: {why: "Read scanned pages with the OCR model on your own KServe v2 inference server (Triton, KServe)."}
 sandbox:
   workspace: ro
@@ -1592,9 +1623,10 @@ risk:
     - "Reads the given documents read-only and writes only its outputs; runs no command but its pinned Tesseract and FFmpeg, and reaches only the public web pages and documents a task's url lines name, and the person's own KServe OCR server when a task asks for it."
     - "Its describe entry point sends each picture of the documents to the run's model, through Haskap's proxy, within the run's limits; its convert entry point calls no model."
     - Its layout, table, OCR, enrichment, chunking, speech and speaker models and Tesseract run offline on the CPU from its pinned, read-only installation and Haskap's data store; a tokenizer that is not pinned is fetched from huggingface.co when a task names it.
+    - "Documents go to the Docling Serve server you connect only after you say yes to a question that names each one and the settings, from a sandbox of their own; its key is in no other."
     - "Its agent mode's host reads your documents with Docling and writes its results and what your task asks for in your project; every command it runs is checked first."
 tests:
-  offline: [tests/entries/test_docling_adapter.py, tests/entries/test_docling_skill.py]
+  offline: [tests/entries/test_docling_adapter.py, tests/entries/test_docling_skill.py, tests/entries/test_docling_serve.py]
   live: [claude_sub]
 # Its own steps, from Docling's PDF pipeline (docling/pipeline/standard_pdf_pipeline.py:
 # _init_models, _create_run_ctx (a thread per stage, joined by queues: preprocess, layout,
@@ -1866,6 +1898,34 @@ graph:
         - {from: other, to: export}
         - {from: speech, to: export}
         - {from: export, to: chunk}
+    service:
+      rows:
+        - id: serve
+          label: Your server
+          steps:
+            - id: serve
+              kind: tool
+              label: Your Docling Serve
+              note: Asks you first
+              does: Asks you with every document's name and size, sends them to the server you run once you say yes, and waits for what it made of each.
+        - id: save
+          label: Save
+          steps:
+            - id: export
+              kind: tool
+              label: Markdown and JSON
+              note: And its status
+              does: Saves each document as Markdown and as Docling's JSON (or the other formats asked for), with whether it converted fully, partly or not at all.
+            - id: chunk
+              kind: tool
+              label: Chunks
+              note: For retrieval
+              when: When the outputs line asks for chunks.
+              when_tag: If chunks are asked
+              does: Splits each document into chunks by its headings and a token limit, each with its headings and pages, one JSON line each.
+      edges:
+        - {from: serve, to: export}
+        - {from: export, to: chunk}
     agent:
       rows:
         - id: decide
@@ -1884,6 +1944,13 @@ graph:
               label: Docling
               note: Its own models, on this computer
               does: Turns each document into text, headings and tables, and gives back what was found.
+            - id: serve
+              kind: tool
+              label: Your Docling Serve
+              note: Asks you first
+              when: When the task asks for the server you run, connected on Docling's page.
+              when_tag: If your server is asked for
+              does: Asks you with every document's name and size, and has your server convert them once you say yes.
             - id: edit
               kind: tool
               label: Build or change
@@ -1894,8 +1961,9 @@ graph:
       loops:
         - {id: turns, rows: [decide, act], label: Turns until it is done}
       edges:
-        - {from: agent, to: [read, edit]}
+        - {from: agent, to: [read, serve, edit]}
         - {from: read, to: agent, back: true, label: "The results: its next turn"}
+        - {from: serve, to: agent, back: true, label: "The results: its next turn"}
         - {from: edit, to: agent, back: true, label: "The results: its next turn"}
         - {from: agent, to: end, label: When it writes report.md}
 # Where Haskap can hold it between two of its own steps, once it has finished the one named.
@@ -1905,6 +1973,7 @@ injection:
     - {after: export}
     - {after: agent}
     - {after: read}
+    - {after: serve}
 # How each of its steps is seen as it works (harness.entries.signals): the lines its shim prints
 # as each of Docling's own stages begins, and the requests to the run's model.
 signals:
@@ -1940,7 +2009,12 @@ signals:
       - {step: reader, model: true}
       - {step: export, log: '^Haskap: saving '}
       - {step: chunk, log: '^Haskap: splitting .* into chunks$'}
+    service:
+      - {step: serve, log: '^Haskap: sending '}
+      - {step: export, log: '^Haskap: saving '}
+      - {step: chunk, log: '^Haskap: splitting .* into chunks$'}
     agent:
       - {step: agent, told: when you pick how to read a document or work with what it says}
-      - {step: read, command: '^docling ', told: when you read a document with Docling}
+      - {step: read, command: '^docling (?!convert-remote)', told: when you read a document with Docling}
+      - {step: serve, command: '^docling convert-remote', told: when you have the person's own Docling Serve server convert a document}
       - {step: edit, told: when you build or change a document with its MCP server's tools}

@@ -14,6 +14,9 @@
 #     retrieved content (requires_scraping False: the jail has no other way to the web). Each
 #     search this process made, and which pages it read, is noted in HASKAP_SEARCH_NOTES (a
 #     file in its scratch), which the runner reads to check the report cites what was found.
+#   * haskap_with: GPT Researcher's own retrievers for the search engines HASKAP_GPTR_WITH names
+#     (tavily, serper...), on the person's accounts, each asking its engine on the way out; the
+#     pages they find are read as haskap's are, and each search is noted the same way.
 #   * haskap_none: searches nothing (a run with no web search: the entry researches only the
 #     documents it was given).
 # Used by: adapters/gpt_researcher_adapter/runner.py (this folder is on PYTHONPATH inside
@@ -104,24 +107,60 @@ class HaskapSearch:
             _ASKED.discard(" ".join(q.lower().split()).rstrip("?.!"))
             _note({"query": q, "results": [], "error": why})
             return []
-        hits = [h for h in doc.get("results") or [] if isinstance(h, dict)
-                and str(h.get("url") or "").startswith("http")]
-        pages = _pages([h["url"] for h in hits], token)
-        out, read = [], []
-        for h, page in zip(hits, pages, strict=True):
-            title, snippet = str(h.get("title") or ""), str(h.get("snippet") or "")
-            if page:
-                read.append(h["url"])
-                text = "\n".join(x for x in (page.get("title") or title, page["text"]) if x)
-            else:
-                text = "\n".join(x for x in (title, snippet, h.get("date") or "") if x)
-            out.append({"href": h["url"], "url": h["url"], "title": title, "body": snippet,
-                        "raw_content": PageText(f"Source: {h['url']}\n{text}")})
-            SEEN[h["url"]] = title
-        if not out:
-            EMPTY.append(q)
-        _note({"query": q, "results": [r["url"] for r in out], "read": read})
+        return _found(q, doc.get("results") or [], token)
+
+
+class SearchWith:
+    # Its results carry the content they have, as HaskapSearch's.
+    requires_scraping = False
+
+    # Keeps the sub-query and its domains, which each engine's retriever is given.
+    def __init__(self, query, query_domains=None, **_kw):
+        self.query = str(query or "")
+        self.query_domains = list(query_domains or [])
+
+    # Returns: What the engines found, one after another; an engine that fails gives nothing, and
+    #   why is noted.
+    def search(self, max_results=7):
+        from gpt_researcher.actions.retriever import get_retriever
+
+        out = []
+        for name in (os.environ.get("HASKAP_GPTR_WITH") or "").split(","):
+            try:
+                rows = get_retriever(name)(self.query, query_domains=self.query_domains).search(
+                    max_results=max_results) or []
+            except Exception as exc:  # noqa: BLE001 - whatever an engine's client raises
+                FAILED.append(f"{name}: {_why(exc)}")
+                _note({"query": self.query, "with": name, "results": [], "error": _why(exc)})
+                continue
+            hits = [{"url": r.get("href") or r.get("url"), "title": r.get("title"),
+                     "snippet": r.get("body")} for r in rows if isinstance(r, dict)]
+            out += _found(self.query, hits, os.environ.get("HASKAP_SEARCH_TOKEN") or "",
+                          **{"with": name})
         return out
+
+
+# Returns: The results ``hits`` ([{"url", "title", "snippet"}]) of query ``q`` as GPT Researcher's
+#   documented shape for already retrieved content, each one's page read through Haskap's fetch on
+#   grant ``token`` where it can be; the search noted, with ``more``.
+def _found(q, hits, token, **more):
+    hits = [h for h in hits if isinstance(h, dict) and str(h.get("url") or "").startswith("http")]
+    pages = _pages([h["url"] for h in hits], token)
+    out, read = [], []
+    for h, page in zip(hits, pages, strict=True):
+        title, snippet = str(h.get("title") or ""), str(h.get("snippet") or "")
+        if page:
+            read.append(h["url"])
+            text = "\n".join(x for x in (page.get("title") or title, page["text"]) if x)
+        else:
+            text = "\n".join(x for x in (title, snippet, h.get("date") or "") if x)
+        out.append({"href": h["url"], "url": h["url"], "title": title, "body": snippet,
+                    "raw_content": PageText(f"Source: {h['url']}\n{text}")})
+        SEEN[h["url"]] = title
+    if not out:
+        EMPTY.append(q)
+    _note({"query": q, "results": [r["url"] for r in out], "read": read, **more})
+    return out
 
 
 # Returns: Why a search failed, in the words its answer gave (else the error's).

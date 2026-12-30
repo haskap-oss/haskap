@@ -350,9 +350,10 @@ OUTPUTS = ("md", "json", "html", "doctags", "text", "yaml", "chunks")
 IMAGE_MODES = ("placeholder", "embedded", "referenced")
 
 
-# Returns: (its outputs, its picture mode, its options) from the task's lines.
+# Returns: (its outputs, its picture mode, its options) from the task's lines, ``enrichments`` the
+#   ones an enrich: line may name.
 # Errors: ValueError for one it does not have.
-def task_settings(ctx) -> tuple[list[str], str, dict]:
+def task_settings(ctx, enrichments=ENRICH) -> tuple[list[str], str, dict]:
     text = _task(ctx)
 
     def line(key: str) -> str:
@@ -398,8 +399,8 @@ def task_settings(ctx) -> tuple[list[str], str, dict]:
     if pairs:
         options["ocr_options"] = {k: v for k, v in pairs}
     enrich = [e.strip().lower() for e in re.split(r"[,\s]+", line("enrich")) if e.strip()]
-    if any(e not in ENRICH for e in enrich):
-        raise ValueError(f"an enrich: line names {', '.join(ENRICH)}")
+    if any(e not in enrichments for e in enrich):
+        raise ValueError(f"an enrich: line names {', '.join(enrichments)}")
     if enrich:
         options["enrich"] = enrich
     if "chunks" in outputs:
@@ -567,6 +568,51 @@ def _hf_cache(hub: Path, where: Path, files) -> None:
 DESCRIBE = "describe"
 # The entry point whose pages the run's model reads (its VLM pipeline).
 VLM = "vlm"
+# The entry point whose documents the person's own Docling Serve server converts, once they said yes.
+SERVICE = "service"
+# How long that server may work on one document unless a service-timeout: line says, in seconds.
+SERVICE_S = 3600
+# What an enrich: line asks of that server, by its option's name (docling convert-remote's --enrich-...).
+SERVICE_ENRICH = {"code": "do_code_enrichment", "formula": "do_formula_enrichment",
+                  "picture-classes": "do_picture_classification",
+                  "picture-description": "do_picture_description",
+                  "chart-extraction": "do_chart_extraction"}
+
+
+# Returns: What the person's Docling Serve server is asked for the task in ``ctx`` ({"options": the
+#   fields of Docling's ConvertDocumentsOptions, "timeout"}): the task's own lines (language,
+#   pages, ocr, tables, enrich, images), an ocr-engine: line only when the task has one (its server
+#   has its own default), and any other option of the server's by "service-option: name=value" lines
+#   (its presets, its VLM pipeline: values as JSON, else as text).
+# Errors: ValueError for a value that is not one.
+def service_settings(ctx, images: str, options: dict) -> dict:
+    text = _task(ctx)
+    asked: dict = {"image_export_mode": "placeholder" if images == "placeholder" else "embedded"}
+    lang = language(ctx, "service")
+    if lang:
+        asked["ocr_lang"] = lang.split("+")
+    if options.get("pages"):
+        asked["page_range"] = options["pages"]
+    if options.get("ocr") == "off":
+        asked["do_ocr"] = False
+    if options.get("ocr") == "force":
+        asked["force_ocr"] = True
+    if options.get("tables"):
+        asked["table_mode"] = options["tables"]
+    if re.search(r"^\s*ocr-engine\s*:", text, re.MULTILINE | re.IGNORECASE):
+        asked["ocr_engine"] = options["ocr_engine"]
+    for name in options.get("enrich") or ():
+        asked[SERVICE_ENRICH[name]] = True
+    for key, value in re.findall(r"^\s*service-option\s*:\s*([a-z_]+)\s*=\s*(.*?)\s*$", text,
+                                 re.MULTILINE | re.IGNORECASE):
+        try:
+            asked[key.lower()] = json.loads(value)
+        except ValueError:
+            asked[key.lower()] = value
+    took = re.search(r"^\s*service-timeout\s*:\s*(\S+)\s*$", text, re.MULTILINE | re.IGNORECASE)
+    if took and not took.group(1).isdigit():
+        raise ValueError("a service-timeout: line is a number of seconds")
+    return {"options": asked, "timeout": float(took.group(1)) if took else SERVICE_S}
 
 
 # Its GPU layer (install.environments "cuda": PyTorch's CUDA builds and NVIDIA's libraries).
@@ -601,9 +647,14 @@ class _Runner:
     def prepare(self, ctx):
         from harness.entries import install
 
-        outputs, images, options = task_settings(ctx)
+        point_id = getattr(getattr(ctx, "entry_point", None), "id", "")
+        served = point_id == SERVICE
+        outputs, images, options = task_settings(ctx, SERVICE_ENRICH if served else ENRICH)
         docs = documents_dir(ctx, options.get("urls", ()))
-        lang = language(ctx, options["ocr_engine"])
+        lang = "" if served else language(ctx, options["ocr_engine"])
+        if served and getattr(ctx, "compute", "local") != "local":
+            raise ValueError("your Docling Serve server is asked from this computer: run it here, "
+                             "not on a machine")
         inst = ctx.install_dir
         python = install.venv_python(inst / "venv")
         tess = inst / "tesseract"
@@ -627,17 +678,17 @@ class _Runner:
             ro_more.append(where)
             return where
 
-        if {"code", "formula"} & set(options.get("enrich", ())):
+        if {"code", "formula"} & set(options.get("enrich", ())) and not served:
             # Its code and formula model.
             models.append(optional(CODEFORMULA))
-        point_id = getattr(getattr(ctx, "entry_point", None), "id", "")
-        if options.get("ocr") != "off" and point_id != VLM:
+        if options.get("ocr") != "off" and point_id not in (VLM, SERVICE):
             # Its OCR engine's models for the task's language and options (its VLM pipeline
             # runs no OCR).
             for name in sorted(ocr_sets(options["ocr_engine"], lang,
                                         options.get("ocr_options") or {})):
                 models.append(optional(name))
-        if any(Path(p).suffix.lower().lstrip(".") in MEDIA for p in documents_in(docs)):
+        if any(Path(p).suffix.lower().lstrip(".") in MEDIA for p in documents_in(docs)) \
+                and not served:
             # Its ASR model's checkpoint.
             name = ASR_MODELS[options["asr_model"]]
             options["asr_path"] = str(optional(name))
@@ -689,7 +740,9 @@ class _Runner:
             "HF_HUB_OFFLINE": "0" if online else "1", "HF_HUB_DISABLE_TELEMETRY": "1",
             "HF_HOME": str(cache / "huggingface"), "DO_NOT_TRACK": "1",
         }
-        site = cuda_site(ctx)
+        if served:
+            env["HASKAP_DOCLING_SERVE"] = json.dumps(service_settings(ctx, images, options))
+        site = None if served else cuda_site(ctx)
         if site is not None:
             # Its NVIDIA GPU: the cuda layer's PyTorch (CUDA 12.8 builds, NVIDIA's libraries)
             # found before the main environment's CPU builds, and Docling's own device choice
@@ -709,7 +762,7 @@ class _Runner:
                 ctx.model.split("/", 1)[-1]
             env["HASKAP_DOCLING_WAIT"] = str(int(model_env.answer_timeout(ctx)))
         if options["ocr_engine"] == KSERVE and options.get("ocr") != "off" \
-                and point_id != VLM:
+                and point_id not in (VLM, SERVICE):
             # Its OCR on the person's own KServe v2 server.
             env.update(kserve_env(ctx))
         interpreter = install.interpreter_root(ctx.install_dir)
@@ -735,6 +788,11 @@ class _Runner:
         if returncode not in (0, SOME) or summary is None:
             why = ("Docling could not convert any of the documents" if returncode == NONE
                    else f"Docling exited with status {returncode}")
+            if summary is not None and returncode == NONE:
+                # (The one reason they all have: the person said no, or their server cannot be used.)
+                said = {"; ".join(r.get("errors") or []) for r in summary["results"]}
+                if len(said) == 1 and "" not in said:
+                    why += ": " + said.pop().rstrip(".")
             return Outcome(status="failed", outputs=outputs,
                            problems=problems or ((f"{SUMMARY}: not usable",)
                                                  if summary is None else ()),

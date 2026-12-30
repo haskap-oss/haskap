@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import enum
 import json
 import os
 import shutil
@@ -166,7 +167,7 @@ def test_its_manifest_and_upstream_copy():
     # published only as source built at install time (sgmllib3k, langdetect, docopt).
     assert m.network.hosts[:2] == ("export.arxiv.org", "arxiv.org") and m.network.gemini
     # Its ModelsLab pictures: the person's account, its API and picture hosts.
-    assert m.accounts == ("modelslab",) and "modelslab.com" in m.network.hosts
+    assert m.accounts[0] == "modelslab" and "modelslab.com" in m.network.hosts
     assert m.models.intercept == ("generativelanguage.googleapis.com",)
     from harness.entries import py_source_build
 
@@ -214,7 +215,7 @@ def test_its_settings_are_read_from_the_tasks_first_lines():
     assert env["OPENAI_API_KEY"] == "hx-grant"
     assert r.context_env(ctx, "none") == {"CONTEXT_FILTER": "none"}
     assert registry.entries()["gpt-researcher"].manifest.network.embeddings
-    for bad in ("report: novel\nQ", "tone: angry\nQ", "context: jev\nQ"):
+    for bad in ("report: novel\nQ", "tone: angry\nQ", "context: guess\nQ"):
         with pytest.raises(ValueError):
             r.settings_of(bad)
     assert r.settings_of("images: modelslab\nQ")[1]["images"] == "modelslab"
@@ -365,6 +366,16 @@ def test_its_shim_gives_the_servers_to_gpt_researcher(tmp_path, monkeypatch):
     agent.GPTResearcher = Base
     monkeypatch.setitem(sys.modules, "gpt_researcher", pkg)
     monkeypatch.setitem(sys.modules, "gpt_researcher.agent", agent)
+    # What its command line has no option for (HASKAP_GPTR_GIVE): the pages to read, its tone.
+    utils = types.ModuleType("gpt_researcher.utils")
+    enums = types.ModuleType("gpt_researcher.utils.enum")
+    enums.Tone = enum.Enum("Tone", {"Objective": "o", "Casual": "c"})
+    enums.ReportSource = enum.Enum("ReportSource", {"Web": "web"})
+    monkeypatch.setitem(sys.modules, "gpt_researcher.utils", utils)
+    monkeypatch.setitem(sys.modules, "gpt_researcher.utils.enum", enums)
+    monkeypatch.setenv("HASKAP_GPTR_GIVE", json.dumps({
+        "tone": "casual", "report_source": "web", "source_urls": ["https://a.example.org/x"],
+        "complement_source_urls": True}))
     # Each local server's command asked of Haskap's safety check first; one refused is left out.
     asked: list[str] = []
     risk = types.ModuleType("risk_client")
@@ -386,6 +397,8 @@ def test_its_shim_gives_the_servers_to_gpt_researcher(tmp_path, monkeypatch):
     assert mod.main([str(cli), "the question"]) == 0
     assert seen["query"] == "the question" and seen["report_type"] == "research_report"
     assert seen["mcp_configs"] == [{"name": "a", "connection_url": "https://m.example.org/"}]
+    assert seen["source_urls"] == ["https://a.example.org/x"] and seen["complement_source_urls"]
+    assert seen["tone"] is enums.Tone.Casual and seen["report_source"] == "web"
     assert asked == ["rm -rf /"] and told == ["steps", "backend.utils"]
 
 

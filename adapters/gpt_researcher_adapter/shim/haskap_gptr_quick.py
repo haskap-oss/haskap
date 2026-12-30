@@ -28,8 +28,8 @@ import sys
 ANSWER_SECONDS = 540
 # The most of a source's passages kept with it, for whoever checks the answer (characters).
 SNIPPET = 600
-ROLE = ("Quick answers", "You answer questions from web pages you are given: short, exact and "
-        "honest about what they do not say.")
+ROLE = ("Quick answers", ("You answer questions from web pages you are given: short, exact and "
+                          "honest about what they do not say."))
 # What its writer is asked for instead of a report (its custom_prompt).
 PROMPT = """Answer the question from the context below, and from nothing else.
 

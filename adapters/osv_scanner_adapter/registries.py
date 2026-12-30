@@ -3,10 +3,14 @@
 #   repository (its --data-source native and --maven-registry, its login in the .m2/settings.xml
 #   osv-scanner reads for itself: osv-scalibr clients/datasource/maven_settings.go), private Go
 #   modules and git dependencies on their code hosts (GOPRIVATE, git's own https sign-in, cargo's
-#   git), and a Go module proxy (GOPROXY).
+#   git), a Go module proxy (GOPROXY), an npm registry (its fix's --data-source native, which reads
+#   the project's .npmrc and the home's: clients/datasource/npmrc.go) and a Cargo registry (its Rust
+#   call analysis's cargo build: CARGO_REGISTRIES_<NAME>_INDEX and _TOKEN, or git's sign-in for one
+#   whose index is a git repository).
 #   Each login is one of the entry's connected accounts, its key outside the sandbox and put in
-#   requests that only read (LaunchPlan.keys_outside "read"): what is written here is each variable's name, or in the sandbox the
-#   placeholder it holds there, which works at that account's own host alone.
+#   requests that only read (LaunchPlan.keys_outside "read"): what is written here is each
+#   variable's name, or in the sandbox the placeholder it holds there, which works at that
+#   account's own host alone.
 #   Task lines: "hosts:" names other hosts of the person's to reach (a repository a pom.xml names,
 #   a git server with no login), "go-private:" the modules Go takes straight from their own
 #   repositories (GOPRIVATE's patterns: github.com/acme/*).
@@ -17,6 +21,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import re
+import tomllib
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -38,6 +43,19 @@ GIT_HOSTS = {"github": ("", "github.com", "x-access-token", "GH_TOKEN"),
 NETRC = ('was=$(umask); umask 077; while [ "$1" != -- ]; do eval "key=\\$$3"; '
          'printf "machine %s login %s password %s\\n" "$1" "$2" "$key"; shift 3; '
          'done > "$HOME/.netrc"; umask "$was"; shift; exec "$@"')
+# Gives the rest, in the sandbox, the base64 npm's settings keep a password in (each of its arguments
+# before "--" NEW=VARIABLE, or NEW=USER:VARIABLE for a user name and password together), made there
+# from what the sandbox has of it: made here it would hold the password itself.
+BASE64 = ('while [ "$1" != -- ]; do eval "key=\\$${1##*[=:]}"; user=${1#*=}; case $user in '
+          '*:*) key="${user%:*}:$key";; esac; '
+          'export "${1%%=*}=$(printf %s "$key" | base64 | tr -d "\\n")"; shift; '
+          'done; shift; exec "$@"')
+# One setting of an .npmrc that names a variable: its registry's address without its scheme, what of
+# its login it is, and the variable.
+NPM_LOGIN = re.compile(r"^\s*(//[^\s=]+?):(_authToken|_auth|_password|username)\s*=\s*[\"']?\$\{(\w+)\??\}",
+                       re.MULTILINE)
+SCOPE = re.compile(r"@[A-Za-z0-9._~-]+")
+CARGO_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 HOST = re.compile(r"(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)+")
 MODULES = re.compile(r"[A-Za-z0-9._~/*?\[\]-]+")
 
@@ -124,6 +142,135 @@ def _maven(saved: dict[str, str], root: Path, home: Path, options: list[str]) ->
             *(() if own or "--maven-registry" in given else ("--maven-registry", address))]
 
 
+# Returns: The address an account's ``value`` gives (the "sparse+" cargo's settings write before one
+#   left out), its host's name checked.
+# Errors: ValueError, naming ``what``, for one that is not an http(s) address.
+def _address(value: str, what: str) -> str:
+    address = value.strip().removeprefix("sparse+")
+    try:
+        ok = urlsplit(address).scheme in ("http", "https") and _host(address)
+    except ValueError:
+        ok = False
+    if not ok or re.search(r"[\s\"'\\]", address) or "@" in urlsplit(address).netloc:
+        raise ValueError(f"your {what}'s address is not one (https://host/path)")
+    return address
+
+
+# Gives ``out`` what osv-scanner's fix needs to read the person's npm registry for the packages of the
+# ``projects`` (the folders of the manifest and lockfile it fixes): its login in the sandbox home
+# ``home``'s .npmrc, by the variables' names; and, unless a project's own .npmrc says which packages
+# are that registry's, the scopes the account names, else every package. A variable the project's own
+# .npmrc takes that registry's login from (//host/:_authToken=${NPM_TOKEN}) is given it too: the
+# project's file comes before the home's.
+# Errors: ValueError for an address or scope it cannot use.
+def _npm(saved: dict[str, str], projects: list[Path], home: Path, options: list[str],
+         out: Registries) -> None:
+    address = _address(saved["NPM_REGISTRY_URL"], "npm registry").rstrip("/") + "/"
+    host = urlsplit(address).netloc.lower()
+    scopes = [s for s in re.split(r"[,\s]+", saved.get("NPM_REGISTRY_SCOPES", "")) if s]
+    if bad := [s for s in scopes if not SCOPE.fullmatch(s)]:
+        raise ValueError(f"your npm registry's scopes are written @acme, not {bad[0]!r}")
+    token, user = saved.get("NPM_REGISTRY_TOKEN"), saved.get("NPM_REGISTRY_USERNAME", "")
+    password = saved.get("NPM_REGISTRY_PASSWORD")
+    if user and not re.fullmatch(r"[^\s\"'$\\;#:]+", user):
+        raise ValueError("your npm registry's username has a character an .npmrc cannot hold")
+    own = "\n".join(f.read_text(encoding="utf-8", errors="replace") for f in
+                    (p / ".npmrc" for p in dict.fromkeys(projects)) if f.is_file())
+    own = re.sub(r"^\s*[#;].*$", "", own, flags=re.MULTILINE)
+    lines = []
+    if not re.search(rf"^\s*(@[^\s=:]+:)?registry\s*=\s*[\"']?https?://{re.escape(host)}(/|[\"'\s]|$)",
+                     own, re.MULTILINE | re.IGNORECASE):
+        lines += [f"{s}:registry={address}" for s in scopes] or [f"registry={address}"]
+    where = "//" + address.split("://", 1)[1]
+    encoded = []
+    if token:
+        lines.append(f"{where}:_authToken=${{NPM_REGISTRY_TOKEN}}")
+        out.env["NPM_REGISTRY_TOKEN"] = token
+    elif password and user:
+        lines += [f"{where}:username={user}", f"{where}:_password=${{HASKAP_NPM_PASSWORD}}"]
+        out.env["NPM_REGISTRY_PASSWORD"] = password
+        encoded.append("HASKAP_NPM_PASSWORD=NPM_REGISTRY_PASSWORD")
+    for at, what, var in NPM_LOGIN.findall(own):
+        if at[2:].split("/")[0].lower() != host or var in ("HOME", "PATH", "TMPDIR"):
+            continue
+        if what == "_authToken" and token:
+            out.env[var] = token
+        elif what == "username" and user:
+            out.env[var] = user
+        elif what in ("_password", "_auth") and password and user:
+            encoded.append(f"{var}={user + ':' if what == '_auth' else ''}NPM_REGISTRY_PASSWORD")
+            out.env["NPM_REGISTRY_PASSWORD"] = password
+    home.mkdir(parents=True, exist_ok=True)
+    (home / ".npmrc").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if encoded:
+        out.before += ["/bin/sh", "-c", BASE64, "sh", *dict.fromkeys(encoded), "--"]
+    if not any(o.split("=", 1)[0] == "--data-source" for o in [*options, *out.options]):
+        out.options += ["--data-source", "native"]
+
+
+# Returns: What the cargo settings files of ``root`` name, {a name: its index}, by their [registries]
+#   tables and by their [source] ones, and the names its Cargo.toml files take a package from.
+def cargo_registries(root: Path) -> tuple[dict[str, str], dict[str, str], set[str]]:
+    given: dict[str, dict[str, str]] = {"registries": {}, "source": {}}
+    used: set[str] = set()
+    for here, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "target")]
+        settings = ([n for n in ("config", "config.toml") if n in files]
+                    if Path(here).name == ".cargo" else [])
+        for name in settings[:1]:
+            try:
+                doc = tomllib.loads((Path(here) / name).read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                continue
+            for table, key in (("registries", "index"), ("source", "registry")):
+                rows = doc.get(table)
+                for n, one in (rows.items() if isinstance(rows, dict) else ()):
+                    if isinstance(one, dict) and isinstance(one.get(key), str):
+                        given[table].setdefault(n, one[key])
+        if "Cargo.toml" in files:
+            text = (Path(here) / "Cargo.toml").read_text(encoding="utf-8", errors="replace")
+            used.update(re.findall(r"\bregistry\s*=\s*[\"']([A-Za-z][A-Za-z0-9_-]*)[\"']", text))
+    return given["registries"], given["source"], used
+
+
+# Gives ``out`` what cargo, building ``root`` for osv-scanner's Rust call analysis, needs to read the
+# person's Cargo registry: its token under each name the project's own cargo settings give that
+# registry, with its index where only a [source] table does (cargo finds a token by a registry's);
+# when they name it nowhere, its index and token under the account's name for it, else under the names
+# the project's Cargo.toml files use that no settings explain. An index that is a git repository is
+# read by git, signed in with the account's user name and token (``logins``), its host in ``git``.
+# Errors: ValueError for an address or name it cannot use.
+def _cargo(saved: dict[str, str], root: Path, out: Registries,
+           logins: list[tuple[str, str, str]], git: list[str]) -> None:
+    address = _address(saved["CARGO_REGISTRY_INDEX_URL"], "Cargo registry")
+    name = saved.get("CARGO_REGISTRY_NAME", "").strip()
+    if name and not CARGO_NAME.fullmatch(name):
+        raise ValueError("your Cargo registry's name is one word, as Cargo.toml has it "
+                         f"(registry = \"acme\"), not {name!r}")
+    registries, sources, used = cargo_registries(root)
+    by_git = bool(saved.get("CARGO_REGISTRY_USERNAME")) or urlsplit(
+        address).path.rstrip("/").endswith(".git")
+    mine = {n: index for n, index in {**sources, **registries}.items() if CARGO_NAME.fullmatch(n)
+            and _host(index.removeprefix("sparse+")) == _host(address)}
+    if not mine:
+        index = address if by_git else "sparse+" + address.rstrip("/") + "/"
+        mine = {n: index for n in ([name] if name else sorted(used - {*registries, *sources}))}
+    token = saved.get("CARGO_REGISTRY_TOKEN")
+    for n, index in mine.items():
+        var = "CARGO_REGISTRIES_" + n.upper().replace("-", "_")
+        if n not in registries:
+            out.env[var + "_INDEX"] = index
+        if token:
+            # (cargo asks a registry that wants a token for every read only through a provider the
+            # settings name; this one of its own reads the variable.)
+            out.env.update({var + "_TOKEN": token, var + "_CREDENTIAL_PROVIDER": "cargo:token"})
+    if by_git:
+        git.append(_host(address))
+        if token and saved.get("CARGO_REGISTRY_USERNAME"):
+            logins.append((_host(address), saved["CARGO_REGISTRY_USERNAME"],
+                           "CARGO_REGISTRY_TOKEN"))
+
+
 # Returns: The modules Go takes from their own repositories when the task names none: all on the
 #   person's own servers ``hosts``, and on a public host of theirs those of the owner of a
 #   module of ``root`` (its go.mod's own name).
@@ -141,9 +288,11 @@ def _go_private(root: Path, hosts: list[str]) -> list[str]:
 
 
 # Returns: What the run of ``ctx`` on ``root`` with osv-scanner ``options`` is given of the person's
-#   registries (Registries), or None when no account or task line names one.
+#   registries (Registries), or None when no account or task line names one. ``npm`` the folders of
+#   the npm files its fix changes; ``rust`` whether its Rust call analysis builds the project.
 # Errors: ValueError, in plain words, for a line or an account it cannot use.
-def plan(ctx, text: str, root: Path, home: Path, options: list[str]) -> Registries | None:
+def plan(ctx, text: str, root: Path, home: Path, options: list[str], npm: list[Path] = (),
+         rust: bool = False) -> Registries | None:
     from harness.entries import accounts
 
     saved = accounts.env_for(ctx.entry.manifest)
@@ -172,13 +321,21 @@ def plan(ctx, text: str, root: Path, home: Path, options: list[str]) -> Registri
         raise ValueError(f"a go-private: line takes module paths (github.com/acme/*), not {bad[0]!r}")
     modules = private or _go_private(root, [*git, *named])
     proxy = saved.get("GO_PROXY_URL", "").strip()
-    if not (named or git or proxy or private or saved.get("MAVEN_REGISTRY_URL")):
+    npm = list(npm) if saved.get("NPM_REGISTRY_URL") else []
+    rust = rust and bool(saved.get("CARGO_REGISTRY_INDEX_URL"))
+    if not (named or git or proxy or private or npm or rust or saved.get("MAVEN_REGISTRY_URL")):
         return None
     out.hosts = tuple(dict.fromkeys((
         *named, *(h for h in git if h in PUBLIC or h == "dev.azure.com"),
         *(m.split("/")[0] for m in private if HOST.fullmatch(m.split("/")[0])))))
     if saved.get("MAVEN_REGISTRY_URL"):
         out.options = _maven(saved, root, home, options)
+    maven = bool(out.options)
+    by_git: list[str] = []
+    if npm:
+        _npm(saved, npm, home, options, out)
+    if rust:
+        _cargo(saved, root, out, logins, by_git)
     if modules:
         out.env["GOPRIVATE"] = ",".join(modules)
     if proxy:
@@ -193,18 +350,18 @@ def plan(ctx, text: str, root: Path, home: Path, options: list[str]) -> Registri
         if not private and modules:
             # Its private modules come from that proxy too; only their checksums are the person's.
             out.env.update(GONOPROXY="none", GONOSUMDB=",".join(modules))
-    if git or named:
+    if git or named or by_git:
         # Each code host by https (whatever form a dependency's address has), by git itself.
         rules = [(f"url.https://{ports.get(h, h)}/.insteadOf", form.format(h))
-                 for h in dict.fromkeys([*git, *named])
+                 for h in dict.fromkeys([*git, *named, *by_git])
                  for form in ("ssh://git@{}/", "git@{}:", "git://{}/")]
         out.env.update(CARGO_NET_GIT_FETCH_WITH_CLI="true", GIT_TERMINAL_PROMPT="0",
                        GIT_CONFIG_COUNT=str(len(rules)))
         for i, (key, value) in enumerate(rules):
             out.env[f"GIT_CONFIG_KEY_{i}"], out.env[f"GIT_CONFIG_VALUE_{i}"] = key, value
     used = [t for _h, _u, t in logins] + (
-        ["MAVEN_REGISTRY_USERNAME", "MAVEN_REGISTRY_PASSWORD"] if out.options else [])
+        ["MAVEN_REGISTRY_USERNAME", "MAVEN_REGISTRY_PASSWORD"] if maven else [])
     out.env.update({v: saved[v] for v in used if saved.get(v)})
     if logins:
-        out.before = ["/bin/sh", "-c", NETRC, "sh", *(a for one in logins for a in one), "--"]
+        out.before += ["/bin/sh", "-c", NETRC, "sh", *(a for one in logins for a in one), "--"]
     return out
