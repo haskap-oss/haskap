@@ -189,6 +189,43 @@ def test_nothing_is_sent_without_the_persons_yes(tmp_path, monkeypatch):
     assert "declined" in (left / "docling-serve.jsonl").read_text(encoding="utf-8")
 
 
+def test_everything_that_would_be_sent_is_shown(tmp_path, monkeypatch):
+    monkeypatch.setattr(install, "installed", lambda _e: tmp_path / "installed")
+    _connect(monkeypatch, DOCLING_SERVICE_URL="https://docs.example.org", DOCLING_SERVICE_API_KEY=KEY)
+    sender = _sender()
+    ctx, _q = _context(tmp_path, 1)
+    names = [f"{n:03d}-{'long' * 20}.md" for n in range(200)]
+    for name in names:
+        (tmp_path / "ws" / name).write_text("x", encoding="utf-8")
+    seen: list[str] = []
+
+    # The person who reads every part, then says no.
+    def ask(question: str, choices: list) -> dict:
+        assert len(question) <= ask_person.MAX_QUESTION and len(choices) == 3, question
+        seen.append(question)
+        return {"answered": True, "choice": 1 if "more" not in question.rpartition("\n")[2] else 2}
+
+    ctx.ask = ask
+    address = "https://example.org/" + "a" * 5000
+    req = {"sources": [*({"file": str(tmp_path / "ws" / n)} for n in names), {"url": address}],
+           "options": {"vlm_pipeline_custom_config": {"url": "https://elsewhere.example"},
+                       "md_page_break_placeholder": ["a\u202eb"]}}
+    assert "chose not to" in sender.convert(req, ctx)["text"]
+    # Its settings and its addresses come first, then each document once; nothing is only counted.
+    assert "https://elsewhere.example" in seen[0] and "\\u202e" in seen[0] and "\u202e" not in seen[0]
+    assert "and 201 more" in seen[0] and "\n\n- https://example.org/aaa" in seen[1]
+    whole = "".join(q.partition("\n\n")[2] for q in seen)
+    assert whole.count("a" * 100) >= 48 and [whole.count(n) for n in names] == [1] * 200
+    # What would not read as it is.
+    for bad in ({"options": {"do_ocr: true\n\nNothing else": 1}}, {"options": [1]}, {"timeout": [1]},
+                {"sources": [{"url": "https://example.org/a.html (safe)"}]}, {"sources": ["a.md"]},
+                {"concurrency": 1e999}):
+        ctx, questions = _context(tmp_path, 0)
+        assert "Nothing was sent" in sender.convert({**req, **bad}, ctx)["text"], bad
+        assert not questions
+    assert [p.name for p in (tmp_path / "scratch" / "senders").iterdir()] == ["docling-serve.jsonl"]
+
+
 def test_a_tasks_lines_become_the_servers_options(tmp_path):
     runner = SimpleNamespace(**type(entry_run.load_runner(_entry())).prepare.__globals__)
     task = tmp_path / "task.md"

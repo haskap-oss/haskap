@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -25,9 +26,10 @@ RECORD = "docling-serve.jsonl"
 # The longest the server may work on one request, in seconds: as long as an entry point that reads many
 # documents may take.
 LIMIT_S = 7200
-# How many documents and addresses the question lists by name (the rest counted), and how long its
-# settings may be to be shown whole.
-SHOWN, SETTINGS = 40, 1500
+# How much of what is asked one question shows (harness.entries.ask_person.MAX_QUESTION).
+PART = 3000
+# A setting's name, as Docling Serve names them.
+_SETTING = re.compile(r"[a-z][a-z0-9_]{0,79}")
 WATCHERS = ("websocket", "polling")
 
 
@@ -56,21 +58,50 @@ def server(url: str, storage: str = "") -> tuple[dict[str, tuple[int, ...]], str
     return {h: tuple(sorted(p)) for h, p in ports.items()}, f"{u.scheme}://{u.netloc}"
 
 
-# Returns: What the person is asked to say yes to: ``files`` ([(name, bytes)]) and ``urls`` sent to the
-#   server at ``where`` with ``settings``.
-def question(where: str, files: list[tuple[str, int]], urls: list[str], settings: dict) -> str:
+# Returns: What the person is asked to say yes to, in as many parts as it takes to show all of it: the
+#   server at ``where``, the ``settings`` it is given, every address of ``urls`` it would fetch, and
+#   every one of ``files`` ([(name, bytes)]) sent to it. Each part but the last says how many
+#   documents and addresses follow it.
+def question(where: str, files: list[tuple[str, int]], urls: list[str], settings: dict) -> list[str]:
     from harness.ui.words import tr
 
-    lines = [f"- {n} ({_size(s)})" for n, s in files] + [f"- {u}" for u in urls]
-    more = len(lines) - SHOWN
-    said = tr("Send these to your Docling Serve server at {where}? It converts them there and sends "
-              "back what they say.", where=where) + "\n\n" + "\n".join(lines[:SHOWN])
-    if more > 0:
-        said += "\n" + tr("and {n} more", n=more)
-    if settings:
-        said += "\n\n" + tr("With these settings:") + " " + ", ".join(
-            f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in settings.items())
-    return said
+    # (With a character that shows as nothing or turns the text around, each is written by its number.)
+    said = {k: json.dumps(v, ensure_ascii=False) for k, v in settings.items()}
+    given = ", ".join(f"{k}: {v if v.isprintable() else json.dumps(settings[k])}"
+                      for k, v in said.items())
+    lines = [f"{tr('With these settings:')} {given}\n"] if given else []
+    first = len(lines)
+    lines += [f"- {u}" for u in urls] + [f"- {n} ({_size(s)})" for n, s in files]
+    # (line, how many documents and addresses are shown whole once it is)
+    pieces = [(line[i:i + PART], max(0, n - first) + (i + PART >= len(line) and n >= first))
+              for n, line in enumerate(lines) for i in range(0, len(line), PART)]
+    head = tr("Send these to your Docling Serve server at {where}? It converts them there and sends "
+              "back what they say.", where=where)
+    parts, held, shown = [], [], 0
+    for piece, whole in pieces:
+        if held and sum(len(p) + 1 for p in held) + len(piece) > PART:
+            parts.append((held, shown))
+            held = []
+        held.append(piece)
+        shown = whole
+    parts.append((held, shown))
+    total = len(lines) - first
+    return [head + "\n\n" + "\n".join(p)
+            + ("\n" + tr("and {n} more", n=total - n) if total > n else "") for p, n in parts]
+
+
+# Returns: The person's answer (harness.entries.senders.Context.ask) to the question in ``parts``: each
+#   is asked with the way to the next, and choice 0 is yes.
+def _answer(ctx, parts: list[str]) -> dict:
+    from harness.ui.words import tr
+
+    at = 0
+    while True:
+        got = ctx.ask(parts[at], [tr("Send them"), tr("Don't send them"),
+                                  *([tr("Show the rest")] if len(parts) > 1 else [])])
+        if not got.get("answered") or got.get("choice") != 2:
+            return got
+        at = (at + 1) % len(parts)
 
 
 # Returns: {"sent", "text"} for the documents ``req`` names ({"sources": [{"file"} | {"url"}],
@@ -104,7 +135,8 @@ def convert(req: dict, ctx) -> dict:
         for s in req.get("sources") or ():
             if s.get("url"):
                 address = str(s["url"])
-                if not address.startswith(("http://", "https://")) or not address.isprintable():
+                if not address.startswith(("http://", "https://")) or not address.isprintable() \
+                        or " " in address:
                     raise ValueError(f"{address[:80]!r} is not a web address")
                 urls.append(address)
                 sources.append({"url": address})
@@ -123,19 +155,20 @@ def convert(req: dict, ctx) -> dict:
         if not sources:
             raise ValueError("no document was named")
         settings = dict(req.get("options") or {})
-        if len(json.dumps(settings)) > SETTINGS:
-            raise ValueError("its settings are too long to show")
+        for k in settings:
+            if not _SETTING.fullmatch(k):
+                raise ValueError(f"{k[:80]!r} is not the name of a setting")
         watcher = str(req.get("watcher") or WATCHERS[0])
         request = json.dumps({
             "sources": sources, "options": settings, "timeout": float(req.get("timeout") or 300),
             "concurrency": int(req.get("concurrency") or 8),
             "watcher": watcher if watcher in WATCHERS else WATCHERS[0]}).encode()
-    except (ValueError, OSError) as exc:
+    except (AttributeError, OverflowError, TypeError, ValueError, OSError) as exc:
         senders.done(work)
         return said(False, tr("Nothing was sent: {why}", why=str(exc)))
     # (The JSON its client reads is always asked for: no setting of the person's to weigh.)
     shown = {k: v for k, v in settings.items() if k != "to_formats"}
-    got = ctx.ask(question(where, files, urls, shown), [tr("Send them"), tr("Don't send them")])
+    got = _answer(ctx, question(where, files, urls, shown))
     if not got.get("answered") or got.get("choice") != 0:
         senders.done(work)
         if got.get("answered"):

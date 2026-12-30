@@ -1219,7 +1219,7 @@ Its `service` entry point has your own Docling Serve server convert the document
 client: connect the server on its page (its address, `http://` on your own network or `https://`,
 its API key, your own CA's certificate when it has one, and the address of the file storage it hands
 results out from, when it does). Every run asks you first, with the server's address, every document's
-name and size, every web address the server would fetch and every setting it would be given; on your
+name and size, every web address the server would fetch and every setting it would be given (in parts, when it is long); on your
 yes a sender of Haskap's sends them from a jail of its own that reaches that server alone, so the
 run's own jail never holds the address, the key or a way there. `url:`, `ocr:`, `ocr-engine:`,
 `language:`, `tables:` and `enrich:` lines set it as they do here, `service-option: page_range=[1,3]` gives
