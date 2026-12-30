@@ -123,6 +123,14 @@ ready = pytest.mark.skipif(not pack_run.ready(ID) or not _display(),
                            reason="the pack, Codex, bubblewrap or an X server is missing")
 
 
+# Returns: A folder in ``tmp`` with a path as long as a real run's: a Unix socket in it has too long a
+#   path to be made, as Chrome's was in its temporary folder.
+def _far(tmp):
+    far = tmp / ("a-run-in-a-home-with-a-long-name-" * 3)
+    far.mkdir()
+    return far
+
+
 # Returns: What chrome_on needs of a browser: the entry's own Node, playwright-core and headless Chrome.
 def _chrome():
     at = install.installed(registry.get(ID))
@@ -176,6 +184,7 @@ HAND = """
 @ready
 @pytest.mark.parametrize("browser", ["chromium", "firefox", "webkit"])
 def test_jailed_a_visible_browser_is_seen_and_worked_in(tmp_path, monkeypatch, browser):
+    tmp_path = _far(tmp_path)
     box: dict = {}
 
     def run():
@@ -240,6 +249,7 @@ def test_jailed_codegen_records_what_the_person_does(tmp_path, monkeypatch):
 def test_ui_mode_runs_the_projects_tests_for_the_person(tmp_path):
     from adapters.playwright_test_adapter import runner
 
+    tmp_path = _far(tmp_path)
     ws = tmp_path / "ws"
     (ws / "e2e").mkdir(parents=True)
     for name, text in {"index.html": APP, "playwright.config.ts": CONFIG,

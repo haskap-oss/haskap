@@ -2,10 +2,11 @@
 // Purpose: Loaded first by every Node process Playwright runs in (NODE_OPTIONS, set by
 //   shim/playwright.mjs), it starts each of Playwright's browsers as this run's sandbox lets it
 //   start, whatever a project's configuration says: Chrome's network service inside its browser
-//   process; WebKit with this installation's own players of video and sound and its own check of
-//   https, not the computer's. Beside the first browser with a window (not headless) it starts the
-//   page that shows the run's display live (shim/window.mjs), for the person to open from the run's
-//   page. Nothing else a program starts is changed.
+//   process, and its socket, when it has a window, where its path is short enough; WebKit with
+//   this installation's own players of video and sound and its own check of https, not the
+//   computer's. Beside the first browser with a window (not headless) it starts the page that
+//   shows the run's display live (shim/window.mjs), for the person to open from the run's page.
+//   Nothing else a program starts is changed.
 // Used by: shim/playwright.mjs. Node's own modules only.
 "use strict";
 const childProcess = require("node:child_process");
@@ -105,7 +106,11 @@ const spawn = childProcess.spawn;
 childProcess.spawn = function spawnHere(command, args, options) {
   if (Array.isArray(args) && visible(String(command), args)) showDisplay();
   if (Array.isArray(args) && /^chrome(-headless-shell)?(\.exe)?$/.test(basename(String(command)))) {
-    return spawn.call(this, command, chrome(args), options);
+    // With a window it keeps a Unix socket in the temporary folder, whose path is at most 107
+    // characters: the run's own folder can pass that, the sandbox's own /tmp cannot.
+    const env = process.platform === "linux" && visible(String(command), args)
+      ? { env: { ...(options?.env || process.env), TMPDIR: "/tmp" } } : {};
+    return spawn.call(this, command, chrome(args), { ...options, ...env });
   }
   // Before it starts WebKit, Playwright asks the computer for two libraries by name: the ones
   // installed with it are listed beside the computer's.
