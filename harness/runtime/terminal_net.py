@@ -1,7 +1,8 @@
 # harness/runtime/terminal_net.py
 # Purpose: The package-registry allow-list and its proxy: a process limited to the package
 #   registries (and configured indexes) reaches them through this process's AllowListProxy.
-# Used by: harness.runtime.untrusted (proxy, crates_proxy, loopback_indexes).
+# Used by: harness.runtime.untrusted (proxy, crates_proxy, loopback_indexes);
+#   adapters/copilot_cli_adapter/plugins.py (the plugins and packs it fetches).
 # Connection time is bounded; a resolved address that is not
 # public is refused unless it is a configured private index. Model API egress and
 # subscription runtimes do not pass through this module.
