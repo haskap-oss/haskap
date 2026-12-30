@@ -21,6 +21,9 @@ import sys
 import uuid
 from pathlib import Path
 
+# How much of its plan one question can show (harness.entries.ask_person.MAX_QUESTION).
+SHOWN = 3600
+
 
 # Returns: The person's own words on the plan ``prompt`` shows, through Haskap's ask socket: "no" (its
 #   word for a plan that is fine) when they say it is, or when nobody answers.
@@ -34,6 +37,8 @@ def ask_plan(prompt: str = "") -> str:
         said = "\n".join(f"- {s}" for s in ast.literal_eval(said))
     except (ValueError, SyntaxError, TypeError):
         pass
+    if len(said) > SHOWN:
+        said = said[:SHOWN] + " [...]"
     ask = {"op": "ask", "question": f"Is this plan of sections right?\n\n{said}\n\nSay what to "
            "change in your own words, or go on.", "choices": ["Go on with this plan"], "other": True}
     try:

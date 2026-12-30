@@ -28,6 +28,8 @@ from tests.support.https_stand_in import AVAILABLE, serving
 KEY, JEV = "stand-in-serper-key-" + "5" * 16, "stand-in-jev-key-" + "6" * 16
 PAGE = "https://berries.example.com/haskap"
 FOUND = "https://found.example.org/hardiness"
+# A section of a plan that is longer than a question to the person may be.
+TOO_LONG = "Cold" + " and colder" * 600
 ready = pytest.mark.skipif(not gptr._ready() or not AVAILABLE,
                            reason="GPT Researcher is not installed here, or no sandbox or openssl")
 
@@ -225,7 +227,7 @@ def test_its_agents_show_the_person_their_plan(tmp_path, monkeypatch):
         if "plan the sections" in low or "sections headers" in low or "max_sections" in low:
             plans.append(prompt)
             return json.dumps({"title": "Haskap", "date": "27/12/2026",
-                               "sections": ["Cold" if "shorter" not in low else "Winter's cold"]})
+                               "sections": [TOO_LONG if "shorter" not in low else "Winter's cold"]})
         if "you are a diligent fact checker" in low:
             return "None"
         if "table_of_contents" in low:
@@ -239,7 +241,8 @@ def test_its_agents_show_the_person_their_plan(tmp_path, monkeypatch):
         "How cold-hardy is the haskap?\n", model, [{"text": "Make it shorter"}, {"choice": 0}])
     assert outcome.status == "completed", (outcome, questions)
     assert "Hardy [1]." in text
-    # It was asked twice: about its plan, then about the one made on the person's words.
-    assert len(questions) == 2 and "- Cold" in questions[0], questions
+    # It was asked twice: about its plan (as much of it as a question holds), then about the one
+    # made on the person's words.
+    assert len(questions) == 2 and "- Cold" in questions[0] and "[...]" in questions[0], questions
     assert "- Winter's cold" in questions[1] and "Make it shorter" in plans[1]
     assert seen and {h for h, *_ in seen} == {"google.serper.dev"}
