@@ -7,8 +7,9 @@
 #   that, and on their yes sends it with upstream's own program in a jail of its own on this
 #   computer whose one way out reaches that service's hosts alone (a HostsGate of its own,
 #   each connection recorded with the run's). The jail the model drives is never given those
-#   hosts. A sender is an adapter's own (its sender.py: SENDERS = {name: function(request,
-#   Context) -> {"sent", "text"}}), run for that entry or pack only.
+#   hosts, and may read but not change the folder senders write in (``sealed``). A sender is
+#   an adapter's own (its sender.py: SENDERS = {name: function(request, Context) ->
+#   {"sent", "text"}}), run for that entry or pack only.
 # Used by: harness.entries.run (the senders of a run's entry and pack, given to its ask
 #   service), adapters/browser_use_adapter/sender.py, tests/entries/test_senders.py.
 
@@ -179,6 +180,16 @@ def for_run(entries, *, broker_path: str, tmp: Path, folder: Path, emit=None,
 
             out.setdefault(str(name), handler)
     return out
+
+
+# Makes ``folder``, where a run's senders write (Context.folder), when one of its jail's writable
+#   places ``rw`` holds it.
+# Returns: What its jail may read and not change for it: the folder, or nothing.
+def sealed(folder: Path, rw) -> tuple[Path, ...]:
+    if not any(Path(folder).is_relative_to(p) for p in rw):
+        return ()
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    return (Path(folder),)
 
 
 # Removes ``folder`` (a send's work folder), whatever is in it.

@@ -1149,20 +1149,24 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
             # Its tools' senders on this computer (harness.entries.senders: browser-use's
             # browser_feedback), asked through the same socket.
+            sending = senders.for_run(
+                (pack, entry), broker_path=broker_path, tmp=tmp, folder=scratch / "senders",
+                emit=lambda e: emit({**e, "grant_id": grant_id}),
+                record=(Path(checker.run_dir) / way_out_record()
+                        if getattr(checker, "run_dir", None) else None),
+                # (And the folders it was given to read, its documents or Library files.)
+                places=tuple(p for p in (
+                    workspace, workdir if pack else None, outputs_dir,
+                    *(i for i in inputs.values() if Path(i).is_dir())) if p))
+            # What they write there is written on this computer, outside its jail: its jail may
+            # read that folder and not change it, so no link of its own leads them elsewhere.
+            kept = senders.sealed(scratch / "senders", plan.rw) \
+                if sending and (not machine or _vm is not None) else ()
             asking = stack.enter_context(ask_person.serve(
                 Path(getattr(checker, "run_dir", None) or scratch),
                 entry_id=(pack or entry).id,
                 step=str(getattr(steering, "step", "") or ""), parent=tmp,
-                senders=senders.for_run(
-                    (pack, entry), broker_path=broker_path, tmp=tmp,
-                    folder=scratch / "senders",
-                    emit=lambda e: emit({**e, "grant_id": grant_id}),
-                    record=(Path(checker.run_dir) / way_out_record()
-                            if getattr(checker, "run_dir", None) else None),
-                    # (And the folders it was given to read, its documents or Library files.)
-                    places=tuple(p for p in (
-                        workspace, workdir if pack else None, outputs_dir,
-                        *(i for i in inputs.values() if Path(i).is_dir())) if p)), team=team,
+                senders=sending, team=team,
                 tools=tools.handle if tools is not None else None,
                 steps=ctx.steps, on_step=live.told))
             # On a machine, its live preview (manifest sandbox.preview, its own or its pack's, or
@@ -1214,7 +1218,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                          "chdir": str(plan.chdir), "ro": [str(p) for p in plan.ro],
                          "rw": [str(p) for p in plan.rw],
                          "hidden": [str(p) for p in plan.hidden],
-                         "sealed": [str(p) for p in plan.sealed],
+                         "sealed": [str(p) for p in (*plan.sealed, *kept)],
                          **({"swapped": [[str(c), str(d)] for c, d in plan.swapped]}
                             if plan.swapped else {}),
                          **({"login_shell": str(plan.login_shell)} if plan.login_shell else {}),
