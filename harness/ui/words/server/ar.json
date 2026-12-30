@@ -2437,9 +2437,6 @@
  "{name} needs you": "{name} يحتاج إليك",
  "There is nothing to answer here.": "لا يوجد هنا ما يُجاب عنه.",
  "Choose one of the colors.": "اختر أحد الألوان.",
- "Say install, off or on.": "قل install أو off أو on.",
- "The Experiments are installing already.": "التجارب قيد التثبيت بالفعل.",
- "The Experiments are not on this computer yet: install them.": "التجارب ليست على هذا الكمبيوتر بعد: ثبّتها.",
  "The picture could not be read.": "تعذّرت قراءة الصورة.",
  "The picture was not kept: {why}.": "لم تُحفظ الصورة: {why}.",
  "This agent has no picture.": "ليست لهذا الوكيل صورة.",
@@ -2488,7 +2485,6 @@
  "The voices could not be installed.": "تعذّر تثبيت الأصوات.",
  "This Haskap pins no speech model.": "لا يثبّت Haskap هذا أي نموذج كلام.",
  "This Haskap pins no voices for calls.": "لا يثبّت Haskap هذا أي أصوات للمكالمات.",
- "Voice input is not installed, and calls need it. {how}": "الإدخال الصوتي غير مثبّت، والمكالمات تحتاج إليه. {how}",
  "Voice input is not installed. {how}": "الإدخال الصوتي غير مثبّت. {how}",
  "Voice input: ready.": "الإدخال الصوتي: جاهز.",
  "Voices: ready.": "الأصوات: جاهزة.",
@@ -2496,7 +2492,6 @@
  "its host agent's own ({hosts})": "الحد الخاص بوكيل المضيف ({hosts})",
  "no limit of requests": "بلا حد للطلبات",
  "{n} for each of its agents' turns": "{n} لكل دور من أدوار وكلائه",
- "Run {command} first.": "شغّل {command} أولًا.",
  "Run {command} again.": "شغّل {command} مرة أخرى.",
  "Run {command} to install the speech engine and model (about {mb} MB, nothing is sent anywhere when you talk).": "شغّل {command} لتثبيت محرك الكلام والنموذج (نحو {mb} ميغابايت، ولا يُرسل أي شيء إلى أي مكان عندما تتحدث).",
  "Run {command}.": "شغّل {command}.",
@@ -3230,5 +3225,7 @@
  "Check every release for files that should not be in it": "افحص كل إصدار بحثًا عن ملفات لا ينبغي أن تكون فيه",
  "Rename my scans by date and client": "أعد تسمية ملفاتي الممسوحة ضوئيًا حسب التاريخ والعميل",
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "في المحادثة: أدوات Haskap فقط، للكتالوج والمساعدين، وللويب عند توفّر الوصول إلى الويب؛ لا ملفات ولا أوامر هناك.",
- "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "في المحادثة يستخدم أدوات Haskap فقط: الكتالوج والمساعدين، والويب عند توفّر الوصول إلى الويب. وتعمل أدواته الأخرى عندما يستخدمه سير عمل في خطوة."
+ "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "في المحادثة يستخدم أدوات Haskap فقط: الكتالوج والمساعدين، والويب عند توفّر الوصول إلى الويب. وتعمل أدواته الأخرى عندما يستخدمه سير عمل في خطوة.",
+ "The download was cancelled.": "أُلغي التنزيل.",
+ "Say on or off.": "قل on أو off."
 }

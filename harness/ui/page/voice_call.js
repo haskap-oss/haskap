@@ -196,7 +196,8 @@
 .vc-gap{flex:0 0 14px}
 .vcall .vc-leave{background:var(--st-failed);color:var(--st-on);border:0;border-radius:min(10px,var(--r-cap));padding:10px 18px;font-weight:600;cursor:pointer;min-height:44px}
 .vc-wait{flex:1;display:grid;place-items:center;align-content:center;gap:12px;padding:24px;text-align:center;color:var(--dim)}
-.vc-wait progress{width:min(320px,80vw)}
+.vc-wait progress{width:min(320px,80vw);height:6px;accent-color:var(--accent)}
+.vc-acts{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
 .vc-canvas{cursor:zoom-in}.vc-canvas.drawing{cursor:default}.vc-shown{display:grid;gap:12px;min-width:0}
 /* (As high as what it shows, also where that is more than the stage: the ink lies over all of it.) */
 .vc-canvas:has(> .vc-wrap){display:flex;flex-direction:column}.vc-wrap{position:relative;flex:1 0 auto}
@@ -981,18 +982,39 @@
       this.stage.append(w);
     }
 
+    // Asks before the first call downloads what calls need (the voices, the stage's tools, voice
+    //   input's engine when it is missing), or before it tries again after a download failed.
+    // Inputs: sp: the server's speech ({state, total, detail}). Returns: whether they said yes
+    //   (Not now leaves the call).
+    askDownload(sp) {
+      this.stage.textContent = '';
+      const failed = sp.state === 'failed', w = mk('div', 'vc-wait'); w.dataset.part = 'vc-download'; w.setAttribute('role', failed ? 'alert' : 'region');
+      const mb = Math.max(1, Math.round((sp.total || 0) / 1048576));
+      if (failed) w.append(mk('div', null, sp.detail || T('The voices could not be installed.')));
+      w.append(mk('div', null, T('Your first call downloads the voices and what the stage draws with: about {mb} MB, once.', {mb})));
+      const yes = mk('button', 'primary', failed ? T('Try again') : T('Download and start')), no = mk('button', 'ghost', T('Not now'));
+      yes.type = no.type = 'button'; yes.dataset.part = 'vc-download-yes'; no.dataset.part = 'vc-download-no';
+      const acts = mk('div', 'vc-acts'); acts.append(no, yes); w.append(acts); this.stage.append(w); yes.focus();
+      return new Promise(res => { yes.onclick = () => res(true); no.onclick = () => { res(false); this.leave(); }; });
+    }
+
     // ---- starting
     async begin() {
       this.wait(T('Starting the call…'));
+      let download = false;
       for (;;) {
         if (this.closed) return;
-        const r = await send({op: 'start', c: this.cid, language: ''});
+        const r = await send({op: 'start', c: this.cid, language: '', download}); download = false;
         if (r && r.call) { this.voicesHint = r.voices_hint || ''; this.voicesLang = r.voices_lang || ''; this.accept(r); break; }
         const sp = r && r.speech;
         if (sp && sp.state === 'installing') {
           const mb = n => Math.round((n || 0) / 1048576);
-          this.wait(T('Installing the voices for calls, once ({done} of {total} MB). Nothing you say leaves this computer.', {done: mb(sp.done), total: mb(sp.total)}), sp.done, sp.total);
+          this.wait(T('Installing the voices for calls, once ({done} of {total} MB). The sound of your voice never leaves this computer.', {done: mb(sp.done), total: mb(sp.total)}), sp.done, sp.total);
           await new Promise(res => setTimeout(res, 1500)); continue;
+        }
+        if (r && r.kind === 'voices_needed' && sp) {
+          if (this.closed || !await this.askDownload(sp)) return;
+          this.wait(T('Installing the voices…')); download = true; continue;
         }
         this.stage.textContent = '';
         const w = mk('div', 'vc-wait'); w.dataset.part = 'vc-failed'; w.setAttribute('role', 'alert');
@@ -2018,7 +2040,8 @@
 
   // Returns: the "Haskap's voice" row for Settings' Voice card: the voices as a select (saved on
   //   change as voice.haskap_voice, {source, voice}) and Listen (a sample said on this computer;
-  //   the voices install first when they are not yet). Settings places it; nothing else does.
+  //   without the voices it says their size and offers the download, and says the sample once
+  //   they are here). Settings places it; nothing else does.
   function haskapVoiceRow() {
     addStyle();
     const row = mk('div', 'vc-voice-row'); row.dataset.part = 'haskap-voice';
@@ -2038,11 +2061,22 @@
     window.addEventListener('haskap-voices-changed', () => { if (document.contains(row)) fill(); });
     sel.onchange = async () => { const r = await voices({op: 'haskap_voice', voice: sel.value, source: 'local'});
       said.textContent = r.error || T('Haskap speaks with {name} on calls.', {name: r.name}); };
-    listen.onclick = async () => {
+    const mb = n => Math.round((n || 0) / 1048576);
+    listen.onclick = async () => sample(false);
+    const sample = async download => {
       listen.disabled = true; uiSay(said, T('Saying a sample on this computer…'));
-      const r = await voices({op: 'listen', voice: sel.value}); listen.disabled = false;
-      const sp = r && r.speech;
-      if (sp && sp.state === 'installing') { said.textContent = T('Installing the voices first ({done} of {total} MB). Try again in a moment.', {done: Math.round((sp.done || 0) / 1048576), total: Math.round((sp.total || 0) / 1048576)}); return; }
+      let r = await voices({op: 'listen', voice: sel.value, download});
+      while (r && r.speech && r.speech.state === 'installing' && document.contains(row)) {
+        uiSay(said, T('Installing the voices first ({done} of {total} MB)…', {done: mb(r.speech.done), total: mb(r.speech.total)}));
+        await new Promise(res => setTimeout(res, 1500));
+        r = await voices({op: 'listen', voice: sel.value});
+      }
+      listen.disabled = false;
+      if (r && r.kind === 'voices_needed' && r.speech) {
+        const get = mk('button', 'ghost', r.speech.state === 'failed' ? T('Try again') : T('Download')); get.type = 'button'; get.dataset.part = 'haskap-voice-download';
+        get.onclick = () => sample(true);
+        said.replaceChildren(r.speech.state === 'failed' ? (r.error || '') : T('The voices are not here yet: about {mb} MB, downloaded once.', {mb: mb(r.speech.total)}), ' ', get); return;
+      }
       if (!r || !r.audio) { said.textContent = (r && r.error) || T('It could not be said.'); return; }
       // Played with WebAudio (the page's rules load no media from data: addresses).
       try {

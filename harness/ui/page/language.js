@@ -62,17 +62,18 @@ function languageDialog(heading, parts, buttons){
 
 // Offers, in a dialog, the call voices language ``code`` needs when they are not here yet
 //   (German, Korean, Arabic, Indonesian: Supertonic, its licence to accept; Hebrew: its voice,
-//   with the person's word that their use is non-commercial), only when voice calls are on (the
-//   Experiments; ``opts.calls``: being turned on now). Returns once it is closed (at once when
-//   nothing is needed); a download goes on after it closes.
-async function languageVoices(code, opts){
+//   with the person's word that their use is non-commercial), only to someone who uses voice
+//   calls. Returns once it is closed (at once when nothing is needed); a download goes on after
+//   it closes.
+async function languageVoices(code){
   const supertonic = ['de', 'ko', 'ar', 'id'].includes(code), hebrew = code === 'he';
   if (!supertonic && !hebrew) return;
-  // Only for someone who has voice calls (one of the Experiments): without them no voice is
-  // ever spoken, so none is asked about (turning them on asks then: experiments.js).
-  const calls = (opts && opts.calls) || (typeof experimentsOn === 'function' && experimentsOn());
-  if (!calls) return;
+  // Only for someone who has started a voice call before (the calls' own voices are here): until
+  // then no voice is ever spoken, so none is asked about (their first call offers them itself:
+  // voice_call.js offerVoices).
+  if (typeof experimentsOn !== 'function' || !experimentsOn()) return;
   const v = await api('/api/voice/voices').catch(() => null);
+  if (!v || !v.speech || v.speech.state !== 'ready') return;
   const st = v && (hebrew ? v.hebrew : v.supertonic);
   if (!st || ['ready', 'installing', 'not_pinned'].includes(st.state)) return;
   const row = hebrew ? (typeof voiceHebrewRow === 'function' ? voiceHebrewRow({lang: 'he'}) : null)

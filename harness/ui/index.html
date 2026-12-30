@@ -3371,7 +3371,7 @@ function fromHash(){
     if (st[1] === 'appearance' && st[2] === 'trash') return {kind: 'settings', id: 'system', tab: 'trash'};
     if (st[1] === 'models' && ['usage', 'run-help', 'voice'].includes(st[2]))
       return st[2] === 'voice' ? {kind: 'settings', id: 'look', tab: 'voice'} : {kind: 'settings', id: 'models', tab: ''};
-    // Crews while the Experiments are off: System, where they are installed.
+    // Crews while the Experiments are off: System, where they are turned on.
     if (st[1] === 'crews' && !experimentsOn()) return {kind: 'settings', id: 'system', tab: 'experiments'};
     const current = settingsSections().includes(st[1]), old = LEGACY_SETTINGS_REDIRECTS[st[1]];
     return {kind: 'settings', id: current ? st[1] : old ? old[0] : 'models',
@@ -5437,7 +5437,7 @@ const HELP = [
    links: [[T('Models'), 'settings', 'models'], [T('Machines & keys'), 'settings', 'machines'],
      [T('System'), 'settings', 'system']]},
   {id: 'crews', sub: true, exp: true, q: T('Crews'), a: [
-    T('**An experiment.** Crews, voice calls and custom entries are Haskap’s **Experiments**, still being shaped: they show only once they are installed, from the install-size step of the first start or from **Settings, System, Experiments**, which also turns them off.'),
+    T('**An experiment.** Crews, voice calls and custom entries are Haskap’s **Experiments**, still being shaped: they show only once they are turned on, on the install-size step of the first start or in **Settings, System, Experiments**, which also turns them off.'),
     T('A **crew** is a conversation with Haskap that people you trust share, each person on their own Haskap. Crews is off unless you turn it on in **Settings, Crews**: turning it on asks for your Haskap password and a code Haskap emails you, and the name your teammates see. Haskap then makes a key that stays on this computer.'),
     T('**Your people.** Only people you add can reach your Haskap. **Add a person** makes a link: send it in any chat you already use. It works once and stops working in 10 minutes. They choose **Open a link** in their Settings, Crews and paste it. You both then see six emoji: check together, in person or on a call, that they are the same six in the same order, and choose **They match**. Not by text message: someone in between could change both.'),
     T('**Starting a crew.** In a conversation of yours, @mention one of your people (or choose **Make it a crew** from its ⋯ menu): it becomes a crew and they are brought in. The conversation stays on your Haskap, the crew’s host; each member’s Haskap keeps a copy that follows it, and what they say there comes to yours. A message that @mentions only people goes to them without Haskap answering it.'),
@@ -5448,7 +5448,7 @@ const HELP = [
     T('Haskaps reach each other end to end encrypted (Iroh), directly or through a public relay that sees only ciphertext.')],
    links: [[T('Crews'), 'settings', 'crews']]},
   {id: 'voice-calls', sub: true, exp: true, q: T('Voice calls'), a: [
-    T('**An experiment.** Crews, voice calls and custom entries are Haskap’s **Experiments**, still being shaped: they show only once they are installed, from the install-size step of the first start or from **Settings, System, Experiments**, which also turns them off.'),
+    T('**An experiment.** Crews, voice calls and custom entries are Haskap’s **Experiments**, still being shaped: they show only once they are turned on, on the install-size step of the first start or in **Settings, System, Experiments**, which also turns them off.'),
     T('**Start a voice call**, by the message box, starts a call in the conversation. Haskap and its guests speak with voices made on this computer, so a call sends no audio anywhere. The call has **Mute**, **Captions**, **People**, **Chat**, **Invite** and **Leave**, and your voice cuts anyone off.')],
    links: [[T('Voice & look'), 'settings', 'look']]},
   {id: 'notifications', sub: true, q: T('Notifications'), a: [
@@ -5539,7 +5539,7 @@ const HELP = [
     T('An agent carries only skills from packs installed on this computer. An imported agent keeps only those: a skill from a pack that isn’t installed or isn’t in the catalog is left out, and the import says so.')],
    links: [[T('Catalog'), 'catalog', ''], [T('Agents & workflows'), 'profiles', '']]},
   {id: 'custom-entries', sub: true, exp: true, q: T('Custom entries'), a: [
-    T('**An experiment.** Crews, voice calls and custom entries are Haskap’s **Experiments**, still being shaped: they show only once they are installed, from the install-size step of the first start or from **Settings, System, Experiments**, which also turns them off.'),
+    T('**An experiment.** Crews, voice calls and custom entries are Haskap’s **Experiments**, still being shaped: they show only once they are turned on, on the install-size step of the first start or in **Settings, System, Experiments**, which also turns them off.'),
     T('Turning the Experiments off hides your custom entries and keeps them: they are back when you turn them on.'),
     T('**When to make one.** For a job that comes back and should be done the same way each time, such as checking every export for missing columns. For anything else, ask Haskap or an agent to just do it.'),
     T('A custom entry is a program of yours that plans, chats and your saved agents can use like any entry of the Catalog. When nothing in the Catalog fits, a coding agent does the work; once you kept a result that is a program, a card in the chat offers to save it. You can also ask in the chat, or choose **New entry** in the Catalog, under **Custom**, and give Haskap an idea, a folder of yours or a public GitHub repository.'),
@@ -5736,7 +5736,7 @@ function renderHelp(topic){
   if (expOn) {
     const exp = HELP.filter(x => x.exp);
     if (exp.length) groups.push([{id: 'experiments', q: T('Experiments'), a: [
-      T('**Experiments** are features Haskap is still shaping — **Crews**, **voice calls** and **custom entries**. They stay hidden until you install them, from the install-size step of the first start or from **Settings, System, Experiments**, which also turns them off. While they are off, the rest of Haskap shows nothing of them.')],
+      T('**Experiments** are features Haskap is still shaping — **Crews**, **voice calls** and **custom entries**. They stay hidden until you turn them on, on the install-size step of the first start or in **Settings, System, Experiments**, which also turns them off. While they are off, the rest of Haskap shows nothing of them.')],
       links: [[T('Experiments'), 'settings', 'system']]},
       ...exp.map(x => ({...x, sub: true}))]);
   }

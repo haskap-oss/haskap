@@ -2437,9 +2437,6 @@
  "{name} needs you": "{name} צריך אותך",
  "There is nothing to answer here.": "אין כאן על מה לענות.",
  "Choose one of the colors.": "בחרו אחד מהצבעים.",
- "Say install, off or on.": "ציינו install,‏ off או on.",
- "The Experiments are installing already.": "הניסויים כבר מותקנים.",
- "The Experiments are not on this computer yet: install them.": "הניסויים עוד לא נמצאים במחשב הזה: התקינו אותם.",
  "The picture could not be read.": "לא ניתן היה לקרוא את התמונה.",
  "The picture was not kept: {why}.": "התמונה לא נשמרה: {why}.",
  "This agent has no picture.": "לסוכן הזה אין תמונה.",
@@ -2488,7 +2485,6 @@
  "The voices could not be installed.": "לא ניתן היה להתקין את הקולות.",
  "This Haskap pins no speech model.": "ה-Haskap הזה לא נועץ מודל דיבור.",
  "This Haskap pins no voices for calls.": "ה-Haskap הזה לא נועץ קולות לשיחות.",
- "Voice input is not installed, and calls need it. {how}": "קלט קולי לא מותקן, והשיחות צריכות אותו. {how}",
  "Voice input is not installed. {how}": "קלט קולי לא מותקן. {how}",
  "Voice input: ready.": "קלט קולי: מוכן.",
  "Voices: ready.": "קולות: מוכנים.",
@@ -2496,7 +2492,6 @@
  "its host agent's own ({hosts})": "המגבלה של הסוכן המארח שלו ({hosts})",
  "no limit of requests": "ללא מגבלת בקשות",
  "{n} for each of its agents' turns": "{n} לכל תור של הסוכנים שלו",
- "Run {command} first.": "הריצו קודם את {command}.",
  "Run {command} again.": "הריצו שוב את {command}.",
  "Run {command} to install the speech engine and model (about {mb} MB, nothing is sent anywhere when you talk).": "הריצו את {command} כדי להתקין את מנוע הדיבור ואת המודל (כ־{mb} MB; שום דבר לא נשלח לשום מקום כשאתם מדברים).",
  "Run {command}.": "הריצו את {command}.",
@@ -3224,5 +3219,7 @@
  "Check every release for files that should not be in it": "בדוק בכל גרסה אם יש קבצים שלא אמורים להיות בה",
  "Rename my scans by date and client": "שנה את שמות הסריקות שלי לפי תאריך ולקוח",
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "בשיחה: רק הכלים של Haskap, לקטלוג, לעוזרים ועם גישה לרשת גם לרשת; בלי קבצים או פקודות שם.",
- "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "בשיחה הוא משתמש רק בכלים של Haskap: הקטלוג, עוזרים ועם גישה לרשת גם הרשת. שאר הכלים שלו פועלים כשתהליך עבודה משתמש בו בשלב."
+ "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "בשיחה הוא משתמש רק בכלים של Haskap: הקטלוג, עוזרים ועם גישה לרשת גם הרשת. שאר הכלים שלו פועלים כשתהליך עבודה משתמש בו בשלב.",
+ "The download was cancelled.": "ההורדה בוטלה.",
+ "Say on or off.": "ציינו on או off."
 }

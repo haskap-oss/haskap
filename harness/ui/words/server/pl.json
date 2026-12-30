@@ -2787,9 +2787,6 @@
  "{name} needs you": "{name} cię potrzebuje",
  "There is nothing to answer here.": "Nie ma tu nic do odpowiedzenia.",
  "Choose one of the colors.": "Wybierz jeden z kolorów.",
- "Say install, off or on.": "Powiedz install, off albo on.",
- "The Experiments are installing already.": "Eksperymenty już się instalują.",
- "The Experiments are not on this computer yet: install them.": "Eksperymentów nie ma jeszcze na tym komputerze: zainstaluj je.",
  "The picture could not be read.": "Nie udało się odczytać obrazu.",
  "The picture was not kept: {why}.": "Obraz nie został zachowany: {why}.",
  "This agent has no picture.": "Ten agent nie ma obrazu.",
@@ -2838,7 +2835,6 @@
  "The voices could not be installed.": "Nie udało się zainstalować głosów.",
  "This Haskap pins no speech model.": "Ten Haskap nie przypina żadnego modelu mowy.",
  "This Haskap pins no voices for calls.": "Ten Haskap nie przypina głosów do rozmów.",
- "Voice input is not installed, and calls need it. {how}": "Wprowadzanie głosowe nie jest zainstalowane, a rozmowy go potrzebują. {how}",
  "Voice input is not installed. {how}": "Wprowadzanie głosowe nie jest zainstalowane. {how}",
  "Voice input: ready.": "Wprowadzanie głosowe: gotowe.",
  "Voices: ready.": "Głosy: gotowe.",
@@ -2851,7 +2847,6 @@
   "many": "{n} zapytań na każdą turę jego agentów",
   "other": "{n} zapytania na każdą turę jego agentów"
  },
- "Run {command} first.": "Najpierw uruchom {command}.",
  "Run {command} again.": "Uruchom {command} ponownie.",
  "Run {command} to install the speech engine and model (about {mb} MB, nothing is sent anywhere when you talk).": "Uruchom {command}, aby zainstalować silnik mowy i model (około {mb} MB; gdy mówisz, nic nie jest nigdzie wysyłane).",
  "Run {command}.": "Uruchom {command}.",
@@ -3608,5 +3603,7 @@
  "Check every release for files that should not be in it": "Sprawdzaj, czy w każdym wydaniu nie ma plików, których nie powinno tam być",
  "Rename my scans by date and client": "Zmieniaj nazwy moich skanów według daty i klienta",
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "W rozmowie: tylko narzędzia Haskapa, do katalogu, pomocników i, z dostępem do internetu, internetu; bez plików i poleceń.",
- "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "W rozmowie używa tylko narzędzi Haskapa: katalogu, pomocników i, z dostępem do internetu, internetu. Pozostałe narzędzia działają, gdy przepływ pracy używa go w kroku."
+ "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "W rozmowie używa tylko narzędzi Haskapa: katalogu, pomocników i, z dostępem do internetu, internetu. Pozostałe narzędzia działają, gdy przepływ pracy używa go w kroku.",
+ "The download was cancelled.": "Pobieranie zostało anulowane.",
+ "Say on or off.": "Powiedz on albo off."
 }

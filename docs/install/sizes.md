@@ -151,8 +151,9 @@ needs. From source, `./setup.sh install entry:<id>` installs one entry and
 
 ## Experiments
 
-No size installs Haskap's Experiments (Crews, voice calls in a group chat and custom entries): they are
-installed on their own, when you choose them ([Experiments](../guides/experiments.md)).
+No size turns on Haskap's Experiments (Crews, voice calls in a group chat and custom entries): you turn
+them on yourself, which downloads nothing; your first voice call asks before it downloads its voices
+([Experiments](../guides/experiments.md)).
 
 ## How an entry gets into Light or Medium
 

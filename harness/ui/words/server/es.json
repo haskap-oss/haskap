@@ -2437,9 +2437,6 @@
  "{name} needs you": "{name} te necesita",
  "There is nothing to answer here.": "Aquí no hay nada que responder.",
  "Choose one of the colors.": "Elige uno de los colores.",
- "Say install, off or on.": "Di install, off u on.",
- "The Experiments are installing already.": "Los Experimentos ya se están instalando.",
- "The Experiments are not on this computer yet: install them.": "Los Experimentos aún no están en este ordenador: instálalos.",
  "The picture could not be read.": "No se pudo leer la imagen.",
  "The picture was not kept: {why}.": "No se guardó la imagen: {why}.",
  "This agent has no picture.": "Este agente no tiene imagen.",
@@ -2488,7 +2485,6 @@
  "The voices could not be installed.": "No se pudieron instalar las voces.",
  "This Haskap pins no speech model.": "Este Haskap no fija ningún modelo de voz.",
  "This Haskap pins no voices for calls.": "Este Haskap no fija ninguna voz para las llamadas.",
- "Voice input is not installed, and calls need it. {how}": "La entrada de voz no está instalada, y las llamadas la necesitan. {how}",
  "Voice input is not installed. {how}": "La entrada de voz no está instalada. {how}",
  "Voice input: ready.": "Entrada de voz: lista.",
  "Voices: ready.": "Voces: listas.",
@@ -2496,7 +2492,6 @@
  "its host agent's own ({hosts})": "el de su agente anfitrión ({hosts})",
  "no limit of requests": "sin límite de solicitudes",
  "{n} for each of its agents' turns": "{n} por cada turno de sus agentes",
- "Run {command} first.": "Ejecuta primero {command}.",
  "Run {command} again.": "Vuelve a ejecutar {command}.",
  "Run {command} to install the speech engine and model (about {mb} MB, nothing is sent anywhere when you talk).": "Ejecuta {command} para instalar el motor de voz y el modelo (unos {mb} MB; no se envía nada a ningún sitio cuando hablas).",
  "Run {command}.": "Ejecuta {command}.",
@@ -3224,5 +3219,7 @@
  "Check every release for files that should not be in it": "Revisa cada versión en busca de archivos que no deberían estar en ella",
  "Rename my scans by date and client": "Cambia el nombre de mis escaneos según la fecha y el cliente",
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "En una conversación: solo las herramientas de Haskap, para el catálogo, los ayudantes y, con acceso web, la web; sin archivos ni comandos ahí.",
- "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "En una conversación usa solo las herramientas de Haskap: el catálogo, los ayudantes y, con acceso web, la web. Sus otras herramientas funcionan cuando un flujo de trabajo lo usa en un paso."
+ "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "En una conversación usa solo las herramientas de Haskap: el catálogo, los ayudantes y, con acceso web, la web. Sus otras herramientas funcionan cuando un flujo de trabajo lo usa en un paso.",
+ "The download was cancelled.": "La descarga se canceló.",
+ "Say on or off.": "Di on u off."
 }

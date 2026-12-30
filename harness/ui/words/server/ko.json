@@ -2437,9 +2437,6 @@
  "{name} needs you": "{name}이(가) 사용자를 찾습니다",
  "There is nothing to answer here.": "여기에는 답할 것이 없습니다.",
  "Choose one of the colors.": "색 중 하나를 고르세요.",
- "Say install, off or on.": "install, off, on 중 하나를 정해 주세요.",
- "The Experiments are installing already.": "실험 기능을 이미 설치하고 있습니다.",
- "The Experiments are not on this computer yet: install them.": "실험 기능이 아직 이 컴퓨터에 없습니다. 설치하세요.",
  "The picture could not be read.": "사진을 읽을 수 없습니다.",
  "The picture was not kept: {why}.": "사진을 저장하지 않았습니다: {why}.",
  "This agent has no picture.": "이 에이전트에는 사진이 없습니다.",
@@ -2488,7 +2485,6 @@
  "The voices could not be installed.": "음성을 설치할 수 없습니다.",
  "This Haskap pins no speech model.": "이 Haskap에는 고정된 음성 모델이 없습니다.",
  "This Haskap pins no voices for calls.": "이 Haskap에는 고정된 통화용 음성이 없습니다.",
- "Voice input is not installed, and calls need it. {how}": "음성 입력이 설치되어 있지 않으며, 통화에는 음성 입력이 필요합니다. {how}",
  "Voice input is not installed. {how}": "음성 입력이 설치되어 있지 않습니다. {how}",
  "Voice input: ready.": "음성 입력: 준비됨.",
  "Voices: ready.": "음성: 준비됨.",
@@ -2496,7 +2492,6 @@
  "its host agent's own ({hosts})": "호스트 에이전트 자체의 한도({hosts})",
  "no limit of requests": "요청 한도 없음",
  "{n} for each of its agents' turns": "에이전트의 턴마다 {n}",
- "Run {command} first.": "먼저 {command}을(를) 실행하세요.",
  "Run {command} again.": "{command}을(를) 다시 실행하세요.",
  "Run {command} to install the speech engine and model (about {mb} MB, nothing is sent anywhere when you talk).": "{command}을(를) 실행해 음성 엔진과 모델을 설치하세요(약 {mb}MB, 말할 때 아무것도 외부로 전송되지 않습니다).",
  "Run {command}.": "{command}을(를) 실행하세요.",
@@ -3218,5 +3213,7 @@
  "Check every release for files that should not be in it": "릴리스마다 들어 있으면 안 되는 파일 확인하기",
  "Rename my scans by date and client": "스캔 파일 이름을 날짜와 고객별로 바꾸기",
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "대화에서는 Haskap의 도구만 씁니다: 카탈로그, 도우미, 그리고 웹 접근이 있으면 웹. 파일이나 명령은 쓰지 않습니다.",
- "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "대화에서는 Haskap의 도구만 사용합니다: 카탈로그, 도우미, 그리고 웹 접근이 있으면 웹. 다른 도구는 워크플로가 단계에서 이 에이전트를 사용할 때 작동합니다."
+ "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "대화에서는 Haskap의 도구만 사용합니다: 카탈로그, 도우미, 그리고 웹 접근이 있으면 웹. 다른 도구는 워크플로가 단계에서 이 에이전트를 사용할 때 작동합니다.",
+ "The download was cancelled.": "다운로드가 취소되었습니다.",
+ "Say on or off.": "on, off 중 하나를 정해 주세요."
 }

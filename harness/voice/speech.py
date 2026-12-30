@@ -7,14 +7,15 @@
 # config/toolchains.yaml pins it (voice.speech): the Kokoro files and the VAD's, each by its
 # Hugging Face revision, size and sha256, and the voices a call gives its members (each a
 # Kokoro voice with a short name: Ember, Juniper, Slate, ...). It is installed the first time
-# a call starts (or Listen is used), in the background, into install_root()/voice-speech-
+# the person starts a call (or uses Listen) and says yes to the download, whose size they are
+# shown (harness.voice.call_route.ready), in the background, into install_root()/voice-speech-
 # <digest>/ (model/, vad/, runtime.json, the marker), where digest covers the pins and LAYOUT:
 # each file downloaded beside the destination (or copied from an earlier folder holding the
 # same bytes) and checked by size and sha256; then the confined speech driver says a check
 # sentence and hears it again with the VAD; only then is the marker written and the folder
-# renamed into place. It runs on voice input's own engine (harness.voice.runtime), which must be
-# installed first (./setup.sh install voice). Nothing updates itself, and nothing is downloaded
-# while someone talks.
+# renamed into place. It runs on voice input's own engine (harness.voice.runtime), which the same
+# download brings first when it is missing, and the stage's tools (harness.voice.stage) last.
+# Nothing updates itself, and no voice is downloaded while someone talks.
 #
 # Each member's voice is a setting {member, source, voice} in <config_dir>/voice.json (beside
 # the speech model chosen for voice input): Haskap's is voice.haskap_voice, a guest's
@@ -437,8 +438,23 @@ _INSTALL: dict = {}
 _LOCK = threading.Lock()
 
 
+# Returns: What the first call still downloads here, in bytes: voice input's engine and model when
+#   they are missing, the voices, the stage's tools when they are missing.
+# Errors: ValueError when the voices' pins are not complete.
+def to_download(decl: dict | None = None) -> int:
+    from harness.voice import choices, stage
+
+    total = sum(f[3] for f in wanted(decl))
+    if runtime.find() is None:
+        total += choices.engine_size()
+    if stage.find() is None:
+        total += stage.size()
+    return total
+
+
 # Returns: Where the speech stands: {"state": "ready" | "installing" | "not_installed" |
-#   "failed" | "no_engine" | "not_pinned", "detail" (in words), "done", "total" (bytes)}.
+#   "failed" | "no_engine" (voice input's engine cannot run on this computer) | "not_pinned",
+#   "detail" (in words), "done", "total" (bytes: what the first call downloads, to_download)}.
 def state() -> dict:
     decl = declared()
     try:
@@ -456,10 +472,10 @@ def state() -> dict:
         return {"detail": (tr("Installing the voices…") if st["state"] == "installing"
                            else st.get("error") or tr("The voices could not be installed.")),
                 "total": total, **st}
-    if runtime.find() is None:
+    if runtime.find() is None and runtime.cannot_run():
         return {"state": "no_engine", "done": 0, "total": total,
-                "detail": tr("Voice input is not installed, and calls need it. {how}",
-                             how=runtime.how_to_install("first"))}
+                "detail": tr("Voice input cannot run here: {why}.", why=runtime.cannot_run())}
+    total = to_download(decl)
     return {"state": "not_installed", "done": 0, "total": total,
             "detail": tr("The voices are not installed yet (about {mb} MB, installed the "
                          "first time you start a call).", mb=total // (1 << 20))}
@@ -755,11 +771,42 @@ def japanese_check(rt: runtime.Runtime, inst: Installed) -> dict:
     return {"available": True, "seconds": round(seconds, 2)}
 
 
-# Starts installing the speech in the background. Returns: its state.
+# Installs voice input's engine and default model through the speech models' own download
+#   (harness.voice.choices, which Settings shows and can cancel), after one that is under way.
+# Inputs: progress(done_bytes). Returns: The bytes it downloaded (0 when it was here already).
+# Errors: InstallError when it failed or was cancelled.
+def _engine_first(progress) -> int:
+    from harness.runtime.toolchain_install import InstallError
+    from harness.voice import choices
+
+    size, mine = choices.engine_size(), next(c.id for c in choices.catalogue() if c.default)
+    began = False
+    while runtime.find() is None:
+        going = choices.installs()
+        st = going.get(mine) or {}
+        if st.get("state") == "installing":
+            began = True
+            progress(int(st.get("done") or 0))
+        elif not any(v.get("state") == "installing" for v in going.values()):
+            if runtime.find() is not None:
+                break
+            if began:
+                raise InstallError(st.get("error") or tr("The download was cancelled."))
+            # (Refused when another model's download began this moment: waited for, then.)
+            with contextlib.suppress(choices.ChoiceError):
+                choices.start_download(mine)
+                began = True
+        time.sleep(0.3)
+    return size if began else 0
+
+
+# Starts installing what calls need in the background: voice input's engine when it is missing,
+#   the voices, then the stage's tools (which install when the stage is first shown instead, when
+#   they fail here: a call works without them). Returns: its state.
 def start_install() -> dict:
     total = 0
     try:
-        total = sum(f[3] for f in wanted())
+        total = to_download()
     except ValueError:
         pass
     with _LOCK:
@@ -773,10 +820,14 @@ def start_install() -> dict:
             _INSTALL["done"] = min(n, total)
 
     def work() -> None:
-        from harness.voice import choices
+        from harness.voice import choices, stage
 
         try:
-            install(progress=seen)
+            first = _engine_first(seen)
+            install(progress=lambda n: seen(first + n))
+            first += sum(f[3] for f in wanted())
+            with contextlib.suppress(Exception):
+                stage.install(progress=lambda n: seen(first + n))
         except Exception as exc:  # noqa: BLE001 - every failure is shown to the person
             with _LOCK:
                 _INSTALL.update(state="failed", done=0, error=choices._plain(exc))

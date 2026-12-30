@@ -6,7 +6,7 @@ do everything a built-in entry can, under the same controls. It has a folder of 
 built-in catalog, and is always shown as custom, with who made it.
 
 Custom entries are one of Haskap's [Experiments](experiments.md), with Crews and voice calls: they show
-only once the Experiments are installed, in **Settings > System > Experiments**.
+only once the Experiments are turned on, in **Settings > System > Experiments**.
 
 ## When to make one
 

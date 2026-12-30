@@ -65,7 +65,7 @@ def _world(tools, monkeypatch, turns):
     monkeypatch.setattr(install, "installed", lambda entry: None)
     monkeypatch.setattr(groupchat, "skill_text", lambda g: f"# {g.skill}\nThe skill.")
     monkeypatch.setattr(planner, "install_problems", lambda doc, steps: [])
-    monkeypatch.setattr(call_route, "ready", lambda: None)
+    monkeypatch.setattr(call_route, "ready", lambda download=False: None)
     eng = Engine()
     monkeypatch.setattr(call, "make_engine", lambda: eng)
     op, _made = opener([[("call", "propose_task", TASK), ("text", "Proposed.")]], turns)

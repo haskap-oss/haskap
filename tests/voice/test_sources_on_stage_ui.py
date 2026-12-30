@@ -28,7 +28,7 @@ pytestmark = [pytest.mark.browser,
 @pytest.fixture
 def world(tools, monkeypatch):  # noqa: F811
     monkeypatch.setenv("HASKAP_TOOLCHAINS", str(tools))
-    monkeypatch.setattr(call_route, "ready", lambda: None)
+    monkeypatch.setattr(call_route, "ready", lambda download=False: None)
     monkeypatch.setattr(research, "REPORTS", Reports(done=True))
     eng = Engine()
     monkeypatch.setattr(call, "make_engine", lambda: eng)

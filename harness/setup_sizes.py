@@ -215,7 +215,7 @@ def part_of(cid: str) -> str | None:
 # Returns: Size ``size``'s parts in install order: [{"id", "name", "bytes"}], the entries' part
 #   named with how many ("Catalog entries (49)") and counting the entries' known sizes and those
 #   of the sources fetched alone (``sources``).
-def parts(size: str, listed: dict | None = None, *, experiments: bool = False) -> list[dict]:
+def parts(size: str, listed: dict | None = None) -> list[dict]:
     from harness.entries import registry, sizes
 
     listed = registry.entries() if listed is None else listed
@@ -231,20 +231,18 @@ def parts(size: str, listed: dict | None = None, *, experiments: bool = False) -
                         + sum(source_bytes(i) or 0 for i in sources(ids, listed))})
         else:
             out.append({"id": pid, "name": name, "bytes": part_bytes(pid)})
-    if experiments:
-        # The Experiments the person chose too (harness.experiments): installed last.
-        out.append(experiments_part())
     return out
 
 
-# Returns: The Experiments' part ({"id", "name", "bytes"}: what they download in all), which no
-#   size installs; the person adds it (harness.experiments). ``where``: the computer whose voice
-#   wheels are counted (this one, default).
+# Returns: The Experiments as the install-size step offers them beside any size: {"id", "name",
+#   "call_bytes": what the first voice call downloads}. Turning them on downloads nothing, so
+#   they are no part of a size (harness.experiments). ``where``: the computer whose voice wheels
+#   are counted (this one, default).
 def experiments_part(where: str | None = None) -> dict:
     from harness import experiments
 
     return {"id": experiments.ID, "name": experiments.NAME,
-            "bytes": experiments.total_bytes(where)}
+            "call_bytes": experiments.call_bytes(where)}
 
 
 # Returns: What size ``size`` takes and needs: {"bytes": its parts' sizes, "needs_bytes": the

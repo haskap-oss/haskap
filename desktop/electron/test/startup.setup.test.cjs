@@ -114,6 +114,11 @@ test('the three sizes: Medium is the default, each says its size from install_si
   assert.match(text(ui.el.flow),/Some entries are labelled non-free/);
   options[2].onclick();assert(buttonNamed(ui.el.flow,'Install Full (about '+gb(OFFER.sizes.full.bytes)+')'));
   assert.equal(byClass(ui.el.flow,'what')[0].children.some(c=>text(c)==='Not included'),false,'Full leaves nothing out');
+  // The Experiments' checkbox: ticked, it adds nothing to what is installed, and says what the first call downloads.
+  const pick=()=>byClass(ui.el.flow,'experiments-pick')[0];assert.match(text(pick()),/Also turn on the Experiments/);
+  assert.match(text(pick()),new RegExp('Nothing more is downloaded now.*about '+Math.round(OFFER.experiments.call_bytes/1e6)+' MB'));
+  const box2=pick().children[0];box2.checked=true;box2.onchange();
+  assert(buttonNamed(ui.el.flow,'Install Full (about '+gb(OFFER.sizes.full.bytes)+')'),'the size stays the same');
 });
 
 test('a size that does not fit says so and cannot be installed',async()=>{

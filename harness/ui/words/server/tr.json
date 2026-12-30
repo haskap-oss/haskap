@@ -2437,9 +2437,6 @@
  "{name} needs you": "{name} size ihtiyaç duyuyor",
  "There is nothing to answer here.": "Burada yanıtlanacak bir şey yok.",
  "Choose one of the colors.": "Renklerden birini seçin.",
- "Say install, off or on.": "install, off ya da on deyin.",
- "The Experiments are installing already.": "Deneyler zaten kuruluyor.",
- "The Experiments are not on this computer yet: install them.": "Deneyler henüz bu bilgisayarda değil: kurun.",
  "The picture could not be read.": "Resim okunamadı.",
  "The picture was not kept: {why}.": "Resim kaydedilmedi: {why}.",
  "This agent has no picture.": "Bu ajanın resmi yok.",
@@ -2488,7 +2485,6 @@
  "The voices could not be installed.": "Sesler yüklenemedi.",
  "This Haskap pins no speech model.": "Bu Haskap hiçbir konuşma modeli sabitlemiyor.",
  "This Haskap pins no voices for calls.": "Bu Haskap aramalar için hiçbir ses sabitlemiyor.",
- "Voice input is not installed, and calls need it. {how}": "Sesli giriş yüklü değil ve aramalar için gerekli. {how}",
  "Voice input is not installed. {how}": "Sesli giriş yüklü değil. {how}",
  "Voice input: ready.": "Sesli giriş: hazır.",
  "Voices: ready.": "Sesler: hazır.",
@@ -2496,7 +2492,6 @@
  "its host agent's own ({hosts})": "barındırıcı ajanının kendi sınırı ({hosts})",
  "no limit of requests": "istek sınırı yok",
  "{n} for each of its agents' turns": "ajanlarının her turu için {n}",
- "Run {command} first.": "Önce {command} komutunu çalıştırın.",
  "Run {command} again.": "{command} komutunu yeniden çalıştırın.",
  "Run {command} to install the speech engine and model (about {mb} MB, nothing is sent anywhere when you talk).": "Konuşma motorunu ve modeli kurmak için {command} komutunu çalıştırın (yaklaşık {mb} MB; konuştuğunuzda hiçbir şey hiçbir yere gönderilmez).",
  "Run {command}.": "{command} komutunu çalıştırın.",
@@ -3218,5 +3213,7 @@
  "Check every release for files that should not be in it": "Her sürümde olmaması gereken dosyaları denetle",
  "Rename my scans by date and client": "Taramalarımı tarihe ve müşteriye göre yeniden adlandır",
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "Bir konuşmada: yalnızca Haskap'in araçları; katalog, yardımcılar ve Web erişimi varsa web için. Orada dosya veya komut yok.",
- "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "Bir konuşmada yalnızca Haskap'in araçlarını kullanır: katalog, yardımcılar ve Web erişimi varsa web. Diğer araçları, bir iş akışı onu bir adımda kullandığında çalışır."
+ "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "Bir konuşmada yalnızca Haskap'in araçlarını kullanır: katalog, yardımcılar ve Web erişimi varsa web. Diğer araçları, bir iş akışı onu bir adımda kullandığında çalışır.",
+ "The download was cancelled.": "İndirme iptal edildi.",
+ "Say on or off.": "on ya da off deyin."
 }

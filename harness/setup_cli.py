@@ -70,7 +70,7 @@ def register(subparsers) -> None:
                         "entry); what is installed already is kept")
     r.add_argument("--experiments", action="store_true",
                    help="also install the Experiments: Crews, voice calls in a group chat and "
-                        "custom entries (the voices and the stage's tools; harness.experiments)")
+                        "custom entries (nothing more is downloaded for them; harness.experiments)")
     r.set_defaults(func=cmd_run)
 
     s = sub.add_parser("status", help="what is installed, what is set up, and whether Haskap "
@@ -542,24 +542,21 @@ def _say_sudo_skipped(found: list) -> None:
 # Returns: The components as found afterwards.
 # Side effects: As install_component and install_entries; writes the progress file, its state
 #   "done" at the end, "stopped" when interrupted (re-raised).
-# Installs the Experiments (harness.experiments), said as the other parts are; a failure is added
-#   to ``failed``. Returns: Whether they installed.
-def _install_experiments(failed: list) -> bool:
+# Turns the Experiments on (harness.experiments: nothing is downloaded), said as the parts are; a
+#   failure is added to ``failed``.
+def _turn_on_experiments(failed: list) -> None:
     from harness import experiments as exp
 
     _say("")
     _say(f"  {exp.NAME} ({exp.FEATURE}) ...")
-    started = time.monotonic()
     ok, line = install.install_component(exp.ID)
     _say(("    " if ok else "    !! ") + line)
-    _say(f"    {exp.NAME}: {'completed' if ok else 'failed'} in {time.monotonic() - started:.1f}s")
     if not ok:
         failed.append((exp.NAME, line))
-    return ok
 
 
 def _install_size(size: str, found: list, failed: list, experiments: bool = False) -> list:
-    parts = setup_sizes.parts(size, experiments=experiments)
+    parts = setup_sizes.parts(size)
     prog = setup_progress.start(size, parts)
     by_id = {c.id: c for c in found}
     sudo = desktop_host.kind() != desktop_host.NATIVE_LINUX
@@ -570,7 +567,7 @@ def _install_size(size: str, found: list, failed: list, experiments: bool = Fals
     try:
         for part in parts:
             pid = part["id"]
-            if pid in ("haskap", "entries", "experiments"):
+            if pid in ("haskap", "entries"):
                 continue
             mine = [by_id[c] for c in wanted if setup_sizes.part_of(c) == pid and c in by_id]
             for c in mine:
@@ -601,9 +598,7 @@ def _install_size(size: str, found: list, failed: list, experiments: bool = Fals
             failed.append((f"some of {setup_sizes.NAMES[size]}'s catalog entries", ""))
         prog.finish("entries")
         if experiments:
-            prog.begin("experiments")
-            ok = _install_experiments(failed)
-            prog.finish("experiments", ok=ok)
+            _turn_on_experiments(failed)
     except BaseException:
         prog.close("stopped")
         raise
@@ -691,7 +686,7 @@ def _run(args: argparse.Namespace) -> int:
         if install_entries([ENTRIES_POPULAR]):
             failed.append(("some of the popular catalog entries", ""))
         if experiments:
-            _install_experiments(failed)
+            _turn_on_experiments(failed)
     _say("")
     _say("This computer:")
     _say(install.report(found))

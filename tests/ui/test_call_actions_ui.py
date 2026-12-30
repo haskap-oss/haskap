@@ -116,7 +116,7 @@ def _call_page(tmp_path, monkeypatch, name):
     from harness.voice import call, call_route, speech, stage
     from tests.voice.test_voice_call_ui import Engine, _tone
 
-    monkeypatch.setattr(call_route, "ready", lambda: None)
+    monkeypatch.setattr(call_route, "ready", lambda download=False: None)
     monkeypatch.setattr(speech, "sample", lambda v: (16000, _tone(0.5)))
     monkeypatch.setattr(stage, "start_install", stage.state)
     monkeypatch.setattr(call, "make_engine", Engine)

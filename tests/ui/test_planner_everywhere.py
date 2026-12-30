@@ -200,7 +200,7 @@ def test_a_later_message_with_files_goes_to_the_task_planner(ui, world):  # noqa
 def test_a_voice_call_makes_its_conversation_from_a_fresh_chat(ui, world, monkeypatch):  # noqa: F811
     from harness.voice import call_route
 
-    monkeypatch.setattr(call_route, "ready", lambda: None)
+    monkeypatch.setattr(call_route, "ready", lambda download=False: None)
     made = world["script"]([[("text", "Happy to. Where shall it be?")]])
     path = "/api/agents/planner/call"
     assert call(ui, "POST", path, {"connection": CLAUDE}, session=False)[0] == 401

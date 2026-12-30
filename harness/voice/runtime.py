@@ -55,15 +55,14 @@ MAC_APP_NOTE = "install it with Voice input's Install button in Settings > Syste
 #   command on a checkout; on the no-VM Mac app (harness.desktop_host) its Tools; behind the
 #   Linux desktop app (or Windows' container), which has no shell to run the command in, the
 #   app's own step (desktop_host.say), whose installer puts voice input in with every size.
-#   ``when``: "first", "again", or "model" (to install the engine and model, about ``mb`` MB);
+#   ``when``: "again", or "model" (to install the engine and model, about ``mb`` MB);
 #   the command's sentence is in the person's language.
 def how_to_install(when: str = "", mb: int = 0) -> str:
     from harness import desktop_host
 
     if _mac_app():
         return MAC_APP_NOTE[:1].upper() + MAC_APP_NOTE[1:] + "."
-    linux = (tr("Run {command} first.", command=INSTALL_HINT) if when == "first"
-             else tr("Run {command} again.", command=INSTALL_HINT) if when == "again"
+    linux = (tr("Run {command} again.", command=INSTALL_HINT) if when == "again"
              else tr("Run {command} to install the speech engine and model (about {mb} MB, "
                      "nothing is sent anywhere when you talk).", command=INSTALL_HINT, mb=mb)
              if when == "model" else tr("Run {command}.", command=INSTALL_HINT))

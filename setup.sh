@@ -125,8 +125,9 @@ Options (with no command):
                      config/install_sizes.json says each one's size. Without --size, setup
                      installs every tool, the popular catalog entries and those Haskap's
                      own agents need.
-  --experiments      also install the Experiments: Crews, voice calls in a group chat and
-                     custom entries, still being shaped (docs/guides/experiments.md)
+  --experiments      also turn on the Experiments: Crews, voice calls in a group chat and
+                     custom entries, still being shaped; nothing more is downloaded for
+                     them now (docs/guides/experiments.md)
   --restart          restart a running Haskap for this checkout when it is idle
 EOF
 }
@@ -448,7 +449,7 @@ size_needs_bytes() {
 # installation (about Medium: every tool and the popular entries), or with
 # --required-only only Haskap and its Python environment. What is installed
 # already counts towards it, so running setup again on a full disk whose
-# Haskap is installed goes on. The Experiments' download counts too.
+# Haskap is installed goes on.
 disk_preflight() {
 	local size="$SIZE" said need free have=0 smaller=""
 	if has_arg --required-only; then
@@ -463,13 +464,6 @@ disk_preflight() {
 		esac
 		[ -n "$SIZE" ] || said="the default installation (about Medium)"
 		need="$(size_needs_bytes "$size")"
-		if has_arg --experiments; then
-			local extra
-			extra="$(awk '/^ "experiments": \{/ { here = 1 }
-				here && /"bytes":/ { gsub(/[^0-9]/, ""); print; exit }' \
-				config/install_sizes.json 2>/dev/null || true)"
-			[ -z "$extra" ] || [ -z "$need" ] || need=$((need + extra))
-		fi
 	fi
 	free="$(free_bytes)"
 	# No figure, no refusal: setup goes on and the install itself says so if
