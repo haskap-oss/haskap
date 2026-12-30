@@ -3215,6 +3215,7 @@
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "대화에서는 Haskap의 도구만 씁니다: 카탈로그, 도우미, 그리고 웹 접근이 있으면 웹. 파일이나 명령은 쓰지 않습니다.",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "대화에서는 Haskap의 도구만 사용합니다: 카탈로그, 도우미, 그리고 웹 접근이 있으면 웹. 다른 도구는 워크플로가 단계에서 이 에이전트를 사용할 때 작동합니다.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: 그래프 색이 너무 비슷해 Haskap이 골랐습니다",
+ "{scheme} ordinary step {old} → {new}": "{scheme} 일반 단계 {old} → {new}",
  "The download was cancelled.": "다운로드가 취소되었습니다.",
  "Say on or off.": "on, off 중 하나를 정해 주세요.",
  "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "이 항목을 {where}에 있는 내 Docling Serve 서버로 보낼까요? 서버에서 변환한 뒤 그 내용을 돌려보냅니다.",

@@ -3227,6 +3227,7 @@
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "في المحادثة: أدوات Haskap فقط، للكتالوج والمساعدين، وللويب عند توفّر الوصول إلى الويب؛ لا ملفات ولا أوامر هناك.",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "في المحادثة يستخدم أدوات Haskap فقط: الكتالوج والمساعدين، والويب عند توفّر الوصول إلى الويب. وتعمل أدواته الأخرى عندما يستخدمه سير عمل في خطوة.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: كانت ألوان الرسم البياني متشابهة جدًا، فاختارها Haskap",
+ "{scheme} ordinary step {old} → {new}": "الخطوة العادية ({scheme}) {old} → {new}",
  "The download was cancelled.": "أُلغي التنزيل.",
  "Say on or off.": "قل on أو off.",
  "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "هل تريد إرسال هذه إلى خادم Docling Serve الخاص بك على {where}؟ يحوّلها هناك ويعيد محتواها.",

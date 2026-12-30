@@ -5765,7 +5765,6 @@
  "**When to make one.** For a job that comes back and should be done the same way each time, such as checking every export for missing columns. For anything else, ask Haskap or an agent to just do it.": "**Wann es sich lohnt.** Für eine Aufgabe, die wiederkehrt und jedes Mal gleich erledigt werden soll, etwa jeden Export auf fehlende Spalten zu prüfen. Alles andere lässt du Haskap oder einen Agenten einfach erledigen.",
  "Turning the Experiments off hides your custom entries and keeps them: they are back when you turn them on.": "Schaltest du die Experimente aus, werden deine eigenen Einträge ausgeblendet und bleiben erhalten: Beim Einschalten sind sie wieder da.",
  "An agent leads others": "Ein Agent leitet andere",
- "Graphs and running steps": "Graphen und laufende Schritte",
  "Pick these for me": "Für mich auswählen",
  "Installing the voices for calls, once ({done} of {total} MB). The sound of your voice never leaves this computer.": "Die Stimmen für Anrufe werden einmalig installiert ({done} von {total} MB). Der Ton deiner Stimme bleibt auf diesem Computer.",
  "**An experiment.** Crews, voice calls and custom entries are Haskap’s **Experiments**, still being shaped: they show only once they are turned on, on the install-size step of the first start or in **Settings, System, Experiments**, which also turns them off.": "**Ein Experiment.** Crews, Sprachanrufe und eigene Einträge sind Haskaps **Experimente** und noch in Arbeit: Sie erscheinen erst, wenn sie eingeschaltet sind, beim Schritt zur Installationsgröße des ersten Starts oder unter **Einstellungen, System, Experimente**, wo du sie auch wieder ausschaltest.",
@@ -5781,5 +5780,14 @@
  "Your first call asks before it downloads the voices (about {size}), once.": "Dein erster Anruf fragt, bevor er die Stimmen herunterlädt (etwa {size}), einmalig.",
  "Your first call downloads the voices and what the stage draws with: about {mb} MB, once.": "Dein erster Anruf lädt die Stimmen und die Zeichenwerkzeuge der Bühne herunter: etwa {mb} MB, einmalig.",
  "Installing the voices…": "Die Stimmen werden installiert…",
- "The voices could not be installed.": "Die Stimmen konnten nicht installiert werden."
+ "The voices could not be installed.": "Die Stimmen konnten nicht installiert werden.",
+ "Graphs": "Graphen",
+ "One after another": "Nacheinander",
+ "Change colors": "Farben ändern",
+ "Graph colors": "Farben im Graphen",
+ "Change graph colors": "Farben im Graphen ändern",
+ "{name} copy": "{name} Kopie",
+ "How steps run": "Wie Schritte laufen",
+ "How a step is going": "Wie es einem Schritt geht",
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "Was jede Farbe in einem Graphen bedeutet. Das Feld eines Schritts und die Linien zu ihm haben dieselbe."
 }

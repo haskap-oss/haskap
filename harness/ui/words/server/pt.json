@@ -3221,6 +3221,7 @@
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "Em uma conversa: só as ferramentas do Haskap, para o catálogo, os ajudantes e, com acesso à web, a web; sem arquivos nem comandos ali.",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "Em uma conversa ele usa só as ferramentas do Haskap: o catálogo, os ajudantes e, com acesso à web, a web. Suas outras ferramentas funcionam quando um fluxo de trabalho o usa em uma etapa.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: as cores do grafo eram parecidas demais; o Haskap as escolheu",
+ "{scheme} ordinary step {old} → {new}": "{scheme}: etapa comum {old} → {new}",
  "The download was cancelled.": "O download foi cancelado.",
  "Say on or off.": "Diga on ou off.",
  "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "Enviar isto ao seu servidor Docling Serve em {where}? Ele os converte lá e devolve o que dizem.",

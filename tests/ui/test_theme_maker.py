@@ -122,8 +122,8 @@ def test_a_ready_made_background_or_an_unnamed_shader(world):
 # A theme's graph colours (GRAPH_COLORS): kept when they read and are told apart, made to read when they do not, left out and
 # said when they are too alike (the page then picks them), and all or none of them.
 def test_a_theme_has_its_own_graph_colours(world):
-    mine = {"light": ["#1265C9", "#056549", "#8E6013", "#A2180E", "#12718C", "#7C4DC0", "#A2266D"],
-            "dark": ["#73ACFD", "#4BD57E", "#E79A0E", "#FD7267", "#1BC9E9", "#B488FF", "#FA76B1"]}
+    mine = {"light": ["#1265C9", "#056549", "#8E6013", "#A2180E", "#12718C", "#7C4DC0", "#A2266D", "#5E6168"],
+            "dark": ["#73ACFD", "#4BD57E", "#E79A0E", "#FD7267", "#1BC9E9", "#B488FF", "#FA76B1", "#A9AFB8"]}
     good = json.loads(json.dumps(GOOD))
     for scheme, colours in mine.items():
         good[scheme].update(zip(theme_maker.GRAPH_COLORS, colours, strict=True))
@@ -141,6 +141,16 @@ def test_a_theme_has_its_own_graph_colours(world):
     assert status == 200 and min(theme_maker.contrast(light["waiting"], light[g]) for g in ("background", "panel")) >= 4.5, got
     assert set(dark) == set(theme_maker.COLORS)
     assert "Dark graph colours were too alike: Haskap picked them" in got["fixed"], got["fixed"]
+    # Only an ordinary step too like another: the rest is kept, and it gets the theme's quiet colour.
+    good = json.loads(json.dumps(GOOD))
+    for scheme, colours in mine.items():
+        good[scheme].update(zip(theme_maker.GRAPH_COLORS, colours, strict=True))
+    good["light"]["step"] = good["light"]["split"]
+    world.answers.append(json.dumps(good))
+    status, got = theme_maker.make(world.state, "autumn")
+    light = got["theme"]["colors"]["light"]
+    assert status == 200 and [light[k] for k in theme_maker.GRAPH_COLORS[:7]] == mine["light"][:7] and light["step"] != light["split"], got
+    assert got["fixed"] == [f"Light ordinary step {light['split']} → {light['step']}"]
     # Some of them only is not a palette.
     del good["light"]["loop"]
     world.answers.append(json.dumps(good))

@@ -5341,5 +5341,7 @@
  "Your server": "خادمك",
  "Your words change the plan": "كلماتك تغيّر الخطة",
  "fastCRW API key": "مفتاح API لـ fastCRW",
- "npm registry": "سجل npm"
+ "npm registry": "سجل npm",
+ "When the run uses your own hats, or another of Ralph's collections.": "عندما يستخدم التشغيل قبعاتك الخاصة أو مجموعة أخرى من مجموعات Ralph.",
+ "If you use other hats": "إذا استخدمت قبعات أخرى"
 }

@@ -15,13 +15,15 @@
   const KEY = 'haskap.appearance.v1';
   const COLORS = ['background', 'ink', 'accent', 'panel', 'dim', 'border'];
   // The colours of graphs and of everything that runs: how a step is going (working, done, waiting for the person,
-  // failed), and how steps connect (at the same time, an agent that leads others, repeats).
-  const GRAPH_COLORS = ['working', 'done', 'waiting', 'failed', 'split', 'team', 'loop'], ALL_COLORS = [...COLORS, ...GRAPH_COLORS];
-  // Each built-in theme's, in GRAPH_COLORS' order. Every one is text that reads at 4.5 to 1 on the theme's background
-  // and panels, and the seven are told apart with red-green colour blindness too (tests/ui/test_graph_colours_ui.py).
+  // failed), and what a step is part of (at the same time, an agent that leads others, steps that repeat, or only one
+  // after another).
+  const GRAPH_COLORS = ['working', 'done', 'waiting', 'failed', 'split', 'team', 'loop', 'step'], ALL_COLORS = [...COLORS, ...GRAPH_COLORS];
+  // Each built-in theme's, in GRAPH_COLORS' order (but the last: an ordinary step has the theme's secondary text colour,
+  // so what is not ordinary stands out). Every one is text that reads at 4.5 to 1 on the theme's background
+  // and panels, and the others are told apart with red-green colour blindness too (tests/ui/test_graph_colours_ui.py).
   const GRAPHS = {
-    pearl: {light: ['#096284', '#1F5C15', '#7E6717', '#9B404B', '#197476', '#775AA8', '#813567'],
-      dark: ['#5DC6F9', '#84E0A6', '#DDB558', '#EA7C6C', '#5EB6BA', '#C3A5F8', '#E18098']},
+    pearl: {light: ['#096284', '#1F5C15', '#7E6717', '#9B404B', '#0A7462', '#775AA8', '#813567'],
+      dark: ['#5DC6F9', '#84E0A6', '#DDB558', '#EA7C6C', '#5EB6BA', '#C3A5F8', '#EC83B0']},
     ocean: {light: ['#056EB2', '#007A5A', '#926302', '#8E2731', '#007983', '#745FBA', '#852C64'],
       dark: ['#73BFFE', '#3EC897', '#D59C2B', '#D96C63', '#0EB7D3', '#CCC2FD', '#E983AE']},
     graphite: {light: ['#1265C9', '#056549', '#8E6013', '#A2180E', '#12718C', '#7C4DC0', '#A2266D'],
@@ -33,7 +35,7 @@
     terminal: {light: ['#06797E', '#185D00', '#8D6819', '#AA2645', '#005D83', '#A045B5', '#5C7203'],
       dark: ['#00BEC5', '#64E277', '#E2A200', '#F8645A', '#51C1FD', '#C96DDE', '#AEB503']},
     paper: {light: ['#3C62B5', '#177252', '#875C13', '#8C2538', '#085E63', '#744499', '#A53471'],
-      dark: ['#82AAFE', '#7ADB92', '#C18C22', '#EE7E7F', '#07B7D5', '#E5BFFE', '#D874A5']},
+      dark: ['#82AAFE', '#7ADB92', '#C18C22', '#EE7E7F', '#07B7D5', '#E5BFFE', '#D575AE']},
     poster: {light: ['#0467C6', '#007F5D', '#966304', '#A30407', '#036E81', '#7E3ECB', '#BF116A'],
       dark: ['#6DAEFE', '#05CF76', '#E49B0A', '#F95746', '#07C9E9', '#B586FF', '#FE78AB']},
     blueprint: {light: ['#036BB8', '#207D5F', '#92640B', '#95232D', '#147A88', '#7B5DC0', '#902D6C'],
@@ -101,7 +103,7 @@
     {id:'neon',name:'Neon',about:T('Electric color: vivid accents on white by day, glowing on deep violet-black by night.'),colors:pal(['#FAF7FF','#1A0B2E','#A3127A','#FFFFFF','#4E4366','#DCD3F0'],['#0D0A1A','#F2EEFF','#FF4FD8','#17122B','#B9B0D9','#3A2F66']),style:{material:'solid',corners:'rounded',borders:'strong',shadows:'deep'},text:{bodyFont:'jakarta',displayFont:'spacegrotesk',displayWeight:700},
       variants:[V('base',T('Magenta')),V('cyan',T('Cyan'),['#007C91','#3DF2FF']),V('lime',T('Lime'),['#4D7C0F','#B6FF3B']),V('orange',T('Orange'),['#B8430B','#FF8A3D'])]}
   ];
-  for(const t of BUILTIN)for(const m of ['light','dark'])GRAPH_COLORS.forEach((k,i)=>{t.colors[m][k]=GRAPHS[t.id][m][i];});
+  for(const t of BUILTIN)for(const m of ['light','dark'])GRAPHS[t.id][m].forEach((c,i)=>{t.colors[m][GRAPH_COLORS[i]]=c;});
   const BUILTINS=Object.fromEntries(BUILTIN.map(t=>[t.id,t]));
   // Themes Haskap no longer offers, each to the nearest one it does (a saved choice moves there).
   // Opal Smoke is now Opal's dark mode and Opal Midnight Opal Ocean's.
@@ -238,6 +240,7 @@
   .as-theme-manage{display:flex;flex-wrap:wrap;gap:4px 10px}
   .as-theme-manage button{min-height:24px;font-size:12px}
   .as-theme-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:18px}
+  .as-graph-dots{display:inline-flex;gap:5px;margin-top:5px}.as-graph-dots i{width:18px;height:12px;border-radius:min(4px,var(--r-cap));border:1.5px solid var(--k);background:color-mix(in srgb,var(--k) 16%,var(--raised))}
   .as-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;border-top:1px solid var(--line-soft);padding-top:16px}
   .as-row .as-grow{flex:1 1 220px;min-width:0}.as-row .as-grow b{font-weight:500;display:block}.as-row .as-grow span{font-size:12.5px;color:var(--dim)}
   .as-row .as-field{flex:1 1 240px}
@@ -301,7 +304,7 @@
     const rgb=hex=>hex.slice(1).match(/../g).map(x=>parseInt(x,16)),apart=(a,b)=>{const x=rgb(a),y=rgb(b);return Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]);};
     let near='pearl',least=Infinity;
     if(p.background!==BASE[scheme][0])for(const t of BUILTIN){const own=t.colors[scheme],d=apart(own.background||BASE[scheme][0],p.background)*2+apart(own.accent||BASE[scheme][2],p.accent);if(d<least){near=t.id;least=d;}}
-    return Object.fromEntries(GRAPH_COLORS.map((k,i)=>[k,readable(GRAPHS[near][scheme][i],graphGrounds(p))]));
+    return Object.fromEntries(GRAPH_COLORS.map((k,i)=>[k,readable(GRAPHS[near][scheme][i]||p.dim,graphGrounds(p))]));
   }
   // The corner variables (index.html :root) for each corner style; Rounded is the page's own.
   const CORNERS={
@@ -328,7 +331,7 @@
   function schemeCSS(look,scheme){
     const p=paletteOf(look.colors,scheme),st=look.style,dark=luminance(p.background)<.2;
     let s=colorCSS(look.colors[scheme]||{});
-    s+='--st-running:'+p.working+';--st-completed:'+p.done+';--st-warning:'+p.waiting+';--st-waiting:'+p.waiting+';--st-paused:'+p.waiting+';--st-failed:'+p.failed+';--st-blocked:'+p.failed+';--st-retrying:'+p.loop+';--g-split:'+p.split+';--g-team:'+p.team+';--g-loop:'+p.loop+';';
+    s+='--st-running:'+p.working+';--st-completed:'+p.done+';--st-warning:'+p.waiting+';--st-waiting:'+p.waiting+';--st-paused:'+p.waiting+';--st-failed:'+p.failed+';--st-blocked:'+p.failed+';--st-retrying:'+p.loop+';--g-split:'+p.split+';--g-team:'+p.team+';--g-loop:'+p.loop+';--g-step:'+p.step+';';
     if(st.material!=='opal'){
       s+='--pearl-sheen:transparent;--pearl-glint:transparent;--pearl-rim-shadow:transparent;--pearl-depth:transparent;--chrome-line:transparent;';
       s+=st.material==='outlined'?'--chrome:'+p.background+';--pearl-glass:'+p.background+';':'--chrome:'+p.panel+';--pearl-glass:'+(st.material==='flat'?p.background:p.panel)+';--side:'+p.panel+';--raised:'+p.panel+';';
@@ -729,6 +732,11 @@
     const bg=make('div','as-row as-background-row'),bgText=make('div','as-grow'),bgName=make('span');bgText.append(make('b',null,T('Background')),bgName);
     const bgButton=make('button',null,T('Change background'));bgButton.type='button';bgButton.id='as-change-background';bgButton.setAttribute('aria-haspopup','dialog');bgButton.onclick=()=>wizard()?.openBackground();
     bg.append(bgText,bgButton);host.append(bg);
+    // The colours of graphs in the theme in use, changed on their own page of the theme pop-up.
+    const gr=make('div','as-row as-graph-row'),grText=make('div','as-grow'),grDots=make('span','as-graph-dots');grText.append(make('b',null,T('Graph colors')),grDots);
+    const grButton=make('button',null,T('Change graph colors'));grButton.type='button';grButton.id='as-change-graph';grButton.setAttribute('aria-haspopup','dialog');grButton.onclick=()=>wizard()?.openGraph();
+    gr.append(grText,grButton);host.append(gr);
+    grDots.setAttribute('aria-hidden','true');for(const v of ['--g-step','--g-split','--g-team','--g-loop','--st-running','--st-completed','--st-warning','--st-failed']){const i=make('i');setVar(i,'--k','var('+v+')');grDots.append(i);}
     // A background that is heavy on this computer is said (never refused).
     const bgWarn=make('p','set-d');bgWarn.style.margin='2px 0 0';bgWarn.id='as-background-heavy';bgWarn.hidden=true;bgText.append(bgWarn);
     const paintBackground=()=>{const b=window.HaskapBackdrop?.get?.();bgName.textContent=b?backgroundName(b)+(b.effect!=='off'&&b.paused?' '+T('(paused)'):''):T('None');

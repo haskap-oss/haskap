@@ -284,35 +284,39 @@ def test_the_theme_popup_creates_saves_edits_duplicates_and_deletes(served, tmp_
         fine = page.js("return document.querySelector('[data-part=theme-contrast]').textContent")
         _shot(page, "wizard-2-colors")
         page.click("#tw-next")
-        # 3. Shape: Pill corners, Solid material, Hard shadows.
+        # 3. Graphs: the colour of each way steps run and of each state (tests/ui/test_graph_colours_ui.py).
+        graphs = page.js("return document.querySelectorAll('.tw-controls input[id^=tw-color-]').length")
+        _shot(page, "wizard-3-graphs")
+        page.click("#tw-next")
+        # 4. Shape: Pill corners, Solid material, Hard shadows.
         page.click("label:has(#tw-corners-pill)")
         page.click("label:has(#tw-material-solid)")
         page.click("label:has(#tw-shadows-hard)")
         shape = page.js("""const p = document.querySelector('.tw-preview'); return [p.dataset.corners, p.dataset.material, p.dataset.shadows,
             getComputedStyle(p.querySelector('.tw-btn')).borderTopLeftRadius]""")
-        _shot(page, "wizard-3-shape")
+        _shot(page, "wizard-4-shape")
         page.click("#tw-next")
-        # 4. Type: Outfit for text, Newsreader for headings.
+        # 5. Type: Outfit for text, Newsreader for headings.
         page.js("""for (const [id, v] of [['tw-body-font', 'outfit'], ['tw-display-font', 'newsreader']]) { const s = document.getElementById(id);
             s.value = v; s.dispatchEvent(new Event('change')); } return 1""")
         fonts = page.js("const p = document.querySelector('.tw-preview'); return [getComputedStyle(p).fontFamily, getComputedStyle(p.querySelector('.tw-brand')).fontFamily]")
-        _shot(page, "wizard-4-type")
+        _shot(page, "wizard-5-type")
         page.click("#tw-next")
-        # 5. Background: Tide.
+        # 6. Background: Tide.
         page.click("label:has(#tw-effect-tide)")
         fx = page.js("await until(() => document.querySelector('[data-part=theme-preview-background] canvas')); return document.getElementById('tw-effect-tide').checked ? 'tide' : ''")
-        _shot(page, "wizard-5-background")
+        _shot(page, "wizard-7-background")
         page.click("#tw-back")
         back = page.js(WIZARD)
         page.click("#tw-next")
         page.click("#tw-next")
-        # 6. Name and save: an empty name is refused, then "Evening" is saved.
+        # 7. Name and save: an empty name is refused, then "Evening" is saved.
         sixth = page.js(WIZARD)
         page.click("#tw-save")
         refused = page.js("return [document.getElementById('tw-name-error').textContent, !!document.querySelector('[data-part=theme-wizard]')]")
         page.js("document.getElementById('tw-name').focus(); return 1")
         page.type("Evening")
-        _shot(page, "wizard-6-name")
+        _shot(page, "wizard-7-name")
         page.click("#tw-save")
         page.js("await until(() => !document.querySelector('[data-part=theme-wizard]') && document.querySelector('.as-theme-mine')); return 1")
         saved = page.js("""const p = HaskapAppearance.getPreferences(), t = p.savedThemes[0];
@@ -364,11 +368,12 @@ def test_the_theme_popup_creates_saves_edits_duplicates_and_deletes(served, tmp_
         page.close()
     assert first["title"] == "Create a theme" and first["current"] == "tw-step-style" and first["role"] == "dialog", first
     assert first["modal"] == "true" and not first["back"] and first["next"] and not first["save"], first
-    assert first["live"] == "Step 1 of 6: Start from a style", first
+    assert first["live"] == "Step 1 of 7: Start from a style", first
     assert picked == [True, "outlined", "sharp"], picked
     assert second["current"] == "tw-step-colors" and second["heading"] == "Colors" and second["back"], second
-    assert second["focus"].startswith("tw-heading-") and second["live"] == "Step 2 of 6: Colors", second
+    assert second["focus"].startswith("tw-heading-") and second["live"] == "Step 2 of 7: Colors", second
     assert "hard to read" in warned, warned
+    assert graphs == 8, graphs
     assert "easy to read" in fine, fine
     assert shape[:3] == ["pill", "solid", "hard"] and float(shape[3][:-2]) >= 100, shape
     assert fonts[0].replace('"', '').startswith('Outfit') and fonts[1].replace('"', '').startswith('Newsreader'), fonts

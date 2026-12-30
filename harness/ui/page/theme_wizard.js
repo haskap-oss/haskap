@@ -37,10 +37,12 @@
 //   (page/ambient_background.js), setPop and setSwitch (page/settings_kit.js), post.
 (() => {
   'use strict';
-  const STEPS=[['style',T('Style'),T('Start from a style')],['colors',T('Colors'),T('Colors')],['shape',T('Shape'),T('Shape')],['type',T('Type{#fonts}'),T('Type{#fonts}')],['background',T('Background'),T('Background')],['name',T('Name'),T('Name and save')]];
+  const STEPS=[['style',T('Style'),T('Start from a style')],['colors',T('Colors'),T('Colors')],['graph',T('Graphs'),T('Graphs')],['shape',T('Shape'),T('Shape')],['type',T('Type{#fonts}'),T('Type{#fonts}')],['background',T('Background'),T('Background')],['name',T('Name'),T('Name and save')]];
   const COLOR_FIELDS=[['background',T('Background')],['ink',T('Text')],['accent',T('Accent'),T('Buttons, links and selection')],['panel',T('Panels'),T('Sidebar, cards and the composer')],['dim',T('Secondary text')],['border',T('Borders')]];
-  // Graphs and running steps: how a step is going, then how steps connect (appearance_studio.js GRAPH_COLORS).
-  const GRAPH_FIELDS=[['working',T('Working')],['done',T('Finished')],['waiting',T('Needs you')],['failed',T('Failed')],['split',T('At the same time')],['team',T('An agent leads others')],['loop',T('Repeats')]];
+  // Graphs and running steps (appearance_studio.js GRAPH_COLORS): what a step is part of, which its box and the lines to it
+  // show, then how it is going.
+  const PART_FIELDS=[['step',T('One after another')],['split',T('At the same time')],['team',T('An agent leads others')],['loop',T('Repeats')]];
+  const GOING_FIELDS=[['working',T('Working')],['done',T('Finished')],['waiting',T('Needs you')],['failed',T('Failed')]],GRAPH_FIELDS=[...PART_FIELDS,...GOING_FIELDS];
   const ROUNDED={cap:'9999px',card:'14px',box:'12px',ctl:'9px',pill:'999px',btn:'9px',input:'12px',composer:'19px',side:'19px',sheet:'26px',dot:'50%'};
   const ABOUT={
     material:{opal:T('Frosted glass with a soft sheen, Haskap’s original look.'),flat:T('One plain surface, no glass and no depth.'),solid:T('Opaque panels that sit on the page.'),outlined:T('See-through panels drawn with a line.')},
@@ -122,8 +124,12 @@
   .tw-color input[type=text]{font-family:var(--mono);min-width:0;height:38px;font-size:14px}
   .tw-color input[aria-invalid=true]{border-color:var(--st-failed)}
   .tw-err{color:var(--st-failed);font-size:12px}.tw-err:empty{display:none}
-  .tw-graph svg{width:100%;display:block}.tw-lines path{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.tw-lines .split{stroke:var(--g-split)}.tw-lines .loop{stroke:var(--g-loop)}.tw-lines .plain{stroke:var(--faint)}
-  .tw-steps rect{fill:var(--raised);stroke-width:1.6}.tw-steps .done{stroke:var(--st-completed)}.tw-steps .working{stroke:var(--st-running)}.tw-steps .waiting{stroke:var(--st-warning)}.tw-steps .failed{stroke:var(--st-failed)}
+  .tw-graph svg{width:100%;display:block}.tw-graph .step{--k:var(--g-step)}.tw-graph .split{--k:var(--g-split)}.tw-graph .team{--k:var(--g-team)}.tw-graph .loop{--k:var(--g-loop)}
+  .tw-graph .working{--k:var(--st-running)}.tw-graph .done{--k:var(--st-completed)}.tw-graph .waiting{--k:var(--st-warning)}.tw-graph .failed{--k:var(--st-failed)}
+  .tw-lines path{fill:none;stroke:var(--k);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.tw-lines .tw-head{fill:var(--k);stroke-width:1}
+  .tw-steps rect{fill:color-mix(in srgb,var(--k) 13%,var(--raised));stroke:var(--k);stroke-width:1.5}.tw-steps circle{fill:var(--k)}
+  /* On the page of the graph's colours the example is most of the preview. */
+  .tw-preview.tw-on-graph :is(.tw-bubble,.tw-reply,.tw-card){display:none}.tw-preview.tw-on-graph .tw-side{display:none}.tw-preview.tw-on-graph .tw-app{grid-template-columns:minmax(0,1fr)}.tw-preview.tw-on-graph .tw-graph{margin-block:auto}
   .tw-graph-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 12px;margin-top:6px}
   .tw-checks{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:12.5px}
   .tw-checks li{display:flex;gap:6px;align-items:baseline}.tw-checks .tw-ok{color:var(--st-completed)}.tw-checks .tw-warn{color:var(--st-warning)}
@@ -289,8 +295,13 @@
     const card=make('div','tw-card');card.dataset.part='theme-preview-card';card.append(make('b',null,T('Run finished')),make('span','tw-chip',T('Passed')),make('span','tw-btn',T('Open')));
     const composer=make('div','tw-composer');composer.dataset.part='theme-preview-composer';
     composer.append(make('span','tw-ph',T('A new idea, a small fix, a big what if…')),make('span','tw-model',T('Model')),make('span','tw-send'));
-    // A small graph in the theme's graph colours: two steps at the same time, and the way back.
-    const graph=make('div','tw-graph');graph.setAttribute('aria-hidden','true');graph.innerHTML='<svg viewBox="0 0 302 86"><g class="tw-lines"><path class="split" d="M66 34C86 34 82 16 102 16M66 34C86 34 82 52 102 52M168 16C188 16 184 34 204 34M168 52C188 52 184 34 204 34"/><path class="plain" d="M204 34H226"/><path class="loop" d="M262 46V80H35V52M30 57l5-7 5 7"/></g><g class="tw-steps"><rect class="done" x="4" y="22" width="62" height="24" rx="6"/><rect class="working" x="102" y="4" width="66" height="24" rx="6"/><rect class="waiting" x="102" y="40" width="66" height="24" rx="6"/><rect class="failed" x="226" y="22" width="72" height="24" rx="6"/></g></svg>';
+    // A small graph in the theme's graph colours: a step, one that leads two at the same time, one that repeats; and a step
+    // at work, finished, waiting for the person and failed.
+    const graph=make('div','tw-graph');graph.setAttribute('aria-hidden','true');
+    const line=(k,d,x,y,turn=0)=>`<path class="${k}" d="${d}"/>`+(x==null?'':`<path class="${k} tw-head" d="M0 0L-5 -3V3Z" transform="translate(${x},${y}) rotate(${turn})"/>`),box=(k,x,y,w=56,mark)=>`<rect class="${k}" x="${x}" y="${y}" width="${w}" height="24" rx="6"/>`+(mark?`<circle class="${k}" cx="${x+13}" cy="${y+12}" r="4.5"/>`:'');
+    graph.innerHTML='<svg viewBox="0 0 302 118"><g class="tw-lines">'+line('step','M60 36H74',77,36)+line('split','M134 36H140Q145 36 145 31V22Q145 17 150 17H152',156,17)+line('split','M145 36V50Q145 55 150 55H152',156,55)
+      +line('split','M212 17H218Q223 17 223 22V50Q223 55 218 55H212')+line('step','M223 36H237',241,36)+line('loop','M284 48V58Q284 63 279 63H261Q256 63 256 58V54',256,50,-90)+'</g><g class="tw-steps">'
+      +box('step',4,24)+box('team',78,24)+box('split',156,5)+box('split',156,43)+box('loop',242,24)+box('working',4,86,68,true)+box('done',80,86,68,true)+box('waiting',156,86,68,true)+box('failed',232,86,66,true)+'</g></svg>';
     main.append(bubble,reply,card,graph,composer);app.append(side,main);root.append(fx,calm,app);
     return {root,fx,calm};
   }
@@ -311,8 +322,8 @@
     for(const [key,text] of options){const o=make('option',null,text);o.value=key;select.append(o);}select.value=String(value);select.onchange=()=>onPick(select.value);wrap.append(select);return wrap;
   }
   // The readability checks of one palette: [what, foreground, background].
-  function checks(p,A){return [[T('Text on the background'),p.ink,p.background],[T('Text on panels'),p.ink,p.panel],[T('Secondary text on the background'),p.dim,p.background],[T('Button text on the accent'),A.onAccent(p.accent),p.accent],[T('Links on the background'),p.accent,p.background],
-    ...GRAPH_FIELDS.map(([key,label])=>[label,p[key],A.contrast(p[key],p.background)<A.contrast(p[key],p.panel)?p.background:p.panel])];}
+  const graphChecks=(p,A)=>GRAPH_FIELDS.map(([key,label])=>[label,p[key],A.contrast(p[key],p.background)<A.contrast(p[key],p.panel)?p.background:p.panel]);
+  function checks(p,A){return [[T('Text on the background'),p.ink,p.background],[T('Text on panels'),p.ink,p.panel],[T('Secondary text on the background'),p.dim,p.background],[T('Button text on the accent'),A.onAccent(p.accent),p.accent],[T('Links on the background'),p.accent,p.background]];}
   // ---------------------------------------------------------------- the pop-up
   // Opens the pop-up. opts.edit: one of the person's themes to change (saved under the same id);
   // opts.from: a theme to start from (a built-in one is copied, never changed); opts.fromCurrent:
@@ -323,17 +334,19 @@
   function open(opts={}){
     const A=window.HaskapAppearance,B=window.HaskapBackdrop;if(!A)return null;css();
     const only=opts.only==='background';
+    // (Opened at one page, opts.at: it can be saved from there, a copy of a built-in theme under a name of its own.)
+    const at=!only&&opts.at||'';
     const editing=!only&&opts.edit&&A.resolve(opts.edit)&&!A.resolve(opts.edit).builtin?opts.edit:'';
     const startId=editing||(opts.from&&A.resolve(opts.from)?opts.from:'')||(!opts.fromCurrent&&A.resolve(A.current())?A.current():'');
     const base=only||opts.fromCurrent||!startId?A.currentLook():A.resolve(startId);
-    let draft={name:editing?base.name:'',colors:clone(base.colors),style:clone(base.style),text:clone(base.text),material:clone(base.material||{}),background:pickBg(clone(base.background||{effect:'off'}))};
+    let draft={name:editing?base.name:at?T('{name} copy',{name:base.label||base.name||A.label(A.current())}).slice(0,40):'',colors:clone(base.colors),style:clone(base.style),text:clone(base.text),material:clone(base.material||{}),background:pickBg(clone(base.background||{effect:'off'}))};
     // Readability and drawing settings are the person's own, kept with the page's background.
     const now=B?.get?B.get():{};
     let reading={match:now.match!==false,calm:now.calm===true,scale:now.scale??.5,fps:now.fps??30};
     if(only&&B?.get)draft.background=pickBg(now);
     // Describe a theme: what was asked, and what Haskap made of it (made: {model, fixed}).
     let described=opts.made?String(opts.made.described||''):'',made=null;
-    let picked=startId||'',scheme=A.mode(),step=only?4:0,sameColors=JSON.stringify(A.paletteOf(draft.colors,'light'))===JSON.stringify(A.paletteOf(draft.colors,'dark')),closed=false;
+    let picked=startId||'',scheme=A.mode(),step=Math.max(0,STEPS.findIndex(([id])=>id===(only?'background':opts.at))),sameColors=JSON.stringify(A.paletteOf(draft.colors,'light'))===JSON.stringify(A.paletteOf(draft.colors,'dark')),closed=false;
     if(opts.made&&!only){const t=opts.made.theme;draft={name:t.name||'',colors:clone(t.colors),style:{...draft.style,...t.style},text:clone(t.text||{}),material:{},background:pickBg(clone(t.background||{effect:'off'}))};
       sameColors=false;picked='';made={fixed:opts.made.fixed||[]};step=1;}
     const visited=new Set([step]);
@@ -408,7 +421,7 @@
       if(heavyMs>14)slot.append(make('b',null,'!'),make('span',null,T('This background is heavy on this computer; on battery it may drain faster. A lower drawing resolution or frame rate makes it lighter.')));}
     let codeVersion=0;
     function render(previewOnly){
-      paintPreview(view,draft,scheme);syncBackground();
+      paintPreview(view,draft,scheme);syncBackground();view.root.classList.toggle('tw-on-graph',STEPS[step][0]==='graph');
       const moving=STEPS[step][0]==='background'&&draft.background.effect!=='off'&&draft.background.effect!=='image'&&!draft.background.paused;
       previewNote.textContent=(moving?T('The preview moves as your background will.')+' ':draft.background.effect!=='off'&&draft.background.effect!=='image'?T('Animations show as a still frame here.')+' ':'')+(only?'':T('Nothing changes until you save.'));
       if(previewOnly)return;
@@ -416,9 +429,9 @@
       const [id,,title]=STEPS[step];
       const h=make('h4',null,only?T('Choose a background'):title);h.tabIndex=-1;h.id='tw-heading-'+(++seq);controls.setAttribute('aria-labelledby',h.id);controls.dataset.step=id;controls.append(h);
       if(made&&id!=='style')controls.append(madeBar());
-      ({style:stepStyle,colors:stepColors,shape:stepShape,type:stepType,background:stepBackground,name:stepName})[id]();
+      ({style:stepStyle,colors:stepColors,graph:stepGraph,shape:stepShape,type:stepType,background:stepBackground,name:stepName})[id]();
       stepButtons.forEach((b,i)=>{if(i===step)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');b.classList.toggle('tw-done',visited.has(i)&&i!==step);});
-      back.hidden=only||step===0;next.hidden=only||step===STEPS.length-1;saveButton.hidden=!only&&step!==STEPS.length-1;saveNew.hidden=only||!editing||step!==STEPS.length-1;
+      back.hidden=only||step===0;next.hidden=only||step===STEPS.length-1;saveButton.hidden=!only&&step!==STEPS.length-1&&id!==at;saveNew.hidden=only||!editing||step!==STEPS.length-1;next.classList.toggle('primary',!at||id!==at);
       paintHeavy();syncBackground();
     }
     function go(i){if(i<0||i>=STEPS.length||closed)return;step=i;visited.add(i);render();live.textContent=T('Step {n} of {count}: {title}',{n:i+1,count:STEPS.length,title:STEPS[i][2]});controls.querySelector('h4')?.focus();}
@@ -440,36 +453,50 @@
       const chosen=picked&&A.themes().find(t=>t.id===picked);about.textContent=chosen?A.resolve(picked).label+': '+chosen.about:T('Starting from the look you have now.');
       controls.append(grid,about);
     }
-    // 2. Colors, for light and dark, with readability checks.
-    function stepColors(){
-      controls.append(make('p','tw-lead',T('Haskap follows your light or dark setting. Give each its own colors, or use one set for both.')));
+    // Which of light and dark the colours below are for, on both pages of colours.
+    function schemeHead(){
       const head=make('div','tw-aside-head'),pick=make('div','tw-seg');pick.setAttribute('role','group');pick.setAttribute('aria-label',T('Colors for'));
       for(const [key,label] of [['light',T('Light mode')],['dark',T('Dark mode')]]){const b=make('button',null,label);b.type='button';b.id='tw-colors-'+key;b.setAttribute('aria-pressed',String(scheme===key));b.disabled=sameColors&&key==='dark';b.onclick=()=>{scheme=key;paintSeg();render();};pick.append(b);}
       const same=make('label','tw-check'),box=make('input');box.type='checkbox';box.id='tw-same-colors';box.checked=sameColors;same.append(box,document.createTextNode(T('Use the same colors in light and dark')));
       box.onchange=()=>{sameColors=box.checked;if(sameColors){const p=A.paletteOf(draft.colors,scheme,true);draft.colors={light:clone(p),dark:clone(p)};scheme=scheme==='dark'&&sameColors?'light':scheme;paintSeg();}render();};
-      head.append(pick,same);controls.append(head);
+      head.append(pick,same);return head;
+    }
+    // The fields of the colours `fields` ([key, label, hint]) of the draft, which say so (changed) as one is changed.
+    function colorGrid(fields,changed){
       const grid=make('div','tw-colors'),p=A.paletteOf(draft.colors,sameColors?'light':scheme);
-      const report=make('ul','tw-checks');report.setAttribute('aria-live','polite');report.dataset.part='theme-contrast';
-      const graphs=make('div','tw-colors'),shown={};
-      // (The graph colours Haskap picked follow the others as they change.)
-      const follow=()=>{const now=A.paletteOf(draft.colors,sameColors?'light':scheme);for(const [key] of GRAPH_FIELDS){const f=shown[key];if(f&&document.activeElement!==f.text)f.color.value=f.text.value=now[key];}};
-      for(const [key,label,hint] of [...COLOR_FIELDS,...GRAPH_FIELDS]){const wrap=make('label','tw-color'),title=make('span',null,label);if(hint)title.append(make('small',null,' · '+hint));
+      for(const [key,label,hint] of fields){const wrap=make('label','tw-color'),title=make('span',null,label);if(hint)title.append(make('small',null,' · '+hint));
         const pair=make('div','tw-pair'),color=make('input'),text=make('input'),err=make('span','tw-err');color.type='color';text.type='text';text.maxLength=7;text.spellcheck=false;color.value=p[key];text.value=p[key];
         color.setAttribute('aria-label',T('{name} color',{name:label}));text.setAttribute('aria-label',T('{name} color, as a hex code',{name:label}));text.id='tw-color-'+key;err.setAttribute('aria-live','polite');
-        const set=value=>{const v=value.toUpperCase();for(const s of sameColors?['light','dark']:[scheme])draft.colors[s]={...A.paletteOf(draft.colors,s,true),[key]:v};follow();color.value=v;text.value=v;err.textContent='';text.removeAttribute('aria-invalid');paintChecks();render(true);};
+        const set=value=>{const v=value.toUpperCase();for(const s of sameColors?['light','dark']:[scheme])draft.colors[s]={...A.paletteOf(draft.colors,s,true),[key]:v};color.value=v;text.value=v;err.textContent='';text.removeAttribute('aria-invalid');changed();render(true);};
         color.oninput=()=>set(color.value);text.oninput=()=>{if(/^#[0-9a-f]{6}$/i.test(text.value))set(text.value);else{text.setAttribute('aria-invalid','true');err.textContent=T('Use # and six digits or letters A to F, for example #315F74.');}};
-        pair.append(color,text);wrap.append(title,pair,err);shown[key]={color,text};(A.graphColors.includes(key)?graphs:grid).append(wrap);}
-      function paintChecks(){report.replaceChildren();let bad=0;
-        for(const s of sameColors?['light']:['light','dark'])for(const [what,fg,bg] of checks(A.paletteOf(draft.colors,s),A)){const ratio=A.contrast(fg,bg),ok=ratio>=4.5;if(ok)continue;bad++;
-          const li=make('li');const said=T('{what} is hard to read ({ratio} to 1). Aim for 4.5 to 1 or more.',{what,ratio:ratio.toFixed(1)});
-          li.append(make('span','tw-warn','⚠'),document.createTextNode(sameColors?said:s==='light'?T('Light: {text}',{text:said}):T('Dark: {text}',{text:said})));report.append(li);}
-        if(!bad){const li=make('li');li.append(make('span','tw-ok','✓'),document.createTextNode(T('Every text color is easy to read on its background.')));report.append(li);}}
-      const about=make('p','tw-check-note',T('Graphs and running steps')),pickThem=make('button','link small',T('Pick these for me'));pickThem.type='button';pickThem.id='tw-graph-pick';
-      pickThem.onclick=()=>{for(const s of sameColors?['light','dark']:[scheme])for(const [key] of GRAPH_FIELDS)delete (draft.colors[s]||{})[key];render();setTimeout(()=>controls.querySelector('#tw-graph-pick')?.focus(),0);};
-      const graphHead=make('div','tw-graph-head');graphHead.append(about,pickThem);
-      paintChecks();controls.append(grid,graphHead,graphs,make('p','tw-check-note',T('Readability')),report);
+        pair.append(color,text);wrap.append(title,pair,err);grid.append(wrap);}
+      return grid;
     }
-    // 3. Shape: corners, material, borders, shadows and density.
+    // What is hard to read among the pairs `pairs(palette, A)` gives, said under the fields. Returns: {node, paint}.
+    function colorReport(pairs){
+      const node=make('ul','tw-checks');node.setAttribute('aria-live','polite');node.dataset.part='theme-contrast';
+      const paint=()=>{node.replaceChildren();let bad=0;
+        for(const s of sameColors?['light']:['light','dark'])for(const [what,fg,bg] of pairs(A.paletteOf(draft.colors,s),A)){const ratio=A.contrast(fg,bg),ok=ratio>=4.5;if(ok)continue;bad++;
+          const li=make('li');const said=T('{what} is hard to read ({ratio} to 1). Aim for 4.5 to 1 or more.',{what,ratio:ratio.toFixed(1)});
+          li.append(make('span','tw-warn','⚠'),document.createTextNode(sameColors?said:s==='light'?T('Light: {text}',{text:said}):T('Dark: {text}',{text:said})));node.append(li);}
+        if(!bad){const li=make('li');li.append(make('span','tw-ok','✓'),document.createTextNode(T('Every text color is easy to read on its background.')));node.append(li);}};
+      paint();return {node,paint};
+    }
+    // 2. Colors, for light and dark, with readability checks.
+    function stepColors(){
+      controls.append(make('p','tw-lead',T('Haskap follows your light or dark setting. Give each its own colors, or use one set for both.')),schemeHead());
+      const report=colorReport(checks);
+      controls.append(colorGrid(COLOR_FIELDS,report.paint),make('p','tw-check-note',T('Readability')),report.node);
+    }
+    // 3. The colours of graphs: what a step is part of, and how it is going. Haskap's pick for the theme until one is changed.
+    function stepGraph(){
+      controls.append(make('p','tw-lead',T('What each color means in a graph. A step’s box and the lines to it have the same one.')),schemeHead());
+      const report=colorReport(graphChecks),pickThem=make('button','link small',T('Pick these for me'));pickThem.type='button';pickThem.id='tw-graph-pick';
+      pickThem.onclick=()=>{for(const s of sameColors?['light','dark']:[scheme])for(const [key] of GRAPH_FIELDS)delete (draft.colors[s]||{})[key];render();setTimeout(()=>controls.querySelector('#tw-graph-pick')?.focus(),0);};
+      const head=make('div','tw-graph-head');head.append(make('p','tw-check-note',T('How steps run')),pickThem);
+      controls.append(head,colorGrid(PART_FIELDS,report.paint),make('p','tw-check-note',T('How a step is going')),colorGrid(GOING_FIELDS,report.paint),make('p','tw-check-note',T('Readability')),report.node);
+    }
+    // 4. Shape: corners, material, borders, shadows and density.
     function stepShape(){
       const C=A.choices();
       controls.append(make('p','tw-lead',T('How surfaces look: their corners, what they are made of, their outlines and shadows, and how tightly things sit.')));
@@ -482,7 +509,7 @@
       controls.append(radioCards('tw-shadows',T('Shadows'),C.shadows,draft.style.shadows,v=>{draft.style.shadows=v;render(true);},ABOUT.shadows));
       controls.append(radioCards('tw-density',T('Spacing'),C.density,draft.text.density||'comfortable',v=>{draft.text.density=v;render(true);},ABOUT.density));
     }
-    // 4. Type: fonts, heading weight and sizes.
+    // 5. Type: fonts, heading weight and sizes.
     function stepType(){
       const C=A.choices(),fonts=A.fonts().map(f=>[f.id,f.label]);
       controls.append(make('p','tw-lead',T('Every font here is bundled with Haskap, so nothing is fetched from the internet.')));
@@ -495,7 +522,7 @@
         slider(T('Welcome heading size'),40,80,1,draft.text.displaySize,' px',n=>{draft.text.displaySize=n;render(true);},'tw-display-size'));
       controls.append(g);
     }
-    // 5. Background: None, a ready-made animation, one of the person's own files, or one of Yours;
+    // 6. Background: None, a ready-made animation, one of the person's own files, or one of Yours;
     // its settings; and Readability.
     // What is chosen on the page: an effect ('off', a ready-made id), a kind of file waiting for
     // one ('image', 'video', 'code'), or 'yours:<id>'.
@@ -728,7 +755,7 @@
       if(draft.background.effect==='code')box.append(make('p','tw-note',T('Code runs sealed off from the page. A small Haskap helper inside it reports only how bright it is; when it cannot tell, the areas take the dark look.')));
       fs.append(box);return fs;
     }
-    // 6. Name and save.
+    // 7. Name and save.
     function stepName(){
       const C=A.choices(),fonts=Object.fromEntries(A.fonts().map(f=>[f.id,f.label]));
       controls.append(make('p','tw-lead',editing?T('Saving changes this theme everywhere it is used on this browser.'):T('Your theme joins the others in Settings and is applied when you save.')));
@@ -1009,5 +1036,11 @@
     setTimeout(()=>input.focus(),0);
     return {close,send};
   }
-  window.HaskapThemeWizard=Object.freeze({open,openBackground:()=>open({only:'background'}),openDescribe,lighten:LIGHTEN});
+  // Opens the page of the graph's colours for the theme in use: one of the person's own is changed; of a
+  // built-in one the look as it is now, its variant and background too, is copied.
+  function openGraph(){
+    const A=window.HaskapAppearance,id=A&&A.current(),t=id&&A.resolve(id);
+    return open({at:'graph',...(t&&!t.builtin?{edit:id}:{fromCurrent:true})});
+  }
+  window.HaskapThemeWizard=Object.freeze({open,openBackground:()=>open({only:'background'}),openGraph,openDescribe,lighten:LIGHTEN});
 })();

@@ -5750,7 +5750,6 @@
  "**When to make one.** For a job that comes back and should be done the same way each time, such as checking every export for missing columns. For anything else, ask Haskap or an agent to just do it.": "**什么时候制作。** 适合会反复出现、每次都应以相同方式完成的工作，例如检查每次导出的文件是否缺少列。其他事情，直接让 Haskap 或智能体去做就好。",
  "Turning the Experiments off hides your custom entries and keeps them: they are back when you turn them on.": "关闭实验功能会隐藏你的自定义条目，但会保留它们：重新开启后它们就会回来。",
  "An agent leads others": "一个智能体带领其他智能体",
- "Graphs and running steps": "图表与运行中的步骤",
  "Pick these for me": "帮我选择",
  "Installing the voices for calls, once ({done} of {total} MB). The sound of your voice never leaves this computer.": "正在安装通话用的声音，只需一次（{done} / {total} MB）。你的语音声音会留在这台电脑上。",
  "**An experiment.** Crews, voice calls and custom entries are Haskap’s **Experiments**, still being shaped: they show only once they are turned on, on the install-size step of the first start or in **Settings, System, Experiments**, which also turns them off.": "**实验功能。** 团队、语音通话和自定义条目是 Haskap 仍在完善中的**实验功能**：只有开启后才会显示，可在首次启动的安装规模步骤中开启，或在**“设置”的“系统”的“实验功能”**中开启，也可在那里关闭。",
@@ -5766,5 +5765,14 @@
  "Your first call asks before it downloads the voices (about {size}), once.": "你的第一次通话会先询问，再下载声音（约 {size}），仅一次。",
  "Your first call downloads the voices and what the stage draws with: about {mb} MB, once.": "你的第一次通话会下载声音和舞台的绘图工具：约 {mb} MB，仅一次。",
  "Installing the voices…": "正在安装声音…",
- "The voices could not be installed.": "无法安装声音。"
+ "The voices could not be installed.": "无法安装声音。",
+ "Graphs": "图",
+ "One after another": "依次进行",
+ "Change colors": "更改颜色",
+ "Graph colors": "图颜色",
+ "Change graph colors": "更改图颜色",
+ "{name} copy": "{name} 副本",
+ "How steps run": "步骤如何运行",
+ "How a step is going": "步骤的状态",
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "图中每种颜色的含义。步骤的方框和通向它的线条颜色相同。"
 }

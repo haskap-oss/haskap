@@ -5750,7 +5750,6 @@
  "**When to make one.** For a job that comes back and should be done the same way each time, such as checking every export for missing columns. For anything else, ask Haskap or an agent to just do it.": "**Khi nào nên tạo.** Cho một việc lặp lại và cần làm giống nhau mỗi lần, chẳng hạn kiểm tra cột bị thiếu trong mỗi bản xuất. Với mọi việc khác, cứ nhờ Haskap hoặc một agent làm luôn.",
  "Turning the Experiments off hides your custom entries and keeps them: they are back when you turn them on.": "Tắt Thử nghiệm sẽ ẩn các mục tùy chỉnh của bạn nhưng vẫn giữ chúng: chúng trở lại khi bạn bật lên.",
  "An agent leads others": "Một agent dẫn dắt các agent khác",
- "Graphs and running steps": "Biểu đồ và các bước đang chạy",
  "Pick these for me": "Chọn giúp tôi",
  "Installing the voices for calls, once ({done} of {total} MB). The sound of your voice never leaves this computer.": "Đang cài giọng nói cho cuộc gọi, một lần duy nhất ({done}/{total} MB). Âm thanh giọng nói của bạn ở lại trên máy tính này.",
  "**An experiment.** Crews, voice calls and custom entries are Haskap’s **Experiments**, still being shaped: they show only once they are turned on, on the install-size step of the first start or in **Settings, System, Experiments**, which also turns them off.": "**Một thử nghiệm.** Nhóm, cuộc gọi thoại và mục tùy chỉnh là các **Thử nghiệm** của Haskap, vẫn đang được hoàn thiện: chúng chỉ hiện ra sau khi được bật, ở bước chọn kích thước cài đặt khi khởi động lần đầu hoặc trong **Cài đặt, Hệ thống, Thử nghiệm**, nơi cũng có thể tắt chúng.",
@@ -5766,5 +5765,14 @@
  "Your first call asks before it downloads the voices (about {size}), once.": "Cuộc gọi đầu tiên hỏi bạn trước khi tải giọng nói (khoảng {size}), chỉ một lần.",
  "Your first call downloads the voices and what the stage draws with: about {mb} MB, once.": "Cuộc gọi đầu tiên tải giọng nói và công cụ vẽ của sân khấu: khoảng {mb} MB, chỉ một lần.",
  "Installing the voices…": "Đang cài giọng nói…",
- "The voices could not be installed.": "Không thể cài giọng nói."
+ "The voices could not be installed.": "Không thể cài giọng nói.",
+ "Graphs": "Đồ thị",
+ "One after another": "Lần lượt từng bước",
+ "Change colors": "Đổi màu",
+ "Graph colors": "Màu của đồ thị",
+ "Change graph colors": "Đổi màu của đồ thị",
+ "{name} copy": "Bản sao của {name}",
+ "How steps run": "Các bước chạy thế nào",
+ "How a step is going": "Tình trạng của một bước",
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "Ý nghĩa của từng màu trong đồ thị. Ô của một bước và các đường dẫn đến nó có cùng màu."
 }

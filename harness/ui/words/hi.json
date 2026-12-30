@@ -5750,7 +5750,6 @@
  "**When to make one.** For a job that comes back and should be done the same way each time, such as checking every export for missing columns. For anything else, ask Haskap or an agent to just do it.": "**कब बनाएँ।** ऐसे काम के लिए जो बार-बार आता है और हर बार एक ही तरीके से होना चाहिए, जैसे हर एक्सपोर्ट में छूटे हुए कॉलम जाँचना। बाकी सब के लिए, Haskap या किसी एजेंट से सीधे करवा लें।",
  "Turning the Experiments off hides your custom entries and keeps them: they are back when you turn them on.": "प्रयोग बंद करने पर आपकी कस्टम एंट्रियाँ छिप जाती हैं पर सुरक्षित रहती हैं: चालू करने पर वे वापस आ जाती हैं।",
  "An agent leads others": "एक एजेंट दूसरों का नेतृत्व करता है",
- "Graphs and running steps": "ग्राफ़ और चल रहे चरण",
  "Pick these for me": "इन्हें मेरे लिए चुनें",
  "Installing the voices for calls, once ({done} of {total} MB). The sound of your voice never leaves this computer.": "कॉल के लिए आवाज़ें इंस्टॉल हो रही हैं, एक बार ({total} में से {done} MB)। आपकी आवाज़ की ध्वनि इसी कंप्यूटर पर रहती है।",
  "**An experiment.** Crews, voice calls and custom entries are Haskap’s **Experiments**, still being shaped: they show only once they are turned on, on the install-size step of the first start or in **Settings, System, Experiments**, which also turns them off.": "**एक प्रयोग।** क्रू, वॉइस कॉल और कस्टम एंट्रियाँ Haskap के **प्रयोग** हैं, जो अभी तैयार हो रहे हैं: ये चालू होने के बाद ही दिखते हैं, पहली शुरुआत के इंस्टॉल-आकार वाले चरण में या **सेटिंग्स, सिस्टम, प्रयोग** में, जहाँ इन्हें बंद भी किया जा सकता है।",
@@ -5766,5 +5765,14 @@
  "Your first call asks before it downloads the voices (about {size}), once.": "आपकी पहली कॉल आवाज़ें डाउनलोड करने से पहले पूछती है (लगभग {size}), सिर्फ़ एक बार।",
  "Your first call downloads the voices and what the stage draws with: about {mb} MB, once.": "आपकी पहली कॉल आवाज़ें और मंच पर चित्र बनाने के टूल डाउनलोड करती है: लगभग {mb} MB, सिर्फ़ एक बार।",
  "Installing the voices…": "आवाज़ें इंस्टॉल हो रही हैं…",
- "The voices could not be installed.": "आवाज़ें इंस्टॉल नहीं हो सकीं।"
+ "The voices could not be installed.": "आवाज़ें इंस्टॉल नहीं हो सकीं।",
+ "Graphs": "ग्राफ़",
+ "One after another": "एक के बाद एक",
+ "Change colors": "रंग बदलें",
+ "Graph colors": "ग्राफ़ के रंग",
+ "Change graph colors": "ग्राफ़ के रंग बदलें",
+ "{name} copy": "{name} की प्रति",
+ "How steps run": "चरण कैसे चलते हैं",
+ "How a step is going": "चरण कैसा चल रहा है",
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "ग्राफ़ में हर रंग का मतलब। चरण के बॉक्स और उस तक आने वाली रेखाओं का रंग एक ही होता है।"
 }

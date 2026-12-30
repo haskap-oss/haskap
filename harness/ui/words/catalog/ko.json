@@ -5341,5 +5341,7 @@
  "Your server": "내 서버",
  "Your words change the plan": "의견대로 계획이 바뀝니다",
  "fastCRW API key": "fastCRW API 키",
- "npm registry": "npm 레지스트리"
+ "npm registry": "npm 레지스트리",
+ "When the run uses your own hats, or another of Ralph's collections.": "실행에서 내 모자나 Ralph의 다른 모음을 쓸 때.",
+ "If you use other hats": "다른 모자를 쓰면"
 }

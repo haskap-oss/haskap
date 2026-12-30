@@ -2,7 +2,7 @@
 // Purpose: Finds what is wrong in a drawn graph (page/graph.js), in the drawing's own units.
 //   graphOverlaps: a card over a card, a line through a card or through words, words or one of Haskap's tags over
 //   other words, a card or a region's edge, a card's words past its edge, a region that cuts a card, and two regions that
-//   are neither apart nor one inside the other.
+//   are neither apart nor one inside the other, and a line that begins or ends in the open.
 //   graphOrder: where a drawing does not say what its flow does: what comes later is further on (in the way text runs) or
 //   in a row below; at the same time is one over another in one region; what a step leads is in its region, after
 //   its card (under it in a narrow place, where all of it runs down); steps that repeat are in their region; and nothing
@@ -61,6 +61,18 @@ window.graphOverlaps = host => window.graphLook(host, (svg, boxOf) => {
     for (const c of cards) if (pts.some(q => inside(q, shrink(c.r, 1.5)))) out.push(`a line passes through card ${c.id}`);
     for (const l of labels) if (!l.el.classList.contains('g-said') && !(l.el.classList.contains('g-again-text') && p.classList.contains('g-again-line')) && pts.some(q => inside(q, shrink(l.r, 1)))) out.push(`a line passes through ${l.what}`);
   }
+  // Both ends of each line are at a card, a frame or another line: none stops short in the open.
+  const lines = [...svg.querySelectorAll('path.g-fline, path.g-again-line')].map(p => {
+    const len = p.getTotalLength(), pts = []; for (let d = 0; d < len; d += 2) { const q = p.getPointAtLength(d); pts.push([q.x, q.y]); }
+    const q = p.getPointAtLength(len); pts.push([q.x, q.y]); return {p, pts};
+  });
+  const near = (p, r, d) => p[0] > r[0] - d && p[0] < r[2] + d && p[1] > r[1] - d && p[1] < r[3] + d;
+  // (A pile's line leaves from its last card, 8 behind the first.)
+  const held = [...cards.map(c => boxOf(c.el.querySelector('.g-pile') || c.el.querySelector('.g-card'))), ...cards.map(c => c.r), ...regions.map(b => b.r), ...labels.map(l => l.r)];
+  for (const l of lines) for (const [end, at] of [['begins', l.pts[0]], ['ends', l.pts.at(-1)]])
+    if (!held.some((r, i) => near(at, r, 8) && (i < 2 * cards.length || !inside(at, [r[0] + 8, r[1] + 8, r[2] - 8, r[3] - 8])))
+        && !lines.some(o => o !== l && o.pts.some(q => Math.hypot(q[0] - at[0], q[1] - at[1]) < 4)))
+      out.push(`${l.p.getAttribute('class')} ${end} in the open at ${at.map(Math.round)}`);
   labels.forEach((a, i) => {
     for (const b of labels.slice(i + 1)) if (meet(shrink(a.r, 1), shrink(b.r, 1))) out.push(`${a.what} overlaps ${b.what}`);
     for (const c of cards) if (meet(shrink(a.r, 1), shrink(c.r, 1))) out.push(`${a.what} overlaps card ${c.id}`);
@@ -88,7 +100,8 @@ window.graphOrder = (host, graph) => window.graphLook(host, (svg, boxOf) => {
     if (it.card) return card(it.card);
     // A team in a team stands as one card on a pile until it is opened.
     if (it.lead && [...svg.querySelectorAll('.g-node')].some(n => n.dataset.node === it.lead && n.querySelector('.g-pile'))) return card(it.lead);
-    if (it.loop) { const r = region('loop', it.loop), b = flow(it.flow); if (r && b && !holds(r, b)) out.push(`the steps of ${it.title} are not in its region`); return r; }
+    if (it.loop) { const r = region('loop', it.loop), b = flow(it.flow); if (r && b && !holds(r, b)) out.push(`the steps of ${it.title} are not in its region`);
+      if (!svg.querySelector('.g-again-line') || !svg.querySelector('.g-again-head')) out.push(`no line back for ${it.title}`); return r; }
     const id = it.fork || it.lead, r = region(it.lead ? 'lead' : 'fork', id), ps = lanes(it.parts, name(id));
     if (r && ps && !holds(r, ps)) out.push(`the parts of ${name(id)} are not in its region`);
     if (it.lead) { const c = card(id); if (c && r && !holds(r, c)) out.push(`${name(id)} is not in its own region`); if (c && ps && !(down ? below(c, ps) : on(c, ps))) out.push(`what ${name(id)} leads is not after its card`); return r; }

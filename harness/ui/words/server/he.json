@@ -3221,6 +3221,7 @@
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "בשיחה: רק הכלים של Haskap, לקטלוג, לעוזרים ועם גישה לרשת גם לרשת; בלי קבצים או פקודות שם.",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "בשיחה הוא משתמש רק בכלים של Haskap: הקטלוג, עוזרים ועם גישה לרשת גם הרשת. שאר הכלים שלו פועלים כשתהליך עבודה משתמש בו בשלב.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: צבעי הגרף היו דומים מדי, ו-Haskap בחר אותם",
+ "{scheme} ordinary step {old} → {new}": "{scheme}: שלב רגיל {old} ← {new}",
  "The download was cancelled.": "ההורדה בוטלה.",
  "Say on or off.": "ציינו on או off.",
  "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "לשלוח את אלה לשרת Docling Serve שלך בכתובת {where}? הוא ממיר אותם שם ומחזיר את תוכנם.",

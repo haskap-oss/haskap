@@ -5750,7 +5750,6 @@
  "**When to make one.** For a job that comes back and should be done the same way each time, such as checking every export for missing columns. For anything else, ask Haskap or an agent to just do it.": "**Ne zaman yapılır.** Tekrarlanan ve her seferinde aynı şekilde yapılması gereken bir iş için; örneğin her dışa aktarımda eksik sütun olup olmadığını denetlemek. Geri kalan her şey için Haskap'ten ya da bir ajandan işi doğrudan yapmasını isteyin.",
  "Turning the Experiments off hides your custom entries and keeps them: they are back when you turn them on.": "Deneyleri kapatmak özel öğelerinizi gizler ama saklar: açtığınızda geri gelirler.",
  "An agent leads others": "Bir ajan diğerlerini yönetiyor",
- "Graphs and running steps": "Grafikler ve çalışan adımlar",
  "Pick these for me": "Bunları benim için seç",
  "Installing the voices for calls, once ({done} of {total} MB). The sound of your voice never leaves this computer.": "Aramalar için sesler bir kereliğine yükleniyor ({total} MB'tan {done} MB). Sesinizin kaydı bu bilgisayarda kalır.",
  "**An experiment.** Crews, voice calls and custom entries are Haskap’s **Experiments**, still being shaped: they show only once they are turned on, on the install-size step of the first start or in **Settings, System, Experiments**, which also turns them off.": "**Bir deney.** Ekipler, sesli aramalar ve özel öğeler Haskap'in hâlâ şekillenen **Deneyleri**dir: yalnızca açıldıktan sonra görünürler; ilk başlatmadaki kurulum boyutu adımından ya da **Ayarlar, Sistem, Deneyler** bölümünden açılır ve oradan kapatılır.",
@@ -5766,5 +5765,14 @@
  "Your first call asks before it downloads the voices (about {size}), once.": "İlk aramanız sesleri indirmeden önce sorar (yaklaşık {size}), yalnızca bir kez.",
  "Your first call downloads the voices and what the stage draws with: about {mb} MB, once.": "İlk aramanız sesleri ve sahnenin çizim araçlarını indirir: yaklaşık {mb} MB, yalnızca bir kez.",
  "Installing the voices…": "Sesler yükleniyor…",
- "The voices could not be installed.": "Sesler yüklenemedi."
+ "The voices could not be installed.": "Sesler yüklenemedi.",
+ "Graphs": "Grafikler",
+ "One after another": "Birbiri ardına",
+ "Change colors": "Renkleri değiştir",
+ "Graph colors": "Grafik renkleri",
+ "Change graph colors": "Grafik renklerini değiştir",
+ "{name} copy": "{name} kopyası",
+ "How steps run": "Adımlar nasıl çalışır",
+ "How a step is going": "Bir adımın durumu",
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "Grafikte her rengin anlamı. Bir adımın kutusu ve ona giden çizgiler aynı renktedir."
 }

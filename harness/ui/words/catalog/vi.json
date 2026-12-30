@@ -5341,5 +5341,7 @@
  "Your server": "Máy chủ của bạn",
  "Your words change the plan": "Lời của bạn thay đổi kế hoạch",
  "fastCRW API key": "Khóa API fastCRW",
- "npm registry": "Registry npm"
+ "npm registry": "Registry npm",
+ "When the run uses your own hats, or another of Ralph's collections.": "Khi lần chạy dùng mũ của riêng bạn hoặc bộ sưu tập khác của Ralph.",
+ "If you use other hats": "Nếu bạn dùng mũ khác"
 }

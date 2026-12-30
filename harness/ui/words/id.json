@@ -5750,7 +5750,6 @@
  "**When to make one.** For a job that comes back and should be done the same way each time, such as checking every export for missing columns. For anything else, ask Haskap or an agent to just do it.": "**Kapan membuatnya.** Untuk pekerjaan yang berulang dan harus dilakukan dengan cara yang sama setiap kali, seperti memeriksa kolom yang hilang di setiap ekspor. Untuk hal lain, minta Haskap atau agen langsung mengerjakannya.",
  "Turning the Experiments off hides your custom entries and keeps them: they are back when you turn them on.": "Mematikan Eksperimen menyembunyikan entri kustom Anda dan tetap menyimpannya: semuanya kembali saat Anda menyalakannya.",
  "An agent leads others": "Satu agen memimpin agen lain",
- "Graphs and running steps": "Grafik dan langkah yang berjalan",
  "Pick these for me": "Pilihkan untuk saya",
  "Installing the voices for calls, once ({done} of {total} MB). The sound of your voice never leaves this computer.": "Menginstal suara untuk panggilan, sekali saja ({done} dari {total} MB). Bunyi suara Anda tetap di komputer ini.",
  "**An experiment.** Crews, voice calls and custom entries are Haskap’s **Experiments**, still being shaped: they show only once they are turned on, on the install-size step of the first start or in **Settings, System, Experiments**, which also turns them off.": "**Sebuah eksperimen.** Kru, panggilan suara, dan entri kustom adalah **Eksperimen** Haskap yang masih dibentuk: semuanya baru muncul setelah diaktifkan, di langkah ukuran instalasi saat pertama kali dimulai atau di **Setelan, Sistem, Eksperimen**, tempat semuanya juga bisa dimatikan.",
@@ -5766,5 +5765,14 @@
  "Your first call asks before it downloads the voices (about {size}), once.": "Panggilan pertama Anda bertanya sebelum mengunduh suara (sekitar {size}), sekali saja.",
  "Your first call downloads the voices and what the stage draws with: about {mb} MB, once.": "Panggilan pertama Anda mengunduh suara dan alat gambar panggung: sekitar {mb} MB, sekali saja.",
  "Installing the voices…": "Menginstal suara…",
- "The voices could not be installed.": "Suara tidak dapat diinstal."
+ "The voices could not be installed.": "Suara tidak dapat diinstal.",
+ "Graphs": "Grafik",
+ "One after another": "Satu demi satu",
+ "Change colors": "Ubah warna",
+ "Graph colors": "Warna grafik",
+ "Change graph colors": "Ubah warna grafik",
+ "{name} copy": "Salinan {name}",
+ "How steps run": "Cara langkah berjalan",
+ "How a step is going": "Keadaan suatu langkah",
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "Arti setiap warna dalam grafik. Kotak sebuah langkah dan garis menuju ke sana berwarna sama."
 }

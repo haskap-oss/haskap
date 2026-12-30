@@ -117,23 +117,30 @@ def test_the_drawing_says_what_belongs_together(page):
     assert "at the same time" not in page.js("return [...document.querySelectorAll('#flow-box .g-canvas svg text')].map(x => x.textContent).join(' ')")
     assert page.js("return document.querySelector('#flow-box [data-part=graph-words]').innerText").split("\n") == [
         "3 at the same time"]
-    # Nothing is shaded: the lines say it, in the theme's colour for it.
+    # The areas are not shaded: the lines and the boxes say it, in the theme's colour for it, and all of it in one colour.
     split = line_colours(page)["t-together"]
+    of = "return [...new Set([...document.querySelectorAll('#flow-box .g-canvas .g-node%s .g-card')].map(e => getComputedStyle(e).%s))]"
+    assert page.js("return document.querySelectorAll('#flow-box .g-node.t-together').length") == 4
+    assert len(page.js(of % (".t-together", "fill"))) == 1 and page.js(of % (".t-together", "fill")) != page.js(of % (":not(.t-together)", "fill"))
     assert page.js("return [...document.querySelectorAll('#flow-box :is(.g-together, .g-inside, .g-loop)')].every(e => getComputedStyle(e).fill === 'none' && getComputedStyle(e).stroke === 'none')")
     # Inside another route: one in the other.
     assert draw(page, plan_graph.of_workflow(routes.nested()), w=1060, key="nested") == []
     assert [k for k, *_ in regions(page, "nested")] == ["together", "together"]
-    # What an agent leads: beside it, on lines of another colour.
+    # What an agent leads: beside it. Only its own box has the colour of who leads; the work itself is work at the same time,
+    # in the one colour that has, whoever leads it.
     assert draw(page, plan_graph.of_workflow(teams.wf()), w=1060, key="team") == []
     got = regions(page, "team")
-    assert [k for k, *_ in got] == ["inside"] and got[0][1].endswith("leads 2"), got
-    team = line_colours(page)["t-inside"]
-    assert len(split) == len(team) == 1 and split != team and [split[0], team[0]] == page.js(TOKENS % ["--g-split", "--g-team"])
+    assert [k for k, *_ in got] == ["inside", "together"] and got[0][1].endswith("leads 2") and got[1][1] == "2 at the same time", got
+    assert line_colours(page)["t-together"] == split and "t-inside" not in line_colours(page)
+    team = page.js(TOKENS % ["--g-team"])
+    assert page.js("return document.querySelectorAll('#flow-box .g-node.t-inside').length") == 1
+    assert split == page.js(TOKENS % ["--g-split"]) != team
+    assert len({*page.js(of % (".t-inside", "fill")), *page.js(of % (".t-together", "fill"))}) == 2
     # The same for any step with work of its own inside it.
     g = plan_graph.of_workflow(routes.wf(routes.PLAN[:1]))
     g["nodes"] += [{"id": f"wf:try-{i}", "kind": "agent", "label": f"Try {i}", "who": "codex", "state": "planned"} for i in (1, 2)]
     g["flow"][1] = {"lead": "wf:s1-superpowers", "parts": [{"id": str(i), "label": "", "machine": "", "state": "planned", "flow": [{"card": f"wf:try-{i}"}]} for i in (1, 2)]}
-    assert draw(page, g, key="attempts") == [] and [k for k, *_ in regions(page, "attempts")] == ["inside"]
+    assert draw(page, g, key="attempts") == [] and [k for k, *_ in regions(page, "attempts")] == ["inside", "together"]
 
 
 # An agent's own tools are what it uses, not a team it leads.
@@ -154,7 +161,7 @@ def test_a_team_in_a_team_is_one_card_until_it_is_opened(page):
     part["flow"][0] = {"lead": who, "parts": [{"id": f"d{i}", "label": "", "machine": "", "state": "planned", "flow": [{"card": f"wf:deep-{i}"}]} for i in (1, 2)]}
     for w in (1060, 380):
         assert draw(page, g, w=w, key=f"teamteam-{w}") == [], w
-        assert [k for k, *_ in regions(page, f"teamteam-{w}")] == ["inside"] and not any(k.startswith("deep-") for k in cards(page))
+        assert [k for k, *_ in regions(page, f"teamteam-{w}")] == ["inside", "together"] and not any(k.startswith("deep-") for k in cards(page))
         assert page.js("return document.querySelectorAll('#flow-box .g-pile').length") == 2
         control = f"#flow-box .g-open[data-open='{who}']"
         assert page.js(f"return document.querySelector({json.dumps(control)}).getAttribute('aria-expanded')") == "false"
@@ -163,8 +170,8 @@ def test_a_team_in_a_team_is_one_card_until_it_is_opened(page):
         assert draw(page, g, w=w, key=f"teamteam-{w}") == [], w
         assert {"deep-1", "deep-2"} <= cards(page).keys()
         got = page.js(f"return window.HaskapGraph.state('teamteam-{w}').regions")
-        assert [x["kind"] for x in got] == ["inside", "inside"]
-        a, b = got
+        assert [x["kind"] for x in got] == ["inside", "together"] * 2
+        a, b = got[0], got[2]
         assert a["x"] < b["x"] and a["y"] < b["y"] and a["x"] + a["w"] > b["x"] + b["w"] and a["y"] + a["h"] > b["y"] + b["h"]
         shot(page, f"team-in-a-team-{w}")
         page.click(control)
@@ -286,7 +293,7 @@ def test_a_plain_plan_stays_plain(page):
     assert at["s4-superpowers"]["words"] == "Sign-in form"
     # Who does each and how long it should take are beside the drawing, in the order they run; one pressed shows its details there.
     steps = page.js("return [...document.querySelectorAll('#flow-box [data-part=graph-steps] button')].map(b => b.innerText.split('\\n').filter(Boolean).join(' | '))")
-    assert len(steps) == 7 and steps[3] == "Sign-in form | 45 min | Superpowers", steps
+    assert len(steps) == 7 and steps[3] == "Sign-in form | Superpowers | 45 min", steps
     page.js("document.querySelector('#flow-box [data-part=graph-steps] [data-step=\"wf:s4-superpowers\"]').click(); return 1")
     assert page.js("const p = document.querySelector('#flow-box [data-part=graph-details]'); return [p.hidden, p.querySelector('h3').textContent, document.querySelector('#flow-box [data-part=graph-steps]').hidden]") == [
         False, "Sign-in form", True]
@@ -316,8 +323,8 @@ def test_each_state_says_itself_on_its_card(page, monkeypatch):
     assert "Lab box" not in at[DOCS]["words"], "its route says it"
     assert at["s6-superpowers"]["words"] == "Everything joined up"
     steps = page.js("return Object.fromEntries([...document.querySelectorAll('#flow-box [data-part=graph-steps] button')].map(b => [b.dataset.step.slice(3), b.innerText.split('\\n').filter(Boolean).join(' | ')]))")
-    assert steps["s1-superpowers"] == "Shape of the sign-in | took 6 min | Superpowers"
-    assert steps["s6-superpowers"] == "Everything joined up | 10 min | Superpowers · Lab box", steps
+    assert steps["s1-superpowers"] == "Shape of the sign-in | Superpowers | took 6 min"
+    assert steps["s6-superpowers"] == "Everything joined up | Superpowers · Lab box | 10 min", steps
     # Each colour in use is said beside the drawing.
     assert {"Completed", "Working", "Waiting", "Failed", "Planned"} <= set(page.js("return document.querySelector('#flow-box [data-part=graph-words]').innerText").split("\n"))
     assert page.js("return [...document.querySelectorAll('#flow-box .g-pname')].map(x => x.textContent)") == [
@@ -364,7 +371,7 @@ def test_every_theme_is_readable(page):
                 const back = mix([[ground, 1], ...under]), ink = mix([[ground, 1], ...under, [getComputedStyle(t).fill, 1]]), k = ratio(back, ink);
                 if (k < 4.5) out.push([id, mode, t.getAttribute('class') || t.parentNode.getAttribute('class'), t.textContent.slice(0, 24), +k.toFixed(2)]);
               }
-              for (const e of svg.querySelectorAll('.t-together, .t-inside')) { const s = getComputedStyle(e), k = ratio(mix([[ground, 1]]), mix([[ground, 1], [s.stroke, 1]])); if (k < 3) out.push([id, mode, e.getAttribute('class'), 'a line', +k.toFixed(2)]); }
+              for (const e of svg.querySelectorAll('.g-fline:is(.t-together, .t-inside, .t-again), .g-again-line, .g-node:is(.t-together, .t-inside, .t-again) .g-card')) { const s = getComputedStyle(e), k = ratio(mix([[ground, 1]]), mix([[ground, 1], [s.stroke, 1]])); if (k < 3) out.push([id, mode, e.getAttribute('class'), 'a line or the edge of a box', +k.toFixed(2)]); }
               const wide = [...svg.querySelectorAll('.g-node')].filter(n => { const b = n.querySelector('.g-card').getBoundingClientRect(); return [...n.querySelectorAll('text')].some(t => { const q = t.getBoundingClientRect(); return q.left < b.left || q.right > b.right; }); }).length;
               if (wide) out.push([id, mode, 'cards whose words pass their edge', '', wide]);
             }
@@ -580,5 +587,5 @@ def test_a_narrow_place_has_all_of_it_with_nothing_cut(page, w):
         shot(page, f"narrow-{name}-{w}")
         assert got["more"] in ("", "down") and got["out"] == 0 and 0.86 <= float(got["zoom"]) <= 1, (name, got)
         assert got["bar"] <= 40 and got["row"] and all(got["tools"]) and len(got["tools"]) == 6, (name, got)
-        assert got["down"] == (w == 300 or w == 336 and name in ("nested", "team")) and got["side"] and got["under"], (name, got)
+        assert got["down"] == (w == 300) and got["side"] and got["under"], (name, got)
         assert got["slim"] >= 95, (name, got)

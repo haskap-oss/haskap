@@ -3215,6 +3215,7 @@
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "Bir konuşmada: yalnızca Haskap'in araçları; katalog, yardımcılar ve Web erişimi varsa web için. Orada dosya veya komut yok.",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "Bir konuşmada yalnızca Haskap'in araçlarını kullanır: katalog, yardımcılar ve Web erişimi varsa web. Diğer araçları, bir iş akışı onu bir adımda kullandığında çalışır.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: grafik renkleri birbirine çok benziyordu, Haskap seçti",
+ "{scheme} ordinary step {old} → {new}": "{scheme} sıradan adım {old} → {new}",
  "The download was cancelled.": "İndirme iptal edildi.",
  "Say on or off.": "on ya da off deyin.",
  "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "Bunlar {where} adresindeki Docling Serve sunucunuza gönderilsin mi? Orada dönüştürür ve içeriklerini geri gönderir.",

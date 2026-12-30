@@ -2221,6 +2221,8 @@ graph:
               kind: agent
               label: Another collection's hat
               note: Yours, or one you name
+              when: When the run uses your own hats, or another of Ralph's collections.
+              when_tag: If you use other hats
               does: >-
                 With your project's own hats, or another of Ralph's collections, each turn is one
                 of them: Ralph picks it by the event the last one published.

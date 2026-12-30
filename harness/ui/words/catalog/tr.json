@@ -5341,5 +5341,7 @@
  "Your server": "Sunucunuz",
  "Your words change the plan": "Sözleriniz planı değiştirir",
  "fastCRW API key": "fastCRW API anahtarı",
- "npm registry": "npm kayıt deposu"
+ "npm registry": "npm kayıt deposu",
+ "When the run uses your own hats, or another of Ralph's collections.": "Çalışma kendi şapkalarınızı ya da Ralph'ın başka bir koleksiyonunu kullandığında.",
+ "If you use other hats": "Başka şapkalar kullanırsanız"
 }

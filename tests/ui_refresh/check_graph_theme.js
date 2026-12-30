@@ -69,10 +69,13 @@ for (const token of ['--pend','--skip','--line-soft']) {
 }
 assert(css.includes('.g-canvas{position:relative'));
 assert(/\.g-canvas\{[^}]*background:var\(--bg\)/.test(css));
-assert(/\.g-node \.g-card\{[^}]*fill:var\(--raised\);stroke:var\(--line\)/.test(css));
+// A box has the colour of what its step is part of (--k: one after another, at the same time, leading others, or repeating),
+// and so has each line; a plain step's box is the faintest.
+assert(/\.g-node \.g-card\{[^}]*fill:color-mix\(in srgb,var\(--k\) 5%,var\(--raised\)\)/.test(css));
+assert(/\.g-node:is\(\.t-together,\.t-inside,\.t-again\) \.g-card\{fill:color-mix\(in srgb,var\(--k\) 13%,var\(--raised\)\)/.test(css));
 assert(/\.g-node \.g-title\{[^}]*fill:var\(--ink\)/.test(css));
 assert(css.includes('background-image:radial-gradient(var(--line-soft)'));
-assert(css.includes('.g-again-line{fill:none;stroke:var(--round)'));
+assert(/\.t-again[^{]*\{--k:var\(--round\)/.test(css) && /\.g-again-line\{fill:none;stroke:var\(--rail\)/.test(css), 'the line back has the colour of steps that repeat');
 checks++;
 assert(!/(?:fill|stroke):#(?:fff|fffFFF)(?:;|\})/i.test(css));
 assert(css.includes('.g-node .g-glyph path{stroke:var(--st-on)}'));

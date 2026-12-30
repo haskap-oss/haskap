@@ -5341,5 +5341,7 @@
  "Your server": "あなたのサーバー",
  "Your words change the plan": "あなたの言葉で計画が変わります",
  "fastCRW API key": "fastCRW の API キー",
- "npm registry": "npm レジストリ"
+ "npm registry": "npm レジストリ",
+ "When the run uses your own hats, or another of Ralph's collections.": "実行でご自身のハットか Ralph の別のコレクションを使う場合。",
+ "If you use other hats": "ほかのハットを使う場合"
 }

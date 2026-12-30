@@ -5341,5 +5341,7 @@
  "Your server": "Ваш сервер",
  "Your words change the plan": "Ваши слова меняют план",
  "fastCRW API key": "API-ключ fastCRW",
- "npm registry": "Реестр npm"
+ "npm registry": "Реестр npm",
+ "When the run uses your own hats, or another of Ralph's collections.": "Когда запуск использует ваши собственные шляпы или другую коллекцию Ralph.",
+ "If you use other hats": "С другими шляпами"
 }

@@ -48,10 +48,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 COLORS = ("background", "ink", "accent", "panel", "dim", "border")
 # The colours of graphs and running steps (page/appearance_studio.js GRAPH_COLORS): how a step is going, then
-# how steps connect. A theme that names none of a scheme's, or whose are too alike, has the page pick them.
-GRAPH_COLORS = ("working", "done", "waiting", "failed", "split", "team", "loop")
+# what a step is part of. A theme that names none of a scheme's, or whose are too alike, has the page pick them.
+GRAPH_COLORS = ("working", "done", "waiting", "failed", "split", "team", "loop", "step")
 # How far apart two of them must look at least (_apart), to anyone and to red-green colour blind people.
 APART, APART_BLIND = 0.07, 0.035
+# And an ordinary step's from those of the other ways: it is drawn fainter too, so it may be a quiet grey.
+APART_STEP = 0.05
 MATERIALS = ("opal", "flat", "solid", "outlined")
 CORNERS = ("sharp", "slight", "rounded", "pill")
 BORDERS = ("none", "subtle", "strong")
@@ -168,9 +170,10 @@ def instructions() -> str:
         "accent (buttons and links), panel (sidebar, cards, composer), dim (secondary text), "
         f'border, {", ".join(GRAPH_COLORS)}; every value a colour as "#RRGGBB". The light palette must have a light '
         "background and the dark palette a dark one; text must read at 4.5 to 1 or more. Each also "
-        "has the colours of its graphs and running steps, which are used for lines, marks and small "
-        "text: working, done, waiting (it needs the person), failed, split (steps at the same time), "
-        "team (an agent that leads others), loop (steps that repeat). They fit the theme, read at 4.5 "
+        "has the colours of its graphs and running steps, which are used for a step's box, the lines to "
+        "it, marks and small text: working, done, waiting (it needs the person), failed, split (steps at the same time), "
+        "team (an agent that leads others), loop (steps that repeat), step (an ordinary step, one after "
+        "another: quiet, so the others stand out). They fit the theme, read at 4.5 "
         "to 1 or more on background and panel, are clearly different from each other, also for "
         "red-green colour blind people (vary how light they are, not the hue alone), and keep what "
         "people expect: done greenish, waiting amber or yellow, failed reddish;\n"
@@ -337,6 +340,10 @@ def fix_contrast(p: dict, label: str) -> list[str]:
     if GRAPH_COLORS[0] in p:
         for key in GRAPH_COLORS:
             p[key] = readable(p[key], [p["background"], p["panel"]])
+        *others, step = (p[k] for k in GRAPH_COLORS)
+        if told_apart(others) and not told_apart([*others, step]):
+            p["step"] = readable(p["dim"], [p["background"], p["panel"]])
+            fixed.append(tr("{scheme} ordinary step {old} → {new}", scheme=label, old=step, new=p["step"]))
         if not told_apart([p[k] for k in GRAPH_COLORS]):
             for key in GRAPH_COLORS:
                 del p[key]
@@ -370,13 +377,18 @@ def _apart(a: list[float], b: list[float]) -> float:
 
 
 # Returns: Whether graph colours ``colours`` (GRAPH_COLORS' order) are told apart: the states from each
-#   other and the lines from each other, by anyone and with red-green colour blindness. (A state is on a
-#   card and a line is a line: those two kinds are never mistaken for each other.)
+#   other and the lines from each other, by anyone and with red-green colour blindness; and the states that
+#   colour a card (all but done, which is a mark on it) from the lines', whose cards have them too. (A state
+#   also has its mark and word, so that need not hold with colour blindness.) The last, an ordinary
+#   step's, needs only to look different from the other lines (APART_STEP); it may be left out.
 def told_apart(colours: list[str]) -> bool:
     def seen(m, c):
         return [sum(k * x for k, x in zip(row, c, strict=True)) for row in m]
 
-    for group in (colours[:4], colours[4:]):
+    if any(_apart(_linear(step), _linear(c)) < APART_STEP for step in colours[7:] for c in colours[4:7]) or any(
+            _apart(_linear(state), _linear(c)) < APART for state in (colours[0], *colours[2:4]) for c in colours[4:7]):
+        return False
+    for group in (colours[:4], colours[4:7]):
         rgb = [_linear(c) for c in group]
         for i, a in enumerate(rgb):
             for b in rgb[i + 1:]:

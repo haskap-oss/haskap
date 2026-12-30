@@ -3215,6 +3215,7 @@
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "Dalam percakapan: hanya alat Haskap, untuk katalog, pembantu, dan, dengan akses web, web; tanpa file atau perintah di sana.",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "Dalam percakapan, ia hanya memakai alat Haskap: katalog, pembantu, dan, dengan akses web, web. Alat lainnya bekerja saat alur kerja memakainya untuk sebuah langkah.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: warna grafik terlalu mirip, jadi Haskap yang memilihnya",
+ "{scheme} ordinary step {old} → {new}": "langkah biasa {scheme} {old} → {new}",
  "The download was cancelled.": "Unduhan dibatalkan.",
  "Say on or off.": "Sebutkan on atau off.",
  "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "Kirim ini ke server Docling Serve Anda di {where}? Server itu mengonversinya di sana dan mengirim balik isinya.",

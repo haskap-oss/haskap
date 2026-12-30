@@ -5341,5 +5341,7 @@
  "Your server": "השרת שלך",
  "Your words change the plan": "המילים שלך משנות את התוכנית",
  "fastCRW API key": "מפתח API של fastCRW",
- "npm registry": "מאגר npm"
+ "npm registry": "מאגר npm",
+ "When the run uses your own hats, or another of Ralph's collections.": "כשההרצה משתמשת בכובעים שלכם או באוסף אחר של Ralph.",
+ "If you use other hats": "אם משתמשים בכובעים אחרים"
 }

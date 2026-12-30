@@ -3545,6 +3545,7 @@
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "В беседе: только инструменты Haskap для каталога, помощников и, при наличии доступа в интернет, поиска в нём; без файлов и команд.",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "В беседе он использует только инструменты Haskap: каталог, помощников и, при наличии доступа в интернет, поиск в нём. Остальные его инструменты работают, когда рабочий процесс использует его на шаге.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: цвета графа были слишком похожи, их подобрал Haskap",
+ "{scheme} ordinary step {old} → {new}": "обычный шаг {scheme} {old} → {new}",
  "The download was cancelled.": "Загрузка отменена.",
  "Say on or off.": "Укажите on или off.",
  "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "Отправить это на ваш сервер Docling Serve по адресу {where}? Он преобразует их там и вернёт их содержимое.",

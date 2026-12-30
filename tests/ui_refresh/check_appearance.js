@@ -116,7 +116,8 @@ for(const gone of ['grid','bokeh','custom'])assert.equal(noModule.api.background
  const tokens=start=>{const at=css.indexOf(start);assert(at>=0,start);return Object.fromEntries([...css.slice(at,css.indexOf('}',at)).matchAll(/(--st-[\w-]+):(#[0-9a-fA-F]{6})/g)].map(m=>[m[1],m[2]]));};
  const of={light:tokens(':root,.light-theme-vars'),dark:tokens(':root[data-theme="dark"],[data-tone="dark"]{')};let seen=0;
  for(const t of studio.themes().filter(t=>t.builtin))for(const v of t.variants)for(const scheme of ['light','dark']){const own=studio.variantColors(t.id,v.id)[scheme],p=studio.paletteOf(studio.variantColors(t.id,v.id),scheme);
-  assert(studio.graphColors.every(k=>own[k]),t.id+' '+v.id+' names its own');
+  // (An ordinary step's is the theme's quiet ink until someone names one.)
+  assert(studio.graphColors.every(k=>own[k]||k==='step'),t.id+' '+v.id+' names its own');
   for(const [s,color] of [...studio.graphColors.map(k=>[k,p[k]]),['interrupted',of[scheme]['--st-interrupted']]])for(const ground of ['background','panel']){const c=studio.contrast(color,p[ground]);assert(c>=4.5,[t.id,v.id,scheme,s,ground,c].join(' '));seen++;}}
  assert(seen>=1000,'every theme is looked at: '+seen);checks++;}
 console.log(JSON.stringify({appearance_checks:checks,network_calls:0,browser:false}));

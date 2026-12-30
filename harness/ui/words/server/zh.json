@@ -3215,6 +3215,7 @@
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "在对话中：仅限 Haskap 的工具，用于目录、助手，以及有网页访问权限时的网页；那里没有文件或命令。",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "在对话中，它只使用 Haskap 的工具：目录、助手，以及有网页访问权限时的网页。它的其他工具在工作流用它执行步骤时才起作用。",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}：图表颜色太相近，已由 Haskap 选定",
+ "{scheme} ordinary step {old} → {new}": "{scheme}普通步骤 {old} → {new}",
  "The download was cancelled.": "下载已取消。",
  "Say on or off.": "请说明 on 或 off。",
  "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "要把这些发送到你在 {where} 的 Docling Serve 服务器吗？它会在那里转换并返回其中的内容。",

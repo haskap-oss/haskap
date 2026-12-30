@@ -5341,5 +5341,7 @@
  "Your server": "Server Anda",
  "Your words change the plan": "Kata-kata Anda mengubah rencana",
  "fastCRW API key": "Kunci API fastCRW",
- "npm registry": "Registri npm"
+ "npm registry": "Registri npm",
+ "When the run uses your own hats, or another of Ralph's collections.": "Saat proses memakai topi Anda sendiri atau koleksi Ralph yang lain.",
+ "If you use other hats": "Jika memakai topi lain"
 }

@@ -5341,5 +5341,7 @@
  "Your server": "Dein Server",
  "Your words change the plan": "Deine Worte ändern den Plan",
  "fastCRW API key": "fastCRW-API-Schlüssel",
- "npm registry": "npm-Registry"
+ "npm registry": "npm-Registry",
+ "When the run uses your own hats, or another of Ralph's collections.": "Wenn der Lauf deine eigenen Hüte oder eine andere Sammlung von Ralph nutzt.",
+ "If you use other hats": "Bei anderen Hüten"
 }

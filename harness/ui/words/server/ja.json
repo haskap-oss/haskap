@@ -3215,6 +3215,7 @@
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "会話では Haskap のツールのみ: カタログ、ヘルパー、ウェブアクセスがある場合はウェブ。ファイルやコマンドは使いません。",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "会話で使うのは Haskap のツールだけです: カタログ、ヘルパー、ウェブアクセスがある場合はウェブ。その他のツールは、ワークフローがステップでこのエージェントを使うときに動作します。",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: グラフの色が似すぎていたため、Haskap が選びました",
+ "{scheme} ordinary step {old} → {new}": "{scheme} の通常のステップ {old} → {new}",
  "The download was cancelled.": "ダウンロードはキャンセルされました。",
  "Say on or off.": "on、off のいずれかを指定してください。",
  "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "これらを {where} にあるあなたの Docling Serve サーバーに送りますか？ サーバーが変換し、その内容を返します。",

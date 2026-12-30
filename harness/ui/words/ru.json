@@ -6835,7 +6835,6 @@
  "**When to make one.** For a job that comes back and should be done the same way each time, such as checking every export for missing columns. For anything else, ask Haskap or an agent to just do it.": "**Когда её создавать.** Для дела, которое повторяется и каждый раз должно выполняться одинаково, например проверять, не пропали ли столбцы в каждой выгрузке. Во всех остальных случаях просто попросите Haskap или агента это сделать.",
  "Turning the Experiments off hides your custom entries and keeps them: they are back when you turn them on.": "Если выключить экспериментальные функции, ваши свои записи скрываются, но сохраняются: они вернутся, когда вы их включите.",
  "An agent leads others": "Агент руководит другими",
- "Graphs and running steps": "Графы и выполняемые шаги",
  "Pick these for me": "Подобрать за меня",
  "Installing the voices for calls, once ({done} of {total} MB). The sound of your voice never leaves this computer.": "Устанавливаем голоса для звонков, один раз ({done} из {total} МБ). Звук вашего голоса остаётся на этом компьютере.",
  "**An experiment.** Crews, voice calls and custom entries are Haskap’s **Experiments**, still being shaped: they show only once they are turned on, on the install-size step of the first start or in **Settings, System, Experiments**, which also turns them off.": "**Эксперимент.** Crews, голосовые звонки и свои записи — **экспериментальные функции** Haskap, они ещё дорабатываются: появляются только после включения, на шаге выбора размера при первом запуске или в **«Настройках», «Система», «Экспериментальные функции»**, где их можно и выключить.",
@@ -6851,5 +6850,14 @@
  "Your first call asks before it downloads the voices (about {size}), once.": "Первый звонок спросит, прежде чем скачать голоса (около {size}), один раз.",
  "Your first call downloads the voices and what the stage draws with: about {mb} MB, once.": "Первый звонок скачивает голоса и инструменты для рисования на сцене: около {mb} МБ, один раз.",
  "Installing the voices…": "Установка голосов…",
- "The voices could not be installed.": "Не удалось установить голоса."
+ "The voices could not be installed.": "Не удалось установить голоса.",
+ "Graphs": "Графы",
+ "One after another": "Один за другим",
+ "Change colors": "Изменить цвета",
+ "Graph colors": "Цвета графа",
+ "Change graph colors": "Изменить цвета графа",
+ "{name} copy": "{name} — копия",
+ "How steps run": "Как идут шаги",
+ "How a step is going": "Что с шагом",
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "Что означает каждый цвет в графе. Рамка шага и линии к нему одного цвета."
 }

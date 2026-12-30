@@ -5765,7 +5765,6 @@
  "**When to make one.** For a job that comes back and should be done the same way each time, such as checking every export for missing columns. For anything else, ask Haskap or an agent to just do it.": "**Quando criar uma.** Para uma tarefa que volta e deve ser feita do mesmo jeito todas as vezes, como verificar se faltam colunas em cada exportação. Para todo o resto, peça ao Haskap ou a um agente que simplesmente faça.",
  "Turning the Experiments off hides your custom entries and keeps them: they are back when you turn them on.": "Desligar os Experimentos oculta suas entradas personalizadas e as mantém: elas voltam quando você os liga.",
  "An agent leads others": "Um agente lidera outros",
- "Graphs and running steps": "Grafos e etapas em execução",
  "Pick these for me": "Escolher por mim",
  "Installing the voices for calls, once ({done} of {total} MB). The sound of your voice never leaves this computer.": "Instalando as vozes para chamadas, uma única vez ({done} de {total} MB). O som da sua voz fica neste computador.",
  "**An experiment.** Crews, voice calls and custom entries are Haskap’s **Experiments**, still being shaped: they show only once they are turned on, on the install-size step of the first start or in **Settings, System, Experiments**, which also turns them off.": "**Um experimento.** Equipes, chamadas de voz e entradas personalizadas são os **Experimentos** do Haskap, ainda sendo moldados: só aparecem depois de ligados, na etapa do tamanho da instalação no primeiro início ou em **Configurações, Sistema, Experimentos**, onde também podem ser desligados.",
@@ -5781,5 +5780,14 @@
  "Your first call asks before it downloads the voices (about {size}), once.": "Sua primeira chamada pergunta antes de baixar as vozes (cerca de {size}), uma única vez.",
  "Your first call downloads the voices and what the stage draws with: about {mb} MB, once.": "Sua primeira chamada baixa as vozes e o que o palco usa para desenhar: cerca de {mb} MB, uma única vez.",
  "Installing the voices…": "Instalando as vozes…",
- "The voices could not be installed.": "Não foi possível instalar as vozes."
+ "The voices could not be installed.": "Não foi possível instalar as vozes.",
+ "Graphs": "Gráficos",
+ "One after another": "Um após o outro",
+ "Change colors": "Alterar cores",
+ "Graph colors": "Cores do gráfico",
+ "Change graph colors": "Alterar as cores do gráfico",
+ "{name} copy": "Cópia de {name}",
+ "How steps run": "Como os passos são executados",
+ "How a step is going": "Como está um passo",
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "O que cada cor significa num gráfico. A caixa de um passo e as linhas que chegam a ele têm a mesma."
 }

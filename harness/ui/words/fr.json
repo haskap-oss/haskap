@@ -5765,7 +5765,6 @@
  "**When to make one.** For a job that comes back and should be done the same way each time, such as checking every export for missing columns. For anything else, ask Haskap or an agent to just do it.": "**Quand en créer une.** Pour une tâche qui revient et doit être faite de la même façon à chaque fois, comme vérifier qu’il ne manque aucune colonne dans chaque export. Pour tout le reste, demandez simplement à Haskap ou à un agent de le faire.",
  "Turning the Experiments off hides your custom entries and keeps them: they are back when you turn them on.": "Désactiver les Expériences masque vos entrées personnalisées et les conserve : elles reviennent quand vous les réactivez.",
  "An agent leads others": "Un agent en dirige d’autres",
- "Graphs and running steps": "Graphes et étapes en cours",
  "Pick these for me": "Les choisir pour moi",
  "Installing the voices for calls, once ({done} of {total} MB). The sound of your voice never leaves this computer.": "Installation des voix pour les appels, une seule fois ({done} sur {total} MB). Le son de votre voix reste sur cet ordinateur.",
  "**An experiment.** Crews, voice calls and custom entries are Haskap’s **Experiments**, still being shaped: they show only once they are turned on, on the install-size step of the first start or in **Settings, System, Experiments**, which also turns them off.": "**Une expérience.** Équipes, les appels vocaux et les entrées personnalisées sont les **Expériences** de Haskap, encore en cours de mise au point : ils n’apparaissent qu’une fois activés, à l’étape de la taille d’installation du premier démarrage ou dans **Réglages, Système, Expériences**, qui permet aussi de les désactiver.",
@@ -5781,5 +5780,14 @@
  "Your first call asks before it downloads the voices (about {size}), once.": "Votre premier appel demande avant de télécharger les voix (environ {size}), une seule fois.",
  "Your first call downloads the voices and what the stage draws with: about {mb} MB, once.": "Votre premier appel télécharge les voix et de quoi dessiner sur la scène : environ {mb} MB, une seule fois.",
  "Installing the voices…": "Installation des voix…",
- "The voices could not be installed.": "Les voix n’ont pas pu être installées."
+ "The voices could not be installed.": "Les voix n’ont pas pu être installées.",
+ "Graphs": "Graphes",
+ "One after another": "L’une après l’autre",
+ "Change colors": "Changer les couleurs",
+ "Graph colors": "Couleurs du graphe",
+ "Change graph colors": "Changer les couleurs du graphe",
+ "{name} copy": "Copie de {name}",
+ "How steps run": "Comment les étapes s’exécutent",
+ "How a step is going": "Où en est une étape",
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "Ce que signifie chaque couleur dans un graphe. Le cadre d’une étape et les lignes qui y mènent ont la même."
 }

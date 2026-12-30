@@ -5750,7 +5750,6 @@
  "**When to make one.** For a job that comes back and should be done the same way each time, such as checking every export for missing columns. For anything else, ask Haskap or an agent to just do it.": "**언제 만들까요.** 내보낸 파일마다 빠진 열이 없는지 확인하는 일처럼, 반복되고 매번 같은 방식으로 해야 하는 작업에 알맞습니다. 그 밖의 일은 Haskap이나 에이전트에게 바로 맡기세요.",
  "Turning the Experiments off hides your custom entries and keeps them: they are back when you turn them on.": "실험 기능을 끄면 사용자 지정 항목이 숨겨지지만 그대로 보관됩니다. 다시 켜면 돌아옵니다.",
  "An agent leads others": "에이전트가 다른 에이전트를 이끎",
- "Graphs and running steps": "그래프와 실행 중인 단계",
  "Pick these for me": "대신 골라 주기",
  "Installing the voices for calls, once ({done} of {total} MB). The sound of your voice never leaves this computer.": "통화용 음성을 한 번 설치하는 중입니다({total} MB 중 {done} MB). 목소리의 소리는 이 컴퓨터에 남습니다.",
  "**An experiment.** Crews, voice calls and custom entries are Haskap’s **Experiments**, still being shaped: they show only once they are turned on, on the install-size step of the first start or in **Settings, System, Experiments**, which also turns them off.": "**실험 기능.** 크루, 음성 통화, 사용자 지정 항목은 아직 다듬는 중인 Haskap의 **실험 기능**입니다. 첫 시작의 설치 크기 단계나 **설정, 시스템, 실험 기능**에서 켜야 나타나며, 끄는 것도 여기서 합니다.",
@@ -5766,5 +5765,14 @@
  "Your first call asks before it downloads the voices (about {size}), once.": "첫 통화 때 음성(약 {size})을 내려받기 전에 한 번 물어봅니다.",
  "Your first call downloads the voices and what the stage draws with: about {mb} MB, once.": "첫 통화에서 음성과 무대의 그리기 도구를 내려받습니다. 약 {mb} MB, 한 번만입니다.",
  "Installing the voices…": "음성 설치 중…",
- "The voices could not be installed.": "음성을 설치할 수 없습니다."
+ "The voices could not be installed.": "음성을 설치할 수 없습니다.",
+ "Graphs": "그래프",
+ "One after another": "하나씩 차례로",
+ "Change colors": "색상 변경",
+ "Graph colors": "그래프 색상",
+ "Change graph colors": "그래프 색상 변경",
+ "{name} copy": "{name} 복사본",
+ "How steps run": "단계가 실행되는 방식",
+ "How a step is going": "단계의 상태",
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "그래프에서 각 색이 뜻하는 것입니다. 단계의 상자와 그 단계로 가는 선은 같은 색입니다."
 }

@@ -5750,7 +5750,6 @@
  "**When to make one.** For a job that comes back and should be done the same way each time, such as checking every export for missing columns. For anything else, ask Haskap or an agent to just do it.": "**作るとよいとき。** 繰り返し発生し、毎回同じやり方で行うべき作業に向いています。たとえば、書き出しのたびに欠けている列がないかを確認する作業です。それ以外は、Haskap やエージェントにそのまま頼んでください。",
  "Turning the Experiments off hides your custom entries and keeps them: they are back when you turn them on.": "実験的機能をオフにすると、カスタムエントリは隠れますが、残ります。オンにすると元に戻ります。",
  "An agent leads others": "エージェントがほかのエージェントを率いる",
- "Graphs and running steps": "グラフと実行中のステップ",
  "Pick these for me": "自動で選ぶ",
  "Installing the voices for calls, once ({done} of {total} MB). The sound of your voice never leaves this computer.": "通話用の音声を一度だけインストールしています（{total} MB 中 {done} MB）。あなたの声の音声データは、このコンピューターに残ります。",
  "**An experiment.** Crews, voice calls and custom entries are Haskap’s **Experiments**, still being shaped: they show only once they are turned on, on the install-size step of the first start or in **Settings, System, Experiments**, which also turns them off.": "**実験的機能。** クルー、音声通話、カスタムエントリは Haskap の**実験的機能**で、まだ開発途中です。初回起動時のインストールサイズの手順、または**「設定」の「システム」の「実験的機能」**でオンにしたときにだけ表示されます。オフにするのもここからです。",
@@ -5766,5 +5765,14 @@
  "Your first call asks before it downloads the voices (about {size}), once.": "最初の通話のときに、音声（約 {size}）をダウンロードしてよいか一度だけ確認します。",
  "Your first call downloads the voices and what the stage draws with: about {mb} MB, once.": "最初の通話で、音声とステージの描画ツール（約 {mb} MB）を一度だけダウンロードします。",
  "Installing the voices…": "音声をインストール中…",
- "The voices could not be installed.": "音声をインストールできませんでした。"
+ "The voices could not be installed.": "音声をインストールできませんでした。",
+ "Graphs": "グラフ",
+ "One after another": "順番に実行",
+ "Change colors": "色を変更",
+ "Graph colors": "グラフの色",
+ "Change graph colors": "グラフの色を変更",
+ "{name} copy": "{name} のコピー",
+ "How steps run": "ステップの進み方",
+ "How a step is going": "ステップの状態",
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "グラフの各色の意味です。ステップの枠と、そこへ向かう線は同じ色になります。"
 }

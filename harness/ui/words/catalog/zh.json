@@ -5341,5 +5341,7 @@
  "Your server": "你的服务器",
  "Your words change the plan": "你的话会改变计划",
  "fastCRW API key": "fastCRW API 密钥",
- "npm registry": "npm 注册表"
+ "npm registry": "npm 注册表",
+ "When the run uses your own hats, or another of Ralph's collections.": "当运行使用你自己的帽子或 Ralph 的另一套集合时。",
+ "If you use other hats": "使用其他帽子时"
 }

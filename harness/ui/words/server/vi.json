@@ -3215,6 +3215,7 @@
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "Trong cuộc trò chuyện: chỉ các công cụ của Haskap, cho danh mục, trợ thủ và, nếu có quyền truy cập web, trang web; không có tệp hay lệnh ở đó.",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "Trong cuộc trò chuyện, nó chỉ dùng công cụ của Haskap: danh mục, trợ thủ và, nếu có quyền truy cập web, trang web. Các công cụ khác của nó hoạt động khi quy trình dùng nó cho một bước.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: màu biểu đồ quá giống nhau nên Haskap đã chọn",
+ "{scheme} ordinary step {old} → {new}": "Bước thường {scheme} {old} → {new}",
  "The download was cancelled.": "Đã hủy tải xuống.",
  "Say on or off.": "Hãy nói on hoặc off.",
  "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "Gửi những mục này đến máy chủ Docling Serve của bạn tại {where}? Máy chủ chuyển đổi chúng ở đó và gửi lại nội dung.",

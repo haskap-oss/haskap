@@ -3218,6 +3218,7 @@
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "बातचीत में: सिर्फ़ Haskap के टूल, कैटलॉग, सहायकों और वेब एक्सेस होने पर वेब के लिए; वहाँ कोई फ़ाइल या कमांड नहीं।",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "बातचीत में यह सिर्फ़ Haskap के टूल इस्तेमाल करता है: कैटलॉग, सहायक और वेब एक्सेस होने पर वेब। इसके बाकी टूल तब काम करते हैं जब कोई वर्कफ़्लो इसे किसी चरण में इस्तेमाल करता है।",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: ग्राफ़ के रंग बहुत मिलते-जुलते थे, इसलिए Haskap ने उन्हें चुना",
+ "{scheme} ordinary step {old} → {new}": "{scheme} सामान्य चरण {old} → {new}",
  "The download was cancelled.": "डाउनलोड रद्द कर दिया गया।",
  "Say on or off.": "on या off बताएँ।",
  "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "इन्हें {where} पर अपने Docling Serve सर्वर को भेजें? वह इन्हें वहीं बदलता है और इनका पाठ वापस भेजता है।",
