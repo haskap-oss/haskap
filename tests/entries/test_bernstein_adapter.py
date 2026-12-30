@@ -686,6 +686,8 @@ def test_the_broker_lets_it_read_only_its_agents_installations(tmp_path, monkeyp
                 b.command(req)
     finally:
         dead.close()
+        # (goose may have a container daemon, which its launch started.)
+        b.stop()
 
 
 def _ready() -> bool:

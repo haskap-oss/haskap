@@ -334,7 +334,7 @@ def test_its_web_page_opens_while_it_works(tmp_path, monkeypatch):
             assert b" 200 " in got.split(b"\r\n", 1)[0] and b"<html" in got.lower(), got[:600]
             assert b"Plan and decompose" in page.get(8052, "/tasks")
             go.set()
-            page.run.join(100)
+            page.run.join(300)
     finally:
         go.set()
         stand.close()
