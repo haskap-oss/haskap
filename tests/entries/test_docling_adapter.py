@@ -221,7 +221,8 @@ def test_its_manifest_calls_no_hosted_model_and_runs_no_commands():
     # through the proxy, re-hosted on the plans.
     assert m.models.protocol == "openai-chat"
     assert set(m.models.connections.values()) == {"proxy", "rehost"}
-    assert [p.id for p in m.entry_points] == ["convert", "describe", "vlm", "agent"]
+    assert [p.id for p in m.entry_points] == ["convert", "describe", "vlm", "service",
+                                               "agent"]
     # (Its agent mode runs on a host, under that host's controls: test_docling_skill.py.)
     assert m.controls["risky_commands"] == "no-commands"
     assert m.controls["search"] == "blocked" and m.network.hosts == ()
