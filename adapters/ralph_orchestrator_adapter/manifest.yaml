@@ -2010,6 +2010,8 @@ entry_points:
       - {name: change, kind: files}
       - {name: report, kind: report, glob: report.md, required: false}
       - {name: loop, kind: data, glob: loop.json, required: false}
+      # Each helper agent of a plan or code task with --teams: what it was asked for, and its report.
+      - {name: helpers, kind: files, glob: "team/*", required: false}
     terminal: true
     timeout_s: 28800
     # (Its agents' own terminals open in Ralph's jail, never in one of their own.)
@@ -2250,7 +2252,23 @@ graph:
               does: >-
                 Runs the command: Ralph's loop with its live screen, your agent's own terminal
                 for a plan or a code task, or a look at its hats, loops and events.
+        - id: team
+          label: Help
+          steps:
+            - id: team
+              kind: agent
+              label: Helper agents
+              note: Claude Code's own team
+              when: When you start a plan or a code task with --teams.
+              when_tag: With --teams
+              does: >-
+                Each works on a part of the plan with its own context, on the same model, and
+                reports to the agent in your terminal; their requests count with the run's.
+      loops:
+        - {id: commands, rows: [session, team], label: For each command you type}
       edges:
+        - {from: session, to: team}
+        - {from: team, to: session, back: true, label: What each found}
         - {from: session, to: end, label: When you leave the terminal}
     dashboard:
       rows:
@@ -2316,6 +2334,11 @@ signals:
       - {step: finalizer, log: '^ITERATION \d+ \| \S+ finalizer \|'}
       - {step: other, log: '^ITERATION \d+ \| \S+ (?!(planner|builder|critic|finalizer) \|)\S'}
     terminal:
+      # (Helper agents by what their requests say; on the Claude plan, whose requests do not pass
+      # Haskap, by the files shim/haskap_ralph_team.py writes as they start and once they are done.)
+      - {step: team, asks: 'Agent Teammate Communication|You are an agent for Claude Code|file search specialist for Claude Code|software architect and planning specialist for Claude Code'}
+      - {step: team, output: "team/*.json"}
+      - {step: session, output: "team/*.md"}
       - {step: session, model: true}
     dashboard:
       - {step: page, log: "^Ralph's dashboard is ready in the live preview$"}

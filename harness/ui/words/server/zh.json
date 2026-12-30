@@ -3229,5 +3229,8 @@
  "The person chose not to send them: nothing was sent.": "用户选择不发送：没有发送任何内容。",
  "The person did not answer: nothing was sent.": "用户没有回答：没有发送任何内容。",
  "The person said yes, but your Docling Serve server could not convert them: {why}": "用户同意了，但你的 Docling Serve 服务器无法转换：{why}",
- "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "请先在浏览器中登录 {servers}：在这里或 {name} 的配置中点按“连接”，然后重新开始"
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "请先在浏览器中登录 {servers}：在这里或 {name} 的配置中点按“连接”，然后重新开始",
+ "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "你项目中的 {agent} 要求使用编程代理 {called}，而 Haskap 没有对应的适配器。",
+ "Install {name} first: {agent} in your project works with it.": "请先安装 {name}：你项目中的 {agent} 使用它工作。",
+ "Agents of your project with a coding agent of their own: {agents}.": "你项目中拥有自己编程代理的代理：{agents}。"
 }

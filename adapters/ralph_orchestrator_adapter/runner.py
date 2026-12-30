@@ -594,9 +594,20 @@ class _Runner:
             if point == "terminal" and host not in ("roo-cli", "qwen-code"):
                 # (Its plan and code-task open the agent's own terminal.)
                 more["interactive"] = True
+                # (And with --teams, Claude Code leads helper agents of its own there.)
+                more["teams"] = host == "claude-code"
             if apart or (host == "codex" and point == "terminal"):
                 more["workdirs"] = (ctx.workspace,)
             hosted.append(host_agents.prepare(c, host, bin_dir, own_jail=apart, **more))
+            if more.get("teams") and c.connection != "claude_sub":
+                # (Its terminal opens without its first-start questions, this project's folder
+                # trusted: this configuration is the run's own, never the person's, and what a
+                # project's own settings give goes through Haskap's controls.)
+                (Path(hosted[-1].env["CLAUDE_CONFIG_DIR"]) / ".claude.json").write_text(json.dumps({
+                    "hasCompletedOnboarding": True, "theme": "dark", "projects": {
+                        str(f): {"hasTrustDialogAccepted": True}
+                        for f in (ctx.workspace, Path(ctx.workspace).resolve())}}),
+                    encoding="utf-8")
             given = backend(Hat("", "", "", host, bare, c.connection), request_bound(ctx))
             names[given["type"]] = given["args"][2:] if host == "claude-code" else given["args"]
             conns.append(c.connection)
@@ -615,6 +626,8 @@ class _Runner:
         settings.write_text(json.dumps({
             "ralph": str(program), "backend": next(iter(names)), "agents": names,
             "own_models": own_models, "shell": str(shell), "base": base_config(),
+            # (Whether a plan or a code task may have a team: --teams.)
+            "teams": point == "terminal" and "claude" in names,
             # (Where its command line reads a web address typed in its terminal.)
             "fetch": web_tool.servers(ctx).get(web_tool.NAME, {}).get("env", {}).get(
                 search_env.FETCH_URL_ENV, ""),
@@ -653,6 +666,10 @@ class _Runner:
                      f"--options={shlex.join(asked['options'])}"]
         elif point == "terminal":
             argv.append(f"--options={asked['command']}")
+            # (Which of Claude Code's sessions lead helper agents, for what those do.)
+            if any(h.team_flags for h in inside):
+                argv += ["--teams", str(ctx.scratch / "hosts" / "claude-code"
+                                        / host_agents.TEAM_RECORD)]
         else:
             argv += ["--web", str(ctx.install_dir / "web" / "dist"), "--port", str(WEB_PORT)]
         if bound:

@@ -3235,5 +3235,8 @@
  "The person chose not to send them: nothing was sent.": "La persona decidió no enviarlos: no se envió nada.",
  "The person did not answer: nothing was sent.": "La persona no respondió: no se envió nada.",
  "The person said yes, but your Docling Serve server could not convert them: {why}": "La persona aceptó, pero tu servidor Docling Serve no pudo convertirlos: {why}",
- "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Primero inicia sesión en {servers} en tu navegador: pulsa Conectar aquí o en la Configuración de {name} y vuelve a iniciar esto"
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Primero inicia sesión en {servers} en tu navegador: pulsa Conectar aquí o en la Configuración de {name} y vuelve a iniciar esto",
+ "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} de tu proyecto pide el agente de programación {called}, para el que Haskap no tiene adaptador.",
+ "Install {name} first: {agent} in your project works with it.": "Instala primero {name}: {agent} de tu proyecto trabaja con él.",
+ "Agents of your project with a coding agent of their own: {agents}.": "Agentes de tu proyecto con un agente de programación propio: {agents}."
 }

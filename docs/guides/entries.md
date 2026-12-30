@@ -1623,9 +1623,18 @@ its live screen, `plan` and `code-task` in your agent's own terminal, `hats`, `l
 `hooks`, `bot` and the rest. The dashboard is Ralph's own web page, built when it is installed.
 Ralph's published program keeps the dashboard's tasks as a list and does not run them: it runs
 the hat collections you make there. A web address typed in the terminal (`run -c https://...`) is
-read by Haskap too. Two things of Ralph's are not given: `--teams` (Claude Code's
-own helper agents are off under an orchestrator) and the backends Haskap has no agent for (Kiro, Forge, Amp and OMP, unless you name one as a custom
-command your project holds).
+read by Haskap too. The backends Haskap has no agent for (Kiro, Forge, Amp and OMP) are not given,
+unless you name one as a custom command your project holds.
+
+`plan --teams` and `code-task --teams`, typed in the terminal, give Claude Code helper agents of its
+own (its agent teams). They run in the same Claude Code, so each has its lead's sandbox, command
+check, grant, spending limit and model, whatever model the lead names, and their requests are counted
+with the lead's. A helper cannot add others to the team. None is started in the cloud, and a message
+goes only to the team, never to another session of yours. The run's graph shows them at work, and you
+keep what each was asked for and what it reported (`team/`). Without `--teams` there are none, and with another agent
+than Claude Code (`agent: claude` picks it) Ralph has no teams. Under the other orchestrators, and in
+Ralph's review, build and dashboard, an agent has no helpers of its own: there the orchestrator starts
+and bounds each agent itself.
 
 An orchestrator can also drive its agents interactively, as Gas City does in tmux. Each
 interactive session then gets the same controls as a headless one:
@@ -1661,16 +1670,33 @@ interactive session then gets the same controls as a headless one:
   servers, beside the Gastown pack). Every command line of a pack, and every program of it (its
   orders', its formulas' check scripts, its commands, doctor checks and services among them), runs
   through Haskap's checked shell, without the run's grant. Its MCP servers work with Claude Code,
-  Gemini CLI and OpenCode (Gas City gives them to no other agent a pack works with here). The
+  Gemini CLI and OpenCode (Gas City gives them to no other agent a pack works with here); an agent
+  of another kind is told where its skills are in its prompt, as Gas City gives it none. The
   packs it imports may be folders of your project or public git repositories read over https: Haskap
   fetches those before the city starts, from public addresses alone and with none of your git
   settings or passwords, picks the version as Gas City does, and keeps to that commit on later runs
   (`gascity-packs/pins.json` in Haskap's data; remove a line to have it chosen again). An overlay's
   Claude Code settings reach each session through Haskap's controls, as a project's own do. What
-  would start another agent, or needs to be reached from outside (its providers, runtimes and
-  webhooks, an agent's start command), is refused by name before the city starts. A pack works with
-  every agent but Codex and Copilot CLI, whose terminals open only in folders Haskap knows before
-  the city starts.
+  would start a program Haskap does not start itself, or needs to be reached from outside (its own
+  providers, runtimes and webhooks, an agent's start command), is refused by name before the city
+  starts.
+* **An agent of your Gas City pack may be another coding agent** than the city's: `provider` in its
+  `agent.toml` (`claude`, `codex`, `gemini`, `opencode`, `pi`, `copilot` or `kimi`), each only where
+  it is installed and works on one of the run's connections (a run may hold a second one, as the
+  ChatGPT plan beside the Claude plan). The plan and the run's log say which agent each is. It runs
+  in a jail of its own, shown in the city's pane, on a grant of its own within the run's one spending
+  limit; it can write its own folder, the city's rig and the repository its branches are pushed to,
+  and reads your working copy and the pack, never the city's sign-in or grant. `gc` and `bd` run for
+  it in the city, each command checked first; they can change beads, messages and the city's running
+  state, and cannot change its settings or reach its supervisor's web interface, so it cannot have
+  the city start a program of its choice that way. So such an agent needs a folder of its own
+  (`work_dir`, or the rig's), and this needs Linux 6.7 or newer, on this computer, not a machine.
+* **A pack in a Codex or Copilot CLI city,** or with such an agent: their terminals open only in
+  folders Haskap has covered first, so each of their agents' folders is worked out before the city
+  starts, by Gas City's own rules. An agent whose folders cannot be (any number of sessions with a
+  folder each, a `work_dir` that is more than names filled in, one outside the city) is refused by
+  its name, with what to write instead (`max_active_sessions`, for example). So is an overlay that
+  would land where Haskap covers the folder.
 * **Your own city** (its entry point `city`, Linux only) opens in a terminal in your browser: its
   Mayor's session first, then Gas City's own commands (`session attach`, `sling`, `bd`, `mail`,
   `formula`, `order`, `events`), with its dashboard in the live preview. What the Refinery
@@ -1857,9 +1883,18 @@ Bernstein gives each task to one by its own routing), in Bernstein's own git wor
   wrappers; git without the project's hooks; every other command (a completion signal the manager
   wrote, a quality gate, the project's tests) only after Haskap's check, without the grant and in a
   Landlock domain of its own.
+* **`options: --auto-pr`** (or `run --auto-pr` typed in the terminal) opens a pull request of what was
+  merged, once you have seen it and said yes. At the end of the run Haskap, on this computer, makes
+  each of Bernstein's commits again by the GitHub account you connected to Haskap, on the commit the
+  run started from, looks for passwords and keys in every one of them, and shows you the repository,
+  the branch, the title, the text, the commits and the whole change. On your yes it makes that one new
+  branch and opens the pull request into the repository's default branch; on a no, nothing is sent and
+  the work stays in your working copy. The run holds no GitHub token, and no command an agent runs can
+  ask for it. The commit the run started from must be on that default branch on GitHub, and your account
+  must be allowed to push there; a run on another machine opens none.
 * **Off and why:** its container, Docker and remote sandboxes (its agents already run in Haskap's
-  sandbox, where no container starts); `--auto-pr` and its GitHub, Slack, Discord and cloud
-  commands (they act on your accounts with a token the run does not hold).
+  sandbox, where no container starts); its other GitHub commands (`bernstein pr` and the like), and its
+  Slack, Discord and cloud commands (they act on your accounts with a token the run does not hold).
 * **goose and Aider** each work in a sandbox of their own, on the same worktrees. goose reports to
   Bernstein's task server through one socket that leads there alone; Aider runs no commands, so
   Haskap reports a task for it once it has committed its work, and alone it needs a plan

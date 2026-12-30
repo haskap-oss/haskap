@@ -77,7 +77,8 @@ PRINTED = {
         ("Bernstein: backend works on Add a page", "agents"),
         ("Bernstein: done: Add a page", "checks"),
         ("Bernstein: not done: Add a page (its test failed)", "checks"),
-        ("Bernstein: putting what was merged in your working copy", "bring")],
+        ("Bernstein: putting what was merged in your working copy", "bring"),
+        ("Bernstein: asking you about the pull request", "pull-request")],
     ("browser-use", "browse"): [
         ("Choosing its first step", "agent"), ("Chose its next step", "agent"),
         ("Running a cell in the browser", "cell"), ("Reading the output of its cell", "results"),
@@ -117,6 +118,7 @@ PRINTED = {
         ("10:00:09 The Mayor has the task", "mayor"),
         ("10:01:00 Polecat 1 works on: Add the flag", "polecat-1"),
         ("10:01:00 Polecat 2 works on: Document it", "polecat-2"),
+        ("10:03:00 Your pack's painter-2 (codex) has: Draw it", "pack-agents"),
         ("10:05:00 The Refinery has: Add the flag", "refinery")],
     ("gpt-researcher", "research"): [
         ("Picking its role", "chooser"), ("Searching the web for the question itself", "first"),
@@ -324,15 +326,18 @@ def test_gas_citys_beads_say_who_has_them(capsys):
 
     def bead(who, status="in_progress"):
         return {"b1": {"title": "Add the flag", "assignee": who, "status": status}}
-    shim.say_hands({}, bead(""))
-    shim.say_hands(bead(""), bead("work/gastown.furiosa"))
-    shim.say_hands(bead("work/gastown.furiosa"), bead("work/gastown.furiosa"))
-    shim.say_hands({}, bead("work/gastown.nux"))
-    shim.say_hands(bead("work/gastown.nux"), bead("work/gastown.refinery", "open"))
-    shim.say_hands({}, bead("work/gastown.refinery", "closed"))
+    shim.say_hands({}, bead(""), {})
+    shim.say_hands(bead(""), bead("work/gastown.furiosa"), {})
+    shim.say_hands(bead("work/gastown.furiosa"), bead("work/gastown.furiosa"), {})
+    shim.say_hands({}, bead("work/gastown.nux"), {})
+    shim.say_hands(bead("work/gastown.nux"), bead("work/gastown.refinery", "open"), {})
+    shim.say_hands({}, bead("work/gastown.refinery", "closed"), {})
     lines = capsys.readouterr().err.splitlines()
     assert [_step("gascity", "collaborate", ln) for ln in lines] == [
         "polecat-1", "polecat-2", "refinery"]
+    # An agent of the project's own pack is named, with the coding agent it runs in.
+    shim.say_hands({}, bead(f"work/{shim.OWN_PACK}.painter-2"), {"painter": "codex"})
+    assert "Your pack's painter-2 (codex) has: Add the flag" in capsys.readouterr().err
 
 
 # Ralph's line of each iteration is passed on from its log, and nothing else of it.

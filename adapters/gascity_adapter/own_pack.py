@@ -44,7 +44,8 @@ TAKEN = ("agents", "assets", "commands", "doctor", "formulas", "mcp", "orders", 
 NOT_TAKEN = {
     "commands": "write each as commands/<name>/run.sh, Gas City's current form",
     "doctor": "write each as doctor/<name>/run.sh, Gas City's current form",
-    "providers": "every agent runs as the run's own agent and model",
+    "providers": "Haskap starts each agent itself; name the coding agent of one in its agent.toml "
+                 "(provider = \"codex\")",
     "runtimes": "every session runs in this sandbox's tmux",
     "webhook": "nothing reaches this sandbox from outside",
     "agent": "give each agent a folder of its own, agents/<name>/",
@@ -52,6 +53,10 @@ NOT_TAKEN = {
 # The agents Gas City gives a pack's MCP servers to (internal/materialize/mcp_project.go) that a
 # pack works with here.
 MCP_HOSTS = ("claude-code", "gemini-cli", "opencode")
+# The agents Gas City puts a pack's skills in the folder of (internal/materialize/skills.go); the
+# others are told of them in their prompts (_tell_skills). (Codex too in Gas City, but the folder
+# it reads them from is covered by Haskap, which offers it checked skills only.)
+SKILL_HOSTS = ("claude-code", "gemini-cli", "opencode", "pi")
 # Where in the copy the packs it imports are, its services (a pack of the city's alone) and, in
 # assets/, what starts its formulas' check scripts.
 IMPORTED = "packs"
@@ -70,7 +75,7 @@ AGENT_KEYS = frozenset({
     "drain_timeout", "env", "fallback", "idle_timeout", "inject_assigned_skills", "inject_fragments",
     "lifecycle", "max_active_sessions", "max_session_age", "max_session_age_jitter",
     "min_active_sessions", "mouse_mode", "name", "namepool", "nudge", "on_boot", "on_death",
-    "overlay_dir", "pre_start", "prompt_template", "scale_check", "scope", "session_live",
+    "overlay_dir", "pre_start", "prompt_template", "provider", "scale_check", "scope", "session_live",
     "session_setup", "session_setup_script", "sleep_after_idle", "sling_query", "suspended",
     "tmux_alias", "wake_mode", "work_dir", "work_query"})
 # What a [[patches.agent]] may set besides: what it adds to an agent's lists or takes from its env.
@@ -114,8 +119,8 @@ def _other_case(doc, own: bool = False) -> list[str]:
 def _agent_problems(doc: dict, where: str, keys: frozenset[str] = AGENT_KEYS) -> list[str]:
     from adapters._shared.injail import confine
 
-    out = [f"{where} sets {k}: " + AGENT_NOT.get(k, "every agent is started as Haskap starts "
-                                                    "the run's own agent")
+    out = [f"{where} sets {k}: " + AGENT_NOT.get(k, "Haskap starts each agent itself, with its "
+                                                    "own controls")
            for k in doc if k not in keys]
     if ".." in Path(str(doc.get("overlay_dir") or "")).parts \
             or os.path.isabs(str(doc.get("overlay_dir") or "")):
@@ -202,10 +207,15 @@ def _check_scripts(path: Path, shell: Path, dest: Path) -> None:
                          'does not read; write it as path = "..." on its own line')
 
 
+# What tells Gas City's own start of a session from a line of the pack's.
+LAUNCH = Path(__file__).resolve().parent / "shim" / "haskap_gc_launch.py"
+
+
 # Writes Haskap's checked shell as the city's own ``sh`` (``folder``/bin/sh), each line it runs
 # without the variables ``grants`` that hold the run's grant. Gas City only ever starts it as
 # `sh -c <line>`; a script a checked line starts by `sh FILE` runs in the real one, inside the
-# confinement that line has already. ``risk``: the socket of Haskap's check in the jail, said
+# confinement that line has already. Gas City's own start of a session with a long prompt, which is
+# such a line too, is run as it is (shim/haskap_gc_launch.py). ``risk``: the socket of Haskap's check in the jail, said
 # here too, as Gas City starts a formula's check with an environment of its own making
 # (internal/convergence/condition.go Environ). Returns: the shell those lines run in, as a program.
 def checked_sh(folder: Path, grants: tuple[str, ...], risk: str = "") -> Path:
@@ -220,6 +230,8 @@ def checked_sh(folder: Path, grants: tuple[str, ...], risk: str = "") -> Path:
         + f'HASKAP_CLIENT_ONLY={shlex.quote(",".join(grants))} exec {shlex.quote(str(checked))} "$@"\n'))
     host_agents.safe_write_program(folder / "bin" / "sh", (
         "#!/bin/sh\n# Written by Haskap: each command line Gas City runs is checked first.\n"
+        "case \"${2:-}\" in '__gc_prompt='*) exec /usr/bin/python3 -I "
+        f'{shlex.quote(str(LAUNCH))} {shlex.quote(str(shell))} "$@";; esac\n'
         f'case "${{1:-}}" in -c|-lc|-ec) exec {shlex.quote(str(shell))} "$@";; esac\n'
         'exec /bin/sh "$@"\n'))
     return shell
@@ -328,8 +340,8 @@ def _services(services: list, home: Path, shell: Path, scripts: Path) -> list[di
 # Copies the pack at ``src`` (a folder of the working copy) into ``dest`` as the city is given
 # it, the packs it imports with it; ``shell``: Haskap's checked shell its programs are started
 # by, ``scripts``: the folder Haskap's own of them are written into, ``root``: the folder a pack
-# it imports from beside it must be in, ``host``: the city's agent. Returns: what of its imports
-# the city already has and which were fetched, each said.
+# it imports from beside it must be in, ``host``: the city's agent. Returns: what of its imports the
+# city already has and which were fetched, each said.
 # Errors: ValueError naming everything of it that cannot be taken.
 def take(src: Path, dest: Path, shell: Path, scripts: Path, root: Path | None = None,
          host: str = "claude-code") -> list[str]:
@@ -358,6 +370,121 @@ def take(src: Path, dest: Path, shell: Path, scripts: Path, root: Path | None = 
     return notes
 
 
+# Fits the packs in ``dest`` (as ``take`` copied them) to the coding agents that run them: ``hosts``,
+# each of their agents' by name; ``names``, what the city calls each provider an agent.toml or a
+# patch names; ``covers``, the paths of a session's folder Haskap covers for a host; ``seat``, where
+# ``dest`` will be in the city. An agent Gas City gives no skills to is told of them in its prompt.
+# Returns: the agents not told, each said.
+# Errors: ValueError naming every overlay and every agent's MCP servers a session could not be given.
+def fit(dest: Path, hosts: dict[str, str], names: dict[str, str],
+        covers: dict[str, tuple[str, ...]], seat: Path) -> list[str]:
+    wrong = [w for h in dict.fromkeys(hosts.values()) if covers.get(h)
+             for w in _under_covers(dest, h, covers[h], hosts)]
+    # (A pack's own mcp/ is every one of its agents'.)
+    packs = [dest, *(p for p in (dest / IMPORTED).glob("*") if p.is_dir())]
+    wrong += [f"its agent {a.name} would be given MCP servers, which Gas City gives to Claude Code, "
+              "Gemini CLI and OpenCode, not to the coding agent it is" for p in packs
+              for a in sorted((p / "agents").glob("*")) if hosts.get(a.name, MCP_HOSTS[0])
+              not in MCP_HOSTS and ((p / "mcp").is_dir() or (a / "mcp").is_dir())]
+    if wrong:
+        raise ValueError("the pack cannot be used as it is: " + "; ".join(wrong))
+    for path in (*dest.rglob("agent.toml"), *dest.rglob("pack.toml")):
+        _name_providers(path, names)
+    return _tell_skills(dest, seat, hosts)
+
+
+# Has the agent.toml or the patches of the pack.toml at ``path`` name each provider as ``names``
+# does.
+# Errors: ValueError when one is written in a way Haskap does not read.
+def _name_providers(path: Path, names: dict[str, str]) -> None:
+    text = path.read_text(encoding="utf-8")
+    out, inside = [], path.name == "agent.toml"
+    for line in text.splitlines():
+        head = re.match(r"\s*\[+\s*([^\]]+?)\s*\]+\s*(#.*)?$", line)
+        if head:
+            inside = head.group(1).replace(" ", "") == "patches.agent" \
+                and path.name == "pack.toml"
+        named = re.match(r"""(\s*provider\s*=\s*)(["'])([^"']*)\2(\s*(?:#.*)?)$""", line)
+        if inside and named and named.group(3) in names:
+            line = f"{named.group(1)}{json.dumps(names[named.group(3)])}{named.group(4)}"
+        out.append(line)
+    text = "\n".join(out) + "\n"
+    doc = tomllib.loads(text)
+    tables = [doc] if path.name == "agent.toml" else (doc.get("patches") or {}).get("agent") or []
+    if left := [t["provider"] for t in tables if t.get("provider")
+                and t["provider"] not in names.values()]:
+        raise ValueError(f"the pack's {path.parent.name}/{path.name} names its provider "
+                         f"{left[0]!r} in a way Haskap does not read; write it as provider = "
+                         '"..." on its own line')
+    path.unlink()
+    path.write_text(text, encoding="utf-8")
+
+
+# Returns: What of the overlays of the packs in ``dest`` a session of ``host`` could not be given
+#   (``hosts``: each agent's), each said: what lands where Haskap covers its folder (``covers``),
+#   and an overlay for Gas City's own provider of it, as Haskap starts that agent as a provider of
+#   its own.
+def _under_covers(dest: Path, host: str, covers: tuple[str, ...],
+                  hosts: dict[str, str]) -> list[str]:
+    name = "Codex" if host == "codex" else "GitHub Copilot CLI"
+    own = "codex" if host == "codex" else "copilot"
+    out = []
+    for path in sorted(p for p in dest.rglob("*") if p.is_file()):
+        rel = path.relative_to(dest)
+        parts = rel.parts
+        if "overlay" not in parts:
+            continue
+        at = parts.index("overlay")
+        if at > 1 and parts[at - 2] == "agents" and hosts.get(parts[at - 1]) != host:
+            continue
+        inside = parts[at + 1:]
+        if inside[:1] == ("per-provider",):
+            if inside[1:2] == (own,):
+                out.append(f"it has {rel}: Haskap starts {name} as a provider of its own, which "
+                           "Gas City gives no overlay of its own; put it in overlay/ itself")
+            continue
+        there = "/".join(inside)
+        if any(there == c or there.startswith(c + "/") for c in covers):
+            out.append(f"it has {rel}: {name} trusts the folder it opens in, so what would run "
+                       "there unchecked is given from your project's own files only")
+    return out
+
+
+# Tells each agent of the packs in ``dest`` whose host (``hosts``) Gas City gives no skills of
+# them, at the end of its prompt: each one's file in the city (``seat``: where ``dest`` will be), to
+# read when its work is what the skill is for. Returns: the agents not told, each said.
+def _tell_skills(dest: Path, seat: Path, hosts: dict[str, str]) -> list[str]:
+    # Returns: a line for each skill in ``folder``.
+    def lines(folder: Path) -> list[str]:
+        out = []
+        for skill in sorted(folder.glob("*/SKILL.md")):
+            head = re.search(r"(?m)^description:\s*(.+)$",
+                             skill.read_text(encoding="utf-8", errors="replace"))
+            said = head.group(1).strip().strip("\"'").replace("{{", "{ {") if head else ""
+            out.append(f"- `{skill.parent.name}`{': ' + said if said else ''} "
+                       f"(`{seat / skill.relative_to(dest)}`)")
+        return out
+
+    packs = [dest, *sorted(p for p in (dest / IMPORTED).glob("*") if p.is_dir())]
+    shared = [ln for p in packs for ln in lines(p / "skills")]
+    notes = []
+    for agent in sorted(a for p in packs for a in (p / "agents").glob("*") if a.is_dir()):
+        told = [*lines(agent / "skills"), *shared]
+        if not told or hosts.get(agent.name, SKILL_HOSTS[0]) in SKILL_HOSTS:
+            continue
+        prompt = next((agent / n for n in ("prompt.template.md", "prompt.md.tmpl", "prompt.md")
+                       if (agent / n).is_file()), None)
+        if prompt is None:
+            notes.append(f"its agent {agent.name} is not told of its skills: it has no prompt of "
+                         "its own (agents/<name>/prompt.md)")
+            continue
+        with prompt.open("a", encoding="utf-8") as f:
+            f.write("\n\n## Skills available to this session\n\nWhen your work is what one of "
+                    "these is for, read its file first and follow it:\n\n" + "\n".join(told)
+                    + "\n")
+    return notes
+
+
 # Copies the one pack at ``src``, ``said`` in words, into ``dest`` as ``take`` says; adds its
 # services to ``services``, what is said of it to ``notes`` and the place of each pack it imports,
 # in ``main``, to ``places``. Returns: the packs it imports that are not taken yet: (its folder,
@@ -370,7 +497,7 @@ def _take_one(src: Path, dest: Path, shell: Path, scripts: Path, root: Path, hos
     doc = _toml(src / "pack.toml", "pack.toml")
     wrong = [f"it has {n}: {NOT_TAKEN.get(n, 'Haskap does not know what it would run')}"
              for n in doc if n not in TABLES]
-    if host not in MCP_HOSTS and any(p.is_dir() for p in (src / "mcp", *src.glob("agents/*/mcp"))):
+    if host not in MCP_HOSTS and (src / "mcp").is_dir():
         wrong.append("it has mcp/: Gas City gives MCP servers to Claude Code, Gemini CLI and "
                      "OpenCode, not to this city's agent")
     if (doc.get("pack") or {}).get("includes"):
@@ -397,8 +524,10 @@ def _take_one(src: Path, dest: Path, shell: Path, scripts: Path, root: Path, hos
             imports[name]["source"] = "./" + imports[name]["source"]
     for one in (doc.get("patches") or {}).get("agent") or []:
         wrong += _agent_problems(one, f"its patch of {one.get('name')}", PATCH_KEYS)
-    wrong += [f"its agent_defaults set {k}: every agent is started as Haskap starts the run's own "
-              "agent" for k in doc.get("agent_defaults") or {} if k not in DEFAULTS]
+    wrong += [f"its agent_defaults set {k}: " + (
+        "name the coding agent of each in its own agent.toml" if k == "provider" else
+        "Haskap starts each agent itself, with its own controls")
+        for k in doc.get("agent_defaults") or {} if k not in DEFAULTS]
     if list((src / "formulas").rglob("*.formula.json")):
         wrong.append("it has a .formula.json: write it as .toml, Gas City's current form")
     links = [p for d in TAKEN for p in ((src / d), *(src / d).rglob("*")) if p.is_symlink()]

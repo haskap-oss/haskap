@@ -131,8 +131,11 @@ def run(argv, *, cwd=None, check=True, timeout=600, quiet=False, stdin=None,
 # Makes ``bare`` (a bare repository) hold the working copy ``ws`` as it is, as one commit, and
 # ``rig`` a clone of it; with ``files`` (Haskap's copy of the working copy's files that its jail
 # covers in ``ws`` too, Codex's .codex: what the commit holds of them, read on Haskap's side),
-# those files as the copy holds them. Returns: That commit's id.
-def snapshot(ws: Path, base: Path, bare: Path, rig: Path, files: str = "") -> str:
+# those files as the copy holds them. ``covered``: the paths Haskap covers in the rig's own folder
+# too, which is there already with them: its files are put in it but those (without_covered).
+# Returns: That commit's id.
+def snapshot(ws: Path, base: Path, bare: Path, rig: Path, files: str = "",
+             covered: list[str] | None = None) -> str:
     shutil.copytree(ws, base, symlinks=True, ignore=shutil.ignore_patterns(".git"))
     if files and Path(files).is_dir():
         shutil.copytree(files, base, dirs_exist_ok=True)
@@ -141,7 +144,14 @@ def snapshot(ws: Path, base: Path, bare: Path, rig: Path, files: str = "") -> st
     run([*GIT, "-C", str(base), "commit", "-q", "--allow-empty", "-m",
          "The working copy, as Haskap gave it"])
     run([*GIT, "clone", "-q", "--bare", str(base), str(bare)])
-    run([*GIT, "clone", "-q", f"file://{bare}", str(rig)])
+    if covered is None:
+        run([*GIT, "clone", "-q", f"file://{bare}", str(rig)])
+    else:
+        side = rig.with_name(".rig.haskap-new")
+        run([*GIT, "clone", "-q", "--no-checkout", f"file://{bare}", str(side)])
+        shutil.copytree(side / ".git", rig / ".git", symlinks=True)
+        shutil.rmtree(side)
+        without_covered(rig, "HEAD", covered)
     return run([*GIT, "--git-dir", str(bare), "rev-parse", "main"]).stdout.strip()
 
 
@@ -180,6 +190,15 @@ CODEX_PROVIDER = "haskap-codex"
 COPILOT_PROVIDER = "haskap-copilot"
 # The provider each --provider is run as in the city's configuration, when not its own.
 STANDALONE = {"codex": CODEX_PROVIDER, "copilot": COPILOT_PROVIDER}
+
+# Returns: What the city calls the provider a pack's agent runs as when it is another coding agent
+#   than the city's own, in a jail of its own.
+def apart_provider(provider: str) -> str:
+    return f"haskap-own-{provider}"
+
+
+# The process a pane shows for an agent in a jail of its own: the program that passes the pane on.
+APART_PROCESS = "python3"
 # The built-in providers Gas City would start as ACP servers by default, kept on tmux (their
 # terminals): OpenCode's `opencode acp` is not what Haskap's wrapper offers it (`opencode run`
 # and its terminal, every shell checked by Haskap's plugin). Kimi CLI's sessions are its ACP
@@ -192,12 +211,50 @@ ACP_OFF = ("opencode",)
 ACP_SESSIONS = ("kimi",)
 
 
+# Returns: The lines of the city's configuration for provider ``provider`` on ``model``; ``apart``:
+#   for the agents of a pack that run as it in jails of their own (apart_provider), whose panes show
+#   the program that passes them on.
+def provider_table(provider: str, model: str, apart: bool = False) -> list[str]:
+    shown = f', {toml_str(APART_PROCESS)}]' if apart else "]"
+    if provider == "codex":
+        # Its approvals off, as in `codex exec` (Haskap's jail is its sandbox), on the run's
+        # model.
+        name = apart_provider(provider) if apart else CODEX_PROVIDER
+        return [f"[providers.{name}]", 'base = ""', 'display_name = "Codex CLI"',
+                'command = "codex"',
+                f'args = ["--ask-for-approval", "never", "--model", {toml_str(model)}]',
+                'prompt_mode = "arg"', 'ready_prompt_prefix = "\u203a "', "ready_delay_ms = 3000",
+                'process_names = ["codex", "codex-raw"' + shown, "supports_hooks = false",
+                'instructions_file = "AGENTS.md"']
+    if provider == "copilot":
+        # Its approvals Haskap's check (--yolo, as Gas City's built-in copilot); its model the
+        # run's (its wrapper's own).
+        name = apart_provider(provider) if apart else COPILOT_PROVIDER
+        return [f"[providers.{name}]", 'base = ""', 'display_name = "GitHub Copilot"',
+                'command = "copilot"', 'args = ["--yolo"]', 'prompt_mode = "none"',
+                'ready_prompt_prefix = "\u276f "', "ready_delay_ms = 5000",
+                'process_names = ["copilot"' + shown, "supports_hooks = true",
+                'instructions_file = "AGENTS.md"', 'resume_flag = "--resume"',
+                'resume_style = "flag"']
+    if apart:
+        # Gas City's own, by another name, always in a pane.
+        name = apart_provider(provider)
+        return [f"[providers.{name}]", f'base = "builtin:{provider}"', "supports_acp = false",
+                f'process_names = ["node", {toml_str(provider)}' + shown,
+                *([f"[providers.{name}.option_defaults]", f"model = {toml_str(model)}"]
+                  if provider == "claude" else [])]
+    return [f"[providers.{provider}.option_defaults]", f"model = {toml_str(model)}"] \
+        if provider == "claude" else []
+
+
 # Returns: The settings this program adds to the city's city.toml (Gas City's documented
 #   keys: docs/reference/config.md): the pack's extra agents suspended and the orders of theirs
 #   skipped unless ``full`` (the whole crew: the Deacon, Boot, the dogs and every order), the
 #   Mayor's idle limit past a pause, and the provider's model the run's ``model`` (for Codex, its
-#   standalone provider: CODEX_PROVIDER); ``pack``: the project's own pack, imported by every rig.
-def city_settings(provider: str, model: str, full: bool = False, pack: str = "") -> str:
+#   standalone provider: CODEX_PROVIDER); ``pack``: the project's own pack, imported by every rig;
+#   ``apart``: the coding agents of its agents that are not the city's own, "provider=model" each.
+def city_settings(provider: str, model: str, full: bool = False, pack: str = "",
+                  apart: tuple[str, ...] = ()) -> str:
     out = ["", "# Added by Haskap (adapters/gascity_adapter/shim/haskap_gascity_collaborate.py)"]
     if pack:
         out += [f"[defaults.rig.imports.{OWN_PACK}]", f"source = {toml_str(pack)}", ""]
@@ -207,26 +264,10 @@ def city_settings(provider: str, model: str, full: bool = False, pack: str = "")
             out += ["[[patches.agent]]", f"name = {toml_str(name)}", "suspended = true", ""]
     out += ["[[patches.agent]]", f"name = {toml_str(MAYOR)}", f"idle_timeout = {toml_str(IDLE)}",
             ""]
-    if provider == "codex":
-        # Its approvals off, as in `codex exec` (Haskap's jail is its sandbox), on the run's
-        # model.
-        out += [f"[providers.{CODEX_PROVIDER}]", 'base = ""', 'display_name = "Codex CLI"',
-                'command = "codex"',
-                f'args = ["--ask-for-approval", "never", "--model", {toml_str(model)}]',
-                'prompt_mode = "arg"', 'ready_prompt_prefix = "\u203a "', "ready_delay_ms = 3000",
-                'process_names = ["codex", "codex-raw"]', "supports_hooks = false",
-                'instructions_file = "AGENTS.md"']
-    elif provider == "copilot":
-        # Its approvals Haskap's check (--yolo, as Gas City's built-in copilot); its model the
-        # run's (its wrapper's own).
-        out += [f"[providers.{COPILOT_PROVIDER}]", 'base = ""', 'display_name = "GitHub Copilot"',
-                'command = "copilot"', 'args = ["--yolo"]', 'prompt_mode = "none"',
-                'ready_prompt_prefix = "\u276f "', "ready_delay_ms = 5000",
-                'process_names = ["copilot"]', "supports_hooks = true",
-                'instructions_file = "AGENTS.md"', 'resume_flag = "--resume"',
-                'resume_style = "flag"']
-    elif provider == "claude":
-        out += [f"[providers.{provider}.option_defaults]", f"model = {toml_str(model)}"]
+    out += provider_table(provider, model)
+    for named in apart:
+        name, _, its_model = named.partition("=")
+        out += ["", *provider_table(name, its_model, apart=True)]
     # (Gemini CLI's model is its adapter's own, the run's: its wrapper drops any other.)
     out.append("")
     return "\n".join(out)
@@ -239,9 +280,15 @@ OWN_PACK = "own"
 # Returns: ``toml`` (a city.toml `gc init` wrote) with its workspace's provider ``provider``
 #   for Codex and Copilot CLI their standalone providers (STANDALONE); with ``panes`` every
 #   session in a tmux pane, a provider's of ACP_SESSIONS too (a person opens it there, and no
-#   command line of the city's starts an agent).
+#   command line of the city's starts an agent); ``apart`` as city_settings takes it.
 # Errors: RuntimeError when it names no such provider.
-def with_provider(toml: str, provider: str, panes: bool = False) -> str:
+def with_provider(toml: str, provider: str, panes: bool = False,
+                  apart: tuple[str, ...] = ()) -> str:
+    if provider != "codex" and any(a.startswith("codex=") for a in apart):
+        # (An agent of a pack that is Codex: as below.)
+        toml, n = re.subn(r"(?m)^\[daemon\]$", "[daemon]\nmax_wakes_per_tick = 1", toml, count=1)
+        if n != 1:
+            raise RuntimeError("the city's configuration names no daemon")
     if provider in ACP_OFF or (panes and provider in ACP_SESSIONS):
         # Its sessions on the city's own transport, tmux, in its terminal (its built-in
         # provider's documented setting supports_acp): Gas City would start them as its ACP
@@ -266,6 +313,19 @@ def with_provider(toml: str, provider: str, panes: bool = False) -> str:
     if n != 1 or m != 1:
         raise RuntimeError("the city's configuration names no Codex provider or daemon")
     return out
+
+
+# Checks out ``commit`` in the working tree ``wt``, which has nothing of its own, but its files under
+# ``covered`` (paths relative to it), each marked skip-worktree in its index.
+def without_covered(wt: Path, commit: str, covered: list[str]) -> None:
+    run([*GIT, "-C", str(wt), "read-tree", commit])
+    tracked = run([*GIT, "-C", str(wt), "ls-files", "-z"], quiet=True).stdout.split("\0")
+    skip = [f for f in tracked if f and any(f == c or f.startswith(c.rstrip("/") + "/")
+                                           for c in covered)]
+    if skip:
+        run([*GIT, "-C", str(wt), "update-index", "--skip-worktree", "-z", "--stdin"],
+            stdin="\0".join(skip) + "\0")
+    run([*GIT, "-C", str(wt), "checkout-index", "-a", "-f"])
 
 
 # Makes each folder of ``worktrees`` (a Codex or Copilot CLI session's folder that Gas City
@@ -296,14 +356,7 @@ def premade_worktrees(rig: Path, worktrees: list[str], covered: list[str] = ()) 
         (side / ".git").unlink()
         side.rmdir()
         run([*GIT, "-C", str(rig), "worktree", "repair", str(wt)])
-        run([*GIT, "-C", str(wt), "read-tree", branch])
-        tracked = run([*GIT, "-C", str(wt), "ls-files", "-z"], quiet=True).stdout.split("\0")
-        skip = [f for f in tracked if f and any(f == c or f.startswith(c.rstrip("/") + "/")
-                                               for c in covered)]
-        if skip:
-            run([*GIT, "-C", str(wt), "update-index", "--skip-worktree", "-z", "--stdin"],
-                stdin="\0".join(skip) + "\0")
-        run([*GIT, "-C", str(wt), "checkout-index", "-a", "-f"])
+        without_covered(wt, branch, covered)
 
 
 # Returns: The settings added for the rig ``rig`` once it is registered: its agents' limits
@@ -447,13 +500,18 @@ def mayor_done(city: Path, bead: str) -> bool:
 
 # Says who has each bead of ``now`` that changed hands since ``before`` (both by id), so
 # the run's graph follows the city: a polecat that took one, the Refinery it was handed to.
-def say_hands(before: dict[str, dict], now: dict[str, dict]) -> None:
+# ``agents``: the coding agent of each agent of the project's pack that is not the city's own.
+def say_hands(before: dict[str, dict], now: dict[str, dict], agents: dict[str, str]) -> None:
     for key, bead in now.items():
         who = bead["assignee"]
         if bead["status"] == "closed" or who == (before.get(key) or {}).get("assignee", ""):
             continue
         name = who.rsplit("/", 1)[-1].rsplit(".", 1)[-1]
-        if name == "refinery":
+        if who.rsplit("/", 1)[-1].startswith(OWN_PACK + "."):
+            agent = next((a for n, a in agents.items() if name == n or re.fullmatch(
+                re.escape(n) + r"-\d+", name)), "")
+            say(f"Your pack's {name}{f' ({agent})' if agent else ''} has: {bead['title'][:120]}")
+        elif name == "refinery":
             say(f"The Refinery has: {bead['title'][:120]}")
         elif name in POLECATS:
             say(f"Polecat {POLECATS.index(name) + 1} works on: {bead['title'][:120]}")
@@ -605,12 +663,42 @@ def new_city(city: Path, provider: str, work: Path) -> None:
         shutil.rmtree(city, ignore_errors=True)
 
 
+# What of the city Gas City's commands write, under its folder's .gc: never its scripts, services or
+# settings, which its supervisor starts programs by.
+COMMANDS_WRITE = ("nudges", "runtime", "session-name-locks")
+
+
+# Starts the program that runs Gas City's commands for the pack's agents in jails of their own
+# (haskap_gc_relay.py), which may write only what such a command needs: the city's and its rig's
+# beads, what sessions tell each other and the city's events.
+def serve_relay(a, city: Path, rig: Path, work: Path) -> None:
+    tmp = work / "relay-tmp"
+    may = [tmp, *(city / ".gc" / d for d in COMMANDS_WRITE), city / ".beads", rig / ".beads"]
+    for d in (Path(a.relay), *may):
+        d.mkdir(parents=True, exist_ok=True)
+    for one in (city / ".gc" / "events.jsonl", city / ".gc" / "events.jsonl.lock",
+                city / ".beads.gate.lock", rig / ".beads.gate.lock",
+                Path(os.environ["GC_HOME"]) / "cache" / "repos" / ".packman-cache.lock"):
+        one.parent.mkdir(parents=True, exist_ok=True)
+        one.touch()
+        may.append(one)
+    log = (work / "relay.log").open("a", encoding="utf-8")
+    subprocess.Popen(["/usr/bin/python3", "-I",
+                      str(Path(__file__).with_name("haskap_gc_relay.py")), "serve", a.relay,
+                      a.relay_shell, *map(str, may), "/dev"], stdin=subprocess.DEVNULL,
+                     stdout=log, stderr=subprocess.STDOUT, env={**os.environ, "TMPDIR": str(tmp)})
+    for named in a.pack_agent:
+        name, _, agent = named.partition("=")
+        say(f"Your pack's {name} is {agent}, in a sandbox of its own")
+
+
 # Makes the city at ``city`` for ``a`` (the run's arguments) and starts it: `gc init` with the
 # Gastown template, Haskap's settings, the rig, the supervisor and the registration.
 # Returns: The supervisor's process.
 # Errors: RuntimeError when a step fails or the test command is refused.
 def city_start(city: Path, rig: Path, a, work: Path) -> subprocess.Popen:
     panes, pack = bool(getattr(a, "panes", False)), getattr(a, "pack", "")
+    apart = tuple(getattr(a, "apart", None) or ())
     if not panes:
         acp_home(a.provider)
     new_city(city, a.provider, work)
@@ -624,9 +712,9 @@ def city_start(city: Path, rig: Path, a, work: Path) -> subprocess.Popen:
                         + (f"\n[imports.{OWN_PACK}-services]\n"
                            f"source = \"./packs/{OWN_PACK}/services\"\n"
                            if (Path(pack) / "services" / "pack.toml").is_file() else ""))
-    write_text_safe(toml, with_provider(toml.read_text(encoding="utf-8"), a.provider, panes)
+    write_text_safe(toml, with_provider(toml.read_text(encoding="utf-8"), a.provider, panes, apart)
                     + city_settings(a.provider, a.model, bool(getattr(a, "full", False)),
-                                    f"./packs/{OWN_PACK}" if pack else ""))
+                                    f"./packs/{OWN_PACK}" if pack else "", apart))
     tests = Path(a.tests).read_text(encoding="utf-8").strip() if a.tests else ""
     more = dict(v.split("=", 1) for v in getattr(a, "var", None) or ())
     # The command lines its Refinery and polecats run by their formulas.
@@ -646,6 +734,8 @@ def city_start(city: Path, rig: Path, a, work: Path) -> subprocess.Popen:
     write_text_safe(toml, toml.read_text(encoding="utf-8")
                     + rig_settings(a.rig, getattr(a, "polecats", a.max_beads), tests, more))
     run(["gc", "config", "show"], cwd=city, check=False, timeout=120, quiet=True)
+    if apart:
+        serve_relay(a, city, rig, work)
     log = (work / "supervisor.log").open("a", encoding="utf-8")
     sup = subprocess.Popen(["gc", "supervisor", "run"], cwd=city, stdout=log,
                            stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -755,7 +845,7 @@ def until_done(city: Path, work: Path, sup, a, meter: Path, record: dict) -> Non
             meter_codex(Path(a.codex_home), meter)
         # The beads are the Mayor's: every task bead of the rig it has filed so far.
         beads = task_beads(city, a.rig)
-        say_hands(seen, beads)
+        say_hands(seen, beads, record["agents"])
         seen.update(beads)
         bound = max(a.min_bound, a.per_bead * max(1, len(seen)))
         record["bound"] = bound
@@ -927,7 +1017,7 @@ def open_city(city: Path, work: Path, task: str, a, meter: Path, merges: Merges,
                 if a.codex_home:
                     meter_codex(Path(a.codex_home), meter)
                 beads = task_beads(city, a.rig)
-                say_hands(seen, beads)
+                say_hands(seen, beads, record["agents"])
                 seen.update(beads)
                 record["beads"] = list(seen.values())
                 merges.bring()
@@ -1006,6 +1096,15 @@ def main() -> int:
     ap.add_argument("--worktree", action="append", default=[])
     # A path (relative to each of those folders) Haskap covers there: not checked out.
     ap.add_argument("--covered", action="append", default=[])
+    # The rig's own folder has those covers too: an agent of the pack opens in it (snapshot).
+    ap.add_argument("--rig-covered", action="store_true")
+    # Another coding agent an agent of the pack runs as, PROVIDER=MODEL, in a jail of its own
+    # (provider_table), which agent of the pack that is, NAME=AGENT, and the folder and the shell
+    # Gas City's commands are run for them by (haskap_gc_relay.py).
+    ap.add_argument("--apart", action="append", default=[])
+    ap.add_argument("--pack-agent", action="append", default=[])
+    ap.add_argument("--relay", default="")
+    ap.add_argument("--relay-shell", default="")
     # The jail's writable places under --work, each brought back from a machine on its own.
     ap.add_argument("--place", action="append", default=[])
     # Haskap's copy of the working copy's files its jail covers in it (snapshot's ``files``).
@@ -1020,7 +1119,8 @@ def main() -> int:
     _log = (work / "gascity.log").open("a", encoding="utf-8")
     city, rig = work / "city", work / "rig"
     record: dict = {"roles": [], "beads": [], "merged": [], "changed": [], "requests": 0,
-                    "usage": {}, "why": "", "ok": False}
+                    "usage": {}, "why": "", "ok": False,
+                    "agents": dict(x.split("=", 1) for x in a.pack_agent)}
     signal.signal(signal.SIGTERM, _stopped)
     sup, rig_tree = None, ""
     try:
@@ -1030,7 +1130,8 @@ def main() -> int:
         for k, v in (*IDENTITY, ("metrics.disabled", "true"), ("versioncheck.disabled", "true")):
             run(["dolt", "config", "--global", "--add", k, v], quiet=True)
         bare = work / "upstream.git"
-        record["base"] = snapshot(ws, work / "snapshot", bare, rig, a.rig_files)
+        record["base"] = snapshot(ws, work / "snapshot", bare, rig, a.rig_files,
+                                  a.covered if a.rig_covered else None)
         say("Starting the city")
         sup = city_start(city, rig, a, work)
         rig_tree = tree_of(rig)

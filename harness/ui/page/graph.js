@@ -332,7 +332,7 @@ body.g-full-open{overflow:hidden}
 .g-own-line{stroke:color-mix(in srgb,var(--k) 26%,var(--bg));stroke-width:1.2}
 .g-own-steps:is(.s-waiting,.s-failed,.s-blocked,.s-refused,.s-interrupted){stroke:var(--c);stroke-width:2}
 .g-inside.g-won{stroke:var(--accent);stroke-width:2.2} .g-inside.g-kept{stroke:var(--line)}
-.g-node:is(.s-working,.s-running,.s-retrying) .g-card{fill:color-mix(in srgb,var(--st-running) 13%,var(--raised))} 
+.g-node:is(.s-working,.s-running,.s-retrying) .g-card{fill:color-mix(in srgb,var(--st-running) 13%,var(--raised))}
 .g-node:is(.s-waiting,.s-failed,.s-blocked,.s-refused,.s-interrupted) .g-card{fill:color-mix(in srgb,var(--c) 12%,var(--raised))}
 .g-node.g-head .g-card{fill:transparent;stroke:none!important}
 .g-pname{font-size:12px;font-weight:600;fill:var(--ink)}

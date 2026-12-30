@@ -16,7 +16,8 @@
 #     neither its own grant token nor the orchestrator's (which reaches it in the environment
 #     the orchestrator passes on) in any command it runs (without_grant_in_commands);
 #     but none of the host's own sub-agents (without_subagents): the orchestrator is what runs
-#     agents, each held to its own turn limit or meter; the grant token itself read from the
+#     agents, each held to its own turn limit or meter (Claude Code's own team only where the
+#     orchestrator's own option asks for one: with_team); the grant token itself read from the
 #     orchestrator's environment (HOST_GRANT_ENV), or where the orchestrator gave its agent a
 #     filtered environment of its own (Bernstein's), from the orchestrator's own process
 #     (injail/host_grant.py);
@@ -228,6 +229,12 @@ _PER_RUN = {
 }
 # Claude Code's tools for its own sub-agents (Agent; Task in older versions).
 AGENT_TOOLS = ("Agent", "Task")
+# The tools a team of them works with (agent teams: their messages and their shared list of tasks).
+TEAM_TOOLS = ("SendMessage", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate", "TaskStop")
+# The variable that turns its agent teams on (code.claude.com/docs/en/agent-teams).
+TEAMS_ENV = "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"
+# In its files of an orchestrator's run: the sessions that started agents (injail/team_call.py).
+TEAM_RECORD = "team-sessions.txt"
 # Flags of each host's adapter that take a value (to walk its arguments in pairs).
 _VALUED = {
     "claude-code": {"-p", "--output-format", "--model", "--setting-sources", "--settings",
@@ -335,6 +342,9 @@ class Hosted:
     prefix: tuple[str, ...] = ()
     # Its interactive sessions get the same controls as its headless ones (Claude Code).
     interactive: bool = False
+    # Claude Code: the controls of a session its orchestrator starts with agent teams on
+    # (with_team); () where a session has no helper agents of its own, whatever it is started with.
+    team_flags: tuple[str, ...] = ()
     # Its sessions are kept (in the run's own files) though the orchestrator asks for none
     # (--no-session-persistence): Haskap's meter counts their requests from them.
     keep_sessions: bool = False
@@ -543,6 +553,8 @@ def choose(ctx, offered: tuple[str, ...], index: int = 0) -> str:
 #   ``project_for``'s folders, each read from ``project_from`` (Haskap's copy of what the
 #   folder holds there: Gas City's worktrees, the rig's commit), trusted.
 #   For Codex, ``workdirs`` are the folders of its own the orchestrator starts it in.
+#   ``teams``: Claude Code's terminal has helper agents of its own where the orchestrator starts it
+#   with agent teams on (TEAMS_ENV; with_team).
 # Errors: ValueError when the host is not listed or installed as pinned, or its own adapter
 #   refuses this connection (a plan not signed in, a model it cannot use), or the options
 #   are not for this host or the hooks are not allowed (_checked_hooks).
@@ -557,7 +569,8 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
             project_commands: str = "", permissions: dict | None = None,
             settings: dict | None = None, project_mcp: dict | None = None,
             project_settings: bool = True, own_settings: tuple[Path, ...] = (),
-            project_from: Path | None = None, project_for: tuple[Path, ...] = ()) -> Hosted:
+            project_from: Path | None = None, project_for: tuple[Path, ...] = (),
+            teams: bool = False) -> Hosted:
     from harness.entries import install, registry
     from harness.entries import run as entry_run
 
@@ -570,6 +583,9 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
     # Its coding entry point ("change"; goose's is "solve", its only one).
     point = next((p for p in entry.manifest.entry_points if p.id == "change"),
                  entry.manifest.entry_points[0])
+    if teams and (host != "claude-code" or not interactive or not pin_model):
+        raise ValueError("a team of helper agents is Claude Code's, in its terminal, on the one "
+                         f"model it is given, not {host}'s")
     if own_jail and interactive:
         raise ValueError("an interactive session runs in the orchestrator's jail, not its own")
     if host in OWN_JAIL_HOSTS and not own_jail and not exec_checked(ctx):
@@ -811,7 +827,7 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
         env.setdefault("NO_PROXY", "127.0.0.1,localhost")
     hidden, dirs, kept = tuple(plan.hidden), (), ()
     if host == "codex":
-        from adapters.codex_adapter.runner import repo_skill_folders
+        from adapters.codex_adapter.runner import newer_models, repo_skill_folders
 
         dirs = tuple(dict.fromkeys((Path(ctx.workspace), *map(Path, workdirs))))
         hidden = tuple(dict.fromkeys((*hidden, *(f for d in dirs
@@ -906,7 +922,11 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
         trusted = dict.fromkeys(g for d in dirs for g in (os.path.abspath(d),
                                                           os.path.realpath(d)))
         config.write_text("# Haskap: Codex's settings are its command line's (read-only).\n" + "".join(
-            f"[projects.{json.dumps(d)}]\ntrust_level = \"trusted\"\n" for d in trusted),
+            f"[projects.{json.dumps(d)}]\ntrust_level = \"trusted\"\n" for d in trusted)
+            # The run's model is kept: each newer one it would offer first is told as seen.
+            + "[notice.model_migrations]\n" + "".join(
+                f"{json.dumps(a)} = {json.dumps(b)}\n"
+                for a, b in newer_models(registry.get("codex").source_dir).items()),
             encoding="utf-8")
         sealed = (*sealed, login_shell.parent, config)
         hidden = tuple(dict.fromkeys((*hidden, codex_home / "rules",
@@ -975,6 +995,7 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
                     prefix=_launch_prefix(host, list(plan.argv)),
                     env=env, bin_dir=bin_dir, ro=(*plan.ro, *_windows_ro()), rw=tuple(plan.rw),
                     interactive=interactive, hidden=hidden, sealed=sealed,
+                    team_flags=with_team(flags, pin_model, scratch / TEAM_RECORD) if teams else (),
                     login_shell=login_shell,
                     exec_check_marked=plan.exec_check_marked or spec is not None
                     or per_session is not None,
@@ -1527,6 +1548,33 @@ def without_subagents(host: str, flags: tuple[str, ...], env: dict) -> tuple[tup
     return tuple(out), env
 
 
+# Returns: ``flags`` (Claude Code's controls as an orchestrator's session has them, with none of its
+#   own agents) as a session with agent teams on has them: its Agent tool and its team's tools
+#   allowed, each helper in the session's own process (its jail, grant, command check and count of
+#   requests) and on ``model`` alone (the Agent tool takes another by name), each start of an agent
+#   and each message checked first (injail/team_call.py, which notes the session in ``record``).
+#   Its listing of other sessions is refused.
+def with_team(flags: tuple[str, ...], model: str, record: Path) -> tuple[str, ...]:
+    from adapters.claude_code_adapter.runner import HOOK_TIMEOUT, hook_line
+
+    out = list(flags)
+    for flag, change in (
+            ("--allowedTools", lambda t: [*t, *AGENT_TOOLS, *TEAM_TOOLS]),
+            ("--disallowedTools", lambda t: [*(x for x in t if x not in AGENT_TOOLS),
+                                             "ListAgents"])):
+        i = out.index(flag) + 1
+        out[i] = ",".join(dict.fromkeys(change([x for x in out[i].split(",") if x])))
+    i = out.index("--settings") + 1
+    settings = json.loads(out[i])
+    settings.update(teammateMode="in-process", availableModels=[model])
+    check = hook_line(Path(__file__).resolve().parent / "injail" / "team_call.py", record)
+    settings["hooks"]["PreToolUse"].append(
+        {"matcher": "|".join((*AGENT_TOOLS, "SendMessage")), "hooks": [
+            {"type": "command", "command": check, "timeout": HOOK_TIMEOUT}]})
+    out[i] = json.dumps(settings)
+    return tuple(out)
+
+
 # Returns: Claude Code's control flags ``flags`` with its Skill tool added to its
 #   --allowedTools list.
 # Errors: ValueError when there is no such list.
@@ -1561,6 +1609,58 @@ def agent_jail(h: Hosted, connection: str, *, ro: tuple[Path, ...] = (),
                      sealed=h.sealed, workdirs=tuple(starts or h.workdirs),
                      exec_check_marked=h.exec_check_marked, prefix=h.prefix,
                      login_shell=h.login_shell)
+
+
+# Returns: Where an agent of ``ctx``'s orchestrator that works in a terminal in a jail of its own
+#   (own_terminal) has its files, for connection ``conn`` (``ctx``, or one of its ``more``): ``ctx``
+#   as that agent's own, with that connection, its model and grant, and a scratch folder beside the
+#   orchestrator's, which the orchestrator's jail does not hold.
+def terminal_ctx(ctx, host: str, conn):
+    scratch = ctx.scratch.parent / f"{ctx.scratch.name}.agents" / host
+    scratch.mkdir(parents=True, exist_ok=True)
+    return dataclasses.replace(ctx, scratch=scratch, connection=conn.connection, model=conn.model,
+                               proxy_token=conn.proxy_token, more=())
+
+
+# Returns: The jail of its own of ``h``, prepared ``interactive`` for ``own`` (terminal_ctx), for the
+#   orchestrator's LaunchPlan.agent_jails: each of its sessions in one of ``folders``, the only one
+#   of them it can write, with ``ro`` and ``rw`` of the orchestrator's besides, the orchestrator's
+#   programs for it in ``programs`` and its variables ``passes``; and its command written in the
+#   orchestrator's ``bin_dir``, which passes the pane it is started in on to it
+#   (injail/agent_client.py). The working copy is not its to write: it has the orchestrator's folders
+#   for its work, and that only to read (its own tool servers are started there).
+def own_terminal(h: Hosted, own, bin_dir: Path, *, folders: tuple[Path, ...], programs: Path,
+                 ro: tuple[Path, ...] = (), rw: tuple[Path, ...] = (),
+                 passes: tuple[str, ...] = (), env: dict[str, str] | None = None):
+    from harness.entries.contract import AgentJail
+
+    shared = Path(__file__).resolve().parent / "injail"
+    client = shared / "agent_client.py"
+    safe_write_program(Path(bin_dir) / h.command, "\n".join([
+        "#!/bin/sh",
+        f"# Written by Haskap for this run (adapters/_shared/host_agents.py): {h.host}",
+        "# runs in a jail of its own; this passes its pane on to it there.",
+        (f"exec /usr/bin/python3 -I {shlex.quote(str(client))} --terminal "
+         f'{shlex.quote(",".join(passes))} {h.command} "$@"')]) + "\n")
+
+    # Returns: ``places`` but those of the working copy and the run's outputs.
+    def its(places) -> tuple[Path, ...]:
+        return tuple(p for p in places if not any(
+            Path(p).is_relative_to(d) for d in (own.workspace, own.outputs_dir)))
+
+    return AgentJail(
+        host=h.host, command=h.command, connection=own.connection, binary=h.bin_dir / h.command,
+        flags=(), terminal=True, passes=passes, workdirs=folders,
+        env={**h.orchestrator_env, "HOME": str(h.env.get("HOME") or own.scratch / "home"),
+             "PATH": f"{programs}:/usr/bin:/bin", "LANG": "C.UTF-8", "HASKAP_SHARED": str(shared),
+             **({"HASKAP_RISK_SOCKET": own.risk_socket} if own.risk_socket else {}),
+             **(env or {})},
+        own_grant=tuple(k for k, v in h.orchestrator_env.items() if v == own.proxy_token),
+        ro=tuple(dict.fromkeys((own.workspace, *its(h.ro), shared, programs, *ro))),
+        rw=tuple(dict.fromkeys((own.scratch, *its(h.rw), *rw))), hidden=h.hidden,
+        sealed=(*its(h.sealed), h.bin_dir),
+        exec_check_marked=h.exec_check_marked, login_shell=h.login_shell,
+        hosts=h.hosts, http_hosts=h.http_hosts)
 
 
 # Returns: Whether Haskap's agent jails (harness.entries.agent_jails.command_for) start
@@ -2350,8 +2450,23 @@ def wrapper_text(h: Hosted) -> str:
                   *(['if [ "$headless" = 1 ]; then export '
                      + " ".join(f"{k}={shlex.quote(v)}" for k, v in sorted(terminal.items()))
                      + "; fi"] if terminal else []),
-                  *_drop_overrides("claude-code", pinned),
-                  *([f'{held}{binary} {flags} "$@"'] if held else []),
+                  *_drop_overrides("claude-code", (*pinned, *(("--teammate-mode",)
+                                                              if h.team_flags else ())))]
+        if h.team_flags:
+            # Agent teams, only as the orchestrator turned them on for this session (Ralph's
+            # --teams): its helper agents on, with the controls of with_team.
+            from adapters.claude_code_adapter.runner import BUILTIN_AGENTS_OFF
+
+            team = (*h.team_flags, "--model", h.pin_model)
+            words = " ".join(shlex.quote(f) for f in (*team, *mark, *_last_single(team)[len(team):]))
+            lines += [f'if [ "${{{TEAMS_ENV}:-}}" = 1 ] && [ "$headless" = 0 ]; then',
+                      f"  unset {BUILTIN_AGENTS_OFF}",
+                      f"  export CLAUDE_CODE_SUBAGENT_MODEL={shlex.quote(h.pin_model)}",
+                      *([f'  {held}{binary} {words} "$@"'] if held else []),
+                      f'  exec {binary} {words} "$@"',
+                      "fi",
+                      f"unset {TEAMS_ENV}"]
+        lines += [*([f'{held}{binary} {flags} "$@"'] if held else []),
                   f'exec {binary} {flags} "$@"']
         return "\n".join(lines) + "\n"
     if h.host == "claude-code":

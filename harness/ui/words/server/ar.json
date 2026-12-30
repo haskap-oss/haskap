@@ -3241,5 +3241,8 @@
  "The person chose not to send them: nothing was sent.": "اختار الشخص عدم إرسالها: لم يُرسل شيء.",
  "The person did not answer: nothing was sent.": "لم يُجب الشخص: لم يُرسل شيء.",
  "The person said yes, but your Docling Serve server could not convert them: {why}": "وافق الشخص، لكن خادم Docling Serve الخاص بك لم يتمكن من تحويلها: {why}",
- "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "سجّل الدخول أولًا إلى {servers} في متصفحك: اضغط على «اتصال» هنا أو في إعداد {name}، ثم ابدأ هذا من جديد"
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "سجّل الدخول أولًا إلى {servers} في متصفحك: اضغط على «اتصال» هنا أو في إعداد {name}، ثم ابدأ هذا من جديد",
+ "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} في مشروعك يطلب وكيل البرمجة {called}، وليس لدى Haskap محوّل له.",
+ "Install {name} first: {agent} in your project works with it.": "ثبّت {name} أولاً: يعمل به {agent} في مشروعك.",
+ "Agents of your project with a coding agent of their own: {agents}.": "وكلاء مشروعك الذين لديهم وكيل برمجة خاص بهم: {agents}."
 }
