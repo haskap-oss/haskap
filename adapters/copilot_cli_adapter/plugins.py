@@ -60,6 +60,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -77,7 +78,7 @@ from adapters._shared.injail.copilot_plugins import (
     manifest_path,
     wanted,
 )
-from harness.runtime import file_lock
+from harness.runtime import file_lock, terminal_net
 
 __all__ = ["AGENT_DIRS", "BUILT_IN", "CATALOGS", "HOOK_FILES", "LSP_FILES", "MANIFESTS",
            "MCP_FILES", "SETTINGS", "Withheld", "manifest_path", "wanted"]
@@ -88,6 +89,7 @@ SCHEMES = _cp.SCHEMES
 COPY_DIR = "copilot-plugins"
 PINS = "pins.json"
 _SHA = re.compile(r"[0-9a-f]{40}")
+_LOCK = threading.Lock()
 
 
 # Returns: (Haskap's file of pins, the folder of fetched trees): its data's and its cache's.
@@ -105,17 +107,59 @@ def repository(source: dict) -> tuple[str, str, str]:
     return _cp.repository(source, SCHEMES)
 
 
-def _git(args: list[str], cwd: Path | None = None) -> str:
+# The proxy git reaches a repository through: any host and port, but only at public addresses, a
+# redirect's too (terminal_net.AllowListProxy.connect), as Haskap reads a page for an agent.
+class _Public(terminal_net.AllowListProxy):
+    def permits(self, host: str, port: int) -> bool:
+        return True
+
+
+_PUBLIC: list[_Public] = []
+
+
+# Returns: The address of this process's _Public, started on first use.
+def _public() -> str:
+    with _LOCK:
+        if not _PUBLIC:
+            _PUBLIC.append(_Public(frozenset(), frozenset()))
+    return _PUBLIC[0].url
+
+
+# Returns: The environment git fetches in: only by SCHEMES, a redirect's too, and with nothing of
+#   the person's: no git configuration, credential helper or rewrite of the URL, no ~/.netrc
+#   (which curl reads by HOME), no repository Haskap happens to be started in, no GIT_ variable
+#   but where git itself and the certificates it trusts are.
+def _git_env() -> dict[str, str]:
     from harness.runtime.run_env import subprocess_env
 
-    # (No git configuration of the person's: no credential helper, no rewrite of the URL.)
-    env = {**subprocess_env(harness_tools=False), "GIT_TERMINAL_PROMPT": "0",
-           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-           "GIT_ASKPASS": "/bin/false", "SSH_ASKPASS": "/bin/false"}
+    env = {k: v for k, v in subprocess_env(harness_tools=False).items()
+           if not k.upper().startswith("GIT_")
+           or k.upper() in ("GIT_EXEC_PATH", "GIT_TEMPLATE_DIR", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH")}
+    env |= {"GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1", "GIT_ASKPASS": "/bin/false", "SSH_ASKPASS": "/bin/false",
+            "GIT_ALLOW_PROTOCOL": ":".join(s.removesuffix("://") for s in SCHEMES),
+            "HOME": os.devnull}
+    # (A person whose computer reaches the web through a proxy of its own goes on through it.)
+    if not any(k.lower() in ("https_proxy", "all_proxy") and v for k, v in env.items()):
+        env["https_proxy"] = _public()
+        env.pop("no_proxy", None)
+        env.pop("NO_PROXY", None)
+    return env
+
+
+# Runs git with ``args`` in ``cwd`` (without one, in no repository). Returns: what it said.
+# Errors: Withheld when it failed.
+def _git(args: list[str], cwd: Path | None = None) -> str:
+    env = _git_env()
+    if cwd is None:
+        env["GIT_DIR"] = os.devnull
+    before = len(_PUBLIC[0].requests) if _PUBLIC else 0
     done = subprocess.run(["git", *(["-C", str(cwd)] if cwd else []), *args], env=env,
                           capture_output=True, text=True, timeout=300, check=False)
     if done.returncode != 0:
-        raise Withheld(f"git {args[0]} failed: {(done.stderr or '').strip()[-300:]}")
+        why = [r["why"] for r in (_PUBLIC[0].requests[before:] if _PUBLIC else ()) if r.get("why")]
+        raise Withheld(f"git {args[0]} failed: {(done.stderr or '').strip()[-300:]}"
+                       + (f" ({why[-1]}; only public addresses are fetched)" if why else ""))
     return done.stdout.strip()
 
 

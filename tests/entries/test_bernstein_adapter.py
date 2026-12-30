@@ -648,7 +648,8 @@ def test_the_broker_lets_it_read_only_its_agents_installations(tmp_path, monkeyp
     inst.mkdir()
     ws = tmp_path / "run" / "ws"
     ws.mkdir(parents=True)
-    homes = {"bernstein": inst, "claude-code": agent_home, "codex": agent_home}
+    homes = {"bernstein": inst, "claude-code": agent_home, "codex": agent_home, "goose": agent_home,
+             "gitleaks": agent_home}
     real_get = registry.get
     monkeypatch.setattr(install, "installed", lambda entry: homes.get(entry.id))
     monkeypatch.setattr(install, "interpreter_root", lambda p: None)
@@ -668,8 +669,27 @@ def test_the_broker_lets_it_read_only_its_agents_installations(tmp_path, monkeyp
             else:
                 with pytest.raises(broker.Refused, match="may not read"):
                     b.command(req)
+        # The other way round: its agent in a jail of its own reads the installation of Bernstein,
+        # named as what leads it, and never writes it; one no orchestrator leads, or an entry that is
+        # none of its agents, does not.
+        for entry, leads, place, why in (
+                ("goose", "bernstein", "ro", ""), ("goose", "", "ro", "may not read"),
+                ("goose", "bernstein", "rw", "may not write"), ("goose", "nothing-here", "ro", "may not read"),
+                ("gitleaks", "bernstein", "ro", "may not read")):
+            # (No container daemon for goose: the pinned Podman need not be installed here.)
+            req = {"op": "launch", "entry": entry, "leads": leads, "proxy_socket": "/tmp/relay.sock",
+                   "plan": {"argv": [TRUE], "env": {}, "chdir": str(ws), "ro": [], "rw": [str(ws)],
+                            "no_container_daemon": True}}
+            req["plan"][place] = [*req["plan"][place], str(inst)]
+            if not why:
+                b.command(req)
+                continue
+            with pytest.raises(broker.Refused, match=why):
+                b.command(req)
     finally:
         dead.close()
+        # (goose may have a container daemon, which its launch started.)
+        b.stop()
 
 
 def _ready() -> bool:

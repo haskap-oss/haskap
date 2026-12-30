@@ -21,8 +21,8 @@
 #   the agent's own program (it is not in the sandbox). It reads none of its SPECKIT_*
 #   catalogue addresses from the person's environment. The GitHub, GitHub Enterprise Server
 #   and Bitbucket tokens the person connected are written into its ~/.specify/auth.json
-#   (write_auth) so its catalogue downloads carry them; nothing is connected, it downloads
-#   unauthenticated as it does without Haskap.
+#   (write_auth) so its catalogue downloads carry them, and taken away while a workflow runs (the
+#   shim's sign_ins); nothing is connected, it downloads unauthenticated as it does without Haskap.
 #   Its workflow entry point runs `specify workflow run` (or `specify workflow resume`), its
 #   own workflow engine, as an orchestrator (WORKFLOW_LINES):
 #   * its prompt and command steps start the integration's agent CLI by name from PATH

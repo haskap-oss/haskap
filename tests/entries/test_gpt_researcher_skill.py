@@ -59,7 +59,7 @@ def test_it_gives_its_development_skill_and_a_copy():
     # Its own runs are as they were: no page of the public web but through Haskap's search.
     assert not manifest.on_host(m, m.entry_points[0]) and m.network.web != "public"
     assert all(p.web != "public" for p in m.entry_points if p.id != "agent")
-    assert m.pack.accounts_apart == ("modelslab",)
+    assert set(m.accounts) == set(m.pack.accounts_apart) >= {"modelslab", "tavily", "serper"}
 
 
 @pytest.mark.skipif(not pack_run.ready(ID), reason="GPT Researcher, Codex or bubblewrap is missing")

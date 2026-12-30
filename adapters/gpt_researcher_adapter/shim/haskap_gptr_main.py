@@ -9,6 +9,9 @@
 #   check (risk_client, on the run's risk socket): one refused is left out, and why is
 #   printed; a remote one is reached through the run's one way out, which allows exactly the
 #   hosts the run was given. With no servers, cli.py runs exactly as it would on its own.
+#   What else its command line has no option for (HASKAP_GPTR_GIVE, JSON) it gives GPTResearcher the
+#   same way: the pages to read (source_urls, complement_source_urls), a tone cli.py does not list,
+#   and the run's own source and tone for its detailed report, which cli.py starts with neither.
 #   The person's account keys a run needs (ModelsLab's, for its "modelslab" pictures) are read
 #   from the file HASKAP_GPTR_ACCOUNTS names (written by the runner in the run's scratch, mode
 #   0600) into this process's own environment, where GPT Researcher reads them; they are never
@@ -36,9 +39,13 @@ def configs() -> list[dict]:
 
 
 # Makes every GPTResearcher this process creates take ``servers`` as its mcp_configs, unless
-# its caller gave its own.
-def give(servers: list[dict]) -> None:
+# its caller gave its own, and what ``more`` holds of its other parameters (HASKAP_GPTR_GIVE).
+def give(servers: list[dict], more: dict) -> None:
     import gpt_researcher
+    from gpt_researcher.utils.enum import ReportSource, Tone
+
+    tone = getattr(Tone, str(more.get("tone") or "objective").capitalize(), Tone.Objective)
+    sources = {s.value for s in ReportSource}
 
     base = gpt_researcher.GPTResearcher
 
@@ -46,6 +53,13 @@ def give(servers: list[dict]) -> None:
         def __init__(self, *args, **kwargs):
             if servers and not kwargs.get("mcp_configs"):
                 kwargs["mcp_configs"] = [dict(s) for s in servers]
+            if kwargs.get("tone", Tone.Objective) in (None, Tone.Objective):
+                kwargs["tone"] = tone
+            if more.get("report_source") and kwargs.get("report_source") not in sources:
+                kwargs["report_source"] = more["report_source"]
+            if more.get("source_urls") and not kwargs.get("source_urls"):
+                kwargs["source_urls"] = list(more["source_urls"])
+                kwargs["complement_source_urls"] = bool(more.get("complement_source_urls"))
             super().__init__(*args, **kwargs)
 
     GPTResearcher.__name__ = GPTResearcher.__qualname__ = base.__name__
@@ -53,6 +67,24 @@ def give(servers: list[dict]) -> None:
     import gpt_researcher.agent as agent_mod
 
     agent_mod.GPTResearcher = GPTResearcher
+
+
+# Has its scraper read pages on ``hosts`` without looking their names up itself: its own guard
+# (gpt_researcher/utils/url_security.py) refuses a name it cannot resolve, and only Haskap's way
+# out can here, which lets through exactly these hosts and never an address of a private network.
+# Every other address keeps its guard.
+def reach(hosts: list[str]) -> None:
+    from urllib.parse import urlsplit
+
+    from gpt_researcher.scraper import scraper
+
+    check = scraper.validate_url
+
+    def validate_url(url, **kw):
+        host = (urlsplit(str(url).strip()).hostname or "").lower()
+        return check(url, **({**kw, "allow_private": True} if host in hosts else kw))
+
+    scraper.validate_url = validate_url
 
 
 # Returns: ``servers`` with each local one whose command Haskap's safety check refuses left
@@ -102,8 +134,11 @@ def main(argv: list[str]) -> int:
     cli = argv[0]
     load_accounts()
     servers = checked(configs())
-    if servers:
-        give(servers)
+    more = json.loads(os.environ.get("HASKAP_GPTR_GIVE") or "{}")
+    if servers or more:
+        give(servers, more)
+    if more.get("reached"):
+        reach(list(more["reached"]))
     import haskap_gptr_steps
 
     haskap_gptr_steps.say_steps()

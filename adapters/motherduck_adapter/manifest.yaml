@@ -604,7 +604,7 @@ entry_points:
       - {name: library, kind: files, required: false}
     library_as: data
     outputs:
-      - {name: result, kind: data, glob: result.csv}
+      - {name: result, kind: data, glob: "result.*"}
       # The files its SQL writes (COPY ... TO, EXPORT DATABASE), as files/.
       - {name: files, kind: data, glob: "files/**/*", required: false}
     timeout_s: 1800

@@ -3606,5 +3606,17 @@
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "W rozmowie używa tylko narzędzi Haskapa: katalogu, pomocników i, z dostępem do internetu, internetu. Pozostałe narzędzia działają, gdy przepływ pracy używa go w kroku.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: kolory grafu były zbyt podobne, więc wybrał je Haskap",
  "The download was cancelled.": "Pobieranie zostało anulowane.",
- "Say on or off.": "Powiedz on albo off."
+ "Say on or off.": "Powiedz on albo off.",
+ "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "Wysłać to na Twój serwer Docling Serve pod adresem {where}? Przekształci je tam i odeśle ich treść.",
+ "and {n} more": "i jeszcze {n}",
+ "With these settings:": "Z tymi ustawieniami:",
+ "Send them": "Wyślij",
+ "Don't send them": "Nie wysyłaj",
+ "Connect your Docling Serve server on Docling's page first: nothing was sent.": "Najpierw połącz swój serwer Docling Serve na stronie Docling: nic nie wysłano.",
+ "Docling is not installed as pinned here: nothing was sent.": "Docling nie jest tu zainstalowany w przypiętej wersji: nic nie wysłano.",
+ "Nothing was sent: {why}": "Nic nie wysłano: {why}",
+ "The person chose not to send them: nothing was sent.": "Użytkownik zdecydował, że ich nie wyśle: nic nie wysłano.",
+ "The person did not answer: nothing was sent.": "Użytkownik nie odpowiedział: nic nie wysłano.",
+ "The person said yes, but your Docling Serve server could not convert them: {why}": "Użytkownik się zgodził, ale Twój serwer Docling Serve nie mógł ich przekształcić: {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Najpierw zaloguj się do {servers} w przeglądarce: naciśnij Połącz tutaj lub w Konfiguracji {name}, a potem uruchom to ponownie"
 }

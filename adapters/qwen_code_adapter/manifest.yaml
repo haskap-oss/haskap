@@ -229,7 +229,7 @@ risk:
     - "Its web searches and page reads go through Haskap's search and fetch, each recorded; its model requests go through Haskap's proxy; its usage statistics, telemetry, update checks and model-catalogue download are off."
     - "Its model grant (valid only for this run, revoked when it ends) never reaches a command or hook it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
 tests:
-  offline: [tests/entries/test_qwen_code_adapter.py, tests/entries/test_qwen_own_runs.py, tests/entries/test_qwen_commands.py, tests/entries/test_qwen_github.py]
+  offline: [tests/entries/test_qwen_code_adapter.py, tests/entries/test_qwen_own_runs.py, tests/entries/test_qwen_commands.py, tests/entries/test_qwen_github.py, tests/entries/test_named_servers.py]
   live: [api_key]
 # Its own steps, from its agent loop (packages/core/src/core/client.ts, turn.ts) and its
 # headless mode (packages/cli/src/nonInteractiveCli.ts), as this adapter runs it: one agent;

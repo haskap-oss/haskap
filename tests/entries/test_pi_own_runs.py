@@ -95,7 +95,7 @@ def test_its_options_and_a_trusted_projects_settings(tmp_path):
     said = stand.said()
     assert [w for w in ("NOTEWORDS", "LOOKSKILL", "BEBRIEF") if w not in said] == []
     assert "@odd.txt is mine." in said
-    assert {t["function"]["name"] for t in stand.seen[-1]["tools"]} == {"read", "bash"}
+    assert {t["function"]["name"] for t in stand.seen[-1]["tools"]} == {"read", "bash", "fetch"}
     assert "defaultModel" in out.detail and "../../outside" in out.detail
     assert "retry" not in out.detail and "more-skills" not in out.detail
     # Without the line that trusts it, none of the project's is given.

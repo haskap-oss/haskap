@@ -3222,5 +3222,17 @@
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "Dans une conversation, il n’utilise que les outils de Haskap : le catalogue, les assistants et, avec l’accès au web, le web. Ses autres outils fonctionnent quand un workflow l’utilise pour une étape.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme} : les couleurs du graphe se ressemblaient trop, Haskap les a choisies",
  "The download was cancelled.": "Le téléchargement a été annulé.",
- "Say on or off.": "Dites on ou off."
+ "Say on or off.": "Dites on ou off.",
+ "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "Envoyer ceci à votre serveur Docling Serve à l’adresse {where} ? Il les convertit sur place et renvoie leur contenu.",
+ "and {n} more": "et {n} de plus",
+ "With these settings:": "Avec ces réglages :",
+ "Send them": "Les envoyer",
+ "Don't send them": "Ne pas les envoyer",
+ "Connect your Docling Serve server on Docling's page first: nothing was sent.": "Connectez d’abord votre serveur Docling Serve sur la page de Docling : rien n’a été envoyé.",
+ "Docling is not installed as pinned here: nothing was sent.": "Docling n’est pas installé ici tel qu’épinglé : rien n’a été envoyé.",
+ "Nothing was sent: {why}": "Rien n’a été envoyé : {why}",
+ "The person chose not to send them: nothing was sent.": "La personne a choisi de ne pas les envoyer : rien n’a été envoyé.",
+ "The person did not answer: nothing was sent.": "La personne n’a pas répondu : rien n’a été envoyé.",
+ "The person said yes, but your Docling Serve server could not convert them: {why}": "La personne a accepté, mais votre serveur Docling Serve n’a pas pu les convertir : {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Connectez-vous d’abord à {servers} dans votre navigateur : appuyez sur Connecter ici ou dans la Configuration de {name}, puis relancez ceci"
 }

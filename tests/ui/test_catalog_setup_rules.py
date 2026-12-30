@@ -94,7 +94,9 @@ def test_required_and_optional_accounts_and_a_tasks_own_needs(plan):
     f = plan(("gpt-researcher", _point("gpt-researcher"), "Why is the sky blue?"))
     assert f["accounts_missing"] == [] and not [b for b in f["blockers"] if "Connect" in b]
     (opt,) = f["accounts_optional"]
-    assert [a["name"] for a in opt["accounts"]] == ["ModelsLab"]
+    # ModelsLab's pictures, and the search engines and the passage picker a task may ask for.
+    assert [a["id"] for a in opt["accounts"]] == list(
+        registry.get("gpt-researcher").manifest.accounts)
     assert all(a["required"] is False for a in opt["accounts"])
 
 
@@ -130,8 +132,9 @@ def test_each_runner_says_what_its_task_needs():
 
 # A billed account: on its row, and beside the plan's limit when in use.
 def test_an_account_billed_outside_the_limit_is_said_everywhere(plan):
-    (row,) = [a for a in accounts.uses(registry.get("gpt-researcher").manifest)]
-    assert row["billed"] is True and row["required"] is False
+    rows = accounts.uses(registry.get("gpt-researcher").manifest)
+    assert "modelslab" in {r["id"] for r in rows}
+    assert all(r["billed"] is True and r["required"] is False for r in rows), rows
     assert plan(("gpt-researcher", _point("gpt-researcher"), "q"))["outside_limit"]["words"] == ""
     accounts.save("modelslab", {"MODELSLAB_API_KEY": "stand-in-key-0000"})
     f = plan(("gpt-researcher", _point("gpt-researcher"), "q"))

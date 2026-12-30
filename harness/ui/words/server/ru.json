@@ -3546,5 +3546,17 @@
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "В беседе он использует только инструменты Haskap: каталог, помощников и, при наличии доступа в интернет, поиск в нём. Остальные его инструменты работают, когда рабочий процесс использует его на шаге.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: цвета графа были слишком похожи, их подобрал Haskap",
  "The download was cancelled.": "Загрузка отменена.",
- "Say on or off.": "Укажите on или off."
+ "Say on or off.": "Укажите on или off.",
+ "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "Отправить это на ваш сервер Docling Serve по адресу {where}? Он преобразует их там и вернёт их содержимое.",
+ "and {n} more": "и ещё {n}",
+ "With these settings:": "С такими настройками:",
+ "Send them": "Отправить",
+ "Don't send them": "Не отправлять",
+ "Connect your Docling Serve server on Docling's page first: nothing was sent.": "Сначала подключите свой сервер Docling Serve на странице Docling: ничего не отправлено.",
+ "Docling is not installed as pinned here: nothing was sent.": "Docling установлен здесь не в закреплённой версии: ничего не отправлено.",
+ "Nothing was sent: {why}": "Ничего не отправлено: {why}",
+ "The person chose not to send them: nothing was sent.": "Пользователь решил их не отправлять: ничего не отправлено.",
+ "The person did not answer: nothing was sent.": "Пользователь не ответил: ничего не отправлено.",
+ "The person said yes, but your Docling Serve server could not convert them: {why}": "Пользователь согласился, но ваш сервер Docling Serve не смог их преобразовать: {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Сначала войдите в {servers} в браузере: нажмите «Подключить» здесь или в настройке {name}, затем запустите это снова"
 }

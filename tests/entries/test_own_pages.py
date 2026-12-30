@@ -2,7 +2,7 @@
 # Purpose: The entry points that open a project's own page or terminal for the person
 #   (adapters/_shared/page.py), each in its real jail against its pinned program: Marp's server,
 #   Slidev's live editing, Strudel's live playing, Motion Canvas's editor, HyperFrames' Studio,
-#   D2's watch mode and `vhs record`. The page is opened in the pinned Chrome through the run's
+#   D2's watch mode, `vhs record` and PM Claude Skills' playground. The page is opened in the pinned Chrome through the run's
 #   preview as the person's browser reaches it; what is changed there is in the working copy, and
 #   Done completes the run with it.
 # Used by: pytest (scripts/run_tests.py collects it). Each is skipped where its entry is not
@@ -283,3 +283,84 @@ def test_vhs_record_writes_what_is_typed_as_a_tape(tmp_path):
     assert 'Type "echo haskap berries"' in tape and "Enter" in tape and "Sleep" in tape, tape
     assert "exit" not in tape
     assert sorted(p.name for p in ws.iterdir()) == ["recording-2.tape", "recording.tape"]
+
+
+# Its playground, a skill tried there on the person's own Ollama (a stand-in, which the browser asks
+# itself), a skill of the person's own written in "Edit files" and served beside its own, and a
+# review session kept for the next time. Its analytics are off and it leaves nothing in the browser.
+@_needs("pm-claude-skills")
+def test_pm_claude_skills_playground_opens_with_your_own_skills(tmp_path, monkeypatch):
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from adapters.pm_claude_skills_adapter import runner
+    from harness.entries import homes
+
+    asked = []
+
+    class Ollama(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_OPTIONS(self):
+            self._answer(b"")
+
+        def do_POST(self):
+            asked.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            self._answer(b'data: {"choices": [{"delta": {"content": "OLLAMAWORDS"}}]}\n\ndata: [DONE]\n\n')
+
+        def _answer(self, body):
+            self.send_response(200)
+            for k, v in (("Access-Control-Allow-Origin", "*"), ("Access-Control-Allow-Headers", "*"),
+                         ("Content-Type", "text/event-stream"), ("Content-Length", str(len(body)))):
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Ollama)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("HASKAP_HOME", str(tmp_path / "home"))
+    mine = tmp_path / "ws/our-skills/house-style/SKILL.md"
+    mine.parent.mkdir(parents=True)
+    mine.write_text("---\nname: house-style\ndescription: Our house style.\n---\nWrite short.\n")
+    port = page_of.free(runner.PORT)
+    with preview_run.serving("pm-claude-skills", "library", tmp_path,
+                             "pm-skills: --private our-skills", port) as page:
+        assert page.ports == [port], (page.ports, page.outcome)
+        got = json.loads(live_page.ask(page, port, "/v1/search?q=house-style")[1])
+        assert got["matches"][0]["source"] == "private", got
+        made = json.loads(live_page.ask(page, port, "/v1/sessions", {"title": "Referral PRD"})[1])
+        live_page.save(page, port, "our-skills/house-style/SKILL.md", mine.read_text() + "And plain.\n")
+        with live_page.chrome_on(page, port, *_chrome()) as chrome:
+            got = chrome("""
+                const out = [];
+                page.on("request", (r) => out.push(new URL(r.url()).hostname));
+                await page.addInitScript(() => {
+                  localStorage.setItem("pm_provider", "ollama");
+                  localStorage.setItem("pm_tour_done", "1");
+                  localStorage.setItem("ollama_base_url", "http://127.0.0.1:OLLAMA_PORT");
+                });
+                await page.goto(base + "/?skill=prd-template");
+                await page.waitForSelector("#inputForm textarea, #inputForm input");
+                await page.evaluate(() => document.querySelectorAll("#inputForm textarea, #inputForm input")
+                  .forEach((f) => { f.value = "a referral program"; }));
+                await page.click("#runBtn");
+                await page.waitForFunction(() => document.querySelector("#output").textContent.includes("OLLAMAWORDS"));
+                const kept = await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length);
+                await page.goto(base + "SESSION_URL");
+                await page.waitForSelector("text=Referral PRD");
+                await page.goto(base + "/__haskap/edit");
+                """.replace("OLLAMA_PORT", str(srv.server_address[1])).replace("SESSION_URL", made["url"])
+                         + live_page.PRESS_DONE + "return [kept, [...new Set(out)]];")
+        live_page.ended(page)
+    srv.shutdown()
+    kept, hosts = got["got"]
+    assert kept == 0 and got["said"] == [], got
+    assert not [h for h in hosts if "goatcounter" in h or "zgo.at" in h], hosts
+    assert "a referral program" in json.dumps(asked[0])
+    assert page.outcome.status == "completed", page.outcome
+    sessions = homes.home("pm-claude-skills") / runner.KEPT / "sessions"
+    assert [p.stem for p in sessions.glob("*.json")] == [made["id"]]
+    assert [p.name for p in (tmp_path / "ws").iterdir()] == ["our-skills"]
+    assert mine.read_text().endswith("And plain.\n")

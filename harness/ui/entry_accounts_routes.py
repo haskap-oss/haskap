@@ -27,7 +27,9 @@
 #   session and the same-site rule were checked; a run never reaches them.)
 # POST /api/entry-accounts/<id>/oauth                    starts its OAuth sign-in
 #                                                         (harness.entries.mcp_oauth): {url}
-#                                                         of the service's sign-in page
+#                                                         of the service's sign-in page; or
+#                                                         {error}, with {account} when it now
+#                                                         asks for more fields
 # GET  /api/entry-accounts/oauth/callback?code&state     where the service sends the person
 #                                                         back: finishes the sign-in, answers a
 #                                                         short page to close
@@ -121,7 +123,7 @@ def get(handler, path: str, query: dict) -> bool:
         return True
     if path != "/api/entry-accounts":
         return False
-    from harness.entries import accounts, registry
+    from harness.entries import accounts, named_servers, registry
 
     entry = (query.get("entry") or [""])[0]
     if entry:
@@ -129,7 +131,8 @@ def get(handler, path: str, query: dict) -> bool:
         if e is None:
             handler._json(404, {"error": tr("There is no such entry in the catalog.")})
             return True
-        handler._json(200, {"accounts": accounts.shown(accounts.status(e.manifest.accounts))})
+        handler._json(200, {"accounts": accounts.shown(accounts.status(
+            (*e.manifest.accounts, *named_servers.of(e.id))))})
         return True
     handler._json(200, {"accounts": accounts.shown(accounts.status())})
     return True
@@ -149,12 +152,15 @@ def post(handler, path: str, body: dict) -> bool:
         handler._json(404, {"error": "no such account"})
         return True
     if m.group(2) == "/oauth":
-        from harness.entries import mcp_oauth
+        from harness.entries import mcp_oauth, named_servers
 
         try:
             url = mcp_oauth.start(account_id, _origin(handler) + CALLBACK)
         except (mcp_oauth.OAuthError, OSError) as exc:
-            handler._json(400, {"error": tr("Could not start the sign-in: {error}", error=exc)})
+            # (A tool server whose sign-in needs more of the person: its pop-up then asks for it.)
+            more = named_servers.needs(account_id, getattr(exc, "needs", ""))
+            handler._json(400, {"error": tr("Could not start the sign-in: {error}", error=exc),
+                                **({"account": _one(account_id)} if more else {})})
             return True
         handler._json(200, {"url": url})
         return True

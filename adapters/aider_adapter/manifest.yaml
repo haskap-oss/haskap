@@ -18,9 +18,9 @@ choose:
   for: [change-code]
   best_at: >-
     Focused edits where each change becomes a git commit of its own: it maps the whole repository,
-    and runs the linter and tests after its edits. It has no web search here.
+    and runs the linter and tests after its edits.
   instead:
-    - {entry: claude-code, when: "the task needs web search"}
+    - {entry: claude-code, when: "the agent should run commands itself until the task is done"}
   sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/Aider-AI/aider
@@ -205,7 +205,8 @@ models:
     antigravity_sub: rehost
 network:
   models: proxy-only
-  search: none
+  # Haskap's search and page reading, asked for in its model's replies (shim/haskap_web_asks.py).
+  search: haskap
   # The pages it reads itself: a URL in the task, which it scrapes as its /web does
   # (--detect-urls, answered yes).
   web: public
@@ -226,7 +227,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search: blocked
+  search: recorded
   # Its shell commands run by its own subprocess calls, with no hook of its own Haskap could
   # use: every program its tree starts is checked at the kernel before it runs.
   risky_commands: execve-audit
@@ -237,10 +238,11 @@ risk:
   tier: R0
   reasons:
     - "Works in its sandbox on a copy of your project: every program it starts (its shell commands, git, its linter and tests) is checked first, and what it changes reaches your project only when you approve it."
-    - "Its model requests go through Haskap's proxy, the pages it reads go through Haskap's way out, each recorded; its update check, release notes and analytics are off."
+    - "Its model requests go through Haskap's proxy, its web searches through Haskap's search and the pages it reads through Haskap's way out, each recorded; its update check, release notes and analytics are off."
     - "Its model grant (valid only for this run, revoked when it ends) is read in its own process only: every program it starts runs without it, in a Landlock domain of its own."
 tests:
-  offline: [tests/entries/test_aider_adapter.py, tests/entries/test_aider_own_runs.py]
+  offline: [tests/entries/test_aider_adapter.py, tests/entries/test_aider_own_runs.py,
+            tests/entries/test_own_web_tools.py]
   live: [api_key]
 # Its own steps, from its coder loop (aider/coders/base_coder.py), as this adapter runs it:
 # one message; each model reply's edits are applied, then its lint and test results (and a
@@ -270,12 +272,18 @@ graph:
           label: Files
           note: Edit files
           does: Edits the files of its chat by its edit format (search-and-replace blocks, a whole file, or a diff), reading the rest of the repository through its repo map.
+        - id: web
+          kind: tool
+          label: Web research
+          note: Search, read pages
+          does: Searches and reads pages through Haskap, each on the run's limits.
   loops:
     - {id: turns, rows: [think, act], label: Reflections until its edits apply cleanly}
   edges:
-    - {from: agent, to: [shell, files]}
+    - {from: agent, to: [shell, files, web]}
     - {from: shell, to: agent, back: true, label: "The results: its next turn"}
     - {from: files, to: agent, back: true, label: "The results: its next turn"}
+    - {from: web, to: agent, back: true, label: "The results: its next turn"}
     - {from: agent, to: end, label: When its edits apply and nothing needs another reflection}
   entry_points:
     # Its own terminal: the same loop, for each message you send.
@@ -304,12 +312,18 @@ graph:
               label: Files
               note: Edit files
               does: Edits the files of its chat by its edit format (search-and-replace blocks, a whole file, or a diff), reading the rest of the repository through its repo map.
+            - id: web
+              kind: tool
+              label: Web research
+              note: Search, read pages
+              does: Searches and reads pages through Haskap, each on the run's limits.
       loops:
         - {id: turns, rows: [think, act], label: For each message you send}
       edges:
-        - {from: agent, to: [shell, files]}
+        - {from: agent, to: [shell, files, web]}
         - {from: shell, to: agent, back: true, label: "The results: its next step"}
         - {from: files, to: agent, back: true, label: "The results: its next step"}
+        - {from: web, to: agent, back: true, label: "The results: its next step"}
         - {from: agent, to: end, label: When you leave the chat}
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
@@ -322,10 +336,12 @@ signals:
   rules:
     - {step: files, log: '^(Applied edit to|Creating empty file) '}
     - {step: shell, command: '^(/\S*/)?(ba|da)?sh -c '}
+    - {step: web, web: true}
     - {step: agent, log: '^Tokens: \S+ sent'}
     - {step: agent, model: true}
   entry_points:
     terminal:
       - {step: shell, command: '^(/\S*/)?(ba|da)?sh (-i )?-c '}
       - {step: files, output: 'workspace/*'}
+      - {step: web, web: true}
       - {step: agent, model: true}

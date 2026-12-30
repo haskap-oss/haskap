@@ -3219,5 +3219,17 @@
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "बातचीत में यह सिर्फ़ Haskap के टूल इस्तेमाल करता है: कैटलॉग, सहायक और वेब एक्सेस होने पर वेब। इसके बाकी टूल तब काम करते हैं जब कोई वर्कफ़्लो इसे किसी चरण में इस्तेमाल करता है।",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: ग्राफ़ के रंग बहुत मिलते-जुलते थे, इसलिए Haskap ने उन्हें चुना",
  "The download was cancelled.": "डाउनलोड रद्द कर दिया गया।",
- "Say on or off.": "on या off बताएँ।"
+ "Say on or off.": "on या off बताएँ।",
+ "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "इन्हें {where} पर अपने Docling Serve सर्वर को भेजें? वह इन्हें वहीं बदलता है और इनका पाठ वापस भेजता है।",
+ "and {n} more": "और {n} अन्य",
+ "With these settings:": "इन सेटिंग के साथ:",
+ "Send them": "भेजें",
+ "Don't send them": "न भेजें",
+ "Connect your Docling Serve server on Docling's page first: nothing was sent.": "पहले Docling के पेज पर अपना Docling Serve सर्वर जोड़ें: कुछ नहीं भेजा गया।",
+ "Docling is not installed as pinned here: nothing was sent.": "Docling यहाँ तय किए गए संस्करण में इंस्टॉल नहीं है: कुछ नहीं भेजा गया।",
+ "Nothing was sent: {why}": "कुछ नहीं भेजा गया: {why}",
+ "The person chose not to send them: nothing was sent.": "व्यक्ति ने इन्हें न भेजना चुना: कुछ नहीं भेजा गया।",
+ "The person did not answer: nothing was sent.": "व्यक्ति ने उत्तर नहीं दिया: कुछ नहीं भेजा गया।",
+ "The person said yes, but your Docling Serve server could not convert them: {why}": "व्यक्ति ने हाँ कहा, लेकिन आपका Docling Serve सर्वर इन्हें बदल नहीं सका: {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "पहले अपने ब्राउज़र में {servers} में साइन इन करें: यहाँ या {name} के सेटअप में \"कनेक्ट करें\" दबाएँ, फिर इसे दोबारा शुरू करें"
 }

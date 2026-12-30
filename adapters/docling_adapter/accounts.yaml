@@ -26,3 +26,23 @@ accounts:
       - "Serve an OCR model on your KServe v2 server (Triton or KServe) that takes the inputs image (UINT8, [1, H, W, 3]) and lang_type (BYTES) and returns boxes, txts and scores, as Docling's KServe v2 OCR engine calls it."
       - "Enter the server's address, its protocol and the model's name here."
     url_fields: [KSERVE_OCR_URL]
+  # A Docling Serve server the person runs (docling-project/docling-serve), which Docling's own client
+  # (docling.service_client, `docling convert-remote`) sends documents to: its address and key by the
+  # names that client reads; the file storage it hands results out from, when it has one (its S3
+  # artifact storage: presigned links); and the authority its certificate is from. Only the adapter's
+  # sender.py reaches it (network.sender_account_ports), once the person has said yes.
+  - id: docling-serve
+    name: Docling Serve
+    what: >-
+      Docling converts documents on the Docling Serve server you run, after you say yes to what is
+      sent there.
+    fields:
+      - {env: DOCLING_SERVICE_URL, label: "Server address (http://localhost:5001, https://docling.example.com)", secret: false}
+      - {env: DOCLING_SERVICE_API_KEY, label: "Its API key, when it asks for one (DOCLING_SERVE_API_KEY on the server)", required: false}
+      - {env: DOCLING_SERVICE_STORAGE_URL, label: "The address of the file storage it keeps results in, when it has one (https://s3.example.com)", secret: false, required: false}
+      - {env: DOCLING_SERVICE_CA_FILE, label: "Its certificate authority's certificate (PEM), when the server's certificate is from your own CA", required: false, file: true}
+    url: https://github.com/docling-project/docling-serve
+    steps:
+      - "Start Docling Serve on this computer or on one it can reach, as its README says (docling-serve run, or its container image)."
+      - "Enter the server's address here, and its key when it was started with one."
+    url_fields: [DOCLING_SERVICE_URL]

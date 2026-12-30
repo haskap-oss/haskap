@@ -3222,5 +3222,17 @@
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "Em uma conversa ele usa só as ferramentas do Haskap: o catálogo, os ajudantes e, com acesso à web, a web. Suas outras ferramentas funcionam quando um fluxo de trabalho o usa em uma etapa.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: as cores do grafo eram parecidas demais; o Haskap as escolheu",
  "The download was cancelled.": "O download foi cancelado.",
- "Say on or off.": "Diga on ou off."
+ "Say on or off.": "Diga on ou off.",
+ "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "Enviar isto ao seu servidor Docling Serve em {where}? Ele os converte lá e devolve o que dizem.",
+ "and {n} more": "e mais {n}",
+ "With these settings:": "Com estas configurações:",
+ "Send them": "Enviar",
+ "Don't send them": "Não enviar",
+ "Connect your Docling Serve server on Docling's page first: nothing was sent.": "Conecte primeiro o seu servidor Docling Serve na página do Docling: nada foi enviado.",
+ "Docling is not installed as pinned here: nothing was sent.": "O Docling não está instalado aqui na versão fixada: nada foi enviado.",
+ "Nothing was sent: {why}": "Nada foi enviado: {why}",
+ "The person chose not to send them: nothing was sent.": "A pessoa optou por não enviá-los: nada foi enviado.",
+ "The person did not answer: nothing was sent.": "A pessoa não respondeu: nada foi enviado.",
+ "The person said yes, but your Docling Serve server could not convert them: {why}": "A pessoa aceitou, mas o seu servidor Docling Serve não conseguiu convertê-los: {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Primeiro entre em {servers} no seu navegador: pressione Conectar aqui ou na Configuração de {name} e inicie isto de novo"
 }

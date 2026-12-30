@@ -781,3 +781,47 @@ def test_the_daemon_starts_for_a_run_kept_under_var_tmp(tmp_path):
             assert _docker(eng, "version").returncode == 0, eng.tail()
         finally:
             eng.close()
+
+
+# A daemon whose Haskap ends without closing it (killed, or out of memory) ends too, with its sandbox
+# and what runs in it: nothing of a run is left at work on the computer.
+@pytest.mark.skipif(not _ready(), reason="the pinned Podman, Docker CLI or a memory limit is not here")
+def test_the_daemon_ends_when_haskap_is_killed(tmp_path):
+    import signal
+    import time
+
+    haskap = ("import time\nfrom pathlib import Path\nfrom harness.runtime import podman_engine\n"
+              f"at = Path({str(tmp_path)!r})\n"
+              "eng = podman_engine.PodmanEngine(at / 'work', at / 'store', way_out=None)\n"
+              "print(eng.proc.pid, flush=True)\ntime.sleep(600)\n")
+    started = subprocess.Popen(
+        [sys.executable, "-c", haskap],
+        cwd=Path(__file__).resolve().parents[2], stdout=subprocess.PIPE, text=True)
+    daemon = int(started.stdout.readline())
+    spec = str(tmp_path / "work" / "sandbox.json").encode()
+
+    # Returns: The processes of its sandbox still there, by its spec's name in their command line.
+    def left() -> list[int]:
+        out = []
+        for p in Path("/proc").iterdir():
+            if p.name.isdigit():
+                try:
+                    if spec in (p / "cmdline").read_bytes():
+                        out.append(int(p.name))
+                except OSError:
+                    continue
+        return out
+
+    try:
+        assert daemon in left()
+        started.send_signal(signal.SIGKILL)
+        started.wait(20)
+        until = time.monotonic() + 40
+        while left() and time.monotonic() < until:
+            time.sleep(0.3)
+        assert left() == []
+    finally:
+        started.kill()
+        started.stdout.close()
+        for pid in left():
+            os.kill(pid, signal.SIGKILL)

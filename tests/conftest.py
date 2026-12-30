@@ -116,6 +116,10 @@ def pytest_configure(config):
     # layout lands in the run's own root too, never the person's.
     os.environ["HASKAP_LAYOUT"] = "xdg"
     os.environ["HASKAP_HOME"] = tempfile.mkdtemp(prefix="haskap-test-root-")
+    # What is used from another device is offered from the start (each test sets it again:
+    # _remote_access_being_tested): the catalog is read once in a process, and a file that reads it
+    # while it is collected must not leave it without those parts for every test after it.
+    os.environ["HASKAP_TRY_REMOTE_ACCESS"] = "1"
     # git without the developer's ~/.gitconfig or /etc/gitconfig (signing,
     # hooks, insteadOf rewrites, a default branch, credential helpers), as the
     # harness's own git runs (harness.runtime.host_git), and over file:// only:

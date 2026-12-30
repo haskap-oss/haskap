@@ -3216,5 +3216,17 @@
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "Trong cuộc trò chuyện, nó chỉ dùng công cụ của Haskap: danh mục, trợ thủ và, nếu có quyền truy cập web, trang web. Các công cụ khác của nó hoạt động khi quy trình dùng nó cho một bước.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: màu biểu đồ quá giống nhau nên Haskap đã chọn",
  "The download was cancelled.": "Đã hủy tải xuống.",
- "Say on or off.": "Hãy nói on hoặc off."
+ "Say on or off.": "Hãy nói on hoặc off.",
+ "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "Gửi những mục này đến máy chủ Docling Serve của bạn tại {where}? Máy chủ chuyển đổi chúng ở đó và gửi lại nội dung.",
+ "and {n} more": "và {n} mục nữa",
+ "With these settings:": "Với các thiết lập này:",
+ "Send them": "Gửi",
+ "Don't send them": "Không gửi",
+ "Connect your Docling Serve server on Docling's page first: nothing was sent.": "Trước tiên hãy kết nối máy chủ Docling Serve của bạn trên trang của Docling: chưa gửi gì cả.",
+ "Docling is not installed as pinned here: nothing was sent.": "Docling ở đây không được cài đúng phiên bản đã ghim: chưa gửi gì cả.",
+ "Nothing was sent: {why}": "Chưa gửi gì cả: {why}",
+ "The person chose not to send them: nothing was sent.": "Người dùng đã chọn không gửi: chưa gửi gì cả.",
+ "The person did not answer: nothing was sent.": "Người dùng không trả lời: chưa gửi gì cả.",
+ "The person said yes, but your Docling Serve server could not convert them: {why}": "Người dùng đã đồng ý, nhưng máy chủ Docling Serve của bạn không chuyển đổi được: {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Trước tiên hãy đăng nhập vào {servers} trong trình duyệt: bấm Kết nối ở đây hoặc trong Thiết lập của {name}, rồi bắt đầu lại"
 }

@@ -9,6 +9,10 @@
 #   the outputs folder (study/), and the budgets and Hydra overrides the task's settings lines
 #   give. Then writes Haskap's record (run.json: each phase's state, where its paper is) and a
 #   summary (summary.md) from what it printed and wrote.
+#   With the task's "agents: claude, opencode" line it runs its investigation alone instead
+#   (`agsci investigate key=value...`: ideas and experiments, each cycle by one of those agents
+#   drawn at random, its agent.pool, which its whole pipeline has no key for), into the folder the
+#   pipeline keeps one in, so a later run given these outputs can go on with the other phases.
 # Used by: adapters/ai_scientist_v3_adapter/runner.py (the entry point's command).
 #
 # Exit codes: 0 every phase it ran completed (or was degraded, as it reports a phase it can do
@@ -43,13 +47,18 @@ _LINE = re.compile(r"^\s*(ideas|replications|analyses|ablations|repairs|refs|pap
 # sends it so OpenAlex serves the run from its faster pool (src/orchestrator/semantic_scholar.py,
 # OPENALEX_EMAIL). A separate matcher because an email's @ is not in _LINE's value class.
 _OPENALEX = re.compile(r"^\s*openalex\s*:\s*(\S+@\S+\.\S+)\s*$", re.IGNORECASE)
+# The agents its investigation draws from (agent.pool), read by the runner; the shim is given them.
+_AGENTS = re.compile(r"^\s*agents\s*:\s*(\S.*?)\s*$", re.IGNORECASE)
+# The settings lines its investigation alone takes, and the key of its own configuration each sets.
+POOLED = {"ideas": "execution.max_idea_cycles", "paper": "paper.enabled"}
 # A Hydra override of its own (`investigation.execution.workers=2`, `paper.review_rounds=1`,
 # `+preset=grpo`), as a leading line of the task.
 _OVERRIDE = re.compile(r"^\s*([+~]?[A-Za-z_][\w-]*(?:\.[\w-]+)*=\S.*?)\s*$")
 # What Haskap sets itself and a task's override may not: its agent and model (the run's), its
 # container (Haskap's daemon and image), where it writes, and its run's id.
 OWNED = ("agent.name", "agent.model", "container.enabled", "container.image",
-         "container.env_file", "container.auth_root", "paths.results_root", "run_id")
+         "container.env_file", "container.auth_root", "paths.results_root", "run_id",
+         "agent.pool", "agent.models", "paths.results_dir", "paths.task_dir")
 
 
 # Returns: ({phase: how it ended}, why a phase of the study in ``study`` failed or "") from its
@@ -92,9 +101,12 @@ def settings_of(text: str) -> tuple[str, dict[str, str], list[str]]:
             got[m.group(1).lower()] = m.group(2)
         elif m := _OPENALEX.match(lines[0]):
             got["openalex"] = m.group(1)
+        elif m := _AGENTS.match(lines[0]):
+            got["agents"] = m.group(1)
         elif m := _OVERRIDE.match(lines[0]):
             key = m.group(1).split("=", 1)[0].lstrip("+~")
-            if any(key == o or key.startswith(o + ".") for o in OWNED):
+            # (A whole group given at once, agent={...}, sets what is in it too.)
+            if any(key == o or key.startswith(o + ".") or o.startswith(key + ".") for o in OWNED):
                 raise ValueError(f"{key} is set by Haskap for the run")
             overrides.append(m.group(1))
         else:
@@ -141,6 +153,30 @@ def task_folder(work: Path, source: Path, study: Path | None, example: str, word
     return dest
 
 
+# Returns: The arguments of its investigation alone (`agsci investigate`) for the ``agents`` to draw
+#   from, on the task folder ``task``, into ``study`` as its pipeline lays one out, with the task's
+#   ``settings`` and ``hydra`` overrides (its investigation's own keys), its ``model`` and image.
+# Errors: ValueError for a settings line that is another phase's.
+def investigation(agents: list[str], task: Path, study: Path, model: str, image: str,
+                  settings: dict[str, str], hydra: list[str], resume: bool) -> list[str]:
+    other = [k for k in settings if k not in (*POOLED, "agents", "agent", "example", "openalex")]
+    if other:
+        raise ValueError(f"with an agents: line its investigation runs alone, and {other[0]}: is for "
+                         "another part of a study; give these outputs to a next run for that")
+    paper = settings.get("paper", "off").lower() in ("on", "yes", "true", "1")
+    ready = all((task / n).exists() for n in ("task.md", "evaluate.py", "program_0"))
+    return ["investigate", f"agent.name={agents[0]}", f"agent.model={model}",
+            f"agent.pool=[{','.join(agents)}]", f"paths.task_dir={task}",
+            f"paths.results_dir={study / task.name / agents[0] / 'haskap'}", "run_id=haskap",
+            f"container.enabled={str(bool(image)).lower()}",
+            *((f"container.image={image}", "container.env_file=",
+               f"container.auth_root={os.environ.get('HOME', '~')}") if image else ()),
+            f"execution.draft_task_if_missing={str(not ready).lower()}",
+            *((f"{POOLED['ideas']}={int(settings['ideas'])}",) if "ideas" in settings else ()),
+            f"{POOLED['paper']}={str(paper).lower()}",
+            *(("execution.resume=true",) if resume else ()), *hydra]
+
+
 # Returns: Its exit status, after its own `agsci review <paper>` (src/agsci/review.py: its
 #   reviewer on the paper, its OpenAI settings from the environment, Haskap's tool route) wrote
 #   the review to review.json, with Haskap's record (run.json) and summary.
@@ -180,6 +216,8 @@ def main() -> int:
     # opencode), each the host agent Haskap wrapped with its controls.
     ap.add_argument("--agent", default="claude", choices=("claude", "codex", "opencode", "pi",
                                                              "gemini"))
+    # Its agent.pool, by commas: its investigation alone (``investigation``).
+    ap.add_argument("--agents", default="")
     ap.add_argument("--study", default="")
     args = ap.parse_args()
     out, work, source = Path(args.out), Path(args.work), Path(args.source)
@@ -234,11 +272,19 @@ def main() -> int:
                  *((f"paper.paper_max_refs={int(settings['refs']) + 5}",)
                    if "refs" in settings else ()),
                  *resume, *hydra]
-    if os.environ.get("HASKAP_AGSCI_PHASES"):
+    command = ["run", str(task)]
+    if args.agents:
+        try:
+            command, overrides = [], investigation(args.agents.split(","), task, out / "study",
+                                                   args.model, image, settings, hydra, bool(resume))
+        except ValueError as exc:
+            print(f"AI-Scientist-v3 could not start: {exc}", file=sys.stderr)
+            return 2
+    elif os.environ.get("HASKAP_AGSCI_PHASES"):
         phases = os.environ["HASKAP_AGSCI_PHASES"]
         overrides = [o for o in overrides if not o.startswith("execution.phases=")]
         overrides.append(f"execution.phases={phases}")
-    if os.environ.get("HASKAP_AGSCI_DRY_RUN") == "1":
+    if os.environ.get("HASKAP_AGSCI_DRY_RUN") == "1" and not args.agents:
         # Its own dry run (tests): the configuration checked and its commands printed.
         overrides.append("execution.dry_run=true")
     out.mkdir(parents=True, exist_ok=True)
@@ -265,8 +311,8 @@ def main() -> int:
             indent=1) + "\n", encoding="utf-8")
         (out / "summary.md").write_text("Its checks are in doctor.md.\n", encoding="utf-8")
         return 0 if done.returncode == 0 else 3
-    cmd = [sys.executable, "-m", "src.agsci.main", "run", str(task), *overrides]
-    print("agsci run " + " ".join(cmd[4:]), flush=True)
+    cmd = [sys.executable, "-m", "src.agsci.main", *command, *overrides]
+    print("agsci " + " ".join(cmd[3:]), flush=True)
     with open(log, "w", encoding="utf-8") as fh:
         proc = subprocess.Popen(cmd, cwd=str(work), stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, errors="replace")
@@ -277,6 +323,9 @@ def main() -> int:
         code = proc.wait()
     text = log.read_text(encoding="utf-8", errors="replace")
     ended, why = ended_phases(out / "study")
+    if args.agents:
+        # (Its investigation alone keeps no record of phases.)
+        ended = {"investigation": "completed" if code == 0 else "failed"}
     pdfs = sorted(str(p.relative_to(out)) for p in (out / "study").rglob("paper.pdf"))
     record = {"returncode": code, "phases": ended, "paper": pdfs[0] if pdfs else "",
               "task": task.name, "settings": settings,

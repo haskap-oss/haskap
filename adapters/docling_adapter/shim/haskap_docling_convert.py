@@ -28,6 +28,9 @@
 #   HybridChunker with the tokenizer HASKAP_DOCLING_TOKENIZER names or its
 #   HierarchicalChunker), its pictures as HASKAP_DOCLING_IMAGES says (placeholders by default;
 #   embedded or referenced, the pictures then made), beside a summary of what was converted.
+#   With HASKAP_DOCLING_SERVE (JSON), all of them are converted by the person's own Docling Serve
+#   server instead, after they said yes to what is sent there (haskap_docling_service.py), and written
+#   the same way.
 #   HASKAP_DOCLING_OPTIONS (JSON) also gives its PDF options: its page range, OCR off or forced
 #   on every page, its table mode.
 # Used by: adapters/docling_adapter/runner.py (started in Docling's jail as
@@ -307,6 +310,34 @@ def media_options(options: dict) -> dict:
                                                  pipeline_options=video)}
 
 
+# Why nothing came back from the person's Docling Serve server (they said no, or it could not).
+class Unsent(Exception):
+    pass
+
+
+# What the person's own Docling Serve server made of ``sources`` (files and web addresses), asked for
+# once, all together, with ``settings`` ({"options": a ConvertDocumentsOptions' fields,
+# "timeout"}): as Docling's converter gives each result (haskap_docling_service.Relay).
+class Served:
+
+    # Errors: Unsent; ValueError for an option Docling's client does not have.
+    def __init__(self, settings: dict, sources: list) -> None:
+        from docling.datamodel.service.options import ConvertDocumentsOptions
+        from haskap_docling_service import Relay
+
+        options = ConvertDocumentsOptions(**settings["options"])
+        try:
+            with Relay(job_timeout=settings["timeout"]) as client:
+                got = list(client.convert_all(source=sources, options=options))
+        except RuntimeError as exc:
+            raise Unsent(str(exc)) from exc
+        self.results = dict(zip(map(str, sources), got, strict=True))
+
+    # Returns: The result of ``source``.
+    def convert(self, source, **_how):
+        return self.results[str(source)]
+
+
 # Returns: Its chunker for ``spec`` ({"type": "hybrid" or "hierarchical", "max_tokens": n}), as
 #   its CLI makes it for --to chunks: HybridChunker with its tokenizer (HASKAP_DOCLING_TOKENIZER:
 #   a pinned one's folder, or the Hugging Face model it names, fetched by its own client), its
@@ -442,7 +473,9 @@ def convert(src: Path, out: Path) -> int:
 
     lang = os.environ.get("HASKAP_DOCLING_OCR_LANG") or ""
     options = json.loads(os.environ.get("HASKAP_DOCLING_OPTIONS") or "{}")
-    media = bool(options.get("asr_path"))
+    served = os.environ.get("HASKAP_DOCLING_SERVE") or ""
+    # (Their server reads audio and video with a speech model of its own.)
+    media = bool(options.get("asr_path") or served)
     found: list[tuple[str, object, str]] = [
         (p.relative_to(src).as_posix(), p, p.relative_to(src).as_posix())
         for p in documents_in(src, media)]
@@ -454,10 +487,13 @@ def convert(src: Path, out: Path) -> int:
         os.environ.get("HASKAP_DOCLING_IMAGES") or "", ImageRefMode.PLACEHOLDER)
     vlm = os.environ.get("HASKAP_DOCLING_VLM") or ""
     try:
-        conv = (vlm_converter(vlm, options) if vlm else
+        conv = (Served(json.loads(served), [source for _label, source, _rel in found]) if served else
+                vlm_converter(vlm, options) if vlm else
                 converter(lang, options, mode != ImageRefMode.PLACEHOLDER,
                           os.environ.get("HASKAP_DOCLING_DESCRIBE") or "")) if found else None
         unmade = ""
+    except Unsent as exc:
+        conv, unmade = None, str(exc)
     except (ValueError, TypeError, ImportError, FileNotFoundError) as exc:
         # Options it does not take (an ocr-option: line's), or a model it cannot load: each
         # document is named as not converted, with why.
@@ -472,7 +508,7 @@ def convert(src: Path, out: Path) -> int:
             unchunked = f"chunks: {type(exc).__name__}: {exc}"[:500]
     pages = options.get("pages")
     begin = tell_stages(bool(options.get("enrich") or os.environ.get("HASKAP_DOCLING_DESCRIBE")),
-                        media) if conv is not None else None
+                        media) if conv is not None and not served else lambda: None
     for label, source, rel in found:
         row: dict = {"document": label, "status": "failure", "outputs": [], "errors": []}
         rows.append(row)
@@ -480,12 +516,12 @@ def convert(src: Path, out: Path) -> int:
             row["errors"].append(unmade)
             continue
         begin()
-        if isinstance(source, str):
+        if isinstance(source, str) and not served:
             _say(f"fetching {label}")
         try:
             res = conv.convert(source, raises_on_error=False,
                                **({"page_range": tuple(pages)} if pages else {}))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - said in the document's row
             row["errors"].append(f"{type(exc).__name__}: {exc}"[:500])
             continue
         row["status"] = str(getattr(res.status, "value", res.status))
@@ -524,11 +560,12 @@ def convert(src: Path, out: Path) -> int:
     done = [r for r in rows if r["outputs"]]
     summary = {"converted": len(done), "documents": len(rows),
                "formats": [f.value for f in formats(media)], "outputs": outputs,
-               "pdf_pipeline": "vlm (the run's model)" if vlm else
+               "pdf_pipeline": "your Docling Serve server's" if served else
+               "vlm (the run's model)" if vlm else
                f"standard (layout, tables, {options.get('ocr_engine') or 'tesseract_cli'} OCR)",
                "ocr_language": lang or "(the engine's default)",
                **({"enrich": options["enrich"]} if options.get("enrich") else {}),
-               **({"asr_model": options.get("asr_model")} if media else {}),
+               **({"asr_model": options.get("asr_model")} if media and not served else {}),
                "results": rows}
     (out / SUMMARY).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     if not done:

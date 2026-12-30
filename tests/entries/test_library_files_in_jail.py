@@ -198,6 +198,11 @@ def test_the_agents_that_read_files_take_library_files():
                 # themselves: no agent reads documents there, so it takes none.
                 assert library_inputs.port_for(p, "") == "", (eid, p.id)
                 continue
+            if p.service or getattr(p, "scheduled", False):
+                # One the person writes to from elsewhere (a messaging channel), or one Haskap starts at
+                # its time: nobody is there to give it a document.
+                assert library_inputs.port_for(p, "") == "", (eid, p.id)
+                continue
             port = library_inputs.port_for(p, "")
             assert port, (eid, p.id)
             assert library_inputs.port_for(p, "pdf") == port

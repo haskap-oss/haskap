@@ -172,10 +172,12 @@ network:
 # catalogue downloads (an extension, preset or integration the task adds that it does not
 # bundle) are authenticated: on github.com (a higher rate limit and its private repositories),
 # on their GitHub Enterprise Server, and on their Bitbucket. Unconnected, it downloads
-# unauthenticated as before.
+# unauthenticated as before. The file is gone while a workflow runs, whose agents' commands could
+# read it there (shim/haskap_specify.py sign_ins). A workflow's "github" step (a label on an issue
+# or a pull request) asks GitHub through Haskap's sender, which asks the person first (sender.py).
 accounts: [github, github-enterprise, bitbucket]
 account_use:
-  github: {why: "Downloads an extension, preset or integration from github.com on your token (a higher rate limit, and your private repositories)."}
+  github: {why: "Downloads an extension, preset or integration from github.com on your token (a higher rate limit, and your private repositories). When a workflow's GitHub step asks to, and you say yes, puts a label on an issue or a pull request."}
   github-enterprise: {why: "Downloads an extension, preset or integration from your own GitHub Enterprise Server on your token there."}
   bitbucket: {why: "Downloads an extension, preset or integration from your private Bitbucket repositories on your access token."}
 sandbox:

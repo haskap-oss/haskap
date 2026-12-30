@@ -668,3 +668,27 @@ accounts:
       - "For who may talk to it: message @userinfobot in Telegram; it replies with your numeric user ID. Several IDs go one after another with commas between."
     hosts: [api.telegram.org]
     path: ["/bot{}/", "/file/bot{}/"]
+  # SerpApi's searches (crewAI's tools, GPT Researcher's "search-with: serpapi").
+  - id: serpapi
+    name: SerpApi
+    what: >-
+      crewAI's SerpApiGoogleSearchTool and SerpApiGoogleShoppingTool works with your SerpApi
+      account, for your own crew.
+    fields:
+      - {env: SERPAPI_API_KEY, label: "Serpapi Api Key"}
+    url: https://serpapi.com/manage-api-key
+    billed: true
+    hosts: [serpapi.com]
+    query: [api_key]
+  # TypeSafe's Jev (jcode's decisions, crates/jcode-base/src/jev.rs; GPT Researcher's
+  # "context: jev").
+  - id: jcode-typesafe
+    name: TypeSafe (Jev)
+    what: >-
+      jcode picks which of its memories a task needs, hands parts of its browser work over, and, when
+      it always listens, tells what was meant for it.
+    fields:
+      - {env: TYPESAFE_API_KEY, label: "TypeSafe API key"}
+    url: https://typesafe.ai/
+    billed: true
+    hosts: [api.typesafe.ai]

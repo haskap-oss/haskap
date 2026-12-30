@@ -337,6 +337,8 @@ class Launcher:
                            "ro": [str(p) for p in spec.ro], "rw": [str(p) for p in rw],
                            "hidden": [str(p) for p in spec.hidden],
                            "sealed": [str(p) for p in sealed],
+                           # (goose's, for a "goose: --container" line of a run of its own.)
+                           "no_container_daemon": True,
                            **({"login_shell": str(spec.login_shell)} if spec.login_shell else {}),
                            **({"exec_check_marked": True} if spec.exec_check_marked else {})}}
         try:

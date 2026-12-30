@@ -135,7 +135,8 @@ BILLED_WORDS = "billed to your account, outside your spending limit"
 
 
 # Every account kind by id, from the adapters' accounts.yaml (harness.entries.adapter_accounts), where the account of its own a custom entry declares is found
-# by its id too (custom-<folder>.<name>: harness.custom_entries.accounts). What goes through every
+# by its id too (custom-<folder>.<name>: harness.custom_entries.accounts), and the tool servers a task
+# of the person's named (mcp-<...>: harness.entries.named_servers). What goes through every
 # kind (its values, its length) meets only the ones above.
 class _Kinds(dict):
     def __missing__(self, key):
@@ -152,9 +153,13 @@ class _Kinds(dict):
         a = self._own(key) if a is None else a
         return default if a is None else a
 
-    # Returns: The custom entry's own account ``key``, or None.
+    # Returns: The custom entry's own account ``key``, or the named tool server's, or None.
     @staticmethod
     def _own(key):
+        if isinstance(key, str) and key.startswith("mcp-"):
+            from harness.entries import named_servers
+
+            return named_servers.account(key)
         if not isinstance(key, str) or not key.startswith("custom-"):
             return None
         from harness.custom_entries import accounts as own
@@ -404,8 +409,8 @@ def status(ids=None) -> list[dict]:
     saved = _read()
     users = _users()
     out = []
-    # (The custom entries' own accounts after the kinds Haskap knows.)
-    own = [i for i in (users if ids is None else ids) if i.startswith("custom-")]
+    # (The custom entries' own accounts, and the tool servers named, after the kinds Haskap knows.)
+    own = [i for i in (users if ids is None else ids) if i.startswith(("custom-", "mcp-"))]
     for a in [*ACCOUNTS.values(), *(x for x in map(ACCOUNTS.get, own) if x is not None)]:
         if ids is not None and a.id not in ids:
             continue
@@ -456,10 +461,11 @@ def _users() -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     try:
         from harness.custom_entries import registry as custom
-        from harness.entries import registry
+        from harness.entries import named_servers, registry
 
+        named = named_servers.every()
         for e in (*registry.entries().values(), *custom.entries().values()):
-            for i in e.manifest.accounts:
+            for i in (*e.manifest.accounts, *named.get(e.id, ())):
                 out.setdefault(i, []).append(e.manifest.name)
     except ValueError:
         pass
@@ -545,7 +551,9 @@ def files_for(manifest) -> dict[str, str]:
 #   feature a required one is needed for, or what an optional one adds)}], the required ones
 #   first, then the optional ones in the order the manifest declares them.
 def uses(m) -> list[dict]:
-    declared = tuple(getattr(m, "accounts", ()) or ())
+    from harness.entries import named_servers
+
+    declared = (*(getattr(m, "accounts", ()) or ()), *named_servers.of(getattr(m, "id", "")))
     if not declared:
         return []
     got = {a["id"]: a for a in status(declared)}
@@ -584,7 +592,9 @@ def _label_is_words(f: Field) -> bool:
 #   are words (_label_is_words) and its setup steps. Not variable names, URLs or ids.
 #   (harness.ui.words.catalog_keys lists them among the catalog's texts; shown says them.)
 def person_texts() -> list[str]:
-    out: dict[str, None] = {}
+    from harness.entries import named_servers
+
+    out: dict[str, None] = dict.fromkeys(named_servers.TEXTS)
     for a in ACCOUNTS.values():
         texts = [a.name if _name_is_words(a.name) else "", a.what,
                  *(f.label for f in a.fields if _label_is_words(f)), *a.steps]

@@ -1453,6 +1453,10 @@ class Network(_Strict):
     # account. A variable ending in KUBECONFIG holds a Kubernetes sign-in file: each API server
     # it names, on its own port. {} (the default): none.
     account_ports: dict[str, tuple[int, ...]] = Field(default_factory=dict)
+    # The same for servers of the person's own that only its sender reaches (its adapter's sender.py,
+    # harness.entries.senders), once the person has said yes to what is sent there: Docling's
+    # Docling Serve (DOCLING_SERVICE_URL). A run's jail never does. {} (the default): none.
+    sender_account_ports: dict[str, tuple[int, ...]] = Field(default_factory=dict)
     # The servers it runs for the person's own services to call into (Hermes Agent's webhook
     # platforms: BlueBubbles posts each iMessage to its webhook, LINE, Teams and WhatsApp Cloud
     # to theirs), each where one of its accounts is connected: listened for on this computer
@@ -1500,14 +1504,14 @@ class Network(_Strict):
     #   provider's. Errors: ValueError naming the problem.
     # Returns: ``v`` when each variable is one an account may set and each port a TCP port
     #   other than DNS's. Errors: ValueError.
-    @field_validator("account_ports")
+    @field_validator("account_ports", "sender_account_ports")
     @classmethod
     def _account_ports(cls, v: dict[str, tuple[int, ...]]) -> dict[str, tuple[int, ...]]:
         for name, ports in v.items():
             if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", name) or not ports \
                     or any(isinstance(p, bool) or not 1 <= p <= 65535 or p == 53 for p in ports):
-                raise ValueError("network.account_ports maps an account's host variable to "
-                                 "the TCP ports (not 53) it may be reached on")
+                raise ValueError("network.account_ports and sender_account_ports map an account's "
+                                 "host variable to the TCP ports (not 53) it may be reached on")
         return v
 
     # Returns: ``v`` when each is a public host's name with TCP ports. Errors: ValueError.
@@ -1837,8 +1841,9 @@ class Sandbox(_Strict):
                          "browser", "service-stack", "machine-appliance"], ...] = ()
     # What its sandbox is given where this computer can give it, and its run goes on without
     # where it cannot (a pack whose few skills run containers: Scientific Skills' QIIME 2 and
-    # CellProfiler): only the container daemon so far. Never refuses a run or a connection.
-    optional_needs: tuple[Literal["container-daemon"], ...] = ()
+    # CellProfiler; a testing tool whose browsers may also be shown: Playwright Test): the
+    # container daemon and a virtual display so far. Never refuses a run or a connection.
+    optional_needs: tuple[Literal["container-daemon", "display"], ...] = ()
     # Its needs on a platform it names (install.platform_key), in place of ``needs`` there: an
     # entry that starts containers on Linux and runs natively on pinned builds of its own on
     # Windows (OWASP ZAP: its Docker image on Linux, its own release on a pinned Java on
@@ -2471,13 +2476,14 @@ PACK_PERSON = {"GIT_AUTHOR_NAME": "{person:name}", "GIT_AUTHOR_EMAIL": "{person:
 # that @axe-core/cli (CHROME_TEST_PATH, CHROMEDRIVER_TEST_PATH) and Puppeteer
 # (PUPPETEER_EXECUTABLE_PATH) start instead of downloading their own; gstack's browser's
 # Chrome (GSTACK_CHROMIUM_PATH: its wrapper of the pinned Chrome builds); Docling's models folder;
-# the pinned LibreOffice Marp starts.
+# the pinned LibreOffice Marp starts; the pinned browser Kaleido draws Plotly's pictures in
+# (BROWSER_PATH); GraphicsMagick's own settings folder, for GNU Octave's pictures.
 _PACK_ENV_INSTALL_PATHS = frozenset({"PLAYWRIGHT_BROWSERS_PATH",
                                      "GODOT_ANDROID_KEYSTORE_DEBUG_PATH",
                                      "EASYOCR_MODULE_PATH", "CHROME_TEST_PATH",
                                      "CHROMEDRIVER_TEST_PATH", "PUPPETEER_EXECUTABLE_PATH",
                                      "GSTACK_CHROMIUM_PATH", "DOCLING_ARTIFACTS_PATH",
-                                     "SOFFICE_PATH"})
+                                     "SOFFICE_PATH", "BROWSER_PATH", "MAGICK_CONFIGURE_PATH"})
 
 
 # What a skill pack is: the host agents it runs on (in order of preference) and what it
@@ -2868,6 +2874,10 @@ class Pack(_Strict):
     #   skills uses), and one only its sender on this computer uses, once the person has said yes
     #   (Frontend Slides' Vercel: harness.entries.senders).
     accounts_apart: tuple[str, ...] = ()
+    # "read" or "full": the keys of the accounts its host is given stay outside its jail, where a
+    #   placeholder works at that account's own server alone, as harness.entries.contract
+    #   .LaunchPlan.keys_outside does for a launch of its own (DuckDB's database servers).
+    keys_outside: Literal["", "read", "full"] = ""
     # False: the accounts its manifest declares are for its own entry points alone (OSV-Scanner's
     #   scan signs in to the person's registries; its pack's host agent is given none of them,
     #   nor their servers).
@@ -3715,8 +3725,11 @@ class EntryManifest(_Strict):
                 raise ValueError(f"pack.checkout names optional data it does not have: {stray}")
         self._pack_containers_coherent()
         mounted = [rel for t in self.pack.container_tools.values() for rel in t.mounts.values()]
+        # (Its own program run by Haskap's shim of its name alone: DuckDB, started with its settings.)
+        shimmed = self.pack.adapter_tools and any(
+            v.startswith("{install}/") for v in self.pack.env.values())
         if self.pack.tools or self.pack.platform_tools or self.pack.mcp or self.pack.python \
-                or mounted:
+                or mounted or shimmed:
             # Its tools and servers are its own installation's programs, installed as
             # pinned: a release (an engine, and the environment its MCP server runs in), or,
             # for an engine that is Python alone, a hash-locked Python environment, or for one
@@ -3724,7 +3737,7 @@ class EntryManifest(_Strict):
             # (On each platform it gives them on: its tools and servers everywhere, its
             # platform_tools on their own platforms, each where install.platform_method says.)
             on = (self.platforms if self.pack.tools or self.pack.mcp or self.pack.python
-                  or mounted else tuple(self.pack.platform_tools))
+                  or mounted or shimmed else tuple(self.pack.platform_tools))
             if any(self.install.method_on(p) not in ("release", "pip-venv", "npm-ci")
                    for p in on):
                 raise ValueError("a skill pack with tools installs them as a release "

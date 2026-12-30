@@ -8,7 +8,8 @@
 #   /ask, /architect...) has answered when it switches, and that is the run's end (aider/main.py
 #   catches its SwitchCoder after --message, not after --message-file). In its terminal the task's
 #   words, from a file (--haskap-first FILE), are the first line it reads, as if typed there: its
-#   own --message would end after them.
+#   own --message would end after them. Its model searches the web and reads pages with Haskap's web
+#   tools (haskap_web_asks.py).
 # Used by: adapters/aider_adapter/runner.py (the launch it prepares), on the entry's own
 #   venv/bin/python, started by Haskap's grant guard (injail/grant_run.py).
 #
@@ -64,6 +65,9 @@ def main() -> int:
     if sys.stdin is not None and sys.stdin.isatty():
         confine_commands()
     sys.argv = ["aider", *args, *extra]
+    import haskap_web_asks
+
+    haskap_web_asks.install()
     from aider.commands import SwitchCoder
     from aider.main import main as aider_main
 

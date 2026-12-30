@@ -199,18 +199,16 @@ def settings(shell: Path, packages=(), more: dict | None = None) -> dict:
             "shellPath": str(shell), "packages": list(packages)}
 
 
-# Returns: The variables that offer an orchestrator's agent Haskap's web tools (its search and
-#   page reading, when the orchestrator's run holds a grant for them: web_tool): WEB_ENV, naming
+# Returns: The variables that offer pi Haskap's web tools (its search and page reading, when the
+#   run, or the orchestrator's whose agent it is, holds a grant for them: web_tool): WEB_ENV, naming
 #   the file in its agent folder ``agent`` its extension reads (no grant in it), the addresses it
 #   reaches them at (which a Windows jail rewrites in an environment, never in a file) and the
-#   grant's own variable (grant_env.OWN_SEARCH); {} for every other run (pi has no web tools of its own).
+#   grant's own variable (grant_env.OWN_SEARCH); {} for a run without that grant.
 def web_tools(ctx, agent: Path) -> dict[str, str]:
     from adapters._shared import search_env, web_tool
     from adapters._shared.injail import haskap_web_mcp
 
-    if not ctx.inputs.get("hosted"):
-        return {}
-    server = web_tool.servers(ctx, offered=True).get(web_tool.NAME)
+    server = web_tool.servers(ctx, offered=bool(ctx.inputs.get("hosted"))).get(web_tool.NAME)
     if server is None:
         return {}
     given = {k: v for k, v in server["env"].items() if k != search_env.TOKEN_ENV}

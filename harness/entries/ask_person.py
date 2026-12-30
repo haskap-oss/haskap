@@ -85,7 +85,7 @@ MAX_DETAIL = 500
 MAX_ANSWER = 4000
 # The most questions of one run that may wait at once (its sub-agents may each ask one).
 MAX_WAITING = 4
-MAX_REQUEST = 64 * 1024
+MAX_REQUEST = 4 * 1024 * 1024
 # Why an agent says it cannot do its work (the tool cannot_do_this): it will not use the project it
 # was told to use; it cannot do this kind of work; a tool, access or sign-in is missing; safety; or
 # something else.

@@ -66,7 +66,7 @@ Folders are written with `/`, which PowerShell, Python and every program here re
 <!-- not windows -->
   | deeptools | `{install}/envs/deeptools/{bin}/` (deepTools 4.0.0 and its commands) |
   | pytdc | `{install}/envs/pytdc/{bin}/python{exe}` (PyTDC 1.1.15; Python 3.11) |
-  | mageck | `{install}/envs/mageck/{bin}/mageck{exe}` (MAGeCK 0.5.9.5 with RRA and mageckGSEA; Python 3.11); its `--pdf-report` needs R, which is not installed |
+  | mageck | `{install}/envs/mageck/{bin}/mageck{exe}` (MAGeCK 0.5.9.5 with RRA and mageckGSEA; Python 3.11); its `--pdf-report` runs on the R below (on Linux arm64 there is none) |
   | pathml | `{install}/envs/pathml/{bin}/python{exe}` (PathML 3.0.8, OpenSlide and Bio-Formats on the pinned JDK, `JAVA_HOME` set; Python 3.11); call `javabridge.kill_vm()` when done with Bio-Formats, or Python waits for the JVM at exit |
   | pufferlib | `{install}/envs/pufferlib/{bin}/python{exe}` and `.../{bin}/puffer{exe}` (PufferLib 3.0.0 with its Ocean environments and PuffeRL trainer, Gymnasium 0.29.1, PettingZoo 1.24.1, PyTorch on the CPU; Python 3.11); train with `--train.device cpu`, and leave `--train.compile` unset (its parser reads "False" as true); run it from a folder of the working copy (it links its `resources` folder into the current one) |
   | relion | `{install}/relion/bin/` (RELION 5.0.1's CPU programs, `relion_refine_mpi`, `relion_postprocess`, `relion_image_handler` and the rest, on your PATH) with MPICH's `mpirun`: run its helper as SKILL.md says (`mpirun -np 3 relion_refine_mpi`, ranks on this computer only); its Python tools (Blush, ModelAngelo, DynaMight, class ranker, Topaz, the `relion_python_*` commands) and GPU builds are not installed |
@@ -80,6 +80,9 @@ Folders are written with `/`, which PowerShell, Python and every program here re
 <!-- windows -->
   | latchbio-integration | `{install}/envs/latch/{bin}/latch{exe}` and `.../{bin}/python{exe}` (latch 2.77.1); first copy `$env:LATCH_TOKEN_FILE` to `~/.latch/token` (`New-Item -ItemType Directory -Force ~/.latch; Copy-Item $env:LATCH_TOKEN_FILE ~/.latch/token`; never print it); `latch register` is not available here (its local build needs a container daemon, its remote one SSH) |
 <!-- /windows -->
+  | parallel-web, research-lookup and the other skills that name it | `parallel-cli` on your PATH (parallel-web-tools), with the person's Parallel account from this entry's Setup (never run `parallel-cli login`) |
+  | arbor | `arbor` on your PATH (the Arbor project's own command line), beside the skill's own way of running its loop |
+  | bulk-rnaseq | `multiqc` on your PATH; its other programs are below |
   | paperzilla | `pz` (0.7.1) on your PATH, signed in from this entry's Setup (never run `pz login` yourself; if it says you are not signed in, say so and stop) |
   | pi-agent | `pi` (0.99.2), `node` and `npm` on your PATH; its packages (pi-subagents, pi-mcp-adapter, pi-interview, pi-web-access) at `{install}/node-packages/node_modules/<name>`: `pi install <that folder> -l` in place of `npm:<name>` |
   | autoskill | `{install}/envs/autoskill/{bin}/python{exe}` (httpx, PyYAML, sentence-transformers 6.1.0, PyTorch on the CPU): copy its `config.yaml` into the working copy, set `embeddings.model` to `{install}/models/all-MiniLM-L6-v2` with `local_files_only: true` (pinned and installed: nothing is downloaded), and pass `--config <that copy>` and `--out` a folder of `{outputs}`. Screenpipe (`http://localhost:3030`, `SCREENPIPE_TOKEN`) and LM Studio (`http://localhost:1234/v1`, `LM_API_TOKEN` when set) are the person's own servers on this computer, reached as at home; `backend: claude` drafts on the run's model instead (through Haskap's proxy). Run it only when the task asks to analyse the person's own recent work |
@@ -92,6 +95,25 @@ Folders are written with `/`, which PowerShell, Python and every program here re
   Nothing is installed from PyPI while it runs: a package that is in none of these is not
   available here, so say which and carry on without it.
 <!-- not windows -->
+- **Programs beside Python, on Linux x86-64** (not on Linux arm64, where they are not installed),
+  all on your PATH; where a skill says to install one with `apt`, `brew` or `conda`, skip that:
+  - alignments and trees: `mafft`, `iqtree3`, `FastTree`, `trimal`; `blastn`, `blastp`, `blastx`,
+    `tblastn`, `tblastx`, `makeblastdb`, `blastdbcmd` (no database is installed: make one from
+    your sequences, or search NCBI's as the skill says);
+  - sequencing: `fastqc`, `fastp`, `trim_galore`, `salmon`, `STAR`, `featureCounts` (and Subread's
+    `subread-align`, `subread-buildindex`, `subjunc`), `samtools`, `bedtools`; a whole human
+    genome's STAR index needs more memory than this run has: use `salmon` there;
+  - images and brains: `dcm2niix`, `magick`, `ffmpeg`, `ffprobe`, `exiftool`;
+  - documents: `soffice` (LibreOffice: `soffice --headless --convert-to pdf`), `pandoc`, `pdfinfo`,
+    `pdftotext`, `pdffonts`, `pdfimages`; Plotly's `fig.write_image` works as it is (Kaleido, on a
+    pinned browser);
+  - `octave` (GNU Octave 11.3.0, its figures by gnuplot) for matlab's code; MATLAB itself is not
+    here: say so when the code needs a toolbox Octave has not;
+  - `R` and `Rscript` (R 4.5.3 with Bioconductor 3.22): Seurat, SeuratObject, SingleCellExperiment,
+    SummarizedExperiment, zellkonverter, HDF5Array, fgsea, ggplot2, pheatmap, gplots, xtable, knitr,
+    rmarkdown, BiocManager and remotes. An R package that is not there can be installed into a
+    folder of the working copy (`.libPaths()`) only when it has nothing to compile;
+  - `rg` (ripgrep).
 - **Containers**: `docker` on your PATH talks to a real container daemon (rootless Podman) for
   the skills that run their project's image: Nextflow's and pacsomatic's `-profile docker`,
   qiime2-amplicon (`quay.io/qiime2/qiime2:2026.7@sha256:de709e34b67aac3da63b253365eb6c08b5c0228c62fcdf51718d171ef938ea67`),

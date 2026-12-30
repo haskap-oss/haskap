@@ -1,0 +1,12 @@
+# adapters/scientific_skills_adapter/envs/multiqc.in
+# Purpose: bulk-rnaseq: MultiQC, which gathers the reports of the read and alignment programs its
+#   references/upstream-manual.md runs (install.environments "multiqc", envs/multiqc/ of the
+#   installation), compiled into multiqc.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-12-13 \
+#       multiqc.in -o multiqc.lock
+#   On Linux arm64 and Windows x64 too: compiled again with --python-platform
+#   aarch64-manylinux_2_28 and x86_64-pc-windows-msvc and these pins as its constraints, then
+#   merged (scripts/merge_locks.py -o, and --onto for Windows).
+# Used by: maintainers, when a pin moves.
+multiqc

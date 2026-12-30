@@ -31,7 +31,8 @@
 #     its own under it (its --memory and other limits applied there, a kind node's systemd
 #     given a tree of its own), all inside the run's limit (where the scope cannot be
 #     delegated, a machine's, Podman's cgroups are off and a container's limit is the
-#     daemon's); and it is torn down with every container when the run ends.
+#     daemon's); and it is torn down with every container when the run ends, or when Haskap
+#     itself does, however it ends (a pipe it reads the end of: podman_sandbox "lifeline").
 # Used by: harness.entries.broker (Broker._daemon_for), tests/entries/test_podman_engine.py.
 
 from __future__ import annotations
@@ -276,7 +277,7 @@ class PodmanEngine:
         self.proc = subprocess.Popen(
             [*_delegated(memory_limit.argv(self.memory_mb, self.unit)), *argv],
             env={"PATH": "/usr/bin:/bin", **memory_limit.bus_env()},
-            stdin=subprocess.DEVNULL, stdout=self.log.open("ab"), stderr=subprocess.STDOUT)
+            stdin=subprocess.PIPE, stdout=self.log.open("ab"), stderr=subprocess.STDOUT)
         try:
             self._wait()
         except DaemonError:
@@ -298,6 +299,8 @@ class PodmanEngine:
             sockets_at=self.sockets, also_ports=self.also_ports, devices=self.devices,
             system=_system(host_view.runtime_args()), uid=os.getuid(), gid=os.getgid(),
             cgroups=True)
+        # It ends with this Haskap, also one that is killed (self.proc's standard input).
+        spec["lifeline"] = True
         path = self.work / "sandbox.json"
         path.write_text(json.dumps(spec, indent=1), encoding="utf-8")
         return [_python(), "-I", str(Path(podman_sandbox.__file__)), str(path)]
@@ -344,6 +347,8 @@ class PodmanEngine:
             with contextlib.suppress(Exception):
                 self.proc.kill()
                 self.proc.wait(timeout=5)
+        with contextlib.suppress(OSError):
+            self.proc.stdin.close()
         with contextlib.suppress(Exception):
             subprocess.run(["systemctl", "--user", "stop", self.unit], capture_output=True,
                            timeout=20, check=False,

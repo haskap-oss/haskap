@@ -57,7 +57,7 @@ def test_it_gives_its_skill_and_its_mcp_server():
     assert not manifest.calls_model(m, m.entry_points[0])
     assert manifest.workspace_of(m, m.entry_points[0]) == "ro"
     # Its key to the person's KServe server stays with its own conversions.
-    assert m.pack.accounts_apart == ("kserve-ocr",)
+    assert m.pack.accounts_apart == ("kserve-ocr", "docling-serve")
 
 
 def test_the_runs_models_folder_links_the_pinned_ones(tmp_path):

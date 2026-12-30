@@ -980,6 +980,20 @@ LangSmith tracing is never turned on.
     0.99.2 with pi-subagents, pi-mcp-adapter, pi-interview and pi-web-access (MIT; their
     dependencies MIT, Apache, BSD, ISC and similar). The QIIME 2 and CellProfiler images
     (BSD-3-Clause) are pulled at run time, never pinned or redistributed.
+  * On Linux x86-64, the programs its skills run beside Python, each downloaded unmodified at
+    install: LibreOffice 26.8.2 (MPL-2.0, The Document Foundation's own Linux build, as for
+    Anthropic Skills), ImageMagick 7.1.2-35 (ImageMagick License, the project's own AppImage, as
+    for Godogen), Pandoc 3.14 (GPL-2.0-or-later, as for the Pandoc entry), FFmpeg and FFprobe
+    9.0.2 (GPL-3.0-or-later, the portable-ffmpeg-full 0.5.0 wheel, as above), Chrome Headless
+    Shell 156.0.8078.4 (as for Playwright Test); and conda-forge's and Bioconda's packages (listed
+    under "conda-forge's packages") of GNU Octave 11.3.0 with gnuplot, R 4.5.3 with Seurat, Bioconductor
+    3.22's SingleCellExperiment and zellkonverter and the packages they load, ExifTool, MAFFT,
+    IQ-TREE, FastTree, trimAl, NCBI's BLAST+, FastQC, fastp, Trim Galore, Salmon, STAR, Subread,
+    samtools, bedtools, dcm2niix and ripgrep.
+  * More of its Python, on every platform: Kaleido 1.4.0, Choreographer and logistro (MIT,
+    Plotly), PDBFixer 1.12.0 (MIT), Parallel's parallel-web-tools (MIT), the Arbor project's
+    arbor-agent (Apache-2.0), MultiQC (GPL-3.0-or-later) and, for zellkonverter, AnnData
+    (BSD-3-Clause), each with its dependencies in the entry's `envs/*.lock`.
   * On Windows x64, each its project's own Windows build, downloaded unmodified by sha256 at
     install: TinyTeX v2026.11 (below) with the same added packages; poppler-windows 26.09.0
     (oschwartz10612/poppler-windows: Poppler, GPL-2.0-or-later, with the conda-forge libraries
@@ -2200,13 +2214,15 @@ in Haskap requires it. The Android SDK is what Android Skills (below) needs.
   terms, plus the `LICENSE.headless_shell` shipped in its archive. Downloaded at install,
   not redistributed. For Linux x86-64 and ARM64 and macOS (Intel and Apple silicon), each build
   by the sha256 of the zip Chrome for Testing publishes (its MD5 checked against Google's own
-  record); Node.js likewise for each, as `config/toolchains.yaml` pins it.
+  record); Node.js likewise for each, as `config/toolchains.yaml` pins it. For its visible
+  browser, on Linux x86-64 and ARM64, **Chrome for Testing** 156.0.8078.4 of the same release, whole
+  (Google's licence terms, as its archive's `ABOUT` says), likewise.
 * **Firefox** 157.0 (MPL-2.0), **WebKit** 27.2 (LGPL-2.1 and BSD) and **FFmpeg** (LGPL-2.1, its
   licence in its archive), Playwright's own builds of each for Linux (revisions 1555, 2370 and
   1013), downloaded at install from Playwright's address by their sha256, not redistributed; with
-  WebKit, the libraries it loads: about 210 packages of Ubuntu 22.04, unmodified, downloaded from
+  WebKit, the libraries it loads: about 220 packages of Ubuntu 22.04, unmodified, downloaded from
   Ubuntu's own archive (snapshot.ubuntu.com) by their sha256, not redistributed, each with its
-  copyright file beside it (among them GLib, Enchant and libmanette, LGPL-2.1+; GStreamer and its
+  copyright file beside it (among them GLib, GTK 4, Enchant and libmanette, LGPL-2.1+; GStreamer and its
   plugins, LGPL-2.1+; Ubuntu's build of FFmpeg with x264 and x265, GPL-2.0+; Mesa, MIT; LLVM 15,
   Apache-2.0 with LLVM exceptions; HarfBuzz, HIDAPI and libevdev, MIT and BSD; the DejaVu fonts,
   Bitstream Vera's licence).
@@ -2413,6 +2429,85 @@ mpg123 1.34.1 (LGPL-2.1-only); libjpeg-turbo 3.2.2 (IJG AND BSD-3-Clause AND Zli
 (HPND); libxkbcommon 1.13.3 (MIT AND MIT-open-group AND HPND AND HPND-sell-variant AND ISC);
 libzlib 1.3.2 (Zlib); lsof 4.99.7 (lsof); make 4.4.1, pngquant 3.0.3 (GPL-3.0-or-later); ncurses
 6.6 (X11 AND BSD-3-Clause); nspr 4.41, nss 3.118 (MPL-2.0); tmux 3.8a_ (ISC).
+
+For Scientific Skills on Linux x86-64 (GNU Octave, R 4.5.3 with its packages, ExifTool and the
+programs below, each with the libraries it loads), its own set, of the same kind:
+
+dcm2niix 1.0.20261029, fontconfig 2.18.4, fontconfig 2.19.0, graphicsmagick 1.3.49, icu 78.3, icu
+79.1, krb5 1.22.5, lcms2 2.20, libbrotlicommon 1.2.1, libbrotlidec 1.2.1, libdeflate 1.26,
+libdeflate 1.27, libexpat 2.11.0, libffi 3.7.0, libharfbuzz 15.0.0, libharfbuzz 15.2.0, libnghttp2
+1.72.0, libpsl 0.23.1, libpsl 0.23.3, libuv 1.52.1, libxcb 1.17.0, libxml2-16 2.15.4, pixman 0.46.4,
+portaudio 19.7.0, r-askpass 1.2.1, r-bslib 0.12.0, r-cachem 1.1.0, r-cli 3.6.6, r-cpp11 0.5.5,
+r-crayon 1.5.3, r-crosstalk 1.2.2, r-curl 8.3.0, r-dplyr 1.2.1, r-ellipsis 0.3.3, r-evaluate 1.0.5,
+r-farver 2.1.2, r-fastdummies 1.7.6, r-fastmap 1.2.0, r-filelock 1.0.3, r-fontawesome 0.5.3, r-fs
+2.1.0, r-generics 0.1.4, r-ggplot2 4.0.5, r-glue 1.8.1, r-gtable 0.3.6, r-here 1.0.2, r-htmlwidgets
+1.6.4, r-httr 1.4.9, r-isoband 0.3.0, r-jquerylib 0.1.4, r-jsonlite 2.1.0, r-labeling 0.4.3, r-later
+1.4.8, r-lifecycle 1.0.5, r-magrittr 2.0.5, r-memoise 2.0.1, r-munsell 0.5.1, r-openssl 2.6.0,
+r-otel 0.3.0, r-patchwork 1.3.2, r-pkgconfig 2.0.3, r-plotly 4.12.1, r-plyr 1.8.9, r-promises 1.5.0,
+r-purrr 1.2.2, r-r6 2.6.1, r-rappdirs 0.3.4, r-reshape2 1.4.5, r-rprojroot 2.1.2, r-s7 1.0.1, r-sass
+0.5.0, r-scales 1.4.0, r-seurat 5.5.1, r-seuratobject 5.4.0, r-sitmo 2.0.2, r-sourcetools 0.1.7_2,
+r-stringr 1.6.0, r-sys 3.4.3, r-tibble 3.3.1, r-tidyr 1.3.2, r-tidyselect 1.2.1, r-tinytex 0.60,
+r-vctrs 0.7.4, r-viridislite 0.4.3, r-xfun 0.61, ripgrep 16.0.0, wayland 1.26.0, xorg-libice 1.1.2,
+xorg-libsm 1.2.6, xorg-libx11 1.8.14, xorg-libxau 1.0.12, xorg-libxdmcp 1.1.5, xorg-libxext 1.3.7,
+xorg-libxfixes 6.0.2, xorg-libxrender 0.9.13, xorg-libxt 1.3.1 (MIT); fftw 3.3.11, libspqr 4.3.4,
+libumfpack 6.3.5, r-base 4.5.3, r-base64enc 0.1_6, r-bitops 1.1_0, r-cluster 2.1.8.3, r-codetools
+0.2_20, r-deldir 2.0_4, r-digest 0.6.39, r-dotcall64 1.2, r-fansi 1.0.7, r-fitdistrplus 1.2_6, r-fnn
+1.1.4.1, r-formatr 1.14, r-future.apply 1.21.0, r-goftest 1.2_3, r-gridextra 2.3.1, r-highr 0.12,
+r-htmltools 0.5.9, r-httpuv 1.6.17, r-ica 1.0_3, r-igraph 2.3.4, r-knitr 1.53, r-lattice 0.23_1,
+r-lmtest 0.9_40, r-mass 7.3_66, r-matrix 1.7_6, r-mime 0.13, r-nlme 3.1_170, r-rcpp 1.1.2,
+r-rcppannoy 0.0.23, r-rcpptoml 0.2.3, r-remotes 2.5.0, r-rocr 1.0_12, r-snow 0.4_4, r-sp 2.2_3,
+r-spatstat.data 3.1_9, r-spatstat.explore 3.8_2, r-spatstat.geom 3.8_2, r-spatstat.random 3.5_1,
+r-spatstat.sparse 3.2_0, r-spatstat.univar 3.2_0, r-spatstat.utils 3.2_5, r-withr 3.0.3, r-zoo 1.9_0
+(GPL-2.0-or-later); _openmp_mutex 4.5, arpack 3.9.1, hdf5 1.14.6, isa-l 2.32.1, libamd 3.3.3,
+libblas 3.11.0, libcamd 3.3.3, libccolamd 3.3.4, libcolamd 3.3.4, libflac 1.5.0, liblapack 3.11.0,
+libogg 1.3.6, libopenblas 0.3.34, libopus 1.6.1, libssh2 1.11.1, libsuitesparseconfig 7.10.1,
+libuuid 2.42.4, libvorbis 1.3.7, libwebp-base 1.6.0, mafft 7.526, pcre 8.45, pcre2 10.49,
+r-colorspace 2.1_3, r-yaml 2.3.12, sundials 7.9.0, zstd 1.5.7, zstd 1.6.0 (BSD-3-Clause); alsa-lib
+1.2.16.1, fribidi 1.0.18, keyutils 1.6.3, libbtf 2.3.2, libcxsparse 4.4.1, libglib 2.90.3, libklu
+2.3.5, libpango 1.58.2, libpango 1.58.3, libsndfile 1.2.2, r-future 1.83.0, r-globals 0.21.0,
+r-listenv 1.2.0, r-parallelly 1.50.0 (LGPL-2.1-or-later); r-catools 1.18.5, r-ggrepel 0.9.8, r-irlba
+2.4.1, r-lazyeval 0.2.3, r-leidenbase 0.1.36, r-miniui 0.1.2, r-pillar 1.11.1, r-rlang 1.3.0,
+r-rmarkdown 2.33, r-sctransform 0.4.3, r-shiny 1.14.0, readline 8.3 (GPL-3.0-only); glpk 5.0, make
+4.4.1, octave 11.3.0, r-progressr 1.2.0, r-rann 2.6.3, r-rcpphnsw 0.7.0, r-rcppprogress 0.4.2,
+r-scattermore 1.2, r-uwot 0.2.5 (GPL-3.0-or-later); r-cowplot 1.2.0, r-fastmatch 1.1_8, r-gplots
+3.3.0, r-gtools 3.9.5, r-hexbin 1.28.6, r-pbapply 1.7_4, r-pheatmap 1.0.13 (GPL-2.0-only); lerc
+4.3.0, openssl 3.6.5, r-rcolorbrewer 1.1_3, r-reticulate 1.47.0, r-utf8 1.2.6 (Apache-2.0); libgcc
+16.2.0, libgfortran5 16.2.0, libgomp 16.2.0, libstdcxx 16.2.0 (GPL-3.0-only WITH GCC-exception-3.1);
+nspr 4.41, nss 3.118, r-data.table 1.18.6.1, r-rspectra 0.16_2 (MPL-2.0); libgl 1.7.1, libglvnd
+1.7.1, libglx 1.7.1, libopengl 1.7.1 (LicenseRef-libglvnd); qt-main 5.15.15, r-futile.logger 1.4.9,
+r-futile.options 1.0.1, r-lambda.r 1.2.6 (LGPL-3.0-only); fltk 1.3.10, graphite2 1.3.15, r-survival
+3.8_12 (LGPL-2.0-or-later); libcurl 8.23.0, libcurl 8.24.0 (curl); libiconv 1.18, mpg123 1.34.1
+(LGPL-2.1-only); libaec 1.1.8, r-commonmark 2.0.0 (BSD-2-Clause); r-biocmanager 1.30.28,
+r-matrixstats 1.6.0 (Artistic-2.0); r-tensor 1.5.1, r-xtable 1.8_8 (GPL (>= 2)); libfreetype6 2.15.0
+(GPL-2.0-only OR FTL); libjpeg-turbo 3.2.2 (IJG AND BSD-3-Clause AND Zlib); liblzma 5.8.5 (0BSD);
+libpng 1.6.59 (zlib-acknowledgement); libtiff 4.7.2 (HPND); libzlib 1.3.2 (Zlib); bzip2 1.0.8
+(bzip2-1.0.6); libhwy 1.3.0 (Apache-2.0 OR BSD-3-Clause); libsqlite 3.55.0 (blessing); ncurses 6.6
+(X11 AND BSD-3-Clause); exiftool 13.71 (GPL-1.0-or-later); cairo 1.18.6 (LGPL-2.1-only or MPL-1.1);
+gl2ps 1.4.3 (LGPL-2.0-or-later OR LicenseRef-GL2PS); gmp 6.3.0 (GPL-2.0-or-later OR
+LGPL-3.0-or-later); gnuplot 6.0.5 (Gnuplot); lame 4.0 (LGPL-2.0-only); libcholmod 5.3.1
+(LGPL-2.1-or-later AND GPL-2.0-or-later AND Apache-2.0); libgd 2.3.3 (GD); libglu 9.0.3 (SGI-B-2.0);
+qhull 2020.2 (LicenseRef-Qhull); cairo 1.18.6 (LGPL-2.1-only OR MPL-1.1); r-abind 1.4_8 (LGPL (>=
+2)); r-dqrng 0.3.2 (AGPL-3.0-only); r-ggridges 0.5.7 (GPL-2); r-kernsmooth 2.23_27 (Unlimited);
+r-png 0.1_9 (GPL-2.0-only OR GPL-3.0-only); r-polyclip 1.10_7 (BSL-1.0); r-rtsne 0.17
+(LicenseRef-FOSS AND LicenseRef-BSDLike); r-spam 2.11_4 (LGPL-2.0-only OR BSD-3-Clause); r-stringi
+1.8.9 (FOSS); tk 8.6.13 (TCL).
+
+And from Bioconda (https://bioconda.github.io), downloaded the same way from https://conda.anaconda.org/bioconda,
+each recipe in https://github.com/bioconda/bioconda-recipes:
+
+bioconductor-biobase 2.70.0, bioconductor-biocgenerics 0.56.0, bioconductor-delayedarray 0.36.1,
+bioconductor-genomicranges 1.62.1, bioconductor-h5mread 1.2.1, bioconductor-hdf5array 1.38.0,
+bioconductor-iranges 2.44.0, bioconductor-matrixgenerics 1.22.0, bioconductor-rhdf5 2.54.1,
+bioconductor-rhdf5lib 1.32.0, bioconductor-s4arrays 1.10.1, bioconductor-s4vectors 0.48.1,
+bioconductor-seqinfo 1.0.0, bioconductor-sparsearray 1.10.10, bioconductor-summarizedexperiment
+1.40.0, bioconductor-xvector 0.50.0 (Artistic-2.0); bedtools 2.31.1, fastp 1.4.0, htslib 1.24,
+samtools 1.24 (MIT); bioconductor-biocparallel 1.44.0, subread 2.1.1, trim-galore 2.7.0
+(GPL-3.0-only); bioconductor-basilisk 1.22.0, bioconductor-dir.expiry 1.18.0,
+bioconductor-singlecellexperiment 1.32.0 (GPL-3); fasttree 2.2.0, iqtree 3.1.4 (GPL-2.0-or-later);
+star 2.7.11b, trimal 1.5.1 (GPL-3.0-or-later); blast 2.17.0 (NCBI-PD); fastqc 0.12.1 (GPL >=3);
+salmon 2.8.0 (BSD-3-Clause); bioconductor-fgsea 1.36.2 (MIT + file LICENCE);
+bioconductor-rhdf5filters 1.22.0 (BSD_2_clause + file LICENSE); bioconductor-zellkonverter 1.20.1
+(MIT + file LICENSE).
 
 ## Project memory
 

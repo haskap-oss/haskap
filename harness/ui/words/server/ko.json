@@ -3216,5 +3216,17 @@
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "대화에서는 Haskap의 도구만 사용합니다: 카탈로그, 도우미, 그리고 웹 접근이 있으면 웹. 다른 도구는 워크플로가 단계에서 이 에이전트를 사용할 때 작동합니다.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: 그래프 색이 너무 비슷해 Haskap이 골랐습니다",
  "The download was cancelled.": "다운로드가 취소되었습니다.",
- "Say on or off.": "on, off 중 하나를 정해 주세요."
+ "Say on or off.": "on, off 중 하나를 정해 주세요.",
+ "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "이 항목을 {where}에 있는 내 Docling Serve 서버로 보낼까요? 서버에서 변환한 뒤 그 내용을 돌려보냅니다.",
+ "and {n} more": "외 {n}개",
+ "With these settings:": "이 설정으로:",
+ "Send them": "보내기",
+ "Don't send them": "보내지 않기",
+ "Connect your Docling Serve server on Docling's page first: nothing was sent.": "먼저 Docling 페이지에서 Docling Serve 서버를 연결하세요. 아무것도 보내지 않았습니다.",
+ "Docling is not installed as pinned here: nothing was sent.": "Docling이 여기에 고정된 버전으로 설치되어 있지 않습니다. 아무것도 보내지 않았습니다.",
+ "Nothing was sent: {why}": "아무것도 보내지 않았습니다: {why}",
+ "The person chose not to send them: nothing was sent.": "사용자가 보내지 않기로 했습니다. 아무것도 보내지 않았습니다.",
+ "The person did not answer: nothing was sent.": "사용자가 답하지 않았습니다. 아무것도 보내지 않았습니다.",
+ "The person said yes, but your Docling Serve server could not convert them: {why}": "사용자가 동의했지만 Docling Serve 서버가 변환하지 못했습니다: {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "먼저 브라우저에서 {servers}에 로그인하세요. 여기 또는 {name}의 셋업에서 \"연결\"을 누른 다음 다시 시작하세요"
 }

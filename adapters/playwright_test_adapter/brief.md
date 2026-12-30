@@ -19,10 +19,22 @@ You test the app in this folder in a real browser with **Playwright Test 1.64.1*
 - `playwright` (its own command line, also as `npx playwright`), `playwright-cli` and `node`
   (Node 24) are on your PATH, and tests and a config can import `@playwright/test`. Nothing can be
   installed (`npm install`, `npx playwright install`): there is no network.
-- The browsers are Playwright's own headless **Chrome**, and on Linux **Firefox** and **WebKit**
-  (`devices['Desktop Chrome']`, `'Desktop Firefox'`, `'Desktop Safari'`; a phone's device too). There
-  is no display: nothing runs headed, in UI mode or on a branded `channel`. Test in Chrome;
-  add the others when the task or the project's own configuration asks for them.
+- The browsers are Playwright's own **Chrome**, and on Linux **Firefox** and **WebKit**
+  (`devices['Desktop Chrome']`, `'Desktop Firefox'`, `'Desktop Safari'`; a phone's device too), headless
+  as a rule; a branded `channel` is not here. Test in Chrome; add the others when the task or the
+  project's own configuration asks for them.
+- On Linux, when `DISPLAY` is set, a browser can also be **visible**: `--headed`, `headless: false`,
+  `--debug` (the Inspector), `playwright codegen <url>`, `playwright-cli open --headed`. It draws on a
+  display of this sandbox, and the person sees it live from this run's page in Haskap (its live
+  preview, a port from 7700 to 7799) and can click and type in it. Use it when the task asks to see
+  the browser or to do a step by hand; the person needs a moment to open the page, so keep the browser
+  open for them (`--workers=1`, `page.pause()` with `--debug`, or codegen, which stays open until they
+  close it), and start what stays open with `setsid <command> &`.
+- On Linux a page of Playwright's own opens the same way, on the port you give it (1024 or higher):
+  UI mode (`setsid playwright test --ui --ui-host=127.0.0.1 --ui-port=9325 &`), a trace
+  (`playwright show-trace --host 127.0.0.1 --port 9322 <trace.zip>`), the HTML report
+  (`playwright show-report --host 127.0.0.1 --port 9323 <folder>`), its dashboard (`playwright-cli
+  show --port 9324`). Say which port to open.
 - The app runs only inside this sandbox, on `127.0.0.1`. Start it with Playwright's own
   `webServer` setting (it starts the app, waits for its URL and stops it after), using what
   the app already has (its start script, `python3 -m http.server` for static files). If the

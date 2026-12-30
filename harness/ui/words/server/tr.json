@@ -3216,5 +3216,17 @@
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "Bir konuşmada yalnızca Haskap'in araçlarını kullanır: katalog, yardımcılar ve Web erişimi varsa web. Diğer araçları, bir iş akışı onu bir adımda kullandığında çalışır.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: grafik renkleri birbirine çok benziyordu, Haskap seçti",
  "The download was cancelled.": "İndirme iptal edildi.",
- "Say on or off.": "on ya da off deyin."
+ "Say on or off.": "on ya da off deyin.",
+ "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "Bunlar {where} adresindeki Docling Serve sunucunuza gönderilsin mi? Orada dönüştürür ve içeriklerini geri gönderir.",
+ "and {n} more": "ve {n} tane daha",
+ "With these settings:": "Şu ayarlarla:",
+ "Send them": "Gönder",
+ "Don't send them": "Gönderme",
+ "Connect your Docling Serve server on Docling's page first: nothing was sent.": "Önce Docling sayfasında Docling Serve sunucunuzu bağlayın: hiçbir şey gönderilmedi.",
+ "Docling is not installed as pinned here: nothing was sent.": "Docling burada sabitlenen sürümde kurulu değil: hiçbir şey gönderilmedi.",
+ "Nothing was sent: {why}": "Hiçbir şey gönderilmedi: {why}",
+ "The person chose not to send them: nothing was sent.": "Kişi bunları göndermemeyi seçti: hiçbir şey gönderilmedi.",
+ "The person did not answer: nothing was sent.": "Kişi yanıt vermedi: hiçbir şey gönderilmedi.",
+ "The person said yes, but your Docling Serve server could not convert them: {why}": "Kişi kabul etti, ancak Docling Serve sunucunuz bunları dönüştüremedi: {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Önce tarayıcınızda {servers} için oturum açın: burada veya {name} Kurulumunda Bağla'ya basın, ardından bunu yeniden başlatın"
 }

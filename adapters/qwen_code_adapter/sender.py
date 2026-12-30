@@ -24,7 +24,7 @@ import urllib.parse
 from pathlib import Path
 from typing import NamedTuple
 
-from adapters._shared import show_parts
+from adapters._shared import show_parts, signed_in_mcp
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim" / "haskap_github_send.py"
@@ -252,4 +252,5 @@ def github(req: dict, ctx) -> dict:
         {"sent": True, "text": json.dumps({"folder": str(work)})}
 
 
-SENDERS = {"github": github}
+# (And the remote tool servers they signed in to in their browser.)
+SENDERS = {"github": github, signed_in_mcp.SENDER: signed_in_mcp.handle}

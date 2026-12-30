@@ -3228,5 +3228,17 @@
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "في المحادثة يستخدم أدوات Haskap فقط: الكتالوج والمساعدين، والويب عند توفّر الوصول إلى الويب. وتعمل أدواته الأخرى عندما يستخدمه سير عمل في خطوة.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: كانت ألوان الرسم البياني متشابهة جدًا، فاختارها Haskap",
  "The download was cancelled.": "أُلغي التنزيل.",
- "Say on or off.": "قل on أو off."
+ "Say on or off.": "قل on أو off.",
+ "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "هل تريد إرسال هذه إلى خادم Docling Serve الخاص بك على {where}؟ يحوّلها هناك ويعيد محتواها.",
+ "and {n} more": "و{n} أخرى",
+ "With these settings:": "بهذه الإعدادات:",
+ "Send them": "إرسال",
+ "Don't send them": "عدم الإرسال",
+ "Connect your Docling Serve server on Docling's page first: nothing was sent.": "صِل أولًا خادم Docling Serve الخاص بك في صفحة Docling: لم يُرسل شيء.",
+ "Docling is not installed as pinned here: nothing was sent.": "Docling غير مثبّت هنا بالإصدار المحدد: لم يُرسل شيء.",
+ "Nothing was sent: {why}": "لم يُرسل شيء: {why}",
+ "The person chose not to send them: nothing was sent.": "اختار الشخص عدم إرسالها: لم يُرسل شيء.",
+ "The person did not answer: nothing was sent.": "لم يُجب الشخص: لم يُرسل شيء.",
+ "The person said yes, but your Docling Serve server could not convert them: {why}": "وافق الشخص، لكن خادم Docling Serve الخاص بك لم يتمكن من تحويلها: {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "سجّل الدخول أولًا إلى {servers} في متصفحك: اضغط على «اتصال» هنا أو في إعداد {name}، ثم ابدأ هذا من جديد"
 }

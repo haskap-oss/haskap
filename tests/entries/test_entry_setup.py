@@ -185,8 +185,10 @@ def test_the_setup_routes(home, monkeypatch):
     assert "greeting" in h.out[1]["text"]
     # Its Setup is read before it is installed too (its accounts, with Connect; the rest is not).
     assert r.get(h, "/api/entries/goose/setup", {}) and h.out[0] == 200
-    assert h.out[1] == {"setup": {"installed": False, "accounts": [], "services": [],
-                                  "home": True}, "services": []}
+    got = h.out[1]["setup"]
+    assert [a["id"] for a in got.pop("accounts")] == ["telegram"], h.out[1]
+    assert [x["id"] for x in got.pop("services")] == ["gateway"], h.out[1]
+    assert h.out[1] == {"setup": {"installed": False, "home": True}, "services": []}
     assert r.get(h, "/api/entries/goose/kept-item", {"item": ["x"]}) and h.out[0] == 404
     assert r.get(h, "/api/entry-memory", {}) and h.out[1]["entries"][0]["id"] == "hermes-agent"
     assert r.post(h, "/api/entries/hermes-agent/home/delete", {}) and h.out[0] == 400

@@ -18,13 +18,28 @@ explain-simply.
   (`python3 {source}/skills/<skill>/scripts/...`); nothing needs installing.
 - **Its command-line tool.** `pm-claude-skills <command>` (`npx pm-claude-skills` is the same):
   `run`, `chain`, `pipeline`, `mission`, `council`, `test`, `prove`, `generate`, `migrate` and
-  `nightwatch --once` ask models through this run's own connections, so set no key; one that says
+  `subscribe run` ask models through this run's own connections, so set no key; one that says
   a key is missing needs that provider connected in Haskap (`council` needs two), so tell the
   person. `install <owner/repo>` fetches a skill repository from GitHub: give it
   `--target .claude/skills` to keep the skills in the working copy. `profile` and
   `memory --global` are kept for later runs, and its session ledger is
-  `$PM_SESSION_LEDGER`. `serve`, and the schedules of `nightwatch install` and `subscribe`, do
-  not work here: the person schedules a run in Haskap instead.
+  `$PM_SESSION_LEDGER`.
+- **Its schedules.** `pm-claude-skills nightwatch install [--hour 5 --minute 30]` (a night shift
+  on this project, each night) and `pm-claude-skills subscribe <skill> --input <file>
+  [--weekly monday | --daily] [--hour 6]` (one skill again and again on a file that changes) are
+  kept by Haskap, which starts them at their times on this project; `nightwatch status`,
+  `subscribe list`, `nightwatch uninstall` and `subscribe unsubscribe <skill>` work too. Set one
+  only when the person asks for it, on a file of the project, in the working copy's own folder.
+- **Work it hands you.** `nightwatch --once` writes out the shift's standing orders for you: carry
+  them out in order, in the working copy. When `subscribe run <skill> --input <file>` says a key
+  is missing, do the cycle yourself: follow the skill on that file, begin with "## What changed
+  since last run" when `brain/subscriptions/<skill>/latest.md` is there, and write
+  `brain/subscriptions/<skill>/<date>.md`, the same as `latest.md`, and that first section as
+  `CHANGES.md`.
+- **Its playground.** `pm-claude-skills serve [--private <dir>]` opens its playground, its API
+  (`/v1`) and its review sessions on port 8080: start it in the background, and the person can
+  open it from the run's page while you run (`POST /v1/sessions` puts a result up for review at
+  `/session/<id>`).
 - **Ask the person where a skill asks.** Use the `ask_person` tool (the `haskap-ask`
   server: `mcp__haskap-ask__ask_person` on Claude Code): it shows your question on the run
   page and waits for the answer, the run held meanwhile. explain-simply's questions are the

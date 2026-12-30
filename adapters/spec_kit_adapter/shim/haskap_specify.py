@@ -15,6 +15,8 @@
 #   ask tool (adapters/_shared/injail/haskap_ask_mcp.py, on HASKAP_ASK_SOCKET), the options
 #   as the only choices, and their choice is typed in. When no answer comes, the terminal is
 #   given an end of input, on which the gate takes its own safe verdict (its reject option).
+#   A workflow's "github" step asks GitHub through Haskap's sender (github_by_haskap), and the
+#   sign-ins of its catalogs are out of reach while a workflow runs (sign_ins).
 #   Everything it writes to the terminal is passed on to this program's own output. Its
 #   record ("record") holds each gate asked and the run's state (its engine's state.json).
 #   On Windows, which has no pseudo-terminal, the workflow runs with a stand-in for one as its
@@ -113,10 +115,55 @@ def say_init_steps() -> None:
     StepTracker._update = said
 
 
+# Has a workflow's "github" step (a label on an issue or a pull request) ask GitHub through Haskap's
+# sender on the person's computer (sender.py), which asks them before it puts the label on, in the
+# place of the person's own `gh`, which no jail has.
+def github_by_haskap() -> None:
+    from specify_cli.workflows.step import github as step
+
+    def api(root, endpoint, *, labels=None):
+        shared = os.environ.get("HASKAP_SHARED", "")
+        if shared and shared not in sys.path:
+            sys.path.append(shared)
+        import haskap_ask_mcp
+
+        got = haskap_ask_mcp.request({"op": "send", "sender": "github", "url": endpoint,
+                                      "labels": labels})
+        if not got.get("sent"):
+            raise ValueError(str(got.get("text") or got.get("why") or "no answer came"))
+        return json.loads(got["text"])
+
+    step._api = api
+
+
+# Its catalogs' sign-ins (the runner's write_auth: ~/.specify/auth.json), as this process found them.
+_SIGN_INS: dict = {}
+
+
+# Keeps those sign-ins in their file only while ``needed``: in a workflow's run they are not, whose
+# agents' commands could read them there.
+def sign_ins(needed: bool) -> None:
+    path = os.path.join(os.path.expanduser("~"), ".specify", "auth.json")
+    if "text" not in _SIGN_INS:
+        try:
+            with open(path, encoding="utf-8") as f:
+                _SIGN_INS["text"] = f.read()
+        except OSError:
+            _SIGN_INS["text"] = ""
+    if os.path.lexists(path):
+        os.unlink(path)
+    if needed and _SIGN_INS["text"]:
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w",
+                       encoding="utf-8") as f:
+            f.write(_SIGN_INS["text"])
+
+
 # Returns: specify's exit status for ``args`` (0 when it returned without one).
 def _specify(args: list[str]) -> int:
     from specify_cli import main
 
+    if args[:1] == ["workflow"]:
+        github_by_haskap()
     sys.argv = ["specify", *args]
     try:
         code = main()
@@ -473,10 +520,16 @@ def main_terminal(path: str) -> int:
 
     before = plan.get("before") or []
     program = [sys.executable, "-I", os.path.abspath(__file__), "--one", plan["agents"]]
-    ran = [{"command": " ".join(c), "status": command_prompt.run([*program, *c])}
+
+    # Returns: ``words``, its catalogs' sign-ins in place for them unless they run a workflow.
+    def ready(words: list[str]) -> list[str]:
+        sign_ins(words[:2] not in (["workflow", "run"], ["workflow", "resume"]))
+        return words
+
+    ran = [{"command": " ".join(c), "status": command_prompt.run([*program, *ready(c)])}
            for c in before[:-1]]
     ran += command_prompt.prompt("specify", program, hello=HELLO, first=(before or [[]])[-1],
-                                 refused=not_here)
+                                 refused=not_here, change=ready)
     with open(plan["record"], "w", encoding="utf-8") as f:
         json.dump({"commands": ran}, f, indent=1, ensure_ascii=False)
     return 0
@@ -488,6 +541,7 @@ def main_workflow(path: str) -> int:
     if plan.get("agents"):
         keep_grant_to_agents(plan["agents"])
     code = _run_all(plan.get("before") or [])
+    sign_ins(False)
     gates: list[dict] = []
     why = ""
     if code == 0:

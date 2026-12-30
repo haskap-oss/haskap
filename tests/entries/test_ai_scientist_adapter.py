@@ -24,6 +24,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -141,7 +142,7 @@ def test_its_settings_and_npx_stand_in(tmp_path):
                                                 "paper": "off", "openalex": "you@example.org"}
     # Any Hydra override of its own, except what Haskap sets for the run.
     assert hydra == ["investigation.execution.workers=2", "+preset=grpo"]
-    for owned in ("agent.model=x", "container.enabled=false", "run_id=mine"):
+    for owned in ("agent.model=x", "container.enabled=false", "run_id=mine", "container={enabled: false}"):
         with pytest.raises(ValueError, match="set by Haskap"):
             shim.settings_of(f"{owned}\nStudy it.")
     # Words alone: a task folder holding only task.md, which its task_drafting phase drafts.
@@ -155,6 +156,50 @@ def test_its_settings_and_npx_stand_in(tmp_path):
     other = subprocess.run([str(npx), "-y", "left-pad"], capture_output=True, text=True,
                            timeout=30, check=False)
     assert other.returncode == 64 and "only for the Headless CLI" in other.stderr
+
+
+# With an "agents:" line its investigation runs alone, on the agents named (its agent.pool), as its
+# own configuration reads it.
+@linux_only
+def test_its_investigation_draws_from_the_agents_named(tmp_path):
+    from adapters.ai_scientist_v3_adapter import runner
+    from adapters.ai_scientist_v3_adapter.shim import haskap_agsci_run as shim
+
+    offered = tuple(_entry().manifest.agents)
+    assert runner.pooled_agents("ideas: 2\nagents: claude, OpenCode, claude\nStudy.", offered) == (
+        "claude-code", "opencode")
+    assert runner.pooled_agents("agent: codex\nStudy.\nagents: claude, pi", offered) == ()
+    for line, why in (("agents: claude", "two agents or more"), ("agents: claude, cursor", "'cursor'")):
+        with pytest.raises(ValueError, match=why):
+            runner.pooled_agents(f"{line}\nStudy.", offered)
+    source = _entry().source_dir
+    task = shim.task_folder(tmp_path, source, None, "circpack", "")
+    _words, settings, hydra = shim.settings_of(
+        "agents: claude, pi\nideas: 3\nexecution.workers=2\nagent.reasoning_effort=high\nStudy.")
+    args = shim.investigation(["claude", "pi"], task, tmp_path / "study", "claude-x", "img:1", settings,
+                              hydra, False)
+    assert args[0] == "investigate"
+    for line in ("refs: 4", "phases: paper"):
+        with pytest.raises(ValueError, match="its investigation runs alone"):
+            shim.investigation(["claude", "pi"], task, tmp_path / "study", "m", "", shim.settings_of(
+                line + "\nx")[1], [], False)
+    with pytest.raises(ValueError, match="set by Haskap"):
+        shim.settings_of("agent.pool=[claude,codex]\nStudy.")
+    found = install.installed(_entry())
+    if found is None:
+        pytest.skip("AI-Scientist-v3 is not installed here: its own reading of it is not checked")
+    said = subprocess.run(
+        [str(Path(found) / "venv" / "bin" / "python"), "-B", "-c",
+         ("import json, sys; from src.investigation.config_loader import load_config as load; "
+          "c = load(sys.argv[1:]); print(json.dumps([c.agent.pool, c.agent.model, "
+          "c.execution.max_idea_cycles, c.execution.workers, c.paths.results_dir, c.paper.enabled, "
+          "c.container.image, c.execution.draft_task_if_missing]))"), *args[1:]],
+        cwd=source, env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "PYTHONDONTWRITEBYTECODE": "1"},
+        capture_output=True, text=True, timeout=120, check=False)
+    assert said.returncode == 0, said.stderr[-2000:]
+    assert json.loads(said.stdout.splitlines()[-1]) == [
+        ["claude", "pi"], "claude-x", 3, 2, str(tmp_path / "study/circpack/claude/haskap"), False,
+        "img:1", False]
 
 
 # How each phase ended comes from its own record of the run, and a paper it would not write says why
@@ -463,6 +508,53 @@ def test_its_pipeline_checks_its_configuration_in_its_jail(tmp_path, monkeypatch
     assert seen["env"]["S2_API_KEY"] == "s2-test-key"
     assert {"S2_API_KEY", "OPENALEX_EMAIL"} <= set(seen["containers"]["pass"])
 
+
+
+# Its investigation alone, started in its jail on two agents: both are ready there, and the one it
+# drew for the cycle is started by its own scripts. (Without its containers here, and with nothing
+# behind the run's grant, so that agent's call ends without an idea.)
+@needs_it
+def test_its_investigation_alone_starts_the_agent_it_drew(tmp_path):
+    from adapters.ai_scientist_v3_adapter import runner
+
+    seen = {}
+
+    class Host(runner._Runner):
+        def prepare(self, ctx):
+            p = super().prepare(ctx)
+            seen["bin"] = sorted(f.name for f in (ctx.scratch / "bin").iterdir())
+            seen["containers"] = json.loads((ctx.scratch / "bin" / runner.CONTAINERS).read_text())
+            return dataclasses.replace(p, env={k: v for k, v in p.env.items()
+                                               if k != "HASKAP_AGSCI_IMAGE"})
+
+    ptmp = Path(tempfile.mkdtemp(prefix="hxap-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    (tmp_path / "ws").mkdir()
+    (tmp_path / "rec").mkdir()
+    task = tmp_path / "task.md"
+    task.write_text("agents: claude, pi\nexample: circpack\nideas: 1\n"
+                    "execution.idea_timeout_seconds=60\nexecution.run_timeout_seconds=60\n"
+                    "Pack circles.\n", encoding="utf-8")
+    try:
+        outcome = entry_run.run_entry(
+            "ai-scientist-v3", "study", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=9, provider="anthropic", workspace=tmp_path / "ws",
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch", inputs={"task": task},
+            connection="api_key", model="anthropic/claude-x", checker=Checker(tmp_path / "rec"),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, runner=Host())
+    finally:
+        b.stop()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    log = (tmp_path / "scratch" / "work" / "agsci.log").read_text(encoding="utf-8")
+    assert {"claude", "pi"} <= set(seen["bin"]), seen["bin"]
+    assert {"CLAUDE_CODE_BIN", "PI_CODING_AGENT_BIN"} <= set(seen["containers"]["env"])
+    study = tmp_path / "out" / "study" / "circpack" / "claude" / "haskap"
+    states = [json.loads(f.read_text(encoding="utf-8")) for f in study.rglob("*state*.json")]
+    drew = [a for st in states if isinstance(st, dict)
+            for a in (st.get("agent_cycle_assignments") or {}).values()]
+    print(outcome, log[-3000:], sorted(str(f.relative_to(study)) for f in study.rglob("*"))[:60])
+    assert drew and set(drew) <= {"claude", "pi"}, states
+    assert outcome.status == "failed" and "investigation failed" in outcome.detail
 
 
 # The agent is the one that serves the run's connection, or the one the task names, each

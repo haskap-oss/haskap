@@ -43,9 +43,7 @@
     .bar.folded{padding:4px 2px}
     p{margin:0;padding:2px}
     [hidden]{display:none!important}`);
-  const arcs = document.createElement("link");
-  arcs.rel = "stylesheet";
-  arcs.href = "/__haskap/wait.css";
+  const arcs = make("style", given.arcs);
   const bar = make("div", "", "bar");
   bar.setAttribute("role", "region");
   bar.setAttribute("aria-label", "Haskap");
@@ -91,6 +89,22 @@
     show(false);
   });
   stay.addEventListener("click", () => show(false));
+  // Returns: The answer to a request of the bar's (``url``, ``how`` as fetch takes them), made from an
+  // empty frame of Haskap's own: a page's service worker (Playwright's UI mode has one) answers what
+  // the page itself fetches, and knows nothing of these addresses.
+  const tell = async (url, how) => {
+    const frame = make("iframe");
+    frame.hidden = true;
+    frame.src = "/__haskap/blank";
+    const ready = new Promise((ok) => { frame.onload = ok; });
+    root.append(frame);
+    await ready;
+    try {
+      return await (frame.contentDocument ? frame.contentWindow.fetch(url, how) : fetch(url, how));
+    } finally {
+      frame.remove();
+    }
+  };
   // The first press asks; the second ends the work, once the page has saved what it still holds
   // (window.haskapBeforeDone, when the page is Haskap's own editor).
   done.addEventListener("click", async () => {
@@ -106,7 +120,7 @@
       }
       // (An editor that saves a moment after the last key does so before its server ends.)
       await new Promise((go) => setTimeout(go, 1200));
-      const got = await fetch("/__haskap/done", { method: "POST", headers: { "X-Haskap": "1" } });
+      const got = await tell("/__haskap/done", { method: "POST", headers: { "X-Haskap": "1" } });
       if (!got.ok) throw new Error(String(got.status));
       said.textContent = words.ended;
       done.hidden = stay.hidden = true;

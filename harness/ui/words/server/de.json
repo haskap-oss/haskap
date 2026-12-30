@@ -3222,5 +3222,17 @@
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "In einer Unterhaltung nutzt er nur Haskaps Tools: den Katalog, Helfer und, mit Webzugriff, das Web. Seine anderen Tools funktionieren, wenn ein Workflow ihn für einen Schritt nutzt.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: Die Graphfarben waren sich zu ähnlich, Haskap hat sie ausgewählt",
  "The download was cancelled.": "Der Download wurde abgebrochen.",
- "Say on or off.": "Sag on oder off."
+ "Say on or off.": "Sag on oder off.",
+ "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "Diese an deinen Docling-Serve-Server unter {where} senden? Er wandelt sie dort um und schickt zurück, was darin steht.",
+ "and {n} more": "und {n} weitere",
+ "With these settings:": "Mit diesen Einstellungen:",
+ "Send them": "Senden",
+ "Don't send them": "Nicht senden",
+ "Connect your Docling Serve server on Docling's page first: nothing was sent.": "Verbinde zuerst deinen Docling-Serve-Server auf der Seite von Docling: Es wurde nichts gesendet.",
+ "Docling is not installed as pinned here: nothing was sent.": "Docling ist hier nicht wie festgelegt installiert: Es wurde nichts gesendet.",
+ "Nothing was sent: {why}": "Es wurde nichts gesendet: {why}",
+ "The person chose not to send them: nothing was sent.": "Die Person wollte sie nicht senden: Es wurde nichts gesendet.",
+ "The person did not answer: nothing was sent.": "Die Person hat nicht geantwortet: Es wurde nichts gesendet.",
+ "The person said yes, but your Docling Serve server could not convert them: {why}": "Die Person hat zugestimmt, aber dein Docling-Serve-Server konnte sie nicht umwandeln: {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Melde dich zuerst in deinem Browser bei {servers} an: Drücke hier oder in der Einrichtung von {name} auf „Verbinden“ und starte es dann erneut"
 }

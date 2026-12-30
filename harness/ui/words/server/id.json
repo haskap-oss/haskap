@@ -3216,5 +3216,17 @@
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "Dalam percakapan, ia hanya memakai alat Haskap: katalog, pembantu, dan, dengan akses web, web. Alat lainnya bekerja saat alur kerja memakainya untuk sebuah langkah.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: warna grafik terlalu mirip, jadi Haskap yang memilihnya",
  "The download was cancelled.": "Unduhan dibatalkan.",
- "Say on or off.": "Sebutkan on atau off."
+ "Say on or off.": "Sebutkan on atau off.",
+ "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "Kirim ini ke server Docling Serve Anda di {where}? Server itu mengonversinya di sana dan mengirim balik isinya.",
+ "and {n} more": "dan {n} lainnya",
+ "With these settings:": "Dengan pengaturan ini:",
+ "Send them": "Kirim",
+ "Don't send them": "Jangan kirim",
+ "Connect your Docling Serve server on Docling's page first: nothing was sent.": "Hubungkan dulu server Docling Serve Anda di halaman Docling: tidak ada yang dikirim.",
+ "Docling is not installed as pinned here: nothing was sent.": "Docling tidak terpasang di sini sesuai versi yang ditetapkan: tidak ada yang dikirim.",
+ "Nothing was sent: {why}": "Tidak ada yang dikirim: {why}",
+ "The person chose not to send them: nothing was sent.": "Orang tersebut memilih tidak mengirimnya: tidak ada yang dikirim.",
+ "The person did not answer: nothing was sent.": "Orang tersebut tidak menjawab: tidak ada yang dikirim.",
+ "The person said yes, but your Docling Serve server could not convert them: {why}": "Orang tersebut setuju, tetapi server Docling Serve Anda tidak dapat mengonversinya: {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Masuk dulu ke {servers} di browser Anda: tekan Hubungkan di sini atau di Penyiapan {name}, lalu mulai lagi"
 }

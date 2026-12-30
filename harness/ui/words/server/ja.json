@@ -3216,5 +3216,17 @@
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "会話で使うのは Haskap のツールだけです: カタログ、ヘルパー、ウェブアクセスがある場合はウェブ。その他のツールは、ワークフローがステップでこのエージェントを使うときに動作します。",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: グラフの色が似すぎていたため、Haskap が選びました",
  "The download was cancelled.": "ダウンロードはキャンセルされました。",
- "Say on or off.": "on、off のいずれかを指定してください。"
+ "Say on or off.": "on、off のいずれかを指定してください。",
+ "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "これらを {where} にあるあなたの Docling Serve サーバーに送りますか？ サーバーが変換し、その内容を返します。",
+ "and {n} more": "ほか {n} 件",
+ "With these settings:": "次の設定で:",
+ "Send them": "送信する",
+ "Don't send them": "送信しない",
+ "Connect your Docling Serve server on Docling's page first: nothing was sent.": "先に Docling のページで Docling Serve サーバーを接続してください。何も送信されていません。",
+ "Docling is not installed as pinned here: nothing was sent.": "Docling が固定版どおりにインストールされていないため、何も送信されませんでした。",
+ "Nothing was sent: {why}": "何も送信されていません: {why}",
+ "The person chose not to send them: nothing was sent.": "本人が送信しないことを選んだため、何も送信されませんでした。",
+ "The person did not answer: nothing was sent.": "本人から回答がなかったため、何も送信されませんでした。",
+ "The person said yes, but your Docling Serve server could not convert them: {why}": "本人は承認しましたが、Docling Serve サーバーは変換できませんでした: {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "先にブラウザで {servers} にサインインしてください。ここか {name} のセットアップで「接続」を押してから、もう一度開始してください"
 }

@@ -3222,5 +3222,17 @@
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "בשיחה הוא משתמש רק בכלים של Haskap: הקטלוג, עוזרים ועם גישה לרשת גם הרשת. שאר הכלים שלו פועלים כשתהליך עבודה משתמש בו בשלב.",
  "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: צבעי הגרף היו דומים מדי, ו-Haskap בחר אותם",
  "The download was cancelled.": "ההורדה בוטלה.",
- "Say on or off.": "ציינו on או off."
+ "Say on or off.": "ציינו on או off.",
+ "Send these to your Docling Serve server at {where}? It converts them there and sends back what they say.": "לשלוח את אלה לשרת Docling Serve שלך בכתובת {where}? הוא ממיר אותם שם ומחזיר את תוכנם.",
+ "and {n} more": "ועוד {n}",
+ "With these settings:": "עם ההגדרות האלה:",
+ "Send them": "שליחה",
+ "Don't send them": "לא לשלוח",
+ "Connect your Docling Serve server on Docling's page first: nothing was sent.": "קודם צריך לחבר את שרת Docling Serve שלך בעמוד של Docling: לא נשלח דבר.",
+ "Docling is not installed as pinned here: nothing was sent.": "Docling אינו מותקן כאן בגרסה המקובעת: לא נשלח דבר.",
+ "Nothing was sent: {why}": "לא נשלח דבר: {why}",
+ "The person chose not to send them: nothing was sent.": "האדם בחר לא לשלוח אותם: לא נשלח דבר.",
+ "The person did not answer: nothing was sent.": "האדם לא ענה: לא נשלח דבר.",
+ "The person said yes, but your Docling Serve server could not convert them: {why}": "האדם אישר, אבל שרת Docling Serve שלך לא הצליח להמיר אותם: {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "קודם צריך להתחבר אל {servers} בדפדפן: ללחוץ על \"חיבור\" כאן או בהגדרה של {name}, ואז להתחיל שוב"
 }

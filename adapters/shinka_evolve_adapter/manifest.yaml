@@ -105,10 +105,14 @@ entry_points:
       "evaluation_jobs: N", "proposal_jobs: N", "db_workers: N" (its concurrency; default its
       own, scaled to this computer), "models: a, b, c" (an ensemble it evolves with, each a
       model on your connection; default your one model) and "bandit: ucb|ucb1|thompson|fixed|off"
-      (how it selects among them generation by generation; default its own).
+      (how it selects among them generation by generation; default its own), and any of its
+      settings ("set: evo.evolve_prompts=true").
     argv: [python, -I, shim/haskap_shinka_run.py]
     inputs:
-      # What to improve, and what matters (its task system message).
+      # What to improve, and what matters (its task system message). Its other first lines:
+      # "max_cost: none", "resume: on" (or a run's name), "config: file.yaml", "meta_models:",
+      # "novelty_models:" and "prompt_models:" (whose models are not the ensemble's),
+      # "embedding: off" (or a model), "debug: on" (its log with its diagnostics kept).
       - {name: task, kind: task}
       # A folder holding evaluate.py and initial.<ext>; without it, its workspace.
       - {name: program, kind: files, required: false}
@@ -122,6 +126,9 @@ entry_points:
       # measure reads ({"output": "best", "key": "combined_score"}).
       - {name: best, kind: data, glob: best.json}
       - {name: report, kind: report, glob: report.md}
+      # Its own figures of the evolution, and with "debug: on" its log.
+      - {name: figures, kind: image, glob: "figures/*.png", required: false}
+      - {name: log, kind: data, glob: shinka.log, required: false}
     timeout_s: 7200
   - id: view
     summary: >-
@@ -294,7 +301,9 @@ graph:
           kind: tool
           label: Best program
           note: evolved.<ext>, best.json
-          does: Writes the best correct program into your working copy and its score in best.json.
+          does: >-
+            Writes the best correct program into your working copy and its score in best.json, and
+            draws its own figures of the evolution.
   loops:
     - {id: generations, rows: [pick, mutate, evaluate, keep], label: "10 generations by default"}
   edges:

@@ -291,8 +291,8 @@ network:
   #   osv-scalibr's enricher/reachability/java: MavenBaseURL) fetches each dependency's jar.
   # Its native data source (--data-source native: osv-scalibr clients/datasource), each on 443:
   # * registry.npmjs.org, pypi.org and files.pythonhosted.org: npm's and PyPI's own registries.
-  # The person's own registries (registries.py): their Maven repository, Go module proxy and code
-  # hosts at the addresses their accounts give (account_ports), and hosts a "hosts:" or
+  # The person's own registries (registries.py): their Maven repository, Go module proxy, npm and
+  # Cargo registries and code hosts at the addresses their accounts give (account_ports), and hosts a "hosts:" or
   # "go-private:" line names (input_hosts). Any other host is refused and recorded.
   # And, for its offline mode (--offline-vulnerabilities --download-offline-databases, or
   # --offline), the osv.dev vulnerability database's downloads: <ECOSYSTEM>/all.zip from
@@ -316,12 +316,15 @@ network:
   account_ports:
     MAVEN_REGISTRY_URL: [443]
     GO_PROXY_URL: [443]
+    NPM_REGISTRY_URL: [443]
+    CARGO_REGISTRY_INDEX_URL: [443]
+    CARGO_REGISTRY_DOWNLOAD_URL: [443]
     GH_HOST: [443]
     GITLAB_HOST: [443]
     BITBUCKET_HOST: [443]
     GITEA_URL: [443]
     AZURE_DEVOPS_ORG_URL: [443]
-accounts: [maven-registry, go-proxy, github, github-enterprise, gitlab, bitbucket, gitea, azure-devops]
+accounts: [maven-registry, go-proxy, npm-registry, cargo-registry, github, github-enterprise, gitlab, bitbucket, gitea, azure-devops]
 account_use:
   github: {why: "Read your private Go modules and git dependencies there, on your login."}
   github-enterprise: {why: "Read your private Go modules and git dependencies there, on your login."}

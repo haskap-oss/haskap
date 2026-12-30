@@ -714,21 +714,21 @@
   },
   "playwright-test": {
    "basis": "measured",
-   "bytes": 1311309824,
+   "bytes": 1821659136,
    "images": 0,
-   "install": 1310912512,
+   "install": 1821261824,
    "measured": "2026-12-27",
-   "pin": "cfe490d941f9-c67a42db8697",
+   "pin": "cfe490d941f9-17c9c0ee4b57",
    "source": 397312
   },
   "pm-claude-skills": {
    "basis": "measured",
-   "bytes": 197500928,
+   "bytes": 266387456,
    "images": 0,
-   "install": 177856512,
-   "measured": "2026-12-15",
-   "pin": "e0009a385c48-2a6fa67c548c",
-   "source": 19644416
+   "install": 177860608,
+   "measured": "2026-12-27",
+   "pin": "e0009a385c48-2554a036e86b",
+   "source": 88526848
   },
   "pm-skills": {
    "basis": "measured",
@@ -839,12 +839,13 @@
    "source": 8859648
   },
   "scientific-skills": {
-   "basis": "measured",
-   "bytes": 35431440384,
-   "images": 159744,
-   "install": 35403788288,
-   "measured": "2026-12-27",
-   "pin": "2d2065fb4520-963f5cad941b",
+   "basis": "earlier-pin",
+   "bytes": 39390789632,
+   "images": 0,
+   "install": 39363297280,
+   "measured": "2026-12-30",
+   "note": "measured from an earlier pin of it (2d2065fb4520-c4f6213a86ba); this pin is 2d2065fb4520-3fc78ca25d8e",
+   "pin": "2d2065fb4520-c4f6213a86ba",
    "source": 27492352
   },
   "scientific-writer": {
@@ -1058,7 +1059,7 @@
   }
  },
  "format": 1,
- "measured": "2026-12-27",
+ "measured": "2026-12-30",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 168335372288
+ "total_bytes": 172873957376
 }
