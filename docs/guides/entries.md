@@ -1774,7 +1774,7 @@ Bernstein gives each task to one by its own routing), in Bernstein's own git wor
   one's completion signals and merges its branch, and tries a failed one again. `plan: plan.yaml`
   runs a plan file, with no manager; `bernstein.yaml` in the project is read as Bernstein reads it;
   `options: ...` passes any other option of `bernstein run` (`--workflow governed`, `--cells 2`,
-  `--max-cost-usd 5`...). It works on a copy of the working copy, kept with Bernstein's state in the
+  `--max-cost-usd 5`...); `timeout: 12h` how long it may take (8 hours unless said). It works on a copy of the working copy, kept with Bernstein's state in the
   home Haskap keeps for the project, so `resume: on` goes on from the last run; what was merged is
   put in the working copy at the end. While it runs, Bernstein's own web page (`/ui/`) is the run's
   live preview. It writes `orchestration.json` and Bernstein's `retrospective.md`.

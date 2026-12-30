@@ -45,7 +45,8 @@ def test_the_lines_of_a_task():
     got = runner.orchestra_of("agent: codex\nplan: p.yaml\noptions: --cells 2 --workflow "
                               "governed\nresume: on\nBuild it.\nWell.")
     assert got == {"goal": "Build it.\nWell.", "plan": "p.yaml", "resume": True, "first": "",
-                   "options": ["--cells", "2", "--workflow", "governed"]}
+                   "options": ["--cells", "2", "--workflow", "governed"], "wait": runner.WAIT}
+    assert runner.orchestra_of("timeout: 12h\nBuild it.")["wait"] == 43200
     for bad, why in (("options: --cli codex", "agent:"), ("options: --container", "sandbox"),
                      ("options: --sandbox=docker", "sandbox"), ("resume: maybe", "on or off"),
                      ("options: --auto-pr", "pull request")):

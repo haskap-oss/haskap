@@ -62,7 +62,7 @@ ATTEMPTS = 2
 # How long one attempt, and the test command on it, may take before Bernstein stops it, unless
 # the task's "timeout:" line says.
 ATTEMPT_TIMEOUT = 1800
-# How long its whole orchestration may take, unless its options give another --wait.
+# How long its whole orchestration may take, unless the task's "timeout:" line says.
 WAIT = 28800
 PORT = 8052
 _TIME = re.compile(r"^(\d+(?:\.\d+)?)\s*(s|m|h|)$")
@@ -75,7 +75,7 @@ REFUSED = {
     "--two-phase-sandbox": "its agents run in Haskap's sandbox, where no container starts",
     "--sandbox": "its agents run in Haskap's sandbox (git worktrees in it)",
     "--allow-paid": "its agents run in Haskap's sandbox (git worktrees in it)",
-    "--wait": "the run ends when Bernstein has",
+    "--wait": "the run ends when Bernstein has (a \"timeout:\" line says how long it may take)",
     "--quiet": "the run ends when Bernstein has",
     "--remote": "its task server is reached in the sandbox alone",
     "--auto-pr": "a pull request is made from your working copy, by Haskap or by you",
@@ -121,10 +121,12 @@ def settings_of(text: str) -> tuple[str, int, str, int]:
 
 
 # Returns: {"goal", "plan" (a file of the project), "options" (`bernstein run`'s own),
-#   "resume", "first" (the terminal's first command)} from an "orchestrate" or terminal task.
+#   "resume", "first" (the terminal's first command), "wait" (the seconds it may take)} from an
+#   "orchestrate" or terminal task.
 # Errors: ValueError for an option Haskap decides (REFUSED), or a bad value.
 def orchestra_of(text: str, terminal: bool = False) -> dict:
-    out = {"goal": "", "plan": "", "options": [], "resume": terminal, "first": ""}
+    out = {"goal": "", "plan": "", "options": [], "resume": terminal, "first": "",
+           "wait": WAIT}
     lines = text.strip().splitlines()
     while lines:
         key, sep, value = lines[0].partition(":")
@@ -132,7 +134,8 @@ def orchestra_of(text: str, terminal: bool = False) -> dict:
         if sep and key == "agent":      # Read by host_agents.named_agent.
             lines = lines[1:]
             continue
-        if not sep or key not in ("plan", "options", "resume", *(("command",) if terminal else ())):
+        if not sep or key not in ("plan", "options", "resume",
+                                  "command" if terminal else "timeout"):
             break
         if key == "resume":
             if value.lower() not in ("on", "off", "yes", "no"):
@@ -140,6 +143,8 @@ def orchestra_of(text: str, terminal: bool = False) -> dict:
             out["resume"] = value.lower() in ("on", "yes")
         elif key == "options":
             out["options"] += shlex.split(value)
+        elif key == "timeout":
+            out["wait"] = seconds_of(value)
         else:
             out["first" if key == "command" else key] = value
         lines = lines[1:]
@@ -378,7 +383,7 @@ class _Runner:
                 "--work", str(ctx.scratch / "orchestra"), "--out", str(ctx.outputs_dir),
                 # (Two agents: Bernstein gives each task to one, as its own routing does.)
                 "--agent", first.command if len(hosted) == 1 else "auto", "--model", bare,
-                "--wait", str(WAIT), f"--options={shlex.join(asked['options'])}",
+                "--wait", str(asked["wait"]), f"--options={shlex.join(asked['options'])}",
                 f"--plan={asked['plan']}", f"--first={asked['first']}",
                 *(("--resume",) if asked["resume"] else ()),
                 *(("--skills", str(ctx.scratch / "project-skills")) if "codex" in hosts else ()),
