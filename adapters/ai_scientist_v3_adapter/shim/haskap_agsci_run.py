@@ -105,7 +105,8 @@ def settings_of(text: str) -> tuple[str, dict[str, str], list[str]]:
             got["agents"] = m.group(1)
         elif m := _OVERRIDE.match(lines[0]):
             key = m.group(1).split("=", 1)[0].lstrip("+~")
-            if any(key == o or key.startswith(o + ".") for o in OWNED):
+            # (A whole group given at once, agent={...}, sets what is in it too.)
+            if any(key == o or key.startswith(o + ".") or o.startswith(key + ".") for o in OWNED):
                 raise ValueError(f"{key} is set by Haskap for the run")
             overrides.append(m.group(1))
         else:

@@ -142,7 +142,7 @@ def test_its_settings_and_npx_stand_in(tmp_path):
                                                 "paper": "off", "openalex": "you@example.org"}
     # Any Hydra override of its own, except what Haskap sets for the run.
     assert hydra == ["investigation.execution.workers=2", "+preset=grpo"]
-    for owned in ("agent.model=x", "container.enabled=false", "run_id=mine"):
+    for owned in ("agent.model=x", "container.enabled=false", "run_id=mine", "container={enabled: false}"):
         with pytest.raises(ValueError, match="set by Haskap"):
             shim.settings_of(f"{owned}\nStudy it.")
     # Words alone: a task folder holding only task.md, which its task_drafting phase drafts.
