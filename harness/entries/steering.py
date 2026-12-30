@@ -195,7 +195,9 @@ INSTRUCTIONS_CHARS = 20_000
 
 
 # Returns: The instructions of a model request in ``protocol`` (``said``: its document, or its body) and
-#   its first message, as text, cut at INSTRUCTIONS_CHARS; "" for one that cannot be read.
+#   what is said up to its first message, as text, each cut at INSTRUCTIONS_CHARS, of the second its
+#   end too (Codex names its folder there, after its own long instructions); "" for one that cannot
+#   be read.
 def instructions(protocol: str, said) -> str:
     if isinstance(said, (bytes, bytearray)):
         try:
@@ -222,7 +224,9 @@ def instructions(protocol: str, said) -> str:
         first.append(t)
         if not isinstance(t, dict) or t.get("role") in ("user", None):
             break
-    return "\n".join(t for x in (*head, first) for t in texts(x))[:INSTRUCTIONS_CHARS]
+    told, opens = ("\n".join(t for x in part for t in texts(x)) for part in (head, first))
+    end = opens[INSTRUCTIONS_CHARS:][-INSTRUCTIONS_CHARS:]
+    return "\n".join(filter(None, (told[:INSTRUCTIONS_CHARS], opens[:INSTRUCTIONS_CHARS], end)))
 
 
 # The messages (or input items) of request ``doc`` in ``protocol``, as a list it can change,

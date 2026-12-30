@@ -189,6 +189,10 @@ models:
     glm_sub: rehost
     copilot_sub: rehost
     antigravity_sub: rehost
+  # A run may hold a second connection, for the agents of the project's own pack that name another
+  # coding agent than the city's (runner.connection_for): the ChatGPT plan's Codex beside a city on
+  # the Claude plan, each on a grant of its own. Without such an agent it is not used.
+  max_connections: 2
 network:
   models: proxy-only
   # Its agents' web tools: Haskap's search and fetch, in the run's limits, each recorded
@@ -235,6 +239,7 @@ risk:
   reasons:
     - Several agents change a copy of the working copy at once; only their merged change is written back, and every command they run passes Haskap's check.
     - "Gas City's own programs (its supervisor, the scripts of its pinned pack, git, tmux) are not confined by Haskap, so a repository setting an agent wrote could make one of them run a command able to read the run's grant (valid only for this run, revoked when it ends)."
+    - "An agent of your project's own pack that names another coding agent runs in a sandbox of its own, with its own access to its model. Gas City's commands run for it in the city, each checked first, and can change only the city's beads and messages."
 # The model requests recommended for one run (harness.runtime.request_limit): the person may
 # choose another number, or no limit. The whole city's, counted by Haskap: one bead took 99 measured on the Claude plan (2026-11-23).
 limits:
@@ -307,6 +312,15 @@ graph:
           does: >-
             The Deacon patrols the whole city, Boot watches over the Deacon, and the dogs do its
             orders' chores: clean up, look after the beads' store, write its digest.
+        - id: pack-agents
+          kind: agent
+          label: Your pack's agents
+          note: Each as its pack says
+          when: When you name a Gas City pack of your project's own.
+          when_tag: If you name your pack
+          does: >-
+            Take the work your pack gives them, in the folders it names. One that names a coding
+            agent of its own (Codex, Gemini CLI and others) is that one, in a sandbox of its own.
     - id: merge
       label: Merge
       steps:
@@ -328,11 +342,12 @@ graph:
   loops:
     - {id: fixes, rows: [work, merge], label: Rounds until every bead is merged}
   edges:
-    - {from: mayor, to: [polecat-1, polecat-2]}
+    - {from: mayor, to: [polecat-1, polecat-2, pack-agents]}
     - {from: polecat-1, to: refinery, label: Branch pushed}
     - {from: polecat-2, to: refinery}
     - {from: witness, to: refinery}
     - {from: deacon, to: refinery}
+    - {from: pack-agents, to: refinery}
     - {from: refinery, to: tests}
     - {from: refinery, to: end, label: "Without tests: merged into main"}
     - {from: tests, to: end, label: "When they pass: merged into main"}
@@ -369,6 +384,16 @@ graph:
               does: >-
                 The Witness watches the polecats; with the full crew the Deacon, Boot and the
                 dogs look after the whole city.
+            - id: pack-agents
+              kind: agent
+              label: Your pack's agents
+              note: Each as its pack says
+              when: When you name a Gas City pack of your project's own.
+              when_tag: If you name your pack
+              does: >-
+                Take the work your pack gives them, in the folders it names. One that names a
+                coding agent of its own (Codex, Gemini CLI and others) is that one, in a sandbox
+                of its own.
         - id: merging
           label: Merge
           steps:
@@ -390,9 +415,10 @@ graph:
       loops:
         - {id: work, rows: [open, crew, merging, bring], label: Until you leave the city}
       edges:
-        - {from: mayor-session, to: [polecats, watch]}
+        - {from: mayor-session, to: [polecats, watch, pack-agents]}
         - {from: polecats, to: merger, label: Branch pushed}
         - {from: watch, to: merger}
+        - {from: pack-agents, to: merger}
         - {from: merger, to: polecats, back: true, label: "Tests fail or a conflict: fix it and hand it back"}
         - {from: merger, to: bring, label: Merged}
         - {from: bring, to: mayor-session, back: true, label: The next thing you ask}
@@ -422,12 +448,15 @@ injection:
 # are both shown.
 signals:
   entry_points:
+    # (An agent of the project's own pack is known by its folder, any of the city's but its crew's,
+    # and by the name Gas City starts its first prompt with.)
     collaborate:
       - {step: mayor, log: '^\d\d:\d\d:\d\d The Mayor has (the task$|: )'}
       - {step: polecat-1, log: '^\d\d:\d\d:\d\d Polecat 1 works on: ', asks: '/worktrees/work/polecats/gastown\.furiosa\b'}
       - {step: polecat-2, log: '^\d\d:\d\d:\d\d Polecat ([2-9]|\d\d+) works on: ', asks: '/worktrees/work/polecats/gastown\.(?!furiosa\b)[a-z-]+'}
       - {step: witness, asks: '/agents/work/witness\b'}
       - {step: deacon, asks: '/agents/(deacon\b|boot\b|dogs/|bd\.dog)'}
+      - {step: pack-agents, log: "^\\d\\d:\\d\\d:\\d\\d Your pack's .+ has: ", asks: '(?:<cwd>|[Ww]orking directory: )[^<\n]*/gascity/(?:rig\b|city/\.gc/(?:agents/(?!mayor\b|work/witness\b|deacon\b|boot\b|dogs/|bd\.dog)|worktrees/(?!work/(?:refinery|polecats)\b)))|\[city\] (?:work/)?own\.\S+ \u2022'}
       - {step: refinery, log: '^\d\d:\d\d:\d\d The Refinery has: '}
       - {step: tests, unseen: 'The Refinery runs your tests itself, and Gas City does not say when.'}
     # (Its terminal is the person's, so its lines are not read there: its agents are known by
@@ -436,5 +465,6 @@ signals:
       - {step: mayor-session, asks: '/agents/mayor\b'}
       - {step: polecats, asks: '/worktrees/work/polecats/'}
       - {step: watch, asks: '/agents/(work/witness\b|deacon\b|boot\b|dogs/|bd\.dog)'}
+      - {step: pack-agents, asks: '(?:<cwd>|[Ww]orking directory: )[^<\n]*/gascity/(?:rig\b|city/\.gc/(?:agents/(?!mayor\b|work/witness\b|deacon\b|boot\b|dogs/|bd\.dog)|worktrees/(?!work/(?:refinery|polecats)\b)))|\[city\] (?:work/)?own\.\S+ \u2022'}
       - {step: merger, asks: '/worktrees/work/refinery\b'}
       - {step: bring, unseen: 'What is merged is put there as it comes, without a word in your terminal.'}

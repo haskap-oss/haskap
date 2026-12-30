@@ -3204,5 +3204,8 @@
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "Nenhuma conta do Google Ads está conectada: conecte-a na configuração do claude-seo.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "O ID de cliente do Google Ads na configuração do claude-seo não é válido: ele tem dez dígitos, como 123-456-7890.",
  "Google did not answer: {why}": "O Google não respondeu: {why}",
- "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Primeiro entre em {servers} no seu navegador: pressione Conectar aqui ou na Configuração de {name} e inicie isto de novo"
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Primeiro entre em {servers} no seu navegador: pressione Conectar aqui ou na Configuração de {name} e inicie isto de novo",
+ "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} no seu projeto pede o agente de programação {called}, para o qual o Haskap não tem adaptador.",
+ "Install {name} first: {agent} in your project works with it.": "Instale primeiro {name}: {agent} no seu projeto trabalha com ele.",
+ "Agents of your project with a coding agent of their own: {agents}.": "Agentes do seu projeto com um agente de programação próprio: {agents}."
 }

@@ -1206,11 +1206,11 @@ class Broker:
                 readable += _windows_companions(sub)
         # And one of those in a jail of its own (harness.entries.agent_jails), the other way round:
         # the installation of the orchestrator that leads it, whose own command line it may report
-        # with.
+        # with, and its pinned source, whose own hooks for that agent it may be given.
         lead = registry.get(str(req["leads"]), self.base) if req.get("leads") else None
         if lead is not None and entry.id in (getattr(lead.manifest, "agents", ()) or ()):
             lead_dir = install.installed(lead)
-            readable.append(lead.adapter_dir.resolve())
+            readable += [d.resolve() for d in (lead.adapter_dir, lead.source_dir) if d is not None]
             if lead_dir is not None:
                 lead_python = install.interpreter_root(lead_dir)
                 readable += [lead_dir.resolve(), *([lead_python.resolve()] if lead_python else ())]

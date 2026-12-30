@@ -1606,16 +1606,33 @@ interactive session then gets the same controls as a headless one:
   servers, beside the Gastown pack). Every command line of a pack, and every program of it (its
   orders', its formulas' check scripts, its commands, doctor checks and services among them), runs
   through Haskap's checked shell, without the run's grant. Its MCP servers work with Claude Code,
-  Gemini CLI and OpenCode (Gas City gives them to no other agent a pack works with here). The
+  Gemini CLI and OpenCode (Gas City gives them to no other agent a pack works with here); an agent
+  of another kind is told where its skills are in its prompt, as Gas City gives it none. The
   packs it imports may be folders of your project or public git repositories read over https: Haskap
   fetches those before the city starts, from public addresses alone and with none of your git
   settings or passwords, picks the version as Gas City does, and keeps to that commit on later runs
   (`gascity-packs/pins.json` in Haskap's data; remove a line to have it chosen again). An overlay's
   Claude Code settings reach each session through Haskap's controls, as a project's own do. What
-  would start another agent, or needs to be reached from outside (its providers, runtimes and
-  webhooks, an agent's start command), is refused by name before the city starts. A pack works with
-  every agent but Codex and Copilot CLI, whose terminals open only in folders Haskap knows before
-  the city starts.
+  would start a program Haskap does not start itself, or needs to be reached from outside (its own
+  providers, runtimes and webhooks, an agent's start command), is refused by name before the city
+  starts.
+* **An agent of your Gas City pack may be another coding agent** than the city's: `provider` in its
+  `agent.toml` (`claude`, `codex`, `gemini`, `opencode`, `pi`, `copilot` or `kimi`), each only where
+  it is installed and works on one of the run's connections (a run may hold a second one, as the
+  ChatGPT plan beside the Claude plan). The plan and the run's log say which agent each is. It runs
+  in a jail of its own, shown in the city's pane, on a grant of its own within the run's one spending
+  limit; it can write its own folder, the city's rig and the repository its branches are pushed to,
+  and reads your working copy and the pack, never the city's sign-in or grant. `gc` and `bd` run for
+  it in the city, each command checked first; they can change beads, messages and the city's running
+  state, and cannot change its settings or reach its supervisor's web interface, so it cannot have
+  the city start a program of its choice that way. So such an agent needs a folder of its own
+  (`work_dir`, or the rig's), and this needs Linux 6.7 or newer, on this computer, not a machine.
+* **A pack in a Codex or Copilot CLI city,** or with such an agent: their terminals open only in
+  folders Haskap has covered first, so each of their agents' folders is worked out before the city
+  starts, by Gas City's own rules. An agent whose folders cannot be (any number of sessions with a
+  folder each, a `work_dir` that is more than names filled in, one outside the city) is refused by
+  its name, with what to write instead (`max_active_sessions`, for example). So is an overlay that
+  would land where Haskap covers the folder.
 * **Your own city** (its entry point `city`, Linux only) opens in a terminal in your browser: its
   Mayor's session first, then Gas City's own commands (`session attach`, `sling`, `bd`, `mail`,
   `formula`, `order`, `events`), with its dashboard in the live preview. What the Refinery

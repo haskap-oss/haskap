@@ -63,7 +63,8 @@ _JAIL = {
     "host": "text", "command": "text", "connection": "text", "binary": "path", "flags": "texts",
     "env": "env", "ro": "paths", "rw": "paths", "hidden": "paths", "sealed": "paths",
     "workdirs": "paths", "exec_check_marked": "flag", "prefix": "texts",
-    "login_shell": "path?",
+    "login_shell": "path?", "terminal": "flag", "passes": "texts", "own_grant": "texts",
+    "hosts": "texts", "http_hosts": "texts",
 }
 # The macOS grants any entry's plan may name (harness.platform.macos.macos_seatbelt).
 _MAC_GRANTS = ("tls-trust",)
@@ -599,8 +600,13 @@ def checked_plan(data, ctx: RunContext) -> LaunchPlan:
         refuse(f"the macOS grant {stray[0]}")
     if got.get("offered_skills") and not _inside(got["offered_skills"], [ctx.scratch]):
         refuse("skills offered outside its own folder")
-    named = _named_in(ctx) if got.get("hosts") else ""
-    stray = [h for h in got.get("hosts") or () if h.strip().lower() not in named]
+    stray = [j.connection for j in jails if j.own_grant and j.connection not in (
+        ctx.connection, *(c.connection for c in ctx.more))]
+    if stray:
+        refuse(f"access to a model on {stray[0]}, which the run is not on")
+    hosts = [*(got.get("hosts") or ()), *(h for j in jails for h in (*j.hosts, *j.http_hosts))]
+    named = _named_in(ctx) if hosts else ""
+    stray = [h for h in hosts if h.strip().lower() not in named]
     if stray:
         refuse(f"reaching {stray[0]}, which nothing it was given names")
     # (Every program its jail starts is checked, so none is marked to be.)

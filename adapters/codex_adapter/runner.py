@@ -1134,6 +1134,12 @@ def _bundled(source) -> list[dict]:
         raise ValueError(f"Codex's bundled model catalogue cannot be read: {exc}") from None
 
 
+# Returns: {model: the newer one Codex's terminal offers in its place as it starts} in that
+#   catalogue. An orchestrator that answers a terminal's first questions by Enter would take it.
+def newer_models(source) -> dict[str, str]:
+    return {m["slug"]: m["upgrade"]["model"] for m in _bundled(source) if m.get("upgrade")}
+
+
 # Returns: Model ``bare`` in that catalogue (by the longest name it starts with, as Codex finds
 #   one), or None.
 def known_model(source, bare: str) -> dict | None:

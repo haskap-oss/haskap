@@ -827,7 +827,7 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
         env.setdefault("NO_PROXY", "127.0.0.1,localhost")
     hidden, dirs, kept = tuple(plan.hidden), (), ()
     if host == "codex":
-        from adapters.codex_adapter.runner import repo_skill_folders
+        from adapters.codex_adapter.runner import newer_models, repo_skill_folders
 
         dirs = tuple(dict.fromkeys((Path(ctx.workspace), *map(Path, workdirs))))
         hidden = tuple(dict.fromkeys((*hidden, *(f for d in dirs
@@ -922,7 +922,11 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
         trusted = dict.fromkeys(g for d in dirs for g in (os.path.abspath(d),
                                                           os.path.realpath(d)))
         config.write_text("# Haskap: Codex's settings are its command line's (read-only).\n" + "".join(
-            f"[projects.{json.dumps(d)}]\ntrust_level = \"trusted\"\n" for d in trusted),
+            f"[projects.{json.dumps(d)}]\ntrust_level = \"trusted\"\n" for d in trusted)
+            # The run's model is kept: each newer one it would offer first is told as seen.
+            + "[notice.model_migrations]\n" + "".join(
+                f"{json.dumps(a)} = {json.dumps(b)}\n"
+                for a, b in newer_models(registry.get("codex").source_dir).items()),
             encoding="utf-8")
         sealed = (*sealed, login_shell.parent, config)
         hidden = tuple(dict.fromkeys((*hidden, codex_home / "rules",
@@ -1605,6 +1609,58 @@ def agent_jail(h: Hosted, connection: str, *, ro: tuple[Path, ...] = (),
                      sealed=h.sealed, workdirs=tuple(starts or h.workdirs),
                      exec_check_marked=h.exec_check_marked, prefix=h.prefix,
                      login_shell=h.login_shell)
+
+
+# Returns: Where an agent of ``ctx``'s orchestrator that works in a terminal in a jail of its own
+#   (own_terminal) has its files, for connection ``conn`` (``ctx``, or one of its ``more``): ``ctx``
+#   as that agent's own, with that connection, its model and grant, and a scratch folder beside the
+#   orchestrator's, which the orchestrator's jail does not hold.
+def terminal_ctx(ctx, host: str, conn):
+    scratch = ctx.scratch.parent / f"{ctx.scratch.name}.agents" / host
+    scratch.mkdir(parents=True, exist_ok=True)
+    return dataclasses.replace(ctx, scratch=scratch, connection=conn.connection, model=conn.model,
+                               proxy_token=conn.proxy_token, more=())
+
+
+# Returns: The jail of its own of ``h``, prepared ``interactive`` for ``own`` (terminal_ctx), for the
+#   orchestrator's LaunchPlan.agent_jails: each of its sessions in one of ``folders``, the only one
+#   of them it can write, with ``ro`` and ``rw`` of the orchestrator's besides, the orchestrator's
+#   programs for it in ``programs`` and its variables ``passes``; and its command written in the
+#   orchestrator's ``bin_dir``, which passes the pane it is started in on to it
+#   (injail/agent_client.py). The working copy is not its to write: it has the orchestrator's folders
+#   for its work, and that only to read (its own tool servers are started there).
+def own_terminal(h: Hosted, own, bin_dir: Path, *, folders: tuple[Path, ...], programs: Path,
+                 ro: tuple[Path, ...] = (), rw: tuple[Path, ...] = (),
+                 passes: tuple[str, ...] = (), env: dict[str, str] | None = None):
+    from harness.entries.contract import AgentJail
+
+    shared = Path(__file__).resolve().parent / "injail"
+    client = shared / "agent_client.py"
+    safe_write_program(Path(bin_dir) / h.command, "\n".join([
+        "#!/bin/sh",
+        f"# Written by Haskap for this run (adapters/_shared/host_agents.py): {h.host}",
+        "# runs in a jail of its own; this passes its pane on to it there.",
+        (f"exec /usr/bin/python3 -I {shlex.quote(str(client))} --terminal "
+         f'{shlex.quote(",".join(passes))} {h.command} "$@"')]) + "\n")
+
+    # Returns: ``places`` but those of the working copy and the run's outputs.
+    def its(places) -> tuple[Path, ...]:
+        return tuple(p for p in places if not any(
+            Path(p).is_relative_to(d) for d in (own.workspace, own.outputs_dir)))
+
+    return AgentJail(
+        host=h.host, command=h.command, connection=own.connection, binary=h.bin_dir / h.command,
+        flags=(), terminal=True, passes=passes, workdirs=folders,
+        env={**h.orchestrator_env, "HOME": str(h.env.get("HOME") or own.scratch / "home"),
+             "PATH": f"{programs}:/usr/bin:/bin", "LANG": "C.UTF-8", "HASKAP_SHARED": str(shared),
+             **({"HASKAP_RISK_SOCKET": own.risk_socket} if own.risk_socket else {}),
+             **(env or {})},
+        own_grant=tuple(k for k, v in h.orchestrator_env.items() if v == own.proxy_token),
+        ro=tuple(dict.fromkeys((own.workspace, *its(h.ro), shared, programs, *ro))),
+        rw=tuple(dict.fromkeys((own.scratch, *its(h.rw), *rw))), hidden=h.hidden,
+        sealed=(*its(h.sealed), h.bin_dir),
+        exec_check_marked=h.exec_check_marked, login_shell=h.login_shell,
+        hosts=h.hosts, http_hosts=h.http_hosts)
 
 
 # Returns: Whether Haskap's agent jails (harness.entries.agent_jails.command_for) start

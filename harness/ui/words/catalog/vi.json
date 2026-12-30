@@ -5255,5 +5255,11 @@
  "Each works on a part of the plan with its own context, on the same model, and reports to the agent in your terminal; their requests count with the run's.": "Mỗi tác nhân làm một phần của kế hoạch với ngữ cảnh riêng, trên cùng mô hình, rồi báo cáo cho tác nhân trong cửa sổ dòng lệnh của bạn; các yêu cầu của chúng được tính chung với lần chạy.",
  "When you start a plan or a code task with --teams.": "Khi bạn bắt đầu một kế hoạch hoặc tác vụ mã với --teams.",
  "With --teams": "Với --teams",
- "What each found": "Kết quả của từng tác nhân"
+ "What each found": "Kết quả của từng tác nhân",
+ "An agent of your project's own pack that names another coding agent runs in a sandbox of its own, with its own access to its model. Gas City's commands run for it in the city, each checked first, and can change only the city's beads and messages.": "Một tác nhân trong gói riêng của dự án bạn mà chỉ định một tác nhân lập trình khác sẽ chạy trong sandbox riêng, với quyền truy cập riêng tới mô hình của nó. Các lệnh của Gas City được chạy cho nó trong thành phố, mỗi lệnh được kiểm tra trước, và chỉ có thể thay đổi các bead và tin nhắn của thành phố.",
+ "Your pack's agents": "Các tác nhân trong gói của bạn",
+ "Each as its pack says": "Mỗi tác nhân theo gói của nó",
+ "Take the work your pack gives them, in the folders it names. One that names a coding agent of its own (Codex, Gemini CLI and others) is that one, in a sandbox of its own.": "Nhận việc mà gói của bạn giao, trong các thư mục gói nêu. Tác nhân nào chỉ định tác nhân lập trình riêng (Codex, Gemini CLI và các tác nhân khác) thì chính là tác nhân đó, trong sandbox riêng.",
+ "When you name a Gas City pack of your project's own.": "Khi bạn nêu một gói Gas City của riêng dự án.",
+ "If you name your pack": "Nếu bạn nêu gói của mình"
 }

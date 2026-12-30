@@ -5255,5 +5255,11 @@
  "Each works on a part of the plan with its own context, on the same model, and reports to the agent in your terminal; their requests count with the run's.": "Masing-masing mengerjakan satu bagian rencana dengan konteksnya sendiri, pada model yang sama, dan melapor ke agen di terminal Anda; permintaannya dihitung bersama permintaan proses ini.",
  "When you start a plan or a code task with --teams.": "Saat Anda memulai rencana atau tugas kode dengan --teams.",
  "With --teams": "Dengan --teams",
- "What each found": "Temuan masing-masing"
+ "What each found": "Temuan masing-masing",
+ "An agent of your project's own pack that names another coding agent runs in a sandbox of its own, with its own access to its model. Gas City's commands run for it in the city, each checked first, and can change only the city's beads and messages.": "Agen dari pack milik proyek Anda yang menyebut agen koding lain berjalan di sandbox-nya sendiri, dengan aksesnya sendiri ke modelnya. Perintah Gas City dijalankan untuknya di dalam kota, masing-masing diperiksa dulu, dan hanya dapat mengubah bead dan pesan kota.",
+ "Your pack's agents": "Agen dari pack Anda",
+ "Each as its pack says": "Masing-masing sesuai kata pack-nya",
+ "Take the work your pack gives them, in the folders it names. One that names a coding agent of its own (Codex, Gemini CLI and others) is that one, in a sandbox of its own.": "Mengerjakan tugas yang diberikan pack Anda, di folder yang disebutnya. Agen yang menyebut agen kodingnya sendiri (Codex, Gemini CLI, dan lainnya) adalah agen itu, di sandbox-nya sendiri.",
+ "When you name a Gas City pack of your project's own.": "Saat Anda menyebut pack Gas City milik proyek Anda.",
+ "If you name your pack": "Jika Anda menyebut pack Anda"
 }

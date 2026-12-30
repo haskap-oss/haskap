@@ -5255,5 +5255,11 @@
  "Each works on a part of the plan with its own context, on the same model, and reports to the agent in your terminal; their requests count with the run's.": "Każdy pracuje nad częścią planu z własnym kontekstem i na tym samym modelu, a potem składa raport agentowi w Twoim terminalu; ich zapytania liczą się razem z zapytaniami przebiegu.",
  "When you start a plan or a code task with --teams.": "Gdy zaczynasz plan lub zadanie programistyczne z --teams.",
  "With --teams": "Z --teams",
- "What each found": "Co ustalił każdy z nich"
+ "What each found": "Co ustalił każdy z nich",
+ "An agent of your project's own pack that names another coding agent runs in a sandbox of its own, with its own access to its model. Gas City's commands run for it in the city, each checked first, and can change only the city's beads and messages.": "Agent z własnego pakietu Twojego projektu, który wskazuje innego agenta kodującego, działa we własnej piaskownicy, z własnym dostępem do swojego modelu. Polecenia Gas City są dla niego uruchamiane w mieście, każde najpierw sprawdzane, i mogą zmieniać tylko beady i wiadomości miasta.",
+ "Your pack's agents": "Agenci Twojego pakietu",
+ "Each as its pack says": "Każdy tak, jak mówi jego pakiet",
+ "Take the work your pack gives them, in the folders it names. One that names a coding agent of its own (Codex, Gemini CLI and others) is that one, in a sandbox of its own.": "Biorą pracę, którą daje im Twój pakiet, w folderach, które wskazuje. Ten, który wskazuje własnego agenta kodującego (Codex, Gemini CLI i inne), jest właśnie nim, we własnej piaskownicy.",
+ "When you name a Gas City pack of your project's own.": "Gdy wskażesz własny pakiet Gas City swojego projektu.",
+ "If you name your pack": "Jeśli wskażesz swój pakiet"
 }

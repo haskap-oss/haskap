@@ -5255,5 +5255,11 @@
  "Each works on a part of the plan with its own context, on the same model, and reports to the agent in your terminal; their requests count with the run's.": "Her biri planın bir bölümünde kendi bağlamıyla ve aynı modelle çalışır, terminalinizdeki ajana rapor verir; istekleri çalıştırmanın istekleriyle birlikte sayılır.",
  "When you start a plan or a code task with --teams.": "Bir planı veya kod görevini --teams ile başlattığınızda.",
  "With --teams": "--teams ile",
- "What each found": "Her birinin bulduğu"
+ "What each found": "Her birinin bulduğu",
+ "An agent of your project's own pack that names another coding agent runs in a sandbox of its own, with its own access to its model. Gas City's commands run for it in the city, each checked first, and can change only the city's beads and messages.": "Projenizin kendi paketindeki bir ajan başka bir kodlama ajanı belirtiyorsa kendi korumalı alanında, kendi modeline kendi erişimiyle çalışır. Gas City komutları onun için şehirde çalıştırılır, her biri önce denetlenir ve yalnızca şehrin bead'lerini ve mesajlarını değiştirebilir.",
+ "Your pack's agents": "Paketinizin ajanları",
+ "Each as its pack says": "Her biri paketinin dediği gibi",
+ "Take the work your pack gives them, in the folders it names. One that names a coding agent of its own (Codex, Gemini CLI and others) is that one, in a sandbox of its own.": "Paketinizin verdiği işi, paketin belirttiği klasörlerde yaparlar. Kendi kodlama ajanını belirten (Codex, Gemini CLI ve diğerleri) kendi korumalı alanında o ajandır.",
+ "When you name a Gas City pack of your project's own.": "Projenizin kendi Gas City paketini belirttiğinizde.",
+ "If you name your pack": "Paketinizi belirtirseniz"
 }

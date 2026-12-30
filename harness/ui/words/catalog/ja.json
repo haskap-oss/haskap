@@ -5255,5 +5255,11 @@
  "Each works on a part of the plan with its own context, on the same model, and reports to the agent in your terminal; their requests count with the run's.": "それぞれが計画の一部を独自のコンテキストと同じモデルで進め、ターミナルのエージェントに報告します。リクエストは実行全体の数に含まれます。",
  "When you start a plan or a code task with --teams.": "--teams を付けて計画またはコードタスクを始めたとき。",
  "With --teams": "--teams 付き",
- "What each found": "それぞれの結果"
+ "What each found": "それぞれの結果",
+ "An agent of your project's own pack that names another coding agent runs in a sandbox of its own, with its own access to its model. Gas City's commands run for it in the city, each checked first, and can change only the city's beads and messages.": "プロジェクト独自のパックのエージェントが別のコーディングエージェントを指定すると、専用のサンドボックスで、そのモデルへの専用のアクセスを使って動きます。Gas City のコマンドはシティの中で代わりに実行され、それぞれ先に確認され、変えられるのはシティのビーズとメッセージだけです。",
+ "Your pack's agents": "あなたのパックのエージェント",
+ "Each as its pack says": "それぞれパックの指示どおり",
+ "Take the work your pack gives them, in the folders it names. One that names a coding agent of its own (Codex, Gemini CLI and others) is that one, in a sandbox of its own.": "パックが渡す仕事を、パックが指定するフォルダーで行います。独自のコーディングエージェント（Codex、Gemini CLI など）を指定したものは、専用のサンドボックスでそのエージェントとして動きます。",
+ "When you name a Gas City pack of your project's own.": "プロジェクト独自の Gas City パックを指定したとき。",
+ "If you name your pack": "パックを指定した場合"
 }

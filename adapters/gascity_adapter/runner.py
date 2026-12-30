@@ -91,14 +91,20 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from adapters._shared import host_agents, project_home, terminal
-from adapters._shared.injail import helper_bin
-from adapters.gascity_adapter import own_pack
-from adapters.gascity_adapter.shim.haskap_gascity_collaborate import POLECATS
+from adapters._shared.injail import confine, helper_bin
+from adapters.gascity_adapter import own_pack, pack_folders
+from adapters.gascity_adapter.shim.haskap_gascity_collaborate import (
+    POLECATS,
+    STANDALONE,
+    apart_provider,
+)
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
 from harness.runtime import request_limit
 
@@ -140,10 +146,10 @@ GITCONFIG = ("[user]\n\tname = Haskap Gas City\n\temail = gascity@haskap.invalid
 # Returns: Gas City's own Claude hooks from its pinned source ``source``, only those of events
 #   an orchestrator's adapter may add (host_agents.EXTRA_HOOK_EVENTS), each run by the pinned
 #   ``gc`` by its own path, plus Haskap's meter hook on PostToolUse and Stop reporting to
-#   ``meter``, Haskap's meter socket in the jail (harness.entries.meter_service).
+#   ``meter``, Haskap's meter socket in the jail (harness.entries.meter_service), if there is one.
 # Errors: ValueError when the template is missing, not the JSON it should be, or a command
 #   of it does not run gc.
-def hooks(source: Path, gc: Path, meter: Path) -> dict:
+def hooks(source: Path, gc: Path, meter: Path | None) -> dict:
     try:
         template = json.loads((source / TEMPLATE).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -164,6 +170,8 @@ def hooks(source: Path, gc: Path, meter: Path) -> dict:
                              "timeout": int(h.get("timeout") or HOOK_TIMEOUT)})
             out.setdefault(event, []).append({"matcher": str(entry.get("matcher") or ""),
                                               "hooks": kept})
+    if meter is None:
+        return out
     own = [{"matcher": "", "hooks": [{
         "type": "command", "timeout": 30,
         "command": helper_bin.command(METER, meter)}]}]
@@ -300,16 +308,26 @@ def rig_files(workspace: Path, rels, dest: Path) -> Path:
 #   which the launch names), only in the city's work folders (``workdirs``), and refuses its
 #   subcommands (adapters/_shared/host_agents.py). Its worktree folders' .codex (covered there)
 #   is read from the rig's commit on Haskap's side and given to each session there by its
-#   start step, through the controls hosted Codex gets (project_from, project_for).
+#   start step, through the controls hosted Codex gets (project_from, project_for). ``more``:
+#   the folders of a pack's agents besides, ``trees``: those of them that hold the rig's files.
 # Errors: ValueError when host_agents gives no checked shell (the terminal would run its
 #   "!command" escape with no check).
-def codex_terminal(ctx, bin_dir: Path, polecats: int = 0, full: bool = False):
+def codex_terminal(ctx, bin_dir: Path, polecats: int = 0, full: bool = False,
+                   more: tuple[Path, ...] = (), trees: tuple[Path, ...] = ()):
     city = city_dir(ctx)
+    return _codex(ctx, bin_dir, (*workdirs(city, polecats, full), *more),
+                  (*worktree_dirs(city, polecats), *trees))
+
+
+# Returns: Codex as codex_terminal says, for a session's ``folders`` and those of them that hold
+#   the rig's files (``trees``).
+# Errors: ValueError when host_agents gives no checked shell.
+def _codex(ctx, bin_dir: Path, folders: tuple[Path, ...], trees: tuple[Path, ...]):
     hosted = host_agents.prepare(
-        ctx, "codex", bin_dir, interactive=True, workdirs=workdirs(city, polecats, full),
+        ctx, "codex", bin_dir, interactive=True, workdirs=folders,
         project_from=rig_files(ctx.workspace, covered("codex"),
                                ctx.scratch / "hosts" / "codex" / "rig-commit"),
-        project_for=worktree_dirs(city, polecats))
+        project_for=trees)
     if hosted.login_shell is None:
         raise ValueError("Gas City runs Codex's terminal, which Haskap offers only with its "
                          "checked shell as the login shell")
@@ -372,6 +390,8 @@ def bounds(ctx) -> tuple[int, int]:
     return n, PER_BEAD if ctx.request_limit == request_limit.RECOMMENDED else 0
 
 
+# Gas City's commands for an agent in a jail of its own.
+RELAY = HERE / "shim" / "haskap_gc_relay.py"
 # The Gas City provider each host agent is run as.
 PROVIDERS = {"claude-code": "claude", "codex": "codex", "gemini-cli": "gemini",
              "opencode": "opencode", "pi": "pi", "copilot-cli": "copilot", "kimi-cli": "kimi"}
@@ -435,8 +455,6 @@ CITY_PERMISSIONS = ("deny", "ask", "allow", "additionalDirectories",
 #   person}.
 # Errors: ValueError when it is not a JSON object (Gas City itself refuses such a file).
 def city_claude(path: Path, shell: Path, source: Path | None = None) -> dict:
-    import shlex
-
     try:
         doc = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -498,6 +516,8 @@ def city_claude(path: Path, shell: Path, source: Path | None = None) -> dict:
                 if k not in ("hooks", "permissions", *PROJECT_MCP_KEYS)}
     return {"hooks": hooks, "permissions": permissions, "project_mcp": project_mcp,
             "settings": settings, "left": left}
+
+
 # The folders of its HOME that Gas City's Kimi session-start script puts first on the PATH it
 # finds gc by: kept empty and read-only, so the pinned gc is the one it runs.
 KIMI_HOOK_PATH = ("go/bin", ".local/bin")
@@ -507,8 +527,6 @@ KIMI_HOOK_PATH = ("go/bin", ".local/bin")
 #   each command's gc the pinned ``gc``'s own path and the PATH it sets first left out.
 # Errors: ValueError when its pinned source has no such hooks, or one does not run gc.
 def copilot_hooks(source: Path, gc: Path) -> dict:
-    import shlex
-
     try:
         doc = json.loads((source / COPILOT_HOOKS).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -531,7 +549,6 @@ def copilot_hooks(source: Path, gc: Path) -> dict:
 #   first on its PATH.
 # Errors: ValueError when its pinned source has no such hooks, or one is not a script of it.
 def kimi_hooks(source: Path, gc: Path) -> list:
-    import shlex
     import tomllib
 
     try:
@@ -551,6 +568,8 @@ def kimi_hooks(source: Path, gc: Path) -> list:
                     **({"matcher": str(h["matcher"])} if "matcher" in h else {}),
                     **({"timeout": int(h["timeout"])} if "timeout" in h else {})})
     return out
+
+
 # Gas City's pi extension (its hooks) in its pinned source.
 PI_HOOKS = Path("internal/bootstrap/packs/core/overlay/per-provider/pi/.pi/extensions/"
                 "gc-hooks.js")
@@ -585,6 +604,216 @@ def gemini_hooks(source: Path, gc: Path) -> tuple[dict, tuple[str, ...]]:
     return added, tuple(dict.fromkeys(written))
 
 
+# Returns: (host agent ``host`` made ready for ``ctx`` as Gas City's terminal agent, its wrapper in
+#   ``bin_dir``; what of its folders the jail must keep read-only besides; what of the city's
+#   Claude settings it is not given, each said). ``gc``: the gc its hooks run.
+# Errors: ValueError when it cannot be.
+def host_ready(ctx, host: str, bin_dir: Path, gc: Path, seat: pack_folders.Seat):
+    source = ctx.entry.source_dir
+    if host == "codex":
+        return _codex(ctx, bin_dir, seat.folders, seat.trees), (), []
+    if host == "gemini-cli":
+        # Gemini CLI in a pane, interactively, with its adapter's controls; Gas City's own
+        # Gemini hooks (its prime at session start and before compression, its nudge and
+        # mail on each turn) from THIS adapter, read from Gas City's pinned source and run
+        # by the pinned gc's own path, and the copies Gas City writes into each session's
+        # folder turned off, so each runs once and none from a session's folder runs.
+        added, written = gemini_hooks(source, gc)
+        return host_agents.prepare(ctx, host, bin_dir, interactive=True, hooks=added,
+                                   disable_hooks=written), (), []
+    if host == "copilot-cli":
+        # GitHub Copilot CLI's terminal in a pane, interactively, with its adapter's controls,
+        # only in the city's work folders, each trusted (it asks nothing) with what a trusted
+        # folder would load that runs unchecked covered; every command line it runs (its
+        # tool's, a project's hooks', its "!" lines) through Haskap's checked shell; Gas
+        # City's own Copilot hooks from THIS adapter, read from its pinned source and run by
+        # the pinned gc's path, as its user hooks (its sessions are a standalone provider of
+        # the city's, so none is written into a session's folder).
+        # Its worktree folders' configuration (covered there) is read from the rig's commit
+        # on Haskap's side and given to each session there by its start step, through the
+        # controls hosted Copilot CLI gets (project_from, project_for).
+        return host_agents.prepare(
+            ctx, host, bin_dir, interactive=True, hooks=copilot_hooks(source, gc),
+            workdirs=seat.folders,
+            not_covered=tuple(seat.city / ".claude" / n for n in CITY_CLAUDE_SETTINGS),
+            project_from=rig_files(ctx.workspace, covered(host),
+                                   ctx.scratch / "hosts" / host / "rig-commit"),
+            project_for=seat.trees), (), []
+    if host == "kimi-cli":
+        # Kimi CLI with its adapter's controls (its Shell tool checked by its PreToolUse
+        # hook), as Gas City's ACP server by default (Haskap's wrapper starts `kimi acp` with
+        # them as its sessions' defaults), or its terminal in a pane (its shell mode's lines
+        # through Haskap's checked shell); Gas City's own Kimi hooks from THIS adapter, read
+        # from its pinned source, in Haskap's configuration (Gas City's --config-file naming
+        # the copy it writes into a session's folder is dropped, so that copy is never read).
+        return host_agents.prepare(ctx, host, bin_dir, interactive=True,
+                                   hooks=kimi_hooks(source, gc)), (), []
+    if host in ("opencode", "pi"):
+        # OpenCode's or pi's terminal in a pane, interactively, with its adapter's controls
+        # (every shell it starts, its "!" mode's too, checked by Haskap's plugin or
+        # extension); for pi, Gas City's own hooks extension from its pinned source, read
+        # only, in place of the copy it writes into each session's folder (its -e dropped).
+        ext = source / PI_HOOKS if host == "pi" else None
+        if ext is not None and not ext.is_file():
+            raise ValueError("Gas City's pinned source has no pi hooks extension")
+        return host_agents.prepare(ctx, host, bin_dir, interactive=True,
+                                   extensions=(ext,) if ext is not None else ()), (), []
+    # Every session (the Mayor's, the Witness's, the Refinery's and each polecat's)
+    # on the run's own model, pinned; the city's own Claude settings given through
+    # Haskap's controls (city_claude): its hooks after Gas City's, each by Haskap's
+    # checked shell, its deny and ask rules after Haskap's, its allow rules that allow
+    # nothing more, the project MCP servers it approves through Haskap's checked
+    # server, its other settings over Gas City's defaults as host_agents gives them.
+    hook_shell = host_agents.write_checked_shell(ctx.scratch / "city-hook-shell")
+    city = city_claude(seat.settings, hook_shell, source)
+    added = hooks(source, gc, seat.meter)
+    for event, entries in city["hooks"].items():
+        added[event] = [*added.get(event, []), *entries]
+    hosted = host_agents.prepare(ctx, host, bin_dir, interactive=True,
+                                 hooks=added, pin_model=_bare(ctx.model),
+                                 permissions=city["permissions"] or None,
+                                 settings=city["settings"] or None,
+                                 project_mcp=city["project_mcp"],
+                                 # (The Mayor's session, in the city folder, would read
+                                 # them again as its project's.)
+                                 own_settings=(seat.settings,))
+    config = hosted.env.get("CLAUDE_CONFIG_DIR")
+    if ctx.connection != "claude_sub" and config:
+        # A fresh Claude Code configuration (never the person's): an interactive
+        # session would otherwise stop at its first-run screens.
+        state = Path(config) / ".claude.json"
+        if not state.exists():
+            state.write_text(json.dumps({"hasCompletedOnboarding": True, "theme": "dark"}),
+                             encoding="utf-8")
+    return hosted, (hook_shell.parent,), [*city["left"], *hosted.withheld]
+
+
+# Returns: ``model`` without its provider's name.
+def _bare(model: str) -> str:
+    return model.split("/", 1)[1] if "/" in model else model
+
+
+# Gives host ``hosted`` of ``ctx`` the git identity of the city's commits, in its own home.
+# Returns: that home.
+def _identity(ctx, hosted) -> Path:
+    home = Path(hosted.env.get("HOME") or ctx.scratch / "home")
+    home.mkdir(parents=True, exist_ok=True)
+    (home / ".gitconfig").write_text(GITCONFIG, encoding="utf-8")
+    return home
+
+
+# Returns: The connection of ``ctx``'s run agent ``name``'s host ``host`` runs on: the one whose
+#   own client it is, else one it reaches as it is, else one it is re-hosted on.
+# Errors: ValueError, said of the agent, when it works on none.
+def connection_for(ctx, host: str, name: str):
+    from harness.entries import registry
+
+    entry = registry.get(host)
+    routes = entry.manifest.models.connections if entry is not None else {}
+    held = (ctx, *getattr(ctx, "more", ()))
+    for way in ("native", "proxy", "rehost"):
+        for conn in held:
+            if routes.get(conn.connection) == way:
+                return conn
+    called = entry.manifest.name if entry is not None else host
+    raise ValueError(f"agent {name} of the pack is {called}, which works on none of this run's "
+                     f"connections ({', '.join(c.connection for c in held)}); give the run a "
+                     "second connection it works on")
+
+
+# The names of Gas City's own variables an agent in a jail of its own is given, and those that
+# say what its pane can show.
+AGENT_ENV = ("GC_*", "BD_*", "BEADS_*", "TERM", "COLORTERM", "TERMINFO_DIRS")
+
+
+# Returns: ([the jail of each coding agent a pack's agents ask for that is not the city's own], the
+#   words its wrapper is started by the city's program with, what each is not given).
+#   Each has its own scratch, wrapper and grant; of the city's folders its session's own, the rig
+#   and its upstream to write (its branches are pushed there) and the packs to read; and Gas
+#   City's own commands by a relay (shim/haskap_gc_relay.py).
+# Errors: ValueError, naming the agent, when one cannot run.
+def apart(ctx, own: pack_folders.Own, host: str, city: pack_folders.City, bin_dir: Path,
+          meter: Path, settings: Path, tool_ro: tuple[Path, ...]) -> tuple[list, list[str], list[str]]:
+    from harness.entries import registry
+
+    wanted = [h for h in dict.fromkeys(own.hosts.values()) if h != host]
+    if not wanted:
+        return [], [], []
+    if not sys.platform.startswith("linux"):
+        raise ValueError("an agent of a pack has a coding agent of its own on Linux only so far")
+    if confine.abi() < 4:
+        raise ValueError("an agent of a pack has a coding agent of its own on Linux 6.7 or newer "
+                         "only: Haskap keeps its commands from the city's own programs with it")
+    work = city.root.parent
+    relay = work / "relay"
+    programs = own.at / "relay-bin"
+    for name in ("gc", "bd"):
+        host_agents.safe_write_program(programs / name, (
+            f"#!/bin/sh\n# Written by Haskap: {name} runs in the city, for this agent beside it.\n"
+            f"exec /usr/bin/python3 -I {shlex.quote(str(RELAY))} call {shlex.quote(str(relay))} "
+            f'{name} "$@"\n'))
+    jails, words, left = [], ["--relay", str(relay), "--relay-shell", str(own.shell)], []
+    for other in wanted:
+        names = [a.name for a in own.agents if own.hosts[a.name] == other]
+        said = f"agent {names[0]} of the pack"
+        folders, trees = own.places(other, city)
+        kept = (city.root / ".gc" / "agents", city.root / ".gc" / "worktrees")
+        for f in folders:
+            if f != city.rig_root and not any(k in f.parents for k in kept):
+                raise ValueError(f"{said} has a coding agent of its own, so it may write only a "
+                                 f"folder of its own, not {f.relative_to(work)}, where the city "
+                                 'keeps its settings; give it a work_dir, for example '
+                                 f'".gc/agents/{names[0]}"')
+        conn = connection_for(ctx, other, names[0])
+        mine = host_agents.terminal_ctx(ctx, other, conn)
+        try:
+            hosted, sealed, not_given = host_ready(
+                mine, other, mine.scratch / "bin", programs / "gc",
+                pack_folders.Seat(folders, trees, city.root, settings,
+                     # (Any other's requests are counted at the proxy.)
+                     meter if conn.connection == "claude_sub" else None))
+        except ValueError as exc:
+            raise ValueError(f"{said}: {exc}") from exc
+        home = _identity(mine, hosted)
+        left += [f"{', '.join(names)}: {x}" for x in not_given]
+        env_names = {str(k) for a in own.agents if a.name in names for k in a.get("env") or {}}
+        jail = host_agents.own_terminal(
+            hosted, mine, bin_dir, folders=folders, programs=programs,
+            # (Gas City's own hooks for these two are files of its pinned source.)
+            ro=(relay, RELAY.parent, city.root / "packs", *tool_ro,
+                *(mine.entry.source_dir / x.parent for h, x in (
+                    ("kimi-cli", KIMI_OVERLAY), ("pi", PI_HOOKS)) if h == other)),
+            rw=(city.rig_root, work / "upstream.git"),
+            passes=(*AGENT_ENV, *sorted(env_names)), env={"GC_BIN": str(programs / "gc")})
+        jail = replace(jail, sealed=(*jail.sealed, *sealed), hidden=(
+            *jail.hidden, *((home / d for d in KIMI_HOOK_PATH) if other == "kimi-cli" else ())))
+        jails.append(jail)
+        words += ["--apart", f"{PROVIDERS[other]}={_bare(conn.model)}"]
+    for a in own.agents:
+        if own.hosts[a.name] != host:
+            entry = registry.get(own.hosts[a.name])
+            words += ["--pack-agent", f"{a.name}={entry.manifest.name}"]
+    return jails, words, left
+
+
+# The agents of the project's own pack that name a coding agent of their own, for the plan before
+# Start (harness.ui.plan_runs.own_agents): ``task`` as the plan gives it, ``project`` the person's
+# folder, only read. Returns: [(agent's name, the entry that coding agent is, "" for one Haskap has no
+#   adapter for, as the pack calls it)]; [] without a pack there, or one its run will refuse.
+def own_agents(task: str, project: Path) -> list[tuple[str, str, str]]:
+    from adapters._shared import agent_project
+
+    try:
+        named = settings_of(agent_project.without_trust_lines(task))["pack"]
+    except ValueError:
+        return []
+    if not named or not own_pack.inside(Path(project), named):
+        return []
+    entries = {v: k for k, v in PROVIDERS.items()}
+    return [(a.name, entries.get(str(a.get("provider")), ""), str(a.get("provider")))
+            for a in pack_folders.agents(Path(project) / named) if a.get("provider")]
+
+
 class _Runner:
 
     # Returns: The launch of the collaborate program, with the agent wrapper (interactive
@@ -611,7 +840,7 @@ class _Runner:
         task.write_text(asked["task"] + "\n", encoding="utf-8")
         host = host_agents.choose(ctx, ctx.entry.manifest.agents)
         gc = ctx.install_dir / ctx.entry.manifest.install.program
-        bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
+        bare = _bare(ctx.model)
         # Haskap's count of the sessions' requests, kept outside the jail; its hook only adds
         # to it, and past the city's bound Haskap stops the city (harness.entries.meter_service).
         from harness.entries import meter_service
@@ -621,99 +850,27 @@ class _Runner:
         # The city's own Claude settings, which Gas City merges into its Claude Code
         # sessions' settings: read by Haskap now, read-only to the whole jail.
         city_settings = seed_city_settings(ctx)
-        extra: list[Path] = []
-        if host == "codex":
-            hosted = codex_terminal(ctx, bin_dir, asked["polecats"], asked["full"])
-        elif host == "gemini-cli":
-            # Gemini CLI in a pane, interactively, with its adapter's controls; Gas City's own
-            # Gemini hooks (its prime at session start and before compression, its nudge and
-            # mail on each turn) from THIS adapter, read from Gas City's pinned source and run
-            # by the pinned gc's own path, and the copies Gas City writes into each session's
-            # folder turned off, so each runs once and none from a session's folder runs.
-            added, written = gemini_hooks(ctx.entry.source_dir, gc)
-            hosted = host_agents.prepare(ctx, host, bin_dir, interactive=True, hooks=added,
-                                         disable_hooks=written)
-        elif host == "copilot-cli":
-            # GitHub Copilot CLI's terminal in a pane, interactively, with its adapter's controls,
-            # only in the city's work folders, each trusted (it asks nothing) with what a trusted
-            # folder would load that runs unchecked covered; every command line it runs (its
-            # tool's, a project's hooks', its "!" lines) through Haskap's checked shell; Gas
-            # City's own Copilot hooks from THIS adapter, read from its pinned source and run by
-            # the pinned gc's path, as its user hooks (its sessions are a standalone provider of
-            # the city's, so none is written into a session's folder).
-            # Its worktree folders' configuration (covered there) is read from the rig's commit
-            # on Haskap's side and given to each session there by its start step, through the
-            # controls hosted Copilot CLI gets (project_from, project_for).
-            hosted = host_agents.prepare(ctx, host, bin_dir, interactive=True,
-                                         hooks=copilot_hooks(ctx.entry.source_dir, gc),
-                                         workdirs=workdirs(city_dir(ctx), asked["polecats"],
-                                                           asked["full"]),
-                                         not_covered=tuple(city_dir(ctx) / ".claude" / n for n in
-                                                           CITY_CLAUDE_SETTINGS),
-                                         project_from=rig_files(
-                                             ctx.workspace, covered(host),
-                                             ctx.scratch / "hosts" / host / "rig-commit"),
-                                         project_for=worktree_dirs(city_dir(ctx),
-                                                                   asked["polecats"]))
-        elif host == "kimi-cli":
-            # Kimi CLI with its adapter's controls (its Shell tool checked by its PreToolUse
-            # hook), as Gas City's ACP server by default (Haskap's wrapper starts `kimi acp` with
-            # them as its sessions' defaults), or its terminal in a pane (its shell mode's lines
-            # through Haskap's checked shell); Gas City's own Kimi hooks from THIS adapter, read
-            # from its pinned source, in Haskap's configuration (Gas City's --config-file naming
-            # the copy it writes into a session's folder is dropped, so that copy is never read).
-            hosted = host_agents.prepare(ctx, host, bin_dir, interactive=True,
-                                         hooks=kimi_hooks(ctx.entry.source_dir, gc))
-        elif host in ("opencode", "pi"):
-            # OpenCode's or pi's terminal in a pane, interactively, with its adapter's controls
-            # (every shell it starts, its "!" mode's too, checked by Haskap's plugin or
-            # extension); for pi, Gas City's own hooks extension from its pinned source, read
-            # only, in place of the copy it writes into each session's folder (its -e dropped).
-            ext = ctx.entry.source_dir / PI_HOOKS if host == "pi" else None
-            if ext is not None and not ext.is_file():
-                raise ValueError("Gas City's pinned source has no pi hooks extension")
-            hosted = host_agents.prepare(ctx, host, bin_dir, interactive=True,
-                                         extensions=(ext,) if ext is not None else ())
-        else:
-            # Every session (the Mayor's, the Witness's, the Refinery's and each polecat's)
-            # on the run's own model, pinned; the city's own Claude settings given through
-            # Haskap's controls (city_claude): its hooks after Gas City's, each by Haskap's
-            # checked shell, its deny and ask rules after Haskap's, its allow rules that allow
-            # nothing more, the project MCP servers it approves through Haskap's checked
-            # server, its other settings over Gas City's defaults as host_agents gives them.
-            hook_shell = host_agents.write_checked_shell(ctx.scratch / "city-hook-shell")
-            extra = [hook_shell.parent]
-            city = city_claude(city_settings, hook_shell, ctx.entry.source_dir)
-            added = hooks(ctx.entry.source_dir, gc, meter)
-            for event, entries in city["hooks"].items():
-                added[event] = [*added.get(event, []), *entries]
-            hosted = host_agents.prepare(ctx, host, bin_dir, interactive=True,
-                                         hooks=added, pin_model=bare,
-                                         permissions=city["permissions"] or None,
-                                         settings=city["settings"] or None,
-                                         project_mcp=city["project_mcp"],
-                                         # (The Mayor's session, in the city folder, would read
-                                         # them again as its project's.)
-                                         own_settings=(city_settings,))
-            # What of them is not given, named in the run's outcome (interpret).
-            (ctx.scratch / CITY_NOT_GIVEN).write_text(json.dumps(
-                [*city["left"], *hosted.withheld]), encoding="utf-8")
-            config = hosted.env.get("CLAUDE_CONFIG_DIR")
-            if ctx.connection != "claude_sub" and config:
-                # A fresh Claude Code configuration (never the person's): an interactive
-                # session would otherwise stop at its first-run screens.
-                state = Path(config) / ".claude.json"
-                if not state.exists():
-                    state.write_text(json.dumps({"hasCompletedOnboarding": True,
-                                                 "theme": "dark"}), encoding="utf-8")
-        # Its agents' sessions have their host's own home: the commits they make there need
-        # the same git identity as the program's.
-        agent_home = Path(hosted.env.get("HOME") or ctx.scratch / "home")
-        agent_home.mkdir(parents=True, exist_ok=True)
-        (agent_home / ".gitconfig").write_text(GITCONFIG, encoding="utf-8")
         tool_bin, tool_ro = tools(ctx.install_dir, ctx.scratch,
                                   getattr(ctx, "compute", "local"))
-        own = _own_pack(ctx, asked["pack"], host) if asked["pack"] else None
+        city = pack_folders.City(city_dir(ctx), RIG, city_dir(ctx).parent / "rig",
+                                 own_pack.BINDING)
+        own = _own_pack(ctx, asked["pack"], host, city) if asked["pack"] else None
+        dirs = (*workdirs(city.root, asked["polecats"], asked["full"]),
+                *(own.folders if own is not None else ()))
+        trees = (*worktree_dirs(city.root, asked["polecats"]),
+                 *(own.trees if own is not None else ()))
+        hosted, extra, left = host_ready(ctx, host, bin_dir, gc,
+                                         pack_folders.Seat(dirs, trees, city.root, city_settings, meter))
+        # Each agent of the pack that is another coding agent, in a jail of its own.
+        jails, others, more_left = apart(ctx, own, host, city, bin_dir, meter, city_settings,
+                                         tool_ro) if own is not None else ([], [], [])
+        if host == "claude-code" or more_left:
+            # What of them is not given, named in the run's outcome (interpret).
+            (ctx.scratch / CITY_NOT_GIVEN).write_text(json.dumps([*left, *more_left]),
+                                                      encoding="utf-8")
+        # Its agents' sessions have their host's own home: the commits they make there need
+        # the same git identity as the program's.
+        agent_home = _identity(ctx, hosted)
         kept = project_home.folder(ctx) if opened else None
         work = city_dir(ctx).parent
         tests = ctx.inputs.get("tests")
@@ -728,13 +885,15 @@ class _Runner:
                 "--per-bead", str(per_bead),
                 *(["--full"] if asked["full"] else []),
                 *(x for k, v in asked["vars"].items() for x in ("--var", f"{k}={v}")),
-                *(["--pack", str(own / "pack"), "--panes"] if own is not None else []),
+                *(["--pack", str(own.at / "pack"), "--panes"] if own is not None else []),
+                *others,
                 *(["--open", "--panes", "--kept", str(kept)] if opened else []),
                 "--min-bound", str(least),
                 "--timeout", str(max(60, ctx.entry_point.timeout_s - 180)),
                 *(["--codex-home", hosted.env["CODEX_HOME"]] if host == "codex" else []),
-                *(x for d in worktree_dirs(city_dir(ctx), asked["polecats"])
+                *(x for d in trees if d != city.rig_root
                   if host in ("codex", "copilot-cli") for x in ("--worktree", str(d))),
+                *(["--rig-covered"] if covered(host) and city.rig_root in trees else []),
                 *(x for c in covered(host) for x in ("--covered", c)),
                 # Its writable places under the work folder (its sessions' folders: the city
                 # folder the shim knows), each brought back from a machine on its own: a link
@@ -747,7 +906,8 @@ class _Runner:
                   if covered(host) else []),
                 *(["--tests", str(tests)] if tests is not None else [])]
         # With a pack of the project's own, the shell Gas City finds is Haskap's checked one.
-        path = [hosted.bin_dir, *([own / "sh" / "bin"] if own is not None else []),
+        path = [hosted.bin_dir, *([own.at / "confined"] if jails else []),
+                *([own.at / "sh" / "bin"] if own is not None else []),
                 tool_bin, gc.parent, ctx.install_dir / "beads",
                 ctx.install_dir / "dolt" / "bin"]
         home = ctx.scratch / "home"
@@ -791,7 +951,11 @@ class _Runner:
                           # tools they start are read-only to the city and every session in it.
                           hidden=(*hosted.hidden, *kimi_path),
                           sealed=(*hosted.sealed, hosted.bin_dir, tool_bin, *tool_ro,
-                                  city_settings, *extra, *([own] if own is not None else [])),
+                                  city_settings, *extra, *([own.at] if own is not None else [])),
+                          agent_jails=tuple(jails),
+                          agents=({ctx.connection: host, **{
+                              j.connection: j.host for j in jails if j.connection != ctx.connection}}
+                                  if jails else {}),
                           # A hosted Copilot CLI's sealed session homes and plugin copies,
                           # written by Haskap (host_agents.offered_skills).
                           offered_skills=host_agents.offered_skills((hosted,)),
@@ -855,25 +1019,48 @@ def _city_outcome(ctx, rec: dict, returncode, outputs, problems) -> Outcome:
                    detail=f"Gas City ({said}): {why}.{left}")
 
 
-# Returns: The folder holding the project's own pack ``named`` as the city is given it (pack/),
-#   Haskap's checked shell as the city's `sh` (sh/bin/sh) and its formulas' check scripts
-#   (checks/), sealed read-only by the launch (own_pack.py).
+# Returns: The project's own pack ``named`` as the city is given it (Own), its folder holding the
+#   pack (pack/), Haskap's checked shell as the city's `sh` (sh/bin/sh), its formulas' check scripts
+#   (checks/) and, where an agent has a coding agent of its own, the git and bd the city's own
+#   programs run confined (confined/): what such an agent wrote into the rig or its folder has them
+#   run nothing that could read the city's grant. Sealed read-only by the launch.
 # Errors: ValueError when it is not a pack, or has what cannot be taken.
-def _own_pack(ctx, named: str, host: str) -> Path:
-    if covered(host):
-        raise ValueError("pack: works with Claude Code, Gemini CLI, OpenCode, pi and Kimi CLI so "
-                         "far: Codex and GitHub Copilot CLI are opened only in the Gastown "
-                         "crew's own folders (put \"agent: opencode\" first, for example)")
+def _own_pack(ctx, named: str, host: str, city: pack_folders.City) -> pack_folders.Own:
     if not own_pack.inside(Path(ctx.workspace), named):
         raise ValueError(f"pack: there is no folder {named!r} in the working copy")
     out = ctx.scratch / "own-pack"
-    shell = own_pack.checked_sh(out / "sh", host_agents.orchestrator_grant_env(ctx),
-                                ctx.risk_socket or "")
+    grants = host_agents.orchestrator_grant_env(ctx)
+    shell = own_pack.checked_sh(out / "sh", grants, ctx.risk_socket or "")
     said = own_pack.take(Path(ctx.workspace) / named, out / "pack", shell, out / "checks",
                          Path(ctx.workspace), host)
+    own = pack_folders.Own(out, shell, agents=pack_folders.agents(out / "pack"))
+    by_provider = {v: k for k, v in PROVIDERS.items()}
+    for a in own.agents:
+        asked = str(a.get("provider") or PROVIDERS[host])
+        if asked not in by_provider:
+            raise ValueError(f"agent {a.name} of the pack asks for the coding agent {asked}, which "
+                             f"Haskap has no adapter for here; it can be {', '.join(by_provider)}")
+        own.hosts[a.name] = by_provider[asked]
+    hosts = tuple(dict.fromkeys((host, *own.hosts.values())))
+    said += own_pack.fit(
+        out / "pack", own.hosts,
+        {PROVIDERS[h]: (STANDALONE.get(PROVIDERS[h], PROVIDERS[h]) if h == host
+                        else apart_provider(PROVIDERS[h])) for h in hosts},
+        {h: covered(h) for h in hosts}, city.root / "packs" / own_pack.BINDING)
+    if covered(host):
+        own.folders, own.trees = own.places(host, city)
+    if len(hosts) > 1:
+        confined = host_agents.write_confined_shell(out / "confined-shell")
+        for name, real in (("git", "/usr/bin/git"), ("bd", ctx.install_dir / "beads" / "bd")):
+            host_agents.safe_write_program(out / "confined" / name, (
+                "#!/bin/sh\n# Written by Haskap: another agent's settings may be read by it, so it "
+                f"has none of the run's grant.\nHASKAP_CLIENT_ONLY={shlex.quote(','.join(grants))} "
+                f"exec {shlex.quote(str(confined))} -c "
+                f"{shlex.quote(f'exec {shlex.quote(str(real))} ' + chr(34) + '$@' + chr(34))} "
+                f'{name} "$@"\n'))
     # (In the run's record: which packs it imports were given, at which commit.)
     (out / "imports.json").write_text(json.dumps(said, indent=1) + "\n", encoding="utf-8")
-    return out
+    return own
 
 
 # Returns: What of the city's Claude settings Haskap did not give in the run whose scratch is

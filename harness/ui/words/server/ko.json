@@ -3198,5 +3198,8 @@
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "연결된 Google Ads 계정이 없습니다. claude-seo 설정에서 연결하세요.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo 설정의 Google Ads 고객 ID가 올바르지 않습니다. 123-456-7890처럼 열 자리 숫자여야 합니다.",
  "Google did not answer: {why}": "Google이 응답하지 않았습니다: {why}",
- "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "먼저 브라우저에서 {servers}에 로그인하세요. 여기 또는 {name}의 셋업에서 \"연결\"을 누른 다음 다시 시작하세요"
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "먼저 브라우저에서 {servers}에 로그인하세요. 여기 또는 {name}의 셋업에서 \"연결\"을 누른 다음 다시 시작하세요",
+ "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "프로젝트의 {agent}이(가) 코딩 에이전트 {called}을(를) 요구하지만, Haskap에는 해당 어댑터가 없습니다.",
+ "Install {name} first: {agent} in your project works with it.": "먼저 {name}을(를) 설치하세요. 프로젝트의 {agent}이(가) 이것으로 작동합니다.",
+ "Agents of your project with a coding agent of their own: {agents}.": "자체 코딩 에이전트가 있는 프로젝트의 에이전트: {agents}."
 }

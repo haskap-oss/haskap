@@ -3198,5 +3198,8 @@
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "未连接 Google Ads 账号：请在 claude-seo 的设置中连接。",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo 设置中的 Google Ads 客户 ID 不正确：应为十位数字，例如 123-456-7890。",
  "Google did not answer: {why}": "Google 没有响应：{why}",
- "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "请先在浏览器中登录 {servers}：在这里或 {name} 的配置中点按“连接”，然后重新开始"
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "请先在浏览器中登录 {servers}：在这里或 {name} 的配置中点按“连接”，然后重新开始",
+ "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "你项目中的 {agent} 要求使用编程代理 {called}，而 Haskap 没有对应的适配器。",
+ "Install {name} first: {agent} in your project works with it.": "请先安装 {name}：你项目中的 {agent} 使用它工作。",
+ "Agents of your project with a coding agent of their own: {agents}.": "你项目中拥有自己编程代理的代理：{agents}。"
 }

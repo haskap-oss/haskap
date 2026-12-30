@@ -3198,5 +3198,8 @@
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "Chưa kết nối tài khoản Google Ads nào: hãy kết nối trong phần Thiết lập của claude-seo.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "Mã khách hàng Google Ads trong phần Thiết lập của claude-seo không đúng: mã có mười chữ số, như 123-456-7890.",
  "Google did not answer: {why}": "Google không trả lời: {why}",
- "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Trước tiên hãy đăng nhập vào {servers} trong trình duyệt: bấm Kết nối ở đây hoặc trong Thiết lập của {name}, rồi bắt đầu lại"
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Trước tiên hãy đăng nhập vào {servers} trong trình duyệt: bấm Kết nối ở đây hoặc trong Thiết lập của {name}, rồi bắt đầu lại",
+ "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} trong dự án của bạn yêu cầu tác nhân lập trình {called}, mà Haskap không có bộ điều hợp cho nó.",
+ "Install {name} first: {agent} in your project works with it.": "Hãy cài {name} trước: {agent} trong dự án của bạn làm việc với nó.",
+ "Agents of your project with a coding agent of their own: {agents}.": "Các tác nhân của dự án có tác nhân lập trình riêng: {agents}."
 }
