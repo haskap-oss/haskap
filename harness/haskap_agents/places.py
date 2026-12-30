@@ -122,7 +122,7 @@ def refusal(doc: dict) -> str:
 
 
 # Returns: What the In this chat panel shows of it: {"open", "places", "fewest", "ceiling"}; None
-#   where no agent joins by itself: in a teammate's chat, and while an agent or a workflow is made.
+#   where no agent joins by itself: in a teammate's chat, and while an agent, a workflow or an entry is made.
 def view(doc: dict) -> dict | None:
     if theirs(doc) or doc.get("intent"):
         return None

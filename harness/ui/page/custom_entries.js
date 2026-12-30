@@ -1,9 +1,9 @@
 // harness/ui/page/custom_entries.js
 // Purpose: The person's custom entries (harness.custom_entries), tools connected to Haskap as entries of
-//   their own: their section of the Catalog (each with who made it, Open folder, Share, Update, Remove;
+//   their own: their section of the Catalog (New entry, made with Haskap in a chat; each with who made it, Open folder, Share, Update, Remove;
 //   those that wait for the person say why), its pop-ups (making, changing, looking at one, sharing,
-//   removing) and its rows in Trash; and the one quiet card in a chat: save something as an agent, a
-//   workflow or a custom entry (harness.haskap_agents.saving), how making an entry goes, what it can
+//   removing) and its rows in Trash; and the one quiet card in a chat: make a new entry (Start) or save
+//   something as an agent, a workflow or a custom entry (harness.haskap_agents.saving), how making an entry goes, what it can
 //   access before Add, one a teammate sent.
 // Used by: page/catalog.js (renderCatalog: ceShelf), page/new_planner.js (draw: ceChat), page/plan.js
 //   (ceMadeBy, a step's credit line), page/trash.js (ceTrash). Reads and posts /api/custom-entries
@@ -13,7 +13,9 @@
 // Haskap's words, from its checked manifest (ceAccess), the same wherever it is approved.
 
 const CE_CSS = `
-.ce-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ce-top{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.ce-top>.cat-blurb{min-width:0}.ce-top>.aw-split{flex:none}
+.ce-place{direction:ltr;unicode-bidi:isolate;overflow-wrap:anywhere}
 .ce-by{font-size:12.5px;color:var(--dim)}
 .ce-list{margin:0;padding-inline-start:18px;display:grid;gap:4px;font-size:13.5px;overflow-wrap:anywhere}
 .ce-more>summary{cursor:pointer;font-size:13px}
@@ -115,15 +117,33 @@ async function ceFill(sec, count){
   const again = () => ceFill(sec, count), rows = [...r.received, ...r.entries], held = sec.contains(document.activeElement);
   count.textContent = '(' + rows.length + ')';
   sec.textContent = '';
-  sec.append(el('h4', 'cat-group', T('Custom entries')), el('p', 'cat-blurb', T('Programs you made or were sent, connected to Haskap. Each has a folder of its own, apart from the built-in entries, and does what they can: a step of a plan, or a tool an agent uses.')));
   const top = el('div', 'ce-top'); top.dataset.part = 'ce-top';
-  top.append(ceButton(T('Make a custom entry'), 'ce-make', () => ceMake({}, again), 'small'), ceButton(T('Import a file'), 'ce-import', () => ceImport(again)));
-  if (r.local) top.append(ceButton(T('Open folder'), 'ce-open-all', () => ceOpenFolder('')));
+  top.append(el('p', 'cat-blurb', T('For jobs you repeat: made once, then any agent or plan can use it.')), ceNew(r.local && rows.length > 0, again));
   sec.append(top);
   if (rows.length) { const grid = el('div', 'cat-grid'); for (const x of rows) grid.append(ceEntry(x, again)); sec.append(grid); }
-  else { const none = el('p', 'dim', T('None yet. After a run made a tool that nothing in the Catalog does, Haskap offers to keep it here.')); none.dataset.part = 'ce-none'; sec.append(none); }
+  else {
+    // Empty: the Library's empty state (page/library.js .pcard.lib-empty).
+    const none = el('section', 'pcard lib-empty'); none.dataset.part = 'ce-none';
+    none.append(el('h3', null, T('No entries of your own yet')),
+      el('p', null, T('Choose New entry and tell Haskap what it should do. It builds it, tests it and shows you what it can access before anything uses it.')));
+    sec.append(none);
+  }
   if (held) { const b = top.querySelector('button'); if (b) b.focus(); }
-  if (rows.some(x => x.state === 'running' || x.state === 'edited' && !x.problems.length)) setTimeout(() => { if (sec.isConnected && !document.querySelector('.modal')) again(); else if (sec.isConnected) setTimeout(again, 4000); }, 4000);
+  if (rows.some(x => x.state === 'running' || x.state === 'edited' && !x.problems.length)) setTimeout(() => { if (sec.isConnected && !document.querySelector('.modal,[data-part=ce-menu]')) again(); else if (sec.isConnected) setTimeout(again, 4000); }, 4000);
+}
+
+// New entry: its main part opens a new conversation with Haskap (page/new_planner.js npStartEntry), as New
+// agent does; the arrow beside it holds what is needed now and then: an entry somebody sent, and the
+// folder of the person's own when it can be opened here (files). again draws the section anew.
+function ceNew(files, again){
+  const wrap = el('div', 'aw-split'), more = el('button', 'primary small aw-more'); more.type = 'button'; more.dataset.part = 'ce-more';
+  more.setAttribute('aria-label', T('More entry actions'));
+  awSplitMenu(wrap, more, 'ce-menu', item => {
+    item('import', T('Add one someone sent you'), () => ceImport(again));
+    if (files) item('files', T('Show their files'), () => ceOpenFolder(''));
+  });
+  wrap.append(ceButton(T('New entry'), 'ce-new', () => npStartEntry(), 'primary small'), more);
+  return wrap;
 }
 
 // The words of a state that waits for the person or for Haskap ('' for an entry that can be used).
@@ -216,24 +236,18 @@ const ceApprove = (x, cid) => cePost(x.received ? '/received/' + x.received + '/
 
 // ------------------------------------------------------------------ making and changing one
 
-// The pop-up that starts the run that makes an entry from o ({from, name, about, model, offer, conversation}),
-// or changes one (from.kind "entry"). With no from, the person says what it is made of. done runs once
-// it has started.
+// The pop-up that starts the run that makes an entry from o ({from, name, about, model, offer, conversation}:
+// what a chat's card offers, with another agent, model or limit), or changes one (from.kind "entry"). done
+// runs once it has started.
 async function ceMake(o, done){
   const change = o.from && o.from.kind === 'entry';
   const s = sheet(change ? T('Update “{name}”', {name: o.name}) : T('Make a custom entry')); s.wrap.dataset.part = 'ce-make-dialog';
   const form = el('div', 'ce-form'), out = ceProblem(), field = (words, control) => { const l = el('label'); l.append(el('span', null, words), control); form.append(l); return control; };
   const pick = (rows, at) => { const sel = el('select'); for (const [v, words] of rows) { const op = el('option', null, words); op.value = v; sel.append(op); } if (at != null) sel.value = at; return sel; };
   s.body.append(el('p', null, T('An agent connects it to Haskap in a run you can watch and stop, and Haskap tests it. You see what it can access before it is used.')), form, out);
-  let kind = null, at = null;
-  if (!o.from) {
-    kind = field(T('What it is made from'), pick([['folder', T('A folder on this computer')], ['repo', T('A public GitHub repository')]])); kind.dataset.part = 'ce-kind';
-    at = field(T('Where it is'), el('input')); at.type = 'text'; at.dir = 'ltr'; at.dataset.part = 'ce-at';
-    const hint = () => { at.placeholder = kind.value === 'repo' ? 'github.com/owner/name' : '/home/you/tools/my-tool'; }; kind.onchange = hint; hint();
-  }
   const name = change ? null : field(T('Name'), el('input'));
   if (name) { name.type = 'text'; name.maxLength = 48; name.value = o.name || ''; name.dataset.part = 'ce-name'; }
-  const about = field(change ? T('What should change') : T('What it should do (optional)'), el('textarea')); about.value = o.about || ''; about.dataset.part = 'ce-about';
+  const about = field(change ? T('What should change') : o.from.kind === 'idea' ? T('What it should do') : T('What it should do (optional)'), el('textarea')); about.value = o.about || ''; about.dataset.part = 'ce-about';
   const who = await uiWait(s.body, api(CE_API + '/who').catch(e => reachError(e)), T('Loading…'));
   if (who.error) { ceSay(out, who.error); }
   const agents = (who.agents || []).filter(a => a.installed && a.models.length);
@@ -250,13 +264,13 @@ async function ceMake(o, done){
   if (!who.error && !agents.length) ceSay(out, T('No agent here can make it: install Claude Code or Codex and connect a model first.'));
   s.foot.append(ceButton(T('Cancel'), 'ce-make-cancel', s.close, 'ghost'), ceButton(T('Start'), 'ce-make-start', async b => {
     b.disabled = true; ceSay(out, '');
-    const from = o.from || (kind.value === 'repo' ? {kind: 'repo', url: at.value.trim()} : {kind: 'folder', path: at.value.trim()});
-    const r = await cePost('/make', {from, name: name ? name.value.trim() : '', about: about.value.trim(), agent: agent.value, model: model.value, max_usd: usd.value,
-      offer: o.offer || '', conversation: o.conversation || '', request_id: rid});
+    const asked = {from: o.from, name: name ? name.value.trim() : '', about: about.value.trim(), agent: agent.value, model: model.value, max_usd: usd.value,
+      offer: o.offer || '', conversation: o.conversation || '', request_id: rid};
+    const r = await uiWait(s.body, cePost('/make', asked), T('Starting…'));
     if (r.error || !r.run_id) { b.disabled = false; ceSay(out, r.error || T('It could not be started.')); return; }
     s.close(); if (done) done(r); }, 'primary'));
   const rid = requestId();
-  (at || name || about).focus();
+  (name || about).focus();
 }
 
 // Import: a file somebody sent. It is unpacked and read, never run, and waits in the section.
@@ -377,6 +391,7 @@ function ceCard(cid, x, again){
   const src = k.from || {}, kind = src.kind, say = words => d.append(el('p', null, words));
   const no = path => ceButton(T('Not now'), 'ce-not-now', async b => { b.disabled = true; const r = await cePost(...path); if (r.error) { b.disabled = false; ceSay(out, r.error); } else again(); });
   if (k.kind === 'save') { ceSaveCard(cid, k, d, h, acts, out, no, again); d.append(acts, out); return d; }
+  if (k.kind === 'make') { ceMakeCard(cid, k, d, h, acts, out, no, again); return d; }
   const make = words => ceButton(words, 'ce-make', () => ceMake({from: src, name: k.name, about: k.about, model: k.model, offer: k.offer, conversation: cid}, again), 'small primary');
   const approve = () => ceButton(ceApproveWords(k), 'ce-approve', async b => { b.disabled = true; const r = await ceApprove(k, cid); if (r.error) { b.disabled = false; ceSay(out, r.error); } else again(); }, 'small primary');
   if (k.kind === 'offer') {
@@ -421,6 +436,30 @@ function ceCard(cid, x, again){
   return d;
 }
 
+// The card that starts making a new entry (k: harness.haskap_agents.saving.card, kind "make") in d: its name,
+// which can be changed, what it does, what it is made of, who makes it and for at most how much; and Start.
+// Nothing is made, and nothing of the folder or repository is read, before Start is pressed.
+function ceMakeCard(cid, k, d, h, acts, out, no, again){
+  const src = k.from || {}, m = k.maker, rid = requestId(), row = el('div', 'ce-save'), l = el('label'), name = el('input');
+  name.type = 'text'; name.maxLength = 48; name.value = k.name; name.dataset.part = 'ce-name'; l.append(el('span', null, T('Name')), name); row.append(l);
+  const named = () => name.value.trim() || k.name, title = () => { h.textContent = T('Make “{name}” a custom entry?', {name: named()}); }; name.oninput = title; title();
+  d.append(row); if (k.about) { const p = ceTold('p', k.about); p.classList.add('ce-said'); p.dataset.part = 'ce-about-said'; d.append(p); }
+  const dl = el('dl', 'cat-facts'), place = words => { const s = el('span'); s.append(words + ' ', el('span', 'ce-place', k.place)); return s; }; dl.dataset.part = 'ce-made-of';
+  catalogFact(dl, T('Made from'), src.kind === 'idea' ? T('Your idea: the agent writes the program') : src.kind === 'repo' ? place(T('GitHub repository')) : src.kind === 'run' ? T('What a run in this chat made') : place(T('Folder')));
+  if (m) catalogFact(dl, T('Made by'), m.agent + ' (' + m.model + ')');
+  if (m && m.usd) catalogFact(dl, T('Spending limit'), money(m.usd));
+  d.append(dl, el('p', 'dim', m ? T('It is made in a run you can watch and stop, and Haskap tests it. You see what it can access before anything uses it.')
+    : T('No agent here can make it: install Claude Code or Codex and connect a model first.')));
+  const start = ceButton(T('Start'), 'ce-start', async b => {
+    b.disabled = other.disabled = name.disabled = true; ceSay(out, '');
+    const r = await uiWait(d, cePost('/chat/' + cid + '/save', {offer: k.offer, as: 'entry', name: named(), request_id: rid}), T('Starting…'));
+    if (r.error) { b.disabled = other.disabled = name.disabled = false; ceSay(out, r.error); b.focus(); return; }
+    await again(); if (typeof npRefresh === 'function' && npRefresh) npRefresh(); }, 'small primary');
+  const other = ceButton(T('Other agent or model'), 'ce-make', () => ceMake({from: src, name: named(), about: k.about, model: k.model, offer: k.offer, conversation: cid}, again), 'small ghost');
+  start.disabled = !m; other.hidden = !m;
+  acts.append(start, other, no(['/not-now', {offer: k.offer}])); d.append(acts, out);
+}
+
 // The card that saves something (k: harness.haskap_agents.saving.card) in d: what it will be saved as and
 // why, in a sentence; Save as, which changes that and says why something cannot be one of them; its name;
 // what is in it; and Save.
@@ -429,7 +468,7 @@ function ceSaveCard(cid, k, d, h, acts, out, no, again){
   why.dataset.part = 'ce-why'; why.setAttribute('role', 'status');
   const field = (words, control, part) => { const l = el('label'); control.dataset.part = part; l.append(el('span', null, words), control); row.append(l); return control; };
   const as = field(T('Save as'), el('select'), 'ce-as');
-  for (const [v, words] of [['agent', T('An agent')], ['workflow', T('A workflow')], ['entry', T('A custom entry')]]) { const o = el('option', null, words); o.value = v; as.append(o); }
+  for (const [v, words] of [['agent', T('An agent')], ['workflow', T('A workflow')], ['entry', T('A custom entry')]].filter(([v]) => v in k.kinds)) { const o = el('option', null, words); o.value = v; as.append(o); }
   as.value = k.as;
   const name = field(T('Name'), el('input'), 'ce-name'); name.type = 'text'; name.maxLength = 48; name.value = k.name;
   const all = el('input'); all.type = 'checkbox'; all.dataset.part = 'ce-everyone';
@@ -458,7 +497,8 @@ function ceSaveCard(cid, k, d, h, acts, out, no, again){
     }
     if (kind === 'workflow' && k.steps.length) { const ol = el('ol', 'ce-list'); for (const x of k.steps) ol.append(ceTold('li', x)); open(T('Its steps'), ol); }
     if (runs) {
-      if (src.path || src.url) more.append(el('p', 'dim', T('Its program: {place}', {place: '\u2066' + (src.path || src.url) + '\u2069'})));
+      if (k.place) more.append(el('p', 'dim', T('Its program: {place}', {place: '\u2066' + k.place + '\u2069'})));
+      if (src.kind === 'idea') more.append(el('p', 'dim', T('Its program is only an idea yet: the agent writes it.')));
       const m = k.maker; more.append(el('p', 'dim', !m ? T('No agent here can make it: install Claude Code or Codex and connect a model first.')
         : m.usd ? T('{agent} ({model}) connects the program in a run you can stop, for at most {usd}. You see what it can access before you add it.', {agent: m.agent, model: m.model, usd: money(m.usd)})
         : T('{agent} ({model}) connects the program in a run you can stop. You see what it can access before you add it.', {agent: m.agent, model: m.model})));

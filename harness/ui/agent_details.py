@@ -135,7 +135,7 @@ def _haskap() -> dict:
                "network, after Haskap's risky-command check."),
             tr("None of its tools reach your accounts, keys or sign-ins.")],
         # (Its guides after its core: each is given to it when its job starts.)
-        "instructions": skill("task_planner.md") + "\n" + guides.whole(),
+        "instructions": guides.listed(skill("task_planner.md")) + "\n" + guides.whole(),
         "used_in": {"workflows": [], "conversations": _conversation_count()}}
 
 
@@ -210,6 +210,7 @@ def _guest_limits() -> str:
 def _own(fields: dict, *, home: str, kind: str) -> dict:
     from harness.catalog import custom
     from harness.catalog.enforcement import CAPABILITIES_SELECTABLE as caps
+    from harness.custom_entries import registry as custom_registry
 
     chosen = [c for c in fields.get("capabilities") or () if c in caps]
     lim = fields.get("limits") if isinstance(fields.get("limits"), dict) else {}
@@ -231,9 +232,12 @@ def _own(fields: dict, *, home: str, kind: str) -> dict:
                            minutes=TURN_MINUTES)
     step = [tr("{tool}: {what}", tool=caps[c].label, what=_lower_first(caps[c].summary))
             for c in chosen]
+    own = custom_registry.on()          # (Custom entries are one of the Experiments: not said while off.)
     touch = [tr("In a conversation: only Haskap's tools, for the catalog, helpers and, with Web "
                 "access, the web, and the custom entries you gave it; no files or commands of its "
-                "own there.")]
+                "own there.") if own else
+             tr("In a conversation: only Haskap's tools, for the catalog, helpers and, with Web "
+                "access, the web; no files or commands there.")]
     if step:
         touch.append(tr("In a workflow step, in its own sandbox: {what}", what=" ".join(
             s if s.endswith(".") else s + "." for s in step)))
@@ -258,7 +262,10 @@ def _own(fields: dict, *, home: str, kind: str) -> dict:
         "tools_note": tr("In a conversation it uses only Haskap's tools: the catalog, helpers and, "
                          "with Web access, the web, and the custom entries you gave it. Its other tools "
                          "work when a workflow uses it "
-                         "for a step."),
+                         "for a step.") if own else
+        tr("In a conversation it uses only Haskap's tools: the catalog, helpers and, "
+           "with Web access, the web. Its other tools work when a workflow uses it "
+           "for a step."),
         "skills": _packs(fields.get("skills") or []),
         "skills_note": tr("Each skill is given to it whole, as written, every time it is used."),
         "context": _own_context(chosen),

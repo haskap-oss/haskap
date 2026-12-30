@@ -145,7 +145,8 @@ def tick(state, now: float | None = None) -> list[tuple[str, str, str]]:
 
     now = time.time() if now is None else now
     out = []
-    for e, point in services.background():
+    # (Also a custom entry's run that began before the Experiments were turned off: it ends as it would.)
+    for e, point in services.background(hidden=True):
         if getattr(point, "scheduled", False):
             with services._LOCK:
                 doc = services._load(e.id, point.id)

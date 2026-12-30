@@ -449,10 +449,11 @@ def making(slug: str, run_id: str, name: str, cid: str = "", offer: str = "",
            checks: bool = False, digest: str = "") -> None:
     with private_json.locked(LOCK):
         doc = _read()
-        doc["runs"].pop(slug, None)
-        doc["runs"] = dict(list({**doc["runs"], slug: {
+        doc["runs"][slug] = {
             "run_id": run_id, "name": name, "conversation": cid, "offer": offer,
-            "checks": checks, "digest": digest, "at": time.time()}}.items())[-200:])
+            "checks": checks, "digest": digest, "at": time.time()}
+        # (By time: the file keeps its keys sorted, not in the order they were written.)
+        doc["runs"] = dict(sorted(doc["runs"].items(), key=_when)[-200:])
         _write(doc)
 
 
@@ -461,9 +462,15 @@ def run_of(slug: str) -> dict:
     return _read()["runs"].get(slug) or {}
 
 
-# Returns: {slug: its last run} of every entry made or checked for conversation ``cid``.
+# Returns: When run row ``pair`` (slug, making's row) started, to put rows in order.
+def _when(pair: tuple[str, dict]) -> float:
+    return float(pair[1].get("at") or 0)
+
+
+# Returns: {slug: its last run} of every entry made or checked for conversation ``cid``, the newest last.
 def runs_of(cid: str) -> dict[str, dict]:
-    return {k: v for k, v in _read()["runs"].items() if cid and v.get("conversation") == cid}
+    return {k: v for k, v in sorted(_read()["runs"].items(), key=_when)
+            if cid and v.get("conversation") == cid}
 
 
 # Returns: Who made the entry, as it is said wherever it is named: {"who": "you" | "name" |

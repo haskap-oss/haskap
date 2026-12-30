@@ -1,17 +1,20 @@
 # harness/experiments.py
-# Purpose: Haskap's Experiments: Crews (working with people you trust, each on their own Haskap)
-#   and voice calls in a group chat, the weaker parts still being shaped, installed only when the
+# Purpose: Haskap's Experiments: Crews (working with people you trust, each on their own Haskap),
+#   voice calls in a group chat and custom entries (the person's own programs in the Catalog:
+#   harness.custom_entries), the parts still being shaped, installed only when the
 #   person chooses them: on the install-size step of the desktop app's first start (or
 #   `./setup.sh --experiments`), or later from Settings, System, Experiments. Installing them
 #   downloads what voice calls speak and show with (the pinned voices: harness.voice.speech; the
 #   stage's drawing and slide tools: harness.voice.stage; voice input first when it is missing)
-#   and marks them installed; Crews needs no download of its own. Until they are installed, and
-#   after Turn off, the page shows neither (no Crews section, no Make it a crew, no voice call
-#   button) and their routes refuse (harness.ui.server). Turn off keeps what was downloaded, so
-#   turning them on again is at once.
+#   and marks them installed; Crews and custom entries need no download of their own. Until they are
+#   installed, and after Turn off, the page shows none of them (no Crews section, no Make it a crew,
+#   no voice call button, no Custom tab in the Catalog), Haskap does not speak of them, and their
+#   routes refuse (harness.ui.experiments_routes). Turn off keeps what was downloaded and everything
+#   of the person's, so turning them on again is at once.
 # Used by: harness.install and harness.runtime.toolchain_install (the "experiments" component),
 #   harness.setup_cli (--experiments), harness.setup_sizes (its part and size), harness.ui.server
-#   (meta, the gate), harness.ui.experiments_routes, tests/installation/test_experiments.py.
+#   (meta, the gate), harness.ui.experiments_routes, harness.custom_entries.registry (whether a
+#   custom entry may be listed or used), tests/installation/test_experiments.py.
 
 from __future__ import annotations
 
@@ -24,8 +27,8 @@ from pathlib import Path
 from harness.runtime import file_lock
 
 ID = "experiments"
-NAME = "Experiments: Crews and voice calls"
-FEATURE = "Crews and voice calls in a group chat, still being shaped"
+NAME = "Experiments: Crews, voice calls and custom entries"
+FEATURE = "Crews, voice calls in a group chat and custom entries, still being shaped"
 
 
 # Where whether they are on is kept: with the person's settings.
@@ -42,6 +45,14 @@ def on() -> bool:
         return json.loads(_marker().read_text(encoding="utf-8")).get("on") is True
     except (OSError, ValueError, AttributeError):
         return False
+
+
+# Returns: What is said to who asks for one of them while they are off, in the person's language.
+def refusal() -> str:
+    from harness.ui.words import tr
+
+    return tr("Crews, voice calls and custom entries are Experiments: turn them on in Settings, "
+              "System, Experiments.")
 
 
 def _mark(value: bool) -> None:
@@ -97,7 +108,8 @@ def install(progress=None) -> str:
     speech.install(progress)
     stage.install(progress)
     _mark(True)
-    return "Experiments are on: Crews (Settings, Crews) and voice calls in a group chat."
+    return ("Experiments are on: Crews (Settings, Crews), voice calls in a group chat and custom "
+            "entries (the Catalog, under Custom).")
 
 
 # Turns the experiments off: they are hidden and refused again; what was downloaded stays.

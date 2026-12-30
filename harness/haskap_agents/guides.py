@@ -7,23 +7,33 @@
 #   (Given, what a session was given), harness.ui.agent_details (whole), tests/haskap_agents/test_guides.py.
 #
 # How a guide reaches Haskap, first of these that comes:
-#   * With a turn (due): what Haskap's code can see has started (New agent or New workflow, a run of the
-#     plan, keys saved for runs).
+#   * With a turn (due): what Haskap's code can see has started (New agent, New workflow or New entry, a
+#     run of the plan, keys saved for runs).
 #   * With a tool's answer (attach): the first answer of a tool that begins that job, or the first
 #     refusal of one that ends it (propose_agent refused before its guide was read).
 #   * read_guide: Haskap asks for it.
+# Custom entries are one of the Experiments: while those are off, their guide is not there, the guide
+# saving is without its part of programs, and says only what to answer who asks for one.
 # When the session's client has condensed its thread, everything counts as not given (Given.forget),
 # so a guide it may have lost comes again when it is due.
 
 from __future__ import annotations
 
 import json
+import re
 
 from harness.haskap_agents import tools
 from harness.haskap_agents.conversation import Given, skill
 
 TOPICS = ("choosing", "agents", "reusable_workflows", "saved_workflows", "own_workflow", "routes",
           "teams", "machines", "keys", "workspace", "run", "custom_entries", "saving")
+# The guide that is there only while the Experiments are on, and the guide's part that is.
+HIDDEN, PROGRAMS = "custom_entries", "saving_programs"
+# What the guide saving says instead of that part while they are off.
+NO_PROGRAMS = ("\n**A program** (a script, a tool, a service) cannot be kept in the Catalog now: that is one "
+               "of Haskap's Experiments, and they are off. Only when the person asks outright to keep a "
+               "program, or to add a script to the Catalog, say so in one sentence, with where they turn "
+               "them on: Settings, System, Experiments. Never bring it up yourself.\n")
 # The guide that comes with a tool's first answer.
 WITH = {"compare_entries": "choosing", "list_machines": "machines", "check_fit": "machines",
         "list_saved_workflows": "saved_workflows", "read_saved_workflow": "saved_workflows",
@@ -36,13 +46,33 @@ REFUSED = {"propose_agent": "agents", "propose_reusable_workflow": "reusable_wor
            "propose_workflow": "own_workflow", "propose_save": "saving",
            "schedule_workflow": "saved_workflows"}
 # The guide a conversation is started for (its record's "intent").
-INTENDED = {"agent": "agents", "edit_agent": "agents", "workflow": "reusable_workflows"}
+INTENDED = {"agent": "agents", "edit_agent": "agents", "workflow": "reusable_workflows",
+            "entry": "saving"}
 
 
-# Returns: What guide ``topic`` says: its file and, for making an agent, the tools one may have, each
-#   with what it does (harness.catalog.enforcement).
+# Returns: Whether custom entries are on (harness.custom_entries.registry).
+def _on() -> bool:
+    from harness.custom_entries import registry
+
+    return registry.on()
+
+
+# Returns: The guides there are now.
+def topics() -> tuple[str, ...]:
+    return TOPICS if _on() else tuple(t for t in TOPICS if t != HIDDEN)
+
+
+# Returns: Haskap's instructions ``told`` with only the guides there are now in their list.
+def listed(told: str) -> str:
+    return told if _on() else re.sub(rf"(?m)^- `{HIDDEN}`:.*\n", "", told)
+
+
+# Returns: What guide ``topic`` says: its file and, for saving, its part of programs; for making an agent,
+#   the tools one may have, each with what it does (harness.catalog.enforcement).
 def _said(topic: str) -> str:
     said = skill(f"guides/{topic}.md")
+    if topic == "saving":
+        return said + ("\n" + skill(f"guides/{PROGRAMS}.md") if _on() else NO_PROGRAMS)
     if topic != "agents":
         return said
     from harness.catalog.enforcement import CAPABILITIES_SELECTABLE as caps
@@ -58,7 +88,7 @@ def text(topic: str) -> str:
 
 # Returns: Every guide, for the page that shows Haskap's instructions.
 def whole() -> str:
-    return "\n".join(map(_said, TOPICS))
+    return "\n".join(map(_said, topics()))
 
 
 # Returns: Guide ``topic`` when this session was not given it yet (and marks it given), else "".
@@ -109,15 +139,15 @@ def attach(conv, specs: list[tools.Spec]) -> list[tools.Spec]:
 
     def read(args: dict) -> tuple[str, bool]:
         topic = str(args.get("topic") or "")
-        if topic not in TOPICS:
-            return f"There is no guide {topic!r}. They are: {', '.join(TOPICS)}.", True
+        if topic not in topics():
+            return f"There is no guide {topic!r}. They are: {', '.join(topics())}.", True
         conv.given.topics.add(topic)
         return text(topic), False
 
     return [*map(with_guide, specs), tools.Spec(
         "read_guide", "Read one of your guides before you start its job (your instructions' Guides "
         "say when), unless you were given it already.",
-        tools._obj({"topic": {"type": "string", "enum": list(TOPICS)}}, ["topic"]), read)]
+        tools._obj({"topic": {"type": "string", "enum": list(topics())}}, ["topic"]), read)]
 
 
-__all__ = ("TOPICS", "attach", "due", "text", "whole")
+__all__ = ("TOPICS", "attach", "due", "listed", "text", "topics", "whole")

@@ -28,7 +28,7 @@
 #                                           (New workflow): a workflow to run again; pack: the
 #                                           skill pack chosen in the Catalog; opening: true
 #                                           keeps Haskap's opening as the first message
-# GET  /api/agents/opening?for=agent|workflow&pack=<id>
+# GET  /api/agents/opening?for=agent|workflow|entry&pack=<id>
 #                                           Haskap's own first message of New agent or New
 #                                           workflow, with three suggestions (no model call)
 # POST /api/agents/planner/call {connection, effort, request_id}
@@ -439,8 +439,8 @@ def _agents_speaking(cid: str) -> bool:
     return floor.of(cid).agents_busy()
 
 
-# Returns: (status, GET /api/agents/opening?for=agent|workflow&pack=<id>): Haskap's own first
-#   message of New agent or New workflow (harness.haskap_agents.opening.assemble), from the
+# Returns: (status, GET /api/agents/opening?for=agent|workflow|entry&pack=<id>): Haskap's own first
+#   message of New agent, New workflow or New entry (harness.haskap_agents.opening.assemble), from the
 #   catalog and the names of the files of the window's repository, with no model call; 400 for
 #   another kind or a pack that is not a listed skill pack.
 def opening_of(state, kind: str, pack: str = "") -> tuple[int, dict]:
@@ -782,11 +782,13 @@ def post(handler, path: str, body: dict) -> bool:
                 from harness import memory
 
                 memory.sync(project["path"], host_runs.root_of(handler.state))
-            # New agent or New workflow opened with Haskap's own message (body "opening":
+            # New agent, New workflow or New entry opened with Haskap's own message (body "opening":
             # true): assembled again here from the catalog, never taken from the page, and kept
             # as the conversation's first message.
+            from harness.haskap_agents import opening
+
             said = ""
-            if body.get("opening") is True and text("intent") in ("agent", "workflow"):
+            if body.get("opening") is True and text("intent") in opening.KINDS:
                 status, got = opening_of(handler.state, text("intent"), text("pack"))
                 said = got.get("text", "") if status == 200 else ""
             conv = planner.create(req, conn, spoken=spoken, files=files, project=project,

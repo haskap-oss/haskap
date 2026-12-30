@@ -202,14 +202,6 @@ button.np-work-line{cursor:pointer}button.np-work-line:hover{background:var(--ac
 .np-ask-who{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:2px 4px 4px;font-size:12.5px;color:var(--dim)}
 .np-ask-tag{padding:2px 8px;border-radius:min(999px,var(--r-cap));background:var(--accent-soft);color:var(--link);font-weight:600}
 @media (max-width:640px){.np-agent dl{grid-template-columns:1fr}}
-/* Haskap's opening of New agent and New workflow: its first message in an ordinary conversation
-   (no heading, logo or suggestion cards), at the top of the page as a conversation's first
-   message is. */
-.main:has([data-part=welcome][data-opening]) .chat{align-items:flex-start}
-.main:has([data-part=welcome][data-opening]) .thread{max-width:930px}
-.empty[data-opening]{padding-top:12px}
-.np-msgs.np-opening{margin:0}
-.np-opening .np-opening-text{color:var(--ink)}
 /* What an agent did in a turn (the Timeline), one line at the top of its message, opening to a rail of
    its steps; failures, refusals and changed files stay in view under the line. */
 .np-tl{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin:0 0 6px;min-width:0}
@@ -305,7 +297,8 @@ let npRefresh = null;
 const npAdjusting = new Set();
 // What the next new conversation is started for: 'agent' after New agent (the composer says so,
 // and its first message asks Haskap to make an agent), 'edit_agent' after Edit with Haskap (with
-// npNewAgent, the agent to change, and its name); '' otherwise. index.html updateComposer clears
+// npNewAgent, the agent to change, and its name), 'workflow' after New workflow, 'entry' after New
+// entry (the Catalog's Custom tab); '' otherwise. index.html updateComposer clears
 // them once another page opens.
 let npNewIntent = '', npNewAgent = {id: '', name: ''};
 // The skill pack chosen in the Catalog for the next new conversation (its "Make an agent with it"
@@ -341,6 +334,16 @@ function npStartWorkflow(opts){
   const box = $('#input'); if (box) box.focus();
 }
 
+// New entry (the Catalog's Custom tab, page/custom_entries.js ceNew): a new conversation with Haskap's own
+// first message about custom entries; the person gives an idea, a folder or a GitHub link, and Haskap shows
+// the card that starts making it (ceMakeCard).
+function npStartEntry(){
+  npNewIntent = 'entry'; npNewAgent = {id: '', name: ''}; npNewPack = '';
+  open('none');
+  if (typeof updateComposer === 'function') updateComposer();
+  const box = $('#input'); if (box) box.focus();
+}
+
 // "Ask Haskap to use it" (a skill pack in the Catalog): a new conversation with "Use <name> to "
 // typed in the box and the cursor at its end; nothing is sent. A draft already in the box is kept,
 // the words put after it on a line of their own.
@@ -363,30 +366,29 @@ function npOpeningShown(){
     && document.querySelector('#thread [data-part=np-opening] [data-part=np-opening-text]'));
 }
 
-// Haskap's own first message on the new conversation's page, for New agent and New workflow
-// (npNewIntent 'agent' or 'workflow'): put into box (the welcome page) as a Haskap message (its
+// Haskap's own first message on the new conversation's page, for New agent, New workflow and New entry
+// (npNewIntent 'agent', 'workflow' or 'entry'): put into box (the thread) as a Haskap message (its
 // logo, "Haskap" above it), never as the person's. Its words, examples included, come whole from
 // GET /api/agents/opening, which the server assembles from the catalog and the repository's file
 // names with no model call (scripted: drawn at once, no typing dots). The person's reply is the
 // conversation's next message; from there it is a normal conversation. Returns: whether it drew one.
 function npOpeningInto(box){
   const intent = typeof npNewIntent === 'string' ? npNewIntent : '';
-  if (intent !== 'agent' && intent !== 'workflow') { npOpening = null; return false; }
+  if (intent !== 'agent' && intent !== 'workflow' && intent !== 'entry') { npOpening = null; return false; }
   const pack = npNewPack;
   npOpening = {intent, pack};
-  const msgs = el('div', 'np-msgs np-opening'); msgs.dataset.part = 'np-opening';
-  const m = el('div', 'np-msg'); m.dataset.who = 'planner'; m.dataset.mark = ''; m.dataset.logo = '';
-  m.append(el('div', 'np-who', 'Haskap'));
-  const said = el('div', 'np-opening-body'); said.setAttribute('aria-live', 'polite');
-  m.append(said); msgs.append(m); box.append(msgs);
+  // The conversation's own page and message (npMessage), so nothing changes when the person replies.
+  const page = el('div', 'np-page'), msgs = el('div', 'np-msgs'); msgs.dataset.part = 'np-opening'; msgs.setAttribute('aria-live', 'polite');
+  page.append(msgs); box.append(page);
+  const failed = words => msgs.append(el('p', 'np-problem', words));
   const q = '/api/agents/opening?for=' + intent + (pack ? '&pack=' + encodeURIComponent(pack) : '');
-  api(q).then(o => {
-    if (!said.isConnected || npNewIntent !== intent || npNewPack !== pack) return;
-    if (!o || o.error) { said.append(el('p', 'np-problem', (o && o.error) || T('Haskap could not open this.'))); return; }
+  uiWait(msgs, api(q)).then(o => {
+    if (!msgs.isConnected || npNewIntent !== intent || npNewPack !== pack) return;
+    if (!o || o.error) { failed((o && o.error) || T('Haskap could not open this.')); return; }
     // The whole message, examples included, drawn as any message of Haskap's (Markdown).
-    const text = md(o.text || ''); text.classList.add('np-opening-text'); text.dataset.part = 'np-opening-text';
-    said.append(text);
-  }).catch(e => { if (said.isConnected && e.message !== 'locked') said.append(el('p', 'np-problem', T('Haskap could not open this: {error}', {error: e.message}))); });
+    const m = npMessage({who: 'planner', text: o.text || ''}, null); m.querySelector('.md').dataset.part = 'np-opening-text';
+    msgs.append(m);
+  }).catch(e => { if (msgs.isConnected && e.message !== 'locked') failed(T('Haskap could not open this: {error}', {error: e.message})); });
   return true;
 }
 

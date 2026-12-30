@@ -239,7 +239,8 @@ To make one:
 3. Select **Save agent**. The agent gets a card on Agents & workflows.
 
 In any conversation you can also just ask Haskap to save something: one card says whether it becomes an
-agent, a workflow or a custom entry, and why (see [Custom entries](custom_entries.md)).
+agent or a workflow, and why. With the [Experiments](experiments.md) on, it can become a
+[custom entry](custom_entries.md) too.
 
 **View agent** for an agent of yours has **Edit with Haskap**, **Duplicate**, **Export** and
 **Delete**. **Edit with Haskap** opens a conversation with the agent loaded as saved; Haskap
@@ -274,9 +275,11 @@ Tools are chosen in groups (`harness/catalog/enforcement.py`, `CAPABILITIES_SELE
 
 A tool that needs another has it too (Edit files and Run commands need Read files).
 
-An agent can also have [custom entries](custom_entries.md) of yours as tools ("give it my CSV script").
+With the [Experiments](experiments.md) on, an agent can also have
+[custom entries](custom_entries.md) of yours as tools ("give it my CSV script").
 It calls them itself, in a conversation and in a workflow step; each call runs in the entry's own
-sandbox, with the accounts you connected for that entry.
+sandbox, with the accounts you connected for that entry. While the Experiments are off, an agent with one
+says that it is missing, and does not answer or run without it.
 
 What is enforced:
 

@@ -4,6 +4,12 @@
 # Used by: harness.entries.registry (get, for an id that starts with "custom-"),
 #   harness.haskap_agents (what a plan may use), harness.entries.run and broker (before a run).
 #
+# Custom entries are one of Haskap's Experiments (harness.experiments). While those are off, entries()
+# lists none and why_not refuses every one, which is what hides them everywhere: a plan, a search, the
+# tools of a chat, a crew. get() still finds one, so what holds it (its sandbox, its hosts, its
+# accounts, who may send what) is as strict as when they are on, and nothing of the person's is
+# touched. A run that began while they were on goes on to its end (GOING).
+#
 # Only an entry the person approved is here, as Haskap's own copy of that version: the folder the
 # person sees is never what runs. harness.entries.registry.entries() stays the built-in catalog
 # alone, so code that goes through every entry meets a custom one only where it asks for it here.
@@ -11,6 +17,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -42,6 +49,26 @@ class CustomEntry(Entry):
     #   own tool.
     def part_dir(self, name: str) -> Path:
         return self.source_dir / name
+
+
+# Set in the process of a run that began while the Experiments were on (harness.ui.host_runs), which
+# may use its custom entries until it ends.
+GOING = "HASKAP_RUN_HAS_CUSTOM_ENTRIES"
+
+
+# Returns: Whether custom entries are on here: they are one of the Experiments.
+def on() -> bool:
+    from harness import experiments
+
+    return experiments.on()
+
+
+# Returns: Why custom entry ``name`` cannot be used while the Experiments are off, or None.
+def _off(name: str) -> CustomRefused | None:
+    if on() or os.environ.get(GOING):
+        return None
+    return CustomRefused("“{name}” is a custom entry, one of Haskap's Experiments, and they are off. "
+                         "Turn them on in Settings, System, Experiments.", name=name)
 
 
 # The entries whose checks run in this process now, by id (trial).
@@ -100,12 +127,16 @@ def get(entry_id: str) -> CustomEntry | None:
     return got
 
 
-# Returns: Every approved custom entry by id, with the usable ones alone when ``usable``.
-def entries(usable: bool = False) -> dict[str, CustomEntry]:
+# Returns: Every approved custom entry by id, with the usable ones alone when ``usable``; none while the
+#   Experiments are off, unless ``hidden`` asks for those there are all the same (to stop what one runs
+#   in the background, or to keep what one needs; never to offer or start one).
+def entries(usable: bool = False, hidden: bool = False) -> dict[str, CustomEntry]:
     out = {}
+    if not (hidden or on()):
+        return out
     for slug in folder.slugs():
         e = get(manifest.PREFIX + slug)
-        if e is not None and (not usable or why_not(e, quick=True) is None):
+        if e is not None and (not usable or _unsound(e, quick=True) is None):
             out[e.id] = e
     return out
 
@@ -128,11 +159,17 @@ def named(e: CustomEntry) -> str:
     return tr("{name} (custom)", name=e.manifest.name)
 
 
-# Returns: Why ``e`` may not be used now (a CustomRefused), or None: its folder is not as it was
+# Returns: Why ``e`` may not be used now (a CustomRefused), or None: the Experiments are off (_off), or it
+#   is not sound (_unsound). Its own checks (trial) go on either way.
+def why_not(e: CustomEntry, quick: bool = False) -> CustomRefused | None:
+    return (None if e.trying else _off(e.manifest.name)) or _unsound(e, quick)
+
+
+# Returns: Why ``e`` is not as it may be used (a CustomRefused), or None: its folder is not as it was
 #   approved (for one somebody else made: one made here goes on as its last good version while
 #   its folder is edited), its checks have not passed, or Haskap's copy is not whole. ``quick``:
 #   without reading Haskap's copy again (a list; a run always reads it).
-def why_not(e: CustomEntry, quick: bool = False) -> CustomRefused | None:
+def _unsound(e: CustomEntry, quick: bool = False) -> CustomRefused | None:
     if e.trying:
         with _TRIALS_LOCK:
             mine = _TRIALS.get(e.id) is e
@@ -180,6 +217,14 @@ def add_to(good: dict, bad: dict, ids) -> None:
             bad[i] = said_error_text(why)
         else:
             good[i] = e
+
+
+# Returns: Why entry ``entry_id`` cannot be used now, in the person's language; "" when it can, or is no
+#   custom entry.
+def missing(entry_id: str) -> str:
+    bad: dict = {}
+    add_to({}, bad, [entry_id])
+    return bad.get(str(entry_id), "")
 
 
 # Makes ``e`` the entry this process finds by its id: in the sandbox of its own adapter

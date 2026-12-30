@@ -305,6 +305,7 @@ class Conversation:
         self.root = store(root)
         self.mu = threading.RLock()
         self.session = None
+        self.experiments = False   # whether the Experiments were on when it opened
         self.server: tools.Server | None = None
         self.opened = 0.0          # when its session opened (_clock), for the idle reaper
         self._this_turn: dict = {}
@@ -544,13 +545,17 @@ class Conversation:
     # ---- one turn
 
     def _open(self, opener) -> bool:
-        if self.session is not None and _was_cut(self.session):
+        from harness import experiments
+
+        if self.session is not None and (_was_cut(self.session) or self.experiments != experiments.on()):
             # Ended while it was idle (its connection turned off, even if on again now, or a
-            # Stop it missed): never used again; a new one opens, on the switch as it is now.
+            # Stop it missed), or the Experiments were turned on or off, which changes its tools and what
+            # it is told: never used again; a new one opens, on the switches as they are now.
             self.close()
         if self.session is not None:
             return False
         self._opener = opener
+        self.experiments = experiments.on()
         self.given.forget()
         self.server = tools.Server(self.specs(), recorder=activity.Recorder(
             self.id, self.root, "haskap", AGENT_NAMES.get(self.AGENT, self.AGENT)))

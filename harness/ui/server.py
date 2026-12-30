@@ -2615,8 +2615,8 @@ class Handler(BaseHTTPRequestHandler):
         if entries_routes.get(self, path, query) or workspace_routes.get(self, path, query) \
                 or agents_routes.get(self, path, query) or notifications_routes.get(self, path, query):
             return None
-        # Settings, System, Experiments, and the gate of what they hold (Crews, voice calls)
-        # while they are off (harness.ui.experiments_routes).
+        # Settings, System, Experiments, and the gate of what they hold (Crews, voice calls, custom
+        # entries) while they are off (harness.ui.experiments_routes).
         from harness.ui import experiments_routes
 
         if experiments_routes.get(self, path, query) or experiments_routes.refused(self, path):
@@ -2711,7 +2711,7 @@ class Handler(BaseHTTPRequestHandler):
                 # Behind the desktop app's container the host name is the container's
                 # id; the page then says "the execution computer" (desktop_host).
                 "host_name": desktop_host.display_host_name(socket.gethostname()),
-                # Whether the Experiments (Crews and voice calls) are on: the page shows them
+                # Whether the Experiments (Crews, voice calls, custom entries) are on: the page shows them
                 # only then (harness.experiments).
                 "experiments": _experiments_on(),
                 # "container", "native" (Mac), "native-windows", "native-linux" or "": whether

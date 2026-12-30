@@ -311,8 +311,9 @@ def _no_language_seen(monkeypatch):
 # Autouse, per test: gives harness.runtime.credentials fresh copies of its process-wide
 #   stores, so credentials an in-process CLI run imported do not appear connected in the
 #   next test.
-# The Experiments (Crews and voice calls: harness.experiments) are on in every test, as most
-# tests of those features need; tests/installation/test_experiments.py checks them off.
+# The Experiments (Crews, voice calls and custom entries: harness.experiments) are on in every test, as
+# most tests of those features need; tests/installation/test_experiments.py and
+# tests/custom_entries/test_custom_entries_off.py check them off.
 @pytest.fixture(autouse=True)
 def _experiments_on(monkeypatch, request):
     if request.node.get_closest_marker("experiments_off"):

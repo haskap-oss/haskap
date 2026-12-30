@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import time
 
-from harness.custom_entries import folder, making, manifest, sharing, store
+from harness.custom_entries import folder, making, manifest, registry, sharing, store
 from harness.custom_entries.refusals import CustomRefused
 from harness.ui.words import N_, said_error_text, saying_text, tr, tr_known
 
@@ -204,20 +204,24 @@ def all_received(crew: str = "") -> list[dict]:
 
 
 # Returns: The one card of conversation ``v`` (its view), or None: {"kind", ...} with kind
-#   "received" (a teammate sent one: ``received``), "save" (save something:
-#   harness.haskap_agents.saving.card), "saved" (its just_saved), "offer" (a custom entry that is
+#   "received" (a teammate sent one: ``received``), "save" (save something) or "make" (make a new custom
+#   entry: both harness.haskap_agents.saving.card), "saved" (its just_saved), "offer" (a custom entry that is
 #   there: change it, "about", or let plans and other agents use the tool of the one agent "share"),
 #   "making" ("name", "run_id"), "failed" (also "problems"; with the offer to try again), "ready"
 #   (made and checked, to look at and add: row's fields) or "added". "agent": the saved agent that
 #   has the entry as its tool once it is added.
 def card(state, v: dict) -> dict | None:
+    from harness.haskap_agents import saving
+
+    if not registry.on():
+        # (They are one of the Experiments: only an agent or a workflow is offered while those are off.)
+        wants = saving.wants(state, v)
+        return saving.card(state, v, wants) if wants is not None else saving.just_saved(v)
     cid = str(v.get("id") or "")
     crew = v.get("crew") if isinstance(v.get("crew"), dict) else {}
     came = all_received(str(crew.get("id") or "")) if crew.get("id") else []
     if came:
         return {"kind": "received", "more": len(came) - 1, **came[0]}
-    from harness.haskap_agents import saving
-
     wants = saving.wants(state, v)
     saved = (v.get("save") or {}).get("saved") or {}
     ran = store.runs_of(cid)

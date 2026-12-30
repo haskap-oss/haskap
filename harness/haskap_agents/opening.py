@@ -1,7 +1,7 @@
 # harness/haskap_agents/opening.py
 # Purpose: Haskap's own first message of New agent and New workflow (Agents & workflows, or a
-#   skill pack's "Make an agent with it" and "Add to a workflow" in the Catalog): what Haskap can
-#   make, what an agent or workflow has and how making one goes, and three examples fitted to the
+#   skill pack's "Make an agent with it" and "Add to a workflow" in the Catalog) and of New entry
+#   (the Catalog's Custom tab; _entry): what Haskap can make, what an agent or workflow has and how making one goes, and three examples fitted to the
 #   installed skill packs, catalog entries and the person's repository, all in one scripted
 #   message (``text``). Assembled here from real data, with no model call, so it shows at once and
 #   costs nothing. The page draws it as Haskap's first message in an ordinary conversation; the
@@ -27,11 +27,13 @@ import os
 import re
 from pathlib import Path
 
+from harness import experiments
 from harness.haskap_agents import catalog_view
-from harness.ui.words import N_, catalog_text, tr, tr_known
+from harness.runtime import language
+from harness.ui.words import N_, RTL, catalog_text, tr, tr_known
 
-# What can be opened: New agent, New workflow.
-KINDS = ("agent", "workflow")
+# What can be opened: New agent, New workflow, New entry.
+KINDS = ("agent", "workflow", "entry")
 # The most file and folder names read from a repository.
 SCAN_MOST = 400
 # Folders never looked into.
@@ -121,6 +123,19 @@ _PLAIN_AGENT = ((N_("Review my changes"), N_("Make an agent that reviews my chan
                                                "commits.")),
                 (N_("Explain my code"), N_("Make an agent that explains a part of my code in "
                                            "plain words.")))
+# For New entry: a job that comes back and is done the same way each time, with a clear beginning and end
+#   and no judgement in it (an agent does anything else better), that no entry of the catalog is, by the
+#   repository's signals, the most telling first; the last for any repository, and for none.
+_ENTRY_SAYS = (
+    ("paper", N_("Check every draft for sources I cite but never list")),
+    ("slides", N_("Put the speaker notes of each slide deck in one document")),
+    ("audio", N_("Cut the silences out of every new recording")),
+    ("video", N_("Save a picture of every scene in each new video")),
+    ("web", N_("List the pictures my website no longer uses, before each release")),
+    ("data", N_("Check every export for missing columns")),
+    ("code", N_("Check every release for files that should not be in it")),
+    ("", N_("Rename my scans by date and client")),
+)
 
 
 # Returns: The signals of the repository at ``root`` (a set of words such as "code", "web",
@@ -407,19 +422,47 @@ def message(kind: str, lead: str, suggestions: list[dict], packs: list[str] | No
     return "\n\n".join(parts)
 
 
-# Assembles Haskap's opening of New agent or New workflow, with no model call, in the person's
-#   language (harness.ui.words: the language in force; the catalog's outcomes as
+# Returns: The opening of New entry (Markdown) and its two examples as suggestions: what the person
+#   can give (a folder, a GitHub link, an idea), one example fitted to the repository's ``signals``
+#   and one with a folder.
+def _entry(signals: set[str]) -> tuple[str, list[dict]]:
+    idea = tr_known(next(says for signal, says in _ENTRY_SAYS if not signal or signal in signals))
+    # (Marked as left to right in a language that is not, or its "~/" would be drawn at the other end.)
+    where = "\u2066~/tools/rename\u2069" if language.current() in RTL else "~/tools/rename"
+    mine = tr("Use my script in {folder}", folder=where)
+    text = "\n\n".join((
+        tr("Which job should your entry do for you, the same way each time? Say it in your own words, or "
+           "give me something to start from:"),
+        "\n".join("- " + x for x in (
+            tr("a folder on this computer with a program in it"), tr("a GitHub link"),
+            tr("just an idea, and I’ll have an agent write it"))),
+        tr("For example: *“{first}”*, or *“{second}”*.", first=idea, second=mine),
+        tr("I’ll show you what it can access before anything uses it.")))
+    return text, [{"label": x, "request": x} for x in (idea, mine)]
+
+
+# Assembles Haskap's opening of New agent, New workflow or New entry, with no model call, in the
+#   person's language (harness.ui.words: the language in force; the catalog's outcomes as
 #   harness.ui.words.catalog_text gives them).
-# Inputs: ``kind`` "agent" or "workflow"; ``pack`` a skill pack's entry id chosen in the Catalog
+# Inputs: ``kind`` one of KINDS; ``pack`` a skill pack's entry id chosen in the Catalog
 #   ("" for none); ``repo`` the person's repository (its folder), whose file names say which
 #   entries fit.
-# Returns: {"kind", "text", "suggestions": [{"label", "request"}] (three), "pack": {"id",
-#   "name", "installed", "skills"} or None, "signals": the repository's signals (sorted)}.
-# Errors: ValueError for another kind, or a pack that is not a listed skill pack.
+# Returns: {"kind", "text", "suggestions": [{"label", "request"}] (three; two of New entry), "pack":
+#   {"id", "name", "installed", "skills"} or None, "signals": the repository's signals (sorted)}.
+# Errors: ValueError for another kind, a pack that is not a listed skill pack, or New entry while the
+#   Experiments are off.
 def assemble(kind: str, *, pack: str = "", repo: Path | str | None = None) -> dict:
     if kind not in KINDS:
         raise ValueError(f"New {kind!r} is not something Haskap opens")
+    if kind == "entry" and not experiments.on():
+        raise ValueError(experiments.refusal())
     signals = repo_signals(repo)
+    if kind == "entry":
+        if pack:
+            raise ValueError("New entry does not start from a skill pack")
+        text, suggestions = _entry(signals)
+        return {"kind": kind, "text": text, "suggestions": suggestions, "pack": None,
+                "signals": sorted(signals)}
     rows = _ranked(signals)
     chosen = None
     if pack:

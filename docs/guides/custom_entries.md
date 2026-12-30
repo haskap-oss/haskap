@@ -5,6 +5,20 @@ in chats and by your saved agents. It is a program, a service or an MCP server, 
 do everything a built-in entry can, under the same controls. It has a folder of its own, apart from the
 built-in catalog, and is always shown as custom, with who made it.
 
+Custom entries are one of Haskap's [Experiments](experiments.md), with Crews and voice calls: they show
+only once the Experiments are installed, in **Settings > System > Experiments**.
+
+## When to make one
+
+Make one when the same job comes back and should be done the same way each time: "Rename my scans by date
+and client", "Check every export for missing columns". It is made and checked once; after that it does the
+job the same way every time, and any agent or plan can use it.
+
+For anything else, ask in a chat and let an agent do it. A job you need once is done sooner that way, and
+a job that needs judgement each time is better left to an agent, which can be [saved](agents.md) too. When
+a job sounds like a one-off, Haskap says so and offers to do it in the chat instead. You can still have
+the entry: say so, and Haskap makes it.
+
 ## Entry, agent or workflow?
 
 One question tells them apart: **without a model, is there still something that runs?**
@@ -31,11 +45,20 @@ When a plan has a step nothing in the catalog fits, a coding agent does that ste
 run ended well and you kept its result, and the result is a program that can be used again, one card in
 the chat offers to save it as a custom entry, or **Not now**. You can also:
 
-- ask in the chat: "add my script in ~/tools/rename to the catalog", "let me use this repo in plans";
-- choose **Make a custom entry** in the Catalog, under **Custom**, for a folder of yours or a public
-  GitHub repository.
+- choose **New entry** in the Catalog, under **Custom**. It opens a chat where Haskap asks what the entry
+  should do. Give it a folder on this computer, a public GitHub repository, or only an idea;
+- ask in any chat: "add my script in ~/tools/rename to the catalog", "make me a tool that checks
+  every export for missing columns, and keep it".
 
-The card names the agent and the model that connect the program; **Other agent or model** changes them
+If something in the catalog already does it, Haskap says so and offers that instead; you can still have
+your own. Then one card shows the name, what it does, what it is made from, and which agent and model make
+it. Nothing is made, and nothing of the folder or repository is read, before you choose **Start**. From an
+idea, the agent writes the program first; everything after that is the same.
+
+A folder is refused when it is your home folder, or holds Haskap's own data or saved keys. Files that
+usually hold secrets, and links, are left out of the copy the agent works on.
+
+The card names the agent and the model that make it; **Other agent or model** changes them
 (Claude Code, Codex, or an agent you saved). The making is a normal
 run: you can watch it and stop it, and your usual spending limit for a run applies. The agent gets a kit
 with the exact contract, written from the code Haskap itself uses to check it, a small worked example
@@ -76,7 +99,8 @@ haskap-custom-entries/
     tests/                its own tests, and a sample for each entry point
 ```
 
-**Open folder** in the Catalog shows it, only in a browser on the computer Haskap runs on. Haskap's own
+**Open folder** in the Catalog shows it (**Show their files**, in the arrow beside **New entry**, shows all
+of them), only in a browser on the computer Haskap runs on. Haskap's own
 records (what you approved, its hash, where it came from, a copy of the last versions) are in Haskap's
 private data, not in this folder. Nothing of a custom entry is written into Haskap's own folders, and the
 built-in catalog never reads this one.
@@ -96,6 +120,18 @@ you approve it.
 **Update** has an agent change it; the new version goes through the same checks, and waits for you when it
 can access more.
 **Remove** asks first, then moves the folder to Trash, or leaves it where it is.
+
+## Turning them off
+
+Turning the Experiments off hides custom entries and stops their use. It changes nothing of yours: the
+folders, what you approved, the accounts you connected and what is in Trash all stay, and are back at once
+when you turn the Experiments on again.
+
+- A run that is already going finishes with them.
+- A saved agent or workflow that uses one shows that step as missing, with the reason. It does not run
+  without it.
+- A service of a custom entry stops, and starts again when you turn them on.
+- You can still save agents and workflows by asking in a chat.
 
 ## What it can do
 
@@ -132,7 +168,8 @@ custom entry does not run, and Haskap says why. Building one from its own source
 ## Sharing
 
 **Share** in the Catalog sends one to the other people of a [crew](crews.md), or saves it as one file
-(`.haskap-entry`) that somebody else opens with **Import a file**. Only the folder's files are sent. Haskap
+(`.haskap-entry`) that somebody else opens with **Add one someone sent you**, in the arrow beside **New
+entry**. Only the folder's files are sent. Haskap
 shows them first, and sends nothing while one holds what looks like a secret or names a folder of your
 computer.
 
@@ -154,9 +191,12 @@ The code is in `harness/custom_entries/`:
 - `tools.py`, with `harness/host/given_tools.py` and `harness/haskap_agents/entry_tools.py`: an entry as a
   tool of a saved agent and of the agents in a chat
 - `archive.py`, `sharing.py` and `harness/crews/entries.py`: the file, and sending it
-- `registry.py`: the only way the rest of Haskap gets a custom entry (`harness.entries.registry.get`)
+- `registry.py`: the only way the rest of Haskap gets a custom entry (`harness.entries.registry.get`), and
+  where the Experiments switch is asked (`on()`). Off hides entries and refuses to run them; it never
+  changes how one is confined, approved or given an account
 
 `harness.entries.registry.entries()` stays the built-in catalog alone. Code that should also know custom
 entries asks `custom_entries.registry` for them. The tests are in `tests/custom_entries/`: the safety
 rules in `test_safety.py`, what an entry can do in `test_abilities.py`, and that every entry of the catalog
-could be a custom one in `test_custom_manifest.py`.
+could be a custom one in `test_custom_manifest.py`. What the switch does is in
+`test_custom_entries_off.py`.

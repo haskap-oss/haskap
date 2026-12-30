@@ -165,12 +165,12 @@ def _shown_event(ev: dict) -> dict:
 
 # ------------------------------------------------------------------ what it needs
 
-# Returns: Every installed entry's services: [(entry, entry point)].
-def services() -> list[tuple]:
+# Returns: Every installed entry's services: [(entry, entry point)]; ``hidden``: as setup.every_entry's.
+def services(hidden: bool = False) -> list[tuple]:
     from harness.entries import setup
 
     out = []
-    for e in setup.every_entry():
+    for e in setup.every_entry(hidden):
         points = [p for p in e.manifest.entry_points if getattr(p, "service", False)]
         if points and setup._installed(e):
             out += [(e, p) for p in points]
@@ -179,11 +179,12 @@ def services() -> list[tuple]:
 
 # Returns: Every installed entry's entry points that run in the background on their own and
 #   keep a record here: its services and its scheduled entry point: [(entry, entry point)].
-def background() -> list[tuple]:
+#   ``hidden``: as setup.every_entry's.
+def background(hidden: bool = False) -> list[tuple]:
     from harness.entries import setup
 
     out = []
-    for e in setup.every_entry():
+    for e in setup.every_entry(hidden):
         points = [p for p in e.manifest.entry_points
                   if getattr(p, "service", False) or getattr(p, "scheduled", False)]
         if points and setup._installed(e):
@@ -335,7 +336,9 @@ def _stop(state, doc: dict, run_id: str, why: str) -> bool:
 # Returns: [(key, what it did)] for the tests and the log.
 def tick(state, now: float | None = None) -> list[tuple[str, str]]:
     out = []
-    for e, p in services():
+    # (Also a custom entry's while the Experiments are off: it is stopped, and starts again once they
+    # are on.)
+    for e, p in services(hidden=True):
         try:
             did = tick_one(state, e, p, now)
         except Exception as exc:  # noqa: BLE001 - the next tick tries again
@@ -355,11 +358,14 @@ def tick_one(state, entry, point, now: float | None = None) -> str:
 
 
 def _tick(state, entry, point, doc: dict, now: float) -> str:
+    from harness.custom_entries import registry as custom_registry
+
     key = _key(entry.id, point.id)
     name = short_name(entry)
     first = key not in _SEEN
     _SEEN.add(key)
     want = choice(entry.id, point.id)
+    off = getattr(entry, "custom", False) and not custom_registry.on()
     need = needs(entry, point)
     latest = doc["runs"][-1] if doc["runs"] else ""
     d = _describe(state, latest)
@@ -372,6 +378,12 @@ def _tick(state, entry, point, doc: dict, now: float) -> str:
             _event(doc, "answering", saying("{name} is answering on {where}.", name=name,
                                             where=where) if where else
                    saying("{name} is answering.", name=name), latest, now)
+        if off:
+            if doc["stopping"].get(latest) != "experiments":
+                _stop(state, doc, latest, "experiments")
+                _event(doc, "off", saying("{name} stopped, as the Experiments are off. It starts again "
+                                          "when you turn them on.", name=name), latest, now)
+            return "stopping: experiments"
         if not want["on"]:
             if doc["stopping"].get(latest) != "off":
                 _stop(state, doc, latest, "off")
@@ -422,7 +434,7 @@ def _tick(state, entry, point, doc: dict, now: float) -> str:
             if doc["failures"] >= NOTICE_AFTER:
                 _event(doc, "failing", _failing(name, doc["failures"]), latest, now)
         doc["handled"] = latest
-    if not want["on"] or not need["met"]:
+    if off or not want["on"] or not need["met"]:
         return ""
     spent = _spent(doc)
     left = round(want["max_usd"] - spent, 2)

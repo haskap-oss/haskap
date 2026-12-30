@@ -1815,7 +1815,7 @@ def install_ansible() -> str:
     return put()
 
 
-# Installs the Experiments (Crews and voice calls: harness.experiments): voice input when
+# Installs the Experiments (Crews, voice calls, custom entries: harness.experiments): voice input when
 # missing, the voices and the stage's tools. Returns: A line for the person.
 def install_experiments() -> str:
     from harness import experiments

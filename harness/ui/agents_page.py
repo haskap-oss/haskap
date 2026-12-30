@@ -334,12 +334,21 @@ def _saved_agent_step(ref, does: str) -> dict | None:
             "your_agent": True, "missing": why}
 
 
+# Returns: {"missing": why} for a step whose entry ``eid`` is one of the person's custom entries that
+#   cannot be used now (removed, changed, or the Experiments are off), else {}.
+def _missing(eid) -> dict:
+    from harness.custom_entries import registry
+
+    why = registry.missing(str(eid or ""))
+    return {"missing": why} if why else {}
+
+
 # Returns: Workflow ``r``'s card (saved_workflows.every's shape): {"id", "name", "by", "does",
 #   "model" (""), "saved" | "imported", "inputs" ([{name, hint, default}]), "asks" (their names),
 #   "used" (the conversations that used it for a plan), "before" (the GitHub projects it runs for
 #   before a merge, harness.record.before_merge), "schedules" (how many schedules it has,
 #   harness.record.workflow_schedules), "source" ({"conversation", "from"}),
-#   "steps": [{"name", "does", "agent"}], "checks", "delivers", "graph" (harness.ui.
+#   "steps": [{"name", "does", "agent", "missing" (why it cannot run now, when it cannot)}], "checks", "delivers", "graph" (harness.ui.
 #   plan_graph)}.
 def card_of(r: dict, you: str = "@you") -> dict:
     from harness.record import before_merge, workflow_schedules
@@ -354,13 +363,15 @@ def card_of(r: dict, you: str = "@you") -> dict:
     if r.get("steps"):
         steps = [_saved_agent_step(s.get("saved_agent"), str(s.get("does") or ""))
                  or {"name": _entry_name(str(s.get("entry") or "")),
-                     "does": str(s.get("does") or ""), "agent": ""} for s in r["steps"]]
+                     "does": str(s.get("does") or ""), "agent": "",
+                     **_missing(s.get("entry"))} for s in r["steps"]]
     else:
         steps = [_saved_agent_step(n.get("saved_agent"), str(n.get("task") or ""))
                  or {"name": str(n.get("label") or n.get("entry") or n.get("agent")
                                  or n.get("id")),
                      "does": str(n.get("task") or ""),
-                     "agent": str(n.get("agent") or "") if n.get("type") == "agent" else ""}
+                     "agent": str(n.get("agent") or "") if n.get("type") == "agent" else "",
+                     **_missing(n.get("entry"))}
                  for n in nodes if n.get("type") in ("entry", "agent", "extracted")]
     kind = r.get("kind") or "saved"
     return {

@@ -21,7 +21,7 @@ function count(value){return typeof value==='number'&&Number.isFinite(value)&&va
 function readJSON(file){try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return null;}}
 // The choice: {size: the size being or last installed, state: 'installing' | 'installed',
 // installed: the largest size that finished (null before one has), experiments: whether the
-// Experiments (Crews and voice calls) were chosen with it}, or null.
+// Experiments (Crews, voice calls, custom entries) were chosen with it}, or null.
 function readChoice(userData){
   const raw=readJSON(path.join(userData,CHOICE));if(!raw||typeof raw!=='object')return null;
   const state=raw.state==='installing'||raw.state==='installed'?raw.state:null;const chosen=size(raw.size);
@@ -55,7 +55,7 @@ function readSizes(root){
       entries:(Array.isArray(s.entries)?s.entries:[]).slice(0,500).map(e=>({id:text(e&&e.id,80),name:text(e&&e.name,120),nonfree:Boolean(e&&e.area==='non-free')})),
       for_agents:(Array.isArray(s.for_agents)?s.for_agents:[]).slice(0,500).map(e=>text(e,80)),sources:(Array.isArray(s.sources)?s.sources:[]).slice(0,100).map(e=>text(e&&e.name,120))};
   }
-  // The Experiments (Crews and voice calls), offered beside any size.
+  // The Experiments (Crews, voice calls, custom entries), offered beside any size.
   const x=raw.experiments&&typeof raw.experiments==='object'?raw.experiments:null;
   return{default:size(raw.default)||'medium',sizes,experiments:x?{name:text(x.name,120),bytes:count(x.bytes)}:null};
 }

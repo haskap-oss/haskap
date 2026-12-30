@@ -22,7 +22,7 @@ point that `uses` a host agent; or one call with no agent, with the entry point 
 Using one now, in the chat: `use_custom_entry` when one of them does what the person asks and no plan
 is needed. A saved agent has the ones it was given as its own tools (`tools` in `propose_agent`).
 
-Making or changing one: the guide `saving`. It can be written in any language, need accounts and keys
+Making a new one (also from only an idea) or changing one: the guide `saving`. It can be written in any language, need accounts and keys
 (the person connects them in its Setup, never in the chat), reach the web or this computer, use a
 browser, containers or a GPU.
 

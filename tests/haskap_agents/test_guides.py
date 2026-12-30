@@ -34,6 +34,8 @@ def test_the_core_names_every_guide_and_holds_none():
         assert f"- `{topic}`:" in core and said.startswith("## ") and said.splitlines()[0] not in core
         assert "<!--" not in guides.text(topic)
     named = {p.stem for p in (conversation.SKILLS / "guides").glob("*.md")}
+    # (The part on programs comes with saving: harness.custom_entries is one of the Experiments.)
+    named.discard(guides.PROGRAMS)
     assert named == set(guides.TOPICS) and guides.whole().count("\n## ") == len(named) - 1
 
 

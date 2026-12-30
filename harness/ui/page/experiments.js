@@ -1,6 +1,6 @@
 // harness/ui/page/experiments.js
-// Purpose: Settings, System, Experiments (harness.experiments, GET/POST /api/experiments): Crews
-//   and voice calls in a group chat, still being shaped, so off unless installed. Each is a row of
+// Purpose: Settings, System, Experiments (harness.experiments, GET/POST /api/experiments): Crews,
+//   voice calls in a group chat and custom entries, still being shaped, so off unless installed. Each is a row of
 //   its own that opens to what it is (bullets); below them, off, what installing downloads, with Install (or Turn on, when everything is on this
 //   computer already); while installing, a bar and how much has arrived; on, Turn off (what was
 //   downloaded stays). A change reloads the page, which then shows them or hides them
@@ -42,7 +42,11 @@ async function experimentsCard(){
     feature('calls', T('Voice calls'), [T('Talk with Haskap and the agents in a group chat; your voice cuts anyone off.'),
       T('Voices made on this computer, with captions.'),
       T('A stage where Haskap draws and shows slides while you talk.'),
-      T('Starts from the round button by the message box, in voice mode.')]));
+      T('Starts from the round button by the message box, in voice mode.')]),
+    feature('custom-entries', T('Custom entries'), [T('Programs of your own in the Catalog, for jobs you repeat: made once, then any agent or plan can use them.'),
+      T('Start from an idea, a folder or a GitHub link; an agent makes it, and Haskap tests it.'),
+      T('You see what it can access before anything uses it.'),
+      T('Once installed, find it in the Catalog, under Custom.'), T('Nothing to download.')]));
   const body = el('div'); card.append(body);
   let timer = null, installing = false;
   const draw = async () => {
