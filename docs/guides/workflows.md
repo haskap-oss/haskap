@@ -661,6 +661,11 @@ names an AI, Haskap or a co-author; what the step left uncommitted is one last c
 change with no commits of its own is one commit on the state the run started from. A
 commit's message is about the change. Haskap never writes a name to your Git configuration.
 
+Every one of these commits is read for passwords and keys, its message too, not the finished
+change alone: a key that one commit adds and a later one takes away would still be in the
+branch's history. Such a change does not pass its checks, and Haskap says which file and
+commit it is, never the key. Commits that were in your repository before are not looked at.
+
 An entry whose own Git pushes with your account commits as you too: Qwen Code, Hermes
 Agent, gstack, Claude Skills, Sentry Skills, Trail of Bits Skills and Matt Pocock Skills. A
 name you set in Qwen Code's own settings (`env`) wins.

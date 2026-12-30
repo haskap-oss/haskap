@@ -146,6 +146,10 @@ def signed_again(run, cand: dict) -> dict:
                              who, int(time.time()))
     if tree != cand["tree"]:
         raise git_ops.GitError("the change's files are not the checked ones")
+    # (The older Haskap that checked it did not read each commit for keys.)
+    if held := commits.held_keys(run, room / Path(cand["frozen"]).relative_to(old), sha, cand["base"]):
+        file_lock.rmtree(room, ignore_errors=True)
+        raise git_ops.GitError(commits.keys_words(held))
     folder = room.with_name(sha[:12])
     file_lock.rmtree(folder, ignore_errors=True)
     room.rename(folder)
@@ -360,7 +364,7 @@ def run_checks(run, node, visit: int, results: dict,
     from harness.checks import beside, candidate, gate
     from harness.checks import efficacy as eff_mod
     from harness.checks import packages as package_rules
-    from harness.host import graph, packages
+    from harness.host import commits, graph, packages
     from harness.models import BuildResult, ReviewVerdict, Role, SuiteResults
     from harness.record import events
     from harness.review import blind
@@ -406,6 +410,15 @@ def run_checks(run, node, visit: int, results: dict,
         efficacy_already_failing=tuple(eff.already_failing),
         base_has_no_suite=eff.base_has_no_suite)
     checks = candidate.automated_checks(build, gate_cfg, (), tests=answered)
+    # A key that a commit of the change holds, though the whole change does not: it would stay in the history.
+    try:
+        held = commits.held_keys(run, frozen, cand["commit"], cand["base"])
+        said = commits.keys_words(held) if held else ""
+    except (OSError, ValueError, git_ops.GitError) as exc:
+        held, said = [], f"the change's commits could not be read for passwords and keys: {exc}"
+    if said and checks["secrets_scan"]:
+        checks["secrets_scan"], checks["_details"]["secrets_scan"] = False, said
+        checks["_secret_findings"] = [f for _s, f in held]
     ticket = SimpleNamespace(id=run.run_id)
     audit = SimpleNamespace(record=run.record, dir=Path(run.run_dir))
     candidate.dependency_check(build, ticket, checks, audit, visit, assess=lambda changes, read: (

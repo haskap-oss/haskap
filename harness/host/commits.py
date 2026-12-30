@@ -10,6 +10,9 @@
 #     nothing is left of it;
 #   * a commit Haskap made of what was left uncommitted (snapshots(); an older Haskap's by its message)
 #     has the plain message; with no commit of a step's own there is one commit on the base;
+#   * such a commit that holds a password or key and is not the last is left out: what it held is in the
+#     next one, so a key taken away before the last check does not come along (a step's own commit is
+#     never left out: held_keys() finds the key in it, and the change is stopped);
 #   * a commit that is in the person's repository already (a branch of theirs a step merged) stays as it is;
 #   * a history that does not come from the base (rebased, begun anew, cut off) gives one commit on the base.
 # Every commit made is read back and must be, byte for byte, the one asked for; the last one's files must
@@ -21,6 +24,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets as random_words
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -149,6 +153,69 @@ def _theirs(run, base: str) -> set[str]:
     return set(got.stdout.split()) if got.returncode == 0 else set()
 
 
+# Returns: {commit: [harness.checks.secrets.SecretFinding]} for those of ``ids`` in ``frozen`` that hold what
+#   looks like a password or key: on a line the commit itself brought (of a merge, one none of its parents
+#   has), or in its message (a finding in no file).
+# Errors: GitError.
+def _with_keys(frozen: Path, ids: list[str]) -> dict[str, list]:
+    from harness.checks import secrets
+
+    if not ids:
+        return {}
+    known = secrets._run_key_values()
+    read = {i: _parsed(raw) for i, raw in objects(frozen, ids).items()}
+    # (One comparison for each parent; a first commit is compared with nothing.)
+    asked = [(i, p) for i in ids for p in (read[i][1] or ("",))]
+    mark = f"haskap-{random_words.token_hex(16)}"
+    said = _git(frozen, "diff-tree", "--stdin", "--root", "--always", "-r", "-p", *host_git.DIFF_FLAGS,
+                f"--format=tformat:{mark}", data="".join(f"{i} {p}".strip() + "\n" for i, p in asked).encode())
+    patches = said.decode("utf-8", "replace").split(f"{mark}\n")[1:]
+    if len(patches) != len(asked):
+        raise GitError("git did not show every commit of the change")
+    seen: dict[str, list[list]] = {}
+    for (i, _p), patch in zip(asked, patches, strict=True):
+        seen.setdefault(i, []).append(secrets.scan_secrets(patch, known=known))
+    out = {}
+    for i in ids:
+        first, *others = seen[i]
+        there = [{(f.kind, f.file, f.line_no) for f in found} for found in others]
+        lines = read[i][4].split("\n")
+        words = f"+++ \n@@ -0,0 +1,{len(lines)} @@\n" + "\n".join(f"+{ln}" for ln in lines)
+        found = [f for f in first if all((f.kind, f.file, f.line_no) in t for t in there)]
+        found += secrets.scan_secrets(words, known=known)
+        if found:
+            out[i] = found
+    return out
+
+
+# Returns: What looks like a password or key in the commits a change is put into the person's repository as,
+#   from ``base`` to ``sha``: [(the commit's subject, its SecretFinding)], oldest first. The check of the whole
+#   change (harness.checks.candidate) does not see one that a later commit takes away; the branch's history
+#   would hold it. Commits that are in the person's repository already are not looked at.
+# Errors: GitError.
+def held_keys(run, frozen: Path, sha: str, base: str) -> list[tuple[str, object]]:
+    ids = host_git.out(frozen, "rev-list", "--topo-order", "--reverse", f"{base}..{sha}").split()
+    theirs = _theirs(run, base)
+    ids = [i for i in ids if i not in theirs]
+    found = _with_keys(frozen, ids)
+    read = objects(frozen, list(found))
+    return [(_parsed(read[i])[4].strip().split("\n")[0], f) for i in ids for f in found.get(i, ())]
+
+
+# Returns: held_keys() in words, for the person and for the agent that has to put it right: where each is, never
+#   what it is.
+def keys_words(held: list[tuple[str, object]]) -> str:
+    # (A subject may be where the key is.)
+    in_words = {s for s, f in held if not f.file}
+    places = list(dict.fromkeys(
+        "the message of one of its commits" if not f.file else
+        f.file + ("" if s in in_words or not s else f' in the commit "{s[:60]}"') for s, f in held))
+    more = f" and {len(places) - 5} more" if len(places) > 5 else ""
+    return (f"a commit of this change holds what looks like a password or key ({'; '.join(places[:5])}{more}). "
+            "Taking it away in a later commit is not enough: it would stay in the branch's history. Make that "
+            "commit again without it; if it is a real key, replace it where it was issued")
+
+
 # Returns: The names of the catalog entries that worked on the change.
 def _names(run) -> list[str]:
     from harness.host import publish
@@ -198,6 +265,17 @@ def _planned(run, frozen: Path, sha: str, base: str, now: str) -> list[_Commit]:
     ids = [i for i in ids if i in needed]
     if not ids:
         return one()
+    # (Haskap's own, with a key in it that a later one may have taken away: the next one stands on its parent.)
+    left_out = {i: read[i][1][0] for i in _with_keys(frozen, [i for i in ids if i in ours and i != sha])
+                if len(read[i][1]) == 1}
+    if left_out:
+        def stands_on(p: str) -> str:
+            while p in left_out:
+                p = left_out[p]
+            return p
+
+        ids = [i for i in ids if i not in left_out]
+        read = {i: (r[0], tuple(stands_on(p) for p in r[1]), *r[2:]) for i, r in read.items()}
     known = f"{_asked(run)}\n{git_ops.diff_between(frozen, base, sha).patch}"
     names = _names(run)
     said = {i: "" if i in ours else change_message.own_words(read[i][4], names, known) for i in ids}

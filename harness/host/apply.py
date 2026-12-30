@@ -284,7 +284,7 @@ def _apply_branch(run, node_id: str, *, by: str, branch_name: str = "") -> dict:
             cand = checks.signed_again(run, cand)
         except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
             return {"ok": False, "patch": patch,
-                    "why": f"the checked change could not be made your commit: {exc}"[:330]}
+                    "why": f"the checked change could not be made your commit: {exc}"[:900]}
         patch = str(Path(cand["folder"]) / "change.patch")
         why = not_appliable(run, cand)
         if why:
