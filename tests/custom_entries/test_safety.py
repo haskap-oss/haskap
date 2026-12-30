@@ -184,6 +184,32 @@ def test_an_answer_of_any_other_shape_is_refused(home):
     assert (said.status, said.detail) == ("completed", "ok[2J")
 
 
+# An agent it starts in a jail of its own has, as a catalog entry's may, a terminal, a model grant of its
+# own and hosts; a grant only on what the run is on, and only hosts its inputs name.
+def test_an_agent_in_a_jail_of_its_own_gets_no_more_than_the_run(home):
+    world.put()
+    world.usable()
+    e = registry.get("custom-word-count")
+    m = e.manifest.model_copy(update={"agents": ["codex"]})
+    task = home / "task.md"
+    task.write_text("Use https://tools.example.com/mcp", encoding="utf-8")
+    ctx = SimpleNamespace(entry=SimpleNamespace(manifest=m, adapter_dir=e.adapter_dir, source_dir=e.source_dir), entry_point=m.entry_points[0],
+                          inputs={"task": task}, install_dir=home / "inst", workspace=home / "ws",
+                          outputs_dir=home / "out", scratch=home / "scratch", proxy_port=1,
+                          connection="api_key", more=())
+    jail = {"host": "codex", "command": "codex", "connection": "api_key", "binary": "/opt/codex", "flags": [],
+            "env": {"KEY": "x"}, "terminal": True, "passes": ["GC_*"], "own_grant": ["KEY"],
+            "hosts": ["tools.example.com"]}
+    plan = lambda **more: confined.checked_plan(
+        {"argv": ["python"], "env": {}, "agent_jails": [{**jail, **more}]}, ctx)
+    (got,) = plan().agent_jails
+    assert got.terminal and got.own_grant == ("KEY",) and got.hosts == ("tools.example.com",)
+    for more, why in (({"connection": "claude_sub"}, "claude_sub"), ({"hosts": ["evil.example"]}, "evil.example"),
+                      ({"http_hosts": ["evil.example"]}, "evil.example"), ({"root": True}, "root")):
+        with pytest.raises(CustomRefused, match=why):
+            plan(**more)
+
+
 # ------------------------------------------------------------------ its program
 
 NET = '''import socket, sys, urllib.request

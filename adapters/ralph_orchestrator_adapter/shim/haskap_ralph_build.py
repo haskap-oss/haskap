@@ -32,6 +32,7 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -264,6 +265,19 @@ def build(args, front: list[str], record: dict, env: dict) -> int:
     return 2
 
 
+# The terminal's window was closed.
+class Closed(BaseException):
+    pass
+
+
+# Ends the terminal's commands when its window is closed (a signal's handler), once.
+def closed(_number, _frame) -> None:
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, signal.SIG_IGN)
+    os.killpg(os.getpgrp(), signal.SIGTERM)
+    raise Closed
+
+
 # Takes Ralph's commands from the person until they leave.
 def terminal(args, front: list[str], record: dict, env: dict) -> int:
     import command_prompt
@@ -272,10 +286,20 @@ def terminal(args, front: list[str], record: dict, env: dict) -> int:
     hello = ("Ralph's own commands, in your project. For example:\n"
              "  run -p 'what to build'    its loop, with its live screen (q leaves it)\n"
              "  plan 'an idea'            plan it with your agent; code-task 'a task' likewise\n"
+             "  plan --teams 'an idea'    with a team of helper agents (Claude Code)\n"
              "  hats list, loops, events, init, tutorial, hooks validate\n"
              "help lists them all; exit ends the run.")
     first = shlex.split(args.options) or None
-    record["commands"] = command_prompt.prompt("ralph", front, hello=hello, first=first, env=env)
+    # (Closed at the run's limit, or with its window: what was made is kept all the same.)
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, closed)
+    try:
+        record["commands"] = command_prompt.prompt("ralph", front, hello=hello, first=first,
+                                                   env=env)
+    except Closed:
+        time.sleep(1)       # (for what it had started to end)
+        record["why"] = "its terminal was closed while it was open"
+        return 1
     return 0
 
 
@@ -314,12 +338,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--web", type=Path)
     ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--teams", type=Path)
     args = ap.parse_args(argv)
     sys.path.append(str(args.settings.parent))
     record: dict = {"exit": None, "mode": args.mode}
     status, began = 1, time.time() - 1
     ended = threading.Event()
-    state, watch = State(args.workspace, args.kept), None
+    state, watch, helpers = State(args.workspace, args.kept), None, None
     task = args.task.read_text(encoding="utf-8") if args.task else ""
     front = [sys.executable, "-I", str(Path(haskap_ralph.__file__)), str(args.settings), "--"]
     env = dict(os.environ)
@@ -333,15 +358,29 @@ def main(argv: list[str] | None = None) -> int:
             know_chat(state.own, allowed)
         threading.Thread(target=answer_questions, args=(state.own / "api", ended),
                          daemon=True).start()
+        if args.teams:
+            import haskap_ralph_team
+
+            helpers = threading.Thread(daemon=True, args=(ended,), target=haskap_ralph_team.Team(
+                args.teams, args.out).follow)
+            helpers.start()
         if args.mode != "build" and args.meter:
-            # (Its sessions are ended at the person's limit of model requests.)
-            watch = limit_watch.Watch(args.meter, lambda: limit_watch.end(
-                *(p for prog in args.agent_program for p in limit_watch.running(prog))))
+            # (Its sessions are ended at the person's limit of model requests, and its terminal
+            # closed, so what was made is kept before Haskap stops the run.)
+            def stop() -> None:
+                limit_watch.end(*(p for prog in args.agent_program
+                                  for p in limit_watch.running(prog)))
+                if args.mode == "terminal":
+                    os.kill(os.getpid(), signal.SIGTERM)
+
+            watch = limit_watch.Watch(args.meter, stop)
         try:
             status = {"build": build, "terminal": terminal, "web": web}[args.mode](
                 args, front, record, env)
         finally:
             ended.set()
+            if helpers is not None:
+                helpers.join(30)
             state.close()
             if watch is not None:
                 watch.close()

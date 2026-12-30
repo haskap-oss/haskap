@@ -165,8 +165,9 @@ risk:
   tier: R1
   reasons:
     - runs the person's test command in each attempt's worktree, after Haskap's check, in a Landlock domain of its own and without the run's grant
+    - opens a pull request with the GitHub account you connected to Haskap, when you ask it to (--auto-pr) and say yes to what Haskap shows you; the run itself holds no GitHub token
 tests:
-  offline: [tests/entries/test_bernstein_adapter.py]
+  offline: [tests/entries/test_bernstein_adapter.py, tests/entries/test_bernstein_orchestrate.py, tests/entries/test_bernstein_pull_request.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).
@@ -310,6 +311,20 @@ graph:
               label: Your working copy
               note: What was merged
               does: What was merged is put in your working copy, for you to look at.
+        - id: pull
+          label: Pull request
+          steps:
+            - id: pull-request
+              kind: tool
+              label: Pull request
+              note: You are asked first
+              when: 'When you ask for it with "options: --auto-pr".'
+              when_tag: If you ask for it
+              does: >-
+                Haskap looks for passwords and keys in every commit, then shows you the repository,
+                the branch, the title, the text and the whole change. On your yes it makes the
+                branch and opens the pull request with the GitHub account you connected to Haskap;
+                on a no nothing is sent, and the work stays in your working copy.
       loops:
         - {id: tasks, rows: [work, check], label: Until no task is left}
       edges:
@@ -317,7 +332,9 @@ graph:
         - {from: agents, to: checks}
         - {from: checks, to: agents, back: true, label: The next task}
         - {from: checks, to: bring}
+        - {from: bring, to: pull-request, label: If you asked for a pull request}
         - {from: bring, to: end}
+        - {from: pull-request, to: end}
     terminal:
       rows:
         - id: work
@@ -391,6 +408,7 @@ signals:
       - {step: agents, log: '^Bernstein: \S+ works on '}
       - {step: checks, log: '^Bernstein: (done|not done): '}
       - {step: bring, log: '^Bernstein: putting what was merged in your working copy$'}
+      - {step: pull-request, log: '^Bernstein: asking you about the pull request$'}
     terminal:
       - {step: agents, model: true}
       - {step: own-checks, unseen: "Its checks are shown on its own dashboard."}

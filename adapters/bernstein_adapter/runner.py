@@ -15,7 +15,9 @@
 #   ``rendered_skills``). goose and Aider run in a sandbox of their own, on the same worktrees
 #   (_apart); goose reports to Bernstein's task server through a socket that leads there alone
 #   (shim/haskap_bernstein_port.py), and Aider's commit is reported for it, as it runs no command
-#   (shim/haskap_bernstein_report.py). Linux only so far.
+#   (shim/haskap_bernstein_report.py). Its --auto-pr is kept from Bernstein, which has no account
+#   here: Haskap shows the person the pull request at the end and opens it on their yes
+#   (shim/haskap_bernstein_pull.py, pull_request.py). Linux only so far.
 #   For "Builders compete" the program is
 #   shim/haskap_bernstein_compete.py, which drives Bernstein's documented best-of-N API (how
 #   many agents attempt, for how long, and whether to review, from the task's own
@@ -51,8 +53,9 @@ import shutil
 import sys
 from pathlib import Path
 
-from adapters._shared import host_agents, project_home
+from adapters._shared import grant_env, host_agents, project_home
 from adapters._shared.jail_path import git_folder, jail_path
+from adapters.bernstein_adapter import pull_request
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -78,7 +81,6 @@ REFUSED = {
     "--wait": "the run ends when Bernstein has (a \"timeout:\" line says how long it may take)",
     "--quiet": "the run ends when Bernstein has",
     "--remote": "its task server is reached in the sandbox alone",
-    "--auto-pr": "a pull request is made from your working copy, by Haskap or by you",
 }
 
 
@@ -121,12 +123,12 @@ def settings_of(text: str) -> tuple[str, int, str, int]:
 
 
 # Returns: {"goal", "plan" (a file of the project), "options" (`bernstein run`'s own),
-#   "resume", "first" (the terminal's first command), "wait" (the seconds it may take)} from an
-#   "orchestrate" or terminal task.
+#   "resume", "first" (the terminal's first command), "wait" (the seconds it may take), "auto_pr"
+#   (whether a pull request is asked for)} from an "orchestrate" or terminal task.
 # Errors: ValueError for an option Haskap decides (REFUSED), or a bad value.
 def orchestra_of(text: str, terminal: bool = False) -> dict:
     out = {"goal": "", "plan": "", "options": [], "resume": terminal, "first": "",
-           "wait": WAIT}
+           "wait": WAIT, "auto_pr": False}
     lines = text.strip().splitlines()
     while lines:
         key, sep, value = lines[0].partition(":")
@@ -153,6 +155,9 @@ def orchestra_of(text: str, terminal: bool = False) -> dict:
         why = REFUSED.get(name.split("=", 1)[0])
         if why:
             raise ValueError(f"options: {word.split('=', 1)[0]} is not given here: {why}")
+    # (Haskap opens it at the end, on the person's yes: shim/haskap_bernstein_pull.py.)
+    out["auto_pr"] = "--auto-pr" in out["options"]
+    out["options"] = [x for x in out["options"] if x != "--auto-pr"]
     out["goal"] = "\n".join(lines).strip()
     if terminal and out["goal"]:
         raise ValueError("Bernstein's terminal takes no task: you type its commands there (a line "
@@ -328,6 +333,13 @@ class _Runner:
                 or (ctx.workspace / "bernstein.yaml").is_file()):
             raise ValueError("Bernstein needs a goal, a plan (\"plan: plan.yaml\") or a "
                              "bernstein.yaml in the working copy")
+        # (In its terminal it may be typed, by the person alone.)
+        pull = {} if not ctx.asks or ctx.compute == "machine" or not (screen or asked["auto_pr"]) else {
+            pull_request.PASS_ENV: pull_request.allow(ctx.scratch / "senders")}
+        if asked["auto_pr"] and not pull:
+            raise ValueError("options: --auto-pr is not given here: " + (
+                "the pull request is opened on this computer, from a run on this computer"
+                if ctx.compute == "machine" else "nobody can be asked about the pull request in this run"))
         agents = ctx.entry.manifest.agents
         hosts = tuple(dict.fromkeys(host_agents.choose(ctx, agents, i) for i in (0, 1)))
         if hosts == ("aider",) and not (screen or asked["plan"]
@@ -387,7 +399,8 @@ class _Runner:
                 f"--plan={asked['plan']}", f"--first={asked['first']}",
                 *(("--resume",) if asked["resume"] else ()),
                 *(("--skills", str(ctx.scratch / "project-skills")) if "codex" in hosts else ()),
-                *(("--terminal",) if screen else ())]
+                *(("--terminal",) if screen else ()),
+                *(("--auto-pr",) if asked["auto_pr"] else ())]
         # Where an agent in a jail of its own reaches the task server.
         port = ctx.scratch / "task-port"
         if apart:
@@ -402,7 +415,8 @@ class _Runner:
         for h in inside:
             orchestrator_env.update(h.orchestrator_env)
         env = {
-            **orchestrator_env, **host_agents.orchestrator_commands_env(ctx),
+            **orchestrator_env,
+            **grant_env.kept(*host_agents.orchestrator_grant_env(ctx), pull_request.PASS_ENV), **pull,
             "HOME": str(ctx.scratch / "home"), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
             "TERM": "xterm-256color" if screen else "dumb",
             **({"COLORTERM": "truecolor"} if screen else {"NO_COLOR": "1"}),
@@ -488,8 +502,12 @@ class _Runner:
             if ctx.entry_point.id == "terminal":
                 said = (f"its terminal was closed: {len(record.get('commands') or [])} "
                         f"command(s), {len(files)} file(s) changed")
+            asked = record.get("pull_request") or {}
+            if asked:
+                said += ("; the pull request is open: " if asked.get("sent") else "; no pull request: ") \
+                    + str(asked.get("text"))
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"Bernstein: {said}." + host_agents.not_given_said(ctx.scratch))
+                           detail=f"Bernstein: {said.rstrip('.')}." + host_agents.not_given_said(ctx.scratch))
         why = record.get("why") or f"it exited with status {returncode}"
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Bernstein ({said}): {why}."

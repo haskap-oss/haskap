@@ -311,6 +311,20 @@ class AgentJail:
     # The login shell its commands run in (LaunchPlan's login_shell: for Codex, Haskap's
     # confined shell, so none of them can read the agent's grant); None for its jail's own.
     login_shell: Path | None = None
+    # An agent that works in a terminal (Gas City's, each in a tmux pane): its ``binary`` is its
+    # whole controlled command, given a terminal in its jail that is the pane's
+    # (injail/agent_terminal.py). Of ``workdirs`` each session may write its own alone, of
+    # ``hidden`` it has what is in that one or in what else its jail holds, and ``passes`` are the
+    # orchestrator's variables it is given (NAME, or NAME* for all that start so).
+    terminal: bool = False
+    passes: tuple[str, ...] = ()
+    # The variables of ``env`` that hold the run's grant on ``connection``: a grant of this
+    # agent's own is put in its place, so it never holds the one another agent of the run has.
+    own_grant: tuple[str, ...] = ()
+    # The hosts its project's MCP servers are reached at, through its own way out (LaunchPlan's
+    # hosts and http_hosts).
+    hosts: tuple[str, ...] = ()
+    http_hosts: tuple[str, ...] = ()
 
 
 # One output the entry produced, as checked and hashed.

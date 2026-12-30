@@ -18,11 +18,17 @@
 #   On Windows a Codex call given a checked copy of its skills gets a CODEX_HOME of its own
 #   (codex_call_home), where Codex reads them: it finds user skills there and in the Profile
 #   known folder, never by $HOME as on Linux.
+#   An agent that works in a terminal (AgentJail.terminal: Gas City's, a pack's agent with a coding
+#   agent of its own) is started the same way, each of its sessions in a jail of its own, given a
+#   terminal there that is its pane's (adapters/_shared/injail/agent_terminal.py): its command is
+#   its whole wrapper, which checks its arguments there as in the orchestrator's jail, and of the
+#   folders it may be started in it can write the one it was.
 # Used by: harness.entries.run (an entry whose LaunchPlan has agent_jails),
 #   tests/entries/test_agent_jails.py.
 #
 # Protocol with the in-jail client (adapters/_shared/injail/agent_client.py), one JSON object
-# per line: it sends {"command", "argv", "cwd"}, then {"op": "stdin", "data"} (base64),
+# per line: it sends {"command", "argv", "cwd"} (and for a terminal "size", [rows, columns], and
+# "env", the orchestrator's variables AgentJail.passes names), then {"op": "stdin", "data"} (base64),
 # {"op": "stdin_eof"} or {"op": "stop"}; it is sent {"event": "refused", "reason"}, or
 # {"event": "started"}, {"event": "out", "fd", "data"} and at the end {"event": "exited",
 # "returncode"}.
@@ -146,6 +152,44 @@ def command_for(spec: AgentJail, args: list[str], cwd: str) -> list[str] | str:
             return f"pi {args[0]} is not offered in this sandbox"
         return [binary, *spec.flags, *drop_overrides("pi", args)]
     return f"no agent {spec.host!r}"
+
+
+# The program that gives an agent a terminal in its jail.
+TERMINAL = Path(unix_client.__file__).resolve().with_name("agent_terminal.py")
+
+
+# Returns: (``spec``, an agent that works in a terminal, as one session of it in ``cwd`` has it:
+#   that folder its to write, what is covered there and in what else its jail holds, and of the
+#   variables the request ``req`` gives those it may have, never in the place of its own; the
+#   command that starts it there with the orchestrator's ``args``).
+# Errors: ValueError for a folder that is not one of its own, or a size that is none.
+def terminal_for(spec: AgentJail, args: list[str], cwd: str, req: dict) -> tuple[AgentJail, list]:
+    import dataclasses
+
+    from adapters._shared.injail import confine
+
+    here = Path(os.path.realpath(cwd))
+    if here not in {Path(os.path.realpath(d)) for d in spec.workdirs}:
+        raise ValueError(f"{spec.command}: Haskap opens it here only in "
+                         f"{', '.join(str(d) for d in spec.workdirs)}; not in {cwd}")
+    size = req.get("size")
+    if not (isinstance(size, list) and len(size) == 2
+            and all(isinstance(n, int) and 0 <= n < 1 << 16 for n in size)):
+        raise ValueError(f"{spec.command}: not the size of a terminal")
+    given = req.get("env") if isinstance(req.get("env"), dict) else {}
+    env = {k: v for k, v in given.items()
+           if isinstance(v, str) and "\0" not in v and not confine.is_loader_env(k)
+           and any(k == n or (n.endswith("*") and k.startswith(n[:-1])) for n in spec.passes)}
+    rw = (*spec.rw, here)
+    held = [Path(os.path.realpath(p)) for p in (*spec.ro, *rw)]
+    # (Another session's folder is not its to see covered, nor one its jail does not hold.)
+    others = {Path(os.path.realpath(d)) for d in spec.workdirs} - {here}
+    hidden = tuple(h for h in spec.hidden if any(b in h.parents for b in held)
+                   and (here in h.parents or not any(o in h.parents for o in others)))
+    covered = [str(h.relative_to(here)) for h in hidden if here in h.parents]
+    command = ["/usr/bin/python3", "-I", str(TERMINAL), *(str(n) for n in size),
+               *(x for c in covered for x in ("--covered", c)), "--", str(spec.binary), *args]
+    return dataclasses.replace(spec, env={**env, **spec.env}, rw=rw, hidden=hidden), command
 
 
 # The suffix of the folder a Codex agent's calls' own CODEX_HOMEs are made in (call_homes).
@@ -310,10 +354,18 @@ class Launcher:
             spec = self.specs.get(command)
             if spec is None:
                 return tell({"event": "refused", "reason": f"no agent {command!r} here"})
-            if not os.path.isabs(cwd) or not _inside(cwd, (*spec.ro, *spec.rw)):
+            # (A terminal's folder is one of its own: terminal_for.)
+            if not os.path.isabs(cwd) or not (spec.terminal
+                                              or _inside(cwd, (*spec.ro, *spec.rw))):
                 return tell({"event": "refused",
                              "reason": f"{command} may not be started in {cwd}"})
-            got = command_for(spec, args, cwd)
+            if spec.terminal:
+                try:
+                    spec, got = terminal_for(spec, args, cwd, req)
+                except (ValueError, OSError) as exc:
+                    return tell({"event": "refused", "reason": str(exc)})
+            else:
+                got = command_for(spec, args, cwd)
             if isinstance(got, str):
                 return tell({"event": "refused", "reason": got})
             self._run(spec, got, cwd, inner, tell)

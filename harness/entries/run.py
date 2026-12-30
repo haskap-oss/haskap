@@ -914,10 +914,20 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         if plan.agent_jails and machine:
             raise EntryRefused("{name}'s agents each run in a jail of their own, which "
                                "Haskap gives only on this computer so far", name=m.name)
+        # An agent that asks for it has a grant of its own, on the same admitted call, in the
+        # place of the run's on its connection (AgentJail.own_grant).
+        jail_grants: dict[str, str] = {}
+        if any(a.own_grant for a in plan.agent_jails):
+            plan, jail_grants = _own_grants(
+                plan, proxy_state, entry.id, call_id, base,
+                {connection: provider, **({second_connection: second[0]} if second else {})})
+            second_grants += list(jail_grants.values())
         # The connections of agents in jails of their own leave through those jails alone;
         # the orchestrator's way out carries only the rest (none at all when it is left
-        # with nothing to reach).
-        apart = {a.connection for a in plan.agent_jails}
+        # with nothing to reach). (An orchestrator whose own agents are on the run's connection
+        # beside one with a grant of its own keeps it.)
+        apart = {a.connection for a in plan.agent_jails
+                 if not (a.own_grant and a.connection == connection)}
         mine = [c for c in used if c not in apart]
         # The connection its own client reaches through the plan's allow-list route ("" for
         # none), and whether any other needs the proxy beside it.
@@ -1144,8 +1154,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                     record=(Path(checker.run_dir) / meter_service.RECORD
                             if getattr(checker, "run_dir", None) else None), parent=tmp,
                     # Its agents in jails of their own: those on a plan's own client report to
-                    # it, the others are counted at the proxy, and both are the run's.
-                    also=((lambda: proxy_state.requests_on(model_grants))
+                    # it, the others are counted at the proxy, and both are the run's. (Of an
+                    # orchestrator with agents of its own on the run's connection, which report
+                    # to it, only those with a grant of their own are counted there too.)
+                    also=((lambda: proxy_state.requests_on(
+                        list(jail_grants.values()) or model_grants))
                           if plan.agent_jails and steers else None)))
             # The person asked a question by its tool, the run held until they answer
             # (harness.entries.ask_person): kept in the run's folder, where its page reads it.
@@ -1206,6 +1219,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             agents = (_agent_jails(stack, plan.agent_jails, grant_of, tmp, emit, proxy_port,
                                    broker_path, risk if risky else None, exec_record, base,
                                    gates, meter, checked=entry.custom, leads=entry.id,
+                                   own=jail_grants,
                                    step=str(getattr(steering, "step", "") or ""))
                       if plan.agent_jails else None)
             # Where it works, as its jail names it: a plan's own client that answers its requests
@@ -1901,18 +1915,42 @@ def _grants_ended(revoked: list[tuple[dict, str]], entry_id: str, why: str, emit
               "requests": int(r["requests"]), "reason": "expired" if r["expired"] else why})
 
 
+# Mints a grant for each agent of ``plan`` in a jail of its own that asks for one
+#   (AgentJail.own_grant), as a run of that host entry would have it, on admitted call
+#   ``call_id`` (the run's, so its budget and its limits are the run's); ``providers``: each
+#   connection's provider. Returns: (the plan, each such agent's grant in the place of the run's in
+#   its environment; {its command: the grant}).
+# Errors: EntryRefused when an agent is not a catalog entry.
+def _own_grants(plan, proxy_state, entry_id: str, call_id: str, base,
+                providers: dict[str, str]) -> tuple[object, dict[str, str]]:
+    from dataclasses import replace
+
+    jails, grants = [], {}
+    for spec in plan.agent_jails:
+        if spec.own_grant:
+            host = registry.get(spec.host, base)
+            if host is None:
+                raise EntryRefused("its agent {host} is not a catalog entry here", host=spec.host)
+            token, grants[spec.command] = _model_grant(
+                host.manifest, proxy_state, entry_id, providers[spec.connection], spec.connection,
+                call_id)
+            spec = replace(spec, env={**spec.env, **{k: token for k in spec.own_grant}})
+        jails.append(spec)
+    return replace(plan, agent_jails=tuple(jails)), grants
+
+
 # Starts the launcher of an orchestrator's agents that each run in a jail of their own
 # (harness.entries.agent_jails) on ``stack``: each agent's own way out, chosen by its own
 # manifest for its connection as an entry of its own (the plan's allow-list route for the
 # plan's own client on its sign-in, else the proxy relay its grant is admitted on), the run's
 # risk socket ``risk`` and exec record bound in every jail; ``leads`` is the orchestrator, whose
-# installation each may read.
+# installation each may read; ``own``: the grants of those that have one of their own, by command.
 # Returns: The Launcher.
 # Errors: EntryRefused when an agent is not a catalog entry.
 def _agent_jails(stack, specs, grant_of: dict, tmp: Path, emit, proxy_port: int,
                  broker_path: str, risk, exec_record: str, base: Path | None = None,
                  gates: list | None = None, meter=None, checked: bool = False, step: str = "",
-                 leads: str = ""):
+                 leads: str = "", own: dict | None = None):
     from harness.entries import agent_jails
 
     launches: dict[str, dict] = {}
@@ -1922,9 +1960,10 @@ def _agent_jails(stack, specs, grant_of: dict, tmp: Path, emit, proxy_port: int,
             raise EntryRefused("its agent {host} is not a catalog entry here", host=spec.host)
         hm = host.manifest
         gated = _through_gate(hm, spec.connection)
-        relay = stack.enter_context(_way_out(hm, spec.connection, gated, tmp, emit,
-                                             grant_of.get(spec.connection, ""), proxy_port,
-                                             gates=gates))
+        relay = stack.enter_context(_way_out(
+            hm, spec.connection, gated, tmp, emit,
+            (own or {}).get(spec.command) or grant_of.get(spec.connection, ""), proxy_port,
+            gates=gates, extra_hosts=spec.hosts, http_hosts=spec.http_hosts))
         launches[spec.command] = {"proxy_socket": _as_tmp(relay, tmp) if relay else "",
                                   "signin": gated,
                                   "risk_socket": _as_tmp(risk, tmp) if risk else "",

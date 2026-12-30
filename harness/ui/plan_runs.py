@@ -278,7 +278,8 @@ def race_of_step(s: dict, v: dict) -> dict:
 #   harness.entries.install_queue), "needs_model", "code", "documents", "machine",
 #   "machine_label", "needs", "needs_words", "asked" ([{"text", "said"}]: the standing requests
 #   it follows), "route"? ({"name", "with" (the routes that run at the same time), "lead"? (the agent
-#   whose team it is on)}), "leads"? (its agent leads the steps after it), "race"? (race_of_step), "spread",
+#   whose team it is on)}), "leads"? (its agent leads the steps after it), "race"? (race_of_step),
+#   "own_agents"? (own_agents' words), "spread",
 #   "model_name", "model_why", "time" (how long it should take:
 #   harness.host.step_time.expected, or null), "whole" (why a long one is not split), "places"? (on the first
 #   step of a route, and on each other step: where it can run, harness.machines.beside.choices),
@@ -637,6 +638,11 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             blockers.append(x["words"])
             needed.append({"entry": e.id, "name": e.manifest.name, "accounts": [x["account"]],
                            "for": x["for"]})
+        own = own_agents(e, str(node.get("task") or ""), project)
+        blockers += own["blockers"]
+        for st in steps:
+            if own["words"] and planner._nid(st) == node.get("id"):
+                st["own_agents"] = own["words"]
     taken = {a["id"] for n in needed for a in n["accounts"]}
     optional = [{**o, "accounts": [a for a in o["accounts"] if a["id"] not in taken]}
                 for o in accounts_missing(agents, required=False)]
@@ -881,6 +887,36 @@ def task_accounts_missing(e, point: str, task: str) -> list[dict]:
                     "words": tr("Connect {account} first: {name} needs it for {what}.",
                                 account=a["name"], name=m.name, what=what)})
     return out
+
+
+# Returns: What a run of entry ``e`` on ``task`` in the person's ``project`` has of agents that the
+#   project itself gives a coding agent of their own (its runner's own_agents(task, project) ->
+#   [(agent, entry, what the project calls it)]: a project's Gas City pack): {"words": which is
+#   which, for the plan's step ("" for none), "blockers": what cannot run yet, each said}.
+def own_agents(e, task: str, project: dict | None) -> dict:
+    from harness.entries import registry, setup
+    from harness.ui import entries_routes
+
+    if e.custom or not project or not project.get("path"):
+        return {"words": "", "blockers": []}
+    try:
+        fn = getattr(setup._adapter_module(e), "own_agents", None)
+        found = list(fn(task, project["path"])) if fn is not None else []
+    except Exception:  # noqa: BLE001 - a project it cannot read: its run says why
+        found = []
+    shown, blockers = [], []
+    for agent, entry, called in found:
+        its = registry.get(entry) if entry else None
+        if its is None:
+            blockers.append(tr("{agent} in your project asks for the coding agent {called}, which "
+                               "Haskap has no adapter for.", agent=agent, called=called))
+            continue
+        shown.append(f"{agent} ({its.manifest.name})")
+        if not entries_routes.card(its)["installed"]:
+            blockers.append(tr("Install {name} first: {agent} in your project works with it.",
+                               name=its.manifest.name, agent=agent))
+    return {"words": tr("Agents of your project with a coding agent of their own: {agents}.",
+                        agents=", ".join(shown)) if shown else "", "blockers": blockers}
 
 
 # Returns: The accounts a plan's run would use that bill the person's own account, outside

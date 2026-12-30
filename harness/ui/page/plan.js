@@ -849,6 +849,8 @@ function hostPlanStep(v, f, st, {read = false, picture = false, shown: installsS
       : T("Haskap's inference: it needs {needs}. Tell Haskap if that is wrong.", {needs: st.needs_words})));
     if (places || away) must(pl); else li.append(pl);
   }
+  // Which coding agent each agent of the project's own is (its Gas City pack's).
+  if (st.own_agents) { const o = el('div', 'plan-credit', st.own_agents); o.dataset.part = 'plan-step-own-agents'; must(o); }
   // The model Spread models chose for it, quietly: "· spread" (its reason on hover).
   if (st.spread && st.model_name) {
     const md = el('div', 'plan-credit'); md.dataset.part = 'plan-step-model';

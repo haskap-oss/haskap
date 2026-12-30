@@ -3215,5 +3215,8 @@
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "אין חשבון Google Ads מחובר: חבר אותו בהגדרה של claude-seo.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "מספר הלקוח של Google Ads בהגדרה של claude-seo אינו תקין: יש בו עשר ספרות, כמו 123-456-7890.",
  "Google did not answer: {why}": "Google לא ענתה: {why}",
- "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "קודם צריך להתחבר אל {servers} בדפדפן: ללחוץ על \"חיבור\" כאן או בהגדרה של {name}, ואז להתחיל שוב"
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "קודם צריך להתחבר אל {servers} בדפדפן: ללחוץ על \"חיבור\" כאן או בהגדרה של {name}, ואז להתחיל שוב",
+ "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} בפרויקט שלך מבקש את סוכן הקוד {called}, שאין ל-Haskap מתאם עבורו.",
+ "Install {name} first: {agent} in your project works with it.": "יש להתקין קודם את {name}: ‏{agent} בפרויקט שלך עובד איתו.",
+ "Agents of your project with a coding agent of their own: {agents}.": "סוכנים בפרויקט שלך עם סוכן קוד משלהם: {agents}."
 }
