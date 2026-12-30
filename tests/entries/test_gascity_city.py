@@ -152,8 +152,10 @@ def test_a_projects_pack_is_taken_with_its_commands_checked(tmp_path):
     assert list(doc) == ["pack", "named_session"]
     path = tomllib.loads((tmp_path / "out" / "formulas" / "tidy.toml").read_text(
         encoding="utf-8"))["steps"][0]["check"]["check"]["path"]
-    assert Path(path).parent == tmp_path / "checks"
-    assert "exec /s/bash -c assets/ok.sh" in Path(path).read_text(encoding="utf-8")
+    # (In the pack: Gas City starts no check from outside it, the city and the rig.)
+    assert path == "../assets/haskap-checks/out-tidy-assets-ok-sh"
+    text = (tmp_path / "out" / "formulas" / path).read_text(encoding="utf-8")
+    assert "exec /s/bash -c assets/ok.sh" in text and '"$GC_STORE_PATH"/assets/ok.sh' in text
     # The shell its lines are run by is Haskap's checked one, a script's the real one.
     shell = own_pack.checked_sh(tmp_path / "sh", ("A_GRANT", "B"))
     text = (tmp_path / "sh" / "bin" / "sh").read_text(encoding="utf-8")
@@ -163,11 +165,15 @@ def test_a_projects_pack_is_taken_with_its_commands_checked(tmp_path):
 
 
 @pytest.mark.parametrize("change, why", [
-    (lambda p: (p / "doctor").mkdir(), "doctor/: Gas City starts a pack's own doctor checks"),
-    (lambda p: (p / "overlay").mkdir(), "overlay/"),
+    (lambda p: _more(p / "pack.toml", '[[doctor]]\nname = "x"\nscript = "x"\n'),
+     "it has doctor: write each as doctor/<name>/run.sh"),
+    (lambda p: _more(p / "agents/helper/agent.toml", 'overlay_dir = "../../.."\n'),
+     "overlay_dir outside the pack"),
     (lambda p: _more(p / "pack.toml", '[providers.x]\ncommand = "x"\n'), "it has providers"),
-    (lambda p: _more(p / "pack.toml", '[imports.far]\nsource = "github.com/a/b"\n'),
+    (lambda p: _more(p / "pack.toml", '[imports.far]\nsource = "git@github.com:a/b"\n'),
      "it imports far"),
+    (lambda p: _more(p / "pack.toml", '[imports.far]\nsource = "../../elsewhere"\n'),
+     "it imports far: there is no folder"),
     (lambda p: _more(p / "agents/helper/agent.toml", 'start_command = "x"\n'),
      "agent helper sets start_command"),
     (lambda p: _more(p / "agents/helper/agent.toml", '[env]\nLD_PRELOAD = "x"\n'),

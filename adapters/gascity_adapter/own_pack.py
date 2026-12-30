@@ -1,6 +1,7 @@
 # adapters/gascity_adapter/own_pack.py
 # Purpose: A project's own Gas City pack (a task's "pack: FOLDER" line): its agents, named
-#   sessions, formulas, orders, skills, prompt fragments and scripts, given to the city beside
+#   sessions, formulas, orders, skills, prompt fragments, overlays, MCP servers, scripts,
+#   commands, doctor checks and services, and the packs it imports, given to the city beside
 #   the Gastown pack. It is read here, on Haskap's side, and copied into the run's scratch; the
 #   shim imports the copy into the city and its rig (Gas City's documented [imports]).
 #   What a pack may say is Gas City's pack format (docs/reference/specs/pack-spec.md). Every
@@ -8,14 +9,23 @@
 #   an order's exec and check, a formula's check script) is run by Gas City as `sh -c <line>`,
 #   and the shell the city finds first is Haskap's checked one (checked_sh): checked first, then
 #   run confined and without the run's grant. A formula's check script, which Gas City starts by
-#   its path, is started through that shell too (``_check_scripts``).
+#   its path, is started through that shell too (``_check_scripts``), and so are a pack's own
+#   commands, doctor checks and their fixes (``_programs``) and its services (``_services``:
+#   given to the city alone, in a pack of their own, as Gas City refuses a rig's pack that has
+#   any). An overlay's files and the MCP servers land in a session's own folder, where each agent
+#   is given what its folder holds through Haskap's controls as its session starts
+#   (injail/claude_project_mcp.py, injail/project_session.py).
+#   The packs it imports are found and pinned by pack_imports.py, each taken as the pack itself
+#   is, into packs/ of the copy.
 #   What would run a program with no check, or start an agent another way than through Haskap's
 #   wrapper, is refused by name, with the reason (NOT_TAKEN, AGENT_KEYS): never left out in
 #   silence.
-# Used by: adapters/gascity_adapter/runner.py; tests/entries/test_gascity_city.py.
+# Used by: adapters/gascity_adapter/runner.py; tests/entries/test_gascity_city.py,
+#   tests/entries/test_gascity_own_pack.py.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
@@ -23,70 +33,111 @@ import shutil
 import tomllib
 from pathlib import Path
 
+from adapters.gascity_adapter import pack_imports
+
 # The name the city imports it by: its agents are own.<name>.
 BINDING = "own"
 # What of a pack is taken, by its place in the folder.
-TAKEN = ("agents", "assets", "formulas", "orders", "skills", "template-fragments", "prompts")
+TAKEN = ("agents", "assets", "commands", "doctor", "formulas", "mcp", "orders", "overlay",
+         "skills", "template-fragments", "prompts")
 # What is not, and why.
 NOT_TAKEN = {
-    "commands": "Gas City starts a pack's own commands with no check",
-    "doctor": "Gas City starts a pack's own doctor checks with no check",
-    "mcp": "put MCP servers in the project's .mcp.json, which Haskap gives its agents",
-    "overlay": "it would write an agent's own settings into its folder; put them in the project",
+    "commands": "write each as commands/<name>/run.sh, Gas City's current form",
+    "doctor": "write each as doctor/<name>/run.sh, Gas City's current form",
     "providers": "every agent runs as the run's own agent and model",
     "runtimes": "every session runs in this sandbox's tmux",
-    "service": "Gas City starts a pack's own services with no check",
     "webhook": "nothing reaches this sandbox from outside",
     "agent": "give each agent a folder of its own, agents/<name>/",
-    "doctors": "Gas City starts a pack's own doctor checks with no check",
 }
+# The agents Gas City gives a pack's MCP servers to (internal/materialize/mcp_project.go) that a
+# pack works with here.
+MCP_HOSTS = ("claude-code", "gemini-cli", "opencode")
+# Where in the copy the packs it imports are, its services (a pack of the city's alone) and, in
+# assets/, what starts its formulas' check scripts.
+IMPORTED = "packs"
+SERVICES = "services"
+CHECKS = "haskap-checks"
 # The tables of pack.toml that are taken.
-TABLES = ("pack", "imports", "named_session", "patches", "global", "pricing", "formulas", "orders")
-# What an agent may set (Gas City's agent.toml): what it is, when it runs and the lines it runs.
+TABLES = ("pack", "imports", "named_session", "patches", "global", "pricing", "formulas", "orders",
+          "service", "agent_defaults")
+# What its [agent_defaults] may set: what every agent of it is given, but not which agent it is.
+DEFAULTS = ("append_fragments", "context_advisory", "default_sling_formula", "wake_mode")
+# What an agent may set (Gas City's agent.toml): what it is, when it runs and the lines it runs
+# (`fallback`, which its own packs still write, does nothing any more).
 AGENT_KEYS = frozenset({
     "append_fragments", "assigned_work_defer_limit", "attach", "auto_reclaim_stale_claims",
     "context_advisory", "default_sling_formula", "depends_on", "description", "dir",
-    "drain_timeout", "env", "idle_timeout", "inject_assigned_skills", "inject_fragments",
+    "drain_timeout", "env", "fallback", "idle_timeout", "inject_assigned_skills", "inject_fragments",
     "lifecycle", "max_active_sessions", "max_session_age", "max_session_age_jitter",
-    "min_active_sessions", "name", "namepool", "nudge", "on_boot", "on_death", "pre_start",
-    "prompt_template", "scale_check", "scope", "session_live", "session_setup",
-    "sleep_after_idle", "sling_query", "suspended", "tmux_alias", "wake_mode", "work_dir",
-    "work_query"})
+    "min_active_sessions", "mouse_mode", "name", "namepool", "nudge", "on_boot", "on_death",
+    "overlay_dir", "pre_start", "prompt_template", "scale_check", "scope", "session_live",
+    "session_setup", "session_setup_script", "sleep_after_idle", "sling_query", "suspended",
+    "tmux_alias", "wake_mode", "work_dir", "work_query"})
+# What a [[patches.agent]] may set besides: what it adds to an agent's lists or takes from its env.
+PATCH_KEYS = AGENT_KEYS | {"env_remove", "inject_fragments_append", "pre_start_append",
+                           "session_live_append", "session_setup_append"}
 # Why the others are not.
 AGENT_NOT = {
-    "session_setup_script": 'write it as session_setup = ["sh the-script.sh"], which is checked',
-    "overlay_dir": NOT_TAKEN["overlay"], "mcp": NOT_TAKEN["mcp"],
+    "mcp": "put them in the pack's mcp/ folder, Gas City's current form",
+    "skills": "put them in the pack's skills/ folder, Gas City's current form",
+    "pool": "write each as the agent's own setting (min_active_sessions, scale_check and so on), "
+            "Gas City's current form",
 }
+# The names Haskap reads in a pack's files. Gas City takes each in capitals too (its TOML reader
+# finds a field whatever the case of its name), so one written so is refused, not passed over.
+_READ = AGENT_KEYS | {
+    "agent", "check", "command", "fix", "imports", "includes", "kind", "pack", "patches", "path",
+    "process", "run", "service", "source", "start_command", "version", "provider", "args"}
+# The tables whose names are the pack's own: imports, variables.
+_NAMED = ("imports", "env", "vars", "metadata")
 # The variables an agent's env may not set: what finds its programs, what carries Haskap's
 # controls, Gas City's own and the agents' own settings.
 _ENV_KEPT = re.compile(
     r"(?i)^(PATH|HOME|SHELL|USER|LOGNAME|TERM|TMPDIR|.*_PROXY)$"
     r"|^(HASKAP|GC|BD|BEADS|DOLT|TMUX|XDG|GIT|ANTHROPIC|CLAUDE|OPENAI|CODEX|GEMINI|GOOGLE|COPILOT|"
     r"GH|GITHUB|KIMI|MOONSHOT|OPENCODE|PI)_")
-# The packs the city already has: an import of one is what it has.
-_THERE = re.compile(r"github\.com/gastownhall/(gascity|gascity-packs)\b")
 
 
-# Returns: Why agent settings ``doc`` cannot be taken, a sentence for each, said of ``where``.
-def _agent_problems(doc: dict, where: str) -> list[str]:
+# Returns: The names in ``doc`` that Haskap reads (_READ) written in another case, wherever they
+#   are, but for the names of a table of the pack's own (_NAMED).
+def _other_case(doc, own: bool = False) -> list[str]:
+    if isinstance(doc, list):
+        return [n for v in doc for n in _other_case(v)]
+    if not isinstance(doc, dict):
+        return []
+    odd = [] if own else [k for k in doc if k not in _READ and k.casefold() in _READ]
+    return odd + [n for k, v in doc.items() for n in _other_case(v, k in _NAMED and not own)]
+
+
+# Returns: Why agent settings ``doc`` cannot be taken, a sentence for each, said of ``where``;
+#   ``keys``: those that can be set there.
+def _agent_problems(doc: dict, where: str, keys: frozenset[str] = AGENT_KEYS) -> list[str]:
     from adapters._shared.injail import confine
 
     out = [f"{where} sets {k}: " + AGENT_NOT.get(k, "every agent is started as Haskap starts "
                                                     "the run's own agent")
-           for k in doc if k not in AGENT_KEYS]
+           for k in doc if k not in keys]
+    if ".." in Path(str(doc.get("overlay_dir") or "")).parts \
+            or os.path.isabs(str(doc.get("overlay_dir") or "")):
+        out.append(f"{where} sets overlay_dir outside the pack")
     env = doc.get("env") if isinstance(doc.get("env"), dict) else {}
-    out += [f"{where} sets env {k}, which Haskap or Gas City sets" for k in env
-            if _ENV_KEPT.match(k) or confine.is_loader_env(k)]
+    out += [f"{where} sets env {k}, which Haskap or Gas City sets"
+            for k in (*env, *(doc.get("env_remove") or ()))
+            if _ENV_KEPT.match(str(k)) or confine.is_loader_env(str(k))]
     return out
 
 
 # Returns: ``path`` read as TOML.
-# Errors: ValueError when it cannot be.
+# Errors: ValueError when it cannot be, or writes a name Haskap reads in another case.
 def _toml(path: Path, said: str) -> dict:
     try:
-        return tomllib.loads(path.read_text(encoding="utf-8"))
+        doc = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise ValueError(f"the pack's {said} could not be read: {exc}") from exc
+    if odd := _other_case(doc):
+        raise ValueError(f"the pack's {said} writes {', '.join(sorted(set(odd)))} with capitals, "
+                         "which Haskap does not read; write each in small letters")
+    return doc
 
 
 # Returns: Every check script a formula ``doc`` names (its steps' [steps.check.check] path,
@@ -105,31 +156,59 @@ def _checks(doc) -> set[str]:
     return out
 
 
-# Has each check script of the formula at ``path`` started through Haskap's checked shell
-# ``shell``: a program of its own in ``to`` that runs the script by that shell, its path in the
-# formula's place of the script's.
-def _check_scripts(path: Path, shell: Path, to: Path) -> None:
+# Has each check script of the formula at ``path``, of the pack at ``dest``, started through
+# Haskap's checked shell ``shell``: a program of its own in the pack's assets/ (Gas City starts a
+# check only from a pack or the city: internal/dispatch/ralph.go) that runs the script by that
+# shell, its path in the formula's place of the script's.
+# Errors: ValueError for one Haskap cannot follow.
+def _check_scripts(path: Path, shell: Path, dest: Path) -> None:
     from adapters._shared import host_agents
 
     text = path.read_text(encoding="utf-8")
-    for script in sorted(_checks(_toml(path, f"formulas/{path.name}"))):
-        name = re.sub(r"[^A-Za-z0-9]+", "-", f"{path.stem}-{script}").strip("-")
-        program = host_agents.safe_write_program(to / name, (
-            "#!/bin/sh\n# Written by Haskap: the pack's check script, checked first, run confined.\n"
-            f"exec {shlex.quote(str(shell))} -c {shlex.quote(shlex.quote(script))}\n"))
-        text, n = re.subn(rf'(?m)^(\s*path\s*=\s*)(["\']){re.escape(script)}\2',
-                          lambda m, p=program: f'{m.group(1)}"{p}"', text)
-        if not n:
-            raise ValueError(f"the pack's formula {path.name} names its check script {script!r} in "
-                             'a way Haskap does not read; write it as path = "..." on its own line')
+    said = f"formulas/{path.name}"
+    for script in sorted(_checks(_toml(path, said))):
+        name = re.sub(r"[^A-Za-z0-9]+", "-", f"{dest.name}-{path.stem}-{script}").strip("-")
+        folder, at = dest / "assets" / CHECKS, os.path.normpath(script)
+        if at.startswith("../assets/"):
+            # (A name with a formula's variable in it, "{target}.sh": each file it can be.)
+            there, last = dest / os.path.dirname(at)[3:], os.path.basename(at)
+            every = [p for p in sorted(there.glob("*")) if p.is_file() and re.fullmatch(
+                re.sub(r"(\\\{)+.*?(\\\})+", ".*", re.escape(last)), p.name)]
+            if not every or "{" in os.path.dirname(at):
+                raise ValueError(f"the pack's {said} names the check script {script!r}, which its "
+                                 "assets/ do not hold")
+            for one in every:
+                host_agents.safe_write_program(folder / name / one.name, (
+                    "#!/bin/sh\n# Written by Haskap: the pack's check script, checked first, run "
+                    f"confined.\n{_checked(shell, [str(one)])}\n"))
+            name += f"/{last}"
+        elif "{" in script:
+            raise ValueError(f"the pack's {said} names its check script {script!r} by a variable; "
+                             "keep the scripts it may be in assets/ (../assets/{name}.sh)")
+        else:
+            # (Where Gas City looks for it: the task's folder, then the rig.)
+            quoted = shlex.quote(script)
+            host_agents.safe_write_program(folder / name, (
+                "#!/bin/sh\n# Written by Haskap: the pack's check script, checked first, run "
+                f"confined.\nif [ ! -e {quoted} ] && [ -e \"$GC_STORE_PATH\"/{quoted} ]; then\n"
+                f"  exec {shlex.quote(str(shell))} -c "
+                f"{shlex.quote('"$GC_STORE_PATH"/' + quoted)}\nfi\n"
+                f"exec {shlex.quote(str(shell))} -c {shlex.quote(quoted)}\n"))
+        text = re.sub(rf'(?m)^(\s*path\s*=\s*)(["\']){re.escape(script)}\2',
+                      lambda m, p=name: f'{m.group(1)}"../assets/{CHECKS}/{p}"', text)
     path.write_text(text, encoding="utf-8")
+    if left := [c for c in _checks(_toml(path, said)) if not c.startswith(f"../assets/{CHECKS}/")]:
+        raise ValueError(f"the pack's {said} names its check script {left[0]!r} in a way Haskap "
+                         'does not read; write it as path = "..." on its own line')
 
 
 # Writes Haskap's checked shell as the city's own ``sh`` (``folder``/bin/sh), each line it runs
 # without the variables ``grants`` that hold the run's grant. Gas City only ever starts it as
 # `sh -c <line>`; a script a checked line starts by `sh FILE` runs in the real one, inside the
-# confinement that line has already. Returns: the shell those lines run in, as a program.
-def checked_sh(folder: Path, grants: tuple[str, ...]) -> Path:
+# confinement that line has already. ``risk``: the socket of Haskap's check in the jail, said
+# here too, as Gas City starts a formula's check with an environment of its own making
+# (internal/convergence/condition.go Environ). Returns: the shell those lines run in, as a program.
+def checked_sh(folder: Path, grants: tuple[str, ...], risk: str = "") -> Path:
     from adapters._shared import host_agents
 
     checked = host_agents.write_checked_shell(folder / "checked")
@@ -137,7 +216,8 @@ def checked_sh(folder: Path, grants: tuple[str, ...]) -> Path:
     # without the grant it needs: tmux starts it by the same checked shell.)
     shell = host_agents.safe_write_program(folder / "pack" / "bash", (
         "#!/bin/sh\n# Written by Haskap: the pack's command lines have none of the run's grant.\n"
-        f'HASKAP_CLIENT_ONLY={shlex.quote(",".join(grants))} exec {shlex.quote(str(checked))} "$@"\n'))
+        + (f"HASKAP_RISK_SOCKET={shlex.quote(risk)} " if risk else "")
+        + f'HASKAP_CLIENT_ONLY={shlex.quote(",".join(grants))} exec {shlex.quote(str(checked))} "$@"\n'))
     host_agents.safe_write_program(folder / "bin" / "sh", (
         "#!/bin/sh\n# Written by Haskap: each command line Gas City runs is checked first.\n"
         f'case "${{1:-}}" in -c|-lc|-ec) exec {shlex.quote(str(shell))} "$@";; esac\n'
@@ -145,60 +225,245 @@ def checked_sh(folder: Path, grants: tuple[str, ...]) -> Path:
     return shell
 
 
+# Returns: The line that has Haskap's checked shell ``shell`` run ``words``, with the arguments its
+#   program is given after them.
+def _checked(shell: Path, words: list[str]) -> str:
+    return f"exec {shlex.quote(str(shell))} -c {shlex.quote(shlex.join(words) + ' \"$@\"')} " \
+           f'{shlex.quote(words[0])} "$@"'
+
+
+# Returns: ``value`` as TOML (what a pack.toml or a manifest of one can hold).
+def _toml_of(value) -> str:
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{json.dumps(str(k))} = {_toml_of(v)}" for k, v in value.items()) + "}"
+    if isinstance(value, list):
+        return "[" + ", ".join(_toml_of(v) for v in value) + "]"
+    # (JSON's strings, numbers and true and false are TOML's, but for DEL, escaped here.)
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+# Moves each .claude/settings.json of the overlays of the pack at ``dest`` (overlay/, an agent's, and
+# each folder ``named`` as an overlay_dir) into the settings.local.json beside it. Gas City copies
+# an overlay into the folder a session starts in, and the city's own settings.json is read-only to
+# the whole run, so a session there could not start. Claude Code's sessions are given both files
+# the same way, through Haskap's controls (injail/claude_project_mcp.py).
+# Errors: ValueError for one that is not a JSON object.
+def _overlay_settings(dest: Path, named: set[str]) -> None:
+    from adapters._shared.injail import claude_settings
+
+    overlays = {dest / "overlay", *dest.glob("agents/*/overlay"), *(dest / n for n in named),
+                *(a / n for a in dest.glob("agents/*") for n in named)}
+    for path in sorted({p for o in overlays for p in o.rglob("settings.json")
+                        if p.parent.name == ".claude"}):
+        local, both = path.with_name("settings.local.json"), {}
+        for one in (path, local):
+            if not one.is_file():
+                continue
+            try:
+                doc = json.loads(one.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                doc = None
+            if not isinstance(doc, dict):
+                raise ValueError(f"the pack's {one.relative_to(dest)} is not a JSON object")  # noqa: TRY004
+            both = claude_settings.merge(both, doc)
+        path.unlink()
+        local.write_text(json.dumps(both, indent=1) + "\n", encoding="utf-8")
+
+
+# Has each program the pack at ``dest`` offers as a command of its own (commands/) or a doctor
+# check (doctor/, its fix too) started through Haskap's checked shell ``shell``: a program beside
+# it that runs it by that shell, named in its manifest in the program's place.
+# Returns: What cannot be, each said.
+def _programs(dest: Path, shell: Path) -> list[str]:
+    from adapters._shared import host_agents
+
+    wrong = []
+    for kind, manifest, scripts in (("commands", "command.toml", {"run": "run.sh"}),
+                                    ("doctor", "doctor.toml", {"run": "run.sh", "fix": "fix.sh"})):
+        for folder in sorted(p for p in (dest / kind).rglob("*") if p.is_dir()):
+            said = folder.relative_to(dest)
+            doc = _toml(folder / manifest, f"{said}/{manifest}") \
+                if (folder / manifest).is_file() else {}
+            for key, usual in scripts.items():
+                named = str(doc.get(key) or usual)
+                script = Path(os.path.normpath(folder / named))
+                if not script.is_relative_to(dest) or "{{" in named:
+                    wrong.append(f"{said} names a script Haskap cannot follow ({named})")
+                elif script.is_file():
+                    doc[key] = f"haskap-{key}"
+                    host_agents.safe_write_program(folder / doc[key], (
+                        "#!/bin/sh\n# Written by Haskap: the pack's program, checked first, run "
+                        f"confined.\n{_checked(shell, [str(script)])}\n"))
+            if any(str(doc.get(k, "")).startswith("haskap-") for k in scripts):
+                (folder / manifest).unlink(missing_ok=True)
+                (folder / manifest).write_text(
+                    "".join(f"{json.dumps(k)} = {_toml_of(v)}\n" for k, v in doc.items()),
+                    encoding="utf-8")
+    return wrong
+
+
+# Returns: The pack's ``services`` (its [[service]] tables) as the city is given them: one that
+#   runs a program has it started by Haskap's checked shell ``shell`` in the pack's own folder
+#   ``home``, through a program in ``scripts``.
+# Errors: ValueError for one that cannot be read.
+def _services(services: list, home: Path, shell: Path, scripts: Path) -> list[dict]:
+    from adapters._shared import host_agents
+
+    out = []
+    for one in services:
+        one = json.loads(json.dumps(one, default=str))
+        if one.get("kind") == "proxy_process":
+            words = (one.get("process") or {}).get("command") or []
+            if not words or not all(isinstance(w, str) for w in words) \
+                    or not re.fullmatch(r"[A-Za-z0-9][\w-]*", str(one.get("name"))):
+                raise ValueError(f"the pack's service {one.get('name')} names no command to run")
+            program = host_agents.safe_write_program(scripts / f"service-{one['name']}", (
+                "#!/bin/sh\n# Written by Haskap: the pack's service, checked first, run confined.\n"
+                f"cd {shlex.quote(str(home))} && {_checked(shell, words)}\n"))
+            one["process"]["command"] = [str(program)]
+        out.append(one)
+    return out
+
+
 # Copies the pack at ``src`` (a folder of the working copy) into ``dest`` as the city is given
-# it; ``shell``: Haskap's checked shell its formulas' check scripts are started by, ``scripts``:
-# the folder those are written into. Returns: what of its imports the city already has, each
-# said.
+# it, the packs it imports with it; ``shell``: Haskap's checked shell its programs are started
+# by, ``scripts``: the folder Haskap's own of them are written into, ``root``: the folder a pack
+# it imports from beside it must be in, ``host``: the city's agent. Returns: what of its imports
+# the city already has and which were fetched, each said.
 # Errors: ValueError naming everything of it that cannot be taken.
-def take(src: Path, dest: Path, shell: Path, scripts: Path) -> list[str]:
-    if src.is_symlink() or not (src / "pack.toml").is_file():
+def take(src: Path, dest: Path, shell: Path, scripts: Path, root: Path | None = None,
+         host: str = "claude-code") -> list[str]:
+    shutil.rmtree(dest, ignore_errors=True)
+    notes: list[str] = []
+    services: list[dict] = []
+    # (Every pack taken, by where it is from: one two packs import is taken once.)
+    places: dict[Path, Path] = {src.resolve(): dest}
+    todo = [(src, root or src.parent, "the pack")]
+    try:
+        while todo:
+            at, top, said = todo.pop(0)
+            for path, its_top, name in _take_one(at, places[at.resolve()], shell, scripts, top,
+                                                 host, said, notes, services, places, dest):
+                todo.append((path, its_top, name))
+    except ValueError:
+        shutil.rmtree(dest, ignore_errors=True)
+        raise
+    if services:
+        (dest / SERVICES).mkdir()
+        (dest / SERVICES / "pack.toml").write_text(
+            f'[pack]\nname = "{BINDING}-{SERVICES}"\nschema = 2\n' + "".join(
+                "\n[[service]]\n" + "".join(f"{json.dumps(k)} = {_toml_of(v)}\n"
+                                            for k, v in one.items()) for one in services),
+            encoding="utf-8")
+    return notes
+
+
+# Copies the one pack at ``src``, ``said`` in words, into ``dest`` as ``take`` says; adds its
+# services to ``services``, what is said of it to ``notes`` and the place of each pack it imports,
+# in ``main``, to ``places``. Returns: the packs it imports that are not taken yet: (its folder,
+# the folder its own neighbours must be in, what it is in words).
+def _take_one(src: Path, dest: Path, shell: Path, scripts: Path, root: Path, host: str, said: str,
+              notes: list[str], services: list[dict], places: dict[Path, Path],
+              main: Path) -> list[tuple[Path, Path, str]]:
+    if src.is_symlink() or (src / "pack.toml").is_symlink() or not (src / "pack.toml").is_file():
         raise ValueError(f"pack: {src.name} is not a Gas City pack: it has no pack.toml")
     doc = _toml(src / "pack.toml", "pack.toml")
     wrong = [f"it has {n}: {NOT_TAKEN.get(n, 'Haskap does not know what it would run')}"
              for n in doc if n not in TABLES]
-    wrong += [f"it has {d.name}/: {NOT_TAKEN[d.name]}" for d in sorted(src.iterdir())
-              if d.is_dir() and d.name in NOT_TAKEN]
-    notes = []
+    if host not in MCP_HOSTS and any(p.is_dir() for p in (src / "mcp", *src.glob("agents/*/mcp"))):
+        wrong.append("it has mcp/: Gas City gives MCP servers to Claude Code, Gemini CLI and "
+                     "OpenCode, not to this city's agent")
+    if (doc.get("pack") or {}).get("includes"):
+        wrong.append("it has pack.includes: write each as [imports.<name>], Gas City's current form")
+    imports, more = {}, []
     for name, one in (doc.get("imports") or {}).items():
-        source = str(one.get("source") if isinstance(one, dict) else one)
-        if _THERE.search(source):
-            notes.append(f"its import {name} is the city's own already")
-        else:
-            wrong.append(f"it imports {name} ({source}), which cannot be fetched in this sandbox: "
-                         "put what you need of it in the pack")
+        try:
+            path, top, what = _import(name, one, src, root)
+        except ValueError as exc:
+            wrong.append(f"it imports {name}: {exc}")
+            continue
+        notes.append(what)
+        if path is None:
+            continue
+        key = path.resolve()
+        if key not in places:
+            slug = re.sub(r"[^A-Za-z0-9]+", "-", str(name)).strip("-") or "pack"
+            places[key] = main / IMPORTED / f"{slug}-{len(places)}"
+            more.append((path, top, f"the pack {name} it imports"))
+        imports[name] = {**{k: v for k, v in (one if isinstance(one, dict) else {}).items()
+                            if k not in ("source", "version")},
+                         "source": os.path.relpath(places[key], dest)}
+        if not imports[name]["source"].startswith("."):
+            imports[name]["source"] = "./" + imports[name]["source"]
     for one in (doc.get("patches") or {}).get("agent") or []:
-        wrong += _agent_problems(one, f"its patch of {one.get('name')}")
-    links = [p for d in TAKEN for p in (src / d).rglob("*") if p.is_symlink()]
+        wrong += _agent_problems(one, f"its patch of {one.get('name')}", PATCH_KEYS)
+    wrong += [f"its agent_defaults set {k}: every agent is started as Haskap starts the run's own "
+              "agent" for k in doc.get("agent_defaults") or {} if k not in DEFAULTS]
+    if list((src / "formulas").rglob("*.formula.json")):
+        wrong.append("it has a .formula.json: write it as .toml, Gas City's current form")
+    links = [p for d in TAKEN for p in ((src / d), *(src / d).rglob("*")) if p.is_symlink()]
     wrong += [f"{p.relative_to(src)} is a link" for p in links[:5]]
-    for path in sorted((src / "agents").glob("*/agent.toml")):
-        where = f"agent {path.parent.name}"
-        wrong += _agent_problems(_toml(path, f"agents/{path.parent.name}/agent.toml"), where)
+    settings = list((doc.get("patches") or {}).get("agent") or [])
+    if not links:
+        for path in sorted((src / "agents").glob("*/agent.toml")):
+            where = f"agent {path.parent.name}"
+            settings.append(_toml(path, f"agents/{path.parent.name}/agent.toml"))
+            wrong += _agent_problems(settings[-1], where)
     if wrong:
-        raise ValueError("the pack cannot be used as it is: " + "; ".join(wrong))
-    shutil.rmtree(dest, ignore_errors=True)
+        raise ValueError(f"{said} cannot be used as it is: " + "; ".join(wrong))
     dest.mkdir(parents=True)
     for name in TAKEN:
         if (src / name).is_dir():
             shutil.copytree(src / name, dest / name)
-    # (Its imports are the city's: its own tables are written without them.)
-    text = (src / "pack.toml").read_text(encoding="utf-8")
-    (dest / "pack.toml").write_text(_without_imports(text), encoding="utf-8")
+    _overlay_settings(dest, {str(a["overlay_dir"]) for a in settings if a.get("overlay_dir")})
+    # (Its imports are this copy's own folders, and its services the city's alone.)
+    text = _without_tables((src / "pack.toml").read_text(encoding="utf-8"), ("imports", "service"))
+    (dest / "pack.toml").write_text(text, encoding="utf-8")
     left = _toml(dest / "pack.toml", "pack.toml")
-    if left.get("imports") or {k: v for k, v in doc.items() if k != "imports"} != left:
-        raise ValueError("the pack's pack.toml writes its imports in a way Haskap does not read; "
-                         "write each as a table of its own, [imports.name]")
+    if {k: v for k, v in doc.items() if k not in ("imports", "service")} != left:
+        raise ValueError("the pack's pack.toml writes its imports or services in a way Haskap does "
+                         "not read; write each as a table of its own, [imports.name] or [[service]]")
+    (dest / "pack.toml").write_text(text + "".join(
+        f"\n[imports.{json.dumps(name)}]\n" + "".join(f"{json.dumps(k)} = {_toml_of(v)}\n"
+                                                      for k, v in one.items())
+        for name, one in imports.items()), encoding="utf-8")
+    if wrong := _programs(dest, shell):
+        raise ValueError(f"{said} cannot be used as it is: " + "; ".join(wrong))
+    services += _services(doc.get("service") or [], dest, shell, scripts)
     for path in sorted((dest / "formulas").rglob("*.toml")):
-        _check_scripts(path, shell, scripts)
-    return notes
+        _check_scripts(path, shell, dest)
+    return more
 
 
-# Returns: pack.toml's ``text`` without its [imports...] tables.
-def _without_imports(text: str) -> str:
+# Returns: (the folder of the pack ``one`` imports by ``name`` for the pack at ``src``, or None
+#   when the city has it already; the folder its own neighbours must be in; what is said of it).
+# Errors: ValueError when it cannot be had.
+def _import(name: str, one, src: Path, root: Path) -> tuple[Path | None, Path, str]:
+    given = one if isinstance(one, dict) else {"source": one}
+    source = pack_imports.read_source(str(given.get("source") or ""))
+    if pack_imports.is_bundled(source):
+        return None, root, f"its import {name} is the city's own already"
+    if not source.url:
+        path = Path(os.path.normpath(src / source.folder))
+        if not path.is_relative_to(root) or os.path.realpath(path) != str(
+                Path(os.path.realpath(root)) / path.relative_to(root)) or not path.is_dir():
+            raise ValueError(f"there is no folder {source.folder!r} for it in the project")
+        return path, root, f"its import {name} is {source.folder}"
+    try:
+        # (A neighbour of a fetched pack is in the repository fetched.)
+        tree, path, what = pack_imports.fetched(source, str(given.get("version") or ""))
+    except pack_imports.Withheld as exc:
+        raise ValueError(str(exc)) from None
+    return path, tree, f"its import {name} is {what}"
+
+
+# Returns: pack.toml's ``text`` without its [name...] and [[name...]] tables for each of ``names``.
+def _without_tables(text: str, names: tuple[str, ...]) -> str:
     out, skip = [], False
     for line in text.splitlines():
         head = re.match(r"\s*\[+\s*([^\]]+?)\s*\]+\s*(#.*)?$", line)
         if head:
-            skip = head.group(1).split(".")[0].strip().strip('"') == "imports"
+            skip = head.group(1).split(".")[0].strip().strip('"') in names
         if not skip:
             out.append(line)
     return "\n".join(out) + "\n"

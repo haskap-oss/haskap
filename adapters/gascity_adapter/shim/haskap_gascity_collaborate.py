@@ -619,7 +619,11 @@ def city_start(city: Path, rig: Path, a, work: Path) -> subprocess.Popen:
         shutil.copytree(pack, city / "packs" / OWN_PACK)
         main = city / "pack.toml"
         write_text_safe(main, main.read_text(encoding="utf-8")
-                        + f"\n[imports.{OWN_PACK}]\nsource = \"./packs/{OWN_PACK}\"\n")
+                        + f"\n[imports.{OWN_PACK}]\nsource = \"./packs/{OWN_PACK}\"\n"
+                        # (Its services, the city's alone: a rig's pack may have none.)
+                        + (f"\n[imports.{OWN_PACK}-services]\n"
+                           f"source = \"./packs/{OWN_PACK}/services\"\n"
+                           if (Path(pack) / "services" / "pack.toml").is_file() else ""))
     write_text_safe(toml, with_provider(toml.read_text(encoding="utf-8"), a.provider, panes)
                     + city_settings(a.provider, a.model, bool(getattr(a, "full", False)),
                                     f"./packs/{OWN_PACK}" if pack else ""))

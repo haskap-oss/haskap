@@ -1592,13 +1592,21 @@ interactive session then gets the same controls as a headless one:
   `var: NAME=VALUE` (a variable of its formulas, `lint_command`, `build_command`,
   `setup_command` and `integration_branch_auto_land` for example; a command is checked before
   the city starts) and `pack: FOLDER` (your project's own Gas City pack: its agents, named
-  sessions, formulas, orders, skills, fragments and scripts, beside the Gastown pack). Every
-  command line of a pack, its orders' and its formulas' check scripts among them, runs through
-  Haskap's checked shell, without the run's grant. What Gas City would start with no check
-  (a pack's own commands, doctor checks and services) or as another agent (its providers, an
-  agent's start command) is refused by name before the city starts, as is an import that would
-  have to be fetched. A pack works with every agent but Codex and Copilot CLI, whose terminals
-  open only in folders Haskap knows before the city starts.
+  sessions, formulas, orders, skills, fragments, scripts, commands (`gc own ...`, an imported
+  pack's by its own name), doctor checks and their fixes, services, overlay folders and MCP
+  servers, beside the Gastown pack). Every command line of a pack, and every program of it (its
+  orders', its formulas' check scripts, its commands, doctor checks and services among them), runs
+  through Haskap's checked shell, without the run's grant. Its MCP servers work with Claude Code,
+  Gemini CLI and OpenCode (Gas City gives them to no other agent a pack works with here). The
+  packs it imports may be folders of your project or public git repositories read over https: Haskap
+  fetches those before the city starts, from public addresses alone and with none of your git
+  settings or passwords, picks the version as Gas City does, and keeps to that commit on later runs
+  (`gascity-packs/pins.json` in Haskap's data; remove a line to have it chosen again). An overlay's
+  Claude Code settings reach each session through Haskap's controls, as a project's own do. What
+  would start another agent, or needs to be reached from outside (its providers, runtimes and
+  webhooks, an agent's start command), is refused by name before the city starts. A pack works with
+  every agent but Codex and Copilot CLI, whose terminals open only in folders Haskap knows before
+  the city starts.
 * **Your own city** (its entry point `city`, Linux only) opens in a terminal in your browser: its
   Mayor's session first, then Gas City's own commands (`session attach`, `sling`, `bd`, `mail`,
   `formula`, `order`, `events`), with its dashboard in the live preview. What the Refinery
