@@ -5261,5 +5261,11 @@
  "Each as its pack says": "각각 팩이 정한 대로",
  "Take the work your pack gives them, in the folders it names. One that names a coding agent of its own (Codex, Gemini CLI and others) is that one, in a sandbox of its own.": "팩이 주는 일을 팩이 지정한 폴더에서 합니다. 자기 코딩 에이전트(Codex, Gemini CLI 등)를 지정한 에이전트는 전용 샌드박스에서 바로 그 에이전트로 실행됩니다.",
  "When you name a Gas City pack of your project's own.": "프로젝트 자체의 Gas City 팩을 지정했을 때.",
- "If you name your pack": "팩을 지정하면"
+ "If you name your pack": "팩을 지정하면",
+ "opens a pull request with the GitHub account you connected to Haskap, when you ask it to (--auto-pr) and say yes to what Haskap shows you; the run itself holds no GitHub token": "요청했을 때(--auto-pr) Haskap이 보여 주는 내용에 동의하면 Haskap에 연결한 GitHub 계정으로 풀 리퀘스트를 엽니다. 실행 자체는 GitHub 토큰을 갖지 않습니다",
+ "Pull request": "풀 리퀘스트",
+ "You are asked first": "먼저 물어봅니다",
+ "Haskap looks for passwords and keys in every commit, then shows you the repository, the branch, the title, the text and the whole change. On your yes it makes the branch and opens the pull request with the GitHub account you connected to Haskap; on a no nothing is sent, and the work stays in your working copy.": "Haskap은 모든 커밋에서 비밀번호와 키를 찾은 다음 저장소, 브랜치, 제목, 본문, 전체 변경 내용을 보여 줍니다. 예라고 하면 브랜치를 만들고 Haskap에 연결한 GitHub 계정으로 풀 리퀘스트를 엽니다. 아니요라고 하면 아무것도 전송되지 않고 작업은 작업 사본에 남습니다.",
+ "When you ask for it with \"options: --auto-pr\".": "\"options: --auto-pr\"로 요청했을 때.",
+ "If you asked for a pull request": "풀 리퀘스트를 요청했다면"
 }

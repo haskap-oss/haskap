@@ -5261,5 +5261,11 @@
  "Each as its pack says": "それぞれパックの指示どおり",
  "Take the work your pack gives them, in the folders it names. One that names a coding agent of its own (Codex, Gemini CLI and others) is that one, in a sandbox of its own.": "パックが渡す仕事を、パックが指定するフォルダーで行います。独自のコーディングエージェント（Codex、Gemini CLI など）を指定したものは、専用のサンドボックスでそのエージェントとして動きます。",
  "When you name a Gas City pack of your project's own.": "プロジェクト独自の Gas City パックを指定したとき。",
- "If you name your pack": "パックを指定した場合"
+ "If you name your pack": "パックを指定した場合",
+ "opens a pull request with the GitHub account you connected to Haskap, when you ask it to (--auto-pr) and say yes to what Haskap shows you; the run itself holds no GitHub token": "依頼があり (--auto-pr)、Haskap が示す内容にあなたが同意したとき、Haskap に接続した GitHub アカウントでプルリクエストを開きます。実行そのものは GitHub トークンを持ちません",
+ "Pull request": "プルリクエスト",
+ "You are asked first": "先にあなたに確認します",
+ "Haskap looks for passwords and keys in every commit, then shows you the repository, the branch, the title, the text and the whole change. On your yes it makes the branch and opens the pull request with the GitHub account you connected to Haskap; on a no nothing is sent, and the work stays in your working copy.": "Haskap はすべてのコミットでパスワードとキーを探し、リポジトリ、ブランチ、タイトル、本文、変更全体をあなたに示します。「はい」ならブランチを作り、Haskap に接続した GitHub アカウントでプルリクエストを開きます。「いいえ」なら何も送信されず、作業は作業コピーに残ります。",
+ "When you ask for it with \"options: --auto-pr\".": "\"options: --auto-pr\" で依頼したとき。",
+ "If you asked for a pull request": "プルリクエストを依頼した場合"
 }

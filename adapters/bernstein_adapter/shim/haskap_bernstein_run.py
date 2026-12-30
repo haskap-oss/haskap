@@ -12,6 +12,8 @@
 #   person in the run's terminal (adapters/_shared/injail/command_prompt.py) on that same
 #   project: `run --goal "..."` opens its live dashboard, then status, approve, cost, recap...
 #   What Bernstein's processes start goes by haskap_bernstein_guard.py.
+#   With --auto-pr (or a `run --auto-pr` typed in the terminal), when a task was done and something was
+#   merged, the pull request is asked of Haskap at the end (haskap_bernstein_pull.py).
 #   Outputs: orchestration.json (its tasks and what became of each), retrospective.md (its own).
 # Used by: adapters/bernstein_adapter/runner.py (`python -m haskap_bernstein_run`, in the jail,
 #   on the entry's own Python).
@@ -35,6 +37,7 @@ from pathlib import Path
 
 import haskap_bernstein_compete as compete
 import haskap_bernstein_port
+import haskap_bernstein_pull as pull
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "_shared" / "injail"))
 import command_prompt
@@ -187,6 +190,7 @@ def ended(rows: list[dict]) -> list[dict]:
         out[(t.get("role"), title)] = {
             "id": t.get("id"), "title": title, "role": t.get("role"), "status": t.get("status"),
             "summary": str(t.get("result_summary") or "")[:2000],
+            "description": str(t.get("description") or ""),
             "tries": (before["tries"] if before else 0) + 1}
     return list(out.values())
 
@@ -214,6 +218,21 @@ def stop(project: Path) -> None:
                        timeout=60, capture_output=True, check=False)
 
 
+# Asks for the pull request of what was merged since ``base`` (``files``) by the done ones of ``rows``.
+# Returns: {"sent", "text"} (haskap_bernstein_pull.ask).
+def _pull(args, base: str, rows: list[dict], files: list[str], word: str) -> dict:
+    done = [t for t in rows if t["status"] in DONE]
+    if not done or not files:
+        return {"sent": False, "text": "nothing was merged, so there is no pull request to open"}
+    say("asking you about the pull request")
+    try:
+        got = pull.ask(args.project, BRANCH, base, done, args.out, word)
+    except Exception as exc:  # noqa: BLE001 - its work is in the working copy whatever went wrong here
+        got = {"sent": False, "text": f"it could not be prepared ({exc})"}
+    say(f"the pull request is open: {got['text']}" if got["sent"] else f"no pull request: {got['text']}")
+    return got
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--task", type=Path, default=None)
@@ -231,10 +250,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--skills", type=Path, default=None)
     ap.add_argument("--terminal", action="store_true")
     ap.add_argument("--share", type=Path, default=None)
+    ap.add_argument("--auto-pr", action="store_true")
     ap.add_argument("--meter", default="")
     ap.add_argument("--agent-program", action="append", default=[])
     args = ap.parse_args(argv)
 
+    # (No program it starts is given what asks for the pull request.)
+    word = os.environ.pop("HASKAP_BERNSTEIN_PULL", "")
     os.environ.update(dict.fromkeys(KEYS, "haskap-gives-the-agent-its-own"))
     args.out.mkdir(parents=True, exist_ok=True)
     if not args.terminal:
@@ -293,6 +315,10 @@ def main(argv: list[str] | None = None) -> int:
             record["why"] = ("it ended with no task" if not rows else "none of its tasks was done"
                              + "".join(f"; {t['title']}: {t['summary'][:200]}" for t in rows
                                        if t["summary"])[:600])
+        if (args.auto_pr or pull.typed(record.get("commands") or [])) and status == 0:
+            record["pull_request"] = _pull(args, base, rows, record["files"], word)
+        for t in rows:
+            del t["description"]
         (args.out / "orchestration.json").write_text(json.dumps(record, indent=1) + "\n",
                                                      encoding="utf-8")
     if not args.terminal:

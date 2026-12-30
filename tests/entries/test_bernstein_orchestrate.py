@@ -45,11 +45,13 @@ def test_the_lines_of_a_task():
     got = runner.orchestra_of("agent: codex\nplan: p.yaml\noptions: --cells 2 --workflow "
                               "governed\nresume: on\nBuild it.\nWell.")
     assert got == {"goal": "Build it.\nWell.", "plan": "p.yaml", "resume": True, "first": "",
-                   "options": ["--cells", "2", "--workflow", "governed"], "wait": runner.WAIT}
+                   "options": ["--cells", "2", "--workflow", "governed"], "wait": runner.WAIT,
+                   "auto_pr": False}
+    got = runner.orchestra_of("options: --auto-pr --cells 2\nBuild it.")
+    assert got["auto_pr"] and got["options"] == ["--cells", "2"]
     assert runner.orchestra_of("timeout: 12h\nBuild it.")["wait"] == 43200
     for bad, why in (("options: --cli codex", "agent:"), ("options: --container", "sandbox"),
-                     ("options: --sandbox=docker", "sandbox"), ("resume: maybe", "on or off"),
-                     ("options: --auto-pr", "pull request")):
+                     ("options: --sandbox=docker", "sandbox"), ("resume: maybe", "on or off")):
         with pytest.raises(ValueError, match=why):
             runner.orchestra_of(bad + "\nBuild it.")
     assert runner.orchestra_of("command: status", True)["first"] == "status"
@@ -88,16 +90,16 @@ def test_what_its_processes_start_is_told_apart(tmp_path):
     assert env["GIT_CONFIG_KEY_1"] == "core.hooksPath"
 
 
-# A program that looks for the run's grant where a program of the jail could: its own
-# environment, and every process's.
+# A program that looks for the run's grant, and for what asks for its pull request, where a program
+# of the jail could: its own environment, and every process's.
 PROBE = """import glob, os, sys
-found = [k for k, v in os.environ.items() if "HOST_GRANT" in k]
+found = [k for k, v in os.environ.items() if "HOST_GRANT" in k or "BERNSTEIN_PULL" in k]
 for p in glob.glob("/proc/[0-9]*/environ"):
     try:
         data = open(p, "rb").read()
     except OSError:
         continue
-    if b"HASKAP_HOST_GRANT=" in data:
+    if b"HASKAP_HOST_GRANT=" in data or b"HASKAP_BERNSTEIN_PULL=" in data:
         found.append(p)
 open(sys.argv[1], "w").write(repr(found))
 """
@@ -138,8 +140,9 @@ def script(body: dict, n: int) -> dict:
     return text("Done.")
 
 
-# Runs entry point ``point`` on the working copy ``run_dir``/ws. Returns: (outcome, stand-in).
-def run(run_dir: Path, task_text: str, point: str = "orchestrate", model=script):
+# Runs entry point ``point`` on the working copy ``run_dir``/ws (``checker``: who checks its commands and,
+#   with a ``run_dir``, answers what it asks). Returns: (outcome, stand-in).
+def run(run_dir: Path, task_text: str, point: str = "orchestrate", model=script, checker=None):
     global PLACE
     PLACE = str(run_dir / "scratch")
     stand = Responses(model)
@@ -156,7 +159,7 @@ def run(run_dir: Path, task_text: str, point: str = "orchestrate", model=script)
             "bernstein", point, proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=stand.port, provider="openai", workspace=ws,
             outputs_dir=run_dir / "out", scratch=run_dir / "scratch", inputs={"task": task},
-            connection="api_key", model="openai/gpt-5.4", checker=Checker(),
+            connection="api_key", model="openai/gpt-5.4", checker=checker or Checker(),
             broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
     finally:
         b.stop()

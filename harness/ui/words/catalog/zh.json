@@ -5261,5 +5261,11 @@
  "Each as its pack says": "各自按其包的设定",
  "Take the work your pack gives them, in the folders it names. One that names a coding agent of its own (Codex, Gemini CLI and others) is that one, in a sandbox of its own.": "在你的包指定的文件夹中完成包交给它们的工作。指定了自己的编程代理（Codex、Gemini CLI 等）的，就是那个代理，在自己的沙盒中运行。",
  "When you name a Gas City pack of your project's own.": "当你指定项目自带的 Gas City 包时。",
- "If you name your pack": "如果你指定了自己的包"
+ "If you name your pack": "如果你指定了自己的包",
+ "opens a pull request with the GitHub account you connected to Haskap, when you ask it to (--auto-pr) and say yes to what Haskap shows you; the run itself holds no GitHub token": "当你提出要求 (--auto-pr) 并同意 Haskap 展示给你的内容时，用你连接到 Haskap 的 GitHub 账户打开拉取请求；运行本身不持有任何 GitHub 令牌",
+ "Pull request": "拉取请求",
+ "You are asked first": "会先询问你",
+ "Haskap looks for passwords and keys in every commit, then shows you the repository, the branch, the title, the text and the whole change. On your yes it makes the branch and opens the pull request with the GitHub account you connected to Haskap; on a no nothing is sent, and the work stays in your working copy.": "Haskap 会在每个提交中查找密码和密钥，然后向你展示仓库、分支、标题、正文和全部更改。你同意后，它会创建分支，并用你连接到 Haskap 的 GitHub 账户打开拉取请求；你拒绝则不会发送任何内容，工作成果留在你的工作副本中。",
+ "When you ask for it with \"options: --auto-pr\".": "当你用 \"options: --auto-pr\" 提出要求时。",
+ "If you asked for a pull request": "如果你要求了拉取请求"
 }

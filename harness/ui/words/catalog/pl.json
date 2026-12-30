@@ -5261,5 +5261,11 @@
  "Each as its pack says": "Każdy tak, jak mówi jego pakiet",
  "Take the work your pack gives them, in the folders it names. One that names a coding agent of its own (Codex, Gemini CLI and others) is that one, in a sandbox of its own.": "Biorą pracę, którą daje im Twój pakiet, w folderach, które wskazuje. Ten, który wskazuje własnego agenta kodującego (Codex, Gemini CLI i inne), jest właśnie nim, we własnej piaskownicy.",
  "When you name a Gas City pack of your project's own.": "Gdy wskażesz własny pakiet Gas City swojego projektu.",
- "If you name your pack": "Jeśli wskażesz swój pakiet"
+ "If you name your pack": "Jeśli wskażesz swój pakiet",
+ "opens a pull request with the GitHub account you connected to Haskap, when you ask it to (--auto-pr) and say yes to what Haskap shows you; the run itself holds no GitHub token": "otwiera pull request z konta GitHub połączonego z Haskap, gdy o to poprosisz (--auto-pr) i zgodzisz się na to, co pokaże Haskap; samo uruchomienie nie ma żadnego tokenu GitHub",
+ "Pull request": "Pull request",
+ "You are asked first": "Najpierw dostaniesz pytanie",
+ "Haskap looks for passwords and keys in every commit, then shows you the repository, the branch, the title, the text and the whole change. On your yes it makes the branch and opens the pull request with the GitHub account you connected to Haskap; on a no nothing is sent, and the work stays in your working copy.": "Haskap szuka haseł i kluczy w każdym commicie, a potem pokazuje repozytorium, gałąź, tytuł, tekst i całą zmianę. Po zgodzie tworzy gałąź i otwiera pull request z konta GitHub połączonego z Haskap; po odmowie nic nie jest wysyłane, a praca zostaje w kopii roboczej.",
+ "When you ask for it with \"options: --auto-pr\".": "Gdy poprosisz o niego przez \"options: --auto-pr\".",
+ "If you asked for a pull request": "Jeśli poproszono o pull request"
 }

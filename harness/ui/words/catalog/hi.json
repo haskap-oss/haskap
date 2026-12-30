@@ -5261,5 +5261,11 @@
  "Each as its pack says": "हर एक वैसा जैसा उसका पैक कहता है",
  "Take the work your pack gives them, in the folders it names. One that names a coding agent of its own (Codex, Gemini CLI and others) is that one, in a sandbox of its own.": "आपका पैक उन्हें जो काम देता है, वह उसके बताए फ़ोल्डरों में करते हैं। जो अपना कोडिंग एजेंट बताता है (Codex, Gemini CLI और अन्य), वह वही होता है, अपने अलग सैंडबॉक्स में।",
  "When you name a Gas City pack of your project's own.": "जब आप अपने प्रोजेक्ट का अपना Gas City पैक बताते हैं।",
- "If you name your pack": "अगर आप अपना पैक बताते हैं"
+ "If you name your pack": "अगर आप अपना पैक बताते हैं",
+ "opens a pull request with the GitHub account you connected to Haskap, when you ask it to (--auto-pr) and say yes to what Haskap shows you; the run itself holds no GitHub token": "Haskap से जोड़े गए आपके GitHub खाते से पुल रिक्वेस्ट खोलता है, जब आप ऐसा कहते हैं (--auto-pr) और Haskap जो दिखाता है उसे हाँ कहते हैं; रन के पास अपना कोई GitHub टोकन नहीं होता",
+ "Pull request": "पुल रिक्वेस्ट",
+ "You are asked first": "पहले आपसे पूछा जाता है",
+ "Haskap looks for passwords and keys in every commit, then shows you the repository, the branch, the title, the text and the whole change. On your yes it makes the branch and opens the pull request with the GitHub account you connected to Haskap; on a no nothing is sent, and the work stays in your working copy.": "Haskap हर कमिट में पासवर्ड और कुंजियाँ खोजता है, फिर आपको रिपॉज़िटरी, ब्रांच, शीर्षक, टेक्स्ट और पूरा बदलाव दिखाता है। आपके हाँ कहने पर वह ब्रांच बनाता है और Haskap से जोड़े गए आपके GitHub खाते से पुल रिक्वेस्ट खोलता है; ना कहने पर कुछ नहीं भेजा जाता और काम आपकी वर्किंग कॉपी में रहता है।",
+ "When you ask for it with \"options: --auto-pr\".": "जब आप \"options: --auto-pr\" से इसे माँगते हैं।",
+ "If you asked for a pull request": "अगर आपने पुल रिक्वेस्ट माँगी हो"
 }

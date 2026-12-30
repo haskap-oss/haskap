@@ -1819,9 +1819,18 @@ Bernstein gives each task to one by its own routing), in Bernstein's own git wor
   wrappers; git without the project's hooks; every other command (a completion signal the manager
   wrote, a quality gate, the project's tests) only after Haskap's check, without the grant and in a
   Landlock domain of its own.
+* **`options: --auto-pr`** (or `run --auto-pr` typed in the terminal) opens a pull request of what was
+  merged, once you have seen it and said yes. At the end of the run Haskap, on this computer, makes
+  each of Bernstein's commits again by the GitHub account you connected to Haskap, on the commit the
+  run started from, looks for passwords and keys in every one of them, and shows you the repository,
+  the branch, the title, the text, the commits and the whole change. On your yes it makes that one new
+  branch and opens the pull request into the repository's default branch; on a no, nothing is sent and
+  the work stays in your working copy. The run holds no GitHub token, and no command an agent runs can
+  ask for it. The commit the run started from must be on that default branch on GitHub, and your account
+  must be allowed to push there; a run on another machine opens none.
 * **Off and why:** its container, Docker and remote sandboxes (its agents already run in Haskap's
-  sandbox, where no container starts); `--auto-pr` and its GitHub, Slack, Discord and cloud
-  commands (they act on your accounts with a token the run does not hold).
+  sandbox, where no container starts); its other GitHub commands (`bernstein pr` and the like), and its
+  Slack, Discord and cloud commands (they act on your accounts with a token the run does not hold).
 * **goose and Aider** each work in a sandbox of their own, on the same worktrees. goose reports to
   Bernstein's task server through one socket that leads there alone; Aider runs no commands, so
   Haskap reports a task for it once it has committed its work, and alone it needs a plan
