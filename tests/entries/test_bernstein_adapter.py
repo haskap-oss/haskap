@@ -676,8 +676,10 @@ def test_the_broker_lets_it_read_only_its_agents_installations(tmp_path, monkeyp
                 ("goose", "bernstein", "ro", ""), ("goose", "", "ro", "may not read"),
                 ("goose", "bernstein", "rw", "may not write"), ("goose", "nothing-here", "ro", "may not read"),
                 ("gitleaks", "bernstein", "ro", "may not read")):
+            # (No container daemon for goose: the pinned Podman need not be installed here.)
             req = {"op": "launch", "entry": entry, "leads": leads, "proxy_socket": "/tmp/relay.sock",
-                   "plan": {"argv": [TRUE], "env": {}, "chdir": str(ws), "ro": [], "rw": [str(ws)]}}
+                   "plan": {"argv": [TRUE], "env": {}, "chdir": str(ws), "ro": [], "rw": [str(ws)],
+                            "no_container_daemon": True}}
             req["plan"][place] = [*req["plan"][place], str(inst)]
             if not why:
                 b.command(req)
