@@ -33,7 +33,9 @@ import shlex
 import shutil
 import sys
 import tempfile
+import threading
 import tomllib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1562,7 +1564,7 @@ finally:
 # the pane showed).
 def _terminal_run(tmp_path: Path, host: str, steps: list, *, model: str, provider: str,
                   plant=None, connection: str = "api_key", machine_root: Path | None = None,
-                  named: bool = True, more_task: str = ""):
+                  named: bool = True, more_task: str = "", proxy_port: int = 9):
     real = entry_run.load_runner(registry.get("gascity"))
     driver = tmp_path / "driver" / "driver.py"
     driver.parent.mkdir()
@@ -1595,7 +1597,7 @@ def _terminal_run(tmp_path: Path, host: str, steps: list, *, model: str, provide
     outcome, checker = _run(tmp_path, Terminal(), connection=connection, model=model,
                             provider=provider,
                             task=(f"agent: {host}\n" if named else "") + "- Add a.txt\n"
-                            + more_task, machine_root=machine_root)
+                            + more_task, machine_root=machine_root, proxy_port=proxy_port)
     ctx = seen["ctx"]
     log = ctx.scratch / "gascity" / "gascity.log"
     out = tmp_path / "out" / "terminal.json"
@@ -2073,6 +2075,22 @@ def host_agents_session_log() -> str:
     return host_agents.SESSION_LOG
 
 
+# A model that refuses every request at once. (Gemini CLI tries one it cannot reach, or that fails,
+# again for minutes, and Gas City's next word to it waits behind: its terminal is then never idle.)
+class _Refuses(BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        data = b'{"error": {"code": 400, "message": "no model here", "status": "INVALID_ARGUMENT"}}'
+        self.send_response(400)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *a):
+        pass
+
+
 # OpenCode, Gemini CLI and pi, when a task names one: in a polecat's pane the real pinned
 # terminal Gas City started, through Haskap's wrapper (OpenCode's on tmux, not as its ACP
 # server): a "!" line runs only once Haskap's check allowed it (OpenCode's plugin, Gemini CLI's
@@ -2088,8 +2106,13 @@ def test_a_polecats_terminal_checks_its_shell_lines_and_finds_gc(tmp_path, host,
              ["retype", f"!{gc_line}", "HASKAP_GCOK", 6],
              ["retype", f"!{RISKY}; touch ran-by-agent", "safetycheck", 4],
              ["shot", "end"]]
-    _outcome, checker, ctx, said = _terminal_run(tmp_path, host, steps,
-                                                 model="openai/gpt-5.5", provider="openai")
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Refuses)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        _outcome, checker, ctx, said = _terminal_run(tmp_path, host, steps, model="openai/gpt-5.5",
+                                                     provider="openai", proxy_port=srv.server_address[1])
+    finally:
+        srv.shutdown()
     panes = said["panes"][-3:]
     assert said["seen"].get("HASKAP_OK42"), panes
     assert said["seen"].get("HASKAP_GCOK"), panes
