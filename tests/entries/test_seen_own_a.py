@@ -121,13 +121,14 @@ PRINTED = {
     ("gpt-researcher", "research"): [
         ("Picking its role", "chooser"), ("Searching the web for the question itself", "first"),
         ("Planning its sub-queries", "planner"),
-        ("Searching your documents for a sub-query", "docs"),
+        ("Searching your documents for a sub-query", "docs"), ("Reading the pages you gave", "pages"),
         ("Searching the web for a sub-query", "web"), ("Asking your MCP servers", "mcp"),
         ("Searching arXiv", "arxiv"), ("Picking the passages that fit", "rank"),
         ("Writing the report", "writer"), ("Drawing the report's pictures", "pictures"),
         ("Writing the report's PDF and Word copies", "copies")],
     ("gpt-researcher", "multi-agent"): [
         ("First research on the question", "first"), ("Planning the report's sections", "planner"),
+        ("Showing you its plan", "you"),
         ("Researching a section", "researcher"), ("Reviewing a section's draft", "reviewer"),
         ("Revising a section's draft", "reviser"),
         ("Writing the introduction and conclusion", "writer"),

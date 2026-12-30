@@ -275,9 +275,11 @@ NIGHT = ["nightwatch", "--once"]
 def test_haskap_starts_its_schedules_on_their_project(tmp_path, monkeypatch):
     import time
 
-    from harness.entries import schedules, services
+    from harness.entries import schedules, services, setup
     from harness.ui import host_runs
 
+    # (Installed, whatever this computer has.)
+    monkeypatch.setattr(setup, "_installed", lambda e: e.manifest.id == ID)
     now = [1_800_000_000.0]     # (a Friday)
     monkeypatch.setattr(time, "time", lambda: now[0])
     project = tmp_path / "project"
