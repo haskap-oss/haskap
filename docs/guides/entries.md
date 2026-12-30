@@ -1317,8 +1317,10 @@ token can read and change all of that database. `serve` works on Linux and Windo
 computer (a Mac's sandbox and a machine carry no connection in). Its `ask` entry point is its agent mode:
 your coding agent (Claude Code, Codex or OpenCode) gets `duckdb` as a command, in the agent mode
 DuckDB 2 has for coding agents (compact tables, errors as JSON), on the same pinned extensions, and
-answers your question about your files, or your PostgreSQL, MySQL or quack servers, in `answer.md`
-with the SQL behind it in `answer.sql`. (Your ODBC server is for its own runs.) MotherDuck is an entry of its own
+answers your question about your files, or your PostgreSQL or MySQL servers, in `answer.md`
+with the SQL behind it in `answer.sql`. The agent's commands never hold those servers' passwords:
+Haskap puts them in on the run's way out. (Your ODBC and quack servers are for its own runs, since
+the agent could read their logins.) MotherDuck is an entry of its own
 (below).
 
 **ShinkaEvolve** is set by the task's first lines, each a setting of its own: `generations:`,

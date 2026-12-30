@@ -818,8 +818,12 @@ pack:
     DUCKDB_PINNED: "{install}/duckdb"
     DUCKDB_AGENT_MODE: "1"
   brief: brief.md
-  # Its ODBC data source is written by its own runs, and the database it serves is its serve's.
-  accounts_apart: [odbc, quack-server]
+  # Its ODBC data source is written by its own runs, the database it serves is its serve's, and its
+  # quack client sends its token inside its own binary messages, where no placeholder can stand for
+  # it: its host's commands could read the token itself.
+  accounts_apart: [odbc, quack, quack-server]
+  # (Its PostgreSQL and MySQL passwords are put in on the way out.)
+  keys_outside: full
   # Its entry points that run on its hosts (those that use a host's) deliver its hosts' own
   # controls (checked by tests/entries/test_skill_packs.py), beside its own below.
   controls:

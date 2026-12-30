@@ -18,9 +18,10 @@ import pytest
 
 from adapters.duckdb_adapter import runner as duck
 from adapters.duckdb_adapter.shim import duckdb as shim
-from harness.entries import homes, install, packs, registry
+from harness.entries import accounts, homes, install, packs, registry
 from harness.entries.contract import RunContext
 from tests.entries.test_duckdb_adapter import NOT_READY, _ready, _run
+from tests.entries.test_machine_keys import _pg_server
 from tests.support import pack_run
 
 here = pytest.mark.skipif(not _ready(), reason=NOT_READY)
@@ -125,18 +126,16 @@ def test_its_agent_mode_is_a_whole_pack():
     assert packs.problems(e) == [] and e.manifest.pack.adapter_tools == {"duckdb": "shim/duckdb.py"}
     # The database servers its command line reads by their variables are its host's too.
     assert set(e.manifest.accounts) - set(e.manifest.pack.accounts_apart) == {
-        "postgres", "mysql", "quack"}
+        "postgres", "mysql"} and e.manifest.pack.keys_outside == "full"
     assert "{outputs}/answer.md" in (e.adapter_dir / "brief.md").read_text("utf-8")
 
 
-# What its `duckdb` is started with: its settings first, not locked, and the quack login only for a
-# command that names quack.
+# What its `duckdb` is started with: its settings first, not locked.
 def test_its_command_starts_with_the_pinned_settings(tmp_path, monkeypatch):
     program = tmp_path / "duckdb"
     program.write_text(f"#!{sys.executable}\nimport json, sys\nprint(json.dumps(sys.argv[1:]))\n")
     program.chmod(0o755)
-    env = {"DUCKDB_PINNED": str(program), "QUACK_HOST": "db.example.org", "QUACK_TOKEN": "a-token",
-           "PATH": "/usr/bin:/bin"}
+    env = {"DUCKDB_PINNED": str(program), "PATH": "/usr/bin:/bin"}
 
     def said(*args: str) -> list[str]:
         return json.loads(subprocess.run([sys.executable, str(Path(shim.__file__)), *args], env=env,
@@ -146,9 +145,6 @@ def test_its_command_starts_with_the_pinned_settings(tmp_path, monkeypatch):
     assert first == "-cmd" and rest == ["-c", "SELECT 1"]
     assert f"SET extension_directories = ['{tmp_path}/extensions'];" in settings
     assert "allow_community_extensions = false" in settings and "lock_" not in settings
-    assert "quack" not in settings
-    settings = said("-c", "ATTACH 'quack:' AS far (TYPE quack); FROM far.t")[1]
-    assert "SCOPE 'quack:db.example.org:9494'" in settings and "a-token" not in settings
 
 
 @pytest.mark.skipif(not (_ready() and pack_run.ready("duckdb")),
@@ -167,3 +163,23 @@ def test_jailed_its_host_asks_the_data_with_duckdb(tmp_path, monkeypatch):
     assert '"exception_type":"Parser"' in said[3] and "regexp_extract" in said[3], said
     assert "exception_type" in said[4], said
     assert any("SUMMARIZE" in c for c in checker.asked)
+
+
+# With its database servers connected, what a command of its host's can read holds none of their
+# passwords or tokens, and DuckDB still signs in to one: the way out puts the password in.
+@pytest.mark.skipif(not (_ready() and pack_run.ready("duckdb")),
+                    reason="DuckDB, Codex or the sandbox is missing")
+def test_jailed_its_host_never_holds_a_database_login(tmp_path, monkeypatch):
+    srv, got, _tls = _pg_server(10)
+    accounts.save("quack", {"QUACK_HOST": "db.example.org", "QUACK_TOKEN": "quack-s3cret-0000"})
+    accounts.save("postgres", {"PGHOST": "127.0.0.1", "PGPORT": str(srv.getsockname()[1]),
+                               "PGUSER": "ann", "PGPASSWORD": "pg-s3cret-0000"})
+    try:
+        said, _ws, _outcome, _ = pack_run.commands(tmp_path, monkeypatch, "duckdb", "ask", [
+            "env | grep -E '^(QUACK|PG)'", "duckdb -c \"ATTACH '' AS pg (TYPE postgres)\"",
+            "cat /proc/*/environ 2>/dev/null | tr '\\0' '\\n' | grep -c 's3cre[t]'"])
+    finally:
+        srv.close()
+    assert "PGUSER=ann" in said[0] and "PGPASSWORD=" in said[0] and "QUACK_TOKEN" not in said[0], said
+    assert "s3cret" not in "".join(said) and said[2].strip().endswith("0"), said
+    assert got and got[0].startswith(b"pSCRAM-SHA-256"), (got, said)

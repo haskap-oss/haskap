@@ -2472,13 +2472,14 @@ _PACK_ENV_REFUSED_SUFFIXES = ("_PROXY", "_KEY", "_TOKEN", "_SECRET", "_BASE_URL"
 # that @axe-core/cli (CHROME_TEST_PATH, CHROMEDRIVER_TEST_PATH) and Puppeteer
 # (PUPPETEER_EXECUTABLE_PATH) start instead of downloading their own; gstack's browser's
 # Chrome (GSTACK_CHROMIUM_PATH: its wrapper of the pinned Chrome builds); Docling's models folder;
-# the pinned LibreOffice Marp starts.
+# the pinned LibreOffice Marp starts; the pinned browser Kaleido draws Plotly's pictures in
+# (BROWSER_PATH); GraphicsMagick's own settings folder, for GNU Octave's pictures.
 _PACK_ENV_INSTALL_PATHS = frozenset({"PLAYWRIGHT_BROWSERS_PATH",
                                      "GODOT_ANDROID_KEYSTORE_DEBUG_PATH",
                                      "EASYOCR_MODULE_PATH", "CHROME_TEST_PATH",
                                      "CHROMEDRIVER_TEST_PATH", "PUPPETEER_EXECUTABLE_PATH",
                                      "GSTACK_CHROMIUM_PATH", "DOCLING_ARTIFACTS_PATH",
-                                     "SOFFICE_PATH"})
+                                     "SOFFICE_PATH", "BROWSER_PATH", "MAGICK_CONFIGURE_PATH"})
 
 
 # What a skill pack is: the host agents it runs on (in order of preference) and what it
@@ -2868,6 +2869,10 @@ class Pack(_Strict):
     #   skills uses), and one only its sender on this computer uses, once the person has said yes
     #   (Frontend Slides' Vercel: harness.entries.senders).
     accounts_apart: tuple[str, ...] = ()
+    # "read" or "full": the keys of the accounts its host is given stay outside its jail, where a
+    #   placeholder works at that account's own server alone, as harness.entries.contract
+    #   .LaunchPlan.keys_outside does for a launch of its own (DuckDB's database servers).
+    keys_outside: Literal["", "read", "full"] = ""
     # False: the accounts its manifest declares are for its own entry points alone (OSV-Scanner's
     #   scan signs in to the person's registries; its pack's host agent is given none of them,
     #   nor their servers).

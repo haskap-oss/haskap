@@ -3,9 +3,9 @@
 # Purpose: The settings every DuckDB of this entry starts with (its extensions only from its pinned
 #   installation, none ever installed, no community or unsigned one), and the `duckdb` its agent
 #   mode's host runs as a command: the pinned one (DUCKDB_PINNED: manifest pack.env), started with
-#   those settings before the arguments it is given, and with the login of the person's quack account
-#   when what it is given names quack. Nothing else of its command line is changed: with an
-#   agent's variable set and no output mode named, DuckDB answers in its own agent mode.
+#   those settings before the arguments it is given. Nothing else of its command line is changed:
+#   with an agent's variable set and no output mode named, DuckDB answers in its own agent mode.
+#   (quack_secret is its own runs': its host has no quack login, manifest pack.accounts_apart.)
 # Used by: the duckdb entry's agent mode (manifest pack.adapter_tools), adapters/duckdb_adapter/
 #   runner.py and, through it, adapters/motherduck_adapter/runner.py (settings, quack_secret),
 #   tests/entries/test_duckdb_agent.py. Standard library only.
@@ -58,14 +58,7 @@ def main(args) -> int:
     if not program.is_file():
         print("duckdb: the pinned DuckDB is not in this run", file=sys.stderr)
         return 127
-    first = [*settings(program.parent)[:-1]]
-    if any("quack:" in a.lower() for a in args):
-        try:
-            first += [s for s in (quack_secret(os.environ),) if s]
-        except ValueError as exc:
-            print(f"duckdb: {exc}", file=sys.stderr)
-            return 2
-    argv = [str(program), "-cmd", " ".join(first), *args]
+    argv = [str(program), "-cmd", " ".join(settings(program.parent)[:-1]), *args]
     if os.name == "nt":
         return subprocess.call(argv)
     os.execv(argv[0], argv)

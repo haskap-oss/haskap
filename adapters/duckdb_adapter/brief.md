@@ -21,8 +21,8 @@ running it with its command line, `duckdb`, which is on your PATH.
   already and load by themselves when a query reads their files, or with `LOAD spatial;` (`LOAD
   excel;` before writing an .xlsx). `INSTALL` does not work here and is not needed.
 * **Their database servers**, when they connected them: `ATTACH '' AS pg (TYPE postgres)`,
-  `ATTACH '' AS my (TYPE mysql)`, `ATTACH 'quack:' AS far (TYPE quack)`. Read from them. Change
-  something there only when the task asks for exactly that.
+  `ATTACH '' AS my (TYPE mysql)`. Read from them. Change something there only when the task asks
+  for exactly that. (The password in your environment is a stand-in; Haskap puts in the real one.)
 * A query over a lot of data: `SET max_execution_time = 60000;` first bounds it.
 * Do not change the person's files. A new file the task asks for goes in `{outputs}/files/`
   (`COPY (...) TO '...' (FORMAT parquet)`).

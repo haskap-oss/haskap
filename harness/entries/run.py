@@ -804,6 +804,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         except ValueError as exc:
             raise EntryRefused("{name} cannot run this: {error}", name=m.name,
                                    error=getattr(exc, "say", None) or str(exc)) from exc
+        if pack is not None and pack.manifest.pack is not None and pack.manifest.pack.keys_outside:
+            from dataclasses import replace as _replace_keys
+
+            plan = _replace_keys(plan, keys_outside=pack.manifest.pack.keys_outside)
         if library is not None and library not in plan.ro:
             # Its Library files: read-only at the path the task names, whatever its runner
             # binds (never one of its writable places: the copies are outside them).
