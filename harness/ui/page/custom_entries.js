@@ -13,8 +13,8 @@
 // Haskap's words, from its checked manifest (ceAccess), the same wherever it is approved.
 
 const CE_CSS = `
-.ce-top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:4px 0 14px}
-.ce-top>.cat-blurb{margin:0;min-width:0}.ce-top>.aw-split{flex:none}
+.ce-top{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.ce-top>.cat-blurb{min-width:0}.ce-top>.aw-split{flex:none}
 .ce-place{direction:ltr;unicode-bidi:isolate;overflow-wrap:anywhere}
 .ce-by{font-size:12.5px;color:var(--dim)}
 .ce-list{margin:0;padding-inline-start:18px;display:grid;gap:4px;font-size:13.5px;overflow-wrap:anywhere}

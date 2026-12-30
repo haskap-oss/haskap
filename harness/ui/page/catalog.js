@@ -65,7 +65,7 @@ const CATALOG_CSS = `
 .cat-page{display:grid;gap:18px;width:100%;min-width:0}.cat-page>h2{margin:0}.cat-lead{color:var(--dim);margin:0}
 .tabs.cat-tabs{display:flex;flex-wrap:wrap;width:100%;max-width:none;box-sizing:border-box;overflow:visible}
 .tabs.cat-tabs button{flex:1 1 auto;white-space:nowrap}
-.cat-shelf{display:grid;gap:10px;min-width:0}.cat-shelf>p.cat-blurb{margin:0;color:var(--dim);font-size:13px}
+.cat-shelf{display:grid;gap:10px;min-width:0}.cat-shelf p.cat-blurb{margin:0;color:var(--dim);font-size:13px}
 .cat-shelf h4.cat-group{margin:8px 0 -2px;font-size:11.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
 .cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:12px}
 .cat-card{display:flex;flex-direction:column;gap:7px;border:1px solid var(--line);border-radius:var(--r-card);padding:12px;background:var(--raised);min-width:0;text-align:start;color:inherit}

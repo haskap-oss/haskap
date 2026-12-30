@@ -409,6 +409,15 @@ def runs(cw, monkeypatch):
     return out
 
 
+# How Haskap's first message in the chat looks: its own, its words' and its list's type and place.
+BUBBLE = """const m = [...document.querySelectorAll('#thread .np-msgs > .np-msg[data-who=planner]')][0];
+    const look = e => { const s = getComputedStyle(e); return ['fontSize', 'lineHeight', 'fontWeight', 'color', 'backgroundColor', 'padding', 'margin',
+      'borderRadius', 'borderColor', 'maxWidth'].map(k => s[k]).join(' | '); };
+    const r = m.getBoundingClientRect(), t = document.querySelector('#thread').getBoundingClientRect(), md = m.querySelector('.md');
+    return {bubble: look(m), who: look(m.querySelector('.np-who')), words: [...md.querySelectorAll('p,ul,li,em')].map(look),
+      size: [Math.round(r.left - t.left), Math.round(r.width), Math.round(r.height)], top: Math.round(r.top)}"""
+
+
 # Asks the page which part has the focus (its data-part or data-action).
 def focus(page) -> str:
     return page.js("const a = document.activeElement; return a.dataset.part || a.dataset.action || a.id || a.tagName")
@@ -488,6 +497,7 @@ def test_new_entry_opens_a_chat_that_makes_one(cw, runs, tmp_path, width, height
         assert "you start it" in page.js("return document.querySelector('[data-part=new-entry-hint]').innerText")
         assert not [p for p in page.js("return window.__posts") if "planner" in p or "custom" in p] and not page.js(SIDE)
         shots(page, f"opening-{width}", "[data-part=np-opening]")
+        first = page.js(BUBBLE)
 
         cw["standin"].queue.append([("call", "propose_save", MADE), ("text", says)])
         page.js(f"""const i = document.getElementById('input'); i.value = {ASKED!r};
@@ -495,6 +505,9 @@ def test_new_entry_opens_a_chat_that_makes_one(cw, runs, tmp_path, width, height
         page.click("#send")
         page.js("await until(() => document.querySelector('[data-part=ce-card][data-kind=make]'), 30000);"
                 " await new Promise(r => setTimeout(r, 900)); return 1", timeout=60)
+        # Haskap's first message is the same bubble before and after the reply.
+        then = page.js(BUBBLE)
+        assert {**then, "top": 0} == {**first, "top": 0}, (first, then)
         got = said(page, "[data-part=ce-card]")
         assert got["text"].startswith("Make “Invoice table” a custom entry?") and MADE["about"] in got["text"], got
         for words in ("Made from", "Your idea: the agent writes the program", "Made by", "claude-haiku-5-5"):
