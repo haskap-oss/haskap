@@ -157,6 +157,11 @@ pack:
   # the pack's are there but unreadable, and uv stops at the first it cannot read), gh with no
   # update checks, prompts or usage reports.
   env:
+    # The commits it makes, and pushes with the person's account, are by them.
+    GIT_AUTHOR_NAME: "{person:name}"
+    GIT_AUTHOR_EMAIL: "{person:email}"
+    GIT_COMMITTER_NAME: "{person:name}"
+    GIT_COMMITTER_EMAIL: "{person:email}"
     UV_OFFLINE: "1"
     UV_PYTHON_DOWNLOADS: never
     UV_NO_CONFIG: "1"

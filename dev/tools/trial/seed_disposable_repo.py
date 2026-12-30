@@ -24,11 +24,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
+from harness.github import identity
 from harness.github.auth import git_auth_env, load_token, redact
 from harness.github.client import GitHubClient, GitHubError
 from harness.github.remote import git_url, is_full_name
@@ -39,8 +41,8 @@ TEMPLATE = Path(__file__).resolve().parent / "template"
 
 # Seeds an empty GitHub repository with the trial template: checks the
 # token, push access and that repo has no commits, then (unless --dry-run)
-# copies the template into a temporary directory, commits it under its own
-# identity and pushes it to the default branch, the token only in git's
+# copies the template into a temporary directory, commits it as the connected
+# account (harness.github.identity) and pushes it to the default branch, the token only in git's
 # environment (auth.git_auth_env()).
 # Returns: 0 when GitHub reports the pushed commit (or after a dry run), 1 when
 #   it reports another, 2 on a refusal.
@@ -76,6 +78,10 @@ def main(argv=None) -> int:
     except GitHubError as exc:
         print(f"{exc} -- {exc.recovery}", file=sys.stderr)
         return 2
+    who = identity.resolve(viewer)
+    if who is None:
+        print("GitHub does not say whose this token is, so nothing can be committed", file=sys.stderr)
+        return 2
     branch = repo.default_branch or "main"
     print(f"@{viewer.login} (token from {source}) -> {args.repo}, empty, "
           f"{'private' if repo.private else 'public'}, default branch {branch}")
@@ -92,17 +98,15 @@ def main(argv=None) -> int:
         def git(*a):
             r = subprocess.run(["git", "-C", str(work / "repo"), *a], capture_output=True,
                                text=True, check=False,
-                               env={**subprocess_env(cwd=work), **git_auth_env(token)})
+                               env={**subprocess_env(cwd=work), **git_auth_env(token),
+                                    **identity.commit_env(who, f"@{int(time.time())} +0000")})
             if r.returncode:
                 raise RuntimeError(redact(r.stderr.strip(), token))
             return r.stdout.strip()
 
         git("init", "-q", "-b", branch)
         git("add", "-A")
-        # An identity of its own: the commit does not depend on the person's
-        # global git configuration having one.
-        git("-c", "user.name=haskap trial", "-c", "user.email=trial@haskap.invalid",
-            "commit", "-qm", "durations: a tiny library for the haskap trial")
+        git("commit", "-qm", "durations: a tiny library that reads and writes durations")
         git("push", "-q", git_url(args.repo, base=args.github_git), f"HEAD:refs/heads/{branch}")
         sha = git("rev-parse", "HEAD")
         remote = client.branch_sha(args.repo, branch)

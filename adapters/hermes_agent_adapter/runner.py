@@ -115,7 +115,8 @@
 #     its page's Setup (harness.entries.accounts), written into its .env for the run only (0600,
 #     emptied when the run ends); its gateway answers only each bot's allowed users (never
 #     everyone: GATEWAY_ALLOW_ALL_USERS false), and ignores anyone else, never sending a
-#     pairing code (unauthorized_dm_behavior: ignore);
+#     pairing code (unauthorized_dm_behavior: ignore); with its GitHub token connected, what its
+#     git commits is by the person (harness.github.person);
 #   * its configuration, its hook allowlist and its .env bound read-only (LaunchPlan.sealed),
 #     so nothing it does while it runs can change its settings or switch off its hook.
 #   On Windows (sys.platform == "win32"), in Windows' sandbox, the same, said Windows' way:
@@ -368,6 +369,15 @@ def kept_home(ctx) -> Path:
     for name in (*KEPT, PACKAGES):
         (home / name).mkdir(parents=True, exist_ok=True)
     return home
+
+
+# Returns: What makes its git's commits the person's (harness.github.person), once their GitHub account
+#   is connected here: its GitHub skill pushes them with it. {} without one.
+def _by_the_person(ctx) -> dict[str, str]:
+    from harness.entries import accounts
+    from harness.github import person
+
+    return person.variables() if accounts.env_for(ctx.entry.manifest).get("GITHUB_TOKEN") else {}
 
 
 # Returns: Its .env's text for ``ctx``: the accounts the person connected for it
@@ -841,6 +851,7 @@ class _Runner:
             # A source build's compilers and build programs: the pinned toolchain, never the
             # computer's own (build_toolchain).
             **build_env,
+            **_by_the_person(ctx),
             **away,
         }
         interpreter = install.interpreter_root(ctx.install_dir)

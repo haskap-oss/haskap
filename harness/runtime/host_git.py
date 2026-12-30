@@ -230,7 +230,8 @@ FROZEN_SUFFIX = ".frozen"
 
 # Runs git -C repo with SAFE_CONFIG pinned, for a repository whose config the harness wrote.
 # Inputs: extra_env is added last (it may set GIT_* variables); binary=True returns stdout
-#   and stderr as bytes, for a caller that writes file content back unchanged.
+#   and stderr as bytes, for a caller that writes file content back unchanged; input is given
+#   to git on its standard input (bytes with binary).
 # Returns: The CompletedProcess. Text is UTF-8 with undecodable bytes replaced, so every
 #   reader of the same diff decodes it the same way. A non-zero exit is not raised.
 # Errors: FileNotFoundError, GitUnsafe through git_binary; subprocess.TimeoutExpired after
@@ -239,8 +240,8 @@ FROZEN_SUFFIX = ".frozen"
 #   FROZEN_SUFFIX, first restores file modes under it (harness.record.reclaim.restore_tree).
 # The environment is subprocess_env() without GIT_* variables (except _KEEP), with
 # GIT_TERMINAL_PROMPT=0, _ISOLATED and, in a local-only process, file:// as the only transport.
-def run(repo: Path | str, *args: str, extra_env: dict[str, str] | None = None,
-        timeout: int = 600, binary: bool = False) -> subprocess.CompletedProcess:
+def run(repo: Path | str, *args: str, extra_env: dict[str, str] | None = None, timeout: int = 600,
+        binary: bool = False, input: bytes | str | None = None) -> subprocess.CompletedProcess:
     text = {} if binary else {"text": True, "encoding": "utf-8", "errors": "replace"}
     if str(repo).endswith(FROZEN_SUFFIX):
         # A frozen candidate (git_ops.freeze): only the harness writes it, but an agent
@@ -251,7 +252,7 @@ def run(repo: Path | str, *args: str, extra_env: dict[str, str] | None = None,
         restore_tree(repo, root=Path(repo).parent)
     return subprocess.run(
         [git_binary(), "-C", str(repo), *SAFE_CONFIG, *args],
-        capture_output=True, check=False, timeout=timeout, **text,
+        capture_output=True, check=False, timeout=timeout, input=input, **text,
         env={**_without_git_vars(subprocess_env()), "GIT_TERMINAL_PROMPT": "0",
              **_ISOLATED, **_transport_limits(), **(extra_env or {})})
 
@@ -261,7 +262,8 @@ def run(repo: Path | str, *args: str, extra_env: dict[str, str] | None = None,
 #   a filter, a driver, a signing program) may change, plus the devices confine.py allows;
 #   the caller names them from its own knowledge of the copy, never by asking git in it.
 #   hidden and readable are confine.command's read scope (an agent's own, for a tool that
-#   reads history for it); by default reads are not restricted.
+#   reads history for it); by default reads are not restricted. extra_env is added last
+#   (who a commit is by); the repository's programs see it.
 # Returns: The CompletedProcess, text decoded as UTF-8 with replacement. Exit 126 is
 #   confine.py refusing: it could not confine the process and ran nothing.
 # Errors: ConfinementRefused through confine_check.require_confined when this host cannot
@@ -273,7 +275,8 @@ def run(repo: Path | str, *args: str, extra_env: dict[str, str] | None = None,
 # are restricted only when hidden is given.
 def run_confined(repo: Path | str, *args: str, writable: Sequence[Path | str] = (),
                  timeout: int = 600, hidden: Sequence[Path | str] = (),
-                 readable: Sequence[Path | str] = ()) -> subprocess.CompletedProcess:
+                 readable: Sequence[Path | str] = (),
+                 extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     from harness.runtime import confine, confine_check, own_git
 
     confine_check.require_confined("git")
@@ -293,7 +296,7 @@ def run_confined(repo: Path | str, *args: str, writable: Sequence[Path | str] = 
         text=True, encoding="utf-8", errors="replace",
         **({"cwd": str(Path(repo).resolve())} if native else {}),
         env={**_without_git_vars(subprocess_env()), "GIT_TERMINAL_PROMPT": "0",
-             **_ISOLATED, **_transport_limits()})
+             **_ISOLATED, **_transport_limits(), **(extra_env or {})})
 
 
 # run_confined with stdout and stderr as raw bytes: a blob's exact content (binary, CRLF,

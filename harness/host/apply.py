@@ -4,8 +4,8 @@
 #   harness.runtime.approval_settings) decides first: ask every time, approve when every one of Haskap's checks
 #   passed, or full auto, and a run whose entries can act in the real world (risk tier R3)
 #   always asks. An approved code change is then put into the person's repository as a
-#   branch holding the checked candidate commit, fetched from the frozen candidate
-#   Haskap owns; the person's working tree, index and checked-out branch are never written,
+#   branch holding the checked candidate commit (the person's own: harness.host.commits), fetched
+#   from the frozen candidate Haskap owns; the person's working tree, index and checked-out branch are never written,
 #   and nothing is pushed (publishing it to GitHub is each time the person's own step:
 #   harness.host.publish). Under an automatic mode, a change to a project with a GitHub
 #   origin is left for the person to approve, so nothing that publishes
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -178,6 +179,7 @@ def mode_decision(run, node, visit: int, results: dict, *, change: bool) -> dict
 # Puts the approved change into the person's repository: the checked candidate commit,
 # fetched from its frozen repository into a new branch haskap/<run id> (confined git,
 # writing only the repository's .git; never with force, never the checked-out branch).
+# A candidate an older Haskap checked is first made the person's commits (checks.signed_again).
 # Approving again the same commit is a repeat; a branch of that name at another commit is
 # refused.
 # Returns: {"ok": True, "repo", "branch", "commit", "tree", "base", "repeated", "patch"} or
@@ -276,6 +278,17 @@ def _apply_branch(run, node_id: str, *, by: str, branch_name: str = "") -> dict:
     if have and have != cand["commit"]:
         return {"ok": False, "patch": patch,
                 "why": f"the branch {branch} already exists in {repo} at another commit"}
+    if not have and not cand.get("author"):
+        # Checked by an older Haskap, whose own name is on its commits.
+        try:
+            cand = checks.signed_again(run, cand)
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
+            return {"ok": False, "patch": patch,
+                    "why": f"the checked change could not be made your commit: {exc}"[:900]}
+        patch = str(Path(cand["folder"]) / "change.patch")
+        why = not_appliable(run, cand)
+        if why:
+            return {"ok": False, "why": why, "patch": patch}
     if not have:
         try:
             source = _fetch_source(Path(cand["folder"]), str(cand["frozen"]))
@@ -304,6 +317,6 @@ def _apply_branch(run, node_id: str, *, by: str, branch_name: str = "") -> dict:
            "by": by, "node": node_id}
     run.record(events.HostApplied(node=node_id, repo=str(repo), branch=branch, commit=tip,
                                   tree=tree, base=out["base"], by=by[:80],
-                                  repeated=bool(have)))
+                                  repeated=bool(have), checked=str(cand.get("checked_commit") or "")))
     graph.write_json(Path(run.host_dir) / APPLIED, out)
     return out

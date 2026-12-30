@@ -20,6 +20,7 @@
 #   host/workspace/        its copy of the repository, where code changes are made
 #   host/nodes/<node>-<visit>/  each step's folders (outputs, scratch, inputs, workspace)
 #   host/candidates/<id>/  each checked change (harness.host.checks); candidate.json the latest
+#   host/snapshots.json    the commits Haskap made in the copy (harness.host.commits)
 #   host/approvals/        the approval mode's decisions; applied.json the branch made
 #   host/changes.json      what changed in the copy, when it ended
 

@@ -2458,6 +2458,10 @@ _PACK_ENV_REFUSED_PREFIXES = ("HASKAP_", "LD_", "PYTHON", "CLAUDE", "CODEX", "AN
                               "OPENAI", "XDG_", "GIT_", "SSL_", "NO_PROXY")
 _PACK_ENV_REFUSED_SUFFIXES = ("_PROXY", "_KEY", "_TOKEN", "_SECRET", "_BASE_URL", "_URL",
                               "_HOST", "_PATH")
+# Whose commits a pack's git makes, where it pushes them with the person's account: the person's
+# (harness.github.person), which the broker puts in place of these, for git's own variables alone.
+PACK_PERSON = {"GIT_AUTHOR_NAME": "{person:name}", "GIT_AUTHOR_EMAIL": "{person:email}",
+               "GIT_COMMITTER_NAME": "{person:name}", "GIT_COMMITTER_EMAIL": "{person:email}"}
 # The one kind of path a pack's env may set: where a tool finds what the pack pinned in its own
 # read-only installation (its value "{install}/..."), never a folder elsewhere and never a
 # search path for programs or libraries: Playwright's browsers folder (the pinned browser
@@ -2760,7 +2764,8 @@ class Pack(_Strict):
     # Settings its tools read from the environment (their own documented switches, such as
     #   telemetry off), set in its host's jail beside the host's own (harness.entries.broker):
     #   never one of Haskap's or a control's (_PACK_ENV_REFUSED), never over one the host set.
-    #   "{install}" in a value is the pack's read-only installation.
+    #   "{install}" in a value is the pack's read-only installation. A pack whose git pushes with
+    #   the person's account has its commits made by them: PACK_PERSON's lines.
     env: dict[str, str] = Field(default_factory=dict)
     # More such settings on one platform alone, by platform (PLATFORMS), over env's there
     #   (CodeQL's Python extractor told on Windows to start `python`, as it has no `py` there).
@@ -3007,10 +3012,11 @@ class Pack(_Strict):
             raise ValueError(f"pack.platform_env names platforms Haskap has not: {stray}")
         every = [*self.env.items(), *(kv for named in self.platform_env.values()
                                       for kv in named.items())]
-        bad = [k for k, v in every if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k)
+        bad = [k for k, v in every if PACK_PERSON.get(k) != v and (
+               not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k) or "{person:" in v
                or k in _PACK_ENV_REFUSED or k.startswith(_PACK_ENV_REFUSED_PREFIXES)
                or (k.endswith(_PACK_ENV_REFUSED_SUFFIXES) and not (
-                   k in _PACK_ENV_INSTALL_PATHS and v.startswith("{install}/")))]
+                   k in _PACK_ENV_INSTALL_PATHS and v.startswith("{install}/"))))]
         if bad:
             raise ValueError(f"pack.env may not set {sorted(bad)}: only its tools' own "
                              "settings, never Haskap's, a path, a proxy, a key or a token")

@@ -1428,7 +1428,7 @@ class Broker:
                 if ready is not None:
                     mounts.append(("--ro-bind", str(ready.resolve()), str(ready.resolve())))
             inst = None
-            for k, v in pack_m.pack.env_on(install.platform_key()).items():
+            for k, v in packs_mod.settings(pack_m).items():
                 optional = re.fullmatch(r"\{optional:([a-z0-9][a-z0-9_-]{0,63})\}(/.*)?", v)
                 if optional:
                     # The folder of one of its optional data sets (install.optional_data),
@@ -3783,7 +3783,7 @@ def _companions(pack, base: Path | None, taken: list[tuple[str, ...]], *,
             if name not in names:
                 names.add(name)
                 out.append(("--symlink", str(prog), f"{packs.TOOLS_INSIDE}/{name}"))
-        for k, v in other.manifest.pack.env_on(install.platform_key()).items():
+        for k, v in packs.settings(other.manifest).items():
             v = v.replace("{install}", str(root))
             if v.startswith(str(root) + "/"):
                 v = _windows_build(v)

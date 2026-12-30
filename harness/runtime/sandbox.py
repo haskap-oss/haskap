@@ -173,7 +173,8 @@ class Binds:
 # Returns GIT_AUTHOR_* and GIT_COMMITTER_* names and emails for the sandbox, so commits
 # inside work without ~/.gitconfig: an exported variable first, then the host's global
 # git config, then "haskap" / "haskap@localhost" (a build that commits, as some packages'
-# build steps do, works without the person's git configuration).
+# build steps do, works without the person's git configuration). Only entries' builds run in
+# this sandbox: what they commit is thrown away with their build folder.
 # Side effects: Runs "git config --global" twice.
 def _git_identity() -> dict[str, str]:
     out: dict[str, str] = {}

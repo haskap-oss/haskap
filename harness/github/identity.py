@@ -1,6 +1,7 @@
 # harness/github/identity.py
 # Purpose: The one resolver and validator of the Git identity of every commit Haskap publishes: the connected, authorized GitHub account.
-# Used by: harness.host.publish; tests.
+# Used by: harness.github.person, harness.host.checks, harness.host.publish, harness.runtime.greenfield,
+#   scripts.live_before_merge, dev.tools.trial.seed_disposable_repo; tests.
 #
 # The rules, for the final commit and for an empty repository's first commit alike:
 #   * The identity is the connected GitHub account (resolve()): its name (else its
@@ -29,15 +30,20 @@ EMAIL_SOURCES = {"public": "your public GitHub email", "noreply": "GitHub norepl
 _SHA = re.compile(r"[0-9a-f]{40}")
 
 
+# Returns: text as git writes it in a name or an email: on one line, without "<" and ">", and
+#   without the marks git leaves out at its ends.
+def clean(text) -> str:
+    return re.sub(r"[<>\x00-\x1f]", "", str(text or "")).strip(" ,:;'\"\\")
+
+
 # Returns: The identity of the connected GitHub account viewer
 #   (harness.github.client.Viewer): {"name" (its display name, else its login), "email",
 #   "login", "id", "source"}. The email is the account's public email ("source" "public")
 #   when GitHub shows one and does not list it as unverified or private (email_verified
 #   not False), else GitHub's noreply address <id>+<login>@users.noreply.github.com
-#   ("noreply"). "<", ">" and line breaks are removed. None when no identity can be told:
+#   ("noreply"). Each as git writes it (clean()). None when no identity can be told:
 #   no account, or neither a public email nor an account id.
 def resolve(viewer) -> dict | None:
-    clean = lambda s: re.sub(r"[<>\r\n]", "", str(s or "")).strip()
     login = clean(getattr(viewer, "login", "") if viewer is not None else "")
     if not login:
         return None

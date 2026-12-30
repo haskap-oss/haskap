@@ -556,6 +556,11 @@ pack:
     # gbrain's own brain and config (GBRAIN_HOME/.gbrain), kept with it.
     env_also: [GBRAIN_HOME]
   env:
+    # The commits it makes, and pushes with the person's account, are by them.
+    GIT_AUTHOR_NAME: "{person:name}"
+    GIT_AUTHOR_EMAIL: "{person:email}"
+    GIT_COMMITTER_NAME: "{person:name}"
+    GIT_COMMITTER_EMAIL: "{person:email}"
     # Its install on the hosts whose renders read it (GSTACK_ROOT, with bin/ and lib/).
     GSTACK_ROOT: "{install}/gstack"
     # Playwright's pinned browsers, in the installation, without Chrome's own sandbox.

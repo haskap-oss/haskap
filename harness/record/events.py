@@ -712,7 +712,9 @@ class HostApplied(AuditEvent):
     """An approved code change of a host workflow put into the person's repository as a
     branch (``branch`` at ``commit``, whose tree is ``tree``; the working tree and the
     checked-out branch untouched), after Haskap's checks of exactly that change passed;
-    ``by`` is who approved it (the person, or the approval mode)."""
+    ``by`` is who approved it (the person, or the approval mode); ``checked`` the commit the
+    checks were of, when an older Haskap made it and the same files were then put into commits
+    of the person's own."""
 
     EVENT = "host_applied"
     node: str
@@ -723,6 +725,7 @@ class HostApplied(AuditEvent):
     base: str
     by: str
     repeated: bool = False
+    checked: str = ""
 
 
 class HostResultCheck(AuditEvent):

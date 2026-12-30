@@ -41,7 +41,7 @@ from pathlib import Path
 import yaml
 
 from harness.entries import registry
-from harness.entries.manifest import EntryManifest
+from harness.entries.manifest import PACK_PERSON, EntryManifest
 from harness.runtime import file_lock
 
 
@@ -1244,6 +1244,20 @@ TOOLS_INSIDE = "/run/haskap-pack-tools"
 # Codex is signed in before it runs it (`codex login status`, an auth.json there) sees the
 # run's way to OpenAI's models.
 NESTED_CODEX_HOME = "/run/haskap-nested-codex"
+
+
+# Returns: The settings a pack's manifest gives its tools on this computer (pack.env and its
+#   platform's), with the person's name and email where it has its git's commits be theirs
+#   (manifest.PACK_PERSON); its other placeholders are the caller's to fill in.
+def settings(m: EntryManifest) -> dict[str, str]:
+    from harness.entries import install
+    from harness.github import person
+
+    env = m.pack.env_on(install.platform_key())
+    if not any(PACK_PERSON.get(k) == v for k, v in env.items()):
+        return env
+    who = person.variables()
+    return {k: who[k] if PACK_PERSON.get(k) == v else v for k, v in env.items()}
 
 
 # Returns: (the pack's installation, each tool it gives its host as (command name, program

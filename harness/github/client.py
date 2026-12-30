@@ -45,19 +45,19 @@ class GitHubError(RuntimeError):
                 "recovery": self.recovery, "kind": self.kind}
 
 
-# The default transport: urllib through harness.runtime.egress_guard with a
-# 30 second timeout.
+# The default transport: urllib through harness.runtime.egress_guard, waiting
+# at most timeout seconds.
 # Returns: (status, lower-cased headers, body); an HTTP error status is
 #   returned, not raised.
 # Errors: Raises GitHubError (kind "network") when no answer comes or a
 #   local-only process may not send the request.
 def urllib_transport(method: str, url: str, headers: dict[str, str],
-                     body: bytes | None) -> tuple[int, dict[str, str], bytes]:
+                     body: bytes | None, *, timeout: float = 30) -> tuple[int, dict[str, str], bytes]:
     from harness.runtime import egress_guard
 
     req = urllib.request.Request(url, data=body, method=method, headers=headers)
     try:
-        with egress_guard.urlopen(req, timeout=30) as resp:
+        with egress_guard.urlopen(req, timeout=timeout) as resp:
             return resp.status, {k.lower(): v for k, v in resp.headers.items()}, resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, {k.lower(): v for k, v in (exc.headers or {}).items()}, exc.read()
@@ -286,17 +286,23 @@ class GitHubClient:
     #   from X-OAuth-Scopes (None when GitHub sends no such header).
     #   The public email, when the profile shows one, is checked against GET
     #   /user/emails (email_verified); that list is read only then.
+    # Side effects: a live client's answer is remembered (harness.github.person).
     def viewer(self) -> Viewer:
         _, headers, d = self._call("GET", "/user")
         scopes = headers.get("x-oauth-scopes")
         email = d.get("email") if isinstance(d.get("email"), str) else ""
-        return Viewer(login=d.get("login", ""), name=d.get("name") or "",
-                      scopes=(tuple(s.strip() for s in scopes.split(",") if s.strip())
-                              if scopes is not None else None),
-                      id=int(d.get("id") or 0) if str(d.get("id") or "").isdigit() else 0,
-                      email=email.strip(),
-                      email_verified=self._email_verified(email.strip()) if email.strip()
-                      else None)
+        out = Viewer(login=d.get("login", ""), name=d.get("name") or "",
+                     scopes=(tuple(s.strip() for s in scopes.split(",") if s.strip())
+                             if scopes is not None else None),
+                     id=int(d.get("id") or 0) if str(d.get("id") or "").isdigit() else 0,
+                     email=email.strip(),
+                     email_verified=self._email_verified(email.strip()) if email.strip()
+                     else None)
+        if self.live:
+            from harness.github import person
+
+            person.remember(out, self._token)
+        return out
 
     # Returns: True when GET /user/emails lists email as verified and not private,
     #   False when it lists it otherwise or not at all, None when GitHub did not
