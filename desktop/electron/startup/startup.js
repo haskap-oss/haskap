@@ -175,16 +175,15 @@ function showChoose(){
   if(s.unknown_entries)which.append(el('p','flow-note',T('{count} of these have no measured size yet and are not counted.',{count:s.unknown_entries})));
   box.append(which);flow.append(box);
   flow.append(el('p','flow-note',T('Some entries are labelled non-free (for example Claude Code). They are not part of Haskap and are installed only from their publisher.')));
-  // The Experiments (Crews, voice calls, custom entries), off unless ticked; Settings, System adds them later.
+  // The Experiments (Crews, voice calls, custom entries), off unless ticked; Settings, System turns them on later.
   const x=offer.experiments;
   if(x&&!more){
     const lab=el('label','experiments-pick');const box=el('input');box.type='checkbox';box.id='experiments';box.checked=experiments;
     box.onchange=()=>{experiments=box.checked;showChoose();};
-    const words=el('span');words.append(el('b',null,T('Also install the Experiments: Crews, voice calls and custom entries (about {size})',{size:size(x.bytes)})),el('small',null,T('Working with people you trust, each on their own Haskap, voice calls in a group chat, and programs of your own in the Catalog. They are still being shaped. You can add them later in Settings, System.')));
+    const words=el('span');words.append(el('b',null,T('Also turn on the Experiments: Crews, voice calls and custom entries')),el('small',null,T('Working with people you trust, each on their own Haskap, voice calls in a group chat, and programs of your own in the Catalog. They are still being shaped. Nothing more is downloaded now: your first voice call asks before it downloads its voices (about {size}). You can also turn them on later in Settings, System.',{size:size(x.call_bytes)})));
     lab.append(box,words);flow.append(lab);
   }
-  const extra=x&&experiments&&!more?x.bytes:0;
-  const fits=free>=s.needs_bytes+extra,go=button(T('Install {name} (about {size})',{name:s.name,size:size(s.bytes+extra)}),true,()=>beginInstall(chosen));
+  const fits=free>=s.needs_bytes,go=button(T('Install {name} (about {size})',{name:s.name,size:size(s.bytes)}),true,()=>beginInstall(chosen));
   go.disabled=!fits&&!more;go.id='install';flow.append(go);
 }
 async function beginInstall(id){

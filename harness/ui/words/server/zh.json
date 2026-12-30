@@ -2437,9 +2437,6 @@
  "{name} needs you": "{name} 需要你",
  "There is nothing to answer here.": "这里没有需要回答的内容。",
  "Choose one of the colors.": "请选择其中一种颜色。",
- "Say install, off or on.": "请说明 install、off 或 on。",
- "The Experiments are installing already.": "实验功能已在安装中。",
- "The Experiments are not on this computer yet: install them.": "这台电脑上还没有实验功能：请安装。",
  "The picture could not be read.": "无法读取图片。",
  "The picture was not kept: {why}.": "图片未保存：{why}。",
  "This agent has no picture.": "这个智能体没有图片。",
@@ -2488,7 +2485,6 @@
  "The voices could not be installed.": "无法安装声音。",
  "This Haskap pins no speech model.": "此 Haskap 没有固定任何语音模型。",
  "This Haskap pins no voices for calls.": "此 Haskap 没有固定任何通话用的声音。",
- "Voice input is not installed, and calls need it. {how}": "语音输入尚未安装，而通话需要它。{how}",
  "Voice input is not installed. {how}": "语音输入尚未安装。{how}",
  "Voice input: ready.": "语音输入：已就绪。",
  "Voices: ready.": "声音：已就绪。",
@@ -2496,7 +2492,6 @@
  "its host agent's own ({hosts})": "沿用其宿主智能体的上限（{hosts}）",
  "no limit of requests": "不限请求数",
  "{n} for each of its agents' turns": "其每个智能体的每个回合 {n} 次",
- "Run {command} first.": "请先运行 {command}。",
  "Run {command} again.": "请再次运行 {command}。",
  "Run {command} to install the speech engine and model (about {mb} MB, nothing is sent anywhere when you talk).": "运行 {command} 以安装语音引擎和模型（约 {mb} MB；你说话时不会发送任何内容）。",
  "Run {command}.": "运行 {command}。",
@@ -3219,5 +3214,7 @@
  "Rename my scans by date and client": "按日期和客户重命名我的扫描件",
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "在对话中：仅限 Haskap 的工具，用于目录、助手，以及有网页访问权限时的网页；那里没有文件或命令。",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "在对话中，它只使用 Haskap 的工具：目录、助手，以及有网页访问权限时的网页。它的其他工具在工作流用它执行步骤时才起作用。",
- "{scheme} graph colours were too alike: Haskap picked them": "{scheme}：图表颜色太相近，已由 Haskap 选定"
+ "{scheme} graph colours were too alike: Haskap picked them": "{scheme}：图表颜色太相近，已由 Haskap 选定",
+ "The download was cancelled.": "下载已取消。",
+ "Say on or off.": "请说明 on 或 off。"
 }

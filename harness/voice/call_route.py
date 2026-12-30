@@ -16,7 +16,10 @@
 #                                                    {source, voice}, "chosen", "sources",
 #                                                    "speech"})
 # POST /api/voice/call {op, c, ...} (JSON, read here up to MAX_BODY):
-#   start        start the call (202 {"speech"} while the voices install on the first call)
+#   start        start the call. On the first one the voices are not here yet: 409 {"kind":
+#                "voices_needed", "speech"} (its "total" bytes shown to the person), then start
+#                again with "download": true once they say yes, and 202 {"speech"} while they
+#                install
 #   leave        end it; the conversation goes on as chat
 #   audio        {pcm: base64 16-bit mono at 16 kHz, playing, played} -> {speech, barge}
 #   typed        {text}: typed during the call, answered aloud
@@ -32,8 +35,8 @@
 #                said back (harness.voice.call_actions); answered as if said (202)
 # POST /api/voice/voices {op: "haskap_voice", voice, source ("local")} saves Haskap's voice;
 #                       {op: "member_voice", member, voice, source} a guest's;
-#                       {op: "listen", voice} -> {"audio": a WAV, base64} (202 {"speech"} while
-#                       the voices install)
+#                       {op: "listen", voice} -> {"audio": a WAV, base64} (without the voices,
+#                       409 and "download" as start)
 
 from __future__ import annotations
 
@@ -49,20 +52,28 @@ from harness.ui.words import tr
 MAX_BODY = 512 * 1024
 
 
+# ``download``: the person said yes to downloading what calls need, whose size they were shown.
 # Returns: None when the speech a call needs is ready, else (status, body): 202 while it
-#   installs (started here the first time), 409 when voice input itself is missing or it failed.
-def ready() -> tuple[int, dict] | None:
+#   installs (started here once they said yes), 409 with "kind" "voices_needed" while they have
+#   not (or the download failed: "speech" says which, and yes tries again), 409 without it when
+#   calls cannot run on this computer.
+def ready(download: bool = False) -> tuple[int, dict] | None:
     from harness.voice import speech
 
     st = speech.state()
     if st["state"] == "ready":
         return None
-    if st["state"] == "not_installed":
+    wanting = st["state"] in ("not_installed", "failed")
+    if wanting and download:
         speech.start_install()
         st = speech.state()
+        if st["state"] == "ready":
+            return None
+        wanting = st["state"] == "failed"
     if st["state"] == "installing":
         return 202, {"speech": st}
-    return 409, {"error": st.get("detail") or tr("Voice calls cannot start here."), "speech": st}
+    return 409, {"error": st.get("detail") or tr("Voice calls cannot start here."), "speech": st,
+                 **({"kind": "voices_needed"} if wanting else {})}
 
 
 def _guests():
@@ -262,7 +273,7 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
             v = speech.voice(str(body.get("voice") or ""))
             if v is None:
                 return 400, {"error": tr("Choose one of the voices.")}
-            wait = ready()
+            wait = ready(body.get("download") is True)
             if wait is not None:
                 return wait
             try:
@@ -277,7 +288,7 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
         return 404, {"error": tr("No such conversation.")}
     if op == "start":
         if call.get(cid) is None:
-            wait = ready()
+            wait = ready(body.get("download") is True)
             if wait is not None:
                 return wait
         try:

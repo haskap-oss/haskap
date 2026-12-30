@@ -606,7 +606,6 @@ def test_the_experiments_switch_hides_them_and_brings_them_back(cw, tmp_path, mo
     from harness.haskap_agents import catalog_view, workflow_recipes
     from harness.record import saved_workflows
 
-    monkeypatch.setattr(experiments, "download_bytes", lambda: 0)
     experiments._mark(True)
     usable()
     steps = catalog_view.check_plan([{"entry": "custom-word-count", "entry_point": "count", "does": "Counts the words"}])[0]

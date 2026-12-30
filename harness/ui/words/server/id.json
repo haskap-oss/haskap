@@ -2437,9 +2437,6 @@
  "{name} needs you": "{name} membutuhkan Anda",
  "There is nothing to answer here.": "Tidak ada yang perlu dijawab di sini.",
  "Choose one of the colors.": "Pilih salah satu warna.",
- "Say install, off or on.": "Sebutkan install, off, atau on.",
- "The Experiments are installing already.": "Eksperimen sedang dipasang.",
- "The Experiments are not on this computer yet: install them.": "Eksperimen belum ada di komputer ini: pasang dulu.",
  "The picture could not be read.": "Gambar tidak bisa dibaca.",
  "The picture was not kept: {why}.": "Gambar tidak disimpan: {why}.",
  "This agent has no picture.": "Agen ini tidak punya gambar.",
@@ -2488,7 +2485,6 @@
  "The voices could not be installed.": "Suara tidak dapat diinstal.",
  "This Haskap pins no speech model.": "Haskap ini tidak menetapkan model ucapan apa pun.",
  "This Haskap pins no voices for calls.": "Haskap ini tidak menetapkan suara untuk panggilan.",
- "Voice input is not installed, and calls need it. {how}": "Input suara belum terinstal, padahal panggilan memerlukannya. {how}",
  "Voice input is not installed. {how}": "Input suara belum terinstal. {how}",
  "Voice input: ready.": "Input suara: siap.",
  "Voices: ready.": "Suara: siap.",
@@ -2496,7 +2492,6 @@
  "its host agent's own ({hosts})": "batas milik agen host-nya ({hosts})",
  "no limit of requests": "tanpa batas permintaan",
  "{n} for each of its agents' turns": "{n} untuk setiap giliran agen-agennya",
- "Run {command} first.": "Jalankan {command} terlebih dahulu.",
  "Run {command} again.": "Jalankan {command} lagi.",
  "Run {command} to install the speech engine and model (about {mb} MB, nothing is sent anywhere when you talk).": "Jalankan {command} untuk memasang mesin suara dan modelnya (sekitar {mb} MB; tidak ada yang dikirim ke mana pun saat Anda berbicara).",
  "Run {command}.": "Jalankan {command}.",
@@ -3219,5 +3214,7 @@
  "Rename my scans by date and client": "Ganti nama hasil pindaian saya menurut tanggal dan klien",
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "Dalam percakapan: hanya alat Haskap, untuk katalog, pembantu, dan, dengan akses web, web; tanpa file atau perintah di sana.",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "Dalam percakapan, ia hanya memakai alat Haskap: katalog, pembantu, dan, dengan akses web, web. Alat lainnya bekerja saat alur kerja memakainya untuk sebuah langkah.",
- "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: warna grafik terlalu mirip, jadi Haskap yang memilihnya"
+ "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: warna grafik terlalu mirip, jadi Haskap yang memilihnya",
+ "The download was cancelled.": "Unduhan dibatalkan.",
+ "Say on or off.": "Sebutkan on atau off."
 }

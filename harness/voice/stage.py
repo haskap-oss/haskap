@@ -235,6 +235,11 @@ def find() -> Path | None:
         return None
 
 
+# Returns: What the tools download, in bytes.
+def size() -> int:
+    return sum(int(p.get("size") or 0) for p in (declared().get("packages") or {}).values())
+
+
 _INSTALL: dict = {}
 _LOCK = threading.Lock()
 
@@ -242,7 +247,7 @@ _LOCK = threading.Lock()
 # Returns: {"state": "ready" | "installing" | "failed" | "not_installed", "detail", "done",
 #   "total"}.
 def state() -> dict:
-    total = sum(int(p.get("size") or 0) for p in (declared().get("packages") or {}).values())
+    total = size()
     if find() is not None:
         return {"state": "ready", "detail": "", "done": total, "total": total}
     with _LOCK:

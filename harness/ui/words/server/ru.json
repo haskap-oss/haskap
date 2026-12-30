@@ -2727,9 +2727,6 @@
  "{name} needs you": "{name} нужны вы",
  "There is nothing to answer here.": "Здесь не на что отвечать.",
  "Choose one of the colors.": "Выберите один из цветов.",
- "Say install, off or on.": "Укажите install, off или on.",
- "The Experiments are installing already.": "Экспериментальные функции уже устанавливаются.",
- "The Experiments are not on this computer yet: install them.": "Экспериментальных функций ещё нет на этом компьютере: установите их.",
  "The picture could not be read.": "Не удалось прочитать изображение.",
  "The picture was not kept: {why}.": "Изображение не сохранено: {why}.",
  "This agent has no picture.": "У этого агента нет изображения.",
@@ -2778,7 +2775,6 @@
  "The voices could not be installed.": "Не удалось установить голоса.",
  "This Haskap pins no speech model.": "В этом Haskap не закреплена ни одна модель речи.",
  "This Haskap pins no voices for calls.": "В этом Haskap не закреплены голоса для звонков.",
- "Voice input is not installed, and calls need it. {how}": "Голосовой ввод не установлен, а он нужен для звонков. {how}",
  "Voice input is not installed. {how}": "Голосовой ввод не установлен. {how}",
  "Voice input: ready.": "Голосовой ввод: готов.",
  "Voices: ready.": "Голоса: готовы.",
@@ -2791,7 +2787,6 @@
   "many": "{n} запросов на каждый ход его агентов",
   "other": "{n} запроса на каждый ход его агентов"
  },
- "Run {command} first.": "Сначала выполните {command}.",
  "Run {command} again.": "Выполните {command} ещё раз.",
  "Run {command} to install the speech engine and model (about {mb} MB, nothing is sent anywhere when you talk).": "Выполните {command}, чтобы установить речевой движок и модель (около {mb} МБ; когда вы говорите, ничего никуда не отправляется).",
  "Run {command}.": "Выполните {command}.",
@@ -3549,5 +3544,7 @@
  "Rename my scans by date and client": "Переименовывай мои сканы по дате и клиенту",
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "В беседе: только инструменты Haskap для каталога, помощников и, при наличии доступа в интернет, поиска в нём; без файлов и команд.",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "В беседе он использует только инструменты Haskap: каталог, помощников и, при наличии доступа в интернет, поиск в нём. Остальные его инструменты работают, когда рабочий процесс использует его на шаге.",
- "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: цвета графа были слишком похожи, их подобрал Haskap"
+ "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: цвета графа были слишком похожи, их подобрал Haskap",
+ "The download was cancelled.": "Загрузка отменена.",
+ "Say on or off.": "Укажите on или off."
 }

@@ -103,14 +103,17 @@ def test_the_licence_is_read_and_accepted_before_the_download(auth, st_world, tm
         page.close()
 
 
-# Choosing German in Settings, System, Language offers its call voices in a dialog (in German,
+# Choosing German in Settings, System, Language offers its call voices, to someone who has made a
+# call before (the calls' own voices are here), in a dialog (in German,
 # with the same Read the licence); Continue closes it, then Haskap says it restarts in German and
 # the page reloads in it. English offers none.
-def test_choosing_german_offers_its_voices_then_restarts_in_it(auth, st_world, tmp_path):
+def test_choosing_german_offers_its_voices_then_restarts_in_it(auth, st_world, tmp_path, monkeypatch):
     from harness.runtime import language
     from harness.ui import words
+    from harness.voice import speech
     from tests.support import signin
 
+    monkeypatch.setattr(speech, "state", lambda: {"state": "ready", "detail": "", "done": 1, "total": 1})
     auth.enroll()
     session = auth.sign_in()
     page = browser.Page(tmp_path / "profile", width=1440, height=1100)

@@ -54,7 +54,7 @@ DEFAULT_PORT = 8765
 PORT_RANGE = range(8765, 8800)
 START_SECONDS = 60
 TOOLCHAINS = ("node", "codex", "kimi-code", "claude-code", "copilot", "antigravity")
-# ("experiments" is installed only when asked for, by name: never by a plain setup run, so it is
+# ("experiments" is turned on only when asked for, by name: never by a plain setup run, so it is
 # not one of components().)
 INSTALLABLE = (*TOOLCHAINS, "chrome", "documents", "git", "voice", "ffmpeg", "incus", "ansible",
                "tool-search", "machine-map", "experiments", "busybox")

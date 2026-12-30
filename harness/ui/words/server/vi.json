@@ -2437,9 +2437,6 @@
  "{name} needs you": "{name} cần bạn",
  "There is nothing to answer here.": "Không có gì để trả lời ở đây.",
  "Choose one of the colors.": "Hãy chọn một trong các màu.",
- "Say install, off or on.": "Hãy nói install, off hoặc on.",
- "The Experiments are installing already.": "Thử nghiệm đang được cài rồi.",
- "The Experiments are not on this computer yet: install them.": "Thử nghiệm chưa có trên máy tính này: hãy cài chúng.",
  "The picture could not be read.": "Không đọc được ảnh.",
  "The picture was not kept: {why}.": "Ảnh không được lưu: {why}.",
  "This agent has no picture.": "Agent này không có ảnh.",
@@ -2488,7 +2485,6 @@
  "The voices could not be installed.": "Không thể cài giọng nói.",
  "This Haskap pins no speech model.": "Haskap này không ghim model giọng nói nào.",
  "This Haskap pins no voices for calls.": "Haskap này không ghim giọng nói nào cho cuộc gọi.",
- "Voice input is not installed, and calls need it. {how}": "Nhập bằng giọng nói chưa được cài, và cuộc gọi cần nó. {how}",
  "Voice input is not installed. {how}": "Nhập bằng giọng nói chưa được cài. {how}",
  "Voice input: ready.": "Nhập bằng giọng nói: sẵn sàng.",
  "Voices: ready.": "Giọng nói: sẵn sàng.",
@@ -2496,7 +2492,6 @@
  "its host agent's own ({hosts})": "theo giới hạn của agent chủ ({hosts})",
  "no limit of requests": "không giới hạn yêu cầu",
  "{n} for each of its agents' turns": "{n} cho mỗi lượt của các agent của nó",
- "Run {command} first.": "Hãy chạy {command} trước.",
  "Run {command} again.": "Hãy chạy lại {command}.",
  "Run {command} to install the speech engine and model (about {mb} MB, nothing is sent anywhere when you talk).": "Hãy chạy {command} để cài công cụ giọng nói và mô hình (khoảng {mb} MB; khi bạn nói, không có gì được gửi đi đâu cả).",
  "Run {command}.": "Hãy chạy {command}.",
@@ -3219,5 +3214,7 @@
  "Rename my scans by date and client": "Đổi tên các bản quét của tôi theo ngày và khách hàng",
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "Trong cuộc trò chuyện: chỉ các công cụ của Haskap, cho danh mục, trợ thủ và, nếu có quyền truy cập web, trang web; không có tệp hay lệnh ở đó.",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "Trong cuộc trò chuyện, nó chỉ dùng công cụ của Haskap: danh mục, trợ thủ và, nếu có quyền truy cập web, trang web. Các công cụ khác của nó hoạt động khi quy trình dùng nó cho một bước.",
- "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: màu biểu đồ quá giống nhau nên Haskap đã chọn"
+ "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: màu biểu đồ quá giống nhau nên Haskap đã chọn",
+ "The download was cancelled.": "Đã hủy tải xuống.",
+ "Say on or off.": "Hãy nói on hoặc off."
 }

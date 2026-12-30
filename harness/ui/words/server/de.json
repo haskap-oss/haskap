@@ -2437,9 +2437,6 @@
  "{name} needs you": "{name} braucht dich",
  "There is nothing to answer here.": "Hier gibt es nichts zu beantworten.",
  "Choose one of the colors.": "Wähle eine der Farben.",
- "Say install, off or on.": "Sag install, off oder on.",
- "The Experiments are installing already.": "Die Experimente werden schon installiert.",
- "The Experiments are not on this computer yet: install them.": "Die Experimente sind noch nicht auf diesem Computer: Installiere sie.",
  "The picture could not be read.": "Das Bild konnte nicht gelesen werden.",
  "The picture was not kept: {why}.": "Das Bild wurde nicht übernommen: {why}.",
  "This agent has no picture.": "Dieser Agent hat kein Bild.",
@@ -2488,7 +2485,6 @@
  "The voices could not be installed.": "Die Stimmen konnten nicht installiert werden.",
  "This Haskap pins no speech model.": "Dieses Haskap legt kein Spracherkennungsmodell fest.",
  "This Haskap pins no voices for calls.": "Dieses Haskap legt keine Stimmen für Anrufe fest.",
- "Voice input is not installed, and calls need it. {how}": "Die Spracheingabe ist nicht installiert, und Anrufe brauchen sie. {how}",
  "Voice input is not installed. {how}": "Die Spracheingabe ist nicht installiert. {how}",
  "Voice input: ready.": "Spracheingabe: bereit.",
  "Voices: ready.": "Stimmen: bereit.",
@@ -2496,7 +2492,6 @@
  "its host agent's own ({hosts})": "das seines Host-Agenten ({hosts})",
  "no limit of requests": "kein Anfragelimit",
  "{n} for each of its agents' turns": "{n} für jede Runde seiner Agenten",
- "Run {command} first.": "Führen Sie zuerst {command} aus.",
  "Run {command} again.": "Führen Sie {command} erneut aus.",
  "Run {command} to install the speech engine and model (about {mb} MB, nothing is sent anywhere when you talk).": "Führen Sie {command} aus, um die Spracherkennung und das Modell zu installieren (etwa {mb} MB; wenn Sie sprechen, wird nichts irgendwohin gesendet).",
  "Run {command}.": "Führen Sie {command} aus.",
@@ -3225,5 +3220,7 @@
  "Rename my scans by date and client": "Benenne meine Scans nach Datum und Kunde um",
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "In einer Unterhaltung: nur Haskaps Tools, für den Katalog, Helfer und, mit Webzugriff, das Web; dort keine Dateien oder Befehle.",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "In einer Unterhaltung nutzt er nur Haskaps Tools: den Katalog, Helfer und, mit Webzugriff, das Web. Seine anderen Tools funktionieren, wenn ein Workflow ihn für einen Schritt nutzt.",
- "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: Die Graphfarben waren sich zu ähnlich, Haskap hat sie ausgewählt"
+ "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: Die Graphfarben waren sich zu ähnlich, Haskap hat sie ausgewählt",
+ "The download was cancelled.": "Der Download wurde abgebrochen.",
+ "Say on or off.": "Sag on oder off."
 }

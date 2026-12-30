@@ -74,7 +74,7 @@ def _stand_ins(monkeypatch, *scripts) -> dict:
 
     monkeypatch.setattr(groupchat, "skill_text", lambda g: f"# {g.skill}\nThe skill.")
     monkeypatch.setattr(planner, "install_problems", lambda doc, steps: [])
-    monkeypatch.setattr(call_route, "ready", lambda: None)
+    monkeypatch.setattr(call_route, "ready", lambda download=False: None)
     from harness.voice import choices, speech
 
     # Speech recognition is the stand-in engine's, so the call button need not wait for a
@@ -425,5 +425,67 @@ def test_a_voice_call_from_a_fresh_chat(auth, fresh, tmp_path):
         _until(page, "!document.querySelector('.vcall')")
         assert call.get(cid) is None
         assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# The first call, with the voices not here yet: the call asks with their size and downloads nothing
+# before the yes; Not now closes it; a failed download says why and offers to try again; then the
+# progress shows, and the call starts by itself.
+def test_the_first_call_asks_before_it_downloads(auth, world, tmp_path, monkeypatch):
+    from harness.voice import call_route
+
+    cid, mb = world["cid"], 1048576
+    now = {"state": "not_installed", "done": 0, "total": 238 * mb, "detail": "Not here yet."}
+    yes = []
+
+    def ready(download=False):
+        if download:
+            yes.append(1)
+            now.update(state="failed" if len(yes) == 1 else "installing", done=60 * mb,
+                       detail="It could not be downloaded.")
+        if now["state"] == "ready":
+            return None
+        if now["state"] == "installing":
+            return 202, {"speech": dict(now)}
+        return 409, {"kind": "voices_needed", "error": now["detail"], "speech": dict(now)}
+
+    monkeypatch.setattr(call_route, "ready", ready)
+    auth.enroll()
+    session = auth.sign_in()
+    page = browser.Page(tmp_path / "profile", width=1280, height=820, extra_args=(
+        "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+        "--autoplay-policy=no-user-gesture-required"))
+    asked = "document.querySelector('.vcall [data-part=vc-download]')"
+    begin = f"window.HaskapCall.start('{cid}'); return 1"
+    try:
+        signin.open_signed_in(page, auth.base, session=session)
+        page.js(f"location.hash = '#planner/{cid}'; await until(() => document.querySelector("
+                "'[data-part=agent-conversation]'), 30000); await until(() => window.HaskapCall,"
+                " 30000); return 1", timeout=60)
+        page.js(begin)
+        _until(page, f"!!{asked}")
+        text = page.js(f"return {asked}.innerText")
+        assert "238 MB" in text and "once" in text and "Download and start" in text, text
+        assert yes == []
+        _shot(page, "first-ask-light")
+        page.click("[data-part=vc-download-no]")
+        _until(page, "!document.querySelector('.vcall')")
+        assert yes == [], "Not now downloads nothing"
+        page.js(begin)
+        _until(page, f"!!{asked}")
+        page.click("[data-part=vc-download-yes]")
+        _until(page, f"{asked} && {asked}.innerText.includes('Try again')")
+        assert "It could not be downloaded." in page.js(f"return {asked}.innerText")
+        page.js("document.documentElement.setAttribute('data-theme', 'dark'); return 1")
+        _shot(page, "first-failed-dark")
+        page.click("[data-part=vc-download-yes]")
+        _until(page, "!!document.querySelector('[data-part=vc-waiting] progress')")
+        assert "60 of 238 MB" in page.js(
+            "return document.querySelector('[data-part=vc-waiting]').innerText")
+        _shot(page, "first-installing-dark")
+        now["state"] = "ready"
+        _until(page, "document.querySelectorAll('.vcall .vc-tile').length === 2")
+        assert len(yes) == 2 and not page.errors, page.errors
     finally:
         page.close()

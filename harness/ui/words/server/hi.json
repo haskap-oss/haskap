@@ -2437,9 +2437,6 @@
  "{name} needs you": "{name} को आपकी ज़रूरत है",
  "There is nothing to answer here.": "यहाँ जवाब देने के लिए कुछ नहीं है।",
  "Choose one of the colors.": "रंगों में से एक चुनें।",
- "Say install, off or on.": "install, off या on बताएँ।",
- "The Experiments are installing already.": "प्रयोग पहले से इंस्टॉल हो रहे हैं।",
- "The Experiments are not on this computer yet: install them.": "प्रयोग अभी इस कंप्यूटर पर नहीं हैं: इन्हें इंस्टॉल करें।",
  "The picture could not be read.": "तस्वीर पढ़ी नहीं जा सकी।",
  "The picture was not kept: {why}.": "तस्वीर नहीं रखी गई: {why}।",
  "This agent has no picture.": "इस एजेंट की कोई तस्वीर नहीं है।",
@@ -2488,7 +2485,6 @@
  "The voices could not be installed.": "आवाज़ें इंस्टॉल नहीं हो सकीं।",
  "This Haskap pins no speech model.": "यह Haskap कोई स्पीच मॉडल पिन नहीं करता।",
  "This Haskap pins no voices for calls.": "यह Haskap कॉल के लिए कोई आवाज़ पिन नहीं करता।",
- "Voice input is not installed, and calls need it. {how}": "वॉइस इनपुट इंस्टॉल नहीं है, और कॉल के लिए यह ज़रूरी है। {how}",
  "Voice input is not installed. {how}": "वॉइस इनपुट इंस्टॉल नहीं है। {how}",
  "Voice input: ready.": "वॉइस इनपुट: तैयार।",
  "Voices: ready.": "आवाज़ें: तैयार।",
@@ -2496,7 +2492,6 @@
  "its host agent's own ({hosts})": "इसके होस्ट एजेंट की अपनी सीमा ({hosts})",
  "no limit of requests": "अनुरोधों की कोई सीमा नहीं",
  "{n} for each of its agents' turns": "इसके एजेंटों की हर बारी के लिए {n}",
- "Run {command} first.": "पहले {command} चलाएँ।",
  "Run {command} again.": "{command} दोबारा चलाएँ।",
  "Run {command} to install the speech engine and model (about {mb} MB, nothing is sent anywhere when you talk).": "स्पीच इंजन और मॉडल इंस्टॉल करने के लिए {command} चलाएँ (लगभग {mb} MB; जब आप बोलते हैं तो कुछ भी कहीं नहीं भेजा जाता)।",
  "Run {command}.": "{command} चलाएँ।",
@@ -3222,5 +3217,7 @@
  "Rename my scans by date and client": "मेरे स्कैन के नाम तारीख और ग्राहक के हिसाब से बदलें",
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "बातचीत में: सिर्फ़ Haskap के टूल, कैटलॉग, सहायकों और वेब एक्सेस होने पर वेब के लिए; वहाँ कोई फ़ाइल या कमांड नहीं।",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "बातचीत में यह सिर्फ़ Haskap के टूल इस्तेमाल करता है: कैटलॉग, सहायक और वेब एक्सेस होने पर वेब। इसके बाकी टूल तब काम करते हैं जब कोई वर्कफ़्लो इसे किसी चरण में इस्तेमाल करता है।",
- "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: ग्राफ़ के रंग बहुत मिलते-जुलते थे, इसलिए Haskap ने उन्हें चुना"
+ "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: ग्राफ़ के रंग बहुत मिलते-जुलते थे, इसलिए Haskap ने उन्हें चुना",
+ "The download was cancelled.": "डाउनलोड रद्द कर दिया गया।",
+ "Say on or off.": "on या off बताएँ।"
 }

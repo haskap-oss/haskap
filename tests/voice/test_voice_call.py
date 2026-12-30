@@ -475,11 +475,11 @@ def test_the_routes_start_follow_and_leave_a_call(tmp_path, monkeypatch):
     agents = call.Agents
     monkeypatch.setattr(call, "Agents", lambda: agents(root=tmp_path, opener=op))
     # The first call installs the voices: the page is told and asks again.
-    monkeypatch.setattr(call_route, "ready", lambda: (202, {"speech": {"state": "installing",
-                                                                        "done": 1, "total": 9}}))
+    monkeypatch.setattr(call_route, "ready", lambda download=False: (
+        202, {"speech": {"state": "installing", "done": 1, "total": 9}}))
     assert _post("/api/voice/call", {"op": "start", "c": cid}) == (
         202, {"speech": {"state": "installing", "done": 1, "total": 9}})
-    monkeypatch.setattr(call_route, "ready", lambda: None)
+    monkeypatch.setattr(call_route, "ready", lambda download=False: None)
     status, v = _post("/api/voice/call", {"op": "start", "c": cid})
     assert status == 200 and v["call"]["id"] == cid and v["call"]["title"]
     assert call_route.get("/api/voice/call", {"c": [cid], "after": ["0"]})[1]["seq"] >= 1
@@ -513,7 +513,7 @@ def test_haskaps_voice_is_a_setting_with_a_sample(monkeypatch):
     assert call_route.get("/api/voice/voices", {})[1]["haskap_voice"] == {
         "source": "local", "voice": "iris"}
     assert _post("/api/voice/voices", {"op": "haskap_voice", "voice": "x"})[0] == 400
-    monkeypatch.setattr(call_route, "ready", lambda: None)
+    monkeypatch.setattr(call_route, "ready", lambda download=False: None)
     monkeypatch.setattr(speech, "sample", lambda v: (16000, b"\0\0" * 10))
     status, out = _post("/api/voice/voices", {"op": "listen", "voice": "iris"})
     import base64

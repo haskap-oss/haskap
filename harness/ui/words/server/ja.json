@@ -2437,9 +2437,6 @@
  "{name} needs you": "{name} があなたの判断を求めています",
  "There is nothing to answer here.": "ここには答えるものがありません。",
  "Choose one of the colors.": "色をひとつ選んでください。",
- "Say install, off or on.": "install、off、on のいずれかを指定してください。",
- "The Experiments are installing already.": "実験的機能はすでにインストール中です。",
- "The Experiments are not on this computer yet: install them.": "実験的機能はまだこのコンピューターにありません。インストールしてください。",
  "The picture could not be read.": "画像を読み取れませんでした。",
  "The picture was not kept: {why}.": "画像は保存されませんでした: {why}。",
  "This agent has no picture.": "このエージェントには画像がありません。",
@@ -2488,7 +2485,6 @@
  "The voices could not be installed.": "音声をインストールできませんでした。",
  "This Haskap pins no speech model.": "この Haskap には音声認識モデルが固定されていません。",
  "This Haskap pins no voices for calls.": "この Haskap には通話用の音声が固定されていません。",
- "Voice input is not installed, and calls need it. {how}": "音声入力がインストールされていません。通話には音声入力が必要です。{how}",
  "Voice input is not installed. {how}": "音声入力がインストールされていません。{how}",
  "Voice input: ready.": "音声入力: 準備完了。",
  "Voices: ready.": "音声: 準備完了。",
@@ -2496,7 +2492,6 @@
  "its host agent's own ({hosts})": "ホストエージェント自身の上限（{hosts}）",
  "no limit of requests": "リクエスト数の上限なし",
  "{n} for each of its agents' turns": "各エージェントのターンごとに {n}",
- "Run {command} first.": "先に {command} を実行してください。",
  "Run {command} again.": "{command} をもう一度実行してください。",
  "Run {command} to install the speech engine and model (about {mb} MB, nothing is sent anywhere when you talk).": "{command} を実行して音声エンジンとモデルをインストールしてください（約 {mb} MB。話した内容はどこにも送信されません）。",
  "Run {command}.": "{command} を実行してください。",
@@ -3219,5 +3214,7 @@
  "Rename my scans by date and client": "スキャンしたファイルの名前を日付と顧客名に変える",
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "会話では Haskap のツールのみ: カタログ、ヘルパー、ウェブアクセスがある場合はウェブ。ファイルやコマンドは使いません。",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "会話で使うのは Haskap のツールだけです: カタログ、ヘルパー、ウェブアクセスがある場合はウェブ。その他のツールは、ワークフローがステップでこのエージェントを使うときに動作します。",
- "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: グラフの色が似すぎていたため、Haskap が選びました"
+ "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: グラフの色が似すぎていたため、Haskap が選びました",
+ "The download was cancelled.": "ダウンロードはキャンセルされました。",
+ "Say on or off.": "on、off のいずれかを指定してください。"
 }

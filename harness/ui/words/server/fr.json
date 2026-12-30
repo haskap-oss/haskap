@@ -2437,9 +2437,6 @@
  "{name} needs you": "{name} a besoin de vous",
  "There is nothing to answer here.": "Il n’y a rien à répondre ici.",
  "Choose one of the colors.": "Choisissez une des couleurs.",
- "Say install, off or on.": "Dites install, off ou on.",
- "The Experiments are installing already.": "Les Expériences sont déjà en cours d’installation.",
- "The Experiments are not on this computer yet: install them.": "Les Expériences ne sont pas encore sur cet ordinateur : installez-les.",
  "The picture could not be read.": "L’image n’a pas pu être lue.",
  "The picture was not kept: {why}.": "L’image n’a pas été gardée : {why}.",
  "This agent has no picture.": "Cet agent n’a pas d’image.",
@@ -2488,7 +2485,6 @@
  "The voices could not be installed.": "Les voix n’ont pas pu être installées.",
  "This Haskap pins no speech model.": "Ce Haskap n’épingle aucun modèle vocal.",
  "This Haskap pins no voices for calls.": "Ce Haskap n’épingle aucune voix pour les appels.",
- "Voice input is not installed, and calls need it. {how}": "La saisie vocale n’est pas installée, et les appels en ont besoin. {how}",
  "Voice input is not installed. {how}": "La saisie vocale n’est pas installée. {how}",
  "Voice input: ready.": "Saisie vocale : prête.",
  "Voices: ready.": "Voix : prêtes.",
@@ -2496,7 +2492,6 @@
  "its host agent's own ({hosts})": "celle de son agent hôte ({hosts})",
  "no limit of requests": "aucune limite de requêtes",
  "{n} for each of its agents' turns": "{n} pour chaque tour de ses agents",
- "Run {command} first.": "Exécutez d’abord {command}.",
  "Run {command} again.": "Exécutez de nouveau {command}.",
  "Run {command} to install the speech engine and model (about {mb} MB, nothing is sent anywhere when you talk).": "Exécutez {command} pour installer le moteur vocal et le modèle (environ {mb} Mo ; rien n’est envoyé nulle part quand vous parlez).",
  "Run {command}.": "Exécutez {command}.",
@@ -3225,5 +3220,7 @@
  "Rename my scans by date and client": "Renomme mes scans par date et par client",
  "In a conversation: only Haskap's tools, for the catalog, helpers and, with Web access, the web; no files or commands there.": "Dans une conversation : seulement les outils de Haskap, pour le catalogue, les assistants et, avec l’accès au web, le web ; pas de fichiers ni de commandes.",
  "In a conversation it uses only Haskap's tools: the catalog, helpers and, with Web access, the web. Its other tools work when a workflow uses it for a step.": "Dans une conversation, il n’utilise que les outils de Haskap : le catalogue, les assistants et, avec l’accès au web, le web. Ses autres outils fonctionnent quand un workflow l’utilise pour une étape.",
- "{scheme} graph colours were too alike: Haskap picked them": "{scheme} : les couleurs du graphe se ressemblaient trop, Haskap les a choisies"
+ "{scheme} graph colours were too alike: Haskap picked them": "{scheme} : les couleurs du graphe se ressemblaient trop, Haskap les a choisies",
+ "The download was cancelled.": "Le téléchargement a été annulé.",
+ "Say on or off.": "Dites on ou off."
 }

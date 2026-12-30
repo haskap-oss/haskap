@@ -1815,12 +1815,12 @@ def install_ansible() -> str:
     return put()
 
 
-# Installs the Experiments (Crews, voice calls, custom entries: harness.experiments): voice input when
-# missing, the voices and the stage's tools. Returns: A line for the person.
+# Turns on the Experiments (Crews, voice calls, custom entries: harness.experiments), which download
+# nothing now. Returns: A line for the person.
 def install_experiments() -> str:
     from harness import experiments
 
-    return experiments.install()
+    return experiments.turn_on()
 
 
 INSTALLERS = {"uv": install_uv, "node": install_node, "codex": install_codex, "kimi-code": install_kimi_code,

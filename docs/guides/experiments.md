@@ -1,8 +1,8 @@
 # Experiments
 
 Haskap's **Experiments** are features of Haskap itself that are still being shaped. They are
-hidden until you install them, and you can turn them off again at any time. No install size
-includes them ([Install sizes](../install/sizes.md)).
+off, and hidden, until you turn them on, and you can turn them off again at any time. No install
+size turns them on by itself ([Install sizes](../install/sizes.md)).
 
 ## What they are
 
@@ -19,23 +19,25 @@ There are three now:
 - **Custom entries.** Programs of your own in the Catalog, for jobs you repeat: made once, then
   any agent or plan can use them ([Custom entries](custom_entries.md)).
 
-## Installing them
+## Turning them on
 
 - **Desktop app:** the install-size step of the first start offers them with a checkbox,
-  **Also install the Experiments**.
-- **From source:** `./setup.sh --experiments` adds them, beside any size.
-- **Later:** **Settings > System > Experiments** installs them.
+  **Also turn on the Experiments**.
+- **From source:** `./setup.sh --experiments` turns them on, beside any size.
+- **Later:** **Settings > System > Experiments** turns them on.
 
-Installing them downloads the voices calls speak with and the tools a call's stage draws and
-shows slides with (about 240 MB). Crews and custom entries need no download of their own.
+They turn on at once, and nothing is downloaded. Only voice calls need a download: the voices they
+speak with and the tools a call's stage draws and shows slides with (about 240 MB, and voice
+input's own engine when it is missing). Your first call shows the size and asks before it
+downloads them, once. If the download fails, the call says why and offers to try again.
 
 ## Turning them off
 
-**Settings > System > Experiments** turns them off. Until they are installed, and after
+**Settings > System > Experiments** turns them off. Until they are turned on, and after
 **Turn off**, Haskap shows none of them: no Crews section in Settings, no **Make it a crew**, no voice
 call button, no **Custom** tab or **New entry** in the Catalog, and their routes refuse. Help does not
-talk about them either. Turning them off keeps what was downloaded and every custom entry you have, so
-turning them on again is at once.
+talk about them either. Turning them off keeps every custom entry you have and what your calls
+downloaded.
 
 While they are off, a saved agent or workflow that uses a custom entry shows that step as missing, says
 why, and does not run without it ([Custom entries](custom_entries.md#turning-them-off)).

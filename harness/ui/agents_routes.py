@@ -625,8 +625,8 @@ def agent_mention_post(handler, path: str, body: dict) -> bool:
 #   .create_for_call), on the connection and effort a first message would be sent with, and on
 #   the project it would start on. Nothing is said in it and no turn runs: the page starts the
 #   call in it (POST /api/voice/call {op: "start"}). Refused, with no conversation made, when
-#   calls cannot run here (harness.voice.call_route.ready: 409); while the voices install the
-#   conversation is made and the call waits for them.
+#   calls cannot run here (harness.voice.call_route.ready: 409); while the voices are still to be
+#   downloaded, or install, the conversation is made and the call asks or waits for them.
 # Returns: (200, {"id"}) (with "repeated" for a request_id answered before), or (status,
 #   {"error", "kind"?}).
 def call_conversation(state, body: dict) -> tuple[int, dict]:
@@ -643,7 +643,7 @@ def call_conversation(state, body: dict) -> tuple[int, dict]:
         if again:
             return 200, {**again, "repeated": True}
         wait = call_route.ready()
-        if wait is not None and wait[0] >= 400:
+        if wait is not None and wait[0] >= 400 and wait[1].get("kind") != "voices_needed":
             return wait
         try:
             from harness.ui import host_runs

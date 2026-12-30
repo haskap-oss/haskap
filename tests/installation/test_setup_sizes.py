@@ -58,7 +58,7 @@ def test_the_experiments_size_written_is_the_same_on_every_computer(monkeypatch)
         on(plat, machine)
         assert setup_sizes.experiments_part(setup_sizes.REFERENCE) == want
     on("darwin", "arm64")
-    assert setup_sizes.experiments_part()["bytes"] != want["bytes"]
+    assert setup_sizes.experiments_part()["call_bytes"] != want["call_bytes"]
 
 
 # Checks which entries each size installs: Light and Medium the ones hand-picked for the tier

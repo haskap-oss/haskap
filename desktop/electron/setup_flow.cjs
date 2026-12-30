@@ -57,7 +57,7 @@ function readSizes(root){
   }
   // The Experiments (Crews, voice calls, custom entries), offered beside any size.
   const x=raw.experiments&&typeof raw.experiments==='object'?raw.experiments:null;
-  return{default:size(raw.default)||'medium',sizes,experiments:x?{name:text(x.name,120),bytes:count(x.bytes)}:null};
+  return{default:size(raw.default)||'medium',sizes,experiments:x?{name:text(x.name,120),call_bytes:count(x.call_bytes)}:null};
 }
 // `setup.sh check --json`'s output (its last line that is a JSON object), checked: only the
 // known checks and states, words capped, numbers as numbers.
