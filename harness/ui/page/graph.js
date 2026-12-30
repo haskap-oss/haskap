@@ -223,7 +223,7 @@
 .g-steps{list-style:none;margin:0;padding:10px 0 0;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr);gap:1px} .g-steps[hidden]{display:none}
 .g-steps button{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:1px 0;width:100%;min-height:0;padding:6px 8px;border:0;border-radius:min(8px,var(--r-cap));background:none;box-shadow:none;color:var(--ink);text-align:start;font-size:13px;font-weight:600;line-height:1.3;cursor:pointer}
 .g-steps button:hover{background:var(--accent-soft)} .g-steps button>span{min-width:0;overflow-wrap:anywhere}
-.g-steps small{color:var(--dim);font-size:12px;font-weight:400;white-space:nowrap} .g-steps .g-name{grid-column:2/-1} .g-steps .g-name.g-alone{grid-column:2} .g-steps .g-by{grid-column:2;white-space:normal} .g-steps small:not(.g-by){grid-column:3;margin-inline-start:8px}
+.g-steps small{color:var(--dim);font-size:12px;font-weight:400;white-space:nowrap} .g-steps .g-name{grid-column:2/-1} .g-steps .g-name.g-alone{grid-column:2} .g-steps .g-by{white-space:normal} .g-steps .g-under{grid-column:2/-1;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 8px} .g-steps button>small{grid-column:3;margin-inline-start:8px}
 .g-steps li button{padding-inline-start:calc(8px + 12px*var(--deep,0))} .g-steps .g-dot{margin-top:4px;margin-inline-end:8px}
 .g-side{flex:0 0 var(--side-w,264px);position:relative;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;padding:14px;min-height:0;overflow:hidden auto;
   border-inline-start:1px solid var(--line);background:var(--bg)}
@@ -1554,8 +1554,10 @@ body.g-full-open{overflow:hidden}
       const t = wordsOf({st}, n), li = h('li'), b = h('button'), name = h('span', 'g-name'), by = [t.who, t.machine, t.only].filter(Boolean).join(' · ');
       b.type = 'button'; b.dataset.step = id; if (deep) li.style.setProperty('--deep', deep);
       if (live) { b.append(h('i', 'g-dot p-' + n.state)); b.setAttribute('aria-label', [t.name, STATE_WORD[n.state] || n.state, t.time.word ? '' : t.time.text, by].filter(Boolean).join(', ')); }
-      name.append(t.name); b.append(name); if (by) b.append(h('small', 'g-by', by)); else name.classList.add('g-alone');
-      if (t.time.text) { const time = h('small', null, t.time.text); if (t.time.since) time.dataset.sinceWords = t.time.since; b.append(time); }
+      name.append(t.name); b.append(name);
+      // (Who does it and how long it takes share a row; the time goes under it where both do not fit.)
+      const under = by ? h('span', 'g-under') : b; if (by) { under.append(h('small', 'g-by', by)); b.append(under); } else name.classList.add('g-alone');
+      if (t.time.text) { const time = h('small', null, t.time.text); if (t.time.since) time.dataset.sinceWords = t.time.since; under.append(time); }
       b.onclick = () => openPanel(st, id, true); li.append(b); rows.push(li);
     };
     const go = (flow, deep) => flow.forEach(it => {

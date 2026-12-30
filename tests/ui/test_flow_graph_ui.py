@@ -589,3 +589,14 @@ def test_a_narrow_place_has_all_of_it_with_nothing_cut(page, w):
         assert got["bar"] <= 40 and got["row"] and all(got["tools"]) and len(got["tools"]) == 6, (name, got)
         assert got["down"] == (w == 300) and got["side"] and got["under"], (name, got)
         assert got["slim"] >= 95, (name, got)
+
+
+# In the list beside the drawing who does a step and how long it took never lie over each other, however narrow the list is.
+def test_the_list_beside_never_runs_together(page):
+    g = live()
+    next(n for n in g["nodes"] if n["id"] == "wf:s1-superpowers")["elapsed_s"] = 372
+    for w in (560, 700, 1060):
+        draw(page, g, w=w, key=f"list-{w}")
+        assert page.js("""const box = e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
+            return [...document.querySelectorAll('#flow-box [data-part=graph-steps] button')].filter(b => { const [p, q] = [...b.querySelectorAll('small')].map(box), all = b.getBoundingClientRect();
+              return p && q && p.left < q.right && q.left < p.right && p.top < q.bottom - 1 && q.top < p.bottom - 1 || [p, q].some(x => x && x.right > all.right + 1); }).map(b => b.innerText)""") == [], w
