@@ -60,7 +60,10 @@ function brandPython(root=path.resolve(__dirname,'..','..'),platform=process.pla
 // (harness/platform/<linux|macos|windows|shared>/<project>, with its own Cargo.toml) is built in
 // release mode (cargo build --release --locked) and its binaries are staged at
 // staged/Haskap/harness/platform/bin/, where Haskap looks for them before a checkout's
-// <project>/target/release (harness.runtime.execve_guard.binary). A project whose Cargo.toml
+// <project>/target/release (harness.runtime.execve_guard.binary). A library Python loads (crate-type
+// "cdylib": harness/platform/shared/native, the part of Haskap's backend that is Rust) is staged
+// there too, under the name its system gives it (harness.platform.native.FILE); Haskap cannot start
+// without that one. A project whose Cargo.toml
 // names its systems ([package.metadata.haskap] platforms = ["linux", "macos", "windows"]) is
 // built only on those: harness/platform/linux/command-check, the exec check's supervisor, is
 // Linux's alone (the
@@ -68,9 +71,13 @@ function brandPython(root=path.resolve(__dirname,'..','..'),platform=process.pla
 // launcher, harness/platform/windows/windows_exec_guard.py, and the opt-in Docker backend's image builds
 // the Linux binaries itself: desktop/windows/backend/Dockerfile).
 const PLATFORM_NAMES={linux:'linux',darwin:'macos',win32:'windows'};
-// Returns: {name, platforms (null: every system), bins} read from a Cargo.toml's text.
+// The file cargo makes of a program ``name``, and of a library Python loads, on ``platform``.
+function programFile(name,platform){return name+(platform==='win32'?'.exe':'');}
+function libraryFile(name,platform){return platform==='win32'?name+'.dll':'lib'+name+(platform==='darwin'?'.dylib':'.so');}
+// Returns: {name, platforms (null: every system), bins, libs (the ones Python loads)} read from a
+//   Cargo.toml's text.
 function cargoProject(text,folder){
-  let section='',name='',platforms=null;const bins=[];
+  let section='',name='',platforms=null,lib='',loaded=false;const bins=[];
   for(const raw of text.split(/\r?\n/)){
     const line=raw.replace(/#.*$/,'').trim();if(!line)continue;
     const head=/^\[\[?\s*([^\]]+?)\s*\]\]?$/.exec(line);
@@ -79,13 +86,16 @@ function cargoProject(text,folder){
     const [,key,value]=pair;const str=/^"([^"]*)"$/.exec(value);
     if(section==='package'&&key==='name'&&str)name=str[1];
     if(section==='bin'&&key==='name'&&str&&bins.length)bins[bins.length-1]=str[1];
+    if(section==='lib'&&key==='name'&&str)lib=str[1];
+    if(section==='lib'&&key==='crate-type')loaded=value.includes('"cdylib"');
     if(section==='package.metadata.haskap'&&key==='platforms')platforms=[...value.matchAll(/"([^"]*)"/g)].map(m=>m[1]);
   }
   const named=bins.filter(Boolean);
-  return{name:name||folder,platforms,bins:named.length?named:[name||folder]};
+  const libs=loaded?[lib||(name||folder).replace(/-/g,'_')]:[];
+  return{name:name||folder,platforms,bins:named.length||libs.length?named:[name||folder],libs};
 }
 // Returns: The Cargo projects in the system folders of ``platformDir`` (harness/platform) to
-//   build on ``platform`` ({folder: "<system>/<project>", manifest, bins}).
+//   build on ``platform`` ({folder: "<system>/<project>", manifest, bins, libs}).
 function nativeProjects(platformDir,platform=process.platform){
   if(!fs.existsSync(platformDir))return[];
   const out=[];
@@ -97,12 +107,12 @@ function nativeProjects(platformDir,platform=process.platform){
       if(!fs.existsSync(manifest))continue;
       const project=cargoProject(fs.readFileSync(manifest,'utf8'),name);
       if(project.platforms&&!project.platforms.includes(PLATFORM_NAMES[platform]))continue;
-      out.push({folder:system+'/'+name,manifest,bins:project.bins});
+      out.push({folder:system+'/'+name,manifest,bins:project.bins,libs:project.libs});
     }
   }
   return out;
 }
-// Builds every native project for this system and stages its binaries into ``staged``. Cargo runs
+// Builds every native project for this system and stages its programs and libraries into ``staged``. Cargo runs
 // in the project's own folder, so its .cargo/config.toml applies
 // (harness/platform/shared/sandbox-helpers: a static binary, which the helpers need; one built
 // elsewhere is dynamic and Haskap would not use it).
@@ -114,8 +124,8 @@ function buildNative(staged,root=path.resolve(__dirname,'..','..'),platform=proc
     if(result.error)throw Error('harness/platform/'+project.folder+' is built with Rust\'s cargo, which did not run ('+result.error.message+'). Install Rust (rustup.rs), then build again.');
     if(result.status!==0)throw Error('cargo build failed for harness/platform/'+project.folder+' (above).');
     fs.mkdirSync(bin,{recursive:true});
-    for(const name of project.bins){
-      const file=name+(platform==='win32'?'.exe':''),from=path.join(path.dirname(project.manifest),'target','release',file),to=path.join(bin,file);
+    for(const file of [...project.bins.map(n=>programFile(n,platform)),...project.libs.map(n=>libraryFile(n,platform))]){
+      const from=path.join(path.dirname(project.manifest),'target','release',file),to=path.join(bin,file);
       fs.copyFileSync(from,to);fs.chmodSync(to,0o755);done.push(to);
     }
   }

@@ -85,9 +85,10 @@ cd haskap
 ```
 
 `setup.sh` installiert, was fehlt, und prüft jeden Download gegen seinen festgelegten Hash. Du
-kannst es jederzeit erneut ausführen, um eine Installation fortzusetzen oder zu reparieren. Wenn
-du Rust installiert hast, baut es auch die nativen Programme in `harness/platform/`. Ohne Rust nutzt Haskap
-deren Python-Versionen.
+kannst es jederzeit erneut ausführen, um eine Installation fortzusetzen oder zu reparieren. Es
+baut auch die in Rust geschriebenen Teile von Haskap (`harness/platform/`), mit deinem eigenen Rust oder, wenn
+das fehlt oder zu alt ist, mit einem festgelegten, das es herunterlädt. Wenn du diesen Rust-Code
+änderst, führ es noch einmal aus.
 
 Um die Oberfläche ganz ohne Schlüssel auszuprobieren, führ `make demo-empty` aus. Das startet die
 echte App mit geskripteten Agenten und lokalen Platzhaltern, sodass nichts ein Modell aufruft oder
@@ -183,6 +184,9 @@ gehen auf jeden Teil im Detail ein.
 - Jede Datei beginnt mit einem kurzen Kopfkommentar (ihr Pfad, wofür sie da ist und wo sie
   verwendet wird), und über jeder Funktion steht ein Kommentar. Übernimm den Stil der Dateien um deine
   herum.
+- Ein Teil von Haskaps Backend ist eine Rust-Bibliothek, `harness/platform/shared/native/`. Von ihr gibt es keine
+  Python-Kopie: Der Rest von Haskap und jeder Adapter importiert das Python-Modul davor (zum
+  Beispiel `harness/entries/kinds.py`). Adapter werden in Python geschrieben.
 - Die Rust-Programme in `harness/platform/` spiegeln Python-Code, der als ihr Fallback bestehen bleibt. Wenn
   du das eine änderst, ändere auch das andere. Die Vergleichstests
   (`tests/entries/test_exec_guard_rust.py` und `tests/entries/test_native_helpers.py`) prüfen,

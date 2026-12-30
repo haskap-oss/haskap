@@ -11,10 +11,11 @@
 #   linux/arm64/v8  sha256:86eb1bc1059720a19a777ba5a109e9ee3690d5dfe3e319871a6d6beb86fb7f85
 FROM ubuntu:26.04@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c AS native
 
-# Haskap's native programs (harness/platform/): the exec check's supervisor and the per-tool-call
-# helper, built from the staged source with Ubuntu's own Rust (apt, signed like the packages
-# below) at the engine's architecture. Only the two binaries reach the image, in harness/platform/bin,
-# where Haskap looks first (harness.runtime.execve_guard, adapters/_shared/injail/helper_bin).
+# Haskap's native parts (harness/platform/): the exec check's supervisor, the per-tool-call helper
+# and the library that is part of Haskap's backend, built from the staged source with Ubuntu's own
+# Rust (apt, signed like the packages below) at the engine's architecture. Only these three reach the image, in harness/platform/bin,
+# where Haskap looks first (harness.runtime.execve_guard, adapters/_shared/injail/helper_bin,
+# harness.platform.native).
 # The helper embeds the scripts it acts for (the injail helpers, the jail's relays and launcher,
 # env_exec, the way-out forwarder), so those are copied too. Cargo.lock pins
 # every crate by checksum (--locked).
@@ -24,6 +25,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY harness/platform/linux/command-check /src/harness/platform/linux/command-check
 COPY harness/platform/shared/sandbox-helpers /src/harness/platform/shared/sandbox-helpers
+COPY harness/platform/shared/native /src/harness/platform/shared/native
 COPY adapters/_shared/injail /src/adapters/_shared/injail
 COPY harness/platform/linux/netjail.py harness/platform/linux/netjail_forward.py /src/harness/platform/linux/
 COPY harness/runtime/env_exec.py /src/harness/runtime/
@@ -32,8 +34,10 @@ COPY harness/subscription/claude_forward.py /src/harness/subscription/
 # folder, so harness/platform/shared/sandbox-helpers/.cargo/config.toml applies (a static helper).
 RUN cd /src/harness/platform/linux/command-check && cargo build --release --locked --target-dir /build/exec_guard \
     && cd /src/harness/platform/shared/sandbox-helpers && cargo build --release --locked --target-dir /build/helpers \
+    && cd /src/harness/platform/shared/native && cargo build --release --locked --target-dir /build/native \
     && mkdir /out \
-    && cp /build/exec_guard/release/haskap-exec-guard /build/helpers/release/haskap-helper /out/
+    && cp /build/exec_guard/release/haskap-exec-guard /build/helpers/release/haskap-helper \
+       /build/native/release/libhaskap_native.so /out/
 
 FROM ubuntu:26.04@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c
 

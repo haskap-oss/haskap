@@ -1,0 +1,39 @@
+# harness/platform/shared/native/Cargo.toml
+# Purpose: haskap-native, Haskap's own backend rules in Rust, as one library that Haskap's Python loads
+#   (harness/platform/native.py). Each part of src/ stands beside the Python module whose names it
+#   answers for: src/entries/kinds.rs for harness/entries/kinds.py. Adapters stay in Python and never
+#   name this library: they call the Python modules.
+# Used by: desktop/electron/build.cjs, harness/platform/native_build.py (setup.sh) and
+#   desktop/windows/backend/Dockerfile, a developer's `cargo build --release` here.
+
+[package]
+name = "haskap-native"
+version = "0.1.0"
+edition = "2024"
+# (Where a computer's Rust is older, setup.sh fetches a pinned one.)
+rust-version = "1.88"
+publish = false
+license = "Apache-2.0"
+
+[lib]
+name = "haskap_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+indexmap = { version = "2", features = ["serde"] }
+ipnet = "2"
+pyo3 = { version = "0.30", features = ["abi3-py312"] }
+pythonize = "0.30"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+unicode-normalization = "0.1"
+
+[features]
+# The library as Python loads it: Python itself is not linked in (its tests, `cargo test`, link it).
+default = ["loaded-by-python"]
+loaded-by-python = ["pyo3/extension-module"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

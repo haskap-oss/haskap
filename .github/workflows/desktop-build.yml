@@ -148,6 +148,7 @@ jobs:
         # install exactly the locked, hash-checked set, as the Mac runtime staging does.
         run: |
           python3 -m pip install -q --require-hashes --no-deps -r requirements.lock
+          python3 -m harness.platform.native_build
           python3 -m unittest discover -s tests/platform/macos -q
           python3 -m pytest -q tests/platform/shared
       - name: DMG install smoke (the easy-install drill, on the macOS runner)

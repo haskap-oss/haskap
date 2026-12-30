@@ -84,9 +84,9 @@ cd haskap
 ```
 
 `setup.sh` instaluje to, czego brakuje, i sprawdza każde pobranie względem przypiętego hasha. Możesz
-go uruchomić ponownie w dowolnym momencie, żeby dokończyć albo naprawić instalację. Jeśli masz
-zainstalowanego Rusta, zbuduje też natywne programy w `harness/platform/`. Bez Rusta Haskap używa ich wersji w
-Pythonie.
+go uruchomić ponownie w dowolnym momencie, żeby dokończyć albo naprawić instalację. Buduje też
+części Haskapa napisane w Ruście (`harness/platform/`): twoim własnym Rustem, a gdy go brakuje albo jest za
+stary, przypiętym, który pobiera. Po zmianie tego kodu w Ruście uruchom go ponownie.
 
 Żeby wypróbować interfejs bez żadnych kluczy, uruchom `make demo-empty`. Startuje prawdziwa
 aplikacja z oskryptowanymi agentami i lokalnymi zastępnikami, więc nic nie wywołuje modelu ani nie
@@ -179,6 +179,9 @@ omawiają każdą część szczegółowo.
   które istniały tylko w trakcie rozwoju. Zmieniaj formaty bezpośrednio.
 - Każdy plik zaczyna się od krótkiego komentarza nagłówkowego (jego ścieżka, do czego służy i co go
   używa), a nad każdą funkcją jest komentarz. Wzoruj się na stylu sąsiednich plików.
+- Część backendu Haskapa to biblioteka w Ruście, `harness/platform/shared/native/`. Nie ma ona kopii w Pythonie:
+  reszta Haskapa i każdy adapter importują moduł Pythona, który stoi przed nią (na przykład
+  `harness/entries/kinds.py`). Adaptery pisze się w Pythonie.
 - Programy w Ruście w `harness/platform/` odzwierciedlają kod w Pythonie, który zostaje jako ich zapasowa
   wersja. Jeśli zmieniasz jedno, zmień i drugie. Testy porównawcze
   (`tests/entries/test_exec_guard_rust.py` i `tests/entries/test_native_helpers.py`) sprawdzają,

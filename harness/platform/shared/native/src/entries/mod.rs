@@ -1,0 +1,8 @@
+// harness/platform/shared/native/src/entries/mod.rs
+// Purpose: What Haskap's catalog decides about its entries, in Rust: one file for each Python module
+//   of harness/entries whose rules are here.
+// Used by: harness/platform/shared/native/src/lib.rs.
+
+pub mod kinds;
+pub mod overlaps;
+pub mod target;

@@ -201,7 +201,7 @@ ELECTRON := desktop/electron
 package-prereqs:
 	@test -x $(PYTHON) || ./setup.sh --no-start
 	@test -d $(ELECTRON)/node_modules || (cd $(ELECTRON) && npm ci)
-	@command -v cargo >/dev/null 2>&1 || { echo "Building the package needs Rust's cargo (it compiles Haskap's native helpers): install it from https://rustup.rs, then run this again."; exit 1; }
+	@command -v cargo >/dev/null 2>&1 || { echo "Building the package needs Rust's cargo (it compiles Haskap's native parts): install it from https://rustup.rs, then run this again."; exit 1; }
 
 # Linux: the .deb, and the AppImage beside it, for this computer's architecture (its native
 # programs are compiled here), then the line that installs it.
