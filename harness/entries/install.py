@@ -4039,7 +4039,7 @@ def requirements_freed(entry: Entry) -> tuple[Entry, ...]:
     mine = requirements(entry)
     if not mine:
         return ()
-    kept = {r.id for e in setup.every_entry()
+    kept = {r.id for e in setup.every_entry(hidden=True)
             if e.id != entry.id and e.manifest.pack is not None and e.manifest.pack.requires
             and own_installed(e) is not None for r in requirements(e)}
     return tuple(r for r in mine if r.id not in kept and install_dir(r).parent.exists())

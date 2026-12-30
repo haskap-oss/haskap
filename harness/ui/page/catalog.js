@@ -791,8 +791,9 @@ async function renderCatalog(entryId, tab){
     }
     page.append(sec);
   }
-  // The person's custom entries, in a section of their own after the shelves (page/custom_entries.js).
-  if (full.length && typeof ceShelf === 'function') { ceShelf(page, tabs); full.push({id: 'custom'}); }
+  // The person's custom entries, in a section of their own after the shelves (page/custom_entries.js):
+  // one of the Experiments (index.html experimentsOn), so not there while they are off.
+  if (full.length && typeof ceShelf === 'function' && experimentsOn()) { ceShelf(page, tabs); full.push({id: 'custom'}); }
   tabs.addEventListener('keydown', ev => {
     const all = [...tabs.querySelectorAll('[role=tab]:not([hidden])')], at = all.indexOf(document.activeElement);
     if (at < 0) return;

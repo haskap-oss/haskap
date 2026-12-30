@@ -619,6 +619,7 @@ def library_tool(handler) -> Spec:
 #   Haskap's selectable capabilities (harness.catalog.enforcement). The person saves it.
 def agent_tool(handler) -> Spec:
     from harness.catalog.enforcement import CAPABILITIES_SELECTABLE as caps
+    from harness.custom_entries import registry
 
     schema = _obj({
         "name": {**_STR, "description": "2 to 60 characters, not the name of another agent"},
@@ -634,7 +635,7 @@ def agent_tool(handler) -> Spec:
             {"entry": _STR, "skill": _STR}, ["entry", "skill"]),
             "description": ("Skills it carries, each as search_tools returned it, from an "
                             "installed pack (entry)")},
-        "tools": {**_STRS, "description": "Custom entries it uses, by id"}},
+        **({"tools": {**_STRS, "description": "Custom entries it uses, by id"}} if registry.on() else {})},
         ["name", "purpose", "capabilities"])
     return Spec("propose_agent", (
         "Propose an agent of the person's own; they save it. Call again to "

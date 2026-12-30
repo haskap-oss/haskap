@@ -69,12 +69,14 @@ THEMES = ("light", "dark", "system")
 _HELP_TOPIC = re.compile(r"^[a-z0-9][a-z0-9-]{0,59}$")
 # What check can look at.
 TOPICS = ("access", "connections", "crews")
-# The documentation of what lives under the Experiments (Crews and voice calls): hidden from the
+# The documentation of what lives under the Experiments (Crews, voice calls, custom entries): hidden from the
 # assistant while the Experiments are off, so Help never talks about an Experiment feature then
-# (the page hides it too). docs/guides/experiments.md is theirs and docs/guides/crews.md Crews'; an
+# (the page hides it too). docs/guides/experiments.md is theirs, docs/guides/crews.md Crews' and
+# docs/guides/custom_entries.md custom entries'; an
 # "experiments" section elsewhere (the install sizes page's) names them as well. "crews" leaves the
 # check and propose topics then.
-EXPERIMENT_DOCS = ("docs/guides/experiments.md", "docs/guides/crews.md")
+EXPERIMENT_DOCS = ("docs/guides/experiments.md", "docs/guides/crews.md",
+                   "docs/guides/custom_entries.md")
 
 
 # Returns: Whether the Experiments are on (an unreadable state counts as off: Help hides an
@@ -309,8 +311,8 @@ def read(path: str, anchor: str = "") -> dict:
         raise ValueError(f"There is no documentation file docs/{p}; search with search_docs.")
     rel = "docs/" + full.relative_to(root).as_posix()
     if not _experiments_on() and (rel in EXPERIMENT_DOCS or anchor == "experiments"):
-        raise ValueError(f"docs/{p} is about an Experiment (Crews or voice calls), which is off "
-                         "here; it is not in the help now. Search with search_docs.")
+        raise ValueError(f"docs/{p} is about an Experiment (Crews, voice calls or custom entries), "
+                         "which is off here; it is not in the help now. Search with search_docs.")
     rows = [s for s in index()["sections"] if s["path"] == rel]
     if anchor:
         got = next((s for s in rows if s["anchor"] == anchor), None)

@@ -729,9 +729,9 @@ class Planner(Conversation):
     # Returns: Haskap's skill, with how it searches, asks helpers, drives a run and keeps a chat to
     #   one goal.
     def told(self) -> str:
-        from harness.haskap_agents import driving, helpers
+        from harness.haskap_agents import driving, guides, helpers
 
-        return super().told() + helpers.guide() + driving.guide() + new_chat.guide()
+        return guides.listed(super().told()) + helpers.guide() + driving.guide() + new_chat.guide()
 
     # Returns: The voice call's note while this conversation has a call (harness.voice.call_tools), the
     #   keys saved for runs, the workflow before the project's merges, the chats started from
@@ -1601,9 +1601,13 @@ INTENTS = {"agent": (
     "entry": (
     "The person opened this conversation from New entry: they want a custom entry, a program of "
     "their own that plans and agents can use. Their message says what it should do, or gives a "
-    "folder on their computer, a GitHub link, or both. First call search_tools and list_entries: "
+    "folder on their computer, a GitHub link, or both. One is worth making when the same job comes "
+    "back and should be done the same way each time; for anything else an agent that just does it is "
+    "better. So when the job sounds like one time only, say so in one sentence and offer to do it now "
+    "in this chat instead (when they agree, propose the task as for any request); when how often is "
+    "unclear, you may ask once. Then call search_tools and list_entries: "
     "when an entry of the catalog already does it, say which one and what it does, and offer to "
-    "use that instead; if they still want their own, make it, and do not bring it up again. Ask "
+    "use that instead. If they still want their own entry, make it, and do not bring either up again. Ask "
     "only what matters (what goes in, what comes out, and what it should do when their message "
     "gives only a folder or a link). Then call propose_save with as entry, its name, in about "
     "everything it should do, and from: folder or repo with at exactly as they gave it, or idea "
@@ -1612,7 +1616,7 @@ INTENTS = {"agent": (
     "is in it, and never say that it is being made. When what they describe needs no program, "
     "only a model following instructions, or steps in a fixed order, say so in one sentence and "
     "use propose_agent or propose_reusable_workflow. You propose no task unless they ask for "
-    "one."),
+    "one or agree to have it done now."),
     "edit_agent": (
     "The person opened this conversation from Edit with Haskap on an agent of their own, shown "
     "below as it is saved now. They want to change it; their message says how. Ask only what "
@@ -1634,7 +1638,7 @@ def agent_words(edits: dict) -> str:
             + "\nTools: " + (", ".join(f.get("capabilities") or []) or "none")
             + "\nSkills: " + (", ".join(f"{s.get('skill')} from {s.get('entry')}"
                                         for s in f.get("skills") or []) or "none")
-            + "\nCustom entries as tools: " + (", ".join(f.get("tools") or []) or "none"))
+            + ("\nCustom entries as tools: " + ", ".join(f["tools"]) if f.get("tools") else ""))
 
 
 # Returns: The skill pack the person chose in the Catalog (its "Make an agent with it" or "Add
@@ -1747,6 +1751,10 @@ def create(request: str, connection: str, *, spoken: bool = False,
         raise AgentError("say what you want done")
     if intent and intent not in INTENTS:
         raise AgentError("that is not something a conversation can start for")
+    from harness import experiments
+
+    if intent == "entry" and not experiments.on():
+        raise AgentError(experiments.refusal())
     extra: dict = {"intent": intent} if intent else {}
     if pack:
         # A skill pack chosen in the Catalog (Make an agent with it, Add to a workflow).

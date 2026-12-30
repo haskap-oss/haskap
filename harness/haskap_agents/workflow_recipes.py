@@ -104,9 +104,19 @@ def listing() -> list[dict]:
              "kind": r["kind"], "asks_for": r["inputs"],
              "steps": [{"entry": s.get("entry"), "does": s.get("does"),
                         **({"race": s["race"]} if s.get("race") is not None else {}),
-                        **_agent_said(s.get("saved_agent"))}
+                        **_entry_said(s.get("entry")), **_agent_said(s.get("saved_agent"))}
                        for s in r["steps"] or steps_of(r["workflow"])],
              "used": r["used"]} for r in store.every()]
+
+
+# Returns: {"missing": why} for a step's entry that is a custom one and cannot be used now, else {}.
+def _entry_said(eid) -> dict:
+    from harness.custom_entries import registry as custom_registry
+    from harness.ui.words import in_english
+
+    with in_english():
+        why = custom_registry.missing(str(eid or ""))
+    return {"missing": why} if why else {}
 
 
 # Returns: A step's saved agent (``ref``: {"id", "version", "name"}) as Haskap is told it: its

@@ -1148,7 +1148,7 @@
  "min_needs_bytes": 13770500300,
  "experiments": {
   "id": "experiments",
-  "name": "Experiments: Crews and voice calls",
+  "name": "Experiments: Crews, voice calls and custom entries",
   "bytes": 238253566
  }
 }

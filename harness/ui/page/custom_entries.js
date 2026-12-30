@@ -118,7 +118,7 @@ async function ceFill(sec, count){
   count.textContent = '(' + rows.length + ')';
   sec.textContent = '';
   const top = el('div', 'ce-top'); top.dataset.part = 'ce-top';
-  top.append(el('p', 'cat-blurb', T('Your own tools, for plans and agents to use like any other entry.')), ceNew(r.local && rows.length > 0, again));
+  top.append(el('p', 'cat-blurb', T('For jobs you repeat: made once, then any agent or plan can use it.')), ceNew(r.local && rows.length > 0, again));
   sec.append(top);
   if (rows.length) { const grid = el('div', 'cat-grid'); for (const x of rows) grid.append(ceEntry(x, again)); sec.append(grid); }
   else {
@@ -468,7 +468,7 @@ function ceSaveCard(cid, k, d, h, acts, out, no, again){
   why.dataset.part = 'ce-why'; why.setAttribute('role', 'status');
   const field = (words, control, part) => { const l = el('label'); control.dataset.part = part; l.append(el('span', null, words), control); row.append(l); return control; };
   const as = field(T('Save as'), el('select'), 'ce-as');
-  for (const [v, words] of [['agent', T('An agent')], ['workflow', T('A workflow')], ['entry', T('A custom entry')]]) { const o = el('option', null, words); o.value = v; as.append(o); }
+  for (const [v, words] of [['agent', T('An agent')], ['workflow', T('A workflow')], ['entry', T('A custom entry')]].filter(([v]) => v in k.kinds)) { const o = el('option', null, words); o.value = v; as.append(o); }
   as.value = k.as;
   const name = field(T('Name'), el('input'), 'ce-name'); name.type = 'text'; name.maxLength = 48; name.value = k.name;
   const all = el('input'); all.type = 'checkbox'; all.dataset.part = 'ce-everyone';

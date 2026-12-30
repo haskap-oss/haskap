@@ -23,6 +23,10 @@
 # A new custom entry (New entry in the Catalog, or a program that is only an idea yet, which an agent
 # writes) is offered the same way; its card says what it is made of and who makes it, and has Start
 # (kind "make"). Until then nothing starts and nothing of the folder or repository it names is read.
+#
+# Custom entries are one of Haskap's Experiments (harness.custom_entries.registry.on). While those are off
+# this saves agents and workflows alone: the tool knows no other kind, nothing is offered after a run, and a
+# program that was offered before is not shown (it is there again once they are on).
 
 from __future__ import annotations
 
@@ -32,7 +36,7 @@ import secrets
 import time
 from pathlib import Path
 
-from harness.custom_entries import making, planning, store
+from harness.custom_entries import making, planning, registry, store
 from harness.custom_entries.refusals import CustomRefused
 from harness.haskap_agents import standing, tools
 from harness.ui.words import in_english, said_error_text, tr
@@ -57,9 +61,27 @@ SCHEMA = tools._obj({
                                   "address or entry id"}},
     ["as", "asked", "name"])
 SAID = "Offer to save something, or to make or change a custom entry, when they ask (guide saving)."
+# The tool while the Experiments are off: of agents and workflows alone.
+SAID_OFF = "Offer to save something as their agent or workflow, when they ask (guide saving)."
+# What the planner is told when it offers a program then.
+OFF = ("Keeping a program in the Catalog is one of Haskap's Experiments, and they are off. Tell the person so "
+       "in one sentence, with where they turn them on: Settings, System, Experiments.")
 
 
 # ------------------------------------------------------------------ the planner's tool
+
+# Returns: The kinds something can be saved as now.
+def kinds() -> tuple[str, ...]:
+    return KINDS if registry.on() else tuple(k for k in KINDS if k != "entry")
+
+
+# Returns: SCHEMA for the kinds there are now.
+def _schema() -> dict:
+    if registry.on():
+        return SCHEMA
+    props = {k: v for k, v in SCHEMA["properties"].items() if k not in ("from", "at")}
+    return {**SCHEMA, "properties": {**props, "as": {"type": "string", "enum": list(kinds())}}}
+
 
 # Returns: What the planner offers to save (``a``), checked, as the chat keeps it: {"as", "name",
 #   "about", "from" (making.gather's, or None), "agent" (Planner.agent_of's record, or None),
@@ -71,7 +93,9 @@ def _asked(conv, a: dict) -> dict:
                          "keep, make or change something, and give their exact words in asked.")
     kind = str(a.get("as") or "")
     if kind not in KINDS:
-        raise ValueError("as is agent, workflow or entry.")
+        raise ValueError(f"as is {' or '.join(kinds())}.")
+    if not registry.on() and (kind == "entry" or a.get("from")):
+        raise ValueError(OFF)
     name = making.confined_line(str(a.get("name") or ""))[:NAME_MAX].strip()
     about = str(a.get("about") or "").strip()
     if len(about) > making.MAX_ABOUT:
@@ -160,7 +184,7 @@ def specs(conv) -> list[tools.Spec]:
                 "where they can change that and its name, and only they save it. Tell them so in "
                 "one sentence, and plan nothing for it."), False
 
-    return [tools.Spec(NAME, SAID, SCHEMA, propose)]
+    return [tools.Spec(NAME, SAID if registry.on() else SAID_OFF, _schema(), propose)]
 
 
 # Returns: Once, on Haskap's first turn after the person saved something from the card, what they saved
@@ -168,7 +192,8 @@ def specs(conv) -> list[tools.Spec]:
 def note(conv) -> str:
     with conv.mu:
         saved = (conv.doc.get("save") or {}).get("saved")
-        if not isinstance(saved, dict) or saved.get("told"):
+        if not isinstance(saved, dict) or saved.get("told") \
+                or saved["as"] == "entry" and not registry.on():
             return ""
         saved["told"] = True
     what = {"agent": "as their agent", "workflow": "as their workflow (list_saved_workflows)",
@@ -186,6 +211,9 @@ def note(conv) -> str:
 #   for one Haskap offers by itself), or None: nothing, or the person saved it or said Not now to it.
 def wants(state, v: dict) -> dict | None:
     held = v.get("save") if isinstance(v.get("save"), dict) else None
+    if not registry.on():
+        return held if held is not None and not (held["as"] == "entry" or held["from"] or _done(held)
+                                                 or store.declined(held["id"])) else None
     if held is not None and not store.declined(held["id"]) and not _done(held):
         return held
     found = making.offer(state, v)
@@ -212,15 +240,16 @@ def just_saved(v: dict) -> dict | None:
     return {"kind": "saved", **{k: saved[k] for k in ("as", "id", "name")}}
 
 
-# Returns: Why ``w`` (wants') cannot be saved as each of KINDS, in one sentence of the person's
+# Returns: Why ``w`` (wants') cannot be saved as each of the kinds there are, in one sentence of the person's
 #   language; "" for one it can. ``v``: the conversation's view.
 def possible(v: dict, w: dict) -> dict[str, str]:
-    return {"agent": "" if w["agent"] else
+    out = {"agent": "" if w["agent"] else
             tr("It cannot be an agent: there are no instructions here for one to follow."),
             "workflow": "" if w["workflow"] or v.get("plan") and v.get("task") else
             tr("It cannot be a workflow: there are no steps here to repeat."),
             "entry": "" if w["from"] else
             tr("It cannot be a custom entry: nothing here runs without a model.")}
+    return {k: out[k] for k in kinds()}
 
 
 # Returns: Whether ``w`` (wants', in conversation ``v``: its view or record) is a new custom entry to
@@ -281,7 +310,7 @@ def save(state, cid: str, body: dict) -> tuple[int, dict]:
         store.decline(w["id"])
         return 200, {"ok": True}
     kind = str(body.get("as") or w["as"])
-    if kind not in KINDS:
+    if kind not in kinds():
         return 400, {"error": tr("Choose what to save it as.")}
     why = possible(v, w)[kind]
     if why:

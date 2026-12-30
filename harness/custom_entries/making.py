@@ -527,6 +527,8 @@ _KEEPING = threading.Lock()
 # Returns: The slugs of those a check was started for.
 def keep_current(state) -> list[str]:
     out = []
+    if not registry.on():
+        return out
     if not _KEEPING.acquire(blocking=False):
         return out
     try:

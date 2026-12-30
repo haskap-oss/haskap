@@ -267,7 +267,8 @@ const AW_CSS = `
 .aw-pop .aw-row{grid-template-columns:190px minmax(0,1fr);gap:4px 18px;padding:12px 0}
 .aw-pop .aw-row > h4{font-size:14px;color:var(--ink)}
 .aw-pop .aw-row ul{list-style:none;padding:0;gap:6px}
-.aw-pop .aw-row ul li > span.aw-what{display:block;color:var(--dim);font-size:13px}
+.aw-pop .aw-row li > span.aw-what{display:block;color:var(--dim);font-size:13px}
+.aw-pop .aw-row li > span.warn-note{display:block}
 .aw-pop .aw-row > div > p{margin:0}
 .aw-pop .aw-row > div > .ghost{margin-top:6px}
 .aw-pop .aw-acts2{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line-soft);padding-top:12px}

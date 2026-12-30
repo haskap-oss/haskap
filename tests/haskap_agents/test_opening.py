@@ -270,13 +270,13 @@ def test_the_opening_is_in_the_persons_language(packs, tmp_path, monkeypatch, co
 
 # ------------------------------------------------------------------ New entry
 
-ENTRY = """What should your entry do? Say it in your own words, or give me something to start from:
+ENTRY = """Which job should your entry do for you, the same way each time? Say it in your own words, or give me something to start from:
 
 - a folder on this computer with a program in it
 - a GitHub link
 - just an idea, and I’ll have an agent write it
 
-For example: *“Turn a folder of invoices into one spreadsheet”*, or *“Use my script in ~/tools/rename”*.
+For example: *“Rename my scans by date and client”*, or *“Use my script in ~/tools/rename”*.
 
 I’ll show you what it can access before anything uses it."""
 
@@ -286,8 +286,8 @@ I’ll show you what it can access before anything uses it."""
 def test_new_entry_says_what_it_can_start_from(tmp_path):
     o = opening.assemble("entry")
     assert o["text"] == ENTRY and o["pack"] is None and len(o["suggestions"]) == 2
-    for name, first in (("index.html", "Find the pictures my website no longer uses"), ("a.tex", "Find the sources I cite but never list"),
-                        ("rows.csv", "Show me the rows that differ between two spreadsheets"), ("main.rs", "List the files I changed most this month")):
+    for name, first in (("index.html", "List the pictures my website no longer uses, before each release"), ("a.tex", "Check every draft for sources I cite but never list"),
+                        ("rows.csv", "Check every export for missing columns"), ("main.rs", "Check every release for files that should not be in it")):
         repo = tmp_path / name.replace(".", "-")
         repo.mkdir()
         (repo / name).write_text("", encoding="utf-8")

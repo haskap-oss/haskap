@@ -52,13 +52,14 @@ Each folder below is one part of the documentation:
   through tested adapters, with the same controls for every entry; where each
   works today; how an entry is added and verified.
 - [Custom entries](guides/custom_entries.md): tools of your own as entries: making one,
-  what is checked, its folder, what it can access, sharing.
+  when to make one, what is checked, its folder, what it can access, sharing.
+  One of the Experiments.
 - [Agents](guides/agents.md): Haskap, its guests, the owner's own agents, agent
   profiles, backups and tools.
 - [Crews](guides/crews.md): working with people you trust, each on their own Haskap:
   adding a person, a crew's conversation and its rules.
-- [Experiments](guides/experiments.md): Haskap's features still being shaped (Crews and voice
-  calls in a group chat), installing them and turning them off, and why new features start there.
+- [Experiments](guides/experiments.md): Haskap's features still being shaped (Crews, voice
+  calls in a group chat and custom entries), installing them and turning them off, and why new features start there.
 - [Web research](guides/research.md): the Researcher, who may search, search routes,
   search limits and paid search.
 - [Safety checks and known sources](guides/sources.md): which commands the safety check

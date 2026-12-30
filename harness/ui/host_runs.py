@@ -634,6 +634,11 @@ def _spawn_new(state, run_id: str, argv: list[str], kind: str) -> subprocess.Pop
                  0o600)
     spawn, proc = getattr(state, "host_spawn", None), None
     how = {"cwd": str(Path.cwd()), "env": subprocess_env()}
+    from harness.custom_entries import registry as custom_registry
+
+    if kind != "start" or custom_registry.on():
+        # (A run that began while custom entries were on uses its own to its end, resumed too.)
+        how["env"][custom_registry.GOING] = "1"
     try:
         if spawn is None:
             # Beside the runs going on already, sharing what they have loaded (Linux).

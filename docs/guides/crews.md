@@ -5,8 +5,8 @@ The person who starts it hosts it: the conversation, its plan and its runs stay 
 Haskap. Each member's Haskap keeps a copy that follows it, and what a member says there goes
 to the host's Haskap. Crews is off unless you turn it on.
 
-Crews is one of Haskap's [Experiments](experiments.md), with voice calls: it
-shows only once the Experiments are installed, from the install-size step of the desktop
+Crews is one of Haskap's [Experiments](experiments.md), with voice calls and
+custom entries: it shows only once the Experiments are installed, from the install-size step of the desktop
 app's first start (`./setup.sh --experiments`), or later from **Settings > System >
 Experiments**.
 

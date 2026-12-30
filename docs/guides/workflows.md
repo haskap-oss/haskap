@@ -110,8 +110,9 @@ decision at the end, and the inputs it asks for each time. It has no goal and no
   also ask for a reusable workflow in any conversation.
 * **From a plan.** **Save as workflow** on a **Proposed plan** keeps that plan's
   workflow. The questions Haskap asked become what it asks for each time. Asking
-  Haskap in the conversation to save it shows a card that does the same (see
-  [Custom entries](custom_entries.md)).
+  Haskap in the conversation to save it shows a card that does the same.
+  A step that uses a [custom entry](custom_entries.md) shows as missing while the
+  [Experiments](experiments.md) are off, and the workflow does not start without it.
 * **The Workflows tab** lists only saved and imported workflows. **View graph**
   opens a workflow's graph; **View workflow** lists its steps, Haskap's checks
   and what it delivers. **Rename** and **Delete** are there too; a deleted

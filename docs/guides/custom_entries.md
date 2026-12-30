@@ -5,6 +5,20 @@ in chats and by your saved agents. It is a program, a service or an MCP server, 
 do everything a built-in entry can, under the same controls. It has a folder of its own, apart from the
 built-in catalog, and is always shown as custom, with who made it.
 
+Custom entries are one of Haskap's [Experiments](experiments.md), with Crews and voice calls: they show
+only once the Experiments are installed, in **Settings > System > Experiments**.
+
+## When to make one
+
+Make one when the same job comes back and should be done the same way each time: "Rename my scans by date
+and client", "Check every export for missing columns". It is made and checked once; after that it does the
+job the same way every time, and any agent or plan can use it.
+
+For anything else, ask in a chat and let an agent do it. A job you need once is done sooner that way, and
+a job that needs judgement each time is better left to an agent, which can be [saved](agents.md) too. When
+a job sounds like a one-off, Haskap says so and offers to do it in the chat instead. You can still have
+the entry: say so, and Haskap makes it.
+
 ## Entry, agent or workflow?
 
 One question tells them apart: **without a model, is there still something that runs?**
@@ -33,8 +47,8 @@ the chat offers to save it as a custom entry, or **Not now**. You can also:
 
 - choose **New entry** in the Catalog, under **Custom**. It opens a chat where Haskap asks what the entry
   should do. Give it a folder on this computer, a public GitHub repository, or only an idea;
-- ask in any chat: "add my script in ~/tools/rename to the catalog", "make me a tool that turns a folder of
-  invoices into one spreadsheet, and keep it".
+- ask in any chat: "add my script in ~/tools/rename to the catalog", "make me a tool that checks
+  every export for missing columns, and keep it".
 
 If something in the catalog already does it, Haskap says so and offers that instead; you can still have
 your own. Then one card shows the name, what it does, what it is made from, and which agent and model make
@@ -107,6 +121,18 @@ you approve it.
 can access more.
 **Remove** asks first, then moves the folder to Trash, or leaves it where it is.
 
+## Turning them off
+
+Turning the Experiments off hides custom entries and stops their use. It changes nothing of yours: the
+folders, what you approved, the accounts you connected and what is in Trash all stay, and are back at once
+when you turn the Experiments on again.
+
+- A run that is already going finishes with them.
+- A saved agent or workflow that uses one shows that step as missing, with the reason. It does not run
+  without it.
+- A service of a custom entry stops, and starts again when you turn them on.
+- You can still save agents and workflows by asking in a chat.
+
 ## What it can do
 
 The same as a built-in entry, each said in its manifest and shown to you before you add it:
@@ -165,9 +191,12 @@ The code is in `harness/custom_entries/`:
 - `tools.py`, with `harness/host/given_tools.py` and `harness/haskap_agents/entry_tools.py`: an entry as a
   tool of a saved agent and of the agents in a chat
 - `archive.py`, `sharing.py` and `harness/crews/entries.py`: the file, and sending it
-- `registry.py`: the only way the rest of Haskap gets a custom entry (`harness.entries.registry.get`)
+- `registry.py`: the only way the rest of Haskap gets a custom entry (`harness.entries.registry.get`), and
+  where the Experiments switch is asked (`on()`). Off hides entries and refuses to run them; it never
+  changes how one is confined, approved or given an account
 
 `harness.entries.registry.entries()` stays the built-in catalog alone. Code that should also know custom
 entries asks `custom_entries.registry` for them. The tests are in `tests/custom_entries/`: the safety
 rules in `test_safety.py`, what an entry can do in `test_abilities.py`, and that every entry of the catalog
-could be a custom one in `test_custom_manifest.py`.
+could be a custom one in `test_custom_manifest.py`. What the switch does is in
+`test_custom_entries_off.py`.

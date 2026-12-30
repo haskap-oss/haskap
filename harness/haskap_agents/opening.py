@@ -27,6 +27,7 @@ import os
 import re
 from pathlib import Path
 
+from harness import experiments
 from harness.haskap_agents import catalog_view
 from harness.runtime import language
 from harness.ui.words import N_, RTL, catalog_text, tr, tr_known
@@ -122,17 +123,18 @@ _PLAIN_AGENT = ((N_("Review my changes"), N_("Make an agent that reviews my chan
                                                "commits.")),
                 (N_("Explain my code"), N_("Make an agent that explains a part of my code in "
                                            "plain words.")))
-# For New entry: an idea for a program that no entry of the catalog is, by the repository's signals,
-#   the most telling first; the last for any repository, and for none.
+# For New entry: a job that comes back and is done the same way each time, with a clear beginning and end
+#   and no judgement in it (an agent does anything else better), that no entry of the catalog is, by the
+#   repository's signals, the most telling first; the last for any repository, and for none.
 _ENTRY_SAYS = (
-    ("paper", N_("Find the sources I cite but never list")),
-    ("slides", N_("Collect the speaker notes of my slides in one document")),
-    ("audio", N_("Cut the silences out of my recordings")),
-    ("video", N_("Make a picture of every scene in my videos")),
-    ("web", N_("Find the pictures my website no longer uses")),
-    ("data", N_("Show me the rows that differ between two spreadsheets")),
-    ("code", N_("List the files I changed most this month")),
-    ("", N_("Turn a folder of invoices into one spreadsheet")),
+    ("paper", N_("Check every draft for sources I cite but never list")),
+    ("slides", N_("Put the speaker notes of each slide deck in one document")),
+    ("audio", N_("Cut the silences out of every new recording")),
+    ("video", N_("Save a picture of every scene in each new video")),
+    ("web", N_("List the pictures my website no longer uses, before each release")),
+    ("data", N_("Check every export for missing columns")),
+    ("code", N_("Check every release for files that should not be in it")),
+    ("", N_("Rename my scans by date and client")),
 )
 
 
@@ -429,7 +431,8 @@ def _entry(signals: set[str]) -> tuple[str, list[dict]]:
     where = "\u2066~/tools/rename\u2069" if language.current() in RTL else "~/tools/rename"
     mine = tr("Use my script in {folder}", folder=where)
     text = "\n\n".join((
-        tr("What should your entry do? Say it in your own words, or give me something to start from:"),
+        tr("Which job should your entry do for you, the same way each time? Say it in your own words, or "
+           "give me something to start from:"),
         "\n".join("- " + x for x in (
             tr("a folder on this computer with a program in it"), tr("a GitHub link"),
             tr("just an idea, and I’ll have an agent write it"))),
@@ -446,10 +449,13 @@ def _entry(signals: set[str]) -> tuple[str, list[dict]]:
 #   entries fit.
 # Returns: {"kind", "text", "suggestions": [{"label", "request"}] (three; two of New entry), "pack":
 #   {"id", "name", "installed", "skills"} or None, "signals": the repository's signals (sorted)}.
-# Errors: ValueError for another kind, or a pack that is not a listed skill pack.
+# Errors: ValueError for another kind, a pack that is not a listed skill pack, or New entry while the
+#   Experiments are off.
 def assemble(kind: str, *, pack: str = "", repo: Path | str | None = None) -> dict:
     if kind not in KINDS:
         raise ValueError(f"New {kind!r} is not something Haskap opens")
+    if kind == "entry" and not experiments.on():
+        raise ValueError(experiments.refusal())
     signals = repo_signals(repo)
     if kind == "entry":
         if pack:

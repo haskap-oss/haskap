@@ -383,10 +383,10 @@ def test_the_section_in_arabic(cw, tmp_path, monkeypatch):
 
 # ------------------------------------------------------------------ New entry
 
-ASKED = "Turn a folder of invoices into one spreadsheet, with a line for each invoice"
-MADE = {"as": "entry", "asked": "Turn a folder of invoices into one spreadsheet", "name": "Invoice table", "from": "idea",
-        "about": "Reads a folder of invoices (PDF or pictures) and writes one spreadsheet, a line for each invoice: "
-                 "who sent it, its date and its total. An invoice it cannot read is listed, never guessed."}
+ASKED = "Check every export for missing columns, each time a new one arrives"
+MADE = {"as": "entry", "asked": "Check every export for missing columns", "name": "Column check", "from": "idea",
+        "about": "Reads a folder of exports (CSV or Excel) and compares each with the columns you expect. It writes one "
+                 "list: the file, what is missing and what is new. A file it cannot read is listed too."}
 
 
 # Runs are only recorded, once "go" is set; those of custom entries go on. Returns: {"runs", "go"}.
@@ -489,7 +489,7 @@ def test_new_entry_opens_a_chat_that_makes_one(cw, runs, tmp_path, width, height
             window.fetch = (u, o) => { if (o && o.method === 'POST') window.__posts.push(String(u)); return real(u, o); }; return 1""")
         press(page, "[data-part=ce-new]", "document.querySelector('[data-part=np-opening] [data-part=np-opening-text]')")
         text = page.js("return document.querySelector('[data-part=np-opening-text]').innerText")
-        for words in ("What should your entry do?", "a folder on this computer with a program in it", "a GitHub link", "just an idea",
+        for words in ("Which job should your entry do for you, the same way each time?", "a folder on this computer with a program in it", "a GitHub link", "just an idea",
                       "Use my script in ~/tools/rename", "I’ll show you what it can access before anything uses it."):
             assert words in text, (words, text)
         assert page.js("return [document.getElementById('input').placeholder, document.activeElement.id]") == [
@@ -509,7 +509,7 @@ def test_new_entry_opens_a_chat_that_makes_one(cw, runs, tmp_path, width, height
         then = page.js(BUBBLE)
         assert {**then, "top": 0} == {**first, "top": 0}, (first, then)
         got = said(page, "[data-part=ce-card]")
-        assert got["text"].startswith("Make “Invoice table” a custom entry?") and MADE["about"] in got["text"], got
+        assert got["text"].startswith("Make “Column check” a custom entry?") and MADE["about"] in got["text"], got
         for words in ("Made from", "Your idea: the agent writes the program", "Made by", "claude-haiku-5-5"):
             assert words in got["text"], (words, got)
         assert "Spending limit" not in got["text"] and got["acts"] == ["Start", "Other agent or model", "Not now"], got
@@ -517,15 +517,15 @@ def test_new_entry_opens_a_chat_that_makes_one(cw, runs, tmp_path, width, height
         shots(page, f"card-{width}", "[data-part=ce-card]")
 
         runs["go"].clear()
-        page.js("const n = document.querySelector('[data-part=ce-card] [data-part=ce-name]'); n.value = 'Invoices';"
+        page.js("const n = document.querySelector('[data-part=ce-card] [data-part=ce-name]'); n.value = 'Exports';"
                 " n.dispatchEvent(new Event('input', {bubbles: true})); return 1")
-        assert said(page, "[data-part=ce-card]")["text"].startswith("Make “Invoices” a custom entry?")
+        assert said(page, "[data-part=ce-card]")["text"].startswith("Make “Exports” a custom entry?")
         page.js("const b = document.querySelector('[data-part=ce-start]'); b.click(); b.click(); return 1")
         page.js("await until(() => { const w = document.querySelector('[data-part=ce-card] .ui-working'); return w && /Starting/.test(w.innerText); }, 5000); return 1")
         assert page.js("return document.querySelector('[data-part=ce-start]').disabled")
         runs["go"].set()
         page.js("await until(() => document.querySelector('[data-part=ce-card][data-kind=making]'), 20000); return 1")
-        assert [r["custom_entry"]["name"] for r in runs["runs"]] == ["Invoices"]
+        assert [r["custom_entry"]["name"] for r in runs["runs"]] == ["Exports"]
         shots(page, f"making-{width}", "[data-part=ce-card]")
         assert not page.errors, page.errors
     finally:
@@ -580,7 +580,7 @@ def test_new_entry_in_arabic(cw, runs, tmp_path, monkeypatch, width, height):
         page.press("Escape")
         press(page, "[data-part=ce-new]", "document.querySelector('[data-part=np-opening-text]')")
         text = page.js("return document.querySelector('[data-part=np-opening-text]').innerText")
-        assert "GitHub" in text and "What should" not in text and "idea" not in text, text
+        assert "GitHub" in text and "Which job" not in text and "idea" not in text, text
         shots(page, f"opening-ar-{width}", "[data-part=np-opening]")
         cid = chat(cw, ("call", "propose_save", {**MADE, "asked": "Can I keep this", "from": "folder", "at": str(tmp_path / "home" / "tools")}))
         from harness.haskap_agents import conversation, planner
@@ -591,6 +591,74 @@ def test_new_entry_in_arabic(cw, runs, tmp_path, monkeypatch, width, height):
         assert page.js("return getComputedStyle(document.querySelector('[data-part=ce-card] .ce-place')).direction") == "ltr"
         assert not page.js(SIDE) and "Made from" not in said(page, "[data-part=ce-card]")["text"]
         shots(page, f"card-ar-{width}", "[data-part=ce-card]")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# Turning the Experiments off in Settings, System hides custom entries and touches nothing: the Catalog
+# has no Custom tab and no New entry (its address shows the Catalog's own shelves), a saved workflow with
+# one says at that step what is missing and where to turn them on, and all is there again once they are on.
+@pytest.mark.experiments_off
+@pytest.mark.parametrize("width,height", [(1707, 1000), (390, 844)])
+def test_the_experiments_switch_hides_them_and_brings_them_back(cw, tmp_path, monkeypatch, width, height):
+    from harness import experiments
+    from harness.haskap_agents import catalog_view, workflow_recipes
+    from harness.record import saved_workflows
+
+    monkeypatch.setattr(experiments, "download_bytes", lambda: 0)
+    experiments._mark(True)
+    usable()
+    steps = catalog_view.check_plan([{"entry": "custom-word-count", "entry_point": "count", "does": "Counts the words"}])[0]
+    saved_workflows.save(workflow_recipes.workflow_of_steps("Word report", "Counts the words of each draft.", steps),
+                         name="Word report", description="Counts the words of each draft.", steps=steps)
+    page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
+
+    # Presses Settings' button ``action`` of the Experiments, and waits for the page that follows.
+    def switch(action: str, now: str) -> None:
+        signin.open_signed_in(page, cw, "/#settings/system")
+        page.js(f"await until(() => document.querySelector('[data-part=experiments-{action}]'), 30000); return 1", timeout=60)
+        for key in ("crews", "calls", "custom-entries"):
+            assert page.js(f"return !!document.querySelector('[data-part=experiment-{key}]')"), key
+        page.js("""const f = document.querySelector('[data-part=experiment-custom-entries]');
+            (f.querySelector('summary') || f.querySelector('button')).click(); await new Promise(r => setTimeout(r, 500)); return 1""")
+        assert "for jobs you repeat" in page.js("return document.querySelector('#settings-experiments').innerText")
+        assert not page.js(SIDE)
+        shots(page, f"experiments-{now}-{width}", "#settings-experiments")
+        page.click(f"[data-part=experiments-{action}]")
+        page.js("await new Promise(r => setTimeout(r, 1800)); return 1")
+
+    # Opens the Catalog. Returns: its tabs, and whether New entry is there.
+    def catalog() -> dict:
+        signin.open_signed_in(page, cw, "/#catalog/custom")
+        return page.js("""await until(() => document.querySelector('[data-part=catalog-tabs] [role=tab]'), 30000);
+            await new Promise(r => setTimeout(r, 700));
+            return {tabs: [...document.querySelectorAll('[data-part=catalog-tabs] [role=tab]')].map(b => b.dataset.tab),
+              make: !!document.querySelector('[data-part=ce-new]')}""", timeout=60)
+
+    # Returns: what View workflow says at the step that is missing ("" when none is).
+    def missing() -> str:
+        signin.open_signed_in(page, cw, "/#agent-profiles")
+        return page.js("""await until(() => document.querySelector('#aw-tab-workflows'), 30000);
+            document.getElementById('aw-tab-workflows').click();
+            await until(() => document.querySelector('[data-part=view-workflow]'), 20000);
+            document.querySelector('[data-part=view-workflow]').click();
+            await until(() => document.querySelector('[data-part=workflow-doc]'), 10000); await new Promise(r => setTimeout(r, 500));
+            return (document.querySelector('[data-part=workflow-step-agent-missing]') || {}).innerText || ''""", timeout=60)
+
+    try:
+        on = catalog()
+        assert on["make"] and "custom" in on["tabs"] and missing() == "", on
+        switch("off", "on")
+        off = catalog()
+        assert off["tabs"] and "custom" not in off["tabs"] and not off["make"], off
+        shots(page, f"catalog-off-{width}", "[data-part=catalog-tabs]")
+        why = missing()
+        assert "“Word count”" in why and "Settings, System, Experiments" in why, why
+        assert not page.js(SIDE)
+        shots(page, f"workflow-off-{width}", "[data-part=workflow-step-agent-missing]")
+        switch("on", "off")
+        assert catalog() == on and missing() == ""
         assert not page.errors, page.errors
     finally:
         page.close()

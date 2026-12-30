@@ -198,14 +198,25 @@ def lookup(name: str) -> Guest | None:
     from harness.catalog import custom
 
     if not any(x.id == a.id for x in custom.mentionable()):
-        raise AgentError(_not_mentionable(a.name))
+        raise AgentError(_not_mentionable(a))
     return _agent_guest(a)
 
 
-# Returns: Why saved agent ``name`` cannot be @mentioned, in the person's words.
-def _not_mentionable(name: str) -> str:
-    return (f"{name} is not available to @mention in chats. Turn on \"Available to @mention in "
+# Returns: Why saved agent ``a`` cannot be @mentioned, in the person's words.
+def _not_mentionable(a) -> str:
+    why = _tool_missing(a)
+    if why:
+        return f"{a.name} cannot answer now: {why}"
+    return (f"{a.name} is not available to @mention in chats. Turn on \"Available to @mention in "
             "chats\" in its View agent on Agents & workflows to bring it in.")
+
+
+# Returns: Why one of the custom entries saved agent ``a`` has as its tools cannot be used now, or "": it
+#   does not answer without a tool it was given, as if it had it.
+def _tool_missing(a) -> str:
+    from harness.catalog import custom
+
+    return next((t["problem"] for t in custom.entry_tools(getattr(a, "tools", ())) if t["problem"]), "")
 
 
 # Returns: Guest row ``row``'s guest: a built-in guest, or the saved agent it is (as saved now,
@@ -250,7 +261,7 @@ def unmentionable_in(text: str) -> str:
     if not said:
         return ""
     ok = {a.id for a in custom.mentionable()}
-    return next((_not_mentionable(a.name) for a in said if a.id not in ok), "")
+    return next((_not_mentionable(custom.get(a.id) or a) for a in said if a.id not in ok), "")
 
 
 # The frame a saved agent's session is given before its own instructions (skills/agent_guest.md).
@@ -740,6 +751,8 @@ def _speak_turn(conv, row: dict, text: str, opener, *, asked: str = "person", ca
         # A saved agent deleted (or moved to Trash) since it joined: nothing is sent.
         r = {"status": "failed", "sent": False, "failure": {
             "detail": "it is no longer one of your saved agents"}}
+    elif agent and _tool_missing(rec):
+        r = {"status": "failed", "sent": False, "failure": {"detail": _tool_missing(rec)}}
     else:
         r = on_backups(conv, row, g.id, g.name, attempt, stop)
     if stop() or (isinstance(r, dict) and r.get("status") == "interrupted"):

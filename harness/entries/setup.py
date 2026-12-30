@@ -263,12 +263,13 @@ def accept_licence(entry, sha256: str) -> dict:
     return licence_accept.status(entry)
 
 
-# Returns: The catalog's entries, then the person's own custom ones that can be used now.
-def every_entry() -> list:
+# Returns: The catalog's entries, then the person's own custom ones that can be used now; with ``hidden``
+#   also those that the Experiments, being off, hide (harness.custom_entries.registry.entries).
+def every_entry(hidden: bool = False) -> list:
     from harness.custom_entries import registry as custom
     from harness.entries import registry
 
-    return [*registry.entries().values(), *custom.entries(usable=True).values()]
+    return [*registry.entries().values(), *custom.entries(usable=True, hidden=hidden).values()]
 
 
 # Returns: The installed entries with something to set up, in the catalog's order: [{"id",

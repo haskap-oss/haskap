@@ -69,8 +69,8 @@ def register(subparsers) -> None:
                         "everyday entries, the document readers and tool search) or full (every "
                         "entry); what is installed already is kept")
     r.add_argument("--experiments", action="store_true",
-                   help="also install the Experiments: Crews and voice calls in a group chat "
-                        "(the voices and the stage's tools; harness.experiments)")
+                   help="also install the Experiments: Crews, voice calls in a group chat and "
+                        "custom entries (the voices and the stage's tools; harness.experiments)")
     r.set_defaults(func=cmd_run)
 
     s = sub.add_parser("status", help="what is installed, what is set up, and whether Haskap "
