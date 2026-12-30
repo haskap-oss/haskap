@@ -3850,7 +3850,8 @@ def load(path: Path) -> EntryManifest:
             got = _LOADED.get(key)
         if got is not None:
             return got
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    # (With PyYAML's compiled reader where it has one: the same answer in an eighth of the time.)
+    data = yaml.load(path.read_text(encoding="utf-8"), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
     if not isinstance(data, dict):
         raise ValueError(f"{path}: not a manifest (a YAML mapping)")  # noqa: TRY004
     try:
