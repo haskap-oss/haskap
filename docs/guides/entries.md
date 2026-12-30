@@ -2086,7 +2086,8 @@ repository, unmodified at a pinned commit.
 * a brief placed before the task;
 * its programs' own settings (`pack.env`, such as a telemetry switch, and `pack.platform_env`
   for one platform alone), which may never set one of Haskap's or a control's (PATH, HOME,
-  proxies, keys, Haskap's own);
+  proxies, keys, Haskap's own); a pack whose Git pushes with the person's account sets Git's
+  four author and committer variables to `{person:name}` and `{person:email}`, and to nothing else;
 * its own hash-locked Python environment first on its PATH (`pack.python`), so the
   `python3` its scripts are run with has their pinned packages;
 * Haskap's web tools (`network.fetch: haskap`, or `search: haskap` for search too): an
@@ -2707,7 +2708,7 @@ to every run whose checks finish from then on, runs under way included; a run al
 for you still waits. Real-world actions, such as a live trade or a payment (Very high risk),
 always ask, whatever the mode, and Haskap never publishes to GitHub for you: a project with a
 GitHub origin is always yours to approve. Help has the same, under Your approval mode. An approved
-change becomes the branch `haskap/<run id>` in your repository, as one commit by you
+change becomes the branch `haskap/<run id>` in your repository, as commits by you
 ([Commit author](workflows.md#publishing)); your checked-out branch
 and files are not touched. An approval never stands in for a failed check, or for a
 change made after the check.

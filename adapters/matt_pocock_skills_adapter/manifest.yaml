@@ -181,6 +181,11 @@ pack:
   # Their own switches: no update checks or notices, no prompts, no usage reports, and no
   # helper programs glab would download (its Duo, Orbit and Minder CLIs).
   env:
+    # The commits it makes, and pushes with the person's account, are by them.
+    GIT_AUTHOR_NAME: "{person:name}"
+    GIT_AUTHOR_EMAIL: "{person:email}"
+    GIT_COMMITTER_NAME: "{person:name}"
+    GIT_COMMITTER_EMAIL: "{person:email}"
     GH_NO_UPDATE_NOTIFIER: "1"
     GH_NO_EXTENSION_UPDATE_NOTIFIER: "1"
     GH_PROMPT_DISABLED: "1"

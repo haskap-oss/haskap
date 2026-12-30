@@ -2,11 +2,11 @@
 # Purpose: Haskap's candidate checks of a code change a host run made in its working copy:
 #   the checks the loop engine's judge gives a candidate, by the same functions, which moved
 #   out of the loop engine to harness.checks. The change is committed and frozen into a
-#   repository Haskap owns (harness.runtime.git_ops), as one commit on the run's base by the
-#   person (harness.github.person) whose message is about the change: the very commit an
-#   approval puts on a branch in their repository; the test command runs on its exported
-#   tree in the sandbox (harness.runtime.testing), and beside it the tests of code the command
-#   does not run (Rust kept beside a Python project: harness.checks.beside); the revert-and-rerun check
+#   repository Haskap owns (harness.runtime.git_ops), as the person's own commits
+#   (harness.host.commits): the very ones an approval puts on a branch in their repository;
+#   the test command runs on its exported tree in the sandbox (harness.runtime.testing), and
+#   beside it the tests of code the command does not run (Rust kept beside a Python project:
+#   harness.checks.beside); the revert-and-rerun check
 #   (harness.checks.efficacy) and the tests the task names as fail-to-pass (failing on the
 #   run's base, passing on the change) show what the change does; the secrets scan, the tests
 #   check and the dependency view are harness.checks.candidate.automated_checks and
@@ -79,49 +79,16 @@ def authors(results: dict) -> dict[str, str]:
     return out
 
 
-# Returns: The message of the run's change to ``files``: about the change alone, as the one it is
-#   published with is when none was drafted (harness.host.change_message.plain).
-def _message(run, files=()) -> str:
-    from harness.github.publishing import commit_message_of
-    from harness.host import change_message
-
-    asked = str(run.goal or "").strip() or next(
-        (str(n.task) for n in run.workflow.nodes if getattr(n, "task", "")), "")
-    words = change_message.text(change_message.plain(
-        {"asked": asked, "files": [{"path": str(p)} for p in files]}))
-    return commit_message_of(words.encode("utf-8", "replace").decode())
-
-
-# Makes the frozen candidate one commit: the tree of commit ``sha`` in repository ``frozen``, on
-# ``base``, by ``who`` with the change's message, whatever commits its steps made on the way.
-# Returns: (the commit, now refs/frozen/candidate; its tree).
-# Errors: git_ops.GitError when git fails, or what it made is not exactly that.
-def _one_commit(run, frozen: Path, sha: str, base: str, who: dict, when: str) -> tuple[str, str]:
-    from harness.github import identity
-    from harness.runtime import git_ops, host_git
-
-    tree = host_git.out(frozen, "rev-parse", "--verify", f"{sha}^{{tree}}").strip()
-    message = _message(run, git_ops.diff_between(frozen, base, sha).files)
-    made = host_git.out(frozen, "-c", "commit.gpgSign=false", "commit-tree", tree, "-p", base,
-                        "-m", message.rstrip("\n"), extra_env=identity.commit_env(who, when)).strip()
-    host_git.out(frozen, "update-ref", "refs/frozen/candidate", made, sha)
-    author = identity.author_of(who)
-    facts = identity.commit_facts(frozen, made)
-    if facts != {"sha": made, "tree": tree, "parents": [base], "message": message,
-                 "author": author, "committer": author}:
-        raise git_ops.GitError("git did not make the commit it was asked for")
-    return made, tree
-
-
 # Commits what the run's working copy holds as the candidate and freezes it into a
 # repository Haskap owns, its files exported for the checks. The commit is the one an approval
-# puts into the person's repository, so it is theirs: one commit on the run's base, by them.
-# Returns: {"id", "commit", "tree" (git tree id), "branch", "base", "frozen", "files"
-#   (exported folder), "folder"}.
+# puts into the person's repository, so it and those before it are theirs (harness.host.commits).
+# Returns: {"id", "commit", "tree" (git tree id), "branch", "base", "author" (whose the commits are),
+#   "frozen", "files" (exported folder), "folder"}.
 # Errors: git_ops.GitError when there is nothing to commit or git fails; ValueError when
 #   the run has no Git working copy or base.
 def make_candidate(run, visit: int) -> dict:
     from harness.github import identity, person
+    from harness.host import commits
     from harness.runtime import file_lock, git_ops, host_git
 
     if run.workspace is None or not run.base:
@@ -130,8 +97,11 @@ def make_candidate(run, visit: int) -> dict:
     git_dir = git_ops.copy_git_dir(run.workspace)
     wt = git_ops.Worktree(path=Path(run.workspace), branch="", base_ref=run.base,
                           git_dir=git_dir)
-    who, when = person.of(run.repo), f"@{int(time.time())} +0000"
-    copied = git_ops.commit_all(worktree=wt, message=_message(run), env=identity.commit_env(who, when))
+    who, when, before = person.of(run.repo), int(time.time()), git_ops.head(run.workspace)
+    copied = git_ops.commit_all(worktree=wt, message=commits.plain(run),
+                                env=identity.commit_env(who, f"@{when} +0000"))
+    if copied != before:
+        commits.note(run, copied)
     branch = git_ops.opaque_branch_name(run.run_id, "host")
     proc = host_git.run_confined(run.workspace, "branch", "-f", branch, copied,
                                  writable=wt.writable)
@@ -141,9 +111,9 @@ def make_candidate(run, visit: int) -> dict:
     room = Path(run.host_dir) / CANDIDATES / f"visit-{visit}.part"
     file_lock.rmtree(room, ignore_errors=True)
     room.mkdir(parents=True)
-    sha, tree = _one_commit(run, git_ops.freeze(repo=Path(run.workspace), branch=branch, expect=copied,
-                                                dest=room / "repo.frozen"),
-                            copied, run.base, who, when)
+    sha, tree = commits.sign(run, git_ops.freeze(repo=Path(run.workspace), branch=branch, expect=copied,
+                                                 dest=room / "repo.frozen"),
+                             copied, run.base, who, when)
     cid = sha[:12]
     folder = room.with_name(cid)
     file_lock.rmtree(folder, ignore_errors=True)
@@ -151,7 +121,42 @@ def make_candidate(run, visit: int) -> dict:
     frozen = folder / "repo.frozen"
     files = git_ops.export_tree(frozen, sha, folder / "tree")
     return {"id": cid, "commit": sha, "tree": tree, "branch": branch, "base": run.base,
-            "frozen": str(frozen), "files": str(files), "folder": str(folder)}
+            "author": identity.author_of(who), "frozen": str(frozen), "files": str(files),
+            "folder": str(folder)}
+
+
+# Makes candidate ``cand``, checked by an older Haskap that signed its commits itself, again as the
+# person's commits: the same files on the same base, in a folder of its own beside the first, which stays
+# as it was checked. The run's candidate.json is written last, so one stopped on the way changes nothing.
+# Returns: The candidate, now the run's: ``cand`` with its new "id", "commit", "author" and places, and
+#   "checked_commit", the commit the checks were of.
+# Errors: git_ops.GitError; OSError.
+def signed_again(run, cand: dict) -> dict:
+    from harness.github import identity, person
+    from harness.host import commits, graph
+    from harness.runtime import file_lock, git_ops, host_git
+
+    old, who = Path(cand["folder"]), person.of(run.repo)
+    # (Read first: a frozen repository's modes are put right when git reads it.)
+    host_git.out(Path(cand["frozen"]), "rev-parse", "--verify", f"{cand['commit']}^{{commit}}")
+    room = Path(run.host_dir) / CANDIDATES / f"{cand['id']}.part"
+    file_lock.rmtree(room, ignore_errors=True)
+    shutil.copytree(old, room, symlinks=True)
+    sha, tree = commits.sign(run, room / Path(cand["frozen"]).relative_to(old), cand["commit"], cand["base"],
+                             who, int(time.time()))
+    if tree != cand["tree"]:
+        raise git_ops.GitError("the change's files are not the checked ones")
+    folder = room.with_name(sha[:12])
+    file_lock.rmtree(folder, ignore_errors=True)
+    room.rename(folder)
+    new = {"id": sha[:12], "commit": sha, "author": identity.author_of(who), "folder": str(folder),
+           "checked_commit": cand["commit"],
+           **{k: str(folder / Path(cand[k]).relative_to(old)) for k in ("frozen", "files")}}
+    record = graph.read_json(folder / "checks.json")
+    if isinstance(record, dict):
+        graph.write_json(folder / "checks.json", {**record, **new})
+    graph.write_json(Path(run.host_dir) / LATEST, {**cand, **new})
+    return {**cand, **new}
 
 
 # Runs the named tests (pytest ids) on the base's files with the candidate's copies of

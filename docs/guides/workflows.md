@@ -655,9 +655,15 @@ connected, nothing is pushed.
 The commit on the branch in your own repository, and the first commit of a project
 Haskap creates for you, are yours too: by the connected GitHub account (remembered,
 so approving works offline), else by the name and email in your Git configuration,
-else by the name of your account on this computer. It is one commit on the state the
-run started from, and its message is about the change. Haskap never writes a name to
-your Git configuration.
+else by the name of your account on this computer. The commits a step made itself are
+kept, each with its files, its merges, its author date and its message, less any line that
+names an AI, Haskap or a co-author; what the step left uncommitted is one last commit. A
+change with no commits of its own is one commit on the state the run started from. A
+commit's message is about the change. Haskap never writes a name to your Git configuration.
+
+An entry whose own Git pushes with your account commits as you too: Qwen Code, Hermes
+Agent, gstack, Claude Skills, Sentry Skills, Trail of Bits Skills and Matt Pocock Skills. A
+name you set in Qwen Code's own settings (`env`) wins.
 
 **Pull request text.** The description says what was asked, who did the work
 (each catalog entry with its credit and pinned version), what Haskap's checks

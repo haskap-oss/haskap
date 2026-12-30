@@ -1365,6 +1365,11 @@ pack:
   # tools from its installation; Cargo's parallel build jobs capped to fit its memory; AFL++
   # without the system settings only root can change.
   env:
+    # The commits it makes, and pushes with the person's account, are by them.
+    GIT_AUTHOR_NAME: "{person:name}"
+    GIT_AUTHOR_EMAIL: "{person:email}"
+    GIT_COMMITTER_NAME: "{person:name}"
+    GIT_COMMITTER_EMAIL: "{person:email}"
     SEMGREP_SEND_METRICS: "off"
     SEMGREP_ENABLE_VERSION_CHECK: "0"
     DOTNET_CLI_TELEMETRY_OPTOUT: "1"

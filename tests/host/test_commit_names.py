@@ -1,20 +1,18 @@
 # tests/host/test_commit_names.py
 # Purpose: Checks that the commit an approval puts into the person's repository is theirs
 #   (harness.host.checks.make_candidate, harness.host.apply): by them, one commit on the run's base with
-#   exactly the checked files, its message about the change and never of Haskap, whatever commits a step
-#   made itself; without a network, a git configuration or a write to one; approved again it is the same
-#   commit; and it is published as before.
+#   exactly the checked files, its message about the change and never of Haskap; without a network, a git
+#   configuration or a write to one; approved again it is the same commit; and it is published as before.
+#   (The commits a step made itself: test_step_commits.py.)
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
-import subprocess
-
 import pytest
 
 from harness.github import auth, person
-from harness.host import apply, checks, publish
-from tests.host.host_world import APP, FIXED, World, act
+from harness.host import apply, checks, commits, publish
+from tests.host.host_world import APP, World
 from tests.host.test_host_checks import SETTINGS, _fix, _git, _wf
 from tests.host.test_host_jail import _bwrap_works
 from tests.host.test_publish import ACCOUNT, _act, _world
@@ -88,36 +86,6 @@ def test_the_connected_account_offline(tmp_path, monkeypatch, config):
     assert _by(w) == "Ada G <ada@global.example>|Ada G <ada@global.example>"
 
 
-# A step that commits its own work: what is approved is one commit all the same, with none of the
-# step's names, messages or files it had and took away again.
-def test_a_steps_own_commits_stay_in_the_run(tmp_path, monkeypatch):
-    held = {}
-
-    def commits(_n):
-        ws = held["w"].workspace
-        git = ["git", "-C", str(ws), "-c", "user.name=haskap", "-c", "user.email=haskap@localhost"]
-        for name, text in (("draft.txt", "a draft\n"), ("app.py", FIXED)):
-            (ws / name).write_text(text, encoding="utf-8")
-            subprocess.run([*git, "add", "-A"], check=True)
-            subprocess.run([*git, "commit", "-qm", f"wip {name}"], check=True)
-        subprocess.run([*git, "rm", "-q", "draft.txt"], check=True)
-        subprocess.run([*git, "commit", "-qm", "wip"], check=True)
-        return act()
-
-    w = held["w"] = World(tmp_path, monkeypatch, git=True)
-    w.script = {"claude-code": commits}
-    assert w.host(_wf(), **SETTINGS).start()["status"] == "waiting"
-    status = w.host(_wf(), **SETTINGS).resume({"decision": "approve"})
-    assert status["outcome"] == "completed", status
-    assert _git(w.repo, "log", "--format=%an|%s", f"{w.base}..{BRANCH}").startswith("Ada Lovelace|")
-    assert _git(w.repo, "rev-parse", f"{BRANCH}^") == w.base
-    assert _git(w.repo, "ls-tree", "-r", "--name-only", BRANCH).split() == ["app.py", "tests/test_app.py"]
-    # The step's own commits did not reach the person's repository.
-    step = _git(w.workspace, "rev-parse", "HEAD")
-    assert subprocess.run(["git", "-C", str(w.repo), "cat-file", "-e", step], check=False,
-                          capture_output=True).returncode
-
-
 def test_approved_again_and_the_refusals(tmp_path, monkeypatch):
     w, status = _approved(tmp_path, monkeypatch)
     first = status["applied"]
@@ -146,12 +114,11 @@ def test_approved_again_and_the_refusals(tmp_path, monkeypatch):
 
 # git making another commit than the one asked for is no candidate.
 def test_a_commit_that_is_not_the_change_is_refused(tmp_path, monkeypatch):
-    from harness.github import identity
-
     w = World(tmp_path, monkeypatch, git=True)
     w.script = {"claude-code": _fix}
-    real = identity.commit_facts
-    monkeypatch.setattr(identity, "commit_facts", lambda repo, sha: {**real(repo, sha), "tree": "0" * 40})
+    real = commits.objects
+    monkeypatch.setattr(commits, "objects", lambda repo, ids: {
+        i: raw.replace(b"committer Ada", b"committer Eve") for i, raw in real(repo, ids).items()})
     w.host(_wf(), **SETTINGS).start()
     res = w.host(_wf(), **SETTINGS).results()["check"]
     assert res["outcome"] != "passed" and "cannot be checked" in str(res), res

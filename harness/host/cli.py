@@ -516,6 +516,10 @@ def _host(run_dir: Path, settings: dict, wf: hw.HostWorkflow, proxy, audit):
 
     ws = settings.get("workspace")
     repo = settings.get("repo")
+    # (Whose commits its entries' own git makes, for those that push: the person's in that project.)
+    from harness.github import person
+
+    person.work_on(repo)
     run = graph.HostRun(run_dir=run_dir, run_id=settings["run_id"], workflow=wf,
                         route=settings["model"].split("/", 1)[0], model=settings["model"],
                         record=audit.record, proxy=proxy,

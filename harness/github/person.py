@@ -2,7 +2,8 @@
 # Purpose: Who the person is, for a commit Haskap makes in their own repository: the connected
 #   GitHub account, else their git configuration, else their account on this computer. Never Haskap.
 # Used by: harness.github.client (remembers the account), harness.host.checks, harness.host.cli,
-#   harness.runtime.greenfield, harness.ui.server; tests.
+#   harness.runtime.greenfield, harness.ui.server; adapters.qwen_code_adapter.github,
+#   adapters.hermes_agent_adapter.runner and harness.entries.packs (whose project's own git pushes with the person's account); tests.
 #
 # In this order (of()):
 #   1. the connected GitHub account, as harness.github.identity.resolve gives it: remembered from
@@ -41,6 +42,11 @@ from harness.runtime.run_env import subprocess_env
 OLD = {"user.name": "haskap harness", "user.email": "harness@localhost"}
 # How long GitHub is given to say whose the connection is, when nothing is remembered.
 READ_SECONDS = 10
+# The repository this process works on, for of() with none named (work_on): a run's process has one.
+_project: Path | None = None
+# git's variables of a commit's author and committer, and which part of an identity each holds.
+VARIABLES = {"GIT_AUTHOR_NAME": "name", "GIT_AUTHOR_EMAIL": "email",
+             "GIT_COMMITTER_NAME": "name", "GIT_COMMITTER_EMAIL": "email"}
 # Where a person's own configuration is, when they moved it.
 _CONFIG_PLACES = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
 
@@ -146,7 +152,13 @@ def _computer_account() -> tuple[str, str]:
     return full, login
 
 
-# Returns: Who the person is, for a commit in ``repo`` (None: in none yet): {"name", "email",
+# Says which repository of the person's this process works on (None: none).
+def work_on(repo: Path | str | None) -> None:
+    global _project
+    _project = Path(repo) if repo else None
+
+
+# Returns: Who the person is, for a commit in ``repo`` (None: the one of work_on, if any): {"name", "email",
 #   "source" ("github", "git" or "computer": where the name is from)}.
 def of(repo: Path | str | None = None) -> dict:
     from harness.github.identity import clean
@@ -154,7 +166,7 @@ def of(repo: Path | str | None = None) -> dict:
     who = account()
     if who is not None:
         return {"name": who["name"], "email": who["email"], "source": "github"}
-    at = Path(repo) if repo else None
+    at = Path(repo) if repo else _project
     name = clean(os.environ.get("GIT_AUTHOR_NAME") or _configured("user.name", at))
     email = clean(os.environ.get("GIT_AUTHOR_EMAIL") or _configured("user.email", at))
     source = "git" if name else "computer"
@@ -184,3 +196,10 @@ def drop_old(repo: Path | str) -> bool:
             confine_check.ConfinementRefused):
         return False
     return any(done)
+
+
+# Returns: git's variables that make what is committed under them the person's (of()), for a project
+#   whose own git pushes with their account.
+def variables(repo: Path | str | None = None) -> dict[str, str]:
+    who = of(repo)
+    return {name: who[part] for name, part in VARIABLES.items()}

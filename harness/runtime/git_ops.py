@@ -269,7 +269,8 @@ def freeze(*, repo: Path, branch: str, expect: str, dest: Path) -> Path:
         file_lock.rmtree(dest)
     dest.mkdir(parents=True)
     host_git.out(dest, "init", "-q", "--bare")
-    host_git.out(dest, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
+    # (--update-shallow: a history cut off, as a shallow clone's is, is taken as it is.)
+    host_git.out(dest, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--update-shallow",
                  "--end-of-options", str(Path(repo).resolve()),
                  f"+refs/heads/{branch}:refs/frozen/candidate")
     tip = host_git.out(dest, "rev-parse", "--verify", "refs/frozen/candidate^{commit}").strip()

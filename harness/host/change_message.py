@@ -12,7 +12,8 @@
 #   (harness.host.publish.draft) and a retry of it make the same commit, and the pull request's
 #   merge offers it again (merge_text), with its number and the subjects of the rounds that fixed
 #   the pull request.
-# Used by: harness.host.publish (draft, the merge's message), harness.ui.run_finish (before the
+# Used by: harness.host.commits (the message of each commit put into the person's repository),
+#   harness.host.publish (draft, the merge's message), harness.ui.run_finish (before the
 #   pull request is opened, and the Ready card's message), harness.ui.host_runs (a push from
 #   Deliverables).
 #
@@ -67,6 +68,18 @@ _MADE = re.compile(
     r"(?:an?\s+)?(?:ai|llm|language model|model|assistant|bot|automation)\b"
     r"|^\s*(?:co-authored-by|signed-off-by|generated-by|assisted-by)\s*:"
     r"|\U0001F916", re.IGNORECASE | re.MULTILINE)
+# What a line that says who or what made a commit names (own_words).
+_AI = re.compile(
+    r"\b(?:ai|llm|language model|assistant|bot|agent|haskap|claude|anthropic|codex|chatgpt|gpt|openai|copilot"
+    r"|gemini|aider|cursor|qwen|opencode|openhands|devin|goose|kimi|jules|windsurf|cline|roo|jcode|hermes"
+    r"|mistral|llama|deepseek|grok)\b", re.IGNORECASE)
+_BY = re.compile(r"^\s*(?:co-authored-by|signed-off-by|generated-by|assisted-by)\s*:", re.IGNORECASE)
+_TRAILER = re.compile(r"^\s*(?:[\w-]*-(?:by|with|session|agent|model|tool|version|id|url)|agent|model|assistant"
+                      r"|tool)\s*:\s*\S", re.IGNORECASE)
+_MADE_LINE = re.compile(
+    r"^\W*(?:generated|written|created|made|authored|co-authored|produced|built|assisted|powered)\s+"
+    r"(?:by|with|via|using)\b"
+    r"|^\W*(?:ai|llm|model|assistant|bot)[- ](?:generated|assisted|written)\W*$", re.IGNORECASE)
 _REF = re.compile(r"(?<![\w&/])(?:#|gh-)\d+\b|https?://\S+", re.IGNORECASE)
 
 
@@ -185,6 +198,27 @@ def check(msg, m: dict) -> dict:
         if ref.lower() not in known:
             return {"why": f"it referred to {ref}, which the request does not"}
     return {"subject": subject, "body": body}
+
+
+# Returns: The message of a commit a step made itself, about the change alone: without the lines that say
+#   who or what made it (a co-author or sign-off, a trailer or a "Generated with" line naming an assistant,
+#   Haskap or one of the catalog entries ``names``), and without a line that names Haskap where ``known``
+#   (what was asked, and the change) does not; "" when nothing is left.
+def own_words(message: str, names: list[str], known: str) -> str:
+    named = [n.lower() for n in names if n]
+    haskap = "haskap" in known.lower()
+    out: list[str] = []
+    gone = False
+    for ln in str(message or "").replace("\r\n", "\n").replace("\0", "").split("\n"):
+        # (A trailer goes on in lines that begin with a space.)
+        if gone and out and ln[:1] in (" ", "\t") and ln.strip():
+            continue
+        maker = _AI.search(ln) or any(n in ln.lower() for n in named)
+        trailer = bool(_BY.match(ln)) or bool(_TRAILER.match(ln)) and bool(maker)
+        gone = trailer
+        if not trailer and not (_MADE_LINE.match(ln) and maker) and (haskap or "haskap" not in ln.lower()):
+            out.append(ln.rstrip())
+    return (kept + "\n") if (kept := re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()) else ""
 
 
 # Returns: The plain message of material m: what was asked as its subject (its first request,

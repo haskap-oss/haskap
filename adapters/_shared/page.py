@@ -160,7 +160,7 @@ def ended(ctx: RunContext) -> None:
 #   settings its manifest gives them (pack.env), and ``extra``; no key and no token.
 # Errors: ValueError when its installation is not the pinned one.
 def own_env(ctx: RunContext, **extra: str) -> dict[str, str]:
-    from harness.entries import install, packs
+    from harness.entries import packs
 
     root, found = packs.tools(ctx.entry)
     links = ctx.scratch / "tools"
@@ -174,7 +174,7 @@ def own_env(ctx: RunContext, **extra: str) -> dict[str, str]:
     env = {"HOME": str(home), "XDG_CACHE_HOME": str(ctx.scratch / "cache"),
            "XDG_CONFIG_HOME": str(home / ".config"), "TMPDIR": str(ctx.scratch),
            "LANG": "C.UTF-8", "PATH": jail_path(links, git=True)}
-    for k, v in ctx.entry.manifest.pack.env_on(install.platform_key()).items():
+    for k, v in packs.settings(ctx.entry.manifest).items():
         v = v.replace("{install}", str(root))
         if not v.startswith(str(root)) or os.path.exists(v):
             env[k] = v

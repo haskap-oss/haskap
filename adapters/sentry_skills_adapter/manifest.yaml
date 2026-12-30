@@ -360,6 +360,11 @@ pack:
                   npx: node/bin/node_modules/npm/bin/npx-cli.js}
   # Its tools' own switches: no update checks or prompts.
   env:
+    # The commits it makes, and pushes with the person's account, are by them.
+    GIT_AUTHOR_NAME: "{person:name}"
+    GIT_AUTHOR_EMAIL: "{person:email}"
+    GIT_COMMITTER_NAME: "{person:name}"
+    GIT_COMMITTER_EMAIL: "{person:email}"
     GH_NO_UPDATE_NOTIFIER: "1"
     GH_PROMPT_DISABLED: "1"
     NPM_CONFIG_UPDATE_NOTIFIER: "false"
