@@ -6,12 +6,14 @@
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
 #   harness.entries.run, harness.haskap_agents.groupchat (its red-team-review and
 #   assumption-audit are Critics the Task Planner's group chat can invite, beside Premortem),
-#   harness.host.needs_you (its explain-simply explains a run), tests/entries/test_pm_claude_skills.py.
+#   harness.host.needs_you (its explain-simply explains a run), harness.entries.schedules (its
+#   schedules), tests/entries/test_pm_claude_skills.py.
 #
 # A skill pack (harness.entries.packs): its skills are offered read-only to a host agent entry,
 # which does the work under the host's adapter and Haskap's controls. Imported in part
 # (scripts/upstream_import.py --keep): the licence, its skills, agents, commands, hooks, CLI, MCP
-# server and what those read; not its web playground (34 MB) and its site's own files.
+# server, its own server with its playground, and what those read; not the pictures of its site
+# (web/og, web/docs-assets but the one its first page shows: 29 MB).
 # Its MCP server (mcp/server.mjs, what `npx -y -p pm-claude-skills pm-claude-skills-mcp`
 # starts) is pack.mcp: a zero-dependency Node server over stdio, on the pinned Node, reading the
 # library read-only: list, search and disambiguate its skills, get one with its contract and
@@ -28,11 +30,15 @@
 # source: its model calls take the run's own routes (pack.tool_routes; its council needs two
 # providers' keys connected), its downloads (`install <owner/repo>`, `brief`, `stats`, `today`) reach
 # network.hosts alone, and your profile, memory file and ledger are kept between runs
-# (.config/pm-skills). Its telemetry is off unless you set it, as upstream has it. What its CLI
-# has and a run does not: `serve` (its web playground is not in the source kept) and `nightwatch
-# install` / `subscribe`'s own schedules, which would need this computer's cron (schedule a run in
-# Haskap instead; `nightwatch --once` works). Its 167 marketplace plugins are bundles of these same
-# skills.
+# (.config/pm-skills). Its telemetry is off unless you set it, as upstream has it.
+# Its server (`serve`: its playground, its API and its review sessions) opens in your browser from
+# a run of its own (entry point ``library``, runner.py), or from a task that starts it; the
+# playground's analytics are off and it installs nothing in your browser (shim/serve.mjs).
+# Its schedules (`nightwatch install`, `subscribe`) are kept by Haskap instead of this computer's
+# cron, which starts each at its time (entry point ``scheduled``, schedules.py; shim/schedules.mjs),
+# listed on its Setup with Turn off. Its Nightwatch's shift is done by the run's own agent, on any
+# connection (shim/agent_sdk.mjs), not by a second one through the Claude Agent SDK.
+# Its 167 marketplace plugins are bundles of these same skills.
 schema: 1
 id: pm-claude-skills
 name: PM Claude Skills
@@ -1576,6 +1582,41 @@ entry_points:
     outputs:
       - {name: change, kind: files}
     timeout_s: 1800
+  # A schedule its command-line tool set, at its time (schedules.py): Haskap starts it on the
+  # project it was set in.
+  - id: scheduled
+    summary: Does what a schedule you had it set says, at its time (Haskap starts it).
+    uses: change
+    scheduled: true
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      # (A subscription's cycle may find nothing to change.)
+      - {name: change, kind: files, required: false}
+    timeout_s: 3600
+  # Its own server (`serve`), its page open for the person (runner.py).
+  - id: library
+    summary: >-
+      Opens its playground in your browser: browse and search every skill, your own beside them,
+      try one with a model of your own, and review results together.
+    argv: [node]
+    workspace: rw
+    model: false
+    inputs:
+      # Optional: a "pm-skills:" line with its options (--private DIR, --bundle FILE).
+      - {name: task, kind: task, required: false}
+    outputs:
+      # What the person wrote while it was open (a skill of their own).
+      - {name: change, kind: files}
+    timeout_s: 28800
+    controls:
+      pause: proxy-hold-and-stop
+      resume: restart
+      search: blocked
+      risky_commands: execve-audit
+      result_checks: by-output-kind
+      approval: settings-mode
+      credit: graph-node
 network:
   models: proxy-only
   search: none
@@ -1586,6 +1627,8 @@ network:
 sandbox:
   workspace: rw
   home: true
+  # Its server's page, open in the person's browser (``library``, or a task that runs `serve`).
+  preview: true
 compute:
   local: true
   machine: true
@@ -1607,6 +1650,7 @@ risk:
     - "Its skills are instructions, and some bundle a standard-library Python script its host runs in the sandbox; every command is checked first."
     - "Its MCP server reads the library read-only and reaches no network; its run_skill asks your host's own model."
     - "Its hooks and its command-line tool run in the sandbox: that tool can fetch skills from GitHub, and asks models only through your own connections."
+    - "Its playground opens in your browser: a model it asks there is one you set in the page, not Haskap's."
     - "Its other skills read the task and your files and write their results in the working copy."
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_pm_claude_skills.py]
@@ -1742,6 +1786,59 @@ graph:
               does: >-
                 Goes through the skill's own checks before it writes the explanation: the gist is
                 accurate, no jargon is left unexplained, the depth fits the reader.
+    scheduled:
+      rows:
+        - id: due
+          label: What is due
+          steps:
+            - id: due
+              kind: tool
+              label: The schedule's command
+              note: Its command-line tool
+              does: Runs the command of the schedule that is due, in a new working copy of your project.
+        - id: work
+          label: Work
+          steps:
+            - id: shift
+              kind: agent
+              label: The night shift
+              note: Standing orders, in order
+              when: When it is Nightwatch's schedule.
+              when_tag: If Nightwatch
+              does: >-
+                Settles predictions that are due against your files, looks into open hunches, and
+                drafts the one document the project needs most.
+            - id: write
+              kind: agent
+              label: Writes the result
+              note: In the working copy
+              does: Files the dated result and what changed since the last one, or the morning brief, for you to decide on.
+      edges:
+        - {from: due, to: [shift, write]}
+        - {from: shift, to: write}
+    library:
+      rows:
+        - id: open
+          label: Open
+          steps:
+            - id: open
+              kind: tool
+              label: Starts its page
+              note: Opens in your browser
+              does: Starts the project's own page on the working copy, in the sandbox.
+        - id: work
+          label: Your work
+          steps:
+            - id: work
+              kind: tool
+              label: You work in it
+              note: Press Done to finish
+              does: >-
+                You browse and try its skills and write your own; its review sessions are kept.
+                Done, at the edge of the page, ends the run.
+      edges:
+        - {from: open, to: work}
+        - {from: work, to: end, label: When you press Done}
 
 # How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
 signals:
@@ -1760,6 +1857,13 @@ signals:
       - {step: agent, told: "as you start, when you open explain-simply/SKILL.md"}
       - {step: plain, told: "when you begin writing the explanation, and again for a deeper layer"}
       - {step: quality, told: "when you go through explain-simply's Quality Checks list"}
+    scheduled:
+      - {step: due, told: "as you start, when you run the schedule's command"}
+      - {step: shift, told: "when you begin the standing orders the command wrote out"}
+      - {step: write, told: "when you begin writing the result in the working copy"}
+    library:
+      - {step: open, log: '^Haskap: PM Claude Skills starts its page'}
+      - {step: work, log: '^Haskap: PM Claude Skills opens its page'}
 
 # Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
 # finished the one named: every step but the last ones and the tools that take a moment.
@@ -1769,3 +1873,5 @@ injection:
     - {after: redteam}
     - {after: audit}
     - {after: plain}
+    - {after: due}
+    - {after: shift}

@@ -37,6 +37,9 @@
 #   * its page scraper (a URL in the task, or /web) on Playwright's Chromium: the Chrome
 #     Headless Shell its Playwright pins, installed with it (PLAYWRIGHT_BROWSERS_PATH), and
 #     the pinned pandoc it converts pages with on its PATH, so it never installs either;
+#   * the web, which it gives its model no tool for: Haskap's search and page reading, asked for in
+#     its replies (shim/haskap_web_asks.py; its guide a read-only file of its chat), and `/search
+#     <words>` in its terminal beside its own /web;
 #   * its update check, release notes and analytics off; its chat history kept as the run's
 #     output (aider.chat.history.md), its input history in its scratch; its own user folder
 #     (HOME) in the run's scratch, nothing of the person's. A project's own .aider.conf.yml,
@@ -72,6 +75,8 @@ PANDOC = "pandoc/bin"
 HISTORY = "aider.chat.history.md"
 SETTINGS = "aider-model-settings.json"
 METADATA = "aider-model-metadata.json"
+# What tells its model of Haskap's search and page reading (web_tools).
+WEB = "haskap-web.md"
 GRANT_ENV = "OPENAI_API_KEY"
 # Its browser GUI's port (Streamlit's own default), on loopback in the jail.
 GUI_PORT = 8501
@@ -221,6 +226,21 @@ def _prices(install_dir: Path, caches: Path) -> None:
             return
 
 
+# Returns: (Aider's options that tell its model of Haskap's web tools; the variables its shim answers
+#   them with, the run's search grant among them, held in its process alone: grant_env.guarded), both
+#   empty for a run, or an orchestrator's whose agent it is, without that grant (web_tool.servers).
+def web_tools(ctx) -> tuple[list[str], dict[str, str]]:
+    from adapters._shared import web_tool
+    from adapters.aider_adapter.shim import haskap_web_asks
+
+    server = web_tool.servers(ctx, offered=bool(ctx.inputs.get("hosted"))).get(web_tool.NAME)
+    if server is None:
+        return [], {}
+    path = ctx.scratch / WEB
+    path.write_text(haskap_web_asks.guide("search" in server["tools"]), encoding="utf-8")
+    return ["--read", str(path)], dict(server["env"])
+
+
 class _Runner:
 
     # Returns: The LaunchPlan: Aider on the task, in the working copy, its grant guarded.
@@ -318,6 +338,8 @@ class _Runner:
         notes = ctx.inputs.get("notes")
         if notes is not None:
             argv += ["--read", str(notes)]
+        web, web_env = web_tools(ctx)
+        argv += web
         library = ctx.inputs.get("library")
         if library is not None:
             for f in sorted(p for p in Path(library).rglob("*") if p.is_file())[:200]:
@@ -347,6 +369,7 @@ class _Runner:
             # Its GUI's Streamlit on loopback, headless, its usage statistics off.
             "STREAMLIT_SERVER_ADDRESS": "127.0.0.1", "STREAMLIT_SERVER_PORT": str(GUI_PORT),
             "STREAMLIT_SERVER_HEADLESS": "true", "STREAMLIT_BROWSER_GATHER_USAGE_STATS": "false",
+            **web_env,
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
         }
         interpreter = install.interpreter_root(ctx.install_dir)

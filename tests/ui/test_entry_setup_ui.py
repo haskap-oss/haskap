@@ -302,6 +302,46 @@ def test_the_connect_in_place_opens_the_connect_pop_up(journey, tmp_path, monkey
         page.close()
 
 
+# A tool server a task named, whose sign-in then needs the person's own client there: its Connect pop-up
+#   opens again, saying why, with the fields for it, and signs in with what they give.
+def test_a_tool_servers_sign_in_asks_for_what_it_needs_more(journey, tmp_path, monkeypatch):
+    from harness.entries import mcp_oauth, named_servers
+
+    _installed(monkeypatch, tmp_path)
+    url = "https://tools.example/mcp"
+    named_servers.note("qwen-code", url, named_servers.SIGN_IN)
+    key = named_servers.account_id("qwen-code", url)
+
+    def start(account_id, back):
+        if not accounts._read().get(account_id, {}).get(named_servers.CLIENT_ID):
+            raise mcp_oauth.OAuthError("it registers no client", needs="client")
+        return "https://tools.example/sign-in"
+
+    monkeypatch.setattr(mcp_oauth, "start", start)
+    page = _page(journey, tmp_path)
+    try:
+        got = page.js("""window.opened = []; window.nativeOpen = null; window.open = (u) => { window.opened.push(u); };
+            const mine = (await api('/api/entry-accounts?entry=qwen-code')).accounts.find(a => a.id === 'THE-ID');
+            entryAccountPop(mine, () => {});
+            const pop = () => document.querySelector('[data-part=entry-account-pop]');
+            const fields = () => [...pop().querySelectorAll('[data-part=entry-account-field]')].length;
+            const before = fields();
+            pop().querySelector('[data-part=entry-account-oauth]').click();
+            await until(() => pop() && fields() > before, 8000);
+            return {before, after: fields(), said: pop().innerText, open: window.opened.length}""".replace("THE-ID", key))
+        assert got["after"] == got["before"] + 3 and got["open"] == 0, got
+        assert "it registers no client" in got["said"] and "Client ID of your own OAuth app" in got["said"], got
+        assert page.js("""const pop = document.querySelector('[data-part=entry-account-pop]');
+            const f = [...pop.querySelectorAll('[data-part=entry-account-field]')].slice(-3);
+            f[0].value = 'mine'; pop.querySelector('[data-part=entry-account-oauth]').click();
+            await until(() => window.opened.length, 8000); return window.opened""") \
+            == ["https://tools.example/sign-in"]
+        assert accounts._read()[key][named_servers.CLIENT_ID] == "mine"
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
 # An entry that asks for a licence to be accepted before it is installed (Android Skills, for the
 # Android SDK it needs):
 # its card's Install says to read it, its pop-up's Setup shows the licence text with Accept

@@ -3197,5 +3197,6 @@
  "The person said yes, but VHS could not publish it: {why}": "本人は承認しましたが、VHS は公開できませんでした: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "Google 広告アカウントが接続されていません。claude-seo のセットアップで接続してください。",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo のセットアップにある Google 広告のお客様 ID が正しくありません。123-456-7890 のような 10 桁の数字です。",
- "Google did not answer: {why}": "Google が応答しませんでした: {why}"
+ "Google did not answer: {why}": "Google が応答しませんでした: {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "先にブラウザで {servers} にサインインしてください。ここか {name} のセットアップで「接続」を押してから、もう一度開始してください"
 }

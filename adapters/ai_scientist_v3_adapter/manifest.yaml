@@ -426,6 +426,8 @@ entry_points:
       # "analyses: 1", "paper: off", "example: circpack" for its own circle-packing task,
       # "agent: codex", "phases: investigation,ablations") and any Hydra override of its own
       # ("paper.ai_review=openai", "investigation.execution.workers=2", "+preset=grpo").
+      # "agents: claude, pi" runs its investigation alone, each of its cycles by one of those
+      # agents drawn at random (its agent.pool).
       - {name: task, kind: task}
       # A task folder in its own layout (task.md, evaluate.py, a seed program_0/...); without
       # it, the example the task names, else its task drafting writes one from the words.

@@ -232,7 +232,8 @@ function entryAccountTag(a){
 
 // Opens account a's Connect pop-up: what it is for, the steps, a field per value and Save; when
 // connected, its masked values and Disconnect too. done(account) is told each change.
-function entryAccountPop(a, done){
+// said: words it opens with (why a sign-in needs more of the person than it asked for before).
+function entryAccountPop(a, done, said){
   const s = setPop(a.connected ? a.name : T('Connect {name}', {name: a.name}), {part: 'entry-account-pop'});
   s.wrap.dataset.account = a.id;
   s.body.append(el('p', null, ...setCode(a.what || '')));
@@ -253,7 +254,7 @@ function entryAccountPop(a, done){
     else inp.placeholder = f.set ? (f.secret ? T('Saved ({masked}). Paste to replace', {masked: f.masked}) : f.masked) : '';
     inputs[f.env] = inp; lab.append(span, inp); form.append(lab);
   }
-  const msg = setStatus('entry-account-msg-' + a.id);
+  const msg = setStatus('entry-account-msg-' + a.id); msg.textContent = said || '';
   const save = el('button', 'primary', T('Save')); save.type = 'submit'; save.dataset.part = 'entry-account-save';
   const row = el('div', 'row pactions'); row.append(save);
   // An account that signs in with OAuth: its other fields (the person's own OAuth client, where
@@ -280,6 +281,7 @@ function entryAccountPop(a, done){
         }
         const before = marks(await mineOf().catch(() => a));
         const out = await post('/api/entry-accounts/' + a.id + '/oauth', {});
+        if (out.error && out.account) { s.close(); entryAccountPop(out.account, done, out.error); return; }
         if (out.error || !out.url) { msg.textContent = out.error || T('Could not start the sign-in.'); return; }
         (window.nativeOpen || window.open)(out.url, '_blank', 'noopener');
         msg.textContent = T('Finish signing in in the new tab.');

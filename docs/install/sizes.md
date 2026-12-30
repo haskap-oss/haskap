@@ -82,7 +82,7 @@ single part or entry while that one is installed (they are removed afterwards), 
 | ruff | 158 MB | |
 
 Light also fetches the pinned source alone of two skill packs Haskap's own agents are given a
-skill of: Scientific Skills (27 MB) and PM Claude Skills (20 MB). They are counted in Light's
+skill of: Scientific Skills (27 MB) and PM Claude Skills (89 MB). They are counted in Light's
 7.5 GB, and in Medium's.
 
 ### Medium: 56 entries, 34.6 GB

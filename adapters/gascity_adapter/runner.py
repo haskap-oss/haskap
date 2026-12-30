@@ -10,7 +10,8 @@
 #   A task's first lines may say more (settings_of): "beads: 5" or "beads: any", "polecats: 3",
 #   "crew: full" (the Deacon, Boot, the dogs and every order at work too), "var: NAME=VALUE" (a
 #   variable of its formulas, a command of one checked first), "pack: FOLDER" (the project's own
-#   agents, formulas and orders beside Gastown's: own_pack.py).
+#   pack beside Gastown's, with its agents, formulas, orders, commands, doctor checks, services
+#   and MCP servers, and the packs it imports: own_pack.py, pack_imports.py).
 #   Gas City runs every agent as a provider's command from its PATH (`claude`, `codex`), in a
 #   tmux pane, interactively, with its own flags; the first folder on that PATH holds Haskap's
 #   wrapper for the host agent that serves the connection (adapters/_shared/host_agents.py),
@@ -442,7 +443,7 @@ def city_claude(path: Path, shell: Path, source: Path | None = None) -> dict:
         raise ValueError(f"the city's .claude/settings.json could not be read as JSON ({exc})") \
             from exc
     if not isinstance(doc, dict):
-        raise ValueError("the city's .claude/settings.json is not a JSON object")
+        raise ValueError("the city's .claude/settings.json is not a JSON object")  # noqa: TRY004
     base: dict = {}
     if source is not None:
         try:
@@ -866,8 +867,12 @@ def _own_pack(ctx, named: str, host: str) -> Path:
     if not own_pack.inside(Path(ctx.workspace), named):
         raise ValueError(f"pack: there is no folder {named!r} in the working copy")
     out = ctx.scratch / "own-pack"
-    shell = own_pack.checked_sh(out / "sh", host_agents.orchestrator_grant_env(ctx))
-    own_pack.take(Path(ctx.workspace) / named, out / "pack", shell, out / "checks")
+    shell = own_pack.checked_sh(out / "sh", host_agents.orchestrator_grant_env(ctx),
+                                ctx.risk_socket or "")
+    said = own_pack.take(Path(ctx.workspace) / named, out / "pack", shell, out / "checks",
+                         Path(ctx.workspace), host)
+    # (In the run's record: which packs it imports were given, at which commit.)
+    (out / "imports.json").write_text(json.dumps(said, indent=1) + "\n", encoding="utf-8")
     return out
 
 

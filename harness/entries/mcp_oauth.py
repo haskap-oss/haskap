@@ -68,13 +68,24 @@ class OAuth:
     authorize: str = ""
     # The scopes asked for ("" for the server's own scopes_supported).
     scope: str = ""
-    # Fields of the person's own OAuth client, where the service registers none (Google's).
+    # Fields of the person's own OAuth client, where the service registers none (Google's);
+    # ``client_optional``: used when filled in, a client registered on the spot otherwise.
     client_id_env: str = ""
     client_secret_env: str = ""
+    client_optional: bool = False
+    # Fields the person may fill in where the server says too little of its sign-in: the scopes to
+    # ask for, and the addresses of its sign-in page and of its tokens.
+    scope_env: str = ""
+    pages: tuple[str, ...] = ()
 
 
+# Why a sign-in failed. ``needs``: what the person could fill in for it to work ("client": their own
+# OAuth client; "pages": the addresses of the service's sign-in), "" for nothing.
 class OAuthError(ValueError):
-    pass
+
+    def __init__(self, words: str, needs: str = "") -> None:
+        super().__init__(words)
+        self.needs = needs
 
 
 def _get_json(url: str, headers: dict | None = None) -> dict:
@@ -133,7 +144,12 @@ def _resource_metadata(resource: str) -> dict:
             continue
         if doc.get("authorization_servers"):
             return doc
-    raise OAuthError("its MCP server names no authorization server")
+    # (A server of before June 2025 is its own authorization server, or names none at all.)
+    origin = f"{p.scheme}://{p.netloc}"
+    with contextlib.suppress(OAuthError):
+        _server_metadata(origin)
+        return {"authorization_servers": [origin]}
+    raise OAuthError("its MCP server names no authorization server", needs="pages")
 
 
 # Returns: The authorization server's metadata (RFC 8414, else OpenID Connect discovery).
@@ -150,7 +166,7 @@ def _server_metadata(issuer: str) -> dict:
             continue
         if doc.get("authorization_endpoint") and doc.get("token_endpoint"):
             return doc
-    raise OAuthError("its authorization server publishes no metadata")
+    raise OAuthError("its authorization server publishes no metadata", needs="pages")
 
 
 # Starts account ``account_id``'s sign-in, coming back to ``redirect_uri``.
@@ -163,11 +179,15 @@ def start(account_id: str, redirect_uri: str) -> str:
     if a is None or a.oauth is None:
         raise OAuthError("it does not sign in with OAuth")
     o = a.oauth
-    prm = {"authorization_servers": [o.server]} if o.server else \
-        _resource_metadata(_https(o.resource, "its MCP server"))
-    meta = _server_metadata(prm["authorization_servers"][0])
     saved = accounts._read().get(account_id, {})
-    if o.client_id_env:
+    pages = [saved.get(name, "") for name in o.pages]
+    if o.pages and all(pages):
+        prm, meta = {}, {"authorization_endpoint": pages[0], "token_endpoint": pages[1]}
+    else:
+        prm = {"authorization_servers": [o.server]} if o.server else \
+            _resource_metadata(_https(o.resource, "its MCP server"))
+        meta = _server_metadata(prm["authorization_servers"][0])
+    if o.client_id_env and (saved.get(o.client_id_env) or not o.client_optional):
         client_id = saved.get(o.client_id_env, "")
         client_secret = saved.get(o.client_secret_env, "") if o.client_secret_env else ""
         if not client_id:
@@ -183,12 +203,12 @@ def start(account_id: str, redirect_uri: str) -> str:
             raise OAuthError("its authorization server did not register Haskap")
     else:
         raise OAuthError("its authorization server registers no client, and the account has "
-                         "no client of yours")
+                         "no client of yours", needs="client")
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()) \
         .decode().rstrip("=")
     state = secrets.token_urlsafe(32)
-    scope = o.scope or " ".join(prm.get("scopes_supported") or [])
+    scope = saved.get(o.scope_env) or o.scope or " ".join(prm.get("scopes_supported") or [])
     entry = {"account": account_id, "verifier": verifier, "client_id": client_id,
              "client_secret": client_secret, "redirect_uri": redirect_uri,
              "token_endpoint": _https(meta["token_endpoint"], "its token endpoint"),

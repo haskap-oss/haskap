@@ -34,6 +34,7 @@ import urllib.request
 from pathlib import Path
 
 import haskap_bernstein_compete as compete
+import haskap_bernstein_port
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "_shared" / "injail"))
 import command_prompt
@@ -229,6 +230,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--skills", type=Path, default=None)
     ap.add_argument("--terminal", action="store_true")
+    ap.add_argument("--share", type=Path, default=None)
     ap.add_argument("--meter", default="")
     ap.add_argument("--agent-program", action="append", default=[])
     args = ap.parse_args(argv)
@@ -241,6 +243,9 @@ def main(argv: list[str] | None = None) -> int:
     # Past the run's limit of model requests every agent is ended, whoever started it.
     watch = limit_watch.Watch(args.meter, lambda: limit_watch.end(
         *(p for a in args.agent_program for p in limit_watch.running(a))))
+    if args.share is not None:
+        # (An agent in a sandbox of its own reports to the task server through it.)
+        haskap_bernstein_port.serve(args.share, PORT)
     record: dict = {"agent": args.agent, "model": args.model, "tasks": [], "files": []}
     follow = Follow()
     status = 2

@@ -6,7 +6,9 @@
 #   guest of the group chat: Haskap gives no pack a role of its own making), that it works on every
 #   kind of connection, and a run of the real, pinned Codex jailed by the broker as any pack run
 #   is, against the Responses stand-in: it reads the pack's skill, writes its answer in the working
-#   copy, and cannot change the skills.
+#   copy, and cannot change the skills. Its schedules: set by its own CLI in a run, taken by Haskap from
+#   the run that set them alone, started at their times on that run's project. Its own server, from a
+#   task and as an entry point of its own, its page in the pinned Chrome.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -53,16 +55,21 @@ def test_one_entry_with_every_skill_of_its_library():
         assert s.risk == ("R1" if code else "R0"), s.name
     assert m.kind == "skill-pack" and m.risk.tier == "R1" and m.network.search == "none"
     assert m.pack.hosts[0] == "claude-code" and "codex" in m.pack.hosts
-    assert {p.id for p in m.entry_points} == {"work", "critique", "explain"}
+    assert {p.id for p in m.entry_points} == {"work", "critique", "explain", "scheduled", "library"}
     skill = (e.source_dir / "skills" / "explain-simply" / "SKILL.md").read_text(encoding="utf-8")
     assert skill.startswith("---\nname: explain-simply\n")
-    # What its MCP server reads, kept; nothing else of the repository.
-    assert sorted(upstream.read_record(e.source_dir)["paths"]) == sorted([
+    # What its command-line tool and its two servers read, kept (its playground whole but the
+    # pictures of its site); nothing else of the repository.
+    kept = upstream.read_record(e.source_dir)["paths"]
+    web = {p for p in kept if p.startswith("web/")}
+    assert {"web/index.html", "web/build-skills.mjs", "web/docs-assets/agent-demo.webp"} <= web
+    assert not {"web/og", "web/docs-assets"} & web
+    assert sorted(set(kept) - web) == sorted([
         "LICENSE", "agents", "announcements", "bin", "commands", "connectors", "data",
-        "evals/cases.json", "exports", "hooks", "integrations/jev", "mcp", "missions", "org",
+        "evals/cases.json", "evals/results.json", "exports", "hooks", "integrations/jev", "mcp", "missions", "org",
         "output-styles", "package.json", "pipelines", "plugins", "schemas",
         "skill-dupes-allow.json", "skill-sources.json", "skill-tiers.json", "skills",
-        "skills-i18n", "templates", "web/personas.json", "web/zh-pinyin.json", "workflows.json"])
+        "skills-i18n", "templates", "workflows.json"])
 
 
 def test_its_mcp_server_is_pinned_and_reads_only_its_library():
@@ -221,3 +228,156 @@ def test_jailed_its_cli_works_on_the_runs_routes(tmp_path, monkeypatch):
     assert "ANTHROPIC 4" in said[3] and "openai critiqued" in said[3], said[3]
     assert {p for p, _m in asked} == {"/v1/messages", "/v1/chat/completions"}, asked
     assert "NO" in said[4] and "\n0" in said[5], said[4:]
+
+
+# Gives the test a home and a runs folder of its own, with a run of the pack for each of ``runs``
+#   ({its id: what harness.host.runs.describe says of it}).
+def _world(tmp_path, monkeypatch, runs: dict):
+    from harness import paths
+    from harness.host import cli
+    from harness.host import runs as host_runs_record
+
+    root = tmp_path / "host-runs"
+    monkeypatch.setattr(paths, "data_dir", lambda: tmp_path / "data")
+    monkeypatch.setattr(cli, "runs_root", lambda given="": root)
+    (_home(tmp_path) / ".config/pm-skills").mkdir(parents=True)
+    monkeypatch.setattr(host_runs_record, "describe", lambda d: runs.get(Path(d).name))
+    for name in runs:
+        host = root / name / "host"
+        host.mkdir(parents=True)
+        (host / "workflow.json").write_text(json.dumps({"nodes": [{"id": "a", "entry": ID}]}))
+
+
+# Returns: The home Haskap keeps for it in that world.
+def _home(tmp_path) -> Path:
+    return tmp_path / "data" / "entry-homes" / ID
+
+
+# Writes ``rows`` ({name: (cron line, folder, its CLI's arguments)}) as shim/schedules.mjs does.
+def _table(tmp_path, rows: dict) -> None:
+    (_home(tmp_path) / ".config/pm-skills/schedules.json").write_text(json.dumps(
+        {n: {"cron": c, "cwd": str(f), "args": a} for n, (c, f, a) in rows.items()}))
+
+
+# Returns: What describe says of a run on ``repo``, ended at ``at`` when it did.
+def _state(state: str, repo, at: float | None = None) -> dict:
+    from datetime import UTC, datetime
+
+    return {"state": state, "repo": str(repo), "status": {
+        "at": datetime.fromtimestamp(at, UTC).isoformat()} if at else {}}
+
+
+NIGHT = ["nightwatch", "--once"]
+
+
+# Its schedules are started at their times on the project they were set in, once each time, going on
+# from the latest run; one turned off waits, one taken away is gone.
+def test_haskap_starts_its_schedules_on_their_project(tmp_path, monkeypatch):
+    import time
+
+    from harness.entries import schedules, services
+    from harness.ui import host_runs
+
+    now = [1_800_000_000.0]     # (a Friday)
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    project = tmp_path / "project"
+    project.mkdir()
+    runs = {"host-a": _state("running", project)}
+    _world(tmp_path, monkeypatch, runs)
+    ws = tmp_path / "host-runs/host-a/host/workspace"
+    every = {"nightwatch": ("30 5 * * *", ws, NIGHT), "sub-churn-analysis": (
+        "0 6 * * 1", ws / "data dir", ["subscribe", "run", "churn-analysis", "--input", str(ws / "data dir/a.csv")])}
+    _table(tmp_path, every)
+    e = registry.get(ID)
+    night, churn = schedules._jobs(e, _home(tmp_path))
+    assert (night["schedule"], churn["schedule"]) == ("daily 05:30", "mon 06:00")
+    assert "pm-claude-skills nightwatch --once" in night["run"]["task"]
+    assert "cd 'data dir' && pm-claude-skills subscribe run churn-analysis --input a.csv" in churn["run"]["task"]
+    assert 0 < night["next"] - time.time() <= 90000
+    started = []
+    monkeypatch.setattr(schedules, "_model_for", lambda state, i: "openai/gpt-5.4")
+    monkeypatch.setattr(host_runs, "root_of", lambda state: tmp_path / "host-runs")
+    monkeypatch.setattr(host_runs, "start", lambda state, i, body: (
+        started.append(body), (202, {"run_id": "host-b"}))[1])
+    monkeypatch.setattr(services, "_describe", lambda state, run: None)
+    assert schedules.tick(None, time.time()) == []
+    now[0] += 90000
+    assert schedules.tick(None)[0][1] == "host-b"
+    (body,) = started
+    assert (body["entry_point"], body["purpose"], body["on"]) == ("scheduled", "scheduled", project)
+    assert body["works_on"] == "project" and body["task"] == night["run"]["task"]
+    # Started: its next time is a later one, and it goes on from the run just started.
+    night = schedules._jobs(e, _home(tmp_path))[0]
+    assert night["next"] > time.time() and night["run"]["from"] == "host-b" and night["last_run_at"]
+    assert [j["when"] for j in schedules.jobs_view(None, e)["jobs"]] == ["daily 05:30", "mon 06:00"]
+    assert schedules.turn_job(e, "nightwatch", False).startswith("Nightwatch")
+    assert schedules._jobs(e, _home(tmp_path))[0]["enabled"] is False
+    _table(tmp_path, {"sub-churn-analysis": every["sub-churn-analysis"]})
+    assert [j["id"] for j in schedules._jobs(e, _home(tmp_path))] == ["sub-churn-analysis"]
+
+
+# A run sets no schedule for another run's project: only one whose run was going since Haskap last
+# looked is taken, and one that was not is never taken later. What is not a schedule of its CLI, or
+# is read through a link, is none.
+def test_a_run_sets_schedules_for_its_own_project_alone(tmp_path, monkeypatch):
+    import time
+
+    from adapters.pm_claude_skills_adapter import schedules
+
+    now = time.time()
+    runs = {"mine": _state("running", tmp_path), "other": _state("ended", tmp_path, now - 500)}
+    _world(tmp_path, monkeypatch, runs)
+    home, at = _home(tmp_path), tmp_path / "host-runs"
+    _table(tmp_path, {})
+    schedules.collect(home)      # (Haskap has looked.)
+    _table(tmp_path, {"nightwatch": ("30 5 * * *", at / "other/host/workspace", NIGHT),
+                      "sub-a": ("0 6 * * *", at / "mine/host/workspace", ["subscribe", "run", "a"]),
+                      "sub-b": ("0 6 * * *", at / "mine/../other/host/workspace", ["x"]),
+                      "sub-c": ("0 6 * * *", tmp_path / "elsewhere", ["x"]),
+                      "sub-d": ("never", at / "mine/host/workspace", ["x"]),
+                      "other": ("0 6 * * *", at / "mine/host/workspace", ["x"])})
+    assert [j["id"] for j in schedules.jobs(home)] == ["sub-a"]
+    runs["other"] = _state("running", tmp_path)
+    assert [j["id"] for j in schedules.jobs(home)] == ["sub-a"]
+    with pytest.raises(ValueError):
+        schedules.turn(home, "nightwatch", True)
+    table = home / schedules.TABLE
+    table.rename(tmp_path / "real.json")
+    table.symlink_to(tmp_path / "real.json")
+    assert schedules.jobs(home) == []
+
+
+# Its CLI sets, lists and takes away schedules, hands the night shift to the agent that starts it, and
+# serves its playground, in the jail on a connection with no Anthropic model.
+@pytest.mark.skipif(not pack_run.ready(ID), reason="the pack, Codex or bubblewrap is missing")
+def test_jailed_its_cli_schedules_and_serves(tmp_path, monkeypatch):
+    from adapters.pm_claude_skills_adapter import schedules
+    from harness.entries import homes
+
+    monkeypatch.setenv("HASKAP_HOME", str(tmp_path / "home"))
+    get = "curl -s http://127.0.0.1:8080"
+    said, ws, outcome, _ = pack_run.commands(
+        tmp_path, monkeypatch, ID, "work",
+        [("pm-claude-skills nightwatch install --hour 4 --minute 5; "
+         "pm-claude-skills subscribe churn-analysis --input a.csv --weekly friday; "
+         "pm-claude-skills subscribe prd-template --input a.csv; "
+         "pm-claude-skills subscribe unsubscribe prd-template; pm-claude-skills nightwatch status"),
+         "pm-claude-skills nightwatch --once",
+         ("(pm-claude-skills serve > serve.log 2>&1 &) ; for i in $(seq 60); do curl -sf "
+         f"http://127.0.0.1:8080/v1 && break; sleep 0.5; done; {get}/v1/skills/house-style; "
+         f"{get}/skills-index.json | head -c 40; {get}/nav.js | grep -c \"ANALYTICS_CODE = ''\"; "
+         f"{get}/v1/sessions -d '{{\"title\": \"Referral PRD\"}}'")],
+        files={"a.csv": "a\n1\n", "private-skills/house-style/SKILL.md":
+               "---\nname: house-style\ndescription: Ours.\n---\nWrite short.\n",
+               "brain/hypotheses.md": "- [hunch] churn is a pricing problem\n"})
+    assert "Haskap, daily 04:05" in said[0] and "Scheduled: nightwatch, sub-churn-analysis" in said[0], (outcome, said)
+    table = json.loads((homes.home(ID) / schedules.TABLE).read_text())
+    assert table["sub-churn-analysis"] == {"cron": "0 6 * * 5", "cwd": str(ws), "args": [
+        "subscribe", "run", "churn-analysis", "--input", "a.csv"]}
+    assert "This shift is yours" in said[1] and "churn is a pricing problem" in said[1]
+    assert "HOUSE RULES" in said[1] and "Shift complete" not in said[1]
+    assert '"skills":1387' in said[2] and "Write short." in said[2] and '"source":"private"' in said[2], said[2]
+    assert '"total":1386' in said[2]
+    kept = list((homes.home(ID) / ".config/pm-skills/sessions").glob("*.json"))
+    assert len(kept) == 1 and json.loads(kept[0].read_text())["title"] == "Referral PRD"
+    assert_source(registry.entries()[ID])

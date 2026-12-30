@@ -232,6 +232,7 @@ class _Runner:
             given, text = own_runs.read(text, terminal, web)
             if not text.strip() and not terminal:
                 raise ValueError("Qwen Code needs a task")
+            self._sign_ins(ctx, urls)
         from adapters._shared import host_agents
 
         home = ctx.scratch / HOME_DIR
@@ -408,6 +409,14 @@ class _Runner:
             env["HASKAP_CLIENT_ONLY"] += "," + grant_env.OWN_SEARCH
         return env
 
+    # Refuses a task that names a remote tool server (``urls``) the person has yet to sign in to.
+    def _sign_ins(self, ctx, urls: list[str]) -> None:
+        from harness.entries import named_servers
+
+        if urls:
+            own_key = person.keyed(ctx.entry.id)
+            named_servers.require(ctx.entry, [u for u in urls if u not in own_key])
+
     # Writes the programs an own run finds first: its bash and git (family.write_programs), and the gh and
     #   git that reach GitHub with the person's account.  Returns: The bash.
     def _shell(self, ctx, shared: Path, hook: str) -> Path:
@@ -501,6 +510,11 @@ class _Runner:
             server = roo.write_checked_server(ctx.scratch / PROJECT_DIR / "server", shared)
             text = Path(task).read_text(encoding="utf-8") if task is not None else ""
             text, listed = without_library_note(text, library)
+            urls, text = person.remote(text)
+            self._sign_ins(ctx, urls)
+            person.named(ctx.entry.id, urls)
+            if theirs := person.signed_servers(ctx.entry.id, GRANT_ENV):
+                system["mcpServers"] = {**theirs, **system.get("mcpServers", {})}
             if library is not None:
                 system["context"] = {"includeDirectories": [str(library)]}
             spec = shell.parent / "commands.json"

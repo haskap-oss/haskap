@@ -22,13 +22,13 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Codex CLI](https://github.com/openai/codex) 0.171.0 | OpenAI's coding agent, run as itself; reads your project's AGENTS.md, and with a task's `codex: --trust-project` line (your project marked trusted) its .codex/config.toml's MCP servers, hooks (command and MCP tool hooks), how-it-works settings and agent roles through Haskap's controls; its own terminal, goals, memories and pictures on Linux (see Coding agents) | Apache-2.0 | Yes |
 | [Claude Code](https://github.com/anthropics/claude-code) 2.1.332 | Anthropic's coding agent, run as itself; your project's own Claude Code settings, hooks, MCP servers (one by https off this computer through the run's way out at its host alone), CLAUDE.md and CLAUDE.local.md, agents, commands and skills (their own hooks too) given through Haskap's controls (commands and skills by their own names) | Proprietary: pinned by its binary's hash, never copied | Yes |
 | [OpenCode](https://github.com/anomalyco/opencode) v2.2.7 | An open-source coding agent for any provider, run as itself; also a host for skill packs; reads your project's AGENTS.md, its .opencode agents and commands (their shell blocks through Haskap's checked shell), its opencode.json's MCP servers through Haskap's checked server and its how-it-works settings, and loads its plugins, each file checked by Haskap as it loads; kept sessions, its own terminal and web page, your project's skills and formatters on Linux (see Coding agents) | MIT | Yes |
-| [pi](https://github.com/earendil-works/pi) v0.85.1 | A minimal coding agent for any provider, run as itself; with a task's `pi: --approve` line your project's skills, prompt templates, system prompt files, extensions (each file checked by Haskap as it loads) and .pi/settings.json packages (installed from npm with no install script) and, on Linux, its other settings; kept sessions and its own terminal on Linux (see Coding agents); also an agent of Bernstein, Ralph and AI-Scientist-v3 (a task's `agent: pi` line) | MIT | Yes |
+| [pi](https://github.com/earendil-works/pi) v0.85.1 | A minimal coding agent for any provider, run as itself; with a task's `pi: --approve` line your project's skills, prompt templates, system prompt files, extensions (each file checked by Haskap as it loads) and .pi/settings.json packages (installed from npm with no install script) and, on Linux, its other settings; its web search and page reading are Haskap's; kept sessions and its own terminal on Linux (see Coding agents); also an agent of Bernstein, Ralph and AI-Scientist-v3 (a task's `agent: pi` line) | MIT | Yes |
 | [Gemini CLI](https://github.com/google-gemini/gemini-cli) v0.68.0 | Google's terminal coding agent, run as itself: on a Gemini API key through Gemini's own API, on every other connection its requests translated by Haskap's proxy; its web search and page reading are Haskap's, on every connection; your project's own MCP servers start through Haskap's checked server and its hooks and tool discovery and call commands run through Haskap's checked shell; on Linux its sessions are kept between runs and its own terminal opens on the run's page | Apache-2.0 | Yes |
 | [Qwen Code](https://github.com/QwenLM/qwen-code) v0.27.2 | The Qwen team's terminal coding agent, run as itself through its OpenAI-compatible sign-in: forwarded on a provider that speaks Chat Completions, translated by Haskap's proxy on every other connection; its web search and page reading are Haskap's, on every connection; your project's own MCP servers (.qwen/settings.json, .mcp.json) start through Haskap's checked server; its tools.discoveryCommand and tools.callCommand run through Haskap's checked shell; on Linux its sessions and your own set-up of it are kept between runs, its own terminal and command line open on the run's page and its Web Shell in your browser | Apache-2.0 | Yes |
 | [GitHub Copilot CLI](https://github.com/github/copilot-cli) v1.0.119 | GitHub's terminal coding agent, run as itself (Haskap's pinned binary of it) through its own custom-provider mode at Haskap's proxy: forwarded on a provider that speaks Chat Completions, translated on every other connection, re-hosted on the Copilot plan; offline (no sign-in or telemetry; GitHub's own MCP server on your token, once you connect GitHub), every command checked by its own PreToolUse hook; with a task's `copilot: --trust-folder` line your project's own MCP servers, started through Haskap's checked server, its hooks, run through Haskap's checked shell, its repository settings, its project language servers (each started through Haskap's checked server; off without the line) and its plugins from a marketplace (each marketplace pinned to the commit it had on first use, each plugin's hooks and servers run through Haskap's checks); with a task's `copilot: --experimental` line its extensions (your own from your Copilot folder, copied in, those you turned off kept off; a plugin's, one it writes for the run or its session, and with `copilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true` your project's, as its headless run takes them), each file of their code, and code they build with `new Function` or vm, checked by Haskap as it loads (code run by `eval` is not), each in a Landlock domain of its own and never given the grant (one that asks for the grant's variable loads without it, as where it is unset) (the same in an orchestrator's sessions and Gas City's terminal, by the orchestrator's task's lines); also an agent of Bernstein and Ralph (a task's `agent: copilot` line), and of Gas City in its terminal | Non-free: GitHub Copilot CLI License, run as published, never copied | Yes (Linux) |
 | [Kimi CLI](https://github.com/MoonshotAI/kimi-cli) 1.51.0 | Moonshot AI's terminal coding agent, run as itself from its own release wheel through its OpenAI-compatible provider at Haskap's proxy: forwarded on a provider that speaks Chat Completions, translated on every other connection, re-hosted on plans; telemetry and updates off, every command checked by its own PreToolUse hook, its grant kept in its own process; also an agent of Bernstein and of Gas City in its terminal (a task's `agent: kimi` line); its web interface (`kimi web`) and tracing visualizer (`kimi vis`) open from the run's page, and on Linux its own terminal does too, its sessions kept between runs, each session's worker holding the grant under Haskap's guard | Apache-2.0 | Yes (Linux) |
 | [Roo Code CLI](https://github.com/RooCodeInc/Roo-Code) cli-v0.1.17 | Roo Code's agent in the terminal (its extension run headless), run as itself from its release (on Windows, which Roo Code publishes no build for, its same JavaScript on Node's Windows build with ripgrep's) through its Roo Code Router provider at Haskap's proxy: forwarded on a provider that speaks Chat Completions, translated on every other connection, re-hosted on plans; telemetry off, every command checked by Haskap's checked shell (its terminal shell), its grant kept in its own process; a project's own MCP servers start through Haskap's checked server (each program a server starts checked at exec on Linux), and its custom tools are checked by Haskap before it starts and loaded from Haskap's read-only copy, every file they load (their node_modules imports, a .ts tool's bundle) checked as it loads; kept sessions, its questions put to you and its own terminal on Linux (see Coding agents); also an agent of Ralph (a task's `agent: roo` line; with two connections, one per connection: `agent: roo, codex`) | Apache-2.0 | Yes (Linux, macOS Apple silicon, Windows x64) |
-| [Aider](https://github.com/Aider-AI/aider) v0.86.2 | AI pair programming in the terminal, run as itself headless on the task, in its own terminal on Linux (its own options from `aider:` lines, its /help answering from its documentation, the pages a task names read in a pinned Chromium) or in its browser GUI; every program it starts checked at the kernel | Apache-2.0 (PyTorch BSD-3-Clause, Chrome Headless Shell BSD-3-Clause, pandoc GPL-2.0-or-later, run unmodified) | Yes |
+| [Aider](https://github.com/Aider-AI/aider) v0.86.2 | AI pair programming in the terminal, run as itself headless on the task, in its own terminal on Linux (its own options from `aider:` lines, its /help answering from its documentation, the pages a task names read in a pinned Chromium) or in its browser GUI; its model searches the web and reads pages with Haskap's own search and page reading; every program it starts checked at the kernel | Apache-2.0 (PyTorch BSD-3-Clause, Chrome Headless Shell BSD-3-Clause, pandoc GPL-2.0-or-later, run unmodified) | Yes |
 | [Playwright Test](https://github.com/microsoft/playwright) v1.64.1 (tools pack) | Test my app in a browser: tests written and run headless against the app, with a report and screenshots, in Chrome and, on Linux, Firefox and WebKit (WebKit with every library it loads, so on any Linux with glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36); with Playwright's own planner, generator and healer agents, its test MCP server and its three skills (command-line browser, component tests, traces) | Apache-2.0 | Yes (Linux x86-64 and arm64) |
 | [GPT Researcher](https://github.com/assafelovic/gpt-researcher) v3.7.0 | Researches a question on the web (through Haskap's search, each search recorded) and in the documents you give it, and writes a cited report; or answers it in a short paragraph with numbered citations (its `quick` way of working, which the Researcher agent uses); its agent mode has your coding agent change GPT Researcher itself in a copy, with its own development skill and tests | Apache-2.0 | Yes |
 | [GPT Researcher MCP](https://github.com/assafelovic/gptr-mcp) v0.0.1 (skill pack) | Research the web with my coding agent: GPT Researcher's own MCP server (conduct_research, write_report and its sources and context) on GPT Researcher 0.17.0, its searches on your Tavily account, its models OpenAI's through Haskap's proxy | MIT (GPT Researcher Apache-2.0) | Yes (Linux) |
@@ -69,7 +69,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [claude-seo](https://github.com/AgriciDaniel/claude-seo) v2.6.1 (skill pack) | Review a page's or a whole site's SEO with its 33 skills (its extensions' included) and 20 specialist agents: its own 47 on-page checks, its crawl, technical, content, schema, sitemap, AI-search, local and maps checks, its pinned headless Chrome for screenshots and rendering, Lighthouse on every page of a site (Unlighthouse), and Google, DataForSEO, Moz, Bing, Keywords Everywhere, Matomo, IndexNow, Ahrefs, Firecrawl, SE Ranking and Profound on your own accounts; a report with evidence and what was not checked | MIT | Yes |
 | [auto-editor](https://github.com/WyattBlue/auto-editor) 31.9.0 | Cut the silence out of a video: cuts the parts quieter than a threshold (or without motion), keeping some padding, and writes the edited MP4, also of a video named by its address (`url: https://...`); no model; its agent mode edits video by your words with its own five skills (editing, transcripts, timelines for other editors...) | Unlicense (its builds link FFmpeg with x264 and x265, GPL; yt-dlp Unlicense, its build GPL-3.0-or-later; Deno MIT; all run unmodified) | Yes (Linux x86-64 and arm64) |
 | [AIDE](https://github.com/WecoAI/aideml) v0.2.2 | Build a model for my data: drafts, runs, debugs and improves solution scripts, keeps the best with its journal and report; or its own web UI | MIT | Yes (Linux x86-64 and arm64) |
-| [AI-Scientist-v3](https://github.com/SakanaAI/AI-Scientist-v3) (commit df831388) | Run an exploratory study: from your task folder (its brief, evaluator and seed program), its circpack example, or just your words (its task drafting writes the task), its agents (Claude Code, Codex, OpenCode or pi) propose and test ideas, run baselines, ablations, the sealed final evaluation and post-hoc analyses, and write the paper with its references and its concept figure (Autoillustrate's editable draw.io diagram, restyled as a picture where a connection makes images), every agent in its own container on Haskap's container daemon, as it runs by default; its run inspector opens in your browser on earlier runs' results | Apache-2.0 (needs Claude Code, Codex, OpenCode or pi) | Yes |
+| [AI-Scientist-v3](https://github.com/SakanaAI/AI-Scientist-v3) (commit df831388) | Run an exploratory study: from your task folder (its brief, evaluator and seed program), its circpack example, or just your words (its task drafting writes the task), its agents (Claude Code, Codex, OpenCode or pi) propose and test ideas, run baselines, ablations, the sealed final evaluation and post-hoc analyses, and write the paper with its references and its concept figure (Autoillustrate's editable draw.io diagram, restyled as a picture where a connection makes images), every agent in its own container on Haskap's container daemon, as it runs by default; a task's `agents: claude, pi` line runs its investigation alone with one of those agents drawn for each cycle; its run inspector opens in your browser on earlier runs' results | Apache-2.0 (needs Claude Code, Codex, OpenCode or pi) | Yes |
 | [browser-use](https://github.com/browser-use/browser-use) 1.0.5 | Do this on a website for me: its model does the task in a real, headless browser by writing Python against the browser's DevTools Protocol, and answers with what it found or did; every page it opens is checked, counted and recorded, and a login, payment or purchase waits for your approval; its own CLI runs your Python in the same browser; a task's profile: <name> keeps its browser's logins and storage across runs; its agent mode (agent) gives your coding agent its own MCP server (browser_exec, its Python checked first, browser_screenshot, browser_feedback sent only on your yes), its skill and its CLI on Haskap's relay browser | MIT (Chrome Headless Shell run unmodified) | Yes (Linux x86-64) |
 | [BambooAI](https://github.com/pgalko/BambooAI) v2.7.4 | Make figures from my data: answers a question about your data in a report whose numbers its own replay reproduces, with the figures the answer needs (PNG and the Plotly figure); searches through Haskap within your run's limits | MIT | Yes (Linux x86-64 and arm64, Windows x64) |
 | [ShinkaEvolve](https://github.com/SakanaAI/ShinkaEvolve) v0.0.8 | Improve a measured result: evolves your program against your evaluator, keeps the best and its score (which Haskap measures again with your evaluator); its agent mode sets a task up, runs it in steps and explains the result, with its own four skills | Apache-2.0 | Yes |
@@ -94,7 +94,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Scientific Writer](https://github.com/K-Dense-AI/claude-scientific-writer) v2.9.1 (skill pack) | Write a paper, a grant proposal or a literature review, with LaTeX posters and slides, citation lookups, research lookups and pictures through OpenRouter, document conversion and clinical writing (19 skills, with paper-2-web where Paper2All is installed, and Word, PDF, PowerPoint and Excel skills where Anthropic Skills is) | MIT (TinyTeX: TeX Live's free licences) | Yes (Linux x86-64 and arm64) |
 | [Paper2All](https://github.com/YuhangChen1/Paper2All) 0639654 (skill pack) | Turn a paper into a website or a poster: Scientific Writer's paper-2-web with Paper2All itself, fetched at install from its own repository once you accept that it has no licence: Paper2Web's project website from the paper's PDF (and its refiner), Paper2Poster's poster as PowerPoint and PNG at any size, AutoPR's posts for X and Xiaohongshu; docling, EasyOCR and Chromium pinned and offline; its models on your OpenRouter or OpenAI connection through Haskap. on an NVIDIA GPU also Paper2Video's narrated presentation video from the paper's LaTeX (its own environment and speech models, ElevenLabs on your account; not yet its talking head; on Linux) | No licence · non-free (fetched, never carried; Paper2Poster's utils MIT) | Yes (Linux x86-64, Windows x64) |
 | [Academic Research Skills](https://github.com/Imbad0202/academic-research-skills) v3.24.3 (skill pack) | Research, write and review an academic paper: its research team, paper team and five-reviewer panel, the whole pipeline with a checkpoint at each stage (each asked of you) and integrity checks before and after review, checks by a second model family, and screening for a systematic review, as Markdown, DOCX and PDF (5 skills, 4 plugin agents, 16 commands such as `/ars-lit-review` and its 2 hooks) | CC BY-NC 4.0 · non-free (free for non-commercial use only; kept in `nonfree_upstream/`) | Yes |
-| [PM Claude Skills](https://github.com/mohitagw15856/pm-claude-skills) v84.0.0 (skill pack) | Use the right PM skill for the task: all 1,386 skills of its library (specs, roadmaps, research, launches; red-team-review and assumption-audit, also Critics in Haskap's group chat; explain-simply, which explains a run), its own MCP server to search the library, its 4 sub-agents, 27 commands (start your task with one: `/prd`, `/red-team`) and hooks, and its command-line tool: its pipelines, missions and its council of models of two or more makers, on the providers you connected | MIT | Yes |
+| [PM Claude Skills](https://github.com/mohitagw15856/pm-claude-skills) v84.0.0 (skill pack) | Use the right PM skill for the task: all 1,386 skills of its library (specs, roadmaps, research, launches; red-team-review and assumption-audit, also Critics in Haskap's group chat; explain-simply, which explains a run), its own MCP server to search the library, its 4 sub-agents, 27 commands (start your task with one: `/prd`, `/red-team`) and hooks, and its command-line tool: its pipelines, missions and its council of models of two or more makers, on the providers you connected; its schedules (`nightwatch install`, a night shift on your project; `subscribe`, one skill again and again on a file that changes) started by Haskap at their times on the project they were set in, each result waiting for your decision, listed on its Setup with Turn off; its own playground in your browser, with your own skills (`private-skills/<name>/SKILL.md`, or `pm-skills: --private DIR`) beside its own, its API and its review sessions, on the run's page until you press Done (Linux; a model you try a skill with there is one you set in that page) | MIT | Yes |
 | [Game Dev Skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) c6ca6c4 (skill pack) | Design my game: genres, game docs, game jams, Phaser, three.js | Apache-2.0 | Yes |
 | [Claude Code Game Studios](https://github.com/Donchitos/Claude-Code-Game-Studios) v1.3.0 (skill pack) | Make me a game I can play, then grow it: a brief and a playable browser game it plays and pictures first, or its studio of 49 agents (on every host) and 75 skills (the other 3 are old names that only point to these) | MIT | Yes |
 | [Premortem](https://github.com/PabloNAX/premortem-skill) c43a394 (skill pack) | Is this a good plan? A pre-mortem critique | MIT | Yes |
@@ -534,6 +534,10 @@ run on every connection, the plans re-hosted:
 
   A saved agent's turn, a pi an orchestrator drives, and pi on Windows and on a Mac run without
   the rest of these.
+
+  It searches the web and reads pages with Haskap's own search and page reading, in every run of it
+  and on every system: pi has no web tools of its own, so Haskap adds `search` and `fetch` to its
+  tools. `pi: --tools` names the ones to keep, theirs too.
 * **Roo Code CLI on Linux** too. In a task:
   * **Its own options:** a `roo:` line takes those of its command line: `--mode architect` (or a
     mode of your project's `.roomodes`), `--reasoning-effort high`, `--consecutive-mistake-limit`.
@@ -626,7 +630,13 @@ run on every connection, the plans re-hosted:
     `auth`, `update` and `serve` are Haskap's to do, and say so.
   * **A remote MCP server** is reached once a task names it: `mcp: https://...` on a line of its own.
     From then on your runs reach that one without the line. One that needs you to sign in on its web
-    page cannot be used: give its key in the server's own headers.
+    page (Linear's, Notion's, Sentry's) is refused the first time, and the run's page has Connect: sign in
+    in your own browser, start the run again, and every run of Qwen Code has its tools, its command line
+    too (an `mcp:` line works there as well). The sign-in stays on your computer, outside the run, and is
+    renewed by itself. A tool the server says only reads is used at once; before any other you see what it
+    is given, and it is called only when you say yes. Disconnect is in Qwen Code's Setup. A service that
+    takes only sign-ins of an OAuth app of your own then asks for that app's client ID. A message the
+    server sends by itself between two requests (its list of tools changed) is seen in the next run.
   * **GitHub:** with your GitHub account connected (your own Enterprise Server too), it reviews a pull
     request by its number (`/review 12`, `qwen review`), `autofix-pr` works, and its commands have
     GitHub's own `gh`, and `git` for your repositories there. Your token stays on your computer, outside
@@ -646,6 +656,10 @@ run on every connection, the plans re-hosted:
     from the entry's page, then open the run's live preview. It asks you before each command it
     suggests, `aider: --yes-always` has it not ask. Every command is checked first, those you type
     after `!` too; `/exit` ends the run.
+  * **The web:** Aider gives its model no tools, so Haskap has it ask in its replies: it writes what
+    it wants searched for or which page to read, gets the answer as the next message and goes on with
+    the task. In its terminal it asks you before each, as before it adds a page to its chat, and
+    `/search <words>` there searches for you, beside Aider's own `/web <address>`.
 * **Codex CLI on Linux** is driven through its own app server (`codex app-server`), the server its
   editor extension uses, so that what `codex exec` leaves out works too. In a task:
   * **Questions:** when Codex, or an MCP server it uses, needs an answer, it asks you on the run's
@@ -1359,7 +1373,9 @@ Each review gate
 appears as a question on the run page, with the gate's options as the choices. Your choice is
 typed into the gate; if no answer comes, the gate takes its own reject. Every other program it
 starts, such as its shell steps, runs without the run's grant, and each is checked first. A
-working copy not yet set up is set up by init first.
+workflow's `github` step (a label on an issue or a pull request) works on the GitHub account you
+connect on Spec Kit's page: you are asked before the label is put on, and no command of the
+workflow can read your token. A working copy not yet set up is set up by init first.
 
 **Spec Kit in a terminal** (entry point `terminal`, Linux only) opens its own commands in your browser:
 init with its own questions for a project not yet set up, then any command you type
@@ -1427,8 +1443,8 @@ own adapter gives it:
 * none of the person's settings;
 * Haskap's own search and page reading as its web tools, as the agent's own runs have them, when
   the orchestrator's run may search: each search and page is recorded and counts in the
-  orchestrator's run (Aider has no web tools of its own, so none are given there). The grant for
-  them reaches no command.
+  orchestrator's run (Aider, which gives its model no tools, asks for them in its replies). The
+  grant for them reaches no command.
 
 A command the orchestrator itself runs for the person (Bernstein's test command) passes
 the same check first.
@@ -1524,10 +1540,12 @@ The first lines of a build's task may say:
 
 * `hats:` one of Ralph's built-in collections (`debug`, `research`, `autoresearch`,
   `pdd-to-code-assist`, `review`, `wave-review`, `hatless-baseline`, `code-assist`,
-  `code-assist-multimodel`), a file of the project, or `none`. Without it the project's own hats
+  `code-assist-multimodel`), a file of the project, a web address, or `none`. Without it the project's own hats
   run, or `code-assist` where it has none. `code-assist-multimodel` runs on Claude Code; its
   hats keep their own Claude models on the Claude plan and use the run's model elsewhere.
-* `config:` a configuration file of the project in place of `ralph.yml`.
+* `config:` a configuration file of the project, or a web address, in place of `ralph.yml`. Haskap
+  reads a web address before the run starts (Ralph's sandbox does not reach it), and what it would
+  have Ralph run is checked as your project's own is.
 * `iterations:` how many turns its loop may take: the project's own `max_iterations`, else 12.
 * `resume: on` goes on from where the project's last run ended. Ralph's state is kept per
   project outside the working copy; a project's own files in `.ralph` stay where they are.
@@ -1540,9 +1558,9 @@ The terminal takes Ralph's commands one after another (`command:` gives the firs
 its live screen, `plan` and `code-task` in your agent's own terminal, `hats`, `loops`, `events`,
 `hooks`, `bot` and the rest. The dashboard is Ralph's own web page, built when it is installed.
 Ralph's published program keeps the dashboard's tasks as a list and does not run them: it runs
-the hat collections you make there. Three things of Ralph's are not given: `--teams` (Claude Code's
-own helper agents are off under an orchestrator), configuration or hats from a web address, and
-the backends Haskap has no agent for (Kiro, Forge, Amp and OMP, unless you name one as a custom
+the hat collections you make there. A web address typed in the terminal (`run -c https://...`) is
+read by Haskap too. Two things of Ralph's are not given: `--teams` (Claude Code's
+own helper agents are off under an orchestrator) and the backends Haskap has no agent for (Kiro, Forge, Amp and OMP, unless you name one as a custom
 command your project holds).
 
 An orchestrator can also drive its agents interactively, as Gas City does in tmux. Each
@@ -1574,13 +1592,21 @@ interactive session then gets the same controls as a headless one:
   `var: NAME=VALUE` (a variable of its formulas, `lint_command`, `build_command`,
   `setup_command` and `integration_branch_auto_land` for example; a command is checked before
   the city starts) and `pack: FOLDER` (your project's own Gas City pack: its agents, named
-  sessions, formulas, orders, skills, fragments and scripts, beside the Gastown pack). Every
-  command line of a pack, its orders' and its formulas' check scripts among them, runs through
-  Haskap's checked shell, without the run's grant. What Gas City would start with no check
-  (a pack's own commands, doctor checks and services) or as another agent (its providers, an
-  agent's start command) is refused by name before the city starts, as is an import that would
-  have to be fetched. A pack works with every agent but Codex and Copilot CLI, whose terminals
-  open only in folders Haskap knows before the city starts.
+  sessions, formulas, orders, skills, fragments, scripts, commands (`gc own ...`, an imported
+  pack's by its own name), doctor checks and their fixes, services, overlay folders and MCP
+  servers, beside the Gastown pack). Every command line of a pack, and every program of it (its
+  orders', its formulas' check scripts, its commands, doctor checks and services among them), runs
+  through Haskap's checked shell, without the run's grant. Its MCP servers work with Claude Code,
+  Gemini CLI and OpenCode (Gas City gives them to no other agent a pack works with here). The
+  packs it imports may be folders of your project or public git repositories read over https: Haskap
+  fetches those before the city starts, from public addresses alone and with none of your git
+  settings or passwords, picks the version as Gas City does, and keeps to that commit on later runs
+  (`gascity-packs/pins.json` in Haskap's data; remove a line to have it chosen again). An overlay's
+  Claude Code settings reach each session through Haskap's controls, as a project's own do. What
+  would start another agent, or needs to be reached from outside (its providers, runtimes and
+  webhooks, an agent's start command), is refused by name before the city starts. A pack works with
+  every agent but Codex and Copilot CLI, whose terminals open only in folders Haskap knows before
+  the city starts.
 * **Your own city** (its entry point `city`, Linux only) opens in a terminal in your browser: its
   Mayor's session first, then Gas City's own commands (`session attach`, `sling`, `bd`, `mail`,
   `formula`, `order`, `events`), with its dashboard in the live preview. What the Refinery
@@ -1756,7 +1782,7 @@ Bernstein gives each task to one by its own routing), in Bernstein's own git wor
   one's completion signals and merges its branch, and tries a failed one again. `plan: plan.yaml`
   runs a plan file, with no manager; `bernstein.yaml` in the project is read as Bernstein reads it;
   `options: ...` passes any other option of `bernstein run` (`--workflow governed`, `--cells 2`,
-  `--max-cost-usd 5`...). It works on a copy of the working copy, kept with Bernstein's state in the
+  `--max-cost-usd 5`...); `timeout: 12h` how long it may take (8 hours unless said). It works on a copy of the working copy, kept with Bernstein's state in the
   home Haskap keeps for the project, so `resume: on` goes on from the last run; what was merged is
   put in the working copy at the end. While it runs, Bernstein's own web page (`/ui/`) is the run's
   live preview. It writes `orchestration.json` and Bernstein's `retrospective.md`.
@@ -1769,8 +1795,11 @@ Bernstein gives each task to one by its own routing), in Bernstein's own git wor
   Landlock domain of its own.
 * **Off and why:** its container, Docker and remote sandboxes (its agents already run in Haskap's
   sandbox, where no container starts); `--auto-pr` and its GitHub, Slack, Discord and cloud
-  commands (they act on your accounts with a token the run does not hold). goose and Aider work in
-  compete only: each has a sandbox of its own, from which Bernstein's task server is not reached.
+  commands (they act on your accounts with a token the run does not hold).
+* **goose and Aider** each work in a sandbox of their own, on the same worktrees. goose reports to
+  Bernstein's task server through one socket that leads there alone; Aider runs no commands, so
+  Haskap reports a task for it once it has committed its work, and alone it needs a plan
+  (`plan: plan.yaml`), as it cannot file the tasks of a goal.
 
 **crewAI** runs crewAI's own library headless (`shim/haskap_crewai_run.py`), and its own command
 line in a terminal (`shim/haskap_crewai_cli.py`), with three entry points:

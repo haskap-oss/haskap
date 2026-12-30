@@ -3197,5 +3197,6 @@
  "The person said yes, but VHS could not publish it: {why}": "사용자가 승인했지만 VHS가 게시하지 못했습니다: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "연결된 Google Ads 계정이 없습니다. claude-seo 설정에서 연결하세요.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo 설정의 Google Ads 고객 ID가 올바르지 않습니다. 123-456-7890처럼 열 자리 숫자여야 합니다.",
- "Google did not answer: {why}": "Google이 응답하지 않았습니다: {why}"
+ "Google did not answer: {why}": "Google이 응답하지 않았습니다: {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "먼저 브라우저에서 {servers}에 로그인하세요. 여기 또는 {name}의 셋업에서 \"연결\"을 누른 다음 다시 시작하세요"
 }

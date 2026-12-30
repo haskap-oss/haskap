@@ -10,7 +10,9 @@
 #     them and in an extension started through Haskap's checked server, its other folders read-only.
 #   * Keys and connections typed there are not kept (KEYS): those are connected in Haskap.
 #   * A remote tool server is reached in the other runs once a task of the person's named it on an
-#     "mcp: https://..." line (remote, named): what a run wrote there opens no way out by itself.
+#     "mcp: https://..." line (remote, named): what a run wrote there opens no way out by itself. One the
+#     person signed in to in their browser (signed) is asked by Haskap on this computer, which keeps the
+#     sign-in (adapters/_shared/signed_in_mcp.py).
 # Used by: adapters/qwen_code_adapter/runner.py; tests/entries/test_qwen_commands.py.
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from adapters._shared import gemini_family as family
-from adapters._shared import own_sessions
+from adapters._shared import own_sessions, signed_in_mcp
 from adapters._shared.injail import project_config
 
 HOME, DIR, AGENTS = "person", ".qwen", ".agents"
@@ -158,13 +160,56 @@ def _address(cfg) -> str:
         if isinstance(cfg, dict) else ""
 
 
+# Returns: The name a remote tool server only a task named goes by.
+def name_of(url: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "-", urlsplit(url).netloc + urlsplit(url).path).strip("-")
+
+
+# Returns: The addresses of the person's own remote tool servers that have a key of their own in their
+#   headers: they take no sign-in.
+def keyed(entry_id: str) -> set[str]:
+    listed = _json(folder(entry_id) / DIR / "settings.json").get("mcpServers")
+    return {_address(x) for x in (listed.values() if isinstance(listed, dict) else ())
+            if isinstance(x, dict) and any(str(h).lower() == "authorization" for h in x.get("headers") or ())}
+
+
+# Returns: The settings of tool server ``cfg`` at ``url``, which the person signed in to, for a run: Haskap's
+#   program in its place, what else they chose for it kept. ``grant``: the variable it must not hold.
+def signed(cfg: dict, url: str, grant: str) -> dict:
+    got = signed_in_mcp.server(url)
+    return {**{k: v for k, v in cfg.items() if k in ("includeTools", "excludeTools", "trust", "timeout",
+                                                     "description")},
+            "command": got["command"], "args": got["args"], "env": {**got["env"], grant: ""}}
+
+
+# Returns: {name: settings} of the tool servers named by the person's tasks that they signed in to, as
+#   ``commands`` is given them (over those of its own settings, whose names they keep).
+def signed_servers(entry_id: str, grant: str) -> dict:
+    from harness.entries import named_servers
+
+    listed = _json(folder(entry_id) / DIR / "settings.json").get("mcpServers")
+    listed = listed if isinstance(listed, dict) else {}
+    out = {}
+    for url in named(entry_id):
+        if url not in keyed(entry_id) and named_servers.signed_in(entry_id, url):
+            theirs = {n: x for n, x in listed.items() if _address(x) == url} or {name_of(url): {}}
+            out.update({n: signed(x, url, grant) for n, x in theirs.items()})
+    return out
+
+
 # Gives a run the person's set-up in ``qwen_dir``, its own user folder there: every tool server through
 #   Haskap's checked ``server`` (``risk_socket``, ``grant``: project_config.wrap); ``own``: the names of
 #   Haskap's servers; ``urls``: the remote ones this task named; what is not given is added to ``said``.
 def given(entry_id: str, qwen_dir: Path, server: Path, risk_socket: str, grant: str, own,
           urls: list[str], said: list[str]) -> Given:
     home(entry_id)
+    from harness.entries import named_servers
+
     qwen, known = folder(entry_id) / DIR, named(entry_id, urls)
+    with_key = keyed(entry_id)
+    mine = {u for u in known - with_key if named_servers.signed_in(entry_id, u)}
+    out_of_it = {u for u in known - with_key - mine
+                 if named_servers.asks(entry_id, u) == named_servers.SIGN_IN}
     settings = project_config.without_names(_ours_out(_json(qwen / "settings.json")), (grant,))
     settings.pop("channels", None)
     had = Given(programs=bool(settings))
@@ -181,6 +226,12 @@ def given(entry_id: str, qwen_dir: Path, server: Path, risk_socket: str, grant: 
             if at and at not in known:
                 said.append(f"{whose} tool server {n} ({at}): name it once on an mcp: line")
                 continue
+            if at in mine:
+                out[n] = signed(cfg, at, grant)
+                continue
+            if at in out_of_it:
+                said.append(f"{whose} tool server {n} ({at}): sign in to it on this entry's page")
+                continue
             wrapped, why = project_config.wrap(cfg, server, risk_socket, grant)
             if wrapped is None:
                 said.append(f"{whose} tool server {n} ({why})")
@@ -193,12 +244,11 @@ def given(entry_id: str, qwen_dir: Path, server: Path, risk_socket: str, grant: 
 
     listed = settings.pop("mcpServers", None)
     servers = ready(listed, "your")
-    there = {_address(x) for x in servers.values()}
-    for url in urls:
+    there = {_address(listed[n]) for n in servers}
+    for url in dict.fromkeys((*urls, *sorted(mine))):
         if url not in there:
-            # (One only this task names.)
-            name = re.sub(r"[^A-Za-z0-9]+", "-", urlsplit(url).netloc + urlsplit(url).path).strip("-")
-            servers |= ready({name: {"httpUrl": url}}, "the task's")
+            # (One only this task names, or one they signed in to.)
+            servers |= ready({name_of(url): {"httpUrl": url}}, "the task's")
     if servers:
         settings["mcpServers"] = servers
     if settings:
@@ -225,6 +275,13 @@ def given(entry_id: str, qwen_dir: Path, server: Path, risk_socket: str, grant: 
                     if n not in own and (not _address(x) or _address(x) in known)}
             said += [f"your extension {name}'s tool server {n} ({_address(x)}): name it once on an "
                      "mcp: line" for n, x in doc["mcpServers"].items() if n not in own and n not in kept]
+            for n, x in list(kept.items()):
+                if (at := _address(x)) in mine:
+                    kept[n] = signed(x, at, grant)
+                elif at in out_of_it:
+                    del kept[n]
+                    said.append(f"your extension {name}'s tool server {n} ({at}): sign in to it on this "
+                                "entry's page")
             hosts += [urlsplit(a).hostname or "" for x in kept.values() if (a := _address(x))]
             if kept != doc["mcpServers"]:
                 _write(path, {**doc, "mcpServers": kept})

@@ -1,7 +1,8 @@
 # adapters/_shared/show_parts.py
 # Purpose: Asks the person about something of any length before an adapter's sender does it on their account
 #   (harness.entries.senders): every word of it is shown, in parts where it is long.
-# Used by: adapters/copilot_cli_adapter/sender.py, adapters/qwen_code_adapter/sender.py.
+# Used by: adapters/copilot_cli_adapter/sender.py, adapters/qwen_code_adapter/sender.py,
+#   adapters/spec_kit_adapter/sender.py.
 
 from __future__ import annotations
 

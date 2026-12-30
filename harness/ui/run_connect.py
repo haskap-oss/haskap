@@ -94,13 +94,13 @@ def needed(folder: Path | None, entry_id: str, texts: list[str]) -> list[dict]:
             if not _connected(pid):
                 out.append({"kind": "provider", "id": pid, "name": _provider_name(pid)})
     if entry_id:
-        from harness.entries import accounts, registry
+        from harness.entries import accounts, named_servers, registry
 
         try:
             m = registry.get(str(entry_id)).manifest
         except (ValueError, AttributeError):
             m = None
-        ids = list(getattr(m, "accounts", ()) or ())
+        ids = [*(getattr(m, "accounts", ()) or ()), *named_servers.of(str(entry_id))]
         said = (words + "\n" + "\n".join(refused)).lower()
         for row in accounts.status(ids) if ids else []:
             # (Matched by its English name, then shown in the person's language.)

@@ -3203,5 +3203,6 @@
  "The person said yes, but VHS could not publish it: {why}": "האדם הסכים, אך VHS לא הצליח לפרסם אותה: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "אין חשבון Google Ads מחובר: חבר אותו בהגדרה של claude-seo.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "מספר הלקוח של Google Ads בהגדרה של claude-seo אינו תקין: יש בו עשר ספרות, כמו 123-456-7890.",
- "Google did not answer: {why}": "Google לא ענתה: {why}"
+ "Google did not answer: {why}": "Google לא ענתה: {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "קודם צריך להתחבר אל {servers} בדפדפן: ללחוץ על \"חיבור\" כאן או בהגדרה של {name}, ואז להתחיל שוב"
 }

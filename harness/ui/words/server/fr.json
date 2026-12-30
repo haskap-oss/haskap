@@ -3203,5 +3203,6 @@
  "The person said yes, but VHS could not publish it: {why}": "La personne a accepté, mais VHS n'a pas pu le publier : {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "Aucun compte Google Ads n'est connecté : connectez-le dans la configuration de claude-seo.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "Le numéro client Google Ads dans la configuration de claude-seo n'en est pas un : il a dix chiffres, comme 123-456-7890.",
- "Google did not answer: {why}": "Google n'a pas répondu : {why}"
+ "Google did not answer: {why}": "Google n'a pas répondu : {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Connectez-vous d’abord à {servers} dans votre navigateur : appuyez sur Connecter ici ou dans la Configuration de {name}, puis relancez ceci"
 }

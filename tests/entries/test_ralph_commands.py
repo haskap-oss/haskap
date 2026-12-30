@@ -125,6 +125,58 @@ def test_a_projects_configuration_is_given_with_this_runs_agents_and_checked_com
         front.resolve(["-H", "https://x.y/h.yml", "run"], SETTINGS, tmp_path, told)
 
 
+# Haskap's page reading for a run, as its proxy answers it: ``pages`` ({address: (its status, the
+# answer)}) on a handler over ``model``'s; each address asked for, with its grant, in ``asked``.
+def reading(model, pages: dict[str, tuple[int, dict]], asked: list):
+    class Handler(model):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            if self.path != "/haskap/fetch":
+                return super().do_POST()
+            doc = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            asked.append((doc["url"], self.headers["Authorization"]))
+            status, said = pages.get(doc["url"], (403, {"error": {"message": "not a public address"}}))
+            data = json.dumps(said).encode()
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+    return Handler
+
+
+# A web address on Ralph's command line is read by Haskap on the run's own grant, and what it names
+# goes through the same controls as a project's own file.
+def test_a_web_address_on_its_command_line_is_read_by_haskap(tmp_path, monkeypatch):
+    front, asked, told = shim("haskap_ralph"), [], set()
+    page = {"status": 200, "content_type": "text/plain", "truncated": False}
+    there = ThreadingHTTPServer(("127.0.0.1", 0), reading(BaseHTTPRequestHandler, {
+        "https://x.y/h.yml": (200, {**page, "text": "hats:\n  z: {name: Z, run: id}\n"}),
+        "https://x.y/r.yml": (200, {**page, "text": "cli: {backend: custom, command: x}\n"}),
+        "https://x.y/list": (200, {**page, "text": "- a\n"}),
+        "https://x.y/page": (200, {**page, "text": "a: b", "content_type": "text/html"})}, asked))
+    threading.Thread(target=there.serve_forever, daemon=True).start()
+    settings = {**SETTINGS, "fetch": f"http://127.0.0.1:{there.server_address[1]}/haskap/fetch"}
+    try:
+        # (An agent's own command holds no grant, so it reads none this way.)
+        monkeypatch.delenv("HASKAP_HOST_SEARCH", raising=False)
+        with pytest.raises(front.Bad, match="does not reach"):
+            front.resolve(["-H", "https://x.y/h.yml", "run"], settings, tmp_path, told)
+        monkeypatch.setenv("HASKAP_HOST_SEARCH", "grant")
+        words, got = front.resolve(["-c", "https://x.y/r.yml", "-H", "https://x.y/h.yml", "run"],
+                                   settings, tmp_path, told)
+        assert words == ["-c", "{config}", "run"] and got["cli"]["command"] == "/s/bash"
+        assert got["hats"]["z"]["run"] == ["/s/bash", "-c", "id"]
+        for url, why in (("https://x.y/list", "a YAML file"), ("https://x.y/page", "a YAML file"),
+                         ("https://10.0.0.1/r.yml", "not a public address")):
+            with pytest.raises(front.Bad, match=why):
+                front.resolve(["-c", url, "run"], settings, tmp_path, told)
+    finally:
+        there.shutdown()
+    assert asked[0] == ("https://x.y/r.yml", "Bearer grant") and len(asked) == 5
+
+
 @linux
 def test_its_configuration_cannot_be_changed_once_given():
     where = shim("haskap_ralph").sealed({"a": 1})
@@ -293,12 +345,63 @@ def answering(run_dir: Path, ended: threading.Event) -> list[str]:
     return seen
 
 
+# Serves ``pages`` ({path: (content type, text)}) on this computer. Returns: (its address, what
+# stops it).
+def web(pages: dict[str, tuple[str, str]]):
+    class Page(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            kind, said = pages.get(self.path, ("text/plain", ""))
+            data = said.encode()
+            self.send_response(200 if self.path in pages else 404)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    there = ThreadingHTTPServer(("127.0.0.1", 0), Page)
+    threading.Thread(target=there.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{there.server_address[1]}", there.shutdown
+
+
+def test_a_configuration_at_a_web_address_is_read_before_the_run(tmp_path):
+    from adapters.ralph_orchestrator_adapter import runner
+
+    base, stop = web({"/hats.yml": ("text/yaml", "hats:\n  one: {name: One}\n"),
+                      "/page": ("text/html", "<html><p>a: b</p></html>"),
+                      "/list.yml": ("text/plain", "- a\n")})
+    try:
+        got = runner.from_web(f"{base}/hats.yml", tmp_path / "hats.yml")
+        assert shim("haskap_ralph").read(got) == {"hats": {"one": {"name": "One"}}}
+        for path, why in (("/page", "a YAML file"), ("/list.yml", "a YAML file"),
+                          ("/none.yml", "a YAML file|could not be read")):
+            with pytest.raises(ValueError, match=why):
+                runner.from_web(base + path, tmp_path / "other.yml")
+        assert not (tmp_path / "other.yml").exists()
+        # An address on the person's own network is not read, whoever wrote the line.
+        with pytest.raises(ValueError, match="could not be read"):
+            runner.from_web("http://192.168.0.1/hats.yml", tmp_path / "other.yml")
+    finally:
+        stop()
+    assert runner.settings_of("hats: https://x.y/h.yml\nx")["hats"] == "https://x.y/h.yml"
+
+
 @jailed
-def test_a_projects_own_hats_hooks_and_questions_run(tmp_path, monkeypatch):
+@pytest.mark.parametrize("where", ["project", "web"])
+def test_a_projects_own_hats_hooks_and_questions_run(tmp_path, monkeypatch, where):
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
     ws, stand, ended = project(tmp_path), Responses(writer), threading.Event()
     task = tmp_path / "task.md"
     task.write_text("Write the word.\n", encoding="utf-8")
+    if where == "web":
+        # The same configuration at a web address, its hat written out in it.
+        (ws / "ralph.yml").unlink()
+        base, stop = web({"/ralph.yml": ("text/plain", CONFIG.replace(
+            "    import: .ralph/hats/writer.yml\n", "".join(
+                f"    {line}\n" for line in WRITER.splitlines())))})
+        task.write_text(f"config: {base}/ralph.yml\nWrite the word.\n", encoding="utf-8")
     seen = answering(tmp_path / "scratch", ended)
     ptmp = Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
@@ -311,6 +414,8 @@ def test_a_projects_own_hats_hooks_and_questions_run(tmp_path, monkeypatch):
             tmp=ptmp)
     finally:
         ended.set()
+        if where == "web":
+            stop()
         b.stop()
         stand.close()
         shutil.rmtree(ptmp, ignore_errors=True)
@@ -335,14 +440,19 @@ def test_its_terminal_runs_its_commands_and_live_screen(tmp_path, monkeypatch):
     from tests.support.terminal_talk import talk
 
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
-    ws, stand, ended = project(tmp_path), Responses(writer), threading.Event()
+    ws, stand, ended, asked = project(tmp_path), Responses(writer), threading.Event(), []
     seen = answering(tmp_path / "scratch", ended)
     try:
         with preview_run.serving("ralph-orchestrator", "terminal", tmp_path,
                                  "agent: codex\ncommand: --version\n", terminal.PORT,
-                                 model=stand.server.RequestHandlerClass, checker=Checker()) as page:
+                                 model=reading(stand.server.RequestHandlerClass, {
+                                     "https://x.y/h.yml": (200, {
+                                         "status": 200, "content_type": "text/plain", "text":
+                                         "hats:\n  z: {name: Faraway, triggers: [a.b]}\n"})}, asked),
+                                 checker=Checker()) as page:
             talk(page, terminal.PORT, (
                 (b"ralph 2.12.0", b""), (b"ralph> ", b"hats list\r"), (b"Checker", b""),
+                (b"ralph> ", b"hats -H https://x.y/h.yml list\r"), (b"Faraway", b""),
                 (b"ralph> ", b"run -p 'Write the word.'\r"), (b"DONE", b"q"),
                 (b"ralph> ", b"loops\r"), (b"ralph> ", b"exit\r")), wait=150)
             page.run.join(90)

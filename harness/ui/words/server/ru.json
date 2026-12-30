@@ -3527,5 +3527,6 @@
  "The person said yes, but VHS could not publish it: {why}": "Человек согласился, но VHS не смог её опубликовать: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "Аккаунт Google Ads не подключён: подключите его в настройке claude-seo.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "Идентификатор клиента Google Ads в настройке claude-seo неверен: в нём десять цифр, например 123-456-7890.",
- "Google did not answer: {why}": "Google не ответил: {why}"
+ "Google did not answer: {why}": "Google не ответил: {why}",
+ "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Сначала войдите в {servers} в браузере: нажмите «Подключить» здесь или в настройке {name}, затем запустите это снова"
 }

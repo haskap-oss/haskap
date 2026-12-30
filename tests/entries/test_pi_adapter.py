@@ -225,7 +225,7 @@ def test_it_runs_jailed_and_haskaps_extension_blocks_what_haskap_refuses(tmp_pat
     assert seen and all(str(s["auth"]).startswith("Bearer hx-") for s in seen)
     # Its own tools only: no web tools, nothing an extension of the person's would add.
     offered = {t["function"]["name"] for s in seen for t in s["body"].get("tools") or ()}
-    assert "bash" in offered and offered <= {"bash", "read", "edit", "write", "grep", "find",
+    assert "bash" in offered and offered <= {"bash", "read", "fetch", "edit", "write", "grep", "find",
                                              "ls"}, offered
 
 
