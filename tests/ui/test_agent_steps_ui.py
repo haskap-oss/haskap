@@ -89,7 +89,7 @@ def test_the_graph_draws_a_saved_agent_step(here, tmp_path, size):
     finally:
         page.close()
     assert got["id"] == mine.id and got["kind"] == "agent" and not got["missing"], got
-    assert "Secret Spotter" in got["text"] and "Your agent" in got["text"], got["text"]
+    assert "Secret Spotter" in got["text"], got["text"]
     assert "Secret Spotter" in got["aria"] and "Your agent" in got["aria"], got["aria"]
     assert got["step"].startswith("Secret Spotter"), got["step"]
     assert got["stepPart"] == "Your agent, version 1 · runs on Claude Code", got["stepPart"]
@@ -133,7 +133,7 @@ def test_delete_warns_and_the_workflow_shows_the_step_missing(here, tmp_path, si
             await until(() => document.querySelector('.modal.aw-graph [data-part=workflow-graph] svg [data-saved-agent]'), 30000);
             await new Promise(r => setTimeout(r, 400)); return 1""")
         graph = page.js("""const g = document.querySelector('.modal.aw-graph [data-part=workflow-graph] [data-saved-agent]');
-            return {missing: g.dataset.missing || '', state: g.dataset.state,
+            return {missing: g.dataset.missing || '', state: g.dataset.state, aria: g.getAttribute('aria-label'),
                     text: [...g.querySelectorAll('text')].map(t => t.textContent).join(' | '),
                     wide: document.documentElement.scrollWidth, win: innerWidth}""")
         _shot(page, f"workflow-missing-{size}.png")
@@ -146,7 +146,7 @@ def test_delete_warns_and_the_workflow_shows_the_step_missing(here, tmp_path, si
     assert dialog["wide"] <= dialog["win"] + 1, dialog
     assert custom.get(mine.id) is None
     assert graph["missing"] == "true" and graph["state"] == "blocked", graph
-    assert "Secret Spotter" in graph["text"] and "missing" in graph["text"], graph["text"]
+    assert "Secret Spotter" in graph["text"] and "missing" in graph["aria"], graph
     assert graph["wide"] <= graph["win"] + 1, graph
     [row] = [r for r in workflow_recipes.listing() if r["id"] == rec["id"]]
     assert "was deleted" in row["steps"][1]["saved_agent"]["missing"]

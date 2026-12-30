@@ -5749,5 +5749,8 @@
  "{name} leads {n}": "{name} dẫn dắt {n}",
  "{name} to {other}": "Từ {name} đến {other}",
  "{n} at the same time": "{n} cùng lúc",
- "{name} uses {n}": "{name} dùng {n}"
+ "{name} uses {n}": "{name} dùng {n}",
+ "An agent leads others": "Một agent dẫn dắt các agent khác",
+ "Graphs and running steps": "Biểu đồ và các bước đang chạy",
+ "Pick these for me": "Chọn giúp tôi"
 }

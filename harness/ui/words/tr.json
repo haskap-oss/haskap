@@ -5749,5 +5749,8 @@
  "{name} leads {n}": "{name}, {n} işi yönetiyor",
  "{name} to {other}": "{name} adımından {other} adımına",
  "{n} at the same time": "{n} aynı anda",
- "{name} uses {n}": "{name}, {n} araç kullanıyor"
+ "{name} uses {n}": "{name}, {n} araç kullanıyor",
+ "An agent leads others": "Bir ajan diğerlerini yönetiyor",
+ "Graphs and running steps": "Grafikler ve çalışan adımlar",
+ "Pick these for me": "Bunları benim için seç"
 }

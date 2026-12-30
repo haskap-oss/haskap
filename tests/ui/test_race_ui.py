@@ -386,11 +386,11 @@ class TestInChrome:
             got = page.js("""const c = document.getElementById('plan-card');
                 return {lines: [...c.querySelectorAll('[data-part=plan-step-race]')].map(x => x.innerText),
                   at: [...c.querySelectorAll('[data-part=plan-needs] > li')].map(l => l.innerText),
-                  head: c.querySelector('.g-node[data-node]:is(.g-lead)').textContent,
+                  steps: c.querySelector('[data-part=graph-steps]').textContent,
                   cards: [...c.querySelectorAll('.g-node[data-node*="-try"]')].map(x => x.textContent)}""")
             # (Under the graph, as what is to be known before it starts; and in the step's own card.)
             assert len(got["at"]) == 1 and got["at"][0].startswith("Fix the login"), got
-            assert "Two agents try it" in got["head"], got
+            assert "Two agents try it" in got["steps"], got
             [line] = got["lines"]
             assert "Superpowers (" in line and "about twice as much" in line and "Sol" in line, line
             assert "Sol" in got["cards"][1], got
@@ -417,6 +417,11 @@ class TestInChrome:
                 page.js(f"""const b = document.createElement('div'); b.id = 'rc-box'; document.body.append(b);
                     b.style.cssText = 'position:fixed;inset:0;z-index:9999;background:var(--bg);display:flex;flex-direction:column';
                     window.HaskapGraph.mountGraph(b, {json.dumps(g)}, {{key: 'rc', preview: true, poll: false}}); return 1""")
+                # (A team is one pile until it is opened.)
+                page.js("""for (let p; (p = document.querySelector('#rc-box .g-node:has(.g-pile)'));) {
+                    document.querySelector('#rc-box .g-open[data-open="' + p.dataset.node + '"]').dispatchEvent(new MouseEvent('click', {bubbles: true}));
+                    await until(() => document.getAnimations().every(a => a.playState !== 'running' || a.effect.getTiming().iterations === Infinity)); }
+                    return 1""")
                 _looks(page, name)
                 boxes = page.js("return [...document.querySelectorAll('#rc-box .g-inside')].map(x => x.dataset.lead)")
                 assert sorted(boxes) == ["wf:boss", "wf:boss-try1", "wf:boss-try2"], boxes

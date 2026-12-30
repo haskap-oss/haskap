@@ -5749,5 +5749,8 @@
  "{name} leads {n}": "{name}이(가) {n}개를 이끔",
  "{name} to {other}": "{name}에서 {other}(으)로",
  "{n} at the same time": "{n}개 동시에",
- "{name} uses {n}": "{name}이(가) {n}개를 사용"
+ "{name} uses {n}": "{name}이(가) {n}개를 사용",
+ "An agent leads others": "에이전트가 다른 에이전트를 이끎",
+ "Graphs and running steps": "그래프와 실행 중인 단계",
+ "Pick these for me": "대신 골라 주기"
 }

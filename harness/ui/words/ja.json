@@ -5749,5 +5749,8 @@
  "{name} leads {n}": "{name} が {n} 件を率いる",
  "{name} to {other}": "{name} から {other} へ",
  "{n} at the same time": "{n} 件を同時に",
- "{name} uses {n}": "{name} が {n} 件を使う"
+ "{name} uses {n}": "{name} が {n} 件を使う",
+ "An agent leads others": "エージェントがほかのエージェントを率いる",
+ "Graphs and running steps": "グラフと実行中のステップ",
+ "Pick these for me": "自動で選ぶ"
 }

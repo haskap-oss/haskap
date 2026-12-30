@@ -5749,5 +5749,8 @@
  "{name} leads {n}": "{name} memimpin {n}",
  "{name} to {other}": "Dari {name} ke {other}",
  "{n} at the same time": "{n} bersamaan",
- "{name} uses {n}": "{name} menggunakan {n}"
+ "{name} uses {n}": "{name} menggunakan {n}",
+ "An agent leads others": "Satu agen memimpin agen lain",
+ "Graphs and running steps": "Grafik dan langkah yang berjalan",
+ "Pick these for me": "Pilihkan untuk saya"
 }

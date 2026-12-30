@@ -3197,5 +3197,6 @@
  "The person said yes, but VHS could not publish it: {why}": "Người dùng đồng ý, nhưng VHS không đăng được: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "Chưa kết nối tài khoản Google Ads nào: hãy kết nối trong phần Thiết lập của claude-seo.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "Mã khách hàng Google Ads trong phần Thiết lập của claude-seo không đúng: mã có mười chữ số, như 123-456-7890.",
- "Google did not answer: {why}": "Google không trả lời: {why}"
+ "Google did not answer: {why}": "Google không trả lời: {why}",
+ "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: màu biểu đồ quá giống nhau nên Haskap đã chọn"
 }

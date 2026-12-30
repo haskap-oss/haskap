@@ -126,33 +126,51 @@ def _first_point(eid: str) -> str:
     return own[0] if own else m.entry_points[0].id
 
 
-# Draws each graph in the page at each size, a workflow's also right to left. Returns: {name@size: [what is wrong]}.
-def _draw_all(page, items) -> dict:
+# Opens every team in a team of the drawing in `host` (one card on a pile until then). Returns: what is wrong with it then.
+PILES = """
+window.pilesOpened = async (host, g) => {
+  let n = 0;
+  for (let p; n < 6 && (p = host.querySelector('.g-node:has(.g-pile)')); n++) {
+    host.querySelector('.g-open[data-open="' + p.dataset.node + '"]').dispatchEvent(new MouseEvent('click', {bubbles: true}));
+    // (The cards move to their new places.)
+    await Promise.all(host.getAnimations({subtree: true}).filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => 0)));
+  }
+  return n ? [...window.graphOverlaps(host), ...window.graphOrder(host, g)].map(x => 'opened: ' + x) : [];
+};
+"""
+
+
+# Draws each graph in the page at `size`, a workflow's also right to left. Returns: {name@size: [what is wrong]}.
+def _draw_all(page, items, size) -> dict:
     found = {}
-    for w, h in SIZES:
-        for name, g in items:
-            for way in ("ltr", "rtl") if g.get("flow") else ("ltr",):
-                got = page.js(f"""
-                    const box = document.getElementById('ov-box'), g = {json.dumps(g)};
-                    box.style.width = '{w}px'; box.style.height = '{h}px'; box.textContent = ''; box.dir = '{way}';
-                    const key = 'ov-' + Math.random().toString(36).slice(2);
-                    window.HaskapGraph.mountGraph(box, g, {{key, preview: true, poll: false}});
-                    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-                    await new Promise(r => setTimeout(r, 60));
-                    const host = box.querySelector('.g-host');
-                    // (Nothing cut: every card's, line's and box's words whole, in any language.)
-                    const cut = [...host.querySelectorAll('svg text')].map(t => t.textContent).filter(t => t.includes('…')).map(t => 'words cut: ' + t);
-                    const out = [...window.graphOverlaps(host), ...(g.flow ? window.graphOrder(host, g) : []), ...cut];
-                    window.HaskapGraph.unmount(key);
-                    return out;""")
-                if got:
-                    found[f"{name}@{w}:{way}"] = got
+    w, h = size
+    for name, g in items:
+        for way in ("ltr", "rtl") if g.get("flow") else ("ltr",):
+            got = page.js(f"""
+                const box = document.getElementById('ov-box'), g = {json.dumps(g)};
+                box.style.width = '{w}px'; box.style.height = '{h}px'; box.textContent = ''; box.dir = '{way}';
+                const key = 'ov-' + Math.random().toString(36).slice(2);
+                window.HaskapGraph.mountGraph(box, g, {{key, preview: true, poll: false}});
+                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                await new Promise(r => setTimeout(r, 60));
+                const host = box.querySelector('.g-host');
+                // (Nothing cut: every card's, line's and box's words whole, in any language.)
+                const cut = [...host.querySelectorAll('svg text')].map(t => t.textContent).filter(t => t.includes('…')).map(t => 'words cut: ' + t);
+                const out = [...window.graphOverlaps(host), ...(g.flow ? window.graphOrder(host, g) : []), ...cut];
+                out.push(...await window.pilesOpened(host, g));
+                window.HaskapGraph.unmount(key);
+                return out;""")
+            if got:
+                found[f"{name}@{w}:{way}"] = got
     return found
 
 
-# In English and in German, whose longer words make the widest cards and lines' words.
+# In English and in German, whose longer words make the widest cards and lines' words. (Each size, and each half of the
+# graphs, is a test of its own, so they run side by side.)
+@pytest.mark.parametrize("half", [0, 1])
+@pytest.mark.parametrize("size", SIZES, ids=["wide", "phone"])
 @pytest.mark.parametrize("code", ["en", "de"])
-def test_no_graph_has_anything_overlapping(code, journey, tmp_path, monkeypatch):
+def test_no_graph_has_anything_overlapping(code, size, half, journey, tmp_path, monkeypatch):
     from harness.runtime import language
     from tests.support.browser import Page
 
@@ -166,8 +184,8 @@ def test_no_graph_has_anything_overlapping(code, journey, tmp_path, monkeypatch)
         page.js("await until(() => window.HaskapGraph && window.HaskapGraph.mountGraph, 30000);"
                 " const b = document.createElement('div'); b.id = 'ov-box';"
                 " b.style.cssText = 'position:fixed;left:0;top:0;z-index:9999;background:var(--bg);display:flex;flex-direction:column';"
-                " document.body.append(b);" + CHECK + " return 1")
-        found = _draw_all(page, entries + workflows)
+                " document.body.append(b);" + CHECK + PILES + " return 1")
+        found = _draw_all(page, (entries + workflows)[half::2], size)
         errors = list(page.errors)
     finally:
         page.close()

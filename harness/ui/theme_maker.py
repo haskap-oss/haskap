@@ -47,6 +47,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 COLORS = ("background", "ink", "accent", "panel", "dim", "border")
+# The colours of graphs and running steps (page/appearance_studio.js GRAPH_COLORS): how a step is going, then
+# how steps connect. A theme that names none of a scheme's, or whose are too alike, has the page pick them.
+GRAPH_COLORS = ("working", "done", "waiting", "failed", "split", "team", "loop")
+# How far apart two of them must look at least (_apart), to anyone and to red-green colour blind people.
+APART, APART_BLIND = 0.07, 0.035
 MATERIALS = ("opal", "flat", "solid", "outlined")
 CORNERS = ("sharp", "slight", "rounded", "pill")
 BORDERS = ("none", "subtle", "strong")
@@ -161,8 +166,14 @@ def instructions() -> str:
         '  "name": a short name, at most 40 characters;\n'
         '  "light" and "dark": each an object with exactly the keys background, ink (text), '
         "accent (buttons and links), panel (sidebar, cards, composer), dim (secondary text), "
-        'border; every value a colour as "#RRGGBB". The light palette must have a light '
-        "background and the dark palette a dark one; text must read at 4.5 to 1 or more;\n"
+        f'border, {", ".join(GRAPH_COLORS)}; every value a colour as "#RRGGBB". The light palette must have a light '
+        "background and the dark palette a dark one; text must read at 4.5 to 1 or more. Each also "
+        "has the colours of its graphs and running steps, which are used for lines, marks and small "
+        "text: working, done, waiting (it needs the person), failed, split (steps at the same time), "
+        "team (an agent that leads others), loop (steps that repeat). They fit the theme, read at 4.5 "
+        "to 1 or more on background and panel, are clearly different from each other, also for "
+        "red-green colour blind people (vary how light they are, not the hue alone), and keep what "
+        "people expect: done greenish, waiting amber or yellow, failed reddish;\n"
         f'  "material": one of {", ".join(MATERIALS)};\n'
         f'  "corners": one of {", ".join(CORNERS)};\n'
         f'  "borders": one of {", ".join(BORDERS)};\n'
@@ -323,7 +334,56 @@ def fix_contrast(p: dict, label: str) -> list[str]:
         fixed.append(tr("{scheme} accent {old} → {new}", scheme=label, old=p["accent"],
                         new=accent))
         p["accent"] = accent
+    if GRAPH_COLORS[0] in p:
+        for key in GRAPH_COLORS:
+            p[key] = readable(p[key], [p["background"], p["panel"]])
+        if not told_apart([p[k] for k in GRAPH_COLORS]):
+            for key in GRAPH_COLORS:
+                del p[key]
+            fixed.append(tr("{scheme} graph colours were too alike: Haskap picked them", scheme=label))
     return fixed
+
+
+# Returns: "#RRGGBB" as linear light (r, g, b), 0 to 1.
+def _linear(hex_: str) -> list[float]:
+    v = [int(hex_[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    return [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
+
+
+# How a colour is seen with no red cones and with no green ones (Vienot, Brettel and Mollon 1999, on
+# linear light).
+_NO_RED = ((0.11238, 0.88762, 0.0), (0.11238, 0.88762, 0.0), (0.00401, -0.00401, 1.0))
+_NO_GREEN = ((0.29275, 0.70725, 0.0), (0.29275, 0.70725, 0.0), (-0.02234, 0.02234, 1.0))
+
+
+# Returns: How different linear colours a and b look: their distance in OKLab.
+def _apart(a: list[float], b: list[float]) -> float:
+    def lab(c):
+        r, g, bl = (max(0.0, x) for x in c)
+        lms = [x ** (1 / 3) for x in (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * bl,
+                                      0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * bl,
+                                      0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * bl)]
+        return (0.2104542553 * lms[0] + 0.7936177850 * lms[1] - 0.0040720468 * lms[2],
+                1.9779984951 * lms[0] - 2.4285922050 * lms[1] + 0.4505937099 * lms[2],
+                0.0259040371 * lms[0] + 0.7827717662 * lms[1] - 0.8086757660 * lms[2])
+    return sum((x - y) ** 2 for x, y in zip(lab(a), lab(b), strict=True)) ** 0.5
+
+
+# Returns: Whether graph colours ``colours`` (GRAPH_COLORS' order) are told apart: the states from each
+#   other and the lines from each other, by anyone and with red-green colour blindness. (A state is on a
+#   card and a line is a line: those two kinds are never mistaken for each other.)
+def told_apart(colours: list[str]) -> bool:
+    def seen(m, c):
+        return [sum(k * x for k, x in zip(row, c, strict=True)) for row in m]
+
+    for group in (colours[:4], colours[4:]):
+        rgb = [_linear(c) for c in group]
+        for i, a in enumerate(rgb):
+            for b in rgb[i + 1:]:
+                if _apart(a, b) < APART or min(_apart(seen(m, a), seen(m, b))
+                                              for m in (_NO_RED, _NO_GREEN)) < APART_BLIND:
+                    return False
+    return True
 
 
 # Returns: The JSON object in the model's answer: the whole answer, or the one object inside a
@@ -369,14 +429,15 @@ def parse(answer: str) -> tuple[dict, list[str]]:
     colors = {}
     for scheme in ("light", "dark"):
         pal = doc[scheme]
-        if not isinstance(pal, dict) or set(pal) != set(COLORS):
+        # (The graph colours all or none: the page picks them for a theme without.)
+        if not isinstance(pal, dict) or set(pal) not in (set(COLORS), {*COLORS, *GRAPH_COLORS}):
             raise ThemeError(tr("its {scheme} colours were not exactly {keys}", scheme=scheme,
-                                keys=", ".join(COLORS)))
+                                keys=", ".join((*COLORS, *GRAPH_COLORS))))
         for k, v in pal.items():
             if not isinstance(v, str) or not HEX.match(v):
                 raise ThemeError(tr("its {scheme} {key} was not a #RRGGBB colour", scheme=scheme,
                                     key=k))
-        colors[scheme] = {k: pal[k].upper() for k in COLORS}
+        colors[scheme] = {k: pal[k].upper() for k in (*COLORS, *GRAPH_COLORS) if k in pal}
     if _lum(colors["light"]["background"]) < 0.35:
         raise ThemeError(tr("its light colours had a dark background"))
     if _lum(colors["dark"]["background"]) > 0.2:

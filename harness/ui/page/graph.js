@@ -115,14 +115,11 @@
   }
 
   // ------------------------------------------------------------------ styles
-  // The colours of what belongs together, turned round from the theme's own accent (a quiet accent made a little
-  // stronger, a grey one left grey: the edges tell the regions apart too): at the same time, inside a step that
-  // leads it, and repeats. Said on the host, and again in a picture of the graph (exportCss).
+  // The graph's own colours. How steps connect (at the same time, an agent that leads others, repeats) and how a step
+  // is going are the theme's own graph colours (page/appearance_studio.js GRAPH_COLORS); the rest is mixed from its others.
+  // Said on the host, and again in a picture of the graph (exportCss).
   const TINTS = `--pend:color-mix(in srgb,var(--dim) 26%,var(--bg));--skip:var(--dim);--line-soft:color-mix(in srgb,var(--line) 50%,var(--bg));
-  --k:calc(c*clamp(1,.11/max(c,.001),3.4));--turn:clamp(-85,min(h - 100,320 - h)*100,85);
-  --together:oklch(from var(--accent) l var(--k) h);
-  --inside:oklch(from var(--accent) l var(--k) calc(h + var(--turn)));
-  --round:oklch(from var(--accent) l var(--k) calc(h - var(--turn)));--round-bg:color-mix(in srgb,var(--round) 10%,transparent);
+  --together:var(--g-split,var(--accent));--inside:var(--g-team,var(--accent));--round:var(--g-loop,var(--accent));
   --rail:color-mix(in srgb,var(--faint) 75%,var(--bg))`;
   // Adds the graph's stylesheet to the page head once (#graph-style).
   function styles() {
@@ -185,14 +182,12 @@
 .g-open{cursor:pointer;outline:none} .g-open rect{fill:transparent} .g-open path{fill:none;stroke:var(--dim);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .g-open:is(:hover,:focus-visible) rect{fill:color-mix(in srgb,var(--ink) 9%,transparent)} .g-open:is(:hover,:focus-visible) path{stroke:var(--ink)}
 .g-open:focus-visible rect{stroke:var(--accent);stroke-width:2}
-.g-panel{position:absolute;top:10px;inset-inline-end:10px;bottom:10px;width:340px;max-width:calc(100% - 20px);overflow:auto;background:var(--raised);
-  border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--shadow-lg);padding:14px 16px;font-size:13.5px;z-index:3}
+.g-panel{flex:0 0 auto;padding:12px 0 0;border-top:1px solid var(--line);font-size:13px}
 .g-panel[hidden]{display:none}
-@media (min-width:641px){.g-panel.g-under{top:auto;inset-inline:10px;width:auto;max-width:none;max-height:44%}}
-.g-panel h3{margin:0;font-size:16px;display:flex;align-items:center;gap:8px;padding-inline-end:34px}
-.g-panel .g-close{position:absolute;top:8px;inset-inline-end:8px;width:32px;min-height:32px;padding:0;font-size:18px;line-height:1}
-.g-panel dl{display:grid;grid-template-columns:96px 1fr;gap:6px 10px;margin:12px 0 0}
-.g-panel dt{color:var(--dim);font-size:12.5px} .g-panel dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.g-host .g-panel h3{margin:0;padding:0;padding-inline-end:34px;border:0;font-size:14.5px;display:flex;align-items:center;gap:8px}
+.g-panel .g-close{position:absolute;margin-top:-7px;inset-inline-end:10px;width:32px;min-height:32px;padding:0;font-size:18px;line-height:1}
+.g-panel dl{display:grid;gap:1px;margin:12px 0 0}
+.g-panel dt{color:var(--dim);font-size:12.5px} .g-panel dd{margin:0 0 8px;min-width:0;overflow-wrap:anywhere}
 .g-panel .g-sub{color:var(--dim);font-size:12.5px;margin-top:3px}
 .g-panel .g-note{margin-top:10px;padding:8px 10px;border-radius:var(--r-box);background:var(--panel);border-inline-start:3px solid var(--pend);font-size:13px;white-space:pre-line}
 .g-panel .g-stops{margin:0;padding-inline-start:18px}
@@ -204,7 +199,6 @@
 .g-panel .g-own{list-style:none;margin:0;padding:0;display:grid;gap:4px} .g-panel .g-own li{display:grid;grid-template-columns:16px 1fr;gap:6px;align-items:start}
 .g-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (max-width:640px){
-  .g-panel{position:fixed;inset-inline:0;bottom:0;top:auto;width:auto;max-width:none;max-height:58vh;border-radius:min(16px,var(--r-cap)) min(16px,var(--r-cap)) 0 0;z-index:40;padding:14px 16px 20px}
   .g-tools button{min-height:36px}
 }
 .g-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:14px;pointer-events:none;padding:20px;text-align:center}
@@ -218,26 +212,36 @@
 [dir=rtl] .g-more[data-dir=right]{right:8px} [dir=rtl] .g-more[data-dir=left]{left:calc(8px + var(--g-side,0px))}
 [dir=rtl] .g-more[data-dir=down]{left:calc(var(--g-side,0px) + (100% - var(--g-side,0px)) / 2)}
 .g-empty[hidden]{display:none}
-/* Beside the drawing, never over it: the whole of it small, and in words what each colour holds and what Haskap did. */
-.g-canvas.g-sided{--g-side:212px}
-.g-side{flex:0 0 212px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;padding:14px;min-height:0;overflow:hidden auto;
+/* Beside the drawing (g-stack: under it), never over it: the whole of it small, how its steps connect and go in words, what
+   Haskap did, and its steps or one's details. */
+.g-canvas.g-sided:not(.g-stack){--g-side:var(--side-w)}
+.g-canvas.g-stack{flex-direction:column} .g-canvas.g-stack>svg{flex:1 1 auto;min-height:0}
+.g-canvas.g-stack .g-side{flex:0 0 auto;max-height:52%;border-inline-start:0;border-top:1px solid var(--line)}
+.g-steps{list-style:none;margin:0;padding:10px 0 0;border-top:1px solid var(--line);display:grid;gap:1px} .g-steps[hidden]{display:none}
+.g-steps button{display:grid;grid-template-columns:1fr auto;gap:0 8px;width:100%;min-height:0;padding:6px 8px;border:0;border-radius:min(8px,var(--r-cap));background:none;box-shadow:none;color:var(--ink);text-align:start;font-size:13px;font-weight:600;line-height:1.3;cursor:pointer}
+.g-steps button:hover{background:var(--accent-soft)} .g-steps button>span{min-width:0;overflow-wrap:anywhere}
+.g-steps small{color:var(--dim);font-size:12px;font-weight:400;white-space:nowrap} .g-steps .g-by{grid-column:1/-1;white-space:normal}
+.g-steps li button{padding-inline-start:calc(8px + 12px*var(--deep,0))} .g-steps .g-dot{margin-inline-end:7px}
+.g-side{flex:0 0 var(--side-w,264px);position:relative;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;padding:14px;min-height:0;overflow:hidden auto;
   border-inline-start:1px solid var(--line);background:var(--bg)}
 .g-side[hidden]{display:none}
 .g-canvas .g-mini svg{display:block;width:auto;height:auto;margin:0 auto;overflow:hidden;cursor:pointer;touch-action:none}
+.g-mini .m-line{fill:none;stroke:color-mix(in srgb,var(--ink) 34%,var(--bg));stroke-width:1;vector-effect:non-scaling-stroke}
+.g-mini .m-line.t-together{stroke:var(--together);stroke-width:1.6} .g-mini .m-line.t-inside{stroke:var(--inside);stroke-width:1.6} .g-mini .m-line.t-again{stroke:var(--round);stroke-width:1.6}
 .g-whole{align-self:flex-start;min-height:24px;padding:0;font-size:12.5px;border:0;background:none;color:var(--accent);font-weight:600;cursor:pointer} .g-whole[hidden]{display:none}
 .g-words{list-style:none;margin:0;padding:0;display:grid;gap:10px;font-size:12.5px;line-height:1.35} .g-words[hidden]{display:none}
 .g-words li{display:grid;grid-template-columns:15px 1fr;gap:9px;align-items:start;overflow-wrap:anywhere} .g-words small{display:block;color:var(--dim);font-size:12px}
 .g-words i{width:12px;height:12px;margin-top:3px;box-sizing:border-box;border-radius:min(4px,var(--r-cap))} .g-words img{width:15px;height:15px;object-fit:contain;margin-top:1px}
-.g-words .w-together{background:var(--together)} .g-words .w-inside{background:var(--inside)} .g-words .w-again{border:2px dashed var(--round)}
-.g-words .w-own{border:2px solid var(--faint)} .g-words .w-some{border:2px dotted var(--faint)} .g-words .w-hid{border:2px dashed var(--faint)}
+.g-words i.w-pic{width:15px;height:15px;margin-top:1px;border-radius:0;--k:var(--accent)} .g-words i.k-together{--k:var(--together)} .g-words i.k-inside{--k:var(--inside)} .g-words i.k-again{--k:var(--round)}
+.g-words i svg{display:block;width:15px;height:15px;fill:none;stroke:var(--k);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.g-words .w-hid{border:2px dashed var(--faint)} .g-words .w-planned{background:var(--raised);border:1px solid color-mix(in srgb,var(--ink) 38%,var(--bg))}
+.g-words .w-completed{background:var(--st-completed)} .g-words .w-working{background:var(--st-running)} .g-words .w-failed{background:var(--st-failed)} .g-words :is(.w-waiting,.w-paused){background:var(--st-warning)}
 .g-did:not([hidden]){border-top:1px solid var(--line);padding-top:12px}
-.g-mini .m-card{fill:var(--skip)} .g-mini .m-card.s-completed{fill:var(--st-completed)} .g-mini .m-card.s-working{fill:var(--st-running)}
+.g-mini .m-card{fill:var(--raised);stroke:color-mix(in srgb,var(--ink) 38%,var(--bg));stroke-width:1.1;vector-effect:non-scaling-stroke} .g-mini .m-card.s-completed{fill:var(--st-completed)} .g-mini .m-card.s-working{fill:var(--st-running)}
 .g-mini .m-card:is(.s-failed,.s-blocked){fill:var(--st-failed)}
 .g-mini .m-card:is(.s-paused,.s-waiting,.s-stopped,.s-warning){fill:var(--st-warning)}
 .g-mini .m-card:is(.s-not_reached,.s-not_seen,.s-skipped){fill:var(--line)}
-.g-mini .m-together{fill:color-mix(in srgb,var(--together) 35%,transparent)} .g-mini .m-inside{fill:color-mix(in srgb,var(--inside) 35%,transparent)}
-.g-mini .m-again{fill:color-mix(in srgb,var(--round) 28%,transparent)} .g-mini :is(.m-own,.m-some){fill:color-mix(in srgb,var(--faint) 20%,transparent)}
-.g-mini .m-view{fill:color-mix(in srgb,var(--accent) 14%,transparent);stroke:var(--accent);stroke-width:1.6;vector-effect:non-scaling-stroke}
+.g-mini .m-view{fill:none;stroke:var(--accent);stroke-width:1.6;vector-effect:non-scaling-stroke}
 .g-tools button[disabled]{opacity:.45;cursor:default}
 .g-exported{font-size:12.5px;color:var(--dim)}
 /* A host that fills its container (a dialog: opts.fill) or the window (Full
@@ -254,7 +258,7 @@ body.g-full-open{overflow:hidden}
 .g-chip.g-preview-chip{border-color:var(--accent);color:var(--ink);background:var(--accent-soft)}
 @media (prefers-reduced-motion:reduce){.g-prog.g-any{animation:none}}
 @media (forced-colors:active){
-  .g-host{--pend:GrayText;--skip:CanvasText;--round:Highlight;--round-bg:Canvas;--line-soft:Canvas;--together:CanvasText;--inside:CanvasText;--rail:CanvasText;
+  .g-host{--pend:GrayText;--skip:CanvasText;--round:Highlight;--line-soft:Canvas;--together:CanvasText;--inside:CanvasText;--rail:CanvasText;
     --st-running:Highlight;--st-retrying:Highlight;--st-warning:CanvasText;--st-waiting:CanvasText;
     --st-paused:CanvasText;--st-interrupted:CanvasText;--st-failed:CanvasText;--st-blocked:CanvasText;
     --st-completed:CanvasText;--st-planned:CanvasText;--st-not-reached:CanvasText;--st-skipped:CanvasText;--st-on:Canvas;--on-accent:HighlightText}
@@ -303,31 +307,33 @@ body.g-full-open{overflow:hidden}
 /* Two attempts at a step, once one's work went on: that one stands out, the other is quiet. */
 .g-node.g-won .g-card{stroke:var(--accent);stroke-width:2.2} .g-node.g-won .g-tag.g-quiet rect{fill:var(--accent);stroke:none} .g-node.g-won .g-tag.g-quiet text{fill:var(--on-accent)}
 .g-node.g-kept .g-title{fill:var(--dim)} .g-node.g-kept .g-glyph{opacity:.55}
+.g-xlink{fill:none;stroke:var(--accent);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round} .g-xlink.k-together{stroke:var(--together)} .g-xlink.k-inside{stroke:var(--inside)} .g-xlink.k-again{stroke:var(--round)}
 .g-xkey .g-xkw{font-size:11px;fill:var(--ink)} .g-xkey .g-xkt{font-size:11px;font-weight:700;fill:var(--dim)}`;
     document.head.appendChild(st);
   }
 
-  // What stands round and between the cards: a coloured region round what belongs together (at the same time, inside
-  // a step, repeats, a step's own steps), the lines, what Haskap did on them, and the small plus where a line can be
-  // acted on. Its own sheet.
+  // What stands between the cards: the lines, coloured by how the steps they join connect, the line back of a loop, what Haskap did
+  // on them, and the small plus where a line can be acted on; and round them, only a step's own steps and a part of several
+  // steps. What belongs together has a box all the same (g-together, g-inside, g-loop, g-some), which is not drawn: it says where
+  // that is (returnLine, the tests). Its own sheet.
   function procStyles() {
     if (document.getElementById('graph-proc-style')) return;
     const st = document.createElement('style'); st.id = 'graph-proc-style';
     st.textContent = `
-.g-together{fill:color-mix(in srgb,var(--together) 13%,transparent);stroke:color-mix(in srgb,var(--together) 50%,transparent);stroke-width:1.4}
-.g-inside{fill:color-mix(in srgb,var(--inside) 20%,transparent);stroke:color-mix(in srgb,var(--inside) 60%,transparent);stroke-width:1.4}
-.g-in2{fill:none;stroke:color-mix(in srgb,var(--inside) 60%,transparent);stroke-width:1;opacity:.75}
-.g-loop{fill:var(--round-bg);stroke:var(--round);stroke-width:1.4;stroke-dasharray:7 5}
-.g-some{fill:color-mix(in srgb,var(--faint) 9%,transparent);stroke:color-mix(in srgb,var(--faint) 60%,transparent);stroke-width:1.4;stroke-dasharray:2 4;stroke-linecap:round}
-.g-own-steps{fill:var(--panel);stroke:var(--line);stroke-width:1.2} .g-own-steps.s-working{stroke:var(--st-running);stroke-width:2}
+.g-together,.g-inside,.g-loop,.g-some{fill:none;stroke:none}
+.g-fline.t-together,.g-ah.t-together{stroke:var(--together);stroke-width:2.2} .g-fline.t-inside,.g-ah.t-inside{stroke:var(--inside);stroke-width:2.2} .g-fline.t-some{stroke-dasharray:3 5}
+.g-again-line{fill:none;stroke:var(--round);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round} .g-again-head{fill:var(--round);stroke:var(--round);stroke-width:1.2;stroke-linejoin:round}
+.g-again-plate{fill:var(--bg)}
+.g-own-steps{fill:none;stroke:var(--line);stroke-width:1.4} .g-own-steps.s-working{stroke:var(--st-running);stroke-width:2}
 .g-own-steps:is(.s-waiting,.s-failed,.s-blocked,.s-refused,.s-interrupted){stroke:var(--c);stroke-width:2}
 .g-inside.g-won{stroke:var(--accent);stroke-width:2.2} .g-inside.g-kept{stroke:var(--line)}
-.g-lane{fill:color-mix(in srgb,var(--bg) 62%,transparent);stroke:color-mix(in srgb,var(--together) 34%,transparent);stroke-width:1}
-.g-lane.l-inside{stroke:color-mix(in srgb,var(--inside) 42%,transparent)} .g-lane.l-some{stroke:var(--line)}
+.g-lane{fill:none;stroke:var(--line);stroke-width:1}
+.g-node:is(.s-working,.s-running,.s-retrying) .g-card{fill:color-mix(in srgb,var(--st-running) 13%,var(--raised))} .g-node.s-completed .g-card{stroke:var(--st-completed);stroke-width:1.5}
+.g-node:is(.s-waiting,.s-failed,.s-blocked,.s-refused,.s-interrupted) .g-card{fill:color-mix(in srgb,var(--c) 12%,var(--raised))}
 .g-node.g-head .g-card{fill:transparent;stroke:none!important}
 .g-pname{font-size:12px;font-weight:600;fill:var(--ink)}
-.g-loop-label{font-size:12px;font-weight:600;fill:var(--ink)} .g-repeat-glyph{fill:none;stroke:var(--round);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.g-fline,.g-ah{fill:none;stroke:var(--rail);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round} .l-done{stroke:var(--st-completed)}
+:is(.g-loop-label,.g-again-text){font-size:12px;font-weight:600;fill:var(--ink)}
+.g-fline,.g-ah{fill:none;stroke:var(--rail);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .g-back{fill:none;stroke:var(--accent);stroke-width:2;stroke-dasharray:6 5}
 .g-said rect{fill:var(--panel);stroke:var(--berry);stroke-width:1.5} .g-said text{font-size:11.5px;font-weight:600;fill:var(--ink)}
 .g-said.d-now rect{stroke-dasharray:3 3}
@@ -340,30 +346,31 @@ body.g-full-open{overflow:hidden}
 .g-menu [role=menuitem]:is(:hover,:focus-visible){background:var(--accent-soft)}
 .g-menu form{display:grid;gap:8px;padding:7px;width:250px;max-width:100%;margin:0} .g-menu label{font-weight:600} .g-menu textarea{width:100%;box-sizing:border-box;min-height:64px;font-size:13px;resize:vertical}
 .g-menu p{margin:0;padding:6px 11px;color:var(--dim)} .g-menu form p{padding:0} .g-menu form button{justify-self:end;min-height:32px}
-@media (forced-colors:active){.g-together,.g-inside,.g-own-steps{fill:Canvas;stroke:CanvasText}.g-lane{fill:Canvas}.g-tag rect,.g-said rect{fill:CanvasText}.g-node .g-tag text,.g-said text{fill:Canvas}
+@media (forced-colors:active){.g-own-steps{stroke:CanvasText}.g-tag rect,.g-said rect{fill:CanvasText}.g-node .g-tag text,.g-said text{fill:Canvas}
   .g-node .g-tag:is(.g-quiet,.g-rounds) rect{fill:Canvas}.g-node .g-tag:is(.g-quiet,.g-rounds) text{fill:CanvasText}}`;
     document.head.appendChild(st);
   }
 
   // --------------------------------------------------------------- the drawing
   // A graph's "flow" (harness/ui/plan_graph.py, harness/entries/entry_graph.py) from left to right, as text runs (from
-  // the right on a right-to-left page), in rows that fit its canvas. What belongs together stands in a coloured
-  // region: work at the same time as lanes over each other; what a step leads beside it; steps that repeat; and a
-  // step's own steps, once its card was opened in place. In a narrow place it runs from top to bottom instead.
-  // What the colours hold is said in words beside the drawing (drawWords), not on it.
+  // the right on a right-to-left page), in rows that fit its canvas. Work at the same time stands as lanes over each other,
+  // what a step leads beside it, steps that repeat with a line back from the last to the first, and a step's own steps in a
+  // frame, once its card was opened in place; how steps connect is the colour of the lines between them. A team inside a team
+  // is one card on a pile until it is opened. In a very narrow place it all runs from top to bottom instead.
+  // What the colours say is said in words beside the drawing (drawWords), not on it.
   //
   // A block is a measured piece: {w, h, i and o (where the line goes in and out: how far down its side, or across
-  // it in a narrow place), draw(x, y)}. F is the drawing under way: {st, by (node id -> node), narrow, rtl, still
+  // it in a narrow place), a and z (how far inside it the line in ends, at its first card, and the line out begins),
+  // draw(x, y)}. F is the drawing under way: {st, by (node id -> node), narrow, rtl, still
   // (a picture: nothing of the moment on it), over (a word was wider than its card), last (such a word is broken
   // instead), W (the whole drawing's width: X mirrors places in it)}.
   const CARDS = [172, 160, 148, 136], TRUNK = 214, NARROW_CARDS = [214, 200, 186, 172, 160, 148, 136, 124, 112, 102, 95];
   const ROW = 60, GAP = 42, DOWN = 34, PAD = 14, LANE = 12, MARGINS = 16;
-  // A canvas narrower than this is a column beside something: the drawing runs down. PICTURE: the room of one that
-  // is no part of the page (an export).
-  const NARROW = 540, PICTURE = 1130;
-  // The states of work going on, or stopped for someone; and the order a region says its cards' states in.
+  // Narrower than NARROW the toolbar is one row of marks; narrower than COLUMN the drawing runs down the page. PICTURE:
+  // the room of a drawing that is no part of the page (an export).
+  const NARROW = 540, COLUMN = 330, PICTURE = 1130;
+  // The states of work going on, or stopped for someone.
   const BUSY = ['working', 'waiting', 'failed', 'paused'];
-  const PART_RANK = ['waiting', 'failed', 'working', 'paused', 'stopped', 'completed', 'planned'];
   const AHEAD = ['planned', 'queued', 'not_reached', 'not_seen', 'skipped', 'not_applicable'];
   // The states no mark says: the card's edge and bar, or nothing at all, do.
   const UNMARKED = ['planned', 'queued', 'working', 'running', 'not_seen'];
@@ -385,17 +392,18 @@ body.g-full-open{overflow:hidden}
       return F.over ? null : b;
     };
     let b = null;
-    F.narrow = !F.still && room + 2 * MARGINS < NARROW;
+    F.narrow = !F.still && room + 2 * MARGINS < COLUMN;
     // (The widest cards, or slimmer ones where the whole takes a row less.)
     for (const inner of F.narrow ? [] : [false, true]) if (!b) for (const W of CARDS) {
       const x = at(W, inner); if (x && x.w <= room + 0.5 && (!b || x.h < b.h - ROW)) b = x;
     }
-    // (Too deep to stand side by side here, a team in a team in a route: down the page too.)
+    // (Too deep for that here, a team in a team in a route: slimmer cards, then down the page too.)
+    for (const W of F.narrow ? [] : [124, 112, 102]) if (!b) { const x = at(W, true); if (x && x.w <= room + 0.5) b = x; }
     if (!b) { F.narrow = true;
       for (const W of NARROW_CARDS) { const x = at(W); if (x && x.w <= room) { b = x; break; } }
       b = b || at(NARROW_CARDS.find(W => at(W, false, true).w <= room) || 95, false, true); }
     F.W = b.w;
-    b.draw(0, 0);
+    F.after = []; b.draw(0, 0); F.after.forEach(f => f());
     st.down = F.narrow;
     st.bounds = {minX: -MARGINS, minY: -MARGINS, maxX: b.w + MARGINS, maxY: b.h + MARGINS};
     // (Where a view with nothing at work starts across: the drawing's own start, or the line down.)
@@ -430,33 +438,42 @@ body.g-full-open{overflow:hidden}
   }
   // Minutes in words, as a step's expected time is said ("20 min", "1 h 10 min"); at least one.
   const minWords = sec => durWords(Math.max(1, Math.round(sec / 60)) * 60);
-  // What the card of node n says, in as few words as it can: {name, who, machine, now (what it does this
-  //   moment), time: {text, since}, tag (what needs a person, or went wrong), mark (how one of two attempts at a step did), round, again (how often it repeats), only (when it runs)}.
+  // Who does step n, said on its card only when another step of the same name is one of several with it. Returns '' otherwise.
+  function twinOf(st, n) {
+    if (!n.who || !st.data) return '';
+    if (st.twinsOf !== st.data) {
+      st.twinsOf = st.data; st.twins = new Set();
+      const look = flow => flow.forEach(it => {
+        if (it.loop) return look(it.flow);
+        if (!it.parts) return;
+        const first = it.parts.map(p => { const f = p.flow[0]; return f && st.byId.get(f.card || f.lead); }).filter(Boolean);
+        first.forEach(a => { if (first.some(b => b !== a && b.label === a.label && b.who !== a.who)) st.twins.add(a.id); });
+        it.parts.forEach(p => look(p.flow));
+      });
+      look(st.data.flow || []);
+    }
+    return st.twins.has(n.id) ? n.who : '';
+  }
+  // What the card of node n says, in as few words as it can: {name, who, machine, twin (who does it, when another card of its name
+  //   stands beside it: two agents at one step), now (what it does this moment), time: {text, since}, tag (what needs a person, or went wrong), mark (how one of two attempts at a step did), round, again (how often it repeats), only (when it runs)}.
   function wordsOf(F, n) {
     const word = STATE_WORD[n.state] || n.state, began = !F.still && BUSY.includes(n.state) && n.start && !n.end ? Date.parse(n.start) : NaN;
     const time = !isNaN(began) ? {text: durWords((Date.now() - began) / 1000), since: n.start}
       : n.state === 'completed' ? {text: n.elapsed_s != null ? T('took {time}', {time: n.elapsed_s < 60 ? durWords(n.elapsed_s) : minWords(n.elapsed_s)}) : ''}
-      : ['skipped', 'not_reached', 'not_seen', 'stopped', 'paused', 'queued', 'retrying', 'repeating'].includes(n.state) ? {text: word}
+      : ['skipped', 'not_reached', 'not_seen', 'stopped', 'paused', 'queued', 'retrying', 'repeating'].includes(n.state) ? {text: word, word: true}
       : {text: n.state === 'planned' && n.seconds ? minWords(n.seconds) : ''};
-    return {id: n.id, name: n.label, mark: n.mark || '', who: n.who || '', machine: n.machine || '', now: F.still || n.state !== 'working' ? '' : n.now || '', time,
+    return {id: n.id, name: n.label, mark: n.mark || '', who: n.who || '', machine: n.machine || '', twin: twinOf(F.st, n), now: F.still || n.state !== 'working' ? '' : n.now || '', time,
       tag: n.state === 'waiting' ? T('Waiting for you') : ['failed', 'blocked', 'refused', 'interrupted', 'warning'].includes(n.state) ? word : '',
       round: n.round > 1 ? T('Round {n}', {n: n.round}) : '', again: n.repeats || '', only: n.only || ''};
   }
-  // The quiet lines under a card's name, each at most w wide: [[{text, since, whole, now}]]. What it does this moment
-  // comes last, on lines of its own (now), two at most with the rest on hover; nothing else is cut.
+  // How wide the words of `time` (wordsOf) are; a clock has a digit's room to grow in, so its card stands still.
+  const timeW = time => textW(time.since ? time.text.replace(/\d+/g, d => '8'.repeat(d.length)) + '8' : time.text, 11.5, 600);
+  // The quiet lines under a card's name, each at most w wide: [[{text, since, whole, now}]]: the clock of a step at work,
+  // or the word of a state no colour of its own says (t.time.word), after who does it where that tells two cards apart; then what it does this moment (now), on two lines
+  // at most, with the rest on hover.
   function quietLines(F, t, w) {
-    const px = 11.5, wt = 600, sep = ' · ', out = [];
-    // (A clock has a digit's room to grow in, so the card stands still while it counts.)
-    const time = t.time.text ? {...t.time, w: textW(t.time.since ? t.time.text.replace(/\d+/g, d => '8'.repeat(d.length)) + '8' : t.time.text, px, wt)} : null;
-    if (t.only) out.push(...linesOf(F, t.only, px, wt, w).map(text => [{text}]));
-    let line = null, at = 0;
-    for (const x of [t.who && {text: t.who}, t.machine && {text: t.machine}, time].filter(Boolean)) {
-      const ww = x.w || textW(x.text, px, wt), sw = textW(sep, px, wt);
-      if (line && at + sw + ww <= w) { line.push({text: sep}, x); at += sw + ww; continue; }
-      const ls = x.since ? [x.text] : linesOf(F, x.text, px, wt, w);
-      ls.slice(0, -1).forEach(text => out.push([{text}]));
-      const text = ls[ls.length - 1] || ''; line = [x.since ? x : {text}]; at = x.since ? ww : textW(text, px, wt); out.push(line);
-    }
+    const px = 11.5, wt = 600, out = t.time.since ? [[t.time]] : t.time.word ? linesOf(F, t.time.text, px, wt, w).map(text => [{text}]) : [];
+    if (t.twin) out.unshift([{text: fit(t.twin, px, wt, w), whole: t.twin}]);
     // (A card that took two lines keeps them, so it does not jump as the words change.)
     if (t.now) {
       const all = linesOf({last: true}, t.now, px, wt, w), had = F.st.nowLines || (F.st.nowLines = new Map()), key = t.id + ' ' + Math.round(w);
@@ -484,9 +501,10 @@ body.g-full-open{overflow:hidden}
     const [[ax, ay], [bx, by]] = p, mx = (ax + bx) / 2, my = (ay + by) / 2;
     return F.narrow ? `M${ax} ${ay} C${ax} ${my} ${bx} ${my} ${bx} ${by}` : `M${ax} ${ay} C${mx} ${ay} ${mx} ${by} ${bx} ${by}`;
   }
-  // A line through pts (done: over what is finished; arrow: with a head at its end). Returns its path data.
-  function flowLine(F, pts, done, arrow) {
-    const d = through(F, pts), L = F.st.layers.edges, cls = done ? ' l-done' : '', [x, y] = pts[pts.length - 1], ex = X(F, x), way = F.rtl ? 1 : -1;
+  // A line through pts, in the colour of how the steps it joins connect (F.tone; arrow: with a head at its end).
+  // Returns its path data.
+  function flowLine(F, pts, arrow) {
+    const d = through(F, pts), L = F.st.layers.edges, cls = F.tone ? ' t-' + F.tone : '', [x, y] = pts[pts.length - 1], ex = X(F, x), way = F.rtl ? 1 : -1;
     s('path', {class: 'g-fline' + cls, d}, L);
     if (arrow) s('path', {class: 'g-ah' + cls, d: F.narrow ? `M${ex - 4} ${y - 6} L${ex} ${y} L${ex + 4} ${y - 6}` : `M${ex + way * 6} ${y - 4} L${ex} ${y} L${ex + way * 6} ${y + 4}`}, L);
     return d;
@@ -499,30 +517,40 @@ body.g-full-open{overflow:hidden}
   }
 
   // ---- cards
-  // Node n's card, at most W wide: its state's mark, its name, who does it and how long, and only then a mark that
-  // needs reading (waiting for you, failed, its round); at its foot, while it works, a bar.
+  // Node n's card, at most W wide: its state's mark and its name; while it works its clock, what it does and, at its
+  // foot, a bar; and only then a mark that needs reading (waiting for you, failed, its round). Who does it and how long it
+  // should take are said beside the drawing (drawSteps, openPanel).
+  // (In a run under way a card has the room it will take at work, and keeps the most it took, so nothing moves as steps
+  // start and end.)
   function cardBlock(F, n, W, o) {
-    const st = F.st, t = wordsOf(F, n), io = n.kind === 'io', opens = !F.still && !io && inside(n);
+    const st = F.st, t = wordsOf(F, n), io = n.kind === 'io', opens = !F.still && !io && (inside(n) || o.folded || o.closable);
+    const live = !io && !F.still && !!(st.data.run || {}).running, had = st.had || (st.had = new Map()), key = n.id + ' ' + W, was = live && had.get(key) || {w: 0, h: 0};
     // (A slim card's words stand a little closer to its edge.)
     const slim = W < 130, inset = slim ? 9 : 12, marked = !io && !UNMARKED.includes(n.state), from = marked ? (slim ? 26 : 31) : inset;
-    const name = linesOf(F, t.name, 13, 600, W - from - inset - (opens ? 14 : 0)), quietly = io ? [] : quietLines(F, t, W - 2 * inset);
-    const w = io ? Math.min(W, Math.max(...name.map(l => textW(l, 13, 600))) + 36) : W;
+    const name = linesOf(F, t.name, 13, 600, W - (live ? (slim ? 26 : 31) : from) - inset - (opens ? 14 : 0)), said = Math.max(...name.map(l => textW(l, 13, 600)));
+    const w = io ? Math.min(W, said + 36) : F.narrow ? W : Math.min(W, Math.max(live ? 136 : 104, was.w, said + (live ? 31 : from) + inset + (opens ? 16 : 0), t.time.since || t.time.word ? timeW(t.time) + 2 * inset : 0, t.twin ? textW(t.twin, 11.5, 600) + 2 * inset + 2 : 0,
+      ...[t.tag, t.mark, t.round, t.again].filter(Boolean).map(x => textW(x, 11, 650) + 40)));
+    const quietly = io ? [] : quietLines(F, t, w - 2 * inset);
     // The marks, side by side while they fit: [{lines, w, h, x, y, cls}].
     const marks = []; let mx = 0, my = 0;
     for (const [text, cls] of [[t.tag, 'g-tag'], [t.mark, 'g-tag g-quiet'], [t.round, 'g-tag g-rounds'], [t.again, 'g-tag g-rounds']]) {
       if (!text) continue;
-      const lines = linesOf(F, text, 11, 650, W - 2 * inset - 14), mw = Math.max(...lines.map(l => textW(l, 11, 650))) + 14, mh = 6 + lines.length * 13;
-      if (mx && mx + mw > W - 20) { mx = 0; my += 23; }
+      const lines = linesOf(F, text, 11, 650, w - 2 * inset - 14), mw = Math.max(...lines.map(l => textW(l, 11, 650))) + 14, mh = 6 + lines.length * 13;
+      if (mx && mx + mw > w - 20) { mx = 0; my += 23; }
       marks.push({lines, w: mw, h: mh, x: mx, y: my, cls}); mx += mw + 6; my += mh - 19;
     }
     const works = n.state === 'working' && !io, y1 = 11 + name.length * 16 + (quietly.length ? 3 + quietly.length * 14.5 : 0);
     const h = io ? 14 + name.length * 16 : y1 + (marks.length ? my + 25 : 0) + (works ? 19 : 10);
-    const within = v => F.rtl ? w - v : v, start = F.rtl ? 'end' : 'start', cross = F.narrow ? w / 2 : h / 2;
-    return {w, h, i: cross, o: cross, draw(x0, y) {
-      const x = F.rtl ? F.W - x0 - w : x0;
+    const within = v => F.rtl ? w - v : v, start = F.rtl ? 'end' : 'start';
+    // (A pile: more cards behind this one, on the side the line leaves it.)
+    const pile = o.folded ? 8 : 0, room = live && !F.narrow ? Math.max(was.h, h, 62 + name.length * 16) : h, H = Math.max(room, h + pile), cross = F.narrow ? w / 2 : room / 2;
+    if (live) had.set(key, {w, h: room});
+    return {w: w + pile, h: H, i: cross, o: cross, draw(x0, y0) {
+      const x = F.rtl ? F.W - x0 - w : x0, y = y0 + (room - h) / 2;
       st.pos.set(n.id, {x, y, w, h});
       const g = cardGroup(F, n, t, x, y, o.part), round = io ? h / 2 : 10;
       if (o.leads) g.classList.add('g-lead');
+      if (o.folded) for (const k of [2, 1]) s('rect', {class: 'g-card g-pile', x: F.rtl ? -k * 4 : k * 4, y: k * 4, width: w, height: h, rx: round}, g);
       s('rect', {class: 'g-card', width: w, height: h, rx: round}, g);
       s('rect', {class: 'g-focus', x: -4, y: -4, width: w + 8, height: h + 8, rx: round + 3}, g);
       if (io) { sayLines(F, g, 'g-title', name.map(text => [{text}]), w / 2, 19.5, 16, 'middle'); return; }
@@ -535,7 +563,7 @@ body.g-full-open{overflow:hidden}
         m.lines.forEach((l, i) => { s('text', {x: within(at + 7), y: yy + 13.5 + i * 13, 'text-anchor': start}, e).textContent = l; });
       }
       if (works) bar(F, g, n, inset, h - 11, w - 2 * inset, w);
-      if (opens) opener(F, n, x + within(w - 13), y + 18, false);
+      if (opens) opener(F, n, x + within(w - 13), y + 18, !!o.closable);
     }};
   }
   // The bar of working node n in g: as far as its time so far of the time it should take, else a part of it that moves.
@@ -583,14 +611,17 @@ body.g-full-open{overflow:hidden}
 
   // ---- the parts of a flow
   // The items of `flow` with their nodes: {card} | {fork, how, parts} | {lead (its node), parts} | {loop, title, why, flow} |
-  // {open (a node whose own steps are shown in its place), flow}.
-  function flowItems(F, flow) {
+  // {open (a node whose own steps are shown in its place), flow}. deep: inside a team, where a card that leads others is
+  // one card (folded) until it is opened.
+  function flowItems(F, flow, deep) {
     return flow.flatMap(it => {
-      if (it.loop) return [{...it, flow: flowItems(F, it.flow)}];
+      if (it.loop) return [{...it, flow: flowItems(F, it.flow, deep)}];
+      const team = it.lead && deep && !F.st.still;
+      if (team && !F.st.opened.has(it.lead)) return [{card: F.by.get(it.lead), folded: true}];
       if (it.card) { const n = F.by.get(it.card), own = !F.still && F.st.opened.has(n.id) && inside(n);
         return [own ? {open: n, flow: flowItems(F, ownFlow(n.id, own.flow))} : {card: n}]; }
-      const n = F.by.get(it.lead || it.fork), parts = it.parts.map(p => ({...p, flow: flowItems(F, p.flow)}));
-      return it.lead ? [{lead: n, how: it.how, parts}] : [{fork: it.fork, how: it.how, parts, joined: it.join}, ...(it.join ? [{card: n, join: true}] : [])];
+      const n = F.by.get(it.lead || it.fork), parts = it.parts.map(p => ({...p, flow: flowItems(F, p.flow, deep || !!it.lead)}));
+      return it.lead ? [{lead: n, closable: team, how: it.how, parts}] : [{fork: it.fork, how: it.how, parts, joined: it.join}, ...(it.join ? [{card: n, join: true}] : [])];
     });
   }
   // `flow` (an entry's own) with its cards' ids as step id's own nodes have them (allNodes).
@@ -611,14 +642,6 @@ body.g-full-open{overflow:hidden}
   // (Work at the same time is left by its own step's id, except where that step's card stands after it.)
   const firstOf = it => it.join ? [] : it.card ? [it.card.id] : it.open ? [it.open.id] : it.lead ? [it.lead.id] : it.loop ? firstOf(it.flow[0]) : [...it.parts.flatMap(p => firstOf(p.flow[0])), it.fork];
   const lastOf = it => it.card ? [it.card.id] : it.open ? [it.open.id] : it.lead ? [it.lead.id] : it.loop ? lastOf(it.flow[it.flow.length - 1]) : it.joined ? [] : [it.fork];
-  // The state items are in together, from their cards'.
-  function stateIn(items) {
-    const all = [], go = its => its.forEach(it => { const n = it.card || it.open || it.lead; if (n) all.push(n.state);
-      if (!it.open) { (it.parts || []).forEach(p => go(p.flow)); if (it.flow) go(it.flow); } });
-    go(items);
-    return all.every(x => ['completed', 'skipped'].includes(x)) ? 'completed' : all.every(x => AHEAD.includes(x)) ? 'planned' : PART_RANK.find(x => !['completed', 'planned'].includes(x) && all.includes(x)) || 'working';
-  }
-  const doneIn = items => stateIn(items) === 'completed';
 
   // ---- what Haskap did, on the line it did it on
   // What a tag says. (The person's own note is on its way or given.)
@@ -649,7 +672,7 @@ body.g-full-open{overflow:hidden}
   // The line from item a to item b through pts, with the tag of what was done on it round the point at, and, where
   // the person can act on it, the small plus that says so once it is pointed at.
   function drawWay(F, a, b, pts, at, arrow = true) {
-    const after = lastOf(a), before = firstOf(b), d = didOn(F, after, before), path = flowLine(F, pts, doneIn([a]), arrow);
+    const after = lastOf(a), before = firstOf(b), d = didOn(F, after, before), path = flowLine(F, pts, arrow);
     if (d) drawTag(F, d, ...at);
     if (F.still) return;
     const way = {id: after.join(' ') + '>' + before.join(' '), after, before};
@@ -664,7 +687,7 @@ body.g-full-open{overflow:hidden}
   }
 
   // ---- blocks
-  // A region of `kind` round what belongs together, and what the words beside the drawing say of it (title, small).
+  // The box of `kind` round what belongs together, and what the words beside the drawing say of it (title, small).
   function region(F, kind, cls, x, y, w, h, title, small, more) {
     const e = rect(F, 'regions', cls, x, y, w, h, 14, more);
     if (title) { s('title', {}, e).textContent = [title, small].filter(Boolean).join('\n');
@@ -673,7 +696,7 @@ body.g-full-open{overflow:hidden}
   }
   // One item of a flow as a block.
   function block(F, it, o) {
-    if (it.card) return cardBlock(F, it.card, it.card.kind !== 'io' && F.narrow && !o.depth ? Math.max(o.W, Math.min(TRUNK, o.lim)) : o.W, o);
+    if (it.card) return cardBlock(F, it.card, it.card.kind !== 'io' && F.narrow && !o.depth ? Math.max(o.W, Math.min(TRUNK, o.lim)) : o.W, {...o, folded: it.folded});
     return it.fork ? forkBlock(F, it, o) : it.lead ? leadBlock(F, it, o) : it.loop ? loopBlock(F, it, o) : openBlock(F, it, o);
   }
   // Items one after another on one line, `o.lim` wide at most (in rows, where it may be; o.outer: the whole graph).
@@ -681,13 +704,13 @@ body.g-full-open{overflow:hidden}
     const bs = items.map(it => block(F, it, o)), n = bs.length, gaps = items.slice(1).map((it, i) => gapOf(F, items[i], it, o.depth)).concat(0);
     const V = F.narrow, along = V ? 'h' : 'w', across = V ? 'w' : 'h', m = Math.max(...bs.map(b => b.i)), rest = Math.max(...bs.map(b => b[across] - b.i));
     const len = bs.reduce((a, b, i) => a + b[along] + gaps[i], 0), z = bs[n - 1];
-    if (!V && len > o.lim && n > 1 && (o.outer || o.inner)) return rowsBlock(F, items, bs, gaps, o);
-    return {[along]: len, [across]: m + rest, i: m, o: m - z.i + z.o, draw(x, y) {
+    if (!V && len > o.lim && n > 1 && (o.outer || o.inner)) return rowsBlock(F, items, items.map(it => block(F, it, {...o, lim: o.lim - 2 * SIDE})), gaps, o);
+    return {[along]: len, [across]: m + rest, i: m, o: m - z.i + z.o, a: bs[0].a, z: z.z, draw(x, y) {
       let at = V ? y : x;
       bs.forEach((b, i) => {
         if (V) b.draw(x + m - b.i, at); else b.draw(at, y + m - b.i);
         at += b[along]; if (i === n - 1) return;
-        const out = m - b.i + b.o, g = gaps[i], p = V ? [[x + out, at], [x + m, at + g - 2]] : [[at, y + out], [at + g - 2, y + m]];
+        const out = m - b.i + b.o, g = gaps[i], a = (bs[i + 1].a || 0) - 2, from = at - (b.z || 0), p = V ? [[x + out, from], [x + m, at + g + a]] : [[from, y + out], [at + g + a, y + m]];
         drawWay(F, items[i], items[i + 1], p, V ? [x + m, at + g / 2 - 2] : [at + g / 2 - 3, y + (out + m) / 2]);
         at += g;
       });
@@ -710,17 +733,16 @@ body.g-full-open{overflow:hidden}
     const W = Math.max(...R.map(r => r.w)); let H = 0;
     R.forEach(r => { r.y = H; H += r.h + TURN; });
     const end = bs[R[z].ix[R[z].ix.length - 1]];
-    return {w: W + 2 * SIDE, h: H - TURN, i: R[0].m, o: R[z].y + R[z].m - end.i + end.o, draw(x, y) {
+    return {w: W + 2 * SIDE, h: H - TURN, i: R[0].m, o: R[z].y + R[z].m - end.i + end.o, a: SIDE + (bs[0].a || 0), draw(x, y) {
       R.forEach((r, k) => {
         let at = x + SIDE; const my = y + r.y + r.m;
-        if (!k && !o.outer) flowLine(F, [[x, my], [at, my]]);
         r.ix.forEach((i, j) => {
           const b = bs[i], oy = my - b.i + b.o; b.draw(at, my - b.i); at += b.w;
-          if (j < r.ix.length - 1) { const g = gaps[i]; drawWay(F, items[i], items[i + 1], [[at, oy], [at + g - 2, my]], [at + g / 2 - 3, (oy + my) / 2]); at += g; }
+          if (j < r.ix.length - 1) { const g = gaps[i]; drawWay(F, items[i], items[i + 1], [[at, oy], [at + g - 2 + (bs[r.ix[j + 1]].a || 0), my]], [at + g / 2 - 3, (oy + my) / 2]); at += g; }
           else if (k < z) {
             const far = Math.max(at, x + SIDE + r.w) + 14, ty = y + r.y + r.h + TURN / 2, near = x + 6, ny = y + R[k + 1].y + R[k + 1].m;
-            drawWay(F, items[i], items[i + 1], [[at, oy], [far, oy], [far, ty], [near, ty], [near, ny], [x + SIDE - 2, ny]], [x + SIDE + r.w / 2, ty]);
-          } else if (!o.outer) flowLine(F, [[at, oy], [x + W + 2 * SIDE, oy]], doneIn([items[i]]));
+            drawWay(F, items[i], items[i + 1], [[at, oy], [far, oy], [far, ty], [near, ty], [near, ny], [x + SIDE - 2 + (bs[R[k + 1].ix[0]].a || 0), ny]], [x + SIDE + r.w / 2, ty]);
+          } else if (!o.outer) flowLine(F, [[at, oy], [x + W + 2 * SIDE, oy]]);
         });
       });
     }};
@@ -738,34 +760,30 @@ body.g-full-open{overflow:hidden}
       const name = linesOf(F, [said, p.machine].filter(Boolean).join(' · '), 12, 600, Math.max(b.w, o.W));
       // (One card with nothing to say of its part needs no lane round it.)
       const bare = !name.length && p.flow.length === 1 && !!a.card, up = bare ? 0 : name.length ? 10 + name.length * 15 : 9, w = V ? b.w : b.w + pre + post;
-      return {p, b, bare, into, out, pre, post, name, up, w: Math.max(w, ...name.map(l => textW(l, 12, 600))), h: up + b.h + (bare ? 0 : 9) + (V ? pre + post : 0), state: stateIn(p.flow)};
+      return {p, b, bare, into, out, pre, post, name, up, w: Math.max(w, ...name.map(l => textW(l, 12, 600))), h: up + b.h + (bare ? 0 : 9) + (V ? pre + post : 0)};
     });
     const W = Math.max(...all.map(l => l.w + (l.bare ? 0 : 2 * pad))), H = all.reduce((a, l) => a + l.h, 0) + LANE * (all.length - 1);
     return {w: W + (V ? rail : 2 * rail), h: H, draw(x, y, from, to) {
       let at = y;
-      // (The lines over what is finished last, so they are whole where lanes share one.)
-      const later = [];
       for (const l of all) {
-        const lx = x + rail, done = l.state === 'completed', b = l.b, top = at + l.up + (V ? l.pre : 0), bx = lx + (l.bare ? 0 : pad) + (V ? 0 : l.pre);
-        if (!l.bare) rect(F, 'regions', `g-lane l-${o.kind}`, lx, at, W, l.h, 9);
+        const lx = x + rail, b = l.b, top = at + l.up + (V ? l.pre : 0), bx = lx + (l.bare ? 0 : pad) + (V ? 0 : l.pre);
+        if (!l.bare && l.p.flow.length > 1) rect(F, 'regions', `g-lane l-${o.kind}`, lx, at, W, l.h, 9);
         l.name.forEach((t, i) => words(F, F.st.layers.labels, 'g-pname', lx + pad + 1, at + 17 + i * 15, t));
-        const line = (pts, on) => { if (on) later.push(() => flowLine(F, pts, true)); else flowLine(F, pts); };
-        const began = l.state !== 'planned';
+        const line = pts => { const was = F.tone; F.tone = o.kind; flowLine(F, pts); F.tone = was; };
         if (V) {
           const my = at + l.h / 2, c = bx + b.i, e = bx + b.o;
-          line([from, ...(from[0] === x + 6 ? [] : [[from[0], y - 9], [x + 6, y - 9]]), [x + 6, my], [lx, my]], began);
-          if (l.into) { flowLine(F, [[c, top - 34], [c, top - 2]], began, true); drawTag(F, l.into, c, top - 18); }
-          if (l.out) { flowLine(F, [[e, top + b.h], [e, top + b.h + 8]], done); drawTag(F, l.out, e, top + b.h + 20); }
+          line([from, ...(from[0] === x + 6 ? [] : [[from[0], y - 9], [x + 6, y - 9]]), [x + 6, my], [lx, my]]);
+          if (l.into) { flowLine(F, [[c, top - 34], [c, top - 2]], true); drawTag(F, l.into, c, top - 18); }
+          if (l.out) { flowLine(F, [[e, top + b.h], [e, top + b.h + 8]]); drawTag(F, l.out, e, top + b.h + 20); }
         } else {
           const iy = top + b.i, oy = top + b.o;
-          line([from, [lx, iy]], began); line([[lx, iy], [bx, iy]], began);
-          line([[bx + b.w, oy], [lx + W, oy]], done); line([[lx + W, oy], to], done);
+          line([from, [lx, iy]]); line([[lx, iy], [bx + (b.a || 0), iy]]);
+          line([[bx + b.w, oy], [lx + W, oy]]); line([[lx + W, oy], to]);
           if (l.into) drawTag(F, l.into, lx + 8 + tagW(F, l.into) / 2, iy);
           if (l.out) drawTag(F, l.out, bx + b.w + 14 + tagW(F, l.out) / 2, oy);
         }
         b.draw(bx, top); at += l.h + LANE;
       }
-      later.forEach(f => f());
     }};
   }
   // The names of `parts`, for the words beside the drawing.
@@ -775,40 +793,64 @@ body.g-full-open{overflow:hidden}
   function forkBlock(F, it, o) {
     const some = it.how === 'some', kind = some ? 'some' : 'together', V = F.narrow, side = V ? 8 : 0, up = V ? 18 : PAD;
     const L = lanesBlock(F, it.parts, {...o, led: false, kind, lim: o.lim - 2 * side}), w = L.w + 2 * side, h = L.h + up + PAD - (V ? 4 : 0), c = V ? w / 2 : h / 2;
-    return {w, h, i: c, o: c, draw(x, y) {
+    return {w, h, i: c, o: c, z: V ? PAD - 4 : 0, draw(x, y) {
       region(F, kind, 'g-' + kind, x, y, w, h, some ? T('Only what applies') : T('{n} at the same time', {n: it.parts.length}), namesOf(it.parts), {'data-fork': it.fork});
       if (!F.st.pos.has(it.fork)) F.st.pos.set(it.fork, {x: F.rtl ? F.W - x - w : x, y, w, h});
       L.draw(x + side, y + up, V ? [x + c, y] : [x, y + c], [x + w, y + c]);
     }};
   }
-  // Work inside a step ({lead: its node, parts}): its card at the head of a region, what it leads beside it (under it, in a
+  // Work inside a step ({lead: its node, parts}): its card, and what it leads beside it (under it, in a
   // narrow place): an agent's team or tools, the two attempts at a step two agents try, and any other step with work
   // of its own inside.
   function leadBlock(F, it, o) {
-    const n = it.lead, V = F.narrow, pad = V ? (o.W < 130 ? 6 : 9) : PAD, c = cardBlock(F, n, o.W, {...o, leads: true});
+    const n = it.lead, V = F.narrow, pad = V ? (o.W < 130 ? 6 : 9) : PAD, c = cardBlock(F, n, o.W, {...o, leads: true, closable: it.closable});
     const L = lanesBlock(F, it.parts, {...o, led: true, kind: 'inside', lim: o.lim - pad * (V ? 2 : 1) - (V ? 0 : c.w)});
     const w = V ? Math.max(c.w, L.w) + 2 * pad : pad + c.w + L.w, h = V ? c.h + L.h + 2 * pad + 16 : Math.max(L.h, c.h) + 2 * PAD, m = V ? pad + c.i : h / 2;
-    return {w, h, i: m, o: m, draw(x, y) {
+    return {w, h, i: m, o: m, a: pad, z: V ? pad : 0, draw(x, y) {
       const won = n.won == null ? '' : n.won ? ' g-won' : ' g-kept', box = {'data-lead': n.id};
       region(F, 'inside', 'g-inside' + won, x, y, w, h, n.race ? T('Two agents try {name}', {name: n.label}) : it.how === 'uses' ? T('{name} uses {n}', {name: n.label, n: it.parts.length}) : T('{name} leads {n}', {name: n.label, n: it.parts.length}), namesOf(it.parts), box);
-      rect(F, 'regions', 'g-in2', x + 4, y + 4, w - 8, h - 8, 11);
       if (V) { c.draw(x + pad, y + pad); L.draw(x + pad, y + pad + c.h + 16, [x + pad + 6, y + pad + c.h]); return; }
-      flowLine(F, [[x, y + m], [x + pad, y + m]], !AHEAD.includes(n.state));
       c.draw(x + pad, y + m - c.i);
       L.draw(x + pad + c.w, y + (h - L.h) / 2, [x + pad + c.w, y + m], [x + w, y + m]);
     }};
   }
+  // The line from the last step of a loop (its card `last`) back to its first, under what stands between them, or down their side
+  // where they stand under one another; loop: {x, y, w, h, title (said on the line, '' : nothing)}.
+  function returnLine(F, first, last, loop) {
+    const st = F.st, L = st.layers.edges, lx = F.rtl ? F.W - loop.x - loop.w : loop.x;
+    // What stands round card `id` inside the loop (work at the same time, a team): the line goes round all of it.
+    const holds = (r, q) => q.x >= r.x && q.y >= r.y && q.x + q.w <= r.x + r.w && q.y + q.h <= r.y + r.h, box = {x: lx, y: loop.y, w: loop.w, h: loop.h};
+    const whole = id => { const q = st.pos.get(id); return q && st.regions.filter(r => r.kind !== 'again' && r.w < loop.w && holds(box, r) && holds(r, q)).sort((a, b) => b.w * b.h - a.w * a.h)[0] || q; };
+    const to = whole(first), from = whole(last); if (!from || !to) return;
+    const head = (x, y, turn) => s('path', {class: 'g-again-head', d: 'M0 0 l-5 9 h10 z', transform: `translate(${x},${y}) rotate(${turn})`}, L);
+    const line = pts => s('path', {class: 'g-again-line', d: rounded(pts, 9)}, L);
+    // The loop's words round x on its line at y, on a plate of the page's colour, inside its box.
+    const say = (x, y) => {
+      if (!loop.title) return;
+      const w = textW(loop.title, 12, 600) + 14, at = Math.min(lx + loop.w - w / 2, Math.max(lx + w / 2 + 14, x));
+      s('rect', {class: 'g-again-plate', x: at - w / 2, y: y - 9, width: w, height: 18}, L);
+      s('text', {class: 'g-again-text', x: at, y: y + 4, 'text-anchor': 'middle'}, L).textContent = loop.title;
+    };
+    const mid = q => q.x + q.w / 2, way = F.rtl ? 1 : -1;
+    if (F.narrow || from.y > to.y + to.h) {
+      const y = loop.y + loop.h - 8, side = F.rtl ? lx + loop.w - 6 : lx + 6, into = F.rtl ? to.x + to.w + 2 : to.x - 2, at = to.y + Math.min(to.h - 9, to.h * 0.75);
+      line([[mid(from), from.y + from.h], [mid(from), y], [side, y], [side, at], [into + way * 8, at]]); head(into, at, F.rtl ? -90 : 90);
+      say((side + mid(from)) / 2 - way * 30, y); return;
+    }
+    const y = loop.y + loop.h - 12, one = from === to, out = one ? from.x + from.w * (F.rtl ? 0.25 : 0.75) : mid(from), back = one ? from.x + from.w * (F.rtl ? 0.75 : 0.25) : mid(to);
+    line([[out, from.y + from.h], [out, y], [back, y], [back, to.y + to.h + 10]]); head(back, to.y + to.h + 2, 0); say((out + back) / 2, y);
+  }
   // Steps that repeat ({loop, title, why, flow}), under how often they do.
   function loopBlock(F, it, o) {
     const V = F.narrow, pad = V ? 9 : PAD, b = seqBlock(F, it.flow, {...o, outer: false, depth: o.depth + 1, lim: o.lim - 2 * pad});
-    const title = linesOf(F, it.title, 12, 600, Math.max(b.w - 20, 150)), up = 14 + title.length * 15, w = Math.max(b.w, ...title.map(l => textW(l, 12, 600) + 20)) + 2 * pad;
-    const h = b.h + up + PAD, bx = (w - b.w) / 2;
-    return {w, h, i: V ? bx + b.i : up + b.i, o: V ? bx + b.o : up + b.o, draw(x, y) {
+    const title = linesOf(F, it.title, 12, 600, Math.max(b.w - 20, 150)), up = V ? 14 + title.length * 15 : 0, w = Math.max(b.w, ...title.map(l => textW(l, 12, 600) + 20)) + 2 * pad;
+    const h = b.h + up + (V ? PAD : 34), bx = (w - b.w) / 2;
+    return {w, h, i: V ? bx + b.i : up + b.i, o: V ? bx + b.o : up + b.o, a: V ? 0 : bx + (b.a || 0), draw(x, y) {
       region(F, 'again', 'g-loop', x, y, w, h, it.title, it.why, {'data-loop': it.loop});
-      s('path', {class: 'g-repeat-glyph', d: GLYPH.repeating, transform: `translate(${X(F, x + pad + 5)},${y + 18}) scale(1.25)`}, F.st.layers.labels);
-      title.forEach((l, i) => words(F, F.st.layers.labels, 'g-loop-label', x + pad + 17, y + 22 + i * 15, l));
-      if (V) { flowLine(F, [[x + bx + b.i, y], [x + bx + b.i, y + 8]]); flowLine(F, [[x + bx + b.o, y + up + b.h], [x + bx + b.o, y + h]], doneIn(it.flow)); }
-      else { flowLine(F, [[x, y + up + b.i], [x + bx, y + up + b.i]], stateIn(it.flow) !== 'planned'); flowLine(F, [[x + bx + b.w, y + up + b.o], [x + w, y + up + b.o]], doneIn(it.flow)); }
+      F.after.push(() => returnLine(F, firstOf(it.flow[0])[0], lastOf(it.flow[it.flow.length - 1])[0], {x, y, w, h, title: V ? '' : it.title}));
+      if (V) title.forEach((l, i) => words(F, F.st.layers.labels, 'g-loop-label', x + pad, y + 22 + i * 15, l));
+      if (V) { flowLine(F, [[x + bx + b.i, y], [x + bx + b.i, y + 8]]); flowLine(F, [[x + bx + b.o, y + up + b.h], [x + bx + b.o, y + h]]); }
+      else { flowLine(F, [[x + bx + b.w, y + up + b.o], [x + w, y + up + b.o]]); }
       b.draw(x + bx, y + up);
     }};
   }
@@ -829,7 +871,7 @@ body.g-full-open{overflow:hidden}
       sayLines(F, g, 'g-title', name.map(text => [{text}]), within(from), 22.5, 16, F.rtl ? 'end' : 'start');
       if (beside) sayLines(F, g, 'g-line', [[{text: who}]], within(from + nameW + 10), 22.5, 0, F.rtl ? 'end' : 'start');
       opener(F, n, x0 + within(w - 17), y + 17, true);
-      if (!V) { flowLine(F, [[x, y + top + b.i], [x + bx, y + top + b.i]], !AHEAD.includes(n.state)); flowLine(F, [[x + bx + b.w, y + top + b.o], [x + w, y + top + b.o]], n.state === 'completed'); }
+      if (!V) { flowLine(F, [[x, y + top + b.i], [x + bx + (b.a || 0), y + top + b.i]]); flowLine(F, [[x + bx + b.w, y + top + b.o], [x + w, y + top + b.o]]); }
       b.draw(x + bx, y + top);
     }};
   }
@@ -991,7 +1033,7 @@ body.g-full-open{overflow:hidden}
     btn('graph-zoom-in', '+', T('Zoom in'), () => zoomBy(st, 1.25), 'g-icon');
     // A tool's words, and the mark that stands for them on a narrow host (path d in 24 x 24).
     const words = (b, text, d) => { b.replaceChildren(h('span', 'g-long', text)); s('path', {d}, s('svg', {class: 'g-short', viewBox: '0 0 24 24', 'aria-hidden': 'true'}, b)); return b; };
-    words(btn('graph-fit', '', T('Fit the graph in view at a readable size'), () => { fitView(st); if (!st.panel.hidden) makeRoom(st, st.sel); }),
+    words(btn('graph-fit', '', T('Fit the graph in view at a readable size'), () => { fitView(st); if (!st.panel.hidden) ensureVisible(st, st.sel); }),
       T('Fit'), 'M4 8.5V4h4.5M15.5 4H20v4.5M20 15.5V20h-4.5M8.5 20H4v-4.5M9 9h6v6H9z');
     // The map and the words beside the drawing, or not (placeOverview).
     st.ovBtn = btn('graph-overview', T('Hide side panel'), T('Hide side panel'), () => setOverview(st, !overviewOn));
@@ -1038,8 +1080,9 @@ body.g-full-open{overflow:hidden}
     const list = (cls, part, label) => { const ul = h('ul', cls); ul.dataset.part = part; ul.setAttribute('aria-label', label); ul.hidden = true; return ul; };
     st.mini = {el: mini, svg: map};
     st.ov = {side, whole, words: list('g-words', 'graph-words', T('What the colours hold')), did: list('g-words g-did', 'graph-did', T('What Haskap did'))};
-    side.append(mini, whole, st.ov.words, st.ov.did);
-    canvas.append(svg, side, empty, panel, st.more.left, st.more.right, st.more.down);
+    st.ov.steps = list('g-steps', 'graph-steps', T('Steps'));
+    side.append(mini, whole, st.ov.words, st.ov.did, st.ov.steps, panel);
+    canvas.append(svg, side, empty, st.more.left, st.more.right, st.more.down);
     // Focus moving to a card never scrolls the canvas itself (the view pans instead).
     canvas.addEventListener('scroll', () => { canvas.scrollTop = 0; canvas.scrollLeft = 0; });
     const live = h('div', 'g-sr'); live.setAttribute('aria-live', 'polite');
@@ -1345,30 +1388,34 @@ body.g-full-open{overflow:hidden}
     st.placed = true; st.auto = whole ? 'whole' : 'fit'; apply(st);
   }
   // ---------------------------------------------------------------- beside it
-  // A graph with more to it than a short line of cards has, on a canvas wide enough, a column on the page's far side
-  // (.g-side; the toolbar's button hides it, remembered on this browser): the whole graph small, its colours in words,
-  // and what Haskap did. Never over the drawing.
-  const SIDE_MIN = NARROW + 213, OVERVIEW_KEY = 'haskap.graph.overview';
+  // Every graph has a column on the page's far side (.g-side; under the drawing where the canvas is slimmer than
+  // STACK): the whole graph small, how its steps connect and go in words, what Haskap did, and every step, or the details
+  // of the one that is open. Never over the drawing. The toolbar's button hides it, remembered on this browser; the
+  // details of a card bring it back while they are open.
+  const STACK = 520, OVERVIEW_KEY = 'haskap.graph.overview';
   let overviewOn = (() => { try { return localStorage.getItem(OVERVIEW_KEY) !== 'off'; } catch (e) { return true; } })();
   // The canvas's width, the column's included.
   const areaW = st => (st.canvas && st.canvas.clientWidth) || box(st).w;
-  // Whether there is something to say beside the drawing: a region, something Haskap did, a run at work or many cards.
-  const worthSide = st => !!st.data && (st.data.flow.some(it => !it.card) || st.opened.size > 0 || (st.data.did || []).length > 0
-    || !!(st.data.run || {}).running || st.data.nodes.length > 8 || st.data.nodes.some(n => n.state === 'not_seen'));
-  // Shows the column where the graph and the canvas call for it (before the drawing is made for the room left).
+  // Shows or hides the column (before the drawing is made for the room left).
   function placeOverview(st) {
     const o = st.ov; if (!o || !box(st).real) return;
     st.host.classList.toggle('g-slim', st.host.clientWidth < NARROW);
-    const can = areaW(st) >= SIDE_MIN && worthSide(st), side = can && overviewOn;
-    o.side.hidden = !side; st.canvas.classList.toggle('g-sided', side);
+    const aw = areaW(st), can = !!st.data && st.data.flow.length > 0, side = can && (overviewOn || !st.panel.hidden), under = aw < STACK;
+    st.canvas.style.setProperty('--side-w', Math.round(Math.max(172, Math.min(280, aw * 0.33))) + 'px');
+    o.side.hidden = !side; st.canvas.classList.toggle('g-sided', side); st.canvas.classList.toggle('g-stack', side && under);
     st.ovBtn.hidden = !can; st.ovBtn.setAttribute('aria-expanded', String(side));
     const said = side ? T('Hide side panel') : T('Show side panel');
-    st.ovBtn.textContent = said; st.ovBtn.title = said; st.ovBtn.setAttribute('aria-label', said);
+    sideButton(st.ovBtn, said); st.ovBtn.title = said; st.ovBtn.setAttribute('aria-label', said);
     st.host.dataset.overview = side ? 'side' : '';
+  }
+// The words of the column's button, and its mark for a slim toolbar.
+  function sideButton(b, text) {
+    b.replaceChildren(h('span', 'g-long', text));
+    s('path', {d: 'M4 5h16v14H4zM14.5 5v14'}, s('svg', {class: 'g-short', viewBox: '0 0 24 24', 'aria-hidden': 'true'}, b));
   }
   // The toolbar's Hide side panel / Show side panel, on every graph, remembered.
   function setOverview(st, on) {
-    overviewOn = !!on;
+    overviewOn = !!on; if (!on && !st.panel.hidden) closePanel(st, false);
     try { localStorage.setItem(OVERVIEW_KEY, on ? 'on' : 'off'); } catch (e) { /* private window */ }
     relayout(st);
     st.live.textContent = on ? T('Side panel shown beside the graph.') : T('Side panel hidden.');
@@ -1380,17 +1427,27 @@ body.g-full-open{overflow:hidden}
     if (S) { const e = S.icon(state, STATE_WORD[state]); e.setAttribute('aria-hidden', 'true'); return e; }
     return h('span', 'g-dot p-' + state);
   }
-  // The regions of a drawing, each kind with the same words once.
+  // How the steps of a drawing connect (st.regions), each kind with the same words once.
   const regionsOf = st => { const seen = new Set(); return st.regions.filter(r => { const k = [r.kind, r.title, r.small].join('\n'); return !seen.has(k) && seen.add(k); }); };
   // How many of the things Haskap did are listed: the latest.
   const DID_SHOWN = 5;
-  // What the colours of the drawing hold, in words, and what Haskap did, as two lists beside it.
+  // How steps connect, drawn small as their lines are: at the same time, only what applies, an agent that leads others, a step's own
+  // steps, and again.
+  const LINKS = {together: 'M1.5 3.5h13M1.5 8h13M1.5 12.5h13', some: 'M1.5 3.5h13M1.5 8h5M1.5 12.5h5', inside: 'M1.5 8h13M5.5 8c3 0 2-5 5-5h4M5.5 8c3 0 2 5 5 5h4',
+    own: 'M2 2.5h12v11H2zM5 6.5h6M5 9.5h6', again: 'M13.5 4v4.5a3 3 0 0 1-3 3H3M6 8.3L2.8 11.5 6 14.7'};
+  // The states a run's list of colours names, in this order.
+  const NAMED = ['completed', 'working', 'waiting', 'paused', 'failed', 'planned'];
+  // How the steps of the drawing connect and, in a run, how they are going, in words with their colours; and what Haskap did.
   function drawWords(st) {
     const o = st.ov; if (!o || !st.data) return;
     // One line of a list: its mark, its words and what is quieter.
     const line = (mark, text, small) => { const li = h('li'), said = h('span', null, text); if (small) said.append(h('small', null, small)); li.append(mark, said); return li; };
-    const rows = regionsOf(st).map(r => { const li = line(h('i', 'w-' + r.kind), r.title, r.small); li.dataset.kind = r.kind; return li; });
+    const pic = k => { const i = h('i', 'w-pic k-' + k); s('path', {d: LINKS[k]}, s('svg', {viewBox: '0 0 16 16', 'aria-hidden': 'true'}, i)); return i; };
+    const rows = regionsOf(st).map(r => { const li = line(pic(r.kind), r.title, ''); li.dataset.kind = r.kind; return li; });
     if (st.data.nodes.some(n => n.state === 'not_seen')) rows.push(line(h('i', 'w-hid'), T('Haskap can’t see these')));
+    const there = new Set(st.data.nodes.filter(n => n.kind !== 'io').map(n => n.state));
+    if ([...there].some(x => x !== 'planned')) for (const k of NAMED) if (there.has(k)) rows.push(line(h('i', 'w-' + k), STATE_WORD[k] || k));
+    drawSteps(st);
     o.words.replaceChildren(...rows); o.words.hidden = !rows.length;
     const name = id => (st.byId.get(id) || {}).label || '';
     const did = (st.data.did || []).filter(d => DID[d.kind] && name(d.after || d.before));
@@ -1402,15 +1459,44 @@ body.g-full-open{overflow:hidden}
       li.dataset.did = d.kind; return li; }));
     o.did.hidden = !o.did.childElementCount;
   }
-  // The canvas as high as its drawing, or as the words beside it when those are more (then at most SIDE_H).
-  const SIDE_H = 460;
+  // Every step under the map, in the order they run: its name, how it is going, how long it takes and who does it. A press opens
+  // its details there.
+  function drawSteps(st) {
+    const o = st.ov, rows = [], live = st.data.nodes.some(n => n.kind !== 'io' && n.state !== 'planned');
+    // The row of step `id` (deep: how many agents lead it, one over another).
+    const add = (id, deep) => {
+      const n = st.byId.get(id); if (!n || n.kind === 'io') return;
+      const t = wordsOf({st}, n), li = h('li'), b = h('button'), name = h('span'), by = [t.who, t.machine, t.only].filter(Boolean).join(' · ');
+      b.type = 'button'; b.dataset.step = id; if (deep) li.style.setProperty('--deep', deep);
+      if (live) { name.append(h('i', 'g-dot p-' + n.state)); b.setAttribute('aria-label', [t.name, STATE_WORD[n.state] || n.state, t.time.word ? '' : t.time.text, by].filter(Boolean).join(', ')); }
+      name.append(t.name); const time = h('small', null, t.time.text); if (t.time.since) time.dataset.sinceWords = t.time.since;
+      b.append(name, time); if (by) b.append(h('small', 'g-by', by));
+      b.onclick = () => openPanel(st, id, true); li.append(b); rows.push(li);
+    };
+    const go = (flow, deep) => flow.forEach(it => {
+      if (it.loop) return go(it.flow, deep);
+      if (it.card) return add(it.card, deep);
+      if (it.lead) add(it.lead, deep);
+      it.parts.forEach(p => go(p.flow, deep + (it.lead ? 1 : 0)));
+      if (it.join) add(it.fork, deep);
+    });
+    go(st.data.flow, 0);
+    // (Drawn again under the person's keyboard: the row that had the focus has it still.)
+    const had = o.steps.contains(document.activeElement) ? document.activeElement.dataset.step : null;
+    o.steps.replaceChildren(...rows); o.steps.hidden = !rows.length || !st.panel.hidden;
+    const again = had && rows.map(li => li.firstChild).find(b => b.dataset.step === had); if (again) again.focus({preventScroll: true});
+  }
+  // The canvas as high as its drawing, or as the column beside it when that is more (then at most SIDE_H); with the column
+  // under it, as both (at most STACK_H of the column: it scrolls).
+  const SIDE_H = 460, STACK_H = 280;
   function setHeight(st) {
     if (!st.canvas || !st.bounds) return;
     const o = st.ov, kids = o && !o.side.hidden ? [...o.side.children].filter(e => !e.hidden) : [];
     const side = kids.length ? kids.reduce((a, e) => a + e.offsetHeight, 0) + 12 * (kids.length - 1) + 30 : 0;
-    st.canvas.style.setProperty('--flow-h', Math.ceil(Math.max(st.bounds.maxY - st.bounds.minY + 2, Math.min(SIDE_H, side))) + 'px');
+    const drawn = st.bounds.maxY - st.bounds.minY + 2, stacked = st.canvas.classList.contains('g-stack');
+    st.canvas.style.setProperty('--flow-h', Math.ceil(stacked ? drawn + Math.min(STACK_H, side) : Math.max(drawn, Math.min(SIDE_H, side))) + 'px');
   }
-  // The map: the whole graph drawn small (its regions, and its cards in their states' colours), the part in view outlined.
+  // The map: the whole graph drawn small (its lines, and its cards in their states' colours), the part in view outlined.
   // Drawn again with the graph (render), its outline moved with the view (apply); an export never includes it.
   const MAP_W = 184, MAP_H = 132;
   // Draws the map for the current bounds (see above) and moves its outline to the view.
@@ -1420,10 +1506,10 @@ body.g-full-open{overflow:hidden}
     s('title', {}, m.svg).textContent = T('The whole graph; the outlined part is in view. Press or drag to move there.');
     if (!b) return;
     const bw = b.maxX - b.minX, bh = b.maxY - b.minY;
-    const sc = Math.min(MAP_W / bw, MAP_H / bh);
+    const sc = Math.min(((st.ov.side.clientWidth || MAP_W + 28) - 28) / bw, MAP_H / bh);
     m.svg.setAttribute('viewBox', `${b.minX} ${b.minY} ${bw} ${bh}`);
     m.svg.setAttribute('width', Math.round(bw * sc)); m.svg.setAttribute('height', Math.round(bh * sc));
-    for (const r of st.regions) s('rect', {class: 'm-' + r.kind, x: r.x, y: r.y, width: r.w, height: r.h, rx: 14}, m.svg);
+    for (const e of st.layers.edges.querySelectorAll('.g-fline,.g-again-line')) s('path', {class: e.getAttribute('class').replace('g-fline', 'm-line').replace('g-again-line', 'm-line t-again'), d: e.getAttribute('d')}, m.svg);
     for (const e of st.layers.nodes.querySelectorAll('.g-node[data-node]:not(.g-head)')) {
       const p = st.pos.get(e.dataset.node); if (!p) continue;
       s('rect', {class: 'm-card s-' + (e.dataset.state || 'planned'), x: p.x, y: p.y, width: p.w, height: p.h, rx: 10}, m.svg);
@@ -1439,6 +1525,8 @@ body.g-full-open{overflow:hidden}
     const x0 = Math.max(b.minX, -st.t.x / k), y0 = Math.max(b.minY, -st.t.y / k);
     const x1 = Math.min(b.maxX, (w - st.t.x) / k), y1 = Math.min(b.maxY, (hh - st.t.y) / k);
     for (const [a, v] of [['x', x0], ['y', y0], ['width', Math.max(0, x1 - x0)], ['height', Math.max(0, y1 - y0)]]) m.view.setAttribute(a, v);
+    // (All of it in view: nothing to outline.)
+    m.view.style.display = x1 - x0 > (b.maxX - b.minX) * 0.98 && y1 - y0 > (b.maxY - b.minY) * 0.98 ? 'none' : '';
   }
   // Pressed or dragged on, the map brings that point of the graph to the middle of the view.
   function miniInteract(st) {
@@ -1490,62 +1578,13 @@ body.g-full-open{overflow:hidden}
   }
   // Zooms by factor around the middle of the view.
   function zoomBy(st, factor) { const {w, h: hh} = box(st); zoomAt(st, factor, w / 2, hh / 2); }
-  // What the open details cover of the canvas, at its left and at its right: [0, 0] while they are closed or
-  // a phone's sheet.
-  function covered(st) {
-    if (st.panel.hidden || window.innerWidth <= 640) return [0, 0];
-    const {r} = box(st), p = st.panel.getBoundingClientRect(), left = p.left + p.width / 2 < r.left + r.width / 2;
-    return left ? [Math.max(0, p.right - r.left + 10), 0] : [0, Math.max(0, r.right - p.left + 10)];
-  }
-  // The smallest zoom a graph is shown at to stand whole beside the details, and the canvas narrower than which
-  // the details of one that would be smaller stand along its foot (.g-under) instead of beside it.
-  const BESIDE_K = 0.68, UNDER_W = 900;
-  // Moves the drawing clear of the open details: whole beside them when that is readable, else only as far as
-  // shows card `id`. The view it had is kept in st.kept for closePanel, unless the person moves it since.
-  function makeRoom(st, id) {
-    st.panel.classList.remove('g-under');
-    const [l, r] = covered(st), {w, h: hh} = box(st), b = st.bounds, from = {...st.t};
-    if (!b || !l && !r) { ensureVisible(st, id); return; }
-    if (st.auto !== 'panel') st.kept = {t: from, auto: st.auto};
-    const free = w - l - r, bw = b.maxX - b.minX, bh = b.maxY - b.minY, k = Math.min(from.k, free / bw);
-    const clear = b.minX * from.k + from.x >= l - 1 && b.maxX * from.k + from.x <= w - r + 1;
-    if (!clear && k >= BESIDE_K) {
-      const mid = bh * k <= hh ? (b.minY + b.maxY) / 2 : (hh / 2 - from.y) / from.k;
-      st.t = {k, x: l + free / 2 - (b.minX + b.maxX) / 2 * k, y: hh / 2 - mid * k}; apply(st);
-    } else if (!clear && w < UNDER_W) st.panel.classList.add('g-under');
-    ensureVisible(st, id); st.auto = 'panel'; glide(st, from);
-  }
-  // Shows the view going from `from` to where it now is, in a moment; at once when the person wants less motion.
-  function glide(st, from) {
-    const to = {...st.t}, t0 = performance.now(), ms = 200;
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches || Math.abs(to.k - from.k) + Math.abs(to.x - from.x) + Math.abs(to.y - from.y) < 1) return;
-    let last = null;
-    const step = now => {
-      if (last && st.t !== last) return;   // moved by the person meanwhile
-      const p = Math.min(1, Math.max(0, (now - t0) / ms)), e = 1 - (1 - p) ** 3, at = v => from[v] + (to[v] - from[v]) * e;
-      st.t = p < 1 ? {k: at('k'), x: at('x'), y: at('y')} : to; apply(st); last = st.t;
-      if (p < 1) requestAnimationFrame(step);
-    };
-    step(t0);
-  }
-  // Pans just enough to bring node (or line) `id` into view, clear of the open
-  // details panel (a sheet at the bottom on a phone, or along the foot of a narrow canvas).
+  // Pans just enough to bring node (or line) `id` into view.
   function ensureVisible(st, id) {
     const way = st.ways.get(id), p = way ? {x: way.x - 12, y: way.y - 12, w: 24, h: 24} : st.pos.get(id); if (!p) return;
-    const {w, h: hh0, r} = box(st), k = st.t.k;
-    const open = !st.panel.hidden, sheet = open && (window.innerWidth <= 640 || st.panel.classList.contains('g-under'));
-    // The details beside: what of the drawing they cover (the overview column under them), at its
-    // right edge, or at its left on a right-to-left page (the panel is at the inline end).
-    const pr = open && !sheet ? st.panel.getBoundingClientRect() : null;
-    const onLeft = pr && pr.left + pr.width / 2 < r.left + r.width / 2;
-    const panelW = pr && !onLeft ? Math.max(0, r.right - pr.left + 10) : 0;
-    const panelL = pr && onLeft ? Math.max(0, pr.right - r.left + 10) : 0;
-    // On a phone the details are a sheet over the bottom of the screen: the node stays above it.
-    const hh = sheet ? Math.max(120, Math.min(hh0, st.panel.getBoundingClientRect().top - r.top)) : hh0;
-    const x0 = p.x * k + st.t.x, y0 = p.y * k + st.t.y, x1 = x0 + p.w * k, y1 = y0 + p.h * k;
+    const {w, h: hh} = box(st), k = st.t.k, x0 = p.x * k + st.t.x, y0 = p.y * k + st.t.y, x1 = x0 + p.w * k, y1 = y0 + p.h * k;
     let dx = 0, dy = 0;
-    if (x0 < panelL + 16) dx = panelL + 16 - x0; else if (x1 > w - panelW - 16) dx = (w - panelW - 16) - x1;
-    if (y0 < 16) dy = 16 - y0; else if (y1 > hh - 16) dy = (hh - 16) - y1;
+    if (x0 < 16) dx = 16 - x0; else if (x1 > w - 16) dx = w - 16 - x1;
+    if (y0 < 16) dy = 16 - y0; else if (y1 > hh - 16) dy = hh - 16 - y1;
     if (dx || dy) { st.t = {k, x: st.t.x + dx, y: st.t.y + dy}; st.auto = ''; apply(st); }
   }
 
@@ -1783,7 +1822,7 @@ body.g-full-open{overflow:hidden}
   }
   // Shows node id's own steps in its card's place, or puts them away again.
   function toggleInside(st, id) {
-    const n = st.byId.get(id); if (!n || !inside(n)) return;
+    const n = st.byId.get(id); if (!n) return;
     const on = !st.opened.has(id); if (on) st.opened.add(id); else st.opened.delete(id);
     if (st.sel && (st.byId.get(st.sel) || {}).within === id) closePanel(st, false);
     relayout(st);
@@ -1890,7 +1929,7 @@ body.g-full-open{overflow:hidden}
     const was = st.sel; st.sel = id;
     for (const e of st.layers.nodes.querySelectorAll('.g-sel')) e.classList.remove('g-sel');
     const ne = document.getElementById(domId(st, id)); if (ne) ne.classList.add('g-sel');
-    const p = st.panel, scroll = was === id ? p.scrollTop : 0;
+    const p = st.panel, scroll = was === id ? st.ov.side.scrollTop : 0;
     p.textContent = '';
     p.dataset.node = id;
     const close = h('button', 'g-close', '×'); close.type = 'button'; close.setAttribute('aria-label', T('Close details')); close.id = st.pfx + 'graph-details-close';
@@ -1957,23 +1996,20 @@ body.g-full-open{overflow:hidden}
       }
       p.append(acts);
     }
-    p.hidden = false;
-    p.scrollTop = scroll;
+    p.hidden = false; st.ov.steps.hidden = true;
+    if (user && st.ov.side.hidden) relayout(st);
+    const side = st.ov.side;
+    if (user) requestAnimationFrame(() => { side.scrollTop = p.offsetTop - 12; }); else side.scrollTop = scroll;
     showBack(st, id);
-    if (user) { makeRoom(st, id); close.focus({preventScroll: true}); st.live.textContent = n.label + ': ' + word; }
+    if (user) { ensureVisible(st, id); close.focus({preventScroll: true}); st.live.textContent = n.label + ': ' + word; }
   }
-  // Hides the details panel; closed by the person (`user`), focus goes back
-  // to the node, and the view to what it was before they opened (makeRoom).
+  // Hides the details, with the column they stand in where the person had put it away; closed by the person (`user`),
+  // the focus goes back to the card.
   function closePanel(st, user) {
     const id = st.sel;
-    st.panel.hidden = true; st.sel = ''; showBack(st, '');
+    st.panel.hidden = true; st.ov.steps.hidden = !st.ov.steps.childElementCount; st.sel = ''; showBack(st, '');
     for (const e of st.layers.nodes.querySelectorAll('.g-sel')) e.classList.remove('g-sel');
-    if (user && st.auto === 'panel' && st.kept) {
-      const from = {...st.t}, {t, auto} = st.kept; st.auto = auto;
-      if (auto === 'fit' || auto === 'whole') fitView(st, auto === 'whole'); else { st.t = t; apply(st); }
-      glide(st, from);
-    }
-    st.kept = null;
+    if (user && !overviewOn) relayout(st);
     if (user && id) { const e = document.getElementById(domId(st, id)); if (e) e.focus({preventScroll: true}); }
   }
   // Every second while the graph is visible: the running times on the cards and in the details panel, counted on, and
@@ -2047,13 +2083,13 @@ body.g-full-open{overflow:hidden}
   async function exportCss(st, o) {
     o = o || {};
     // The layout's sheet, the execution sheet (states) and the process sheet
-    // (regions, lines, what Haskap did): the export keeps every marking the page
+    // (lines, frames, what Haskap did): the export keeps every marking the page
     // shows. (The graph's own colours, TINTS, are said on the svg, as on the page's .g-host.)
     const own = ((document.getElementById('graph-style') || {}).textContent || '') + '\n'
       + ((document.getElementById('graph-exec-style') || {}).textContent || '') + '\n'
       + ((document.getElementById('graph-proc-style') || {}).textContent || '');
     const cs = getComputedStyle(st.host), mine = new Set([...TINTS.matchAll(/(--[\w-]+):/g)].map(m => m[1]));
-    const vars = new Set([...own.matchAll(/var\((--[\w-]+)\)/g)].map(m => m[1]).filter(v => !mine.has(v)));
+    const vars = new Set([...own.matchAll(/var\((--[\w-]+)[,)]/g)].map(m => m[1]).filter(v => !mine.has(v)));
     const page = getComputedStyle(document.documentElement);
     const vals = o.page ? Object.fromEntries([...vars].map(v => [v, page.getPropertyValue(v).trim()])) : lightValues([...vars]);
     const decl = [...vars].map(v => v + ':' + (vals[v] || 'initial')).join(';');
@@ -2091,13 +2127,13 @@ body.g-full-open{overflow:hidden}
     let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
     return out;
   }
-  // The export's own key, under the graph: each state the file draws (as its card shows it) and each region with
-  // its words, which on the page stand beside the drawing. Extends `b` to hold it.
+  // The export's own key, under the graph: each state the file draws (as its card shows it) and how its steps connect,
+  // which the page says beside the drawing. Extends `b` to hold it.
   // Returns: {states, words, regions}, or null when there is nothing to say.
   function exportKey(ex, b) {
     const shown = new Set([...ex.layers.nodes.querySelectorAll('.g-node')].map(e => e.dataset.state));
-    const states = KEY_STATES.filter(k => shown.has(k)), regions = regionsOf(ex);
-    if (!states.length && !regions.length) return null;
+    const states = KEY_STATES.filter(k => shown.has(k)), links = regionsOf(ex);
+    if (!states.length && !links.length) return null;
     const g = s('g', {class: 'g-xkey'}, ex.vp), x0 = b.minX, inset = 40, room = Math.max(b.maxX - b.minX, 560);
     let x = x0 + inset, y = b.maxY + 34, right = b.maxX;
     s('text', {class: 'g-xkt', x: x0, y: y + 4}, g).textContent = T('Key');
@@ -2110,15 +2146,14 @@ body.g-full-open{overflow:hidden}
       if (UNMARKED.includes(key)) s('rect', {class: 'g-card', x: at, y: y - 6, width: 18, height: 12, rx: 3}, gg); else stateMark(gg, key, at + 9, y);
       s('text', {class: 'g-xkw', x: at + 24, y: y + 4}, g).textContent = word;
     }
-    const CLS = {again: 'g-loop', own: 'g-own-steps'};
-    for (const r of regions) {
-      const said = r.small && r.kind !== 'own' ? r.title + ': ' + r.small : r.title, lines = linesOf({last: true}, said, 11, 400, room - inset - 24), at = place(24 + Math.max(...lines.map(l => textW(l, 11, 400))));
-      s('rect', {class: CLS[r.kind] || 'g-' + r.kind, x: at, y: y - 6, width: 18, height: 12, rx: 4}, g);
+    for (const r of links) {
+      const lines = linesOf({last: true}, r.title, 11, 400, room - inset - 24), at = place(24 + Math.max(...lines.map(l => textW(l, 11, 400))));
+      s('path', {class: 'g-xlink k-' + r.kind, d: LINKS[r.kind], transform: `translate(${at},${y - 8})`}, g);
       lines.forEach((l, i) => { s('text', {class: 'g-xkw', x: at + 24, y: y + 4 + i * 14}, g).textContent = l; });
       if (lines.length > 1) { y += (lines.length - 1) * 14; }
     }
     b.maxY = y + 12; b.maxX = Math.max(b.maxX, right);
-    return {states, words: states.map(x => STATE_WORD[x]), regions: regions.map(r => [r.kind, r.title])};
+    return {states, words: states.map(x => STATE_WORD[x]), regions: links.map(r => [r.kind, r.title])};
   }
   // Draws the complete graph for an export into a new SVG element, at a page's width with every word whole; with withKey, the file's own key under it.
   // Its viewBox is its bounds with a margin.

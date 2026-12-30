@@ -40,7 +40,8 @@ const cut = [...svg.querySelectorAll('g.g-vp .g-node > rect.g-card')].map(c => c
 const more = (host.dataset.more || '').split(' ').filter(Boolean);
 return {fit: host.dataset.fit, zoom: +host.dataset.zoom, cut, more,
   moreShown: more.every(d => { const b = host.querySelector('.g-more[data-dir=' + d + ']'); return b && !b.hidden && b.offsetWidth > 0; }),
-  drawing: Math.round(r.height), canvas: Math.round(canvas.clientHeight)};
+  // (The column stands under the drawing in a slim place.)
+  drawing: Math.round(r.height + (canvas.classList.contains('g-stack') ? canvas.querySelector('.g-side').getBoundingClientRect().height : 0)), canvas: Math.round(canvas.clientHeight)};
 """
 
 

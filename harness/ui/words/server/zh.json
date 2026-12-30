@@ -3197,5 +3197,6 @@
  "The person said yes, but VHS could not publish it: {why}": "用户已同意，但 VHS 无法发布：{why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "未连接 Google Ads 账号：请在 claude-seo 的设置中连接。",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo 设置中的 Google Ads 客户 ID 不正确：应为十位数字，例如 123-456-7890。",
- "Google did not answer: {why}": "Google 没有响应：{why}"
+ "Google did not answer: {why}": "Google 没有响应：{why}",
+ "{scheme} graph colours were too alike: Haskap picked them": "{scheme}：图表颜色太相近，已由 Haskap 选定"
 }

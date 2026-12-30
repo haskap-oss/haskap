@@ -334,25 +334,30 @@ printed** and **Stop here**.
 
 Parts of a plan that do not wait for each other run as **routes**, at the same time, each on a copy
 of the project of its own; Haskap then brings what they made together (`harness/host/routes.py`).
-The plan card names each route, and the graph draws them in one coloured region, the line parting
-before them and meeting again after. Up to eight run side by side, and a route can hold routes of its own.
+The plan card names each route, and the graph draws them over each other, the line parting before them
+and meeting again after. Up to eight run side by side, and a route can hold routes of its own.
 
-**The graph** reads from left to right and goes on in the next row, or from top to bottom where the
-place is narrow (`harness/ui/page/graph.js`). A coloured region holds what belongs together: routes that
-run at the same time, the steps an agent leads (a team in a team is a region in a region), and rounds,
-with a dashed edge. The small map beside it says what each region is; it is hidden where there is no
-room, and **Hide side panel** puts it away. An arrow on a step's card opens the step's own steps in
+**The graph** reads from left to right and goes on in the next row (`harness/ui/page/graph.js`). Its
+cards say only the name of each step. The lines say how steps connect, each in a colour of its own: routes that
+run at the same time, an agent that leads others, and steps that repeat, with an arrow back from the last to
+the first. A team inside a team is one card on a pile until you open it. Beside the drawing, or under it where the
+place is narrow, are a small map, what each colour means, what Haskap did, and every step with who does it
+and how long it takes; **Hide side panel** puts all of it away. An arrow on a step's card opens the step's own steps in
 place. A line on the way to a step that has not started shows a small plus when you point at it or reach it with
 Tab, with only what can be done there: **Add a step here** in a plan, or in a run **Leave a note for
 the next step** and **Stop here and ask me**. When Haskap did something between two steps, such as
 passing a note on or sending work back, its mark stands on that line; a line with no mark means
 that it did nothing there.
 
-In a run, each card has its state's color, beside its mark and word: teal at work, amber waiting for
-you, red failed or blocked, a green mark once done. The next step of a route that waits for room on its
-machine, or for what another route leaves of the spending limit, says **Queued**, and its details say
-why. Under who does it, a card at work says what it is doing now. Press a card for its details; the graph moves over to make room for them, and back when you
-close them.
+In a run, each card has its state's colour, beside its mark: at work, waiting for you, failed or blocked, and done. The
+next step of a route that waits for room on its machine, or for what another route leaves of the spending limit,
+says **Queued**, and its details say why. A card at work says how long it has worked and what it is doing now.
+Press a card, or its step beside the drawing, for its details; they open in the side panel, so no card is covered.
+
+The colours come from your theme. Every built-in theme has a set of its own, light and dark, that reads on its
+background and that people with red-green colour blindness can tell apart. A theme you create, in **Settings >
+Appearance**, has the same seven colours to set, and **Pick these for me** lets Haskap choose them; a theme
+Haskap makes from your description comes with them.
 
 Each step on the plan card says about how long it should take, and below the steps the plan says how
 long the whole should: routes at the same time take as long as the longest of them. A running plan

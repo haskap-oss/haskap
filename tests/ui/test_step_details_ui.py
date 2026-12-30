@@ -173,17 +173,18 @@ def test_a_steps_live_details(journey, tmp_path, monkeypatch):
         assert f["Spent"] == "$0.00 billed · 5 requests on your plan", f
         time.sleep(4.5)                    # two more polls
         assert _facts(page)["facts"] == f
-        # Phone width, light and dark: the panel is a sheet at the bottom, nothing scrolls sideways.
+        # Phone width, light and dark: the details stand under the graph there, on the column's own ground,
+        # their heading in view, and nothing scrolls sideways.
         colours = {}
         for scheme in ("light", "dark"):
             page.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
             for width, height in ((1280, 900), (390, 844)):
                 page.size(width, height)
                 _click(page, WRITE)
-                got = page.js("""const p = document.querySelector('[data-part=graph-details]'), r = p.getBoundingClientRect();
+                got = page.js("""const p = document.querySelector('[data-part=graph-details]'), side = p.closest('.g-side'), r = p.getBoundingClientRect(), h = p.querySelector('h3').getBoundingClientRect();
                   return {wide: document.documentElement.scrollWidth > innerWidth + 1,
-                          inside: r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
-                          bg: getComputedStyle(p).backgroundColor,
+                          inside: r.left >= -1 && r.right <= innerWidth + 1 && side.scrollWidth <= side.clientWidth + 1 && h.top >= -1 && h.bottom <= innerHeight + 1,
+                          bg: getComputedStyle(side).backgroundColor,
                           why: getComputedStyle(p.querySelector('.g-why')).color,
                           ink: getComputedStyle(p.querySelector('dd')).color}""")
                 assert not got["wide"] and got["inside"], (scheme, width, got)
@@ -193,7 +194,7 @@ def test_a_steps_live_details(journey, tmp_path, monkeypatch):
                 if SHOTS.name:
                     page.shot(SHOTS / f"finished-step-{width}-{scheme}.png")
         assert colours["light"] != colours["dark"], colours
-        # At phone width the panel is a sheet over the chat: Ask Haskap about it closes it, so the
+        # At phone width the Workflow covers the chat: Ask Haskap about it closes it, so the
         # chat box with the question is in view.
         page.js("document.querySelector('[data-part=graph-step-ask]').click(); return 1")
         ask = page.js("""const box = document.getElementById('input'), r = box.getBoundingClientRect();

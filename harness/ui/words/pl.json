@@ -7099,5 +7099,8 @@
  "{name} leads {n}": "{name} prowadzi {n}",
  "{name} to {other}": "Od: {name}, do: {other}",
  "{n} at the same time": "{n} jednocześnie",
- "{name} uses {n}": "{name} używa {n}"
+ "{name} uses {n}": "{name} używa {n}",
+ "An agent leads others": "Agent kieruje innymi",
+ "Graphs and running steps": "Grafy i trwające kroki",
+ "Pick these for me": "Wybierz je za mnie"
 }

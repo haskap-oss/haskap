@@ -6834,5 +6834,8 @@
  "{name} leads {n}": "{name} ведёт {n}",
  "{name} to {other}": "От «{name}» к «{other}»",
  "{n} at the same time": "{n} одновременно",
- "{name} uses {n}": "{name} использует {n}"
+ "{name} uses {n}": "{name} использует {n}",
+ "An agent leads others": "Агент руководит другими",
+ "Graphs and running steps": "Графы и выполняемые шаги",
+ "Pick these for me": "Подобрать за меня"
 }

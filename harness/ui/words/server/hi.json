@@ -3200,5 +3200,6 @@
  "The person said yes, but VHS could not publish it: {why}": "व्यक्ति ने हाँ कहा, पर VHS इसे प्रकाशित नहीं कर सका: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "कोई Google Ads खाता जुड़ा नहीं है: इसे claude-seo के सेटअप में जोड़ें।",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo के सेटअप में दी गई Google Ads ग्राहक ID सही नहीं है: इसमें दस अंक होते हैं, जैसे 123-456-7890।",
- "Google did not answer: {why}": "Google ने जवाब नहीं दिया: {why}"
+ "Google did not answer: {why}": "Google ने जवाब नहीं दिया: {why}",
+ "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: ग्राफ़ के रंग बहुत मिलते-जुलते थे, इसलिए Haskap ने उन्हें चुना"
 }

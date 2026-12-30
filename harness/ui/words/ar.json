@@ -5770,5 +5770,8 @@
  "{name} leads {n}": "{name} يقود {n}",
  "{name} to {other}": "من {name} إلى {other}",
  "{n} at the same time": "{n} في الوقت نفسه",
- "{name} uses {n}": "{name} يستخدم {n}"
+ "{name} uses {n}": "{name} يستخدم {n}",
+ "An agent leads others": "وكيل يقود وكلاء آخرين",
+ "Graphs and running steps": "الرسوم البيانية والخطوات الجارية",
+ "Pick these for me": "اختر هذه نيابةً عني"
 }

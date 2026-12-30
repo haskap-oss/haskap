@@ -37,10 +37,10 @@ window.graphOverlaps = host => window.graphLook(host, (svg, boxOf) => {
   const inside = (p, r) => p[0] > r[0] && p[0] < r[2] && p[1] > r[1] && p[1] < r[3];
   const holds = (outer, r) => r[0] >= outer[0] - 1 && r[1] >= outer[1] - 1 && r[2] <= outer[2] + 1 && r[3] <= outer[3] + 1;
   const out = [];
-  const cards = [...svg.querySelectorAll('.g-node')].map(n => ({id: n.dataset.node, r: boxOf(n.querySelector('.g-card')), el: n}));
+  const cards = [...svg.querySelectorAll('.g-node')].map(n => ({id: n.dataset.node, r: boxOf(n.querySelector('.g-card:not(.g-pile)')), el: n}));
   const word = el => (el.textContent || '').trim().slice(0, 40);
   const what = el => el.getAttribute('class').split(' ')[0] + ' "' + word(el) + '"';
-  const labels = [...svg.querySelectorAll('text.g-loop-label, text.g-pname, g.g-said')].filter(t => word(t)).map(t => ({what: what(t), r: boxOf(t), el: t}));
+  const labels = [...svg.querySelectorAll('text.g-loop-label, text.g-again-text, text.g-pname, g.g-said')].filter(t => word(t)).map(t => ({what: what(t), r: boxOf(t), el: t}));
   const regions = [...svg.querySelectorAll('rect.g-together, rect.g-some, rect.g-inside, rect.g-loop, rect.g-own-steps, rect.g-lane')]
     .map(b => ({what: b.getAttribute('class').split(' ')[0] + ' ' + (Object.values(b.dataset)[0] || ''), r: boxOf(b)}));
   for (let i = 0; i < cards.length; i++) for (let j = i + 1; j < cards.length; j++)
@@ -53,12 +53,13 @@ window.graphOverlaps = host => window.graphLook(host, (svg, boxOf) => {
     for (const l of labels) if (meet(shrink(l.r, 1), b.r) && !holds(b.r, shrink(l.r, 1))) out.push(`${l.what} touches the edge of ${b.what}`);
     for (const o of regions.slice(i + 1)) if (meet(shrink(b.r, 1), shrink(o.r, 1)) && !holds(b.r, o.r) && !holds(o.r, b.r)) out.push(`${b.what} and ${o.what} cross`);
   });
-  // Lines run between cards, never through one, nor through words (a tag of what Haskap did sits on its line).
-  for (const p of svg.querySelectorAll('path.g-fline')) {
+  // Lines run between cards, never through one, nor through words (a tag of what Haskap did sits on its line, and a loop's
+  // words on the line back).
+  for (const p of svg.querySelectorAll('path.g-fline, path.g-again-line')) {
     const len = p.getTotalLength(), pts = [];
     for (let d = 0; d <= len; d += 3) { const q = p.getPointAtLength(d); pts.push([q.x, q.y]); }
     for (const c of cards) if (pts.some(q => inside(q, shrink(c.r, 1.5)))) out.push(`a line passes through card ${c.id}`);
-    for (const l of labels) if (!l.el.classList.contains('g-said') && pts.some(q => inside(q, shrink(l.r, 1)))) out.push(`a line passes through ${l.what}`);
+    for (const l of labels) if (!l.el.classList.contains('g-said') && !(l.el.classList.contains('g-again-text') && p.classList.contains('g-again-line')) && pts.some(q => inside(q, shrink(l.r, 1)))) out.push(`a line passes through ${l.what}`);
   }
   labels.forEach((a, i) => {
     for (const b of labels.slice(i + 1)) if (meet(shrink(a.r, 1), shrink(b.r, 1))) out.push(`${a.what} overlaps ${b.what}`);
@@ -85,6 +86,8 @@ window.graphOrder = (host, graph) => window.graphLook(host, (svg, boxOf) => {
   };
   const item = it => {
     if (it.card) return card(it.card);
+    // A team in a team stands as one card on a pile until it is opened.
+    if (it.lead && [...svg.querySelectorAll('.g-node')].some(n => n.dataset.node === it.lead && n.querySelector('.g-pile'))) return card(it.lead);
     if (it.loop) { const r = region('loop', it.loop), b = flow(it.flow); if (r && b && !holds(r, b)) out.push(`the steps of ${it.title} are not in its region`); return r; }
     const id = it.fork || it.lead, r = region(it.lead ? 'lead' : 'fork', id), ps = lanes(it.parts, name(id));
     if (r && ps && !holds(r, ps)) out.push(`the parts of ${name(id)} are not in its region`);

@@ -22,10 +22,16 @@ const css = head.children.map(element => element.textContent).join('\n');
 const host = /\.g-host\{([^}]+)\}/.exec(css)[1];
 const local = Object.fromEntries([...host.matchAll(/(--[\w-]+):([^;\n}]+)/g)].map(match => [match[1], match[2]]));
 let checks = 1;
-for (const token of ['--pend','--skip','--round','--round-bg','--line-soft']) {
+for (const token of ['--pend','--skip','--line-soft']) {
   assert(local[token], token + ' must be scoped to the active graph');
   assert(local[token].includes('var('), token + ' must derive from live palette variables');
   assert(!/#|rgba?\(|hsla?\(/.test(local[token]), token + ' must not retain a fixed theme colour');
+  checks++;
+}
+// How steps connect has the theme's own colours (page/appearance_studio.js GRAPH_COLORS), or its accent.
+for (const [token, theme] of [['--together','--g-split'],['--inside','--g-team'],['--round','--g-loop']]) {
+  assert.equal(local[token], 'var(' + theme + ',var(--accent))');
+  assert(css.includes('var(' + token + ')'), token + ' must be used');
   checks++;
 }
 // A state's colour is the page's own (index.html), never one of the graph's: the same in the graph as in
@@ -49,14 +55,14 @@ const palettes = [
   {'--bg':'#211528','--ink':'#F9F2F7','--dim':'#D1B9CA','--line':'#75546D','--accent':'#E7ABC8'},
 ];
 // CSS substitutions remain live: changing each base palette changes the same mounted
-// graph's pending/loop/status expressions, without a render or JS colour cache.
+// graph's pending/skipped/line expressions, without a render or JS colour cache.
 function resolve(token, base, depth = 0) {
   assert(depth < 10, 'graph colour references must not cycle');
   const expression = local[token] || base[token];
   assert(expression, 'missing colour dependency ' + token);
   return expression.replace(/var\((--[\w-]+)\)/g, (_all, dependency) => resolve(dependency, base, depth + 1));
 }
-for (const token of ['--pend','--skip','--round','--round-bg','--line-soft']) {
+for (const token of ['--pend','--skip','--line-soft']) {
   assert.equal(new Set(palettes.map(palette => resolve(token, palette))).size, palettes.length,
     token + ' must follow light, dark, preset and arbitrary custom palettes');
   checks++;
@@ -66,7 +72,7 @@ assert(/\.g-canvas\{[^}]*background:var\(--bg\)/.test(css));
 assert(/\.g-node \.g-card\{[^}]*fill:var\(--raised\);stroke:var\(--line\)/.test(css));
 assert(/\.g-node \.g-title\{[^}]*fill:var\(--ink\)/.test(css));
 assert(css.includes('background-image:radial-gradient(var(--line-soft)'));
-assert(css.includes('.g-loop{fill:var(--round-bg);stroke:var(--round)'));
+assert(css.includes('.g-again-line{fill:none;stroke:var(--round)'));
 checks++;
 assert(!/(?:fill|stroke):#(?:fff|fffFFF)(?:;|\})/i.test(css));
 assert(css.includes('.g-node .g-glyph path{stroke:var(--st-on)}'));

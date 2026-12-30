@@ -5749,5 +5749,8 @@
  "{name} leads {n}": "{name} 带领 {n} 个",
  "{name} to {other}": "从 {name} 到 {other}",
  "{n} at the same time": "{n} 个同时进行",
- "{name} uses {n}": "{name} 使用 {n} 个"
+ "{name} uses {n}": "{name} 使用 {n} 个",
+ "An agent leads others": "一个智能体带领其他智能体",
+ "Graphs and running steps": "图表与运行中的步骤",
+ "Pick these for me": "帮我选择"
 }

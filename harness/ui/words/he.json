@@ -5770,5 +5770,8 @@
  "{name} leads {n}": "{name} מוביל {n}",
  "{name} to {other}": "מ-{name} אל {other}",
  "{n} at the same time": "{n} בו-זמנית",
- "{name} uses {n}": "{name} משתמש ב־{n}"
+ "{name} uses {n}": "{name} משתמש ב־{n}",
+ "An agent leads others": "סוכן מוביל סוכנים אחרים",
+ "Graphs and running steps": "גרפים ושלבים פעילים",
+ "Pick these for me": "בחר את אלה בשבילי"
 }

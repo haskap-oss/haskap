@@ -29,8 +29,6 @@ const CHAT_FADE_CSS = `
 @media screen and (forced-colors:none) and (not (prefers-contrast:more)){
 #chat[data-fade]:not(:has(.g-host.g-full)){${['', '-webkit-'].map(pre => ['image', 'size', 'position'].map((k, n) => pre + 'mask-' + k + ':' + chatFadeLayers().map(l => l[n]).join(',') + ';').join('') + pre + 'mask-repeat:no-repeat;').join('')}}
 }
-/* (A graph's details are a sheet fixed to the window there.) */
-@media (max-width:640px){#chat[data-fade]:has(.g-panel:not([hidden])){-webkit-mask-image:none!important;mask-image:none!important}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'chat-fade-css'; s.textContent = CHAT_FADE_CSS; document.head.append(s); })();
 

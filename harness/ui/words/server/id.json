@@ -3197,5 +3197,6 @@
  "The person said yes, but VHS could not publish it: {why}": "Orang tersebut setuju, tetapi VHS tidak dapat menerbitkannya: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "Tidak ada akun Google Ads yang terhubung: hubungkan di Penyiapan claude-seo.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "ID pelanggan Google Ads di Penyiapan claude-seo tidak benar: harus sepuluh digit, seperti 123-456-7890.",
- "Google did not answer: {why}": "Google tidak menjawab: {why}"
+ "Google did not answer: {why}": "Google tidak menjawab: {why}",
+ "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: warna grafik terlalu mirip, jadi Haskap yang memilihnya"
 }

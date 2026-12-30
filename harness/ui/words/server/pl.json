@@ -3587,5 +3587,6 @@
  "The person said yes, but VHS could not publish it: {why}": "Osoba się zgodziła, ale VHS nie mógł tego opublikować: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "Żadne konto Google Ads nie jest połączone: połącz je w konfiguracji claude-seo.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "Identyfikator klienta Google Ads w konfiguracji claude-seo jest nieprawidłowy: ma dziesięć cyfr, jak 123-456-7890.",
- "Google did not answer: {why}": "Google nie odpowiedziało: {why}"
+ "Google did not answer: {why}": "Google nie odpowiedziało: {why}",
+ "{scheme} graph colours were too alike: Haskap picked them": "{scheme}: kolory grafu były zbyt podobne, więc wybrał je Haskap"
 }

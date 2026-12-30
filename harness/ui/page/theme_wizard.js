@@ -39,6 +39,8 @@
   'use strict';
   const STEPS=[['style',T('Style'),T('Start from a style')],['colors',T('Colors'),T('Colors')],['shape',T('Shape'),T('Shape')],['type',T('Type{#fonts}'),T('Type{#fonts}')],['background',T('Background'),T('Background')],['name',T('Name'),T('Name and save')]];
   const COLOR_FIELDS=[['background',T('Background')],['ink',T('Text')],['accent',T('Accent'),T('Buttons, links and selection')],['panel',T('Panels'),T('Sidebar, cards and the composer')],['dim',T('Secondary text')],['border',T('Borders')]];
+  // Graphs and running steps: how a step is going, then how steps connect (appearance_studio.js GRAPH_COLORS).
+  const GRAPH_FIELDS=[['working',T('Working')],['done',T('Finished')],['waiting',T('Needs you')],['failed',T('Failed')],['split',T('At the same time')],['team',T('An agent leads others')],['loop',T('Repeats')]];
   const ROUNDED={cap:'9999px',card:'14px',box:'12px',ctl:'9px',pill:'999px',btn:'9px',input:'12px',composer:'19px',side:'19px',sheet:'26px',dot:'50%'};
   const ABOUT={
     material:{opal:T('Frosted glass with a soft sheen, Haskap’s original look.'),flat:T('One plain surface, no glass and no depth.'),solid:T('Opaque panels that sit on the page.'),outlined:T('See-through panels drawn with a line.')},
@@ -120,6 +122,9 @@
   .tw-color input[type=text]{font-family:var(--mono);min-width:0;height:38px;font-size:14px}
   .tw-color input[aria-invalid=true]{border-color:var(--st-failed)}
   .tw-err{color:var(--st-failed);font-size:12px}.tw-err:empty{display:none}
+  .tw-graph svg{width:100%;display:block}.tw-lines path{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.tw-lines .split{stroke:var(--g-split)}.tw-lines .loop{stroke:var(--g-loop)}.tw-lines .plain{stroke:var(--faint)}
+  .tw-steps rect{fill:var(--raised);stroke-width:1.6}.tw-steps .done{stroke:var(--st-completed)}.tw-steps .working{stroke:var(--st-running)}.tw-steps .waiting{stroke:var(--st-warning)}.tw-steps .failed{stroke:var(--st-failed)}
+  .tw-graph-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 12px;margin-top:6px}
   .tw-checks{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:12.5px}
   .tw-checks li{display:flex;gap:6px;align-items:baseline}.tw-checks .tw-ok{color:var(--st-completed)}.tw-checks .tw-warn{color:var(--st-warning)}
   .tw-check-note{font-size:12.5px;margin:0;color:var(--dim)}
@@ -284,7 +289,9 @@
     const card=make('div','tw-card');card.dataset.part='theme-preview-card';card.append(make('b',null,T('Run finished')),make('span','tw-chip',T('Passed')),make('span','tw-btn',T('Open')));
     const composer=make('div','tw-composer');composer.dataset.part='theme-preview-composer';
     composer.append(make('span','tw-ph',T('A new idea, a small fix, a big what if…')),make('span','tw-model',T('Model')),make('span','tw-send'));
-    main.append(bubble,reply,card,composer);app.append(side,main);root.append(fx,calm,app);
+    // A small graph in the theme's graph colours: two steps at the same time, and the way back.
+    const graph=make('div','tw-graph');graph.setAttribute('aria-hidden','true');graph.innerHTML='<svg viewBox="0 0 302 86"><g class="tw-lines"><path class="split" d="M66 34C86 34 82 16 102 16M66 34C86 34 82 52 102 52M168 16C188 16 184 34 204 34M168 52C188 52 184 34 204 34"/><path class="plain" d="M204 34H226"/><path class="loop" d="M262 46V80H35V52M30 57l5-7 5 7"/></g><g class="tw-steps"><rect class="done" x="4" y="22" width="62" height="24" rx="6"/><rect class="working" x="102" y="4" width="66" height="24" rx="6"/><rect class="waiting" x="102" y="40" width="66" height="24" rx="6"/><rect class="failed" x="226" y="22" width="72" height="24" rx="6"/></g></svg>';
+    main.append(bubble,reply,card,graph,composer);app.append(side,main);root.append(fx,calm,app);
     return {root,fx,calm};
   }
   // ---------------------------------------------------------------- controls
@@ -304,7 +311,8 @@
     for(const [key,text] of options){const o=make('option',null,text);o.value=key;select.append(o);}select.value=String(value);select.onchange=()=>onPick(select.value);wrap.append(select);return wrap;
   }
   // The readability checks of one palette: [what, foreground, background].
-  function checks(p,A){return [[T('Text on the background'),p.ink,p.background],[T('Text on panels'),p.ink,p.panel],[T('Secondary text on the background'),p.dim,p.background],[T('Button text on the accent'),A.onAccent(p.accent),p.accent],[T('Links on the background'),p.accent,p.background]];}
+  function checks(p,A){return [[T('Text on the background'),p.ink,p.background],[T('Text on panels'),p.ink,p.panel],[T('Secondary text on the background'),p.dim,p.background],[T('Button text on the accent'),A.onAccent(p.accent),p.accent],[T('Links on the background'),p.accent,p.background],
+    ...GRAPH_FIELDS.map(([key,label])=>[label,p[key],A.contrast(p[key],p.background)<A.contrast(p[key],p.panel)?p.background:p.panel])];}
   // ---------------------------------------------------------------- the pop-up
   // Opens the pop-up. opts.edit: one of the person's themes to change (saved under the same id);
   // opts.from: a theme to start from (a built-in one is copied, never changed); opts.fromCurrent:
@@ -438,22 +446,28 @@
       const head=make('div','tw-aside-head'),pick=make('div','tw-seg');pick.setAttribute('role','group');pick.setAttribute('aria-label',T('Colors for'));
       for(const [key,label] of [['light',T('Light mode')],['dark',T('Dark mode')]]){const b=make('button',null,label);b.type='button';b.id='tw-colors-'+key;b.setAttribute('aria-pressed',String(scheme===key));b.disabled=sameColors&&key==='dark';b.onclick=()=>{scheme=key;paintSeg();render();};pick.append(b);}
       const same=make('label','tw-check'),box=make('input');box.type='checkbox';box.id='tw-same-colors';box.checked=sameColors;same.append(box,document.createTextNode(T('Use the same colors in light and dark')));
-      box.onchange=()=>{sameColors=box.checked;if(sameColors){const p=A.paletteOf(draft.colors,scheme);draft.colors={light:clone(p),dark:clone(p)};scheme=scheme==='dark'&&sameColors?'light':scheme;paintSeg();}render();};
+      box.onchange=()=>{sameColors=box.checked;if(sameColors){const p=A.paletteOf(draft.colors,scheme,true);draft.colors={light:clone(p),dark:clone(p)};scheme=scheme==='dark'&&sameColors?'light':scheme;paintSeg();}render();};
       head.append(pick,same);controls.append(head);
       const grid=make('div','tw-colors'),p=A.paletteOf(draft.colors,sameColors?'light':scheme);
       const report=make('ul','tw-checks');report.setAttribute('aria-live','polite');report.dataset.part='theme-contrast';
-      for(const [key,label,hint] of COLOR_FIELDS){const wrap=make('label','tw-color'),title=make('span',null,label);if(hint)title.append(make('small',null,' · '+hint));
+      const graphs=make('div','tw-colors'),shown={};
+      // (The graph colours Haskap picked follow the others as they change.)
+      const follow=()=>{const now=A.paletteOf(draft.colors,sameColors?'light':scheme);for(const [key] of GRAPH_FIELDS){const f=shown[key];if(f&&document.activeElement!==f.text)f.color.value=f.text.value=now[key];}};
+      for(const [key,label,hint] of [...COLOR_FIELDS,...GRAPH_FIELDS]){const wrap=make('label','tw-color'),title=make('span',null,label);if(hint)title.append(make('small',null,' · '+hint));
         const pair=make('div','tw-pair'),color=make('input'),text=make('input'),err=make('span','tw-err');color.type='color';text.type='text';text.maxLength=7;text.spellcheck=false;color.value=p[key];text.value=p[key];
         color.setAttribute('aria-label',T('{name} color',{name:label}));text.setAttribute('aria-label',T('{name} color, as a hex code',{name:label}));text.id='tw-color-'+key;err.setAttribute('aria-live','polite');
-        const set=value=>{const v=value.toUpperCase();for(const s of sameColors?['light','dark']:[scheme])draft.colors[s]={...A.paletteOf(draft.colors,s),[key]:v};color.value=v;text.value=v;err.textContent='';text.removeAttribute('aria-invalid');paintChecks();render(true);};
+        const set=value=>{const v=value.toUpperCase();for(const s of sameColors?['light','dark']:[scheme])draft.colors[s]={...A.paletteOf(draft.colors,s,true),[key]:v};follow();color.value=v;text.value=v;err.textContent='';text.removeAttribute('aria-invalid');paintChecks();render(true);};
         color.oninput=()=>set(color.value);text.oninput=()=>{if(/^#[0-9a-f]{6}$/i.test(text.value))set(text.value);else{text.setAttribute('aria-invalid','true');err.textContent=T('Use # and six digits or letters A to F, for example #315F74.');}};
-        pair.append(color,text);wrap.append(title,pair,err);grid.append(wrap);}
+        pair.append(color,text);wrap.append(title,pair,err);shown[key]={color,text};(A.graphColors.includes(key)?graphs:grid).append(wrap);}
       function paintChecks(){report.replaceChildren();let bad=0;
         for(const s of sameColors?['light']:['light','dark'])for(const [what,fg,bg] of checks(A.paletteOf(draft.colors,s),A)){const ratio=A.contrast(fg,bg),ok=ratio>=4.5;if(ok)continue;bad++;
           const li=make('li');const said=T('{what} is hard to read ({ratio} to 1). Aim for 4.5 to 1 or more.',{what,ratio:ratio.toFixed(1)});
           li.append(make('span','tw-warn','⚠'),document.createTextNode(sameColors?said:s==='light'?T('Light: {text}',{text:said}):T('Dark: {text}',{text:said})));report.append(li);}
         if(!bad){const li=make('li');li.append(make('span','tw-ok','✓'),document.createTextNode(T('Every text color is easy to read on its background.')));report.append(li);}}
-      paintChecks();controls.append(grid,make('p','tw-check-note',T('Readability')),report);
+      const about=make('p','tw-check-note',T('Graphs and running steps')),pickThem=make('button','link small',T('Pick these for me'));pickThem.type='button';pickThem.id='tw-graph-pick';
+      pickThem.onclick=()=>{for(const s of sameColors?['light','dark']:[scheme])for(const [key] of GRAPH_FIELDS)delete (draft.colors[s]||{})[key];render();setTimeout(()=>controls.querySelector('#tw-graph-pick')?.focus(),0);};
+      const graphHead=make('div','tw-graph-head');graphHead.append(about,pickThem);
+      paintChecks();controls.append(grid,graphHead,graphs,make('p','tw-check-note',T('Readability')),report);
     }
     // 3. Shape: corners, material, borders, shadows and density.
     function stepShape(){

@@ -183,19 +183,18 @@ def test_the_focus_ring_full_screen_and_panels_are_whole(pw, tmp_path):  # noqa:
         page.js("document.querySelector('[data-part=ws-open]').click(); " + FRAMES + " return 1")
         side = page.js("return !document.getElementById('chat').contains(document.querySelector('[data-part=ws-side]'))")
         page.js("wsClose(); return 1")
-        # On a phone a graph's details are a sheet fixed to the window: not masked away.
+        # On a phone too, with a card's details open: they are part of the graph.
         page.size(390, 844)
         page.js("await new Promise(r => setTimeout(r, 500)); document.querySelector('#plan-card .g-host').scrollIntoView({block: 'start'}); " + FRAMES + " return 1")
         phone = page.js(STATE)
         page.js("document.querySelector('#plan-card .g-panel').hidden = false; " + FRAMES + " return 1")
         sheet = page.js(STATE)
-        low = page.js("const r = document.querySelector('#plan-card .g-panel').getBoundingClientRect(); return [r.bottom, innerHeight, !!document.elementFromPoint(195, innerHeight - 12).closest('.g-panel')]")
         assert not page.errors, page.errors
     finally:
         page.close()
     assert without > 8 and ring and with_ring <= 2, (without, ring, with_ring)
     assert scrolled["mask"] and not full["mask"] and over and after["mask"], (scrolled, full, over, after)
-    assert side and phone["mask"] and not sheet["mask"] and low[2], (phone, sheet, low)
+    assert side and phone["mask"] and sheet["mask"], (phone, sheet)
 
 
 # In a theme of the person's own with a picture behind the page (Match text to the background on), at

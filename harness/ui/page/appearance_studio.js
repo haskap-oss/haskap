@@ -14,6 +14,33 @@
   'use strict';
   const KEY = 'haskap.appearance.v1';
   const COLORS = ['background', 'ink', 'accent', 'panel', 'dim', 'border'];
+  // The colours of graphs and of everything that runs: how a step is going (working, done, waiting for the person,
+  // failed), and how steps connect (at the same time, an agent that leads others, repeats).
+  const GRAPH_COLORS = ['working', 'done', 'waiting', 'failed', 'split', 'team', 'loop'], ALL_COLORS = [...COLORS, ...GRAPH_COLORS];
+  // Each built-in theme's, in GRAPH_COLORS' order. Every one is text that reads at 4.5 to 1 on the theme's background
+  // and panels, and the seven are told apart with red-green colour blindness too (tests/ui/test_graph_colours_ui.py).
+  const GRAPHS = {
+    pearl: {light: ['#096284', '#1F5C15', '#7E6717', '#9B404B', '#197476', '#775AA8', '#813567'],
+      dark: ['#5DC6F9', '#84E0A6', '#DDB558', '#EA7C6C', '#5EB6BA', '#C3A5F8', '#E18098']},
+    ocean: {light: ['#056EB2', '#007A5A', '#926302', '#8E2731', '#007983', '#745FBA', '#852C64'],
+      dark: ['#73BFFE', '#3EC897', '#D59C2B', '#D96C63', '#0EB7D3', '#CCC2FD', '#E983AE']},
+    graphite: {light: ['#1265C9', '#056549', '#8E6013', '#A2180E', '#12718C', '#7C4DC0', '#A2266D'],
+      dark: ['#73ACFD', '#4BD57E', '#E79A0E', '#FD7267', '#1BC9E9', '#B488FF', '#FA76B1']},
+    parchment: {light: ['#0971A5', '#395500', '#8C6403', '#913951', '#0B6767', '#8C559A', '#90430A'],
+      dark: ['#5BB5EF', '#A9CE77', '#BF9335', '#E48399', '#38CECE', '#BE83CB', '#EE966B']},
+    swiss: {light: ['#0A58EA', '#036245', '#8A5D0F', '#A5020E', '#156E85', '#892ECF', '#BB007A'],
+      dark: ['#7EAAFD', '#0CCC74', '#E49B10', '#FE403D', '#01C1EC', '#BA76FE', '#FE72BB']},
+    terminal: {light: ['#06797E', '#185D00', '#8D6819', '#AA2645', '#005D83', '#A045B5', '#5C7203'],
+      dark: ['#00BEC5', '#64E277', '#E2A200', '#F8645A', '#51C1FD', '#C96DDE', '#AEB503']},
+    paper: {light: ['#3C62B5', '#177252', '#875C13', '#8C2538', '#085E63', '#744499', '#A53471'],
+      dark: ['#82AAFE', '#7ADB92', '#C18C22', '#EE7E7F', '#07B7D5', '#E5BFFE', '#D874A5']},
+    poster: {light: ['#0467C6', '#007F5D', '#966304', '#A30407', '#036E81', '#7E3ECB', '#BF116A'],
+      dark: ['#6DAEFE', '#05CF76', '#E49B0A', '#F95746', '#07C9E9', '#B586FF', '#FE78AB']},
+    blueprint: {light: ['#036BB8', '#207D5F', '#92640B', '#95232D', '#147A88', '#7B5DC0', '#902D6C'],
+      dark: ['#61B0FD', '#3ED9A4', '#E7AA29', '#F07771', '#1FADC1', '#B892FA', '#FEB3DC']},
+    neon: {light: ['#0E7781', '#047D00', '#624B02', '#D5265A', '#155FF1', '#7119C2', '#B5048B'],
+      dark: ['#07C2D1', '#3EE352', '#B38B00', '#FF7170', '#91B8FD', '#AF78FE', '#FB56C5']}
+  };
   const MAP = {background:'--bg', ink:'--ink', accent:'--accent', panel:'--panel', dim:'--dim', border:'--line'};
   const HEX=/^#[0-9a-f]{6}$/i;
   const FONTS = {geist:'Geist,system-ui,sans-serif', serif:'"Instrument Serif",Georgia,serif', system:'system-ui,sans-serif', mono:'ui-monospace,SFMono-Regular,Menlo,monospace'};
@@ -74,6 +101,7 @@
     {id:'neon',name:'Neon',about:T('Electric color: vivid accents on white by day, glowing on deep violet-black by night.'),colors:pal(['#FAF7FF','#1A0B2E','#A3127A','#FFFFFF','#4E4366','#DCD3F0'],['#0D0A1A','#F2EEFF','#FF4FD8','#17122B','#B9B0D9','#3A2F66']),style:{material:'solid',corners:'rounded',borders:'strong',shadows:'deep'},text:{bodyFont:'jakarta',displayFont:'spacegrotesk',displayWeight:700},
       variants:[V('base',T('Magenta')),V('cyan',T('Cyan'),['#007C91','#3DF2FF']),V('lime',T('Lime'),['#4D7C0F','#B6FF3B']),V('orange',T('Orange'),['#B8430B','#FF8A3D'])]}
   ];
+  for(const t of BUILTIN)for(const m of ['light','dark'])GRAPH_COLORS.forEach((k,i)=>{t.colors[m][k]=GRAPHS[t.id][m][i];});
   const BUILTINS=Object.fromEntries(BUILTIN.map(t=>[t.id,t]));
   // Themes Haskap no longer offers, each to the nearest one it does (a saved choice moves there).
   // Opal Smoke is now Opal's dark mode and Opal Midnight Opal Ocean's.
@@ -87,7 +115,7 @@
   // start, as the sidebar's). SHELLS: everything dragged to an edge, with where it is on the page.
   const SIDED=['workspace','agents'],SHELLS={sidebar:'.side',composer:'.composer',workspace:'.hdr .ws-open',agents:'.hdr .np-here'};
   const defaults = () => ({version:2, theme:'pearl', variant:'base', hidden:[], savedThemes:[], colors:{light:{},dark:{}}, style:{...STYLE_DEFAULT}, text:{}, material:{}, layout:{sidebar:'left',composer:'bottom',workspace:'right',agents:'left',welcome:[...ORDERS.welcome],run:[...ORDERS.run]}});
-  function cleanColors(src){const out={light:{},dark:{}};for(const scheme of ['light','dark'])for(const key of COLORS){const value=src?.[scheme]?.[key];if(typeof value==='string'&&HEX.test(value))out[scheme][key]=value.toUpperCase();}return out;}
+  function cleanColors(src){const out={light:{},dark:{}};for(const scheme of ['light','dark'])for(const key of ALL_COLORS){const value=src?.[scheme]?.[key];if(typeof value==='string'&&HEX.test(value))out[scheme][key]=value.toUpperCase();}return out;}
   function cleanNumbers(src,keys){const out={};for(const key of keys){const value=src?.[key];if(typeof value==='number'&&Number.isFinite(value))out[key]=Math.min(LIMITS[key][1],Math.max(LIMITS[key][0],value));}return out;}
   function cleanText(src){
     const out=cleanNumbers(src,['fontSize','lineHeight','displaySize']);
@@ -258,7 +286,23 @@
     if(values.border)s+='--line-soft:'+values.border+';';
     if(values.accent)s+='--link:'+values.accent+';--accent-fill:'+values.accent+';--accent-hover:'+values.accent+';--on-accent:'+onAccent(values.accent)+';--accent-soft:'+values.accent+'18;--accent-ring:'+values.accent+'44;';return s;}
   // A theme's whole palette for one scheme: its own colors over the page's.
-  function paletteOf(colors,scheme){const own=colors?.[scheme]||{};return Object.fromEntries(COLORS.map((key,i)=>[key,own[key]||BASE[scheme][i]]));}
+  // ``given``: only those it has itself, without the graph colours Haskap picks for a theme that names none.
+  function paletteOf(colors,scheme,given){
+    const own=colors?.[scheme]||{},p=Object.fromEntries(COLORS.map((key,i)=>[key,own[key]||BASE[scheme][i]]));
+    const picked=given||GRAPH_COLORS.every(k=>own[k])?{}:graphOf(p,scheme);
+    for(const k of GRAPH_COLORS)if(own[k]||picked[k])p[k]=own[k]||picked[k];
+    return p;
+  }
+  // What graph colours are read on in palette ``p``: its background, its panels, and the darker ones of a flat theme (schemeCSS).
+  const graphGrounds=p=>[p.background,p.panel,mix(p.panel,p.ink,.05)];
+  // Returns: Graph colours for palette ``p`` of ``scheme``: those of the built-in theme it is nearest to, by its
+  //   background and its accent (the page's own, with no theme chosen, is Opal's), each made to read on it.
+  function graphOf(p,scheme){
+    const rgb=hex=>hex.slice(1).match(/../g).map(x=>parseInt(x,16)),apart=(a,b)=>{const x=rgb(a),y=rgb(b);return Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]);};
+    let near='pearl',least=Infinity;
+    if(p.background!==BASE[scheme][0])for(const t of BUILTIN){const own=t.colors[scheme],d=apart(own.background||BASE[scheme][0],p.background)*2+apart(own.accent||BASE[scheme][2],p.accent);if(d<least){near=t.id;least=d;}}
+    return Object.fromEntries(GRAPH_COLORS.map((k,i)=>[k,readable(GRAPHS[near][scheme][i],graphGrounds(p))]));
+  }
   // The corner variables (index.html :root) for each corner style; Rounded is the page's own.
   const CORNERS={
     sharp:{cap:'0px',card:'0px',box:'0px',ctl:'0px',pill:'0px',btn:'0px',input:'0px',composer:'0px',side:'0px',sheet:'0px',dot:'0px'},
@@ -284,6 +328,7 @@
   function schemeCSS(look,scheme){
     const p=paletteOf(look.colors,scheme),st=look.style,dark=luminance(p.background)<.2;
     let s=colorCSS(look.colors[scheme]||{});
+    s+='--st-running:'+p.working+';--st-completed:'+p.done+';--st-warning:'+p.waiting+';--st-waiting:'+p.waiting+';--st-paused:'+p.waiting+';--st-failed:'+p.failed+';--st-blocked:'+p.failed+';--st-retrying:'+p.loop+';--g-split:'+p.split+';--g-team:'+p.team+';--g-loop:'+p.loop+';';
     if(st.material!=='opal'){
       s+='--pearl-sheen:transparent;--pearl-glint:transparent;--pearl-rim-shadow:transparent;--pearl-depth:transparent;--chrome-line:transparent;';
       s+=st.material==='outlined'?'--chrome:'+p.background+';--pearl-glass:'+p.background+';':'--chrome:'+p.panel+';--pearl-glass:'+(st.material==='flat'?p.background:p.panel)+';--side:'+p.panel+';--raised:'+p.panel+';';
@@ -346,6 +391,7 @@
       if(v.tint){const to=TINTS[v.tint][scheme],k=scheme==='light'?.16:.14;p.background=mix(p.background,to,k);p.panel=mix(p.panel,to,k*.7);p.border=mix(p.border,to,k);}
       if(v.accent)p.accent=v.accent[i];
       p.ink=readable(p.ink,[p.background,p.panel]);p.dim=readable(p.dim,[p.background]);p.accent=readableAccent(p.accent,p.background);
+      for(const k of GRAPH_COLORS)p[k]=readable(p[k],v.tint?graphGrounds(p):[p.background,p.panel]);
       out[scheme]=p;
     }
     return out;
@@ -383,7 +429,7 @@
     const colors=JSON.stringify(inUse());if(colors!==lastColors){lastColors=colors;try{document.dispatchEvent(new CustomEvent('haskap-theme'));}catch(_){}}
   }
   // Returns: the colors in use now: {mode: light or dark, and each of COLORS}.
-  function inUse(){return {mode:mode(),...paletteOf(prefs.colors,mode())};}
+  function inUse(){const p=paletteOf(prefs.colors,mode(),true);return {mode:mode(),...Object.fromEntries(COLORS.map(k=>[k,p[k]]))};}
   function grip(label){
     const button=make('button','as-region-drag');button.type='button';button.draggable=false;
     button.setAttribute('aria-label',T('Drag {name}',{name:label}));button.dataset.appearanceHandle='true';
@@ -704,7 +750,7 @@
   }
   window.HaskapAppearance={mount,apply,decorate,enter,exit,validate,defaults,getPreferences:()=>clone(prefs),setPreferences:raw=>{prefs=validate(raw);persist();},move,storageKey:KEY,
     themes,choose,current:()=>prefs.theme,label:labelOf_,resolve,currentLook,saveTheme,deleteTheme,duplicateTheme,newThemeId,cleanTheme,preview,tile,
-    inUse,lookCSS,paletteOf,contrast,onAccent,colorCSS,mode,builtinIds:()=>BUILTIN.map(t=>t.id),retired:()=>({...RETIRED}),
+    inUse,lookCSS,paletteOf,graphColors:[...GRAPH_COLORS],contrast,onAccent,colorCSS,mode,builtinIds:()=>BUILTIN.map(t=>t.id),retired:()=>({...RETIRED}),
     choices:()=>clone(CHOICES),fonts:()=>Object.keys(FONTS).map(id=>({id,label:FONT_LABELS[id],family:FONTS[id],style:FONT_STYLES[id]||'normal'})),backgroundNames:()=>({...BACKGROUND_NAMES}),backgroundName,
     corners:()=>clone(CORNERS),schemeCSS,cornerCSS,variantColors:(id,v)=>BUILTINS[id]?variantColors(BUILTINS[id],v):null,variant:()=>prefs.variant,readable,readableAccent};
   // The tiles follow the system's light or dark when the page follows it.

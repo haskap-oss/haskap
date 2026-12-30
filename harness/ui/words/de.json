@@ -5764,5 +5764,8 @@
  "{name} leads {n}": "{name} leitet {n}",
  "{name} to {other}": "Von {name} zu {other}",
  "{n} at the same time": "{n} gleichzeitig",
- "{name} uses {n}": "{name} nutzt {n}"
+ "{name} uses {n}": "{name} nutzt {n}",
+ "An agent leads others": "Ein Agent leitet andere",
+ "Graphs and running steps": "Graphen und laufende Schritte",
+ "Pick these for me": "Für mich auswählen"
 }

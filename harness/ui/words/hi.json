@@ -5749,5 +5749,8 @@
  "{name} leads {n}": "{name} {n} का नेतृत्व करता है",
  "{name} to {other}": "{name} से {other}",
  "{n} at the same time": "{n} एक साथ",
- "{name} uses {n}": "{name} {n} का उपयोग करता है"
+ "{name} uses {n}": "{name} {n} का उपयोग करता है",
+ "An agent leads others": "एक एजेंट दूसरों का नेतृत्व करता है",
+ "Graphs and running steps": "ग्राफ़ और चल रहे चरण",
+ "Pick these for me": "इन्हें मेरे लिए चुनें"
 }
