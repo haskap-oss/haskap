@@ -31,7 +31,7 @@ TABLE = ".config/pm-skills/schedules.json"
 KEPT = "haskap-schedules.json"
 NIGHTWATCH = "nightwatch"
 SUBSCRIPTION = "sub-"
-_NAME = re.compile(r"^(nightwatch|sub-[a-z0-9][a-z0-9-]{0,127})$")
+_NAME = re.compile(r"^(nightwatch|sub-[a-z0-9][a-z0-9-]{0,127})\Z")
 _MAX = 1 << 20
 
 

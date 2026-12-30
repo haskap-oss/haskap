@@ -11,7 +11,7 @@
 #   Each is answered by Haskap's own web tools (injail/haskap_web_mcp.py) in this process, on the run's
 #   search grant, which no program Aider starts is given (grant_guard.py).
 # Used by: adapters/aider_adapter/shim/haskap_aider.py (install), adapters/aider_adapter/runner.py (guide);
-#   tests/entries/test_aider_web.py.
+#   tests/entries/test_own_web_tools.py.
 
 import json
 import os
