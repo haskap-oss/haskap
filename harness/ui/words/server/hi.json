@@ -3200,5 +3200,22 @@
  "The person said yes, but VHS could not publish it: {why}": "व्यक्ति ने हाँ कहा, पर VHS इसे प्रकाशित नहीं कर सका: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "कोई Google Ads खाता जुड़ा नहीं है: इसे claude-seo के सेटअप में जोड़ें।",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo के सेटअप में दी गई Google Ads ग्राहक ID सही नहीं है: इसमें दस अंक होते हैं, जैसे 123-456-7890।",
- "Google did not answer: {why}": "Google ने जवाब नहीं दिया: {why}"
+ "Google did not answer: {why}": "Google ने जवाब नहीं दिया: {why}",
+ "What should your entry do? Say it in your own words, or give me something to start from:": "आपकी एंट्री को क्या करना चाहिए? अपने शब्दों में बताएँ, या शुरुआत के लिए मुझे कुछ दें:",
+ "a folder on this computer with a program in it": "इस कंप्यूटर पर एक फ़ोल्डर जिसमें कोई प्रोग्राम हो",
+ "a folder on this Mac with a program in it": "इस Mac पर एक फ़ोल्डर जिसमें कोई प्रोग्राम हो",
+ "a GitHub link": "एक GitHub लिंक",
+ "just an idea, and I’ll have an agent write it": "सिर्फ़ एक विचार, और मैं इसे एक एजेंट से लिखवाऊँगा",
+ "For example: *“{first}”*, or *“{second}”*.": "जैसे: *“{first}”* या *“{second}”*।",
+ "I’ll show you what it can access before anything uses it.": "किसी के इस्तेमाल करने से पहले मैं दिखाऊँगा कि यह किन चीज़ों तक पहुँच सकती है।",
+ "Use my script in {folder}": "{folder} में मेरी स्क्रिप्ट इस्तेमाल करो",
+ "Say what it should do.": "बताएँ कि इसे क्या करना चाहिए।",
+ "Find the sources I cite but never list": "वे स्रोत ढूँढो जिनका मैंने हवाला दिया पर सूची में नहीं डाला",
+ "Collect the speaker notes of my slides in one document": "मेरी स्लाइडों के स्पीकर नोट्स एक दस्तावेज़ में इकट्ठा करो",
+ "Cut the silences out of my recordings": "मेरी रिकॉर्डिंग से खामोशी वाले हिस्से हटाओ",
+ "Make a picture of every scene in my videos": "मेरे वीडियो के हर दृश्य की एक तस्वीर बनाओ",
+ "Find the pictures my website no longer uses": "वे तस्वीरें ढूँढो जो मेरी वेबसाइट अब इस्तेमाल नहीं करती",
+ "Show me the rows that differ between two spreadsheets": "दो स्प्रेडशीट में अलग-अलग पंक्तियाँ दिखाओ",
+ "List the files I changed most this month": "इस महीने सबसे ज़्यादा बदली गई फ़ाइलों की सूची बनाओ",
+ "Turn a folder of invoices into one spreadsheet": "बिलों के एक फ़ोल्डर को एक स्प्रेडशीट में बदलो"
 }

@@ -275,10 +275,11 @@ def on_person_message(conv, text: str, at: float) -> str:
     elif asks and active:
         lines.append("The person may be asking to end a standing request; if so, call "
                      "forget_request with its id.")
-    # (Said while an agent or a workflow is being made, "it never edits a file" or "a bug I describe
+    # (Said while an agent, a workflow or an entry is being made, "it never edits a file" or "a bug I describe
     # each time" is about that, not about Haskap's plans.)
     with conv.mu:
-        making = conv.doc.get("intent") in ("agent", "edit_agent", "workflow") and not conv.doc.get("task")
+        making = conv.doc.get("intent") in (
+            "agent", "edit_agent", "workflow", "entry") and not conv.doc.get("task")
     found = [] if rid is not None or making else detect(text)
     ledger.update(cid, {"kind": "proposed", "items": [
         {"text": s, "said": ledger.said(at), "at": at} for s in found]}, root=root)

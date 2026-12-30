@@ -46,6 +46,7 @@ ALLOWED = {
     # Placeholders and examples in a field.
     "index.html": {
         "github_pat_… or ghp_…", "filter repositories…", "A new idea, a small fix, a big what if…",
+        "An idea, a folder or a GitHub link…",
         "Choose your plan…",                      # a native choice
         "Stopping…", "Stopping this turn…",       # the send button's name and tooltip (an icon)
         "Uploading…", "Reading…"},                # drawn with the arcs by drawFiles, on the file itself

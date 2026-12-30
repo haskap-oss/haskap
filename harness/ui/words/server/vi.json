@@ -3197,5 +3197,22 @@
  "The person said yes, but VHS could not publish it: {why}": "Người dùng đồng ý, nhưng VHS không đăng được: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "Chưa kết nối tài khoản Google Ads nào: hãy kết nối trong phần Thiết lập của claude-seo.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "Mã khách hàng Google Ads trong phần Thiết lập của claude-seo không đúng: mã có mười chữ số, như 123-456-7890.",
- "Google did not answer: {why}": "Google không trả lời: {why}"
+ "Google did not answer: {why}": "Google không trả lời: {why}",
+ "What should your entry do? Say it in your own words, or give me something to start from:": "Mục của bạn nên làm gì? Hãy nói bằng lời của bạn, hoặc cho tôi thứ gì đó để bắt đầu:",
+ "a folder on this computer with a program in it": "một thư mục trên máy tính này có chương trình bên trong",
+ "a folder on this Mac with a program in it": "một thư mục trên máy Mac này có chương trình bên trong",
+ "a GitHub link": "một liên kết GitHub",
+ "just an idea, and I’ll have an agent write it": "chỉ một ý tưởng, và tôi sẽ nhờ một agent viết",
+ "For example: *“{first}”*, or *“{second}”*.": "Ví dụ: *“{first}”* hoặc *“{second}”*.",
+ "I’ll show you what it can access before anything uses it.": "Tôi sẽ cho bạn thấy nó truy cập được những gì trước khi có gì dùng đến nó.",
+ "Use my script in {folder}": "Dùng script của tôi trong {folder}",
+ "Say what it should do.": "Hãy nói nó nên làm gì.",
+ "Find the sources I cite but never list": "Tìm các nguồn tôi trích dẫn nhưng chưa liệt kê",
+ "Collect the speaker notes of my slides in one document": "Gom ghi chú diễn giả trong các slide của tôi vào một tài liệu",
+ "Cut the silences out of my recordings": "Cắt các đoạn im lặng khỏi bản ghi âm của tôi",
+ "Make a picture of every scene in my videos": "Tạo một ảnh cho mỗi cảnh trong video của tôi",
+ "Find the pictures my website no longer uses": "Tìm các ảnh mà trang web của tôi không còn dùng",
+ "Show me the rows that differ between two spreadsheets": "Cho tôi xem các hàng khác nhau giữa hai bảng tính",
+ "List the files I changed most this month": "Liệt kê các tệp tôi thay đổi nhiều nhất trong tháng này",
+ "Turn a folder of invoices into one spreadsheet": "Biến một thư mục hóa đơn thành một bảng tính"
 }

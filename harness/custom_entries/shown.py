@@ -204,8 +204,8 @@ def all_received(crew: str = "") -> list[dict]:
 
 
 # Returns: The one card of conversation ``v`` (its view), or None: {"kind", ...} with kind
-#   "received" (a teammate sent one: ``received``), "save" (save something:
-#   harness.haskap_agents.saving.card), "saved" (its just_saved), "offer" (a custom entry that is
+#   "received" (a teammate sent one: ``received``), "save" (save something) or "make" (make a new custom
+#   entry: both harness.haskap_agents.saving.card), "saved" (its just_saved), "offer" (a custom entry that is
 #   there: change it, "about", or let plans and other agents use the tool of the one agent "share"),
 #   "making" ("name", "run_id"), "failed" (also "problems"; with the offer to try again), "ready"
 #   (made and checked, to look at and add: row's fields) or "added". "agent": the saved agent that

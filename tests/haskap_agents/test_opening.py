@@ -1,5 +1,5 @@
 # tests/haskap_agents/test_opening.py
-# Purpose: Haskap's own first message of New agent and New workflow
+# Purpose: Haskap's own first message of New agent, New workflow and New entry
 #   (harness.haskap_agents.opening): assembled from the catalog and the names of the repository's
 #   files with no model call, saying what Haskap can make with three suggestions; naming the skill
 #   pack chosen in the Catalog, its suggestions using it; kept as the conversation's first message
@@ -266,3 +266,73 @@ def test_the_opening_is_in_the_persons_language(packs, tmp_path, monkeypatch, co
         name="Slidev", outcome="make developer slides") in w["text"]
     # The suggestions differ only in their words: the same entries, as many.
     assert len(o["suggestions"]) == len(english["suggestions"]) == 3
+
+
+# ------------------------------------------------------------------ New entry
+
+ENTRY = """What should your entry do? Say it in your own words, or give me something to start from:
+
+- a folder on this computer with a program in it
+- a GitHub link
+- just an idea, and I’ll have an agent write it
+
+For example: *“Turn a folder of invoices into one spreadsheet”*, or *“Use my script in ~/tools/rename”*.
+
+I’ll show you what it can access before anything uses it."""
+
+
+# What the person can give, two examples (one that fits their repository), and that they see first what
+# it can access; it starts from no pack.
+def test_new_entry_says_what_it_can_start_from(tmp_path):
+    o = opening.assemble("entry")
+    assert o["text"] == ENTRY and o["pack"] is None and len(o["suggestions"]) == 2
+    for name, first in (("index.html", "Find the pictures my website no longer uses"), ("a.tex", "Find the sources I cite but never list"),
+                        ("rows.csv", "Show me the rows that differ between two spreadsheets"), ("main.rs", "List the files I changed most this month")):
+        repo = tmp_path / name.replace(".", "-")
+        repo.mkdir()
+        (repo / name).write_text("", encoding="utf-8")
+        got = opening.assemble("entry", repo=repo)
+        assert got["suggestions"][0]["request"] == first and f"*“{first}”*" in got["text"], got
+    with pytest.raises(ValueError):
+        opening.assemble("entry", pack="premortem")
+
+
+# In each of Haskap's languages, whole: nothing of it is left in English, the examples included.
+@pytest.mark.parametrize("code", ["ar", "de", "es", "fr", "he", "hi", "id", "ja", "ko", "pl", "pt", "ru", "tr", "vi", "zh"])
+def test_new_entry_is_in_the_persons_language(tmp_path, monkeypatch, code):
+    from harness.runtime import language, private_json
+    from harness.ui import words
+
+    monkeypatch.setattr(private_json, "config_dir", lambda: tmp_path)
+    monkeypatch.setattr(language, "_browser", "")
+    language.save(code)
+    (tmp_path / "x.tex").write_text("", encoding="utf-8")
+    for repo in (None, tmp_path):
+        o = opening.assemble("entry", repo=repo)
+        assert len(o["text"].split("\n- ")) == 4 and ("\u2066~/tools/rename\u2069" if code in ("ar", "he") else "~/tools/rename") in o["text"]
+        said = {x.strip(" -*“”.,:") for x in o["text"].split("\n") if x} | {s["request"] for s in o["suggestions"]}
+        catalogue = words.server_catalogue(code)
+        assert not said & {x.strip(" -*“”.,:") for x in ENTRY.split("\n") if x}, said
+        assert catalogue["a GitHub link"] in o["text"] and all(s["request"] in o["text"] for s in o["suggestions"])
+
+
+# Replied to, it is the conversation's first message, and Haskap is told it with what the conversation is
+# for; the server writes it again itself, whatever the page says was shown.
+def test_the_opening_of_new_entry_is_kept(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from harness.ui import agents_routes, host_runs
+
+    monkeypatch.setattr(host_runs, "_project", lambda state: None)
+    status, o = agents_routes.opening_of(SimpleNamespace(), "entry")
+    assert status == 200 and o["text"] == ENTRY and agents_routes.opening_of(SimpleNamespace(), "entry", "premortem")[0] == 400
+    conv = planner.create("Rename my photos by date", CLAUDE, root=tmp_path, intent="entry", opening=o["text"])
+    first, second = conv.doc["messages"]
+    assert (first["who"], first["text"], first["opening"], second["who"]) == ("planner", ENTRY, True, "person")
+    op, made = opener([[("text", "Which folder?")]])
+    monkeypatch.setattr(hosting, "open_session", REAL_OPEN)
+    planner.first_turn(conv, op)
+    told = made[0].texts[0]
+    assert "opened this conversation from New entry" in told and ENTRY in told and "Rename my photos" in told
+    with pytest.raises(AgentError):
+        planner.create("x", CLAUDE, root=tmp_path, intent="entry", pack="premortem")

@@ -165,7 +165,7 @@ def test_no_model_locks_every_new_box(world, steps, tmp_path):  # noqa: F811
                        "disabled": True, "mode": "voice",
                        "title": "Connect a model first, in Settings, Models", "attach": True,
                        "locked": "no-model"}, got
-        for start in ("npStartAgent()", "npStartWorkflow()"):
+        for start in ("npStartAgent()", "npStartWorkflow()", "npStartEntry()"):
             page.js(f"{start}; await loadPlanner(); plannerOpts = {none}; updateComposerNow(); return 1")
             got = page.js(LOCK)
             assert got["readOnly"] and got["mode"] == "voice" and got["disabled"], (start, got)

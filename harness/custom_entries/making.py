@@ -10,7 +10,9 @@
 #
 # The run is a normal host run: its page, its limits, its Stop. Its agent works in a folder of its
 # own (harness.custom_entries.kit) and Haskap's checks (checking.of_run) follow it; what fails
-# goes back to the agent with the reason, at most REPAIRS times. An entry that passes is in the
+# goes back to the agent with the reason, at most REPAIRS times. What it is made of is a program (a
+# run's, a folder's, a repository's), or only what the person asks for: the agent then writes the
+# program too, under the same checks. An offer has one run at a time (start). An entry that passes is in the
 # person's folder, and nothing uses it before the person adds it (store.approve).
 
 from __future__ import annotations
@@ -176,7 +178,8 @@ def offer(state, v: dict) -> dict | None:
 
 # Copies what ``src`` ({"kind", ...}) names to ``dest``. Kinds: "run" (run_id: the files the run
 #   added, or the whole of its working copy when it added none), "folder" (path), "repo" (a public
-#   GitHub repository: url).
+#   GitHub repository: url), "idea" (nothing yet: the agent writes the program, and ``dest`` is not
+#   made).
 # Returns: One line that says what it is, for the agent.
 # Errors: CustomRefused.
 def gather(state, src: dict, dest: Path) -> str:
@@ -193,6 +196,8 @@ def gather(state, src: dict, dest: Path) -> str:
         return (f"source/ is the public GitHub repository {full}. Keep its licence: name it in "
                 "the manifest, copy its licence file to entry/LICENSE and credit it in the "
                 "readme. When it has none, say so instead of making the entry.")
+    if kind == "idea":
+        return "There is no program yet: you write it, to do what the person asks for here."
     raise CustomRefused("There is no program there to make an entry of.")
 
 
@@ -372,12 +377,42 @@ def _not_passed() -> dict:
             "detail": "Haskap's checks of what the plan made did not pass."}
 
 
+# The starts under way, by offer: one at a time.
+_STARTING: dict[str, threading.Lock] = {}
+
+
+# Returns: The run of offer ``offer`` in conversation ``cid`` that still makes its entry, or made one
+#   that waits for the person, as start answers it; None when there is none.
+def _begun(state, cid: str, offer: str) -> dict | None:
+    for slug, ran in store.runs_of(cid).items():
+        if ran.get("offer") != offer or ran.get("checks"):
+            continue
+        stands = standing(state, slug)
+        if stands is not None and (stands["state"] == "running" or stands["state"] == "passed"
+                                   and folder.of(slug).is_dir()):
+            return {"run_id": stands["run_id"], "slug": slug, "repeated": True}
+    return None
+
+
+# Starts the run that makes an entry, once for an offer: pressed again (in another window too) while its
+#   run goes, or once it made the entry, the answer is that run.
+# Inputs, Returns: _start's.
+def start(state, body: dict) -> tuple[int, dict]:
+    offer = str(body.get("offer") or "")[:200]
+    cid = str(body.get("conversation") or "")[:80]
+    if not offer or not cid:
+        return _start(state, body)
+    with _STARTING.setdefault(offer, threading.Lock()):
+        going = _begun(state, cid, offer)
+        return (202, going) if going is not None else _start(state, body)
+
+
 # Starts the run that makes an entry.
 # Inputs: body {"from": gather's, or {"kind": "entry", "slug"} for a new version of one that is
 #   there, "name", "about" (what the person asked for), "agent", "model" ("route/model"),
 #   "max_usd", "conversation", "offer" (the offer's key), "request_id"}.
 # Returns: (202, {"run_id", "slug"}), or (status, {"error"}) with nothing started.
-def start(state, body: dict) -> tuple[int, dict]:
+def _start(state, body: dict) -> tuple[int, dict]:
     from harness.ui import host_runs
 
     request_id = str(body.get("request_id") or "")[:128]
@@ -420,10 +455,12 @@ def start(state, body: dict) -> tuple[int, dict]:
             refused = store.name_refusal(name, slug)
             if refused is not None:
                 raise refused
+            if src.get("kind") == "idea" and not about:
+                return 400, {"error": tr("Say what it should do.")}
             docs.parent.mkdir(parents=True, exist_ok=True)
-            told = gather(state, src, ui / "program")
+            told, program = gather(state, src, ui / "program"), ui / "program"
             kit.write(docs, name, "\n\n".join(x for x in (told, about) if x),
-                      program=ui / "program")
+                      program=program if program.is_dir() else None)
         return _launch(state, run_id, workflow(slug, name, who, was), agent, slug, name,
                        model=model, usd=usd, repo=str(docs), body=body)
     except CustomRefused as exc:

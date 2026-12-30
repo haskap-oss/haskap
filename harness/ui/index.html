@@ -5539,12 +5539,12 @@ const HELP = [
     T('An agent carries only skills from packs installed on this computer. An imported agent keeps only those: a skill from a pack that isn’t installed or isn’t in the catalog is left out, and the import says so.')],
    links: [[T('Catalog'), 'catalog', ''], [T('Agents & workflows'), 'profiles', '']]},
   {id: 'custom-entries', q: T('Custom entries'), a: [
-    T('A custom entry is a program of yours that plans, chats and your saved agents can use like any entry of the Catalog. When nothing in the Catalog fits, a coding agent does the work; once you kept a result that is a program, a card in the chat offers to save it. You can also ask in the chat, or choose **Make a custom entry** in the Catalog, under **Custom**, for a folder of yours or a public GitHub repository.'),
-    T('**How it is made.** An agent writes what connects the tool to Haskap, in a run you can watch and stop. Haskap then checks it by running it in the sandbox. You see what it can access, and it is used only after you choose **Add**.'),
+    T('A custom entry is a program of yours that plans, chats and your saved agents can use like any entry of the Catalog. When nothing in the Catalog fits, a coding agent does the work; once you kept a result that is a program, a card in the chat offers to save it. You can also ask in the chat, or choose **New entry** in the Catalog, under **Custom**, and give Haskap an idea, a folder of yours or a public GitHub repository.'),
+    T('**How it is made.** Haskap shows you a card with what it will make, from what, and with which agent and model. After you choose **Start**, the agent writes what connects the tool to Haskap, and the program too if there is only an idea, in a run you can watch and stop. Haskap then checks it by running it in the sandbox. You see what it can access, and it is used only after you choose **Add**.'),
     T('**What it can do.** The same as a built-in entry, under the same controls. If it needs an account or a key, you connect it in its **Setup**; it is given only what you connected there. It is always shown as custom, with who made it.'),
     T('**Saving something from a chat.** Ask Haskap to save it, in your own words. One card says what it will be saved as and why. Instructions for a model are an agent. Steps in a fixed order are a workflow. A program that runs without a model is a custom entry. Instructions with a program are an agent that has the program as its tool. You can change **Save as** and **Name** on the card before you choose **Save**; after **Not now** it does not come back.'),
     T('**Its folder.** Each has a folder of its own in `haskap-custom-entries`, in your home folder: the program in `tool`, what connects it in `adapter`, its tests and a readme. **Open folder** shows it. You can change one you made: the version from before goes on working, and Haskap checks yours by itself. It asks you only if the new version can access more. One you were sent waits after any change, until you choose **See what changed** and **Approve this version**.'),
-    T('**Sharing.** **Share** sends its folder and nothing else to the other people of a crew, or saves it as a file for **Import a file**. Haskap first looks for secrets and for folders of your computer. Nothing of one you were sent runs before you approved it; Haskap then checks it here again.'),
+    T('**Sharing.** **Share** sends its folder and nothing else to the other people of a crew, or saves it as a file, which somebody adds with **Add one someone sent you** beside **New entry**. Haskap first looks for secrets and for folders of your computer. Nothing of one you were sent runs before you approved it; Haskap then checks it here again.'),
     T('**Changing and removing.** **Update** has an agent change it; the new version goes through the same checks. **Remove** moves its folder to Trash, or leaves it where it is.')],
    links: []},
   {id: 'runs', q: T('Runs'), a: [
@@ -6179,15 +6179,15 @@ function renderWelcome(){
   more.onclick = () => { offset = (offset + 3) % welcomeIdeas(!!meta.repo_chosen).length; drawIdeas(); };
   ideas.refreshIdeas = () => { if (ideasChosen !== !!meta.repo_chosen) drawIdeas(); };
   ideas.append(list, more); drawIdeas();
-  // New agent and New workflow (page/new_planner.js npNewIntent): an ordinary conversation whose
+  // New agent, New workflow and New entry (page/new_planner.js npNewIntent): an ordinary conversation whose
   // first message is Haskap's own, scripted (no model request): no logo, heading or ideas. Making
-  // an agent needs no repository, so its page shows no start steps; a workflow's steps follow the
+  // an agent or an entry needs no repository, so its page shows no start steps; a workflow's steps follow the
   // message while GitHub or the repository is still to do.
   if (typeof npOpeningInto === 'function' && npOpeningInto(e)) {
     e.dataset.opening = '';
     intro.remove(); ideas.hidden = true;
     e.append(steps);
-    if (npNewIntent === 'agent') steps.hidden = true;
+    if (npNewIntent !== 'workflow') steps.hidden = true;
   }
   e.append(ideas);
   $('#thread').append(e);
@@ -6259,8 +6259,8 @@ function paintSteps(){
   paintStep(all[2], {now: true, title: T('Describe the task below'),
     detail: chosen ? T('Then review the proposed setup and start.')
       : T('With no repository, Haskap can start a new project for it.')});
-  // New agent and New workflow (Haskap's own first message): the steps only while GitHub or the
-  // repository is still to do for a workflow; never for an agent, which works on neither.
+  // New agent, New workflow and New entry (Haskap's own first message): the steps only while GitHub or the
+  // repository is still to do for a workflow; never for an agent or an entry, which work on neither.
   if ('opening' in w.dataset) {
     const box = w.querySelector('[data-part=first-run-steps]');
     if (box) box.hidden = (typeof npNewIntent !== 'undefined' && npNewIntent !== 'workflow') || (conn && chosen);
@@ -6571,14 +6571,18 @@ function updateComposerNow(){
     const agentIntent = typeof npNewIntent !== 'undefined' && (npNewIntent === 'agent' || editing);
     // From New workflow: Haskap plans a workflow to run again (held by the start steps, as a task is).
     const workflowIntent = typeof npNewIntent !== 'undefined' && npNewIntent === 'workflow';
+    // From New entry (the Catalog's Custom tab): Haskap makes a custom entry of what the person gives.
+    const entryIntent = typeof npNewIntent !== 'undefined' && npNewIntent === 'entry';
     inp.placeholder = editing ? (npNewAgent.name ? T('Say what to change in {name}. Haskap asks what it needs, then proposes the changes.', {name: npNewAgent.name})
         : T('Say what to change in your agent. Haskap asks what it needs, then proposes the changes.'))
       : agentIntent ? T('Describe the agent you want. Haskap asks what it needs, then makes it.')
       : workflowIntent ? T('Describe the workflow you want. Haskap asks what it needs, then proposes it.')
+      : entryIntent ? T('An idea, a folder or a GitHub link…')
       : T('A new idea, a small fix, a big what if…');
     const agentHint = editing ? (npNewAgent.name ? T('Edit with Haskap: Haskap proposes the changes, and you save them as a new version of {name}.', {name: npNewAgent.name})
         : T('Edit with Haskap: Haskap proposes the changes, and you save them as a new version of the agent.'))
       : workflowIntent ? T('New workflow: Haskap proposes it from catalog entries and skills, and Save workflow keeps it on the Workflows tab.')
+      : entryIntent ? T('New entry: Haskap shows you what it will make, and you start it.')
       : T('New agent: Haskap makes it from what you say, and you save it.');
     const pl = plannerPicked(), line = $('#planner-line'); line.textContent = '';
     const po = plannerOpts || {};
@@ -6632,8 +6636,8 @@ function updateComposerNow(){
       // state is decided after it.
       const c = box.haskapComposer; if (c) c.refresh();
       send.disabled = sending || !!blocked || (plannerOpts && !pl);
-      hint.textContent = blocked || (agentIntent || workflowIntent ? agentHint : '');
-      if ((agentIntent || workflowIntent) && !blocked) hint.dataset.part = workflowIntent ? 'new-workflow-hint' : 'new-agent-hint';
+      hint.textContent = blocked || (agentIntent || workflowIntent || entryIntent ? agentHint : '');
+      if ((agentIntent || workflowIntent || entryIntent) && !blocked) hint.dataset.part = workflowIntent ? 'new-workflow-hint' : entryIntent ? 'new-entry-hint' : 'new-agent-hint';
     }
     // A voice call from this fresh chat that could not start (page/composer_voice.js): why.
     if (typeof callRefused !== 'undefined' && callRefused) { hint.textContent = callRefused; hint.dataset.part = 'call-refused'; }

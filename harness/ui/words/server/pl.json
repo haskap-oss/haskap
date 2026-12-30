@@ -3587,5 +3587,22 @@
  "The person said yes, but VHS could not publish it: {why}": "Osoba się zgodziła, ale VHS nie mógł tego opublikować: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "Żadne konto Google Ads nie jest połączone: połącz je w konfiguracji claude-seo.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "Identyfikator klienta Google Ads w konfiguracji claude-seo jest nieprawidłowy: ma dziesięć cyfr, jak 123-456-7890.",
- "Google did not answer: {why}": "Google nie odpowiedziało: {why}"
+ "Google did not answer: {why}": "Google nie odpowiedziało: {why}",
+ "What should your entry do? Say it in your own words, or give me something to start from:": "Co ma robić twój wpis? Powiedz to własnymi słowami albo daj mi coś na początek:",
+ "a folder on this computer with a program in it": "folder na tym komputerze z programem w środku",
+ "a folder on this Mac with a program in it": "folder na tym Macu z programem w środku",
+ "a GitHub link": "link do GitHuba",
+ "just an idea, and I’ll have an agent write it": "tylko pomysł, a ja zlecę napisanie go agentowi",
+ "For example: *“{first}”*, or *“{second}”*.": "Na przykład: *„{first}”* albo *„{second}”*.",
+ "I’ll show you what it can access before anything uses it.": "Pokażę ci, do czego ma dostęp, zanim cokolwiek go użyje.",
+ "Use my script in {folder}": "Użyj mojego skryptu z {folder}",
+ "Say what it should do.": "Powiedz, co ma robić.",
+ "Find the sources I cite but never list": "Znajdź źródła, które cytuję, ale nie podaję w spisie",
+ "Collect the speaker notes of my slides in one document": "Zbierz notatki prelegenta z moich slajdów w jednym dokumencie",
+ "Cut the silences out of my recordings": "Wytnij ciszę z moich nagrań",
+ "Make a picture of every scene in my videos": "Zrób obraz każdej sceny z moich filmów",
+ "Find the pictures my website no longer uses": "Znajdź obrazy, których moja strona już nie używa",
+ "Show me the rows that differ between two spreadsheets": "Pokaż mi wiersze, którymi różnią się dwa arkusze",
+ "List the files I changed most this month": "Wypisz pliki, które najczęściej zmieniałem w tym miesiącu",
+ "Turn a folder of invoices into one spreadsheet": "Zamień folder faktur w jeden arkusz"
 }

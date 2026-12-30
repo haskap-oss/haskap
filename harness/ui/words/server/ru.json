@@ -3527,5 +3527,22 @@
  "The person said yes, but VHS could not publish it: {why}": "Человек согласился, но VHS не смог её опубликовать: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "Аккаунт Google Ads не подключён: подключите его в настройке claude-seo.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "Идентификатор клиента Google Ads в настройке claude-seo неверен: в нём десять цифр, например 123-456-7890.",
- "Google did not answer: {why}": "Google не ответил: {why}"
+ "Google did not answer: {why}": "Google не ответил: {why}",
+ "What should your entry do? Say it in your own words, or give me something to start from:": "Что должна делать ваша запись? Скажите своими словами или дайте мне, с чего начать:",
+ "a folder on this computer with a program in it": "папку на этом компьютере с программой внутри",
+ "a folder on this Mac with a program in it": "папку на этом Mac с программой внутри",
+ "a GitHub link": "ссылку на GitHub",
+ "just an idea, and I’ll have an agent write it": "просто идею, а я поручу агенту её написать",
+ "For example: *“{first}”*, or *“{second}”*.": "Например: *«{first}»* или *«{second}»*.",
+ "I’ll show you what it can access before anything uses it.": "Я покажу, к чему у неё есть доступ, прежде чем её что-то использует.",
+ "Use my script in {folder}": "Используй мой скрипт в {folder}",
+ "Say what it should do.": "Скажите, что она должна делать.",
+ "Find the sources I cite but never list": "Найди источники, которые я цитирую, но не указываю в списке",
+ "Collect the speaker notes of my slides in one document": "Собери заметки к моим слайдам в один документ",
+ "Cut the silences out of my recordings": "Вырежи тишину из моих записей",
+ "Make a picture of every scene in my videos": "Сделай картинку каждой сцены из моих видео",
+ "Find the pictures my website no longer uses": "Найди картинки, которые мой сайт больше не использует",
+ "Show me the rows that differ between two spreadsheets": "Покажи строки, которыми различаются две таблицы",
+ "List the files I changed most this month": "Перечисли файлы, которые я чаще всего менял в этом месяце",
+ "Turn a folder of invoices into one spreadsheet": "Преврати папку со счетами в одну таблицу"
 }

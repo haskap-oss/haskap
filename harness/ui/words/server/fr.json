@@ -3203,5 +3203,22 @@
  "The person said yes, but VHS could not publish it: {why}": "La personne a accepté, mais VHS n'a pas pu le publier : {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "Aucun compte Google Ads n'est connecté : connectez-le dans la configuration de claude-seo.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "Le numéro client Google Ads dans la configuration de claude-seo n'en est pas un : il a dix chiffres, comme 123-456-7890.",
- "Google did not answer: {why}": "Google n'a pas répondu : {why}"
+ "Google did not answer: {why}": "Google n'a pas répondu : {why}",
+ "What should your entry do? Say it in your own words, or give me something to start from:": "Que doit faire votre entrée ? Dites-le avec vos mots, ou donnez-moi un point de départ :",
+ "a folder on this computer with a program in it": "un dossier de cet ordinateur qui contient un programme",
+ "a folder on this Mac with a program in it": "un dossier de ce Mac qui contient un programme",
+ "a GitHub link": "un lien GitHub",
+ "just an idea, and I’ll have an agent write it": "juste une idée, et je la ferai écrire par un agent",
+ "For example: *“{first}”*, or *“{second}”*.": "Par exemple : *« {first} »* ou *« {second} »*.",
+ "I’ll show you what it can access before anything uses it.": "Je vous montrerai à quoi elle peut accéder avant que quoi que ce soit l’utilise.",
+ "Use my script in {folder}": "Utilise mon script dans {folder}",
+ "Say what it should do.": "Dites ce qu’elle doit faire.",
+ "Find the sources I cite but never list": "Trouve les sources que je cite sans les lister",
+ "Collect the speaker notes of my slides in one document": "Rassemble les notes de mes diapositives dans un document",
+ "Cut the silences out of my recordings": "Coupe les silences de mes enregistrements",
+ "Make a picture of every scene in my videos": "Fais une image de chaque scène de mes vidéos",
+ "Find the pictures my website no longer uses": "Trouve les images que mon site n’utilise plus",
+ "Show me the rows that differ between two spreadsheets": "Montre-moi les lignes qui diffèrent entre deux feuilles de calcul",
+ "List the files I changed most this month": "Liste les fichiers que j’ai le plus modifiés ce mois-ci",
+ "Turn a folder of invoices into one spreadsheet": "Transforme un dossier de factures en une feuille de calcul"
 }

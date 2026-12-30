@@ -31,11 +31,20 @@ When a plan has a step nothing in the catalog fits, a coding agent does that ste
 run ended well and you kept its result, and the result is a program that can be used again, one card in
 the chat offers to save it as a custom entry, or **Not now**. You can also:
 
-- ask in the chat: "add my script in ~/tools/rename to the catalog", "let me use this repo in plans";
-- choose **Make a custom entry** in the Catalog, under **Custom**, for a folder of yours or a public
-  GitHub repository.
+- choose **New entry** in the Catalog, under **Custom**. It opens a chat where Haskap asks what the entry
+  should do. Give it a folder on this computer, a public GitHub repository, or only an idea;
+- ask in any chat: "add my script in ~/tools/rename to the catalog", "make me a tool that turns a folder of
+  invoices into one spreadsheet, and keep it".
 
-The card names the agent and the model that connect the program; **Other agent or model** changes them
+If something in the catalog already does it, Haskap says so and offers that instead; you can still have
+your own. Then one card shows the name, what it does, what it is made from, and which agent and model make
+it. Nothing is made, and nothing of the folder or repository is read, before you choose **Start**. From an
+idea, the agent writes the program first; everything after that is the same.
+
+A folder is refused when it is your home folder, or holds Haskap's own data or saved keys. Files that
+usually hold secrets, and links, are left out of the copy the agent works on.
+
+The card names the agent and the model that make it; **Other agent or model** changes them
 (Claude Code, Codex, or an agent you saved). The making is a normal
 run: you can watch it and stop it, and your usual spending limit for a run applies. The agent gets a kit
 with the exact contract, written from the code Haskap itself uses to check it, a small worked example
@@ -76,7 +85,8 @@ haskap-custom-entries/
     tests/                its own tests, and a sample for each entry point
 ```
 
-**Open folder** in the Catalog shows it, only in a browser on the computer Haskap runs on. Haskap's own
+**Open folder** in the Catalog shows it (**Show their files**, in the arrow beside **New entry**, shows all
+of them), only in a browser on the computer Haskap runs on. Haskap's own
 records (what you approved, its hash, where it came from, a copy of the last versions) are in Haskap's
 private data, not in this folder. Nothing of a custom entry is written into Haskap's own folders, and the
 built-in catalog never reads this one.
@@ -132,7 +142,8 @@ custom entry does not run, and Haskap says why. Building one from its own source
 ## Sharing
 
 **Share** in the Catalog sends one to the other people of a [crew](crews.md), or saves it as one file
-(`.haskap-entry`) that somebody else opens with **Import a file**. Only the folder's files are sent. Haskap
+(`.haskap-entry`) that somebody else opens with **Add one someone sent you**, in the arrow beside **New
+entry**. Only the folder's files are sent. Haskap
 shows them first, and sends nothing while one holds what looks like a secret or names a folder of your
 computer.
 

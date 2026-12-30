@@ -3197,5 +3197,22 @@
  "The person said yes, but VHS could not publish it: {why}": "用户已同意，但 VHS 无法发布：{why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "未连接 Google Ads 账号：请在 claude-seo 的设置中连接。",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo 设置中的 Google Ads 客户 ID 不正确：应为十位数字，例如 123-456-7890。",
- "Google did not answer: {why}": "Google 没有响应：{why}"
+ "Google did not answer: {why}": "Google 没有响应：{why}",
+ "What should your entry do? Say it in your own words, or give me something to start from:": "你的条目应该做什么？用你自己的话说，或者给我一个起点：",
+ "a folder on this computer with a program in it": "这台电脑上一个包含程序的文件夹",
+ "a folder on this Mac with a program in it": "这台 Mac 上一个包含程序的文件夹",
+ "a GitHub link": "一个 GitHub 链接",
+ "just an idea, and I’ll have an agent write it": "只有一个想法也行，我会让智能体来编写",
+ "For example: *“{first}”*, or *“{second}”*.": "例如：*“{first}”*，或*“{second}”*。",
+ "I’ll show you what it can access before anything uses it.": "在任何东西使用它之前，我会给你看它能访问什么。",
+ "Use my script in {folder}": "使用我在 {folder} 中的脚本",
+ "Say what it should do.": "请说明它应该做什么。",
+ "Find the sources I cite but never list": "找出我引用了却没有列出的资料来源",
+ "Collect the speaker notes of my slides in one document": "把我幻灯片中的演讲者备注汇总到一个文档",
+ "Cut the silences out of my recordings": "剪掉我录音中的静音部分",
+ "Make a picture of every scene in my videos": "为我视频中的每个场景生成一张图片",
+ "Find the pictures my website no longer uses": "找出我的网站不再使用的图片",
+ "Show me the rows that differ between two spreadsheets": "给我看两个电子表格中不同的行",
+ "List the files I changed most this month": "列出我这个月改动最多的文件",
+ "Turn a folder of invoices into one spreadsheet": "把一个文件夹的发票变成一个电子表格"
 }

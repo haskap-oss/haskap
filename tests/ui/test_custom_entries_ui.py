@@ -1,5 +1,6 @@
 # tests/ui/test_custom_entries_ui.py
-# Purpose: Checks custom entries on the page in a real Chrome (page/custom_entries.js): the Catalog's
+# Purpose: Checks custom entries on the page in a real Chrome (page/custom_entries.js): New entry (its
+#   menu, the empty section, the chat it opens, the card before Start, Start itself), the Catalog's
 #   own section (who made each, its folder, share, change, remove and Trash; one that waits says why),
 #   the one card of a chat (save something as an
 #   agent, a workflow or an entry, or Not now; what it can access before Add; one a teammate sent;
@@ -14,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import threading
 
 import pytest
 
@@ -374,6 +376,208 @@ def test_the_section_in_arabic(cw, tmp_path, monkeypatch):
         assert "api.crm.example" in text and "Accounts and keys" not in text and "Only " not in text, text
         assert page.js("return document.documentElement.dir") == "rtl" and not page.js(SIDE)
         shots(page, "access-ar-390", "[data-part=ce-access]")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# ------------------------------------------------------------------ New entry
+
+ASKED = "Turn a folder of invoices into one spreadsheet, with a line for each invoice"
+MADE = {"as": "entry", "asked": "Turn a folder of invoices into one spreadsheet", "name": "Invoice table", "from": "idea",
+        "about": "Reads a folder of invoices (PDF or pictures) and writes one spreadsheet, a line for each invoice: "
+                 "who sent it, its date and its total. An invoice it cannot read is listed, never guessed."}
+
+
+# Runs are only recorded, once "go" is set; those of custom entries go on. Returns: {"runs", "go"}.
+@pytest.fixture
+def runs(cw, monkeypatch):
+    from harness.custom_entries import making, store
+    from harness.ui import host_runs
+
+    out = {"runs": [], "go": threading.Event()}
+    out["go"].set()
+
+    def launch(state, rid, record, **kw):
+        out["go"].wait(20)
+        out["runs"].append(record)
+        return 202, {"run_id": rid}
+
+    monkeypatch.setattr(host_runs, "launch", launch)
+    monkeypatch.setattr(making, "standing", lambda st, s: {"run_id": store.run_of(s)["run_id"], "state": "running", "problems": []}
+                        if store.run_of(s) else None)
+    return out
+
+
+# Asks the page which part has the focus (its data-part or data-action).
+def focus(page) -> str:
+    return page.js("const a = document.activeElement; return a.dataset.part || a.dataset.action || a.id || a.tagName")
+
+
+# The empty section says what New entry does; its menu has what is needed now and then, and the whole of
+# it works from the keyboard. With an entry there, its files are offered as well.
+@pytest.mark.parametrize("width,height", [(1707, 1000), (390, 844)])
+def test_the_empty_section_and_the_menu_of_new_entry(cw, tmp_path, width, height):
+    from harness.custom_entries import folder
+
+    page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
+    try:
+        section(page, cw)
+        assert said(page, "[data-part=ce-none]")["text"].split("\n")[0] == "No entries of your own yet"
+        assert ("Choose New entry and tell Haskap what it should do. It builds it, tests it and shows you what it can access "
+                "before anything uses it.") in said(page, "[data-part=ce-none]")["text"]
+        assert said(page, "[data-part=ce-top]")["acts"] == ["New entry", ""]
+        assert page.js("return document.querySelector('[data-part=ce-more]').getAttribute('aria-label')") == "More entry actions"
+        assert not page.js("return document.querySelector('[data-part=ce-make],[data-part=ce-import],[data-part=ce-open-all]')")
+        assert not page.js(SIDE)
+        shots(page, f"empty-{width}", "[data-part=ce-top]")
+        menu = "return [...document.querySelectorAll('[data-part=ce-menu]:not([data-closing]) [role=menuitem]')].map(b => b.innerText)"
+        press(page, "[data-part=ce-more]", "document.querySelector('[data-part=ce-menu]')")
+        assert page.js(menu) == ["Add one someone sent you"]
+        page.click("[data-part=ce-none] p")                                  # (A press outside closes it.)
+        page.js("await until(() => !document.querySelector('[data-part=ce-menu]'), 5000); return 1")
+
+        usable()
+        put("letter-count")
+        change(folder.root() / "letter-count", "adapter/manifest.yaml", "name: Word count", "name: Letter count")
+        section_again(page)
+        page.js("document.querySelector('[data-part=ce-more]').focus(); return 1")
+        page.press("Enter")
+        page.js("await until(() => document.querySelector('[data-part=ce-menu]'), 5000); return 1")
+        assert page.js(menu) == ["Add one someone sent you", "Show their files"] and focus(page) == "import"
+        assert page.js("return document.querySelector('[data-part=ce-more]').getAttribute('aria-expanded')") == "true"
+        assert not page.js(SIDE)
+        assert page.js("""const r = document.querySelector('[data-part=ce-menu]').getBoundingClientRect();
+            return r.left >= 0 && r.right <= innerWidth""")
+        shots(page, f"menu-{width}", "[data-part=ce-top]")
+        for key, at in (("ArrowDown", "files"), ("ArrowDown", "import"), ("ArrowUp", "files"), ("Home", "import"), ("End", "files")):
+            page.press(key)
+            assert focus(page) == at, key
+        page.press("Escape")
+        assert focus(page) == "ce-more"
+        page.js("await until(() => !document.querySelector('[data-part=ce-menu]'), 5000); return 1")
+        page.js("await new Promise(r => setTimeout(r, 600)); return 1")
+        page.press("Enter")
+        page.js("await until(() => document.querySelector('[data-part=ce-menu]'), 5000); return 1")
+        page.press("End")
+        page.press("Enter")
+        page.js("await new Promise(r => setTimeout(r, 500)); return 1")
+        assert cw["opened"] == [""]
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# From New entry to the run: Haskap speaks first and nothing is made or sent; after the person's idea, one
+# card says what will be made, by whom; Start waits with Haskap's animation and starts one run.
+@pytest.mark.parametrize("width,height", [(1707, 1000), (390, 844)])
+def test_new_entry_opens_a_chat_that_makes_one(cw, runs, tmp_path, width, height):
+    page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
+    says = "Nothing in the Catalog does this yet, so an agent can write it. Press Start when the card is right."
+    try:
+        section(page, cw)
+        page.js("""window.__posts = []; const real = window.fetch;
+            window.fetch = (u, o) => { if (o && o.method === 'POST') window.__posts.push(String(u)); return real(u, o); }; return 1""")
+        press(page, "[data-part=ce-new]", "document.querySelector('[data-part=np-opening] [data-part=np-opening-text]')")
+        text = page.js("return document.querySelector('[data-part=np-opening-text]').innerText")
+        for words in ("What should your entry do?", "a folder on this computer with a program in it", "a GitHub link", "just an idea",
+                      "Use my script in ~/tools/rename", "I’ll show you what it can access before anything uses it."):
+            assert words in text, (words, text)
+        assert page.js("return [document.getElementById('input').placeholder, document.activeElement.id]") == [
+            "An idea, a folder or a GitHub link…", "input"]
+        assert "you start it" in page.js("return document.querySelector('[data-part=new-entry-hint]').innerText")
+        assert not [p for p in page.js("return window.__posts") if "planner" in p or "custom" in p] and not page.js(SIDE)
+        shots(page, f"opening-{width}", "[data-part=np-opening]")
+
+        cw["standin"].queue.append([("call", "propose_save", MADE), ("text", says)])
+        page.js(f"""const i = document.getElementById('input'); i.value = {ASKED!r};
+            i.dispatchEvent(new Event('input', {{bubbles: true}})); await until(() => !document.getElementById('send').disabled, 15000); return 1""")
+        page.click("#send")
+        page.js("await until(() => document.querySelector('[data-part=ce-card][data-kind=make]'), 30000);"
+                " await new Promise(r => setTimeout(r, 900)); return 1", timeout=60)
+        got = said(page, "[data-part=ce-card]")
+        assert got["text"].startswith("Make “Invoice table” a custom entry?") and MADE["about"] in got["text"], got
+        for words in ("Made from", "Your idea: the agent writes the program", "Made by", "claude-haiku-5-5"):
+            assert words in got["text"], (words, got)
+        assert "Spending limit" not in got["text"] and got["acts"] == ["Start", "Other agent or model", "Not now"], got
+        assert not runs["runs"] and not cw["started"] and not page.js(SIDE)
+        shots(page, f"card-{width}", "[data-part=ce-card]")
+
+        runs["go"].clear()
+        page.js("const n = document.querySelector('[data-part=ce-card] [data-part=ce-name]'); n.value = 'Invoices';"
+                " n.dispatchEvent(new Event('input', {bubbles: true})); return 1")
+        assert said(page, "[data-part=ce-card]")["text"].startswith("Make “Invoices” a custom entry?")
+        page.js("const b = document.querySelector('[data-part=ce-start]'); b.click(); b.click(); return 1")
+        page.js("await until(() => { const w = document.querySelector('[data-part=ce-card] .ui-working'); return w && /Starting/.test(w.innerText); }, 5000); return 1")
+        assert page.js("return document.querySelector('[data-part=ce-start]').disabled")
+        runs["go"].set()
+        page.js("await until(() => document.querySelector('[data-part=ce-card][data-kind=making]'), 20000); return 1")
+        assert [r["custom_entry"]["name"] for r in runs["runs"]] == ["Invoices"]
+        shots(page, f"making-{width}", "[data-part=ce-card]")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# A folder that is not a program's is refused on Start, in words, and the card stays; a repository's card
+# says which. The home folder and what its card shows are the test's own.
+def test_what_the_card_was_made_from_is_said_and_checked(cw, runs, tmp_path, monkeypatch):
+    cid = chat(cw, ("call", "propose_save", {**MADE, "asked": "Can I keep this", "from": "folder", "at": str(tmp_path / "home")}))
+    repo = chat(cw, ("call", "propose_save", {**MADE, "asked": "Can I keep this", "from": "repo", "at": "https://github.com/octo/a-very-long-name-of-a-repository"}))
+    from harness.haskap_agents import conversation, planner
+    for c in (cid, repo):
+        conv = conversation.load(planner.Planner, c)
+        conv.doc["intent"] = "entry"
+        conv.save()
+    page = Page(tmp_path / "chrome", width=390, height=844)
+    try:
+        card(page, cw, cid, "make")
+        assert f"Folder {tmp_path / 'home'}" in " ".join(said(page, "[data-part=ce-card]")["text"].split())
+        press(page, "[data-part=ce-start]", "document.querySelector('[data-part=ce-card] .problem').innerText.trim()")
+        got = said(page, "[data-part=ce-card]")
+        assert got["acts"][0] == "Start" and not runs["runs"], got
+        assert not page.js("return document.querySelector('[data-part=ce-start]').disabled || !!document.querySelector('[data-part=ce-card] .ui-working')")
+        shots(page, "refused-390", "[data-part=ce-card]")
+        from harness.ui import host_runs
+        monkeypatch.setattr(host_runs, "may_spend", lambda models: True)    # (A model that costs money.)
+        card(page, cw, repo, "make")
+        assert "Spending limit $" in " ".join(said(page, "[data-part=ce-card]")["text"].split())
+        assert "GitHub repository github.com/octo/a-very-long-name-of-a-repository" in " ".join(said(page, "[data-part=ce-card]")["text"].split())
+        assert not page.js(SIDE) and not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# In Arabic all of it reads from right to left, with no English left and nothing cut off; a path stays
+# left to right.
+@pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
+def test_new_entry_in_arabic(cw, runs, tmp_path, monkeypatch, width, height):
+    from harness.runtime import language
+
+    monkeypatch.setattr(language, "current", lambda: "ar")
+    page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
+    try:
+        section(page, cw)
+        text = page.js("return document.querySelector('#cat-shelf-custom').innerText")
+        assert "entr" not in text.lower() and not page.js(SIDE), text
+        press(page, "[data-part=ce-more]", "document.querySelector('[data-part=ce-menu]')")
+        assert page.js("""const r = document.querySelector('[data-part=ce-menu]').getBoundingClientRect();
+            return r.left >= 0 && r.right <= innerWidth && document.documentElement.dir === 'rtl'""")
+        shots(page, f"menu-ar-{width}", "[data-part=ce-top]")
+        page.press("Escape")
+        press(page, "[data-part=ce-new]", "document.querySelector('[data-part=np-opening-text]')")
+        text = page.js("return document.querySelector('[data-part=np-opening-text]').innerText")
+        assert "GitHub" in text and "What should" not in text and "idea" not in text, text
+        shots(page, f"opening-ar-{width}", "[data-part=np-opening]")
+        cid = chat(cw, ("call", "propose_save", {**MADE, "asked": "Can I keep this", "from": "folder", "at": str(tmp_path / "home" / "tools")}))
+        from harness.haskap_agents import conversation, planner
+        conv = conversation.load(planner.Planner, cid)
+        conv.doc["intent"] = "entry"
+        conv.save()
+        card(page, cw, cid, "make")
+        assert page.js("return getComputedStyle(document.querySelector('[data-part=ce-card] .ce-place')).direction") == "ltr"
+        assert not page.js(SIDE) and "Made from" not in said(page, "[data-part=ce-card]")["text"]
+        shots(page, f"card-ar-{width}", "[data-part=ce-card]")
         assert not page.errors, page.errors
     finally:
         page.close()

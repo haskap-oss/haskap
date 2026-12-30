@@ -3203,5 +3203,22 @@
  "The person said yes, but VHS could not publish it: {why}": "A pessoa disse que sim, mas o VHS não a conseguiu publicar: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "Nenhuma conta do Google Ads está conectada: conecte-a na configuração do claude-seo.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "O ID de cliente do Google Ads na configuração do claude-seo não é válido: ele tem dez dígitos, como 123-456-7890.",
- "Google did not answer: {why}": "O Google não respondeu: {why}"
+ "Google did not answer: {why}": "O Google não respondeu: {why}",
+ "What should your entry do? Say it in your own words, or give me something to start from:": "O que a sua entrada deve fazer? Diga com suas palavras ou me dê algo como ponto de partida:",
+ "a folder on this computer with a program in it": "uma pasta neste computador com um programa dentro",
+ "a folder on this Mac with a program in it": "uma pasta neste Mac com um programa dentro",
+ "a GitHub link": "um link do GitHub",
+ "just an idea, and I’ll have an agent write it": "só uma ideia, e eu peço a um agente que a escreva",
+ "For example: *“{first}”*, or *“{second}”*.": "Por exemplo: *“{first}”* ou *“{second}”*.",
+ "I’ll show you what it can access before anything uses it.": "Vou mostrar o que ela pode acessar antes que algo a use.",
+ "Use my script in {folder}": "Use meu script em {folder}",
+ "Say what it should do.": "Diga o que ela deve fazer.",
+ "Find the sources I cite but never list": "Encontre as fontes que cito mas nunca listo",
+ "Collect the speaker notes of my slides in one document": "Reúna as anotações dos meus slides em um documento",
+ "Cut the silences out of my recordings": "Corte os silêncios das minhas gravações",
+ "Make a picture of every scene in my videos": "Faça uma imagem de cada cena dos meus vídeos",
+ "Find the pictures my website no longer uses": "Encontre as imagens que meu site não usa mais",
+ "Show me the rows that differ between two spreadsheets": "Mostre as linhas que diferem entre duas planilhas",
+ "List the files I changed most this month": "Liste os arquivos que mais alterei neste mês",
+ "Turn a folder of invoices into one spreadsheet": "Transforme uma pasta de notas fiscais em uma planilha"
 }

@@ -74,6 +74,7 @@ from harness.haskap_agents.conversation import (
 )
 from harness.haskap_agents.conversation import listing as _listing
 from harness.haskap_agents.conversation import load as _load
+from harness.haskap_agents.opening import KINDS as OPENED
 from harness.runtime import file_lock
 
 # The most questions Haskap may ask in one conversation, across its surveys.
@@ -1574,7 +1575,8 @@ AFTER_SAVE = (
 
 # What a conversation can be started for besides a task (``create``'s ``intent``), and what
 #   Haskap is told of it first: "agent", from New agent on Agents & workflows; "edit_agent",
-#   from Edit with Haskap in an agent of the person's View agent (``create``'s ``agent``).
+#   from Edit with Haskap in an agent of the person's View agent (``create``'s ``agent``);
+#   "entry", from New entry on the Catalog's Custom tab.
 INTENTS = {"agent": (
     "The person opened this conversation from New agent: they want an agent of their own. "
     "Their message describes it. Find out what it is for (ask only what matters), call "
@@ -1596,6 +1598,21 @@ INTENTS = {"agent": (
     "it is saved, only confirm that it was saved and where; suggest a next step only in your "
     "own words, and only when they already said what they are heading for. From there it is an "
     "ordinary conversation."),
+    "entry": (
+    "The person opened this conversation from New entry: they want a custom entry, a program of "
+    "their own that plans and agents can use. Their message says what it should do, or gives a "
+    "folder on their computer, a GitHub link, or both. First call search_tools and list_entries: "
+    "when an entry of the catalog already does it, say which one and what it does, and offer to "
+    "use that instead; if they still want their own, make it, and do not bring it up again. Ask "
+    "only what matters (what goes in, what comes out, and what it should do when their message "
+    "gives only a folder or a link). Then call propose_save with as entry, its name, in about "
+    "everything it should do, and from: folder or repo with at exactly as they gave it, or idea "
+    "when there is no program yet and an agent is to write it. The card has Start; until they "
+    "press it nothing is made and nothing of the folder or repository is read, so never say what "
+    "is in it, and never say that it is being made. When what they describe needs no program, "
+    "only a model following instructions, or steps in a fixed order, say so in one sentence and "
+    "use propose_agent or propose_reusable_workflow. You propose no task unless they ask for "
+    "one."),
     "edit_agent": (
     "The person opened this conversation from Edit with Haskap on an agent of their own, shown "
     "below as it is saved now. They want to change it; their message says how. Ask only what "
@@ -1768,9 +1785,9 @@ def create(request: str, connection: str, *, spoken: bool = False,
             if f.get("picture"):
                 f["picture"] = str(place / f["id"] / "picture.png")
     names = [f["name"] for f in conv.doc.get("files") or []]
-    if str(opening or "").strip() and intent in ("agent", "workflow"):
-        # Haskap's own opening of New agent or New workflow (harness.haskap_agents.opening,
-        # assembled from the catalog with no model), kept as its first message.
+    if str(opening or "").strip() and intent in OPENED:
+        # Haskap's own opening of New agent, New workflow or New entry
+        # (harness.haskap_agents.opening, assembled with no model), kept as its first message.
         conv.doc["opening"] = str(opening).strip()
         conv.add("planner", conv.doc["opening"], opening=True)
     conv.person_says(text, spoken)

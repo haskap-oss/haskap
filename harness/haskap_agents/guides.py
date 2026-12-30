@@ -7,8 +7,8 @@
 #   (Given, what a session was given), harness.ui.agent_details (whole), tests/haskap_agents/test_guides.py.
 #
 # How a guide reaches Haskap, first of these that comes:
-#   * With a turn (due): what Haskap's code can see has started (New agent or New workflow, a run of the
-#     plan, keys saved for runs).
+#   * With a turn (due): what Haskap's code can see has started (New agent, New workflow or New entry, a
+#     run of the plan, keys saved for runs).
 #   * With a tool's answer (attach): the first answer of a tool that begins that job, or the first
 #     refusal of one that ends it (propose_agent refused before its guide was read).
 #   * read_guide: Haskap asks for it.
@@ -36,7 +36,8 @@ REFUSED = {"propose_agent": "agents", "propose_reusable_workflow": "reusable_wor
            "propose_workflow": "own_workflow", "propose_save": "saving",
            "schedule_workflow": "saved_workflows"}
 # The guide a conversation is started for (its record's "intent").
-INTENDED = {"agent": "agents", "edit_agent": "agents", "workflow": "reusable_workflows"}
+INTENDED = {"agent": "agents", "edit_agent": "agents", "workflow": "reusable_workflows",
+            "entry": "saving"}
 
 
 # Returns: What guide ``topic`` says: its file and, for making an agent, the tools one may have, each

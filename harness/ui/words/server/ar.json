@@ -3209,5 +3209,22 @@
  "The person said yes, but VHS could not publish it: {why}": "وافق الشخص، لكن تعذّر على VHS نشره: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "لا يوجد حساب Google Ads متصل: صِله في إعداد claude-seo.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "معرّف عميل Google Ads في إعداد claude-seo غير صحيح: يتكون من عشرة أرقام، مثل 123-456-7890.",
- "Google did not answer: {why}": "لم تُجب Google: {why}"
+ "Google did not answer: {why}": "لم تُجب Google: {why}",
+ "What should your entry do? Say it in your own words, or give me something to start from:": "ماذا ينبغي أن يفعل عنصرك؟ قل ذلك بكلماتك، أو أعطني شيئًا أبدأ منه:",
+ "a folder on this computer with a program in it": "مجلد على هذا الحاسوب فيه برنامج",
+ "a folder on this Mac with a program in it": "مجلد على جهاز Mac هذا فيه برنامج",
+ "a GitHub link": "رابط GitHub",
+ "just an idea, and I’ll have an agent write it": "مجرد فكرة، وسأطلب من وكيل أن يكتبها",
+ "For example: *“{first}”*, or *“{second}”*.": "مثلًا: *«{first}»* أو *«{second}»*.",
+ "I’ll show you what it can access before anything uses it.": "سأعرض لك ما يمكنه الوصول إليه قبل أن يستخدمه أي شيء.",
+ "Use my script in {folder}": "استخدم السكربت الخاص بي في {folder}",
+ "Say what it should do.": "قل ما ينبغي أن يفعله.",
+ "Find the sources I cite but never list": "اعثر على المصادر التي أستشهد بها ولا أدرجها في القائمة",
+ "Collect the speaker notes of my slides in one document": "اجمع ملاحظات المتحدث من شرائحي في مستند واحد",
+ "Cut the silences out of my recordings": "احذف فترات الصمت من تسجيلاتي",
+ "Make a picture of every scene in my videos": "أنشئ صورة لكل مشهد في مقاطع الفيديو",
+ "Find the pictures my website no longer uses": "اعثر على الصور التي لم يعد موقعي يستخدمها",
+ "Show me the rows that differ between two spreadsheets": "أرني الصفوف المختلفة بين جدولي بيانات",
+ "List the files I changed most this month": "اعرض الملفات التي غيّرتها أكثر من غيرها هذا الشهر",
+ "Turn a folder of invoices into one spreadsheet": "حوّل مجلد فواتير إلى جدول بيانات واحد"
 }

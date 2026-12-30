@@ -3197,5 +3197,22 @@
  "The person said yes, but VHS could not publish it: {why}": "Kişi onayladı, ama VHS yayımlayamadı: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "Bağlı bir Google Ads hesabı yok: claude-seo'nun Kurulum bölümünde bağlayın.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo'nun Kurulum bölümündeki Google Ads müşteri kimliği geçerli değil: 123-456-7890 gibi on haneli olmalıdır.",
- "Google did not answer: {why}": "Google yanıt vermedi: {why}"
+ "Google did not answer: {why}": "Google yanıt vermedi: {why}",
+ "What should your entry do? Say it in your own words, or give me something to start from:": "Öğeniz ne yapsın? Kendi sözlerinizle söyleyin ya da bana başlangıç için bir şey verin:",
+ "a folder on this computer with a program in it": "bu bilgisayarda içinde bir program olan bir klasör",
+ "a folder on this Mac with a program in it": "bu Mac'te içinde bir program olan bir klasör",
+ "a GitHub link": "bir GitHub bağlantısı",
+ "just an idea, and I’ll have an agent write it": "yalnızca bir fikir; onu bir ajana yazdırırım",
+ "For example: *“{first}”*, or *“{second}”*.": "Örneğin: *“{first}”* veya *“{second}”*.",
+ "I’ll show you what it can access before anything uses it.": "Bir şey onu kullanmadan önce neye erişebildiğini size göstereceğim.",
+ "Use my script in {folder}": "{folder} içindeki betiğimi kullan",
+ "Say what it should do.": "Ne yapması gerektiğini söyleyin.",
+ "Find the sources I cite but never list": "Alıntıladığım ama listelemediğim kaynakları bul",
+ "Collect the speaker notes of my slides in one document": "Slaytlarımın konuşmacı notlarını tek belgede topla",
+ "Cut the silences out of my recordings": "Kayıtlarımdaki sessizlikleri kes",
+ "Make a picture of every scene in my videos": "Videolarımdaki her sahnenin bir resmini çıkar",
+ "Find the pictures my website no longer uses": "Sitemin artık kullanmadığı resimleri bul",
+ "Show me the rows that differ between two spreadsheets": "İki tablo arasında farklı olan satırları göster",
+ "List the files I changed most this month": "Bu ay en çok değiştirdiğim dosyaları listele",
+ "Turn a folder of invoices into one spreadsheet": "Bir klasör dolusu faturayı tek bir tabloya dönüştür"
 }

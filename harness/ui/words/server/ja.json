@@ -3197,5 +3197,22 @@
  "The person said yes, but VHS could not publish it: {why}": "本人は承認しましたが、VHS は公開できませんでした: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "Google 広告アカウントが接続されていません。claude-seo のセットアップで接続してください。",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo のセットアップにある Google 広告のお客様 ID が正しくありません。123-456-7890 のような 10 桁の数字です。",
- "Google did not answer: {why}": "Google が応答しませんでした: {why}"
+ "Google did not answer: {why}": "Google が応答しませんでした: {why}",
+ "What should your entry do? Say it in your own words, or give me something to start from:": "どんなエントリにしますか？自分の言葉で伝えるか、元になるものを渡してください:",
+ "a folder on this computer with a program in it": "プログラムが入った、このコンピューターのフォルダー",
+ "a folder on this Mac with a program in it": "プログラムが入った、この Mac のフォルダー",
+ "a GitHub link": "GitHub のリンク",
+ "just an idea, and I’ll have an agent write it": "アイデアだけでもかまいません。エージェントに書かせます",
+ "For example: *“{first}”*, or *“{second}”*.": "例: *「{first}」* や *「{second}」*。",
+ "I’ll show you what it can access before anything uses it.": "何かが使う前に、何にアクセスできるかをお見せします。",
+ "Use my script in {folder}": "{folder} にある私のスクリプトを使って",
+ "Say what it should do.": "何をするものか書いてください。",
+ "Find the sources I cite but never list": "引用しているのに一覧にない文献を見つけて",
+ "Collect the speaker notes of my slides in one document": "スライドの発表者ノートを 1 つの文書にまとめて",
+ "Cut the silences out of my recordings": "録音から無音の部分を取り除いて",
+ "Make a picture of every scene in my videos": "動画の各シーンを画像にして",
+ "Find the pictures my website no longer uses": "サイトでもう使っていない画像を見つけて",
+ "Show me the rows that differ between two spreadsheets": "2 つの表で違っている行を見せて",
+ "List the files I changed most this month": "今月いちばん多く変更したファイルを一覧にして",
+ "Turn a folder of invoices into one spreadsheet": "フォルダーの請求書を 1 つの表にまとめて"
 }

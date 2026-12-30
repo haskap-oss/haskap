@@ -3203,5 +3203,22 @@
  "The person said yes, but VHS could not publish it: {why}": "האדם הסכים, אך VHS לא הצליח לפרסם אותה: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "אין חשבון Google Ads מחובר: חבר אותו בהגדרה של claude-seo.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "מספר הלקוח של Google Ads בהגדרה של claude-seo אינו תקין: יש בו עשר ספרות, כמו 123-456-7890.",
- "Google did not answer: {why}": "Google לא ענתה: {why}"
+ "Google did not answer: {why}": "Google לא ענתה: {why}",
+ "What should your entry do? Say it in your own words, or give me something to start from:": "מה הרשומה שלכם צריכה לעשות? אמרו זאת במילים שלכם, או תנו לי משהו להתחיל ממנו:",
+ "a folder on this computer with a program in it": "תיקייה במחשב הזה שיש בה תוכנית מחשב",
+ "a folder on this Mac with a program in it": "תיקייה ב-Mac הזה שיש בה תוכנית מחשב",
+ "a GitHub link": "קישור GitHub",
+ "just an idea, and I’ll have an agent write it": "רק רעיון, ואבקש מסוכן לכתוב אותו",
+ "For example: *“{first}”*, or *“{second}”*.": "לדוגמה: *“{first}”* או *“{second}”*.",
+ "I’ll show you what it can access before anything uses it.": "אראה לכם למה יש לה גישה לפני שמשהו משתמש בה.",
+ "Use my script in {folder}": "השתמש בסקריפט שלי ב-{folder}",
+ "Say what it should do.": "אמרו מה היא צריכה לעשות.",
+ "Find the sources I cite but never list": "מצא את המקורות שאני מצטט אבל לא כולל ברשימה",
+ "Collect the speaker notes of my slides in one document": "אסוף את הערות הדובר מהשקפים שלי למסמך אחד",
+ "Cut the silences out of my recordings": "חתוך את השתיקות מההקלטות שלי",
+ "Make a picture of every scene in my videos": "צור תמונה מכל סצנה בסרטונים שלי",
+ "Find the pictures my website no longer uses": "מצא את התמונות שהאתר שלי כבר לא משתמש בהן",
+ "Show me the rows that differ between two spreadsheets": "הראה לי את השורות השונות בין שני גיליונות",
+ "List the files I changed most this month": "הצג את הקבצים ששיניתי הכי הרבה החודש",
+ "Turn a folder of invoices into one spreadsheet": "הפוך תיקייה של חשבוניות לגיליון אחד"
 }

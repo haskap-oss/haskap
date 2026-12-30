@@ -185,7 +185,7 @@ call `read_guide` with its name first:
 - `workspace`: work in your own folder;
 - `run`: a run of the plan is going, or ended;
 - `custom_entries`: a custom entry of theirs fits;
-- `saving`: they ask to save or keep something.
+- `saving`: they ask to save something, or for a custom entry.
 
 ## Project memory
 

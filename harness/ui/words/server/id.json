@@ -3197,5 +3197,22 @@
  "The person said yes, but VHS could not publish it: {why}": "Orang tersebut setuju, tetapi VHS tidak dapat menerbitkannya: {why}",
  "No Google Ads account is connected: connect it in claude-seo's Setup.": "Tidak ada akun Google Ads yang terhubung: hubungkan di Penyiapan claude-seo.",
  "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "ID pelanggan Google Ads di Penyiapan claude-seo tidak benar: harus sepuluh digit, seperti 123-456-7890.",
- "Google did not answer: {why}": "Google tidak menjawab: {why}"
+ "Google did not answer: {why}": "Google tidak menjawab: {why}",
+ "What should your entry do? Say it in your own words, or give me something to start from:": "Apa yang harus dilakukan entri Anda? Katakan dengan kata-kata Anda sendiri, atau beri saya sesuatu sebagai awal:",
+ "a folder on this computer with a program in it": "folder di komputer ini yang berisi program",
+ "a folder on this Mac with a program in it": "folder di Mac ini yang berisi program",
+ "a GitHub link": "tautan GitHub",
+ "just an idea, and I’ll have an agent write it": "ide saja, dan saya akan meminta agen menulisnya",
+ "For example: *“{first}”*, or *“{second}”*.": "Misalnya: *“{first}”* atau *“{second}”*.",
+ "I’ll show you what it can access before anything uses it.": "Saya akan menunjukkan apa yang dapat diaksesnya sebelum ada yang memakainya.",
+ "Use my script in {folder}": "Pakai skrip saya di {folder}",
+ "Say what it should do.": "Katakan apa yang harus dilakukannya.",
+ "Find the sources I cite but never list": "Temukan sumber yang saya kutip tetapi tidak saya cantumkan",
+ "Collect the speaker notes of my slides in one document": "Kumpulkan catatan pembicara dari slide saya dalam satu dokumen",
+ "Cut the silences out of my recordings": "Potong bagian hening dari rekaman saya",
+ "Make a picture of every scene in my videos": "Buat gambar dari setiap adegan di video saya",
+ "Find the pictures my website no longer uses": "Temukan gambar yang tidak lagi dipakai situs web saya",
+ "Show me the rows that differ between two spreadsheets": "Tunjukkan baris yang berbeda di antara dua spreadsheet",
+ "List the files I changed most this month": "Daftarkan file yang paling sering saya ubah bulan ini",
+ "Turn a folder of invoices into one spreadsheet": "Ubah satu folder faktur menjadi satu spreadsheet"
 }

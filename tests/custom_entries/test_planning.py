@@ -127,7 +127,8 @@ def test_where_a_program_is(home):
                    ({"from": "folder", "at": "/home/me/tools/x"},
                     {"kind": "folder", "path": "/home/me/tools/x"}),
                    ({"from": "repo", "at": "github.com/acme/tool"},
-                    {"kind": "repo", "url": "https://github.com/acme/tool"})):
+                    {"kind": "repo", "url": "https://github.com/acme/tool"}),
+                   ({"from": "idea", "at": "/home/me/tools/x"}, {"kind": "idea"})):
         assert planning.source(_conv(), a) == src
     usable("word-count", origin="made")
     for at in ("custom-word-count", "word COUNT"):

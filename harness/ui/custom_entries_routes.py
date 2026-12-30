@@ -15,7 +15,8 @@
 # GET  /api/custom-entries/e/<slug>/changes     {"text": what changed since it was approved}
 # GET  /api/custom-entries/e/<slug>/outgoing    what sending it would send, and the crews to send to
 # GET  /api/custom-entries/e/<slug>/file        the entry as one file
-# POST /api/custom-entries/make                 starts the run that makes one (making.start)
+# POST /api/custom-entries/make                 starts the run that changes one, or that makes what a
+#                                               conversation offers (harness.haskap_agents.saving.make)
 # POST /api/custom-entries/chat/<conversation>/save  saves what the card offers, as the person chose
 #                                               (harness.haskap_agents.saving.save)
 # POST /api/custom-entries/not-now {offer}      the offer is not made again
@@ -106,7 +107,7 @@ def _read(handler, parts: list[str]) -> tuple[int, dict]:
             return 404, {"error": tr("There is no such conversation with Haskap.")}
         _keep_current(state)
         got = shown.card(state, v)
-        if got is not None and got["kind"] in ("offer", "save", "failed"):
+        if got is not None and got["kind"] in ("offer", "save", "make", "failed"):
             # (On the conversation's own model, unless they choose another.)
             got["model"] = str(v.get("connection") or "")
         return 200, {"card": got, "local": handler._is_local()}
@@ -173,7 +174,15 @@ def _write(handler, parts: list[str], body: dict) -> tuple[int, dict]:
 
     state = handler.state
     if parts == ["make"]:
-        return making.start(state, body)
+        cid = str(body.get("conversation") or "")
+        if not body.get("offer"):
+            return making.start(state, body)
+        from harness.haskap_agents import conversation, saving
+
+        try:
+            return saving.make(state, cid if _CONV.match(cid) else "", body)
+        except conversation.AgentError:
+            return 404, {"error": tr("There is no such conversation with Haskap.")}
     if len(parts) == 3 and parts[0] == "chat" and parts[2] == "save":
         from harness.haskap_agents import conversation, saving
 

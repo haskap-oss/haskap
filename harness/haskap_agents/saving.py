@@ -19,6 +19,10 @@
 # It is quiet: Haskap offers it only when the person's own words ask (checked here, as remember's are),
 # or by itself once, when they kept a run's result that is a program nothing in the catalog covers
 # (making.offer). What the person said Not now to is not offered again.
+#
+# A new custom entry (New entry in the Catalog, or a program that is only an idea yet, which an agent
+# writes) is offered the same way; its card says what it is made of and who makes it, and has Start
+# (kind "make"). Until then nothing starts and nothing of the folder or repository it names is read.
 
 from __future__ import annotations
 
@@ -48,11 +52,11 @@ SCHEMA = tools._obj({
     "agent": {"type": "object", "description": "propose_agent's fields"},
     "workflow": {"type": "object", "description": "propose_reusable_workflow's "
                                                   "(else the plan)"},
-    "from": {"type": "string", "enum": ["run", "folder", "repo", "entry"]},
+    "from": {"type": "string", "enum": ["run", "folder", "repo", "idea", "entry"]},
     "at": {**_STR, "description": "Its run id (default: the last), full path, GitHub "
                                   "address or entry id"}},
     ["as", "asked", "name"])
-SAID = "Offer to save something, or to change a custom entry, when they ask (guide saving)."
+SAID = "Offer to save something, or to make or change a custom entry, when they ask (guide saving)."
 
 
 # ------------------------------------------------------------------ the planner's tool
@@ -64,12 +68,14 @@ SAID = "Offer to save something, or to change a custom entry, when they ask (gui
 def _asked(conv, a: dict) -> dict:
     if standing.person_source(conv, str(a.get("asked") or "")) is None:
         raise ValueError("The person did not say that. Offer this only when they ask to save, "
-                         "keep or change something, and give their exact words in asked.")
+                         "keep, make or change something, and give their exact words in asked.")
     kind = str(a.get("as") or "")
     if kind not in KINDS:
         raise ValueError("as is agent, workflow or entry.")
     name = making.confined_line(str(a.get("name") or ""))[:NAME_MAX].strip()
-    about = str(a.get("about") or "").strip()[:planning.MAX_ABOUT]
+    about = str(a.get("about") or "").strip()
+    if len(about) > making.MAX_ABOUT:
+        raise ValueError(f"about has {len(about)} characters: at most {making.MAX_ABOUT}.")
     src = planning.source(conv, a) if a.get("from") else None
     if src is not None and src["kind"] == "entry":
         return _of_entry(src, about)
@@ -91,8 +97,12 @@ def _asked(conv, a: dict) -> dict:
     if kind == "entry":
         if src is None:
             raise ValueError("A custom entry is a program that runs without a model: say where it "
-                             "is (from, at). Instructions for an agent, also one that leads "
-                             "others, are saved as an agent.")
+                             "is (from, at), or from: idea when it is still to be written. "
+                             "Instructions for an agent, also one that leads others, are saved as an "
+                             "agent.")
+        if src["kind"] == "idea" and not about:
+            raise ValueError("Say in about everything the program should do: it is all that the "
+                             "agent who writes it is told.")
         refused = store.name_refusal(name, "")
         if refused is not None:
             raise refused
@@ -141,6 +151,11 @@ def specs(conv) -> list[tools.Spec]:
         with conv.mu:
             conv.doc["save"] = {"id": "asked:" + secrets.token_hex(8), "at": time.time(), **got,
                                 "saved": None}
+        if _makes(conv.doc, got):
+            return ("Offered: the person sees one card in this chat with its name, what it does, what "
+                    "it is made of and which agent makes it, and only they start it, with Start. "
+                    "Nothing is made or read before that. Tell them so in one sentence, and plan "
+                    "nothing for it."), False
         return ("Offered: the person sees one card in this chat that says what it will be saved as, "
                 "where they can change that and its name, and only they save it. Tell them so in "
                 "one sentence, and plan nothing for it."), False
@@ -157,7 +172,10 @@ def note(conv) -> str:
             return ""
         saved["told"] = True
     what = {"agent": "as their agent", "workflow": "as their workflow (list_saved_workflows)",
-            "entry": "as a custom entry, which an agent is making"}[saved["as"]]
+            "entry": ""}[saved["as"]]
+    if not what:
+        return (f"[System] The person pressed the card's button: an agent is making {saved['name']} a "
+                "custom entry now. The card says so already, and how it goes.\n\n")
     return (f"[System] The person chose Save on the card: {saved['name']} is saved {what}. The card "
             "says so already.\n\n")
 
@@ -205,14 +223,23 @@ def possible(v: dict, w: dict) -> dict[str, str]:
             tr("It cannot be a custom entry: nothing here runs without a model.")}
 
 
-# Returns: The card of ``w`` (wants') in conversation view ``v``: {"kind": "save", "offer", "as",
-#   "name", "need", "from", "about", "kinds" (possible's), "agent" ({"instructions", "tools",
+# Returns: Whether ``w`` (wants', in conversation ``v``: its view or record) is a new custom entry to
+#   make, not something of the chat to save: one of New entry, or whose program is still to be written.
+def _makes(v: dict, w: dict) -> bool:
+    return w["as"] == "entry" and not (w["agent"] or w["workflow"] or "need" in w) and (
+        v.get("intent") == "entry" or (w["from"] or {}).get("kind") == "idea")
+
+
+# Returns: The card of ``w`` (wants') in conversation view ``v``: {"kind": "save", or "make" for a new
+#   entry (_makes), "offer", "as", "name", "need", "from", "place" (planning.place), "about", "kinds"
+#   (possible's), "agent" ({"instructions", "tools",
 #   "skills"}), "steps" ([words]), "maker" (who would make its program an entry: _maker's)}.
 def card(state, v: dict, w: dict) -> dict:
     a, wf = w["agent"], w["workflow"]
     steps = (wf["steps"] if wf else v.get("plan")) or []
-    return {"kind": "save", "offer": w["id"], "as": w["as"], "name": w["name"],
-            "need": w.get("need") or "", "from": w["from"], "about": w["about"],
+    return {"kind": "make" if _makes(v, w) else "save", "offer": w["id"], "as": w["as"],
+            "name": w["name"], "need": w.get("need") or "", "from": w["from"],
+            "place": planning.place(w["from"]), "about": w["about"],
             "kinds": possible(v, w),
             "agent": {"instructions": a["fields"]["instructions"],
                       "tools": [str(t.get("label") or "") for t in a["tools"]],
@@ -266,14 +293,35 @@ def save(state, cid: str, body: dict) -> tuple[int, dict]:
         state, conv, v, w, name, body)
     if status not in (200, 202):
         return status, out
+    if not (out.get("repeated") and w.get("saved")):      # (Pressed twice: it is kept already.)
+        _keep(conv, w, kind, name, out, body.get("everyone") is True)
+    return 200, {"ok": True, "run_id": out.get("run_id") or ""}
+
+
+# Keeps in the chat that ``w`` was saved as ``kind``, called ``name`` (``out``: what saving answered).
+def _keep(conv, w: dict, kind: str, name: str, out: dict, everyone: bool = False) -> None:
     with conv.mu:
-        conv.doc["save"] = {**copy.deepcopy(w), "as": kind, "name": name,
-                            "everyone": body.get("everyone") is True,
+        conv.doc["save"] = {**copy.deepcopy(w), "as": kind, "name": name, "everyone": everyone,
                             "at": w.get("at") or time.time(),
                             "saved": {"as": kind, "id": out.get("id") or "",
                                       "name": out.get("name") or name, "at": time.time()}}
     conv.save()
-    return 200, {"ok": True, "run_id": out.get("run_id") or ""}
+
+
+# Starts making what conversation ``cid`` offers with another agent, model, limit or words than the card's
+#   (the page's ceMake; ``body``: making.start's), of exactly the program the offer names.
+# Returns: making.start's, or (409, {"error"}) when that offer is not there any more.
+def make(state, cid: str, body: dict) -> tuple[int, dict]:
+    from harness.haskap_agents import conversation, planner
+
+    conv = conversation.load(planner.Planner, cid)
+    w = wants(state, conv.view())
+    if w is None or w["id"] != str(body.get("offer") or "") or not w["from"]:
+        return 409, {"error": tr("There is nothing to save here any more.")}
+    status, out = making.start(state, {**body, "from": w["from"], "conversation": cid})
+    if status == 202 and not w.get("saved") and w["from"]["kind"] != "entry":
+        _keep(conv, w, "entry", making.confined_line(str(body.get("name") or w["name"])), out)
+    return status, out
 
 
 # Saves it as an agent of the person's; its program, when it has one, is first made an entry.
@@ -313,7 +361,7 @@ def _workflow(state, conv, v: dict, w: dict, name: str, _body: dict) -> tuple[in
     return 200, {"id": rec["id"], "name": rec["name"]}
 
 
-# Starts the run that makes its program a custom entry, as Make a custom entry does.
+# Starts the run that makes its program a custom entry, or writes it first (making.start).
 def _entry(state, conv, v: dict, w: dict, name: str, body: dict) -> tuple[int, dict]:
     return making.start(state, {
         "from": w["from"], "name": name, "about": w["about"], "conversation": conv.id,
@@ -359,4 +407,4 @@ def added(cid: str, offer: str, slug: str) -> str:
     return ""
 
 
-__all__ = ("KINDS", "NAME", "added", "card", "just_saved", "note", "possible", "save", "specs", "wants")
+__all__ = ("KINDS", "NAME", "added", "card", "just_saved", "make", "note", "possible", "save", "specs", "wants")
