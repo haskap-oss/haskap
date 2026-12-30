@@ -1558,9 +1558,9 @@ The terminal takes Ralph's commands one after another (`command:` gives the firs
 its live screen, `plan` and `code-task` in your agent's own terminal, `hats`, `loops`, `events`,
 `hooks`, `bot` and the rest. The dashboard is Ralph's own web page, built when it is installed.
 Ralph's published program keeps the dashboard's tasks as a list and does not run them: it runs
-the hat collections you make there. Three things of Ralph's are not given: `--teams` (Claude Code's
-own helper agents are off under an orchestrator), a web address typed in its terminal, and
-the backends Haskap has no agent for (Kiro, Forge, Amp and OMP, unless you name one as a custom
+the hat collections you make there. A web address typed in the terminal (`run -c https://...`) is
+read by Haskap too. Two things of Ralph's are not given: `--teams` (Claude Code's
+own helper agents are off under an orchestrator) and the backends Haskap has no agent for (Kiro, Forge, Amp and OMP, unless you name one as a custom
 command your project holds).
 
 An orchestrator can also drive its agents interactively, as Gas City does in tmux. Each

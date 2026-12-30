@@ -61,7 +61,7 @@ from collections import namedtuple
 from collections.abc import Sequence
 from pathlib import Path
 
-from adapters._shared import host_agents, project_home
+from adapters._shared import host_agents, project_home, search_env, web_tool
 from adapters._shared.jail_path import git_folder, jail_path
 from harness.entries import meter_service
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
@@ -615,6 +615,9 @@ class _Runner:
         settings.write_text(json.dumps({
             "ralph": str(program), "backend": next(iter(names)), "agents": names,
             "own_models": own_models, "shell": str(shell), "base": base_config(),
+            # (Where its command line reads a web address typed in its terminal.)
+            "fetch": web_tool.servers(ctx).get(web_tool.NAME, {}).get("env", {}).get(
+                search_env.FETCH_URL_ENV, ""),
             "ask": asked["questions"],
             "robot": [] if asked["questions"] == "off" else ["web", *(("telegram",) if bot else ())],
         }, indent=2), encoding="utf-8")

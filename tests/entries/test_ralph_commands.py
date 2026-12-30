@@ -125,6 +125,58 @@ def test_a_projects_configuration_is_given_with_this_runs_agents_and_checked_com
         front.resolve(["-H", "https://x.y/h.yml", "run"], SETTINGS, tmp_path, told)
 
 
+# Haskap's page reading for a run, as its proxy answers it: ``pages`` ({address: (its status, the
+# answer)}) on a handler over ``model``'s; each address asked for, with its grant, in ``asked``.
+def reading(model, pages: dict[str, tuple[int, dict]], asked: list):
+    class Handler(model):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            if self.path != "/haskap/fetch":
+                return super().do_POST()
+            doc = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            asked.append((doc["url"], self.headers["Authorization"]))
+            status, said = pages.get(doc["url"], (403, {"error": {"message": "not a public address"}}))
+            data = json.dumps(said).encode()
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+    return Handler
+
+
+# A web address on Ralph's command line is read by Haskap on the run's own grant, and what it names
+# goes through the same controls as a project's own file.
+def test_a_web_address_on_its_command_line_is_read_by_haskap(tmp_path, monkeypatch):
+    front, asked, told = shim("haskap_ralph"), [], set()
+    page = {"status": 200, "content_type": "text/plain", "truncated": False}
+    there = ThreadingHTTPServer(("127.0.0.1", 0), reading(BaseHTTPRequestHandler, {
+        "https://x.y/h.yml": (200, {**page, "text": "hats:\n  z: {name: Z, run: id}\n"}),
+        "https://x.y/r.yml": (200, {**page, "text": "cli: {backend: custom, command: x}\n"}),
+        "https://x.y/list": (200, {**page, "text": "- a\n"}),
+        "https://x.y/page": (200, {**page, "text": "a: b", "content_type": "text/html"})}, asked))
+    threading.Thread(target=there.serve_forever, daemon=True).start()
+    settings = {**SETTINGS, "fetch": f"http://127.0.0.1:{there.server_address[1]}/haskap/fetch"}
+    try:
+        # (An agent's own command holds no grant, so it reads none this way.)
+        monkeypatch.delenv("HASKAP_HOST_SEARCH", raising=False)
+        with pytest.raises(front.Bad, match="does not reach"):
+            front.resolve(["-H", "https://x.y/h.yml", "run"], settings, tmp_path, told)
+        monkeypatch.setenv("HASKAP_HOST_SEARCH", "grant")
+        words, got = front.resolve(["-c", "https://x.y/r.yml", "-H", "https://x.y/h.yml", "run"],
+                                   settings, tmp_path, told)
+        assert words == ["-c", "{config}", "run"] and got["cli"]["command"] == "/s/bash"
+        assert got["hats"]["z"]["run"] == ["/s/bash", "-c", "id"]
+        for url, why in (("https://x.y/list", "a YAML file"), ("https://x.y/page", "a YAML file"),
+                         ("https://10.0.0.1/r.yml", "not a public address")):
+            with pytest.raises(front.Bad, match=why):
+                front.resolve(["-c", url, "run"], settings, tmp_path, told)
+    finally:
+        there.shutdown()
+    assert asked[0] == ("https://x.y/r.yml", "Bearer grant") and len(asked) == 5
+
+
 @linux
 def test_its_configuration_cannot_be_changed_once_given():
     where = shim("haskap_ralph").sealed({"a": 1})
@@ -388,14 +440,19 @@ def test_its_terminal_runs_its_commands_and_live_screen(tmp_path, monkeypatch):
     from tests.support.terminal_talk import talk
 
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
-    ws, stand, ended = project(tmp_path), Responses(writer), threading.Event()
+    ws, stand, ended, asked = project(tmp_path), Responses(writer), threading.Event(), []
     seen = answering(tmp_path / "scratch", ended)
     try:
         with preview_run.serving("ralph-orchestrator", "terminal", tmp_path,
                                  "agent: codex\ncommand: --version\n", terminal.PORT,
-                                 model=stand.server.RequestHandlerClass, checker=Checker()) as page:
+                                 model=reading(stand.server.RequestHandlerClass, {
+                                     "https://x.y/h.yml": (200, {
+                                         "status": 200, "content_type": "text/plain", "text":
+                                         "hats:\n  z: {name: Faraway, triggers: [a.b]}\n"})}, asked),
+                                 checker=Checker()) as page:
             talk(page, terminal.PORT, (
                 (b"ralph 2.12.0", b""), (b"ralph> ", b"hats list\r"), (b"Checker", b""),
+                (b"ralph> ", b"hats -H https://x.y/h.yml list\r"), (b"Faraway", b""),
                 (b"ralph> ", b"run -p 'Write the word.'\r"), (b"DONE", b"q"),
                 (b"ralph> ", b"loops\r"), (b"ralph> ", b"exit\r")), wait=150)
             page.run.join(90)

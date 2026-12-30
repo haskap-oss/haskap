@@ -26,7 +26,8 @@
 #   (whether a hat's own model stays), "shell" (Haskap's checked shell), "base" (configuration
 #   laid under the project's), "robot" (how its questions reach the person here: ["web"], and
 #   "telegram" where their bot is connected), "ask" (the way the task asks for, or "": then as
-#   the project's own configuration says, RObot.enabled).
+#   the project's own configuration says, RObot.enabled), "fetch" (where Haskap reads a web page
+#   for this run, or "": a -c or -H at a web address is read there, on the run's own search grant).
 
 from __future__ import annotations
 
@@ -46,6 +47,8 @@ PLAIN = ("init", "clean", "completions", "emit", "events", "tutorial", "help", "
 # What a hat collection gives beside its hats (Ralph's own allow list,
 # crates/ralph-cli/src/preflight.rs: merge_hats_overlay).
 OVERLAY_LOOP = ("completion_promise", "starting_event", "cancellation_promise")
+# How a web address begins.
+WEB = ("https://", "http://")
 # A backend's arguments that name a model, with a value after them.
 MODEL_ARGS = ("--model", "-m")
 
@@ -278,6 +281,44 @@ def is_preset(path: Path) -> bool:
     return (path / "topology.toml").is_file() and (path / "autoloops.toml").is_file()
 
 
+# Returns: What the YAML file at the web address ``url`` holds, read by Haskap (its page reading, in
+#   the run's page limit and recorded with the run): this jail itself reaches no address.
+# Errors: Bad when it cannot be read, or is no YAML mapping.
+def from_web(url: str, settings: dict) -> dict:
+    import urllib.error
+    import urllib.request
+
+    import yaml
+
+    token = os.environ.get("HASKAP_HOST_SEARCH", "")
+    if not settings.get("fetch") or not token:
+        raise Bad(f"{url}: this sandbox does not reach it; put the file in the project")
+    ask = urllib.request.Request(settings["fetch"], method="POST", data=json.dumps(
+        {"url": url, "format": "text"}).encode(), headers={
+            "Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+    # (Straight to the run's way out on this computer: never a proxy from the environment.)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(ask, timeout=150) as answer:
+            page = json.loads(answer.read())
+    except urllib.error.HTTPError as exc:
+        why = str(exc)
+        with contextlib.suppress(ValueError, AttributeError):
+            why = json.loads(exc.read())["error"]["message"]
+        raise Bad(f"{url} could not be read: {why}") from None
+    except (OSError, ValueError) as exc:
+        raise Bad(f"{url} could not be read: {exc}") from None
+    got = None
+    if page.get("status") == 200 and not page.get("truncated") \
+            and "html" not in str(page.get("content_type")):
+        with contextlib.suppress(yaml.YAMLError):
+            got = yaml.safe_load(str(page.get("text") or ""))
+    if not isinstance(got, dict):
+        raise Bad(f"{url} is not a Ralph configuration or hat collection (a YAML file; a GitHub "
+                  "file is at its Raw address)")
+    return got
+
+
 # Returns: The arguments Ralph is started with for ``argv``, and the configuration they name as
 #   "{config}" (None: the arguments are as they came), read in ``folder``.
 # Errors: Bad for a configuration that cannot be used.
@@ -288,13 +329,11 @@ def resolve(argv: list[str], settings: dict, folder: Path, told: set[str]) \
     if command in PLAIN or any(w in ("-V", "--version") for w in rest) or (
             not command and any(w in ("-h", "--help") for w in rest)):
         return list(argv), None
-    for source in (core, hats):
-        if source.startswith(("http://", "https://")):
-            raise Bad(f"{source}: this sandbox does not reach it; put the file in the project, or "
-                      "name it in a build's config: or hats: line, which Haskap reads for you")
     path = Path(core or os.environ.get("RALPH_CONFIG") or "ralph.yml")
     config = settings.get("base") or {}
-    if (folder / path).is_file():
+    if core.startswith(WEB):
+        config = merged(config, with_imports(from_web(core, settings), folder))
+    elif (folder / path).is_file():
         path = folder / path
         config = merged(config, with_imports(read(path), path.parent))
     elif core:
@@ -302,7 +341,9 @@ def resolve(argv: list[str], settings: dict, folder: Path, told: set[str]) \
     keep = []
     if hats:
         at = folder / hats
-        if hats.startswith("builtin:") or is_preset(at) or not at.exists():
+        if hats.startswith(WEB):
+            config = with_collection(config, with_imports(from_web(hats, settings), folder))
+        elif hats.startswith("builtin:") or is_preset(at) or not at.exists():
             keep = ["-H", hats]
         else:
             config = with_collection(config, with_imports(read(at), at.parent))
