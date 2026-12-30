@@ -5248,5 +5248,12 @@
  "The schedule's command": "예약의 명령",
  "What is due": "할 때가 된 일",
  "When it is Nightwatch's schedule.": "Nightwatch의 예약일 때.",
- "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "스킬을 둘러보고 써 보며 내 스킬을 작성합니다. 검토 세션은 보관됩니다. 페이지 가장자리의 완료를 누르면 실행이 끝납니다."
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "스킬을 둘러보고 써 보며 내 스킬을 작성합니다. 검토 세션은 보관됩니다. 페이지 가장자리의 완료를 누르면 실행이 끝납니다.",
+ "Help": "도움",
+ "Helper agents": "보조 에이전트",
+ "Claude Code's own team": "Claude Code 자체 팀",
+ "Each works on a part of the plan with its own context, on the same model, and reports to the agent in your terminal; their requests count with the run's.": "각각 자체 컨텍스트와 같은 모델로 계획의 일부를 맡아 터미널의 에이전트에게 보고하며, 그 요청은 실행의 요청 수에 포함됩니다.",
+ "When you start a plan or a code task with --teams.": "--teams로 계획이나 코드 작업을 시작할 때.",
+ "With --teams": "--teams 사용 시",
+ "What each found": "각자 알아낸 것"
 }

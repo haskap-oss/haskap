@@ -5248,5 +5248,12 @@
  "The schedule's command": "أمر الجدول",
  "What is due": "ما حان وقته",
  "When it is Nightwatch's schedule.": "عندما يكون الجدول خاصًا بـ Nightwatch.",
- "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "تتصفح مهاراته وتجربها وتكتب مهاراتك؛ وتُحفظ جلسات المراجعة الخاصة به. ينهي زر «تم» في حافة الصفحة التشغيل."
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "تتصفح مهاراته وتجربها وتكتب مهاراتك؛ وتُحفظ جلسات المراجعة الخاصة به. ينهي زر «تم» في حافة الصفحة التشغيل.",
+ "Help": "مساعدة",
+ "Helper agents": "وكلاء مساعدون",
+ "Claude Code's own team": "فريق Claude Code نفسه",
+ "Each works on a part of the plan with its own context, on the same model, and reports to the agent in your terminal; their requests count with the run's.": "يعمل كل منهم على جزء من الخطة بسياقه الخاص وعلى النموذج نفسه، ويقدّم تقريره إلى الوكيل في الطرفية لديك؛ وتُحتسب طلباتهم مع طلبات التشغيل.",
+ "When you start a plan or a code task with --teams.": "عندما تبدأ خطة أو مهمة برمجية باستخدام ‎--teams.",
+ "With --teams": "مع ‎--teams",
+ "What each found": "ما توصّل إليه كل منهم"
 }

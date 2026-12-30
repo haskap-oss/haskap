@@ -5248,5 +5248,12 @@
  "The schedule's command": "Команда расписания",
  "What is due": "Что пора сделать",
  "When it is Nightwatch's schedule.": "Когда это расписание Nightwatch.",
- "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Вы просматриваете и пробуете его навыки и пишете свои; его сеансы проверки сохраняются. «Готово» у края страницы завершает запуск."
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Вы просматриваете и пробуете его навыки и пишете свои; его сеансы проверки сохраняются. «Готово» у края страницы завершает запуск.",
+ "Help": "Помощь",
+ "Helper agents": "Агенты-помощники",
+ "Claude Code's own team": "Собственная команда Claude Code",
+ "Each works on a part of the plan with its own context, on the same model, and reports to the agent in your terminal; their requests count with the run's.": "Каждый работает над своей частью плана в собственном контексте и на той же модели и отчитывается агенту в вашем терминале; их запросы учитываются вместе с запросами запуска.",
+ "When you start a plan or a code task with --teams.": "Когда вы запускаете план или задачу по коду с --teams.",
+ "With --teams": "С --teams",
+ "What each found": "Что нашёл каждый"
 }

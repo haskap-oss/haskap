@@ -5248,5 +5248,12 @@
  "The schedule's command": "शेड्यूल का कमांड",
  "What is due": "जिसका समय आ गया है",
  "When it is Nightwatch's schedule.": "जब यह Nightwatch का शेड्यूल हो।",
- "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "आप इसकी स्किल देखते और आज़माते हैं और अपनी लिखते हैं; इसके समीक्षा सत्र रखे जाते हैं। पेज के किनारे का “हो गया” रन को ख़त्म करता है।"
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "आप इसकी स्किल देखते और आज़माते हैं और अपनी लिखते हैं; इसके समीक्षा सत्र रखे जाते हैं। पेज के किनारे का “हो गया” रन को ख़त्म करता है।",
+ "Help": "मदद",
+ "Helper agents": "सहायक एजेंट",
+ "Claude Code's own team": "Claude Code की अपनी टीम",
+ "Each works on a part of the plan with its own context, on the same model, and reports to the agent in your terminal; their requests count with the run's.": "हर एक योजना के एक हिस्से पर अपने अलग संदर्भ और उसी मॉडल के साथ काम करता है और आपके टर्मिनल के एजेंट को रिपोर्ट करता है; उनके अनुरोध रन के अनुरोधों में गिने जाते हैं।",
+ "When you start a plan or a code task with --teams.": "जब आप --teams के साथ कोई योजना या कोड कार्य शुरू करते हैं।",
+ "With --teams": "--teams के साथ",
+ "What each found": "हर एक को क्या मिला"
 }

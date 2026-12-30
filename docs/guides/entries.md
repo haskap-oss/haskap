@@ -1559,9 +1559,18 @@ its live screen, `plan` and `code-task` in your agent's own terminal, `hats`, `l
 `hooks`, `bot` and the rest. The dashboard is Ralph's own web page, built when it is installed.
 Ralph's published program keeps the dashboard's tasks as a list and does not run them: it runs
 the hat collections you make there. A web address typed in the terminal (`run -c https://...`) is
-read by Haskap too. Two things of Ralph's are not given: `--teams` (Claude Code's
-own helper agents are off under an orchestrator) and the backends Haskap has no agent for (Kiro, Forge, Amp and OMP, unless you name one as a custom
-command your project holds).
+read by Haskap too. The backends Haskap has no agent for (Kiro, Forge, Amp and OMP) are not given,
+unless you name one as a custom command your project holds.
+
+`plan --teams` and `code-task --teams`, typed in the terminal, give Claude Code helper agents of its
+own (its agent teams). They run in the same Claude Code, so each has its lead's sandbox, command
+check, grant, spending limit and model, whatever model the lead names, and their requests are counted
+with the lead's. A helper cannot add others to the team. None is started in the cloud, and a message
+goes only to the team, never to another session of yours. The run's graph shows them at work, and you
+keep what each was asked for and what it reported (`team/`). Without `--teams` there are none, and with another agent
+than Claude Code (`agent: claude` picks it) Ralph has no teams. Under the other orchestrators, and in
+Ralph's review, build and dashboard, an agent has no helpers of its own: there the orchestrator starts
+and bounds each agent itself.
 
 An orchestrator can also drive its agents interactively, as Gas City does in tmux. Each
 interactive session then gets the same controls as a headless one:

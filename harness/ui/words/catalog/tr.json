@@ -5248,5 +5248,12 @@
  "The schedule's command": "Zamanlamanın komutu",
  "What is due": "Zamanı gelenler",
  "When it is Nightwatch's schedule.": "Nightwatch'ın zamanlaması olduğunda.",
- "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Becerilerine göz atıp dener, kendi becerilerinizi yazarsınız; inceleme oturumları saklanır. Sayfanın kenarındaki Bitti, çalıştırmayı sona erdirir."
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Becerilerine göz atıp dener, kendi becerilerinizi yazarsınız; inceleme oturumları saklanır. Sayfanın kenarındaki Bitti, çalıştırmayı sona erdirir.",
+ "Help": "Yardım",
+ "Helper agents": "Yardımcı ajanlar",
+ "Claude Code's own team": "Claude Code'un kendi ekibi",
+ "Each works on a part of the plan with its own context, on the same model, and reports to the agent in your terminal; their requests count with the run's.": "Her biri planın bir bölümünde kendi bağlamıyla ve aynı modelle çalışır, terminalinizdeki ajana rapor verir; istekleri çalıştırmanın istekleriyle birlikte sayılır.",
+ "When you start a plan or a code task with --teams.": "Bir planı veya kod görevini --teams ile başlattığınızda.",
+ "With --teams": "--teams ile",
+ "What each found": "Her birinin bulduğu"
 }

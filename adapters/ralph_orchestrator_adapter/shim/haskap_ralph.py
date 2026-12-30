@@ -26,7 +26,8 @@
 #   (whether a hat's own model stays), "shell" (Haskap's checked shell), "base" (configuration
 #   laid under the project's), "robot" (how its questions reach the person here: ["web"], and
 #   "telegram" where their bot is connected), "ask" (the way the task asks for, or "": then as
-#   the project's own configuration says, RObot.enabled), "fetch" (where Haskap reads a web page
+#   the project's own configuration says, RObot.enabled), "teams" (whether Claude Code leads its
+#   plans and code tasks here, with a team where --teams asks for one), "fetch" (where Haskap reads a web page
 #   for this run, or "": a -c or -H at a web address is read there, on the run's own search grant).
 
 from __future__ import annotations
@@ -238,9 +239,9 @@ def chosen(rest: list[str], settings: dict, folder: Path, told: set[str]) \
             named = next(words, "")
         elif w.startswith("--backend=") or (w.startswith("-b") and len(w) > 2):
             named = w.partition("=")[2] if w.startswith("--") else w[2:].lstrip("=")
-        elif w == "--teams":
-            told.add("--teams is left out: Claude Code's own helper agents are off in a run of "
-                     "Ralph's, which bounds each agent it starts itself")
+        elif w == "--teams" and not settings.get("teams"):
+            told.add("--teams is left out: a team of helper agents is Claude Code's, and this "
+                     f"run's agent is {settings['backend']} (\"agent: claude\" picks it)")
         else:
             out.append(w)
     after = rest[end + 1:]

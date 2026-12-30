@@ -5248,5 +5248,12 @@
  "The schedule's command": "Perintah jadwal",
  "What is due": "Yang tiba waktunya",
  "When it is Nightwatch's schedule.": "Saat itu jadwal Nightwatch.",
- "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Anda menjelajahi dan mencoba skill-nya serta menulis milik Anda; sesi tinjauannya disimpan. Selesai, di tepi halaman, mengakhiri eksekusi."
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Anda menjelajahi dan mencoba skill-nya serta menulis milik Anda; sesi tinjauannya disimpan. Selesai, di tepi halaman, mengakhiri eksekusi.",
+ "Help": "Bantuan",
+ "Helper agents": "Agen pembantu",
+ "Claude Code's own team": "Tim milik Claude Code sendiri",
+ "Each works on a part of the plan with its own context, on the same model, and reports to the agent in your terminal; their requests count with the run's.": "Masing-masing mengerjakan satu bagian rencana dengan konteksnya sendiri, pada model yang sama, dan melapor ke agen di terminal Anda; permintaannya dihitung bersama permintaan proses ini.",
+ "When you start a plan or a code task with --teams.": "Saat Anda memulai rencana atau tugas kode dengan --teams.",
+ "With --teams": "Dengan --teams",
+ "What each found": "Temuan masing-masing"
 }

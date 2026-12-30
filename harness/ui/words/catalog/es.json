@@ -5248,5 +5248,12 @@
  "The schedule's command": "El comando de la programación",
  "What is due": "Lo que toca",
  "When it is Nightwatch's schedule.": "Cuando es la programación de Nightwatch.",
- "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Exploras y pruebas sus habilidades y escribes las tuyas; sus sesiones de revisión se conservan. Listo, en el borde de la página, termina la ejecución."
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Exploras y pruebas sus habilidades y escribes las tuyas; sus sesiones de revisión se conservan. Listo, en el borde de la página, termina la ejecución.",
+ "Help": "Ayuda",
+ "Helper agents": "Agentes ayudantes",
+ "Claude Code's own team": "El equipo propio de Claude Code",
+ "Each works on a part of the plan with its own context, on the same model, and reports to the agent in your terminal; their requests count with the run's.": "Cada uno trabaja en una parte del plan con su propio contexto y el mismo modelo, e informa al agente de tu terminal; sus solicitudes cuentan con las de la ejecución.",
+ "When you start a plan or a code task with --teams.": "Cuando empiezas un plan o una tarea de código con --teams.",
+ "With --teams": "Con --teams",
+ "What each found": "Lo que encontró cada uno"
 }

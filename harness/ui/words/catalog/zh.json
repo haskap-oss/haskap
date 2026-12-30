@@ -5248,5 +5248,12 @@
  "The schedule's command": "计划任务的命令",
  "What is due": "到期的任务",
  "When it is Nightwatch's schedule.": "当它是 Nightwatch 的计划任务时。",
- "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "你浏览和试用它的技能并编写自己的技能；评审会话会保留。页面边缘的“完成”会结束此运行。"
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "你浏览和试用它的技能并编写自己的技能；评审会话会保留。页面边缘的“完成”会结束此运行。",
+ "Help": "协助",
+ "Helper agents": "协助智能体",
+ "Claude Code's own team": "Claude Code 自己的团队",
+ "Each works on a part of the plan with its own context, on the same model, and reports to the agent in your terminal; their requests count with the run's.": "每个智能体用自己的上下文、在同一模型上处理计划的一部分，并向你终端里的智能体汇报；它们的请求计入本次运行。",
+ "When you start a plan or a code task with --teams.": "当你用 --teams 开始计划或代码任务时。",
+ "With --teams": "使用 --teams 时",
+ "What each found": "各自的发现"
 }

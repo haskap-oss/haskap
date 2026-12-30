@@ -16,7 +16,8 @@
 #     neither its own grant token nor the orchestrator's (which reaches it in the environment
 #     the orchestrator passes on) in any command it runs (without_grant_in_commands);
 #     but none of the host's own sub-agents (without_subagents): the orchestrator is what runs
-#     agents, each held to its own turn limit or meter; the grant token itself read from the
+#     agents, each held to its own turn limit or meter (Claude Code's own team only where the
+#     orchestrator's own option asks for one: with_team); the grant token itself read from the
 #     orchestrator's environment (HOST_GRANT_ENV), or where the orchestrator gave its agent a
 #     filtered environment of its own (Bernstein's), from the orchestrator's own process
 #     (injail/host_grant.py);
@@ -228,6 +229,12 @@ _PER_RUN = {
 }
 # Claude Code's tools for its own sub-agents (Agent; Task in older versions).
 AGENT_TOOLS = ("Agent", "Task")
+# The tools a team of them works with (agent teams: their messages and their shared list of tasks).
+TEAM_TOOLS = ("SendMessage", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate", "TaskStop")
+# The variable that turns its agent teams on (code.claude.com/docs/en/agent-teams).
+TEAMS_ENV = "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"
+# In its files of an orchestrator's run: the sessions that started agents (injail/team_call.py).
+TEAM_RECORD = "team-sessions.txt"
 # Flags of each host's adapter that take a value (to walk its arguments in pairs).
 _VALUED = {
     "claude-code": {"-p", "--output-format", "--model", "--setting-sources", "--settings",
@@ -335,6 +342,9 @@ class Hosted:
     prefix: tuple[str, ...] = ()
     # Its interactive sessions get the same controls as its headless ones (Claude Code).
     interactive: bool = False
+    # Claude Code: the controls of a session its orchestrator starts with agent teams on
+    # (with_team); () where a session has no helper agents of its own, whatever it is started with.
+    team_flags: tuple[str, ...] = ()
     # Its sessions are kept (in the run's own files) though the orchestrator asks for none
     # (--no-session-persistence): Haskap's meter counts their requests from them.
     keep_sessions: bool = False
@@ -543,6 +553,8 @@ def choose(ctx, offered: tuple[str, ...], index: int = 0) -> str:
 #   ``project_for``'s folders, each read from ``project_from`` (Haskap's copy of what the
 #   folder holds there: Gas City's worktrees, the rig's commit), trusted.
 #   For Codex, ``workdirs`` are the folders of its own the orchestrator starts it in.
+#   ``teams``: Claude Code's terminal has helper agents of its own where the orchestrator starts it
+#   with agent teams on (TEAMS_ENV; with_team).
 # Errors: ValueError when the host is not listed or installed as pinned, or its own adapter
 #   refuses this connection (a plan not signed in, a model it cannot use), or the options
 #   are not for this host or the hooks are not allowed (_checked_hooks).
@@ -557,7 +569,8 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
             project_commands: str = "", permissions: dict | None = None,
             settings: dict | None = None, project_mcp: dict | None = None,
             project_settings: bool = True, own_settings: tuple[Path, ...] = (),
-            project_from: Path | None = None, project_for: tuple[Path, ...] = ()) -> Hosted:
+            project_from: Path | None = None, project_for: tuple[Path, ...] = (),
+            teams: bool = False) -> Hosted:
     from harness.entries import install, registry
     from harness.entries import run as entry_run
 
@@ -570,6 +583,9 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
     # Its coding entry point ("change"; goose's is "solve", its only one).
     point = next((p for p in entry.manifest.entry_points if p.id == "change"),
                  entry.manifest.entry_points[0])
+    if teams and (host != "claude-code" or not interactive or not pin_model):
+        raise ValueError("a team of helper agents is Claude Code's, in its terminal, on the one "
+                         f"model it is given, not {host}'s")
     if own_jail and interactive:
         raise ValueError("an interactive session runs in the orchestrator's jail, not its own")
     if host in OWN_JAIL_HOSTS and not own_jail and not exec_checked(ctx):
@@ -975,6 +991,7 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
                     prefix=_launch_prefix(host, list(plan.argv)),
                     env=env, bin_dir=bin_dir, ro=(*plan.ro, *_windows_ro()), rw=tuple(plan.rw),
                     interactive=interactive, hidden=hidden, sealed=sealed,
+                    team_flags=with_team(flags, pin_model, scratch / TEAM_RECORD) if teams else (),
                     login_shell=login_shell,
                     exec_check_marked=plan.exec_check_marked or spec is not None
                     or per_session is not None,
@@ -1525,6 +1542,33 @@ def without_subagents(host: str, flags: tuple[str, ...], env: dict) -> tuple[tup
                                                    *roo.AGENT_TOOLS)))
         conf.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     return tuple(out), env
+
+
+# Returns: ``flags`` (Claude Code's controls as an orchestrator's session has them, with none of its
+#   own agents) as a session with agent teams on has them: its Agent tool and its team's tools
+#   allowed, each helper in the session's own process (its jail, grant, command check and count of
+#   requests) and on ``model`` alone (the Agent tool takes another by name), each start of an agent
+#   and each message checked first (injail/team_call.py, which notes the session in ``record``).
+#   Its listing of other sessions is refused.
+def with_team(flags: tuple[str, ...], model: str, record: Path) -> tuple[str, ...]:
+    from adapters.claude_code_adapter.runner import HOOK_TIMEOUT, hook_line
+
+    out = list(flags)
+    for flag, change in (
+            ("--allowedTools", lambda t: [*t, *AGENT_TOOLS, *TEAM_TOOLS]),
+            ("--disallowedTools", lambda t: [*(x for x in t if x not in AGENT_TOOLS),
+                                             "ListAgents"])):
+        i = out.index(flag) + 1
+        out[i] = ",".join(dict.fromkeys(change([x for x in out[i].split(",") if x])))
+    i = out.index("--settings") + 1
+    settings = json.loads(out[i])
+    settings.update(teammateMode="in-process", availableModels=[model])
+    check = hook_line(Path(__file__).resolve().parent / "injail" / "team_call.py", record)
+    settings["hooks"]["PreToolUse"].append(
+        {"matcher": "|".join((*AGENT_TOOLS, "SendMessage")), "hooks": [
+            {"type": "command", "command": check, "timeout": HOOK_TIMEOUT}]})
+    out[i] = json.dumps(settings)
+    return tuple(out)
 
 
 # Returns: Claude Code's control flags ``flags`` with its Skill tool added to its
@@ -2350,8 +2394,23 @@ def wrapper_text(h: Hosted) -> str:
                   *(['if [ "$headless" = 1 ]; then export '
                      + " ".join(f"{k}={shlex.quote(v)}" for k, v in sorted(terminal.items()))
                      + "; fi"] if terminal else []),
-                  *_drop_overrides("claude-code", pinned),
-                  *([f'{held}{binary} {flags} "$@"'] if held else []),
+                  *_drop_overrides("claude-code", (*pinned, *(("--teammate-mode",)
+                                                              if h.team_flags else ())))]
+        if h.team_flags:
+            # Agent teams, only as the orchestrator turned them on for this session (Ralph's
+            # --teams): its helper agents on, with the controls of with_team.
+            from adapters.claude_code_adapter.runner import BUILTIN_AGENTS_OFF
+
+            team = (*h.team_flags, "--model", h.pin_model)
+            words = " ".join(shlex.quote(f) for f in (*team, *mark, *_last_single(team)[len(team):]))
+            lines += [f'if [ "${{{TEAMS_ENV}:-}}" = 1 ] && [ "$headless" = 0 ]; then',
+                      f"  unset {BUILTIN_AGENTS_OFF}",
+                      f"  export CLAUDE_CODE_SUBAGENT_MODEL={shlex.quote(h.pin_model)}",
+                      *([f'  {held}{binary} {words} "$@"'] if held else []),
+                      f'  exec {binary} {words} "$@"',
+                      "fi",
+                      f"unset {TEAMS_ENV}"]
+        lines += [*([f'{held}{binary} {flags} "$@"'] if held else []),
                   f'exec {binary} {flags} "$@"']
         return "\n".join(lines) + "\n"
     if h.host == "claude-code":

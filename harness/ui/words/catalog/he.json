@@ -5248,5 +5248,12 @@
  "The schedule's command": "הפקודה של התזמון",
  "What is due": "מה שהגיע זמנו",
  "When it is Nightwatch's schedule.": "כשזה התזמון של Nightwatch.",
- "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "אתם מעיינים במיומנויות שלו, מנסים אותן וכותבים משלכם; מפגשי הסקירה שלו נשמרים. „סיום” בשולי הדף מסיים את ההרצה."
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "אתם מעיינים במיומנויות שלו, מנסים אותן וכותבים משלכם; מפגשי הסקירה שלו נשמרים. „סיום” בשולי הדף מסיים את ההרצה.",
+ "Help": "עזרה",
+ "Helper agents": "סוכני עזר",
+ "Claude Code's own team": "הצוות של Claude Code עצמו",
+ "Each works on a part of the plan with its own context, on the same model, and reports to the agent in your terminal; their requests count with the run's.": "כל אחד עובד על חלק מהתוכנית בהקשר משלו ועל אותו מודל, ומדווח לסוכן שבמסוף שלך; הבקשות שלהם נספרות עם אלה של ההרצה.",
+ "When you start a plan or a code task with --teams.": "כשמתחילים תוכנית או משימת קוד עם ‎--teams.",
+ "With --teams": "עם ‎--teams",
+ "What each found": "מה כל אחד מצא"
 }

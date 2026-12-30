@@ -5248,5 +5248,12 @@
  "The schedule's command": "Lệnh của lịch",
  "What is due": "Việc đã đến giờ",
  "When it is Nightwatch's schedule.": "Khi đó là lịch của Nightwatch.",
- "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Bạn xem và thử các kỹ năng của nó và viết kỹ năng của riêng bạn; các phiên xem xét được giữ lại. Nút Xong ở mép trang kết thúc lượt chạy."
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "Bạn xem và thử các kỹ năng của nó và viết kỹ năng của riêng bạn; các phiên xem xét được giữ lại. Nút Xong ở mép trang kết thúc lượt chạy.",
+ "Help": "Trợ giúp",
+ "Helper agents": "Tác nhân phụ trợ",
+ "Claude Code's own team": "Nhóm riêng của Claude Code",
+ "Each works on a part of the plan with its own context, on the same model, and reports to the agent in your terminal; their requests count with the run's.": "Mỗi tác nhân làm một phần của kế hoạch với ngữ cảnh riêng, trên cùng mô hình, rồi báo cáo cho tác nhân trong cửa sổ dòng lệnh của bạn; các yêu cầu của chúng được tính chung với lần chạy.",
+ "When you start a plan or a code task with --teams.": "Khi bạn bắt đầu một kế hoạch hoặc tác vụ mã với --teams.",
+ "With --teams": "Với --teams",
+ "What each found": "Kết quả của từng tác nhân"
 }

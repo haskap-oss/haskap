@@ -5248,5 +5248,12 @@
  "The schedule's command": "スケジュールのコマンド",
  "What is due": "時刻になったもの",
  "When it is Nightwatch's schedule.": "Nightwatch のスケジュールの場合。",
- "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "スキルを閲覧して試し、自分のスキルを書きます。レビューのセッションは保存されます。ページの端の「完了」で実行が終わります。"
+ "You browse and try its skills and write your own; its review sessions are kept. Done, at the edge of the page, ends the run.": "スキルを閲覧して試し、自分のスキルを書きます。レビューのセッションは保存されます。ページの端の「完了」で実行が終わります。",
+ "Help": "手伝い",
+ "Helper agents": "補助エージェント",
+ "Claude Code's own team": "Claude Code 自身のチーム",
+ "Each works on a part of the plan with its own context, on the same model, and reports to the agent in your terminal; their requests count with the run's.": "それぞれが計画の一部を独自のコンテキストと同じモデルで進め、ターミナルのエージェントに報告します。リクエストは実行全体の数に含まれます。",
+ "When you start a plan or a code task with --teams.": "--teams を付けて計画またはコードタスクを始めたとき。",
+ "With --teams": "--teams 付き",
+ "What each found": "それぞれの結果"
 }
