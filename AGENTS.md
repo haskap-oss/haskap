@@ -13,7 +13,7 @@ Follow both. Where they seem to disagree, ask the person you're working for.
 
 A new feature of Haskap itself ships as one of the
 [**Experiments**](docs/guides/experiments.md), next to Crews and voice calls.
-It stays hidden until the person turns the Experiments on, and it moves out of them only when the
+It stays hidden until the person installs the Experiments, and it moves out of them only when the
 Haskap team decides it is ready. Don't move one out yourself.
 
 These don't go under Experiments:
@@ -33,10 +33,9 @@ If you're not sure which one a change is, ask the person you're working for befo
    before it does anything.
 2. **The page shows nothing of it while they are off.** Don't draw its section, button or menu
    item unless `experimentsOn()` (`harness/ui/index.html`) is true.
-3. **It downloads nothing until it is used.** Turning the Experiments on is at once and downloads
-   nothing. What the feature needs is downloaded the first time the person uses it, after they saw
-   its size and said yes (as `ready()` in `harness/voice/call_route.py` does for voice calls),
-   never as part of an install size. Turning them off keeps what was downloaded.
+3. **What it downloads comes with them.** Its downloads are part of installing the Experiments
+   (`install()` and `download_bytes()` in `harness/experiments.py`), never part of an install
+   size. Turning them off keeps what was downloaded.
 4. **They name it.** Give it its own `feature(...)` row on the Experiments card
    (`harness/ui/page/experiments.js`), its words in all 15 languages
    (`harness/ui/words/<code>.json`). Add it to `NAME` and `FEATURE` in `harness/experiments.py`
