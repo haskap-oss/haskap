@@ -75,17 +75,18 @@ function paAsk(o){
 }
 
 // The live signals of run id, read with a cursor so only what is new is fetched. Returns {read()
-// (resolves to {count, files, notes}), all (every event, oldest first), steps, notes}.
+// (resolves to {count, files, notes, same: nothing is new since the last read}), all (every event, oldest first), steps, notes}.
 function paReader(id){
-  const me = {all: [], steps: {}, notes: [], cursor: ''};
+  const me = {all: [], steps: {}, notes: [], cursor: ''}, path = '/api/entry-runs/' + encodeURIComponent(id) + '/live';
+  let last = null;
   me.read = async () => {
-    let got;
+    let got; const was = last;
     do {
-      got = await api('/api/entry-runs/' + encodeURIComponent(id) + '/live' + (me.cursor ? '?after=' + encodeURIComponent(me.cursor) : ''));
+      got = last = await api(me.cursor ? asking(path + '?after=' + encodeURIComponent(me.cursor), path) : path);
       me.cursor = got.next; me.steps = got.steps || {}; me.notes = got.notes || [];
       me.all.push(...(got.events || []));
     } while (got.more);
-    return {count: me.all.length, files: me.all.filter(e => e.kind === 'file').length, notes: me.notes};
+    return {count: me.all.length, files: me.all.filter(e => e.kind === 'file').length, notes: me.notes, same: got === was};
   };
   return me;
 }

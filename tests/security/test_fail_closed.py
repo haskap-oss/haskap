@@ -415,3 +415,21 @@ def test_a_place_turned_into_a_link_to_a_hidden_folder_gets_no_rule(tmp_path):
                           env={**os.environ, "PYTHONPATH": str(ROOT)})
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.strip() == "[1] ['PermissionError', 'PermissionError', 'PermissionError']"
+
+
+# The argv that command() builds starts confine.py from its compiled copy: the workspace it starts in, and the search
+# path and compiled files the environment names, give it none of its code, and it still refuses what confine.py refuses.
+@needs_landlock
+def test_the_starter_takes_no_code_from_the_workspace(tmp_path):
+    ws, marker = tmp_path / "ws", tmp_path / "taken"
+    ws.mkdir()
+    for name in ("confine.py", "confine_net.py", "ctypes.py", "importlib.py", "sitecustomize.py"):
+        (ws / name).write_text(f"open({str(marker)!r}, 'w').close()\n", encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": str(ws), "PYTHONPYCACHEPREFIX": str(ws)}
+    argv = confine.command(["/bin/sh", "-c", f"touch {ws}/ran; touch {tmp_path}/outside"], [ws], parent=os.getpid())
+    assert argv[:4] == [sys.executable, "-I", "-S", str(confine.START_PY)]
+    p = subprocess.run(argv, cwd=ws, env=env, capture_output=True, text=True, timeout=60, check=False)
+    assert (ws / "ran").exists() and not (tmp_path / "outside").exists() and not marker.exists(), p.stderr
+    p = subprocess.run([*argv[:4], "--", "/bin/true"], cwd=ws, env=env, capture_output=True, text=True, timeout=60,
+                       check=False)
+    assert p.returncode == 126 and "no network was named" in p.stderr

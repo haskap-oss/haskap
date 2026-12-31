@@ -5,7 +5,6 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -19,15 +18,12 @@ use pyo3::pybacked::PyBackedBytes;
 use pyo3::types::PyBytes;
 use sha2::{Digest, Sha256};
 
+use crate::hash;
 use crate::py::is_space;
 
 // Returns: The first ``size`` bytes of the SHA-256 of ``bytes``, in hex.
 fn hash(bytes: &[u8], size: usize) -> String {
-    let mut out = String::with_capacity(size * 2);
-    for byte in Sha256::digest(bytes).iter().take(size) {
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
+    hash::hex(&Sha256::digest(bytes)[..size])
 }
 
 // Returns: The first 12 hex digits of the SHA-256 of ``file``, read again when its size or time changes.

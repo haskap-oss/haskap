@@ -134,3 +134,30 @@ def test_a_git_pointer_to_a_planted_repository_is_confined(world, tmp_path):
 # --- Files the harness itself writes inside agent-written trees ---------------
 
 
+
+
+# Several commands in one confined start: each answers as it does alone, one that fails ends the rest, what a file is
+# called or says is never taken for a command or for where an answer ends, and a command of the repository's own
+# (a filter) writes nowhere.
+def test_commands_that_share_one_start_answer_as_each_alone_and_are_confined(world):
+    copy, base, marker = world["copy"], world["base"], world["marker"]
+    odd = f"$(touch {marker.name}) '; echo x"
+    (copy / odd).write_text("x\n", encoding="utf-8")
+    (copy / "a.py").write_text("x = 2\r\n\0haskap- 0\0'; true\n", encoding="utf-8")
+    (copy / ".gitattributes").write_text("a.py filter=evil\n", encoding="utf-8")
+    _git(copy, "config", "filter.evil.clean", _trap(marker))
+    asked = [("diff", *host_git.DIFF_FLAGS, "--text", base, "--"), ("ls-files", "--others", "-z"),
+             ("cat-file", "-e", odd), ("rev-parse", "HEAD")]
+    alone = [host_git.run_confined(copy, *a) for a in asked]
+    got = host_git.run_confined_each(copy, *asked)
+    assert [(g.returncode, g.stdout) for g in got[:3]] == [(g.returncode, g.stdout) for g in alone[:3]]
+    assert got[0].stdout.count("haskap-") == 1 and odd in got[1].stdout and got[2].returncode == 128
+    assert (got[3].returncode, got[3].stdout) == (128, "") and alone[3].stdout.strip() == base
+    assert not marker.exists() and not (copy / marker.name).exists() and not (Path.cwd() / marker.name).exists()
+
+
+# Where nothing can be confined, nothing runs, and every command says so.
+def test_commands_that_share_one_start_all_fail_when_none_ran(world, monkeypatch):
+    monkeypatch.setattr(confine, "START_PY", world["tmp"] / "gone.py")
+    got = host_git.run_confined_each(world["copy"], ("rev-parse", "HEAD"), ("status",))
+    assert [(g.returncode != 0, g.stdout) for g in got] == [(True, ""), (True, "")]

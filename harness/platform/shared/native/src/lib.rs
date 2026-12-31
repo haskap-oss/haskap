@@ -155,7 +155,11 @@ mod haskap_native {
     #[pymodule_export]
     use crate::github::publishing::part as publishing;
     #[pymodule_export]
+    use crate::haskap_agents::activity::part as activity;
+    #[pymodule_export]
     use crate::haskap_agents::heads::part as heads;
+    #[pymodule_export]
+    use crate::haskap_agents::ledger::part as ledger;
     #[pymodule_export]
     use crate::haskap_agents::plan_asks::part as plan_asks;
     #[pymodule_export]
@@ -302,6 +306,8 @@ mod haskap_native {
     use crate::subscription::search_cap::part as search_cap;
     #[pymodule_export]
     use crate::ui::front::part as front;
+    #[pymodule_export]
+    use crate::ui::kept::part as kept;
     #[pymodule_export]
     use crate::ui::page::part as page;
     #[pymodule_export]

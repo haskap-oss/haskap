@@ -294,8 +294,8 @@ class Planner(Conversation):
     # Returns: The conversation's view (Conversation.view), its "from_workflow" (the saved
     #   workflow the plan came from) with "deleted" when the person deleted that workflow since,
     #   and "in_trash" while it waits there. The plan keeps its own copy, as it was.
-    def view(self) -> dict:
-        out = super().view()
+    def view(self, did: bool = True) -> dict:
+        out = super().view(did)
         from harness.entries import registry
 
         # A plan made before an entry was replaced uses its replacement now, and says so.
@@ -1779,9 +1779,9 @@ def remove_library(cid: str, item: str, *, root: Path | None = None) -> dict:
     return conv.view()
 
 
-# Returns: The view of ``cid``.  Errors: AgentError.
-def get(cid: str, *, root: Path | None = None) -> dict:
-    return _load(Planner, cid, root).view()
+# Returns: The view of ``cid``; without ``did`` its "activity" is left out.  Errors: AgentError.
+def get(cid: str, *, root: Path | None = None, did: bool = True) -> dict:
+    return _load(Planner, cid, root).view(did)
 
 
 # Says on ``fw`` (the saved workflow a plan came from, or None) that the person deleted that

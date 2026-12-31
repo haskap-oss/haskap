@@ -36,7 +36,7 @@ from harness import desktop_host, providers
 from harness.catalog import capabilities
 from harness.platform import native
 from harness.providers import Adapter, api_limits, route_policy
-from harness.runtime import file_lock
+from harness.runtime import file_lock, once
 from harness.runtime.language import kept as _kept
 from harness.runtime.language import shown
 from harness.ui.words import saying, tr
@@ -1548,8 +1548,13 @@ def _claude_code_route(a: Adapter, allowed: dict[str, bool]) -> Route:
 
 # Every declared route as this user's records show it now: disconnected routes as
 # such, unsupported ones never usable, restricted ones (``route_policy``) restricted,
-# the switch, refused run modes, and the plan's model limits.
+# the switch, refused run modes, and the plan's model limits. (One answer asks it several
+# times: harness.runtime.once.)
 def routes(cwd: Path | None = None) -> dict[str, Route]:
+    return dict(once.of(_routes, cwd))
+
+
+def _routes(cwd: Path | None) -> dict[str, Route]:
     import dataclasses
 
     allowed = permissions()

@@ -52,6 +52,7 @@ import time
 
 from harness.entries import manifest as manifest_mod
 from harness.record import library_inputs
+from harness.runtime import once
 from harness.ui import host_runs
 from harness.ui.words import tr, tr_n
 
@@ -309,13 +310,14 @@ def race_of_step(s: dict, v: dict) -> dict:
 #   version, kept by harness.haskap_agents.plan_versions; the plan's own: as without it): what
 #   its card shows ("read_only": True, with its "task", "plan" and "alternatives"; _read_only);
 #   404 for one that is not kept.
+@once.answer()
 def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     from harness.haskap_agents import conversation, planner
     from harness.ui import entries_routes
 
     earlier = False
     try:
-        v = planner.get(cid)
+        v = planner.get(cid, did=False)
         if version is not None and version != int((v.get("task") or {}).get("version") or 0):
             v, earlier = planner.plan_version(cid, version), True
             if v is None:
@@ -1127,7 +1129,7 @@ def _live_run_of_plan(state, cid: str, task_version, which: str) -> str:
     from harness.haskap_agents import conversation, planner
 
     try:
-        runs = (planner.get(cid) or {}).get("runs") or []
+        runs = (planner.get(cid, did=False) or {}).get("runs") or []
     except conversation.AgentError:    # no such conversation: _start says so
         return ""
     for r in reversed(runs):

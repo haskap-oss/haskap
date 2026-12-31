@@ -136,7 +136,7 @@ fn extension(name: &Text) -> PyResult<Vec<u8>> {
 }
 
 // What a Library item's file is.
-enum What {
+pub enum What {
     // A kind of Haskap's (harness.entries.kinds).
     Kind(&'static str),
     // One it has no name for, as people call it.
@@ -144,7 +144,7 @@ enum What {
 }
 
 impl What {
-    fn of(row: &Row<'_>) -> PyResult<What> {
+    pub fn of(row: &Row<'_>) -> PyResult<What> {
         let recorded = field(row, "kind")?;
         if let Some(kind) = KEPT.iter().find(|k| recorded.is(k)) {
             return Ok(What::Kind(kind));
@@ -156,7 +156,7 @@ impl What {
         })
     }
 
-    fn id(&self) -> &'static str {
+    pub fn id(&self) -> &'static str {
         match self {
             What::Kind(id) => id,
             What::Plain(_) => "",
@@ -164,7 +164,7 @@ impl What {
     }
 
     // Returns: Its short name, for a filter or a chip ("PDF", "Spreadsheet", "Image").
-    fn name(&self, py: Python<'_>) -> PyResult<Text> {
+    pub fn name(&self, py: Python<'_>) -> PyResult<Text> {
         match self {
             What::Kind(id) => Ok(named(py, id)?.0),
             What::Plain(plain) => {

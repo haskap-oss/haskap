@@ -73,6 +73,6 @@ def is_running(run_dir: Path) -> bool:
 
     try:
         found = runs.describe(run_dir)
-    except (OSError, ValueError):
+    except Exception:  # noqa: BLE001 - whatever is wrong with its files, it may be using them
         return True
     return found is None or found["state"] in GOING

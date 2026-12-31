@@ -252,7 +252,7 @@ def test_plan_limit_share(monkeypatch):
 def test_the_plan_cards_steps_carry_their_reasons(ui, monkeypatch):  # noqa: F811
     from harness.ui import plan_runs
 
-    monkeypatch.setattr(planner, "get", lambda cid: {"id": cid, "task": TASK, "plan": PLAN})
+    monkeypatch.setattr(planner, "get", lambda cid, **_kw: {"id": cid, "task": TASK, "plan": PLAN})
     status, f = plan_runs.plan_form(ui["state"], CID)
     assert status == 200, f
     s1, s2 = f["steps"]
@@ -269,7 +269,7 @@ def test_the_plan_card_names_a_model_the_plan_gave_a_step(ui, monkeypatch):  # n
     from harness.ui import plan_runs
 
     plan = [{**PLAN[0], "spread": False, "model_why": ""}, PLAN[1]]
-    monkeypatch.setattr(planner, "get", lambda cid: {"id": cid, "task": TASK, "plan": plan})
+    monkeypatch.setattr(planner, "get", lambda cid, **_kw: {"id": cid, "task": TASK, "plan": plan})
     status, f = plan_runs.plan_form(ui["state"], CID)
     s1, s2 = f["steps"]
     assert status == 200 and s1["model_name"] and not s1["spread"] and s1["model_why"] == ""

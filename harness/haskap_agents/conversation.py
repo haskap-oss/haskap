@@ -235,6 +235,13 @@ def _lock(cid: str) -> _TurnLock:
         return got
 
 
+# Returns: The conversations someone speaks in now, in order.
+def speaking() -> list[str]:
+    with _LOCKS_MU:
+        locks = list(_LOCKS.items())
+    return sorted(cid for cid, lock in locks if lock.locked())
+
+
 # Asks the turn of conversation ``cid`` that runs now to stop: the runtime is interrupted and
 #   the turn ends as stopped, its message kept to retry. ``starting`` says the caller has asked
 #   for a turn that has not taken the conversation yet (it then stops before sending anything).
@@ -407,7 +414,8 @@ class Conversation:
     #   being written now (harness.haskap_agents.drafts: for the page only, never in the record).
     #   A turn noted as in progress that no one is running (a restart cut it off) becomes the
     #   conversation's stop first.
-    def view(self) -> dict:
+    # ``did``: with "activity", what Haskap and its guests did (which a plan's form or the model picker does not show).
+    def view(self, did: bool = True) -> dict:
         speaking = _lock(self.id).locked()
         if not speaking:
             self._cut_off()
@@ -424,8 +432,9 @@ class Conversation:
         out["speaking"] = speaking
         out["live"] = self.session is not None
         # What Haskap and its guests did, call by call, by turn (the running one too).
-        with contextlib.suppress(Exception):
-            out["activity"] = activity.view(self.id, self.root)
+        if did:
+            with contextlib.suppress(Exception):
+                out["activity"] = activity.view(self.id, self.root)
         out["requests"] = {"used": self.requests_used(), "limit": self.request_allowance()}
         if hosting.through_gateway(self.doc.get("connection") or ""):
             out["spending"] = {"usd": self._spent(), "limit": self.spend_allowance()}

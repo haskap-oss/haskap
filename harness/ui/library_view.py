@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from harness.record import library, storage
@@ -22,18 +21,7 @@ def roots(state) -> list[Path]:
 def _other_bytes(used: int) -> int:
     from harness.paths import data_dir
 
-    total = 0
-    for directory, dirnames, filenames in os.walk(data_dir(), followlinks=False):
-        dirnames[:] = [name for name in dirnames if not (Path(directory) / name).is_symlink()]
-        for name in filenames:
-            path = Path(directory) / name
-            if path.is_symlink() or not path.is_file():
-                continue
-            try:
-                total += path.stat().st_size
-            except OSError:
-                continue
-    return max(0, total - used)
+    return max(0, library.bytes_below(data_dir()) - used)
 
 
 # Returns: The Storage figures: the Library's use and limit, Haskap's own workspaces (one per
@@ -43,7 +31,7 @@ def summary(state, *, used: int | None = None) -> dict:
     from harness.haskap_agents import workspace
 
     if used is None:
-        used = sum(row["size"] for row in library.index(roots(state), state.tickets_root))
+        used = library.used_of(roots(state), state.tickets_root)
     try:
         spaces = workspace.total_bytes()
     except Exception:  # noqa: BLE001 - a figure, never a reason the page fails
@@ -54,33 +42,7 @@ def summary(state, *, used: int | None = None) -> dict:
 
 # Returns: Matching items and storage for the whole Library from the same index.
 def answer(state, *, search: str = "", sort: str = "recent") -> dict:
-    runs = roots(state)
-    rows = library.index(runs, state.tickets_root)
-    used = sum(row["size"] for row in rows)
-    needle = " ".join(search.lower().split())
-    if needle:
-        rows = [row for row in rows if needle in " ".join([
-            row["name"], row["kind"],
-            *(use.get("title", "") for use in row["uses"]),
-            *(use.get("run_id", "") for use in row["uses"]),
-            *(use.get("conversation_id", "") for use in row["uses"]),
-            *(use.get("project", "") for use in row["uses"]),
-        ]).lower()]
-    if sort == "biggest":
-        rows.sort(key=lambda row: (row["size"], row["date"], row["id"]), reverse=True)
-    elif sort != "recent":
-        raise ValueError("Sort must be Recent or Biggest")
-    from harness.record import library_inputs
-
-    deleted = {t["sha256"] for t in library.tombstones()
-               if isinstance(t.get("sha256"), str)} if rows else set()
-    for row in rows:
-        row["active_run"] = library.active_uses(runs, row)
-        row["deleted"] = row["sha256"] in deleted
-        # What its file is for a run (the Library picker's kind filter, and the matching of a
-        # plan's steps): its kind id ("" for none) and its short name.
-        row["input_kind"] = library_inputs.kind_of(row)
-        row["input_kind_name"] = library_inputs.kind_name(row)
+    rows, used = library.page(roots(state), state.tickets_root, search, sort)
     return {"items": rows, "storage": summary(state, used=used)}
 
 

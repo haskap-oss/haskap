@@ -2758,7 +2758,12 @@ def _cleaned(handler, status: int, payload) -> tuple[int, object]:
 # Answers the GETs this module owns. Returns: True when it answered.
 def get(handler, path: str, query: dict) -> bool:
     if path == "/api/entry-runs":
-        handler._json(*_cleaned(handler, 200, listing(handler.state)))
+        root = root_of(handler.state)
+        # (A run at work is looked at again each time: what it does now is in no one file.)
+        handler._kept(lambda: _cleaned(handler, 200, listing(handler.state))[1],
+                      [(root, "*/host/*"), (root, "*/host/publish/*"), (root / UI_DIR, "*/*")],
+                      settled=lambda got: not any(r["state"] in ("running", "starting")
+                                                  for r in got["runs"]))
         return True
     m = _RUN.match(path)
     if m and not m.group(2):
