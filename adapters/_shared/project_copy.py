@@ -9,6 +9,8 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+from harness.runtime import plain_copy
+
 # Not copied: environments, caches and earlier runs' mutants.
 SKIPPED = (".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache", ".tox",
            ".nox", "mutants", ".mypy_cache", ".ruff_cache")
@@ -18,20 +20,8 @@ MAX_BYTES = 256 * 1024 * 1024
 # Returns: The copy of ``workspace`` (without SKIPPED) made at ``dest``.
 # Errors: ValueError past MAX_BYTES.
 def copy_project(workspace: Path, dest: Path) -> Path:
-    total = 0
-
-    def ignore(folder, names):
-        nonlocal total
-        skip = {n for n in names if n in SKIPPED or (Path(folder) / n).is_symlink()}
-        for n in names:
-            p = Path(folder) / n
-            if n not in skip and p.is_file():
-                total += p.stat().st_size
-        if total > MAX_BYTES:
-            raise ValueError(f"the working copy is over {MAX_BYTES >> 20} MB")
-        return skip
-
     if dest.exists():
         shutil.rmtree(dest)
-    shutil.copytree(workspace, dest, ignore=ignore)
+    if not plain_copy.copy_tree(Path(workspace).resolve(), dest, links=False, leave_out=SKIPPED, most=MAX_BYTES):
+        raise ValueError(f"the working copy is over {MAX_BYTES >> 20} MB")
     return dest
