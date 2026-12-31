@@ -40,6 +40,7 @@ mod subscription;
 mod sum;
 mod ui;
 mod url;
+mod urls;
 #[allow(dead_code)]
 mod val;
 mod voice;
@@ -112,6 +113,10 @@ mod haskap_native {
     #[pymodule_export]
     use crate::entries::areas::part as areas;
     #[pymodule_export]
+    use crate::entries::key_nostr::part as key_nostr;
+    #[pymodule_export]
+    use crate::entries::key_sign::part as key_sign;
+    #[pymodule_export]
     use crate::entries::manifest_part::part as manifest;
     #[pymodule_export]
     use crate::entries::packs::part as packs;
@@ -166,6 +171,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::providers::limits::part as limits;
     #[pymodule_export]
+    use crate::providers::local_models::part as local_models;
+    #[pymodule_export]
     use crate::providers::models_dev::part as models_dev;
     #[pymodule_export]
     use crate::providers::openrouter::part as openrouter;
@@ -216,11 +223,17 @@ mod haskap_native {
     #[pymodule_export]
     use crate::subscription::answer_text::part as answer_text;
     #[pymodule_export]
+    use crate::subscription::antigravity_runtime::part as antigravity_runtime;
+    #[pymodule_export]
     use crate::subscription::classify::part as classify;
     #[pymodule_export]
     use crate::subscription::claude_runtime::part as claude_runtime;
     #[pymodule_export]
     use crate::subscription::codex_runtime::part as codex_runtime;
+    #[pymodule_export]
+    use crate::subscription::copilot_cli::part as copilot_cli;
+    #[pymodule_export]
+    use crate::subscription::copilot_runtime::part as copilot_runtime;
     #[pymodule_export]
     use crate::subscription::draft_text::part as draft_text;
     #[pymodule_export]

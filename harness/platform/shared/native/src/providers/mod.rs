@@ -7,6 +7,7 @@ pub mod chat_messages;
 pub mod client_models;
 pub mod fetch;
 pub mod limits;
+pub mod local_models;
 pub mod models_dev;
 pub mod openrouter;
 pub mod permissions;

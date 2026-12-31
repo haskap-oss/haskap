@@ -20,7 +20,7 @@
 # * Haskap's tools through Haskap's MCP bridge, given in ``session/new`` and offered to the model
 #   at once (``_meta.antigravity.eagerMcpServers``), as ``mcp_haskap_<tool>``;
 # * every permission the CLI asks for answered by Haskap: Haskap's tools approved once, anything
-#   else rejected (``_answer``).
+#   else rejected (``answer`` in the library).
 # The request grant: the CLI reports each model request's tokens as it ends (``usage_update`` with
 # ``_meta.antigravity.turnUsage``), and asks Haskap's permission before each Haskap tool runs, after
 # that report. A tool's result goes back to the model in a new request, so the permission is the
@@ -39,7 +39,6 @@ import json
 import mimetypes
 import os
 import queue
-import re
 import subprocess
 import threading
 import time
@@ -47,6 +46,7 @@ import uuid
 from pathlib import Path
 
 from harness.paths import local_only
+from harness.platform import native
 from harness.runtime import file_lock, run_control
 from harness.runtime.run_env import subprocess_env
 from harness.subscription import antigravity_cli as cli
@@ -58,21 +58,19 @@ from harness.subscription.codex_runtime import (
     TurnResult,
 )
 
+# What the CLI says read, and the turn followed (src/subscription/antigravity_runtime.rs of the native library).
+_RULES = native.part("antigravity_runtime")
+
 PROVIDER = "antigravity"
 MCP_SERVER = "haskap"
-TOOL_PREFIX = f"mcp_{MCP_SERVER}_"
 AGENT = "haskap"
 ACP_VERSION = 1
 # Tools of the CLI's own the model is offered beside Haskap's (see above): reading Haskap's MCP
 # server's resources, and background tasks, which nothing can start. Any other tool of its own that
 # runs breaks the boundary.
-OWN_ALLOWED = ("list_resources", "read_resource", "manage_task")
+OWN_ALLOWED = tuple(_RULES.OWN_ALLOWED)
 # The model requests a session's first turn makes beyond the turn's own: the conversation's title.
 TITLE_REQUESTS = 1
-_ERROR = re.compile(r"agent executor error:.*?Error (\d{3})(?:, Message: (.*?))?(?:, Status: "
-                    r"([A-Z_]+))?(?:, Details:|$)", re.DOTALL)
-
-
 # Returns: The instruction to answer with one JSON object matching ``schema`` ("" without one):
 #   ACP has no structured-output field.
 def schema_note(schema: dict | None) -> str:
@@ -85,22 +83,13 @@ def schema_note(schema: dict | None) -> str:
 # Returns: The session's agent file: Haskap's role as its whole system prompt, none of the CLI's own
 #   prompt sections or tools.
 def agent_file(instructions: str) -> str:
-    body = instructions.strip() or "Follow the instructions in the message."
-    return ("---\n" f"name: {AGENT}\n"
-            "description: A Haskap role, with Haskap's tools only\n"
-            "tools: []\nexcludeDefaultComponents: true\n---\n" f"{body}\n")
+    return _RULES.agent_file(instructions)
 
 
 # Returns: The failure the CLI said in the turn's words ``text``, as {code, message, statusCode,
 #   status}, or None when it said none.
 def _error_of(text: str) -> dict | None:
-    if "agent executor error" not in text:
-        return None
-    m = _ERROR.search(text)
-    status = int(m.group(1)) if m else None
-    return {"code": "antigravity_error", "statusCode": status,
-            "status": (m.group(3) or "") if m else "",
-            "message": ((m.group(2) or "").strip() if m else "") or text.strip()[:400]}
+    return _RULES.error_of(text)
 
 
 # One role session on the Antigravity CLI: ``start``, ``start_thread``/``resume_thread``,
@@ -130,7 +119,7 @@ class AntigravityRuntime:
         self.workdir: Path | None = None
         self.stderr_tail: list[str] = []
         self.declined: list[str] = []
-        # The running turn: its grant and the requests it made so far (``_answer``).
+        # The running turn: its grant and the requests it made so far.
         self._grant: dict | None = None
         # Sessions opened in this process whose first turn has not run (their title request).
         self._fresh: set[str] = set()
@@ -279,30 +268,14 @@ class AntigravityRuntime:
             raise RpcError(method, msg["error"])
         return msg.get("result")
 
-    # Reads the CLI's output in order: answers its requests (``_answer``), hands responses to the
+    # Reads the CLI's output in order: answers its requests, hands responses to the
     # requests waiting for them, and queues each notification and each prompt's answer. At the end
     # queues ``_exit`` and fails every request still waiting.
     def _read(self) -> None:
         assert self.proc is not None and self.proc.stdout is not None
         with contextlib.suppress(OSError, ValueError):
             for line in self.proc.stdout:
-                try:
-                    msg = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(msg, dict):
-                    continue
-                if "id" in msg and "method" in msg:
-                    self._answer(msg)
-                elif "id" in msg:
-                    waiting = self._pending.pop(msg["id"], None)
-                    if waiting is not None:
-                        waiting[1].append(msg)
-                        waiting[0].set()
-                    else:
-                        self._events.put({"method": "_answered", "message": msg})
-                else:
-                    self._events.put(msg)
+                _RULES.take(self, line)
         self._events.put({"method": "_exit"})
         for _rid, waiting in list(self._pending.items()):
             waiting[1].append({"error": {"message": "the Antigravity CLI exited"}})
@@ -313,47 +286,6 @@ class AntigravityRuntime:
         assert self.proc is not None and self.proc.stderr is not None
         for line in self.proc.stderr:
             self.stderr_tail = (self.stderr_tail + [line.rstrip()[:400]])[-40:]
-
-    # Answers the CLI's requests. A permission for one of Haskap's tools is approved once, unless
-    # the turn has made its whole grant: then the turn is cancelled and the permission answered
-    # ``cancelled``, so the tool never runs and no request follows. Every other permission is
-    # rejected; any other method gets error -32601.
-    def _answer(self, msg: dict) -> None:
-        method = msg.get("method", "")
-        params = msg.get("params") or {}
-        if method == "session/request_permission":
-            call = params.get("toolCall") or {}
-            name = str(call.get("name") or call.get("title") or "")
-            ok = name.startswith(TOOL_PREFIX)
-            g = self._grant
-            if ok and g is not None and g["max"] is not None and g["requests"] >= g["max"]:
-                g["held"] = True
-                with contextlib.suppress(RuntimeUnavailable):
-                    self._send({"jsonrpc": "2.0", "id": msg["id"], "result": {
-                        "outcome": {"outcome": "cancelled"}}})
-                self.interrupt(str(params.get("sessionId") or ""))
-                return
-            if not ok:
-                self.declined.append(name or method)
-            offered = [o for o in params.get("options") or [] if isinstance(o, dict)]
-            want = "allow_once" if ok else "reject_once"
-            pick = next((o.get("optionId") for o in offered if o.get("kind") == want), None) \
-                or next((o.get("optionId") for o in offered
-                         if str(o.get("kind") or "").startswith("allow" if ok else "reject")),
-                        None)
-            if pick is None and not ok:
-                with contextlib.suppress(RuntimeUnavailable):
-                    self._send({"jsonrpc": "2.0", "id": msg["id"], "result": {
-                        "outcome": {"outcome": "cancelled"}}})
-                return
-            with contextlib.suppress(RuntimeUnavailable):
-                self._send({"jsonrpc": "2.0", "id": msg["id"], "result": {
-                    "outcome": {"outcome": "selected", "optionId": pick or ""}}})
-            return
-        self.declined.append(method)
-        with contextlib.suppress(RuntimeUnavailable):
-            self._send({"jsonrpc": "2.0", "id": msg["id"],
-                        "error": {"code": -32601, "message": "not supported by Haskap"}})
 
     # ---- sessions
 
@@ -476,151 +408,7 @@ class AntigravityRuntime:
     # a cancel or the connection turned off.
     def _drive(self, rid: int, sid: str, out: TurnResult, timeout, cancelled, idle_seconds,
                draft) -> TurnResult:
-        deadline = time.monotonic() + float(timeout)
-        last = time.monotonic()
-        calls: dict[str, dict] = {}
-        messages: dict[str, list[str]] = {}
-        order: list[str] = []
-        before = {"inputTokens": 0, "outputTokens": 0, "cachedInputTokens": 0}
-        stop: dict = {}
-        answer: dict | None = None
-        g = self._grant or {}
-        while True:
-            if not stop:
-                if self._cut:
-                    stop = {"code": "haskapTurnedOff", "message": "the connection was turned off"}
-                elif cancelled():
-                    stop = {"code": "haskapCancelled", "message": "the turn was cancelled"}
-                elif time.monotonic() > deadline:
-                    stop = {"code": "haskapTimeout",
-                            "message": f"the turn did not end within {int(timeout)}s"}
-                elif idle_seconds and time.monotonic() - last > float(idle_seconds):
-                    stop = {"code": "haskapStreamIdle",
-                            "message": f"nothing came for {int(idle_seconds)}s",
-                            "idle_seconds": idle_seconds}
-                if stop:
-                    self.interrupt(sid)
-                    stop["at"] = time.monotonic()
-            elif time.monotonic() - stop["at"] > 30:
-                # The CLI did not answer the cancel: its process is ended.
-                self.cut_process()
-            draft.tick()
-            try:
-                ev = self._events.get(timeout=0.25)
-            except queue.Empty:
-                continue
-            last = time.monotonic()
-            method = ev.get("method")
-            if method == "_exit":
-                break
-            if method == "_answered":
-                msg = ev.get("message") or {}
-                if msg.get("id") == rid:
-                    answer = msg
-                    break
-                continue
-            if method != "session/update":
-                continue
-            params = ev.get("params") or {}
-            if str(params.get("sessionId") or "") != sid:
-                continue
-            up = params.get("update") or {}
-            kind = up.get("sessionUpdate")
-            if kind == "usage_update":
-                turn = ((up.get("_meta") or {}).get("antigravity") or {}).get("turnUsage")
-                if isinstance(turn, dict):
-                    now = {"inputTokens": int(turn.get("inputTokens") or 0),
-                           "outputTokens": int(turn.get("outputTokens") or 0),
-                           "cachedInputTokens": int(turn.get("cachedReadTokens") or 0)}
-                    # (Each report is the turn's total so far: one more model request ended.)
-                    out.requests += 1
-                    g["requests"] = out.requests
-                    out.request_usage.append({"model": self.model, **{
-                        k: max(0, now[k] - before[k]) for k in now}})
-                    before = now
-            elif kind == "agent_message_chunk":
-                content = up.get("content") or {}
-                mid = str(up.get("messageId") or "")
-                if content.get("type") == "text" and not stop:
-                    if mid not in messages:
-                        messages[mid] = []
-                        order.append(mid)
-                    messages[mid].append(str(content.get("text") or ""))
-                    draft.add(content.get("text"), mid)
-            elif kind in ("tool_call", "tool_call_update"):
-                cid = str(up.get("toolCallId") or "")
-                c = calls.setdefault(cid, {"tool": "", "arguments": {}, "done": False})
-                name = str(up.get("name") or c["tool"] or "")
-                c["tool"] = name
-                if isinstance(up.get("rawInput"), dict):
-                    c["arguments"] = {k: v for k, v in up["rawInput"].items()
-                                      if k != "toolSummary"}
-                status = str(up.get("status") or "")
-                ours = name.startswith(TOOL_PREFIX)
-                if kind == "tool_call" and ours and self.on_started is not None:
-                    self.on_started({"type": "mcpToolCall", "id": cid,
-                                     "tool": name[len(TOOL_PREFIX):],
-                                     "arguments": c["arguments"], "status": "inProgress"})
-                if status not in ("completed", "failed") or c["done"]:
-                    continue
-                c["done"] = True
-                if not ours:
-                    if status == "completed" and name not in OWN_ALLOWED and not stop:
-                        stop = {"code": "haskap_boundary",
-                                "message": f"the Antigravity CLI ran its own tool "
-                                           f"{name or '(unnamed)'!r}, which Haskap does not allow"}
-                        self.boundary["broken"] = stop["message"]
-                        self.interrupt(sid)
-                        stop["at"] = time.monotonic()
-                    continue
-                body = "".join(str((b.get("content") or {}).get("text") or "")
-                               for b in up.get("content") or [] if isinstance(b, dict))
-                item = {"type": "mcpToolCall", "server": MCP_SERVER, "id": cid,
-                        "tool": name[len(TOOL_PREFIX):], "arguments": c["arguments"],
-                        "status": "failed" if status == "failed" else "completed",
-                        "error": {"message": body[:400]} if status == "failed" else None,
-                        "result": {"content": [{"type": "text", "text": body[:4000]}]}}
-                out.items.append(item)
-                if self.on_item is not None:
-                    self.on_item(item)
-        texts = ["".join(messages[m]).strip() for m in order]
-        texts = [t for t in texts if t]
-        said = texts[-1] if texts else ""
-        failure = _error_of(said)
-        out.text = "" if failure else said
-        if out.text and self.on_item is not None:
-            self.on_item({"type": "agentMessage", "text": out.text})
-        out.usage = {k: sum(int(u.get(k) or 0) for u in out.request_usage)
-                     for k in ("inputTokens", "outputTokens", "cachedInputTokens")}
-        out.collection = {"source": "antigravity-acp", "answered": bool(out.text),
-                          "messages": len(texts)}
-        result = (answer or {}).get("result") if isinstance((answer or {}).get("result"),
-                                                            dict) else None
-        if g.get("held") and not stop:
-            stop = {"code": "haskapRequestBound",
-                    "message": f"stopped at the request bound of {g.get('max')}"}
-        if stop:
-            stop.pop("at", None)
-            out.status, out.error = "failed", stop
-        elif failure is not None:
-            out.status, out.error = "failed", failure
-        elif result is not None and result.get("stopReason") == "end_turn":
-            out.status = "completed"
-        elif answer is not None and "error" in answer:
-            e = answer.get("error") or {}
-            out.status, out.error = "failed", {"code": "antigravity_error",
-                                               "message": str(e.get("message") or "")[:400],
-                                               "statusCode": None, "status": ""}
-        elif result is not None:
-            out.status, out.error = "failed", {
-                "code": "antigravity_stopped",
-                "message": f"the Antigravity CLI ended the turn: {result.get('stopReason')}"}
-        else:
-            out.status, out.error = "failed", {
-                "code": "haskapRuntimeExited",
-                "message": "the Antigravity CLI ended before it answered"
-                           + (f": {' '.join(self.stderr_tail[-3:])[:300]}"
-                              if self.stderr_tail else "")}
+        _RULES.follow(self, rid, sid, out, timeout, cancelled, idle_seconds, draft)
         return out
 
     # Ends the CLI's process at once (a turn it did not let go of).
@@ -632,30 +420,5 @@ class AntigravityRuntime:
 # Returns: The kind of failure a turn's result is, for the broker and the connection chain; None
 #   for a completed turn.
 def failure_of(result: TurnResult) -> classify.Failure | None:
-    if result.status == "completed":
-        return None
-    e = result.error or {}
-    code = str(e.get("code") or "")
-    msg = str(e.get("message") or "the turn failed")
-    if code == "haskapRequestBound":
-        return classify.Failure(classify.BOUND, msg, None, code)
-    if code in ("haskap_boundary", "haskapTurnedOff"):
-        return classify.Failure(classify.REFUSED, msg, None, code)
-    if code in ("haskapTimeout", "haskapCancelled"):
-        return classify.Failure(classify.ROLE, msg, None, code)
-    if code == "haskapStreamIdle":
-        return classify.idle_failure(e)
-    if code in ("haskapRuntimeExited", "haskapRuntimeUnavailable", "antigravity_stopped"):
-        return classify.Failure(classify.AMBIGUOUS, msg, None, code)
-    status = e.get("statusCode") if isinstance(e.get("statusCode"), int) else None
-    kind = str(e.get("status") or "")
-    if status == 401 or kind == "UNAUTHENTICATED":
-        return classify.Failure(classify.AUTH, "Google refused the Antigravity sign-in; sign in "
-                                "again in Settings, Models.", 401, "antigravity_signin_refused")
-    if status == 429 or kind == "RESOURCE_EXHAUSTED":
-        return classify.Failure(classify.EXHAUSTED, msg, 429, "antigravity_quota")
-    if status == 403 or kind == "PERMISSION_DENIED":
-        return classify.Failure(classify.UNSUPPORTED, msg, 403, "antigravity_permission")
-    if status is not None and status >= 500:
-        return classify.Failure(classify.OUTAGE, msg, status, "antigravity_outage")
-    return classify.Failure(classify.AMBIGUOUS, msg, status, code or "antigravity_error")
+    found = _RULES.failure_of(result)
+    return None if found is None else classify.Failure(*found)

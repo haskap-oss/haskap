@@ -72,7 +72,8 @@ def _declared() -> dict[str, dict]:
     import yaml
 
     try:
-        doc = yaml.safe_load((harness_root() / DECLARED).read_text(encoding="utf-8")) or {}
+        doc = native.part("manifest").yaml((harness_root() / DECLARED).read_text(
+            encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError) as exc:
         raise ToolchainError(f"{DECLARED} could not be read: {exc}") from exc
     compilers, out = doc.get("compilers") or {}, {}

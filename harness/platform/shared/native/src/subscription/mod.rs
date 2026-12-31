@@ -3,10 +3,14 @@
 //   whose rules are here, and what those files share.
 // Used by: harness/platform/shared/native/src/lib.rs.
 
+pub mod acp;
 pub mod answer_text;
+pub mod antigravity_runtime;
 pub mod classify;
 pub mod claude_runtime;
 pub mod codex_runtime;
+pub mod copilot_cli;
+pub mod copilot_runtime;
 pub mod draft_text;
 pub mod idle_bound;
 pub mod kimi_runtime;
@@ -18,6 +22,8 @@ use std::borrow::Cow;
 use std::marker::PhantomData;
 use std::time::Duration;
 
+use pyo3::exceptions::PyValueError;
+use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyString};
 use regex::Regex;
@@ -26,7 +32,7 @@ use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
 use crate::data::{Any, Dict, as_dict, is};
-use crate::py::{Text, get, is_space};
+use crate::py::{Text, get, is_space, loads};
 
 // A text of the given pieces, put together.
 macro_rules! say {
@@ -224,6 +230,66 @@ pub fn among(value: &Any<'_>, texts: &[&str]) -> bool {
 pub fn byte_lines(raw: &[u8]) -> impl Iterator<Item = &[u8]> {
     raw.split(|b| matches!(b, b'\n' | b'\r'))
         .filter(|line| !line.is_empty())
+}
+
+// Returns: The JSON object ``line`` of a client's output holds, None for one that is none. Errors: Python's own (one
+//   nested too deep).
+pub fn line_of<'py>(line: &Any<'py>) -> PyResult<Option<Dict<'py>>> {
+    match loads(line) {
+        Ok(read) => Ok(as_dict(&read)),
+        Err(e) if e.is_instance_of::<PyValueError>(line.py()) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+// Hands answer ``msg`` with id ``id`` to the request of session ``server`` that waits for it.
+// Returns: Whether one did.
+pub fn hand_over<'py>(server: &Any<'py>, id: &Any<'py>, msg: &Dict<'py>) -> PyResult<bool> {
+    let waiting = server
+        .getattr("_pending")?
+        .call_method1("pop", (id, server.py().None()))?;
+    if waiting.is_none() {
+        return Ok(false);
+    }
+    waiting.get_item(1)?.call_method1("append", (msg,))?;
+    waiting.get_item(0)?.call_method0("set")?;
+    Ok(true)
+}
+
+// Passes ``item`` to the ``on_item`` of session ``server``, when it has one.
+pub fn tell<'py>(server: &Any<'py>, item: &Any<'py>) -> PyResult<()> {
+    let on_item = server.getattr("on_item")?;
+    if !on_item.is_none() {
+        on_item.call1((item,))?;
+    }
+    Ok(())
+}
+
+// Adds ``item`` to the items of turn ``out`` and passes it on.
+pub fn add_item<'py>(server: &Any<'py>, out: &Any<'py>, item: &Any<'py>) -> PyResult<()> {
+    out.getattr("items")?.call_method1("append", (item,))?;
+    tell(server, item)
+}
+
+// Returns: Event waiting in ``queue``, waited for up to ``seconds`` (None: not at all); None when there is none.
+pub fn next_of<'py>(queue: &Any<'py>, seconds: Option<f64>) -> PyResult<Option<Any<'py>>> {
+    let py = queue.py();
+    let got = match seconds {
+        Some(seconds) => queue.call_method1(intern!(py, "get"), (true, seconds)),
+        None => queue.call_method0(intern!(py, "get_nowait")),
+    };
+    match got {
+        Ok(event) => Ok(Some(event)),
+        Err(e) if e.matches(py, haskaps(py, "queue", "Empty")?)? => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+// A failure found here, or the one harness/providers/limits.py read of the plan's HTTP status.
+#[derive(IntoPyObject)]
+pub enum Known<'py> {
+    Here(classify::Failure<'py>),
+    Plan(Any<'py>),
 }
 
 // A JSON object read as a ``T``: serde alone takes a list of the values for one too.

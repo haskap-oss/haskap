@@ -128,7 +128,9 @@ def _alive(pid: int, unit: str = "") -> bool:
         return run_control.pid_alive(pid)
     try:
         os.kill(int(pid), 0)
-        if Path(f"/proc/{int(pid)}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] == "Z":
+        # (The kernel cuts a program's name at 15 bytes, in the middle of a letter too.)
+        stat = Path(f"/proc/{int(pid)}/stat").read_text(encoding="utf-8", errors="replace")
+        if stat.rsplit(")", 1)[1].split()[0] == "Z":
             return False                # ended, not yet reaped by its parent
     except (OSError, ValueError, IndexError):
         return False

@@ -19,14 +19,14 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyFloat, PyInt, PyList, PyString};
 use serde::Deserialize;
 
-use crate::data::{Any, Dict, as_dict, dict, int, is, items, string, text};
+use crate::data::{Any, Dict, dict, int, is, items, string, text};
 use crate::py::{Text, dumps, get, loads};
 use crate::subscription::idle_bound::{self, Watch};
 use crate::subscription::search_cap::{self, Allowance, Stopped, stopped_item, whole_cap};
 use crate::subscription::search_gate::{self, Search, locked};
 use crate::subscription::{
-    Keyed, among, ask, byte_lines, dict_at, first, haskaps, or_else, or_empty, say, seconds, strip,
-    there, wait,
+    Keyed, add_item, among, ask, byte_lines, dict_at, first, hand_over, haskaps, line_of, or_else,
+    or_empty, say, seconds, strip, tell, there, wait,
 };
 
 // A turn's items that are not a tool call: any other started item means the model asked for a tool, and so for another
@@ -117,25 +117,14 @@ fn take(server: &Any<'_>, events: &Any<'_>, line: &Any<'_>) -> PyResult<()> {
         events.call_method1("put", (piece,))?;
         return Ok(());
     }
-    let msg = match loads(line) {
-        Ok(msg) => msg,
-        Err(e) if e.is_instance_of::<PyValueError>(py) => return Ok(()),
-        Err(e) => return Err(e),
-    };
-    let Some(msg) = as_dict(&msg) else {
+    let Some(msg) = line_of(line)? else {
         return Ok(());
     };
     if let Some(id) = msg.get_item("id")? {
         if msg.contains("method")? {
             return answer(server, &msg);
         }
-        let waiting = server
-            .getattr("_pending")?
-            .call_method1("pop", (id, py.None()))?;
-        if !waiting.is_none() {
-            waiting.get_item(1)?.call_method1("append", (&msg,))?;
-            waiting.get_item(0)?.call_method0("set")?;
-        }
+        hand_over(server, &id, &msg)?;
         return Ok(());
     }
     let method = get(&msg, "method")?;
@@ -231,21 +220,6 @@ impl<'py> Server<'_, 'py> {
         Ok(())
     }
 
-    // Passes ``item`` to ``on_item``, when the session has one.
-    fn on_item(&self, item: &Any<'py>) -> PyResult<()> {
-        let on_item = self.at("on_item")?;
-        if !on_item.is_none() {
-            on_item.call1((item,))?;
-        }
-        Ok(())
-    }
-
-    // Adds ``item`` to the turn's items and passes it on.
-    fn add(&self, item: &Any<'py>, out: &Any<'py>) -> PyResult<()> {
-        out.getattr("items")?.call_method1("append", (item,))?;
-        self.on_item(item)
-    }
-
     // Counts one more under ``name`` of what the turn has seen.
     fn seen(&self, name: &str) -> PyResult<()> {
         let seen = self.at("_seen")?;
@@ -333,7 +307,7 @@ fn gate_refusals(server: &Any<'_>, out: &Any<'_>) -> PyResult<()> {
         };
         let none = py.None().into_bound(py);
         let item = stopped_item(&started, &whole_cap(&me.allowance()?)?, &none, how)?;
-        me.add(&item, out)?;
+        add_item(me.0, out, &item)?;
     }
     if !refused.is_empty() {
         me.note_allowance("hook")?;
@@ -423,7 +397,7 @@ fn stopped_searches(server: &Any<'_>, out: &Any<'_>) -> PyResult<()> {
         };
         let none = py.None().into_bound(py);
         let item = stopped_item(&started, &whole_cap(&me.allowance()?)?, &none, how)?;
-        me.add(&item, out)?;
+        add_item(me.0, out, &item)?;
     }
     Ok(())
 }
@@ -476,7 +450,7 @@ fn search_failures(server: &Any<'_>, out: &Any<'_>, mark: i64) -> PyResult<()> {
             "action" => get(&started, "action")?, "results" => py.None(), "status" => "failed", "error" => error,
         });
         let item = Allowance::stamp(&me.allowance()?, item, Text::default())?;
-        me.add(&item, out)?;
+        add_item(me.0, out, &item)?;
     }
     Ok(())
 }
@@ -610,7 +584,7 @@ fn settled<'py>(me: Server<'_, 'py>, id: &Any<'py>, why: Option<&Any<'py>>) -> P
             item.set_item("error", error)?;
         }
     }
-    me.on_item(&item)
+    tell(me.0, &item)
 }
 
 // Reads how the searches Codex completed with no results ended, from the thread's record
@@ -944,7 +918,7 @@ impl<'py> Turn<'_, 'py> {
                 "Codex ran a web search this session was not granted",
                 "haskapToolBoundary",
             )?;
-            me.on_item(item)?;
+            tell(me.0, item)?;
             return Ok(true);
         }
         if is(kind, "agentMessage") {
@@ -952,7 +926,7 @@ impl<'py> Turn<'_, 'py> {
             out.setattr("text", or_else(get(item, "text")?, none)?)?;
             me.seen("messages")?;
         }
-        me.on_item(item)?;
+        tell(me.0, item)?;
         Ok(false)
     }
 
