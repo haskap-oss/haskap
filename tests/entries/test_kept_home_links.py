@@ -488,6 +488,40 @@ def test_a_folder_swapped_for_a_link_meanwhile(start, kept):
     assert there() == was and tries > 20
 
 
+# The recipe of a goose job is read and written in goose's own folder alone: a run writes the list that names it,
+# and could name one through a link of its own, or a file of the person's. The run is told, and its job stays.
+@pytest.mark.parametrize("named", ["swapped", "outside", "up", "a link", "goose's own"])
+def test_the_recipe_of_a_goose_job_is_in_its_own_folder(named, kept):
+    from adapters.goose_adapter import kept as goose
+
+    data, theirs, scratch = goose.data(kept.home, kept.home / "data"), kept.tmp / "theirs", kept.tmp / "scratch"
+    recipe, unmodelled = "title: A\nsettings:\n  goose_model: other\n", "title: A\n"
+    for d in (data / "scheduled_recipes", theirs / "scheduled_recipes", scratch):
+        d.mkdir(parents=True)
+    own, private = (d / "scheduled_recipes" / "daily.yaml" for d in (data, theirs))
+    private.write_text(recipe, encoding="utf-8")
+    (scratch / "l").symlink_to(data)
+    source = {"swapped": scratch / "l" / "scheduled_recipes" / "daily.yaml", "outside": private, "goose's own": own,
+              "up": data / ".." / ".." / ".." / ".." / "theirs" / "scheduled_recipes" / "daily.yaml",
+              "a link": data / "scheduled_recipes" / "linked.yaml"}[named]
+    if named == "a link":
+        source.symlink_to(private)
+    goose._write(kept.home / goose.NOTES, '{"daily": {}}')
+    list_, until, tries = data / goose.SCHEDULE, time.monotonic() + 3, 0
+    with _swapped(scratch / "l", theirs, kept.tmp):
+        while time.monotonic() < until and private.read_text(encoding="utf-8") == recipe:
+            tries, said = tries + 1, []
+            own.write_text(recipe, encoding="utf-8")
+            list_.write_text(json.dumps([{"id": "daily", "source": str(source)}]), encoding="utf-8")
+            assert goose.take(kept.home, data, "job: daily", kept.work, said) == "daily"
+            if named == "goose's own":
+                assert own.read_text(encoding="utf-8") == unmodelled and not said
+            else:
+                assert ["job daily" in x for x in said] == [True] and own.read_text(encoding="utf-8") == recipe
+            assert json.loads(list_.read_text(encoding="utf-8"))[0]["source"] == str(source)
+    assert private.read_text(encoding="utf-8") == recipe and tries > 20
+
+
 # A database of sessions swapped for a link meanwhile, or kept in a folder that is, is not read through it.
 @pytest.mark.parametrize("folder", [True, False])
 def test_a_database_swapped_for_a_link_meanwhile(folder, kept):

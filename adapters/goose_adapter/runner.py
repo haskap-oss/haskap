@@ -46,7 +46,7 @@ from adapters._shared import model_env, own_sessions
 from adapters._shared.injail import plain_file
 from adapters.goose_adapter import container, kept
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
-from harness.runtime import request_limit
+from harness.runtime import anchored, request_limit
 
 # Haskap's in-jail helpers, and the shell it is given (adapters/_shared/injail/tool_shell.py).
 SHARED = Path(__file__).resolve().parent.parent / "_shared" / "injail"
@@ -89,6 +89,8 @@ SERVE_KEY = "GOOSE_SERVER__SECRET_KEY"
 # of its did not give of its configuration.
 SHELL_START = "goose-shell"
 WITHHELD = "goose-withheld.json"
+# And what else its outcome is to say, in sentences.
+TOLD = "goose-told.json"
 
 
 # Returns: Whether this run is on Windows (install.platform_key).
@@ -576,7 +578,9 @@ class _Runner:
         image = ""
         start.mkdir(parents=True, exist_ok=True)
         if point == "cron":
-            job = kept.take(home, data, text, ctx.workspace)
+            told: list[str] = []
+            job = kept.take(home, data, text, ctx.workspace, told)
+            (ctx.scratch / TOLD).write_text(json.dumps(told), encoding="utf-8")
             argv = behind_relay(ctx, [str(program), "schedule", "run-now", "--schedule-id", job],
                                 tokens)
         elif point == "gateway":
@@ -705,10 +709,8 @@ class _Runner:
             if made and point != "cron":
                 said += (" Its scheduled jobs made here are kept, and Haskap starts them at their "
                          f"times: {', '.join(made)}.")
-            try:
-                left = json.loads((ctx.scratch / WITHHELD).read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                left = []
+            left, told = (_list(ctx.scratch / name) for name in (WITHHELD, TOLD))
+            said += "".join(f" {x}" for x in told)
             if left:
                 said += f" Not started: {'; '.join(str(x) for x in left)}."
         if point not in ("review", "commands", "serve", "gateway"):
@@ -733,6 +735,15 @@ class _Runner:
             }.get(point, "goose finished its task.") + said)
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"goose exited with status {returncode}." + said)
+
+
+# Returns: The list in the file ``path`` of a run's scratch, [] for none.
+def _list(path: Path) -> list:
+    try:
+        got = json.loads(anchored.read_bytes(path.parent, path.name) or b"[]")
+    except (OSError, ValueError):
+        return []
+    return got if isinstance(got, list) else []
 
 
 # Returns: What its home holds, for its Setup (harness.entries.setup): its scheduled jobs.
