@@ -81,7 +81,14 @@ from pathlib import Path, PurePosixPath
 from harness.entries import install, registry
 from harness.entries import packs as packs_mod
 from harness.platform import native
-from harness.runtime import execve_guard, file_lock, jail, no_core, winsock_unix
+from harness.runtime import (
+    anchored,
+    execve_guard,
+    file_lock,
+    jail,
+    no_core,
+    winsock_unix,
+)
 from harness.runtime.run_env import subprocess_env
 
 SOCKET_NAME = "haskap-entries.sock"
@@ -3816,8 +3823,8 @@ def _kept_mounts(pack, home: Path) -> list[tuple[str, ...]]:
     out: list[tuple[str, ...]] = []
     (held,) = _homes(pack)
     for rel in pack.manifest.pack.keeps:
-        kept = held / rel
-        kept.mkdir(parents=True, exist_ok=True)
+        # (A link an earlier run left in its place is replaced by a folder.)
+        kept = anchored.folder(held, rel)
         if held not in kept.resolve().parents:
             raise Refused(f"{pack.manifest.name}: what it keeps in {rel} leads out of its home")
         if sys.platform == "win32" and home != Path.home():

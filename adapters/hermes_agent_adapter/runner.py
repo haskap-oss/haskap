@@ -211,6 +211,10 @@ WEBAPP_INNER = 9130
 # its import leaves out (apps/shared, apps/desktop: manifest install.data).
 PRODUCTS = {"dashboard": ("web", "tui"), "webapp": ("web", "tui", "webapp"), "terminal": ("tui",)}
 FRONTENDS = "frontends"
+# The folders of that home its runs are given to write, each by itself: its session history beside
+# them (STATE_DB) is Haskap's alone to write, once a run has ended, and no run can put a link in the
+# place of it or of one of them.
+WRITTEN = (*KEPT, PACKAGES, "python-extras", FRONTENDS)
 UPSTREAM_APPS = "upstream-apps/apps"
 # Windows: the variable its configuration reads its provider's address from (see the header).
 BASE_ENV = "HASKAP_HERMES_BASE"
@@ -362,14 +366,14 @@ def config(ctx, where: dict | None = None, given: dict | None = None) -> dict:
     }
 
 
-# Returns: The home Haskap keeps for it across runs (harness.entries.homes), with its kept
-#   folders made.
+# Returns: The home Haskap keeps for it across runs (harness.entries.homes), with the folders its
+#   runs write (WRITTEN) made.
 def kept_home(ctx) -> Path:
     from harness.entries import homes
 
     home = homes.home(ctx.entry.id)
-    for name in (*KEPT, PACKAGES):
-        (home / name).mkdir(parents=True, exist_ok=True)
+    for name in WRITTEN:
+        anchored.folder(home, name)
     return home
 
 
@@ -505,7 +509,7 @@ def extras_layer(ctx, python: Path, scratch: Path) -> tuple[Path, Path, dict]:
 
     home = kept_home(ctx)
     layer = extras.site_dir(home)
-    layer.mkdir(parents=True, exist_ok=True)
+    anchored.folder(home, layer.relative_to(home).as_posix())
     pip_bin = scratch / EXTRAS_BIN
     pip_bin.mkdir(parents=True, exist_ok=True)
     env = {"HASKAP_EXTRAS_HOME": str(home), "HASKAP_EXTRAS_LOCK": str(lock_path(ctx.entry)),
@@ -735,7 +739,7 @@ class _Runner:
         # home it always uses), kept in its extras' folder of the home Haskap keeps for it.
         for rel in OWN_INSTALLER:
             link, target = hermes / rel, kept / "python-extras" / "hermes" / rel
-            target.mkdir(parents=True, exist_ok=True)
+            anchored.folder(kept, target.relative_to(kept).as_posix())
             link.parent.mkdir(parents=True, exist_ok=True)
             _keep(target, link)
         if not (hermes / STATE_DB).exists():
@@ -862,7 +866,7 @@ class _Runner:
                               *((Path(task),) if task else ()),
                               *tools, *((interpreter,) if interpreter else ()),
                               *(_windows_ro() if windows else ())),
-                          rw=(ctx.workspace, ctx.outputs_dir, s, kept),
+                          rw=(ctx.workspace, ctx.outputs_dir, s, *(kept / n for n in WRITTEN)),
                           sealed=(conf, allow, dotenv, shell.parent),
                           # Its Webapp's inner port (behind surfaces.py's listener).
                           preview_exclude=(WEBAPP_INNER,) if point == "webapp" else (),

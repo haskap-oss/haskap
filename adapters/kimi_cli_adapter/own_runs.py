@@ -137,17 +137,15 @@ def resumed(entry_id: str, workspace: Path, given: own_sessions.Given) -> tuple[
 # Names ``workspace``, this run's working copy, where the session kept in ``folder`` names the one
 # it was in last: its system prompt, and its sub-agents'.
 def moved(folder: Path, workspace: Path) -> None:
-    here, note = str(Path(workspace).resolve()), folder / FOLDER
-    try:
-        was = note.read_text(encoding="utf-8").strip()
-    except OSError:
-        was = ""
+    here = str(Path(workspace).resolve())
+    was = own_sessions.text(folder, FOLDER).strip()
     if not was or was == here:
         return
     for file in (folder / CONTEXT, *folder.glob(f"subagents/*/{CONTEXT}")):
-        if file.is_symlink() or not file.is_file():
+        rel = file.relative_to(folder).as_posix()
+        lines = own_sessions.text(folder, rel).splitlines(keepends=True)
+        if not lines:
             continue
-        lines = file.read_text(encoding="utf-8").splitlines(keepends=True)
         for i, line in enumerate(lines):
             try:
                 m = json.loads(line)
@@ -156,8 +154,8 @@ def moved(folder: Path, workspace: Path) -> None:
             if isinstance(m, dict) and m.get("role") == "_system_prompt" \
                     and isinstance(m.get("content"), str):
                 lines[i] = json.dumps({**m, "content": m["content"].replace(was, here)}) + "\n"
-        file.write_text("".join(lines), encoding="utf-8")
-    note.write_text(here, encoding="utf-8")
+        own_sessions.put(folder, rel, "".join(lines))
+    own_sessions.put(folder, FOLDER, here)
 
 
 # As ``moved``, every kept session of ``entry_id`` (a page or terminal that lets the person open
@@ -199,8 +197,8 @@ def started(record: Path, sid: str) -> None:
 def ended(entry_id: str, workspace: Path, sid: str) -> bool:
     here = str(Path(workspace).resolve())
     for folder in sessions(entry_id).iterdir():
-        if folder.is_dir() and not (folder / FOLDER).exists():
-            (folder / FOLDER).write_text(here, encoding="utf-8")
+        if folder.is_dir() and not own_sessions.text(folder, FOLDER):
+            own_sessions.put(folder, FOLDER, here)
     own_sessions.note_last(entry_id, workspace, sid, ID)
     return bool(sid)
 

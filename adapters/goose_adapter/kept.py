@@ -24,6 +24,8 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness.runtime import anchored
+
 CONFIG, AGENTS = "config", "agents"
 # goose's own files: its schedules, and its keys where it has no keyring.
 SCHEDULE, SECRETS = "schedule.json", "secrets.yaml"
@@ -184,10 +186,8 @@ def extensions(config: Path, builtins, servers: dict) -> None:
 
 # Writes ``text`` in ``path`` whole.
 def _write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.haskap")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    # (A run could write in its folder: a link left there is replaced, never followed.)
+    anchored.put_bytes(path.parent, path.name, text.encode("utf-8"), mode=0o600)
 
 
 # ---- Its schedules

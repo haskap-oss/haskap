@@ -595,7 +595,7 @@ class _Runner:
         args = [a.replace("{outputs}", str(folder)) for a in words[1:]]
         folder.mkdir(parents=True, exist_ok=True)
         home = homes.home(ctx.entry.id) / "plugins"
-        (home / "cache").mkdir(parents=True, exist_ok=True)
+        anchored.folder(home, "cache")
         scan = task_line(text, "scan").lower()
         if scan not in ("", "fs", "config"):
             raise ValueError("a plugin is given Trivy's fs or config scan (scan: fs)")

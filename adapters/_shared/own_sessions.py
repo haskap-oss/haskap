@@ -27,6 +27,8 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from harness.runtime import anchored
+
 
 # What a task's "<agent>:" lines give: its options in order ((flag, value), None for one that
 # takes none) and its variables.
@@ -167,6 +169,28 @@ def remove(p: Path) -> None:
         shutil.rmtree(p, ignore_errors=True)
     else:
         p.unlink(missing_ok=True)
+
+
+# Returns: The text of the file ``rel`` of ``folder``, one a run could write in: "" for none, and
+#   for a link, which could lead to a file of the person's.
+def text(folder: Path, rel: str) -> str:
+    try:
+        return (anchored.read_bytes(folder, rel) or b"").decode("utf-8", "surrogateescape")
+    except OSError:
+        return ""
+
+
+# Writes ``text`` as the file ``rel`` of ``folder``, one a run could write in: a link left there
+#   is replaced, never followed.
+def put(folder: Path, rel: str, text: str) -> None:
+    anchored.put_bytes(folder, rel, text.encode("utf-8", "surrogateescape"), mode=0o600)
+
+
+# Copies session ``file``, kept in a folder below ``top``, to ``rel`` of ``folder``, no link a run
+#   left on either way followed.
+# Errors: OSError when it is a link out of ``top``, or cannot be copied.
+def copied(file: Path, top: Path, folder: Path, rel: str) -> None:
+    anchored.put_file(top, file.relative_to(top).as_posix(), folder, rel)
 
 
 # Returns: The file changed last among ``files``, or None.

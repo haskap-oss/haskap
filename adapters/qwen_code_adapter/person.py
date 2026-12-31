@@ -86,10 +86,7 @@ def _json(path: Path) -> dict:
 
 # Writes ``doc`` in ``path`` whole.
 def _write(path: Path, doc) -> None:
-    tmp = path.with_name(f".{path.name}.haskap")
-    tmp.unlink(missing_ok=True)
-    tmp.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    own_sessions.put(path.parent, path.name, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
 
 
 # Returns: ``settings`` without what Haskap decides (KEYS, its sign-in, its model).

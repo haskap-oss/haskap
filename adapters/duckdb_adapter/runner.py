@@ -51,6 +51,7 @@ from pathlib import Path
 from adapters._shared import said, scanner
 from adapters.duckdb_adapter.shim.duckdb import quack_secret, settings
 from harness.entries.contract import Outcome
+from harness.runtime import anchored
 
 OUTPUT = "result.csv"
 WORK = "work"
@@ -369,7 +370,7 @@ class _Runner:
         opened, _kept, how = database(ctx.entry, text, folder)
         kept = homes.home(ctx.entry.id)
         ui_home = kept / "ui-home"
-        (ui_home / ".duckdb").mkdir(parents=True, exist_ok=True)
+        anchored.folder(kept, "ui-home/.duckdb")
         env = self.environment(ctx, HOME=str(ui_home))
         if len(env.get("QUACK_SERVE_TOKEN", "")) < 4:
             raise ValueError("connect “Your DuckDB, for your other computers (quack)” in "
@@ -444,7 +445,7 @@ class _Runner:
         from harness.entries import homes
 
         ui_home = homes.home(ctx.entry.id) / "ui-home"
-        (ui_home / ".duckdb").mkdir(parents=True, exist_ok=True)
+        anchored.folder(homes.home(ctx.entry.id), "ui-home/.duckdb")
         environment = self.environment(ctx, HOME=str(ui_home))
         plan = scanner.plan(ctx, argv, environment, ro=ro, chdir=work)
         import dataclasses
@@ -529,7 +530,6 @@ class _Runner:
 
     def interpret(self, ctx, returncode, outputs, problems):
         from adapters._shared import outputs as collect_outputs
-        from harness.runtime import anchored
 
         if getattr(getattr(ctx, "entry_point", None), "id", "") == "format":
             ok = returncode == 0 and not problems

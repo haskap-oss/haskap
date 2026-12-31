@@ -246,8 +246,7 @@ class _Runner:
         from harness.entries import homes
 
         work = homes.home(ctx.entry.id) / RUNS
-        strix_runs = work / "strix_runs"
-        strix_runs.mkdir(parents=True, exist_ok=True)
+        strix_runs = anchored.folder(work, "strix_runs")
         import json
 
         ctx.scratch.mkdir(parents=True, exist_ok=True)

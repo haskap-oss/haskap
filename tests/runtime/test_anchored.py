@@ -408,3 +408,24 @@ def test_a_file_is_moved_in_by_a_free_name(tree, tmp_path):
     assert names == [root / "way" / "a.txt", root / "way" / "a (1).txt"]
     assert [p.read_bytes() for p in names] == [b"1", b"2"]
     assert [p.name for p in outside.iterdir()] == ["victim.txt"] and not (tmp_path / "new").exists()
+
+
+# A folder is made in the place of a link, at the last place or before it, its permissions set
+# only when asked; and a file that could not be written whole leaves the one that was there.
+def test_a_folder_and_a_file_are_put_whole(tree, monkeypatch):
+    root, outside = tree
+    _link_folder(outside, root / "way")
+    assert anchored.folder(root, "way/in") == root / "way" / "in"
+    assert (root / "way" / "in").is_dir() and [p.name for p in outside.iterdir()] == ["victim.txt"]
+    if not WINDOWS:
+        (root / "way" / "in").chmod(0o755)
+        anchored.folder(root, "way/in", mode=0o700)
+        assert (root / "way" / "in").stat().st_mode & 0o777 == 0o755
+        anchored.folder(root, "way/in", mode=0o700, always=True)
+        anchored.folder(root, "new", mode=0o700)
+        assert {(root / n).stat().st_mode & 0o777 for n in ("way/in", "new")} == {0o700}
+        anchored.put_bytes(root, "f", b"old")
+        with pytest.raises(TypeError):
+            anchored.put_bytes(root, "f", "not bytes")
+        assert (root / "f").read_bytes() == b"old"
+        assert sorted(p.name for p in root.iterdir()) == ["f", "new", "way"]

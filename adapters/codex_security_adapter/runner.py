@@ -681,7 +681,8 @@ def _windows_folders(ctx) -> tuple[Path, ...]:
     state = _state(ctx)
     folders = (state, state / CRED_HOME, state / "imports" / "sonar")
     for folder in folders:
-        folder.mkdir(parents=True, exist_ok=True)
+        if folder != state:
+            anchored.folder(state, folder.relative_to(state).as_posix())
         if not windows_sandbox.dacl_sddl(str(folder)).startswith("D:P"):
             windows_sandbox.make_owner_only(str(folder))
     sealed = ctx.scratch / CODEX_CLI_DIR
@@ -867,7 +868,5 @@ def _hold_cloud(ctx) -> None:
 def _state(ctx) -> Path:
     from harness.entries import homes
 
-    state = homes.home(ctx.entry.id) / "state"
-    state.mkdir(parents=True, exist_ok=True)
-    state.chmod(0o700)
-    return state
+    # (Its jail writes in that home: a link it left in its place is replaced by a folder.)
+    return anchored.folder(homes.home(ctx.entry.id), "state", mode=0o700, always=True)
