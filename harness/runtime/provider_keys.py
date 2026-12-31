@@ -34,8 +34,12 @@ from pathlib import Path
 
 from harness import providers as _registry
 from harness.paths import guard_write, provider_keys_path, provider_status_path
+from harness.platform import native
 from harness.runtime import file_lock
 from harness.ui.words import saying, saying_text
+
+# Reads both files without building what is not asked for.
+_NATIVE = native.part("provider_keys")
 
 
 # A route whose credential is a saved key: its variable (env), the scheme and host of its model
@@ -173,10 +177,15 @@ def _section(data: dict, key: str) -> dict:
     return dict(v) if isinstance(v, dict) else {}
 
 
+# Returns: The entry saved under env (its key, when it was saved and its settings), or None; only one
+#   with a string "value".
+def _entry(env: str) -> dict | None:
+    return _NATIVE.entry(provider_keys_path(), env)
+
+
 # Returns: The saved key entries by variable name, only those with a string "value".
 def _saved() -> dict[str, dict]:
-    return {k: v for k, v in _section(_read_json(provider_keys_path()), "keys").items()
-            if isinstance(v, dict) and isinstance(v.get("value"), str)}
+    return {env: entry for env in saved_keys() if (entry := _entry(env))}
 
 
 # Holds an exclusive flock on the key file's .lock companion (created 0600) for the body: one
@@ -200,12 +209,12 @@ def _locked(path: Path | None = None):
 
 # Returns: {env: key} for every key saved, read from the file now (one read for all of them).
 def saved_keys() -> dict[str, str]:
-    return {k: v["value"] for k, v in _saved().items()}
+    return _NATIVE.values(provider_keys_path())
 
 
 # Returns: The key saved under env, read from the file now, or None.
 def saved_key(env: str) -> str | None:
-    entry = _saved().get(env)
+    entry = _entry(env)
     return entry["value"] if entry else None
 
 
@@ -241,7 +250,7 @@ def settings_for_value(env: str, value: str | None) -> dict:
         if not isinstance(row, dict) or row.get("fingerprint") != fp:
             return {}
         return {k: str(v) for k, v in row.items() if k != "fingerprint" and isinstance(v, str)}
-    entry = _saved().get(env) or {}
+    entry = _entry(env) or {}
     if entry.get("value") != value:
         return {}
     s = entry.get("settings")
@@ -436,9 +445,9 @@ def disconnected_env_names() -> frozenset[str]:
 # Side effects: Mutates store and sources.
 def apply_saved(store: dict[str, str], sources: dict[str, str]) -> list[str]:
     applied = []
-    for env, entry in _saved().items():
+    for env, value in saved_keys().items():
         if env in BY_ENV:
-            store[env] = entry["value"]
+            store[env] = value
             sources[env] = "saved"
             applied.append(env)
     return applied
@@ -530,42 +539,52 @@ def _record(env: str, fp: str, result: dict) -> None:
                                                 "verified": _section(data, "verified")})
 
 
+# Returns: The fields ``names`` of the last check recorded under env ({} for none), without building
+#   the rest: a check holds every model the provider lists.
+def _last_check(env: str, *names: str) -> dict:
+    return _NATIVE.check(provider_status_path(), env, names) or {}
+
+
+# Returns: The fields ``names`` of the accepted check recorded for the key in use, or None for an
+#   unknown route, no key, or no accepted list result recorded for this key's fingerprint.
+def _accepted(pid: str, *names: str) -> dict | None:
+    p = PROVIDERS.get(pid)
+    key, _ = effective_key(pid) if p else (None, "none")
+    if p is None or not key:
+        return None
+    last = _last_check(p.env, "fingerprint", "state", *names)
+    if not last or last.get("fingerprint") != fingerprint(key) or last.get("state") != "accepted":
+        return None
+    return last
+
+
 # Returns: The model ids the provider's list returned for the key in use, or None for an unknown
 #   route, no key, or no accepted list result recorded for this key's fingerprint.
 def offered(pid: str) -> frozenset[str] | None:
-    p = PROVIDERS.get(pid)
-    key, _ = effective_key(pid) if p else (None, "none")
-    if not key:
-        return None
-    last = _section(_status_data(), "checks").get(p.env)
-    if not isinstance(last, dict) or last.get("fingerprint") != fingerprint(key) \
-            or last.get("state") != "accepted":
-        return None
-    ids = last.get("models")
+    ids = (_accepted(pid, "models") or {}).get("models")
     return frozenset(str(x) for x in ids) if isinstance(ids, list) else None
 
 
 # Returns: The limits the provider's list gave for the key in use, {id: {"context"?,
 #   "max_output"?}} (``_model_limits``); {} when ``offered`` has no list for this key.
 def offered_limits(pid: str) -> dict[str, dict]:
-    if offered(pid) is None:
+    last = _accepted(pid, "models", "limits") or {}
+    if not isinstance(last.get("models"), list) or not isinstance(last.get("limits"), dict):
         return {}
-    got = (_section(_status_data(), "checks").get(PROVIDERS[pid].env) or {}).get("limits")
-    return {str(k): dict(v) for k, v in got.items() if isinstance(v, dict)} \
-        if isinstance(got, dict) else {}
+    return {str(k): dict(v) for k, v in last["limits"].items() if isinstance(v, dict)}
 
 
 # Returns: The prices the provider's list gave for the key in use, {id: {"input", "output"}} in
 #   USD per million tokens (``_model_prices``); {} when ``offered`` has no list for this key or
 #   the list gives none.
 def offered_prices(pid: str) -> dict[str, dict]:
-    if pid not in PROVIDERS or offered(pid) is None:
+    last = _accepted(pid, "models", "prices") or {}
+    if not isinstance(last.get("models"), list) or not isinstance(last.get("prices"), dict):
         return {}
-    got = (_section(_status_data(), "checks").get(PROVIDERS[pid].env) or {}).get("prices")
     return {str(k): {"input": float(v["input"]), "output": float(v["output"])}
-            for k, v in got.items()
+            for k, v in last["prices"].items()
             if isinstance(v, dict) and isinstance(v.get("input"), int | float)
-            and isinstance(v.get("output"), int | float)} if isinstance(got, dict) else {}
+            and isinstance(v.get("output"), int | float)}
 
 
 # Drops the stored check result for env (read-modify-write of the status file under its lock).
@@ -621,7 +640,7 @@ def record_rejection(pid: str, where: str,
     key, source = effective_key(pid)
     if not key:
         return
-    entry = _saved().get(p.env) or {}
+    entry = _entry(p.env) or {}
     if started_at is not None and source == "saved" and entry.get("saved_at", 0) > started_at:
         return          # replaced after that work started: the rejection is not this key's
     _record(p.env, fingerprint(key), {"state": "rejected", "at": time.time(), "where": where,
@@ -859,6 +878,11 @@ def _model_limits(body: dict, keep: set[str]) -> dict[str, dict]:
 
 # ------------------------------------------------------------------ status
 
+# What status reads of a check: what it shows of one, then what it judges it by.
+_SHOWN = ("at", "endpoint", "detail", "listed", "missing", "where", "code", "reason",
+          "fingerprint", "state", "say")
+
+
 # Describes a provider's key for a person: source, saved time, whether a key is exported in this
 # process and whether it is the same key (by fingerprint), the masked key, the last check result
 # for this key's fingerprint (else "unchecked"), the card fields and whether the connection's
@@ -868,7 +892,7 @@ def _model_limits(body: dict, keep: set[str]) -> dict[str, dict]:
 def status(pid: str, *, used_by: list[str] | None = None) -> dict:
     p = PROVIDERS[pid]
     key, source = effective_key(pid)
-    saved = _saved().get(p.env) or {}
+    saved = _entry(p.env) or {}
     exported = os.environ.get(p.env) or ""
     out: dict = {"id": p.id, "name": p.name, "env": p.env, "source": source,
                  "used_by": list(used_by or []), "saved_at": saved.get("saved_at"),
@@ -883,14 +907,12 @@ def status(pid: str, *, used_by: list[str] | None = None) -> dict:
         out.update(state="not_configured", masked="", check=None)
     else:
         out["masked"] = mask(key, p.prefix)
-        last = _section(_status_data(), "checks").get(p.env)
-        last = last if isinstance(last, dict) else {}
+        last = _last_check(p.env, *_SHOWN)
         if last.get("fingerprint") == fingerprint(key):
             # A recorded state Haskap does not write reads as not checked.
             got = last.get("state", "unchecked")
             out.update(state=got if isinstance(got, str) and got in STATES else "unchecked", check={
-                k: last.get(k) for k in ("at", "endpoint", "detail", "listed", "missing", "where",
-                                         "code", "reason")})
+                k: last.get(k) for k in _SHOWN[:-3]})
             if isinstance(last.get("say"), dict):
                 out["check"]["detail"] = saying_text(last["say"]) or last.get("detail")
         else:

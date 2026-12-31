@@ -21,6 +21,7 @@ mod entries;
 mod files;
 mod github;
 mod haskap_agents;
+mod host;
 mod html;
 mod memory;
 mod model;
@@ -28,13 +29,16 @@ mod paths;
 mod providers;
 mod py;
 mod pyre;
+mod raw;
 mod record;
 mod runtime;
 mod said;
 #[allow(dead_code)]
 mod sre;
 mod subscription;
+mod sum;
 mod ui;
+mod url;
 #[allow(dead_code)]
 mod val;
 mod voice;
@@ -77,7 +81,11 @@ mod haskap_native {
     #[pymodule_export]
     use crate::catalog::capabilities::part as capabilities;
     #[pymodule_export]
+    use crate::catalog::custom::part as custom;
+    #[pymodule_export]
     use crate::catalog::enforcement::part as enforcement;
+    #[pymodule_export]
+    use crate::catalog::files::part as files;
     #[pymodule_export]
     use crate::checks::deps::part as deps;
     #[pymodule_export]
@@ -103,7 +111,11 @@ mod haskap_native {
     #[pymodule_export]
     use crate::entries::packs::part as packs;
     #[pymodule_export]
+    use crate::entries::pins::part as pins;
+    #[pymodule_export]
     use crate::entries::rehost::part as rehost;
+    #[pymodule_export]
+    use crate::entries::shared::part as shared;
     #[pymodule_export]
     use crate::entries::sizes::part as sizes;
     #[pymodule_export]
@@ -114,6 +126,24 @@ mod haskap_native {
     use crate::github::publishing::part as publishing;
     #[pymodule_export]
     use crate::haskap_agents::tool_search::part as tool_search;
+    #[pymodule_export]
+    use crate::haskap_agents::workspace::part as workspace;
+    #[pymodule_export]
+    use crate::host::deliverables::part as deliverables;
+    #[pymodule_export]
+    use crate::host::estimate::part as estimate;
+    #[pymodule_export]
+    use crate::host::evidence::part as evidence;
+    #[pymodule_export]
+    use crate::host::needs_you::part as needs_you;
+    #[pymodule_export]
+    use crate::host::publish::part as publish;
+    #[pymodule_export]
+    use crate::host::replan::part as replan;
+    #[pymodule_export]
+    use crate::host::step_time::part as step_time;
+    #[pymodule_export]
+    use crate::host::workflow::part as workflow;
     #[pymodule_export]
     use crate::memory::meaning::part as meaning;
     #[pymodule_export]
@@ -129,9 +159,13 @@ mod haskap_native {
     #[pymodule_export]
     use crate::providers::fetch::part as fetch;
     #[pymodule_export]
+    use crate::providers::limits::part as limits;
+    #[pymodule_export]
     use crate::providers::models_dev::part as models_dev;
     #[pymodule_export]
     use crate::providers::openrouter::part as openrouter;
+    #[pymodule_export]
+    use crate::providers::permissions::part as permissions;
     #[pymodule_export]
     use crate::providers::plans::part as plans;
     #[pymodule_export]
@@ -157,15 +191,21 @@ mod haskap_native {
     #[pymodule_export]
     use crate::record::trash::part as conversation_trash;
     #[pymodule_export]
+    use crate::runtime::browser_relay::part as browser_relay;
+    #[pymodule_export]
     use crate::runtime::language::part as language;
     #[pymodule_export]
     use crate::runtime::processes::part as processes;
     #[pymodule_export]
     use crate::runtime::profile_defaults::part as profile_defaults;
     #[pymodule_export]
+    use crate::runtime::provider_keys::part as provider_keys;
+    #[pymodule_export]
     use crate::runtime::proxy::part as proxy;
     #[pymodule_export]
     use crate::runtime::recommend::part as recommend;
+    #[pymodule_export]
+    use crate::runtime::saved::part as saved;
     #[pymodule_export]
     use crate::runtime::text_words::part as text_words;
     #[pymodule_export]
@@ -181,11 +221,15 @@ mod haskap_native {
     #[pymodule_export]
     use crate::subscription::idle_bound::part as idle_bound;
     #[pymodule_export]
+    use crate::subscription::kimi_runtime::part as kimi_runtime;
+    #[pymodule_export]
     use crate::subscription::schema::part as schema;
     #[pymodule_export]
     use crate::subscription::search_cap::part as search_cap;
     #[pymodule_export]
     use crate::ui::page::part as page;
+    #[pymodule_export]
+    use crate::ui::plan_graph::part as plan_graph;
     #[pymodule_export]
     use crate::ui::run_steps::part as run_steps;
     #[pymodule_export]

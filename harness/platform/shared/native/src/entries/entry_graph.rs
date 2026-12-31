@@ -11,7 +11,7 @@ use pyo3::prelude::*;
 
 use super::rules::{line, list, named, repr, says, twice};
 use crate::model::kinds::Limits;
-use crate::model::{Cx, Kind, List, Map, Model, OneOf, Sound, Str, Value};
+use crate::model::{Cx, Kind, List, Map, Model, OneOf, Sound, Str, Texts, Value};
 use crate::{bad, models, words};
 
 // The edge target that leaves the entry's own steps for Haskap's checks.
@@ -129,6 +129,10 @@ impl Kind for Steps {
             _ => None,
         };
         Ok(List::read(cx, one.as_ref().unwrap_or(given), limits)?.map(Steps))
+    }
+
+    fn anew(&self, texts: &mut Texts) -> Self {
+        Steps(self.0.anew(texts))
     }
 
     fn give(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {

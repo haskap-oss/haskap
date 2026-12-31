@@ -19,7 +19,7 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PyString, PyTuple, PyType};
 
 pub use kinds::{Keyed, Kind, Limits, List, Map, OneOf, Range, Start};
-pub use value::{Str, Value};
+pub use value::{Str, Texts, Value};
 
 // Why a check refuses a value: a rule of the model's, in words, or an exception of Python's that goes on as it is.
 pub enum Bad {
@@ -310,6 +310,8 @@ pub trait Fields: Any + Send + Sync + Clone + PartialEq {
     fn rows() -> &'static [Row<Self>];
     // Returns: It from mapping ``whole`` (its rows ``map``), or None when it was refused (noted).
     fn build(cx: &mut Cx, map: &[(Value, Value)], whole: &Value) -> PyResult<Option<Self>>;
+    // Returns: The same in memory of its own (see Kind::anew).
+    fn anew(&self, texts: &mut Texts) -> Self;
     fn object<'py>(py: Python<'py>, it: Arc<Self>) -> PyResult<Bound<'py, PyAny>>;
     fn class(py: Python<'_>) -> Bound<'_, PyType>;
 }
@@ -754,6 +756,10 @@ macro_rules! models {
                         return Ok(None);
                     }
                     Ok(Some($name { $( $f: match $f { Some(made) => made, None => return Ok(None) }, )* }))
+                }
+
+                fn anew(&self, texts: &mut $crate::model::value::Texts) -> Self {
+                    $name { $( $f: <$t as $crate::model::Kind>::anew(&self.$f, texts), )* }
                 }
 
                 fn object<'py>(

@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import math
 import os
 import tempfile
 import time
@@ -35,11 +34,17 @@ from pathlib import Path
 
 from harness import desktop_host, providers
 from harness.catalog import capabilities
+from harness.platform import native
 from harness.providers import Adapter, api_limits, route_policy
 from harness.runtime import file_lock
 from harness.runtime.language import kept as _kept
 from harness.runtime.language import shown
 from harness.ui.words import saying, tr
+
+# What the permissions file says and how each change leaves it, and the one usage-limit rule, are
+# in Rust: src/providers/permissions.rs and limits.rs in harness/platform/shared/native.
+_PERMISSIONS = native.part("permissions").Permissions
+_LIMITS = native.part("limits")
 
 
 # One route as it stands now (``routes``): connected, permitted, its state and reason,
@@ -148,21 +153,18 @@ def _write(data: dict) -> None:
         raise
 
 
+# The permissions file data (read now when None) with what it means: permitted(), marks(),
+# disconnected(), generation(), revoked(), stale(), state(), and the file as it reads after each
+# change.
+def _doc(data: dict | None = None):
+    return _PERMISSIONS(_read() if data is None else data, providers.registry(), REVOKED_KEEP)
+
+
 # Each route's saved switch (a route not listed is on). A switch saved as anything but true or
 # false reads as off, and a "permitted" value that is not an object as every route off: a
 # damaged switch never turns a connection on.
 def permissions() -> dict[str, bool]:
-    return _permitted_of(_read())
-
-
-# The switches in the permissions file data, as permissions() reads them.
-def _permitted_of(data: dict) -> dict[str, bool]:
-    if "permitted" not in data:
-        return {}
-    raw = data["permitted"]
-    if not isinstance(raw, dict):
-        return {rid: False for rid in providers.registry()}
-    return {str(k): v is True for k, v in raw.items()}
+    return _doc().permitted()
 
 
 # What every page says of a route whose switch is off.
@@ -170,18 +172,13 @@ OFF_REASON = "Turned off in Model providers."
 
 
 # What a request on the route meets where it is dispatched (``switchgate``), from one
-# read of the file: ``disconnected`` while the marker stands (``_marks_of``) or the route's
+# read of the file: ``disconnected`` while the marker stands or the route's
 # generation is damaged, or when the request's credential is from before a Disconnect (an
 # older ``generation``, or a revoked ``fingerprint``); else ``off`` when the switch is off or
-# unreadable (``_permitted_of``); else ``on``.
+# unreadable; else ``on``.
 def gate_state(adapter_id: str, generation: int | None = None,
                fingerprint: str | None = None) -> str:
-    data = _read()
-    if adapter_id in _marks_of(data) or _generation_raw(data, adapter_id) is None:
-        return "disconnected"
-    if _stale(data, adapter_id, generation, fingerprint):
-        return "disconnected"
-    return "off" if _permitted_of(data).get(adapter_id, True) is False else "on"
+    return _doc().state(adapter_id, generation, fingerprint)
 
 
 # ------------------------------------------------------------------ connection generations
@@ -209,74 +206,33 @@ def gate_state(adapter_id: str, generation: int | None = None,
 REVOKED_KEEP = 50
 
 
-# The route's generation in ``data``: 0 when absent, None when it is there but not a whole
-# number of 0 or more (a damaged file). A route with a damaged generation reads as
-# disconnected (``disconnected``, ``gate_state``) until it is connected again
-# (``clear_disconnected`` writes a new one) or disconnected (``_write_mark``).
-def _generation_raw(data: dict, adapter_id: str) -> int | None:
-    raw = data.get("generation")
-    if "generation" in data and not isinstance(raw, dict):
-        return None
-    if not isinstance(raw, dict) or adapter_id not in raw:
-        return 0
-    v = raw[adapter_id]
-    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
-
-
-# The route's generation in ``data`` (0 when absent). A damaged one reads as the current time
-# in whole seconds, above any count a Disconnect wrote, so the generation written next moves
-# past every generation a credential could have been read under.
-def _generation_of(data: dict, adapter_id: str) -> int:
-    v = _generation_raw(data, adapter_id)
-    return int(time.time()) if v is None else v
-
-
-# The route's revoked fingerprints in ``data``, each with the generation it ended. A
-# fingerprint whose generation is not a whole number stays revoked (with -1); a list of
-# fingerprints is read as revoked too.
-def _revoked_of(data: dict, adapter_id: str) -> dict[str, int]:
-    raw = data.get("revoked")
-    mine = raw.get(adapter_id) if isinstance(raw, dict) else None
-    if isinstance(mine, list):
-        return {x: -1 for x in mine if isinstance(x, str)}
-    return {str(k): (int(v) if isinstance(v, int) and not isinstance(v, bool) else -1)
-            for k, v in (mine if isinstance(mine, dict) else {}).items()}
-
-
-# Whether a credential read under ``generation``, or with ``fingerprint``, is from
-# before a Disconnect of the route. With the route's generation damaged, every credential
-# read under a generation is.
-def _stale(data: dict, adapter_id: str, generation: int | None, fingerprint: str | None) -> bool:
-    if generation is not None and (_generation_raw(data, adapter_id) is None
-                                   or int(generation) != _generation_of(data, adapter_id)):
-        return True
-    return bool(fingerprint) and fingerprint in _revoked_of(data, adapter_id)
-
-
-# The route's connection generation now (0 before any Disconnect).
+# The route's connection generation now (0 before any Disconnect). One that is there but not a
+# whole number of 0 or more (a damaged file) reads as the current time in whole seconds, above any
+# count a Disconnect wrote; the route then reads as disconnected (``disconnected``,
+# ``gate_state``) until it is connected again (``clear_disconnected``) or disconnected.
 def generation(adapter_id: str) -> int:
-    return _generation_of(_read(), adapter_id)
+    return _doc().generation(adapter_id)
 
 
 # Every route's connection generation now. Read it before reading the credentials it
 # describes: a Disconnect between the two then makes what was read stale, never the
 # other way round.
 def generations() -> dict[str, int]:
-    data = _read()
-    return {rid: _generation_of(data, rid) for rid in providers.registry()}
+    doc = _doc()
+    return {rid: doc.generation(rid) for rid in providers.registry()}
 
 
 # Fingerprints of the route's credentials a Disconnect revoked and nobody connected
 # again.
 def revoked(adapter_id: str) -> frozenset[str]:
-    return frozenset(_revoked_of(_read(), adapter_id))
+    return frozenset(_doc().revoked(adapter_id))
 
 
 # Whether a credential read under ``generation``, or with ``fingerprint``, is from
 # before a Disconnect of the route (and so is never used again).
 def credential_stale(adapter_id: str, generation: int | None = None,
                      fingerprint: str | None = None) -> bool:
-    return _stale(_read(), adapter_id, generation, fingerprint)
+    return _doc().stale(adapter_id, generation, fingerprint)
 
 
 # Takes ``fingerprint`` off the route's revoked list because the person saved that
@@ -287,13 +243,10 @@ def readmit(adapter_id: str, fingerprint: str) -> bool:
     if not fingerprint or fingerprint not in revoked(adapter_id):
         return False
     with _locked():
-        data = _read()
-        allr = data.get("revoked") if isinstance(data.get("revoked"), dict) else {}
-        mine = _revoked_of(data, adapter_id)
-        if mine.pop(fingerprint, None) is None:
+        new = _doc().readmitted(adapter_id, fingerprint)
+        if new is None:
             return False
-        _write({**{k: v for k, v in data.items() if k != "version"},
-                "revoked": {**allr, adapter_id: mine}})
+        _write(new)
     return True
 
 
@@ -311,12 +264,9 @@ def set_permitted(adapter_id: str, permitted: bool) -> dict[str, bool]:
     if not isinstance(permitted, bool):
         raise ValueError("the switch is on or off (true or false)")  # noqa: TRY004 - a request's value
     with _locked():
-        data = _read()
-        raw = data.get("permitted")
-        kept = dict(raw) if isinstance(raw, dict) else _permitted_of(data)
-        _write({**{k: v for k, v in data.items() if k != "version"},
-                "permitted": {**kept, adapter_id: permitted}})
-        current = _permitted_of({"permitted": {**kept, adapter_id: permitted}})
+        new = _doc().switched(adapter_id, permitted)
+        _write(new)
+        current = _doc(new).permitted()
     if not permitted:
         # Returns once every process of this installation has applied it: no
         # request is admitted through the connection after this returns
@@ -333,41 +283,7 @@ def set_permitted(adapter_id: str, permitted: bool) -> dict[str, bool]:
 # routes whose generation is damaged (with 0.0); read fresh, so a sign-out is seen by every
 # process at once.
 def disconnected() -> dict[str, float]:
-    data = _read()
-    out = _file_marks(data)
-    for rid in providers.registry():
-        if _generation_raw(data, rid) is None:
-            out.setdefault(rid, 0.0)
-    return out
-
-
-# The disconnection markers of known routes as the file holds them (``_marks_of``), the
-# base a write of the markers starts from.
-def _file_marks(data: dict) -> dict[str, float]:
-    return {k: v for k, v in _marks_of(data).items() if providers.adapter(k) is not None}
-
-
-# The generations as the file holds them, the base a write of a generation starts from: a
-# "generation" value that is not an object is written as every route damaged (null), so
-# writing one route's generation never makes another read as 0 again.
-def _gens_base(data: dict) -> dict:
-    raw = data.get("generation")
-    if "generation" in data and not isinstance(raw, dict):
-        return {rid: None for rid in providers.registry()}
-    return dict(raw) if isinstance(raw, dict) else {}
-
-
-# The disconnection markers in the permissions file data, by route id, each with when (0.0 when
-# that is not a number). A "disconnected" value that is not an object reads as every route
-# disconnected: a damaged marker never connects a route.
-def _marks_of(data: dict) -> dict[str, float]:
-    if "disconnected" not in data:
-        return {}
-    raw = data["disconnected"]
-    if not isinstance(raw, dict):
-        return {rid: 0.0 for rid in providers.registry()}
-    return {str(k): (float(v) if isinstance(v, int | float) and not isinstance(v, bool)
-                     and math.isfinite(v) else 0.0) for k, v in raw.items()}
+    return _doc().disconnected()
 
 
 # Writes the disconnection marker with the route's next connection generation and
@@ -382,18 +298,8 @@ def _write_mark(adapter_id: str, fingerprints=()) -> dict:
         raise ValueError(f"no provider route {adapter_id!r}")
     fps = sorted({str(f) for f in fingerprints if f})
     with _locked():
-        data = _read()
-        marks = _file_marks(data)
-        marks[adapter_id] = time.time()
-        ended = _generation_of(data, adapter_id)
-        gens = _gens_base(data)
-        allr = data.get("revoked") if isinstance(data.get("revoked"), dict) else {}
-        mine = {**_revoked_of(data, adapter_id), **{f: ended for f in fps}}
-        if len(mine) > REVOKED_KEEP:
-            mine = dict(sorted(mine.items(), key=lambda kv: kv[1])[-REVOKED_KEEP:])
-        _write({**{k: v for k, v in data.items() if k != "version"}, "disconnected": marks,
-                "generation": {**gens, adapter_id: ended + 1},
-                "revoked": {**allr, adapter_id: mine}})
+        new, ended = _doc().marked(adapter_id, fps, time.time())
+        _write(new)
     from harness.runtime import switchgate
 
     out = {**switchgate.disconnected(adapter_id), "generation": ended, "revoked": len(fps)}
@@ -413,17 +319,7 @@ _LAST_MARK: dict[str, dict] = {}
 def _undo_mark(adapter_id: str, applied: dict) -> None:
     ended = applied.get("generation") if isinstance(applied, dict) else None
     with _locked():
-        data = _read()
-        marks = _file_marks(data)
-        marks.pop(adapter_id, None)
-        new = {**{k: v for k, v in data.items() if k != "version"}, "disconnected": marks}
-        if isinstance(ended, int) and _generation_of(data, adapter_id) == ended + 1:
-            gens = _gens_base(data)
-            allr = data.get("revoked") if isinstance(data.get("revoked"), dict) else {}
-            new["generation"] = {**gens, adapter_id: ended}
-            new["revoked"] = {**allr, adapter_id: {
-                f: g for f, g in _revoked_of(data, adapter_id).items() if g != ended}}
-        _write(new)
+        _write(_doc().unmarked(adapter_id, ended))
 
 
 # Drops what was kept about the route's credential: Kimi Code's membership-key record,
@@ -470,15 +366,9 @@ def clear_disconnected(adapter_id: str) -> bool:
     if adapter_id not in disconnected():
         return False
     with _locked():
-        data = _read()
-        marks = _file_marks(data)
-        had = marks.pop(adapter_id, None) is not None
-        damaged = _generation_raw(data, adapter_id) is None
-        if not had and not damaged:
+        new = _doc().connected(adapter_id)
+        if new is None:
             return False
-        new = {**{k: v for k, v in data.items() if k != "version"}, "disconnected": marks}
-        if damaged:
-            new["generation"] = {**_gens_base(data), adapter_id: int(time.time())}
         _write(new)
     return True
 
@@ -716,41 +606,7 @@ def _epoch(value) -> float | None:
 #   refusal ``problem``, ``scope``, ``persistent``, ``kind``, ``code``, ``model`` and
 #   ``reset_source`` when the reset came from a usage reading.
 def limit_state(record: dict | None, now: float | None = None) -> dict:
-    now = time.time() if now is None else float(now)
-    out = {"limited": False, "reset_at": None, "unknown_reset": False, "since": None,
-           "attempts": 0, "last_refused_at": None, "retry_granted": False,
-           "cooldown_until": None, "can_retry": False}
-    if not isinstance(record, dict) or not record:
-        return out
-    persistent = bool(record.get("persistent"))
-    if record.get("problem"):
-        out.update(problem=str(record["problem"]), scope=str(record.get("scope") or "key"),
-                   persistent=persistent, kind=str(record.get("kind") or ""),
-                   code=str(record.get("code") or ""), model=str(record.get("model") or ""))
-        # A plan's refusal of one model: the provider's own words, and the
-        # plan the account had when it was refused (``record_plan_refusal``).
-        out.update({k: str(record[k]) for k in ("detail", "level") if record.get(k)})
-    out["since"] = _epoch(record.get("at"))
-    reset = _epoch(record.get("reset_at"))
-    if reset is not None:
-        # The provider's own time: unavailable until it passes, available after.
-        if reset > now:
-            out.update(limited=True, reset_at=reset)
-            if isinstance(record.get("reset_source"), dict):
-                # Not said with the refusal: read from the provider's usage reading.
-                out["reset_source"] = dict(record["reset_source"])
-        return out
-    raw = record.get("attempts")
-    attempts = max(int(raw) if isinstance(raw, int | float) and not isinstance(raw, bool) else 0, 1)
-    last = _epoch(record.get("last_refused_at")) or out["since"] or 0.0
-    allowed_at = _epoch(record.get("retry_granted_at"))
-    granted = allowed_at is not None and allowed_at >= last
-    until = last + COOLDOWN_SECONDS if attempts >= MAX_REFUSALS and not persistent else None
-    cooling = until is not None and until > now
-    out.update(unknown_reset=True, attempts=attempts, last_refused_at=last or None,
-               retry_granted=granted, cooldown_until=until if cooling else None,
-               limited=not granted, can_retry=not granted and not cooling)
-    return out
+    return _LIMITS.limit_state(record, now)
 
 
 # A time as a person reads it: the clock today, with the date otherwise, where the person
@@ -761,129 +617,62 @@ def clock_text(epoch: float) -> str:
     return clock.text(epoch)
 
 
-# The one sentence an API key's kept refusal says: who refused and what to do, never
-# a balance or quota of Haskap's reckoning. Kept as its English with its saying
-# (language.kept): what a model or a log reads is the English; the page shows it in the
-# person's language (language.shown).
-def _api_reason(adapter: Adapter, state: dict) -> str:
-    who = API_COMPANY.get(adapter.id, adapter.name)
-    problem, model = state.get("problem"), state.get("scope") == "model"
-    if problem == "balance":
-        return _kept(saying("{who} says the account's balance is used up; add credit, then "
-                           "choose Try again.", who=who))
-    if problem == "model":
-        return _kept(saying("{who} says this model is not available to the account; choose Try "
-                           "again once it is.", who=who))
-    if state.get("reset_at"):
-        when = clock_text(state["reset_at"])
-        return _kept(saying("{who} is rate-limiting this model; it resets at {when}.", who=who,
-                           when=when) if model else
-                    saying("{who} is rate-limiting this key; it resets at {when}.", who=who,
-                           when=when))
-    rate = problem == "rate"
-    if state.get("cooldown_until"):
-        v = {"who": who, "n": state["attempts"], "when": clock_text(state["cooldown_until"])}
-        if rate:
-            return _kept(saying("{who} is rate-limiting this model with no reset time and {n} "
-                               "tries were refused; Try again returns at {when}.", **v) if model
-                        else saying("{who} is rate-limiting this key with no reset time and {n} "
-                                    "tries were refused; Try again returns at {when}.", **v))
-        return _kept(saying("{who}'s service kept failing for this model with no reset time and "
-                           "{n} tries were refused; Try again returns at {when}.", **v) if model
-                    else saying("{who}'s service kept failing for this key with no reset time "
-                                "and {n} tries were refused; Try again returns at {when}.", **v))
-    if rate:
-        return _kept(saying("{who} is rate-limiting this model and gave no reset time; choose Try "
-                           "again when you are ready.", who=who) if model else
-                    saying("{who} is rate-limiting this key and gave no reset time; choose Try "
-                           "again when you are ready.", who=who))
-    return _kept(saying("{who}'s service kept failing for this model and gave no reset time; "
-                       "choose Try again when you are ready.", who=who) if model else
-                saying("{who}'s service kept failing for this key and gave no reset time; choose "
-                       "Try again when you are ready.", who=who))
-
-
-# The first sentence of a provider's answer, without its full stop.
-def _first_sentence(text: str) -> str:
-    t = " ".join((text or "").split())
-    return t.split(". ")[0].rstrip(".").strip()
-
-
-# What a plan's kept refusal of one model says: who refused, the plan then, the
-# provider's own first sentence (quoted as it is, in its own words), and what to do.
-def _plan_reason(adapter: Adapter, state: dict) -> str:
-    who = PLAN_COMPANY.get(adapter.id, adapter.name)
-    plan = str(state.get("level") or "")
-    said = _first_sentence(state.get("detail") or "")
-    if plan and said:
-        return _kept(saying("{who} refused this model for your plan ({plan}): “{said}”. Choose "
-                           "Try again once your plan includes it.", who=who, plan=plan,
-                           said=said))
-    if plan:
-        return _kept(saying("{who} refused this model for your plan ({plan}). Choose Try again "
-                           "once your plan includes it.", who=who, plan=plan))
-    if said:
-        return _kept(saying("{who} refused this model for your plan: “{said}”. Choose Try again "
-                           "once your plan includes it.", who=who, said=said))
-    return _kept(saying("{who} refused this model for your plan. Choose Try again once your "
-                       "plan includes it.", who=who))
+# The sentences a limited route says (limit_reason chooses one, in Rust), by the names Rust calls
+# them. An API key's say who refused and what to do, never a balance or quota of Haskap's
+# reckoning; a plan's refusal of one model quotes the provider's own first sentence, in its words.
+SAID = {
+    "balance": saying("{who} says the account's balance is used up; add credit, then "
+                      "choose Try again."),
+    "no_model": saying("{who} says this model is not available to the account; choose Try "
+                       "again once it is."),
+    "rate_model_until": saying("{who} is rate-limiting this model; it resets at {when}."),
+    "rate_key_until": saying("{who} is rate-limiting this key; it resets at {when}."),
+    "rate_model_paused": saying("{who} is rate-limiting this model with no reset time and {n} "
+                                "tries were refused; Try again returns at {when}."),
+    "rate_key_paused": saying("{who} is rate-limiting this key with no reset time and {n} "
+                              "tries were refused; Try again returns at {when}."),
+    "failing_model_paused": saying("{who}'s service kept failing for this model with no reset time "
+                                   "and {n} tries were refused; Try again returns at {when}."),
+    "failing_key_paused": saying("{who}'s service kept failing for this key with no reset time "
+                                 "and {n} tries were refused; Try again returns at {when}."),
+    "rate_model": saying("{who} is rate-limiting this model and gave no reset time; choose Try "
+                         "again when you are ready."),
+    "rate_key": saying("{who} is rate-limiting this key and gave no reset time; choose Try "
+                       "again when you are ready."),
+    "failing_model": saying("{who}'s service kept failing for this model and gave no reset time; "
+                            "choose Try again when you are ready."),
+    "failing_key": saying("{who}'s service kept failing for this key and gave no reset time; choose "
+                          "Try again when you are ready."),
+    "plan_said": saying("{who} refused this model for your plan ({plan}): “{said}”. Choose "
+                        "Try again once your plan includes it."),
+    "plan": saying("{who} refused this model for your plan ({plan}). Choose Try again "
+                   "once your plan includes it."),
+    "said": saying("{who} refused this model for your plan: “{said}”. Choose Try again "
+                   "once your plan includes it."),
+    "refused": saying("{who} refused this model for your plan. Choose Try again once your "
+                      "plan includes it."),
+    "the_name": saying("The {name}{#a connection's name, as a sentence's subject}"),
+    "limit_until_read": saying("{who} is at its usage limit; resets at {when} (reset time from "
+                               "{reader}'s usage reading at {read})."),
+    "limit_until": saying("{who} is at its usage limit; resets at {when}."),
+    "limit_paused": saying("{who} is at its usage limit; no reset time was given and {n} tries "
+                           "were refused, so Try again returns at {when}.{reading}"),
+    "limit": saying("{who} is at its usage limit; no reset time was given; retry when you "
+                    "are ready.{reading}"),
+    "reading_before": saying(" Its usage bars are from {read}, before this refusal at {refused}."),
+    "reading_after": saying(" Its usage reading at {read}, after the refusal, shows no window used "
+                            "up: it may have been a short rate limit."),
+}
 
 
 # The one sentence a limited route says wherever it is shown: its English, keeping its
-# saying (language.kept) for the page.
+# saying (language.kept) for the page; what a model or a log reads is the English. A limit with
+# no reset time also says what the usage reading its card shows beside it tells
+# (harness.providers.quota.reading, the local file only): that the reading is older than the
+# refusal, or that a later one shows no window used up. The kept reading never works out the
+# routes, so the sentence of a route being worked out (routes) does not work them out again.
 def limit_reason(adapter: Adapter, state: dict) -> str:
-    if state.get("problem") == PLAN:
-        return _plan_reason(adapter, state)
-    if state.get("problem"):
-        return _api_reason(adapter, state)
-    who = adapter.name if adapter.id == "kimi-code" else \
-        saying("The {name}{#a connection's name, as a sentence's subject}", name=adapter.name)
-    if state.get("reset_at"):
-        when = clock_text(state["reset_at"])
-        src = state.get("reset_source") or {}
-        if src.get("kind") == "usage_reading" and src.get("read_at"):
-            return _kept(saying("{who} is at its usage limit; resets at {when} (reset time from "
-                               "{reader}'s usage reading at {read}).", who=who, when=when,
-                               reader=src.get("reader") or adapter.name,
-                               read=clock_text(float(src["read_at"]))))
-        return _kept(saying("{who} is at its usage limit; resets at {when}.", who=who, when=when))
-    reading = _reading_words(adapter, state)
-    if state.get("cooldown_until"):
-        return _kept(saying("{who} is at its usage limit; no reset time was given and {n} tries "
-                           "were refused, so Try again returns at {when}.{reading}", who=who,
-                           n=state["attempts"], when=clock_text(state["cooldown_until"]),
-                           reading=reading))
-    return _kept(saying("{who} is at its usage limit; no reset time was given; retry when you "
-                       "are ready.{reading}", who=who, reading=reading))
-
-
-# Returns: What a limit with no reset time says of the usage reading the card shows beside it
-#   (harness.providers.quota.reading, the local file only), as a saying (a part of
-#   limit_reason's): that the reading is older than the refusal, or that a later reading shows
-#   no window used up; "" without a reading or with one whose times are not numbers. The kept
-#   reading never works out the routes, so the sentence of a route being worked out (routes)
-#   does not work them out again.
-def _reading_words(adapter: Adapter, state: dict) -> dict | str:
-    from harness.providers import quota
-
-    if adapter.id not in quota.RESET_ROUTES:
-        return ""
-    try:
-        seen = quota.reading(adapter.id)
-    except (TypeError, ValueError):  # a damaged reading: the sentence without it
-        return ""
-    read_at = seen.get("read_at")
-    refused = _epoch(state.get("last_refused_at")) or state.get("since")
-    if not read_at or not refused:
-        return ""
-    if float(read_at) < float(refused):
-        return saying(" Its usage bars are from {read}, before this refusal at {refused}.",
-                      read=clock_text(float(read_at)), refused=clock_text(float(refused)))
-    full = [w for w in seen.get("windows") or () if isinstance(w, dict)
-            and (w.get("over_limit") or float(w.get("used_percent") or 0) >= 100)]
-    return ("" if full else
-            saying(" Its usage reading at {read}, after the refusal, shows no window used up: "
-                   "it may have been a short rate limit.", read=clock_text(float(read_at))))
+    return _LIMITS.limit_reason(adapter, state)
 
 
 # The record a provider's refusal at a usage limit leaves. With a reset time it is that
@@ -894,20 +683,8 @@ def _reading_words(adapter: Adapter, state: dict) -> dict | str:
 #   ``reset_source``, ``level``, ``detail``).
 def next_limit(prev: dict | None, *, kind: str, label: str, reset_at: float | None, model: str,
                code: str = "", now: float | None = None, **extra) -> dict:
-    now = time.time() if now is None else float(now)
-    rec = {"kind": kind, "label": label, "at": now, "reset_at": reset_at, "model": model, **extra}
-    if code:
-        rec["code"] = code
-    if _epoch(reset_at) is not None:
-        return rec
-    before = limit_state(prev, now)
-    if before["unknown_reset"]:
-        rec["at"] = before["since"] or now
-        attempts = before["attempts"] + (1 if before["retry_granted"] else 0)
-    else:
-        attempts = 1
-    rec.update(attempts=attempts, last_refused_at=now)
-    return rec
+    told = {"kind": kind, "label": label, "reset_at": reset_at, "model": model, **extra}
+    return _LIMITS.next_limit(prev, told, code, now)
 
 
 # Whether Kimi Code's limit is the membership key's record rather than the sign-in's:
@@ -1207,41 +984,17 @@ def plan_limits(route_id: str, *, key_mode: bool | None = None, cwd: Path | None
         st = limit_state(raw)
         if st["limited"] or st["unknown_reset"]:
             out[str(mid)] = {**st, "reason": limit_reason(a, st) if st["limited"] else ""}
-    from harness.providers import client_models
-
     # ChatGPT: the plans Codex's own catalogue lists for each model, which its model list
     # (read with no sign-in of the account's) does not say (availability.codex_plan_refusal).
     # When OpenAI listed the account's own models with its sign-in (openai_signin.
     # refresh_models), that list says it, model by model, and these are not used.
     codex_plans = availability.codex_plans() if route_id == "chatgpt" \
         and not _chatgpt_account_models() else {}
-    for ref in availability.route_models(route_id):
-        mid = providers.split(ref)[1]
-        if mid in out or (offered is not None and mid not in offered):
-            continue
-        if codex_plans and (why := availability.codex_plan_refusal(ref, level, codex_plans)):
-            out[mid] = {**limit_state(None), "limited": True, "problem": PLAN if level else TIER,
-                        "scope": "model", "persistent": True, "source": "documented",
-                        **({"level": level} if level else {}), "model": ref, "reason": why}
-            continue
-        if client_models.listed(route_id, ref):
-            # The account's own client lists it: the plan includes it, whatever tier Haskap's
-            # ladders know (client_models).
-            continue
-        if not level:
-            # The tier is not known, and the provider documents this model for
-            # some tiers only: never assumed entitled. The person's tier choice
-            # on the card (or a metadata read that reports it) settles it.
-            if why := availability.tier_needed(route_id, ref):
-                out[mid] = {**limit_state(None), "limited": True, "problem": TIER,
-                            "scope": "model", "persistent": True, "source": "documented",
-                            "model": ref, "reason": why}
-            continue
-        why = availability.plan_refusal(route_id, ref, level)
-        if why:
-            out[mid] = {**limit_state(None), "limited": True, "problem": PLAN, "scope": "model",
-                        "persistent": True, "source": "documented", "level": level,
-                        "model": ref, "reason": why}
+    # (A model the account's own client lists is in the plan, whatever tier Haskap's ladders
+    # know. With the tier not known, one the provider documents for some tiers only is never
+    # assumed entitled: the person's tier choice on the card, or a metadata read, settles it.)
+    out.update(_LIMITS.documented(route_id, availability.route_models(route_id), level, offered,
+                                  out, codex_plans or {}))
     return out
 
 

@@ -4,8 +4,9 @@
 // Used by: lib.rs (harness/record/jsonl.py and audit.py; the first's header says what a record is and what is not one).
 
 use std::borrow::Cow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PyString};
 
@@ -70,6 +71,21 @@ fn lines<'py>(
             return Err(error);
         }
     }
+}
+
+// Hands ``one`` every completed record of file ``path``. Errors: files::artifact's; ValueError for a completed line that
+//   is not a JSON object; ``one``'s.
+pub fn each(
+    py: Python<'_>,
+    path: &Path,
+    cap: u64,
+    mut one: impl FnMut(Val) -> PyResult<()>,
+) -> PyResult<()> {
+    let data = files::artifact(py, path, cap)?;
+    lines(py, &decoded(&data), |_, (_, line)| {
+        one(line.map_err(PyValueError::new_err)?)
+    })?;
+    Ok(())
 }
 
 // Returns: (the completed records of ``text``, whether an incomplete write follows them).

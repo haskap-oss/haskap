@@ -3,4 +3,6 @@
 // Used by: harness/platform/shared/native/src/lib.rs.
 
 pub mod capabilities;
+pub mod custom;
 pub mod enforcement;
+pub mod files;

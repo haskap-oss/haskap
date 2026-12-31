@@ -1009,4 +1009,6 @@ def test_access_and_devices_shows_this_browser_and_the_others(journey, tmp_path)
     other = next(r for r in rows if not r.startswith("This browser"))
     assert "Test browser" in me and "signed in " in me and "not recorded" not in me
     assert other.startswith("Firefox on Windows") and "from 192.168.1.20" in other
-    assert "1969" not in " ".join(rows) and "1970" not in " ".join(rows) and "31 Dec" not in " ".join(rows)
+    # (Where this computer's clock is behind UTC, 1970 begins on 31 December: a day like any other once a year.)
+    begins = [] if time.strftime("%d %b") == "31 Dec" else ["31 Dec"]
+    assert not [x for x in ("1969", "1970", *begins) if x in " ".join(rows)]

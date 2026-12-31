@@ -35,7 +35,6 @@ import contextlib
 import dataclasses
 import hashlib
 import json
-import os
 import re
 import secrets
 import time
@@ -45,9 +44,13 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from harness.catalog.enforcement import CAPABILITIES_SELECTABLE
+from harness.platform import native
 from harness.runtime import file_lock
 from harness.ui.words import tr
 
+# The checks of an agent (src/catalog/custom.rs), and the store's files as they are now.
+_RULES = native.part("custom")
+_FILES = native.part("files")
 SCHEMA = 2
 DIR = "custom-agents"
 LOCK = "custom-agents.lock"
@@ -92,7 +95,6 @@ EXPORT_FORMAT = "haskap-agent"
 EXPORT_VERSION = 2
 # The fields of an expected input or output (ArtifactRef).
 REF_KEYS = ("kind", "name", "required", "format")
-_TEXT_OK = re.compile(r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f]*$")
 
 
 # A custom agent that cannot be saved: problems are [{"field", "message"}].
@@ -223,23 +225,7 @@ class CustomAgent(BaseModel):
 #   images only, reviewer-architecture with Run commands, research with Read files,
 #   coordinator otherwise. Grants nothing.
 def home_of(template: str, capabilities) -> str:
-    if template in TEMPLATES:
-        return template
-    if template in BUILTIN_IDS and builtin_agent(template) is not None:
-        # Copied from one of Haskap's own capability agents: ranked as that agent is.
-        return builtin_agent(template).home
-    caps = set(capabilities or ())
-    if "browser" in caps:
-        return "browser-acceptance"
-    if "edit_files" in caps:
-        return "builder"
-    if "run_commands" in caps:
-        return "reviewer-architecture"
-    if "read_files" in caps:
-        return "research"
-    if "see_images" in caps:
-        return "visual-inspector"
-    return "coordinator"
+    return _RULES.home_of(template, capabilities)
 
 
 # ------------------------------------------------------------------ checks
@@ -270,92 +256,6 @@ def default_work_kind(base_id: str) -> str:
     return k if k in WORK_KINDS else "code"
 
 
-# Returns: The artifact kinds an agent may name as inputs and outputs
-#   (harness.entries.kinds.KINDS).
-def _kinds() -> dict:
-    from harness.entries import kinds
-
-    return kinds.KINDS
-
-
-# Returns: A problem sentence for a list of expected inputs or outputs (ArtifactRef
-#   fields), "" when they are sound: known kinds, each kind once, text fields of at most 60
-#   characters, and for outputs no kind only Haskap makes (artifacts.agent_output_problem).
-def _refs_problem(v, *, outputs: bool) -> str:
-    from harness.entries import kinds as artifacts
-
-    if not isinstance(v, list | tuple):
-        return "Must be a list."
-    kinds = _kinds()
-    seen = set()
-    for ref in v:
-        if not isinstance(ref, dict) or set(ref) - set(REF_KEYS) or "kind" not in ref:
-            return f"Each one is {{{', '.join(REF_KEYS)}}} with a kind."
-        k = ref.get("kind")
-        if not isinstance(k, str) or k not in kinds:
-            return f"Haskap does not know the kind {k!r}. Choose from the list."
-        if k in seen:
-            return f"{artifacts.words(k)} is listed twice."
-        seen.add(k)
-        for f in ("name", "format"):
-            x = ref.get(f, "")
-            if not isinstance(x, str) or len(x) > 60 or not _TEXT_OK.match(x):
-                return f"A {f} is plain text of at most 60 characters."
-        if not isinstance(ref.get("required", True), bool):
-            return "Required is on or off."
-        if outputs:
-            why = artifacts.agent_output_problem(k)
-            if why:
-                return why
-    return ""
-
-
-# Returns: A problem sentence for the skills an agent carries, "" when they are sound: a list of
-#   at most MAX_SKILLS {entry, skill}, each once, each a skill its skill pack's manifest offers
-#   from a pack this catalog lists and this computer has installed
-#   (harness.haskap_agents.catalog_view.skill_problem).
-def _skills_problem(v) -> str:
-    from harness.haskap_agents import catalog_view
-
-    if not isinstance(v, list | tuple):
-        return "Must be a list of skills."
-    if len(v) > MAX_SKILLS:
-        return f"An agent carries at most {MAX_SKILLS} skills."
-    seen = set()
-    for ref in v:
-        if isinstance(ref, SkillRef):
-            ref = ref.model_dump()
-        if not isinstance(ref, dict) or set(ref) != set(SKILL_KEYS) \
-                or not all(isinstance(ref[k], str) for k in SKILL_KEYS):
-            return "Each skill is {entry, skill}: a skill pack and one of its skills."
-        key = (ref["entry"], ref["skill"])
-        if key in seen:
-            return f"The skill {ref['skill']} is listed twice."
-        seen.add(key)
-        why = catalog_view.skill_problem(ref["entry"], ref["skill"])
-        if why:
-            return f"{ref['skill']}: {why}"
-    return ""
-
-
-# Returns: A problem sentence for the custom entries an agent has as tools, "" when they are sound:
-#   a list of at most MAX_TOOLS ids, each once, each an entry that can be used now.
-def _tools_problem(v) -> str:
-    from harness.custom_entries import tools
-
-    if not isinstance(v, list | tuple) or not all(isinstance(x, str) for x in v):
-        return "Must be a list of custom entries."
-    if len(v) > MAX_TOOLS:
-        return f"An agent has at most {MAX_TOOLS} custom entries as tools."
-    if len(set(v)) != len(v):
-        return "A custom entry is listed twice."
-    for i in v:
-        _e, why = tools.usable(i)
-        if why is not None:
-            return f"{i}: {why}"
-    return ""
-
-
 # Returns: The custom entries ``ids`` an agent has as tools, as the person is shown them: [{"id",
 #   "label" (its name, that it is custom and who made it), "problem" (why it cannot be used now)}].
 def entry_tools(ids) -> list[dict]:
@@ -380,84 +280,7 @@ def entry_tools(ids) -> list[dict]:
 #   problem here: it is said as missing (missing()) and Start refuses it.
 def problems(data: dict, cat, *, names: frozenset[str] = frozenset(),
              check_names: bool = True) -> list[dict]:
-    from harness.catalog import protocols
-
-    out: list[dict] = []
-
-    def bad(f: str, m: str) -> None:
-        if not any(p["field"] == f for p in out):
-            out.append({"field": f, "message": m})
-
-    for f in data:
-        if f not in EDITABLE:
-            bad(f, f"Haskap does not know the field {f!r}.")
-    for f, (lo, hi) in LENGTHS.items():
-        v = data.get(f, "")
-        if not isinstance(v, str):
-            bad(f, "Must be text.")
-            continue
-        n = len(v.strip())
-        if n < lo or n > hi:
-            bad(f, f"Use {lo} to {hi} characters." if lo else f"Use at most {hi} characters.")
-        elif not _TEXT_OK.match(v):
-            bad(f, "Use plain text only.")
-    name = str(data.get("name") or "").strip().lower()
-    builtin = {p.name.lower() for p in cat.profiles.values()}
-    if check_names and name and (name in names or name in builtin):
-        bad("name", "An agent with this name exists. Choose another name.")
-    tpl = data.get("template", "")
-    if isinstance(tpl, str) and tpl in BUILTIN_IDS:
-        pass
-    elif not isinstance(tpl, str) or (tpl and (tpl not in TEMPLATES or tpl not in cat.profiles)):
-        bad("template", "Start from a built-in agent in the list, or from blank.")
-    caps = data.get("capabilities", ())
-    if not isinstance(caps, list | tuple) or not all(isinstance(c, str) for c in caps):
-        bad("capabilities", "Must be a list of tools.")
-    else:
-        unknown = [c for c in caps if c not in CAPABILITIES_SELECTABLE]
-        if unknown:
-            bad("capabilities", f"Haskap does not know {', '.join(map(repr, unknown))}. "
-                                "Choose its tools from the list again.")
-        elif len(set(caps)) != len(caps):
-            bad("capabilities", "A tool is listed twice.")
-        else:
-            for c in caps:
-                lacking = [r for r in CAPABILITIES_SELECTABLE[c].requires if r not in caps]
-                if lacking:
-                    bad("capabilities", f"{CAPABILITIES_SELECTABLE[c].label} needs "
-                                        f"{protocols.labels(lacking)}. Turn "
-                                        f"{'it' if len(lacking) == 1 else 'them'} on too.")
-                    break
-    for f in ("inputs", "outputs"):
-        why = _refs_problem(data.get(f, ()), outputs=f == "outputs")
-        if why:
-            bad(f, why)
-    why = _skills_problem(data.get("skills", ()))
-    if why:
-        bad("skills", why)
-    why = _tools_problem(data.get("tools", ()))
-    if why:
-        bad("tools", why)
-    if not isinstance(data.get("work_kind"), str) or data["work_kind"] not in WORK_KINDS:
-        bad("work_kind", f"Choose one of: {', '.join(WORK_KINDS)}.")
-    lim = data.get("limits", {})
-    home = cat.profiles.get(home_of(tpl if isinstance(tpl, str) else "",
-                                    caps if isinstance(caps, list | tuple) else ()))
-    if not isinstance(lim, dict):
-        bad("limits", "Must be requests per call and minutes per call.")
-    else:
-        top = limits_max(home) if home is not None else {}
-        for k, words in (("requests_per_call", "Requests per call"),
-                         ("timeout_minutes", "Minutes per call")):
-            v = lim.get(k)
-            if v is None:
-                continue
-            hi = top.get(k, 0)
-            if not (isinstance(v, int) and not isinstance(v, bool) and v >= 1) or v > hi:
-                bad("limits", f"{words} can be from 1 to {hi}.")
-        if set(lim) - {"requests_per_call", "timeout_minutes"}:
-            bad("limits", "Only requests per call and minutes per call can be set.")
-    return out
+    return _RULES.problems(data, cat, names if check_names else None)
 
 
 # Returns: What makes a loaded record unusable in cat (a capability or kind this build does
@@ -487,18 +310,7 @@ def new_id() -> str:
 
 # Returns: (file name, mtime_ns, size) of every file in the store: the overlay's cache key.
 def stamp() -> tuple:
-    try:
-        entries = sorted(os.scandir(store_dir()), key=lambda e: e.name)
-    except OSError:
-        return ()
-    out = []
-    for e in entries:
-        try:
-            st = e.stat()
-        except OSError:
-            continue
-        out.append((e.name, st.st_mtime_ns, st.st_size))
-    return tuple(out)
+    return tuple(_FILES.listed(store_dir(), ""))
 
 
 # Reads one store file.
@@ -608,19 +420,7 @@ def _sha(rec: dict) -> str:
 # Returns: fields with text stripped and lists as lists, for checking and saving; keys are
 #   kept as given (unknown ones are refused by problems()).
 def _clean(fields: dict) -> dict:
-    out = dict(fields)
-    for f in LENGTHS:
-        if isinstance(out.get(f), str):
-            out[f] = out[f].strip()
-    for f in ("inputs", "outputs", "capabilities", "skills", "tools"):
-        if isinstance(out.get(f), tuple):
-            out[f] = list(out[f])
-    for f in ("inputs", "outputs", "skills"):
-        if isinstance(out.get(f), list):
-            out[f] = [dict(r) if isinstance(r, dict) else r for r in out[f]]
-    if isinstance(out.get("limits"), dict):
-        out["limits"] = {k: v for k, v in out["limits"].items() if v is not None}
-    return out
+    return _RULES.clean(fields)
 
 
 # Returns: What a copy of a built-in team profile starts with, in catalogue order: the

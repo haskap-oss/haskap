@@ -88,19 +88,22 @@ import contextlib
 import hashlib
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
-from email.message import Message
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import urlsplit
 
+from harness.platform import native
 from harness.runtime import file_lock, no_core
+
+# What passes between the entry and the browser is read and judged in Rust.
+_NATIVE = native.part("browser_relay")
 
 RECORD = "browser.jsonl"
 # Where the entry's jail finds the relay: its socket, and the in-jail forwarder that makes
@@ -137,8 +140,6 @@ TASKS_MAX = 512
 CALL_TIMEOUT = 30.0
 STOP_GRACE = 5.0
 MAX_MESSAGE = 256 * 1024 * 1024
-WORLD = "haskap-guard"
-BINDING = "__haskapGuard"
 GUARD_JS = Path(__file__).with_name("browser_guard.js")
 # The loopback port the browser's own forwarder listens on inside its jail.
 GATE_PORT = 18080
@@ -203,33 +204,6 @@ def mac_browser() -> Path:
     return Path(exe)
 
 
-# The entry's CDP commands refused whole, with why.
-REFUSED = {
-    "Target.exposeDevToolsProtocol": "the protocol is not exposed to pages",
-    "Target.setRemoteLocations": "the browser connects to no other debugging location",
-    "Tethering.bind": "the browser opens no port",
-    "Browser.close": "Haskap closes this browser when the run ends",
-    "Browser.crash": "Haskap closes this browser when the run ends",
-    "Browser.crashGpuProcess": "Haskap closes this browser when the run ends",
-    "Browser.executeBrowserCommand": "the browser's own commands are not run",
-    "Security.setIgnoreCertificateErrors": "certificate errors are never ignored",
-    "Network.setBypassServiceWorker": "",
-}
-REFUSED = {k: v for k, v in REFUSED.items() if v}
-# The entry's commands that may name the relay's own world's context, by parameter.
-_CONTEXT_PARAMS = ("contextId", "executionContextId")
-_NAVIGATIONS = ("Page.navigate", "Target.createTarget")
-# The older request interception, refused like the Fetch domain: the relay's own interception
-# of every page load must be the only one.
-_INTERCEPTION = frozenset({"Network.setRequestInterception",
-                           "Network.continueInterceptedRequest"})
-PASSWORD_FIELD = re.compile(r"(^|[^a-z])(pass(word)?|passwd|pwd|passcode|pin)([^a-z]|$)", re.IGNORECASE)
-CARD_FIELD = re.compile(r"(card.?num|cc.?num|cc-?number|cardnumber|^cvc$|^cvv2?$|^csc$|"
-                        r"security.?code|card.?code|cc-?csc|cc-?exp)", re.IGNORECASE)
-PURCHASE_PATH = re.compile(r"/(checkout|check-out|purchase|place[-_]?order|orders?|payments?|"
-                           r"pay|buy|donate|cart/submit)(/|$|\?|\.)", re.IGNORECASE)
-
-
 class BrowserError(RuntimeError):
     pass
 
@@ -263,125 +237,18 @@ def navigation_refusal(url: str, *, local: bool) -> str:
     return url_refusal(url, local=local)
 
 
-# The most fields a request body is read for; a body naming more is held as sensitive.
-FIELD_LIMIT = 1000
-
-
-# Returns: The field names a request body ``body`` names, read as its ``content_type`` says
-#   (multipart/form-data with its boundary, application/json, else form-encoded, and JSON too
-#   when the body is a JSON object or list), with whether each has a value: [(name, filled)];
-#   None for a body that cannot be read so, or that names more than FIELD_LIMIT fields.
-def _fields(body: str, content_type: str = "") -> list[tuple[str, bool]] | None:
-    body = body or ""
-    msg = Message()
-    msg["content-type"] = content_type or "application/x-www-form-urlencoded"
-    kind = msg.get_content_type()
-    out: list[tuple[str, bool]] = []
-    if kind == "multipart/form-data":
-        boundary = msg.get_param("boundary")
-        if not isinstance(boundary, str) or not boundary:
-            return None
-        parts = body.split("--" + boundary)
-        if len(parts) < 2 and body.strip():
-            return None
-        for part in parts[1:]:
-            if part.startswith("--"):
-                break
-            head, sep, value = part.lstrip("\r\n").partition("\r\n\r\n")
-            if not sep:
-                head, sep, value = part.lstrip("\n").partition("\n\n")
-            name = re.search(r'(?im)^content-disposition:.*?;\s*name="([^"]*)"', head)
-            if not sep or not name:
-                return None
-            out.append((name.group(1), bool(value.rstrip("\r\n"))))
-            if len(out) > FIELD_LIMIT:
-                return None
-        return out
-    text = body.strip()
-    if kind == "application/json" or text.startswith(("{", "[")):
-        try:
-            todo = [json.loads(text)] if text else []
-        except ValueError:
-            if kind == "application/json":
-                return None
-            todo = []
-        while todo:
-            d = todo.pop()
-            if isinstance(d, dict):
-                for k, v in d.items():
-                    out.append((str(k), v not in (None, "", [], {})))
-                    todo.append(v)
-            elif isinstance(d, list):
-                todo.extend(d)
-            if len(out) + len(todo) > FIELD_LIMIT:
-                return None
-        if kind == "application/json":
-            return out
-    try:
-        pairs = parse_qsl(body, keep_blank_values=True, max_num_fields=FIELD_LIMIT)
-    except ValueError:
-        return None
-    return out + [(k, bool(v)) for k, v in pairs]
-
-
 # Returns: "login", "payment", "purchase" or "" for a request the browser is about to send:
 #   one that is not a GET, HEAD or OPTIONS whose body (read as its ``content_type`` says)
 #   names a password field with a value (login) or a card field (payment), or that goes to a
 #   checkout, order, payment or purchase address (purchase). A body that cannot be read, or
 #   names too many fields to read, counts as a login.
 def sensitive_request(method: str, url: str, body: str, content_type: str = "") -> str:
-    if (method or "GET").upper() in ("GET", "HEAD", "OPTIONS"):
-        return ""
-    names = _fields(body, content_type)
-    if names is None:
-        return "login"
-    if any(filled and CARD_FIELD.search(n) for n, filled in names):
-        return "payment"
-    if any(filled and PASSWORD_FIELD.search(n) for n, filled in names):
-        return "login"
-    try:
-        path = urlsplit(url).path
-    except ValueError:
-        path = ""
-    if PURCHASE_PATH.search(path or ""):
-        return "purchase"
-    return ""
+    return _NATIVE.sensitive_request(method, url, body, content_type)
 
 
 # Returns: A paused request's Content-Type header ("" for none).
 def _content_type(request: dict) -> str:
-    headers = request.get("headers")
-    if not isinstance(headers, dict):
-        return ""
-    return next((str(v) for k, v in headers.items() if str(k).lower() == "content-type"), "")
-
-
-# Returns: ``url``'s origin (scheme, host and port), or "" for one that cannot be read.
-def _origin(url: str) -> str:
-    try:
-        u = urlsplit(url)
-        scheme = u.scheme.lower()
-        port = u.port or {"http": 80, "https": 443}.get(scheme, 0)
-    except ValueError:
-        return ""
-    if not scheme or not u.hostname:
-        return ""
-    return f"{scheme}://{u.hostname.lower()}:{port}"
-
-
-# Returns: The text of a paused request's body, from its postDataEntries or postData ("" for
-#   none).
-def _body(request: dict) -> str:
-    entries = request.get("postDataEntries")
-    if isinstance(entries, list) and entries:
-        parts = []
-        for e in entries[:64]:
-            raw = (e or {}).get("bytes") if isinstance(e, dict) else None
-            if isinstance(raw, str):
-                with contextlib.suppress(ValueError):
-                    parts.append(base64.b64decode(raw).decode("utf-8", "replace"))
-        return "".join(parts)[:1_000_000]
-    return str(request.get("postData") or "")[:1_000_000]
+    return _NATIVE.content_type_of(json.dumps(request))
 
 
 # The run's browser record (browser.jsonl): one JSON row per line, appended, never through a
@@ -437,24 +304,21 @@ def downloads_of(run_dir: Path) -> list[dict]:
             and r.get("path")]
 
 
-# One entry connection to the relay: its WebSocket, its session on the browser target, and
-# the sessions it opened since (each with the target it is attached to).
+# One entry connection to the relay: its WebSocket.
 class _Client:
 
     def __init__(self, ws) -> None:
         self.ws = ws
-        self.root = ""
-        self.sessions: dict[str, str] = {}
         self._lock = threading.Lock()
         self.closed = False
 
-    # Sends ``msg`` to the entry (ignored once it has gone).
-    def send(self, msg: dict) -> None:
+    # Sends the message ``text`` to the entry (ignored once it has gone).
+    def send(self, text: str) -> None:
         if self.closed:
             return
         try:
             with self._lock:
-                self.ws.send(json.dumps(msg))
+                self.ws.send(text)
         except Exception:  # noqa: BLE001 - a client that went away is dropped
             self.closed = True
 
@@ -525,26 +389,18 @@ class BrowserService:
         self._owned = threading.Event()
         self._open = False
         self._verify = None
-        self.visits = 0
         self.stopped_why = ""
         self.gate = None
         self.proc: subprocess.Popen | None = None
         self._to = self._from = -1
-        self._lock = threading.Lock()
         self._wlock = threading.Lock()
-        self._next = 0
-        self._waiting: dict[int, dict] = {}
-        self._own: dict[str, dict] = {}            # the relay's sessions: {sid: targetInfo}
-        self._targets: dict[str, dict] = {}        # every target: {targetId: targetInfo}
-        self._guards: set[tuple[str, int]] = set()  # (targetId, contextId) of its own world
-        self._guard_ids: set[str] = set()          # their uniqueIds
-        self._counted: set[str] = set()            # network ids of the pages counted
-        self._framed: set[str] = set()             # network ids of frames recorded
-        self._answered: set[str] = set()
-        self._downloads: dict[str, dict] = {}
-        self._approvals: dict[str, dict] = {}
-        self._passes: dict[tuple[str, str], float] = {}  # (action, origin): until when
-        self._clients: set[_Client] = set()
+        # What it knows of the browser and its entry's connections, and what each message comes to.
+        self._relay = _NATIVE.Relay(
+            GUARD_JS.read_text(encoding="utf-8"), json.dumps(str(self.downloads)), self.max_pages,
+            MAX_DOWNLOAD_BYTES, APPROVED_FOR_S)
+        # Who waits for the answer to a command of the relay's own, by its number.
+        self._then: dict[int, Callable[[dict], None]] = {}
+        self._clients: dict[int, _Client] = {}
         self._server = None
         self._tail: list[bytes] = []
         self._closed = threading.Event()
@@ -935,13 +791,13 @@ class BrowserService:
         if self._closed.is_set():
             return
         self._closed.set()
-        for aid in list(self._approvals):
+        for held in self.waiting():
             with contextlib.suppress(Exception):
-                self.answer(aid, False, by="the run ended")
+                self.answer(held["id"], False, by="the run ended")
         if self._server is not None:
             with contextlib.suppress(Exception):
                 self._server.shutdown()
-        for c in list(self._clients):
+        for c in list(self._clients.values()):
             with contextlib.suppress(Exception):
                 c.ws.close()
         p = self.proc
@@ -1011,9 +867,8 @@ class BrowserService:
 
     # ------------------------------------------------------------------ the browser's side
 
-    # Sends one message to the browser.
-    def _write(self, msg: dict) -> None:
-        data = json.dumps(msg).encode("utf-8") + b"\0"
+    # Sends one message (ended by its NUL) to the browser.
+    def _write(self, data: bytes) -> None:
         with self._wlock:
             if self._to < 0:
                 raise BrowserError("the browser is closed")
@@ -1024,16 +879,12 @@ class BrowserService:
 
     # Sends the relay's own command, its answer given to ``then`` (or ignored).
     def _send(self, method: str, params: dict | None = None, session: str = "",
-              then=None) -> None:
-        with self._lock:
-            self._next += 1
-            n = self._next
-            self._waiting[n] = {"own": True, "then": then}
-        msg = {"id": n, "method": method, "params": params or {}}
-        if session:
-            msg["sessionId"] = session
+              then: Callable[[dict], None] | None = None) -> None:
+        n, data = self._relay.own(method, json.dumps(params or {}), session, then is not None)
+        if then is not None:
+            self._then[n] = then
         with contextlib.suppress(BrowserError, OSError):
-            self._write(msg)
+            self._write(data)
 
     # Returns: The browser's answer to the relay's own command (waits; never from the reader).
     def _call(self, method: str, params: dict | None = None, session: str = "",
@@ -1050,7 +901,6 @@ class BrowserService:
 
     # Reads the browser's messages (each ended by a NUL) until it closes.
     def _read(self) -> None:
-        buf = b""
         while True:
             try:
                 data = os.read(self._from, 1 << 20)
@@ -1058,20 +908,45 @@ class BrowserService:
                 break
             if not data:
                 break
-            buf += data
-            while b"\0" in buf:
-                raw, _, buf = buf.partition(b"\0")
-                try:
-                    msg = json.loads(raw)
-                except ValueError:
-                    continue
-                try:
-                    self._dispatch(msg)
-                except Exception:  # noqa: BLE001, S112 - one bad message never ends the relay
-                    continue
-        for c in list(self._clients):
+            self._relay.feed(data)
+            while (acts := self._relay.next(self)) is not None:
+                with contextlib.suppress(Exception):  # one bad message never ends the relay
+                    self._do(acts)
+        for c in list(self._clients.values()):
             with contextlib.suppress(Exception):
                 c.ws.close()
+
+    # Does what a message came to (browser_relay.rs's Act), in its order.
+    def _do(self, acts: list[tuple]) -> None:
+        for act in acts:
+            match act:
+                case ("send", client, text):
+                    if (c := self._clients.get(client)) is not None:
+                        c.send(text)
+                case ("forward", n, data):
+                    self._forward(n, data)
+                case ("command", method, params, session):
+                    self._send(method, params, session)
+                case ("told", n, text):
+                    if (then := self._then.pop(n, None)) is not None:
+                        then(json.loads(text))
+                case ("answered", rid):
+                    self._go_on(rid)
+                case ("record", row):
+                    self.record.add(row)
+                case ("event", doc):
+                    self.on_event(doc)
+                case ("picture", aid, session):
+                    self._picture(aid, session)
+                case ("limit", why, limit):
+                    if not self.stopped_why:
+                        self.stopped_why = why
+                        self.on_event({"event": "browser_limit", "why": why, "limit": limit})
+                case ("downloaded", guid, row):
+                    self._downloaded(self.downloads / guid, row)
+                case ("remove", guid):
+                    with contextlib.suppress(OSError):
+                        (self.downloads / guid).unlink()
 
     # Sets the browser up (see start).
     def _setup(self) -> None:
@@ -1086,187 +961,31 @@ class BrowserService:
                     {"urlPattern": "*", "resourceType": "Fetch", "requestStage": "Request"},
                     {"urlPattern": "*", "resourceType": "Ping", "requestStage": "Request"},
                     {"urlPattern": "*", "resourceType": "Other", "requestStage": "Request"}]}),
-                ("Browser.setDownloadBehavior", self._download_setting(
-                    {"behavior": "allowAndName", "eventsEnabled": True}))):
+                ("Browser.setDownloadBehavior", {
+                    "behavior": "allowAndName", "eventsEnabled": True,
+                    "downloadPath": str(self.downloads)})):
             got = self._call(method, params)
             if "result" not in got:
                 raise BrowserError(f"the browser refused {method}: "
                                    f"{(got.get('error') or {}).get('message') or self.tail()}")
 
-    # Returns: A download setting held to the run's folder: "deny" kept, anything else
-    #   saved by guid in the downloads folder.
-    def _download_setting(self, params: dict) -> dict:
-        out = {k: v for k, v in (params or {}).items() if k in ("eventsEnabled",
-                                                                "browserContextId")}
-        if (params or {}).get("behavior") == "deny":
-            return {**out, "behavior": "deny"}
-        return {**out, "behavior": "allowAndName", "downloadPath": str(self.downloads)}
+    # Lets a paused answer go on; as a request where the browser takes it for one.
+    def _go_on(self, rid: str) -> None:
+        def then(msg: dict) -> None:
+            if "error" in msg:
+                self._send("Fetch.continueRequest", {"requestId": rid})
 
-    # One message from the browser: an answer (to the relay or an entry), or an event (the
-    # relay's own, or an entry's session's).
-    def _dispatch(self, msg: dict) -> None:
-        if "id" in msg:
-            with self._lock:
-                w = self._waiting.pop(msg["id"], None)
-            if w is None:
-                return
-            if w.get("own"):
-                if w.get("then") is not None:
-                    w["then"](msg)
-                return
-            self._answer_client(w, msg)
-            return
-        sid = msg.get("sessionId") or ""
-        if not sid or sid in self._own:
-            self._own_event(sid, msg.get("method") or "", msg.get("params") or {})
-            return
-        for c in list(self._clients):
-            if sid == c.root or sid in c.sessions:
-                self._client_event(c, sid, msg)
-                return
+        self._send("Fetch.continueResponse", {"requestId": rid}, then=then)
 
-    # ------------------------------------------------------------------ the relay's events
-
-    def _own_event(self, sid: str, method: str, p: dict) -> None:
-        if method in ("Target.targetCreated", "Target.targetInfoChanged"):
-            info = p.get("targetInfo") or {}
-            if info.get("targetId"):
-                self._targets[info["targetId"]] = info
-        elif method == "Target.targetDestroyed":
-            self._targets.pop(p.get("targetId") or "", None)
-        elif method == "Target.attachedToTarget":
-            self._attached(p)
-        elif method == "Target.detachedFromTarget":
-            self._own.pop(p.get("sessionId") or "", None)
-        elif method == "Fetch.requestPaused" and not sid:
-            self._paused(p)
-        elif method == "Runtime.executionContextCreated" and sid:
-            ctx = p.get("context") or {}
-            if ctx.get("name") == WORLD:
-                target = (self._own.get(sid) or {}).get("targetId", "")
-                self._guards.add((target, int(ctx.get("id") or 0)))
-                if ctx.get("uniqueId"):
-                    self._guard_ids.add(str(ctx["uniqueId"]))
-        elif method == "Runtime.bindingCalled" and sid and p.get("name") == BINDING:
-            self._asked_in_page(sid, p)
-        elif method == "Browser.downloadWillBegin":
-            self._download_began(p)
-        elif method == "Browser.downloadProgress":
-            self._download_progress(p)
-
-    # A page, frame or worker the relay attached to (waiting for it): a page or frame is given
-    # the relay's world before it runs, and its own frames are attached the same way; then it
-    # runs.
-    def _attached(self, p: dict) -> None:
-        sid = str(p.get("sessionId") or "")
-        info = p.get("targetInfo") or {}
-        # A session on the browser target is an entry connection's own (_client), never the
-        # relay's.
-        if not sid or info.get("type") == "browser":
-            return
-        self._own[sid] = info
-        if info.get("targetId"):
-            self._targets.setdefault(info["targetId"], info)
-        if info.get("type") in ("page", "iframe"):
-            source = GUARD_JS.read_text(encoding="utf-8")
-            self._send("Runtime.addBinding", {"name": BINDING, "executionContextName": WORLD},
-                       sid)
-            self._send("Runtime.enable", {}, sid)
-            # The page's scripts to evaluate on a new document run only with its Page domain
-            # on, in this session.
-            self._send("Page.enable", {}, sid)
-            self._send("Page.addScriptToEvaluateOnNewDocument",
-                       {"source": source, "worldName": WORLD, "runImmediately": True}, sid)
-            self._send("Target.setAutoAttach", {"autoAttach": True,
-                                                "waitForDebuggerOnStart": True,
-                                                "flatten": True}, sid)
-        self._send("Runtime.runIfWaitingForDebugger", {}, sid)
+    # Returns: Why a page or frame may not load ``url``, or "" (asked by a paused document's load).
+    def _page_refusal(self, url: str) -> str:
+        return url_refusal(url, local=self.local)
 
     # A request the browser paused (Fetch, the browser target): a document's load is checked,
     # counted when it is a tab's page, and recorded; a request that would log in, pay or buy
     # is held for the person's approval; the rest go on.
     def _paused(self, p: dict) -> None:
-        rid = str(p.get("requestId") or "")
-        req = p.get("request") or {}
-        url = str(req.get("url") or "")[:4000]
-        kind = str(p.get("resourceType") or "")
-        net = str(p.get("networkId") or rid)
-        if "responseStatusCode" in p or "responseErrorReason" in p:
-            if kind == "Document" and net in self._counted and net not in self._answered:
-                self._answered.add(net)
-                self.record.add({"kind": "page", "status": "answered", "url": url,
-                                 "request": net,
-                                 "http_status": int(p.get("responseStatusCode") or 0),
-                                 **({"error": str(p["responseErrorReason"])}
-                                    if p.get("responseErrorReason") else {})})
-            self._send("Fetch.continueResponse", {"requestId": rid}, then=lambda m: (
-                self._send("Fetch.continueRequest", {"requestId": rid})
-                if "error" in m else None))
-            return
-        if kind == "Document":
-            frame = str(p.get("frameId") or "")
-            page = (self._targets.get(frame) or {}).get("type") == "page"
-            what = "page" if page else "frame"
-            why = url_refusal(url, local=self.local)
-            if why:
-                self.record.add({"kind": what, "status": "refused", "url": url, "why": why})
-                return self._send("Fetch.failRequest", {"requestId": rid,
-                                                        "errorReason": "BlockedByClient"})
-            if page and net not in self._counted:
-                if self.visits >= self.max_pages:
-                    why = (f"the run's page-visit limit is reached ({self.max_pages} of "
-                           f"{self.max_pages}); this page was not opened and the run is stopped")
-                    self.record.add({"kind": "page", "status": "refused", "url": url,
-                                     "why": why, "limit": self.max_pages})
-                    self._send("Fetch.failRequest", {"requestId": rid,
-                                                     "errorReason": "BlockedByClient"})
-                    if not self.stopped_why:
-                        self.stopped_why = why
-                        self.on_event({"event": "browser_limit", "why": why,
-                                       "limit": self.max_pages})
-                    return
-                self.visits += 1
-                self._counted.add(net)
-                self.record.add({"kind": "page", "status": "opened", "url": url, "request": net,
-                                 "n": self.visits, "limit": self.max_pages})
-            elif not page and net not in self._framed:
-                self._framed.add(net)
-                self.record.add({"kind": "frame", "status": "opened", "url": url, "request": net})
-        action = sensitive_request(str(req.get("method") or "GET"), url, _body(req),
-                                   _content_type(req))
-        if action and time.monotonic() > self._passes.get((action, _origin(url)), 0.0):
-            return self._ask({"type": "request", "requestId": rid}, action, url,
-                             f"{str(req.get('method') or '').upper()} {url}"[:300], url)
-        self._send("Fetch.continueRequest", {"requestId": rid})
-
-    # An action the page's guard held (its world's binding): asked of the person.
-    def _asked_in_page(self, sid: str, p: dict) -> None:
-        try:
-            doc = json.loads(str(p.get("payload") or "{}"))
-        except ValueError:
-            return
-        if not isinstance(doc, dict) or doc.get("kind") not in ("login", "payment", "purchase"):
-            return
-        target = (self._own.get(sid) or {}).get("targetId", "")
-        if (target, int(p.get("executionContextId") or 0)) not in self._guards:
-            return
-        self._ask({"type": "page", "session": sid, "context": int(p["executionContextId"]),
-                   "guard": int(doc.get("id") or 0)}, str(doc["kind"]),
-                  str(doc.get("url") or "")[:2000], str(doc.get("what") or "")[:300],
-                  str(doc.get("target") or "")[:2000])
-
-    # Holds ``held`` for the person's approval: recorded, and asked through ``on_event``.
-    def _ask(self, held: dict, action: str, url: str, what: str, target: str) -> None:
-        with self._lock:
-            aid = f"b{len(self._approvals) + 1}-{uuid.uuid4().hex[:6]}"
-            self._approvals[aid] = {**held, "action": action, "url": url,
-                                    "origin": _origin(target or url)}
-        row = {"kind": "approval", "status": "asked", "id": aid, "action": action,
-               "url": url, "what": what, "target": target}
-        self.record.add(row)
-        self._picture(aid, str(held.get("session") or ""))
-        self.on_event({"event": "browser_approval", **{k: v for k, v in row.items()
-                                                       if k not in ("kind", "status")}})
+        self._do(self._relay.paused(json.dumps(p), self))
 
     # Pictures what the page shows while approval ``aid`` waits (SCREEN_EVERY, for at most
     # SCREEN_FOR): a PNG written whole (a temporary file renamed over it, 0600, never through a
@@ -1276,17 +995,12 @@ class BrowserService:
         if self.record.path is None:
             return
         folder = self.record.path.parent / SCREENS
-        if not sid:
-            sid = next((s for s, info in list(self._own.items()) if info.get("type") == "page"), "")
-        if not sid or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", aid):
-            return
 
         def loop() -> None:
             end = time.monotonic() + SCREEN_FOR
             while not self._closed.is_set() and time.monotonic() < end:
-                with self._lock:
-                    if aid not in self._approvals:
-                        return
+                if not self._relay.waits(aid):
+                    return
                 got = self._call("Page.captureScreenshot", {"format": "png"}, sid, timeout=10)
                 data = (got.get("result") or {}).get("data") if isinstance(got, dict) else None
                 if data:
@@ -1311,69 +1025,24 @@ class BrowserService:
     # seconds; refused, nothing is sent.
     # Returns: Whether there was such an approval waiting.
     def answer(self, aid: str, approved: bool, *, by: str = "owner") -> bool:
-        with self._lock:
-            held = self._approvals.pop(str(aid), None)
-        if held is None:
+        acts = self._relay.answer(str(aid), bool(approved), by)
+        if acts is None:
             return False
-        self.record.add({"kind": "approval", "status": "approved" if approved else "declined",
-                         "id": aid, "action": held["action"], "url": held["url"], "by": by})
-        if approved and held["origin"]:
-            self._passes[(held["action"], held["origin"])] = time.monotonic() + APPROVED_FOR_S
-        if held["type"] == "request":
-            if approved:
-                self._send("Fetch.continueRequest", {"requestId": held["requestId"]})
-            else:
-                self._send("Fetch.failRequest", {"requestId": held["requestId"],
-                                                 "errorReason": "BlockedByClient"})
-        else:
-            self._send("Runtime.evaluate", {
-                "expression": f"globalThis.__haskapGuardRelease({held['guard']}, "
-                              f"{'true' if approved else 'false'})",
-                "contextId": held["context"]}, held["session"])
+        self._do(acts)
         return True
 
     # Returns: The approvals still waiting: [{"id", "action", "url"}].
     def waiting(self) -> list[dict]:
-        with self._lock:
-            return [{"id": k, "action": v["action"], "url": v["url"]}
-                    for k, v in self._approvals.items()]
+        return [{"id": k, "action": action, "url": url}
+                for k, action, url in self._relay.waiting()]
 
-    def _download_began(self, p: dict) -> None:
-        guid = str(p.get("guid") or "")
-        if not re.fullmatch(r"[A-Za-z0-9-]{1,80}", guid):
-            return
-        url = str(p.get("url") or "")[:4000]
-        self._downloads[guid] = {"url": url, "name": str(p.get("suggestedFilename") or "")[:200]}
-        self.record.add({"kind": "download", "status": "started", "url": url, "guid": guid,
-                         "name": self._downloads[guid]["name"]})
-
-    def _download_progress(self, p: dict) -> None:
-        guid = str(p.get("guid") or "")
-        d = self._downloads.get(guid)
-        if d is None or d.get("ended"):
-            return
-        state = str(p.get("state") or "")
-        got = max(int(p.get("receivedBytes") or 0), int(p.get("totalBytes") or 0)
-                  if state == "inProgress" else 0)
-        if got > MAX_DOWNLOAD_BYTES:
-            d["ended"] = True
-            self._send("Browser.cancelDownload", {"guid": guid})
-            self.record.add({"kind": "download", "status": "refused", "url": d["url"],
-                             "guid": guid, "why": f"larger than {MAX_DOWNLOAD_BYTES} bytes"})
-            with contextlib.suppress(OSError):
-                (self.downloads / guid).unlink()
-        elif state in ("completed", "canceled"):
-            d["ended"] = True
-            row = {"kind": "download", "status": state, "url": d["url"], "guid": guid,
-                   "name": d["name"]}
-            path = self.downloads / guid
-            if state == "completed" and path.is_file() and not path.is_symlink():
-                h = hashlib.sha256()
-                with open(path, "rb") as f:
-                    for chunk in iter(lambda: f.read(1 << 20), b""):
-                        h.update(chunk)
-                row.update(path=str(path), bytes=path.stat().st_size, sha256=h.hexdigest())
-            self.record.add(row)
+    # Records the finished download ``path`` with its size and hash.
+    def _downloaded(self, path: Path, row: dict) -> None:
+        if path.is_file() and not path.is_symlink():
+            with open(path, "rb") as f:
+                sha256 = hashlib.file_digest(f, "sha256").hexdigest()
+            row.update(path=str(path), bytes=path.stat().st_size, sha256=sha256)
+        self.record.add(row)
 
     # ------------------------------------------------------------------ the entry's messages
 
@@ -1441,64 +1110,44 @@ class BrowserService:
     # Serves one entry connection: its own session on the browser target, then each of its
     # messages checked and sent on.
     def _client(self, ws) -> None:
-        c = _Client(ws)
         got = self._call("Target.attachToBrowserTarget")
-        c.root = str((got.get("result") or {}).get("sessionId") or "")
-        if not c.root:
+        root = str((got.get("result") or {}).get("sessionId") or "")
+        if not root:
             with contextlib.suppress(Exception):
                 ws.close()
             return
-        with self._lock:
-            self._clients.add(c)
+        c, key = _Client(ws), self._relay.join(root)
+        self._clients[key] = c
         try:
             for raw in ws:
-                try:
-                    msg = json.loads(raw)
-                except ValueError:
-                    continue
-                if isinstance(msg, dict):
-                    self._from_client(c, msg)
+                self._from_client(key, raw)
         except Exception:  # noqa: BLE001, S110 - the connection ended
             pass
         finally:
             c.closed = True
-            with self._lock:
-                self._clients.discard(c)
-            self._send("Target.detachFromTarget", {"sessionId": c.root})
+            self._relay.leave(key)
+            self._clients.pop(key, None)
+            self._send("Target.detachFromTarget", {"sessionId": root})
 
-    # One command from an entry: refused with why (answered at once, nothing sent), or sent on
-    # in its own session, its parameters held to the run's places where they name one.
-    def _from_client(self, c: _Client, msg: dict) -> None:
-        cid = msg.get("id")
-        method = str(msg.get("method") or "")
-        params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
-        sid = str(msg.get("sessionId") or "")
-        if sid and sid not in c.sessions:
-            return c.send({"id": cid, "sessionId": sid, "error": {
-                "code": -32001, "message": f"Session with given id not found: {sid}"}})
-        why = self._refusal(c, sid, method, params)
-        if why:
-            self.record.add({"kind": "command", "status": "refused", "method": method[:100],
-                             "why": why})
-            out = {"id": cid, "error": {"code": -32000, "message": f"Haskap refused {method}: {why}"}}
-            if sid:
-                out["sessionId"] = sid
-            return c.send(out)
-        if method in ("Browser.setDownloadBehavior", "Page.setDownloadBehavior"):
-            params = self._download_setting(params)
-            method = "Browser.setDownloadBehavior"
-        with self._lock:
-            self._next += 1
-            n = self._next
-            self._waiting[n] = {"client": c, "id": cid, "method": method, "session": sid,
-                                "params": params}
-        out = {"id": n, "method": method, "params": params, "sessionId": sid or c.root}
+    # One message from entry connection ``key``: refused with why (answered at once, nothing
+    # sent), or sent on in its own session, its parameters held to the run's places where they
+    # name one; one that is no JSON object is ignored.
+    def _from_client(self, key: int, raw: str | bytes) -> None:
+        if isinstance(raw, bytes):
+            try:
+                raw = raw.decode(json.detect_encoding(raw))
+            except ValueError:
+                return
+        self._do(self._relay.command(key, raw, self))
+
+    # Sends an entry's command ``n`` to the browser; the entry is told when it is closed.
+    def _forward(self, n: int, data: bytes) -> None:
         try:
-            self._write(out)
+            self._write(data)
         except (BrowserError, OSError):
-            with self._lock:
-                self._waiting.pop(n, None)
-            c.send({"id": cid, "error": {"code": -32000, "message": "the browser is closed"}})
+            if (told := self._relay.unsent(n)) is not None:
+                client, text = told
+                self._do([("send", client, text)])
 
     # Returns: Whether ``path`` is a file a page may be given: absolute, and, links resolved,
     #   inside one of the run's upload folders (theirs resolved too).
@@ -1509,71 +1158,11 @@ class BrowserService:
         return any(u == p or u in p.parents for u in (Path(os.path.realpath(r))
                                                       for r in self.uploads))
 
-    # Returns: Why the entry's command may not be sent, or "".
-    def _refusal(self, c: _Client, sid: str, method: str, params: dict) -> str:
-        if method in REFUSED:
-            return REFUSED[method]
-        if method in _NAVIGATIONS:
-            return navigation_refusal(str(params.get("url") or ""), local=self.local)
-        if method == "Page.navigateToHistoryEntry":
-            return ""
-        if method == "DOM.setFileInputFiles":
-            for f in params.get("files") or []:
-                if not self._uploadable(str(f)):
-                    return "a page is given files only from the run's own upload folders"
-            return ""
-        if method.startswith("Fetch.") or method in _INTERCEPTION:
-            return "Haskap intercepts the browser's requests itself"
-        if method == "Target.createBrowserContext" and (params.get("proxyServer")
-                                                        or params.get("proxyBypassList")):
-            return "the browser's way out is Haskap's; a context sets no proxy of its own"
-        if method == "Input.dispatchDragEvent":
-            for f in ((params.get("data") or {}).get("files") or []):
-                if not self._uploadable(str(f)):
-                    return "a page is given files only from the run's own upload folders"
-            return ""
-        if method in ("Page.createIsolatedWorld", "Page.addScriptToEvaluateOnNewDocument") \
-                and params.get("worldName") == WORLD:
-            return "that world is Haskap's own"
-        if method == "Runtime.addBinding" and (params.get("executionContextName") == WORLD
-                                               or params.get("name") == BINDING):
-            return "that binding is Haskap's own"
-        if method == "Target.detachFromTarget" and params.get("sessionId") and \
-                params["sessionId"] not in c.sessions:
-            return "that session is not this connection's"
-        if method.startswith(("Runtime.", "Debugger.")):
-            target = c.sessions.get(sid, "")
-            for k in _CONTEXT_PARAMS:
-                if k in params and (target, int(params.get(k) or 0)) in self._guards:
-                    return "that context is Haskap's own"
-            if str(params.get("uniqueContextId") or "") in self._guard_ids:
-                return "that context is Haskap's own"
-        return ""
+    # Returns: Why an entry's command may not navigate a tab to ``url``, or "".
+    def _navigation_refusal(self, url: str) -> str:
+        return navigation_refusal(url, local=self.local)
 
-    # The browser's answer to an entry's command, given back under the entry's own id (and
-    # the session it was sent on, unless that was its session on the browser target).
-    def _answer_client(self, w: dict, msg: dict) -> None:
-        c: _Client = w["client"]
-        out = {k: v for k, v in msg.items() if k not in ("id", "sessionId")}
-        out["id"] = w["id"]
-        if w["session"]:
-            out["sessionId"] = w["session"]
-        if w["method"] == "Target.attachToTarget":
-            sid = str((msg.get("result") or {}).get("sessionId") or "")
-            if sid:
-                c.sessions[sid] = str(w["params"].get("targetId") or "")
-        c.send(out)
-
-    # An event of one of the entry's sessions, given to it (its session on the browser target
-    # left out); the sessions its auto-attach opens are its own.
-    def _client_event(self, c: _Client, sid: str, msg: dict) -> None:
-        method = msg.get("method")
-        p = msg.get("params") or {}
-        if method == "Target.attachedToTarget" and p.get("sessionId"):
-            c.sessions[str(p["sessionId"])] = str((p.get("targetInfo") or {}).get("targetId") or "")
-        elif method == "Target.detachedFromTarget":
-            c.sessions.pop(str(p.get("sessionId") or ""), None)
-        out = dict(msg)
-        if sid == c.root:
-            out.pop("sessionId", None)
-        c.send(out)
+    # Returns: Why the command ``method`` of entry connection ``key`` (None: of none) may not be
+    #   sent in session ``sid``, or "".
+    def _refusal(self, key: int | None, sid: str, method: str, params: dict) -> str:
+        return self._relay.refusal(key or 0, sid, method, json.dumps(params), self)

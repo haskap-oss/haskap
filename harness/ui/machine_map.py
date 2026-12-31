@@ -97,7 +97,7 @@ def at_work(state) -> dict[str, list[dict]]:
         steps = {s["id"]: s for s in host_runs.flow_of(wf)}
         tries = hw.attempts(wf)
         nodes = {str(n.get("id")): n for n in wf.get("nodes") or [] if isinstance(n, dict)}
-        for nid, times in step_time.runs_by_node(step_time.estimate._jsonl(folder / "audit.jsonl")).items():
+        for nid, times in step_time.runs_by_node(step_time.estimate._jsonl(folder / "audit.jsonl", events=step_time.RUNS)).items():
             last = times[-1] if times else {}
             if not last.get("start") or last.get("end"):
                 continue
