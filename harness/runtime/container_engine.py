@@ -102,6 +102,10 @@ class _Container:
     exec_procs: list = field(default_factory=list)
     binds: list = field(default_factory=list)
     exposed: tuple = ()
+    # Where something is mounted in it, as (path inside, whether a folder), and every folder
+    # on the way there, each mounted over itself (_places).
+    places: tuple = ()
+    ways: tuple = ()
 
 
 # The engine for one entry run. ``images`` maps each allowed image ref to its pinned digest
@@ -365,6 +369,10 @@ class Engine:
         binds = [*self.binds, *self.image_binds.get(pin.ref, ())]
         c = _Container(cid=cid, image_ref=pin.ref, rootfs=rootfs, image_env=image_cfg,
                        labels=labels, work=work, binds=binds, exposed=exposed)
+        c.places, c.ways = _places(binds, self.covers)
+        for i in range(len(c.ways)):
+            (work / f"overlay-work-{i}").mkdir()
+        self._hold(c)
         with self._lock:
             self._containers[cid] = c
         self.emit({"event": "adapter_control", "control": "container_created", "id": cid,
@@ -438,6 +446,39 @@ class Engine:
                     with contextlib.suppress(Exception):
                         p.kill()
 
+    # Makes every place something is mounted at in ``c``, and each folder on the way, a real one
+    #   of its layer before bubblewrap goes there. They stay so while its commands run: each is
+    #   mounted over in every command's jail, and what is mounted on cannot be moved or removed
+    #   there.
+    # Errors: EngineError when something else is there.
+    @staticmethod
+    def _hold(c: _Container) -> None:
+        try:
+            for path, folder in c.places:
+                container_files.hold(c.work / "upper", c.rootfs, path, folder=folder)
+        except OSError as exc:
+            raise EngineError(500, f"{exc.filename} of the container cannot be used: "
+                                   f"{exc.strerror}") from exc
+
+    # Returns: The bwrap arguments mounting each folder of ``c`` on the way to a mounted place
+    #   over itself: those under its /tmp (``tmp``) or the others. One of the image's is its
+    #   folder with the container's layer over it, as the root is.
+    @staticmethod
+    def _over_ways(c: _Container, tmp: bool) -> list[str]:
+        out: list[str] = []
+        for i, way in enumerate(c.ways):
+            if way.startswith("/tmp/") != tmp:
+                continue
+            own = c.work / "upper" / way.lstrip("/")
+            image = container._resolve(Path(c.rootfs), way.split("/"))
+            # (Its /tmp is its layer's alone, whatever the image has there.)
+            if image.is_dir() and not tmp:
+                out += ["--overlay-src", str(image), "--overlay", str(own),
+                        str(c.work / f"overlay-work-{i}"), way]
+            else:
+                out += ["--bind", str(own), way]
+        return out
+
     # Returns: The bwrap command running ``argv`` in container ``c``'s jail: its pinned image
     #   with the container's persistent writable overlay as the root, its binds, and
     #   its one way out (or no network). It is checked as a jail (confine_check.jailed).
@@ -449,12 +490,14 @@ class Engine:
         bwrap = shutil.which("bwrap")
         if not bwrap:
             raise EngineError(500, "bubblewrap is not installed")
+        self._hold(c)
         root = container.root_for(c.rootfs, "/usr/bin/python3")
         # Its environment is its image's and the exec's alone (as a Docker container's is),
         # never the environment of the Haskap process that serves the engine.
         base = [bwrap, "--clearenv", "--unshare-user", "--uid", "0", "--gid", "0",
                 "--overlay-src", str(c.rootfs),
                 "--overlay", str(c.work / "upper"), str(c.work / "overlay-work"), "/",
+                *self._over_ways(c, tmp=False),
                 *jail.BASE_FLAGS, *root.after(),
                 *jail.tmpfs(Path(os.path.expanduser("~"))), *jail.setenv("HOME", "/root")]
         for k, v in container.image_env(c.image_env).items():
@@ -470,7 +513,7 @@ class Engine:
         except OSError as exc:
             raise EngineError(500, f"the container's /tmp cannot be used: {exc.strerror}") \
                 from exc
-        base += ["--bind", str(tmp), "/tmp"]
+        base += ["--bind", str(tmp), "/tmp", *self._over_ways(c, tmp=True)]
         for src, tgt, ro in c.binds:
             base += [("--ro-bind" if ro else "--bind"), str(src), tgt]
         for group in self.covers:
@@ -604,7 +647,9 @@ class Engine:
     def _put_archive(self, conn, cid: str, q, body: bytes) -> bool:
         c = self._get(cid)
         try:
-            container_files.put(c.work / "upper", (q.get("path") or ["/"])[0], body)
+            container_files.put(c.work / "upper", (q.get("path") or ["/"])[0], body,
+                                held=frozenset(x.strip("/") for x in
+                                               (*c.ways, *(p for p, _folder in c.places))))
         except container_files.Refused as exc:
             raise EngineError(400, f"{exc.strerror}: {exc.filename}") from exc
         except (tarfile.TarError, KeyError, OSError) as exc:
@@ -787,6 +832,30 @@ def _env_list(env) -> dict:
 def _shell_join(cmd: list[str]) -> str:
     import shlex
     return " ".join(shlex.quote(c) for c in cmd)
+
+
+# Returns: (where a container with ``binds`` and ``covers`` has something mounted, as (path,
+#   whether a folder); the folders on the way there, outer ones first). A place inside another
+#   mounted one is left out: its way is in that one, not in the container's layer (in /tmp it
+#   is, which is the layer's).
+def _places(binds, covers) -> tuple[tuple, tuple]:
+    asked = [(d, True) for d in ("/proc", "/dev", "/run", "/tmp", os.path.expanduser("~"))]
+    asked += [(tgt, Path(src).is_dir()) for src, tgt, _ro in binds]
+    for group in covers:
+        if group and group[0] == "--tmpfs" and len(group) > 1:
+            asked.append((group[1], True))
+        elif group and group[0] in ("--bind", "--ro-bind", "--dev-bind") and len(group) > 2:
+            asked.append((group[2], Path(group[1]).is_dir()))
+    places: dict[str, bool] = {}
+    ways: dict[str, None] = {}
+    for raw, folder in asked:
+        path = os.path.normpath("/" + raw.lstrip("/"))
+        above = [str(x) for x in reversed(Path(path).parents)][1:]
+        if path == "/" or any(x in places and x != "/tmp" for x in above):
+            continue
+        places.setdefault(path, folder)
+        ways.update(dict.fromkeys(x for x in above if x != "/tmp"))
+    return tuple(places.items()), tuple(sorted(ways, key=lambda w: w.count("/")))
 
 
 # Gives a new container, its image unpacked at ``rootfs`` and its own layer ``upper`` still empty, the

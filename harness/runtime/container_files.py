@@ -152,12 +152,49 @@ def own_tmp(upper: Path) -> Path:
     return Path(upper) / "tmp"
 
 
+# Makes ``path`` and every folder on the way to it real ones of the layer ``upper``, no link, so
+#   that what is mounted there is mounted in the container and nowhere else: bubblewrap goes
+#   through a link while it still sees this computer's own files, and makes what is missing where
+#   the link leads. A new folder has the mode the image ``rootfs`` gives it. ``folder``: whether
+#   ``path`` is a folder, else a file (an empty one).
+# Errors: Refused when a link or something else is there; other OSError.
+def hold(upper: Path, rootfs: Path, path: str, *, folder: bool = True) -> None:
+    from harness.runtime.container import _resolve
+
+    names = [n for n in _inside(path).split("/") if n]
+    with _Place(upper) as at:
+        for i, name in enumerate(names):
+            as_folder = folder or i + 1 < len(names)
+            try:
+                if as_folder:
+                    os.mkdir(name, dir_fd=at.fd)
+                else:
+                    os.close(os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _FILE, 0o644,
+                                     dir_fd=at.fd))
+                new = True
+            except FileExistsError:
+                new = False
+            kind = os.stat(name, dir_fd=at.fd, follow_symlinks=False).st_mode
+            if not (stat.S_ISDIR(kind) if as_folder else stat.S_ISREG(kind)):
+                raise Refused(errno.ENOTDIR, "something else is where a place is mounted",
+                              "/" + "/".join(names[:i + 1]))
+            if not as_folder:
+                return
+            at.fds.append(os.open(name, _FOLDER, dir_fd=at.fd))
+            at.names.append(name)
+            own = _resolve(Path(rootfs), names[:i + 1])
+            if new and own.is_dir():
+                # (Always its owner's to go into, as an image's own folders are.)
+                os.fchmod(at.fd, stat.S_IMODE(own.stat().st_mode) | 0o700)
+
+
 # Unpacks the tar ``body`` (compressed or not) at ``path`` of the layer ``upper``, making the
 #   folders that are missing. What a member may be, its mode and its links are tarfile's "data"
-#   rules; one with an absolute name or a ".." is left out.
+#   rules; one with an absolute name or a ".." is left out. ``held``: the paths in the layer
+#   where something is mounted, or on the way there (hold), which no link may replace.
 # Errors: tarfile.TarError, KeyError or OSError (Refused among them) at the first member that
 #   cannot be unpacked; those before it stay.
-def put(upper: Path, path: str, body: bytes) -> None:
+def put(upper: Path, path: str, body: bytes, held=frozenset()) -> None:
     inside = _inside(path)
     with _Place(upper) as at:
         at.go(inside, create=True)
@@ -169,11 +206,11 @@ def put(upper: Path, path: str, body: bytes) -> None:
             # below, whatever this found by path.)
             ruled = tarfile.data_filter(member, str(Path(upper) / inside))
             if ruled is not None:
-                _put_one(upper, inside, tar, member, ruled)
+                _put_one(upper, inside, tar, member, ruled, held)
 
 
 # Writes one member (``ruled``: as the rules leave it) below ``inside`` of the layer.
-def _put_one(upper: Path, inside: str, tar, member, ruled) -> None:
+def _put_one(upper: Path, inside: str, tar, member, ruled, held) -> None:
     name = ruled.name.rstrip("/")
     with _Place(upper) as at:
         at.go(inside)
@@ -185,6 +222,8 @@ def _put_one(upper: Path, inside: str, tar, member, ruled) -> None:
             # The link itself, so its own folder is gone to and its name taken as it is.
             folder, _, own = name.rpartition("/")
             at.go(folder, create=True)
+            if "/".join([*at.names[1:], own]) in held:
+                raise Refused(errno.EBUSY, "something is mounted there", member.name)
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(own, dir_fd=at.fd)
             os.symlink(ruled.linkname, own, dir_fd=at.fd)
