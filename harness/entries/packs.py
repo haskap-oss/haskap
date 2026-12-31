@@ -100,12 +100,9 @@ def refusal(m: EntryManifest, connection: str, compute: str = "local",
         h.manifest, connection, compute))
 
 
-# Returns: What none of ``m``'s hosts' adapters does on ``connection`` and ``compute``, on
-#   any computer ("" when one of them does): each host's support.adapter_refusal.
-def gap(m: EntryManifest, connection: str, compute: str = "local",
-        base: Path | None = None) -> str:
-    return _joined(m, connection, compute, base, lambda h: once.about(
-        _support().adapter_refusal, h.manifest, connection, compute))
+# Returns: As ``hosts``, which one answer (harness.runtime.once) finds once.
+def found_hosts(m: EntryManifest, base: Path | None = None) -> list[registry.Entry]:
+    return once.about(hosts, m, base)
 
 
 # Returns: What this computer (or the machines added to it) lacks for every host of ``m`` that
@@ -113,7 +110,7 @@ def gap(m: EntryManifest, connection: str, compute: str = "local",
 def here_refusal(m: EntryManifest, connection: str, compute: str = "local",
                  base: Path | None = None) -> str:
     try:
-        found = [h for h in once.about(hosts, m, base)
+        found = [h for h in found_hosts(m, base)
                  if not once.about(_support().adapter_refusal, h.manifest, connection, compute)]
     except ValueError as exc:
         return str(exc)
@@ -137,7 +134,7 @@ def _support():
 # Returns: "" when ``why`` of one of ``m``'s hosts is "", else every host's reason joined.
 def _joined(m: EntryManifest, connection: str, compute: str, base: Path | None, why) -> str:
     try:
-        found = once.about(hosts, m, base)
+        found = found_hosts(m, base)
     except ValueError as exc:
         return str(exc)
     reasons = []

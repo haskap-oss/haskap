@@ -293,8 +293,8 @@ def support_of(m) -> list[dict]:
             rts = once.of(accounts.routes)
         except Exception:  # noqa: BLE001 - read again per connection
             rts = None
-    had = [(c, support.refusal(m, c, "local"), search_of(m, c, rts) if searches else None)
-           for c in support.CONNECTIONS]
+    had = [(c, why, search_of(m, c, rts) if searches else None)
+           for c, why in support.refusals(m).items()]
 
     def make() -> list[dict]:
         out = []

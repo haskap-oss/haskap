@@ -43,7 +43,16 @@ import tempfile
 from pathlib import Path
 
 from harness.entries import file_lock as entry_lock
+from harness.platform import native
 from harness.runtime import file_lock
+
+# The tree hash (harness/platform/shared/native/src/entries/upstream.rs). None only where a checkout's
+# sources are restored before the library is built (scripts/upstream_restore.py, a maintainer's and
+# CI's first step): tree_sha256 then works it out itself, the same.
+try:
+    _RULES = native.part("upstream")
+except ImportError:
+    _RULES = None
 
 RECORD = ".haskap-upstream.json"
 # Windows only, beside the record: what git says each path that is not a plain file is
@@ -78,10 +87,11 @@ MAX_TERMS_PAGE = 16 << 20
 # Errors: OSError when a file cannot be read; ValueError for a special file (a device,
 #   a socket, a FIFO), which no upstream copy may contain.
 def tree_sha256(root: Path) -> str:
-    # (Python, not Rust as the rest of a pack's reading: scripts/upstream_restore.py runs it before
-    # Haskap's native library is built. By plain names, not Paths: each launch of a skill pack hashes
-    # its source, thousands of files.)
+    # (On several cores in Rust: each launch of a skill pack hashes its source, thousands of files.)
     root = Path(root)
+    if _RULES is not None:
+        return _RULES.tree_sha256(root, [RECORD, MODES],
+                                  _modes(root) if sys.platform == "win32" else None)
     top = os.path.join(root, "")
     rows: list[tuple[str, str, str]] = []
     kinds = _modes(root) if sys.platform == "win32" else None
@@ -457,9 +467,19 @@ def _fetch_from(repo: str, commit: str, work: Path, keep: tuple[str, ...] = (),
 
 # Returns: Whether ``root`` holds its record and nothing else (its source not fetched yet).
 def missing_source(root: Path) -> bool:
-    root = Path(root)
-    return (root / RECORD).is_file() and not [
-        p for p in root.iterdir() if p.name not in (RECORD, *SHIPPED_BESIDE_RECORD)]
+    # (By plain names, not Paths: the Catalog asks it of every entry.)
+    root = os.fspath(root)
+    try:
+        is_file = stat.S_ISREG(os.stat(os.path.join(root, RECORD)).st_mode)
+    except (OSError, ValueError) as exc:
+        if isinstance(exc, ValueError) or exc.errno in _NOT_THERE:
+            return False
+        raise
+    return is_file and all(name in (RECORD, *SHIPPED_BESIDE_RECORD) for name in os.listdir(root))
+
+
+# What the system answers of a path that leads to no file (Path.is_file()).
+_NOT_THERE = (errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOOP)
 
 
 # Files Haskap's own checkout keeps beside a record (Codex's pnpm lockfile, which its npm
