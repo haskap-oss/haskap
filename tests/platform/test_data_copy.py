@@ -5,6 +5,11 @@
 
 from __future__ import annotations
 
+import copy
+import importlib
+
+from harness.platform import native
+from harness.runtime import data_copy
 from harness.runtime.data_copy import deepcopy
 
 
@@ -25,3 +30,14 @@ def test_what_is_not_plain_data_is_copied_as_python_copies_it():
     got = deepcopy(value)
     assert got == value and type(got["own"]) is Own
     assert got["pair"][1] is not value["pair"][1] and got["own"]["x"] is not value["own"]["x"]
+
+
+# ./setup.sh reads the pinned tools to build the library: without it, Python copies.
+def test_without_the_library_python_copies(monkeypatch):
+    def missing(_name):
+        raise ImportError("not built")
+
+    with monkeypatch.context() as m:
+        m.setattr(native, "part", missing)
+        assert importlib.reload(data_copy).deepcopy is copy.deepcopy
+    assert importlib.reload(data_copy).deepcopy is not copy.deepcopy

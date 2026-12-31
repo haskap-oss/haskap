@@ -126,6 +126,9 @@ def _native() -> tuple:
         with contextlib.suppress(ImportError):
             from harness.platform import native
 
+            if not hasattr(native, "part"):
+                # (Asked while that module is itself being imported: the next to ask gets the library.)
+                return _NATIVE.pop()
             part = native.part("paths")
             _NATIVE[0] = (os.path.realpath if sys.platform == "win32" else part.realpath,
                           part.Folders(_FOLLOWS))
