@@ -10,6 +10,7 @@ use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use pyo3::prelude::*;
@@ -72,16 +73,20 @@ fn names(path: &str) -> Vec<OsString> {
         .unwrap_or_default()
 }
 
-// Returns: A process (this one first, then every other one this user can read) that holds the socket ``inode``;
-//   None when none is found before ``deadline``.
+// The process found last (0: none): the person's browser opens every connection of its page, so it is asked before
+// the others, whose open files take the longest to read.
+static LAST: AtomicU32 = AtomicU32::new(0);
+
+// Returns: A process (this one first, then the one found last, then every other one this user can read) that holds
+//   the socket ``inode``; None when none is found before ``deadline``.
 fn holder(inode: u64, deadline: Instant) -> Option<u32> {
     let wanted = PathBuf::from(format!("socket:[{inode}]"));
-    let me = std::process::id();
-    let others = names("/proc")
-        .into_iter()
+    let first = [std::process::id(), LAST.load(Relaxed)];
+    let others = std::iter::once_with(|| names("/proc"))
+        .flatten()
         .filter_map(|n| n.to_str()?.parse().ok())
-        .filter(|pid| *pid != me);
-    for pid in std::iter::once(me).chain(others) {
+        .filter(|pid| !first.contains(pid));
+    for pid in first.into_iter().filter(|pid| *pid != 0).chain(others) {
         if Instant::now() > deadline {
             return None;
         }
@@ -90,6 +95,7 @@ fn holder(inode: u64, deadline: Instant) -> Option<u32> {
             fs::read_link(PathBuf::from(&folder).join(fd)).is_ok_and(|held| held == wanted)
         });
         if held {
+            LAST.store(pid, Relaxed);
             return Some(pid);
         }
     }

@@ -2172,32 +2172,14 @@ _NODE_STATE = {"completed": "completed", "passed": "completed", "accept": "compl
                "revise": "completed", "cannot_verify": "warning"}
 
 
-# Adds one live signal to a step's "What it is doing now" lines. Model requests in a row to the
-# same model become one line ("Asking gpt-6-luna · 3 requests · 1,200 tokens in, 300 out")
-# instead of one near-identical line per request; any other signal is its own line.
-# Inputs: lines is the step's list so far, each {"text"} or, for a run of model requests,
-#   {"model", "n", "tin", "tout", "refused"} (changed in place); ev a harness.entries.signals event.
-def _doing_now(lines: list[dict], ev: dict) -> None:
-    if ev.get("kind") != "model" or ev.get("safety"):
-        lines.append({"text": str(ev.get("text") or "")})
-        return
-    model = str(ev.get("model") or "").split("/", 1)[-1] or tr("the model")
-    last = lines[-1] if lines and lines[-1].get("model") == model else None
-    if last is None:
-        last = {"model": model, "n": 0, "tin": 0, "tout": 0, "refused": False}
-        lines.append(last)
-    last["n"] += 1
-    last["tin"] += int(ev.get("tokens_in") or 0)
-    last["tout"] += int(ev.get("tokens_out") or 0)
-    last["refused"] = int(ev.get("status") or 0) >= 400
-
-
-# Returns: One "What it is doing now" line, as the details panel shows it.
+# Returns: One "What it is doing now" line ``x`` (harness.entries.signals.now), as the details panel shows it. Model
+#   requests in a row to the same model are one line ("Asking gpt-6-luna · 3 requests · 1,200 tokens in, 300 out")
+#   instead of one near-identical line per request.
 def _doing_line(x: dict) -> str:
     if "model" not in x:
         return x["text"]
     out = tr_n(x["n"], "Asking {model} · {n} request", "Asking {model} · {n} requests",
-               model=x["model"])
+               model=x["model"] or tr("the model"))
     if x["tin"] or x["tout"]:
         out = tr("{doing} · {tokens_in} tokens in, {tokens_out} out", doing=out,
                  tokens_in=f"{x['tin']:,}", tokens_out=f"{x['tout']:,}")
@@ -2217,7 +2199,6 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
     from harness.host import deliverables as dv
     from harness.host import step_time
     from harness.host import workflow as hw
-    from harness.record.jsonl import read_steps
     from harness.ui import plan_graph
 
     folder = run_dir(state, run_id)
@@ -2234,12 +2215,9 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
             else (404, {"error": tr("That version of the plan is not kept.")})
     from harness.ui import race_view
 
-    live = signals.collect(folder)
+    live = signals.now(folder)
     states: dict[str, str] = {}
-    try:
-        rows = [r for r in read_steps(folder / "audit.jsonl") if isinstance(r, dict)]
-    except (OSError, ValueError):
-        rows = []
+    rows = _STEPS.rows(folder)
     tries = hw.attempts(wf)
     back, again = plan_graph.sent_back(wf, race_view.folded(rows, wf))
     again |= {a for a in tries if hw.step_of(tries, a) in again}
@@ -2283,11 +2261,7 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
     g["sent_back"] = [{k: "wf:" + x for k, x in b.items()} for b in back]
     dgroups = dv.of_run(folder)["groups"]
     made = {d["node"]: d for grp in dgroups for d in grp["deliverables"]}
-    recent: dict[str, list[dict]] = {}
-    for ev in live["events"]:
-        if ev.get("node") and (ev["kind"] in ("model", "tool", "command", "file", "note", "check")
-                               or ev.get("control") == "model_moved"):
-            _doing_now(recent.setdefault(ev["node"], []), ev)
+    recent = live["doing"]
     times = _times_run(rows)
     for n in g["nodes"]:
         node = n["id"][3:]
@@ -2295,7 +2269,7 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
         for x in n.get("own") or []:
             x["state"] = (step.get("own") or {}).get(x["id"], x["state"])
         # (Where routes come together: the agent that settles a conflict is that step's.)
-        lines = [_doing_line(x) for x in (recent.get(node) or recent.get(node + "-merge", []))[-5:]]
+        lines = [_doing_line(x) for x in recent.get(node) or recent.get(node + "-merge", [])]
         if lines and n["state"] not in ("completed", "planned", "skipped"):
             n["detail"] = tr("What it is doing now:") + "\n" + "\n".join(lines)
         if n["state"] == "queued":
@@ -2691,13 +2665,7 @@ def steer_folder(folder: Path, text: str, step: str = "", *,
                if s["state"] == "working"]
     steps += [k for k in tries if k == step]
     trail = set(((_describe(folder) or {}).get("status") or {}).get("trail") or [])
-    try:
-        from harness.record.jsonl import read_steps
-
-        trail |= {str(r.get("node")) for r in read_steps(folder / "audit.jsonl")
-                  if isinstance(r, dict) and r.get("event") == "host_step"}
-    except (OSError, ValueError):
-        pass
+    trail |= {str(r.get("node")) for r in _STEPS.rows(folder) if r.get("event") == "host_step"}
     if step not in steps:
         named = next((str(n.get("id")) for n in wf.get("nodes") or []
                       if n.get("type") in ("entry", "agent", "extracted")

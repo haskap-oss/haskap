@@ -20,6 +20,7 @@ pub mod manifest_checks;
 pub mod manifest_part;
 pub mod overlaps;
 pub mod pack_parts;
+mod packed;
 pub mod packs;
 pub mod pins;
 pub mod places;

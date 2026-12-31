@@ -2,7 +2,7 @@
 // Purpose: Reaches the bridge of a run's jail (its Unix socket in the run's preview or webhook folder). That folder can
 //   be written in the jail, so nothing in it is followed: a link put there in the socket's place, to a socket of this
 //   computer's own (a key agent's, Docker's), is refused.
-// Used by: harness/entries/terminal_words.py (its reach), through lib.rs.
+// Used by: harness/entries/terminal_words.py (its reach), src/ui/previews.rs, through lib.rs.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -12,7 +12,6 @@ use pyo3::prelude::*;
 use crate::disk;
 
 // The bridge's socket in its folder (adapters/_shared/injail/preview_bridge.py's).
-#[cfg(unix)]
 pub const SOCKET: &str = "bridge.sock";
 
 #[cfg(unix)]
