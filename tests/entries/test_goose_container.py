@@ -127,9 +127,21 @@ def test_its_docker_keeps_haskaps_tools_here(tmp_path):
                               text=True, env={"PATH": f"{container.BIN}:{tmp_path}:/usr/bin:/bin"},
                               input="", timeout=30, check=False).stdout.strip()
 
-    from adapters._shared import web_tool
+    from adapters._shared import ask_tool, web_tool
+    from adapters._shared.injail import helper_bin
 
     assert ran("ps") == "REAL ps"
-    mine = ["exec", "-i", "-e", "A=b c", container.NAME, "/usr/bin/python3", "-I"]
-    assert ran(*mine, "/w/own.py").startswith("REAL exec")
-    assert "REAL" not in ran(*mine, str(web_tool.SCRIPT))
+    inside = ["exec", "-i", "-e", "A=b c", container.NAME]
+    python = [helper_bin.PYTHON, "-I"]
+    assert ran(*inside, *python, "/w/own.py").startswith("REAL exec")
+    assert ran(*inside, *python, "-c", "print()", str(web_tool.SCRIPT)).startswith("REAL exec")
+    assert "REAL" not in ran(*inside, *python, str(web_tool.SCRIPT))
+    # (Its native helper in front of them, as a run starts them where that is built; no other of that name.)
+    other = tmp_path / helper_bin.NAME
+    other.write_text("#!/bin/sh\n", encoding="utf-8")
+    other.chmod(0o755)
+    assert ran(*inside, str(other), str(web_tool.SCRIPT)).startswith("REAL exec")
+    for script in (web_tool.SCRIPT, ask_tool.SCRIPT):
+        assert "REAL" not in ran(*inside, *helper_bin.argv(script))
+    if helper_bin.built():
+        assert ran(*inside, helper_bin.built(), "/w/own.py").startswith("REAL exec")
