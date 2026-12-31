@@ -12,7 +12,7 @@
 //   those colours, for the pictures a run draws in the person's theme.
 (() => {
   'use strict';
-  const KEY = 'haskap.appearance.v1';
+  const KEY = 'haskap.appearance.v1', DRAWN = 'haskap.appearance.drawn';
   const COLORS = ['background', 'ink', 'accent', 'panel', 'dim', 'border'];
   // The colours of graphs and of everything that runs: how a step is going (working, done, waiting for the person,
   // failed), and what a step is part of (at the same time, an agent that leads others, steps that repeat, or only one
@@ -181,7 +181,7 @@
     return out;
   }
   let prefs; try { const saved=JSON.parse(localStorage.getItem(KEY)||'null');prefs=validate(saved);if(saved?.version===1)try{localStorage.setItem(KEY,JSON.stringify(prefs));}catch(_){} } catch (_) { prefs=defaults(); }
-  let host=null, status=null, drag=null, editing=false, hold=null, visibilityMenu=null, menuOpener=null, lastScheme='', lastColors='';
+  let host=null, status=null, drag=null, editing=false, hold=null, visibilityMenu=null, menuOpener=null, lastScheme='', lastColors='', drawn='';
   // Told when the list of themes changes or light and dark swap (the tiles are drawn again).
   const themeWatchers=new Set();
   function changedThemes(){for(const fn of [...themeWatchers])fn();try{document.dispatchEvent(new CustomEvent('haskap-appearance-themes'));}catch(_){}}
@@ -420,16 +420,26 @@
     css+='@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){.side,.composer .box,.modal.signin .sheet{background:var(--raised)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}@media(forced-colors:active){.side,.composer .box,.modal.signin .sheet{background:Canvas!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}';
     // The top bar's buttons, on their sides (page/workspace_panel.js wsPlace, page/new_planner.js npHerePlace).
     for(const key of SIDED)if(html.getAttribute('data-'+key+'-side')!==prefs.layout[key])html.setAttribute('data-'+key+'-side',prefs.layout[key]);
-    if(typeof npHerePlace==='function')npHerePlace();if(typeof wsPlace==='function')wsPlace();
+    // (While the page loads neither is there yet.)
+    if(document.readyState!=='loading'){if(typeof npHerePlace==='function')npHerePlace();if(typeof wsPlace==='function')wsPlace();}
     // A hidden section is gone, except while arranging: then it shows greyed out (Show is in its grip's menu).
     for(const group of ['welcome','run'])for(const node of regionNodes(group)){const h=prefs.hidden.includes(node.dataset.appearanceRegion);node.classList.toggle('as-layout-hidden',h&&!editing);node.classList.toggle('as-layout-ghost',h&&editing);}
     // Saved before the sidebar and the message box could no longer be hidden: shown again.
     for(const selector of ['.side','.composer'])document.querySelector(selector)?.classList.remove('as-layout-hidden');
     if(live.textContent!==css)live.textContent=css;
+    keepDrawn();
     reorder('welcome');reorder('run');
     // The tiles show each theme in the scheme in use: drawn again when light and dark swap.
     const scheme=mode();const swapped=lastScheme&&scheme!==lastScheme;lastScheme=scheme;if(swapped)changedThemes();
     const colors=JSON.stringify(inUse());if(colors!==lastColors){lastColors=colors;try{document.dispatchEvent(new CustomEvent('haskap-theme'));}catch(_){}}
+  }
+  // Keeps the look as it is on the page now for the next time it opens (start.js), whose own copy of it goes.
+  function keepDrawn(){
+    const marks={};for(const {name,value} of Array.from(document.documentElement.attributes||[]))if(name.startsWith('data-')&&name!=='data-theme')marks[name]=value;
+    const look=JSON.stringify({marks,css:style.textContent+live.textContent});
+    document.getElementById?.('appearance-first')?.remove?.();
+    if(look===drawn)return;drawn=look;
+    try{if(localStorage.getItem(DRAWN)!==look)localStorage.setItem(DRAWN,look);}catch(_){}
   }
   // Returns: the colors in use now: {mode: light or dark, and each of COLORS}.
   function inUse(){const p=paletteOf(prefs.colors,mode(),true);return {mode:mode(),...Object.fromEntries(COLORS.map(k=>[k,p[k]]))};}

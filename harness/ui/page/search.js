@@ -1,7 +1,7 @@
 // harness/ui/page/search.js
 // Purpose: Shared web search display: a route card's line on web search, and Settings, Models, Web
 //   search: the plan searches go through.
-// Used by: inlined into the page by harness.ui.server.page_bytes; index.html routeCard
+// Used by: the page, as one of its parts (harness.ui.server.page_script); index.html routeCard
 //   (searchCardLine) and drawModelsSettings (searchPlanRow; GET and POST /api/web-search,
 //   harness.ui.search_settings_view).
 //
@@ -9,7 +9,7 @@
 // record (harness.providers.search.routes, viewed by harness.ui.search_view): a route
 // card's `search`. Nothing here sends anything to a provider or starts a search (only a
 // route card's Check again sends one). Served inside the page as an
-// inline script after index.html's own (harness.ui.server.page_bytes), so it
+// script after index.html's own (harness.ui.server.page_script), so it
 // uses the page's helpers (el, post, sentence, whenCell).
 const SEARCH_CSS = `
 fieldset.search-ctl{border:1px solid var(--line-soft);border-radius:var(--r-box);padding:8px 12px 10px;margin:10px 0}

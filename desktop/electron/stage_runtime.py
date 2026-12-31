@@ -54,7 +54,7 @@ IMPORTS = ('ssl', 'sqlite3', 'lzma', 'yaml', 'pydantic', 'litellm', 'certifi', '
 def verify_frontend(destination: Path, source: Path = ROOT) -> dict:
     """Fail packaging if Electron's interface differs from canonical Linux UI."""
     base = source / 'harness/ui'
-    files = [base / 'index.html']
+    files = [base / 'index.html', base / 'start.js']
     for name in ('page', 'assets'):
         files.extend(p for p in sorted((base / name).rglob('*')) if p.is_file())
     digest = hashlib.sha256()

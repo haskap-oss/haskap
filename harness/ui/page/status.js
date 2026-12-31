@@ -1,6 +1,6 @@
 // harness/ui/page/status.js
 // Purpose: One table of operational states (colour token, glyph, word) and the marks drawn from it, as window.HaskapStatus.
-// Used by: inlined into the page by harness.ui.server.page_bytes; page/graph.js stateIcon,
+// Used by: the page, as one of its parts (harness.ui.server.page_script); page/graph.js stateIcon,
 //   page/new_planner.js and page/voice_call.js (all through window.HaskapStatus).
 //
 // Operational status, the same everywhere: one table of states,
@@ -10,7 +10,7 @@
 // header draw the state's glyph as a shape and say its word (as text, or as
 // the icon's accessible name where the sentence beside it already says it).
 //
-// Served inside the page after graph.js (harness.ui.server.page_bytes, name
+// Served after graph.js (harness.ui.server.page_script, name
 // order), so window.HaskapGraph's glyphs exist when this runs.
 (function () {
   'use strict';

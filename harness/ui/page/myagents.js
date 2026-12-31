@@ -8,7 +8,7 @@
 //   split button's New agent and New workflow (made through Haskap, in a conversation that opens
 //   with Haskap's own message: page/new_planner.js), Import and Export; and the import and
 //   export dialogs.
-// Used by: inlined into the page by harness.ui.server.page_bytes; index.html renderProfilesPage
+// Used by: the page, as one of its parts (harness.ui.server.page_script); index.html renderProfilesPage
 //   (drawAgentsAndWorkflows) and the links that change Haskap's model (awOpenAgent);
 //   page/plan.js and page/new_planner.js (awSpreadMark); page/composer.js and page/crews.js (awHandle);
 //   page/new_planner.js (awOpenAgent, customAgentsData); page/trash.js (customAgentsData).

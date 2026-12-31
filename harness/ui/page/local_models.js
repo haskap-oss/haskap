@@ -10,7 +10,7 @@
 //   picked only once downloaded; and the model server's state in words (Not running, Starting,
 //   Ready, Stopped after being idle), with one line on what local models cost. No Start button:
 //   Haskap starts it when a request needs it, and nothing is installed until the person picks it.
-// Used by: inlined into the page by harness.ui.server.page_bytes; index.html localActions
+// Used by: the page, as one of its parts (harness.ui.server.page_script); index.html localActions
 //   (localModelsPanel).
 //
 // Reads GET /api/local-models/status and writes through POST /api/local-models with {op}
