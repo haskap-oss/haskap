@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 
 import pytest
 
@@ -89,27 +88,11 @@ def test_a_damaged_day_record_is_never_written_over_from_nothing(bad):
     day.parent.mkdir(parents=True, exist_ok=True)
     day.write_text(bad, encoding="utf-8")
     cap.add(0.5)
-    cap.settle((cap._today(), 0.25), 0.5)
+    held = cap._hold({}, 0.25)      # (one whose request was sent before the damage)
+    cap.settle(held, 0.5)
     assert day.read_text(encoding="utf-8") == bad
     assert "could not be read" in cap.refusal(1.0)
     assert cap.hold(1.0)[0] is None and day.read_text(encoding="utf-8") == bad
-
-
-# The proxy asks the cap for an API request at its worst case (input bound at the input rate,
-# the output asked for at the output rate), and refuses one with no known price while a cap
-# stands; with no cap it asks nothing of it.
-def test_the_proxy_asks_the_cap_at_a_request_s_worst_case():
-    from harness.runtime import proxy
-
-    size = SimpleNamespace(bound_tokens=100_000)
-    handler = SimpleNamespace()
-    price = object()
-    assert proxy._Handler._day_cap(handler, price, size, 0.00001, 0.00004, 10_000) == ""
-    assert cap.save(1.0)["ok"]
-    # $1.00 input bound + $0.40 output: past a $1 cap.
-    assert "would be passed" in proxy._Handler._day_cap(handler, price, size, 0.00001, 0.00004, 10_000)
-    assert proxy._Handler._day_cap(handler, price, size, 0.000001, 0.00001, 10_000) == ""
-    assert "cannot be bounded" in proxy._Handler._day_cap(handler, None, size, 0.0, 0.0, 10)
 
 
 # A plan's request is never asked about the cap, and one a key pays for is asked before it is sent and counted once it
@@ -157,6 +140,15 @@ def test_only_the_paid_path_asks_the_cap(tmp_path, monkeypatch):
         with proxy.Proxy({"OPENAI_API_KEY": "sk-x"}, log_path=tmp_path / "proxy.jsonl", run_id="r") as p:
             assert ask(p, "chatgpt")[0] == 200 and sent == ["/responses"] and not asked and not added
             assert ask(p, "openai")[0] == 200 and len(sent) == 2 and len(asked) == 1 and added[0] > 0
+            # A request with no known price is not sent while a cap stands.
+            assert cap.save(5.0)["ok"]
+            monkeypatch.setattr("harness.record.prices.price_of", lambda model: None)
+            status, why = ask(p, "openai")
+            assert status == 400 and "cannot be bounded" in why and len(sent) == 2
+            monkeypatch.undo()
+            for route in ("openai", "chatgpt"):
+                monkeypatch.setitem(proxy.UPSTREAM, route, f"http://127.0.0.1:{provider.server_address[1]}")
+            monkeypatch.setattr(proxy, "plan_token", lambda route: "a-plan-token")
             assert cap.save(0.0)["ok"]
             status, why = ask(p, "openai")
             assert status == 400 and "not sent" in why and len(sent) == 2 and len(added) == 1
@@ -187,20 +179,25 @@ def test_requests_admitted_at_once_cannot_pass_a_step_s_request_limit():
     assert s.requests_on([gid]) == 1
 
 
-# What admitted requests reserved counts against a step's dollar cap too.
-def test_the_dollars_admitted_requests_reserved_count_against_a_step_s_cap():
+# What admitted requests are held at counts against a step's dollar cap too: the next has no room until
+# they cost what they cost, and is refused only once that is spent.
+def test_the_dollars_admitted_requests_are_held_at_count_against_a_step_s_cap():
     from harness.runtime.proxy import CallRecord, ProxyState
 
     s = ProxyState({}, generations={})
     _tok, gid = s.mint(role="entry", entry_id="x", adapter="openai", call_id="c1")
     s.cap([gid], max_usd=1.0)
-    a = CallRecord(grant_id=gid, role="entry", builder_id=None, provider="openai",
-                   route="/v1/chat/completions", status=0)
-    b = CallRecord(grant_id=gid, role="entry", builder_id=None, provider="openai",
-                   route="/v1/chat/completions", status=0)
-    assert s.cap_admit(gid, a) == ""
-    a.reserved_usd = 1.5
-    assert "spending cap" in s.cap_admit(gid, b)
+    a, b = (CallRecord(grant_id=gid, role="entry", builder_id=None, provider="openai",
+                       route="/v1/chat/completions", status=0) for _ in range(2))
+    assert s.cap_admit(gid, a) == s.cap_admit(gid, b) == ""
+    assert s.cap_hold(a, 1.5) == "" and s.cap_hold(b, 0.1) is None
+    assert s.cap_refusal(gid) == ""
+    a.status, a.calculated_usd = 200, 0.5
+    s.record(a)
+    assert s.cap_hold(b, 0.6) == ""
+    b.status, b.calculated_usd = 200, 0.6
+    s.record(b)
+    assert "spending cap" in s.cap_refusal(gid)
 
 
 # A cost that is not a finite number of dollars bounds nothing and counts as nothing:
@@ -219,13 +216,16 @@ def test_a_cost_that_is_not_a_finite_number_neither_passes_nor_counts():
     assert cap.spent() == pytest.approx(3.0)
     held, why = cap.hold(1.0)
     assert held is not None and why == ""
-    assert cap.spent() == pytest.approx(4.0)
-    cap.settle(held, nan)
+    assert cap.spent() == pytest.approx(3.0)
+    cap.settle(held, nan)       # (counted as it was held)
     assert cap.spent() == pytest.approx(4.0)
     cap.settle(held, inf)
     assert cap.spent() == pytest.approx(4.0)
+    held, _why = cap.hold(0.5)
+    cap.settle(held, inf)
+    assert cap.spent() == pytest.approx(4.5)
     # With no cap either, a NaN estimate is not held: counting it would poison the
     # day's record for a cap set later.
     assert cap.save(None)["ok"]
     assert cap.hold(nan)[0] is None
-    assert cap.spent() == pytest.approx(4.0)
+    assert cap.spent() == pytest.approx(4.5)

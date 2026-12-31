@@ -1387,7 +1387,10 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 3:
-        print(__doc__ or "usage: live_entry.py <entry> <route/model> [entry_point]")
-        sys.exit(2)
-    sys.exit(main(*sys.argv[1:5]))
+    from harness.platform import leaving
+
+    with leaving.process():
+        if len(sys.argv) < 3:
+            print(__doc__ or "usage: live_entry.py <entry> <route/model> [entry_point]")
+            sys.exit(2)
+        sys.exit(main(*sys.argv[1:5]))

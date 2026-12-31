@@ -57,7 +57,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl, urlparse, urlsplit
 
 from harness.config import PipelineConfig
-from harness.platform import leaving, native
+from harness.platform import native
 from harness.runtime import language
 from harness.runtime.run_env import subprocess_env
 from harness.ui.words import said_error_text, tr
@@ -3342,14 +3342,13 @@ class _UIServer(socketserver.BaseServer):
     # Answers one request, in the native library's thread of it.
     def attend(self, exchange) -> None:
         peer = exchange.getpeername()
-        with leaving.thread_of_rust():
-            try:
-                self.RequestHandlerClass(exchange, peer, self)
-            except Exception:  # noqa: BLE001 - one request's; the next is answered
-                self.handle_error(exchange, peer)
-            finally:
-                # (threading keeps what it made up of a thread that is not its own for ever.)
-                threading._active.pop(threading.get_ident(), None)
+        try:
+            self.RequestHandlerClass(exchange, peer, self)
+        except Exception:  # noqa: BLE001 - one request's; the next is answered
+            self.handle_error(exchange, peer)
+        finally:
+            # (threading keeps what it made up of a thread that is not its own for ever.)
+            threading._active.pop(threading.get_ident(), None)
 
     # Waits up to ``seconds`` for the requests being answered. Returns: Whether all ended.
     def finish(self, seconds: float) -> bool:

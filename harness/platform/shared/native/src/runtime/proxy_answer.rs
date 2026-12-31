@@ -17,8 +17,8 @@ use crate::providers::wire::{self, StreamTally};
 use crate::py::{Text, get, loads};
 use crate::runtime::proxy::{Raw, unreadable, written};
 use crate::runtime::proxy_ask::{
-    Ask, DAY, Flow, LIMIT, SEARCHES, dollars, flag, head, none, number, past, rounded, say,
-    text_of, unprocessed,
+    Ask, Flow, LIMIT, SEARCHES, dollars, flag, head, none, number, past, rounded, say, text_of,
+    unprocessed,
 };
 use crate::runtime::proxy_state::counted;
 
@@ -37,8 +37,6 @@ pub struct Sent<'py> {
     pub bridge: Option<Any<'py>>,
     // Its input as it was measured, for an answer that reports none.
     pub input: i64,
-    // The hold of a paid search in the day's spending (key_spend_cap.hold).
-    pub day: Option<Any<'py>>,
     // The pictures the provider's own image tool may make: {"taken", "price"}.
     pub pictures: Option<Any<'py>>,
     // An OpenRouter request's charges beyond its tokens.
@@ -291,11 +289,7 @@ fn charge<'py>(ask: &Ask<'py>, sent: &Sent<'py>, status: i64, doc: &Any<'py>) ->
     } else {
         cost
     };
-    match &sent.day {
-        Some(day) => call(py, DAY, "settle", (day, counts))?,
-        None => call(py, DAY, "add", (counts,))?,
-    };
-    Ok(())
+    ask.settle_day(Some(&counts))
 }
 
 // Returns: The error event that ends a stream which finished with ``why``, as its client's protocol says it.

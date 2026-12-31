@@ -5,7 +5,8 @@
 //   and answered with. What was taken is given back however the request ends (Ask::finish).
 // Used by: runtime/proxy_answer.rs, runtime/proxy_media.rs, runtime/proxy_request.rs, providers/key_search.rs.
 
-use std::time::Duration;
+use std::cell::RefCell;
+use std::time::{Duration, Instant};
 
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyException, PyOSError};
@@ -338,9 +339,8 @@ pub struct Hold<'py> {
     pub output_rate: Any<'py>,
     pub requested: Any<'py>,
     pub minimum: Any<'py>,
-    // Whether its worst case counts in the day's spending from now on, until it is settled; without, the day's
-    // cap is only asked.
-    pub counts: bool,
+    // Whether that is what it is expected to cost, as the day's cap says it (key_spend_cap.refusal).
+    pub estimate: bool,
     // Whether its row names only what the ledger reserved (None without one), not its worst case.
     pub reserved_only: bool,
     // How many places its amounts are recorded to.
@@ -358,17 +358,16 @@ impl<'py> Hold<'py> {
             output_rate: dollars(py, 0.0)?,
             requested: one.clone(),
             minimum: one,
-            counts: false,
+            estimate: false,
             reserved_only: false,
             places: 6,
         })
     }
 
-    // The same, counted in the day's spending at once and to nine places: one that costs often less than a
-    // millionth of a dollar.
+    // The same to nine places: one that costs often less than a millionth of a dollar.
     pub fn small(worst: Any<'py>) -> PyResult<Self> {
         Ok(Hold {
-            counts: true,
+            estimate: true,
             places: 9,
             ..Hold::at(worst)?
         })
@@ -382,8 +381,6 @@ pub struct Held<'py> {
     pub limit: Any<'py>,
     // What the ledger reserved (None without a ledger).
     pub reserved: Any<'py>,
-    // The day's own hold, where its worst case counts in it already.
-    day: Option<Any<'py>>,
     places: i32,
 }
 
@@ -404,6 +401,8 @@ pub struct Ask<'py> {
     // Whether its input is held against the task's token limit.
     pub holds_tokens: bool,
     pub admitted: bool,
+    // Its hold under the day's cap on keys, until it is settled (key_spend_cap.hold).
+    day: RefCell<Option<Py<PyAny>>>,
 }
 
 impl<'py> Ask<'py> {
@@ -422,6 +421,7 @@ impl<'py> Ask<'py> {
             searches: None,
             holds_tokens: false,
             admitted: false,
+            day: RefCell::default(),
         })
     }
 
@@ -690,7 +690,47 @@ impl<'py> Ask<'py> {
         Ok(())
     }
 
-    // Holds its worst case inside the day's cap on keys and the run's spending limit, and writes it down as about to be
+    // Holds it at ``worst``, the most it can cost (None: not known), under its step's cap and then the day's cap on keys,
+    // each its check and its hold together; ``estimate`` as Hold's. Where only what other requests are held at is in the
+    // way it waits for them, holding none of this file's or the proxy's locks. What it is held at is let go of as it is
+    // settled or recorded, and whichever way it ends (finish).
+    // Returns: Why it may not be sent, or "", and how many seconds this took.
+    pub fn hold_caps(&self, worst: &Any<'py>, estimate: bool) -> PyResult<(Text, f64)> {
+        let (py, from) = (self.py, Instant::now());
+        let given_up = self.handler.getattr("_given_up")?;
+        let usd = if worst.is_none() {
+            0.0
+        } else {
+            worst.extract()?
+        };
+        let refused = loop {
+            let got = self
+                .state
+                .call_method1("cap_hold", (self.call(), usd))?
+                .extract::<Option<Text>>()?;
+            if let Some(why) = got {
+                break why;
+            }
+            let pause = py.import(PROXY)?.getattr("HOLD_POLL_S")?;
+            self.state.call_method1("cap_wait", (pause,))?;
+            let why: Text = given_up.call1((self.grant(),))?.extract()?;
+            if !why.is_empty() {
+                break why;
+            }
+        };
+        if !refused.is_empty() {
+            return Ok((refused, from.elapsed().as_secs_f64()));
+        }
+        let stop = call(py, "functools", "partial", (given_up, self.grant()))?;
+        let got = call(py, DAY, "hold", (worst, estimate, stop))?;
+        let (held, why) = got.extract::<(Any<'py>, Text)>()?;
+        if held.is_truthy()? {
+            self.day.replace(Some(held.unbind()));
+        }
+        Ok((why, from.elapsed().as_secs_f64()))
+    }
+
+    // Holds its worst case inside its caps and the run's spending limit, and writes it down as about to be
     // sent; refused when either has no room.
     // Inputs: what gives the fields its row has of its own, from the output limit it is given (None: refused);
     //   ``give_back`` gives back what it took of the run's request limit.
@@ -702,13 +742,7 @@ impl<'py> Ask<'py> {
     ) -> Flow<Held<'py>> {
         let py = self.py;
         let ledger = self.ledger()?;
-        let (day, mut why) = if hold.counts {
-            let got = call(py, DAY, "hold", (&hold.worst,))?;
-            (Some(got.get_item(0)?), got.get_item(1)?.extract()?)
-        } else {
-            let why: Text = call(py, DAY, "refusal", (&hold.worst,))?.extract()?;
-            (None, why)
-        };
+        let (mut why, _) = self.hold_caps(&hold.worst, hold.estimate)?;
         let (mut limit, mut reserved) = (hold.requested.clone(), none(py));
         if let Some(ledger) = ledger.as_ref().filter(|_| why.is_empty()) {
             (limit, reserved, why, _) = self.reserve(ledger, &hold)?;
@@ -725,11 +759,10 @@ impl<'py> Ask<'py> {
             worst: hold.worst,
             limit,
             reserved,
-            day,
             places: hold.places,
         };
         if !why.is_empty() {
-            self.settle_day(&held, None)?;
+            self.settle_day(None)?;
             give_back()?;
             if let Some(ledger) = ledger {
                 ledger.call_method1("refuse", (self.grant().getattr("call_id")?, &why))?;
@@ -757,10 +790,10 @@ impl<'py> Ask<'py> {
     }
 
     // Counts ``spent`` in the day's spending on keys, in place of its hold where it has one; None: it was not sent.
-    pub fn settle_day(&self, held: &Held<'py>, spent: Option<&Any<'py>>) -> PyResult<()> {
-        match (&held.day, spent) {
-            (Some(day), Some(spent)) => call(self.py, DAY, "settle", (day, spent))?,
-            (Some(day), None) => call(self.py, DAY, "settle", (day, 0.0))?,
+    pub fn settle_day(&self, spent: Option<&Any<'py>>) -> PyResult<()> {
+        match (self.day.take(), spent) {
+            (Some(held), Some(spent)) => call(self.py, DAY, "settle", (held, spent))?,
+            (Some(held), None) => call(self.py, DAY, "settle", (held, 0.0))?,
             (None, Some(spent)) => call(self.py, DAY, "add", (spent,))?,
             (None, None) => return Ok(()),
         };
@@ -797,7 +830,6 @@ impl<'py> Ask<'py> {
     // and one that was not answered is counted at ``worst``.
     pub fn send(
         &self,
-        held: &Held<'py>,
         worst: &Any<'py>,
         path: Option<&Text>,
         provider: &Any<'py>,
@@ -809,12 +841,12 @@ impl<'py> Ask<'py> {
             key = PyString::new(self.py, "").into_any();
         }
         let got = self.forward(path, provider, &key, body, named);
-        let (status, out, headers) = self.sent(held, worst, got)?;
+        let (status, out, headers) = self.sent(worst, got)?;
         Ok((status, whole(&out)?, headers))
     }
 
     // Returns: What ``got`` holds; a held request that failed is refused as send says.
-    pub fn sent<T>(&self, held: &Held<'py>, worst: &Any<'py>, got: PyResult<T>) -> Flow<T> {
+    pub fn sent<T>(&self, worst: &Any<'py>, got: PyResult<T>) -> Flow<T> {
         let py = self.py;
         let e = match got {
             Ok(got) => return Ok(got),
@@ -822,7 +854,7 @@ impl<'py> Ask<'py> {
         };
         match lost(py, &e)? {
             Lost::NotSent { unknown } => {
-                self.settle_day(held, None)?;
+                self.settle_day(None)?;
                 self.uncount()?;
                 self.tell_ledger(&dollars(py, 0.0)?)?;
                 refuse(
@@ -832,7 +864,7 @@ impl<'py> Ask<'py> {
             }
             Lost::Unanswered => {
                 self.tell_ledger(&none(py))?;
-                self.settle_day(held, Some(worst))?;
+                self.settle_day(Some(worst))?;
                 refuse(502, say!["upstream unreachable: ", words_of(py, &e)?])
             }
         }
@@ -844,7 +876,7 @@ impl<'py> Ask<'py> {
         self.set("calculated_usd", rounded(spent, held.places)?)?;
         self.set("exceeded", past(spent, &held.reserved)?)?;
         self.charge_ledger(spent)?;
-        self.settle_day(held, Some(spent))?;
+        self.settle_day(Some(spent))?;
         self.record()
     }
 
@@ -973,6 +1005,7 @@ impl<'py> Ask<'py> {
     // Ends it however it went: a refusal is recorded and answered, and what it still holds is given back.
     pub fn finish(mut self, ended: Flow<()>) -> PyResult<()> {
         let py = self.py;
+        quiet(py, self.settle_day(None))?;
         let ended = match ended {
             Ok(()) => Ok(()),
             Err(Stop::Raised(e)) => Err(e),
