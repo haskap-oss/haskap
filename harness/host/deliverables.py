@@ -68,6 +68,8 @@ def _records(run_dir: Path, signals: bool = False) -> list[dict]:
 #   workflow's order: from its start along its edges, then any left.
 def order(wf: dict) -> list[str]:
     nodes = [n for n in wf.get("nodes") or [] if isinstance(n, dict)]
+    # (A step without an id, as a damaged file may have, makes nothing that can be named.)
+    nodes = [n for n in nodes if isinstance(n.get("id"), str)]
     makers = {n["id"] for n in nodes if n.get("type") in ("entry", "agent", "extracted")}
     seen, todo, out = set(), [str(wf.get("start") or "")], []
     while todo:

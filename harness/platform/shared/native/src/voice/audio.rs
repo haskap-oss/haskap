@@ -6,6 +6,7 @@
 use std::hint::black_box;
 
 use pyo3::buffer::PyBuffer;
+use pyo3::exceptions::{PyMemoryError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
@@ -60,9 +61,16 @@ fn chunks(
 }
 
 // Returns: ``samples`` at ``rate`` as samples at ``to``, each one the mean of its span.
-fn resampled(samples: &[i16], rate: f64, to: f64) -> Vec<i16> {
+// Errors: ValueError for a rate that is none; MemoryError for more samples than there is room for.
+fn resampled(samples: &[i16], rate: f64, to: f64) -> PyResult<Vec<i16>> {
     let ratio = rate / to;
+    if !(ratio.is_finite() && ratio > 0.0) {
+        return Err(PyValueError::new_err("not a sample rate"));
+    }
     let count = (samples.len() as f64 / ratio) as usize;
+    let mut out = vec![];
+    out.try_reserve_exact(count)
+        .map_err(|_| PyMemoryError::new_err(()))?;
     let each = (0..count).map(|i| {
         let from = (i as f64 * ratio) as usize;
         let end = (((i + 1) as f64 * ratio) as usize).max(from + 1);
@@ -75,7 +83,8 @@ fn resampled(samples: &[i16], rate: f64, to: f64) -> Vec<i16> {
         let sum: i64 = span.iter().map(|x| i64::from(*x)).sum();
         (sum as f64 / span.len() as f64) as i16
     });
-    each.collect()
+    out.extend(each);
+    Ok(out)
 }
 
 // Returns: The samples in ``raw`` (16-bit little-endian; a last half one left out).
@@ -130,14 +139,19 @@ pub mod part {
     }
 
     #[pyfunction]
-    fn resample<'py>(py: Python<'py>, pcm: &[u8], rate: f64, to: f64) -> Bound<'py, PyBytes> {
+    fn resample<'py>(
+        py: Python<'py>,
+        pcm: &[u8],
+        rate: f64,
+        to: f64,
+    ) -> PyResult<Bound<'py, PyBytes>> {
         let made = py.detach(|| {
             let samples = samples_of(pcm);
             if rate == to {
-                return bytes_of(&samples);
+                return Ok(bytes_of(&samples));
             }
-            bytes_of(&resampled(&samples, rate, to))
+            resampled(&samples, rate, to).map(|made| bytes_of(&made))
         });
-        PyBytes::new(py, &made)
+        Ok(PyBytes::new(py, &made?))
     }
 }

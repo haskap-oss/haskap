@@ -23,6 +23,11 @@ const RECORD: u64 = 20 * BLOCK as u64;
 // The largest number a header's field for sizes and times holds.
 const FIELD: u64 = 1 << 33;
 
+// Returns: Whether ``name`` is Git's own folder's (in any case: some disks have ".GIT" and ".git" as one).
+fn is_git(name: &[u8]) -> bool {
+    name.eq_ignore_ascii_case(b".git")
+}
+
 // Returns: Whether relative path ``path`` (with "/") stays inside its folder and outside .git.
 fn is_safe(path: &[u8]) -> bool {
     let drive = matches!(path, [letter, b':', ..] if letter.is_ascii_alphabetic());
@@ -31,7 +36,7 @@ fn is_safe(path: &[u8]) -> bool {
         && !odd
         && path
             .split(|b| *b == b'/')
-            .all(|part| !matches!(part, b"" | b"." | b".." | b".git"))
+            .all(|part| !matches!(part, b"" | b"." | b"..") && !is_git(part))
 }
 
 // ------------------------------------------------------------------ packing
@@ -190,7 +195,7 @@ fn pack_folder(
         let name = entry.file_name();
         match entry.file_type() {
             Ok(kind) if kind.is_dir() => {
-                if name != ".git" {
+                if !is_git(name.as_encoded_bytes()) {
                     folders.push(name);
                 }
             }
