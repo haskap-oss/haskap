@@ -623,7 +623,7 @@ class GitHubClient:
         return {"number": pr.get("number"), "draft": bool(pr.get("isDraft"))}
 
     # Returns: The review threads of pull request number, as GitHub's GraphQL API lists them
-    #   (the first MAX_THREADS, each with its first MAX_COMMENTS comments; whether a thread is
+    #   (the first 100, each with its first 50 comments; whether a thread is
     #   resolved exists only there): [{"id", "isResolved", "isOutdated", "path", "line",
     #   "originalLine", "comments": [{"databaseId", "url", "body", "createdAt",
     #   "author": {"login"}}]}].

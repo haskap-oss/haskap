@@ -17,6 +17,7 @@ mod data;
 mod disk;
 mod entries;
 mod files;
+mod github;
 mod haskap_agents;
 mod host;
 mod html;
@@ -109,6 +110,10 @@ mod haskap_native {
     use crate::entries::sizes::part as sizes;
     #[pymodule_export]
     use crate::entries::unpack::part as unpack;
+    #[pymodule_export]
+    use crate::github::feedback::part as github_feedback;
+    #[pymodule_export]
+    use crate::github::publishing::part as publishing;
     #[pymodule_export]
     use crate::haskap_agents::tool_search::part as tool_search;
     #[pymodule_export]
