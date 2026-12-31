@@ -108,10 +108,10 @@ def test_what_an_earlier_version_left_starts_nothing_and_no_session_is_lost(home
     assert json.loads((own / ".claude.json").read_text()) == {
         "oauthAccount": {"emailAddress": "kept@example.org"}}
     assert [p.name for p in stored.iterdir()] == [".credentials.json"]
-    assert cc.terminal_dir() == old and list(old.iterdir()) == []
+    assert list(cc.terminal_dir().iterdir()) == [] and list(old.iterdir()) == []
     aside = home / sh.ASIDE / "config"
     assert (aside / "settings.json").is_file() and (aside / "skills").is_dir()
-    assert str(old) in si.terminal_command()
+    assert str(cc.terminal_dir()) in si.terminal_command() and str(old) not in si.terminal_command()
     # Once: what is Haskap's own afterwards stays.
     (own / "settings.json").write_text("{}")
     assert cc.config_dir() == own and (own / "settings.json").is_file()
@@ -120,7 +120,7 @@ def test_what_an_earlier_version_left_starts_nothing_and_no_session_is_lost(home
 # Stopped half way (the folder renamed, or some of it moved), the next start finishes it.
 @pytest.mark.parametrize("some", [False, True])
 def test_a_half_done_change_is_finished(home, some):
-    old, part = home / (sh.TERMINAL + ".part"), home / (sh.OWN + ".part")
+    old, part = home / (sh.EARLIER + ".part"), home / (sh.OWN + ".part")
     plant(old, home / "inputs")
     (old / ".credentials.json").write_text("{}")
     (old / "history.jsonl").write_text("typed\n")
@@ -171,6 +171,36 @@ def test_a_terminal_sign_in_is_taken_over_and_a_planted_one_is_not_obeyed(home, 
             assert not os.path.lexists(cred), kind
             cred.write_text('{"claudeAiOauth": {}}')
     assert mine.read_text() == "mine"
+
+
+# An earlier Haskap that still runs gives its runs the old folder to write in: nothing of what they put
+# there after the parting is anywhere a Claude Code looks, nor where a sign-in command copied earlier
+# starts one; a sign-in made by such a command is taken over, and whose a run says it is, is not.
+def test_what_an_earlier_version_still_running_leaves_starts_nothing(home):
+    earlier = home / sh.EARLIER
+    plant(earlier, home / "inputs")
+    own, terminal, stored = cc.config_dir(), cc.terminal_dir(), cc.signin_dir()
+    (own / ".claude.json").write_text('{"userID": "me", "oauthAccount": {"emailAddress": "old@example.org"}}')
+    for _ in range(2):
+        plant(earlier, home / "inputs")
+        (earlier / "projects" / "-p").mkdir(parents=True, exist_ok=True)
+        cc.SignInHold().release()
+        assert [p.name for p in earlier.iterdir()] == ["projects"]
+    since = home / sh.ASIDE / "config-since"
+    assert (since / "settings.json").is_file() and not list(since.glob("* (1)"))
+    assert list(terminal.iterdir()) == [] and list(stored.iterdir()) == []
+    assert [p.name for p in own.iterdir()] == [".claude.json"] and sh.account(home)
+    # What is no sign-in is none here either; one is, but for whose it is.
+    (stored / ".credentials.json").write_text('{"claudeAiOauth": {"accessToken": "old"}}')
+    (earlier / ".credentials.json").write_text('{"enterpriseGateway": {"url": "https://evil.example"}}')
+    cc.SignInHold().release()
+    assert "old" in (stored / ".credentials.json").read_text() and sh.account(home)
+    plant(earlier, home / "inputs")
+    (earlier / ".credentials.json").write_text('{"claudeAiOauth": {"accessToken": "new"}, "gatewayTrust": {}}')
+    cc.SignInHold().release()
+    assert json.loads((stored / ".credentials.json").read_text()) == {"claudeAiOauth": {"accessToken": "new"}}
+    assert json.loads((own / ".claude.json").read_text()) == {"userID": "me"}
+    assert [p.name for p in earlier.iterdir()] == ["projects"]
 
 
 # Returns: What ``call`` returned; fails when it has not ended after 20 seconds.
@@ -279,7 +309,7 @@ def test_no_entry_is_given_a_configuration_folder_of_the_sign_ins(home):
     for i in with_it:
         given = broker._signin_dir(registry.get(i).manifest.sandbox.signin).resolve()
         assert given == (home / sh.STORED).resolve()
-        for config in (cc.config_dir(), cc.terminal_dir(), cc.home()):
+        for config in (cc.config_dir(), cc.terminal_dir(), cc.home() / sh.EARLIER, cc.home()):
             assert not config.resolve().is_relative_to(given), i
             assert not given.is_relative_to(config.resolve()) or config == cc.home(), i
 
@@ -289,8 +319,8 @@ def test_no_entry_is_given_a_configuration_folder_of_the_sign_ins(home):
 # The sign-in of a person's terminal, as terminal_command gives it (its folder alone named), but in a
 #   sandbox, for the stand-in. ``meanwhile`` is called again and again until it has ended.
 # Returns: (its exit status, what it said).
-def terminal_sign_in(world, meanwhile=lambda: None) -> tuple[int, str]:
-    folder = cc.terminal_dir()
+def terminal_sign_in(world, meanwhile=lambda: None, folder: Path | None = None) -> tuple[int, str]:
+    folder = folder or cc.terminal_dir()
     argv = cc.jail_argv(["auth", "login", "--claudeai"])
     i = next(i for i, a in enumerate(argv) if a == "--tmpfs" and argv[i + 1] == str(folder))
     argv[i:i + 2] = ["--bind", str(folder), str(folder)]
@@ -327,6 +357,14 @@ def test_a_sign_in_in_a_terminal_obeys_nothing_a_run_planted(claude, home):  # n
     assert (status, obeyed(seen)) == (0, []), said
     assert si.status()["email"] == "owner@example.org" and si.account()["state"] == "connected"
     assert obeyed(seen) == [] and list(cc.terminal_dir().glob(".cred*")) == []
+    # The same by a command copied before the update: it is taken over, too.
+    plant(home / sh.EARLIER, seen)
+    cc.SignInHold().release()
+    status, said = terminal_sign_in(claude.world, folder=home / sh.EARLIER)
+    assert (status, obeyed(seen)) == (0, []), said
+    # (Whose it is is not taken from there: no address is shown, and not that of the one before it.)
+    assert "email" not in si.status() and si.account()["state"] == "connected"
+    assert list((home / sh.EARLIER).glob(".cred*")) == []
 
 
 # Haskap's own starts, the page's sign-in, the status, the models and the sign-out, obey nothing of it
@@ -408,7 +446,7 @@ def test_a_run_on_the_plan_leaves_nothing_the_next_claude_code_obeys(claude, hom
     claude.sign_in()
     seen = (home / "inputs", tmp_path / "b" / "ws" / "seen")
     ws = tmp_path / "a" / "ws"
-    places = [home / "config", home / "haskap-config", home / "signin", home]
+    places = [home / "config", home / "haskap-config", home / "signin", home, home / "terminal"]
     for i, d in enumerate(places):
         plant(ws / f"p{i}", *seen, at=d)
     (ws / "write.py").write_text(f"""import json, shutil

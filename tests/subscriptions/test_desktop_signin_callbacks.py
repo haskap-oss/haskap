@@ -308,9 +308,9 @@ def test_the_containers_claude_signin_execs_claude_codes_own_sign_in(monkeypatch
         entry.main(["claude-signin"])
     path, argv, env = execs[0]
     assert path == str(binary) and argv == [str(binary), "auth", "login", "--claudeai"]
-    assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "config")
+    assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "terminal")
     assert "ANTHROPIC_API_KEY" not in env
-    assert Path.cwd() == tmp_path / "config"
+    assert Path.cwd() == tmp_path / "terminal"
     monkeypatch.setattr(cc, "binary_refusal", lambda found: "not the published build")
     execs.clear()
     assert entry.main(["claude-signin"]) == 1 and execs == []
