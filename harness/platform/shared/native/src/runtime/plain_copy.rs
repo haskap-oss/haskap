@@ -110,7 +110,8 @@ mod tree {
     }
 
     // Copies plain file ``name`` in ``at`` to the new file ``to``; ``names``: where those that have several names went, by
-    //   what tells them apart, so that they do again (None: each name is a file of its own); ``left``: how many bytes may still be copied (None: any), less it.
+    //   what tells them apart, so that they do again (None: each name is a file of its own); ``left``: how many bytes may
+    //   still be copied (None: any), less it.
     // Returns: Whether it was no more than that; it is not copied when not. Errors: The system's, of ``name`` in ``at``.
     fn file(
         at: &Folder,
@@ -158,9 +159,10 @@ mod tree {
         Ok(true)
     }
 
-    // What of a folder is copied: its links (as links, and a file with several names as one again), nothing called as one of ``leave_out``, nothing called as the
+    // What of a folder is copied: its links (as links), nothing called as one of ``leave_out``, nothing called as the
     //   second of a pair of ``beside`` that is in one folder with something called as the first, and its files' contents
-    //   up to ``most`` bytes in all.
+    //   up to ``most`` bytes in all. A file with several names is one again; not in a copy without links that ``most``
+    //   bounds, where each is a file of its own.
     pub struct What {
         pub links: bool,
         pub leave_out: Vec<OsString>,
@@ -245,7 +247,8 @@ mod tree {
                 let done = match kind {
                     Kind::Link => link(&at, &name, &to),
                     _ => {
-                        let names = what.links.then_some(&mut names);
+                        let one = what.links || what.most.is_none();
+                        let names = one.then_some(&mut names);
                         file(&at, &name, &to, names, &mut left)
                     }
                 };

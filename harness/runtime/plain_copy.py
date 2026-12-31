@@ -24,9 +24,9 @@ _native = native.part("plain_copy")
 
 
 # Copies folder ``src`` (or folder ``rel`` in it, with no link on the way to it) to ``dest``, its links as links or, without
-#   ``links``, not at all (then each file is one of its own, also where several are names of one), files and folders with
-#   their modes and times. Nothing called as one of ``leave_out`` is
-#   copied, nor what is called as the second of a pair of ``beside`` in a folder that has something called as the first.
+#   ``links``, not at all, files and folders with their modes and times. Several names of one file are that again, but where
+#   a copy without links is held to ``most`` bytes: there each is a file of its own, and counts. Nothing called as one of
+#   ``leave_out`` is copied, nor what is called as the second of a pair of ``beside`` in a folder that has something called as the first.
 #   What is gone when its turn comes is left out. ``over``: dest may be there, its files of the same names replaced.
 # Returns: Whether its files hold no more than ``most`` bytes in all; dest is there in part when they hold more.
 # Errors: OSError when it cannot be read (or is a link itself), or dest is there (not with ``over``) or cannot be written; ValueError (on
@@ -60,10 +60,16 @@ def move_folder(root: Path, rel: str, to: Path) -> bool:
 _JUNCTION = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
 
 
-# Returns: Whether ``path`` leads to something in folder ``src``.
-def _in(src: Path, path: str) -> bool:
-    top, real = (os.path.normcase(os.path.realpath(p)) for p in (src, path))
-    return real.startswith(os.path.join(top, ""))
+# Returns: Whether what ``path`` leads to in folder ``src`` can be copied as a folder of ``folder``, which is in ``src`` too: it
+#   is in ``src``, and none of the folders gone through from ``src`` to ``folder`` is in it (the copy would never end).
+def _in(src: Path, folder: str, path: str) -> bool:
+    def real(p) -> str:
+        return os.path.join(os.path.normcase(os.path.realpath(p)), "")
+
+    to, way = real(path), [folder]
+    while way[-1] != str(src) and os.path.dirname(way[-1]) != way[-1]:
+        way.append(os.path.dirname(way[-1]))
+    return to != real(src) and to.startswith(real(src)) and not any(real(p).startswith(to) for p in way)
 
 
 class _TooMuch(Exception):
@@ -75,7 +81,20 @@ def _copy(src: Path, dest: Path, links: bool, leave_out: list[str], over: bool, 
     if sys.platform != "win32":
         dest.parent.mkdir(parents=True, exist_ok=True)
         return _native.copy_tree(src, rel, dest, links, leave_out, beside, most, over)
-    held = 0
+    held, made = 0, {}
+
+    # Copies one file; where another name of it was copied already, as one more name of that copy.
+    def one(at: str, to: str, *, follow_symlinks: bool = True) -> str:
+        about = os.stat(at, follow_symlinks=False)
+        if stat.S_ISREG(about.st_mode) and about.st_nlink > 1 and about.st_ino and (links or most is None):
+            first = made.setdefault((about.st_dev, about.st_ino), to)
+            if first != to:
+                with contextlib.suppress(OSError):
+                    if over:
+                        Path(to).unlink(missing_ok=True)
+                    os.link(first, to)
+                    return to
+        return shutil.copy2(at, to, follow_symlinks=follow_symlinks)
 
     def skip(folder: str, names: list[str]) -> list[str]:
         nonlocal held
@@ -86,7 +105,7 @@ def _copy(src: Path, dest: Path, links: bool, leave_out: list[str], over: bool, 
                 about = os.lstat(os.path.join(folder, name))
                 mode, size = about.st_mode, about.st_size
                 # (A junction, which is no link to Windows, is copied as the folder it leads to: one of src alone.)
-                if getattr(about, "st_reparse_tag", 0) == _JUNCTION and not _in(src, os.path.join(folder, name)):
+                if getattr(about, "st_reparse_tag", 0) == _JUNCTION and not _in(src, folder, os.path.join(folder, name)):
                     mode = 0
             except OSError:
                 mode = 0
@@ -101,7 +120,7 @@ def _copy(src: Path, dest: Path, links: bool, leave_out: list[str], over: bool, 
     # (The folders on the way to it are held meanwhile: none is a link, or becomes one.)
     with anchored.parent_of(src, f"{rel}/x") if rel else contextlib.nullcontext():
         try:
-            shutil.copytree(src / rel, dest, symlinks=True, ignore=skip, dirs_exist_ok=over)
+            shutil.copytree(src / rel, dest, symlinks=True, ignore=skip, copy_function=one, dirs_exist_ok=over)
         except _TooMuch:
             return False
     return True

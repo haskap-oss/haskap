@@ -191,7 +191,8 @@ def test_a_stopped_bd_init_is_finished_and_asked_for_again(tmp_path):
 def test_a_killed_bd_init_is_not_waited_for(tmp_path):
     bd, beads = tmp_path / "bd", tmp_path / ".beads"
     beads.mkdir()
-    bd.write_text("#!/bin/sh\n[ -e \"$BEADS_DIR/ok\" ] && exit 0\nps -o ppid= -p $$ > \"$BEADS_DIR/holder\"\n"
+    bd.write_text("#!/bin/sh\n[ -e \"$BEADS_DIR/ok\" ] && exit 0\necho $$ > \"$BEADS_DIR/bd\"\n"
+                  "ps -o ppid= -p $$ > \"$BEADS_DIR/holder\"\n"
                   "exec sleep 60\n", encoding="utf-8")
     bd.chmod(0o755)
     argv = ["/usr/bin/python3", "-I", str(SHIM / "haskap_bd_init.py"), str(bd), str(tmp_path), "init"]
@@ -203,8 +204,27 @@ def test_a_killed_bd_init_is_not_waited_for(tmp_path):
         time.sleep(0.05)
     os.kill(int((beads / "holder").read_text()), 9)
     assert "was killed" in asker.communicate(timeout=20)[1] and asker.returncode == 1
+    # (Nor does it go on by itself, beside the next one.)
+    if sys.platform == "linux":
+        end = time.time() + 10
+        while Path("/proc", (beads / "bd").read_text().strip()).exists():
+            assert time.time() < end
+            time.sleep(0.05)
     (beads / "ok").touch()
     assert subprocess.run(argv, env=env, timeout=20, check=False).returncode == 0
+
+
+# Those that ask for the same beads at the same time are all given the result of the one `bd init`.
+def test_all_who_ask_at_once_are_given_the_result(tmp_path):
+    bd, beads = tmp_path / "bd", tmp_path / ".beads"
+    beads.mkdir()
+    bd.write_text("#!/bin/sh\necho x >> \"$BEADS_DIR/ran\"\nsleep 1\necho words >&2\nexit 4\n", encoding="utf-8")
+    bd.chmod(0o755)
+    argv = ["/usr/bin/python3", "-I", str(SHIM / "haskap_bd_init.py"), str(bd), str(tmp_path), "init"]
+    env = {"PATH": "/usr/bin:/bin", "BEADS_DIR": str(beads)}
+    asking = [subprocess.Popen(argv, env=env, stderr=subprocess.PIPE, text=True) for _ in range(6)]
+    assert [(p.communicate(timeout=30)[1], p.returncode) for p in asking] == [("words\n", 4)] * 6
+    assert (beads / "ran").read_text(encoding="utf-8") == "x\n"
 
 
 # What was built or being built for beads that are deleted is no answer for the next ones in their place.

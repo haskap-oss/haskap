@@ -131,16 +131,37 @@ def test_a_working_copy_is_copied_as_it_is(tmp_path):
             os.chmod(d / "sub", 0o755)
 
 
-# A file with two names in the project is two files in a copy without links, a tool's: a change of one there is none of
-# the other. (A whole working copy is as the one it is of: test_a_working_copy_is_copied_as_it_is.)
+# A file with two names in the project is two files in a copy a tool is given, without links and of so many bytes at most: a
+# change of one there is none of the other, and each counts. (A whole working copy is as the one it is of: test_a_working_copy_is_copied_as_it_is.)
 def test_two_names_of_a_file_are_two_files_in_a_tools_copy(tmp_path):
     src = tmp_path / "src"
     src.mkdir()
     (src / "a.txt").write_text("a", encoding="utf-8")
     os.link(src / "a.txt", src / "b.txt")
-    plain_copy.copy_tree(src, tmp_path / "copy", links=False)
+    assert plain_copy.copy_tree(src, tmp_path / "copy", links=False, most=2)
+    assert not plain_copy.copy_tree(src, tmp_path / "less", links=False, most=1)
     (tmp_path / "copy" / "a.txt").write_text("changed", encoding="utf-8")
     assert (tmp_path / "copy" / "b.txt").read_text(encoding="utf-8") == "a"
+
+
+# Many names of one large file take its room once in a copy that has no bound: here, and as Windows' copy is made.
+@pytest.mark.parametrize("platform", [sys.platform, "win32"])
+def test_many_names_of_a_file_do_not_fill_the_disk(tmp_path, monkeypatch, platform):
+    src = tmp_path / "src"
+    (src / "sub").mkdir(parents=True)
+    (src / "0").write_text("large", encoding="utf-8")
+    for n in range(1, 5):
+        os.link(src / "0", src / "sub" / str(n))
+    (src / "alone").write_text("other", encoding="utf-8")
+    monkeypatch.setattr(plain_copy, "sys", SimpleNamespace(platform=platform))
+    for copy, again in ((lambda to: copy_plain(src, to), lambda to: copy_plain(src, to, dirs_exist_ok=True)),
+                        (lambda to: plain_copy.copy_tree(src, to), lambda to: plain_copy.copy_tree(src, to, over=True))):
+        to = tmp_path / f"copy-{len(os.listdir(tmp_path))}"
+        for each in (copy, again):
+            each(to)
+            files = [p for p in to.rglob("*") if p.is_file()]
+            assert len(files) == 6 and len({p.stat().st_ino for p in files}) == 2
+            assert (to / "sub" / "4").read_text(encoding="utf-8") == "large"
 
 
 def test_one_file_or_folder_is_taken_only_where_no_link_leads(tmp_path):

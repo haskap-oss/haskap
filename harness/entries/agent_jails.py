@@ -207,21 +207,20 @@ def call_homes(base: Path) -> Path:
 
 # Copies what CODEX_HOME ``base`` holds, but its skills, to ``home``: nothing that a link in it leads to outside it, as the
 #   agent's jail can write there and the copy is another jail's to read.
-# Returns: The names of what was copied.
+# Returns: The names of what was copied.  Errors: OSError when it cannot be, or a folder is swapped for a link meanwhile.
 def _copy_home(base: Path, home: Path) -> list[str]:
-    import shutil
-
     from harness.runtime import plain_copy
 
-    out = []
+    out, base = [], Path(os.path.realpath(base))
     for entry in sorted(base.iterdir()) if base.is_dir() else ():
-        if entry.name == "skills" or not _inside(str(entry), (base,)):
+        real = Path(os.path.realpath(entry))
+        if entry.name == "skills" or base not in real.parents:
             continue
-        if entry.is_dir():
-            plain_copy.copy_tree(Path(os.path.realpath(entry)), home / entry.name, links=False)
-        elif entry.is_file():
-            shutil.copy2(entry, home / entry.name)
-        else:
+        # (Taken where it leads to, no link followed then: one put there since leads nowhere.)
+        rel = real.relative_to(base).as_posix()
+        if real.is_dir():
+            plain_copy.copy_tree(base, home / entry.name, rel=rel, links=False)
+        elif not plain_copy.copy_file(base, rel, home / entry.name):
             continue
         out.append(entry.name)
     return out

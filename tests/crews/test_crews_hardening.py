@@ -576,7 +576,7 @@ def test_a_result_the_host_cannot_keep_now_is_sent_again(haskaps, monkeypatch, t
     run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     _offered(run, ray, sam, crew_id)
     tar = tmp_path / "result.tar"
-    copies.pack_result(tar, {"status": "completed"}, b"", [])
+    copies.pack_result(tar, {"status": "completed"}, b"", [], tmp_path)
 
     def full(*a, **k):
         raise OSError(28, "No space left on device", "/var/x")
@@ -765,3 +765,12 @@ def test_a_folder_swapped_for_a_link_while_it_is_packed_sends_nothing_of_the_per
     copies.pack(ws, sent)
     with tarfile.open(sent) as tar:
         assert len(tar.getnames()) == 101 and tar.getnames()[0] == "sub"
+    # Nor does an output of a step, or the folder it is in, that is swapped once it was looked at.
+    outputs = [{"name": "notes", "kind": "document", "path": "sub/0.txt"}]
+    for at, to in ((ws / "sub", person), (ws / "sub" / "0.txt", person / "0.txt")):
+        with swapping(at, to):
+            for _ in range(300):
+                copies.pack_result(sent, {"status": "completed"}, b"", outputs, ws)
+                assert b"TOPSECRET" not in sent.read_bytes()
+    copies.pack_result(sent, {"status": "completed"}, b"", outputs, ws)
+    assert copies.unpack_result(sent, tmp_path / "got")[1] == [{"name": "notes", "kind": "document", "file": "outputs/0-0.txt"}]
