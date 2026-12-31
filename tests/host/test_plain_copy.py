@@ -189,3 +189,32 @@ except OSError as e:
     print(e.errno, e.filename)
     sys.exit(1)
 """
+
+
+# However deep its folders go, a project is copied and looked at whole, with few files held open at once.
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no path as long")
+def test_folders_of_any_depth_are_copied_and_looked_at(tmp_path):
+    import resource
+
+    from harness.host import run_files
+
+    src, want = tmp_path / "src", {}
+    at = src
+    for n in range(400):
+        for name in ("a", "z"):
+            (at / name).mkdir(parents=True)
+            (at / name / "f").write_text(f"{name}{n}", encoding="utf-8")
+            want[str((at / name / "f").relative_to(src))] = f"{name}{n}"
+        at = at / "m"
+        at.mkdir()
+    was = resource.getrlimit(resource.RLIMIT_NOFILE)
+    held = os.dup(0)
+    os.close(held)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (max(held, *map(int, os.listdir("/dev/fd"))) + 64, was[1]))
+    try:
+        plain_copy.copy_tree(src, tmp_path / "dest")
+        seen = run_files.snapshot(src)
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, was)
+    assert {p: (tmp_path / "dest" / p).read_text(encoding="utf-8") for p in want} == want
+    assert set(want) <= set(seen) and run_files.snapshot(tmp_path / "dest") == seen
