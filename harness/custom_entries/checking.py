@@ -387,7 +387,7 @@ def _sample(run, node, visit: int, entry, point, sample: Path) -> list[dict]:
             run_dir=Path(run.run_dir), folder=at, entry=entry.id, entry_point=point.id,
             workspace=workspace, task_text=task.read_text(encoding="utf-8")
             if task.is_file() else "", route=run.route, model=run.model, config=run.config,
-            ticket_id=run.run_id, state=node.id, record=record, goal=run.goal[:500],
+            ticket_id=run.run_id, state=node.id, record=record, goal=run.goal[:500], project=run.project,
             controls=controls, inputs=given or None)
     finally:
         proxy_mod._PROXY.reset(token)

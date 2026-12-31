@@ -107,6 +107,10 @@ def main(args: list[str], busybox: str) -> int:
                          "nothing was run.\n")
         return 65
     env = {k: v for k, v in tool_shell.command_env().items() if not HOLDS.search(v)}
+    if own := os.environ.get("HASKAP_PROJECT_EXTRAS"):
+        # What its agent installed with pip for this project, after all else.
+        for name, part in (("PATH", "bin"), ("PYTHONPATH", "site-packages")):
+            env[name] = os.pathsep.join([*(p for p in (env.get(name),) if p), os.path.join(own, part)])
     at = line_at(args)
     if at is not None:
         args = ["-c", to_busybox(args[at]), *args[at + 1:]]
