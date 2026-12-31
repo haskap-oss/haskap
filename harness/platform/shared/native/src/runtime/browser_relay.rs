@@ -9,9 +9,7 @@
 // an entry's command has twice, only the last is read and only that one is sent, so that the browser cannot read
 // another value than the one that was checked.
 
-use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::fmt;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -20,10 +18,10 @@ use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PyString};
 use regex::Regex;
-use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
 use serde_json::value::RawValue;
 
 use crate::py::{self, is_space, loads, str_of};
+use crate::raw::{Object, json, truthy, unreadable, word};
 use crate::runtime::proxy::unquoted;
 use crate::url;
 
@@ -70,155 +68,6 @@ const REFUSED: &[(&str, &str)] = &[
 ];
 const OUTSIDE: &str = "a page is given files only from the run's own upload folders";
 const OWN_CONTEXT: &str = "that context is Haskap's own";
-
-// ---- a message, read one level at a time
-
-fn unreadable(what: &str) -> PyErr {
-    PyValueError::new_err(format!("{what} cannot be read"))
-}
-
-// An object's names (as written, and as read) with their values as written: of a name given twice the last value, in
-// the place of the first, as Python reads one.
-#[derive(Default)]
-struct Object<'a>(IndexMap<Cow<'a, str>, (&'a str, &'a str)>);
-
-impl<'de> Deserialize<'de> for Object<'de> {
-    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
-        struct Read;
-        impl<'de> Visitor<'de> for Read {
-            type Value = Object<'de>;
-
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("an object")
-            }
-
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                let mut out = IndexMap::new();
-                while let Some((key, value)) = map.next_entry::<&RawValue, &RawValue>()? {
-                    out.insert(word(key.get()), (key.get(), value.get()));
-                }
-                Ok(Object(out))
-            }
-        }
-        from.deserialize_map(Read)
-    }
-}
-
-impl<'a> Object<'a> {
-    // Returns: The object ``raw`` holds, or None when it holds none that can be read.
-    fn of(raw: &'a str) -> Option<Self> {
-        serde_json::from_str(raw).ok()
-    }
-
-    // Returns: The object under ``name``, an empty one when there is nothing. Errors: ValueError for anything else.
-    fn within(&self, name: &str) -> PyResult<Object<'a>> {
-        match self.get(name) {
-            Some(raw) if truthy(raw) => Object::of(raw).ok_or_else(|| unreadable(name)),
-            _ => Ok(Object::default()),
-        }
-    }
-
-    fn get(&self, name: &str) -> Option<&'a str> {
-        self.0.get(name).map(|(_, value)| *value)
-    }
-
-    fn has(&self, name: &str) -> bool {
-        self.get(name).is_some_and(truthy)
-    }
-
-    // Returns: ``str(x or "")`` of what is under ``name``.
-    fn text(&self, name: &str) -> String {
-        self.get(name).map(said).unwrap_or_default()
-    }
-
-    // Returns: ``int(x or 0)`` of what is under ``name``. Errors: ValueError for what is no number.
-    fn whole(&self, name: &str) -> PyResult<i64> {
-        self.get(name)
-            .map_or(Some(0), whole)
-            .ok_or_else(|| unreadable(name))
-    }
-
-    // Returns: The object written again without the names in ``drop``, with the values of ``more``: in their place, or
-    //   after the others.
-    fn written(&self, drop: &[&str], more: &[(&str, &str)]) -> String {
-        let mut out = String::from("{");
-        for (known, (name, value)) in self.0.iter().filter(|(n, _)| !drop.contains(&&***n)) {
-            let new = more.iter().find(|(name, _)| name == known);
-            field(&mut out, name, new.map_or(value, |(_, value)| value));
-        }
-        for (name, value) in more {
-            if drop.contains(name) || !self.0.contains_key(*name) {
-                field(&mut out, &json(name), value);
-            }
-        }
-        out.push('}');
-        out
-    }
-}
-
-fn field(out: &mut String, name: &str, value: &str) {
-    if out.len() > 1 {
-        out.push(',');
-    }
-    out.push_str(name);
-    out.push(':');
-    out.push_str(value);
-}
-
-fn json(text: &str) -> String {
-    serde_json::Value::from(text).to_string()
-}
-
-// Returns: The text the JSON string ``raw`` holds. (Half of an emoji in it, which Rust's text cannot hold, as Python's
-//   text read by crate::py::str_of.)
-fn word(raw: &str) -> Cow<'_, str> {
-    if let Some(plain) = raw.strip_prefix('"').and_then(|r| r.strip_suffix('"'))
-        && !plain.contains('\\')
-    {
-        return plain.into();
-    }
-    serde_json::from_str::<String>(raw)
-        .ok()
-        .or_else(|| Python::attach(|py| str_of(&loads(PyString::new(py, raw).as_any()).ok()?).ok()))
-        .unwrap_or_default()
-        .into()
-}
-
-// Returns: Whether Python takes the JSON value ``raw`` for true.
-fn truthy(raw: &str) -> bool {
-    match raw.as_bytes().first() {
-        None | Some(b'n' | b'f') => false,
-        Some(b't') => true,
-        Some(b'"') => raw != "\"\"",
-        Some(b'[' | b'{') => !raw[1..raw.len() - 1].trim().is_empty(),
-        _ => raw.parse::<f64>() != Ok(0.0),
-    }
-}
-
-fn said(raw: &str) -> String {
-    match raw.as_bytes().first() {
-        _ if !truthy(raw) => String::new(),
-        Some(b'"') => word(raw).into(),
-        Some(b't') => "True".into(),
-        _ => raw.into(),
-    }
-}
-
-fn whole(raw: &str) -> Option<i64> {
-    if !truthy(raw) {
-        return Some(0);
-    }
-    if raw == "true" {
-        return Some(1);
-    }
-    if raw.starts_with('"') {
-        return word(raw).trim().parse().ok();
-    }
-    raw.parse().ok().or_else(|| {
-        let n: f64 = raw.parse().ok()?;
-        (n.abs() < 9e18).then_some(n as i64)
-    })
-}
 
 fn cut(text: &str, n: usize) -> String {
     py::cut(text, n).into()

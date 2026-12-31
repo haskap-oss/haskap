@@ -4,4 +4,5 @@
 
 pub mod browser_relay;
 pub mod processes;
+pub mod provider_keys;
 pub mod proxy;

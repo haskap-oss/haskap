@@ -14,6 +14,7 @@ mod html;
 mod paths;
 mod providers;
 mod py;
+mod raw;
 mod record;
 mod runtime;
 mod url;
@@ -64,6 +65,8 @@ mod haskap_native {
     use crate::runtime::browser_relay::part as browser_relay;
     #[pymodule_export]
     use crate::runtime::processes::part as processes;
+    #[pymodule_export]
+    use crate::runtime::provider_keys::part as provider_keys;
     #[pymodule_export]
     use crate::runtime::proxy::part as proxy;
 
