@@ -546,6 +546,7 @@ def answered(run, step: str, lines: list[dict], can, own: bool = True) -> tuple[
         if not q.get("entry_id") and q.get("step") == step:
             ask_person.finish(where, q["id"], "withdrawn", why="asked again")
     question = "\n".join(refusals.english(x) for x in lines)[:ask_person.MAX_QUESTION]
+    run.safe()
     q = ask_person.ask(where, question, [
         {"label": refusals.english(label), "detail": refusals.english(detail) if detail else ""}
         for _, label, detail in can], own, step=step, max_s=0,

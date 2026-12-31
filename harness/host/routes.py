@@ -500,6 +500,7 @@ def _ask_now(run, route: hw.Route, ask: dict, others) -> dict | None:
         return None
     can = [a for a in ANSWERS if a[2] != "revise" or not ask.get("checkpoint")]
     name = route.title or route.id
+    run.safe()
     q = ask_person.ask(run.run_dir, f"{name}: {ask.get('question') or ''}"[:ask_person.MAX_QUESTION],
                        [{"label": label, "detail": detail} for label, detail, _ in can], False,
                        step=str(ask.get("node") or ""), max_s=0)

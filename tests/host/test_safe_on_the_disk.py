@@ -1,7 +1,7 @@
 # tests/host/test_safe_on_the_disk.py
 # Purpose: Checks what a host run waits for to be safe from a power cut, and when
 #   (harness/platform/shared/native/src/record/disk_line.rs): all that is recorded of a run is safe before an
-#   entry's program starts, before a check, before a person is asked, before
+#   entry's program starts, before a step is offered to a teammate, before a check, before a person is asked, before
 #   Haskap looks at a step and before the run is told as ended; what only tells what has happened is not waited for one
 #   by one; the checkpoint's file does not grow with the steps that are done; and what could not be written stops the
 #   run, however many wait for it, but for the start of a step that is only kept to go back to.
@@ -15,10 +15,20 @@ import os
 import sys
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from harness.host import graph, live_driving, step_starts
+from harness.entries import ask_person
+from harness.host import (
+    crew_step,
+    graph,
+    live_driving,
+    packages,
+    routes,
+    step_starts,
+    subcycle,
+)
 from harness.host.checkpoint import FileSaver
 from harness.host.journal import Journal
 from harness.platform import native
@@ -113,6 +123,64 @@ def test_all_is_safe_before_a_person_is_asked_and_a_check_is_made(world, monkeyp
     assert host.start()["status"] in ("waiting", "ended")
     assert ("check", []) in seen and all(not unsafe for _, unsafe in seen)
     assert not world.audit.disk.open_things
+
+
+CREW = {**_entry("fix"), "crew": {"crew": "crew-0123456789abcdef", "owner": "a" * 64, "name": "Sam"}}
+
+
+# Has the teammate a crew's step is offered to answer at once. Returns: What was not safe at each offer.
+@pytest.fixture
+def offers(world, monkeypatch):
+    seen, write = [], graph.write_json
+
+    def written(path, data, **how):
+        if Path(path).name == crew_step.REQUEST:
+            seen.append(list(world.audit.disk.open_things))
+        write(path, data, **how)
+
+    monkeypatch.setattr(graph, "write_json", written)
+    monkeypatch.setattr(crew_step, "_wait", lambda _folder: {"status": "completed"})
+    return seen
+
+
+def test_all_is_safe_before_a_step_is_offered_to_a_teammate(world, offers):
+    assert world.host(_wf(_entry("s0"), CREW, _entry("s1"))).start()["outcome"] == "completed"
+    assert offers == [[]]
+
+
+def test_a_step_is_not_offered_when_what_came_before_cannot_be_kept(world, offers):
+    def report(n):
+        # (No file can take the place of a folder.)
+        file = world.run_dir / "host" / graph.CHECKPOINT
+        file.unlink()
+        (file / "in the way").mkdir(parents=True)
+        return _report(n)
+
+    world.script = {"researcher": report}
+    with pytest.raises(OSError):
+        world.host(_wf(_entry("s0"), CREW)).start()
+    assert not offers and not list(world.run_dir.rglob(crew_step.REQUEST))
+    assert not (world.run_dir / "host" / "status.json").exists()
+
+
+# (Of a step no model did, of one of several routes, of packages a change brings in.)
+@pytest.mark.parametrize("asks", [
+    lambda run: subcycle.answered(run, "s0", [], []),
+    lambda run: routes._ask_now(run, SimpleNamespace(title="A", id="a"), {}, lambda: True),
+    lambda run: packages._asked(run, "s0", [])])
+def test_all_is_safe_before_a_question_is_put(world, monkeypatch, asks):
+    class Asked(Exception):
+        pass
+
+    def ask(*_a, **_kw):
+        raise Asked(list(world.audit.disk.open_things))
+
+    run = world.host(_wf(_entry("s0"))).run
+    run.record(events.HostStep(node="a", node_type="entry", visit=1, status="completed", outcome="completed"))
+    monkeypatch.setattr(ask_person, "ask", ask)
+    with pytest.raises(Asked) as e:
+        asks(run)
+    assert e.value.args == ([],)
 
 
 def test_all_is_safe_before_haskap_looks_at_a_step(world, monkeypatch):

@@ -123,7 +123,7 @@ def _run(tmp_path):
     (tmp_path / "host").mkdir(exist_ok=True)
     seen = []
     return SimpleNamespace(run_dir=tmp_path, host_dir=tmp_path / "host", run_id="r", record=seen.append,
-                           stopped=lambda: False, events=seen)
+                           stopped=lambda: False, safe=lambda: None, events=seen)
 
 
 # Answers the run's next question with ``choice`` once it is asked. Returns: where its text is kept.
