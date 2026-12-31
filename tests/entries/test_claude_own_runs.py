@@ -478,8 +478,8 @@ def test_what_the_plans_runs_left_is_copied_once_whatever_it_is(tmp_path, monkey
     assert not (config / "session-env").exists()
 
 
-# A folder a run has to itself is one of its own writable places, over one of them that no link leads to
-# and nothing else covers.
+# A folder a run has to itself is one of its own writable places, over one of them that no link leads to,
+# and nothing else covers either.
 @pytest.mark.skipif(sys.platform == "win32", reason="its jail binds none")
 def test_only_a_folder_of_its_own_places_is_given_to_a_run_alone(tmp_path):
     from harness.entries import broker
@@ -503,6 +503,14 @@ def test_only_a_folder_of_its_own_places_is_given_to_a_run_alone(tmp_path):
     for covered in ("env", "env/in"):
         with pytest.raises(broker.Refused):
             broker._own_folders([(mine / "env", kept / "env")], rw, {"sealed": [str(kept / covered)]})
+    # Nor is one that Haskap closed opened again as another: neither itself, by a way to it, one in it or one it is in.
+    (tmp_path / "round").symlink_to(mine)
+    (mine / "env" / "in").mkdir()
+    for closed in ("mine", "mine/env", "mine/env/in", "round/env"):
+        at = str(tmp_path / closed)
+        for plan in ({"sealed": [at]}, {"hidden": [at]}, {"swapped": [[str(other), at]]}, {"swapped": [[at, str(other)]]}):
+            with pytest.raises(broker.Refused):
+                broker._own_folders([(mine / "env", kept / "env")], rw, plan)
 
 
 # (A run at work can write in the folder: a link it puts there after it was looked at.)

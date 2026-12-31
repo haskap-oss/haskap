@@ -192,10 +192,11 @@ def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named,
 
 # Returns: The bwrap arguments binding each of a launch's ``own_folders`` ((the run's own, the folder it has it
 #   as): LaunchPlan.own_folders) over the folder, both folders inside its writable binds (``rw_named``).
-# Errors: Refused for one that is not there, is reached through a link, or is beside one of its covers.
+# Errors: Refused for one that is not there, is reached through a link, or is, holds or is in one of its covers.
 def _own_folders(pairs, rw_named, plan: dict) -> list[tuple[str, ...]]:
-    covered = [Path(str(p)) for p in (*(plan.get("hidden") or []), *(plan.get("sealed") or []),
-                                      *(d for _c, d in plan.get("swapped") or []))]
+    covered = [p for said in (*(plan.get("hidden") or []), *(plan.get("sealed") or []),
+                              *(p for pair in plan.get("swapped") or [] for p in pair))
+               for p in {Path(str(said)), Path(str(said)).resolve()}]
     out: list[tuple[str, ...]] = []
     for pair in pairs:
         real = []
@@ -207,8 +208,11 @@ def _own_folders(pairs, rw_named, plan: dict) -> list[tuple[str, ...]]:
             if not way or not all(stat.S_ISDIR(_mode(there / q.relative_to(named))) for q in way):
                 raise Refused(f"{p} is no folder of the run's to have to itself")
             real.append(there / p.relative_to(named))
-        if any(real[1] == c or real[1] in c.parents or c in Path(str(pair[1])).parents for c in covered):
-            raise Refused(f"{pair[1]} is covered")
+        # (Neither: the first, bound after the covers, would open again what one of them closed.)
+        for said, at in zip(pair, real, strict=True):
+            if any(p == c or p in c.parents or c in p.parents for p in (Path(str(said)), at, at.resolve())
+                   for c in covered):
+                raise Refused(f"{said} is covered")
         out.append(("--bind", str(real[0]), str(pair[1])))
     return out
 
