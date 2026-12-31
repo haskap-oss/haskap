@@ -758,9 +758,7 @@ def compute_of(m) -> list[dict]:
             machines.append({"id": "this-pc", "kind": "machine",
                              "name": tr("This PC, in an Incus instance"),
                              "available": not machine_why, "why": machine_why})
-        for r in resources.list_resources():
-            if r.get("id") == "local":
-                continue
+        for r in resources.list_machines():
             why = machine_why or shown(placement.problem(str(r.get("id"))))
             item = {"id": str(r.get("id")), "kind": "machine",
                     "name": str(r.get("label") or r.get("name") or r.get("id")),
