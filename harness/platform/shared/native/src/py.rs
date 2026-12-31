@@ -101,6 +101,33 @@ impl Text {
         self.0 == text.as_bytes()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    // Returns: It as Rust's own text, or None where half of a pair is in it.
+    pub fn plain(&self) -> Option<&str> {
+        std::str::from_utf8(&self.0).ok()
+    }
+
+    // Returns: What stands before its first "/" and after it, or None without one.
+    pub fn halves(&self) -> Option<(Text, Text)> {
+        let at = self.0.iter().position(|b| *b == b'/')?;
+        Some((Text::part(&self.0[..at]), Text::part(&self.0[at + 1..])))
+    }
+
+    // Returns: A model reference's own id (harness/providers split()[1]): what follows its first "/", all of
+    //   it without one.
+    pub fn id(&self) -> Text {
+        self.halves().map_or_else(|| self.clone(), |(_, id)| id)
+    }
+
+    // Returns: ``id()``, or all of it where that is nothing.
+    pub fn bare(&self) -> Text {
+        let id = self.id();
+        if id.is_empty() { self.clone() } else { id }
+    }
+
     pub fn starts_with(&self, start: &str) -> bool {
         self.0.starts_with(start.as_bytes())
     }

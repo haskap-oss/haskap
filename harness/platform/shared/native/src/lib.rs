@@ -7,7 +7,9 @@
 
 #![forbid(unsafe_code)]
 
+mod catalog;
 mod entries;
+mod obj;
 mod paths;
 mod providers;
 mod py;
@@ -40,9 +42,17 @@ mod haskap_native {
 
     // Parts that say themselves what Python calls: each at the end of its own file.
     #[pymodule_export]
+    use crate::catalog::capabilities::part as capabilities;
+    #[pymodule_export]
+    use crate::catalog::enforcement::part as enforcement;
+    #[pymodule_export]
     use crate::paths::part as paths;
     #[pymodule_export]
     use crate::providers::chat_messages::part as chat_messages;
+    #[pymodule_export]
+    use crate::providers::client_models::part as client_models;
+    #[pymodule_export]
+    use crate::providers::models_dev::part as models_dev;
 
     #[pymodule]
     mod broker {

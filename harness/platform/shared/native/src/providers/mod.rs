@@ -3,3 +3,5 @@
 // Used by: harness/platform/shared/native/src/lib.rs.
 
 pub mod chat_messages;
+pub mod client_models;
+pub mod models_dev;
