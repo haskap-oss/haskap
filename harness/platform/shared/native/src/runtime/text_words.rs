@@ -1,111 +1,185 @@
 // harness/platform/shared/native/src/runtime/text_words.rs
-// Purpose: The words of a text in any script, for search and topics: letters and digits with their marks, and text
-//   written without spaces (Chinese, Japanese, Korean) as overlapping pairs of characters.
-// Used by: harness/runtime/text_words.py, through harness/platform/shared/native/src/lib.rs;
+// Purpose: The words of a text in any language: runs of letters and digits, and of Chinese, Japanese and
+//   Korean characters, which are written without spaces (cut into overlapping pairs).
+// Used by: harness/runtime/text_words.py; context/project_index.rs, context/project_sources.rs,
 //   haskap_agents/tool_search.rs.
 
 use std::borrow::Cow;
-use std::sync::LazyLock;
 
-use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
-use regex::Regex;
-use unicode_normalization::UnicodeNormalization;
-use unicode_normalization::char::canonical_combining_class;
 
-use crate::py::str_of;
+use crate::py;
+use crate::pyre::{casefold, is_word, normal};
 
 // Han (with its extensions and compatibility block), Hiragana, Katakana, Hangul.
-fn is_cjk_char(c: char) -> bool {
-    matches!(c,
-        '\u{3040}'..='\u{30ff}' | '\u{31f0}'..='\u{31ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}'
-        | '\u{f900}'..='\u{faff}' | '\u{ac00}'..='\u{d7af}' | '\u{1100}'..='\u{11ff}')
+const CJK: [(char, char); 7] = [
+    ('\u{1100}', '\u{11ff}'),
+    ('\u{3040}', '\u{30ff}'),
+    ('\u{31f0}', '\u{31ff}'),
+    ('\u{3400}', '\u{4dbf}'),
+    ('\u{4e00}', '\u{9fff}'),
+    ('\u{ac00}', '\u{d7af}'),
+    ('\u{f900}', '\u{faff}'),
+];
+
+fn cjk(c: char) -> bool {
+    c >= '\u{1100}' && CJK.iter().any(|(a, b)| (*a..=*b).contains(&c))
+}
+
+// Whether ``c`` is a mark a word is written with that is no letter to Python's \w: an accent written apart,
+// and the vowel signs and other marks of the Indian scripts (Devanagari to Sinhala, without the danda that
+// ends a sentence) and Thai.
+fn is_mark(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36f}' | '\u{900}'..='\u{963}' | '\u{966}'..='\u{dff}' | '\u{e00}'..='\u{e7f}')
 }
 
 // Returns: Whether ``word`` is written in a script without spaces between words.
 pub fn is_cjk(word: &str) -> bool {
-    word.chars().any(is_cjk_char)
+    word.chars().any(cjk)
 }
 
-// The marks a word is written with that are not letters: accents written apart, and the vowel signs and other marks
-// of the Indian scripts (Devanagari to Sinhala, without the danda that ends a sentence) and Thai.
-const MARKS: &str = r"\u{300}-\u{36f}\u{900}-\u{963}\u{966}-\u{dff}\u{e00}-\u{e7f}";
-const CJK: &str = r"\u{3040}-\u{30ff}\u{31f0}-\u{31ff}\u{3400}-\u{4dbf}\u{4e00}-\u{9fff}\u{f900}-\u{faff}\u{ac00}-\u{d7af}\u{1100}-\u{11ff}";
-static RUN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(
-        r"[{CJK}]+|(?:[\p{{L}}\p{{N}}&&[^{CJK}]]|[{MARKS}])+"
-    ))
-    .expect("a pattern of this file")
-});
-
-// Gives each word of ``text`` (lower case, its letters composed) to ``each``.
-pub fn words_of<'a>(text: &'a str, mut each: impl FnMut(&'a str)) {
-    for run in RUN.find_iter(text) {
-        let run = run.as_str();
-        let ends = || run.char_indices().map(|(at, c)| at + c.len_utf8());
-        if !run.starts_with(is_cjk_char) || run.chars().count() <= 2 {
-            each(run);
+// Runs ``each`` with every run of ``text``: letters, digits and their marks, or Chinese, Japanese and Korean
+// characters (true).
+fn runs<'t>(text: &'t str, mut each: impl FnMut(&'t str, bool)) {
+    let kind = |c: char| {
+        if cjk(c) {
+            return Some(true);
+        }
+        ((c != '_' && is_word(c)) || is_mark(c)).then_some(false)
+    };
+    let mut run: Option<(usize, bool)> = None;
+    for (at, c) in text.char_indices() {
+        let now = kind(c);
+        if run.map(|r| r.1) == now {
             continue;
         }
-        // (Each character with the one after it.)
-        for ((from, _), to) in run.char_indices().zip(ends().skip(1)) {
-            each(&run[from..to]);
+        if let Some((from, cjk)) = run {
+            each(&text[from..at], cjk);
         }
+        run = now.map(|cjk| (at, cjk));
+    }
+    if let Some((from, cjk)) = run {
+        each(&text[from..], cjk);
     }
 }
 
-// Returns: ``word`` without its accents when it is written in Latin letters, else as it is.
+// Runs ``each`` with each word of ``text``, lower case (casefold, after NFKC): each run, a run of Chinese,
+// Japanese or Korean of three characters and more as its overlapping pairs.
+pub fn words_of(text: &str, mut each: impl FnMut(&str)) {
+    let plain = casefold(&normal("NFKC", text));
+    runs(&plain, |run, cjk| {
+        if cjk && run.chars().nth(2).is_some() {
+            let ends = run.char_indices().skip(2).map(|(at, _)| at);
+            let starts = run.char_indices().map(|(at, _)| at);
+            for (a, b) in starts.zip(ends.chain([run.len()])) {
+                each(&run[a..b]);
+            }
+        } else {
+            each(run);
+        }
+    });
+}
+
+// Returns: The words of ``text`` (words_of).
+pub fn words(text: &str) -> Vec<String> {
+    let mut out = vec![];
+    words_of(text, |word| out.push(word.into()));
+    out
+}
+
+// Returns: How many words ``text`` has: a run counts one; a run of Chinese, Japanese or Korean characters
+//   one for every two of them, at least one.
+pub fn word_count(text: &str) -> usize {
+    let mut count = 0;
+    runs(&normal("NFKC", text), |run, cjk| {
+        count += if cjk {
+            (run.chars().count() / 2).max(1)
+        } else {
+            1
+        };
+    });
+    count
+}
+
+// Returns: Whether ``c`` is a mark that combines with the letter before it (Python's unicodedata.combining).
+fn combines(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{34e}' | '\u{350}'..='\u{36f}')
+        || Python::attach(|py| -> PyResult<bool> {
+            py.import("unicodedata")?
+                .call_method1("combining", (c,))?
+                .is_truthy()
+        })
+        .unwrap_or(false)
+}
+
+// Returns: ``word`` with its accents dropped when it is written in Latin letters; one of another script as
+//   it is.
 pub fn latin_folded(word: &str) -> Cow<'_, str> {
     if word.is_ascii() {
         return word.into();
     }
-    let bare: String = word
-        .nfkd()
-        .filter(|c| canonical_combining_class(*c) == 0)
-        .collect();
-    if bare.is_ascii() {
+    let apart = normal("NFKD", word);
+    let bare: String = apart.chars().filter(|c| c.is_ascii()).collect();
+    // (What is dropped is a mark that combines; any other character past ASCII keeps the word as it is.)
+    if apart.chars().all(|c| c.is_ascii() || combines(c)) {
         bare.into()
     } else {
         word.into()
     }
 }
 
-#[pyfunction]
-fn words(text: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
-    let text = str_of(text)?;
-    let mut out = Vec::new();
-    words_of(&text, |word| out.push(word.to_owned()));
-    Ok(out)
+// Returns: The Chinese, Japanese and Korean words of ``text``, one space between.
+pub fn pairs(text: &str) -> String {
+    let words = words(text).into_iter().filter(|w| is_cjk(w));
+    words.collect::<Vec<_>>().join(" ")
 }
 
-// Returns: How many words ``text`` has: one a run, of Chinese, Japanese or Korean one for every two characters.
-#[pyfunction]
-fn word_count(text: &Bound<'_, PyAny>) -> PyResult<usize> {
-    let text = str_of(text)?;
-    let count = |run: &str| match run.starts_with(is_cjk_char) {
-        true => (run.chars().count() / 2).max(1),
-        false => 1,
-    };
-    Ok(RUN.find_iter(&text).map(|run| count(run.as_str())).sum())
-}
-
-#[pyfunction(name = "is_cjk")]
-fn has_cjk(word: &Bound<'_, PyAny>) -> PyResult<bool> {
-    Ok(is_cjk(&str_of(word)?))
-}
-
-#[pyfunction(name = "latin_folded")]
-fn folded<'py>(word: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let given = str_of(word)?;
-    match latin_folded(&given) {
-        Cow::Borrowed(_) => Ok(word.clone()),
-        Cow::Owned(bare) => bare.into_bound_py_any(word.py()),
+// Returns: ``str(text or "")``, half of a pair (no word, and in none) as the replacement character.
+pub fn said(text: &Bound<'_, PyAny>) -> PyResult<String> {
+    if text.is_truthy()? {
+        py::str_of(text)
+    } else {
+        Ok(String::new())
     }
 }
 
 // What harness/runtime/text_words.py calls.
 #[pymodule(name = "text_words")]
 pub mod part {
-    #[pymodule_export]
-    use super::{folded, has_cjk, word_count, words};
+    use pyo3::prelude::*;
+
+    use pyo3::types::PyString;
+
+    use super::said;
+    use crate::py;
+
+    #[pyfunction]
+    fn is_cjk(word: &Bound<'_, PyString>) -> PyResult<bool> {
+        Ok(super::is_cjk(&py::str_of(word)?))
+    }
+
+    #[pyfunction]
+    fn words(text: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+        Ok(super::words(&said(text)?))
+    }
+
+    #[pyfunction]
+    fn word_count(text: &Bound<'_, PyAny>) -> PyResult<usize> {
+        Ok(super::word_count(&said(text)?))
+    }
+
+    #[pyfunction]
+    fn pairs(text: &Bound<'_, PyAny>) -> PyResult<String> {
+        Ok(super::pairs(&said(text)?))
+    }
+
+    #[pyfunction]
+    fn latin_folded(word: Bound<'_, PyString>) -> PyResult<Bound<'_, PyString>> {
+        match word.to_str() {
+            Ok(text) if !text.is_ascii() => {
+                Ok(PyString::new(word.py(), &super::latin_folded(text)))
+            }
+            _ => Ok(word),
+        }
+    }
 }

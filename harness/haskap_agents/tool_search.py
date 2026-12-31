@@ -42,7 +42,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from harness.platform import native
-from harness.runtime import file_lock, text_words
+from harness.runtime import file_lock
 from harness.tool_search import library
 
 _RUST = native.part("tool_search")
@@ -229,13 +229,13 @@ def build_index(path: Path | None = None) -> int:
 #   Latin letters with its accents dropped ("configuración" meets "configuracion") and its
 #   English ending taken off; a word of another script as it is.
 def tokens(text: str) -> list[str]:
-    return _RUST.tokens(text_words.compared(text))
+    return _RUST.tokens(text)
 
 
 # Returns: How well each of ``texts`` fits ``query`` by keywords (BM25 over just those texts).
 def fit_by_words(texts: Sequence[str], query: str) -> list[float]:
-    index = _RUST.Keywords([text_words.compared(t) for t in texts])
-    return index.scores(text_words.compared(query))
+    index = _RUST.Keywords(list(texts))
+    return index.scores(query)
 
 
 _KEYWORDS: dict = {}
@@ -246,7 +246,7 @@ def keywords_of(skills: Sequence[library.Skill]):
     key = hashlib.sha256("\0".join(s.digest() for s in skills).encode()).hexdigest()
     index = _KEYWORDS.get(key)
     if index is None:
-        index = _RUST.Keywords([text_words.compared(s.document()) for s in skills])
+        index = _RUST.Keywords([s.document() for s in skills])
         _KEYWORDS.clear()
         _KEYWORDS[key] = index
     return index
@@ -311,7 +311,7 @@ def by_meaning(skills: Sequence[library.Skill], text: str, embed: Embedder, inde
     vecs = embed([text, request] if request else [text], query=True)
     return _RUST.by_meaning(
         index, keywords_of(skills), [s.id for s in skills],
-        (text_words.compared(text), text_words.compared(request)), [_floats(v) for v in vecs],
+        (text, request), [_floats(v) for v in vecs],
         (SEMANTIC_WEIGHT, RRF_K, REQUEST_SIMILARITY, CONTEXT_WEIGHT, k))
 
 
@@ -322,8 +322,8 @@ def by_meaning(skills: Sequence[library.Skill], text: str, embed: Embedder, inde
 #   comes first ("add a voiceover" in a video job is a video's voice track, not screen-reader testing).
 def by_keywords(skills: Sequence[library.Skill], text: str, k: int,
                 request: str = "") -> list[tuple[int, float]]:
-    return _RUST.by_words(keywords_of(skills), text_words.compared(text),
-                          text_words.compared(request), CONTEXT_WEIGHT, k)
+    return _RUST.by_words(keywords_of(skills), text,
+                          request, CONTEXT_WEIGHT, k)
 
 
 # Returns: The k skills that best fit query, best first (Results, with its mode and note):

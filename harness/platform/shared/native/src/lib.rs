@@ -7,26 +7,36 @@
 
 #![forbid(unsafe_code)]
 
+mod access;
 mod catalog;
+#[allow(dead_code)]
 mod chars;
+mod checks;
+mod context;
 mod copied;
 mod data;
 mod disk;
 mod entries;
+#[allow(dead_code)]
 mod files;
 mod haskap_agents;
 mod html;
+mod memory;
 mod model;
 mod paths;
 mod providers;
 mod py;
+mod pyre;
 mod record;
 mod runtime;
 mod said;
+#[allow(dead_code)]
 mod sre;
 mod subscription;
 mod ui;
+#[allow(dead_code)]
 mod val;
+mod voice;
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -62,9 +72,27 @@ mod haskap_native {
 
     // Parts that say themselves what Python calls: each at the end of its own file.
     #[pymodule_export]
+    use crate::access::peers::part as peers;
+    #[pymodule_export]
     use crate::catalog::capabilities::part as capabilities;
     #[pymodule_export]
     use crate::catalog::enforcement::part as enforcement;
+    #[pymodule_export]
+    use crate::checks::deps::part as deps;
+    #[pymodule_export]
+    use crate::checks::efficacy::part as efficacy;
+    #[pymodule_export]
+    use crate::checks::gate::part as gate;
+    #[pymodule_export]
+    use crate::checks::quotes::part as quotes;
+    #[pymodule_export]
+    use crate::checks::secrets::part as secrets;
+    #[pymodule_export]
+    use crate::checks::version_ranges::part as version_ranges;
+    #[pymodule_export]
+    use crate::context::project_index::part as project_index;
+    #[pymodule_export]
+    use crate::context::project_sources::part as project_sources;
     #[pymodule_export]
     use crate::copied::part as data_copy;
     #[pymodule_export]
@@ -81,6 +109,10 @@ mod haskap_native {
     use crate::entries::unpack::part as unpack;
     #[pymodule_export]
     use crate::haskap_agents::tool_search::part as tool_search;
+    #[pymodule_export]
+    use crate::memory::meaning::part as meaning;
+    #[pymodule_export]
+    use crate::memory::runs::part as memory_runs;
     #[pymodule_export]
     use crate::paths::part as paths;
     #[pymodule_export]
@@ -103,6 +135,8 @@ mod haskap_native {
     use crate::providers::wire::part as wire;
     #[pymodule_export]
     use crate::providers::zai::part as zai;
+    #[pymodule_export]
+    use crate::pyre::part as pyre;
     #[pymodule_export]
     use crate::record::conversations::part as conversations;
     #[pymodule_export]
@@ -153,6 +187,14 @@ mod haskap_native {
     use crate::ui::run_web::part as run_web;
     #[pymodule_export]
     use crate::ui::words::part as words;
+    #[pymodule_export]
+    use crate::voice::audio::part as voice_audio;
+    #[pymodule_export]
+    use crate::voice::call_words::part as call_words;
+    #[pymodule_export]
+    use crate::voice::speech_filter::part as speech_filter;
+    #[pymodule_export]
+    use crate::voice::stage::part as voice_stage;
 
     #[pymodule]
     mod broker {

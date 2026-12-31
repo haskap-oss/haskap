@@ -22,3 +22,4 @@ pub fn recent(py: Python<'_>, at: Instant) -> PyResult<bool> {
     Ok(at.elapsed() < RECENT && !crate::paths::tested(py)?)
 }
 // Used by: src/lib.rs.
+// Used by: lib.rs.

@@ -24,7 +24,6 @@
 
 from __future__ import annotations
 
-import array
 import base64
 import contextlib
 import hashlib
@@ -42,6 +41,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from harness.platform import native
 from harness.runtime import file_lock, private_json, toolchains
 from harness.ui.words import tr
 from harness.voice import runtime
@@ -959,24 +959,7 @@ def assign(members: list[str], taken: dict[str, str] | None = None) -> dict[str,
 # Returns: 16-bit little-endian mono PCM at rate as 16-bit PCM at RATE (each output sample the
 #   mean of its span).
 def resample(pcm: bytes, rate: int) -> bytes:
-    a = array.array("h")
-    a.frombytes(pcm[:len(pcm) - len(pcm) % 2])
-    if sys.byteorder != "little":
-        a.byteswap()
-    if rate == RATE or not a:
-        out = a
-    else:
-        ratio = rate / RATE
-        n = int(len(a) / ratio)
-        out = array.array("h", [0] * n)
-        for i in range(n):
-            lo = int(i * ratio)
-            hi = max(lo + 1, int((i + 1) * ratio))
-            span = a[lo:hi]
-            out[i] = int(sum(span) / len(span)) if span else 0
-    if sys.byteorder != "little":
-        out.byteswap()
-    return out.tobytes()
+    return native.part("voice_audio").resample(pcm, rate, RATE)
 
 
 # Returns: 16-bit little-endian mono PCM at rate as a WAV file's bytes.

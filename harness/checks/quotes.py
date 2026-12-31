@@ -19,16 +19,18 @@
 # looked for in that page as the run itself fetched and saved it before the report was
 # written (pages: harness.entries.search_service.pages_for_check), and fails, saying so,
 # when the run did not fetch it; a quotation that cites nothing may be found in those pages
-# too. Nothing here calls a model or the network.
+# too. Nothing here calls a model or the network. The report is read and compared in Rust:
+# harness/platform/shared/native/src/checks/quotes.rs.
 
 from __future__ import annotations
 
 import html
-import re
-import unicodedata
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import Any
+
+from harness.platform import native
 
 # The fewest words a quotation has (shorter quoted words are names, titles or terms).
 MIN_WORDS = 4
@@ -46,34 +48,12 @@ MAX_QUOTES = 400
 # The name the task is found under, as a source.
 TASK = "(the task)"
 
-_FENCE = re.compile(r"^\s*(```|~~~).*?^\s*\1\s*$", re.MULTILINE | re.DOTALL)
-_SPAN = re.compile(r"`[^`\n]*`")
-_FRONT = re.compile(r"\A---[ \t]*\n.*?\n---[ \t]*\n", re.DOTALL)
-_QUOTED = re.compile(r"[\"“”]([^\"“”\n]{8,2000}?)[\"“”]")
-_LINK = re.compile(r"\[([^\]\n]{0,300})\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
-_REF = re.compile(r"\[\^?(\d{1,4})\]")
-_URL = re.compile(r"https?://[^\s)\]>\"']+")
-_ELLIPSIS = re.compile(r"\s*(?:\.\s?\.\s?\.|…|\[\s*\.\.\.\s*\])\s*")
-
-
-# Returns: Lower-cased text with white space runs collapsed, for comparing quotes and
-#   assignments.
-def normalise(text: str) -> str:
-    return re.sub(r"\s+", " ", text or "").strip().lower()
-
+_RULES = native.part("quotes")
 
 # Returns: text as a quotation is compared with its source: Unicode compatibility forms,
 #   curly quotes and apostrophes straight, dashes as "-", a word hyphenated across a line
-#   joined, Markdown emphasis marks dropped, then normalise.
-def comparable(text: str) -> str:
-    t = unicodedata.normalize("NFKC", text or "")
-    t = t.translate({0x2018: "'", 0x2019: "'", 0x201A: "'", 0x201B: "'", 0x2032: "'",
-                     0x201C: '"', 0x201D: '"', 0x201E: '"', 0x2033: '"',
-                     0x2010: "-", 0x2011: "-", 0x2012: "-", 0x2013: "-", 0x2014: "-",
-                     0x2015: "-", 0x2212: "-", 0x00AD: None, 0x200B: None})
-    t = re.sub(r"(\w)-\s*\n\s*(\w)", r"\1\2", t)
-    t = re.sub(r"[*_]{1,3}(?=\S)|(?<=\S)[*_]{1,3}", "", t)
-    return normalise(t)
+#   joined, Markdown emphasis marks dropped, lower-cased with white space runs collapsed.
+comparable = _RULES.comparable
 
 
 class _Text(HTMLParser):
@@ -135,13 +115,13 @@ class Source:
     name: str
     path: str
     text: str = ""
-    _flat: str = field(default="", repr=False)
+    _flat: Any = field(default=None, repr=False)
 
-    @property
-    def flat(self) -> str:
-        if not self._flat and self.text:
-            self._flat = comparable(self.text)
-        return self._flat
+    # Returns: Whether quotation q is in its text (found_in).
+    def has(self, q: str) -> bool:
+        if self._flat is None and self.text:
+            self._flat = _RULES.Flat(self.text)
+        return self._flat is not None and self._flat.has(q)
 
 
 # Returns: The sources under folder (its files a reader reads, not following links, at most
@@ -164,166 +144,10 @@ def sources_in(folder: Path, skip: set[Path] = frozenset()) -> dict[str, Source]
     return out
 
 
-# One quotation of a report: its words, where it ends, and (for a block quote) its own
-# attribution line, where its citation is looked for first.
-@dataclass
-class Quote:
-    text: str
-    end: int
-    attribution: str = ""
-
-
-# Returns: The report's text with its front matter (a leading "---" block of metadata, as
-#   GPT Researcher writes its query), code blocks and code spans blanked (the same length,
-#   so positions hold).
-def _without_code(report: str) -> str:
-    def blank(m: re.Match) -> str:
-        return re.sub(r"[^\n]", " ", m.group(0))
-
-    return _SPAN.sub(blank, _FENCE.sub(blank, _FRONT.sub(blank, report)))
-
-
-# Returns: The quotations of a report (the text without code: _without_code), in order:
-#   double-quoted words of at least MIN_WORDS words, and each Markdown block quote.
-def quotations(text: str) -> list[Quote]:
-    out: list[Quote] = []
-    for m in _QUOTED.finditer(text):
-        words = m.group(1).strip()
-        if len(words.split()) >= MIN_WORDS:
-            out.append(Quote(words, m.end()))
-    block: list[str] = []
-    pos = 0
-    for line in [*text.splitlines(keepends=True), ""]:
-        s = line.strip()
-        if s.startswith(">"):
-            block.append(s.lstrip(">").strip())
-            pos += len(line)
-            continue
-        if block:
-            q = _block_quote(block, pos)
-            if q is not None and not any(o.text == q.text for o in out):
-                out.append(q)
-            block = []
-        pos += len(line)
-    out.sort(key=lambda q: q.end)
-    return out[:MAX_QUOTES]
-
-
-# Returns: The quotation a Markdown block quote's lines make (ending at end), its last line
-#   taken as its attribution when it starts with a dash ("— Source [1]"); None when it is
-#   shorter than MIN_WORDS words.
-def _block_quote(lines: list[str], end: int) -> Quote | None:
-    lines = [ln for ln in lines if ln]
-    attribution = ""
-    if lines and re.match(r"^(?:[-—–~]{1,2})\s*\S", lines[-1]):
-        attribution = lines.pop()
-    words = " ".join(lines).strip()
-    m = _QUOTED.fullmatch(words)
-    if m:
-        words = m.group(1).strip()
-    if len(words.split()) < MIN_WORDS:
-        return None
-    return Quote(words, end, attribution)
-
-
-# Returns: The report's list of references: {number: its line}, from lines that start with
-#   "[n]", "[^n]:" or "n." (after any list mark).
-def references(text: str) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for line in text.splitlines():
-        m = re.match(r"^\s*(?:[-*]\s+)?(?:\[\^?(\d{1,4})\]:?|(\d{1,4})[.)])\s+(.+)$", line)
-        if m:
-            out.setdefault(m.group(1) or m.group(2), m.group(3).strip())
-    return out
-
-
-# Returns: The report's own names for its sources: {key: file name}, from lines of the form
-#   "- key: file" whose file is one of names (PaperQA lists its documents so).
-def aliases(text: str, names: set[str]) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for line in text.splitlines():
-        m = re.match(r"^\s*[-*]\s+([^:\n]{1,200}):\s+(\S.{0,400})$", line)
-        if m and m.group(2).strip() in names:
-            out[m.group(1).strip()] = m.group(2).strip()
-    return out
-
-
-# Returns: The source a citation names, as a key of sources (by relative path or by file
-#   name), "web:<url>" for a web page, or "" when it names none of them.
-def _resolve(target: str, sources: dict[str, Source], alias: dict[str, str]) -> str:
-    t = target.strip().strip("<>")
-    if not t:
-        return ""
-    by_name = {Path(k).name: k for k in sources}
-    t = t.removeprefix("file://")
-    if _URL.fullmatch(t):
-        return f"web:{t}"
-    t = t.split("#", 1)[0]
-    for cand in (t, t.lstrip("./"), Path(t).name, alias.get(t, "")):
-        if cand in sources:
-            return cand
-        if cand in by_name:
-            return by_name[cand]
-    return ""
-
-
-# Returns: The source a quotation cites: the first citation within CITE_WINDOW characters
-#   after it in its paragraph, resolved (_resolve); "web:<url>" for a web page; "?<words>"
-#   when it cites something that is none of the sources; "" when it cites nothing.
-def _cited(text: str, q: Quote, sources: dict[str, Source], refs: dict[str, str],
-           alias: dict[str, str]) -> str:
-    after = text[q.end:q.end + CITE_WINDOW].split("\n\n", 1)[0]
-    if q.attribution:
-        after = q.attribution + "\n" + after
-    hits: list[tuple[int, str]] = []
-    for m in _LINK.finditer(after):
-        hits.append((m.start(), _resolve(m.group(2), sources, alias) or f"?{m.group(2)}"))
-    for m in _REF.finditer(after):
-        line = refs.get(m.group(1), "")
-        url = _URL.search(line)
-        found = _resolve(url.group(0), sources, alias) if url else ""
-        if not found:
-            found = _named(line, sources, alias)
-        hits.append((m.start(), found or f"?[{m.group(1)}] {line[:200]}".rstrip()))
-    named = _named(after, sources, alias, first=True)
-    if named:
-        hits.append(named)
-    if not hits:
-        return ""
-    return min(hits, key=lambda h: h[0])[1]
-
-
-# Returns: A source (by its key) that text names by file name, path or the report's own key
-#   for it; with first, (where in text, key) of the earliest, or None. "" / None for none.
-def _named(text: str, sources: dict[str, Source], alias: dict[str, str], first: bool = False):
-    best: tuple[int, str] | None = None
-    names = {**{k: k for k in sources}, **{Path(k).name: k for k in sources},
-             **{a: _resolve(f, sources, {}) for a, f in alias.items()}}
-    for name, key in names.items():
-        if not name or not key:
-            continue
-        i = text.find(name)
-        if i >= 0 and (best is None or i < best[0]):
-            best = (i, key)
-    if first:
-        return best
-    return best[1] if best else ""
-
-
 # Returns: Whether quotation q is in flat (a source's comparable text): each of its parts
 #   (split at an ellipsis) in order.
 def found_in(q: str, flat: str) -> bool:
-    parts = [comparable(p).strip(" \"'") for p in _ELLIPSIS.split(q)]
-    parts = [p for p in parts if p]
-    if not parts:
-        return False
-    at = 0
-    for p in parts:
-        i = flat.find(p, at)
-        if i < 0:
-            return False
-        at = i + len(p)
-    return True
+    return _RULES.found_in(q, flat)
 
 
 # Returns: The page of pages (by URL, as pages_of gives them) a citation of url names: the
@@ -353,17 +177,15 @@ def pages_of(fetched: dict) -> dict[str, Source]:
 #   "why"}]}; passed when every quotation was found where it cites.
 def check(report: str, sources: dict[str, Source], task: str = "",
           pages: dict[str, Source] | None = None) -> dict:
-    text = _without_code(report or "")
     if task.strip():
         sources = {**sources, TASK: Source(name=TASK, path="", text=task)}
-    refs = references(text)
-    alias = aliases(text, {Path(k).name for k in sources} | set(sources))
     found: list[dict] = []
     missing: list[dict] = []
-    qs = quotations(text)
-    for q in qs:
-        cites = _cited(text, q, sources, refs, alias)
-        shown = q.text if len(q.text) <= 300 else q.text[:297] + "..."
+    # What each quotation cites: a key of sources, "web:<url>", "?<words>" for what is none of
+    # the sources, "" for nothing.
+    qs = _RULES.cited(report or "", list(sources), MIN_WORDS, MAX_QUOTES, CITE_WINDOW)
+    for q, cites in qs:
+        shown = q if len(q) <= 300 else q[:297] + "..."
         if cites.startswith("web:"):
             page = _page(cites[4:], pages or {})
             if page is None:
@@ -373,7 +195,7 @@ def check(report: str, sources: dict[str, Source], task: str = "",
                 continue
             if not page.text:
                 page.text = source_text(Path(page.path))
-            if found_in(q.text, page.flat):
+            if page.has(q):
                 found.append({"quote": shown, "source": cites[4:]})
             else:
                 missing.append({"quote": shown, "source": cites[4:],
@@ -389,7 +211,7 @@ def check(report: str, sources: dict[str, Source], task: str = "",
             src = sources[cites]
             if not src.text:
                 src.text = source_text(Path(src.path))
-            if found_in(q.text, src.flat):
+            if src.has(q):
                 found.append({"quote": shown, "source": cites})
             else:
                 missing.append({"quote": shown, "source": cites,
@@ -400,7 +222,7 @@ def check(report: str, sources: dict[str, Source], task: str = "",
         for key, src in sources.items():
             if not src.text:
                 src.text = source_text(Path(src.path))
-            if src.text and found_in(q.text, src.flat):
+            if src.text and src.has(q):
                 hit = key
                 break
         if not hit:
@@ -409,7 +231,7 @@ def check(report: str, sources: dict[str, Source], task: str = "",
             for url, page in (pages or {}).items():
                 if not page.text:
                     page.text = source_text(Path(page.path))
-                if page.text and found_in(q.text, page.flat):
+                if page.text and page.has(q):
                     hit = url
                     break
         if hit:

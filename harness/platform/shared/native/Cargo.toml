@@ -22,6 +22,7 @@ crate-type = ["cdylib"]
 [dependencies]
 aho-corasick = "1"
 base64 = "0.22"
+fancy-regex = "0.16"
 # (gzip in Rust alone: nothing in C to build.)
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 indexmap = { version = "2", features = ["serde"] }

@@ -19,6 +19,11 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from harness.platform import native
+
+# (The lines of a diff are read by the same rules: harness/checks/deps.py.)
+_RULES = native.part("deps")
+
 FAILED, UNDETERMINED = "failed", "undetermined"
 
 
@@ -57,10 +62,6 @@ class Pyproject:
     requirements: tuple[Requirement, ...]
 
 
-_PEP508 = re.compile(r"^\s*([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(\[[^\]]*\])?\s*(.*)$",
-                     re.DOTALL)
-
-
 # Parses a PEP 508 string into a Requirement in section.
 # Returns: The Requirement (extras dropped, the rest of the string with whitespace collapsed
 # as spec), or None for a non-string item (such as {include-group = ...}) or a string that
@@ -68,10 +69,8 @@ _PEP508 = re.compile(r"^\s*([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(\[[^\
 def _pep508(section: str, item) -> Requirement | None:
     if not isinstance(item, str):
         return None                      # {include-group = "..."}: a group, not a package
-    m = _PEP508.match(item)
-    if not m:
-        return None
-    return Requirement(section, m.group(1), " ".join(m.group(3).split()))
+    read = _RULES.pep508(item)
+    return None if read is None else Requirement(section, *read)
 
 
 # Turns a Poetry dependency value into one specifier string.
@@ -247,11 +246,7 @@ class PnpmLock:
 # Returns a resolved version without its peer suffix (6.x/9.x "(react@18.2.0)", 5.x
 # "_react@18.2.0"); a link: or file: value is returned unchanged.
 def _resolved(v) -> str:
-    s = str(v if v is not None else "").strip()
-    if s.startswith(("link:", "file:")):
-        return s
-    s = re.sub(r"\(.*\)$", "", s)
-    return s.split("_", 1)[0] if re.match(r"^\d", s) else s
+    return _RULES.resolved(str(v if v is not None else ""))
 
 
 # Parses a packages or snapshots key into (name, version).
@@ -263,19 +258,7 @@ def _resolved(v) -> str:
 def _package_key(key: str, body, major: str) -> tuple[str, str] | None:
     if isinstance(body, dict) and body.get("name") and body.get("version"):
         return str(body["name"]), str(body["version"])
-    k = re.sub(r"\(.*\)$", "", str(key).strip())
-    if major == "5" or (not major and re.match(r"^/(?:@[^/]+/)?[^/@]+/\d", k)):
-        name, _, ver = k.lstrip("/").rpartition("/")
-        ver = ver.split("_", 1)[0]
-    else:
-        k = k.lstrip("/")
-        at = k.rfind("@")
-        if at <= 0:
-            return None
-        name, ver = k[:at], k[at + 1:]
-    if not name or not ver or "://" in name or not re.match(r"^\d", ver):
-        return None
-    return name, ver
+    return _RULES.package_key(str(key), major)
 
 
 # Parses pnpm-lock.yaml text.
