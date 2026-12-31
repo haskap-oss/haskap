@@ -57,7 +57,6 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
-import stat
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -127,6 +126,14 @@ def enabled() -> bool:
 # Returns: Whether a file may be a hard link to another here (Linux only, see the top).
 def _links_allowed() -> bool:
     return sys.platform.startswith("linux")
+
+
+# Returns: What reads, compares and replaces the files (harness/platform/shared/native/src/
+#   entries/shared.rs). Loaded when files are shared: a machine's copy of this file has none.
+def _rules():
+    from harness.platform import native
+
+    return native.part("shared")
 
 
 def _root() -> Path:
@@ -246,26 +253,9 @@ def writable_refusal(path, *, ancestors: bool = True) -> str:
     return ""
 
 
-# Returns: The sha256 of the regular file at ``path`` (hex), read without following a link.
-def _sha256(path: str) -> str:
-    h = hashlib.sha256()
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-    with os.fdopen(fd, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 # Returns: Whether the files at ``a`` and ``b`` hold the same bytes (neither followed as a link).
 def _same_bytes(a: str, b: str) -> bool:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    with os.fdopen(os.open(a, flags | getattr(os, "O_BINARY", 0)), "rb") as fa, os.fdopen(os.open(b, flags | getattr(os, "O_BINARY", 0)), "rb") as fb:
-        while True:
-            x, y = fa.read(1 << 20), fb.read(1 << 20)
-            if x != y:
-                return False
-            if not x:
-                return True
+    return _rules().same_bytes(a, b)
 
 
 # macOS gives every file a process writes com.apple.provenance (which app made it, for
@@ -362,91 +352,6 @@ def _object(digest: str, mode: int) -> Path:
     return _root() / FOLDER / OBJECTS / digest[:2] / f"{digest}-{mode:o}"
 
 
-# Returns: Why the store's file ``obj`` cannot stand for a file as ``st`` ("" when it can): it
-#   must be a regular file of the same device, owner, mode and size.
-def _unfit(obj: os.stat_result, st: os.stat_result) -> str:
-    if not stat.S_ISREG(obj.st_mode):
-        return "not a file"
-    if (obj.st_dev, obj.st_uid, stat.S_IMODE(obj.st_mode), obj.st_size) != \
-            (st.st_dev, st.st_uid, stat.S_IMODE(st.st_mode), st.st_size):
-        return "not the same"
-    return ""
-
-
-# Makes the store's file ``obj`` for the file at ``path`` (as ``st`` when read): a clone of it
-# where the file system makes clones, so the installation's file and the store's are two files
-# and share no inode; else, on Linux only (ext4), a second name for it (a hard link). On macOS
-# without clones nothing is kept: a file there is never a link to the store's.
-# Returns: "cloned", "linked", or why nothing was kept.
-def _adopt(path: str, obj: Path, st: os.stat_result, clones: dict) -> str:
-    file_lock.mkdir_private(obj.parent, parents=True, exist_ok=True)
-    if clones.get(st.st_dev, True):
-        tmp = obj.parent / (TEMP_PREFIX + os.urandom(6).hex())
-        try:
-            if _clone(path, str(tmp)):
-                os.chmod(tmp, stat.S_IMODE(st.st_mode))
-                now = os.lstat(path)
-                if (now.st_ino, now.st_size, now.st_mtime_ns) != \
-                        (st.st_ino, st.st_size, st.st_mtime_ns):
-                    os.unlink(tmp)
-                    return "changed"
-                os.rename(tmp, obj)
-                return "cloned"
-            clones[st.st_dev] = False
-        except OSError:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp)
-            return "error"
-    if not _links_allowed():
-        return "no clones here"
-    try:
-        os.link(path, obj, follow_symlinks=False)
-        return "linked"
-    except OSError:
-        return "error"
-
-
-# Replaces the file at ``path`` (as ``st`` when read) by a clone of, or a hard link to, the
-# store's file ``obj``: made at a temporary name beside it, then renamed over it only if it is
-# unchanged. A clone gets the file's own mode and times.
-# Returns: "cloned", "linked", or why it was left.
-def _swap(obj: str, path: str, st: os.stat_result, clones: dict) -> str:
-    tmp = os.path.join(os.path.dirname(path), TEMP_PREFIX + os.urandom(6).hex())
-    how = ""
-    if clones.get(st.st_dev, True):
-        try:
-            if _clone(obj, tmp):
-                how = "cloned"
-                os.chmod(tmp, stat.S_IMODE(st.st_mode))
-                os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns), follow_symlinks=False)
-            else:
-                clones[st.st_dev] = False
-        except OSError:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp)
-            return "error"
-    if not how:
-        if not _links_allowed():
-            return "no clones here"
-        try:
-            os.link(obj, tmp, follow_symlinks=False)
-        except OSError:
-            return "error"
-        how = "linked"
-    try:
-        now = os.lstat(path)
-        if (now.st_ino, now.st_size, now.st_mtime_ns, now.st_nlink) != \
-                (st.st_ino, st.st_size, st.st_mtime_ns, 1):
-            os.unlink(tmp)
-            return "changed"
-        file_lock.replace(tmp, path)
-    except OSError:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        return "error"
-    return how
-
-
 # Shares the files of ``folder`` (an installation, an environment in one, or a toolchain folder
 # of toolchain_homes()) through the store: see the top. A folder that is not in such a place is
 # left whole. Never raises for a file: one that cannot be read or replaced is left as it is
@@ -467,86 +372,13 @@ def share(folder, *, _held: bool = False, _homes: list[Path] | None = None) -> R
             return share(folder, _held=True, _homes=homes)
     # (Windows has no uid: a stat says 0 for every file, all in Haskap's owner-only folder.)
     uid = os.getuid() if hasattr(os, "getuid") else 0
-    clones: dict[int, bool] = {}
-    for dirpath, dirnames, filenames in os.walk(top, followlinks=False):
-        # A GPU environment being made (envs/.<name>.partial) is not finished: left.
-        dirnames[:] = [d for d in dirnames if not d.endswith(".partial")]
-        for name in filenames:
-            path = os.path.join(dirpath, name)
-            if name.startswith(TEMP_PREFIX):
-                # Left by a pass that was stopped between its link and its rename.
-                with contextlib.suppress(OSError):
-                    os.unlink(path)
-                continue
-            if name.startswith(OWN_PREFIXES):
-                continue
-            try:
-                st = os.lstat(path)
-            except OSError:
-                continue
-            if not stat.S_ISREG(st.st_mode):
-                continue
-            report.files += 1
-            why = ("small" if st.st_size < MIN_BYTES else
-                   "not this user's" if st.st_uid != uid else
-                   "special mode" if st.st_mode & (stat.S_ISUID | stat.S_ISGID | stat.S_ISVTX)
-                   else "already linked" if st.st_nlink != 1 else "")
-            if why:
-                report.leave(why)
-                continue
-            if _has_xattrs(path):
-                report.leave("extended attributes")
-                continue
-            try:
-                obj = _object(_sha256(path), stat.S_IMODE(st.st_mode))
-            except OSError:
-                report.leave("unreadable")
-                continue
-            try:
-                ost = os.lstat(obj)
-            except FileNotFoundError:
-                ost = None
-            except OSError:
-                report.leave("error")
-                continue
-            if ost is not None:
-                why = _unfit(ost, st)
-                if not why:
-                    try:
-                        why = "" if _same_bytes(str(obj), path) and not _has_xattrs(str(obj)) \
-                            else "differs"
-                    except OSError:
-                        why = "differs"
-                if why:
-                    # The store's file is not what its name says (changed since it was kept):
-                    # never linked to; this file is kept in its place.
-                    report.leave("differs")
-                    with contextlib.suppress(OSError):
-                        os.unlink(obj)
-                    ost = None
-            if ost is None:
-                done = _adopt(path, obj, st, clones)
-                if done in ("cloned", "linked"):
-                    report.used.add(_name(obj))
-                else:
-                    report.leave(done)
-                continue
-            done = _swap(str(obj), path, st, clones)
-            if done in ("cloned", "linked"):
-                setattr(report, done, getattr(report, done) + 1)
-                report.saved += file_lock.disk_bytes(st)
-                report.used.add(_name(obj))
-            else:
-                report.leave(done)
+    report = Report(**_rules().share(sys.modules[__name__], top, {
+        "objects": _root() / FOLDER / OBJECTS, "uid": uid, "smallest": MIN_BYTES,
+        "own": OWN_PREFIXES, "temporary": TEMP_PREFIX}))
     place = place_of(top, homes)
     if place is not None:
         _record_uses(place, report.used, whole=place == top)
     return report
-
-
-# Returns: The store's name for ``obj`` as the uses records hold it (<2>/<sha256>-<mode>).
-def _name(obj: Path) -> str:
-    return f"{obj.parent.name}/{obj.name}"
 
 
 # Returns: The file that records which of the store's files ``place`` uses.
@@ -572,35 +404,6 @@ def _record_uses(place: Path, used: set[str], *, whole: bool) -> None:
     tmp.replace(f)
 
 
-# Returns: The store's files the places there still are use (their uses records); the record
-#   of a place that is gone (its folder or its marker) is removed.
-def _live_uses() -> set[str]:
-    import json
-
-    from harness.runtime import toolchains
-
-    live: set[str] = set()
-    folder = _root() / FOLDER / USES
-    if not folder.is_dir():
-        return live
-    for f in folder.iterdir():
-        try:
-            got = json.loads(f.read_text(encoding="utf-8"))
-            place = Path(got["place"])
-            objects = [str(o) for o in got["objects"]]
-        except (OSError, ValueError, TypeError, KeyError):
-            with contextlib.suppress(OSError):
-                f.unlink()
-            continue
-        if any((place / m).is_file() and not (place / m).is_symlink()
-               for m in (ENTRY_MARKER, toolchains.MARKER)):
-            live.update(objects)
-        else:
-            with contextlib.suppress(OSError):
-                f.unlink()
-    return live
-
-
 # Removes each of the store's files that nothing uses any more, after an installation was
 # removed: a store file that is a hard link is used while another name for it is there (its
 # link count); one that is a clone, while a place there still is records it (_record_uses; the
@@ -615,39 +418,17 @@ def prune(*, _held: bool = False) -> int:
     if not _held:
         with _locked():
             return prune(_held=True)
-    live = _live_uses()
-    n = 0
-    for sub in objects.iterdir():
-        if sub.is_symlink() or not sub.is_dir():
-            continue
-        for f in sub.iterdir():
-            try:
-                st = f.lstat()
-                if not stat.S_ISREG(st.st_mode):
-                    continue
-                mode = f.name.rpartition("-")[2]
-                if f.name.startswith(TEMP_PREFIX) or mode != f"{stat.S_IMODE(st.st_mode):o}" \
-                        or (st.st_nlink == 1 and _name(f) not in live):
-                    f.unlink()
-                    n += 1
-            except OSError:
-                continue
-    return n
+    from harness.runtime import toolchains
+
+    return _rules().prune(objects, _root() / FOLDER / USES, [ENTRY_MARKER, toolchains.MARKER],
+                          TEMP_PREFIX)
 
 
 # Returns: Each installation folder there is now (toolchains/entries/<id>/<pin>/ with its
 #   marker), then each toolchain folder of toolchain_homes().
 def places() -> list[Path]:
-    out: list[Path] = []
-    entries = entries_root()
-    if entries.is_dir():
-        for e in sorted(entries.iterdir()):
-            if e.name.startswith(".") or not e.is_dir() or e.is_symlink():
-                continue
-            out += [p for p in sorted(e.iterdir()) if p.is_dir() and not p.is_symlink()
-                    and not p.name.startswith(".") and not writable_in_entry(p.name)
-                    and (p / ENTRY_MARKER).is_file()]
-    return out + toolchain_homes()
+    return _rules().installations(entries_root(), ENTRY_MARKER, writable_in_entry) \
+        + toolchain_homes()
 
 
 # Returns: A stamp of what ``place`` holds as installed (its marker's text): a place shared

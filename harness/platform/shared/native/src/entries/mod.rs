@@ -9,6 +9,7 @@ pub mod kinds;
 pub mod overlaps;
 pub mod pins;
 pub mod rehost;
+pub mod shared;
 pub mod signals;
 pub mod steps;
 pub mod target;

@@ -51,6 +51,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::entries::rehost::part as rehost;
     #[pymodule_export]
+    use crate::entries::shared::part as shared;
+    #[pymodule_export]
     use crate::entries::unpack::part as unpack;
     #[pymodule_export]
     use crate::paths::part as paths;
