@@ -89,6 +89,7 @@ button.np-work-line{cursor:pointer}button.np-work-line:hover{background:var(--ac
 /* From NP_WORK_FOLD agents on, one line for all of them, their marks overlapping as in the top bar. */
 .np-work-marks{display:inline-flex;align-items:center;flex:none;margin-inline:4px 6px}.np-work-marks > *{box-shadow:0 0 0 1.5px var(--bg)}.np-work-marks > * + *{margin-inline-start:-5px}
 /* Replies written at once each keep one height, showing their latest lines, so nothing jumps. */
+.np-draft-held{contain:size layout}.np-draft-held > :first-child,.np-draft-held > :first-child > :first-child{margin-top:0}.np-draft-held > :last-child,.np-draft-held > :last-child > :last-child{margin-bottom:0}
 .np-draft-steady{overflow:hidden;min-height:calc(${NP_DRAFT_LINES} * 1lh)}.np-draft-steady[data-over]{-webkit-mask-image:linear-gradient(transparent,#000 1.4lh);mask-image:linear-gradient(transparent,#000 1.4lh)}
 .np-msgs > .np-msg[data-part=np-draft]:has(> .np-draft-steady){width:100%}
 .np-work-soon{margin-block:0;margin-inline:40px 0;min-height:34px;align-items:center}
@@ -1238,7 +1239,7 @@ const npWorkNeeds = acts => acts.some(a => a.state === 'waiting') || ['failed', 
 const npDraftPaced = new Map();
 let npDraftTimer = 0;
 // How long until the drafts' next characters, in milliseconds: NP_DRAFT_TICK_MS, or longer on a computer that needs
-// long to draw them in a long chat (three times as long as it needs, so most of its time stays free).
+// long to draw them in a long chat (eight times as long as it needs, so most of its time stays free).
 const NP_DRAFT_TICK_MS = 50;
 let npDraftWait = NP_DRAFT_TICK_MS;
 // Moves draft p's shown characters on to time now (ms).
@@ -1254,6 +1255,31 @@ function npDraftPace(key, full){
   if (!npDraftTimer) npDraftTimer = setTimeout(npDraftTick, npDraftWait);
   return full.slice(0, Math.floor(p.shown));
 }
+// Keeps the words of a reply being written (node) the size they have until they need more or less, another paragraph, or the chat another width,
+// so the browser lays out these words again and not a whole long chat. on: more of them come at once; else they go back
+// to the size they have by themselves.
+const npDraftHeld = new WeakMap(), npDraftFull = new WeakMap();
+function npDraftHold(node, on){
+  const s = node.style, d = node.parentNode, first = node.firstElementChild, last = node.lastElementChild;
+  if (node.classList.contains('np-draft-steady') || !first) return;
+  const wide = d.parentNode ? d.parentNode.clientWidth : 0, now = [wide, node.childElementCount, first.tagName, last.tagName].join();
+  if (npDraftHeld.has(node)) {
+    if (on && npDraftHeld.get(node) === now && node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth
+      && last.getBoundingClientRect().bottom > node.getBoundingClientRect().bottom - 2) return;
+    npDraftHeld.delete(node); node.classList.remove('np-draft-held'); s.width = s.height = s.margin = '';
+  }
+  if (!on) return;
+  // (Held, its first and last paragraph's margins are no longer the bubble's: they are given as its own.)
+  // (One narrower than it may be follows its words.)
+  let full = npDraftFull.get(d);
+  if (!full || full.wide !== wide) { d.style.width = '100%'; npDraftFull.set(d, full = {wide, is: d.getBoundingClientRect().width}); d.style.width = ''; }
+  const at = node.getBoundingClientRect(), out = d.getBoundingClientRect(), look = getComputedStyle(d);
+  if (out.width < full.is - 0.5) return;
+  const over = node.previousElementSibling ? node.previousElementSibling.getBoundingClientRect().bottom : out.top + parseFloat(look.paddingTop) + parseFloat(look.borderTopWidth);
+  const under = node.nextElementSibling ? node.nextElementSibling.getBoundingClientRect().top : out.bottom - parseFloat(look.paddingBottom) - parseFloat(look.borderBottomWidth);
+  npDraftHeld.set(node, now); node.classList.add('np-draft-held');
+  s.width = at.width + 'px'; s.height = at.height + 'px'; s.margin = Math.max(0, at.top - over) + 'px 0 ' + Math.max(0, under - at.bottom) + 'px';
+}
 // Draws each draft on the page with its next characters, every npDraftWait while one has more to show.
 function npDraftTick(){
   npDraftTimer = 0;
@@ -1261,14 +1287,15 @@ function npDraftTick(){
   for (const node of document.querySelectorAll('[data-draft-key]')) {
     const p = npDraftPaced.get(node.dataset.draftKey); if (!p) continue;
     const before = Math.floor(p.shown); npDraftStep(p, now);
-    if (Math.floor(p.shown) !== before) { node.replaceChildren(...md(p.full.slice(0, Math.floor(p.shown))).childNodes); npDraftLatest(node); }
-    if (p.shown < p.full.length) more = true;
+    const going = p.shown < p.full.length;
+    if (Math.floor(p.shown) !== before) { node.replaceChildren(...md(p.full.slice(0, Math.floor(p.shown))).childNodes); npDraftHold(node, going); npDraftLatest(node); }
+    if (going) more = true;
   }
   if (more) npDraftTimer = setTimeout(npDraftTick, npDraftWait);
   // (The browser lays out and paints it after the frame's callbacks, before the next task.)
   const took = performance.now() - now;
   requestAnimationFrame(() => { const at = performance.now();
-    setTimeout(() => { npDraftWait = Math.min(NP_DRAFT_POLL_MS / 2, Math.max(NP_DRAFT_TICK_MS, 3 * (took + performance.now() - at))); }, 0); });
+    setTimeout(() => { npDraftWait = Math.min(NP_DRAFT_POLL_MS / 2, Math.max(NP_DRAFT_TICK_MS, 8 * (took + performance.now() - at))); }, 0); });
 }
 
 // An agent's reply while it is written (t: its running turn; text: its draft, plain text; key: its draft

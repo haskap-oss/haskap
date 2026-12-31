@@ -133,10 +133,14 @@ def test_what_is_said_already_is_not_drawn_again_while_a_reply_is_written(chat, 
           await new Promise(r => setTimeout(r, 2500));
           window.kept = [...document.querySelectorAll('[data-part=np-messages] > .np-msg')];
           window.timer = document.querySelector('[data-part=np-agent-working] [data-part=np-tl-timer]').textContent; return 1""")
-        # Nothing but the time changes: the line is the same one, its timer moves.
-        still = page.js("""const line = document.querySelector('[data-part=np-agent-working]'), path = '/api/agents/c/%s';
+        # Nothing but the time changes: the line is the same one, its timer moves. (The server makes its answer anew every
+        # half minute at the latest, whatever changed: looked at again when that fell in between.)
+        for _ in range(3):
+            still = page.js("""const line = document.querySelector('[data-part=np-agent-working]'), path = '/api/agents/c/%s';
           const a = await api(path); await new Promise(r => setTimeout(r, 4500)); const b = await api(path);
           return {line: line.isConnected, same: a === b, timer: line.querySelector('[data-part=np-tl-timer]').textContent !== window.timer}""".replace("%s", cid))
+            if still["same"]:
+                break
         assert still == {"line": True, "same": True, "timer": True}, still
         for gate, words in (("started", "It is"), ("wrote", "It is the disk, I think")):
             ctl.gate(gate).set()
@@ -154,4 +158,33 @@ def test_what_is_said_already_is_not_drawn_again_while_a_reply_is_written(chat, 
         assert not page.errors, page.errors
     finally:
         ctl.holding.clear()
+        page.close()
+
+
+# Holds the words of a bubble as they come (npDraftHold) and compares where everything in it is with a
+# bubble of the same words that is not held; and that the page's words are laid out alone while they are.
+HOLD = r"""const text = '## A heading\n\nThe export stops on **big files** because `the disk` is slow, so this line goes on until it is longer than one line of the bubble can be.\n\n- one\n- two that is long enough to need a second line in this bubble, as a list item of a real answer often is\n\n```\npython run.py --all --with-a-very-long-line-that-does-not-fit-in-the-bubble-and-so-scrolls-inside-its-own-box-as-code-does\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n> quoted\n\n1. last\n';
+  const msgs = document.querySelector('[data-part=np-messages]'), off = [];
+  const make = () => { const d = npMessage({who: 'planner', name: '', text: 'x'}); d.dataset.part = 'np-draft'; msgs.append(d); return d; };
+  const at = d => { const o = d.getBoundingClientRect(), out = [o.width, o.height]; const say = r => out.push(r.left - o.left, r.top - o.top, r.width, r.height);
+    for (const e of d.querySelectorAll('.md *')) say(e.getBoundingClientRect()); const r = document.createRange(); r.selectNodeContents(d.querySelector('.md')); for (const q of r.getClientRects()) say(q); return out; };
+  let kept = 0, n = 0;
+  for (const wide of ['', '320px']) { msgs.style.width = wide;
+    for (const from of [0, 14, 160, 270, 430]) { const a = make(), b = make(), held = a.querySelector('.md'), free = b.querySelector('.md');
+      for (let i = from + 1; i <= text.length; i += 3) { for (const m of [held, free]) m.replaceChildren(...md(text.slice(from, i)).childNodes);
+        const was = held.style.height; npDraftHold(held, true); n++; if (was && was === held.style.height) kept++;
+        const x = at(a), y = at(b); if (x.length !== y.length || x.some((v, k) => Math.abs(v - y[k]) > 0.6)) off.push([wide, from, i, x.slice(0, 2), y.slice(0, 2), x.findIndex((v, k) => Math.abs(v - y[k]) > 0.6)]); }
+      npDraftHold(held, false); if (held.style.height || held.classList.contains('np-draft-held') || Math.abs(a.offsetHeight - b.offsetHeight) > 0.6) off.push('let go');
+      a.remove(); b.remove(); } }
+  msgs.style.width = ''; return {off: off.slice(0, 5), many: off.length, n, kept}"""
+
+
+def test_words_held_while_they_flow_look_as_they_would(chat, tmp_path):  # noqa: F811
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    try:
+        _open(page, chat)
+        got = page.js(HOLD)
+        assert not got["off"] and got["kept"] > got["n"] / 2, got
+        assert not page.errors, page.errors
+    finally:
         page.close()
