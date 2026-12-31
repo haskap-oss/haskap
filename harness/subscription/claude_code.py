@@ -698,21 +698,21 @@ def run(args: list[str], *, timeout: float = 60, input: str | None = None
     with SignInHold() as held:
         if held.fault and "logout" not in args:
             raise Unavailable(held.fault[:1].upper() + held.fault[1:])
-        given = {"env": subprocess_env(env(), harness_tools=False), "cwd": str(work_dir()),
-                 "text": True, "encoding": "utf-8", "errors": "replace"}
         if input is not None:
-            return _asked(argv, input, timeout, given)
-        return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, check=False,
-                              **given)
+            return _asked(argv, input, timeout)
+        return subprocess.run(argv, env=subprocess_env(env(), harness_tools=False), cwd=str(work_dir()),
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=timeout, check=False)
 
 
-# Starts ``argv`` as ``given`` says, sends it ``input``, one control request, and ends its stdin once it has
+# Starts ``argv``, a Claude Code, sends it ``input``, one control request, and ends its stdin once it has
 #   answered and is in no renewal (renewal_ended).
 # Returns: The CompletedProcess. Errors: subprocess.TimeoutExpired; OSError when it cannot start.
-def _asked(argv: list[str], input: str, timeout: float, given: dict) -> subprocess.CompletedProcess:
+def _asked(argv: list[str], input: str, timeout: float) -> subprocess.CompletedProcess:
     until = time.monotonic() + timeout
-    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            start_new_session=True, **given)
+    proc = subprocess.Popen(argv, env=subprocess_env(env(), harness_tools=False), cwd=str(work_dir()),
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, encoding="utf-8", errors="replace", start_new_session=True)
     said: dict[str, list[str]] = {"out": [], "err": []}
     answered = threading.Event()
 
