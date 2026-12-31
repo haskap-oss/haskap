@@ -32,7 +32,6 @@
 from __future__ import annotations
 
 import bisect
-import contextlib
 import copy
 import json
 import re
@@ -45,6 +44,7 @@ from harness.host import workflow as hw
 from harness.host.kept_copies import KeptError
 from harness.host.replan import WORK
 from harness.host.run_files import RUN_FILE
+from harness.platform import native
 from harness.record import events
 from harness.record.jsonl import read_jsonl
 from harness.runtime import file_lock
@@ -134,8 +134,7 @@ class Back:
         self.taken = (str(row.get("name") or self.take), next(
             (str(r.get("name") or k) for k, r in rows.items() if k != self.take), ""))
         # (Their records are kept up to where the step ended: a later time of it is not.)
-        end = next(at for at, r in _rows(self.dir / AUDIT) if r.get("event") == "host_step"
-                   and r.get("node") == self.node and int(r.get("visit") or 0) == self.visit)
+        end = next(at for at, r in _rows(self.dir / AUDIT, "host_step") if r.get("node") == self.node and int(r.get("visit") or 0) == self.visit)
         later = [r for r in self._starts() if r["logs"].get(AUDIT, 0) > end]
         upto = min(later, key=lambda r: r["logs"][AUDIT])["logs"] if later else dict.fromkeys(
             self._records(), _LAST)
@@ -304,7 +303,7 @@ class Back:
                                            if isinstance(c, dict))]:
                 if g and _owner(r):
                     whose.setdefault(str(g), _owner(r))
-        got = list(_rows(self.dir / PROXY)) if (self.dir / PROXY).is_file() else []
+        got = _rows(self.dir / PROXY) if (self.dir / PROXY).is_file() else []
         calls: dict[str, str] = {}
         for _at, r in got:
             if str(r.get("grant_id") or "") in whose and r.get("call_id"):
@@ -320,8 +319,8 @@ class Back:
     #   the order they ended. With an attempt taken instead the step is not done again: what follows is.
     def steps(self) -> tuple[list[tuple[str, int]], list[str]]:
         kept, again = [], [] if self.take else [self.node]
-        for at, r in _rows(self.dir / AUDIT):
-            if r.get("event") != "host_step" or r.get("node_type") == "end":
+        for at, r in _rows(self.dir / AUDIT, "host_step"):
+            if r.get("node_type") == "end":
                 continue
             nid, visit = str(r.get("node")), int(r.get("visit") or 0)
             if nid in self.tries:       # (An attempt: its step is what is counted.)
@@ -442,16 +441,10 @@ class Back:
         return sorted(set(folders))
 
 
-# Returns: The lines of record ``path`` as data, each with where it starts, in bytes ("_at" in it too).
-def _rows(path: Path):
-    at = 0
-    with open(path, "rb") as f:
-        for raw in f:
-            with contextlib.suppress(ValueError):
-                row = json.loads(raw)
-                if isinstance(row, dict):
-                    yield at, {**row, "_at": at}
-            at += len(raw)
+# Returns: The lines of record ``path`` as data (``events``: only those of these events), each with where it starts, in
+#   bytes ("_at" in it too).
+def _rows(path: Path, *events: str) -> list[tuple[int, dict]]:
+    return native.part("estimate").placed(path, events)
 
 
 # Returns: Where the route kept in ``folder`` stands ({"status": ended | live, "done", "failed" (the step
