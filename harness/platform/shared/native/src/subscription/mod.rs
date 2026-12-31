@@ -6,16 +6,22 @@
 pub mod answer_text;
 pub mod classify;
 pub mod claude_runtime;
+pub mod codex_runtime;
 pub mod draft_text;
 pub mod idle_bound;
 pub mod schema;
 pub mod search_cap;
+pub mod search_gate;
 
 use std::borrow::Cow;
+use std::marker::PhantomData;
 
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyString};
 use regex::Regex;
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 
 use crate::data::{Any, Dict, as_dict};
 use crate::py::{Text, get, is_space};
@@ -179,6 +185,25 @@ pub fn now() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64())
+}
+
+// A JSON object read as a ``T``: serde alone takes a list of the values for one too.
+pub struct Keyed<T>(pub T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Keyed<T> {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        struct Keys<T>(PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for Keys<T> {
+            type Value = Keyed<T>;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+                T::deserialize(MapAccessDeserializer::new(map)).map(Keyed)
+            }
+        }
+        from.deserialize_map(Keys(PhantomData))
+    }
 }
 
 #[cfg(test)]

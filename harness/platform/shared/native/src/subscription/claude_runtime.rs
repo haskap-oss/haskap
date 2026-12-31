@@ -27,7 +27,7 @@ use crate::subscription::classify::{
 };
 use crate::subscription::search_cap::{Allowance, Stopped, stopped_item, whole_cap};
 use crate::subscription::{
-    dict_at, first, float, haskaps, is_flag, is_number, or_else, or_empty, pattern, say,
+    Keyed, dict_at, first, float, haskaps, is_flag, is_number, or_else, or_empty, pattern, say,
     split_lines, strip, tail_of,
 };
 
@@ -53,7 +53,7 @@ struct Line<'a> {
     #[serde(borrow, rename = "type")]
     kind: Cow<'a, str>,
     #[serde(borrow)]
-    event: Partial<'a>,
+    event: Keyed<Partial<'a>>,
     parent_tool_use_id: Option<IgnoredAny>,
 }
 
@@ -62,9 +62,9 @@ struct Partial<'a> {
     #[serde(borrow, rename = "type")]
     kind: Cow<'a, str>,
     #[serde(borrow, default)]
-    delta: Option<Piece<'a>>,
+    delta: Option<Keyed<Piece<'a>>>,
     #[serde(borrow, default)]
-    content_block: Option<Piece<'a>>,
+    content_block: Option<Keyed<Piece<'a>>>,
 }
 
 #[derive(Deserialize)]
@@ -84,9 +84,9 @@ fn partial_line<'py>(py: Python<'py>, line: &[u8]) -> PyResult<Option<Option<Any
     if memmem::find(line, b"\"stream_event\"").is_none() {
         return Ok(None);
     }
-    let Ok(read) = std::str::from_utf8(line)
+    let Ok(Keyed(read)) = std::str::from_utf8(line)
         .map_err(|_| ())
-        .and_then(|line| serde_json::from_str::<Line<'_>>(line).map_err(|_| ()))
+        .and_then(|line| serde_json::from_str::<Keyed<Line<'_>>>(line).map_err(|_| ()))
     else {
         return Ok(None);
     };
@@ -96,20 +96,21 @@ fn partial_line<'py>(py: Python<'py>, line: &[u8]) -> PyResult<Option<Option<Any
     if read.parent_tool_use_id.is_some() {
         return Ok(Some(None));
     }
-    let of = |piece: &Option<Piece<'_>>, kind: &str| {
+    let of = |piece: &Option<Keyed<Piece<'_>>>, kind: &str| {
         piece
             .as_ref()
-            .is_some_and(|piece| piece.kind.as_deref() == Some(kind))
+            .is_some_and(|piece| piece.0.kind.as_deref() == Some(kind))
     };
-    let event = match &*read.event.kind {
+    let read = read.event.0;
+    let event = match &*read.kind {
         "message_start" => dict!(py, {"type" => "message_start"}),
-        "content_block_start" if of(&read.event.content_block, "tool_use") => {
-            let name = read.event.content_block.and_then(|block| block.name);
+        "content_block_start" if of(&read.content_block, "tool_use") => {
+            let name = read.content_block.and_then(|block| block.0.name);
             let block = dict!(py, {"type" => "tool_use", "name" => name.as_deref()});
             dict!(py, {"type" => "content_block_start", "content_block" => block})
         }
-        "content_block_delta" if of(&read.event.delta, "text_delta") => {
-            let text = read.event.delta.and_then(|delta| delta.text);
+        "content_block_delta" if of(&read.delta, "text_delta") => {
+            let text = read.delta.and_then(|delta| delta.0.text);
             let delta = dict!(py, {"type" => "text_delta", "text" => text.as_deref()});
             dict!(py, {"type" => "content_block_delta", "delta" => delta})
         }

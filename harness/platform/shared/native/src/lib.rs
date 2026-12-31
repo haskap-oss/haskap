@@ -62,6 +62,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::subscription::claude_runtime::part as claude_runtime;
     #[pymodule_export]
+    use crate::subscription::codex_runtime::part as codex_runtime;
+    #[pymodule_export]
     use crate::subscription::draft_text::part as draft_text;
     #[pymodule_export]
     use crate::subscription::idle_bound::part as idle_bound;

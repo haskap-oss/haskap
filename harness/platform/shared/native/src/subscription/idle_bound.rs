@@ -83,7 +83,7 @@ impl Watch {
     // Inputs: ``seconds`` is the bound (None or 0: never due); ``clock`` the time source (none: this computer's).
     #[new]
     #[pyo3(signature = (seconds, clock = None))]
-    fn new(py: Python<'_>, seconds: &Any<'_>, clock: Option<Py<PyAny>>) -> PyResult<Self> {
+    pub fn new(py: Python<'_>, seconds: &Any<'_>, clock: Option<Py<PyAny>>) -> PyResult<Self> {
         let seconds = if seconds.is_truthy()? {
             Some(float(seconds)?)
         } else {
