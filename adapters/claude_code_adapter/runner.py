@@ -20,10 +20,10 @@
 #   sub-agent to Haskap's meter outside the jail (harness.entries.meter_service), which stops
 #   the run past its request limit in all (LaunchPlan.meter_bound); --max-turns still bounds
 #   its own loop.
-#   On a Claude plan it uses its own sign-in (Claude Code's configuration folder, bound in by
-#   the broker; Haskap never reads it) and reaches only Anthropic through the run's allow-list
-#   gate, as a proxy (HTTPS_PROXY): its TLS session is its own. On an API key it reaches
-#   Haskap's model proxy with the run's grant token as its key (ANTHROPIC_AUTH_TOKEN, which it
+#   On a Claude plan it uses its own sign-in (the folder of the stored sign-in alone, bound in by
+#   the broker: harness.subscription.signin_home; its configuration is its project's) and
+#   reaches only Anthropic through the run's allow-list gate, as a proxy (HTTPS_PROXY): its TLS
+#   session is its own. On an API key it reaches Haskap's model proxy with the run's grant token as its key (ANTHROPIC_AUTH_TOKEN, which it
 #   reads before an API key). A skill pack's tool route that sets what its own client reads
 #   (ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL) reaches only the commands its shell runs, through
 #   Haskap's shell prefix (CLAUDE_CODE_SHELL_PREFIX: adapters/_shared/injail/tool_shell.py),
@@ -484,7 +484,7 @@ class _Runner:
                                              "ANTHROPIC_DEFAULT_OPUS_MODEL"), bare)})
         # The configuration folder of a run with no sign-in of its own in it: kept between its own
         # runs (but a skill pack's), else its scratch's.
-        config, placed = ctx.scratch / "config", ()
+        config = ctx.scratch / "config"
         if own and not ctx.pack:
             config = own_runs.kept_config(ctx)
             rw.append(config)
@@ -503,12 +503,11 @@ class _Runner:
                         RELAY_KEY: ctx.proxy_token,
                         "HASKAP_CLIENT_ONLY": ",".join((OWN_KEY, RELAY_KEY, *held))})
         elif plan:
-            # (Its sign-in stays in its own folder, where every program that renews it holds it; the
-            # sessions there are other projects', so it is shown its own in their place.)
-            signin = Path(cc.config_dir())
-            if sys.platform.startswith("linux"):
-                placed = own_runs.placed(config, signin)
-            env["CLAUDE_CONFIG_DIR"] = str(signin)
+            # (Its stored sign-in stays in a folder of its own, where every program that renews it
+            # holds it. Its configuration is the run's own: Claude Code starts what that names.)
+            signin = Path(cc.signin_dir())
+            own_runs.first_start(config, plan=True)
+            env.update({"CLAUDE_CONFIG_DIR": str(config), cc.STORED_ENV: str(signin)})
             out = f"http://127.0.0.1:{ctx.proxy_port}"
             # Loopback stays local: an app the entry starts in its own jail is reached
             # directly, never through the gate.
@@ -579,7 +578,6 @@ class _Runner:
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, shared, *mac_only, *pack_ro,
                               *((own_runs.SHELL.parent,) if own else ())), rw=tuple(rw),
-                          placed=placed,
                           sealed=((ctx.scratch / PACK_PLUGIN,
                                    *((ctx.scratch / PACK_PLUGINS,) if made is not None else ()))
                                   if ctx.skills else ()) + own_project["sealed"]

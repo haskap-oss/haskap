@@ -3,7 +3,6 @@
 //   shape, whether a session has an answer yet, and whether a sandbox still has a process.
 // Used by: harness/subscription/{claude_code,claude_relay}.py, through harness/platform/shared/native/src/lib.rs.
 
-use std::fs::File;
 use std::io::Read;
 use std::path::PathBuf;
 
@@ -65,12 +64,18 @@ fn request_fault(
     }
 }
 
-// Returns: Whether the session record at ``path`` holds an answer of Claude's; False for one that cannot be read.
+// Returns: Whether the session record at ``path`` holds an answer of Claude's; False for one that cannot be read,
+//   a link and a pipe (a run writes there).
 #[pyfunction]
 fn has_answer(py: Python<'_>, path: PathBuf) -> bool {
     py.detach(|| {
         let mut raw = Vec::new();
-        let read = File::open(path).and_then(|f| f.take(RECORD_READ).read_to_end(&mut raw));
+        let read = crate::files::open(&path).and_then(|f| {
+            if !f.metadata()?.is_file() {
+                return Err(std::io::ErrorKind::InvalidInput.into());
+            }
+            f.take(RECORD_READ).read_to_end(&mut raw)
+        });
         read.is_ok()
             && byte_lines(&raw).any(|line| {
                 memchr::memmem::find(line, b"\"assistant\"").is_some()

@@ -3,9 +3,8 @@
 #   ``terminal`` entry points on Linux; ``applies``):
 #   * the task's "claude:" lines, its own options (OPTIONS; each it is not given says why:
 #     REFUSED), read by adapters/_shared/own_sessions.py;
-#   * its configuration folder kept between runs (on a key connection Haskap's home for the
-#     entry, cleaned to KEPT; on a Claude plan its own, which holds its sign-in): its sessions
-#     and its memory of each project, one folder for every working copy of a project
+#   * its configuration folder kept between runs (Haskap's home for the entry, cleaned to KEPT):
+#     its sessions and its memory of each project, one folder for every working copy of a project
 #     (CLAUDE_CODE_PROJECT_DIR_NAME: own_sessions.Place), so `claude: --continue` and
 #     `claude: --resume <id>` go on with an earlier run's session;
 #   * its own terminal on the run's page (adapters/_shared/terminal.py): what its settings do not
@@ -94,7 +93,7 @@ HEADLESS_ONLY = ("--json-schema", "--max-budget-usd", "--max-turns")
 TERMINAL_ONLY = ("--ax-screen-reader",)
 MODES = ("acceptEdits", "auto", "manual", "dontAsk", "plan")
 
-# What of its configuration folder is kept between runs on a key connection: its sessions, the
+# What of its configuration folder is kept between runs: its sessions, the
 # memory in them, its plans, tasks and to-do lists, what it changed (for its rewind) and its
 # prompt history. Anything else (settings, plugins, skills, agents, commands, a sign-in) goes, so
 # nothing a command wrote there is read as its own configuration by the next run.
@@ -134,10 +133,6 @@ def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
 # learn): each project's folder has a copy, given what changed in the others' before a run and
 # giving what changed in it after.
 PERSONS = "agent-memory"
-# Of those, what a run on the plan has of its project's in its sign-in's own folder, where every
-# project's would be together (placed). The other ones hold no project's words.
-PLACED = ("projects", "sessions", "session-env", "todos", "tasks", "teams", "plans", "file-history",
-          "shell-snapshots", "paste-cache", "image-cache", "history.jsonl")
 
 
 # Returns: Its configuration folder of the project, kept between runs, with the answers to its
@@ -151,7 +146,7 @@ def kept_config(ctx) -> Path:
 
 
 # Copies to ``folder`` what was the project's when every project's was together, in the folder of its
-# runs on a key and in its sign-in's: its sessions and memory, with what is kept by their ids (what
+# runs on a key and in that of the plan's: its sessions and memory, with what is kept by their ids (what
 # each changed, its tasks), their plans and what was typed in it.
 def _bring(at: own_sessions.Place, folder: Path) -> None:
     from harness.subscription import claude_code
@@ -180,26 +175,14 @@ def _bring(at: own_sessions.Place, folder: Path) -> None:
                                   or own_sessions.worked_in(at, str(d.get("project") or "")))
 
 
-# Returns: What a run on the plan is shown in its sign-in's folder ``config`` in place of every project's
-#   (LaunchPlan.placed): each of PLACED as folder ``kept`` has it, made where it is missing.
-def placed(kept: Path, config: Path) -> tuple[tuple[Path, Path], ...]:
-    out = []
-    for name in PLACED:
-        for p in (kept / name, config / name):
-            if name.endswith(".jsonl"):
-                if p.is_symlink() or not p.is_file():
-                    own_sessions.remove(p)
-                    own_sessions.put(p.parent, p.name, "")
-            else:
-                anchored.folder(p.parent, p.name)
-        out.append((kept / name, config / name))
-    return tuple(out)
+# Writes ``config``'s .claude.json so its terminal opens without its first-start questions; ``plan``:
+#   with whose the plan's sign-in is, which Claude Code keeps there, apart from the sign-in.
+def first_start(config: Path, plan: bool = False) -> None:
+    from harness.subscription import claude_code, signin_home
 
-
-# Writes ``config``'s .claude.json so its terminal opens without its first-start questions.
-def first_start(config: Path) -> None:
+    whose = signin_home.account(claude_code.home()) if plan else {}
     own_sessions.put(config, ".claude.json", json.dumps(
-        {"hasCompletedOnboarding": True, "theme": "dark"}))
+        {"hasCompletedOnboarding": True, "theme": "dark", **({"oauthAccount": whose} if whose else {})}))
 
 
 # Returns: The folder of ``config`` that holds the sessions and memory of the project, made.

@@ -164,8 +164,8 @@ def test_a_renewal_mark_left_by_an_ended_process_is_let_go(tmp_path, monkeypatch
 
     monkeypatch.setenv("HASKAP_CLAUDE_CODE_HOME", str(tmp_path / "claude-code"))
     monkeypatch.setattr(cc, "CLAUDE_MARK_WAIT", 1.0)
-    config = cc.config_dir()
-    config.mkdir(parents=True)
+    cc.prepare()
+    config = cc.signin_dir()
     mark, owner = config / cc.CLAUDE_MARK, config / cc.CLAUDE_MARK_OWNER
     # Claude Code's name for where its pid is: a pid namespace on Linux, the computer on
     # Windows (one set of pids for every sandbox).
