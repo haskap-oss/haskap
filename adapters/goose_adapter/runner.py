@@ -42,7 +42,7 @@ import secrets
 import shlex
 from pathlib import Path
 
-from adapters._shared import model_env
+from adapters._shared import model_env, own_sessions
 from adapters._shared.injail import plain_file
 from adapters.goose_adapter import container, kept
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
@@ -141,7 +141,7 @@ def _sessions(ctx, sql: str, args: tuple = ()) -> list[tuple]:
     import sqlite3
 
     db = sessions_db(ctx)
-    if not db.is_file():
+    if not own_sessions.database(db):
         return []
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)
     try:

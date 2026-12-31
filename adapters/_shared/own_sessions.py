@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shlex
 import shutil
@@ -152,7 +153,7 @@ def other_models(model: str, names) -> dict[str, str]:
 
 
 # Makes folder ``name`` of entry ``entry_id``'s home (harness.entries.homes) ready for a run: only
-# what ``keep`` (a pattern of whole names) allows stays, and no link.
+# what ``keep`` (a pattern of whole names) allows stays, and no link or pipe.
 # Returns: The folder.
 def kept(entry_id: str, name: str, keep: re.Pattern) -> Path:
     from harness.entries import homes
@@ -160,7 +161,7 @@ def kept(entry_id: str, name: str, keep: re.Pattern) -> Path:
     home = homes.home(entry_id) / name
     home.mkdir(mode=0o700, exist_ok=True)
     for p in list(home.iterdir()):
-        if p.is_symlink() or not keep.fullmatch(p.name):
+        if p.is_symlink() or not (p.is_dir() or p.is_file()) or not keep.fullmatch(p.name):
             remove(p)
     return home
 
@@ -171,6 +172,16 @@ def remove(p: Path) -> None:
         shutil.rmtree(p, ignore_errors=True)
     else:
         p.unlink(missing_ok=True)
+
+
+# Returns: Whether the SQLite database ``db``, in a folder a run could write, can be opened: it is there, and
+#   neither it nor a file SQLite reads beside it is a link or a pipe (which would be waited for).
+def database(db: Path) -> bool:
+    def plain(p: Path) -> bool:
+        return p.is_file() and not p.is_symlink()
+
+    beside = [db.with_name(db.name + x) for x in ("-wal", "-shm", "-journal")]
+    return plain(db) and all(plain(p) for p in beside if os.path.lexists(p))
 
 
 # Returns: The text of the file ``rel`` of ``folder``, one a run could write in: "" for none, and

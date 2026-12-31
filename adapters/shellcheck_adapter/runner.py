@@ -31,6 +31,7 @@ from pathlib import Path
 
 from adapters._shared import lint, said, scanner
 from adapters._shared import outputs as collect_outputs
+from adapters._shared.injail import plain_file
 from adapters.gitleaks_adapter.runner import SHIM, asked_formats, each_format
 
 RAW = "shellcheck.json"
@@ -97,8 +98,7 @@ def find_scripts(workspace: Path) -> list[str]:
         ok = p.suffix.lower() in SUFFIXES
         if not ok and not p.suffix:
             try:
-                with p.open("rb") as f:
-                    ok = bool(SHEBANG.match(f.read(256)))
+                ok = bool(SHEBANG.match(plain_file.read_bytes(p, within=workspace, most=256)))
             except OSError:
                 ok = False
         if ok:

@@ -145,10 +145,9 @@ def linked(entry_id: str, home: Path) -> tuple[Path, ...]:
 def _name(folder: Path) -> str:
     import yaml
 
-    file = folder / "workspace.yaml"
     try:
-        doc = yaml.safe_load(file.read_text(encoding="utf-8")) if not file.is_symlink() else None
-    except (OSError, ValueError, yaml.YAMLError):
+        doc = yaml.safe_load(own_sessions.text(folder.parent, f"{folder.name}/workspace.yaml"))
+    except (ValueError, yaml.YAMLError):
         return ""
     return str((doc if isinstance(doc, dict) else {}).get("name") or "")
 

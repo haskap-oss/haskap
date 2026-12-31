@@ -31,7 +31,6 @@ import csv
 import json
 import os
 import re
-import shutil
 from pathlib import Path
 
 from adapters._shared import outputs as collect_outputs
@@ -401,7 +400,7 @@ def metadata_file(ws: Path, library, given: str, found: list, remote: list) -> s
         raise ValueError(f"--metadata names {given!r}, not a file of the working copy or "
                          "your Library")
     try:
-        json.loads(p.read_text(encoding="utf-8"))
+        json.loads(plain_file.read_text(p, within=root))
     except (OSError, ValueError) as exc:
         raise ValueError(f"--metadata's {given} is not JSON ({exc})") from None
     scans = [t for t in found] + [r for r in remote if "://" in r["name"]]
@@ -462,6 +461,7 @@ class _Runner:
         # newer, so a run within 30 days of the last refresh reaches none of their hosts. Its
         # pinned source stays read-only.
         from harness.entries import homes
+        from harness.runtime import anchored
 
         cache = homes.home(ctx.entry.id) / "top-packages"
         cache.mkdir(parents=True, exist_ok=True)
@@ -469,7 +469,8 @@ class _Runner:
             kept = cache / f.name
             if f.is_file() and not f.is_symlink() and not kept.is_symlink() and (
                     not kept.is_file() or _downloaded(f) > _downloaded(kept)):
-                shutil.copyfile(f, kept)
+                # (Its jail writes in this folder, maybe now in another run: never through a link there.)
+                anchored.put_file(f.parent, f.name, homes.home(ctx.entry.id), f"top-packages/{f.name}")
         from harness.entries import install
 
         python = install.venv_python(ctx.install_dir / "venv")
