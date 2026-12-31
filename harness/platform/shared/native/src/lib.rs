@@ -101,6 +101,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::entries::areas::part as areas;
     #[pymodule_export]
+    use crate::entries::key_nostr::part as key_nostr;
+    #[pymodule_export]
     use crate::entries::key_sign::part as key_sign;
     #[pymodule_export]
     use crate::entries::manifest_part::part as manifest;

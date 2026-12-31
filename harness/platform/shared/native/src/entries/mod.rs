@@ -9,6 +9,7 @@ pub mod broker;
 pub mod entry_graph;
 mod flow_order;
 pub mod injection;
+pub mod key_nostr;
 pub mod key_sign;
 pub mod kinds;
 pub mod manifest;
