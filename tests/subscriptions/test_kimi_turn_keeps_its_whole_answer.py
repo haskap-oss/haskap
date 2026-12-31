@@ -84,17 +84,14 @@ def _runtime(tmp_path, answers: list[str], *, journal_pass_seconds: float):
     cli = PipeCli(tmp_path / "wire.jsonl", answers)
     rt.proc = cli.proc
     threading.Thread(target=rt._read, daemon=True).start()
-    rt.journal = lambda thread_id: cli.journal
     rt.interrupt = lambda *a, **k: None
-    read = rt._new_lines
 
-    # Reads new journal lines after a delay.
-    def slow_new_lines(thread_id, offset):
-        # Reading the journal takes time on every pass of the turn loop.
+    # Returns: The journal, after a delay: reading it takes time on every pass of the turn loop.
+    def slow_journal(thread_id):
         time.sleep(journal_pass_seconds)
-        return read(thread_id, offset)
+        return cli.journal
 
-    rt._new_lines = slow_new_lines
+    rt.journal = slow_journal
     return rt, cli
 
 

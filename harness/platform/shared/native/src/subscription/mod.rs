@@ -9,12 +9,14 @@ pub mod claude_runtime;
 pub mod codex_runtime;
 pub mod draft_text;
 pub mod idle_bound;
+pub mod kimi_runtime;
 pub mod schema;
 pub mod search_cap;
 pub mod search_gate;
 
 use std::borrow::Cow;
 use std::marker::PhantomData;
+use std::time::Duration;
 
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyString};
@@ -23,7 +25,7 @@ use serde::de::value::MapAccessDeserializer;
 use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
-use crate::data::{Any, Dict, as_dict};
+use crate::data::{Any, Dict, as_dict, is};
 use crate::py::{Text, get, is_space};
 
 // A text of the given pieces, put together.
@@ -185,6 +187,43 @@ pub fn now() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64())
+}
+
+// Returns: ``len(text)``.
+pub fn length(text: &Text) -> usize {
+    let raw = text.as_ref();
+    raw.iter().filter(|b| **b & 0xC0 != 0x80).count()
+}
+
+// Returns: Whether a key of a JSON object is there at all, a null one too (serde's ``deserialize_with``).
+pub fn there<'de, D: Deserializer<'de>>(from: D) -> Result<bool, D::Error> {
+    serde::de::IgnoredAny::deserialize(from).map(|_| true)
+}
+
+// Waits ``seconds``, letting other Python threads run.
+pub fn wait(py: Python<'_>, seconds: f64) {
+    py.detach(|| std::thread::sleep(Duration::from_secs_f64(seconds)));
+}
+
+// Returns: ``value`` (seconds) as a time to wait.
+pub fn seconds(value: &Any<'_>) -> PyResult<Duration> {
+    Ok(Duration::from_secs_f64(float(value)?.clamp(0.0, 1e9)))
+}
+
+// Returns: ``method`` of Haskap's Python module ``module``, called with ``given``.
+pub fn ask<'py>(module: &str, method: &str, given: &Any<'py>) -> PyResult<Any<'py>> {
+    haskaps(given.py(), module, method)?.call1((given,))
+}
+
+// Returns: Whether ``value`` is one of ``texts``.
+pub fn among(value: &Any<'_>, texts: &[&str]) -> bool {
+    texts.iter().any(|one| is(value, one))
+}
+
+// Returns: The lines of bytes ``raw``, as bytes.splitlines() gives them, without the empty ones.
+pub fn byte_lines(raw: &[u8]) -> impl Iterator<Item = &[u8]> {
+    raw.split(|b| matches!(b, b'\n' | b'\r'))
+        .filter(|line| !line.is_empty())
 }
 
 // A JSON object read as a ``T``: serde alone takes a list of the values for one too.

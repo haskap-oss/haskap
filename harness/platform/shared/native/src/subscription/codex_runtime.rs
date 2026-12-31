@@ -10,8 +10,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use memchr::memmem;
 use pyo3::exceptions::PyValueError;
@@ -25,7 +24,10 @@ use crate::py::{Text, dumps, get, loads};
 use crate::subscription::idle_bound::{self, Watch};
 use crate::subscription::search_cap::{self, Allowance, Stopped, stopped_item, whole_cap};
 use crate::subscription::search_gate::{self, Search, locked};
-use crate::subscription::{Keyed, dict_at, first, float, haskaps, or_else, or_empty, say, strip};
+use crate::subscription::{
+    Keyed, among, ask, byte_lines, dict_at, first, haskaps, or_else, or_empty, say, seconds, strip,
+    there, wait,
+};
 
 // A turn's items that are not a tool call: any other started item means the model asked for a tool, and so for another
 // request after its result. A ``contextCompaction`` is the runtime condensing the thread (the pinned 0.160.0 sends it as
@@ -43,16 +45,6 @@ const HASKAP_STOPS: [&str; 3] = ["haskapRequestBound", idle_bound::CODE, search_
 const RECORD_READ_BYTES: u64 = 8 * 1024 * 1024;
 const SEARCH: &str = "harness.providers.search";
 
-// Returns: Whether ``value`` is one of ``texts``.
-fn among(value: &Any<'_>, texts: &[&str]) -> bool {
-    texts.iter().any(|one| is(value, one))
-}
-
-// Returns: ``method`` of Haskap's Python module ``module``, called with ``given``.
-fn ask<'py>(module: &str, method: &str, given: &Any<'py>) -> PyResult<Any<'py>> {
-    haskaps(given.py(), module, method)?.call1((given,))
-}
-
 // ---- one line
 
 // A notification that adds a piece to an item, as far as the turn reads it.
@@ -62,8 +54,8 @@ struct Piece<'a> {
     method: Cow<'a, str>,
     #[serde(borrow)]
     params: Keyed<Parts<'a>>,
-    #[serde(default)]
-    id: Option<serde::de::IgnoredAny>,
+    #[serde(default, deserialize_with = "there")]
+    id: bool,
 }
 
 #[derive(Deserialize)]
@@ -99,9 +91,7 @@ fn added(line: &str) -> Option<Added> {
     memmem::find(line.as_bytes(), b"elta\"")?;
     let Keyed(read) = serde_json::from_str::<Keyed<Piece<'_>>>(line).ok()?;
     let of = read.params.0;
-    // (Python's "id" in msg is true for a null one too, which reads here as none.)
-    let asks = memmem::find(line.as_bytes(), b"\"id\"").is_some() || line.contains("\\u00");
-    if !read.method.starts_with("item/") || asks || read.id.is_some() || of.item.is_some() {
+    if !read.method.starts_with("item/") || read.id || of.item.is_some() {
         return None;
     }
     let owned = |text: Option<Cow<'_, str>>| text.map(Cow::into_owned);
@@ -275,11 +265,6 @@ impl<'py> Server<'_, 'py> {
         made.set_item("enforced_by", by)?;
         boundary.set_item("search_allowance", made)
     }
-}
-
-// Waits ``seconds``, letting other Python threads run.
-fn wait(py: Python<'_>, seconds: f64) {
-    py.detach(|| sleep(Duration::from_secs_f64(seconds)));
 }
 
 // ---- the search hook's questions
@@ -494,18 +479,6 @@ fn search_failures(server: &Any<'_>, out: &Any<'_>, mark: i64) -> PyResult<()> {
         me.add(&item, out)?;
     }
     Ok(())
-}
-
-// Returns: ``value`` (seconds) as a time to wait.
-fn seconds(value: &Any<'_>) -> PyResult<Duration> {
-    Ok(Duration::from_secs_f64(float(value)?.clamp(0.0, 1e9)))
-}
-
-// Returns: The lines of bytes ``raw``, as bytes.splitlines() gives them.
-fn byte_lines(raw: &[u8]) -> impl Iterator<Item = &[u8]> {
-    // (Of "\r\n" the "\n" ends an empty line of its own here, which no JSON is.)
-    raw.split(|b| matches!(b, b'\n' | b'\r'))
-        .filter(|line| !line.is_empty())
 }
 
 // Returns: The response items added to thread ``thread_id``'s record since it was last read (its last line only once it is
@@ -1120,7 +1093,7 @@ fn follow<'py>(
     let py = server.py();
     let deadline = Instant::now() + seconds(timeout)?;
     let none = haskaps(py, "queue", "Empty")?;
-    let wait = dict!(py, {"timeout" => 1});
+    let second = dict!(py, {"timeout" => 1});
     let shown = !draft.getattr("on_text")?.is_none();
     let mut turn = Turn {
         me: Server(server),
@@ -1160,7 +1133,7 @@ fn follow<'py>(
             draft.call_method0("tick")?;
         }
         let events = server.getattr(intern!(py, "_events"))?;
-        let msg = match events.call_method(intern!(py, "get"), (), Some(&wait)) {
+        let msg = match events.call_method(intern!(py, "get"), (), Some(&second)) {
             Ok(msg) => msg,
             Err(e) if e.matches(py, &none)? => {
                 if Instant::now() > deadline {

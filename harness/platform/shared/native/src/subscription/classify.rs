@@ -118,7 +118,7 @@ pub fn near(value: &Any<'_>) -> PyResult<i64> {
 // Returns: A turn Haskap ended at the idle bound: an AMBIGUOUS failure with the bound that fired
 //   (``error["haskapIdle"]``).
 #[pyfunction]
-fn idle_failure<'py>(error: &Any<'py>) -> PyResult<Failure<'py>> {
+pub fn idle_failure<'py>(error: &Any<'py>) -> PyResult<Failure<'py>> {
     let fired = or_empty(get(error, "haskapIdle")?)?;
     let seconds = get(&fired, "bound_seconds")?;
     let message = get(error, "message")?;
