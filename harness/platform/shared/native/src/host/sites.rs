@@ -299,6 +299,9 @@ fn opened(path: &Path) -> io::Result<std::fs::File> {
     plain(path)?.ok_or_else(gone)
 }
 
+// (See part::copied.)
+type Copied = (PathBuf, String, Text, usize, u64);
+
 // Returns: A new folder in ``home`` that this user alone can look into.
 fn new_folder(home: &Path) -> io::Result<PathBuf> {
     static MADE: AtomicU64 = AtomicU64::new(0);
@@ -356,7 +359,7 @@ pub mod part {
         before: &str,
         home: PathBuf,
         rules: Rules,
-    ) -> PyResult<Option<(PathBuf, String, Text, usize, u64)>> {
+    ) -> PyResult<Option<Copied>> {
         py.detach(|| {
             let now = super::now(&workspace, &rules)?.filter(|n| n.digest != before);
             let Some(now) = now else {

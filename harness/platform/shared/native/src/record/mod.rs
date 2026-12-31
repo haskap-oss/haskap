@@ -10,5 +10,6 @@ pub mod library;
 pub mod prices;
 pub mod redaction;
 pub mod rows;
+pub mod schedule_times;
 pub mod tail;
 pub mod trash;
