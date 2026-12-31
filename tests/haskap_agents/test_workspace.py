@@ -494,3 +494,18 @@ def test_a_plain_tar_is_listed_as_a_tar(space):
     space.dir.mkdir(parents=True, exist_ok=True)
     (space.dir / "things.tar").write_bytes(whole)
     assert [r["type"] for r in space.listing()["rows"]] == ["TAR"]
+
+
+# What Haskap said about a file stands by when it was said, also where that time is kept as text.
+def test_a_note_whose_time_is_kept_as_text_keeps_its_place(space):
+    space.ensure()
+    for name, said in (("old", 1_600_000_000), ("folder", 1_700_000_010), ("new", 1_700_000_030)):
+        (space.dir / name).mkdir()
+        (space.dir / name / "a.txt").write_text("a")
+        os.utime(space.dir / name, (said, said))
+    kept = {f"folder/{when}.txt": {"about": f"said at {when}", "at": when}
+            for when in ("1700000020", 1_700_000_000, "no time")}
+    space._save_meta({"files": kept, "groups": []})
+    names = [line.split(":")[0].split(",")[0] for line in space.summary()["lines"]]
+    assert names == ["new/", "folder/1700000020.txt", "folder/", "folder/no time.txt",
+                     "folder/1700000000.txt", "old/"]

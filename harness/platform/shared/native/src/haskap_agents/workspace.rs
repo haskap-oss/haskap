@@ -12,7 +12,7 @@ use std::time::UNIX_EPOCH;
 
 use indexmap::IndexMap;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::{PyDict, PyFloat, PyList};
 use regex::Regex;
 
 use super::say::{join, say};
@@ -314,6 +314,15 @@ fn kinds_words(py: Python<'_>, names: Vec<Text>) -> PyResult<Text> {
     kinds_of(py, &names)
 }
 
+// Returns: Time ``at`` in seconds, also one written as text; None for what is no number.
+fn seconds(py: Python<'_>, at: &Val) -> Option<f64> {
+    let Some(text) = at.text() else {
+        return at.number();
+    };
+    let float = py.get_type::<PyFloat>();
+    float.call1((Text::part(text),)).ok()?.extract().ok()
+}
+
 // What is at the top of a workspace: its name, how it is, and for a folder the files below it (their names from it)
 // and their bytes.
 type AtTop = (Text, Metadata, Option<(Vec<Text>, u64)>);
@@ -374,7 +383,8 @@ fn summary<'py>(
                 let about_it = val::word(one.get("about"))?;
                 if rel.as_ref().starts_with(start.as_ref()) && !about_it.is_empty() {
                     let at = one.get("at").filter(|at| at.truthy());
-                    let at = at.and_then(Val::number).unwrap_or(changed(about));
+                    let at = at.and_then(|at| seconds(py, at));
+                    let at = at.unwrap_or(changed(about));
                     said.push((at, say!(rel, ": ", about_it)));
                 }
             }
