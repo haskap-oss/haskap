@@ -36,6 +36,7 @@ import shlex
 from pathlib import Path
 
 from adapters._shared import said, scanner
+from adapters._shared.injail import plain_file
 from harness.entries.contract import Outcome
 
 LOG = "pandoc-log.json"
@@ -390,7 +391,7 @@ class _Runner:
             reader = READER
         title = task.get("title")
         meta: list[str] = []
-        first = files[0].read_text(encoding="utf-8", errors="replace") if files and \
+        first = plain_file.read_text(files[0], errors="replace", within=root) if files and \
             files[0].suffix.lower() in MARKDOWN else ""
         if title:
             meta += ["--metadata", f"title={title}"]
@@ -463,7 +464,7 @@ class _Runner:
             root = Path(documents) if documents is not None else ctx.workspace
             files = [] if task.get("url") and not task.get("file") \
                 else sources(root, task.get("file"))
-            texts = [f.read_text(encoding="utf-8", errors="replace")[:262144]
+            texts = [plain_file.read_text(f, errors="replace", within=root)[:262144]
                      for f in files[:50]]
             why = tex_note(install.platform_key(), pdf_engine(task["options"]),
                            task["options"], texts)

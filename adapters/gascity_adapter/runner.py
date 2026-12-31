@@ -804,7 +804,7 @@ def own_agents(task: str, project: Path) -> list[tuple[str, str, str]]:
         return []
     entries = {v: k for k, v in PROVIDERS.items()}
     return [(a.name, entries.get(str(a.get("provider")), ""), str(a.get("provider")))
-            for a in pack_folders.agents(Path(project) / named) if a.get("provider")]
+            for a in pack_folders.agents(Path(project) / named, Path(project)) if a.get("provider")]
 
 
 class _Runner:

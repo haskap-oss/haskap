@@ -5,7 +5,8 @@
 #   through harness/runtime/plain_copy.py: a folder swapped for a link leads it to no file outside the project.
 # Used by: adapters/{mutmut,pynguin}_adapter/runner.py (copy_project); adapters/{crewai,gascity,markdownlint_cli2,vale}_adapter/
 #   runner.py (copy_files); adapters/{claude_code,codex,kimi_cli}_adapter/own_runs.py and
-#   adapters/_shared/gemini_family.py (copy_plugin); adapters/copilot_cli_adapter/{own_runs,plugins}.py (copy_folder).
+#   adapters/_shared/gemini_family.py (copy_plugin); adapters/copilot_cli_adapter/{own_runs,plugins}.py and
+#   adapters/gascity_adapter/own_pack.py (copy_folder).
 
 from __future__ import annotations
 
@@ -54,17 +55,23 @@ def copy_files(workspace: Path, dest: Path, wanted: Callable[[PurePath], bool], 
     return out
 
 
-# Copies ``folder`` to the new folder ``dest``, links as links: one in the project at ``workspace``, from there down
-#   through no link. Nothing called as one of ``leave_out`` is copied.
-# Errors: OSError.
-def copy_folder(folder: Path, workspace: Path, dest: Path, leave_out: Iterable[str] = ()) -> None:
+# Returns: Where ``folder`` is, as plain_copy takes it: (the project at ``workspace``, its path in there, "" for the
+#   project itself), or (the folder, "") for one that is not in the project.
+def place(folder: Path, workspace: Path) -> tuple[Path, str]:
     folder, top = Path(folder), Path(workspace)
     for base in (top, top.resolve()):
         if folder.is_relative_to(base):
             rel = folder.relative_to(base).as_posix()
-            plain_copy.copy_tree(top.resolve(), dest, rel="" if rel == "." else rel, leave_out=leave_out)
-            return
-    plain_copy.copy_tree(folder, dest, leave_out=leave_out)
+            return top.resolve(), "" if rel == "." else rel
+    return folder, ""
+
+
+# Copies ``folder`` to the new folder ``dest``, links as links: one in the project at ``workspace``, from there down
+#   through no link. Nothing called as one of ``leave_out`` is copied.
+# Errors: OSError.
+def copy_folder(folder: Path, workspace: Path, dest: Path, leave_out: Iterable[str] = ()) -> None:
+    root, rel = place(folder, workspace)
+    plain_copy.copy_tree(root, dest, rel=rel, leave_out=leave_out)
 
 
 # Copies ``folder``, a plugin or extension (which may be in the project at ``workspace``), to the new folder

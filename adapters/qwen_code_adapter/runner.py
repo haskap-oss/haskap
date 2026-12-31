@@ -581,11 +581,11 @@ class _Runner:
         said += s
         if given is not None and given.value("--trust-folder") is not None:
             path = Path(ctx.workspace) / PROJECT_SETTINGS
-            doc = copies.get(path) or project_config.read_json(path)[0] or {}
+            doc = copies.get(path) or project_config.read_json(path, ctx.workspace)[0] or {}
             if doc.get("disableAllHooks") is True and doc.get("hooks"):
                 copies[path] = {k: v for k, v in doc.items() if k != "hooks"}
             path = Path(ctx.workspace) / ".lsp.json"
-            doc, why = project_config.read_json(path)
+            doc, why = project_config.read_json(path, ctx.workspace)
             said += [f"its .lsp.json ({why})"] if why else []
             if doc is not None or why:
                 copies[path] = family.languages(doc, folder / "languages", server,

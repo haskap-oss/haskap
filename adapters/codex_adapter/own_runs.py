@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from adapters._shared.injail import plain_file
 from adapters._shared.project_copy import copy_plugin
 
 HERE = Path(__file__).resolve().parent
@@ -328,7 +329,7 @@ def project_roles(workspace: Path, folder: Path) -> tuple[list[str], list[str]]:
         try:
             if p.is_symlink() or not p.resolve().is_relative_to(Path(workspace).resolve()):
                 raise ValueError("a link, or outside the project")
-            return tomllib.loads(p.read_text(encoding="utf-8"))
+            return tomllib.loads(plain_file.read_text(p, within=workspace))
         except (OSError, ValueError) as exc:
             said.append(f"its agent role file {p.name} ({exc})")
             return None

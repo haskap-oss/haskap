@@ -117,7 +117,7 @@ def extension(source: Path, folder: Path, manifest: str, server: Path, risk_sock
         listed = doc["lspServers"]
         if isinstance(listed, str):
             path = (root / listed.replace("${extensionPath}/", "")).resolve()
-            listed = project_config.read_json(path)[0] if path.is_relative_to(root) else None
+            listed = project_config.read_json(path, root)[0] if path.is_relative_to(root) else None
         doc["lspServers"] = languages(listed, server.parent / name, server, risk_socket, grant,
                                       said, f"its extension {name}'s")
     # (Its channels are modules of code the agent's own process, which holds the grant, loads.)

@@ -11,6 +11,8 @@ import json
 import re
 from pathlib import Path
 
+from harness.runtime import anchored
+
 # Python lockfiles, in the order they are read.
 PYTHON_LOCKS = ("uv.lock", "pylock.toml", "poetry.lock", "Pipfile.lock")
 _MAX = 2_000_000
@@ -23,14 +25,11 @@ def norm(name: str) -> str:
     return re.sub(r"[-_.]+", "-", str(name or "").strip()).lower()
 
 
-# Returns the first _MAX bytes of a regular file, or b"" when it is missing, not a regular
-# file, a symbolic link (final component only) or unreadable. The whole file is read before
-# it is cut.
-def _read(p: Path) -> bytes:
-    if not p.is_file() or p.is_symlink():
-        return b""
+# Returns the first _MAX bytes of file name of tree, or b"" when it is missing, not a regular
+# file, a symbolic link or unreadable.
+def _read(tree: Path, name: str) -> bytes:
     try:
-        return p.read_bytes()[:_MAX]
+        return anchored.read_bytes(tree.resolve(), name, _MAX) or b""
     except OSError:
         return b""
 
@@ -46,7 +45,7 @@ def lock_pins(tree: Path) -> tuple[str, list[str]]:
 
     tree = Path(tree)
     for name in PYTHON_LOCKS:
-        raw = _read(tree / name)
+        raw = _read(tree, name)
         if not raw:
             continue
         pairs: list[tuple[str, str]] = []

@@ -30,6 +30,7 @@ import uuid
 from pathlib import Path
 
 from adapters._shared import own_sessions
+from adapters._shared.injail import plain_file
 from harness.runtime import anchored
 
 # The name of the entry's terminal entry point.
@@ -326,8 +327,8 @@ def arguments(given: own_sessions.Given, workspace: Path) -> list[str]:
            for x in ((flag,) if value is None else (f"{flag}={value}",))]
     schema = given.value("--json-schema")
     if schema is not None:
-        out.append("--json-schema=" + (schema if schema.lstrip().startswith("{") else in_project(
-            workspace, schema.removeprefix("@")).read_text(encoding="utf-8")))
+        out.append("--json-schema=" + (schema if schema.lstrip().startswith("{") else plain_file.read_text(
+            in_project(workspace, schema.removeprefix("@")), within=workspace)))
     return out
 
 
@@ -340,7 +341,7 @@ def servers(workspace: Path, name: str, server: Path, risk_socket: str, grant: s
 
     try:
         doc = json.loads(name if name.lstrip().startswith("{") else
-                         in_project(workspace, name).read_text(encoding="utf-8"))
+                         plain_file.read_text(in_project(workspace, name), within=workspace))
         listed = doc["mcpServers"]
         listed.items  # noqa: B018 - a mapping
     except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError) as exc:

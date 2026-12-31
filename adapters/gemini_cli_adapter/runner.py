@@ -170,7 +170,7 @@ def project_settings(workspace: Path, server: Path, shell: Path, spec: Path, ris
 def project_hooks(workspace: Path) -> list[str]:
     from adapters._shared import agent_project
 
-    doc, _why = agent_project.read_json(Path(workspace) / PROJECT_SETTINGS)
+    doc, _why = agent_project.read_json(Path(workspace) / PROJECT_SETTINGS, workspace)
     names: list[str] = []
     for groups in ((doc.get("hooks") or {}) if isinstance(doc, dict) else {}).values():
         for g in groups if isinstance(groups, list) else []:

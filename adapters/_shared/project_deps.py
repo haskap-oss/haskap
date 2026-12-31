@@ -27,6 +27,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from adapters._shared.injail import plain_file
+
 INJAIL = Path(__file__).resolve().parent / "injail" / "project_site"
 ENV = "HASKAP_PROJECT_DEPS"
 FOLDER = "project-deps"
@@ -67,7 +69,7 @@ def _digest(project: Path, manifests: list[str], python: Path) -> str:
     for name in manifests:
         h.update(name.encode() + b"\0")
         try:
-            h.update((project / name).read_bytes()[:2_000_000])
+            h.update(plain_file.read_bytes(project / name, project, 2_000_000))
         except OSError:
             pass
     return h.hexdigest()

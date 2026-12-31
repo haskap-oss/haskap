@@ -126,12 +126,14 @@ def project_key(workspace: Path) -> str:
     ws = Path(workspace).resolve()
     first = ""
     if (ws / ".git").exists():
+        from harness.runtime import host_git
+
         try:
-            got = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(ws), "rev-list",
-                                  "--max-parents=0", "HEAD"], capture_output=True, text=True,
-                                 timeout=30, check=False)
+            # (A run writes in that repository, and its own configuration can name a program for git to
+            # start: the confined git, which starts none and reaches nothing outside.)
+            got = host_git.run_confined(ws, "-c", "safe.directory=*", "rev-list", "--max-parents=0", "HEAD", timeout=30)
             first = (got.stdout.split() or [""])[-1] if got.returncode == 0 else ""
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
             pass
     if first:
         return f"git-{first[:40]}"

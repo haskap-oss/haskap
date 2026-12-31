@@ -51,6 +51,7 @@ from pathlib import Path
 
 from adapters._shared import outputs as collect_outputs
 from adapters._shared import said, scanner
+from adapters._shared.injail import plain_file
 from adapters._shared.project_copy import copy_files
 from harness.entries.contract import Outcome
 
@@ -299,12 +300,12 @@ def project_config(workspace: Path) -> Path | None:
     return None
 
 
-# Returns: (the packages configuration file ``ini`` names in its Packages, as Vale reads them
+# Returns: (the packages configuration file ``ini``, one of ``workspace``, names in its Packages, as Vale reads them
 #   (internal/core/config.go: GetPackages: its core section's Packages, comma-separated),
 #   its StylesPath as written, or "").
-def packages(ini: Path) -> tuple[list[str], str]:
+def packages(ini: Path, workspace: Path) -> tuple[list[str], str]:
     found, path, section = [], "", ""
-    for line in ini.read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in plain_file.read_text(ini, errors="replace", within=workspace).splitlines():
         s = line.strip()
         if s.startswith("["):
             section = s
@@ -460,7 +461,7 @@ class _Runner:
         config = own_config or (project_config(ctx.workspace) if own else None)
         library = (getattr(ctx, "inputs", None) or {}).get("library")
         if config is not None:
-            names, styles_path = packages(config)
+            names, styles_path = packages(config, ctx.workspace)
             # A --config the person named is passed as its path; a top-level .vale.ini Vale
             # finds itself (chdir). The person's Library files are a second target besides ".".
             flag = ["--config", str(own_config)] if own_config is not None else []

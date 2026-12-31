@@ -334,19 +334,19 @@ def remote_servers(lines: list[str]) -> tuple[dict, tuple[str, ...]]:
 #   it could not read is given empty, as jcode itself passes over one.
 def project_servers(workspace: Path, server: Path, risk_socket: str, own
                     ) -> tuple[dict[Path, dict], list[str]]:
-    from adapters._shared.injail import project_config
+    from adapters._shared.injail import plain_file, project_config
 
     copies: dict[Path, dict] = {}
     said: list[str] = []
     for rel in PROJECT_MCP:
         path = Path(workspace) / rel
-        if path.is_symlink():
+        if path.is_symlink() or plain_file.leads_out(path, workspace):
             raise ValueError(f"the project's {rel.as_posix()} is a link, which Haskap does not "
                              "follow: make it a file")
         if not path.is_file():
             continue
         try:
-            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc = json.loads(plain_file.read_text(path, within=workspace))
         except (OSError, ValueError):
             doc = None
         servers = doc.get("mcpServers", doc.get("servers")) if isinstance(doc, dict) else None

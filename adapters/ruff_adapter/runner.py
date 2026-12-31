@@ -38,6 +38,7 @@ from pathlib import Path
 
 from adapters._shared import lint, said, scanner
 from adapters._shared import outputs as collect_outputs
+from adapters._shared.injail import plain_file
 from adapters.gitleaks_adapter.runner import SHIM, asked_formats, each_format
 
 SELECT = "E4,E7,E9,F,B,PLE"
@@ -84,8 +85,8 @@ def has_config(workspace) -> bool:
         if "pyproject.toml" in files:
             p = Path(root) / "pyproject.toml"
             try:
-                if not p.is_symlink() and "[tool.ruff" in p.read_text(
-                        encoding="utf-8", errors="replace"):
+                if not p.is_symlink() and "[tool.ruff" in plain_file.read_text(
+                        p, errors="replace", within=workspace):
                     return True
             except OSError:
                 pass
@@ -103,7 +104,7 @@ def has_requires_python(workspace) -> bool:
         if "pyproject.toml" in files:
             p = Path(root) / "pyproject.toml"
             try:
-                text = "" if p.is_symlink() else p.read_text(encoding="utf-8", errors="replace")
+                text = "" if p.is_symlink() else plain_file.read_text(p, errors="replace", within=workspace)
             except OSError:
                 text = ""
             if re.search(r"(?m)^\s*requires-python\s*=", text):

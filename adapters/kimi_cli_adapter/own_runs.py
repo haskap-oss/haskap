@@ -37,6 +37,7 @@ from hashlib import md5
 from pathlib import Path
 
 from adapters._shared import own_sessions
+from adapters._shared.injail import plain_file
 from adapters._shared.project_copy import copy_plugin
 
 TERMINAL = "terminal"
@@ -217,13 +218,15 @@ def in_project(workspace: Path, value: str, folder: bool) -> Path:
     return path
 
 
-# Returns: The YAML mapping of agent file ``path``'s "agent".
+# Returns: The YAML mapping of agent file ``path``'s "agent", a file of ``package``, Kimi CLI's own, or of the
+#   project in ``root``.
 # Errors: ValueError when it is not one.
-def _agent(path: Path) -> dict:
+def agent_file(path: Path, package: Path, root: Path) -> dict:
     import yaml
 
     try:
-        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc = yaml.safe_load(plain_file.read_text(
+            path, within=package if path.is_relative_to(package) else root))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise ValueError(f"the agent file {path.name} cannot be read: {exc}") from None
     agent = doc.get("agent") if isinstance(doc, dict) else None
@@ -244,7 +247,7 @@ def agent_of(path: Path, package: Path, root: Path) -> dict:
         seen.add(path)
         if not path.is_relative_to(root) and not path.is_relative_to(package):
             raise ValueError(f"the agent file {path} is not in the project")
-        own = _agent(path)
+        own = agent_file(path, package, root)
         for key in ("tools", "allowed_tools", "exclude_tools"):
             if key in own:
                 out.setdefault(key, list(own[key] or ()))

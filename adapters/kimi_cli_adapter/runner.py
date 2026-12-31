@@ -202,9 +202,10 @@ def mcp_config(ctx) -> dict:
 # Returns: Its agent files for the run in ``folder`` (its main agent's path): its default
 #   agent (``package``/agents/default) extended, and each of its sub-agents too, each with
 #   its own web tools off; ``notes`` (text) its additional role instructions.
-#   ``base`` another agent file it is instead (own_runs.agent_of's reading of it, its path).
+#   ``base`` another agent file it is instead (own_runs.agent_of's reading of it, its path), of the
+#   project in ``root``.
 def write_agent(folder: Path, package: Path, notes: str = "",
-                base: tuple[dict, Path] | None = None) -> Path:
+                base: tuple[dict, Path] | None = None, root: Path | None = None) -> Path:
     import yaml
 
     folder.mkdir(parents=True, exist_ok=True)
@@ -214,7 +215,7 @@ def write_agent(folder: Path, package: Path, notes: str = "",
     subagents = {}
     for name, sub in (main.get("subagents") or {}).items():
         path = (default / sub["path"]).resolve()    # (A path of its own file's is whole.)
-        own = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("agent") or {}
+        own = own_runs.agent_file(path, package.resolve(), root or package)
         spec: dict = {"extend": str(path)}
         if own.get("allowed_tools") is not None:
             spec["allowed_tools"] = [t for t in own["allowed_tools"] if t not in WEB_TOOLS]
@@ -601,11 +602,12 @@ def own_plan(ctx):
         package / "agents" / "okabe" / "agent.yaml" if given.value("--agent") == "okabe" else None
     given.pop("--agent")
     if path is not None:
-        base = (own_runs.agent_of(path, package, Path(ctx.workspace).resolve()), path)
+        base = (own_runs.agent_of(path, package.resolve(), Path(ctx.workspace).resolve()), path)
         ro += [path] if named else []
     notes = ctx.inputs.get("notes")
     agent = write_agent(ctx.scratch / AGENT_DIR, package,
-                        Path(notes).read_text(encoding="utf-8") if notes is not None else "", base)
+                        Path(notes).read_text(encoding="utf-8") if notes is not None else "", base,
+                        Path(ctx.workspace).resolve())
     library = ctx.inputs.get("library")
     for name in given.values("--skills-dir"):
         ro.append(own_runs.in_project(ctx.workspace, name, True))
