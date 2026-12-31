@@ -708,12 +708,8 @@ class _Runner:
 
     def interpret(self, ctx, returncode, outputs, problems):
         said, point = "", ctx.entry_point.id
-        try:
-            since = (ctx.scratch / "config").stat().st_ctime
-        except OSError:
-            since = 0.0
         at = own_sessions.place(ctx)
-        kept.ended(at, own_sessions.own_folder(at), "/".join(_data()), since)
+        kept.ended(at, own_sessions.own_folder(at), "/".join(_data()))
         if own(ctx):
             from harness.entries import homes
 

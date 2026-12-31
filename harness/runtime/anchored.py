@@ -212,6 +212,17 @@ def read_bytes(root: Path | str, rel: str, most: int = -1) -> bytes | None:
         raise
 
 
+# Returns: The SHA-256 of the file at rel inside root, in hexadecimal, read piece by piece.
+# Errors: UnsafePath for a link anywhere on the path, or an entry that is not a regular file;
+#   FileNotFoundError when nothing is there; other OSError.
+def digest(root: Path | str, rel: str) -> str:
+    import hashlib
+
+    with parent_of(root, rel) as (d, name), os.fdopen(_open_at(d, name), "rb") as fh:
+        _regular(fh.fileno(), rel)
+        return hashlib.file_digest(fh, "sha256").hexdigest()
+
+
 # Replaces a file's content inside root with data, creating missing parents.
 # Inputs: mode applies only to a file created here (less the umask; on Windows only its
 #   owner write bit counts: without it the file is made read-only, as os.open makes it there).
