@@ -27,6 +27,7 @@ COPY harness/platform/linux/command-check /src/harness/platform/linux/command-ch
 COPY harness/platform/shared/sandbox-helpers /src/harness/platform/shared/sandbox-helpers
 COPY harness/platform/shared/native /src/harness/platform/shared/native
 COPY adapters/_shared/injail /src/adapters/_shared/injail
+COPY adapters/claude_code_adapter/shim/claude_shell.py /src/adapters/claude_code_adapter/shim/
 COPY harness/platform/linux/netjail.py harness/platform/linux/netjail_forward.py /src/harness/platform/linux/
 COPY harness/runtime/env_exec.py /src/harness/runtime/
 COPY harness/subscription/claude_forward.py /src/harness/subscription/

@@ -14,6 +14,9 @@
 #   Landlock domain of its own. No answer, no run.
 # Used by: adapters/claude_code_adapter/own_runs.py (shell). Standard library only, run with the
 #   system python and -I.
+#   Its native form (harness/platform/shared/sandbox-helpers/src/claude_shell.rs) does exactly what this does and is
+#   started in its place where it is built (injail/helper_bin.py): a change here is a change there too
+#   (tests/entries/test_native_helpers.py compares them).
 #
 #   python3 -I claude_shell.py INJAIL TRUSTED LINE
 
