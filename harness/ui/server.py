@@ -56,7 +56,7 @@ from urllib.parse import parse_qs, parse_qsl, urlparse, urlsplit
 
 from harness.config import PipelineConfig
 from harness.platform import native
-from harness.runtime import language
+from harness.runtime import language, once
 from harness.runtime.run_env import subprocess_env
 from harness.ui.words import said_error_text, tr
 
@@ -940,6 +940,7 @@ class UIState:
     # variable name, key location, runtime version or claim that a model was tested. Keys
     # are saved, deleted and checked by harness.runtime.provider_keys; this process never
     # returns, logs or passes one to a child.
+    @once.answer()
     def providers(self, local: bool = True) -> dict:
         from harness.providers import accounts, connections
 
@@ -1449,6 +1450,7 @@ class UIState:
     # connection's last model-list refresh ("catalog") and the listed models Haskap does not
     # support yet (profile_defaults.summary). Finished runs not yet in the local model evidence
     # are counted first, within a short time budget (model_evidence.scan).
+    @once.answer()
     def profile_defaults(self, include=(), skip=()) -> dict:
         from harness.runtime import profile_defaults
 

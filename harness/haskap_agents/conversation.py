@@ -407,7 +407,8 @@ class Conversation:
     #   being written now (harness.haskap_agents.drafts: for the page only, never in the record).
     #   A turn noted as in progress that no one is running (a restart cut it off) becomes the
     #   conversation's stop first.
-    def view(self) -> dict:
+    # ``did``: with "activity", what Haskap and its guests did (which a plan's form or the model picker does not show).
+    def view(self, did: bool = True) -> dict:
         speaking = _lock(self.id).locked()
         if not speaking:
             self._cut_off()
@@ -424,8 +425,9 @@ class Conversation:
         out["speaking"] = speaking
         out["live"] = self.session is not None
         # What Haskap and its guests did, call by call, by turn (the running one too).
-        with contextlib.suppress(Exception):
-            out["activity"] = activity.view(self.id, self.root)
+        if did:
+            with contextlib.suppress(Exception):
+                out["activity"] = activity.view(self.id, self.root)
         out["requests"] = {"used": self.requests_used(), "limit": self.request_allowance()}
         if hosting.through_gateway(self.doc.get("connection") or ""):
             out["spending"] = {"usd": self._spent(), "limit": self.spend_allowance()}

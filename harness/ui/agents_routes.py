@@ -134,6 +134,7 @@ import secrets
 import threading
 import time
 
+from harness.runtime import once
 from harness.ui.words import tr, tr_known
 
 _log = logging.getLogger(__name__)
@@ -253,6 +254,7 @@ def _job(fn, cid: str = "") -> tuple[int, dict]:
 
 # Returns: GET /api/agents: {"planner": [...] (the conversations with Haskap, newest first),
 #   "connections" (model references usable now), "guests" ([{id, name, does}])}.
+@once.answer()
 def overview() -> dict:
     from harness.catalog import agent_trash
     from harness.haskap_agents import hosting, planner
