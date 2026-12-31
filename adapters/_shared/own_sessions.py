@@ -7,9 +7,9 @@
 #   * the home the agent's sessions are kept in between runs (manifest sandbox.home), with
 #     nothing else in it: what an earlier run left that the agent would read as its settings,
 #     plugins or instructions is taken away first (``kept``);
-#   * the name a project has in that home, the same for every working copy of it
-#     (``project_key``), and the session a "last" means (``newest``; or Haskap's own note of each
-#     project's last one: ``note_last``, ``last``).
+#   * the name a project has in that home, the same for every run on it (``place``), what is kept
+#     under it (``project_folder``), and the session a "last" means (``newest``; or Haskap's own
+#     note of each project's last one: ``note_last``, ``last``).
 #   * the other models an agent is given for its helpers (a fallback, an advisor), each one the
 #     run's own connection serves (``other_models``).
 #   What each agent's options, files and sessions are stays in its adapter.
@@ -18,16 +18,14 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import shlex
 import shutil
-import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from harness.runtime import anchored
+from harness.runtime import anchored, file_lock
 
 
 # What a task's "<agent>:" lines give: its options in order ((flag, value), None for one that
@@ -119,26 +117,66 @@ def read(text: str, name: str, valued=(), alone=(), either=(), aliases: dict | N
     return out, "".join(kept).strip("\n") + ("\n" if "".join(kept).strip() else "")
 
 
-# Returns: A project's name in an agent's home: its folder's name and, where it is a git
-#   repository, its first commit, so each working copy of it has the same one; else its path.
-#   (Letters, digits, "-" and "_", at most 60.)
-def project_key(workspace: Path) -> str:
-    ws = Path(workspace).resolve()
-    first = ""
-    if (ws / ".git").exists():
-        from harness.runtime import host_git
+# Where a run's agent keeps what is its project's: the project by the name Haskap made of the
+# person's own folder of it (harness.entries.project_names), never one read from the working copy,
+# which a run can write; the names it had in earlier versions; and this run's working copy.
+@dataclass(frozen=True)
+class Place:
 
+    entry: str
+    workspace: Path
+    name: str
+    before: tuple[str, ...] = ()
+
+    # Returns: The home Haskap keeps for the agent.
+    @property
+    def home(self) -> Path:
+        from harness.entries import homes
+
+        return homes.home(self.entry)
+
+
+# Returns: The place of run ``ctx``. One that was told no project keeps its working copy's.
+def place(ctx) -> Place:
+    from harness.entries import project_names
+
+    return Place(ctx.entry.id, Path(ctx.workspace), getattr(ctx, "project", "")
+                 or project_names.of(ctx.workspace), tuple(getattr(ctx, "project_before", ())))
+
+
+# Returns: The folder of ``parent`` (a folder of the home at ``at`` with one folder a project) that is
+#   the project's, made. The first time, what is there under its earlier names is copied to it, the
+#   one written last over the others: those stay as they are (another clone of the project may have
+#   had the same name). A copy that was cut off is begun again. ``named``: how the agent spells a name.
+def project_folder(at: Place, parent: Path, named=str) -> Path:
+    folder = parent / named(at.name)
+    if folder.is_dir() and not folder.is_symlink():
+        return folder
+    with open(at.home / "projects.lock", "a+b") as held:
+        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+        if not folder.is_dir() or folder.is_symlink():
+            making = parent / named(f"making-{at.name}")
+            remove(folder)
+            remove(making)
+            making.mkdir()
+            found = [p for p in (parent / named(n) for n in at.before)
+                     if p.is_dir() and not p.is_symlink()]
+            for old in sorted(found, key=_changed):
+                anchored.put_tree(old, parent, making.name)
+            file_lock.replace(making, folder)
+    return folder
+
+
+# Returns: When something in ``folder`` was changed last.
+def _changed(folder: Path) -> float:
+    times = [0.0]
+    for p in folder.rglob("*"):
         try:
-            # (A run writes in that repository, and its own configuration can name a program for git to
-            # start: the confined git, which starts none and reaches nothing outside.)
-            got = host_git.run_confined(ws, "-c", "safe.directory=*", "rev-list", "--max-parents=0", "HEAD", timeout=30)
-            first = (got.stdout.split() or [""])[-1] if got.returncode == 0 else ""
-        except (OSError, RuntimeError, subprocess.TimeoutExpired):
-            pass
-    if first:
-        return f"git-{first[:40]}"
-    slug = re.sub(r"[^A-Za-z0-9_]+", "-", ws.name).strip("-")[:30] or "project"
-    return f"{slug}-{hashlib.sha256(str(ws).encode()).hexdigest()[:20]}"
+            if not p.is_symlink() and p.is_file():
+                times.append(p.stat().st_mtime)
+        except OSError:
+            continue
+    return max(times)
 
 
 # Returns: The models ``names`` (each bare or after its provider) as a LaunchPlan's role_models: the
@@ -151,13 +189,11 @@ def other_models(model: str, names) -> dict[str, str]:
     return {n: n for n in bare if n and n != run}
 
 
-# Makes folder ``name`` of entry ``entry_id``'s home (harness.entries.homes) ready for a run: only
-# what ``keep`` (a pattern of whole names) allows stays, and no link.
+# Makes folder ``name`` of ``home`` (an entry's: harness.entries.homes) ready for a run: only what
+# ``keep`` (a pattern of whole names) allows stays, and no link.
 # Returns: The folder.
-def kept(entry_id: str, name: str, keep: re.Pattern) -> Path:
-    from harness.entries import homes
-
-    home = homes.home(entry_id) / name
+def kept(home: Path, name: str, keep: re.Pattern) -> Path:
+    home = home / name
     home.mkdir(mode=0o700, exist_ok=True)
     for p in list(home.iterdir()):
         if p.is_symlink() or not keep.fullmatch(p.name):
@@ -211,29 +247,28 @@ def newest(files) -> Path | None:
 LAST = "last-sessions.json"
 
 
-# Returns: Haskap's note ({project key: session id, "": the last of all}) for entry ``entry_id``,
-#   each id one ``shape`` (a pattern of whole ids) allows.
-def _noted(entry_id: str, shape: re.Pattern) -> dict:
-    from harness.entries import homes
-
+# Returns: Haskap's note ({project's name: session id}) in the home at ``at``, each id one ``shape``
+#   (a pattern of whole ids) allows.
+def _noted(at: Place, shape: re.Pattern) -> dict:
     try:
-        got = json.loads((homes.home(entry_id) / LAST).read_text(encoding="utf-8"))
+        got = json.loads((at.home / LAST).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return {k: v for k, v in got.items() if isinstance(v, str) and shape.fullmatch(v)} \
         if isinstance(got, dict) else {}
 
 
-# Notes session ``sid`` as the last one of the project in ``workspace``, when it is a session's id.
-def note_last(entry_id: str, workspace: Path, sid: str, shape: re.Pattern) -> None:
-    from harness.entries import homes
-
+# Notes session ``sid`` as the last one of its project, when it is a session's id.
+def note_last(at: Place, sid: str, shape: re.Pattern) -> None:
     if shape.fullmatch(sid or ""):
-        (homes.home(entry_id) / LAST).write_text(json.dumps(
-            {**_noted(entry_id, shape), project_key(workspace): sid, "": sid}), encoding="utf-8")
+        with open(at.home / "projects.lock", "a+b") as held:
+            file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+            (at.home / LAST).write_text(json.dumps({**_noted(at, shape), at.name: sid}),
+                                        encoding="utf-8")
 
 
-# Returns: The last session noted of the project in ``workspace``, else the last of all, else "".
-def last(entry_id: str, workspace: Path, shape: re.Pattern) -> str:
-    known = _noted(entry_id, shape)
-    return known.get(project_key(workspace)) or known.get("", "")
+# Returns: The last session noted of the project (under its earlier names while it has none under its
+#   own), else "": never another project's.
+def last(at: Place, shape: re.Pattern) -> str:
+    known = _noted(at, shape)
+    return next((known[n] for n in (at.name, *reversed(at.before)) if n in known), "")

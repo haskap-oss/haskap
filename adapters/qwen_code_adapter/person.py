@@ -59,7 +59,9 @@ class Given:
 # Returns: The folder of ``entry_id``'s home that is the person's own, its .qwen and .agents made in
 #   it; a link a run left in the place of one taken away, so nothing outside is reached through it.
 def folder(entry_id: str) -> Path:
-    home = own_sessions.kept(entry_id, HOME, re.compile(r"\.qwen|\.agents"))
+    from harness.entries import homes
+
+    home = own_sessions.kept(homes.home(entry_id), HOME, re.compile(r"\.qwen|\.agents"))
     for at in (home / DIR, home / AGENTS, home / DIR / "extensions"):
         if at.is_symlink() or at.exists() and not at.is_dir():
             at.unlink()

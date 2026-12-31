@@ -136,7 +136,7 @@ import json
 import sys
 from pathlib import Path
 
-from adapters._shared import grant_env, model_env
+from adapters._shared import grant_env, model_env, own_sessions
 from adapters._shared import terminal as terminal_mod
 from adapters.copilot_cli_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
@@ -686,8 +686,8 @@ class _Runner:
                                              (checked, prompt_mode or terminal))
         kept, session, hidden = (), [], ()
         if own:
-            kept = own_runs.linked(ctx.entry.id, home)
-            session, sid = own_runs.resumed(ctx.entry.id, ctx.workspace, lines, terminal)
+            kept = own_runs.linked(own_sessions.place(ctx), home)
+            session, sid = own_runs.resumed(own_sessions.place(ctx), lines, terminal)
             own_runs.started(ctx.scratch / own_runs.RECORD, sid)
             more = (*more, *session, *own_runs.arguments(lines, ctx.workspace, ctx.outputs_dir))
         ext_env: dict[str, str] = {}
@@ -936,7 +936,7 @@ class _Runner:
         turns = sum(1 for e in seen if e.get("type") == "assistant.turn_start")
         detail = f" ({turns} turns)" if turns else ""
         more = withheld_said(ctx.scratch) + extensions.said(ctx.scratch) + extensions.failed(seen)
-        sid = own_runs.ended(ctx.entry.id, ctx.workspace, ctx.scratch / own_runs.RECORD) \
+        sid = own_runs.ended(own_sessions.place(ctx), ctx.scratch / own_runs.RECORD) \
             if own_runs.applies(ctx) else ""
         if sid:
             more += f" Its session is kept: a `copilot: --resume {sid}` line goes on with it."

@@ -421,9 +421,9 @@ def served_plan(ctx):
     # Its sessions of earlier runs, in its page (own_runs.py).
     own = own_runs.applies(ctx)
     if own:
-        own_runs.all_moved(ctx.entry.id, ctx.workspace)
-        own_runs.linked(ctx.entry.id, share, ctx.workspace,
-                        own_sessions.last(ctx.entry.id, ctx.workspace, own_runs.ID))
+        own_runs.all_moved(own_sessions.place(ctx))
+        own_runs.linked(own_sessions.place(ctx), share,
+                        own_sessions.last(own_sessions.place(ctx), own_runs.ID))
         own_runs.started(ctx.scratch / own_runs.RECORD, "")
     config = share / "config.toml"
     config.write_text(config_text(ctx, hook), encoding="utf-8")
@@ -457,7 +457,7 @@ def served_plan(ctx):
             *((Path(notes),) if notes is not None else ()),
             *((Path(library),) if library is not None else ())),
         rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
-            *((own_runs.sessions(ctx.entry.id),) if own else ())),
+            *((own_runs.sessions(own_sessions.place(ctx)),) if own else ())),
         # Its configuration, MCP servers, agent files and the folders that would add plugins,
         # programs or skills are read-only (on Windows its shell too).
         sealed=(config, mcp, agent.parent, *sealed, *windows_sealed(ctx))))
@@ -572,10 +572,10 @@ def own_plan(ctx):
         raise ValueError("Kimi CLI needs a task")
     shared = HERE.parent / "_shared" / "injail"
     share, sealed = write_home(ctx, ctx.scratch)
-    sid, _goes_on = own_runs.resumed(ctx.entry.id, ctx.workspace, given)
+    sid, _goes_on = own_runs.resumed(own_sessions.place(ctx), given)
     if terminal:
-        own_runs.all_moved(ctx.entry.id, ctx.workspace)
-    own_runs.linked(ctx.entry.id, share, ctx.workspace, sid)
+        own_runs.all_moved(own_sessions.place(ctx))
+    own_runs.linked(own_sessions.place(ctx), share, sid)
     own_runs.started(ctx.scratch / own_runs.RECORD, sid)
     config = ctx.scratch / CONFIG
     config.write_text(config_text(ctx, hook_line(shared / "pretooluse_hook.py", shared)),
@@ -634,7 +634,7 @@ def own_plan(ctx):
             *((interpreter,) if interpreter else ()),
             *((Path(notes),) if notes is not None else ()),
             *((Path(library),) if library is not None else ())),
-        rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, own_runs.sessions(ctx.entry.id)),
+        rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, own_runs.sessions(own_sessions.place(ctx))),
         # As runner.prepare's, with what its lines name of the project (read before it starts).
         sealed=(config, mcp, agent.parent, server.parent, *sealed, *ro,
                 *((shell.parent,) if shell is not None else ())),
@@ -652,9 +652,9 @@ def own_plan(ctx):
 def _kept(ctx) -> str:
     share = ctx.scratch / HOME_DIR / ".kimi"
     sid = "" if ctx.entry_point.id == "vis" else \
-        own_runs.session_of(ctx.entry.id, ctx.scratch / own_runs.RECORD, share)
+        own_runs.session_of(own_sessions.place(ctx), ctx.scratch / own_runs.RECORD, share)
     out = ""
-    if ctx.entry_point.id != "vis" and own_runs.ended(ctx.entry.id, ctx.workspace, sid):
+    if ctx.entry_point.id != "vis" and own_runs.ended(own_sessions.place(ctx), sid):
         out = f" Its session is kept: a `kimi: --session {sid}` line goes on with it."
     try:
         said = json.loads((ctx.scratch / NOT_GIVEN).read_text(encoding="utf-8"))

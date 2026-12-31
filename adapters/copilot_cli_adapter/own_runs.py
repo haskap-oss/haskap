@@ -125,15 +125,15 @@ def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
 # ---- Its kept sessions
 
 # Returns: The folder its sessions are kept in.
-def sessions(entry_id: str) -> Path:
-    return own_sessions.kept(entry_id, SESSIONS, ID)
+def sessions(at: own_sessions.Place) -> Path:
+    return own_sessions.kept(at.home, SESSIONS, ID)
 
 
 # Links what is kept into ``home``, its own folder in this run's scratch.
 # Returns: The kept folders, for the run to write in.
-def linked(entry_id: str, home: Path) -> tuple[Path, ...]:
-    state = sessions(entry_id)
-    index = own_sessions.kept(entry_id, INDEX, re.compile(re.escape(STORE) + r"(-wal|-shm)?"))
+def linked(at: own_sessions.Place, home: Path) -> tuple[Path, ...]:
+    state = sessions(at)
+    index = own_sessions.kept(at.home, INDEX, re.compile(re.escape(STORE) + r"(-wal|-shm)?"))
     for link, target in ((home / SESSIONS, state), (home / STORE, index / STORE)):
         own_sessions.remove(link)
         link.symlink_to(target)
@@ -155,10 +155,10 @@ def _name(folder: Path) -> str:
 # Returns: (its options that go on with an earlier session, or that name a new one; the session's
 #   id, "" when it is chosen in its terminal's list), the options of ``given`` about it taken out.
 # Errors: ValueError when there is none.
-def resumed(entry_id: str, workspace: Path, given: own_sessions.Given, terminal: bool
+def resumed(at: own_sessions.Place, given: own_sessions.Given, terminal: bool
             ) -> tuple[list[str], str]:
     last, named = given.pop("--continue") is not None, given.pop("--resume")
-    state = sessions(entry_id)
+    state = sessions(at)
     if not last and named is None:
         if given.value("--worktree") is not None:
             # (A session in a worktree names itself: ``ended`` finds it.)
@@ -168,10 +168,10 @@ def resumed(entry_id: str, workspace: Path, given: own_sessions.Given, terminal:
     folders = [p for p in state.iterdir() if p.is_dir() and not p.is_symlink()]
     if named == "" and terminal:
         for folder in folders:
-            moved(folder, workspace)
+            moved(folder, at.workspace)
         return ["--resume"], ""
     if last or (named or "").lower() == "last":
-        named = own_sessions.last(entry_id, workspace, ID)
+        named = own_sessions.last(at, ID)
         if not named:
             raise ValueError("there is no earlier session of GitHub Copilot CLI to go on with")
     want = (named or "").lower()
@@ -180,7 +180,7 @@ def resumed(entry_id: str, workspace: Path, given: own_sessions.Given, terminal:
     if len(found) != 1:
         raise ValueError(f"GitHub Copilot CLI has {'no' if not found else 'more than one'} "
                          f"session {named!r} in Haskap")
-    moved(found[0], workspace)
+    moved(found[0], at.workspace)
     return [f"--resume={found[0].name}"], found[0].name
 
 
@@ -210,23 +210,23 @@ def started(record: Path, sid: str) -> None:
 # Notes the session a run left as its project's last: the one ``record`` names, else the one
 #   written last since the run started.
 # Returns: The session's id, "" when it left none.
-def ended(entry_id: str, workspace: Path, record: Path) -> str:
+def ended(at: own_sessions.Place, record: Path) -> str:
     try:
         sid = str(json.loads(record.read_text(encoding="utf-8")).get("session") or "")
         since = record.stat().st_mtime
     except (OSError, ValueError):
         return ""
-    state, new = sessions(entry_id), {}
+    state, new = sessions(at), {}
     for folder in state.iterdir():
         log = folder / "events.jsonl"
         if not folder.is_symlink() and log.is_file() and not log.is_symlink() \
                 and log.stat().st_mtime >= since:
-            noted(folder, workspace)
+            noted(folder, at.workspace)
             new[folder.name] = log.stat().st_mtime
     if sid not in new:
         sid = max(new, key=new.get) if new else ""
     if sid:
-        own_sessions.note_last(entry_id, workspace, sid, ID)
+        own_sessions.note_last(at, sid, ID)
     return sid
 
 

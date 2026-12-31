@@ -65,31 +65,34 @@ def taken(options: list[str]) -> tuple[dict[str, str], list[str]]:
 
 
 # Returns: The folder its chats are kept in.
-def sessions(entry_id: str) -> Path:
-    return own_sessions.kept(entry_id, SESSIONS, _FILE)
+def sessions(at: own_sessions.Place) -> Path:
+    return own_sessions.kept(at.home, SESSIONS, _FILE)
 
 
-# Returns: The file of what the person typed in the terminal for the project in ``workspace``.
-def inputs(entry_id: str, workspace: Path) -> Path:
-    return own_sessions.kept(entry_id, INPUTS, re.compile(r"[A-Za-z0-9_-]+")) \
-        / own_sessions.project_key(workspace)
+# Returns: The file of what the person typed in the terminal for the project (the first time, what
+#   is kept of it under its earlier names).
+def inputs(at: own_sessions.Place) -> Path:
+    folder = own_sessions.kept(at.home, INPUTS, re.compile(r"[A-Za-z0-9_-]+"))
+    if not (folder / at.name).is_file():
+        own_sessions.put(folder, at.name, "".join(own_sessions.text(folder, n) for n in at.before))
+    return folder / at.name
 
 
 # Writes the chat a run goes on with (``found``: taken's) in ``history``, its chat history file, and
 #   notes in ``record`` which chat the run is.
 # Returns: Aider's own options for it.
 # Errors: ValueError when there is none.
-def resumed(entry_id: str, workspace: Path, found: dict[str, str], history: Path, record: Path
+def resumed(at: own_sessions.Place, found: dict[str, str], history: Path, record: Path
             ) -> list[str]:
     sid = found.get(SESSION, "").lower()
     if RESTORE in found or sid == "last":
-        sid = own_sessions.last(entry_id, workspace, ID)
+        sid = own_sessions.last(at, ID)
         if not sid:
             raise ValueError("there is no earlier chat of Aider to go on with")
     record.write_text(json.dumps({"session": sid or str(uuid.uuid4())}), encoding="utf-8")
     if not sid:
         return []
-    file = sessions(entry_id) / f"{sid}.md"
+    file = sessions(at) / f"{sid}.md"
     if not ID.fullmatch(sid) or not file.is_file():
         raise ValueError(f"Aider has no chat {sid} in Haskap")
     history.parent.mkdir(parents=True, exist_ok=True)
@@ -99,15 +102,15 @@ def resumed(entry_id: str, workspace: Path, found: dict[str, str], history: Path
 
 # Keeps the chat a run left in ``history``, noted as its project's last.
 # Returns: Its id, "" when the run said nothing.
-def ended(entry_id: str, workspace: Path, history: Path, record: Path) -> str:
+def ended(at: own_sessions.Place, history: Path, record: Path) -> str:
     try:
         sid = json.loads(record.read_text(encoding="utf-8"))["session"]
     except (OSError, ValueError, KeyError):
         return ""
     if not ID.fullmatch(sid) or not history.is_file() or history.is_symlink():
         return ""
-    shutil.copyfile(history, sessions(entry_id) / f"{sid}.md")
-    own_sessions.note_last(entry_id, workspace, sid, ID)
+    shutil.copyfile(history, sessions(at) / f"{sid}.md")
+    own_sessions.note_last(at, sid, ID)
     return sid
 
 

@@ -56,7 +56,7 @@ import os
 import sys
 from pathlib import Path
 
-from adapters._shared import grant_env, model_env
+from adapters._shared import grant_env, model_env, own_sessions
 from adapters._shared import terminal as terminal_mod
 from adapters._shared.jail_path import git_folder, jail_path
 from adapters.aider_adapter import own_runs
@@ -297,13 +297,13 @@ class _Runner:
                 "--model", name, "--no-check-update", "--no-show-release-notes",
                 "--analytics-disable", *(() if terminal else ("--no-pretty", "--no-fancy-input")),
                 "--chat-history-file", str(ctx.outputs_dir / HISTORY),
-                "--input-history-file", str(own_runs.inputs(ctx.entry.id, ctx.workspace)
+                "--input-history-file", str(own_runs.inputs(own_sessions.place(ctx))
                                             if terminal else ctx.scratch / "aider.input.history")]
         rw: tuple[Path, ...] = ()
         if kept:
-            argv += own_runs.resumed(ctx.entry.id, ctx.workspace, found,
+            argv += own_runs.resumed(own_sessions.place(ctx), found,
                                      ctx.outputs_dir / HISTORY, ctx.scratch / own_runs.RECORD)
-            rw = (own_runs.inputs(ctx.entry.id, ctx.workspace).parent,) if terminal else ()
+            rw = (own_runs.inputs(own_sessions.place(ctx)).parent,) if terminal else ()
         helpers, roles = own_runs.models(ctx.model, found)
         argv += helpers
         settings = [s for m in (ctx.model, *roles)
@@ -398,7 +398,7 @@ class _Runner:
 
     # Returns: completed when it exited 0; failed otherwise, with the end of what it said.
     def interpret(self, ctx, returncode, outputs, problems):
-        sid = own_runs.ended(ctx.entry.id, ctx.workspace, ctx.outputs_dir / HISTORY,
+        sid = own_runs.ended(own_sessions.place(ctx), ctx.outputs_dir / HISTORY,
                              ctx.scratch / own_runs.RECORD) if own_runs.applies(ctx) else ""
         kept = f" Its chat is kept: an `aider: --session {sid}` line goes on with it." \
             if sid else ""

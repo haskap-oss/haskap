@@ -39,6 +39,9 @@ PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4
 ANTHROPIC = ("anthropic", "anthropic/claude-sonnet-5-5")
 OPENAI = ("openai", "openai/gpt-4.1-mini")
 GEMINI = ("gemini", "gemini/gemini-2.5-pro")
+# The person's project every run here works on (harness.entries.project_names), but one told another:
+# each run has a working copy of its own, as a real one has.
+PROJECT = preview_run.PROJECT
 
 
 class Checker:
@@ -212,7 +215,8 @@ def run(entry_id: str, point: str, tmp: Path, task: str, stand: Stand, via=ANTHR
             proxy_port=srv.server_address[1], provider=via[0], workspace=ws,
             outputs_dir=tmp / "out", scratch=scratch_in(tmp),
             inputs={"task": asked, **(inputs or {})}, connection="api_key", model=via[1],
-            checker=checker, broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, **kw)
+            checker=checker, broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp,
+            **{"project": PROJECT, **kw})
     finally:
         stop.set()
         b.stop()

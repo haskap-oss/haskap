@@ -6,7 +6,7 @@
 #   * its configuration folder kept between runs (on a key connection Haskap's home for the
 #     entry, cleaned to KEPT; on a Claude plan its own, which holds its sign-in): its sessions
 #     and its memory of each project, one folder for every working copy of a project
-#     (CLAUDE_CODE_PROJECT_DIR_NAME: own_sessions.project_key), so `claude: --continue` and
+#     (CLAUDE_CODE_PROJECT_DIR_NAME: own_sessions.Place), so `claude: --continue` and
 #     `claude: --resume <id>` go on with an earlier run's session;
 #   * its own terminal on the run's page (adapters/_shared/terminal.py): what its settings do not
 #     allow is asked of the person there;
@@ -132,7 +132,7 @@ def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
 # Returns: Its configuration folder on a key connection, kept between runs, with the answers to
 #   its first-start questions (its theme, that this folder is trusted) already in it.
 def kept_config(ctx) -> Path:
-    config = own_sessions.kept(ctx.entry.id, "config", KEPT)
+    config = own_sessions.kept(own_sessions.place(ctx).home, "config", KEPT)
     first_start(config)
     return config
 
@@ -143,30 +143,28 @@ def first_start(config: Path) -> None:
         {"hasCompletedOnboarding": True, "theme": "dark"}))
 
 
-# Returns: The folder of ``config`` that holds the sessions and memory of the project in
-#   ``workspace``.
-def project_folder(config: Path, workspace: Path) -> Path:
-    return config / "projects" / own_sessions.project_key(workspace)
+# Returns: The folder of ``config`` that holds the sessions and memory of the project, made.
+def project_folder(config: Path, at: own_sessions.Place) -> Path:
+    return own_sessions.project_folder(at, anchored.folder(config, "projects"))
 
 
 # Returns: The arguments that go on with an earlier session (none for a run that starts one):
-#   --continue the project's last one, or where it has none the last of all; --resume the one
+#   --continue the project's last one; --resume the one
 #   named, by its id or in the terminal by a part of its name (or its list, for no value). A
 #   session of another project is copied to this one's, where Claude Code looks for it.
 # Errors: ValueError when there is none.
-def resumed(given: own_sessions.Given, config: Path, workspace: Path, terminal: bool) -> list[str]:
+def resumed(given: own_sessions.Given, config: Path, at: own_sessions.Place, terminal: bool) -> list[str]:
+    here = project_folder(config, at)
     fork = ["--fork-session"] if given.pop("--fork-session") is not None else []
     last, named = given.pop("--continue") is not None, given.pop("--resume")
     if not last and named is None:
         if fork:
             raise ValueError("a claude: --fork-session line goes with --continue or --resume")
         return []
-    here = project_folder(config, workspace)
     if named is not None and named.lower() == "last":
         last = True
     if last:
-        found = own_sessions.newest(here.glob("*.jsonl")) \
-            or own_sessions.newest((config / "projects").glob("*/*.jsonl"))
+        found = own_sessions.newest(here.glob("*.jsonl"))
         if found is None:
             raise ValueError("there is no earlier session of Claude Code to go on with")
     elif not _ID.fullmatch(named.lower()):
@@ -200,7 +198,7 @@ def session_said(ctx, config: Path, sid: str = "") -> str:
         since = (ctx.scratch / STARTED).stat().st_mtime
     except OSError:
         return ""
-    here = project_folder(config, ctx.workspace)
+    here = project_folder(config, own_sessions.place(ctx))
     if not sid:
         found = own_sessions.newest(here.glob("*.jsonl"))
         sid = found.stem if found is not None and found.stat().st_mtime >= since else ""

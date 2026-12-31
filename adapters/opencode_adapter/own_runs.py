@@ -140,10 +140,10 @@ def web_script(program: str, log: Path) -> str:
 
 # Returns: (its XDG data folder, its XDG state folder), kept between runs, only what KEPT names in
 #   each.
-def kept_home(entry_id: str) -> tuple[Path, Path]:
+def kept_home(at: own_sessions.Place) -> tuple[Path, Path]:
     out = []
     for kind, keep in KEPT.items():
-        folder = own_sessions.kept(entry_id, kind, re.compile("opencode"))
+        folder = own_sessions.kept(at.home, kind, re.compile("opencode"))
         inside = folder / "opencode"
         inside.mkdir(exist_ok=True)
         for p in list(inside.iterdir()):
@@ -154,31 +154,29 @@ def kept_home(entry_id: str) -> tuple[Path, Path]:
 
 
 # Returns: Its kept XDG data folder.
-def data(entry_id: str) -> Path:
-    from harness.entries import homes
-
-    return homes.home(entry_id) / "data"
+def data(at: own_sessions.Place) -> Path:
+    return at.home / "data"
 
 
 # Notes session ``sid`` as the last one of the project in ``workspace``.
-def ended(entry_id: str, workspace: Path, sid: str) -> None:
-    own_sessions.note_last(entry_id, workspace, sid, _ID)
+def ended(at: own_sessions.Place, sid: str) -> None:
+    own_sessions.note_last(at, sid, _ID)
 
 
 # Returns: The session the options ``given`` go on with ("" for a new one), taken out of them.
 # Errors: ValueError when there is none.
-def resumed(entry_id: str, workspace: Path, given: own_sessions.Given) -> str:
+def resumed(at: own_sessions.Place, given: own_sessions.Given) -> str:
     named, last = given.pop("--session"), given.pop("--continue") is not None
     if named and named.lower() != "last":
         if not _ID.fullmatch(named):
             raise ValueError(f"{named!r} is no session's id (\"ses_...\")")
-        if not place_of(data(entry_id), named):
+        if not place_of(data(at), named):
             raise ValueError(f"OpenCode has no session {named} kept")
         return named
     if not last and named is None:
         return ""
-    sid = own_sessions.last(entry_id, workspace, _ID)
-    if not sid or not place_of(data(entry_id), sid):
+    sid = own_sessions.last(at, _ID)
+    if not sid or not place_of(data(at), sid):
         raise ValueError("there is no earlier session of OpenCode to go on with")
     return sid
 

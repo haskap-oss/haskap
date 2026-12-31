@@ -473,7 +473,7 @@ class _Runner:
         if own:
             prefix, editor = own_runs.write_shell(ctx, shared)
             env.update({"CLAUDE_CODE_SHELL_PREFIX": str(prefix), **given.env,
-                        "CLAUDE_CODE_PROJECT_DIR_NAME": own_sessions.project_key(ctx.workspace)})
+                        "CLAUDE_CODE_PROJECT_DIR_NAME": own_sessions.place(ctx).name})
             if terminal:
                 # (Its working copy is Haskap's to trust: its own hooks, servers and settings
                 # come through Haskap's checks, so its first question has nothing to ask.)
@@ -538,7 +538,7 @@ class _Runner:
         plugins = own_runs.Plugins()
         if own:
             if not ctx.pack:
-                inner += own_runs.resumed(given, config, ctx.workspace, terminal)
+                inner += own_runs.resumed(given, config, own_sessions.place(ctx), terminal)
             elif given.value("--continue") is not None or given.value("--resume") is not None:
                 raise ValueError("a skill pack's run keeps no session, so it goes on with none")
             inner, plugins = _own(ctx, inner, given, env, said)
