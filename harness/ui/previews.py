@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import secrets
@@ -57,6 +58,33 @@ def _without_ours(head: bytes) -> bytes:
 
     top, end, body = head.partition(b"\r\n\r\n")
     return re.sub(rb"(?im)^(cookie:[ \t]*)([^\r\n]*)\r\n", kept, top + b"\r\n")[:-2] + end + body
+
+
+# Returns: What the header fields called ``name`` of a request's head ``head`` say, in order.
+def _said(head: bytes, name: bytes) -> list[bytes]:
+    fields = (line.partition(b":") for line in head.partition(b"\r\n\r\n")[0].split(b"\r\n")[1:])
+    return [value.strip() for key, _, value in fields if key.strip().lower() == name]
+
+
+# Returns: How long the body after a request's head ``head`` is, in bytes; None for one sent in chunks.
+# Errors: ValueError when the head does not say it in one way: the page's server could take the end of the
+#   body for a request of its own.
+def _length(head: bytes) -> int | None:
+    lengths, coded = _said(head, b"content-length"), _said(head, b"transfer-encoding")
+    if not coded:
+        if len(lengths) > 1 or not all(re.fullmatch(rb"[0-9]{1,18}", n) for n in lengths):
+            raise ValueError("the length of the request is not clear")
+        return int(lengths[0]) if lengths else 0
+    if lengths or [c.lower() for c in coded] != [b"chunked"]:
+        raise ValueError("the length of the request is not clear")
+    return None
+
+
+# Returns: Head ``head`` telling the page's server to close the connection once it has answered.
+def _once(head: bytes) -> bytes:
+    line, *fields = head[:-4].split(b"\r\n")
+    kept = [f for f in fields if f.partition(b":")[0].strip().lower() not in (b"connection", b"keep-alive")]
+    return b"\r\n".join([line, *kept, b"Connection: close"]) + b"\r\n\r\n"
 
 
 # Returns: The preview folders of the run in ``folder``: [(step folder name, preview folder)].
@@ -186,7 +214,8 @@ class Preview:
 
     # Serves one connection: its request's head is read; the one-time address sets the cookie
     # and sends the browser on without it; with the cookie it is joined to the jail; else it
-    # is refused.
+    # is refused. It is for that one request: a next one, which nothing here would look at, is
+    # not passed on, and the browser asks it anew.
     def _serve(self, conn) -> None:
         try:
             head = b""
@@ -196,6 +225,11 @@ class Preview:
                     conn.close()
                     return
                 head += got
+            head, end, more = head.partition(b"\r\n\r\n")
+            if not end or len(head) > MAX_HEAD:
+                return self._reply(conn, "431 Request Header Fields Too Large",
+                                   {"Content-Type": "text/plain"}, b"This request is too long.\n")
+            head += end
             line = head.split(b"\r\n", 1)[0].decode("latin-1")
             parts = line.split(" ")
             target = parts[1] if len(parts) >= 2 else "/"
@@ -227,7 +261,13 @@ class Preview:
             if not self._may_ask(said.group(1).decode("latin-1").strip() if said else ""):
                 return self._reply(conn, "403 Forbidden", {"Content-Type": "text/plain"},
                                    b"Another page asked for this one.\n")
-            head = _without_ours(head)
+            try:
+                length = _length(head)
+            except ValueError:
+                return self._reply(conn, "400 Bad Request", {"Content-Type": "text/plain"},
+                                   b"How long this request is cannot be told.\n")
+            upgrades = bool(_said(head, b"upgrade"))
+            head = _without_ours(head) if upgrades else _once(_without_ours(head))
             # (A terminal of the person's own, or a page with a key: over the run's own bridge, a
             # terminal's with the word that opens it.)
             up = terminal_words.bridge(self.where, self.port) or connect(self.where)
@@ -237,7 +277,10 @@ class Preview:
             conn.close()
             return
         conn.settimeout(None)
-        threading.Thread(target=_pipe, args=(conn, up), daemon=True).start()
+        opened = threading.Event()
+        threading.Thread(target=_ask, args=(conn, up, more, length, opened), daemon=True).start()
+        if upgrades:
+            _answer(up, conn, opened)
         _pipe(up, conn)
 
 
@@ -255,11 +298,80 @@ def _pipe(a, b) -> None:
     except OSError:
         pass
     finally:
-        for s in (a, b):
-            try:
-                s.shutdown(socket.SHUT_RDWR)
-            except OSError:
+        _end(a, b)
+
+
+# Passes the body of the one request on ``conn`` to ``up``: ``more``, what came with its head, and the rest of its
+# ``length`` bytes (None: sent in chunks). Nothing after it is passed on, and both are closed at a next request,
+# but for one the page's server opened another way of talking for (``opened``: a WebSocket).
+def _ask(conn, up, more: bytes, length: int | None, opened: threading.Event) -> None:
+    # Returns: The next ``n`` bytes of the body, or its next line (None), passed on.
+    def on(n: int | None) -> bytes:
+        nonlocal more
+        out = b""
+        while n != 0 and not (n is None and out.endswith(b"\n")):
+            if not more:
+                more = conn.recv(65536)
+                if not more:
+                    raise OSError("the browser went")
+            cut = more.find(b"\n") + 1 or len(more) if n is None else min(n, len(more))
+            piece, more = more[:cut], more[cut:]
+            up.sendall(piece)
+            if n is None:
+                out += piece
+                if len(out) > MAX_HEAD:
+                    raise ValueError("a line that has no end")
+            else:
+                n -= len(piece)
+        return out
+
+    try:
+        if length is not None:
+            on(length)
+        else:
+            while size := int(re.fullmatch(rb"([0-9A-Fa-f]{1,15})[ \t]*(;[^\r\n]*)?\r\n", on(None))[1], 16):
+                on(size)
+                if on(None) != b"\r\n":
+                    raise ValueError("a chunk that is longer than it says")
+            while on(None) != b"\r\n":
                 pass
+        while True:
+            # (Read also when nothing is to come: it tells when the browser goes.)
+            more = more or conn.recv(65536)
+            if more and not opened.is_set() and more.strip(b"\r\n"):
+                break
+            if not more:
+                break
+            if opened.is_set():
+                up.sendall(more)
+            more = b""
+    except (OSError, ValueError, TypeError):
+        pass
+    finally:
+        _end(conn, up)
+
+
+# Passes the head of what ``up`` answers to a request for another way of talking on to ``conn``, and sets
+# ``opened`` when it says yes (101): before the browser is told, so nothing it says then is missed.
+def _answer(up, conn, opened: threading.Event) -> None:
+    head = b""
+    try:
+        while b"\r\n" not in head and len(head) < MAX_HEAD:
+            got = up.recv(65536)
+            if not got:
+                break
+            head += got
+        if re.match(rb"HTTP/1\.1 101(?![0-9])", head):
+            opened.set()
+        conn.sendall(head)
+    except OSError:
+        _end(conn, up)
+
+
+def _end(*sockets) -> None:
+    for s in sockets:
+        with contextlib.suppress(OSError):
+            s.shutdown(socket.SHUT_RDWR)
 
 
 # Opens the preview of port ``port`` of the run in ``folder`` (its step ``step``), or gives its
