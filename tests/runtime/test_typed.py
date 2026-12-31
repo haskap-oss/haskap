@@ -36,6 +36,7 @@ def _declared(of):
         where: Path = Path(".")
         parts: tuple[Part, ...] = of.Field(default=(), max_length=2)
         counts: dict[str, int] = of.Field(default_factory=dict)
+        share: float = 0.5
         rest: list[Any] = of.Field(default_factory=list, min_length=1)
 
         @of.field_validator("kind")
@@ -60,7 +61,8 @@ def _of(whole, doc):
         it = whole.model_validate(doc)
     except pydantic.ValidationError as exc:
         return exc.errors(include_context=False), str(exc)
-    return (it.model_dump(mode="json", by_alias=True, exclude_none=True), it.model_dump(exclude={"at"}),
+    # (As text: a number that is none is not equal to itself.)
+    return (repr(it.model_dump(mode="json", by_alias=True, exclude_none=True)), repr(it.model_dump(exclude={"at"})),
             it.model_dump(include={"parts"}), repr(it.parts))
 
 
@@ -68,6 +70,7 @@ def _of(whole, doc):
     {"from": "x"},
     {"from_": "x", "way": "off", "at": "2026-12-01T10:00:00Z", "where": "a/b", "counts": {"n": "3"}, "rest": [None]},
     {"from": "x", "parts": [{"name": "a"}, {"name": "b", "size": 2.5}], "rest": [{"k": Path("p")}]},
+    {"from": "x", "counts": {"\ud83d": 1}, "share": float("nan"), "rest": [float("nan")]},
     {"from": 1, "way": "no", "kind": "b", "at": "never", "where": 3, "counts": {"n": "x"}, "rest": []},
     {"from": "x", "parts": [{"name": "A", "size": 10}, {"name": 2, "size": "1", "more": 1}, {}]},
     {"from": "x", "parts": [{"name": "a"}] * 3, "zz": 1, 4: 5},

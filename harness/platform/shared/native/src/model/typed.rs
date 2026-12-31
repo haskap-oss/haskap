@@ -100,6 +100,18 @@ struct Tree {
 }
 
 impl Tree {
+    // Returns: Whether some of it may be anything: pydantic writes a number that is none as null there, and as the
+    //   number it is where a number is asked for. (A record in it has fields of its own.)
+    fn loose(&self) -> bool {
+        match &self.is {
+            Is::Any => true,
+            Is::Dict(both) => both.0.loose() || both.1.loose(),
+            Is::List(one, _) | Is::Tuple(one, _) | Is::Null(one) => one.loose(),
+            Is::Fixed(all) | Is::Union(all, _) => all.iter().any(Tree::loose),
+            _ => false,
+        }
+    }
+
     // Errors: TypeError for a schema that is not read here: a type nothing of Haskap's has yet.
     fn of(schema: &Any<'_>) -> PyResult<Tree> {
         let d = schema.cast::<PyDict>()?;
@@ -422,7 +434,7 @@ impl Tree {
             }
             Is::Tagged(which, all) => {
                 let which = which.bind(py);
-                let said: String = which.call1((v,))?.extract()?;
+                let said = utf8(which.call1((v,))?.cast::<PyString>()?)?;
                 if let Some((tag, one)) = all.iter().find(|(tag, _)| *tag == said) {
                     return cx.at(Loc::Key(tag.as_str().into()), |cx| one.read(cx, v));
                 }
@@ -609,6 +621,7 @@ struct Field {
     // Its name in a document.
     alias: Py<PyString>,
     tree: Tree,
+    loose: bool,
     start: Start,
     // Its own checks, each called with the value, and with what tells which field it is when it asks for it.
     checks: Vec<(Py<PyAny>, Option<Py<PyAny>>)>,
@@ -666,10 +679,12 @@ impl Shape {
             let intern = |s: Py<PyString>| -> PyResult<Py<PyString>> {
                 Ok(PyString::intern(py, s.bind(py).to_str()?).unbind())
             };
+            let tree = Tree::of(&schema)?;
             all.push(Field {
                 name: intern(name)?,
                 alias: intern(alias)?,
-                tree: Tree::of(&schema)?,
+                loose: tree.loose(),
+                tree,
                 start,
                 checks,
                 writes,
@@ -716,6 +731,7 @@ impl Shape {
             json,
             by_alias,
             no_none,
+            loose: false,
         };
         self.written(it, how, include, exclude, 0)
     }
@@ -885,7 +901,14 @@ impl Shape {
                     let mode = if how.json { "json" } else { "python" };
                     writes.bind(py).call1((it, value, name, mode))?
                 }
-                None => plain(&value, how, depth)?,
+                None => plain(
+                    &value,
+                    How {
+                        loose: f.loose,
+                        ..how
+                    },
+                    depth,
+                )?,
             };
             out.set_item(if how.by_alias { f.alias.bind(py) } else { name }, value)?;
         }
@@ -942,12 +965,25 @@ fn unchanging(field: &str, value: &Any<'_>, title: &str) -> PyErr {
     cx.refusal(value.py(), title)
 }
 
+// Returns: ``text`` as pydantic has it where it must be UTF-8: each byte of half a pair a replacement character.
+fn utf8(text: &Bound<'_, PyString>) -> PyResult<String> {
+    if let Ok(sound) = text.to_str() {
+        return Ok(sound.into());
+    }
+    let bytes: Vec<u8> = text
+        .call_method1("encode", ("utf-8", "surrogatepass"))?
+        .extract()?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 // How a record is written out.
 #[derive(Clone, Copy)]
 struct How {
     json: bool,
     by_alias: bool,
     no_none: bool,
+    // Of a field that may be anything (Tree::loose).
+    loose: bool,
 }
 
 // Returns: ``v`` as plain data, whatever is in it. Errors: pydantic's own, of what JSON cannot have.
@@ -961,7 +997,7 @@ fn plain<'py>(v: &Any<'py>, how: How, depth: usize) -> PyResult<Any<'py>> {
         return Ok(v.clone());
     }
     if let Ok(n) = v.cast_exact::<PyFloat>() {
-        let none = how.json && !n.value().is_finite();
+        let none = how.json && how.loose && !n.value().is_finite();
         return Ok(if none {
             py.None().into_bound(py)
         } else {
@@ -981,15 +1017,21 @@ fn plain<'py>(v: &Any<'py>, how: How, depth: usize) -> PyResult<Any<'py>> {
     if let Ok(d) = v.cast_exact::<PyDict>() {
         let out = PyDict::new(py);
         for (k, x) in d.iter() {
-            let k = if how.json && !k.is_exact_instance_of::<PyString>() {
+            let k = if !how.json {
+                k
+            } else if let Ok(name) = k.cast_exact::<PyString>() {
+                if name.to_str().is_ok() {
+                    out.set_item(k, plain(&x, how, depth)?)?;
+                    continue;
+                }
+                PyString::new(py, &utf8(name)?).into_any()
+            } else {
                 let one = PyDict::new(py);
                 one.set_item(k, py.None())?;
                 jsonable(one.as_any())?
                     .try_iter()?
                     .next()
                     .ok_or_else(|| PyTypeError::new_err("a key that is none"))??
-            } else {
-                k
             };
             out.set_item(k, plain(&x, how, depth)?)?;
         }
