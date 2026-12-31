@@ -135,9 +135,9 @@ def _answers(text: str) -> str:
 
 
 def _workflow(folder: Path) -> dict:
-    from harness.host import graph
+    from harness.host import run_files
 
-    got = graph.read_json(Path(folder) / graph.HOST_DIR / graph.WORKFLOW)
+    got = run_files.read_json(Path(folder) / run_files.HOST_DIR / run_files.WORKFLOW)
     return got if isinstance(got, dict) else {}
 
 
@@ -829,9 +829,9 @@ class Driver:
 
 # Returns: What run ``folder`` has spent, in US dollars (its ledger as it was last written).
 def _spent(folder: Path) -> float:
-    from harness.host import graph
+    from harness.host import run_files
 
-    got = graph.read_json(Path(folder) / graph.HOST_DIR / "ledger.json")
+    got = run_files.read_json(Path(folder) / run_files.HOST_DIR / "ledger.json")
     usd = got.get("usd") if isinstance(got, dict) else None
     return float(usd) if isinstance(usd, int | float) else 0.0
 

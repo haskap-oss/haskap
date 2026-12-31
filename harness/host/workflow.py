@@ -76,6 +76,8 @@ DEFAULT_MAX_STEPS = 50
 MAX_STARTS = 24
 # The host agents a composed workflow's agent steps run as by default.
 DEFAULT_HOST_AGENT = "claude-code"
+# The host agents a reviewing turn may run as, in order of preference.
+HOST_AGENTS = ("claude-code", "codex")
 # The host agents that can lead a team: those Haskap's team tools are offered to
 # (adapters/_shared/ask_tool.py).
 LEADERS = ("claude-code", "codex", "opencode", "gemini-cli", "copilot-cli", "qwen-code", "kimi-cli",
@@ -605,6 +607,23 @@ def attempt_nodes(node) -> list:
                              library=library_inputs.for_entry(
                                  getattr(node, "library", None), r.entry, r.entry_point),
                              **{**same, **also})]
+
+
+# Returns: The host agent that runs on route's connection as its own client (native), so
+#   a reviewing turn on that connection is the plan's own runtime; the default otherwise.
+def host_agent_for(route: str) -> str:
+    from harness.entries import registry, support
+
+    conn = support.connection_of(route)
+    for eid in HOST_AGENTS:
+        try:
+            e = registry.get(eid)
+        except ValueError:
+            e = None
+        if e is not None and e.manifest.kind == "host-agent" \
+                and e.manifest.models.connections.get(conn) == "native":
+            return eid
+    return DEFAULT_HOST_AGENT
 
 
 # Returns: Node ``n`` of a workflow (as data) as each agent that does it: itself, and for one two agents

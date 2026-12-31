@@ -57,12 +57,10 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import json
 import os
 import secrets
 import subprocess
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -76,20 +74,31 @@ from langgraph.types import Command, interrupt
 from harness.host import sites, step_starts
 from harness.host import workflow as hw
 from harness.host.checkpoint import FileSaver
+from harness.host.run_files import (  # noqa: F401 - names others know here
+    APPROVALS,
+    BASELINE,
+    CHANGES,
+    CHECKPOINT,
+    HOST_DIR,
+    LIVE,
+    SNAPSHOT_FILES,
+    STATUS,
+    WORKFLOW,
+    _inside,
+    _now,
+    _rel,
+    _sha256,
+    claim,
+    copy_folder,
+    discard,
+    read_json,
+    snapshot,
+    write_json,
+)
+from harness.host.workflow import HOST_AGENTS, host_agent_for  # noqa: F401 - names others know here
 from harness.record import events
 from harness.runtime import file_lock
 
-# The host's folder in the run folder, and the files in it.
-HOST_DIR = "host"
-CHECKPOINT = "checkpoint.json"
-STATUS = "status.json"
-BASELINE = "baseline.json"
-CHANGES = "changes.json"
-WORKFLOW = "workflow.json"
-# Written while a process drives the run ({"pid", "since"}), removed when it stops.
-LIVE = "live.json"
-# Where each person's step's approval-mode decision is kept (once per visit).
-APPROVALS = "approvals"
 # A person's decisions and the outcome each gives the node.
 DECISIONS = {"approve": "accept", "revise": "revise", "reject": "reject"}
 # What a reviewing turn's verdict file may say.
@@ -98,8 +107,6 @@ VERDICTS = ("accept", "revise", "cannot_verify")
 TEXT_SUFFIXES = frozenset({".md", ".txt", ".json", ".csv", ".yaml", ".yml", ".rst"})
 HANDOFF_CHARS = 20000
 VERDICT_BYTES = 65536
-# The most files a working copy's snapshot lists.
-SNAPSHOT_FILES = 50000
 
 
 class HostError(RuntimeError):
@@ -216,112 +223,6 @@ def _held_while_paused(run_dir: Path, step: str = "", stopped=lambda: False):
 
     threading.Thread(target=watch, daemon=True, name="host-entry-pause").start()
     return controls, done
-
-
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-# Writes data as JSON at path: temporary file, fsync, rename. The temporary name is one
-# mkstemp makes up and creates itself, so a link planted at a guessed name is never
-# written through onto its target.
-def write_json(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=1, sort_keys=True)
-            f.flush()
-            os.fsync(f.fileno())
-        file_lock.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
-
-
-# Takes the claim at path: creates it, empty, only if nothing is there (O_EXCL, never through
-# a link), so that of every process asking, exactly one gets it.
-# Returns: True for the one that made it, False when it was already there.
-def claim(path: Path) -> bool:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | file_lock.NOFOLLOW, 0o600))
-    except FileExistsError:
-        return False
-    return True
-
-
-# Removes the file at path (a link is removed itself, never its target); a missing file is not
-#   an error.
-# Used by: harness.ui.run_finish (a scheduled round taken or left), so the UI writes nothing itself.
-# Errors: OSError other than a missing file (for example when path is a folder).
-def discard(path: Path) -> None:
-    Path(path).unlink(missing_ok=True)
-
-
-# Copies folder src to dest (which must not exist yet); a link inside is left out, never
-#   followed.
-# Used by: harness.ui.run_finish (a round started again on a run's documents).
-# Errors: OSError when src cannot be read or dest written.
-def copy_folder(src: Path, dest: Path) -> None:
-    from harness.runtime.plain_copy import copy_plain
-
-    copy_plain(src, dest)
-
-
-# Returns: The JSON at path, or None when it is missing or unreadable.
-def read_json(path: Path) -> Any:
-    try:
-        return json.loads(file_lock.read_text(Path(path), encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-
-
-# Returns: The time now, as the run's records write it (ISO 8601 with its zone).
-def _now() -> str:
-    from datetime import datetime
-
-    return datetime.now().astimezone().isoformat(timespec="seconds")
-
-
-# Returns: path relative to the run folder (as the run's records name places).
-def _rel(path: Path, run_dir: Path) -> str:
-    try:
-        return Path(path).resolve().relative_to(Path(run_dir).resolve()).as_posix()
-    except ValueError:
-        return str(path)
-
-
-# Returns: The file at a record's run-relative path, or None when it leads out of the run
-#   folder.
-def _inside(run_dir: Path, rel: str) -> Path | None:
-    root = Path(run_dir).resolve()
-    p = (root / rel).resolve()
-    return p if root in p.parents else None
-
-
-# Returns: Every file under root (not following links, leaving out .git) by its relative
-#   path: its sha256, or "link:<target>" for a symbolic link.
-def snapshot(root: Path) -> dict[str, str]:
-    out: dict[str, str] = {}
-    root = Path(root)
-    for here, dirs, files in os.walk(root, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if d != ".git")
-        for name in sorted(files):
-            p = Path(here) / name
-            rel = p.relative_to(root).as_posix()
-            try:
-                out[rel] = (f"link:{os.readlink(p)}" if p.is_symlink()
-                            else _sha256(p) if p.is_file() else "special")
-            except OSError:
-                out[rel] = "unreadable"
-            if len(out) >= SNAPSHOT_FILES:
-                return out
-    return out
 
 
 # Returns: What changed in the run's working copy since its baseline: added, changed and
@@ -447,27 +348,6 @@ def wait_for_allowance(nid: str, detail: str) -> None:
 # machine is checked again.
 def wait_for_machine(nid: str, detail: str) -> None:
     stop_here({"kind": "machine", "node": nid, "detail": str(detail)[:2000]})
-
-
-# The host agents a reviewing turn may run as, in order of preference.
-HOST_AGENTS = ("claude-code", "codex")
-
-
-# Returns: The host agent that runs on route's connection as its own client (native), so
-#   a reviewing turn on that connection is the plan's own runtime; the default otherwise.
-def host_agent_for(route: str) -> str:
-    from harness.entries import registry, support
-
-    conn = support.connection_of(route)
-    for eid in HOST_AGENTS:
-        try:
-            e = registry.get(eid)
-        except ValueError:
-            e = None
-        if e is not None and e.manifest.kind == "host-agent" \
-                and e.manifest.models.connections.get(conn) == "native":
-            return eid
-    return hw.DEFAULT_HOST_AGENT
 
 
 # Runs an entry node, an agent node (one turn of a host agent; a check's reviewing turn

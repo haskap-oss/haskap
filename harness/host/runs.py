@@ -48,17 +48,17 @@ def _alive(pid) -> bool:
 #   put on, or None), "folder"}; None when the folder is not a host run (it has neither
 #   host/run.json nor host/workflow.json).
 def describe(run_dir: Path) -> dict | None:
-    from harness.host import apply, cli, graph
+    from harness.host import run_files
 
-    host = Path(run_dir) / graph.HOST_DIR
-    settings = graph.read_json(host / cli.RUN_FILE)
+    host = Path(run_dir) / run_files.HOST_DIR
+    settings = run_files.read_json(host / run_files.RUN_FILE)
     if not isinstance(settings, dict):
-        if not (host / graph.WORKFLOW).is_file():
+        if not (host / run_files.WORKFLOW).is_file():
             return None
         settings = {}       # (started by a program, not `harness host run`)
-    status = graph.read_json(host / graph.STATUS)
+    status = run_files.read_json(host / run_files.STATUS)
     status = status if isinstance(status, dict) else {}
-    live = graph.read_json(host / graph.LIVE)
+    live = run_files.read_json(host / run_files.LIVE)
     pid = live.get("pid") if isinstance(live, dict) else None
     if pid is not None and _alive(pid):
         state = "running"
@@ -66,9 +66,9 @@ def describe(run_dir: Path) -> dict | None:
         state = status["status"]
     else:
         state = "interrupted"
-    wf = graph.read_json(host / graph.WORKFLOW)
-    ledger = graph.read_json(host / "ledger.json")
-    applied = graph.read_json(host / apply.APPLIED)
+    wf = run_files.read_json(host / run_files.WORKFLOW)
+    ledger = run_files.read_json(host / "ledger.json")
+    applied = run_files.read_json(host / run_files.APPLIED)
     return {"run_id": Path(run_dir).name, "state": state, "status": status,
             "workflow": str((wf or {}).get("name") or "") if isinstance(wf, dict) else "",
             "goal": str(settings.get("goal") or ""), "model": str(settings.get("model") or ""),
@@ -80,7 +80,7 @@ def describe(run_dir: Path) -> dict | None:
             "folder": str(Path(run_dir))}
 
 
-# Returns: The instant graph._now recorded with its local offset. Runs without a
+# Returns: The instant run_files._now recorded with its local offset. Runs without a
 #   readable start time sort after all dated runs.
 def _started(text: str) -> float:
     try:

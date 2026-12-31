@@ -236,10 +236,10 @@ def _kept(conv, name: str, made: list[tuple[str, Path]]) -> list[str]:
 
 # Returns: The files run ``run_id`` in ``d`` changed or made in its copy of the chat's files.
 def _changed(d: Path, run_id: str) -> list[tuple[str, Path]]:
-    from harness.host import graph
+    from harness.host import run_files
     from harness.ui import host_runs
 
-    before, now = d.parent / host_runs.UI_DIR / run_id / "documents", d / graph.HOST_DIR / "workspace"
+    before, now = d.parent / host_runs.UI_DIR / run_id / "documents", d / run_files.HOST_DIR / "workspace"
     out = []
     for at, dirs, files in os.walk(now):
         dirs[:] = sorted(x for x in dirs if x != ".git")

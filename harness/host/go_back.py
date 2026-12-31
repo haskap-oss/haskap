@@ -44,12 +44,12 @@ from harness.host import graph, lead, race, route_copies, routes, step_starts, s
 from harness.host import workflow as hw
 from harness.host.kept_copies import KeptError
 from harness.host.replan import WORK
+from harness.host.run_files import RUN_FILE
 from harness.record import events
 from harness.record.jsonl import read_jsonl
 from harness.runtime import file_lock
 from harness.ui.words import Said
 
-RUN_FILE = "run.json"
 MAX_NOTE = 2000
 _LAST = float("inf")
 # What brings routes' work together, or a member's into its agent's: said again when it is done again.
