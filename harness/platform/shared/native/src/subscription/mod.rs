@@ -7,6 +7,7 @@ pub mod acp;
 pub mod answer_text;
 pub mod antigravity_runtime;
 pub mod classify;
+pub mod claude_code;
 pub mod claude_runtime;
 pub mod codex_runtime;
 pub mod copilot_cli;
