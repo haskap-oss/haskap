@@ -1531,6 +1531,10 @@ const VIEWER_ZONE = (() => { try { return Intl.DateTimeFormat().resolvedOptions(
 // This browser's language (a BCP 47 tag), sent beside the time zone: Settings, System, Language's
 // Automatic follows it (harness/runtime/language.py).
 const VIEWER_LANG = (() => { try { return String(navigator.language || '').slice(0, 35); } catch (e) { return ''; } })();
+// The lists asked for every few seconds, each as last answered: {etag, value}. The server says when
+// one is unchanged, and it is then neither sent nor read again (harness/ui/server.py _kept). What
+// is kept here is never changed by the page.
+const ASKED_AGAIN = new Map(['/api/conversations', '/api/agents/conversations', '/api/entry-runs'].map(p => [p, {etag: '""'}]));
 // Fetches the /api path p with this browser's session header (and VIEWER_ZONE) and returns the
 // parsed JSON. The server checks the session on every call; the page only carries it.
 // Errors: a 401 draws the sign-in screen and throws Error('locked'); once locked, every call throws
@@ -1543,11 +1547,18 @@ let api = async (p, o) => {
   if (lockShown) throw new Error('locked');
   const opts = Object.assign({}, o || {});
   opts.headers = Object.assign({'X-Haskap-Session': SESSION}, VIEWER_ZONE ? {'X-Haskap-Time-Zone': VIEWER_ZONE} : {}, VIEWER_LANG ? {'X-Haskap-Language': VIEWER_LANG} : {}, opts.headers || {});
+  const had = o ? null : ASKED_AGAIN.get(p);
+  if (had) opts.headers['If-None-Match'] = had.etag;
   let r;
   try { r = await fetch(p, opts); } catch (e) { throw taggedOffline(e); }
   noteInForce(r);
   if (r.status === 401) { showLocked(); throw new Error('locked'); }
-  try { return await r.json(); } catch (e) { throw taggedOffline(e); } };
+  if (had && r.status === 304) return had.value;
+  try {
+    const value = await r.json(), etag = had && r.status === 200 && r.headers && r.headers.get('ETag');
+    if (etag) ASKED_AGAIN.set(p, {etag, value});
+    return value;
+  } catch (e) { throw taggedOffline(e); } };
 // Like api() but returns the raw Response, for a binary or text download the body of which is not
 //   JSON. Adds the session and time-zone headers and draws the sign-in screen on a 401, as api().
 // Errors: Error('locked') on a 401 or once locked; a tagged lost-server error from fetch.
@@ -2802,6 +2813,8 @@ let sidebarKey = '';
 // after a newer one was drawn is older than what is shown and is dropped (a poll asked before a run
 // started must not take the run's name back off the page).
 let sidebarAsked = 0, sidebarShown = 0;
+// The three answers last drawn: the very same ones (ASKED_AGAIN) are not looked through again.
+let sidebarRead = [];
 // Needs your attention lists this many rows until Show all is chosen (needsAll).
 const NEEDS_CAP = 5;
 let needsAll = false;
@@ -2832,7 +2845,10 @@ async function loadSidebar(quiet){
     // (Entries' services, scheduled jobs and pull requests say what happened in the notifications,
     // recorded by Haskap whether or not a page is open: page/notifications.js.)
   }
-  const k = JSON.stringify([convs, plannerRows, entryRunRows, view.kind, view.id, new Date().toDateString()]);
+  const here = JSON.stringify([view.kind, view.id, new Date().toDateString()]), read = [here, convs, agents, hostRuns];
+  if (quiet && read.every((x, i) => x && x === sidebarRead[i])) return;
+  const k = JSON.stringify([convs, plannerRows, entryRunRows, here]);
+  sidebarRead = read;
   if (quiet && k === sidebarKey) return;
   sidebarKey = k;
   projSet(convs);

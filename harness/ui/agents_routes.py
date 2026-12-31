@@ -420,6 +420,16 @@ def sidebar() -> dict:
     return {"planner": rows}
 
 
+# Returns: What sidebar's answer is made of beside the conversations' records: the conversations
+#   someone speaks in now, and those whose first turn is being started.
+def sidebar_now() -> tuple[list[str], list[str]]:
+    from harness.haskap_agents import conversation
+
+    with _MU:
+        starting = sorted(_STARTING)
+    return conversation.speaking(), starting
+
+
 # Returns: (409, busy) when a turn of cid is running now, else None.
 def _busy(cid: str):
     status, v = view(cid)
@@ -482,7 +492,9 @@ def get(handler, path: str, query: dict) -> bool:
         handler._json(200, overview())
         return True
     if path == "/api/agents/conversations":
-        handler._json(200, sidebar())
+        from harness.haskap_agents import conversation
+
+        handler._kept(sidebar, [(conversation.store(), "planner-*")], sidebar_now())
         return True
     if path == "/api/agents/opening":
         handler._json(*opening_of(handler.state, (query.get("for") or [""])[0],
