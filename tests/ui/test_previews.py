@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import os
@@ -388,11 +389,12 @@ def test_a_page_of_one_run_asks_nothing_of_anothers(tmp_path):
             stand.close()
 
 
-# The page's server of a jail that keeps its connections open whatever it is told, and notes all it is sent. What it
-# answers is up to ``answer`` (each head it is sent -> bytes).
-class _KeepingServer(_StandinBridge):
-    def __init__(self, where: Path, ports, answer=lambda head: b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"):
-        self.sent, self.answer = b"", answer
+# A run's page server that keeps every connection open, whatever it is told, and notes all it is sent on each. What it
+# answers is up to ``answer`` (each head it is sent -> bytes); after a 101 it sends back what it is told.
+class _KeepsOpen(_StandinBridge):
+    def __init__(self, where: Path, ports):
+        self.got: list[bytes] = []
+        self.answer = lambda head: b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
         super().__init__(where, ports)
 
     def _run(self):
@@ -401,33 +403,46 @@ class _KeepingServer(_StandinBridge):
                 conn, _ = self.srv.accept()
             except OSError:
                 return
-            threading.Thread(target=self._keep, args=(conn,), daemon=True).start()
+            self.got.append(b"")
+            threading.Thread(target=self._one, args=(conn, len(self.got) - 1), daemon=True).start()
 
-    def _keep(self, conn):
-        data = b""
-        while got := conn.recv(65536):
-            self.sent += got
-            data += got
-            while b"\r\n\r\n" in data:
-                head, _, data = data.partition(b"\r\n\r\n")
-                conn.sendall(self.answer(head))
+    def _one(self, conn, n):
+        held, opened = b"", False
+        with contextlib.suppress(OSError):
+            while data := conn.recv(65536):
+                self.got[n] += data
+                if opened:
+                    conn.sendall(data)
+                    continue
+                held += data
+                while b"\r\n\r\n" in held and not opened:
+                    head, _, held = held.partition(b"\r\n\r\n")
+                    answer = self.answer(head)
+                    opened = b" 101 " in answer
+                    conn.sendall(answer)
 
 
-# A preview that is open, over a server that keeps connections: (its port, its server, its cookie, a function that opens
-# a connection to it).
+# A preview that is open, over a server that keeps connections: (its port, its server, a function that connects to it
+# and sends what it is given, one that makes the head of a request with its cookie, another preview's and more fields).
 @pytest.fixture
 def kept_open(tmp_path):
     port, run = _free_port(), tmp_path / "run"
-    stand = _KeepingServer(run / "host" / "nodes" / "s-1" / "scratch" / previews.DIR, [port])
-    url = previews.open_preview(run, "s-1", port)[1]["url"]
+    stand = _KeepsOpen(run / "host" / "nodes" / "s-1" / "scratch" / previews.DIR, [port])
+    token = previews.open_preview(run, "s-1", port)[1]["url"].split(previews.QUERY + "=", 1)[1]
     made = []
 
-    def connect():
+    def connect(data: bytes):
         made.append(socket.create_connection(("127.0.0.1", port), timeout=10))
+        made[-1].sendall(data)
         return made[-1]
 
+    def head(path: str, *fields: str, method: str = "GET", cookies="") -> bytes:
+        cookies = cookies or f"haskap_preview_{port}={token}; haskap_preview_1=theirs; own=1"
+        return "\r\n".join([f"{method} {path} HTTP/1.1", f"Host: localhost:{port}", f"Cookie: {cookies}", *fields, "",
+                            ""]).encode()
+
     try:
-        yield port, stand, f"haskap_preview_{port}=" + url.split(previews.QUERY + "=", 1)[1], connect
+        yield port, stand, connect, head
     finally:
         for c in made:
             c.close()
@@ -450,85 +465,92 @@ def _answer(c) -> tuple[str, bytes]:
     return head.split(b" ")[1].decode(), body
 
 
-# A browser asks many things on one connection, for more than one page: each is judged by itself, not only the first,
-# and what a page sends in a request is never taken for the next one.
-def test_every_request_on_a_connection_is_judged(kept_open, tmp_path):
-    port, stand, cookie, connect = kept_open
+# A browser asks again on a connection that stays open, and only a connection's first request was looked at: the next
+# ones reached the page's server from another run's page, and with the cookies that open previews.
+def test_a_page_is_passed_only_the_requests_that_were_looked_at(kept_open, tmp_path):
+    port, stand, connect, head = kept_open
     other = _free_port()
     theirs = _StandinBridge(tmp_path / "two" / "host" / "nodes" / "s-1" / "scratch" / previews.DIR, [other])
-    previews.open_preview(tmp_path / "two", "s-1", other)
-    own = f"Origin: http://localhost:{port}\r\n"
-
-    def ask(c, path, fields="", body=b"", cookies=f"{cookie}; haskap_preview_{other}=theirs; own=1"):
-        c.sendall(f"POST {path} HTTP/1.1\r\nHost: x\r\nCookie: {cookies}\r\n{fields}\r\n".encode() + body)
-        return _answer(c)[0]
-
     try:
-        c = connect()
-        assert ask(c, "/1", own) == ask(c, "/2", own) == "200"
-        # (A body that looks like a request, and one in pieces, the last with a field after it.)
-        trick = f"GET /trick HTTP/1.1\r\nCookie: haskap_preview_{other}=body\r\n\r\n".encode()
-        stand.answer = lambda head: b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok" if b"POST" in head else b""
-        assert ask(c, "/3", f"{own}Content-Length: {len(trick)}\r\n", trick) == "200"
-        pieces = b"%x;a=b\r\n%s\r\n0\r\nLast: x\r\n\r\n" % (len(trick), trick)
-        assert ask(c, "/4", f"{own}Transfer-Encoding: chunked\r\n", pieces) == "200"
-        assert _until(lambda: pieces in stand.sent) and stand.sent.count(b"=body") == 2
-        assert ask(c, "/5", own) == "200"
-        # Another run's page, on the same connection; then one without the cookie.
-        assert ask(c, "/6", f"Origin: http://localhost:{other}\r\n") == "403" and _answer(c)[0] == ""
-        c = connect()
-        assert ask(c, "/7") == "200" and ask(c, "/8", cookies="own=1") == "403"
-        assert [f"/{n} ".encode() in stand.sent for n in range(1, 9)] == [True] * 5 + [False, True, False]
-        assert b"theirs" not in stand.sent and cookie.encode() not in stand.sent
-        assert stand.sent.count(b"Cookie: own=1\r\n") == 6
+        assert previews.open_preview(tmp_path / "two", "s-1", other)[0] == 200
     finally:
         previews.close_preview(other)
         theirs.close()
+    c = connect(head("/one", "Connection: keep-alive", "Keep-Alive: timeout=5"))
+    assert _answer(c) == ("200", b"ok")
+    c.sendall(head("/two", f"Origin: http://localhost:{other}"))
+    assert _answer(c)[0] == "403" and _answer(c)[0] == ""
+    c = connect(head("/one"))
+    assert _answer(c)[0] == "200"
+    c.sendall(head("/two", cookies="own=1"))
+    assert _answer(c)[0] == "403" and b"/two" not in b"".join(stand.got)
+    # From its own page it is passed on, also when it comes with the first, or after its body, however that is sent;
+    # a body that looks like a request is none.
+    own = head("/two", f"Origin: http://localhost:{port}")
+    connect(head("/one") + own)
+    like = b"GET /in HTTP/1.1\r\nCookie: haskap_preview_1=body\r\n\r\n"
+    chunks = b"5;a=b\r\nhello\r\n%x\r\n%s\r\n0\r\nX: y\r\n\r\n" % (len(like), like)
+    for field, body in ((f"Content-Length: {len(like)}", like), ("Transfer-Encoding: chunked", chunks)):
+        c = connect(head("/one", field, method="POST") + body[:4])
+        time.sleep(0.1)
+        c.sendall(body[4:] + own)
+        assert _until(lambda b=body: stand.got[-1].count(b"\r\n\r\n" + b + b"GET /two ") == 1)
+    assert _until(lambda: [got.count(b"GET /two ") for got in stand.got] == [0, 0, 1, 1, 1])
+    for got in stand.got:
+        assert b"theirs" not in got and f"haskap_preview_{port}".encode() not in got
+        assert got.count(b"Cookie: own=1\r\n") == 1 + (b"/two" in got)
 
 
-# What does not say clearly where it ends, or is too long to be judged whole, does not reach the page's server.
-def test_a_request_whose_end_cannot_be_told_is_refused(kept_open):
-    _port, stand, cookie, connect = kept_open
-
-    def ask(fields):
-        c = connect()
-        c.sendall(f"POST / HTTP/1.1\r\nCookie: {cookie}\r\n{fields}\r\n".encode())
-        return _answer(c)[0]
-
-    for odd in ("Content-Length: 3\r\nTransfer-Encoding: chunked\r\n", "Content-Length: 3\r\nContent-Length: 4\r\n",
-                "Content-Length: 3, 4\r\n", "Content-Length: -3\r\n", "Transfer-Encoding: gzip\r\n"):
-        assert ask(odd) == "400", odd
-    assert ask(f"X: {'x' * 65536}\r\n") == "431" and stand.sent == b""
-    assert ask(f"X: {'x' * 60000}\r\n") == "200"
+# What does not say clearly where it ends, or is too long to be looked at whole, does not reach the page's server.
+def test_a_request_whose_end_is_not_clear_is_not_passed_on(kept_open):
+    _port, stand, connect, head = kept_open
+    for fields in (["Content-Length: 1", "Content-Length: 2"], ["Content-Length: +1"], ["Content-Length: "],
+                   ["Content-Length: -3"], ["Content-Length: 3, 4"], ["Transfer-Encoding: gzip"],
+                   ["Content-Length: 1", "Transfer-Encoding: chunked"], ["Transfer-Encoding: gzip, chunked"],
+                   ["A: b\n\nGET /two HTTP/1.1"]):
+        assert _answer(connect(head("/one", *fields, method="POST")))[0] == "400", fields
+    # One longer than is read was cut, and its end passed on with the cookies in it.
+    assert _answer(connect(head("/one", "X-Long: " + "x" * previews.MAX_HEAD)))[0] == "431"
+    assert stand.got == []
+    assert _answer(connect(head("/one", "X-Long: " + "x" * 60000)))[0] == "200"
     # (The server asks for the rest first.)
     stand.answer = lambda head: b"HTTP/1.1 100 Continue\r\n\r\n"
-    c = connect()
-    c.sendall(f"POST / HTTP/1.1\r\nCookie: {cookie}\r\nExpect: 100-continue\r\nContent-Length: 4\r\n\r\n".encode())
+    c = connect(head("/one", "Expect: 100-continue", "Content-Length: 4", method="POST"))
     assert _answer(c)[0] == "100"
     c.sendall(b"rest")
-    assert _until(lambda: stand.sent.endswith(b"rest"))
+    assert _until(lambda: stand.got[-1].endswith(b"rest"))
 
 
-# After the server took a request to speak something else (a WebSocket) nothing more is a request; where it did not,
-# or nobody asked it to, what comes next is judged as before.
-def test_only_a_taken_upgrade_is_passed_on_as_it_is(kept_open):
-    _port, stand, cookie, connect = kept_open
-    head = f"GET /ws HTTP/1.1\r\nCookie: {cookie}\r\n"
-    turn = head + "Connection: Upgrade\r\nUpgrade: websocket\r\n\r\n"
+# A page's WebSocket goes on both ways once its server has said yes to it, and only then: until that what comes next is
+# a request, that is looked at.
+@pytest.mark.parametrize("said", [b"101 Switching Protocols", b"103 Early Hints\r\n\r\nHTTP/1.1 101 Go on",
+                                  b"200 OK\r\nContent-Length: 0"], ids=["yes", "hints, then yes", "no"])
+def test_a_page_has_its_websocket_once_its_server_said_yes(kept_open, said):
+    _port, stand, connect, head = kept_open
+    stand.answer = lambda _: b"HTTP/1.1 " + said + b"\r\n\r\n"
+    c = connect(head("/socket", "Connection: keep-alive, Upgrade", "Upgrade: websocket"))
+    assert _answer(c)[0] == said[:3].decode()
     raw = b"GET /raw HTTP/1.1\r\nCookie: haskap_preview_1=raw\r\n\r\n"
-    stand.answer = lambda h: b"HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 101 Switching Protocols\r\n\r\n"
-    c = connect()
-    c.sendall(turn.encode())
-    assert _answer(c)[0] == "103"
-    c.sendall(raw)
-    assert _until(lambda: raw in stand.sent)
-    for answered, asked in ((b"200 OK", turn), (b"101 Switching Protocols", head + "\r\n")):
-        stand.sent, stand.answer = b"", lambda h, a=answered: b"HTTP/1.1 " + a + b"\r\nContent-Length: 0\r\n\r\n"
-        c = connect()
-        c.sendall(asked.encode())
-        assert _answer(c)[0] == answered[:3].decode()
+    if b"101" in said:
+        for n in range(3):
+            c.sendall(b"frame %d" % n + raw)
+            assert _until(lambda n=n: b"frame %d" % n + raw in stand.got[0])
+        got = b""
+        while not got.endswith(b"frame 2" + raw):
+            got += c.recv(4096)
+    else:
         c.sendall(raw)
-        assert _answer(c)[0] == "403" and b"=raw" not in stand.sent
+        assert _answer(c)[0] == "403" and b"/raw" not in stand.got[0]
+    assert b"\r\nConnection: keep-alive, Upgrade\r\n" in stand.got[0] and b"=theirs" not in stand.got[0]
+
+
+def test_a_yes_that_nobody_asked_for_opens_nothing(kept_open):
+    _port, stand, connect, head = kept_open
+    stand.answer = lambda _: b"HTTP/1.1 101 Switching Protocols\r\n\r\n"
+    c = connect(head("/page"))
+    assert _answer(c)[0] == "101"
+    c.sendall(b"GET /raw HTTP/1.1\r\nCookie: haskap_preview_1=raw\r\n\r\n")
+    assert _answer(c)[0] == "403" and b"/raw" not in stand.got[0]
 
 
 def test_a_port_in_use_on_this_computer_is_said_plainly(tmp_path):
