@@ -81,8 +81,12 @@ _LINES = re.compile(r"^[ \t]*(database|format|duckdb)[ \t]*:.*$", re.MULTILINE |
 # repositories they install from, and the signature and metadata checks. The task may not change
 # any of these (DuckDB cannot turn allow_community_extensions or allow_unsigned_extensions back
 # on once set, but autoinstall and the directories it could, so the locked configuration must
-# stay); one of them, left in the SQL, is refused there by the lock.
+# stay); one of them, left in the SQL, is refused there by the lock. Every name DuckDB knows of each
+# is here (extension_directory is an older one it still obeys, first, and lists nowhere), and
+# allowed_configs, whose settings the lock would not hold. enable_external_access is not: DuckDB has
+# it on, the task may turn it off, and what a run reaches is the jail's to hold.
 UNSAFE_SETTINGS = frozenset({
+    "allowed_configs", "extension_directory",
     "allow_community_extensions", "allow_unsigned_extensions", "allow_extension_repositories",
     "allow_extensions_metadata_mismatch", "allow_parser_override_extension",
     "active_grammar_extensions", "autoinstall_known_extensions",
