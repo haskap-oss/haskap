@@ -2703,6 +2703,7 @@ class _Live:
 
     def tick(self, lines=(), final: bool = False) -> None:
         from harness.entries import signals
+        from harness.record import audit
 
         if self.mailbox is not None:
             for d in self.mailbox.drain():
@@ -2715,11 +2716,12 @@ class _Live:
             step = self._said.popleft()
             self._signal(signal="step", step=step)
             self._step({"kind": "told", "step": step})
-        for a in lines:
-            text = str(a.get("text") or "")[:300]
-            if any(p.search(text) for p in self._log):
-                self._signal(signal="log", text=text)
-                self._step({"kind": "tool", "log": True, "text": text})
+        with audit.together():
+            for a in lines:
+                text = str(a.get("text") or "")[:300]
+                if any(p.search(text) for p in self._log):
+                    self._signal(signal="log", text=text)
+                    self._step({"kind": "tool", "log": True, "text": text})
         if self.map is not None:
             calls = list(getattr(self.state, "calls", ()))
             for c in calls[self._calls:]:
@@ -2742,14 +2744,18 @@ class _Live:
         now = time.monotonic()
         if self.watch is not None and (final or now >= self._next_files):
             self._next_files = now + self.FILES_EVERY
-            for ch in self.watch.scan():
-                self._signal(signal="file", **ch)
-                self._step({"kind": "file", **ch})
+            with audit.together():
+                for ch in self.watch.scan():
+                    self._signal(signal="file", **ch)
+                    self._step({"kind": "file", **ch})
 
     # Records the files made or changed since the last look, once it has ended (nothing is held then).
     def files_kept(self) -> None:
-        for ch in self.watch.scan() if self.watch is not None else ():
-            self._signal(signal="file", **ch)
+        from harness.record import audit
+
+        with audit.together():
+            for ch in self.watch.scan() if self.watch is not None else ():
+                self._signal(signal="file", **ch)
 
     # Returns: Why it must stop now (its step's spending cap reached), or "".
     def over(self) -> str:

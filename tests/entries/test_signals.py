@@ -267,6 +267,36 @@ def test_a_file_changed_very_often_is_told_right_each_time(tmp_path):
         assert [(c["lines_added"], c["lines_removed"]) for c in w.scan()] == [(1, 1)], n
 
 
+# A step that writes a great many files at once has each told, and the disk waited for once, not once a file.
+def test_a_thousand_files_wait_for_the_disk_once(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from harness.entries import run as entry_run
+    from harness.record import audit, events
+
+    waits, real = [], audit.os.fsync
+    monkeypatch.setattr(audit.os, "fsync", lambda fd: (waits.append(fd), real(fd)))
+    log = audit.AuditLog(tmp_path / "runs", "r-1")
+
+    def emit(e):
+        log.record(events.AdapterSignal(ticket_id="r", state="solve", entry_id="x",
+                                        **{k: v for k, v in e.items() if k not in ("event", "grant_id")}))
+
+    m = registry.load_one("mini-swe-agent").manifest
+    out = tmp_path / "out"
+    out.mkdir()
+    live = entry_run._Live(m, m.entry_points[0], None, emit, "g1", SimpleNamespace(calls=[], cap_refusal=lambda g: ""),
+                           ["g1"], SimpleNamespace(records=[]), None, out, (), watch_files=True)
+    for part in (live.files_kept, lambda: live.tick(final=True)):
+        folder = out / str(len(waits))
+        folder.mkdir()
+        for n in range(1000):
+            (folder / str(n)).write_text("one\n", encoding="utf-8")
+        part()
+    assert len([r for r in log.entries() if r["signal"] == "file" and r["change"] == "added"]) == 2000
+    assert len(waits) == 2
+
+
 # A folder that the entry swaps for a link while its files are looked at leads nowhere: no name of what is outside is told.
 @pytest.mark.skipif(os.name == "nt", reason="there a folder is looked at by its path")
 def test_the_look_at_the_files_follows_no_link(tmp_path):

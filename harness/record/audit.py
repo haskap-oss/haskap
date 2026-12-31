@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import threading
@@ -50,6 +51,28 @@ def _read_held(fd: int) -> str:
     if size > MAX_ARTIFACT:
         raise ValueError(f"record is {size} bytes, more than {MAX_ARTIFACT}")
     return file_lock.pread(fd, size, 0).decode("utf-8", errors="replace")
+
+
+# The logs this thread wrote to within together(), by id; None outside it.
+_WRITTEN = threading.local()
+
+
+# Within the block, what this thread records is written at once, and the disk is waited for once, at its end, rather than
+# at each event: a thousand files that a step wrote are a thousand events. Blocks nest: the outermost one waits.
+# Errors: OSError from that wait.
+@contextlib.contextmanager
+def together():
+    if getattr(_WRITTEN, "logs", None) is not None:
+        yield
+        return
+    logs: dict[int, AuditLog] = {}
+    _WRITTEN.logs = logs
+    try:
+        yield
+    finally:
+        _WRITTEN.logs = None
+        for log in logs.values():
+            log.sync()
 
 
 # Append-only JSONL log for one run at <root>/<run_id>/audit.jsonl. Writes are serialized
@@ -89,7 +112,7 @@ class AuditLog:
         except FileNotFoundError:
             return 0
 
-    # Appends one event as a JSON line and fsyncs it.
+    # Appends one event as a JSON line and fsyncs it (within together(), at its end).
     # Inputs: event must be an AuditEvent; it is serialized with event.to_record(run_id).
     # Errors: TypeError for anything that is not an AuditEvent; OSError from the write or fsync.
     # Side effects: On this object's first write, cuts an incomplete last line and writes an
@@ -116,7 +139,17 @@ class AuditLog:
             if self._fd is None:
                 self._fd = _open_held(self.path, 0o644)
             write_all(self._fd, "".join(line + "\n" for line in lines).encode("utf-8"))
-            os.fsync(self._fd)
+            logs = getattr(_WRITTEN, "logs", None)
+            if logs is None:
+                os.fsync(self._fd)
+            else:
+                logs[id(self)] = self
+
+    # Waits until what was written is on the disk. Errors: OSError.
+    def sync(self) -> None:
+        with self._lock:
+            if self._fd is not None:
+                os.fsync(self._fd)
 
     # Returns: The completed records as dicts (harness.record.jsonl rules). While this log
     #   holds a descriptor, reads through it, so a mode changed under the run does not stop
@@ -136,7 +169,11 @@ class AuditLog:
         with self._lock:
             fd, self._fd = self._fd, None
         if fd is not None:
-            os.close(fd)
+            try:
+                if (getattr(_WRITTEN, "logs", None) or {}).pop(id(self), None) is not None:
+                    os.fsync(fd)
+            finally:
+                os.close(fd)
 
     # Closes the held descriptor when the log is no longer referenced: a log made for a few
     # writes (a UI's event, a test's record) never keeps one open for the process's life.
