@@ -157,17 +157,22 @@ printf '# Container\n\nuid: %s\nanswer: %s\ndirect: %s\nimage: %s\nhost python: 
 # Returns: A gzipped layer holding the host's bash and the libraries it loads, at the
 #   paths a merged-/usr system has them, and a marker file; None when bash or ldd is not
 #   here.
-def _bash_layer(path: Path) -> Path | None:
+def _bash_layer(path: Path, tools: tuple[str, ...] = ()) -> Path | None:
     import io
     import tarfile
 
     bash, ldd = shutil.which("bash"), shutil.which("ldd")
     if not bash or not ldd:
         return None
-    out = subprocess.run([ldd, bash], capture_output=True, text=True, check=False).stdout
+    more = {t: shutil.which(t) for t in tools}
+    if None in more.values():
+        return None
+    out = subprocess.run([ldd, bash, *more.values()], capture_output=True, text=True,
+                         check=False).stdout
     libs = [tok for line in out.splitlines() for tok in line.split()
-            if tok.startswith("/")]
-    files = {"usr/bin/bash": os.path.realpath(bash)}
+            if tok.startswith("/") and not tok.endswith(":")]
+    files = {"usr/bin/bash": os.path.realpath(bash),
+             **{f"usr/bin/{t}": os.path.realpath(p) for t, p in more.items()}}
     for lib in libs:
         inside = lib.lstrip("/")
         if inside.startswith(("lib/", "lib64/")):

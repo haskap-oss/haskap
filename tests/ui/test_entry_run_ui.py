@@ -325,7 +325,7 @@ def test_a_running_runs_browser_pages_and_its_approval(journey, tmp_path):
 
 
 # A running run whose entry exposes a port to this computer (ZAP's proxy for the person's own
-# browser: harness.entries.inbound serve_exposed's exposed.json in its step's preview folder)
+# browser: harness.entries.inbound serve_exposed's file beside its step's scratch)
 # shows that address in its Workflow, with Copy, beside Open for its live preview (a server in its
 # jail), while each is said; once its jail is gone, neither is shown. Nothing scrolls sideways
 # on a phone.
@@ -348,7 +348,7 @@ def test_a_running_runs_exposed_address_and_live_preview_are_in_its_progress(jou
     (where / "ports.json").write_text(json.dumps({"ports": [8080], "at": time.time() + 3600}), encoding="utf-8")
     said = {"host": "127.0.0.1", "port": 18123, "inside": 8090, "what": "OWASP ZAP's proxy",
             "at": time.time() + 3600}
-    (where / "exposed.json").write_text(json.dumps(said), encoding="utf-8")
+    (where.parents[1] / "scratch.exposed.json").write_text(json.dumps(said), encoding="utf-8")
     page = _page(journey, tmp_path)
     try:
         page.js(f"location.hash = '#entryrun/{d.name}';"
@@ -370,7 +370,7 @@ def test_a_running_runs_exposed_address_and_live_preview_are_in_its_progress(jou
         page.size(1280, 900)
         # Its jail gone (its bridge's list and its address no longer said): neither is offered.
         (where / "ports.json").write_text(json.dumps({"ports": [8080], "at": 1}), encoding="utf-8")
-        (where / "exposed.json").write_text(json.dumps({**said, "at": 1}), encoding="utf-8")
+        (where.parents[1] / "scratch.exposed.json").write_text(json.dumps({**said, "at": 1}), encoding="utf-8")
         page.js("await until(() => !document.querySelector('[data-part=run-status] [data-part=run-live]'), 20000); return 1")
         assert not page.errors, page.errors
     finally:

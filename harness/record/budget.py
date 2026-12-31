@@ -43,6 +43,7 @@ import math
 import threading
 import time
 from collections import defaultdict
+from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
@@ -642,7 +643,8 @@ class Ledger:
     # Inputs: input_usd is the cost of the request's input bound; output_rate is USD per
     #   output token; requested is the output limit the request asks for; minimum is the
     #   smallest useful output limit (the smaller of minimum and requested applies); wait is
-    #   how long to wait for in-flight requests to free money.
+    #   how long to wait for in-flight requests to free money, and stop (asked under the
+    #   ledger's lock: it takes no other) says why it is to wait no more, or "".
     # Returns: (output limit, reserved USD, refusal reason or "", seconds waited). The limit is
     #   `requested` lowered to what fits in the envelope (envelope_usd, or the run ceiling
     #   when no envelope is set) minus spent and reserved. A request with both prices at 0
@@ -651,12 +653,13 @@ class Ledger:
     # Side effects: On success, records the reservation under request_id and counts the
     #   request for its call (`proxied`). When it does not fit and requests are in flight, it
     #   waits on the condition (releasing the lock, at most 5 s per wait) until `wait`
-    #   seconds have passed; a refusal is appended to `refusals`. The check and the
+    #   seconds have passed; a refusal is appended to `refusals`, but for stop's. The check and the
     #   reservation happen under the ledger's lock, so parallel calls cannot reserve the
     #   same money.
     def reserve_request(self, *, call_id: str, request_id: str, input_usd: float,
                         output_rate: float, requested: int, minimum: int,
-                        wait: float = 60.0, clock=time.monotonic) -> tuple[int, float, str, float]:
+                        wait: float = 60.0, clock=time.monotonic,
+                        stop: Callable[[], str] | None = None) -> tuple[int, float, str, float]:
         t0 = clock()
         with self._cond:
             # A ledger opened without an envelope is bounded by its run ceiling;
@@ -685,17 +688,34 @@ class Ledger:
                 # its agent would have the whole step done again once one of them ends.)
                 left = (max(wait, SHARE_WAIT) if kept > 0 else wait) - (clock() - t0)
                 if (self.inflight or kept > 0) and left > 0:
-                    self._cond.wait(timeout=min(left, 5.0))
+                    why = stop() if stop is not None else ""
+                    if why:
+                        return 0, 0.0, why, clock() - t0
+                    self._cond.wait(timeout=min(left, 5.0 if stop is None else 0.25))
                     continue
-                need = input_usd + min(minimum, requested) * output_rate
-                why = (f"this request needs ${need:.2f} reserved for its worst case (its input, and "
-                       f"at least {min(minimum, requested):,} output tokens), and ${max(free, 0):.2f} "
-                       f"of the ${envelope:.2f} allowance including the reserve is left "
-                       f"(${self.spent():.2f} spent, ${self.reserved():.2f} reserved for requests in "
-                       "flight" + (f", ${kept:.2f} kept for the routes beside it" if kept > 0 else "")
-                       + ")")
+                why = self._too_much(input_usd, min(minimum, requested), output_rate, free, kept, envelope)
                 self._refused(call_id, why)
                 return 0, 0.0, why, clock() - t0
+
+    # Why a request that may cost ``input_usd`` and ``least`` output tokens at ``rate`` is not sent: ``free`` is left
+    # of ``envelope`` for it, and ``kept`` for the routes beside its call's. (The lock is held.)
+    def _too_much(self, input_usd: float, least: int, rate: float, free: float, kept: float, envelope: float) -> str:
+        return (f"this request needs ${input_usd + least * rate:.2f} reserved for its worst case (its input, and "
+                f"at least {least:,} output tokens), and ${max(free, 0):.2f} "
+                f"of the ${envelope:.2f} allowance including the reserve is left "
+                f"(${self.spent():.2f} spent, ${self.reserved():.2f} reserved for requests in "
+                "flight" + (f", ${kept:.2f} kept for the routes beside it" if kept > 0 else "")
+                + ")")
+
+    # Returns: Why a request that costs up to ``usd`` would find no room even with nothing else in
+    #   flight, in reserve_request's words, or "". Nothing is reserved or noted.
+    def used_up(self, usd: float) -> str:
+        with self._lock:
+            envelope = self.envelope_usd if self.envelope_usd > 0 else self.run_usd_ceiling
+            whole = envelope - self.spent()
+            if usd <= 0 or envelope > 0 and usd <= whole:
+                return ""
+            return self._too_much(usd, 1, 0.0, whole, 0.0, envelope)
 
     # Ends a request: releases its reservation and adds its calculated cost to the call's
     #   outstanding amount, or keeps the reservation when it got no answer (cost None),

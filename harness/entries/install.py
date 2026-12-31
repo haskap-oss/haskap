@@ -72,6 +72,8 @@ from harness.ui.words import N_, saying
 _UNPACK = native.part("unpack")
 # What pins an installation (.../src/entries/pins.rs), and the pins worked out so far.
 _PIN_RULES = native.part("pins")
+# What says that an installation is there (harness/platform/shared/native/src/entries/install.rs).
+_RULES = native.part("install")
 _PINS = _PIN_RULES.Pins()
 
 MARKER = ".haskap-entry.json"
@@ -521,9 +523,9 @@ def own_installed(entry: Entry) -> Path | None:
     if m.method == "release" and platform_key() not in m.release_platforms:
         return None
     dest = install_dir(entry)
-    try:
-        marker = json.loads((dest / MARKER).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    # (Where each download came from, FETCHED, is a record, not part of the pin.)
+    marker = _RULES.marker(dest, MARKER, FETCHED)
+    if marker is None:
         return None
     if m.method == "release" and not program(entry, dest).is_file():
         return None
@@ -531,10 +533,7 @@ def own_installed(entry: Entry) -> Path | None:
         return None
     if not _python3_present(entry, dest):
         return None
-    # Where each download came from (``fetched_from``) is a record, not part of the pin.
-    pinned = {k: v for k, v in marker.items() if k != FETCHED} if isinstance(marker, dict) \
-        else marker
-    return dest if pinned == _marker(entry) else None
+    return dest if marker == _marker(entry) else None
 
 
 # Returns: Whether the Python environment a pack's host runs its scripts with (pack.python,

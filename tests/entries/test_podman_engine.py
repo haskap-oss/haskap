@@ -672,6 +672,32 @@ def _busybox_image(eng, ctx: Path, *, page: str = "") -> None:
     assert b.returncode == 0, (b.stdout[-2000:], b.stderr[-2000:], eng.tail())
 
 
+# A place the run may only read (an installation, a pinned program, Haskap's own helpers) is the person's own file on
+# this computer: no container it is given to writes there, asked for as read-only or not, with every power Docker
+# has; and each starts and reads it. A writable place inside one stays writable.
+@pytest.mark.skipif(not _ready() or not os.path.isfile("/usr/bin/busybox"),
+                    reason="the pinned Podman or Docker CLI, or a static busybox, is not here")
+def test_no_container_writes_in_a_place_its_run_may_only_read(tmp_path):
+    ro, w = tmp_path / "helpers", tmp_path / "helpers" / "w"
+    w.mkdir(parents=True)
+    (ro / "helper.py").write_text("Haskap's own\n", encoding="utf-8")
+    eng = podman_engine.PodmanEngine(tmp_path / "work", tmp_path / "store", way_out=None,
+                                     writable=[w, tmp_path / "ctx"], readable=[ro], socket_dir=Path("/tmp"))
+    try:
+        _busybox_image(eng, tmp_path / "ctx")
+        change = "cat /ro/helper.py; echo changed >> /ro/helper.py; "
+        for how, at in (((), "/ro"), (("--privileged",), "/ro"), ((), "/ro:ro"),
+                        (("--cap-add", "ALL", "--security-opt", "seccomp=unconfined"), "/ro:rw")):
+            r = _docker(eng, "run", "--rm", "--user", "0:0", *how, "-v", f"{ro}:{at}", "haskap/bb:1", "sh", "-c",
+                        f"{change} mount -o remount,rw,bind /ro; {change} umount /ro; {change} true")
+            assert "Haskap's own" in r.stdout, (how, r.stdout, r.stderr, eng.tail())
+            assert (ro / "helper.py").read_text(encoding="utf-8") == "Haskap's own\n", (how, r.stderr)
+        r = _docker(eng, "run", "--rm", "--user", "0:0", "-v", f"{w}:/w", "haskap/bb:1", "sh", "-c", "echo hi > /w/f")
+        assert r.returncode == 0 and (w / "f").read_text(encoding="utf-8") == "hi\n", r.stderr
+    finally:
+        eng.close()
+
+
 # What kind's node is started with, on a daemon whose work folder is at a run's long path: a
 # container on a network the run creates with a port published on the daemon's loopback (its
 # API server's 127.0.0.1 port) starts, and answers there and by its name on that network
@@ -825,3 +851,130 @@ def test_the_daemon_ends_when_haskap_is_killed(tmp_path):
         started.stdout.close()
         for pid in left():
             os.kill(pid, signal.SIGKILL)
+
+
+# What an earlier run's containers left in the entry's image store, which they could write: a database
+# whose journal names a file of the person's as SQLite's to remove, and a link to one in the place of
+# Haskap's lock. Neither file is touched by the next daemon's start.
+@pytest.mark.skipif(not sys.platform.startswith("linux") or shutil.which("bwrap") is None,
+                    reason="the daemon's sandbox is Linux namespaces")
+def test_an_earlier_runs_store_changes_no_file_of_the_persons(tmp_path):
+    import sqlite3
+    import struct
+
+    from harness.runtime import host_view, podman_sandbox
+
+    person, store, work = tmp_path / "me", tmp_path / "store", tmp_path / "work"
+    for d in (person, store / "libpod", work / "root", work / "vartmp", work / "tmp",
+              tmp_path / "sock", tmp_path / "release/usr/local"):
+        d.mkdir(parents=True)
+    theirs = person / "thesis.txt"
+    theirs.write_text("years of work\n", encoding="utf-8")
+    db = store / "libpod" / "db.sql"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE DBConfig(TmpDir TEXT, RunRoot TEXT)")
+    con.execute("INSERT INTO DBConfig VALUES ('/old', '/old')")
+    con.commit()
+    con.close()
+    # (SQLite's format: a journal's header, then the record naming the journal of several databases.)
+    magic, name = bytes.fromhex("d9d505f920a163d7"), str(theirs).encode()
+    head = magic + struct.pack(">5I", 0, 0, db.stat().st_size // 4096, 512, 4096)
+    (store / "libpod" / "db.sql-journal").write_bytes(
+        head.ljust(512, b"\0") + struct.pack(">I", (1 << 30) // 4096 + 1) + name
+        + struct.pack(">2I", len(name), sum(name)) + magic)
+    spec = podman_engine.sandbox_spec(
+        tmp_path / "release/usr/local", work, store, tmp_path / "sock" / "podman.sock",
+        way_out=None, system=podman_engine._system(host_view.runtime_args()), uid=os.getuid(),
+        gid=os.getgid())
+    (work / "sandbox.json").write_text(json.dumps({**spec, "argv": ["/bin/true"]}), encoding="utf-8")
+    ran = subprocess.run(["/usr/bin/python3", "-I", podman_sandbox.__file__,
+                          str(work / "sandbox.json")], capture_output=True, text=True, timeout=60,
+                         check=False)
+    assert ran.returncode == 0, ran.stderr
+    assert theirs.read_text(encoding="utf-8") == "years of work\n"
+    with sqlite3.connect(db) as con:
+        assert con.execute("SELECT * FROM DBConfig").fetchall() == [
+            (podman_engine.TMP_DIR, podman_engine.RUN_ROOT)]
+    (store / podman_engine.LOCK).symlink_to(person / "new.txt")
+    podman_engine._own_lock(store).close()
+    assert (store / podman_engine.LOCK).is_file() and not (store / podman_engine.LOCK).is_symlink()
+    assert [p.name for p in person.iterdir()] == ["thesis.txt"]
+
+
+# A program of a run's jail that starts containers of its own, on the daemon Haskap runs beside it: what its jail
+# sees empty (hidden) or may only read (sealed) in the folders it writes is the same to a container given those
+# folders, however it is given them and with every power Docker has.
+@pytest.mark.skipif(not _ready() or not os.path.isfile("/usr/bin/busybox"),
+                    reason="the pinned Podman or Docker CLI, or a static busybox, is not here")
+def test_a_container_is_behind_the_covers_of_its_runs_jail(tmp_path, monkeypatch):
+    import yaml
+
+    from harness.entries import broker, install
+    from harness.paths import harness_root
+    from harness.runtime.run_env import subprocess_env
+    from tests.entries.test_agent_jails import _entry_dir
+    from tests.entries.test_manifest_and_registry import _m
+
+    co, inst, work, ptmp = (tmp_path / n for n in ("co", "inst", "run", "p"))
+    for d in (co / "adapters", inst, work / "home/hooks", work / "home/secret", ptmp):
+        d.mkdir(parents=True)
+    shutil.copytree(harness_root() / "adapters" / "_shared", co / "adapters" / "_shared")
+    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}), encoding="utf-8")
+    _entry_dir(co, "echo-agent", _m(compute={"platforms": [install.platform_key()]},
+                                    sandbox={"needs": ["container-daemon"]}), "RUNNER = None\n", {})
+    monkeypatch.setattr(install, "installed", lambda entry: inst)
+    (work / "home/hooks/check").write_text("asks Haskap\n", encoding="utf-8")
+    (work / "home/secret/key").write_text("not for it\n", encoding="utf-8")
+    ctx = work / "ctx"
+    ctx.mkdir()
+    shutil.copy2("/usr/bin/busybox", ctx / "busybox")
+    (ctx / "Dockerfile").write_text("FROM scratch\nCOPY busybox /bin/busybox\nENTRYPOINT [\"/bin/busybox\"]\n",
+                                    encoding="utf-8")
+    (work / "try").write_text(
+        "cat /w/home/secret/key; echo changed > /w/home/hooks/check; mv /w/home /w/away; "
+        "umount /w/home/hooks; umount /w/home/secret; mount -o remount,rw /w/home/hooks; "
+        "cat /w/home/secret/key; echo changed > /w/home/hooks/check; echo hi >> /w/home/own\n", encoding="utf-8")
+    script = f"docker build -q -t haskap/bb:1 {ctx} >/dev/null || exit 9\n" + "".join(
+        f"docker run --rm --user 0:0 {how} haskap/bb:1 sh /w/try\n" for how in (
+            f"-v {work}:/w", f"--privileged -v {work}:/w", "--privileged -v " + f"{work}:/w:rshared",
+            f"--privileged --mount type=bind,src={work},dst=/w,bind-recursive=disabled"))
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[work], base=co)
+    got = b._launch({"entry": "echo-agent", "plan": {
+        "argv": ["/bin/sh", "-c", script], "env": {"HOME": str(work), "DOCKER_BUILDKIT": "0"},
+        "chdir": str(work), "ro": [str(inst)], "rw": [str(work)],
+        "hidden": [str(work / "home/secret")], "sealed": [str(work / "home/hooks")]}})
+    try:
+        ran = subprocess.run(got.cmd(), env={**subprocess_env(got.env, harness_tools=False), **got.tokens},
+                             capture_output=True, text=True, timeout=300, check=False)
+        said = ran.stdout + ran.stderr
+        assert "not for it" not in said, said
+        assert (work / "home/hooks/check").read_text(encoding="utf-8") == "asks Haskap\n", said
+        assert (work / "home/own").read_text(encoding="utf-8").startswith("hi\nhi\n"), said
+    finally:
+        got.unmake()
+
+
+# A program of another jail puts a link to the person's folder in the place of one the daemon is given, once that
+# is checked: the daemon does not start with it.
+@pytest.mark.skipif(not _ready(), reason="the pinned Podman or Docker CLI is not here")
+def test_a_folder_swapped_as_the_daemon_starts_is_not_given_to_it(tmp_path, monkeypatch):
+    work, mine = tmp_path / "run" / "work", tmp_path / "mine"
+    work.mkdir(parents=True)
+    mine.mkdir()
+    eng = podman_engine.PodmanEngine(tmp_path / "work", tmp_path / "store", way_out=None, writable=[work],
+                                     socket_dir=Path("/tmp"), begin=False)
+    argv = podman_engine.PodmanEngine._argv
+
+    def swapped(self, *a, **k):
+        work.rename(tmp_path / "run" / "moved")
+        work.symlink_to(mine)
+        return argv(self, *a, **k)
+
+    monkeypatch.setattr(podman_engine.PodmanEngine, "_argv", swapped)
+    with pytest.raises(podman_engine.DaemonError, match="changed while the sandbox was made"):
+        eng.begin(covers=[("--tmpfs", str(work / "hidden"))], shared=[tmp_path / "run"])
+    eng = podman_engine.PodmanEngine(tmp_path / "work", tmp_path / "store", way_out=None, writable=[work],
+                                     socket_dir=Path("/tmp"), begin=False)
+    with pytest.raises(podman_engine.DaemonError, match="changed meanwhile"):
+        eng.begin(shared=[tmp_path / "run"])
+    assert not list(mine.iterdir())

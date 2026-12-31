@@ -8,7 +8,7 @@
 #   limit, and charged: the cost OpenRouter's answer reports (usage.cost), else its measured
 #   length at the pinned price. Audio it cannot measure (another format, a URL the provider
 #   fetches itself, a multipart upload) is refused unsent: its cost could not be bounded.
-# Used by: harness.runtime.proxy (_Handler._transcription), tests/providers/test_transcription.py.
+# Used by: harness.runtime.proxy (in Rust: runtime/proxy_media.rs), tests/providers/test_transcription.py.
 
 from __future__ import annotations
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 from pathlib import Path
@@ -134,6 +135,19 @@ def test_a_run_gets_its_keys_in_env_out_of_git_and_they_go_when_it_ends(tmp_path
         assert (ws / ".env").read_text() == f"DEBUG=1\nSTRIPE_SECRET_KEY={KEY}\n"
         run_key_files.remove(ws, host)
         assert (ws / ".env").read_text() == "DEBUG=1\nSTRIPE_SECRET_KEY=placeholder\n"
+        # Links a run left in their places: the person's files they name are neither written nor made.
+        theirs = tmp_path / "theirs"
+        theirs.mkdir()
+        (theirs / "exclude").write_text("mine\n")
+        info = ws / ".git" / "info"
+        for link, to in ((info / "exclude", theirs / "exclude"), (info / "exclude", theirs / "new"), (info, theirs)):
+            shutil.rmtree(link) if link.is_dir() else link.unlink()
+            link.symlink_to(to)
+            (ws / ".env").unlink()
+            (ws / ".env").symlink_to(theirs / "env")
+            run_key_files.write(ws, host, ["STRIPE_SECRET_KEY"])
+            assert KEY in (ws / ".env").read_text() and (info / "exclude").read_text() == "/.env\n"
+            assert {p.name: p.read_text() for p in theirs.iterdir()} == {"exclude": "mine\n"}
     finally:
         run_keys.remove("STRIPE_SECRET_KEY")
         run_keys.remove("ODD_KEY")

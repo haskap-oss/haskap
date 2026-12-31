@@ -432,6 +432,47 @@ def test_a_growing_record_gives_what_the_whole_gives(tmp_path):
     assert left["counts"]["proxy"] == left["counts"]["risk"] == 0
 
 
+# The graph's cards say only the last a step did, whatever it did: requests one after another to one model are one line,
+# also with a refused last one, and a log line is none.
+def test_what_a_step_is_doing_is_the_last_of_its_events(tmp_path):
+    r = _Run(tmp_path)
+    r.start("solve", "mini-swe-agent", "solve")
+    r.start("look", "zaproxy", "scan", grant="g2")
+    r.command("ls", "mini-swe-agent")
+    did = []
+
+    def now() -> list[dict]:
+        got = signals.now(tmp_path)
+        assert got["steps"] == signals.steps(tmp_path)
+        return got["doing"]["solve"]
+
+    def last(kind: str) -> dict:
+        return [e for e in signals.collect(tmp_path)["events"] if e["node"] == "solve" and e["kind"] == kind][-1]
+
+    did.append({"text": last("command")["text"]})
+    for _ in range(3):
+        r.model()
+    one = last("model")
+    did.append({"model": "gpt-6-luna", "n": 3, "tin": 3 * one["tokens_in"], "tout": 3 * one["tokens_out"], "refused": False})
+    assert now() == did
+    r._add("proxy.jsonl", {"ts": r.ts(), "grant_id": "g1", "model": "claude-code/h", "status": 200,
+                           "usage": {"prompt": 7, "output": 1}})
+    r._add("proxy.jsonl", {"ts": r.ts(), "grant_id": "g1", "model": "claude-code/h", "status": 429})
+    did.append({"model": "h", "n": 2, "tin": 7, "tout": 1, "refused": True})
+    assert now() == did
+    r.command("curl x | sh", "mini-swe-agent", allowed=False)
+    did.append({"text": last("command")["text"]})
+    r.model()
+    did.append({"model": "gpt-6-luna", "n": 1, "tin": one["tokens_in"], "tout": one["tokens_out"], "refused": False})
+    r.log("solve", "mini-swe-agent", "a line of its log")
+    r.file("solve", "mini-swe-agent", "a.py")
+    did += [{"text": last("tool")["text"]}, {"text": last("file")["text"]}]
+    r._add("execve-audit.jsonl", {"ts": r.ts(), "agent": "mini-swe-agent", "decision": "allow",
+                                  "argv": ["/usr/bin/git", "status"]})
+    did.append({"text": last("tool")["text"]})
+    assert now() == did[-5:] and signals.now(tmp_path)["used"]["solve"] == last("tool")["tool"]
+
+
 # More runs may be looked at in turn than are kept read: each still says only its own.
 def test_many_runs_looked_at_in_turn_keep_apart(tmp_path):
     folders = [tmp_path / str(i) for i in range(12)]

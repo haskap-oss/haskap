@@ -18,7 +18,6 @@
 from __future__ import annotations
 
 import re
-import shutil
 from pathlib import Path
 
 from adapters._shared import page, scanner
@@ -72,7 +71,7 @@ class _Runner:
         name = deck(ctx.workspace, Path(task).read_text(encoding="utf-8") if task else "")
         at = ctx.workspace / name
         if not at.exists():
-            shutil.copyfile(modules / "@slidev" / "cli" / "template.md", at)
+            page.first(ctx.workspace, name, (modules / "@slidev" / "cli" / "template.md").read_bytes())
         config = [at.parent / f"vite.config.{e}" for e in ("ts", "mts", "js", "mjs")]
         if not any(c.exists() for c in config):
             page.make(ctx, config[1], CONFIG.format(cache=ctx.scratch / "vite", modules=modules,

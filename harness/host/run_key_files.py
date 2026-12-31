@@ -8,9 +8,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 from pathlib import Path
+
+from harness.runtime import anchored, file_lock
 
 ENV = ".env"
 # Where the folder's own `.env` is kept while the run has its keys in it (in the run's host
@@ -25,6 +28,32 @@ def _quoted(value: str) -> str:
     if _PLAIN.match(value):
         return value
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+# Writes ``text`` as working folder ``workspace``'s .env, in place of whatever a run left there: never through a link.
+def _put(workspace: Path, text: str) -> None:
+    env = workspace / ENV
+    env.unlink(missing_ok=True)
+    fd = os.open(env, os.O_WRONLY | os.O_CREAT | os.O_EXCL | file_lock.NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+# Has Git leave .env out of ``workspace``. A link a run put in the place of the file that says so, or of its folder, is
+#   taken away, never written through.
+def _leave_out(workspace: Path) -> None:
+    git = workspace / ".git"
+    if git.is_symlink() or not git.is_dir():
+        return
+    for p in (git / "info", git / "info" / "exclude"):
+        if p.is_symlink():
+            p.unlink()
+    have = ""
+    with contextlib.suppress(anchored.UnsafePath):
+        have = (anchored.read_bytes(git, "info/exclude") or b"").decode("utf-8")
+    if "/.env" not in have.splitlines():
+        have += "" if not have or have.endswith("\n") else "\n"
+        anchored.write_bytes(git, "info/exclude", f"{have}/.env\n".encode())
 
 
 # Writes keys ``names`` into ``workspace``'s .env, the folder's own .env (if any) kept in
@@ -46,22 +75,12 @@ def write(workspace: Path, host_dir: Path, names) -> list[str]:
         fd = os.open(kept, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(own)
-    elif env.is_symlink():
-        env.unlink()
     lines = [ln for ln in own.splitlines()
              if ln.split("=", 1)[0].strip().removeprefix("export ").strip() not in got]
     lines += [f"{n}={_quoted(v)}" for n, v in got.items()]
-    fd = os.open(env, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(lines) + "\n")
+    _put(workspace, "\n".join(lines) + "\n")
     os.chmod(env, 0o600)
-    exclude = workspace / ".git" / "info" / "exclude"
-    if (workspace / ".git").is_dir():
-        exclude.parent.mkdir(parents=True, exist_ok=True)
-        have = exclude.read_text(encoding="utf-8") if exclude.is_file() else ""
-        if "/.env" not in have.splitlines():
-            exclude.write_text(have + ("" if not have or have.endswith("\n") else "\n")
-                               + "/.env\n", encoding="utf-8")
+    _leave_out(workspace)
     return list(got)
 
 
@@ -70,10 +89,7 @@ def write(workspace: Path, host_dir: Path, names) -> list[str]:
 def remove(workspace: Path, host_dir: Path) -> None:
     env, kept = Path(workspace) / ENV, Path(host_dir) / KEPT
     if kept.is_file():
-        env.unlink(missing_ok=True)
-        fd = os.open(env, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(kept.read_text(encoding="utf-8"))
+        _put(Path(workspace), kept.read_text(encoding="utf-8"))
         kept.unlink(missing_ok=True)
     else:
         env.unlink(missing_ok=True)

@@ -2,11 +2,14 @@
 # Purpose: Checks that a working copy is kept and put back exactly as it was (harness.host.kept_copies):
 #   its files, their modes and times, links, empty folders and Git's own state; that what did not change
 #   costs no room; that a large folder .gitignore names is only listed, and said to be left out once it
-#   changed; and that a damaged or missing file is never put back as if it were whole.
+#   changed; that a damaged or missing file is never put back as if it were whole; and that no link a run left
+#   is followed.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import os
 import shutil
 import subprocess
@@ -16,7 +19,7 @@ import pytest
 
 from harness.host import kept_copies
 from harness.host.kept_copies import Kept, KeptError
-from tests.host.host_world import git_repo
+from tests.host.host_world import git_repo, swapping
 
 
 # Returns: Everything in folder ``d``: {path: (mode, content or link target or None for a folder)}, Git's
@@ -123,6 +126,24 @@ def test_a_file_that_is_not_whole_is_never_put_back(ws, tmp_path):
     assert not (tmp_path / "back").exists()
 
 
+# A run that puts a link in the place of its Git objects, or of its whole copy, has nothing of the person's copied into the
+# next one's working copy.
+def test_nothing_is_taken_through_a_link_a_run_left(ws, tmp_path):
+    k, base = Kept(tmp_path / "kept"), _git(ws, "rev-parse", "HEAD").strip()
+    sha, objects = k.keep(ws, base=base), ws / ".git" / "objects"
+    theirs = tmp_path / "theirs" / ".git" / "objects"
+    shutil.copytree(objects, theirs)
+    (theirs / "notes.txt").write_text("private\n")
+    os.symlink(tmp_path / "theirs", ws / "workspace")
+    k.restore(sha, tmp_path / "again", [ws, ws / "workspace"])
+    assert not (tmp_path / "again/.git/objects/notes.txt").exists()
+    shutil.rmtree(objects)
+    os.symlink(theirs, objects)
+    with contextlib.suppress(KeptError):            # (Its history cannot be had any more.)
+        k.restore(sha, tmp_path / "more", [ws])
+    assert not (tmp_path / "more/.git/objects/notes.txt").exists()
+
+
 def test_the_run_keys_are_not_kept(ws, tmp_path):
     k = Kept(tmp_path / "kept")
     (ws / ".env").write_text("KEY=secret-of-the-person\n")
@@ -130,3 +151,32 @@ def test_the_run_keys_are_not_kept(ws, tmp_path):
     assert not (tmp_path / "none" / ".env").exists()
     k.restore(k.keep(ws, instead={".env": b"OWN=1\n"}), tmp_path / "own", [ws])
     assert (tmp_path / "own" / ".env").read_bytes() == b"OWN=1\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="there a folder is gone over by its path")
+def test_a_folder_swapped_for_a_link_while_it_is_kept_leads_nowhere(ws, tmp_path):
+    # (The person's has files of the same names, sizes and times.)
+    secret = "TOPSECRET"
+    (tmp_path / "person").mkdir()
+    for at, text in ((ws / "docs", "a project"), (tmp_path / "person", secret)):
+        for n in range(50):
+            (at / f"{n}.md").write_text(text)
+            os.utime(at / f"{n}.md", (1_700_000_000, 1_700_000_000))
+    (ws / "a.txt").write_text(os.urandom(500_000).hex())
+    with swapping(ws / "docs", tmp_path / "person"):
+        for n in range(60):
+            k = Kept(tmp_path / "kept" / str(n))
+            # (A copy that changes under it may be one that cannot be kept, as it always was.)
+            with contextlib.suppress(OSError):
+                k.keep(ws)
+            assert not k.has(hashlib.sha256(secret.encode()).hexdigest())
+            shutil.rmtree(k.folder)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="there are no such files")
+def test_a_pipe_is_not_kept_and_never_waited_for(ws, tmp_path):
+    os.mkfifo(ws / "docs" / "pipe")
+    k = Kept(tmp_path / "kept")
+    sha = k.keep(ws)
+    k.restore(sha, tmp_path / "again", [ws])
+    assert sorted(os.listdir(tmp_path / "again" / "docs")) == ["a.md"]

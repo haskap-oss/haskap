@@ -30,6 +30,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import lint, said, scanner
+from adapters._shared import outputs as collect_outputs
 from adapters.gitleaks_adapter.runner import SHIM, asked_formats, each_format
 
 RAW = "shellcheck.json"
@@ -141,8 +142,7 @@ def _write(ctx) -> None:
         data = json.loads(raw.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise ValueError(f"{RAW} cannot be read as JSON ({exc})") from exc
-    (ctx.outputs_dir / scanner.FINDINGS).write_text(json.dumps(sarif(data), indent=1),
-                                                    encoding="utf-8")
+    collect_outputs.put(ctx, scanner.FINDINGS, json.dumps(sarif(data), indent=1))
 
 
 class _Runner:

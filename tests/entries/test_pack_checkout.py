@@ -12,7 +12,7 @@
 #   snapshots/<commit>/<file> linked to the set's file), none for a set not fetched; the broker binding the copy read-write and an installed part's
 #   environment read-only at its .venv, naming the copy (GODOGEN_ASSETS), its bin/ first on
 #   PATH and the Hub cache offline, and naming nothing when no part is installed (a computer
-#   without an NVIDIA GPU). The manifest refuses a checkout variable of Haskap's own and a hub
+#   without an NVIDIA GPU), and no part bound through a link. The manifest refuses a checkout variable of Haskap's own and a hub
 #   that is not <org>/<repo>@<commit>. Its parts' builds: kimodo-viser's web client built before
 #   its wheel (--npm), and mesh's Eigen submodules from GitHub's archives of their commits. On
 #   Windows (harness.runtime.anchored's Windows form): the same copy kept until its set changes,
@@ -156,6 +156,25 @@ def test_without_an_installed_part_the_host_is_told_nothing(godogen):
     env = {"PATH": "/usr/bin:/bin"}
     assert broker._checkout_mounts(e, env) == [("--bind", str(where), str(where))]
     assert env == {"PATH": "/usr/bin:/bin"}
+
+
+# A program of another run, at work in the same checkout, puts a link on the way to a part as this run
+# starts: it is refused, so bubblewrap makes no folder where the link leads; and once it is made ready
+# again the part is bound.
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="bubblewrap's mount points")
+def test_a_part_reached_through_a_link_is_not_bound(godogen, tmp_path):
+    e, root, _here = godogen
+    where = packs.prepare_checkout(e).resolve()
+    (root / "envs" / "assets-image").mkdir(parents=True)
+    (tmp_path / "mine").mkdir()
+    (where / "image").rename(where / "aside")
+    (where / "image").symlink_to(tmp_path / "mine")
+    with pytest.raises(broker.Refused, match=r"changed image/\.venv .*start it again"):
+        broker._checkout_mounts(e, {"PATH": "/usr/bin"})
+    packs.prepare_checkout(e)
+    assert ("--ro-bind", str((root / "envs/assets-image").resolve()), str(where / "image/.venv")) in \
+        broker._checkout_mounts(e, {"PATH": "/usr/bin"})
+    assert not list((tmp_path / "mine").iterdir())
 
 
 def test_without_godogen_assets_there_is_no_checkout(godogen):

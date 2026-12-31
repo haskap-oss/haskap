@@ -215,16 +215,19 @@ def main(ref: str, entry: str, clash: bool, machine: str) -> int:
 
 
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if a != "--clash"]
-    elsewhere = ""
-    if "--machine" in args:
-        k = args.index("--machine")
-        elsewhere = "".join(args[k + 1:k + 2])
-        del args[k:k + 2]
-    if not args or not os.environ.get("HASKAP_HOME"):
-        print("Set HASKAP_HOME to a folder of its own, then: live_routes.py <route/model> [entry], "
-              "or live_routes.py --local <model> [entry]; --clash to have them change the same place; "
-              "--machine <id> to have the second route run there")
-        sys.exit(2)
-    model = pick_local(args.pop(1)) if args[0] == "--local" else args[0]
-    sys.exit(main(model, (args[1:] or ["mini-swe-agent"])[0], "--clash" in sys.argv, elsewhere))
+    from harness.platform import leaving
+
+    with leaving.process():
+        args = [a for a in sys.argv[1:] if a != "--clash"]
+        elsewhere = ""
+        if "--machine" in args:
+            k = args.index("--machine")
+            elsewhere = "".join(args[k + 1:k + 2])
+            del args[k:k + 2]
+        if not args or not os.environ.get("HASKAP_HOME"):
+            print("Set HASKAP_HOME to a folder of its own, then: live_routes.py <route/model> [entry], "
+                  "or live_routes.py --local <model> [entry]; --clash to have them change the same place; "
+                  "--machine <id> to have the second route run there")
+            sys.exit(2)
+        model = pick_local(args.pop(1)) if args[0] == "--local" else args[0]
+        sys.exit(main(model, (args[1:] or ["mini-swe-agent"])[0], "--clash" in sys.argv, elsewhere))

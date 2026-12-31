@@ -6,7 +6,7 @@
 #   tts-1 and tts-1-hd per character of its text; gpt-4o-mini-tts from the usage its streamed
 #   answer reports, else per second of the audio it made (WAV, PCM and MP3 are measured), else at
 #   its worst case.
-# Used by: harness.runtime.proxy (_Handler._speech), tests/providers/test_speech.py.
+# Used by: harness.runtime.proxy (in Rust: runtime/proxy_media.rs), tests/providers/test_speech.py.
 
 from __future__ import annotations
 

@@ -11,6 +11,7 @@
 #   no live preview, and Windows is not built yet.
 # Used by: the runner.py of adapters/marp_adapter, slidev_adapter, strudel_adapter,
 #   motion_canvas_adapter, hyperframes_adapter, d2_adapter and vhs_adapter;
+#   bernstein_adapter (is_inside);
 #   tests/entries/test_live_page.py.
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from pathlib import Path
 
 from adapters._shared.jail_path import jail_path
 from harness.entries.contract import LaunchPlan, Outcome, RunContext
+from harness.runtime import anchored
 
 INJAIL = Path(__file__).resolve().parent / "injail"
 SCRIPT = INJAIL / "live_page.py"
@@ -107,6 +109,24 @@ def command(ctx: RunContext, argv: Iterable[object], *, port: int, name: str, op
             *(a for p in edit for a in ("--edit", p)), "--", *(str(a) for a in argv))
 
 
+# Returns: Whether ``path`` of the working copy ``ws`` is really in it: a link the project carries, or an earlier
+#   step left there, may lead to a folder of the person's, where Haskap writes and reads nothing for a run.
+def is_inside(ws: Path, path: Path) -> bool:
+    return Path(ws).resolve() in (real := Path(path).resolve(), *real.parents)
+
+
+# Makes the file ``rel`` a project without one starts with, holding ``data``, in working copy ``ws``.
+# Errors: ValueError when something is there after all (a link to a file that is not there).
+def first(ws: Path, rel: str, data: bytes) -> None:
+    try:
+        with anchored.parent_of(ws, rel) as (d, name), \
+                os.fdopen(anchored.create_at(d, name, 0o666), "wb") as f:
+            f.write(data)
+    except FileExistsError:
+        raise ValueError(f"{rel} in the working copy is a link, or no file: take it away, or name "
+                         "another on a line of its own") from None
+
+
 # What make() put in each run's working copy, by the run's scratch folder: (path, what it was).
 _MADE: dict[Path, list[tuple[Path, str]]] = {}
 
@@ -116,15 +136,21 @@ _MADE: dict[Path, list[tuple[Path, str]]] = {}
 def _what(path: Path) -> str:
     if path.is_symlink():
         return f"-> {os.readlink(path)}"
+    if not path.is_file():
+        # (A pipe the run left in its place would hold whoever reads it.)
+        raise FileNotFoundError(path)
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 # Puts in the working copy, where nothing is yet, what a project's server needs beside the person's
 #   files only to run here: ``path`` with ``text`` in it, or as a link to ``to``. ended() takes it
 #   away again.
+# Errors: ValueError when its folder is not in the working copy.
 def make(ctx: RunContext, path: Path, text: str = "", to: Path | None = None) -> None:
     if os.path.lexists(path):
         return
+    if not is_inside(ctx.workspace, path.parent):
+        raise ValueError(f"{path.parent.relative_to(ctx.workspace)} is a link out of the working copy")
     if to is not None:
         path.symlink_to(to)
     else:
@@ -135,7 +161,7 @@ def make(ctx: RunContext, path: Path, text: str = "", to: Path | None = None) ->
 # Says that folder ``path`` of the working copy, when it is not there yet, holds only what a project's
 #   server makes for itself as it runs (pictures it can draw again): ended() takes it away.
 def passing(ctx: RunContext, path: Path) -> None:
-    if not os.path.lexists(path):
+    if not os.path.lexists(path) and is_inside(ctx.workspace, path.parent):
         _MADE.setdefault(ctx.scratch, []).append((path.parent.resolve() / path.name, ""))
 
 

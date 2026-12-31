@@ -30,17 +30,17 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    ValidationError,
-    field_validator,
-)
 
 from harness.catalog.enforcement import BASES, CAPABILITIES, TOOLS, Executor
 from harness.paths import env
 from harness.platform import native
+from harness.runtime.typed import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    refusals,
+)
 
 BUILTIN = Path(__file__).resolve().parent
 PATH_ENV = "HASKAP_CATALOG_PATH"
@@ -180,8 +180,8 @@ def _read(path: Path) -> dict:
     return data
 
 
-# Returns: A pydantic ValidationError's errors as "loc: msg" joined by "; ".
-def _errors(exc: ValidationError) -> str:
+# Returns: The errors of a refused document (harness.runtime.typed.refusals) as "loc: msg" joined by "; ".
+def _errors(exc: Any) -> str:
     return "; ".join(f"{'.'.join(str(x) for x in e['loc'])}: {e['msg']}" for e in exc.errors())
 
 
@@ -198,7 +198,7 @@ def load(paths: list[Path] | None = None) -> Catalog:
         for f in sorted((root / "profiles").glob("*.yaml")):
             try:
                 p = Profile.model_validate(_read(f))
-            except ValidationError as exc:
+            except refusals() as exc:
                 problems.append(f"{f}: {_errors(exc)}")
                 continue
             except CatalogError as exc:

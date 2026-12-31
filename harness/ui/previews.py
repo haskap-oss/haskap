@@ -7,7 +7,10 @@
 #   calls back to its server) work as they would on the person's own machine. A signed-in
 #   request makes a short-lived address for it; only a browser that opened that address (a
 #   cookie for that port, set from it) is served; anything else is refused. Each preview ends
-#   when its run's jail is gone or the person closes it. A run on a machine is served alike:
+#   when its run's jail is gone or the person closes it. Browsers send a cookie to every port of a
+#   computer, so what a page of another run asks of a preview, and what any other page asks of the
+#   person's own terminal (harness.entries.terminal_words), is refused by the page it says it is
+#   from, and no jail is given a preview's cookie. A run on a machine is served alike:
 #   its preview folder here holds a stand-in for the bridge there (harness.entries.inbound
 #   serve_machine_bridge), its socket's connections joined to the ones the bridge there keeps
 #   open home through a tunnel, and its list of ports said from there.
@@ -31,11 +34,20 @@ DIR = "haskap-preview"
 QUERY = "__haskap_preview"
 # How long a bridge's list of ports may be old before its run is taken to be gone.
 FRESH_S = 10.0
+# The longest head of a request, in bytes: a longer one is refused.
+MAX_HEAD = _PART.MAX_HEAD
 _PREVIEWS: dict[int, Preview] = {}
 _LOCK = threading.Lock()
 
 
-# Returns: The ports its bridge lists now in ``d`` (none when its list is old or missing).
+# Returns: A request's head ``head`` without the cookies that open previews: a page's server has no use for
+#   them, and another run's is among them.
+def _without_ours(head: bytes) -> bytes:
+    return _PART.without_ours(head)
+
+
+# Returns: The ports its bridge lists now in ``d`` (none when its list is old or missing). The jail can write there:
+#   a pipe in the list's place, or a link to what has no end, would hold the run's page.
 def ports_in(d: Path, now: float | None = None) -> list[int]:
     return _PART.ports(d, now, FRESH_S)
 
@@ -60,14 +72,14 @@ def of_run(folder: Path) -> list[dict]:
 #   (what listens), "address" (host:port on this computer), "port" (that port), "inside" (its
 #   port in the jail)}].
 def exposed_of(folder: Path, now: float | None = None) -> list[dict]:
-    from harness.entries.inbound import EXPOSED
+    from harness.entries.inbound import exposed_file
 
-    return _PART.exposed(folder, DIR, EXPOSED, now, FRESH_S)
+    return _PART.exposed(folder, DIR, exposed_file(Path("scratch") / DIR).name, now, FRESH_S)
 
 
 # One preview served on this computer's ``port``: its connections joined, through the bridge in
-# ``where``, to the same port in the jail, for a browser holding its cookie. (Rust serves them:
-# native src/ui/previews.rs.)
+# ``where``, to the same port in the jail, for a browser holding its cookie. (Rust serves them, and reads
+# each request: native src/ui/previews.rs.)
 class Preview:
     def __init__(self, where: Path, port: int):
         self.where, self.port = Path(where), port

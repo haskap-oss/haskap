@@ -45,7 +45,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import shutil
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -683,6 +682,7 @@ def skippable(run, node) -> bool:
 # Errors: ValueError with no start; harness.host.kept_copies.KeptError, OSError: the copy is as it was.
 def set_aside(run, step: str, visit: int, n: int, workspace: Path, start: str) -> str:
     from harness.host import run_files, run_key_files, step_starts
+    from harness.runtime import plain_copy
 
     if not start:
         raise ValueError("where the project stood before this step was not kept")
@@ -697,12 +697,9 @@ def set_aside(run, step: str, visit: int, n: int, workspace: Path, start: str) -
     changed = sorted(p for p, row in new.items() if (was.get(p) or [0] * 5)[3] != row[3])
     removed = sorted(set(was) - set(new))
     for rel in [p for p in changed if not p.startswith(".git/")][:ASIDE_FILES]:
-        src = workspace / rel
-        if src.is_symlink() or not src.is_file() or src.stat().st_size > ASIDE_BYTES \
-                or run.run_keys and rel == run_key_files.ENV:
-            continue
-        (dest / "files" / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, dest / "files" / rel)
+        # (The step wrote these: one it made a link, or put behind one, is not the project's.)
+        if not (run.run_keys and rel == run_key_files.ENV):
+            plain_copy.copy_file(workspace, rel, dest / "files" / rel, most=ASIDE_BYTES)
     run_files.write_json(dest / "changes.json", {"changed": [p for p in changed if not p.startswith(".git/")],
                                              "removed": [p for p in removed if not p.startswith(".git/")],
                                              "before": start, "after": now})
@@ -711,11 +708,11 @@ def set_aside(run, step: str, visit: int, n: int, workspace: Path, start: str) -
         file_lock.rmtree(p, ignore_errors=True)
     left_out = kept.restore(start, fresh, [workspace])
     # (A large folder .gitignore names was only listed, and has changed: it stays as it is now, so that
-    # the project's installed packages are not lost with it.)
+    # the project's installed packages are not lost with it; never one the step put behind a link, which is
+    # somebody else's.)
     for rel in left_out:
-        if (workspace / rel).is_dir() and not (fresh / rel).exists():
-            (fresh / rel).parent.mkdir(parents=True, exist_ok=True)
-            os.rename(workspace / rel, fresh / rel)
+        if not (fresh / rel).exists():
+            plain_copy.move_folder(workspace, rel, fresh / rel)
     os.rename(workspace, old)
     try:
         os.rename(fresh, workspace)

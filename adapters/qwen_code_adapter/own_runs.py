@@ -25,12 +25,12 @@ from __future__ import annotations
 import json
 import re
 import shlex
-import shutil
 import sys
 import uuid
 from pathlib import Path
 
 from adapters._shared import own_sessions
+from harness.runtime import anchored
 
 # The name of the entry's terminal entry point.
 TERMINAL, WEB = "terminal", "web"
@@ -188,7 +188,7 @@ def kept(entry_id: str, name: str) -> Path:
 # Returns: The folder the sessions and memory of the project in ``workspace`` are kept in.
 def project(entry_id: str, workspace: Path) -> Path:
     folder = kept(entry_id, "projects") / own_sessions.project_key(workspace)
-    (folder / "chats").mkdir(parents=True, exist_ok=True)
+    anchored.folder(folder, "chats")
     return folder
 
 
@@ -243,7 +243,11 @@ def resumed(entry_id: str, workspace: Path, given: own_sessions.Given, terminal:
     if found is None:
         raise ValueError(f"Qwen Code has no session {named} in Haskap")
     if found.parent != here:
-        shutil.copy2(found, here / found.name)
+        top = kept(entry_id, "projects")
+        try:
+            own_sessions.copied(found, top, here, found.name)
+        except OSError:
+            raise ValueError(f"Qwen Code has no session {named} in Haskap") from None
     moved(here / found.name, workspace)
     return ["--resume", named, *(["--fork-session"] if fork else [])], "" if fork else named
 
@@ -251,14 +255,14 @@ def resumed(entry_id: str, workspace: Path, given: own_sessions.Given, terminal:
 # Names ``workspace``, this run's working copy, as the folder of the session kept in ``file``,
 # wherever it names the one it was kept from (Qwen Code goes on only with a folder's own).
 def moved(file: Path, workspace: Path) -> None:
-    text = file.read_text(encoding="utf-8", errors="surrogateescape")
+    text = own_sessions.text(file.parent, file.name)
     new = json.dumps(str(Path(workspace).resolve()), ensure_ascii=False)[1:-1]
     for old in dict.fromkeys(re.findall(r'"cwd":"((?:[^"\\]|\\.)*)"', text)):
         # (A session of a git worktree of the project's is in that folder's own.)
         old = old.partition("/.qwen/worktrees/")[0]
         if old and old != new:
             text = re.sub(re.escape(old) + r'(?=["/\\])', lambda _m: new, text)
-    file.write_text(text, encoding="utf-8", errors="surrogateescape")
+    own_sessions.put(file.parent, file.name, text)
 
 
 # Notes in ``record`` which session a run is, and when it started.
@@ -280,7 +284,7 @@ def ended(entry_id: str, workspace: Path, record: Path, qwen_dir: Path, said: st
     for file in (qwen_dir / "projects").glob("*/chats/*.jsonl"):
         if file.is_file() and not file.is_symlink() and not file.parent.parent.is_symlink() \
                 and ID.fullmatch(file.stem):
-            shutil.copy2(file, here / file.name)
+            own_sessions.copied(file, qwen_dir / "projects", here, file.name)
     if not sid:
         found = own_sessions.newest(p for p in here.glob("*.jsonl") if ID.fullmatch(p.stem))
         sid = found.stem if found is not None and found.stat().st_mtime >= since else ""

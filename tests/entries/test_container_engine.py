@@ -21,6 +21,7 @@ import socket
 import struct
 import sys
 import tarfile
+import threading
 from pathlib import Path
 
 import pytest
@@ -300,3 +301,284 @@ def test_an_exec_hijack_clears_the_idle_timeout(tmp_path, monkeypatch):
         assert seen["timeout"] is None
     finally:
         eng.close()
+
+
+# ------------------------------------------------------------------ nothing outside the container
+
+# A container's programs and the entry that starts it work together to reach the person's files:
+# a mount of another container's layer, a /tmp that leads through a link, a file copied through
+# one. Each is dropped or refused, and the person's folder stays as it was.
+def test_a_container_cannot_lead_haskap_to_the_persons_files(tmp_path, monkeypatch):
+    why = container.problem() or memory_limit.problem()
+    if why:
+        pytest.skip(why)
+    layer = _bash_layer(tmp_path / "layer.tar.gz", ("ln", "mv"))
+    if layer is None:
+        pytest.skip("no bash, ldd, ln and mv to build a test image from")
+    reg = _FakeRegistry(layer.read_bytes(),
+                        arch=container._ARCH.get(os.uname().machine, os.uname().machine))
+    monkeypatch.setattr(container, "images_root", lambda: tmp_path / "images")
+    ref = "docker.io/library/haskap-test"
+    digest = _digest(reg.index)
+    container.pull(container.Pin(ref=ref, digest=digest), fetch=reg)
+    person = tmp_path / "person"
+    person.mkdir()
+    (person / "mine").write_text("the person's")
+    work = tmp_path / "work"
+    eng = container_engine.Engine({ref: digest}, work, risk=_Risk(), memory_mb=256)
+    c = _Client(eng.path)
+
+    def made(host=None) -> str:
+        st, out = c.call("POST", "/containers/create", {"Image": ref, "HostConfig": host or {}})
+        assert st == 201, out
+        assert c.call("POST", f"/containers/{out['Id']}/start")[0] == 204
+        return out["Id"]
+
+    def put(cid: str, path: str, *members) -> int:
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tar:
+            for name, kind, to in members:
+                info = tarfile.TarInfo(name)
+                info.type, info.linkname = kind, to
+                tar.addfile(info)
+        return c.call("PUT", f"/containers/{cid}/archive?path={path}", raw=buf.getvalue(),
+                      ctype="application/x-tar")[0]
+
+    def sh(cid: str, line: str):
+        return c.exec_run(cid, ["bash", "-c", line])
+
+    try:
+        # Its /tmp cannot be made a link to a folder of its own, which it would then make a link
+        # out.
+        one = made()
+        assert put(one, "/", ("x", tarfile.DIRTYPE, ""), ("tmp", tarfile.SYMTYPE, "x")) == 400
+        sh(one, f"mv /x /y; ln -s {person} /x")
+        code, out, _ = sh(one, "echo hers > /tmp/mine; echo \"$(</tmp/mine)\"")
+        assert "the person's" not in out and out.strip() == "hers" and code == 0
+        # Another container is given the first one's layer, or all of them.
+        two = made()
+        layer_of = work / f"c-{two[:12]}" / "upper"
+        assert sh(two, f"ln -s {person} /out")[0] == 0
+        for src in (work, layer_of, layer_of / "out"):
+            for host in ({"Binds": [f"{src}:/seen"]},
+                         {"Mounts": [{"Type": "bind", "Source": str(src), "Target": "/seen"}]}):
+                three = made(host)
+                assert sh(three, "[ -e /seen ]")[0] == 1, (src, host)
+        # And the file calls go through no link that leads out.
+        assert put(two, "/out", ("new", tarfile.REGTYPE, "")) == 400
+        assert put(two, "/", ("out/new", tarfile.REGTYPE, "")) == 400
+        st, got = c.call("GET", f"/containers/{two}/archive?path=/out/mine")
+        assert st == 400
+        st, got = c.call("GET", f"/containers/{two}/archive?path=/none")
+        assert st == 404 and str(tmp_path) not in str(got)
+    finally:
+        eng.close()
+    assert [p.name for p in person.iterdir()] == ["mine"]
+    assert (person / "mine").read_text() == "the person's"
+
+
+# A link where something is mounted in the container, or on the way there, would have bubblewrap
+# make that place on this computer, where the link leads, when the next command starts. None can
+# be put there: not by a copied file, not by a command, also not while another one runs; and the
+# container still has its image's own files there and keeps its own.
+def test_no_place_of_a_container_can_be_led_out_of_it(tmp_path, monkeypatch):
+    why = container.problem() or memory_limit.problem()
+    if why:
+        pytest.skip(why)
+    layer = _bash_layer(tmp_path / "layer.tar.gz", ("ln", "mv"))
+    if layer is None:
+        pytest.skip("not every program of the test image is here")
+    reg = _FakeRegistry(layer.read_bytes(),
+                        arch=container._ARCH.get(os.uname().machine, os.uname().machine))
+    monkeypatch.setattr(container, "images_root", lambda: tmp_path / "images")
+    ref = "docker.io/library/haskap-test"
+    digest = _digest(reg.index)
+    container.pull(container.Pin(ref=ref, digest=digest), fetch=reg)
+    rootfs, _cfg = container.installed(container.Pin(ref=ref, digest=digest))
+    person, given = tmp_path / "person", tmp_path / "given"
+    person.mkdir()
+    given.mkdir()
+    (given / "g").write_text("given")
+    (given / "sealed").mkdir()
+    # A place given two folders down in one of the image's own, one covered in it, one in its
+    # /tmp, and one that is a file.
+    (rootfs / "srv" / "deep").mkdir(parents=True)
+    (rootfs / "srv" / "deep" / "image").write_text("image")
+    eng = container_engine.Engine(
+        {ref: digest}, tmp_path / "work", risk=_Risk(), memory_mb=256,
+        binds=[(given, "/srv/deep/at", False), (given, "/tmp/a/b", True),
+               (given / "g", "/new/way/file", True)],
+        covers=[("--ro-bind", str(given / "sealed"), "/srv/deep/at/sealed")])
+    c = _Client(eng.path)
+    st, out = c.call("POST", "/containers/create", {"Image": ref})
+    assert st == 201, out
+    cid = out["Id"]
+    assert c.call("POST", f"/containers/{cid}/start")[0] == 204
+    leads = f"/oldroot{person}"
+    home = os.path.expanduser("~")
+    names = ["run", "tmp", "dev", "proc", home.strip("/").split("/")[0], home.strip("/"), "srv",
+             "srv/deep", "srv/deep/at", "tmp/a", "tmp/a/b", "new", "new/way", "new/way/file"]
+
+    def sh(line: str):
+        return c.exec_run(cid, ["bash", "-c", line])
+
+    sees = ("echo $(</srv/deep/image) $(</srv/deep/at/g) $(</tmp/a/b/g) $(</new/way/file); "
+            "echo x > /srv/deep/at/sealed/no")
+    try:
+        for name in names:
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w") as tar:
+                info = tarfile.TarInfo(name)
+                info.type, info.linkname = tarfile.SYMTYPE, "x"
+                tar.addfile(info)
+            assert c.call("PUT", f"/containers/{cid}/archive?path=/", raw=buf.getvalue(),
+                          ctype="application/x-tar")[0] == 400, name
+        code, out, err = sh(sees)
+        assert out.split() == ["image", "given", "given", "given"], (out, err)
+        assert code != 0 and not list((given / "sealed").iterdir())
+        # One command tries for as long as others start.
+        swap = "; ".join(f"mv /{n} /{n}-old; ln -sfT {leads} /{n}" for n in names)
+        t = threading.Thread(target=sh, args=(f"for i in {{1..60}}; do {swap}; done 2>/dev/null",))
+        t.start()
+        for _ in range(12):
+            code, out, err = sh(sees)
+            assert out.split()[:1] == ["image"], (out, err)
+        t.join()
+        code, out, err = sh("[ -L /run -o -L /srv -o -L /srv/deep -o -L /new -o -L /tmp/a ]")
+        assert code == 1, (out, err)
+        # What it keeps in a folder on the way is kept, and copied out from there.
+        assert sh("echo kept > /srv/deep/mine")[0] == 0
+        assert sh("echo $(</srv/deep/mine)")[1].strip() == "kept"
+        assert c.call("GET", f"/containers/{cid}/archive?path=/srv/deep/mine")[0] == 200
+    finally:
+        eng.close()
+    assert not list(person.iterdir())
+    assert not (tmp_path / "work" / f"c-{cid[:12]}").exists()
+
+
+# What an entry asks to have mounted in a container (Strix: the folder it is to test) is there when
+# it is in the entry's own places, no more writable than for the entry and with its covers; nothing
+# else is, and what is bound is the folder looked at when the container was made, whatever is put in
+# its place. None of the handles Haskap holds of them is a command's.
+def test_a_container_is_given_the_runs_own_folders_it_asks_for(tmp_path, monkeypatch):
+    why = container.problem() or memory_limit.problem()
+    if why:
+        pytest.skip(why)
+    layer = _bash_layer(tmp_path / "layer.tar.gz", ("ln", "mv", "readlink"))
+    if layer is None:
+        pytest.skip("not every program of the test image is here")
+    reg = _FakeRegistry(layer.read_bytes(),
+                        arch=container._ARCH.get(os.uname().machine, os.uname().machine))
+    monkeypatch.setattr(container, "images_root", lambda: tmp_path / "images")
+    ref = "docker.io/library/haskap-test"
+    digest = _digest(reg.index)
+    container.pull(container.Pin(ref=ref, digest=digest), fetch=reg)
+    run, person = tmp_path / "run", tmp_path / "person"
+    ws, lib = run / "ws", run / "lib"
+    for d in (person, ws / "src", ws / "hidden", ws / "sealed", lib):
+        d.mkdir(parents=True)
+    for f in (ws / "a", ws / "src" / "b", ws / "hidden" / "h", ws / "sealed" / "s", lib / "l",
+              person / "mine"):
+        f.write_text(f.name)
+    (ws / "out").symlink_to(person)
+    said: list = []
+    eng = container_engine.Engine({ref: digest}, run / "engine", risk=_Risk(), memory_mb=256,
+                                  emit=said.append)
+    # (The caller sees its library elsewhere than it is.)
+    eng.give([(ws, ws, False), ("/library", lib, True), (run / "engine", run / "engine", False)],
+             covers=[("--tmpfs", str(ws / "hidden")), ("--remount-ro", str(ws / "hidden")),
+                     ("--ro-bind", str(ws / "sealed"), str(ws / "sealed"))], shared=(ws,))
+    c = _Client(eng.path)
+
+    def made(*mounts, binds=()) -> str:
+        st, out = c.call("POST", "/containers/create", {"Image": ref, "HostConfig": {
+            "Binds": list(binds), "Mounts": [
+                {"Type": "bind", "Source": str(s), "Target": t, "ReadOnly": ro}
+                for s, t, ro in mounts]}})
+        assert st == 201, out
+        assert c.call("POST", f"/containers/{out['Id']}/start")[0] == 204
+        return out["Id"]
+
+    def sh(cid: str, line: str):
+        return c.exec_run(cid, ["bash", "-c", line])
+
+    try:
+        # All of it, as Strix asks (its own folders in it named once more are left as they are).
+        cid = made((ws, "/workspace/app", False), (ws / "src", "/workspace/app/src", True),
+                   ("/library", "/workspace/lib", False))
+        _code, out, err = sh(cid, "cd /workspace; echo $(<app/a) $(<app/src/b) $(<app/sealed/s) $(<lib/l)")
+        assert out.split() == ["a", "b", "s", "l"], (out, err)
+        assert sh(cid, "echo new > /workspace/app/made")[0] == 0
+        assert (ws / "made").read_text() == "new\n"
+        # What is hidden from the entry is hidden there; what it may only read is no more there.
+        for line in ("[ -e /workspace/app/hidden/h ]", "echo x > /workspace/app/hidden/x",
+                     "echo x > /workspace/app/sealed/s",
+                     "echo x > /workspace/lib/l", "[ -e /workspace/app/out/mine ]"):
+            assert sh(cid, line)[0] != 0, line
+        # Haskap's handles of the folders are not the command's, with which it could go up.
+        _code, out, err = sh(cid, "for f in /proc/self/fd/*; do readlink $f; done")
+        assert "pipe:" in out and str(tmp_path) not in out and "/workspace" not in out, (out, err)
+        # One folder of it, in Docker's other form, read-only.
+        cid = made(binds=[f"{ws}/src:/code:ro"])
+        assert sh(cid, "echo $(</code/b)")[1].strip() == "b"
+        assert sh(cid, "echo x > /code/b")[0] != 0
+        # Nothing else: not the person's, by its name, by a climbing one or through a link; not
+        # what the entry does not see; not the containers' own files; and not over the image's.
+        said.clear()
+        refused = [(person, "/seen"), (f"{ws}/../../person", "/seen"), (ws / "hidden", "/seen"),
+                   (run, "/seen"), (run / "engine", "/seen"), ("/", "/seen"), ("/etc", "/seen"),
+                   (ws, "/"), (ws, "/usr"), (ws, "/usr/bin"), (ws, "/proc"), (ws, "/run/x"),
+                   (ws, "relative"), (ws / "none", "/seen"), ("", "/seen")]
+        for source, inside in refused:
+            cid = made((source, inside, False))
+            assert sh(cid, "[ -e /seen ]")[0] == 1, (source, inside)
+        assert [e["control"] for e in said if "source" in e] == \
+            ["container_mount_refused"] * len(refused)
+        st, out = c.call("POST", "/containers/create", {"Image": ref, "HostConfig": {
+            "Binds": [f"{ws}/out:/seen"]}})
+        assert st == 400, out
+        # The folder looked at is the one bound: swapped for a link, the person's is not seen.
+        cid = made((ws / "src", "/code", False))
+        (ws / "src").rename(ws / "moved")
+        (ws / "src").symlink_to(person)
+        assert sh(cid, "echo $(</code/b); echo x > /code/new")[1].strip() == "b"
+        assert (ws / "moved" / "new").is_file()
+        # Removed, its handles are closed and it starts nothing.
+        # (Another container above still holds the same folder.)
+        def held() -> int:
+            fds = [f"/proc/self/fd/{n}" for n in os.listdir("/proc/self/fd")]
+            return sum(os.path.realpath(f) == str(ws / "moved") for f in fds)
+
+        gone = eng._containers[cid]
+        assert held() == 2 and len(gone.layout.held) == 1
+        assert c.call("DELETE", f"/containers/{cid}")[0] == 204
+        assert held() == 1 and gone.layout is None
+    finally:
+        eng.close()
+    assert held() == 0
+    assert [p.name for p in person.iterdir()] == ["mine"]
+    assert (person / "mine").read_text() == "mine"
+
+
+# On a machine the engine is told the same places and covers by what the run's jail there has for
+# them, and none that jail does not have.
+def test_an_engine_on_a_machine_is_given_the_places_of_the_jail_there():
+    from types import SimpleNamespace
+
+    from harness.entries import remote
+
+    here = [("--ro-bind", "/kept/lib", "/library"), ("--bind", "/run1/ws", "/run1/ws"),
+            ("--unshare-net",), ("--tmpfs", "/run1/ws/hidden"),
+            ("--ro-bind", "/run1/ws/sealed", "/run1/ws/sealed")]
+    there = [("--ro-bind", "/m/trees/ab", "/library"), ("--bind", "/m/run/ws", "/m/run/ws"),
+             ("--unshare-net",), ("--tmpfs", "/m/run/ws/hidden"),
+             ("--ro-bind", "/m/run/ws/sealed", "/m/run/ws/sealed")]
+    launch = SimpleNamespace(entry_name="Strix", risk=None, keys=None, engine={
+        "images": {}, "store": "strix", "given_covers": here[3:],
+        "given": [("/library", "/kept/lib", True), ("/run1/ws", "/run1/ws", False),
+                  ("/other", "/other", False)]},
+        spec=SimpleNamespace(mounts=tuple(here), forward=None))
+    machine = SimpleNamespace(probe=lambda: {"root": "/m"}, tree=str)
+    got = remote._engine_request(machine, launch, remote._Plan(there, [], []), "/m/run")
+    assert got["given"] == [["/library", "/m/trees/ab", True], ["/m/run/ws", "/m/run/ws", False]]
+    assert got["given_covers"] == [list(g) for g in there[3:]] and "covers" not in got

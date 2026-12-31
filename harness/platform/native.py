@@ -12,7 +12,7 @@
 #   * harness/platform/shared/native/target/release/: a checkout's, built by setup.sh or
 #     `cargo build --release` there. One older than its own source is refused, because it would
 #     answer by yesterday's rules.
-# Used by: harness.entries.broker, kinds, overlaps, signals and target; harness.record.jsonl, library and redaction; harness.paths; harness.platform.native_build; tests/platform/test_native_library.py.
+# Used by: harness.entries.broker, kinds, overlaps, signals and target; harness.record.jsonl, library and redaction; harness.paths; harness.platform.native_build and leaving; tests/platform/test_native_library.py.
 
 from __future__ import annotations
 
@@ -94,6 +94,11 @@ def _module():
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
     return module
+
+
+# Returns: Whether this process holds the library.
+def loaded() -> bool:
+    return _module.cache_info().currsize > 0
 
 
 # Returns: The functions of the library's part ``name`` ("kinds").

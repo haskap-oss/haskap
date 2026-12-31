@@ -375,7 +375,7 @@ class _Runner:
 
         kept, here = homes.home(ctx.entry.id) / HISTORY, ctx.scratch / "mini-swe-agent" / HISTORY
         src, to = (here, kept) if back else (kept, here)
-        if src.is_file() and not src.is_symlink():
+        if src.is_file() and not src.is_symlink() and not src.parent.is_symlink():
             to.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, to)
 

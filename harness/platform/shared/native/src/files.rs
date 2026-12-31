@@ -7,7 +7,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use pyo3::exceptions::{PyFileNotFoundError, PyOSError, PyPermissionError, PyValueError};
+use pyo3::exceptions::{PyOSError, PyPermissionError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
@@ -245,15 +245,10 @@ pub fn listed(
 }
 
 // Returns: What file name ``name`` is sorted by: its characters (Windows: whatever their case).
-fn order(py: Python<'_>, name: &std::ffi::OsStr) -> Text {
+pub fn order(py: Python<'_>, name: &std::ffi::OsStr) -> Text {
     let text = shown(py, Path::new(name)).unwrap_or_default();
     if cfg!(windows) {
         return Text::part(&crate::chars::lowered(text.as_ref()));
     }
     text
-}
-
-// Returns: Whether ``error`` is one of a file that is not there.
-pub fn is_missing(py: Python<'_>, error: &PyErr) -> bool {
-    error.is_instance_of::<PyFileNotFoundError>(py)
 }

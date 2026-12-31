@@ -7,7 +7,8 @@
 #   network, PID, IPC and UTS namespaces, this account's one id mapped to root inside (so Podman
 #   is root there, with every capability inside the namespace and none outside it), a fresh root
 #   holding only the computer's system places read-only (harness.runtime.host_view's list, as
-#   every jail sees them), the folders the plan names (read-only or read-write), fresh /proc,
+#   every jail sees them), the folders the plan names (read-only or read-write; what is read-only is
+#   made so in a namespace above this one, where nothing in here can undo it: _cover), fresh /proc,
 #   /dev, /tmp and /run, and the cgroup tree read-only (or, where its cgroup is this account's
 #   to divide, a cgroup namespace of its own rooted there, that tree writable: the daemon's
 #   containers' cgroups); then it brings up the loopback, serves
@@ -29,7 +30,10 @@
 #   database is made to name before the daemon starts, "ports": a Unix socket path (in a
 #   folder the plan binds) or absent: each connection to it names a port ("PORT\n") and is
 #   joined to 127.0.0.1:PORT of this namespace, "lifeline": true when standard input is a pipe
-#   its starter holds: the sandbox ends when that is closed, also by its starter's being killed}.
+#   its starter holds: the sandbox ends when that is closed, also by its starter's being killed,
+#   "covers": [[op, path, place, path in it]...] or absent: what the run's own jail has over parts of
+#   those places (op "tmpfs", "remount-ro", or "bind" or "ro-bind" of ``path``), "same": {path: its
+#   "device:inode"} or absent: the files and folders that were checked, no other being bound}.
 
 import ctypes
 import ctypes.util
@@ -39,6 +43,7 @@ import os
 import select
 import signal
 import socket
+import stat
 import struct
 import sys
 import threading
@@ -93,16 +98,95 @@ def _kept(path: str) -> int:
         (1 << 21) if st & 4096 else 0)
 
 
-def _bind(root: str, src: str, dst_path: str, ro: bool) -> None:
+# Raises OSError unless ``at`` is the file or folder that ``same`` (the plan's) says ``path`` was as it was
+#   checked: a program of another jail may have put a link to one of the person's in its place.
+def _is_same(same: dict, path: str, at) -> None:
+    st = os.stat(at)
+    if path in same and same[path] != f"{st.st_dev}:{st.st_ino}":
+        raise OSError(f"{path} was changed while the sandbox was made")
+
+
+def _bind(root: str, src: str, dst_path: str, ro: bool, same: dict | None = None) -> None:
     if not os.path.lexists(src):
         return
     dst = _place(root, dst_path, src)
     _mount(src, dst, None, MS_BIND | MS_REC)
+    _is_same(same or {}, src, dst)
     if ro:
         _mount(None, dst, None, MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID | _kept(dst))
 
 
+# Returns: ``rel`` in folder ``top`` as "/proc/self/fd/N", reached through no link; made when it is not there, a
+#   file when ``like`` is one. The descriptor stays open.
+# Errors: OSError.
+def _inside(top: str, rel: str, like: str) -> str:
+    fd = os.open(top, os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC)
+    names = rel.split("/")
+    for name in names:
+        for _ in range(2):
+            try:
+                at = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+                break
+            except FileNotFoundError:
+                if name is names[-1] and os.path.isfile(like):
+                    os.close(os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd))
+                else:
+                    os.mkdir(name, dir_fd=fd)
+        if stat.S_ISLNK(os.fstat(at).st_mode):
+            raise OSError(f"{top}/{rel} is reached through a link")
+        os.close(fd)
+        fd = at
+    return f"/proc/self/fd/{fd}"
+
+
+# Returns: Whether ``p`` is inside one of ``places``.
+def _in(p: str, places) -> bool:
+    return any(p.startswith(x.rstrip("/") + "/") for x in places)
+
+
+# Makes every place the plan binds read-only so, and puts the plan's covers over the others, as the run's own
+#   jail has them: what that must not see, or change, no container it starts sees or changes. In a user and
+#   mount namespace of their own above the daemon's: the kernel then lets nothing there, whatever its powers,
+#   make one writable, take one off or bind a place without them. (In the daemon's own, where its containers'
+#   runtime has every power over mounts, a container given a read-only place could write in it: one only has
+#   to leave out ":ro".)
+# Errors: OSError.
+def _cover(plan: dict) -> None:
+    uid, gid, same = os.getuid(), os.getgid(), plan.get("same") or {}
+    os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
+    _write("/proc/self/setgroups", "deny")
+    _write("/proc/self/uid_map", f"{uid} {uid} 1")
+    _write("/proc/self/gid_map", f"{gid} {gid} 1")
+    _mount(None, "/", None, MS_REC | MS_PRIVATE)
+    rw = [*plan["rw"], *(src for src, _dst in plan.get("at") or ())]
+    ro = [*plan["ro"], *(src for src, _dst in plan.get("at_ro") or ()), *(plan.get("cdi") or ()),
+          # (Not the kernel's own files: a container with every power mounts them anew, which it may only where
+          # they are not locked here. None of them is this account's.)
+          *(a for op, a, _b in plan["system"] if op == "ro-bind" and not _in(a + "/", ("/sys", "/proc", "/dev")))]
+    # (One in a writable place is as its jail has it there: the covers'.)
+    ro = [p for p in dict.fromkeys(ro) if os.path.lexists(p) and p not in rw and not _in(p, rw)]
+    for p in rw:
+        if _in(p, ro) and os.path.lexists(p):
+            _mount(p, p, None, MS_BIND | MS_REC)
+    for p in ro:
+        _mount(p, p, None, MS_BIND | MS_REC)
+        _is_same(same, p, p)
+        _mount(None, p, None, MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID | _kept(p))
+    for op, src, top, rel in plan.get("covers") or ():
+        _is_same(same, top, top)
+        at = _inside(top, rel, src)
+        if op == "tmpfs":
+            _mount("tmpfs", at, "tmpfs", MS_NOSUID | MS_NODEV, "mode=0755")
+        elif op != "remount-ro":
+            _mount(at if src == f"{top}/{rel}" else src, at, None, MS_BIND | MS_REC)
+            at = _inside(top, rel, src)
+            _is_same(same, src, at)
+        if op in ("ro-bind", "remount-ro"):
+            _mount(None, at, None, MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID | _kept(at))
+
+
 def _build_root(plan: dict) -> None:
+    same = plan.get("same") or {}
     root = plan["root"]
     _mount(None, "/", None, MS_REC | MS_PRIVATE)
     _mount("tmpfs", root, "tmpfs", MS_NOSUID | MS_NODEV, "mode=0755")
@@ -170,9 +254,9 @@ def _build_root(plan: dict) -> None:
         # which it would cover.
         _bind(root, src, dst, ro=False)
     for p in plan["ro"]:
-        _bind(root, p, p, ro=True)
+        _bind(root, p, p, ro=True, same=same)
     for p in plan["rw"]:
-        _bind(root, p, p, ro=False)
+        _bind(root, p, p, ro=False, same=same)
     for src, dst in plan.get("at") or ():
         if (src, dst) in over:
             continue
@@ -328,6 +412,7 @@ def _inner(plan: dict) -> int:
     for d in plan.get("dirs") or ():
         # Folders the daemon needs in its fresh /run (its XDG_RUNTIME_DIR), its own only.
         os.makedirs(d, mode=0o700, exist_ok=True)
+    _settle_db(plan.get("libpod_db"))
     _loopback_up()
     if plan.get("proxy"):
         proxy = plan["proxy"]
@@ -362,7 +447,9 @@ def _inner(plan: dict) -> int:
 # the database and then uses what it recorded over its settings (libpod mergeDBConfig), so a
 # store an earlier daemon recorded other places in (a run's work folder, gone since, and too long
 # for the sockets made under it) would otherwise keep them. Its containers, images and volumes
-# are kept; nothing else is changed. No database yet, or no sqlite3 here: nothing to do.
+# are kept; nothing else is changed. No database yet, or no sqlite3 here: nothing to do. Only in the
+# daemon's own sandbox: a run's containers can write the store, and SQLite, opening a database whose
+# writer was cut off, removes the file its journal names, wherever that is.
 def _settle_db(db) -> None:
     if not db or not os.path.isfile(str(db.get("path") or "")):
         return
@@ -446,7 +533,17 @@ def _with_starter(pid: int) -> int:
 def main(argv: list[str]) -> int:
     with open(argv[0], encoding="utf-8") as fh:
         plan = json.load(fh)
-    _settle_db(plan.get("libpod_db"))
+    if plan.get("libpod_db"):
+        # (Read now: the sandbox may not hold the interpreter's standard library.)
+        try:
+            import sqlite3  # noqa: F401
+        except ImportError:
+            pass
+    try:
+        _cover(plan)
+    except OSError as exc:
+        print(f"the container daemon's sandbox could not be made: {exc}", file=sys.stderr)
+        return 125
     uid, gid = os.getuid(), os.getgid()
     # Its cgroup, where it is this account's to divide (plan "cgroups"): a cgroup namespace of
     # its own rooted there, so the daemon sees that cgroup as the whole tree and gives each

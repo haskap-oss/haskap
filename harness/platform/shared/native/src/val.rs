@@ -698,6 +698,8 @@ pub const TIGHT: Form = Form {
     ..PLAIN
 };
 
+// (The records other parts are still to write are indented, and as they are.)
+#[allow(dead_code)]
 impl Form {
     // json.dumps(value, indent=n)
     pub const fn indent(n: usize) -> Self {

@@ -97,7 +97,7 @@ from harness.host.run_files import (  # noqa: F401 - names others know here
 )
 from harness.host.workflow import HOST_AGENTS, host_agent_for  # noqa: F401 - names others know here
 from harness.record import events
-from harness.runtime import file_lock
+from harness.runtime import anchored, file_lock
 
 # A person's decisions and the outcome each gives the node.
 DECISIONS = {"approve": "accept", "revise": "revise", "reject": "reject"}
@@ -312,13 +312,14 @@ def _said_for(m, point) -> str:
 # Reads and removes a reviewing turn's verdict file from its working copy.
 # Returns: (verdict, note); ("cannot_verify", why) when there is no readable verdict.
 def _verdict(workspace: Path, name: str) -> tuple[str, str]:
-    p = Path(workspace) / name
-    if p.is_symlink() or not p.is_file():
-        return "cannot_verify", f"it wrote no {name}"
     try:
-        raw = p.read_bytes()[:VERDICT_BYTES + 1]
-        p.unlink()
+        # (The agent could write the working copy: a link at it, or at a folder on the way, is not followed.)
+        with anchored.parent_of(workspace, name) as (d, last):
+            raw = anchored.read_at(d, last, VERDICT_BYTES + 1)
+            anchored.remove_at(d, last)
         doc = json.loads(raw) if len(raw) <= VERDICT_BYTES else None
+    except (anchored.UnsafePath, FileNotFoundError):
+        return "cannot_verify", f"it wrote no {name}"
     except (OSError, ValueError):
         doc = None
     v = doc.get("verdict") if isinstance(doc, dict) else None
@@ -474,12 +475,11 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
             and not workspace.exists():
         # Read files without Edit files: its own copy of the work, which the run never takes. A
         # link stays a link (never what it points to), so nothing outside the copy is copied in.
-        import shutil
+        from harness.runtime import plain_copy
 
         try:
             # (Never the keys for runs in its .env: harness.host.run_key_files.)
-            shutil.copytree(Path(run.workspace), workspace, symlinks=True,
-                            ignore=(shutil.ignore_patterns(".env") if run.run_keys else None))
+            plain_copy.copy_tree(Path(run.workspace), workspace, leave_out=(".env",) if run.run_keys else ())
         except OSError as exc:
             return _failed(f"{node.id}: its copy of the work could not be made: {exc}")
     if aside is not None and aside.fill is not None and not workspace.exists():

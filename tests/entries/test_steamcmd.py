@@ -202,9 +202,9 @@ def test_its_host_runs_steamcmd_from_its_installation_with_its_steam_folder(
     monkeypatch.setattr(install, "installed", lambda e: inst if e.id == ID else real(e))
     _b, (cmd, _env, _tok), run = _launch(tmp_path, {"no_way_out": True}, ["/bin/true"])
     where = accounts.folder(ID).resolve()
-    i = cmd.index(str(where))
-    assert cmd[i - 1] == "--bind" and cmd[i + 1] == str(where)
-    # Steam's own folders under the jail's home are kept in the account folder.
+    # Steam's own folders under the jail's home are kept in the account folder, which the jail is
+    # not given itself: nothing in it could put a link in the place of one of them.
+    assert str(where) not in cmd
     for rel in ("Steam", ".steam"):
         j = cmd.index(str(where / "home" / rel))
         assert cmd[j - 1] == "--bind" and cmd[j + 1] == str(run / "home" / rel)
@@ -239,7 +239,7 @@ def test_game_dev_skills_and_game_studios_use_it_where_it_is_installed(tmp_path,
 
 
 # A companion's own account (SteamCMD's Steam folder) is given in the pack's run as in its own:
-# Haskap's folder for it read-write, ~/Steam and ~/.steam from it, only where it is installed
+# ~/Steam and ~/.steam read-write from Haskap's folder for it, only where it is installed
 # and accepted, and never on a machine (no home given).
 @LINUX_ONLY
 def test_a_companion_run_is_given_its_steam_folder(tmp_path, monkeypatch, accepted):
@@ -252,7 +252,7 @@ def test_a_companion_run_is_given_its_steam_folder(tmp_path, monkeypatch, accept
     where = accounts.folder(ID).resolve()
     for pid in ("gamedev-skills", "claude-code-game-studios"):
         mounts, _env = broker._companions(_e(pid), None, [], home=home)
-        assert ("--bind", str(where), str(where)) in mounts
+        assert not any(str(where) in m for m in mounts)
         for rel in ("Steam", ".steam"):
             assert ("--bind", str(where / "home" / rel), str(home / rel)) in mounts
         # No home (a machine's run): its tools, signed out.

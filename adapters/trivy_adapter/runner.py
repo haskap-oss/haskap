@@ -67,6 +67,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import re
 from pathlib import Path
@@ -74,6 +75,7 @@ from pathlib import Path
 from adapters._shared import said, scanner
 from adapters.trivy_adapter import cluster
 from harness.entries.contract import Outcome
+from harness.runtime import anchored
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim" / "haskap_trivy_reports.py"
@@ -593,7 +595,7 @@ class _Runner:
         args = [a.replace("{outputs}", str(folder)) for a in words[1:]]
         folder.mkdir(parents=True, exist_ok=True)
         home = homes.home(ctx.entry.id) / "plugins"
-        (home / "cache").mkdir(parents=True, exist_ok=True)
+        anchored.folder(home, "cache")
         scan = task_line(text, "scan").lower()
         if scan not in ("", "fs", "config"):
             raise ValueError("a plugin is given Trivy's fs or config scan (scan: fs)")
@@ -620,7 +622,9 @@ class _Runner:
 
     def interpret(self, ctx, returncode, outputs, problems):
         # The run's own registry login is not kept past it.
-        (ctx.scratch / "docker" / "config.json").unlink(missing_ok=True)
+        # (Never through a link its jail left in the place of the folder, to the person's own.)
+        with contextlib.suppress(anchored.UnsafePath):
+            anchored.unlink(ctx.scratch, "docker/config.json")
         point = getattr(getattr(ctx, "entry_point", None), "id", "scan")
         if point == "plugin":
             return Outcome(status="completed" if returncode == 0 else "failed", outputs=outputs,

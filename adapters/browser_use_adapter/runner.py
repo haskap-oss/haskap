@@ -677,9 +677,11 @@ class _Runner:
     def interpret(self, ctx, returncode, outputs, problems):
         if ctx.entry_point.id == "cli":
             # The key its sign-in stored in the run's own configuration (browser-harness's
-            # auth.json), never kept.
-            for stored in (ctx.scratch / "config").rglob("auth.json") \
-                    if (ctx.scratch / "config").is_dir() else ():
+            # auth.json), never kept. (Its jail could put a link to a folder of the person's in
+            # the place of config: nothing is looked for or removed there.)
+            config = ctx.scratch / "config"
+            for stored in config.rglob("auth.json") \
+                    if config.is_dir() and not config.is_symlink() else ():
                 stored.unlink(missing_ok=True)
             try:
                 asked = json.loads((ctx.outputs_dir / "feedback.json").read_text(

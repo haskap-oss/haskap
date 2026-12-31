@@ -114,9 +114,11 @@ _KIT = (("harness/runtime/host_view.py", "harness/runtime/host_view.py"),
         # stack (harness.runtime.service_stack, its holder and its MCP gate), started there
         # before the jail for an entry that needs one, with what they import (the image pull
         # and its checks, the jail's flags and its check, the memory limit's scope).
-        *((f, f) for f in ("harness/paths.py", "harness/runtime/confine.py",
+        *((f, f) for f in ("harness/paths.py", "harness/runtime/anchored.py",
+                           "harness/runtime/confine.py",
                            "harness/runtime/confine_check.py", "harness/runtime/container.py",
                            "harness/runtime/container_engine.py",
+                           "harness/runtime/container_files.py",
                            # (An image assembled from a lock: MLT's arm64 image.)
                            "harness/runtime/deb_image.py",
                            "harness/runtime/credentials.py", "harness/runtime/file_lock.py",
@@ -1202,7 +1204,12 @@ def _appliance_request(m: Machine, launch: Launch, run_dir: str) -> dict:
 #   places and the run's service sockets (tunnels home), as its jail has them.
 def _daemon_request(m: Machine, launch: Launch, plan: _Plan, run_dir: str) -> dict:
     from harness.entries import ask_person, meter_service, rendered_skills, signin_hold
-    from harness.entries.broker import DOCKER_INSIDE, PROXY_PORT, RISK_INSIDE
+    from harness.entries.broker import (
+        DOCKER_INSIDE,
+        PROXY_PORT,
+        RISK_INSIDE,
+        daemon_covers,
+    )
     from harness.runtime import podman_engine
 
     release = m.tree(Path(launch.daemon["podman"]))
@@ -1235,13 +1242,16 @@ def _daemon_request(m: Machine, launch: Launch, plan: _Plan, run_dir: str) -> di
     return {"files": podman_engine.configs(
                 Path(home), Path(work), Path(store), python="/usr/bin/python3", env=trust,
                 volumes=(intercept.KEYS_CA_INSIDE,) if trust else ()),
-            "spec": podman_engine.sandbox_spec(
+            # (What covers the run's writable places in its jail there covers their copies too.)
+            "spec": {"covers": podman_engine.cover_rows(
+                daemon_covers([there for _want, there in _pairs(launch, plan)], [(b, a) for a, b in writable]),
+                [a for a, _b in writable]), **podman_engine.sandbox_spec(
                 home, work, store, sock, way_out=way_out, readable_at=readable,
                 writable_at=writable, sockets_at=sockets, also_ports=(PROXY_PORT,),
                 system=None, uid=int(m.probe().get("uid") or 0), gid=0,
                 # Containers in cgroups of their own where the daemon's scope is delegated
                 # (remote_agent: Delegate=yes); otherwise in the daemon's, as before.
-                cgroups=True),
+                cgroups=True)},
             "work": work, "storage": store, "socket": sock,
             "memory_mb": int(launch.daemon["memory_mb"])}
 
@@ -1293,12 +1303,16 @@ def _engine_request(m: Machine, launch: Launch, plan: _Plan, run_dir: str) -> di
     e = launch.engine
     pairs = _pairs(launch, plan)
     covers = []
-    for g in e.get("covers") or ():
+    for g in e.get("covers") or e.get("given_covers") or ():
         at = next((there for want, there in pairs if tuple(want) == tuple(g)), None)
         if at is None:
             raise RemoteRefused(f"{launch.entry_name}'s containers' covers are not its "
                                 "sandbox's")
         covers.append(list(at))
+    # What its containers may ask to be given, by the names the jail there has for it.
+    there = {tuple(want): at for want, at in pairs}
+    given = [[at[2], at[1], bool(ro)] for named, real, ro in e.get("given") or ()
+             if (at := there.get(("--ro-bind" if ro else "--bind", real, named))) is not None]
     way_out = bool(e.get("way_out")) and launch.spec.forward is not None
     return {"images": dict(e["images"]), "assembled": _assembled(m, e),
             "store": f"{m.probe()['root']}/container-images/{e['store']}",
@@ -1311,7 +1325,8 @@ def _engine_request(m: Machine, launch: Launch, plan: _Plan, run_dir: str) -> di
                       for s, t, ro in e.get("binds") or ()],
             "image_binds": {ref: [[m.tree(Path(s)), t, bool(ro)] for s, t, ro in rows]
                             for ref, rows in (e.get("image_binds") or {}).items()},
-            "covers": covers, "pull": f"{run_dir}/pull.sock",
+            **({"covers": covers} if e.get("covers") else {"given_covers": covers}),
+            "given": given, "pull": f"{run_dir}/pull.sock",
             # Its containers trust the run's authority too, when its jail holds placeholders
             # for account keys (their way out is the same KeyGate's).
             **_engine_keys(launch, plan, way_out)}

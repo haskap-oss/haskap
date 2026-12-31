@@ -120,10 +120,13 @@ def main(ref: str, leader: str, entry: str, clash: bool) -> int:
 
 
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if a != "--clash"]
-    if not args or not os.environ.get("HASKAP_HOME"):
-        print("Set HASKAP_HOME to a folder of its own, then: live_team.py <route/model> [leader] [entry]; "
-              "--clash to have the members change the same place")
-        sys.exit(2)
-    sys.exit(main(args[0], *(args[1:3] + ["claude-code", "mini-swe-agent"][len(args[1:3]):]),
-                  "--clash" in sys.argv))
+    from harness.platform import leaving
+
+    with leaving.process():
+        args = [a for a in sys.argv[1:] if a != "--clash"]
+        if not args or not os.environ.get("HASKAP_HOME"):
+            print("Set HASKAP_HOME to a folder of its own, then: live_team.py <route/model> [leader] [entry]; "
+                  "--clash to have the members change the same place")
+            sys.exit(2)
+        sys.exit(main(args[0], *(args[1:3] + ["claude-code", "mini-swe-agent"][len(args[1:3]):]),
+                      "--clash" in sys.argv))

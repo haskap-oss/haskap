@@ -24,10 +24,15 @@ import re
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
-
 from harness.custom_entries.refusals import CustomRefused
 from harness.entries.intercept import Service
+from harness.runtime.typed import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    model_validator,
+    refusals,
+)
 
 _ID = re.compile(r"^[a-z][a-z0-9-]{0,40}$")
 _ENV = r"^[A-Z][A-Z0-9_]{0,63}$"
@@ -136,7 +141,7 @@ def declared(rows) -> tuple[list[str], dict[str, Own]]:
             continue
         try:
             a = OwnAccount.model_validate(row)
-        except (ValidationError, RecursionError) as exc:
+        except (*refusals(), RecursionError) as exc:
             from harness.custom_entries.manifest import _said
 
             refuse(_said(exc))

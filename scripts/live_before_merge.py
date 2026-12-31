@@ -623,13 +623,16 @@ def main(ref: str, entry: str, full: str, by_hand: bool = False) -> int:
 
 
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if a != "--by-hand"]
-    if not args or not os.environ.get("HASKAP_HOME"):
-        print("Set HASKAP_HOME to a folder of its own, then: live_before_merge.py "
-              "[--by-hand] <route/model> [entry] [owner/name]")
-        sys.exit(2)
-    from harness.runtime.credentials import credential_names, harden_environment
+    from harness.platform import leaving
 
-    harden_environment(credential_names())  # an exported GITHUB_TOKEN reaches no run
-    sys.exit(main(args[0], (args[1:] or ["claude-code"])[0], (args[2:] or [""])[0],
-                  "--by-hand" in sys.argv[1:]))
+    with leaving.process():
+        args = [a for a in sys.argv[1:] if a != "--by-hand"]
+        if not args or not os.environ.get("HASKAP_HOME"):
+            print("Set HASKAP_HOME to a folder of its own, then: live_before_merge.py "
+                  "[--by-hand] <route/model> [entry] [owner/name]")
+            sys.exit(2)
+        from harness.runtime.credentials import credential_names, harden_environment
+
+        harden_environment(credential_names())  # an exported GITHUB_TOKEN reaches no run
+        sys.exit(main(args[0], (args[1:] or ["claude-code"])[0], (args[2:] or [""])[0],
+                      "--by-hand" in sys.argv[1:]))

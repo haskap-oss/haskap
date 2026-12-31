@@ -41,12 +41,13 @@ import contextlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
 from pathlib import Path
 
-from harness.runtime import file_lock, memory_limit, podman_one_id, toolchains
+from harness.runtime import anchored, file_lock, memory_limit, podman_one_id, toolchains
 
 # The port the way out is served on inside the daemon's network namespace.
 PROXY_PORT = 3128
@@ -221,12 +222,13 @@ def configs(home: Path, work: Path, storage: Path, port: int = PROXY_PORT, *,
 # ``devices``: this computer's GPU device nodes (harness.runtime.gpu) for an entry that takes
 # the GPU, bound into its sandbox with the computer's CDI device specs (/etc/cdi, /var/run/cdi,
 # read-only), so its containers get the GPU by Podman's own --gpus / --device where the
-# computer has its GPU's container toolkit set up.
+# computer has its GPU's container toolkit set up; ``begin``: False for one that ``begin`` starts
+# later, once what covers the run's places is known (its sockets' paths are known before).
 class PodmanEngine:
 
     def __init__(self, work_root: Path, storage: Path, *, way_out: Path | None,
                  writable=(), readable=(), sockets=(), also_ports=(), memory_mb: int = 4096,
-                 emit=None, socket_dir: Path | None = None, devices=()) -> None:
+                 emit=None, socket_dir: Path | None = None, devices=(), begin: bool = True) -> None:
         why = problem()
         if why:
             raise DaemonError(why)
@@ -239,12 +241,12 @@ class PodmanEngine:
         # One daemon at a time writes the entry's store, whose database names its containers. One
         # that starts beside it (two routes, two runs) has a store of its own, gone with it, and
         # the entry's images read-only.
-        self._lock = open(self.storage / LOCK, "ab")  # noqa: SIM115 - held until close
+        self._lock = _own_lock(self.storage)
         try:
             file_lock.flock(self._lock, file_lock.LOCK_EX | file_lock.LOCK_NB)
         except OSError:
             self.storage, kept = self.work / "store", self.storage
-        (self.storage / "storage").mkdir(parents=True, exist_ok=True)
+        anchored.folder(self.storage, "storage")
         cfg = self.work / "config"
         (cfg / "containers").mkdir(parents=True, exist_ok=True)
         for d in ("networks", "libpod", "runroot", "home", "vartmp", "root"):
@@ -273,26 +275,53 @@ class PodmanEngine:
         self.devices = [str(d) for d in devices]
         self.unit = memory_limit.unit_name("podman")
         self.log = self.work / "daemon.log"
-        argv = self._argv(cfg)
-        self.proc = subprocess.Popen(
-            [*_delegated(memory_limit.argv(self.memory_mb, self.unit)), *argv],
-            env={"PATH": "/usr/bin:/bin", **memory_limit.bus_env()},
-            stdin=subprocess.PIPE, stdout=self.log.open("ab"), stderr=subprocess.STDOUT)
+        self.proc = None
+        if begin:
+            self.begin()
+
+    # Starts the daemon. ``covers``: what the run's own jail has over parts of its places, in turn, as
+    #   bubblewrap's argument groups with real paths: its containers have the same there. ``shared``: the
+    #   folders a program of another jail may be writing in meanwhile (jail.hold).
+    # Errors: DaemonError when it does not start, or a place is not what was checked any more.
+    def begin(self, covers=(), shared=()) -> None:
+        from harness.runtime import jail
+
+        rows = cover_rows(covers, (*self.writable, *self.readable))
+        binds = [*(("--ro-bind", str(p), str(p)) for p in self.readable),
+                 *(("--bind", str(p), str(p)) for p in self.writable),
+                 *(("--ro-bind", r[1], f"{r[2]}/{r[3]}") for r in rows if r[0] in ("bind", "ro-bind"))]
         try:
+            held = jail.hold(jail.JailSpec(chdir=self.work, mounts=tuple(
+                b for b in binds if os.path.lexists(b[1]))), shared)
+        except OSError as exc:
+            self.close()
+            raise DaemonError(f"a folder it was given was changed meanwhile ({exc})") from exc
+        # (Not one that something else is put over.)
+        over = [f"{top}/{rel}" for _op, src, top, rel in rows if src != f"{top}/{rel}"]
+        argv = self._argv(self.work / "config", covers=rows, same={
+            h.source: h.ident for h in held.held
+            if not any(h.source == o or h.source.startswith(f"{o}/") for o in over)})
+        try:
+            self.proc = subprocess.Popen(
+                [*_delegated(memory_limit.argv(self.memory_mb, self.unit)), *argv],
+                env={"PATH": "/usr/bin:/bin", **memory_limit.bus_env()},
+                stdin=subprocess.PIPE, stdout=self.log.open("ab"), stderr=subprocess.STDOUT)
             self._wait()
         except DaemonError:
             self.close()
             raise
+        finally:
+            jail.release(held)
         self.emit({"event": "adapter_control", "control": "container_daemon_started",
                    "podman": toolchains.declared().get("podman", {}).get("version", ""),
-                   "memory_mb": self.memory_mb, "way_out": way_out is not None})
+                   "memory_mb": self.memory_mb, "way_out": self.way_out is not None})
 
     # Returns: The command running the daemon in its own sandbox (harness.runtime.podman_sandbox,
-    #   see the header), its spec (sandbox_spec) written in the work folder.
-    def _argv(self, cfg: Path) -> list[str]:
+    #   see the header), its spec (sandbox_spec, with ``more`` in it) written in the work folder.
+    def _argv(self, cfg: Path, **more) -> list[str]:
         from harness.runtime import host_view, podman_sandbox
 
-        spec = sandbox_spec(
+        plan = sandbox_spec(
             self.home, self.work, self.storage, self.path, way_out=self.way_out,
             readable_at=[(p, p) for p in self.readable],
             writable_at=[(p, p) for p in self.writable],
@@ -300,9 +329,9 @@ class PodmanEngine:
             system=_system(host_view.runtime_args()), uid=os.getuid(), gid=os.getgid(),
             cgroups=True)
         # It ends with this Haskap, also one that is killed (self.proc's standard input).
-        spec["lifeline"] = True
+        plan.update(more, lifeline=True)
         path = self.work / "sandbox.json"
-        path.write_text(json.dumps(spec, indent=1), encoding="utf-8")
+        path.write_text(json.dumps(plan, indent=1), encoding="utf-8")
         return [_python(), "-I", str(Path(podman_sandbox.__file__)), str(path)]
 
     # Waits until the daemon answers on its socket. Errors: DaemonError with its log's end.
@@ -339,16 +368,17 @@ class PodmanEngine:
     # Stops the daemon and every container it started, and removes its work folder (its
     # containers' writable layers); the entry's image store is kept.
     def close(self) -> None:
-        if self.proc.poll() is None:
+        if self.proc is not None and self.proc.poll() is None:
             with contextlib.suppress(Exception):
                 self.proc.terminate()
                 self.proc.wait(timeout=20)
-        if self.proc.poll() is None:
+        if self.proc is not None and self.proc.poll() is None:
             with contextlib.suppress(Exception):
                 self.proc.kill()
                 self.proc.wait(timeout=5)
-        with contextlib.suppress(OSError):
-            self.proc.stdin.close()
+        if self.proc is not None:
+            with contextlib.suppress(OSError):
+                self.proc.stdin.close()
         with contextlib.suppress(Exception):
             subprocess.run(["systemctl", "--user", "stop", self.unit], capture_output=True,
                            timeout=20, check=False,
@@ -360,6 +390,30 @@ class PodmanEngine:
         self._lock.close()
         file_lock.rmtree(self._dir, ignore_errors=True)
         self.emit({"event": "adapter_control", "control": "container_daemon_stopped"})
+
+
+# Returns: The lock file of image store ``storage``, open. An earlier run's containers could write there:
+#   anything but a file in its place (a link to one of the person's) is replaced, never opened.
+# Errors: OSError when it cannot be.
+def _own_lock(storage: Path):
+    with anchored.own_way(storage, LOCK) as (d, name):
+        with contextlib.suppress(FileNotFoundError):
+            if not stat.S_ISREG(anchored.lstat_at(d, name).st_mode):
+                anchored.remove_at(d, name)
+        return os.fdopen(os.open(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600,
+                                 dir_fd=d), "r+b")
+
+
+# Returns: The "covers" of a daemon's sandbox (podman_sandbox's plan) for ``covers`` (PodmanEngine.begin's), what of
+#   them is in one of ``places``, the run's.
+def cover_rows(covers, places) -> list[list[str]]:
+    rows = []
+    for g in covers:
+        tops = [str(p) for p in places if g[-1].startswith(f"{p}/")]
+        if tops:
+            top = min(tops, key=len)
+            rows.append([g[0].lstrip("-"), g[1], top, g[-1][len(top) + 1:]])
+    return rows
 
 
 # Returns: The spec of the daemon's sandbox (harness.runtime.podman_sandbox's plan) for a daemon

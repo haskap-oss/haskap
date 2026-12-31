@@ -348,6 +348,189 @@ def test_a_preview_is_served_only_to_the_browser_that_opened_it(tmp_path):
         stand.close()
 
 
+# A browser sends the cookies of one port of this computer to all of them, so a page a run shows can ask a
+# preview of another run's anything, and the person's terminal of its own: by the page it says it is from,
+# those are refused. A run's pages ask each other. No page's server is given a preview's cookie.
+def test_a_page_of_one_run_asks_nothing_of_anothers(tmp_path):
+    from harness.entries import terminal_words
+
+    ports = {name: _free_port() for name in ("page", "server", "terminal", "other")}
+    stands, cookies = [], {}
+    scratch = {name: tmp_path / run / "host" / "nodes" / "s-1" / "scratch"
+               for name, run in (("page", "one"), ("server", "one"), ("terminal", "one"), ("other", "two"))}
+    stands.append(_StandinBridge(scratch["page"] / previews.DIR, [ports[n] for n in ("page", "server", "terminal")]))
+    stands.append(_StandinBridge(scratch["other"] / previews.DIR, [ports["other"]]))
+    terminal_words.begin_key(scratch["terminal"], ports["terminal"], "token")
+
+    def ask(name, from_="", host="localhost"):
+        c = http.client.HTTPConnection("127.0.0.1", ports[name], timeout=10)
+        c.request("GET", "/", headers={"Cookie": "; ".join([*cookies.values(), "own=1"]), **(
+            {"Origin": f"http://{host}:{ports[from_]}" if from_ in ports else from_} if from_ else {})})
+        return c.getresponse().status
+
+    try:
+        for name, port in ports.items():
+            url = previews.open_preview(scratch[name].parents[3], "s-1", port)[1]["url"]
+            cookies[name] = f"haskap_preview_{port}=" + url.split(previews.QUERY + "=", 1)[1]
+        assert [ask(n, n) for n in ports] == [200] * 4 and ask("terminal", "terminal", "127.0.0.1") == 200
+        assert ask("server") == ask("server", "page") == ask("server", "http://localhost:1") == 200
+        assert [ask("server", "other"), ask("other", "page"), ask("terminal", "other")] == [403] * 3
+        assert [ask("terminal", x) for x in ("page", "http://localhost:1", "null", "http://[")] == [403] * 4
+        previews.close_preview(ports["other"])
+        assert ask("server", "other") == 403
+        assert previews._without_ours(
+            b"GET / HTTP/1.1\r\nCookie: haskap_preview_1=a; own=1; b=2\r\ncookie: haskap_preview_2=b\r\nX: y\r\n\r\nrest"
+        ) == b"GET / HTTP/1.1\r\nCookie: own=1; b=2\r\nX: y\r\n\r\nrest"
+    finally:
+        for port in ports.values():
+            previews.close_preview(port)
+        for stand in stands:
+            stand.close()
+
+
+# The page's server of a jail that keeps its connections open whatever it is told, and notes all it is sent. What it
+# answers is up to ``answer`` (each head it is sent -> bytes).
+class _KeepingServer(_StandinBridge):
+    def __init__(self, where: Path, ports, answer=lambda head: b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"):
+        self.sent, self.answer = b"", answer
+        super().__init__(where, ports)
+
+    def _run(self):
+        while True:
+            try:
+                conn, _ = self.srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._keep, args=(conn,), daemon=True).start()
+
+    def _keep(self, conn):
+        data = b""
+        while got := conn.recv(65536):
+            self.sent += got
+            data += got
+            while b"\r\n\r\n" in data:
+                head, _, data = data.partition(b"\r\n\r\n")
+                conn.sendall(self.answer(head))
+
+
+# A preview that is open, over a server that keeps connections: (its port, its server, its cookie, a function that opens
+# a connection to it).
+@pytest.fixture
+def kept_open(tmp_path):
+    port, run = _free_port(), tmp_path / "run"
+    stand = _KeepingServer(run / "host" / "nodes" / "s-1" / "scratch" / previews.DIR, [port])
+    url = previews.open_preview(run, "s-1", port)[1]["url"]
+    made = []
+
+    def connect():
+        made.append(socket.create_connection(("127.0.0.1", port), timeout=10))
+        return made[-1]
+
+    try:
+        yield port, stand, f"haskap_preview_{port}=" + url.split(previews.QUERY + "=", 1)[1], connect
+    finally:
+        for c in made:
+            c.close()
+        previews.close_preview(port)
+        stand.close()
+
+
+# Returns: The next answer on ``c``: its status and body ("" where it ended).
+def _answer(c) -> tuple[str, bytes]:
+    data = b""
+    while b"\r\n\r\n" not in data:
+        got = c.recv(4096)
+        if not got:
+            return "", b""
+        data += got
+    head, _, body = data.partition(b"\r\n\r\n")
+    size = int(head.lower().partition(b"content-length:")[2].split(b"\r\n")[0] or 0)
+    while len(body) < size:
+        body += c.recv(4096)
+    return head.split(b" ")[1].decode(), body
+
+
+# A browser asks many things on one connection, for more than one page: each is judged by itself, not only the first,
+# and what a page sends in a request is never taken for the next one.
+def test_every_request_on_a_connection_is_judged(kept_open, tmp_path):
+    port, stand, cookie, connect = kept_open
+    other = _free_port()
+    theirs = _StandinBridge(tmp_path / "two" / "host" / "nodes" / "s-1" / "scratch" / previews.DIR, [other])
+    previews.open_preview(tmp_path / "two", "s-1", other)
+    own = f"Origin: http://localhost:{port}\r\n"
+
+    def ask(c, path, fields="", body=b"", cookies=f"{cookie}; haskap_preview_{other}=theirs; own=1"):
+        c.sendall(f"POST {path} HTTP/1.1\r\nHost: x\r\nCookie: {cookies}\r\n{fields}\r\n".encode() + body)
+        return _answer(c)[0]
+
+    try:
+        c = connect()
+        assert ask(c, "/1", own) == ask(c, "/2", own) == "200"
+        # (A body that looks like a request, and one in pieces, the last with a field after it.)
+        trick = f"GET /trick HTTP/1.1\r\nCookie: haskap_preview_{other}=body\r\n\r\n".encode()
+        stand.answer = lambda head: b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok" if b"POST" in head else b""
+        assert ask(c, "/3", f"{own}Content-Length: {len(trick)}\r\n", trick) == "200"
+        pieces = b"%x;a=b\r\n%s\r\n0\r\nLast: x\r\n\r\n" % (len(trick), trick)
+        assert ask(c, "/4", f"{own}Transfer-Encoding: chunked\r\n", pieces) == "200"
+        assert _until(lambda: pieces in stand.sent) and stand.sent.count(b"=body") == 2
+        assert ask(c, "/5", own) == "200"
+        # Another run's page, on the same connection; then one without the cookie.
+        assert ask(c, "/6", f"Origin: http://localhost:{other}\r\n") == "403" and _answer(c)[0] == ""
+        c = connect()
+        assert ask(c, "/7") == "200" and ask(c, "/8", cookies="own=1") == "403"
+        assert [f"/{n} ".encode() in stand.sent for n in range(1, 9)] == [True] * 5 + [False, True, False]
+        assert b"theirs" not in stand.sent and cookie.encode() not in stand.sent
+        assert stand.sent.count(b"Cookie: own=1\r\n") == 6
+    finally:
+        previews.close_preview(other)
+        theirs.close()
+
+
+# What does not say clearly where it ends, or is too long to be judged whole, does not reach the page's server.
+def test_a_request_whose_end_cannot_be_told_is_refused(kept_open):
+    _port, stand, cookie, connect = kept_open
+
+    def ask(fields):
+        c = connect()
+        c.sendall(f"POST / HTTP/1.1\r\nCookie: {cookie}\r\n{fields}\r\n".encode())
+        return _answer(c)[0]
+
+    for odd in ("Content-Length: 3\r\nTransfer-Encoding: chunked\r\n", "Content-Length: 3\r\nContent-Length: 4\r\n",
+                "Content-Length: 3, 4\r\n", "Content-Length: -3\r\n", "Transfer-Encoding: gzip\r\n"):
+        assert ask(odd) == "400", odd
+    assert ask(f"X: {'x' * 65536}\r\n") == "431" and stand.sent == b""
+    assert ask(f"X: {'x' * 60000}\r\n") == "200"
+    # (The server asks for the rest first.)
+    stand.answer = lambda head: b"HTTP/1.1 100 Continue\r\n\r\n"
+    c = connect()
+    c.sendall(f"POST / HTTP/1.1\r\nCookie: {cookie}\r\nExpect: 100-continue\r\nContent-Length: 4\r\n\r\n".encode())
+    assert _answer(c)[0] == "100"
+    c.sendall(b"rest")
+    assert _until(lambda: stand.sent.endswith(b"rest"))
+
+
+# After the server took a request to speak something else (a WebSocket) nothing more is a request; where it did not,
+# or nobody asked it to, what comes next is judged as before.
+def test_only_a_taken_upgrade_is_passed_on_as_it_is(kept_open):
+    _port, stand, cookie, connect = kept_open
+    head = f"GET /ws HTTP/1.1\r\nCookie: {cookie}\r\n"
+    turn = head + "Connection: Upgrade\r\nUpgrade: websocket\r\n\r\n"
+    raw = b"GET /raw HTTP/1.1\r\nCookie: haskap_preview_1=raw\r\n\r\n"
+    stand.answer = lambda h: b"HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 101 Switching Protocols\r\n\r\n"
+    c = connect()
+    c.sendall(turn.encode())
+    assert _answer(c)[0] == "103"
+    c.sendall(raw)
+    assert _until(lambda: raw in stand.sent)
+    for answered, asked in ((b"200 OK", turn), (b"101 Switching Protocols", head + "\r\n")):
+        stand.sent, stand.answer = b"", lambda h, a=answered: b"HTTP/1.1 " + a + b"\r\nContent-Length: 0\r\n\r\n"
+        c = connect()
+        c.sendall(asked.encode())
+        assert _answer(c)[0] == answered[:3].decode()
+        c.sendall(raw)
+        assert _answer(c)[0] == "403" and b"=raw" not in stand.sent
+
+
 def test_a_port_in_use_on_this_computer_is_said_plainly(tmp_path):
     busy = socket.socket()
     busy.bind(("127.0.0.1", 0))
@@ -371,22 +554,45 @@ def test_an_old_list_of_ports_is_a_run_that_is_gone(tmp_path):
     assert previews.ports_in(where) == []
 
 
-# What a jail writes in its list of ports is never waited for, and no list of its own breaks the run's page.
-@pytest.mark.skipif(sys.platform == "win32", reason="named pipes as a Linux or Mac jail makes them")
-def test_an_odd_list_of_ports_is_none(tmp_path):
-    where = tmp_path / "run" / "host" / "nodes" / "s-1" / "scratch" / previews.DIR
+# A program of the jail puts something else in the place of its bridge's list: the run's page is not held by it,
+# nor kept from being shown.
+@pytest.mark.skipif(sys.platform == "win32", reason="links and pipes as a Linux or Mac jail leaves them")
+def test_what_a_jail_puts_in_the_place_of_its_list_does_not_hold_the_page(tmp_path):
+    where = tmp_path / "scratch" / previews.DIR
     where.mkdir(parents=True)
     (where / "bridge.sock").write_text("", encoding="utf-8")
-    for odd in ('{"ports": [5173], "at": "now"}', json.dumps({"ports": 7, "at": time.time()}), "[" * 99999):
-        (where / "ports.json").write_text(odd, encoding="utf-8")
-        assert previews.of_run(tmp_path / "run") == []
-    (where / "ports.json").unlink()
-    os.mkfifo(where / "ports.json")
-    assert previews.of_run(tmp_path / "run") == []
+    listed = where / "ports.json"
+    good = json.dumps({"ports": [5173, 5173, True, "x"], "at": time.time()})
+    (tmp_path / "ports.json").write_text(good, encoding="utf-8")
+
+    def read():
+        got = []
+        t = threading.Thread(target=lambda: got.append(previews.ports_in(where)), daemon=True)
+        t.start()
+        t.join(5)
+        listed.unlink()
+        return got
+
+    os.mkfifo(listed)
+    assert read() == [[]]
+    listed.symlink_to(tmp_path / "ports.json")
+    assert read() == [[]]
+    run = tmp_path / "run"
+    inside = run / "host" / "nodes" / "s-1" / "scratch" / previews.DIR
+    inside.mkdir(parents=True)
+    (inside / "bridge.sock").write_text("", encoding="utf-8")
+    for odd in ('{"ports": [5173], "at": "now"}', json.dumps({"ports": 7, "at": time.time()})):
+        (inside / "ports.json").write_text(odd, encoding="utf-8")
+        assert previews.of_run(run) == []
+    for text in ("[" * 200_000, "[]", '{"ports": 1, "at": 1}', '{"ports": [], "at": []}', '{"ports": [5173]}'):
+        listed.write_text(text, encoding="utf-8")
+        assert read() == [[]]
+    listed.write_text(good, encoding="utf-8")
+    assert read() == [[5173]]
 
 
-# The ports a run exposes to this computer (harness.entries.inbound serve_exposed's exposed.json
-# in a step's preview folder, said again every few seconds while it serves) are the run's while
+# The ports a run exposes to this computer (harness.entries.inbound serve_exposed's file
+# beside the step's scratch, said again every few seconds while it serves) are the run's while
 # it is said, an address on this computer's loopback only; an old one, or another address, is
 # none.
 def test_a_runs_exposed_ports_are_read_while_they_are_served(tmp_path):
@@ -397,30 +603,35 @@ def test_a_runs_exposed_ports_are_read_while_they_are_served(tmp_path):
     d.mkdir(parents=True)
     doc = {"host": "127.0.0.1", "port": 8091, "inside": 8090, "what": "OWASP ZAP's proxy",
            "at": time.time()}
-    (d / inbound.EXPOSED).write_text(json.dumps(doc), encoding="utf-8")
+    inbound.exposed_file(d).write_text(json.dumps(doc), encoding="utf-8")
     assert previews.exposed_of(run) == [{"step": "zap-1", "what": "OWASP ZAP's proxy",
                                          "address": "127.0.0.1:8091", "port": 8091,
                                          "inside": 8090}]
     assert previews.exposed_of(run, now=time.time() + 60) == []
-    (d / inbound.EXPOSED).write_text(json.dumps({**doc, "host": "0.0.0.0"}), encoding="utf-8")
+    inbound.exposed_file(d).write_text(json.dumps({**doc, "host": "0.0.0.0"}), encoding="utf-8")
+    assert previews.exposed_of(run) == []
+    # What a program of its jail writes there itself names none of the person's own ports.
+    inbound.exposed_file(d).unlink()
+    (d / "exposed.json").write_text(json.dumps({**doc, "port": 631}), encoding="utf-8")
     assert previews.exposed_of(run) == []
 
 
-# serve_exposed names its address in its preview folder while it serves (said again every few
+# serve_exposed names its address beside its scratch while it serves (said again every few
 # seconds), and takes it away when it ends.
-def test_an_exposed_port_is_named_in_its_preview_folder_while_served(tmp_path, monkeypatch):
+def test_an_exposed_port_is_named_beside_its_scratch_while_served(tmp_path, monkeypatch):
     from harness.entries import inbound
 
     monkeypatch.setattr(inbound, "SAID_EVERY", 0.2)
     srv = inbound.exposed(_free_port())
     host, port = srv.getsockname()[:2]
-    with inbound.serve_exposed(srv, 8090, tmp_path, lambda e: None, "OWASP ZAP's proxy"):
-        _until(lambda: (tmp_path / inbound.EXPOSED).exists())
-        doc = json.loads((tmp_path / inbound.EXPOSED).read_text(encoding="utf-8"))
+    where = tmp_path / "scratch" / previews.DIR
+    with inbound.serve_exposed(srv, 8090, where, lambda e: None, "OWASP ZAP's proxy"):
+        _until(lambda: inbound.exposed_file(where).exists())
+        doc = json.loads(inbound.exposed_file(where).read_text(encoding="utf-8"))
         first = doc.pop("at")
         assert doc == {"host": host, "port": port, "inside": 8090, "what": "OWASP ZAP's proxy"}
-        _until(lambda: json.loads((tmp_path / inbound.EXPOSED).read_text(encoding="utf-8"))["at"] > first)
-    assert not (tmp_path / inbound.EXPOSED).exists()
+        _until(lambda: json.loads(inbound.exposed_file(where).read_text(encoding="utf-8"))["at"] > first)
+    assert not inbound.exposed_file(where).exists()
 
 
 # The jail can write in its preview folder and put another in its place: a link there, to a socket or a
@@ -444,10 +655,6 @@ def test_a_link_left_in_the_preview_folder_is_not_followed(tmp_path, monkeypatch
         (where / "bridge.sock").symlink_to(agent.where / "bridge.sock")
         with pytest.raises(OSError):
             previews.connect(where)
-        for name in (inbound.EXPOSED, inbound.EXPOSED + ".part", inbound.EXPOSED + ".new"):
-            (where / name).symlink_to(mine / "notes")
-        with inbound.serve_exposed(inbound.exposed(_free_port()), 8090, where, lambda e: None, "x"):
-            _until(lambda: not (where / inbound.EXPOSED).is_symlink())
         assert (mine / "notes").read_text(encoding="utf-8") == "the person's\n"
         # The folder itself, with one of the person's in its place.
         where.rename(tmp_path / "moved")

@@ -131,8 +131,8 @@ class _Runner:
                            problems=problems or (f"{REPORT}: not lychee's JSON summary",),
                            detail="lychee ran but its report is not usable.")
         broken, total = data["errors"], data.get("total", 0)
-        (ctx.outputs_dir / scanner.FINDINGS).write_text(
-            json.dumps(sarif(data, ctx.workspace), indent=1), encoding="utf-8")
+        collect_outputs.put(ctx, scanner.FINDINGS,
+                            json.dumps(sarif(data, ctx.workspace), indent=1))
         outputs, problems = collect_outputs.collect(ctx)
         if problems:
             return Outcome(status="failed", outputs=outputs, problems=problems,

@@ -81,7 +81,14 @@ from pathlib import Path, PurePosixPath
 from harness.entries import install, registry
 from harness.entries import packs as packs_mod
 from harness.platform import native
-from harness.runtime import execve_guard, file_lock, jail, no_core, winsock_unix
+from harness.runtime import (
+    anchored,
+    execve_guard,
+    file_lock,
+    jail,
+    no_core,
+    winsock_unix,
+)
 from harness.runtime.run_env import subprocess_env
 
 SOCKET_NAME = "haskap-entries.sock"
@@ -573,8 +580,8 @@ class _Launch:
     risk: Path | None
     gpu: str
     # The empty folders made on this computer for its covers (_covers), removed when it
-    # ends if still empty (unmake).
-    made: tuple[Path, ...] = ()
+    # ends if still empty (unmake): each (the run's folder it is in, its place there).
+    made: tuple[tuple[Path, str], ...] = ()
     # A container entry's memory limit in MB (its manifest's compute.memory_mb; 0 for an
     # entry that runs on this computer's own system places): its jail runs in a systemd
     # user scope held to it (harness.runtime.memory_limit).
@@ -705,9 +712,10 @@ class _Launch:
             with contextlib.suppress(Exception):
                 close()
         self.closers = ()
-        for p in reversed(self.made):
+        self.layout = jail.release(self.layout)
+        for root, rel in reversed(self.made):
             with contextlib.suppress(OSError):
-                p.rmdir()
+                anchored.rmdir(root, rel)
         if self.mac is not None:
             with contextlib.suppress(Exception):
                 self.mac.close()
@@ -716,6 +724,17 @@ class _Launch:
             with contextlib.suppress(Exception):
                 self.win.close()
             self.win = None
+
+    # Holds each place its jail binds inside one of ``roots`` (jail.hold), so what is bound is what
+    #   was checked, whatever a program of another jail puts in its place meanwhile. Linux only;
+    #   ``unmake`` lets go of them.
+    # Errors: Refused for one that is not what was checked any more.
+    def hold(self, roots: list[Path]) -> None:
+        try:
+            self.layout = jail.hold(self.layout, roots)
+        except OSError as exc:
+            raise Refused(f"{self.entry.manifest.name} was given a folder that was changed while "
+                          f"its sandbox was made ({exc})") from exc
 
     # Returns: ``env`` as the jail's program is given it: on macOS each place a jail shows
     #   elsewhere named where it really is (macos_jail.MacJail.rewrite_env); as it is on Linux.
@@ -1003,6 +1022,25 @@ class Broker:
         files = host_view.identity_files(self._beside_tmp("login"), shell=login)
         return [("--ro-bind", str(helpers), str(helpers)),
                 ("--ro-bind", str(files["passwd"]), "/etc/passwd")]
+
+    # Returns: The folders on this computer a program of some jail may be writing in now: the
+    #   run's writable places, the /tmp it sees, and the homes Haskap keeps for entries.
+    def _shared_roots(self) -> list[Path]:
+        from harness.entries import homes
+        from harness.paths import data_dir
+
+        return [*self.writable, self.private_tmp, (data_dir() / homes.FOLDER).resolve()]
+
+    # Makes the empty folder ``d`` a cover needs in one of the shared folders or of the places ``rw``
+    #   its jail writes: a program of another jail may be writing there, so no link is followed.
+    # Returns: (that folder, d's place in it), as _Launch.made keeps it.
+    # Errors: OSError when it is there, or cannot be made.
+    def _make_cover(self, d: Path, rw: list[Path]) -> tuple[Path, str]:
+        top = next((r for r in (*self._shared_roots(), *rw) if r in d.parents), d.parent)
+        rel = d.relative_to(top).as_posix()
+        with anchored.parent_of(top, rel) as (at, name):
+            anchored.mkdir_at(at, name)
+        return top, rel
 
     # Returns: The jail command, the environment it was asked for (credentials still to be
     #   stripped by the caller, subprocess_env) and the grant tokens in it that pass. An
@@ -1870,9 +1908,8 @@ class Broker:
                 mounts.insert(0, ("--bind", str(engine.tmp), "/tmp"))
                 mounts.append(("--bind", str(engine.path), DOCKER_INSIDE))
                 # Its containers' published ports (kind's API server), for the jail's kubectl.
-                if engine.ports.exists():
-                    mounts.append(("--bind", str(engine.ports), DAEMON_PORTS_INSIDE))
-                    env.setdefault("HASKAP_DAEMON_PORTS", DAEMON_PORTS_INSIDE)
+                mounts.append(("--bind", str(engine.ports), DAEMON_PORTS_INSIDE))
+                env.setdefault("HASKAP_DAEMON_PORTS", DAEMON_PORTS_INSIDE)
             for k, v in _daemon_env().items():
                 env.setdefault(k, v)
             more = _daemon_tools()
@@ -2072,6 +2109,18 @@ class Broker:
                                   ro_named, rw_named,
                                   [(Path(str(c)), Path(str(d)))
                                    for c, d in plan.get("swapped") or []])
+        # What the containers of an entry that starts its own may ask to be given: its jail's own
+        # places, no more writable than there and behind the same covers. (A container daemon,
+        # podman_engine, has those places as its own, and is started below with what covers them.)
+        from harness.runtime import container_engine
+
+        given = [(str(n), str(r), ro) for of, ro in ((ro_named, True), (rw_named, False))
+                 for n, r in of]
+        if isinstance(engine, container_engine.Engine):
+            engine.give(given, covers, self._shared_roots())
+        elif machine_engine is not None:
+            machine_engine.update(given=given, given_covers=[tuple(str(a) for a in g)
+                                                            for g in covers])
         if pack_m is not None and "container-engine" in _needs(pack_m):
             # A pack whose programs run on its pinned images (pack.container_tools): an engine
             # of its own for this launch, its socket bound in for its container tool.
@@ -2233,14 +2282,21 @@ class Broker:
         made = []
         try:
             for d in to_make:
-                d.mkdir()
-                made.append(d)
+                made.append(self._make_cover(d, rw))
         except OSError as exc:
             _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens, risk=None,
                     gpu=gpu, made=tuple(made), engine=engine, stack=stack, gate=gate,
                     signin=signin, cache=cache, closers=tuple(closers)).unmake()
             raise Refused(f"the empty folder {d} it must see could not be made: "
                           f"{exc.strerror}") from exc
+        if engine is not None and not isinstance(engine, container_engine.Engine):
+            try:
+                engine.begin(daemon_covers(mounts, rw_named), self._shared_roots())
+            except (RuntimeError, OSError) as exc:
+                _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens, risk=None,
+                        gpu=gpu, made=tuple(made), engine=engine, stack=stack, gate=gate,
+                        signin=signin, cache=cache, closers=tuple(closers)).unmake()
+                raise Refused(f"{entry.manifest.name}'s container daemon could not start: {exc}") from exc
         memory_mb = 0
         tasks_max = int(getattr(getattr(entry.manifest, "compute", None), "max_tasks", 0) or 0)
         if (root is not None or tasks_max) and remote:
@@ -2474,8 +2530,8 @@ class Broker:
         for started in _starts(got, req):
             guard.trust(started)
         # And what the jail starts it behind (the forwarder, or env_exec), exactly.
-        if jail.started(got.layout, got.argv) != list(got.argv):
-            guard.trust(jail.started(got.layout, got.argv))
+        for starter in jail.starters(got.layout, got.argv):
+            guard.trust(starter)
         return guard
 
     # Gives the Windows jail of ``got`` (built: _Launch.cmd) what the manifest of its entry, of
@@ -2547,7 +2603,8 @@ class Broker:
     #   Haskap container sandboxes: each on its pinned image, no network but the run's single
     #   way out (``proxy_sock``, or none), every command checked by the run's risk service
     #   (``risk_raw`` is the run's view of its socket), and held to the manifest's memory
-    #   limit. Its work is under the run's own writable place, thrown away with the run.
+    #   limit. Its work is under the run's own writable place, thrown away with the run. What
+    #   its containers may ask to be given is told it once the jail's places are known (give).
     # Errors: Refused when containers or a memory limit cannot run here, or no image is given.
     def _engine_for(self, entry, risk_raw: str, proxy_sock):
         from harness.runtime import container, container_engine, memory_limit
@@ -2616,7 +2673,7 @@ class Broker:
                 writable=list(dict.fromkeys(
                     [*(p for p in rw if _within(p, self.writable)), *own])),
                 readable=readable, sockets=given, also_ports=(PROXY_PORT,),
-                memory_mb=int(m.compute.memory_mb or 4096), socket_dir=self.private_tmp,
+                memory_mb=int(m.compute.memory_mb or 4096), socket_dir=self.private_tmp, begin=False,
                 # The GPU for its containers when it takes one and this computer has one.
                 devices=[g[1] for g in _gpu_mounts(m) if g[0] == "--dev-bind"])
         except podman_engine.DaemonError as exc:
@@ -2663,7 +2720,7 @@ class Broker:
         return container_engine.Engine(
             images, work, way_out=None, risk=check, socket_dir=self.private_tmp,
             memory_mb=int(m.compute.memory_mb), binds=binds, image_binds=image_binds,
-            covers=covers)
+            covers=covers, shared=self._shared_roots())
 
     # Returns: (the service stack of skill pack ``pack`` for this launch, not yet started;
     #   the gate to its MCP server, or None when it has none). Everything about the stack is
@@ -2956,7 +3013,8 @@ class Broker:
             pages = browser_relay.PAGE_LIMIT
         return browser_relay.BrowserService(
             binary, record=record, downloads=downloads, uploads=uploads, max_pages=pages,
-            on_event=on_event, entry_id=entry.id, parent=self.private_tmp, profile=profile)
+            on_event=on_event, entry_id=entry.id, parent=self.private_tmp, profile=profile,
+            shared=tuple(self._shared_roots()))
 
     # Stops ``proc``'s whole jail: a resume and a stop to all of it, a kill after STOP_GRACE.
     #   On macOS also every process under its policy's mark, also once ``proc`` itself has
@@ -3000,6 +3058,22 @@ class Broker:
 
             screen = guard = got = browser = None
             env_r = env_w = -1
+
+            # Starts what its jail is given that runs beside it: its display, its browser, its
+            # skill pack's servers.
+            def beside() -> None:
+                if screen is not None:
+                    # Its own display, up before it starts, down when it ends.
+                    with self._lock:
+                        self._displays.add(screen)
+                    screen.start()
+                if browser is not None and sys.platform not in ("darwin", "win32"):
+                    # Its own browser and relay, up before it starts, down when it ends.
+                    browser.start()
+                if got.stack is not None:
+                    # Its skill pack's server stack, up and set up before its host starts.
+                    got.stack.start()
+
             stream = False
             # What its browser asked for, and its stop at the run's page-visit limit
             # (harness.runtime.browser_relay): sent to the run as they come; at the limit the
@@ -3044,6 +3118,10 @@ class Broker:
                     got.layout, env_fd=env_r, env_python=_system_python(),
                     env_helper=(helper_bin.binary(env_exec.__file__)
                                 if got.layout.root is None else None))
+                if sys.platform.startswith("linux"):
+                    # (First: the sockets of these are among the places held.)
+                    beside()
+                    got.hold(self._shared_roots())
                 cmd, asked, tokens = got.cmd(), got.env, got.tokens
                 guard = self._exec_guard(got, req)
                 if guard is not None:
@@ -3051,17 +3129,8 @@ class Broker:
                         cmd = guard.wrap(cmd)
                     except execve_guard.Unavailable as exc:
                         raise Refused(f"the exec check cannot run here: {exc}") from exc
-                if screen is not None:
-                    # Its own display, up before it starts, down when it ends.
-                    with self._lock:
-                        self._displays.add(screen)
-                    screen.start()
-                if browser is not None and sys.platform not in ("darwin", "win32"):
-                    # Its own browser and relay, up before it starts, down when it ends.
-                    browser.start()
-                if got.stack is not None:
-                    # Its skill pack's server stack, up and set up before its host starts.
-                    got.stack.start()
+                if not sys.platform.startswith("linux"):
+                    beside()
             except Exception as exc:  # noqa: BLE001 - every refusal is answered, nothing runs
                 if screen is not None:
                     self._close_display(screen)
@@ -3117,7 +3186,8 @@ class Broker:
                                             stdout=subprocess.PIPE,
                                             stderr=subprocess.PIPE if stream else subprocess.STDOUT,
                                             start_new_session=True, preexec_fn=no_core.off,  # noqa: PLW1509 - see no_core
-                                            pass_fds=(*(guard.pass_fds if guard else ()), env_r))
+                                            pass_fds=(*(guard.pass_fds if guard else ()), env_r,
+                                                      *jail.held_fds(got.layout)))
             except OSError as exc:
                 if screen is not None:
                     self._close_display(screen)
@@ -3130,6 +3200,7 @@ class Broker:
                 send({"event": "refused", "reason": str(exc)})
                 return
             os.close(env_r)
+            got.layout = jail.release(got.layout)
             mark = got.mac.mark if got.mac is not None else ""
             if mark:
                 with self._lock:
@@ -3816,8 +3887,8 @@ def _kept_mounts(pack, home: Path) -> list[tuple[str, ...]]:
     out: list[tuple[str, ...]] = []
     (held,) = _homes(pack)
     for rel in pack.manifest.pack.keeps:
-        kept = held / rel
-        kept.mkdir(parents=True, exist_ok=True)
+        # (A link an earlier run left in its place is replaced by a folder.)
+        kept = anchored.folder(held, rel)
         if held not in kept.resolve().parents:
             raise Refused(f"{pack.manifest.name}: what it keeps in {rel} leads out of its home")
         if sys.platform == "win32" and home != Path.home():
@@ -3834,18 +3905,28 @@ def _kept_mounts(pack, home: Path) -> list[tuple[str, ...]]:
 
 # Returns: (the jail arguments, the environment) giving entry ``entry_id``'s own account with
 #   its vendor (pack.account, harness.entries.vendor_signins) to a jail whose home is ``home``:
-#   Haskap's folder for it read-write at its own path, the account's settings for its tools, and
-#   the vendor's own folders under a home (pack.account home) from that folder, read-write at
-#   their places under ``home``, except those named in ``skip`` (on Windows each a junction
-#   there, made now: vendor_signins.link_home).
-# Errors: Refused when one cannot be put there.
+#   the account's settings for its tools; Haskap's folder for it read-write at its own path, when
+#   those settings name it; and the vendor's own folders under a home (pack.account home) from
+#   that folder, read-write at their places under ``home``, except those named in ``skip`` (on
+#   Windows each at its own path, a junction to it there, made now: vendor_signins.link_home).
+#   The folder is kept for the next run, which is given those folders again: no jail may put a
+#   link in the place of one of them or on the way to it, so one that needs no more is given them
+#   alone, and one given the whole folder is given each of those again at its own place
+#   (vendor_signins.held).
+# Errors: Refused when one cannot be put there, or a link is in its place already.
 def _account_mounts(entry_id: str, account, home: Path, *,
                     skip: tuple[str, ...] = ()) -> tuple[list[tuple[str, ...]], dict[str, str]]:
     from harness.entries import vendor_signins as accounts
 
     where = accounts.ensure(entry_id).resolve()
-    out: list[tuple[str, ...]] = [("--bind", str(where), str(where))]
-    for kept, at in accounts.home_binds(account, where, home):
+    out: list[tuple[str, ...]] = []
+    try:
+        binds = accounts.home_binds(account, where, home)
+        if accounts.names_folder(account):
+            out = [("--bind", str(p), str(p)) for p in (where, *accounts.held(account, where))]
+    except (OSError, ValueError) as exc:
+        raise Refused(f"{entry_id}'s own account cannot be given to this run: {exc}") from exc
+    for kept, at in binds:
         if at.relative_to(home).as_posix() in skip:
             continue
         if sys.platform == "win32" and home != Path.home():
@@ -3854,6 +3935,7 @@ def _account_mounts(entry_id: str, account, home: Path, *,
             except (OSError, ValueError) as exc:
                 raise Refused(f"{entry_id}'s own account cannot be given to this run: "
                               f"{exc}") from exc
+            out.append(("--bind", str(kept), str(kept)))
         else:
             out.append(("--bind", str(kept), str(at)))
     return out, {**accounts.home_env(account, home), **accounts.env(account, where)}
@@ -4071,6 +4153,25 @@ def _codex_client_mounts(pack, base: Path | None, env: dict,
             ("--symlink", str(wrapper.resolve()), f"{packs.TOOLS_INSIDE}/codex")], out
 
 
+# Returns: What of a jail's ``mounts`` a container daemon given the jail's writable places (``rw_named``: (named,
+#   real) pairs) must have over them too, in turn, at its real path: folders it sees empty, those it may only
+#   read, and what is bound inside them. (PodmanEngine.begin leaves out what is in none of them.)
+def daemon_covers(mounts, rw_named) -> list[tuple[str, ...]]:
+    out = []
+    for g in mounts:
+        if g[0] not in ("--bind", "--ro-bind", "--tmpfs", "--remount-ro"):
+            continue
+        at = str(g[-1])
+        n, r = max(((str(n), str(r)) for n, r in rw_named if at.startswith(f"{n}/")),
+                   key=lambda x: len(x[0]), default=("", ""))
+        at = r + at[len(n):]
+        if g[0] != "--remount-ro":
+            # (What was put there before is under this one.)
+            out = [x for x in out if x[-1] != at and not x[-1].startswith(f"{at}/")]
+        out.append((g[0], *(str(p) for p in g[1:-1]), at))
+    return out
+
+
 # Returns: The jail arguments binding each of pack ``pack``'s working-copy packages
 #   (manifest pack.workdir.links) from its installation, read-only, at its place in the copy
 #   ``workdir`` (the folder its run named, which must be a folder named pack.workdir.name
@@ -4105,7 +4206,10 @@ def _workdir_mounts(pack, workdir: str, rw: list[Path]) -> list[tuple[str, ...]]
 #   with a hub HF_HUB_CACHE and HF_HUB_OFFLINE; nothing when it is not made or its source is
 #   not here now (packs.checkout_source: an optional data set not fetched). The optional data
 #   sets its links lead to are bound read-only at their own paths with the pack's others.
-# Errors: Refused when the pack is not installed as pinned.
+# Errors: Refused when the pack is not installed as pinned, or a program of another of its runs, which
+#   work in the same checkout, has put a link on the way to a part since it was made ready: bubblewrap
+#   would make the part's folder where that leads. (The folders on the way are not bound themselves,
+#   which would hold them in place: a program could then move nothing from one part to another.)
 def _checkout_mounts(pack, env: dict) -> list[tuple[str, ...]]:
     from harness.entries import packs
 
@@ -4132,6 +4236,12 @@ def _checkout_mounts(pack, env: dict) -> list[tuple[str, ...]]:
         if root not in src.parents:
             raise Refused(f"{pack.manifest.name}: {rel} is not in its installation")
         if src.is_dir():
+            if sys.platform.startswith("linux"):
+                try:
+                    os.close(anchored.hold(real, at))
+                except OSError as exc:
+                    raise Refused(f"another run of {pack.manifest.name} changed {at} in the copy of its tools "
+                                  f"they share as this one started: start it again ({exc})") from exc
             out.append(("--ro-bind", str(src), str(real / at)))
     if c.links and len(out) == 1:
         # None of its parts is installed here (each only with an NVIDIA GPU): the host is told
