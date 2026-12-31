@@ -49,7 +49,7 @@ from pathlib import Path
 
 from adapters._shared.injail import plain_file
 from harness.platform import native
-from harness.runtime import anchored, file_lock
+from harness.runtime import anchored
 from harness.ui.words import Said
 
 # The Markdown files of a home the page may show: only these folders, only .md, at most this big.
@@ -592,9 +592,11 @@ def delete_home(entry, *, running: bool = False) -> bool:
     if running:
         raise SetupRefused("{name} is running now: turn off its services and let its runs end "
                            "first.", name=entry.manifest.name)
-    for kept_in in (_beside(entry), home):
+    # (The home first: what is beside it says which of the home's things may be trusted.)
+    beside = _beside(entry)
+    for kept_in in (home, beside):
         if kept_in is not None:
-            file_lock.rmtree(kept_in)
+            anchored.delete_tree(kept_in)
     return True
 
 

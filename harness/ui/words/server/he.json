@@ -3105,6 +3105,7 @@
  "not used until you say yes": "לא בשימוש עד שתאשרו",
  "put aside, not used": "הונח בצד, לא בשימוש",
  "Earlier runs could write in the folder DuckDB's page started with, so it is not used any more. Your notebooks, certificate and plain settings were copied from it, and its stored secrets wait in this list. Forget it once you miss nothing.": "הרצות קודמות יכלו לכתוב בתיקייה שהדף של DuckDB התחיל איתה, ולכן היא כבר לא בשימוש. המחברות, האישור וההגדרות הפשוטות שלכם הועתקו ממנה, והסודות השמורים שלה ממתינים ברשימה הזו. אפשר לשכוח אותה כשלא חסר לכם דבר.",
+ "Haskap cannot read all of what this secret says, so it cannot be used again. If you need it, make it again in DuckDB; then forget this one.": "Haskap לא יכול לקרוא את כל מה שכתוב בסוד הזה, ולכן אי אפשר להשתמש בו שוב. אם צריך אותו, צרו אותו מחדש ב-DuckDB ואז שכחו את זה.",
  "It was stored when any run could store one, so DuckDB does not use it until you say yes. Forget it if you do not know it or its address. Its value is not shown here.": "הוא נשמר כשכל הרצה יכלה לשמור סוד, ולכן DuckDB לא משתמש בו עד שתאשרו. אפשר לשכוח אותו אם הוא או הכתובת שלו לא מוכרים לכם. הערך שלו לא מוצג כאן.",
  "DuckDB's page has a stored secret of that name already: forget one of them.": "לדף של DuckDB כבר יש סוד שמור בשם הזה: צריך לשכוח אחד מהם.",
  "DuckDB uses it by itself when it reaches the addresses it is for. Its value is not shown here. Forget it if you do not know it.": "DuckDB משתמש בו מעצמו כשהוא פונה לכתובות שהוא מיועד להן. הערך שלו לא מוצג כאן. אפשר לשכוח אותו אם הוא לא מוכר לך.",

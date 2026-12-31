@@ -9,8 +9,8 @@
 #   Security does), as a new one is on a system whose usual umask lets the group write (Ubuntu).
 #   Beside a home there may be a folder of what Haskap itself put there for the entry (programs: the
 #   programs its processes run, or what a run could turn on the next one): some versions gave each run
-#   the whole home to write, and none gives it that one. Where it has a folder OPEN, only a folder in
-#   that may be given to a run, by the plan of that run (given); the broker refuses the rest.
+#   the whole home to write, and none gives it that one. Only a folder in its OPEN may be given to a
+#   run, by the plan of that run (given), but for the entries in WHOLE; the broker refuses the rest.
 # Used by: harness.entries.broker (the folder it adds to an entry's writable places), harness.entries.setup,
 #   adapters/hermes_agent_adapter/runner.py, adapters/duckdb_adapter/page_home.py,
 #   tests/entries/test_hermes_agent_adapter.py.
@@ -26,8 +26,10 @@ from harness.runtime import file_lock
 
 # The folder under Haskap's data root that holds every entry's home.
 FOLDER = "entry-homes"
-# In the folder beside a home (programs): what of it a run may be given.
+# In the folder beside a home (programs): what of it a run may be given; and the entries whose runs may be
+# given any of it, as their runner says (Hermes Agent's: adapters/hermes_agent_adapter/added.py).
 OPEN = "open"
+WHOLE = frozenset({"hermes-agent"})
 
 
 # Makes folder ``p`` when missing, private to the person; one made before is made private too.
@@ -54,7 +56,7 @@ def programs(home: Path) -> Path:
     return Path(home).with_name(f"{Path(home).name}.programs")
 
 
-# Makes that folder of home ``home`` one whose OPEN alone holds what a run may be given. Returns: The folder.
+# Makes that folder of home ``home``, with its OPEN. Returns: The folder.
 def closed(home: Path) -> Path:
     beside = programs(home)
     _private(beside)
@@ -67,6 +69,8 @@ def given(home: Path) -> list[Path]:
     beside = programs(home)
     if beside.is_symlink() or not beside.is_dir():
         return []
-    if not os.path.lexists(beside / OPEN):
+    if Path(home).name in WHOLE:
         return [beside]
-    return sorted(p for p in (beside / OPEN).iterdir() if p.is_dir() and not p.is_symlink())
+    top = beside / OPEN
+    return sorted(p for p in top.iterdir() if p.is_dir() and not p.is_symlink()) \
+        if top.is_dir() and not top.is_symlink() else []

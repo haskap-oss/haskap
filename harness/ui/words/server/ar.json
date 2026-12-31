@@ -3111,6 +3111,7 @@
  "not used until you say yes": "لا يُستخدم حتى توافق",
  "put aside, not used": "موضوع جانبًا ولا يُستخدم",
  "Earlier runs could write in the folder DuckDB's page started with, so it is not used any more. Your notebooks, certificate and plain settings were copied from it, and its stored secrets wait in this list. Forget it once you miss nothing.": "كان بإمكان عمليات التشغيل السابقة الكتابة في المجلد الذي تبدأ به صفحة DuckDB، لذلك لم يعد يُستخدم. نُسخت منه دفاترك وشهادتك وإعداداتك البسيطة، وأسراره المخزَّنة تنتظر في هذه القائمة. انسَه عندما لا ينقصك شيء.",
+ "Haskap cannot read all of what this secret says, so it cannot be used again. If you need it, make it again in DuckDB; then forget this one.": "لا يستطيع Haskap قراءة كل ما في هذا السر، لذلك لا يمكن استخدامه مرة أخرى. إذا كنت تحتاج إليه فأنشئه من جديد في DuckDB، ثم انسَ هذا.",
  "It was stored when any run could store one, so DuckDB does not use it until you say yes. Forget it if you do not know it or its address. Its value is not shown here.": "خُزِّن عندما كان بإمكان أي عملية تشغيل تخزين سر، لذلك لا يستخدمه DuckDB حتى توافق. انسَه إذا كنت لا تعرفه أو لا تعرف عنوانه. لا تُعرض قيمته هنا.",
  "DuckDB's page has a stored secret of that name already: forget one of them.": "في صفحة DuckDB سر مخزَّن بهذا الاسم بالفعل: انسَ أحدهما.",
  "DuckDB uses it by itself when it reaches the addresses it is for. Its value is not shown here. Forget it if you do not know it.": "يستخدمه DuckDB من تلقاء نفسه عندما يصل إلى العناوين المخصص لها. لا تُعرض قيمته هنا. انسَه إذا كنت لا تعرفه.",

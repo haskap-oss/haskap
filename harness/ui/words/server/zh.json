@@ -3099,6 +3099,7 @@
  "not used until you say yes": "在你同意之前不会使用",
  "put aside, not used": "已搁置，未使用",
  "Earlier runs could write in the folder DuckDB's page started with, so it is not used any more. Your notebooks, certificate and plain settings were copied from it, and its stored secrets wait in this list. Forget it once you miss nothing.": "以前的运行可以写入 DuckDB 页面启动时所用的文件夹，因此不再使用它。你的笔记本、证书和简单设置已从中复制，其中存储的密钥在此列表中等待。确认没有缺少任何内容后，请将其忘记。",
+ "Haskap cannot read all of what this secret says, so it cannot be used again. If you need it, make it again in DuckDB; then forget this one.": "Haskap 无法读取此密钥的全部内容，因此不能再次使用它。如果你需要它，请在 DuckDB 中重新创建，然后忘记这一个。",
  "It was stored when any run could store one, so DuckDB does not use it until you say yes. Forget it if you do not know it or its address. Its value is not shown here.": "它是在任何运行都能存储密钥时存储的，因此在你同意之前 DuckDB 不会使用它。如果你不认识它或它的地址，请将其忘记。这里不显示它的值。",
  "DuckDB's page has a stored secret of that name already: forget one of them.": "DuckDB 的页面已有同名的已存储密钥：请忘记其中一个。",
  "DuckDB uses it by itself when it reaches the addresses it is for. Its value is not shown here. Forget it if you do not know it.": "DuckDB 在访问它所对应的地址时会自动使用它。这里不显示它的值。如果你不认识它，请将其忘记。",

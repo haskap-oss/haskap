@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from adapters._shared.injail import plain_file
+from adapters.duckdb_adapter import stored_secret
 from harness.entries import homes
 from harness.runtime import anchored, file_lock
 
@@ -343,6 +344,14 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+# Returns: Whether file ``name`` holds the secret it is named after: DuckDB goes by the name inside, in any case.
+def _named_so(name: str, data: bytes) -> bool:
+    try:
+        return stored_secret.name_of(data).lower() == name.removesuffix(ENDING).lower()
+    except ValueError:
+        return False
+
+
 # Returns: Where it is noted what the server whose home is ``home`` was given.
 def _note(home: Path) -> str:
     return f"{GIVEN}/{_sha(os.fsencode(os.path.abspath(home)))}.json"
@@ -356,18 +365,21 @@ def server_home(k: Kept, project: str, home: Path) -> None:
             if (data := _bytes(k.page, rel)) is not None:
                 anchored.put_bytes(home, rel, data, mode=0o600)
         ours, own = _stored(k.page, SECRETS), _stored(k.apart, f"{SERVERS}/{project}")
+        taken = {n.lower() for n in ours}
+        own = {n: d for n, d in own.items() if n.lower() not in taken and _named_so(n, d)}
         anchored.folder(home, SECRETS, mode=0o700)
         for name, data in {**own, **ours}.items():
             anchored.put_bytes(home, f"{SECRETS}/{name}", data, mode=0o600)
         for note in _files(k.apart, GIVEN):       # (Of runs that were cut off, and are gone.)
             if not os.path.isdir(_json(k.apart / note).get("home", "")):
                 anchored.unlink(k.apart, note)
-        _write(k, _note(home), {"home": os.path.abspath(home), "project": project, "page": sorted(ours),
-                                "own": {n: _sha(d) for n, d in own.items() if n not in ours}})
+        _write(k, _note(home), {"home": os.path.abspath(home), "project": project, "page": sorted(taken),
+                                "own": {n: _sha(d) for n, d in own.items()}})
 
 
 # Keeps for ``home``'s project the secrets its server stored, changed or dropped there, now that its run
-#   ended (another server of the project may have ended meanwhile); none of the page's names.
+#   ended (another server of the project may have ended meanwhile); none of the page's names, and none whose
+#   file has another name than it.
 def server_ended(k: Kept, home: Path) -> None:
     with _locked(k):
         note = _json(k.apart / _note(home))
@@ -377,7 +389,7 @@ def server_ended(k: Kept, home: Path) -> None:
         there = (home / SECRETS).is_dir() and not plain_file.leads_out(home / SECRETS, home)
         now, own = _stored(home, SECRETS), _stored(k.apart, folder)
         for name, data in now.items():
-            if name not in note["page"] and _sha(data) != was.get(name):
+            if name.lower() not in note["page"] and _sha(data) != was.get(name) and _named_so(name, data):
                 anchored.put_bytes(k.apart, f"{folder}/{name}", data, mode=0o600)
         for name in was if there else ():
             if name not in now and name in own and _sha(own[name]) == was[name]:
@@ -387,76 +399,14 @@ def server_ended(k: Kept, home: Path) -> None:
 
 # ---- What it keeps, for the person
 
-# Settings of a secret that say where it sends a login.
-_WHERE = ("host", "hostaddr", "endpoint", "url", "uri", "http_proxy", "account_name", "server")
-
-
-# Returns: (its type, its name, the addresses it is for and sends to) of the stored secret ``data``
-#   (DuckDB's own form: fields 100 its type, 101 its provider, 102 its name, 103 its scope, then its
-#   settings by name). Errors: ValueError when it is not one.
-def _about(data: bytes) -> tuple[str, str, list[str]]:
-    at = 0
-
-    def number() -> int:
-        nonlocal at
-        n = shift = 0
-        while True:
-            if at >= len(data) or shift > 28:
-                raise ValueError("it ends early")
-            n, more = n | (data[at] & 127) << shift, data[at] & 128
-            at, shift = at + 1, shift + 7
-            if not more:
-                return n
-
-    def text() -> str:
-        nonlocal at
-        n = number()
-        at += n
-        if at > len(data):
-            raise ValueError("it ends early")
-        return data[at - n:at].decode("utf-8", "replace")
-
-    def field(n: int) -> bool:
-        nonlocal at
-        there = data[at:at + 2] == n.to_bytes(2, "little")
-        at += 2 if there else 0
-        return there
-
-    got = [text() if field(n) else "" for n in (100, 101, 102)]
-    if not got[0] or not got[2]:
-        raise ValueError("it is no secret of DuckDB's")
-    where = [text() for _ in range(min(number(), 50))] if field(103) else []
-    rest = at
-    for name in _WHERE:
-        # (A setting: field 102 its name, then its value, a text: type 25, field 102 what it is.)
-        key = b"f\0" + bytes([len(name)]) + name.encode() + b"\xff\xff"
-        i = data.lower().find(key, rest)
-        while i >= 0:
-            at = i + len(key)
-            if data[at:at + 2] == b"d\0":
-                value, sign = "?", b"d\0d\0\x19\xff\xffe\0\0f\0"
-                if data.startswith(sign, at):
-                    at += len(sign)
-                    value = _address(text())
-                where += [f"{name}: {value}"] if value else []
-            i = data.lower().find(key, i + 1)
-    return got[0], got[2], where
-
-
-# Returns: Address ``value`` without a login in it; "?" when it may hold one that is not told apart.
-def _address(value: str) -> str:
-    m = re.fullmatch(r"(?:[a-z][a-z0-9+.-]*://)?(?:[^/@?#\s]*@)?([\w.-]+(?::[0-9]{1,5})?|\[[0-9a-f:.]+\]"
-                     r"(?::[0-9]{1,5})?|/[\w./-]*)(/[\w./-]*)?(?:[?#][^@]*)?", value, re.IGNORECASE)
-    return (m[1] + (m[2] or "") if m else "?") if value else ""
-
-
 def _said(text: str, most: int) -> str:
-    return "".join(c if c.isprintable() else "?" for c in text)[:most]
+    text = "".join(c if c.isprintable() else "?" for c in text)
+    return text if len(text) <= most else text[:most] + "\u2026"
 
 
 # Returns: What it keeps: [{"id", "at" (its folder and its path there), "what" ("page", "server",
 #   "waiting": a stored secret; "before": what an earlier version left), "name", "type" ("" for a secret
-#   that cannot be read), "scope", "project" (a server's)}]. Never a secret's value.
+#   that is not read whole), "scope" (what says where it reaches), "project" (a server's)}]. Never a secret's value.
 def things(k: Kept) -> list[dict]:
     found = [("page", "", k.page, SECRETS), ("waiting", "", k.apart, WAITING)]
     with contextlib.suppress(OSError):
@@ -465,15 +415,15 @@ def things(k: Kept) -> list[dict]:
     for what, project, root, rel in found:
         for name, data in _stored(root, rel).items():
             try:
-                kind, called, scope = _about(data)
-                if what == "waiting" and called.lower() != name.removesuffix(ENDING).lower():
+                kind, called, scope = stored_secret.about(data)
+                if not _named_so(name, data):
                     raise ValueError("it is not the one its file is named after")
             except ValueError:
-                kind, called, scope = "", name.removesuffix(ENDING), []
+                kind, called, scope = "", name.removesuffix(ENDING), ["?"]
             out.append({"id": ":".join(("secret", what, *([project] if project else []), name)),
                         "at": (root, f"{rel}/{name}"), "what": what, "project": project,
                         "name": _said(called, 80), "type": _said(kind, 40),
-                        "scope": [_said(x, 200) for x in scope]})
+                        "scope": [_said(x, 300) for x in scope]})
     with contextlib.suppress(OSError):
         out += [{"id": f"before:{n}", "at": (k.apart, f"{BEFORE}/{n}"), "what": "before", "project": "",
                  "name": n, "type": "", "scope": []}
@@ -501,8 +451,7 @@ def use(k: Kept, thing: dict) -> None:
         name, data = rel.rpartition("/")[2], _bytes(root, rel)
         if data is None or not thing["type"]:
             raise ValueError("it cannot be read")
-        if name in _stored(k.page, SECRETS) or any(
-                x["what"] == "page" and x["name"].lower() == thing["name"].lower() for x in things(k)):
+        if name.lower() in {n.lower() for n in _stored(k.page, SECRETS)}:
             raise Taken
         anchored.folder(k.page, SECRETS, mode=0o700)
         anchored.put_bytes(k.page, f"{SECRETS}/{name}", data, mode=0o600)
@@ -521,4 +470,4 @@ def forget(k: Kept, thing: dict) -> None:
             return
         state = _state(k)
         _write(k, STATE, {**state, **{x: "" for x in ("take", "copied") if state.get(x) in ("", thing["name"], None)}})
-        file_lock.rmtree(root / rel)
+        anchored.delete_tree(root / rel)

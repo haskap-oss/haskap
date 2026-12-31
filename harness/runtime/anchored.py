@@ -463,6 +463,33 @@ def own_mode(root: Path | str, name: str) -> None:
         os.close(fd)
 
 
+# Deletes folder ``path`` and all in it, also the folders in it that let nobody list or change them (a program
+#   may have left them so); a link in it as itself. Errors: OSError.
+def delete_tree(path: Path) -> None:
+    from harness.runtime import file_lock
+
+    try:
+        file_lock.rmtree(path)
+    except PermissionError:
+        if _win is not None:
+            raise
+        _own_modes(path.parent, path.name)
+        file_lock.rmtree(path)
+
+
+# own_mode for the folder ``name`` in the folder ``root`` and every folder below it.
+def _own_modes(root: Path, name: str) -> None:
+    own_mode(root, name)
+    fd = os.open(root / name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        held = Path(f"/proc/self/fd/{fd}") if sys.platform == "linux" else root / name
+        for below in names_at(fd):
+            if stat.S_ISDIR(lstat_at(fd, below).st_mode):
+                _own_modes(held, below)
+    finally:
+        os.close(fd)
+
+
 # Returns: The folder at rel inside root, made with those on the way to it; a link at it or on the
 #   way is replaced by a folder, as own_way does.
 # Inputs: mode, given to the folder itself when it is made here or ``always`` (not on Windows).

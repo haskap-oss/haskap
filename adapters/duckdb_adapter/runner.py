@@ -640,8 +640,8 @@ def _of(x: dict) -> str:
         project = "" if x["project"] == project_names.NONE else x["project"].rpartition("-")[0] or x["project"]
         return tr("stored by its server for {project}", project=project) if project \
             else tr("stored by its server in runs without a project")
-    return {"page": tr("stored in its page"), "waiting": tr("not used until you say yes"),
-            "before": tr("put aside, not used")}[x["what"]]
+    return {"page": tr("stored in its page"), "before": tr("put aside, not used"),
+            "waiting": tr("not used until you say yes") if x["type"] else tr("put aside, not used")}[x["what"]]
 
 
 def _thing(home: Path, item: str) -> dict:
@@ -670,10 +670,15 @@ def home_item_text(home: Path, item: str) -> str:
         return "\n\n".join(["# " + _named(x), about,
             "\n".join(f"- `{f.replace('`', '?')}`" for f in files[:200])
             + (f"\n- \u2026 {len(files) - 200}" if len(files) > 200 else "")])
-    about = tr("It was stored when any run could store one, so DuckDB does not use it until you say yes. "
-               "Forget it if you do not know it or its address. Its value is not shown here.") if x["what"] == "waiting" else \
-        tr("DuckDB uses it by itself when it reaches the addresses it is for. Its value is not shown "
-           "here. Forget it if you do not know it.")
+    if x["what"] != "waiting":
+        about = tr("DuckDB uses it by itself when it reaches the addresses it is for. Its value is not shown "
+                   "here. Forget it if you do not know it.")
+    elif x["type"]:
+        about = tr("It was stored when any run could store one, so DuckDB does not use it until you say yes. "
+                   "Forget it if you do not know it or its address. Its value is not shown here.")
+    else:
+        about = tr("Haskap cannot read all of what this secret says, so it cannot be used again. If you need it, "
+                   "make it again in DuckDB; then forget this one.")
     return "\n\n".join(["# " + _named(x), about, *(
         f"`{line.replace('`', '?')}`" for line in (_of(x), x["type"], *x["scope"]) if line)])
 

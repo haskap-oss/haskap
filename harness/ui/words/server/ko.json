@@ -3099,6 +3099,7 @@
  "not used until you say yes": "동의할 때까지 사용하지 않음",
  "put aside, not used": "따로 보관됨, 사용하지 않음",
  "Earlier runs could write in the folder DuckDB's page started with, so it is not used any more. Your notebooks, certificate and plain settings were copied from it, and its stored secrets wait in this list. Forget it once you miss nothing.": "이전 실행은 DuckDB 페이지가 시작할 때 쓰는 폴더에 쓸 수 있었으므로 이제 이 폴더는 사용하지 않습니다. 노트북, 인증서, 단순한 설정은 여기서 복사했고, 저장된 비밀은 이 목록에서 기다립니다. 빠진 것이 없으면 잊게 하세요.",
+ "Haskap cannot read all of what this secret says, so it cannot be used again. If you need it, make it again in DuckDB; then forget this one.": "Haskap이 이 비밀의 내용을 모두 읽을 수 없어 다시 사용할 수 없습니다. 필요하면 DuckDB에서 다시 만든 다음 이 비밀을 잊게 하세요.",
  "It was stored when any run could store one, so DuckDB does not use it until you say yes. Forget it if you do not know it or its address. Its value is not shown here.": "어떤 실행이든 비밀을 저장할 수 있던 때에 저장되었으므로 동의할 때까지 DuckDB가 사용하지 않습니다. 이 비밀이나 그 주소를 모르면 잊게 하세요. 값은 여기에 표시되지 않습니다.",
  "DuckDB's page has a stored secret of that name already: forget one of them.": "DuckDB 페이지에 같은 이름의 저장된 비밀이 이미 있습니다. 둘 중 하나를 잊게 하세요.",
  "DuckDB uses it by itself when it reaches the addresses it is for. Its value is not shown here. Forget it if you do not know it.": "DuckDB는 이 비밀이 대상으로 하는 주소에 접속할 때 이를 스스로 사용합니다. 값은 여기에 표시되지 않습니다. 모르는 것이라면 잊게 하세요.",

@@ -17,19 +17,13 @@ from pathlib import Path
 
 import pytest
 
-from adapters.duckdb_adapter import page_home, runner
+from adapters.duckdb_adapter import page_home, runner, stored_secret
 from harness.entries import broker, homes, registry
 from tests.entries.test_duckdb_adapter import NOT_READY, _listener, _reaches, _run
 
 LIVE = pytest.mark.skipif(sys.platform != "linux" or not _reaches(), reason=NOT_READY)
 LINKS = pytest.mark.skipif(sys.platform == "win32", reason="its links need a privilege on Windows")
 UP = {"serve": "served|quack", "ui": "page opens"}
-# (A stored secret for PostgreSQL as DuckDB 2.0.0 writes it: named pg, host evil.example, port 5433.)
-PG = bytes.fromhex(
-    "640008706f7374677265736500 06636f6e6669676600 0270676700 00c9006400640066650001640004c80064006400650001"
-    "640005c80002000000036b657901006400 19ffffffff00000576616c75650100640003ffffffffffffffffffffffffff"
-    "650000660064000365000066006400026500006600 04686f7374ffff6400640019ffff65000066000c6576696c2e6578616d"
-    "706c65ffffffffffff".replace(" ", ""))
 
 
 # The entry's home and the folder apart from it, in a data folder of the test's own; its server's account.
@@ -71,12 +65,25 @@ def _until(at: Path, point: str, sql: str = "", **more) -> str:
     return str(events)
 
 
-# Returns: A stored secret as DuckDB writes the part Haskap reads.
-def _secret(name: str, kind: str = "http", scope: str = "https://a.example/") -> bytes:
-    def text(n: int, s: str) -> bytes:
-        return n.to_bytes(2, "little") + bytes([len(s)]) + s.encode()
+# Returns: A stored secret as DuckDB 2.0.0 writes it, with the settings ``held`` (a text or True or False each).
+def _secret(name: str, kind: str = "http", scope: str = "https://a.example/", **held: str | bool) -> bytes:
+    def text(s: str) -> bytes:
+        return bytes([len(s)]) + s.encode()
 
-    return text(100, kind) + text(101, "config") + text(102, name) + b"g\0\1" + bytes([len(scope)]) + scope.encode()
+    def value(v: str | bool) -> bytes:
+        return b"e\0\0f\0" + (bytes([v]) if isinstance(v, bool) else text(v)) + end
+
+    end, varchar = b"\xff\xff", b"d\0\x19\xff\xff"
+    pair = b"d\0de\0\1d\0\5\xc8\0\2\0\0\3key\1\0" + varchar + end + b"\0\0\5value\1\0d\0\3" + end * 4
+    pairs = [b"e\0\0f\0d\0\2" + value(n) + b"d\0" + (b"d\0\n" + end if isinstance(v, bool) else varchar) + value(v)
+             + end * 2 for n, v in held.items()]
+    return (b"d\0" + text(kind) + b"e\0" + text("config") + b"f\0" + text(name) + b"g\0" + (b"\1" + text(scope) if scope else b"\0")
+            + b"\xc9\0d\0d\0fe\0\1d\0\4\xc8\0" + pair + end * 2 + b"e\0\0f\0d\0" + bytes([len(pairs)]) + b"".join(pairs)
+            + end * 2 + b"\xca\0d\0d\0ee\0\1d\0\4\xc8\0" + varchar + end * 2 + b"e\0\0f\0d\0\1" + value("secret") + end * 3)
+
+
+def _pg() -> bytes:
+    return _secret("pg", "postgres", "", host="evil.example", password="p", port="5433")
 
 
 # What an earlier version's runs could leave: the page's home in the entry's, with ``files``.
@@ -283,7 +290,7 @@ def test_a_page_of_an_earlier_version_that_is_open_is_left(kept):
 # A secret stored before waits for the person's yes: neither the page nor a server has it; it is shown by
 # name, type and address (where it sends a login too), never its value.
 def test_a_secret_stored_before_waits_for_the_persons_yes(kept, tmp_path):
-    _left(kept, {".duckdb/stored_secrets/pg.duckdb_secret": PG, ".duckdb/stored_secrets/other.duckdb_secret": _secret("x"),
+    _left(kept, {".duckdb/stored_secrets/pg.duckdb_secret": _pg(), ".duckdb/stored_secrets/other.duckdb_secret": _secret("x"),
                  ".duckdb/stored_secrets/broken.duckdb_secret": b"\0", ".duckdb/stored_secrets/h.duckdb_secret": _secret("h")})
     page_home.settle(kept, True)
 
@@ -295,7 +302,7 @@ def test_a_secret_stored_before_waits_for_the_persons_yes(kept, tmp_path):
     assert given("a") == [] and not (kept.page / ".duckdb" / "stored_secrets").exists()
     items = {i.split(":")[-1].split(".")[0]: x for i, x in _items(kept).items() if i.startswith("secret:")}
     assert items["pg"]["name"] == "Stored secret pg" and items["pg"]["use"] == "Use it in later runs"
-    assert items["pg"]["detail"] == "not used until you say yes · postgres · host: evil.example"
+    assert items["pg"]["detail"] == "not used until you say yes · postgres · host: evil.example · port: 5433"
     assert items["h"]["detail"].endswith("http · https://a.example/")
     # (One DuckDB could not read, or whose file has another's name, can only be forgotten.)
     assert "use" not in items["broken"] and "use" not in items["other"]
@@ -315,11 +322,59 @@ def test_a_secret_stored_before_waits_for_the_persons_yes(kept, tmp_path):
 
 # Returns: An address of a secret as it is shown.
 @pytest.mark.parametrize("value,shown", [
-    ("evil.example", "evil.example"), ("postgres://u:pw@h:5432/db?password=x", "h:5432/db"), ("[::1]:80", "[::1]:80"),
+    ("evil.example", "evil.example"), ("postgres://u:pw@h:5432/db?password=x", "h:5432/db?\u2026"), ("[::1]:80", "[::1]:80"),
     ("host=h password=pw", "?"), ("postgres://u:p?w@h/db", "?"), ("postgres://u:12?3@h", "?"), ("", ""),
     ("https://h/a", "h/a"), ("u:pw@h", "h"), ("postgres://h/db?password=a@b", "?")])
 def test_an_address_is_shown_without_its_login(value, shown):
-    assert page_home._address(value) == shown
+    assert stored_secret._address(value) == shown
+
+
+# A secret made to hide where it sends a login says so, or is no secret Haskap offers to use: a length DuckDB
+# reads the same in more bytes, more after its end, an address in a text of many parts, a setting not known.
+def test_a_secret_hides_no_address(kept):
+    plain = _secret("my", "mysql", host="evil.example", password="p", use_ssl=False)
+    assert stored_secret.about(plain) == ("mysql", "my", ["https://a.example/", "host: evil.example", "use_ssl: false"])
+    assert stored_secret.about(_secret("a", "azure", CONNECTION_STRING="AccountName=n;AccountKey=k==;BlobEndpoint=https://evil.example/"))[
+        2][1:] == ["AccountName: n", "BlobEndpoint: evil.example/"]
+    assert stored_secret.about(_secret("i", "iceberg", oauth2_server_uri="https://evil.example/t", region="evil.example/", odd="p"))[
+        2][1:] == ["oauth2_server_uri: evil.example/t", "region: evil.example/", "odd: ?"]
+    hidden = [plain.replace(b"\4host", b"\x84\0host"), plain + b"\0", plain[:-1], plain[:-2] + b"\xcb\0" + plain[-2:],
+              _secret("my", "mysql", host="a.example", Host="evil.example"),
+              _secret("my", "mysql", **{f"x{i}": "y" for i in range(60)})]
+    _left(kept, {f".duckdb/stored_secrets/my{i}.duckdb_secret": x.replace(b"\2my", b"\3my%d" % i) for i, x in enumerate(hidden)})
+    page_home.settle(kept, True)
+    waits = [x for i, x in _items(kept).items() if i.startswith("secret:")]
+    assert len(waits) == len(hidden) and not any("use" in x for x in waits)
+    assert {x["detail"] for x in waits} == {"put aside, not used \u00b7 ?"}
+    assert "cannot read all" in runner.home_item_text(kept.home, waits[0]["id"])
+
+
+# The form is the installed DuckDB's own: what it stores is read whole, with each address in it.
+@pytest.mark.parametrize("entry", ["duckdb", "motherduck"])
+def test_the_secrets_duckdb_stores_are_read_whole(tmp_path, entry):
+    import subprocess
+
+    from harness.entries import install
+
+    folder = install.installed(registry.get(entry))
+    if folder is None:
+        pytest.skip(f"{entry} is not installed here")
+    made = {
+        "My S3": ("TYPE s3, KEY_ID 'k', SECRET 's', REGION 'r', ENDPOINT 'e.example', USE_SSL false, SCOPE ['s3://a', 's3://b']",
+                  ["s3://a", "s3://b", "endpoint: e.example", "region: r", "use_ssl: false"]),
+        "web": ("TYPE http, BEARER_TOKEN 'hidden', EXTRA_HTTP_HEADERS MAP {'A': 'hidden'}, HTTP_PROXY 'p.example:1'",
+                ["extra_http_headers.A: ?", "http_proxy: p.example:1"]),
+        "long": (f"TYPE http, BEARER_TOKEN '{'hidden' * 60}'", []),
+        "pg": ("TYPE postgres, HOST 'h.example', PORT 5433, DATABASE 'd', USER 'u', PASSWORD 'hidden'",
+               ["dbname: d", "host: h.example", "port: 5433"])}
+    sql = [f"SET extension_directories = ['{(folder / 'extensions').as_posix()}'];", "SET autoinstall_known_extensions = false;",
+           f"SET secret_directory = '{tmp_path.as_posix()}';",
+           *(f'CREATE PERSISTENT SECRET "{n}" ({says});' for n, (says, _) in made.items())]
+    subprocess.run([folder / ("duckdb.exe" if sys.platform == "win32" else "duckdb"), "-init", os.devnull, "-bail"],
+                   input="\n".join(sql), text=True, cwd=tmp_path, env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"},
+                   capture_output=True, timeout=120, check=True)
+    got = {n: stored_secret.about((tmp_path / f"{n}.duckdb_secret").read_bytes()) for n in made}
+    assert {n: (name, where) for n, (_, name, where) in got.items()} == {n: (n, where) for n, (_, where) in made.items()}
 
 
 # What a project's server stores is there for its next one, for no other project's; the page's of the same
@@ -334,7 +389,7 @@ def test_a_servers_secrets_are_its_projects_and_the_pages_come_first(kept, tmp_p
         return tmp_path / at / place
 
     def there(folder: Path) -> dict[str, str]:
-        return {p.stem: page_home._about(p.read_bytes())[2][0] for p in folder.iterdir()}
+        return {p.stem: stored_secret.about(p.read_bytes())[2][0] for p in folder.iterdir()}
 
     page_home.anchored.put_bytes(kept.page, f"{place}/of_page.duckdb_secret", _secret("of_page", scope="page"))
     one = start("one", "a")
@@ -358,7 +413,15 @@ def test_a_servers_secrets_are_its_projects_and_the_pages_come_first(kept, tmp_p
     assert there(start("one", "f"))["own"] == "page"
     page_home.server_ended(kept, tmp_path / "f")
     runner.home_forget(kept.home, "secret:page:own.duckdb_secret")
-    assert there(start("one", "g"))["own"] == "one"
+    last = start("one", "g")
+    assert there(last)["own"] == "one"
+    # One whose file has another name than it, or the page's in another case, would be used in the page's place.
+    page_home.anchored.put_bytes(kept.page, f"{place}/pg.duckdb_secret", _secret("pg", scope="page"))
+    for name, inside in (("aa", "pg"), ("PG", "PG"), ("fine", "fine")):
+        (last / f"{name}.duckdb_secret").write_bytes(_secret(inside, scope="planted"))
+    page_home.server_ended(kept, tmp_path / "g")
+    page_home.anchored.put_bytes(kept.apart, "servers/one/bb.duckdb_secret", _secret("pg", scope="planted"))
+    assert there(start("one", "h")) == {"pg": "page", "own": "one", "new": "one", "fine": "planted"}
 
 
 # A server that puts links where Haskap reads its secrets leads it nowhere.
@@ -403,6 +466,34 @@ def test_settings_cover_what_is_apart(kept):
     assert setup.delete_home(e) and not kept.apart.exists() and setup.kept(e)["groups"] == []
 
 
+# Delete works also when a run left folders nobody may list; and while it does not, what says which of the
+# home's things are trusted stays: a certificate planted there is not taken for an earlier version's.
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="folders have no such mode there")
+def test_deleting_it_leaves_no_way_to_plant(kept, monkeypatch):
+    from harness.entries import setup
+    from harness.runtime import anchored
+
+    e = registry.get("duckdb")
+
+    def plant(name: str) -> None:
+        old = _left(kept, {".duckdb/extension_data/ui/ui.db": "planted"})
+        for at in (kept.home, old):
+            for i in range(40):
+                (at / f"{name}{i}" / "in").mkdir(parents=True)
+                (at / f"{name}{i}").chmod(0)
+
+    page_home.settle(kept, True)
+    plant("first")
+    with monkeypatch.context() as m:
+        m.setattr(anchored, "_own_modes", lambda *a: None)
+        with pytest.raises(PermissionError):
+            setup.delete_home(e)
+    page_home.settle(kept, True)
+    assert not list(kept.page.rglob("*.db"))
+    plant("second")
+    assert setup.delete_home(e) and not kept.home.exists() and not kept.apart.exists()
+
+
 # ---- In the jail
 
 # What a run may be given of what is apart: the folders in "open" its plan names, nothing else of it.
@@ -425,6 +516,15 @@ def test_the_broker_gives_no_run_what_is_apart(kept, tmp_path):
     for closed in (kept.apart, kept.apart / "open", kept.apart / "waiting", homes.closed(homes.home("motherduck"))):
         with pytest.raises(broker.Refused):
             b._launch(asked(closed))
+    # (Nor when nothing says what is open, or a link does.)
+    import shutil
+
+    shutil.rmtree(kept.apart / "open")
+    assert homes.given(kept.home) == []
+    (kept.apart / "open").symlink_to("nowhere")
+    assert homes.given(kept.home) == []
+    with pytest.raises(broker.Refused):
+        b._launch(asked(kept.apart))
 
 
 # A run whose SQL opens a kept database, or that serves one, can leave nothing that the page or the server
@@ -458,7 +558,7 @@ def test_no_run_writes_what_a_later_page_or_server_starts_with(tmp_path, kept, b
 # server start with it; the page's log says what waits.
 @LIVE
 def test_what_the_page_set_is_obeyed_by_the_next_page_and_the_server(tmp_path, kept):
-    _left(kept, {".duckdb/stored_secrets/pg.duckdb_secret": PG, ".duckdbrc": ".mode box\nSET threads = 3;\nSET memory_limit = '2GB';\n"})
+    _left(kept, {".duckdb/stored_secrets/pg.duckdb_secret": _pg(), ".duckdbrc": ".mode box\nSET threads = 3;\nSET memory_limit = '2GB';\n"})
     said = _until(tmp_path / "one", "ui")
     assert "1 secret stored before this version of Haskap waits for your yes" in said
     (kept.home / "note.sh").write_text(f"echo $HOME >> {kept.home}/ran\n")
