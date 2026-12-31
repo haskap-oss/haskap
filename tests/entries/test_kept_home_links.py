@@ -283,7 +283,7 @@ def test_hermes_forgets_only_what_is_in_its_home(kept):
     hermes.forget(kept.home, "skill:skills/own")
     assert not (kept.home / "skills" / "own").exists()
     beside = homes.programs(kept.home)
-    beside.mkdir()
+    beside.mkdir(exist_ok=True)
     (beside / "packages").symlink_to(kept.person)
     hermes.forget(kept.home, "other:packages")
     assert not (beside / "packages").is_symlink()
@@ -649,3 +649,21 @@ def test_a_pipe_in_a_home_never_holds_up_a_run(kept):
         assert goose._yaml(config / "goose" / "config.yaml") == {} and goose._jobs(kept.home) == []
     finally:
         signal.alarm(0)
+
+
+# A home the person put on another disk, with a link in its place: what is kept beside it is still its run's.
+def test_a_moved_homes_programs_are_its_runs(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from harness.entries import broker
+
+    monkeypatch.setattr("harness.paths.data_dir", lambda: tmp_path)
+    disk = tmp_path / "disk" / "hermes-agent"
+    disk.mkdir(parents=True)
+    (tmp_path / homes.FOLDER).mkdir()
+    (tmp_path / homes.FOLDER / "hermes-agent").symlink_to(disk)
+    beside = homes.programs(tmp_path / homes.FOLDER / "hermes-agent")
+    beside.mkdir()
+    entry = SimpleNamespace(id="hermes-agent", manifest=SimpleNamespace(sandbox=SimpleNamespace(home=True)))
+    assert broker._homes(entry) == [disk]
+    assert broker._kept_programs(entry) == [beside]

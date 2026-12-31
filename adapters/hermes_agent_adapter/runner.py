@@ -823,6 +823,8 @@ class _Runner:
         python = install.venv_python(ctx.install_dir / "venv")
         if not python.exists():
             raise ValueError("the pinned Hermes Agent is not installed")
+        # (Its own installer adds an extra a tool asks for only where the record names this source.)
+        install.name_source(ctx.entry, ctx.install_dir)
         src = ctx.entry.source_dir
         s = ctx.scratch
         home, hermes, tmp = s / "home", s / "hermes-home", s / "tmp"
@@ -1054,16 +1056,17 @@ class _Runner:
     def interpret(self, ctx, returncode, outputs, problems):
         self.ended(ctx)
         # What its run added to its session history, merged into the home Haskap keeps for it.
-        db = ctx.scratch / "hermes-home" / STATE_DB
+        db, left = ctx.scratch / "hermes-home" / STATE_DB, []
         if db.is_file() and not db.is_symlink() and not db.parent.is_symlink():
             from adapters.hermes_agent_adapter import sessions
 
             try:
-                sessions.merge_back(db, ctx.scratch / STATE_BASE, kept_home(ctx) / STATE_DB)
+                sessions.merge_back(db, ctx.scratch / STATE_BASE, kept_home(ctx) / STATE_DB, left)
             except Exception as exc:
                 problems = (*problems, f"its session history could not be merged back ({exc})")
         point = ctx.entry_point.id
-        refused = refused_in_run(ctx)
+        refused = refused_in_run(ctx) + "".join(
+            f" Haskap took away what an earlier run left beside its session history: {what}." for what in left)
         if point == EXTRAS_POINT:
             said = " ".join(line.strip() for line in _lines(ctx.scratch / EVENTS)[-12:])
             if returncode == 0 and not problems:

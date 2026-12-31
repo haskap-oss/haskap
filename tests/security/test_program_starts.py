@@ -38,7 +38,7 @@ WHY = {
         "harness/runtime/service_stack.py": "start", "harness/runtime/toolchain_install.py": "run_confined npm_run",
         "harness/runtime/untrusted.py": "run", "harness/tool_search/worker.py": "start", "harness/voice/worker.py": "start",
         "harness/subscription/antigravity_cli.py": "run", "harness/subscription/antigravity_runtime.py": "start",
-        "harness/subscription/claude_code.py": "run", "harness/subscription/claude_runtime.py": "_run_turn",
+        "harness/subscription/claude_code.py": "run _asked", "harness/subscription/claude_runtime.py": "_run_turn",
         "harness/subscription/claude_signin.py": "_run", "harness/subscription/copilot_cli.py": "start",
         "harness/subscription/copilot_runtime.py": "run_turn", "harness/subscription/copilot_signin.py": "_spawn_and_watch",
         "harness/subscription/kimi_macos.py": "kimi_controls", "harness/subscription/kimi_server.py": "_rotate",
@@ -103,6 +103,10 @@ WHY = {
     },
     "the person's own program, found where they put it, asked its version alone": {
         "adapters/godot_ai_adapter/sender.py": "launch_of",
+    },
+    "Haskap's own reader of a database a run made, with little memory and time and next to nothing it may write; it runs "
+    "nothing the database holds (harness/runtime/run_database_read.py)": {
+        "harness/runtime/run_database.py": "_asked",
     },
     "for Haskap's makers, on projects they give it": {"harness/extract/clone.py": "run_upstream_tests"},
     "commands for the machine a run is on, made by Haskap (what it runs there is in that machine's jail)": {
