@@ -125,6 +125,14 @@ mod haskap_native {
     #[pymodule_export]
     use crate::github::publishing::part as publishing;
     #[pymodule_export]
+    use crate::haskap_agents::plan_asks::part as plan_asks;
+    #[pymodule_export]
+    use crate::haskap_agents::plan_checks::part as plan_checks;
+    #[pymodule_export]
+    use crate::haskap_agents::plan_flow::part as plan_flow;
+    #[pymodule_export]
+    use crate::haskap_agents::plan_said::part as plan_said;
+    #[pymodule_export]
     use crate::haskap_agents::tool_search::part as tool_search;
     #[pymodule_export]
     use crate::haskap_agents::workspace::part as workspace;
