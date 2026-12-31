@@ -7,6 +7,8 @@
 #   decides what of its own state lives there. It is private to the person: what an agent learned
 #   is theirs, and a tool may refuse a folder other people on the computer could change (Codex
 #   Security does), as a new one is on a system whose usual umask lets the group write (Ubuntu).
+#   Beside a home there may be a folder of the programs Haskap itself put there for the entry
+#   (programs): some versions gave each run the whole home to write, and none gives it that one.
 # Used by: harness.entries.broker (the folder it adds to an entry's writable places),
 #   adapters/hermes_agent_adapter/runner.py, tests/entries/test_hermes_agent_adapter.py.
 
@@ -21,6 +23,8 @@ from harness.runtime import anchored, file_lock
 
 # The folder under Haskap's data root that holds every entry's home.
 FOLDER = anchored.KEPT_HOMES
+# What the name of the folder of a home's programs ends with (programs).
+PROGRAMS = ".programs"
 
 
 # Makes folder ``p`` when missing, private to the person; one made before is made private too.
@@ -32,9 +36,16 @@ def _private(p: Path) -> None:
 
 # Returns: Entry ``entry_id``'s home (<data root>/entry-homes/<id>), made when missing.
 def home(entry_id: str) -> Path:
-    if not entry_id or "/" in entry_id or entry_id.startswith("."):
+    # (An id that ends as the name of another home's programs does would be given them to write.)
+    if not entry_id or "/" in entry_id or entry_id.startswith(".") or entry_id.lower().endswith(PROGRAMS):
         raise ValueError(f"not an entry id: {entry_id!r}")
     p = paths.data_dir() / FOLDER / entry_id
     _private(p.parent)
     _private(p)
     return p
+
+
+# Returns: The folder beside home ``home`` for what no run of any version may have written: programs an entry's own
+#   processes run, and what Haskap notes of them (adapters/hermes_agent_adapter/added.py). Not made here.
+def programs(home: Path) -> Path:
+    return Path(home).with_name(f"{Path(home).name}{PROGRAMS}")

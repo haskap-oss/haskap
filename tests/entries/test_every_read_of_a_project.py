@@ -135,23 +135,17 @@ KNOWN = {
             _shared/injail/plain_file.py read_bytes
             ''',
         TOP: '''
-            hermes_agent_adapter/sessions.py _locked
-            hermes_agent_adapter/sessions.py copy_db
-            hermes_agent_adapter/sessions.py forgotten
-            hermes_agent_adapter/sessions.py merge_back
             jcode_adapter/selfdev.py chosen 2
             jcode_adapter/selfdev.py use_build
             ''',
         OF_PLAN: '''
             _shared/own_sessions.py brought
-            claude_code_adapter/own_runs.py _bring
-            claude_code_adapter/own_runs.py _from_plan
+            claude_code_adapter/own_runs.py _from_plan 2
+            claude_code_adapter/own_runs.py _in
             claude_code_adapter/own_runs.py _only
             claude_code_adapter/own_runs.py _others
             ''',
         MADE: '''
-            _shared/own_sessions.py only_of
-            _shared/own_sessions.py only_of.copied
             _shared/own_sessions.py others 2
             ''',
         OF_HOME: '''
@@ -266,7 +260,7 @@ FROM_HARNESS = {"jcode_adapter/wakes.py jobs"}
 
 
 # That the reasons are true: what is said to be in an entry's home gets its folder from homes.home(), and from
-# nowhere else that runs share; what is in a plan's configuration folder is said to be.
+# nowhere else that runs share; what is in a plan's configuration folder is said to be, and nothing else goes by a path there.
 def test_a_folder_is_where_the_reason_says():
     homes, plan = _found(Finder("own home")), _found(Finder("plan"))
     assert not {k for k in _listed(KNOWN["home"][OF_HOME]) if k not in homes and k not in FROM_HARNESS}

@@ -139,8 +139,8 @@ def sessions_db(ctx) -> Path:
     return data_root(ctx) / _data()[1] / kept.SESSIONS
 
 
-# Returns: Rows of its sessions database, read-only (its schema's own columns), or [] when it
-#   has none yet. The database is written in its jail, so it is read as data only.
+# Returns: The first row ``sql`` gives in its sessions database, read-only (its schema's own columns),
+#   or [] when it has none yet. The database is written in its jail, so it is read as data only.
 # Errors: ValueError when it is there and cannot be read.
 def _sessions(ctx, sql: str, args: tuple = ()) -> list[tuple]:
     import sqlite3
@@ -148,11 +148,11 @@ def _sessions(ctx, sql: str, args: tuple = ()) -> list[tuple]:
     from harness.runtime import run_database
 
     try:
-        return run_database.rows(sessions_db(ctx), sql, args, 30)
+        return run_database.rows(sessions_db(ctx), "sessions", sql, args, wait=30)
     except FileNotFoundError:
         return []
     except (OSError, sqlite3.Error) as exc:
-        raise ValueError(f"goose's sessions cannot be read: {exc}") from None
+        raise ValueError(f"goose's sessions cannot be read: {getattr(exc, 'strerror', None) or exc}") from None
 
 
 # Returns: (its id, its saved extensions) of the session a "resume:" line names: "last" (its
@@ -183,7 +183,7 @@ def resumed_session(ctx, which: str) -> tuple[str, list[dict]]:
     try:
         saved = (json.loads(data or "{}").get("enabled_extensions.v0") or {}).get(
             "extensions") or []
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
         raise ValueError(f"goose's session {sid} cannot be read") from None
     return str(sid), [x for x in saved if isinstance(x, dict)]
 
@@ -755,7 +755,7 @@ class _Runner:
 def _list(path: Path) -> list:
     try:
         got = json.loads(anchored.read_bytes(path.parent, path.name) or b"[]")
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return []
     return got if isinstance(got, list) else []
 

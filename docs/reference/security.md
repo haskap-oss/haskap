@@ -545,14 +545,23 @@ These keep such notes:
 * **Hermes Agent:** all it learns and its past sessions.
 * **Claude Code:** what its agents with `memory: user` note.
 * **Qwen Code:** its memories about you.
+* **Gemini CLI:** what it remembers of you (its own GEMINI.md).
 * **goose:** the apps it made.
 * **jcode:** what it remembers with the scope "global".
 * **OpenHands**, with `tools: tom`: its notes about you and its Tom agent's
   profile of you.
 
-What was kept while all projects' was in one place goes to the project it names.
-What names none is given to no run and stays on your disk: benchmark runs of
-mini-swe-agent, and the lines typed in its terminal until then.
+What was kept while all projects' was in one place is copied to the project it
+names, and stays there too. What names none is given to no run by itself and
+stays on your disk: an older chat of Aider's than a project's last one (its id
+brings it back), benchmark runs of mini-swe-agent and the lines typed in its
+terminal until then, Codex's memories of all projects together (it makes them
+again from the project's own sessions), and what a Claude Code plugin kept when
+more than one project may have used it (the run says where that is).
+
+Haskap reads and splits the databases these agents wrote in a process of its
+own, on Linux in a sandbox with no network that sees only a copy or a second
+name of that database, and its time and memory end.
 
 ### Crews
 

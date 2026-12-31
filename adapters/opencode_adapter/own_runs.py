@@ -35,7 +35,7 @@ import uuid
 from pathlib import Path
 
 from adapters._shared import own_sessions
-from harness.runtime import anchored, run_database
+from harness.runtime import anchored, run_database, run_database_change
 
 TERMINAL, WEB = "terminal", "web"
 # The port its web page listens at in the jail (its own default), and the variable it takes the page's
@@ -170,6 +170,7 @@ _THEN = ("DELETE FROM blob WHERE hash NOT IN (SELECT hash FROM blob_ref)",
              ("worktree", "project_id"), ("project", "id"))))
 # Its folders with a file or folder a tool's result or artifact, named in what the session holds.
 _NAMED = ("tool-output", "shell", "artifact", "artifacts", "storage")
+_HOLDS = {"session_part": "data", "session_message": "data"}
 
 
 # Copies to ``folder`` the project's sessions of when every project's were kept together: those that
@@ -177,7 +178,7 @@ _NAMED = ("tool-output", "shell", "artifact", "artifacts", "storage")
 def _bring(at: own_sessions.Place, folder: Path) -> None:
     last = own_sessions.last(at, _ID)
     for db in _databases(at.home / "data"):
-        rows = own_sessions.rows(db, "select id, directory from session_v2")
+        rows = own_sessions.rows(db, "session_v2", "select id, directory from session_v2")
         _take(at.home, folder, db.name, [str(i) for i, where in rows
                                          if str(i) == last or own_sessions.worked_in(at, str(where))])
 
@@ -186,7 +187,7 @@ def _bring(at: own_sessions.Place, folder: Path) -> None:
 #   earlier home or another project's own, with the files kept of them.
 def _take(source: Path, folder: Path, name: str, ids: list[str]) -> None:
     held, db = source / "data" / "opencode", folder / "data" / "opencode" / name
-    parents = dict(own_sessions.rows(held / name, "select id, parent_id from session_v2"))
+    parents = dict(own_sessions.rows(held / name, "session_v2", "select id, parent_id from session_v2"))
     for _ in parents:
         more = [i for i, p in parents.items() if p in ids and i not in ids]
         if not more:
@@ -195,16 +196,14 @@ def _take(source: Path, folder: Path, name: str, ids: list[str]) -> None:
     if not ids:
         return
     db.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    own_sessions.only_of(held / name, db, _OF, ids, _THEN)
-    for (project,) in own_sessions.rows(db, "select distinct project_id from session_v2"):
+    files = [(part, p.name) for part in _NAMED if (held / part).is_dir() for p in (held / part).iterdir()]
+    named = own_sessions.only_of(held / name, db, _OF, ids, _THEN, _HOLDS, sorted({n for _part, n in files}))
+    for (project,) in own_sessions.rows(db, "session_v2", "select distinct project_id from session_v2"):
         if re.fullmatch(r"[A-Za-z0-9_-]+", str(project)):
             own_sessions.brought(source, f"data/opencode/snapshot/{project}", folder)
-    for part in _NAMED:
-        for p in list((held / part).iterdir()) if (held / part).is_dir() else []:
-            if own_sessions.rows(db, "select 1 from session_part where instr(data, ?) union all "
-                         "select 1 from session_message where instr(data, ?) limit 1",
-                     (p.name, p.name)):
-                own_sessions.brought(source, f"data/opencode/{part}/{p.name}", folder)
+    for part, file in files:
+        if file in named:
+            own_sessions.brought(source, f"data/opencode/{part}/{file}", folder)
 
 
 # Brings the project session ``sid``, named by its whole id, from where another project has it.
@@ -212,7 +211,7 @@ def _fetch(at: own_sessions.Place, sid: str) -> None:
     mine = own_sessions.own(at, _bring)
     for source in own_sessions.elsewhere(at, mine):
         for db in _databases(source / "data"):
-            if not own_sessions.rows(db, "select 1 from session_v2 where id = ?", (sid,)):
+            if not own_sessions.rows(db, "session_v2", "select 1 from session_v2 where id = ?", (sid,)):
                 continue
             making = at.home / own_sessions.APART / f"{own_sessions.MAKING}{at.name}-{uuid.uuid4().hex}"
             making.mkdir(mode=0o700)
@@ -220,7 +219,7 @@ def _fetch(at: own_sessions.Place, sid: str) -> None:
                 _take(source, making, db.name, [sid])
                 there = mine / "data" / "opencode" / db.name
                 if there.is_file() and not there.is_symlink():
-                    run_database.add(making / "data" / "opencode" / db.name, there)
+                    run_database_change.add(making / "data" / "opencode" / db.name, there)
                     own_sessions.remove(making / "data" / "opencode" / db.name)
                 anchored.put_tree(making / "data" / "opencode", mine, "data/opencode")
             finally:
@@ -271,7 +270,7 @@ def _row(data: Path, query: str, values: tuple):
     unread = ""
     for db in _databases(data):
         try:
-            found = run_database.rows(db, query, values)
+            found = run_database.rows(db, "session_v2", query, values)
         except (FileNotFoundError, sqlite3.OperationalError):
             # (Gone, or of an OpenCode that did not have what is asked for yet.)
             continue

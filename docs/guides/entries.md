@@ -872,6 +872,10 @@ run on every connection, the plans re-hosted:
   connection that read what you asked and advise the run's model, once for each thing you ask, or as
   `advice: every step` or `advice: every 3 steps` says; each of their requests counts in the run's
   limits.
+  Python packages it installs with `pip` stay with your project: its commands and code there find them
+  in later runs, another project's do not. An extra of its own is for every project, whether you add it
+  in Setup or one of its tools installs it in a run; for the second, Haskap installs it once more, from
+  Hermes Agent's own lock file, before its next run.
   Its `batch` entry point is its own batch runner: it answers many prompts side by side, each with
   an agent of its own, and keeps each whole conversation with its tool calls (`trajectories.jsonl`)
   and statistics of its tools (`statistics.json`). The prompts are the lines of the task, or the

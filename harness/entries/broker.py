@@ -192,10 +192,11 @@ def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named,
 
 # Returns: The bwrap arguments binding each of a launch's ``own_folders`` ((the run's own, the folder it has it
 #   as): LaunchPlan.own_folders) over the folder, both folders inside its writable binds (``rw_named``).
-# Errors: Refused for one that is not there, is reached through a link, or is beside one of its covers.
+# Errors: Refused for one that is not there, is reached through a link, or is, holds or is in one of its covers.
 def _own_folders(pairs, rw_named, plan: dict) -> list[tuple[str, ...]]:
-    covered = [Path(str(p)) for p in (*(plan.get("hidden") or []), *(plan.get("sealed") or []),
-                                      *(d for _c, d in plan.get("swapped") or []))]
+    covered = [p for said in (*(plan.get("hidden") or []), *(plan.get("sealed") or []),
+                              *(p for pair in plan.get("swapped") or [] for p in pair))
+               for p in {Path(str(said)), Path(str(said)).resolve()}]
     out: list[tuple[str, ...]] = []
     for pair in pairs:
         real = []
@@ -207,8 +208,11 @@ def _own_folders(pairs, rw_named, plan: dict) -> list[tuple[str, ...]]:
             if not way or not all(stat.S_ISDIR(_mode(there / q.relative_to(named))) for q in way):
                 raise Refused(f"{p} is no folder of the run's to have to itself")
             real.append(there / p.relative_to(named))
-        if any(real[1] == c or real[1] in c.parents or c in Path(str(pair[1])).parents for c in covered):
-            raise Refused(f"{pair[1]} is covered")
+        # (Neither: the first, bound after the covers, would open again what one of them closed.)
+        for said, at in zip(pair, real, strict=True):
+            if any(p == c or p in c.parents or c in p.parents for p in (Path(str(said)), at, at.resolve())
+                   for c in covered):
+                raise Refused(f"{said} is covered")
         out.append(("--bind", str(real[0]), str(pair[1])))
     return out
 
@@ -1055,12 +1059,16 @@ class Broker:
                 ("--ro-bind", str(files["passwd"]), "/etc/passwd")]
 
     # Returns: The folders on this computer a program of some jail may be writing in now: the
-    #   run's writable places, the /tmp it sees, and the homes Haskap keeps for entries.
+    #   run's writable places, the /tmp it sees, and the homes Haskap keeps for entries (one the person moved
+    #   elsewhere, with a link in its place, where it really is).
     def _shared_roots(self) -> list[Path]:
         from harness.entries import homes
         from harness.paths import data_dir
 
-        return [*self.writable, self.private_tmp, (data_dir() / homes.FOLDER).resolve()]
+        kept, moved = (data_dir() / homes.FOLDER).resolve(), []
+        with contextlib.suppress(OSError), os.scandir(kept) as found:
+            moved = [Path(e.path).resolve() for e in found if e.is_symlink()]
+        return [*self.writable, self.private_tmp, kept, *moved]
 
     # Makes the empty folder ``d`` a cover needs in one of the shared folders or of the places ``rw``
     #   its jail writes: a program of another jail may be writing there, so no link is followed.
@@ -1228,6 +1236,10 @@ class Broker:
         # (And read-only where its run binds part of it so: the project's own dependencies
         # installed there, adapters/_shared/project_deps.py.)
         readable += _homes(entry)
+        # What Haskap put beside that home for it (harness.entries.homes.programs): its runner says what
+        # of it a run reads, and what it writes.
+        writable += _kept_programs(entry)
+        readable += _kept_programs(entry)
         # Its optional data sets that are here (install.optional_data: fetched when a run
         # asked for them), read-only.
         for name in getattr(getattr(entry.manifest, "install", None), "optional_data",
@@ -3037,12 +3049,16 @@ class Broker:
         if asked.get("profile"):
             raw = Path(os.path.normpath(str(asked["profile"])))
             homes_of = _homes(entry)
-            if not raw.is_absolute() or raw.is_symlink() or not homes_of or \
-                    raw.resolve() in homes_of or not _within(raw.resolve(), homes_of):
+            profile = raw.resolve()
+            if not raw.is_absolute() or raw.is_symlink() or profile in homes_of or not _within(profile, homes_of):
                 raise Refused("its browser's profile must be a folder of the home Haskap "
                               f"keeps for it: {asked['profile']}")
-            file_lock.mkdir_private(raw, parents=True, exist_ok=True)
-            profile = raw.resolve()
+            # (Its name is looked up this once: a run at work could put a link there afterwards.)
+            home = next(h for h in homes_of if h in profile.parents)
+            try:
+                anchored.folder(home, profile.relative_to(home).as_posix(), mode=0o700)
+            except OSError as exc:
+                raise Refused(f"its browser's profile {profile.name} cannot be made: {exc}") from exc
         try:
             pages = int(asked.get("max_pages", browser_relay.PAGE_LIMIT))
         except (TypeError, ValueError):
@@ -3459,7 +3475,7 @@ class Broker:
             launch = remote.Launch(
                 entry_name=got.entry.manifest.name, spec=got.layout, argv=got.argv,
                 env={**subprocess_env(got.env, harness_tools=False), **got.tokens},
-                writable=[*self.writable, *_homes(got.entry)], risk=got.risk, gpu=got.gpu,
+                writable=[*self.writable, *_homes(got.entry), *_kept_programs(got.entry)], risk=got.risk, gpu=got.gpu,
                 proxy=got.layout.forward.socket if got.layout.forward else None,
                 guard=({"enforce": enforce, "agent": got.entry.id,
                         "record": str(record) if record else "", "marked": marked,
@@ -4679,6 +4695,15 @@ def _homes(entry) -> list[Path]:
     from harness.entries import homes
 
     return [homes.home(entry.id).resolve()]
+
+
+# Returns: [the folder of its programs beside that home (harness.entries.homes.programs)] when there is one, else [].
+def _kept_programs(entry) -> list[Path]:
+    from harness.entries import homes
+
+    # (Beside the home as Haskap names it: the person may have moved the home itself, with a link in its place.)
+    beside = homes.programs(homes.home(entry.id)) if _homes(entry) else None
+    return [beside.resolve()] if beside is not None and beside.is_dir() and not beside.is_symlink() else []
 
 
 # Returns: The folder holding plan sign-in ``kind`` (manifest Sandbox.signin).

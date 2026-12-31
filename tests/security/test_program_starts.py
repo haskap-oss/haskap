@@ -38,7 +38,7 @@ WHY = {
         "harness/runtime/service_stack.py": "start", "harness/runtime/toolchain_install.py": "run_confined npm_run",
         "harness/runtime/untrusted.py": "run", "harness/tool_search/worker.py": "start", "harness/voice/worker.py": "start",
         "harness/subscription/antigravity_cli.py": "run", "harness/subscription/antigravity_runtime.py": "start",
-        "harness/subscription/claude_code.py": "run", "harness/subscription/claude_runtime.py": "_run_turn",
+        "harness/subscription/claude_code.py": "run _asked", "harness/subscription/claude_runtime.py": "_run_turn",
         "harness/subscription/claude_signin.py": "_run", "harness/subscription/copilot_cli.py": "start",
         "harness/subscription/copilot_runtime.py": "run_turn", "harness/subscription/copilot_signin.py": "_spawn_and_watch",
         "harness/subscription/kimi_macos.py": "kimi_controls", "harness/subscription/kimi_server.py": "_rotate",
@@ -57,7 +57,7 @@ WHY = {
         "harness/runtime/podman_sandbox.py": "_inner", "harness/runtime/stack_holder.py": "_egress _run_step",
         "harness/subscription/claude_forward.py": "main", "harness/subscription/codex_mcp_http.py": "main",
         "harness/subscription/kimi_relay.py": "main",
-        "adapters/hermes_agent_adapter/extras.py": "fetch_git _run_hook",
+        "adapters/hermes_agent_adapter/extras.py": "fetch_git _run_hook steps_main",
         "adapters/hermes_agent_adapter/surfaces.py": "acp_connection main",
         "adapters/hermes_agent_adapter/windows_bash.py": "main",
     },
@@ -103,6 +103,11 @@ WHY = {
     },
     "the person's own program, found where they put it, asked its version alone": {
         "adapters/godot_ai_adapter/sender.py": "launch_of",
+    },
+    "Haskap's own reader of a database a run made, and what takes rows out of one or adds some, in a jail on Linux; "
+    "everywhere with bounds on its memory, its time and what it may write (harness/runtime/run_database_read.py and "
+    "run_database_change_worker.py)": {
+        "harness/runtime/run_database.py": "started",
     },
     "for Haskap's makers, on projects they give it": {"harness/extract/clone.py": "run_upstream_tests"},
     "commands for the machine a run is on, made by Haskap (what it runs there is in that machine's jail)": {

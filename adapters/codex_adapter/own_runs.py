@@ -271,7 +271,7 @@ def _bring(at: own_sessions.Place, folder: Path) -> None:
     mine = []
     # (A packed one's first line cannot be read here: its database says where it worked.)
     known = {str(i): str(where) for db in old.glob("state_*.sqlite")
-             for i, where in own_sessions.rows(db, "select id, cwd from threads")}
+             for i, where in own_sessions.rows(db, "threads", "select id, cwd from threads")}
     for file in rollouts(old):
         got = _ROLLOUT.fullmatch(file.name)
         said = own_sessions.first_line(old, file.relative_to(old).as_posix()).get("payload")

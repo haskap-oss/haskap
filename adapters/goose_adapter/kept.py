@@ -28,7 +28,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from adapters._shared import own_sessions
-from harness.runtime import anchored, run_database
+from harness.runtime import anchored, run_database_change
 
 CONFIG, AGENTS = "config", "agents"
 # goose's own files: its schedules, and its keys where it has no keyring.
@@ -78,7 +78,7 @@ def ended(at: own_sessions.Place, mine: Path, rel: str) -> None:
 # sessions (those that worked in a working copy of it, and their sub-agents') and scheduled jobs.
 def _bring(at: own_sessions.Place, folder: Path, rel: str) -> None:
     old = at.home / rel
-    found = own_sessions.rows(old / SESSIONS, "SELECT id, working_dir FROM sessions")
+    found = own_sessions.rows(old / SESSIONS, "sessions", "SELECT id, working_dir FROM sessions")
     _sessions(old, folder / rel, [str(i) for i, where in found if own_sessions.worked_in(at, str(where))])
     notes = _json(at.home / NOTES, dict)
     _jobs_of(at, folder, rel, [j for j, n in notes.items() if isinstance(n, dict)
@@ -87,7 +87,7 @@ def _bring(at: own_sessions.Place, folder: Path, rel: str) -> None:
 
 # Copies the sessions ``ids`` of data folder ``old``, with their sub-agents', to ``new``, which has none.
 def _sessions(old: Path, new: Path, ids: list[str]) -> None:
-    parents = dict(own_sessions.rows(old / SESSIONS, "SELECT id, parent_session_id FROM sessions"))
+    parents = dict(own_sessions.rows(old / SESSIONS, "sessions", "SELECT id, parent_session_id FROM sessions"))
     for _ in parents:
         more = [i for i, p in parents.items() if p in ids and i not in ids]
         if not more:
@@ -123,7 +123,7 @@ def _jobs_of(at: own_sessions.Place, folder: Path, rel: str, ids: list[str]) -> 
 #   (own_sessions.elsewhere; the one changed last), under a new id when another there has its.
 def fetch(at: own_sessions.Place, mine: Path, rel: str, which: str) -> None:
     found = [(str(when), str(sid), place / rel) for place in own_sessions.elsewhere(at, mine)
-             for sid, when in own_sessions.rows(place / rel / SESSIONS, (
+             for sid, when in own_sessions.rows(place / rel / SESSIONS, "sessions", (
                  "SELECT id, updated_at FROM sessions WHERE id = ? OR name = ? "
                  "ORDER BY updated_at DESC, id DESC LIMIT 1"), (which, which))]
     if not found:
@@ -137,10 +137,10 @@ def fetch(at: own_sessions.Place, mine: Path, rel: str, which: str) -> None:
         if not to.is_file():
             anchored.put_file(making, SESSIONS, mine, to.relative_to(mine).as_posix())
             return
-        had = {str(i) for (i,) in own_sessions.rows(to, "SELECT id FROM sessions")}
-        own_sessions.renamed(extra, had, {"sessions": ("id", "parent_session_id"),
+        had = {str(i) for (i,) in own_sessions.rows(to, "sessions", "SELECT id FROM sessions")}
+        run_database_change.renamed(extra, had, {"sessions": ("id", "parent_session_id"),
                                           "*": ("session_id",)})
-        run_database.add(extra, to, tuple(_COUNTED))
+        run_database_change.add(extra, to, tuple(_COUNTED))
     finally:
         own_sessions.remove(making)
 
@@ -304,9 +304,11 @@ def _json(path: Path, kind: type):
     return got if isinstance(got, kind) else kind()
 
 
-# Returns: The jobs goose keeps in ``data``, its data folder, as it wrote them.
+# Returns: The jobs goose keeps in ``data``, its data folder, as it wrote them. A run writes them: one whose name has
+#   a line break, or another character nobody sees, is none, as its name becomes a line of a run's task.
 def _jobs(data: Path) -> list[dict]:
-    return [j for j in _json(Path(data) / SCHEDULE, list) if isinstance(j, dict) and j.get("id")]
+    return [j for j in _json(Path(data) / SCHEDULE, list)
+            if isinstance(j, dict) and j.get("id") and str(j["id"]).isprintable()]
 
 
 # Notes the jobs of ``data`` Haskap has not seen: made in run ``run``, on the working copy
@@ -363,7 +365,7 @@ def jobs(home: Path, data: Path) -> list[dict]:
 def turn(home: Path, data: Path, jid: str, on: bool) -> str:
     found = _json(Path(data) / SCHEDULE, list)
     job = next((j for j in found if isinstance(j, dict) and str(j.get("id")) == jid), None)
-    if job is None:
+    if job is None or not jid.isprintable():
         raise ValueError("goose has no such scheduled job")
     job["paused"] = not on
     _write(Path(data) / SCHEDULE, json.dumps(found, indent=2))

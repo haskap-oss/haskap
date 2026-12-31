@@ -3,8 +3,9 @@
 #   ``terminal`` entry points on Linux; ``applies``):
 #   * the task's "claude:" lines, its own options (OPTIONS; each it is not given says why:
 #     REFUSED), read by adapters/_shared/own_sessions.py;
-#   * its configuration folder kept between runs (Haskap's home for the entry, cleaned to KEPT):
-#     its sessions and its memory of each project, one folder for every working copy of a project
+#   * its configuration folder kept between runs (Haskap's home for the entry, cleaned to KEPT; on a
+#     Claude plan its sign-in is in a folder apart: harness.subscription.signin_home): its sessions
+#     and its memory of each project, one folder for every working copy of a project
 #     (CLAUDE_CODE_PROJECT_DIR_NAME: own_sessions.Place), so `claude: --continue` and
 #     `claude: --resume <id>` go on with an earlier run's session;
 #   * its own terminal on the run's page (adapters/_shared/terminal.py): what its settings do not
@@ -177,10 +178,8 @@ def each_own(ctx, config: Path) -> tuple[tuple[Path, Path], ...]:
 #   belongs) stays.
 # Errors: OSError when the disk is full: the next run's start goes on with it.
 def _from_plan(shared: Path) -> None:
-    from harness.subscription import claude_code
-
-    old, note = Path(claude_code.config_dir()), shared.parent / "plan-sessions-brought"
-    if note.exists():
+    old, note = _of_plan(), shared.parent / "plan-sessions-brought"
+    if note.exists() or old is None:
         return
     # (No run is given the folder it is in: nothing there is a run's.)
     held = os.open(shared.parent / "plan-sessions.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
@@ -188,7 +187,7 @@ def _from_plan(shared: Path) -> None:
         file_lock.flock(held, file_lock.LOCK_EX)
         if note.exists():
             return
-        for p in (old / PERSONS).rglob("*"):
+        for p in (f for top in _in(old, PERSONS) for f in (top, *top.rglob("*"))):
             to = shared / p.relative_to(old)
             if not p.is_symlink() and p.is_file() \
                     and not (to.is_file() and to.stat().st_mtime_ns >= p.stat().st_mtime_ns):
@@ -202,11 +201,9 @@ def _from_plan(shared: Path) -> None:
 # runs on a key and in that of the plan's: its sessions and memory, with what is kept by their ids (what
 # each changed, its tasks), their plans and what was typed in it.
 def _bring(at: own_sessions.Place, folder: Path) -> None:
-    from harness.subscription import claude_code
-
     here = f"projects/{at.name}"
-    for old in (Path(claude_code.config_dir()), at.home / "config"):
-        if old.is_symlink():
+    for old in (_of_plan(), at.home / "config"):
+        if old is None or old.is_symlink():
             continue
         config = folder / "config"
         for name in (*at.before, at.name):
@@ -214,7 +211,7 @@ def _bring(at: own_sessions.Place, folder: Path) -> None:
         files = [p for p in (config / here).glob("*.jsonl") if _ID.fullmatch(p.stem)]
         mine = {p.stem for p in files}
         for part in ("sessions", "todos", "tasks", "file-history"):
-            for p in list((old / part).iterdir()) if (old / part).is_dir() else []:
+            for p in _in(old, part):
                 if p.name[:36] in mine:
                     own_sessions.brought(old, f"{part}/{p.name}", config)
         plans = {m for f in files for m in re.findall(r'"slug":"([A-Za-z0-9_-]+)"',
@@ -224,6 +221,21 @@ def _bring(at: own_sessions.Place, folder: Path) -> None:
         if config.is_dir():
             own_sessions.lines_of(old, "history.jsonl", config, lambda d, mine=mine: d.get("sessionId") in mine
                                   or own_sessions.worked_in(at, str(d.get("project") or "")))
+
+
+# Returns: What is in the folder ``part`` of ``old``, no link: one a run left there could lead to the person's whole
+#   disk, which would then be walked.
+def _in(old: Path, part: str) -> list[Path]:
+    return [] if (old / part).is_symlink() else [p for p in (old / part).glob("*") if not p.is_symlink()]
+
+
+# Returns: The folder Claude Code kept every project's sessions of the plan in, in an earlier Haskap; None where that is
+#   the person's own (their Mac's sign-in, with their own sessions).
+def _of_plan() -> Path | None:
+    from harness.subscription import claude_code
+
+    old = Path(claude_code.config_dir())
+    return None if claude_code.signin_dir() == old else old
 
 
 # Writes ``config``'s .claude.json so its terminal opens without its first-start questions; ``plan``:
@@ -244,11 +256,8 @@ def project_folder(config: Path, at: own_sessions.Place) -> Path:
 # Returns: The files session ``sid`` has with other projects: in their own folders, and where every
 #   project's were together.
 def _others(at: own_sessions.Place, sid: str) -> list[Path]:
-    from harness.subscription import claude_code
-
     folders = [p / "config" for p in own_sessions.elsewhere(at, own_sessions.own_folder(at))]
-    return [p for f in (*folders, Path(claude_code.config_dir()))
-            for p in sorted((f / "projects").glob(f"*/{sid}.jsonl"))]
+    return [p for f in (*folders, *filter(None, [_of_plan()])) for p in sorted((f / "projects").glob(f"*/{sid}.jsonl"))]
 
 
 # Returns: The arguments that go on with an earlier session (none for a run that starts one):

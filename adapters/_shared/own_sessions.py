@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO
 
-from harness.runtime import anchored, file_lock, run_database
+from harness.runtime import anchored, file_lock, run_database, run_database_change
 
 
 # What a task's "<agent>:" lines give: its options in order ((flag, value), None for one that
@@ -513,102 +513,38 @@ def fetched(at: Place, mine: Path, rel: str, *more: str) -> bool:
     return (mine / rel).exists()
 
 
-# How long one database may take to be copied (one a run wrote could hold a query without an end).
-DATABASE_S = 900
-
-
 # Copies SQLite database ``source``, one a run could write in, to ``to`` with only what is of the
 #   sessions ``ids``: of each table ``columns`` names, the rows whose column there is one of them ("*": the
 #   column of that name in every other table that has it). ``then``: what else is to be done to the copy
 #   (SQL statements; one about a table it has not is left out). Nothing is copied of a file that is no
 #   sound database.
+# Returns: Those of ``names`` that what is left holds in a column of ``holds`` ({table: its column}).
 # Errors: OSError when it cannot be read or copied.
-def only_of(source: Path, to: Path, columns: dict[str, str], ids, then=()) -> None:
+def only_of(source: Path, to: Path, columns: dict[str, str], ids, then=(), holds=None, names=()) -> list[str]:
     import sqlite3
-    import time
-    from contextlib import closing
 
-    def copied(a) -> None:
-        remove(to)
-        with closing(sqlite3.connect(to)) as b:
-            a.backup(b)
-
+    remove(to)
     try:
-        run_database.reading(source, copied, 30)
-        until = time.monotonic() + DATABASE_S
-        with closing(sqlite3.connect(to)) as b:
-            b.set_progress_handler(lambda: time.monotonic() > until, 100_000)
-            b.execute("PRAGMA trusted_schema=OFF")
-            b.execute("CREATE TEMP TABLE haskap_kept (id TEXT PRIMARY KEY)")
-            b.executemany("INSERT OR IGNORE INTO haskap_kept VALUES (?)", [(i,) for i in ids])
-            for table in _tables(b):
-                column = columns.get(table) or columns.get("*")
-                if column in _columns(b, table):
-                    b.execute(f'DELETE FROM main."{table}" WHERE "{column}" IS NULL OR "{column}" '
-                              "NOT IN (SELECT id FROM haskap_kept)")
-            for sql in then:
-                try:
-                    b.execute(sql)
-                except sqlite3.OperationalError as exc:
-                    if "no such table" not in str(exc):
-                        raise
-            b.commit()
-            # (Nothing of the others is left in its free pages.)
-            b.execute("VACUUM")
+        return run_database_change.only(source, to, columns, ids, then, holds, names)
     except (FileNotFoundError, run_database.Damaged):
         remove(to)
-    except run_database.Unreadable:
+        return []
+    except (OSError, sqlite3.Error) as exc:
         remove(to)
-        raise
-    except sqlite3.Error as exc:
-        remove(to)
-        if type(exc) is sqlite3.DatabaseError:
-            return
-        raise OSError(f"{source.name} cannot be read: {exc}") from None
+        raise OSError(errno.EIO, getattr(exc, "strerror", None) or f"{source.name} cannot be read: {exc}") from None
 
 
 # Returns: The rows ``query`` gives with ``values`` in SQLite database ``db``, one a run could write in, read
-#   as it is; none where there is no sound database, or it does not have what is asked for.
+#   as it is; it reads the table ``of`` and no other. None where there is no sound database, or it does not
+#   have what is asked for.
 # Errors: OSError when it is there and cannot be read now.
-def rows(db: Path, query: str, values: tuple = ()) -> list[tuple]:
+def rows(db: Path, of: str, query: str, values: tuple = ()) -> list[tuple]:
     import sqlite3
 
     try:
-        return run_database.rows(db, query, values)
+        return run_database.rows(db, of, query, values, None)
     except (FileNotFoundError, run_database.Damaged, sqlite3.Error):
         return []
-
-
-def _tables(db, schema: str = "main") -> list[str]:
-    return [n for (n,) in db.execute(f"SELECT name FROM {schema}.sqlite_master WHERE type='table'")
-            if '"' not in n and not n.startswith("sqlite_")]
-
-
-def _columns(db, table: str, schema: str = "main") -> list[str]:
-    return [r[1] for r in db.execute(f'PRAGMA {schema}.table_info("{table}")') if '"' not in r[1]]
-
-
-# Gives the sessions of SQLite database ``db`` (one only_of made) whose id is among ``taken`` another one, in
-#   every column ``columns`` ({table: its columns}, "*": every other table) names one in.
-# Errors: OSError when that cannot be done.
-def renamed(db: Path, taken: set[str], columns: dict[str, tuple[str, ...]]) -> None:
-    import sqlite3
-    import uuid
-    from contextlib import closing
-
-    try:
-        with closing(sqlite3.connect(db)) as b, b:
-            b.execute("PRAGMA trusted_schema=OFF")
-            ids = {str(v) for t in _tables(b) if t in columns
-                   for (v,) in b.execute(f'SELECT "{columns[t][0]}" FROM "{t}"')}
-            for old in sorted(ids & taken):
-                new = f"{old}-{uuid.uuid4().hex[:8]}"
-                for t in _tables(b):
-                    for c in columns.get(t, columns["*"]):
-                        if c in _columns(b, t):
-                            b.execute(f'UPDATE "{t}" SET "{c}" = ? WHERE "{c}" = ?', (new, old))
-    except sqlite3.Error as exc:
-        raise OSError(f"{db.name} cannot be written: {exc}") from None
 
 
 # Returns: When something in ``folder`` was changed last.

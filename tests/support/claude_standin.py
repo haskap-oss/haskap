@@ -289,6 +289,8 @@ class ClaudeWorld:
         self.refresh_refused = False
         # The lifetimes (seconds) the next tokens issued are given, one each, else 28800.
         self.lifetimes: list[int] = []
+        # How long (seconds) the answer to each renewal is held back, the old sign-in spent already.
+        self.renewal_held = 0.0
         self.expired: set[str] = set()
         self.usage_status = 200                  # what GET /api/oauth/usage answers (usage_body)
         self.account = {"uuid": str(uuid.uuid4()), "org": str(uuid.uuid4())}
@@ -651,7 +653,10 @@ class ClaudeWorld:
                     return self._json(400, {"error": "invalid_grant",
                                             "error_description": "stand-in: refresh refused"})
                 self.revoked.add(tok)
-                return self._json(200, self._issue())
+                renewed = self._json(200, self._issue())
+        if grant == "refresh_token":
+            time.sleep(self.renewal_held)
+            return renewed
         return self._json(400, {"error": "unsupported_grant_type"})
 
     # Answers one Messages request (see the module comment): 401 without a live token, then the step,

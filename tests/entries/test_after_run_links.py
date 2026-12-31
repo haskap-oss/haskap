@@ -30,7 +30,7 @@ def ran(tmp_path):
     for name in ("outputs", "scratch", "workspace", "person"):
         (tmp_path / name).mkdir()
     (person / "own.txt").write_text("the person's\n", encoding="utf-8")
-    entry = SimpleNamespace(id="an-entry")
+    entry = SimpleNamespace(id="an-entry", source_dir=tmp_path / "source")
     point = SimpleNamespace(id="scan", outputs=())
     return SimpleNamespace(
         ctx=SimpleNamespace(outputs_dir=tmp_path / "outputs", scratch=tmp_path / "scratch",

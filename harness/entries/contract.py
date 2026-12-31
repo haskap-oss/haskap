@@ -377,6 +377,11 @@ class Runner(Protocol):
     def interpret(self, ctx: RunContext, returncode: int, outputs: tuple[OutputFile, ...],
                   problems: tuple[str, ...]) -> Outcome: ...
 
+    # Optional: first(entry, point, inputs) returns what Haskap must write in the entry's home before a
+    #   run of ``point``, as the task of the entry's "extras" entry point, which harness.entries.run
+    #   (_made_ready) then runs first; "" for nothing. No agent works in that one, so its programs may
+    #   be written there and by nothing else.
+
     # Optional (a runner may leave it out): clean-up that must happen however the run ended
     #   (finished, stopped, refused, out of memory or failed), e.g. emptying a file of secrets
     #   it wrote for the run. harness.entries.run calls ended(ctx) once, after the run, on every

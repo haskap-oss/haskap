@@ -263,7 +263,7 @@ def _jail_states(pid_root_cmd: str) -> list[str]:
             continue
         try:
             with open(f"/proc/{name}/cmdline", "rb") as fh:
-                cmd = fh.read().replace(b"\0", b" ").decode()
+                cmd = fh.read().replace(b"\0", b" ").decode("utf-8", "replace")
             with open(f"/proc/{name}/stat", encoding="utf-8") as fh:
                 state = fh.read().rpartition(")")[2].split()[0]
         except OSError:

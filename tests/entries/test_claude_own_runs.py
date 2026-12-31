@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 import threading
 from pathlib import Path
@@ -496,7 +497,7 @@ def test_in_its_terminal_only_the_person_picks_another_model(tmp_path):
 
 # ---- On the plan
 
-OTHERS = "2" * 8 + "-2222-3333-4444-555555555555"
+OTHERS, EARLIER = ("2" * 8 + "-2222-3333-4444-555555555555", "1" * 8 + "-2222-3333-4444-555555555555")
 
 
 # A run on the plan is given the folder of its stored sign-in, and a configuration of its project's own: whose
@@ -615,8 +616,40 @@ def test_what_the_plans_runs_left_is_copied_once_whatever_it_is(tmp_path, monkey
     assert (config / "tasks" / earlier / "1.json").is_file() and not (config / "session-env").exists()
 
 
-# A folder a run has to itself is one of its own writable places, over one of them that no link leads to
-# and nothing else covers.
+# A link a run left there to a folder of the person's (their whole disk, say) is not walked, and holds no start up.
+@pytest.mark.skipif(sys.platform == "win32", reason="made of symbolic links")
+@pytest.mark.parametrize("at", ["projects", "projects/git-2", "agent-memory", "plans/x", "todos", f"tasks/{EARLIER}"])
+def test_a_link_the_plans_runs_left_is_not_walked(at, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    old, person = tmp_path / "old", tmp_path / "person"
+    monkeypatch.setattr(claude_code, "config_dir", lambda: old)
+    monkeypatch.setattr(claude_code, "signin_dir", lambda: tmp_path / "signin")
+    for rel in (f"old/projects/git-1/{EARLIER}.jsonl", f"person/deep/{EARLIER}.jsonl", f"person/{EARLIER}/f"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("WORDS\n")
+    if at == "projects":
+        (old / at).rename(old / "aside")
+    (old / at).parent.mkdir(exist_ok=True)
+    (old / at).symlink_to(person)
+    walked, scandir = [], os.scandir
+
+    def seen(path="."):
+        if not isinstance(path, int):
+            walked.append(os.path.realpath(path))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", seen)
+    config = own_runs.kept_config(SimpleNamespace(
+        entry=SimpleNamespace(id="claude-code"), workspace=tmp_path / "ws", project="one", project_before=("git-1",),
+        scratch=tmp_path))
+    assert (walked or at == "projects") and not [p for p in walked if Path(p).is_relative_to(person)]
+    assert (config / "projects" / "one" / f"{EARLIER}.jsonl").is_file() is (at != "projects")
+    assert not [p for p in config.rglob("*") if "deep" in p.parts or p.name == "f"]
+
+
+# A folder a run has to itself is one of its own writable places, over one of them that no link leads to,
+# and nothing else covers either.
 @pytest.mark.skipif(sys.platform == "win32", reason="its jail binds none")
 def test_only_a_folder_of_its_own_places_is_given_to_a_run_alone(tmp_path):
     from harness.entries import broker
@@ -640,6 +673,14 @@ def test_only_a_folder_of_its_own_places_is_given_to_a_run_alone(tmp_path):
     for covered in ("env", "env/in"):
         with pytest.raises(broker.Refused):
             broker._own_folders([(mine / "env", kept / "env")], rw, {"sealed": [str(kept / covered)]})
+    # Nor is one that Haskap closed opened again as another: neither itself, by a way to it, one in it or one it is in.
+    (tmp_path / "round").symlink_to(mine)
+    (mine / "env" / "in").mkdir()
+    for closed in ("mine", "mine/env", "mine/env/in", "round/env"):
+        at = str(tmp_path / closed)
+        for plan in ({"sealed": [at]}, {"hidden": [at]}, {"swapped": [[str(other), at]]}, {"swapped": [[at, str(other)]]}):
+            with pytest.raises(broker.Refused):
+                broker._own_folders([(mine / "env", kept / "env")], rw, plan)
 
 
 # (A run at work can write in the folder: a link it puts there after it was looked at.)

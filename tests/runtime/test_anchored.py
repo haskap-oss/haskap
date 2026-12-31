@@ -382,6 +382,26 @@ def test_what_haskap_puts_replaces_a_link_in_its_way(tree):
     assert not (root / "stolen").exists()
 
 
+# A file that says it has a great deal of room it has not, as a run can make one, takes no more in its copy.
+@pytest.mark.skipif(sys.platform != "linux", reason="shown so on Linux")
+def test_a_hole_in_a_file_stays_one_in_its_copy(tree):
+    root, _outside = tree
+    source = root / "from"
+    source.mkdir()
+    with open(source / "f", "wb") as fh:
+        for at in (0, 5 << 30, (9 << 30) + 7):
+            fh.seek(at)
+            fh.write(b"data")
+        fh.truncate(1 << 40)
+    anchored.put_tree(source, root, "to")
+    st = (root / "to" / "f").stat()
+    assert st.st_size == 1 << 40 and st.st_blocks * 512 < 1 << 20
+    with open(root / "to" / "f", "rb") as fh:
+        for at in (0, 5 << 30, (9 << 30) + 7):
+            fh.seek(at)
+            assert fh.read(5) == b"data\0"
+
+
 # A tree is copied with what its links inside it lead to; one leading out, to nothing or round
 # in a circle is left out and named, and so is a tree that is itself a link.
 def test_a_tree_is_copied_without_what_its_links_lead_out_to(tree):
@@ -494,8 +514,9 @@ def test_a_tree_further_in_is_copied_from_where_it_is(tree):
 
 # An anchor inside a home Haskap keeps for an entry is reached from the home: a link on the way to it is
 # refused, or replaced where Haskap puts something, and never followed.
-def test_an_anchor_in_a_kept_home_is_reached_through_no_link(tree):
+def test_an_anchor_in_a_kept_home_is_reached_through_no_link(tree, monkeypatch):
     root, outside = tree
+    monkeypatch.setattr("harness.paths.data_dir", lambda: root)
     home = root / anchored.KEPT_HOMES / "agent"
     home.mkdir(parents=True)
     victim = outside / "in" / "deep" / "f"
@@ -514,9 +535,13 @@ def test_an_anchor_in_a_kept_home_is_reached_through_no_link(tree):
     anchored.put_bytes(at, "f", b"ours")
     assert not (home / "way").is_symlink() and (at / "f").read_bytes() == b"ours" == anchored.read_bytes(at, "f")
     assert victim.read_bytes() == b"theirs" and [p.name for p in victim.parent.iterdir()] == ["f"]
-    # (Elsewhere the way to the anchor is the caller's: a folder of the person's may be reached through a link.)
-    _link_folder(outside / "in", root / "way")
-    assert anchored.read_bytes(root / "way" / "deep", "f") == b"theirs"
+    # (Elsewhere the way to the anchor is the caller's: a folder of the person's may be reached through a link.
+    #   So may a project of theirs in a folder that is called as Haskap's is.)
+    project = outside / anchored.KEPT_HOMES / "project"
+    project.mkdir(parents=True)
+    for folder in (root, project):
+        _link_folder(outside / "in", folder / "way")
+        assert anchored.read_bytes(folder / "way" / "deep", "f") == b"theirs"
 
 
 # A home that the person moved to another disk, with a link in its place, is used there; a link further in is
