@@ -2,7 +2,7 @@
 // Purpose: What the group chat's floor reads in words: whether the person asks everyone, asks for more replies or lets
 //   agents go, whether a text is about an agent's area, and what an agent's brief says of the others. English, and
 //   each language Haskap's page is translated into.
-// Used by: harness/haskap_agents/floor.py, quoted.py.
+// Used by: harness/haskap_agents/floor.py, quoted.py; group_round.rs, group_said.rs.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;

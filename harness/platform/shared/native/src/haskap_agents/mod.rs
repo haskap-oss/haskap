@@ -4,6 +4,8 @@
 
 pub mod activity;
 pub mod floor;
+pub mod group_round;
+pub mod group_said;
 pub mod handles;
 pub mod heads;
 pub mod ledger;
