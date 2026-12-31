@@ -1054,6 +1054,8 @@ def _scan(run: HostRun, journal, check, visit: int, results: dict, entry: str, t
     node = hw.EntryNode(type="entry", id=f"{check.id}-{entry}", entry=entry, entry_point="scan", task=task,
                         workspace="own", machine="local")
     folder = run.host_dir / "nodes" / f"{node.id}-{visit}"
+    # (Made anew when it runs again: a link an earlier scan left there would lead these files elsewhere.)
+    file_lock.rmtree(folder / "workspace", ignore_errors=True)
     (folder / "workspace").mkdir(parents=True, exist_ok=True)
     for name, text in files.items():
         (folder / "workspace" / name).write_text(text, encoding="utf-8")
