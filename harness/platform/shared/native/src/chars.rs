@@ -48,6 +48,14 @@ pub static ALNUM: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{L}\p{N}"));
 pub static DECIMAL: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{Nd}"));
 static MARKS: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{M}"));
 
+// What is not seen: control and format characters, and those of private use (unicodedata's Cc, Cf, Co).
+static UNSEEN: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{Cc}\p{Cf}\p{Co}"));
+
+// Returns: Whether ``c`` is a character that is not seen.
+pub fn is_unseen(c: u32) -> bool {
+    within(&UNSEEN, c)
+}
+
 // Returns: Whether ``c`` is a mark written with a letter (an accent apart, a vowel sign: unicodedata's M).
 pub fn is_mark(c: u32) -> bool {
     c >= 0x300 && within(&MARKS, c)
