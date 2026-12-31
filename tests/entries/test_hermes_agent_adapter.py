@@ -277,6 +277,13 @@ def test_its_installation_names_the_source_it_is_run_from_before_each_start(tmp_
     from importlib.metadata import distributions
 
     assert len(list(distributions(name="hermes-agent", path=[str(site)]))) == 2
+    # An older Haskap makes every record of Haskap's name its own folder: this one puts its own right again.
+    (site / mine[0] / "direct_url.json").write_text(stale, encoding="utf-8")
+    runner.RUNNER.prepare(ctx)
+    assert json.loads((site / mine[0] / "direct_url.json").read_text(encoding="utf-8"))["url"] == \
+        ctx.entry.source_dir.resolve().as_uri()
+    assert sorted(d.name for d in site.iterdir()) == sorted(said)
+    assert (ours / "direct_url.json").read_text(encoding="utf-8") == stale
 
 
 def test_its_python_3_14_is_pinned_for_every_platform_and_pins_its_installation(monkeypatch):
