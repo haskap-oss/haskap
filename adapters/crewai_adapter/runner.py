@@ -267,12 +267,12 @@ def documents_in(folder: Path) -> list[Path]:
 # Returns: the inputs of its kickoff.
 def write_report_crew(dest: Path, request: str, settings: dict, model: str, *, web: bool,
                       documents: list[Path], root: Path | None) -> dict:
-
     crew = _crew_json(CREW / "crew.jsonc")
     (dest / "agents").mkdir(parents=True, exist_ok=True)
     tools: list = []
     if web:
         tools += ["haskap_crewai_tools:HaskapSearch", "haskap_crewai_tools:HaskapReadPage"]
+    names: list[str] = []
     if documents:
         knowledge = dest / "knowledge"
         names = copy_files(root, knowledge, lambda _rel: True, only=[src.relative_to(root) for src in documents])
