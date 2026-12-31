@@ -127,7 +127,7 @@ how it fits before you spend time on it.
 
 A new feature of Haskap itself ships as one of the
 [Experiments](https://github.com/haskap-oss/haskap/blob/main/docs/guides/experiments.md):
-hidden, with its routes refused, until the person installs the Experiments, and it leaves them
+hidden, with its routes refused, until the person turns the Experiments on, and it leaves them
 only when the Haskap team decides it's ready. A new or updated catalog entry, and a fix, don't go
 there. [AGENTS.md](https://github.com/haskap-oss/haskap/blob/main/AGENTS.md) says how, for you
 and your coding agent.
