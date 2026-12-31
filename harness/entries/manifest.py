@@ -244,7 +244,7 @@ def load(path: Path) -> EntryManifest:
     return made
 
 
-# Reads those of the manifests ``paths`` that are not read yet, a few at a time side by side, so that load has
+# Reads those of the manifests ``paths`` that are not read yet in one go, so that load has
 #   each at once. One that is not sound is left to load, which says why.
 def read_ahead(paths: list[Path]) -> None:
     from harness.runtime import remote_access

@@ -336,7 +336,7 @@ def gap(m: EntryManifest, connection: str, compute: str = "local") -> str:
         why = _machine_gap(m, connection)
         if why:
             return why
-    for need in _needs_of(m):
+    for need in once.about(_needs_of, m):
         if need not in AVAILABLE_NEEDS:
             return _of(m.name, known_saying(_MISSING[need]))
     return ""
@@ -427,6 +427,12 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local",
 
             if native_claude.enabled():
                 return _of(m.name, known_saying(MAC_CLAUDE_PLAN))
+    return once.about(_lacking_here, m, not native)
+
+
+# Returns: What of ``m``'s needs this computer cannot give now, on whichever connection, or "" (here_refusal);
+#   ``web``: with the public web its entry reads.
+def _lacking_here(m: EntryManifest, web: bool) -> str:
     # Each sandbox need (and the GPU when required), as this computer can give it
     # (harness.entries.needs): a missing piece is named, never hidden. A machine's
     # own devices are checked when a run is placed there (harness.entries.remote).
@@ -436,7 +442,7 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local",
         why = once.of(needs.problem, need)
         if why:
             return _of(m.name, why)
-    why = needs.network_problem(m, web=not native)
+    why = needs.network_problem(m, web=web)
     if why:
         return _of(m.name, why)
     if _checks_at_exec(m):

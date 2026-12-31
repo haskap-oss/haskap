@@ -9,8 +9,8 @@ use pyo3::prelude::*;
 use super::manifest::*;
 use super::overlaps;
 use super::rules::{
-    escapes, first, hex, inside, is_below, is_variable, line, list, matches, name, named, normal,
-    own_parts, repr, says, sorted, twice,
+    CUDA, DAY, HUB, HUB_FILE, HUB_REF, IMAGE, PYTHON, SHARED_LIBRARY, escapes, first, hex, inside,
+    is_below, is_variable, line, list, name, named, normal, own_parts, repr, says, sorted, twice,
 };
 use super::{areas, injection, signal_rules};
 use crate::bad;
@@ -238,8 +238,7 @@ impl Model for Download {
 
 impl Model for HubFile {
     fn check(&self) -> Sound {
-        let at = r"https://huggingface\.co/[\w.-]+/[\w.-]+/resolve/[0-9a-f]{40}/\S+";
-        if !matches(at, &self.url)? || !hex(&self.oid, 40) {
+        if !HUB_FILE.is(&self.url)? || !hex(&self.oid, 40) {
             bad!(
                 "a gated Hub file is a huggingface.co resolve URL at a commit with its git object id: {}",
                 repr(&self.url)
@@ -303,14 +302,13 @@ impl Model for OptionalData {
                 );
             }
         }
-        if !self.hub.is_empty() && !matches(r"[A-Za-z0-9][\w.-]*/[\w.-]+@[0-9a-f]{40}", &self.hub)?
-        {
+        if !self.hub.is_empty() && !HUB.is(&self.hub)? {
             bad!(
                 "an optional data set's hub is <org>/<repo>@<commit>: {}",
                 repr(&self.hub)
             );
         }
-        if !matches(r"[A-Za-z0-9][\w.-]{0,99}", &self.hub_ref)?
+        if !HUB_REF.is(&self.hub_ref)?
             || self.hub_ref.contains("..")
             || (&*self.hub_ref != "main" && self.hub.is_empty())
         {
@@ -326,9 +324,7 @@ impl Model for OptionalData {
 impl Model for PyEnvironment {
     fn check(&self) -> Sound {
         let later = !self.gpu.is_empty() || !self.with_data.is_empty();
-        if !self.cuda.is_empty()
-            && !(later && !self.builds.is_empty() && matches(r"[0-9]+\.[0-9]+", &self.cuda)?)
-        {
+        if !self.cuda.is_empty() && !(later && !self.builds.is_empty() && CUDA.is(&self.cuda)?) {
             bad!(
                 "an environment's cuda is a CUDA version (\"11.7\") for the builds of a GPU environment (gpu: nvidia) or one installed with an optional data set (with_data)"
             );
@@ -362,7 +358,7 @@ impl Model for PyEnvironment {
             if !matches!(place, "{prefix}" | "{site}" | "{install}")
                 || rest.is_empty()
                 || own_parts(rest).any(|p| p == "..")
-                || !matches("[A-Za-z0-9_./+-]+", rest)?
+                || !SHARED_LIBRARY.is(rest)?
                 || !rest.contains(".so")
             {
                 bad!(
@@ -376,7 +372,7 @@ impl Model for PyEnvironment {
                 );
             }
         }
-        if !self.python.is_empty() && !matches(r"3\.\d{1,2}", &self.python)? {
+        if !self.python.is_empty() && !PYTHON.is(&self.python)? {
             bad!(
                 "an environment's python is a version such as 3.12: {}",
                 repr(&self.python)
@@ -1271,8 +1267,7 @@ pub fn image_assembled(v: &Keyed<OneOf<Assembled>, Str>) -> Sound {
 }
 
 pub fn image_ref(v: &Str) -> Sound {
-    let at = r"([a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?)/([a-z0-9]+([._-]{1,2}[a-z0-9]+)*(/[a-z0-9]+([._-]{1,2}[a-z0-9]+)*)*)";
-    if !matches(at, line(v))? || !v.split('/').next().is_some_and(|r| r.contains('.')) {
+    if !IMAGE.is(line(v))? || !v.split('/').next().is_some_and(|r| r.contains('.')) {
         bad!(
             "sandbox.image.ref must be registry/repository with no tag (e.g. docker.io/library/python)"
         );
@@ -2747,7 +2742,7 @@ impl EntryManifest {
         if &*up.kind == "vendor-terms" {
             // A vendor's terms are its pin: no commit, the terms' date as its tag, and only for terms that are
             // not free.
-            if !up.commit.is_empty() || !matches(r"\d{4}-\d{2}-\d{2}", &up.tag)? {
+            if !up.commit.is_empty() || !DAY.is(&up.tag)? {
                 bad!(
                     "a vendor terms source has no upstream.commit and its terms' date (YYYY-MM-DD) as upstream.tag"
                 );

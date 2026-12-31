@@ -1,22 +1,18 @@
 // harness/platform/shared/native/src/entries/manifest_part.rs
 // Purpose: What Python calls of the manifests: their classes and names, a manifest's text read and checked, and
-//   many files read at once, each processor its share.
+//   many files read together.
 // Used by: harness/entries/manifest.py, entry_graph.py, injection.py and signals.py, through
 //   harness/platform/shared/native/src/lib.rs.
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use super::manifest::EntryManifest;
 use crate::model::value::Texts;
-use crate::model::{Bad, Sound, Value, validated, yaml};
-
-// The most files read at the same time.
-const AT_ONCE: usize = 4;
+use crate::model::{Bad, Kind, Sound, Value, validated, yaml};
 
 // Returns: The document ``text``, by PyYAML where it has what this reader leaves to it. Errors: PyYAML's.
 pub fn document(py: Python<'_>, text: &str, texts: &mut Texts) -> PyResult<Value> {
@@ -106,31 +102,13 @@ fn from_file(path: &PathBuf, afar: bool, texts: &mut Texts) -> Option<Arc<EntryM
     checked(&data, "", afar).ok()
 }
 
-// Returns: The manifests in the files ``paths``, in that order, None for each from_file has none for.
+// Returns: The manifests in the files ``paths``, in that order, None for each from_file has none for. One after
+//   another, each kept in memory of its own once it is read: what reading them took lies between them otherwise,
+//   and is never given back. (Side by side they are read a little sooner and hold twice the memory.)
 fn from_files(paths: &[PathBuf], afar: bool) -> Vec<Option<Arc<EntryManifest>>> {
-    let next = AtomicUsize::new(0);
-    let share = || {
-        let (mut mine, mut texts) = (Vec::new(), Texts::default());
-        loop {
-            let i = next.fetch_add(1, Ordering::Relaxed);
-            let Some(path) = paths.get(i) else {
-                return mine;
-            };
-            mine.push((i, from_file(path, afar, &mut texts)));
-        }
-    };
-    let cores = std::thread::available_parallelism().map_or(1, usize::from);
-    let mut out = vec![None; paths.len()];
-    std::thread::scope(|scope| {
-        let some: Vec<_> = (1..cores.min(AT_ONCE))
-            .map(|_| scope.spawn(share))
-            .collect();
-        let others = some.into_iter().filter_map(|t| t.join().ok()).flatten();
-        for (i, made) in share().into_iter().chain(others) {
-            out[i] = made;
-        }
-    });
-    out
+    let mut texts = Texts::default();
+    let one = |path| Some(from_file(path, afar, &mut Texts::default())?.anew(&mut texts));
+    paths.iter().map(one).collect()
 }
 
 // Returns: Nothing, when ``checked`` passed. Errors: ValueError with its words.

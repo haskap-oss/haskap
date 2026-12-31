@@ -406,6 +406,17 @@ def _masked(value: str) -> str:
     return "…" + value[-4:] if len(value) >= 12 else "…"
 
 
+# Returns: The accounts Haskap knows of ``ids``, each once, in ACCOUNTS' order.
+def _known(ids) -> list[Account]:
+    at = once.of(_places)
+    return [ACCOUNTS[i] for i in sorted({i for i in ids if i in at}, key=at.__getitem__)]
+
+
+# Returns: {account id: its place in ACCOUNTS}.
+def _places() -> dict[str, int]:
+    return {i: n for n, i in enumerate(ACCOUNTS)}
+
+
 # Returns: Each account's status (never a value): its kind, connected, its fields (set or not,
 #   a masked tail for a secret, the value of a plain setting) and the catalog entries that can
 #   use it; only ``ids`` when given (an entry's declared accounts).
@@ -415,9 +426,8 @@ def status(ids=None) -> list[dict]:
     out = []
     # (The custom entries' own accounts, and the tool servers named, after the kinds Haskap knows.)
     own = [i for i in (users if ids is None else ids) if i.startswith(("custom-", "mcp-"))]
-    for a in [*ACCOUNTS.values(), *(x for x in map(ACCOUNTS.get, own) if x is not None)]:
-        if ids is not None and a.id not in ids:
-            continue
+    known = ACCOUNTS.values() if ids is None else _known(ids)
+    for a in [*known, *(x for x in map(ACCOUNTS.get, own) if x is not None)]:
         mine = saved.get(a.id, {})
         allows = [f for f in a.fields if f.allows]
         out.append({
