@@ -266,11 +266,7 @@ def digest(folder: Path, ask: dict) -> str:
             out.append("<<<\n" + _cut("\n".join(shown[:DIFF_LINES]), DIFF_CHARS)
                        + (f"\n[... {more:,} more lines]" if more > 0 else "") + "\n>>>")
     with contextlib.suppress(Exception):
-        evs = [e for e in signals.collect(folder)["events"]
-               if e.get("node") in (ask.get("nodes") or (at,))]
-        did = [e for e in evs if e.get("kind") in ("command", "tool")]
-        # (Each program a command starts is told beside it; the commands alone say what it did.)
-        did = ([e for e in did if not str(e.get("text") or "").startswith("Started ")] or did)[-15:]
+        did = signals.did(folder, ask.get("nodes") or (at,), 15)
         if did:
             out.append("Its last commands:\n" + "\n".join(
                 f"  {_cut(e.get('text'), 200)}" + ("" if e.get("allowed", True) else " [refused]")
@@ -612,10 +608,10 @@ class Driver:
         if now - self._quiet_at.get(run_id, 0.0) < QUIET_EVERY:
             return None
         self._quiet_at[run_id] = now
-        got = signals.collect(folder)
-        working = [k for k, s in got["steps"].items() if s["state"] == "working"]
+        steps, how = signals.going(folder)
+        working = [k for k, s in steps.items() if s["state"] == "working"]
         return self._member(run_id, folder, working) or next(
-            (ask for at in working if (ask := self._going(run_id, folder, got, at, working))), None)
+            (ask for at in working if (ask := self._going(run_id, folder, how.get(at), at, working))), None)
 
     # Returns: The ask for the member of a team that ended last and was not looked at, while its leader
     #   (one of the steps ``working``) goes on; or None.
@@ -644,38 +640,40 @@ class Driver:
                     "nodes": replan.remaining(wf, start)}
         return None
 
-    # Returns: The ask for step ``at`` (one of those ``working``) by how it goes (_quiet), or None.
-    def _going(self, run_id: str, folder: Path, got: dict, at: str, working: list[str]) -> dict | None:
-        from harness.entries import signals, steering
+    # Returns: The ask for step ``at`` (one of those ``working``) by how it goes (``how``: signals.going's of it, None
+    #   while it did nothing), or None.
+    def _going(self, run_id: str, folder: Path, how: dict | None, at: str, working: list[str]) -> dict | None:
+        from harness.entries import steering
+        from harness.record.jsonl import run_steps
 
-        mine = [e for e in got["events"] if e.get("node") == at and e.get("at")]
-        if not mine or steering.held(folder, at):
+        if how is None or steering.held(folder, at):
             return None
         wf = hw.with_attempts(_workflow(folder))
         node = next((n for n in wf.get("nodes") or [] if n.get("id") == at), {})
         if any(i in working for m in node.get("team") or () for i in replan.remaining(wf, m["start"])):
             return None          # (it waits for its team, whose steps are looked at)
-        began = sum(1 for e in mine if e.get("kind") == "step" and e.get("state") == "working")
-        ask = {"at": at, "next": "",
-               "trail": [k for k, s in got["steps"].items() if s["state"] == "done"]}
-        quiet = time.time() - signals._epoch(str(mine[-1]["at"]))
+        began = how["began"]
+
+        # Returns: The ask for it, with the steps that ended before now, in order, each as often as it ran.
+        def ask(**why) -> dict:
+            return {"at": at, "next": "", "trail": [str(r.get("node")) for r in run_steps(folder)
+                                                    if r.get("event") == "host_step"], **why}
+
+        quiet = time.time() - how["last"]
         if quiet >= QUIET_SECONDS and (run_id, at, began) not in self._quiet_seen:
             self._quiet_seen.add((run_id, at, began))
-            return {**ask, "type": "quiet", "quiet": quiet}
-        first = max((k for k, e in enumerate(mine) if e.get("kind") == "step"
-                     and e.get("state") == "working"), default=0)
+            return ask(type="quiet", quiet=quiet)
         due = step_time.of_node(node, Path(folder).parent, run_id) if node else None
-        took = time.time() - signals._epoch(str(mine[first]["at"]))
+        took = time.time() - how["since"]
         if due and (run_id, at, began, "long") not in self._quiet_seen and took >= max(
                 due["seconds"] * step_time.OVER, due["seconds"] + step_time.OVER_SECONDS):
             self._quiet_seen.add((run_id, at, began, "long"))
-            return {**ask, "type": "long", "seconds": took, "expected": due["seconds"]}
-        asked = max(sum(1 for e in mine[first:] if e.get("kind") == kind) for kind in ("model", "command"))
-        times = (asked // BUSY_REQUESTS).bit_length()
+            return ask(type="long", seconds=took, expected=due["seconds"])
+        times = (how["asked"] // BUSY_REQUESTS).bit_length()
         if quiet >= QUIET_SECONDS or not times or (run_id, at, began, times) in self._quiet_seen:
             return None
         self._quiet_seen.add((run_id, at, began, times))
-        return {**ask, "type": "busy", "requests": asked}
+        return ask(type="busy", requests=how["asked"])
 
     # Returns: The ask for a run paused at its spending limit, in Full auto alone (else its card
     #   asks the person), and only when it spent something since its limit was last raised; or None.

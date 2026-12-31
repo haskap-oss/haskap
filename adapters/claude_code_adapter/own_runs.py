@@ -33,7 +33,7 @@ from pathlib import Path
 import yaml
 
 from adapters._shared import own_sessions
-from adapters._shared.injail import claude_settings, helper_bin
+from adapters._shared.injail import claude_settings, helper_bin, plain_file
 from harness.runtime import anchored
 
 HERE = Path(__file__).resolve().parent
@@ -338,7 +338,7 @@ def trust(ctx, inner: list[str], programs) -> None:
 # Returns: The JSON object in ``p``, {} when it is none.
 def _json(p: Path) -> dict:
     try:
-        got = json.loads(p.read_text(encoding="utf-8"))
+        got = json.loads(plain_file.read_text(p))
     except (OSError, ValueError):
         return {}
     return got if isinstance(got, dict) else {}

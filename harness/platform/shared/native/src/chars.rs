@@ -235,17 +235,26 @@ pub fn lines(text: &[u8]) -> impl Iterator<Item = &[u8]> {
         if left.is_empty() {
             return None;
         }
-        let ends = |c: u32| matches!(c, 0x0a..=0x0d | 0x1c..=0x1e | 0x85 | 0x2028 | 0x2029);
-        let Some((i, c)) = each(left).find(|(_, c)| ends(*c)) else {
-            return Some(std::mem::take(&mut left));
+        // (Those that end a line: how many bytes the one that ``at`` begins with is long, 0 for none that does.)
+        let end = |at: &[u8]| match at {
+            [b'\r', b'\n', ..] | [0xc2, 0x85, ..] => 2,
+            [0x0a..=0x0d | 0x1c..=0x1e, ..] => 1,
+            [0xe2, 0x80, 0xa8 | 0xa9, ..] => 3,
+            _ => 0,
         };
-        let line = &left[..i];
-        let mut next = i + first(&left[i..]).1;
-        if c == 0x0d && left.get(next) == Some(&b'\n') {
-            next += 1;
+        let may_end = |b: &u8| matches!(b, 0x0a..=0x0d | 0x1c..=0x1e | 0xc2 | 0xe2);
+        let mut from = 0;
+        while let Some(at) = left[from..].iter().position(may_end) {
+            let at = from + at;
+            let len = end(&left[at..]);
+            if len > 0 {
+                let line = &left[..at];
+                left = &left[at + len..];
+                return Some(line);
+            }
+            from = at + 1;
         }
-        left = &left[next..];
-        Some(line)
+        Some(std::mem::take(&mut left))
     })
 }
 

@@ -2122,3 +2122,38 @@ def test_opencode_plugin_packages_of_every_form_npm_reads_are_given(tmp_path):
     env = package_install.environment({"node": "/x/bin/node", "proxy": "http://127.0.0.1:9"},
                                       tmp_path)
     assert env["HTTP_PROXY"] == env["http_proxy"] == env["HTTPS_PROXY"] == "http://127.0.0.1:9"
+
+
+# A pipe an earlier step's program left where a project keeps an agent's settings, agents or skills does not keep the
+# next step from starting: it is told as what cannot be read, and never waited for.
+@pytest.mark.skipif(sys.platform == "win32", reason="there are no such files")
+def test_a_pipe_in_the_place_of_a_projects_file_is_never_waited_for(tmp_path):
+    import os
+
+    from adapters._shared import claude_project
+    from adapters._shared.injail import copilot_plugins, project_config
+    from adapters.copilot_cli_adapter import plugins
+    from adapters.spec_kit_adapter.runner import project_integration
+
+    for rel in (".claude/settings.json", ".claude/settings.local.json", ".github/copilot/settings.json",
+                ".claude/agents/one.md", ".claude/skills/one/SKILL.md", ".codex/config.toml", ".opencode/agent/one.md",
+                ".github/lsp.json", ".mcp.json", ".specify/integration.json", "market/.plugin/marketplace.json"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        os.mkfifo(tmp_path / rel)
+    said = {}
+    readers = {
+        "copilot": lambda: copilot_plugins.wanted(tmp_path),
+        "copilot's session": lambda: plugins.prefetch(tmp_path, tmp_path / "pins", tmp_path / "trees"),
+        "copilot's servers": lambda: project_config.copilot_lsp_servers(tmp_path, "server", "risk"),
+        "claude": lambda: claude_project.read(tmp_path).withheld,
+        "codex": lambda: project_config.codex_config(tmp_path, "server", "sh", "risk"),
+        "opencode": lambda: project_config.opencode_parts(tmp_path, "server", "risk"),
+        "spec-kit": lambda: project_integration(tmp_path)}
+    threads = [threading.Thread(target=lambda n=n, f=f: said.update({n: f()}), daemon=True)
+               for n, f in readers.items()]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(20)
+    assert said.keys() == readers.keys()
+    assert "a pipe or a device" in str(said["copilot"]) and "a pipe or a device" in str(said["claude"])

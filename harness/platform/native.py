@@ -106,6 +106,19 @@ def part(name: str):
     return getattr(_module(), name)
 
 
+# Returns: YAML document ``text`` as Python data, as PyYAML's safe loader reads it, much faster (model/yaml.rs).
+# Errors: PyYAML's (yaml_error); ImportError without the library.
+def yaml(text: str):
+    return part("manifest").yaml(text)
+
+
+# Returns: The error of a text that is no YAML. PyYAML is loaded for it: name it in the ``except`` that needs it.
+def yaml_error() -> type[Exception]:
+    import yaml
+
+    return yaml.YAMLError
+
+
 # Returns: ``value`` as text Rust can hold: half of a surrogate pair (half an emoji, which JSON may
 #   carry) as the replacement character.
 def text(value) -> str:

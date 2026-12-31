@@ -38,6 +38,8 @@ from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
+from harness.platform import native
+
 CANDIDATES = "candidates"
 LATEST = "candidate.json"
 # The file a reviewing turn writes its verdict to, in its working copy.
@@ -52,11 +54,9 @@ ROLES = ("security_reviewer", "architecture_reviewer")
 
 # Returns: config/pipeline.yaml as data.
 def _pipeline() -> dict:
-    import yaml
-
     from harness.paths import harness_root
 
-    return yaml.safe_load((harness_root() / "config" / "pipeline.yaml").read_text("utf-8")) or {}
+    return native.yaml((harness_root() / "config" / "pipeline.yaml").read_text("utf-8")) or {}
 
 
 # Returns: The gate's settings from config/pipeline.yaml (its `gate` section): required

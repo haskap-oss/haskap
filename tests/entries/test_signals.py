@@ -14,8 +14,12 @@
 
 from __future__ import annotations
 
+import difflib
+import itertools
 import json
 import os
+import random
+import shutil
 import sys
 import threading
 import time
@@ -234,6 +238,92 @@ def test_files_are_seen_as_they_change_with_their_lines(tmp_path):
     assert [c["change"] for c in w.scan()] == ["removed"]
 
 
+# The lines added and removed are those difflib tells between the text of the last look and this one's, in
+# this watch and in the next one of the same folder, whatever was written between the two.
+def test_the_lines_that_changed_are_the_ones_difflib_tells(tmp_path):
+    r = random.Random(20261231)
+
+    def edited(lines: list[str]) -> list[str]:
+        out = list(lines)
+        for _ in range(r.randint(1, 8)):
+            at = r.randint(0, len(out))
+            out[at:at + r.randint(0, 4)] = [f"new {r.randint(0, 5)}\n"] * r.randint(0, 3)
+        return out
+
+    # (From 200 lines on difflib takes a line that is there very often for no match.)
+    texts = {f"{n}.txt": [f"{r.randint(0, n // 2 + 1)}{r.choice(['', ' é', '\x0b', '\u2028'])}\n" for _ in range(n)]
+             for n in (0, 1, 30, 199, 200, 900)}
+    folder = tmp_path / "work" / "sub"
+    folder.mkdir(parents=True)
+
+    def write() -> None:
+        for name, lines in texts.items():
+            (folder / name).write_text("".join(lines), encoding="utf-8", newline="")
+            # (Two writes in one tick of the clock would have the same time.)
+            os.utime(folder / name, ns=(next(times), next(times)))
+
+    times = itertools.count(10 ** 18)
+    write()
+    for _ in range(3):
+        watch = signals.FileWatch({"workspace": tmp_path / "work"})
+        for _ in range(4):
+            before = {k: "".join(v).splitlines() for k, v in texts.items()}
+            texts.update({k: edited(v) for k, v in texts.items()})
+            write()
+            right = {}
+            for name, old in before.items():
+                new = "".join(texts[name]).splitlines()
+                same = sum(b.size for b in difflib.SequenceMatcher(None, old, new).get_matching_blocks())
+                right[f"workspace/sub/{name}"] = len(new) - same, len(old) - same
+            got = {c["path"]: (c["lines_added"], c["lines_removed"]) for c in watch.scan()}
+            assert {k: v for k, v in right.items() if k in got or any(v)} == got
+        del watch
+        texts.update({k: edited(v) for k, v in texts.items()})
+        write()
+
+
+# The next watch of a folder reads only what was written since the last one ended, and what it tells is right all the
+# same: also of a file put there in another's place, as large and with its time.
+def test_the_next_watch_begins_where_the_last_one_ended(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    for name in ("same", "other", "swapped"):
+        (work / name).write_text("one\ntwo\n", encoding="utf-8")
+    (work / "picture").write_bytes(b"\0\1\2")
+    first = signals.FileWatch({"outputs": tmp_path / "1", "workspace": work})
+    assert first.scan() == []
+    del first
+    was = (work / "swapped").stat()
+    (tmp_path / "new").write_text("six\nten\n", encoding="utf-8")
+    os.utime(tmp_path / "new", ns=(was.st_atime_ns, was.st_mtime_ns))
+    os.replace(tmp_path / "new", work / "swapped")
+    (work / "other").write_text("one\ntwo\nthree\n", encoding="utf-8")
+    w = signals.FileWatch({"outputs": tmp_path / "2", "workspace": work})
+    assert w.scan() == []
+    (work / "same").write_text("one\n2\n3\n", encoding="utf-8")
+    (work / "other").write_text("one\n", encoding="utf-8")
+    (work / "swapped").write_text("six\nten\nmore\n", encoding="utf-8")
+    (work / "picture").write_text("text now\n", encoding="utf-8")
+    assert {c["path"]: (c["change"], c["lines_added"], c["lines_removed"]) for c in w.scan()} == {
+        "workspace/same": ("changed", 2, 1), "workspace/other": ("changed", 0, 2),
+        "workspace/swapped": ("changed", 1, 0), "workspace/picture": ("changed", 0, 0)}
+
+
+# A name that is not UTF-8 is told as Python has it, at each look.
+@pytest.mark.skipif(sys.platform != "linux", reason="other systems have no such names")
+def test_a_file_whose_name_is_not_utf_8_is_told(tmp_path):
+    w = signals.FileWatch({"outputs": tmp_path})
+    folder = os.path.join(os.fsencode(tmp_path), b"d\xff")
+    os.mkdir(folder)
+    odd = os.path.join(folder, b"n\xe9.txt")
+    with open(odd, "w", encoding="utf-8") as f:
+        f.write("one\n")
+    path = "outputs/" + os.fsdecode(b"d\xff/n\xe9.txt")
+    assert [(c["path"], c["change"], c["lines_added"]) for c in w.scan()] == [(path, "added", 1)]
+    os.unlink(odd)
+    assert [(c["path"], c["change"]) for c in w.scan()] == [(path, "removed")]
+
+
 # A pipe a program leaves among its files (AI Scientist's agents' streams) is no file it wrote, and
 # looking never waits at it: a run once never ended there, its steps unseen from then on.
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="pipes in folders are POSIX's")
@@ -244,14 +334,58 @@ def test_a_pipe_among_the_files_is_never_waited_for(tmp_path):
 
     def look():
         w = signals.FileWatch({"outputs": tmp_path})
-        seen["files"] = list(w.seen)
-        seen["read"] = w._read_text(tmp_path / "stream.fifo", 0)
+        (tmp_path / "a.md").write_text("one\ntwo\n", encoding="utf-8")
+        os.mkfifo(tmp_path / "b.fifo")
+        seen["files"] = [c["path"] for c in w.scan()]
 
     t = threading.Thread(target=look, daemon=True)
     t.start()
     t.join(20)
     assert not t.is_alive(), "it waits for the pipe's other end"
-    assert seen == {"files": ["outputs/a.md"], "read": []}
+    assert seen == {"files": ["outputs/a.md"]}
+
+
+# However often a file changes, what is told is what this change did to it.
+def test_a_file_changed_very_often_is_told_right_each_time(tmp_path):
+    lines = [str(n) * 2000 for n in range(100, 180)]
+    w = signals.FileWatch({"outputs": tmp_path})
+    (tmp_path / "a.txt").write_text("\n".join(lines), encoding="utf-8")
+    assert [(c["change"], c["lines_added"]) for c in w.scan()] == [("added", 80)]
+    for n in range(80):
+        lines[n] = f"x{n:02}" * 2000
+        (tmp_path / "a.txt").write_text("\n".join(lines) + "\n" * (n % 2), encoding="utf-8")
+        assert [(c["lines_added"], c["lines_removed"]) for c in w.scan()] == [(1, 1)], n
+
+
+# A folder that the entry swaps for a link while its files are looked at leads nowhere: no name of what is outside is told.
+@pytest.mark.skipif(os.name == "nt", reason="there a folder is looked at by its path")
+def test_the_look_at_the_files_follows_no_link(tmp_path):
+    from tests.host.host_world import swapping
+
+    out, person = tmp_path / "out", tmp_path / "person"
+    (out / "sub").mkdir(parents=True)
+    person.mkdir()
+    for n in range(50):
+        (person / f"mine-{n}").write_text("mine", encoding="utf-8")
+        (out / "sub" / f"{n}").write_text("a project", encoding="utf-8")
+    os.symlink(person, out / "link")
+    with swapping(out / "sub", person):
+        w = signals.FileWatch({"outputs": out})
+        told = [c["path"] for _ in range(300) for c in w.scan()]
+    assert [p for p in told if "mine" in p] == []
+
+
+# The lines a change adds and removes are those that Python's own comparison finds.
+def test_lines_are_compared_as_python_does():
+    from harness.platform import native
+
+    blocks = native.part("text_diff").blocks
+    rnd = random.Random(7)
+    for size, kinds in ((8, 3), (60, 20), (400, 5), (400, 90), (400, 5000)) * 12:
+        a = [rnd.randrange(kinds) for _ in range(rnd.randrange(size))]
+        b = [x for x in a if rnd.random() < 0.8]
+        b[len(b) // 2:len(b) // 2] = [rnd.randrange(kinds) for _ in range(rnd.randrange(size))]
+        assert blocks(a, b) == [tuple(x) for x in difflib.SequenceMatcher(None, a, b).get_matching_blocks()[:-1]]
 
 
 # A checkpoint at a point between an entry's own steps: once its signals show it has finished
@@ -432,6 +566,36 @@ def test_a_growing_record_gives_what_the_whole_gives(tmp_path):
     assert left["counts"]["proxy"] == left["counts"]["risk"] == 0
 
 
+# A run looked at again and again while it works places only what is new, and says what a first look at the whole says:
+# also after a step that starts later, a command checked before the last ones seen, and a finished step.
+def test_a_run_followed_while_it_works_says_what_a_first_look_says(tmp_path):
+    grown = tmp_path / "grown"
+    grown.mkdir()
+    r = _Run(grown)
+
+    def look(n: int) -> None:
+        kept = [signals.collect(grown), signals.now(grown), signals.steps(grown)]
+        first = tmp_path / f"first-{n}" / "grown"
+        shutil.copytree(grown, first)
+        assert kept == [signals.collect(first), signals.now(first), signals.steps(first)]
+
+    def late() -> None:
+        r.t, was = r.t - 4, r.t
+        r.command("echo late", "mini-swe-agent")
+        r.t = was
+
+    r.start("solve", "mini-swe-agent", "solve")
+    looks = [r.model, lambda: r.command("ls", "mini-swe-agent"), r.model, late, lambda: None,
+             lambda: r.start("again", "mini-swe-agent", "solve", grant="g2"),
+             lambda: r.model("g2"), lambda: r.command("pwd", "mini-swe-agent", allowed=False),
+             lambda: r.log("again", "mini-swe-agent", "a line"), r.model,
+             lambda: r.end("solve", "mini-swe-agent", "solve"), lambda: r.model("g2"),
+             lambda: r.end("again", "mini-swe-agent", "solve", status="failed")]
+    for n, does in enumerate(looks):
+        does()
+        look(n)
+
+
 # The graph's cards say only the last a step did, whatever it did: requests one after another to one model are one line,
 # also with a refused last one, and a log line is none.
 def test_what_a_step_is_doing_is_the_last_of_its_events(tmp_path):
@@ -526,6 +690,32 @@ def test_an_event_asked_for_while_its_line_is_half_written_is_not_lost(tmp_path)
     assert [i for i in told if i.startswith("exec")] == ["exec:0", "exec:1"]
 
 
+# A long run is given a part at a time by when each event was, and some lines are written late: one with an earlier time
+# than those before it had the page pass over all of them. Each event comes once, in order, also while more is written.
+@pytest.mark.parametrize("late", [(3, 1400), (700, 20), (1199, 2), (3, 700, 1199)],
+                         ids=["at the start", "in the middle", "at the end", "in each"])
+def test_every_event_of_a_long_run_comes_once_where_a_line_was_written_late(tmp_path, late):
+    r = _Run(tmp_path)
+    r.start("solve", "mini-swe-agent", "solve")
+    at = {"start": (3, 1400), "middle": (700, 20), "end": (1199, 2)}
+    moved = dict([late] if len(late) == 2 else at.values())        # {which one: the second it is of}
+    for n in range(1200):
+        was, r.t = r.t, moved.get(n, r.t)
+        (r.model if n % 3 else lambda n=n: r.command(f"echo {n}", "mini-swe-agent"))()
+        r.t = was + 1
+    first, told, after, more = [e["id"] for e in signals.collect(tmp_path)["events"]], [], "", True
+    added = iter([lambda: r.model(), lambda: r.command("ls", "mini-swe-agent"), lambda: setattr(r, "t", 5) or r.model()])
+    while more:
+        got = signals.stream(tmp_path, after)
+        assert 0 < len(got["events"]) <= 500 and got["next"] != after
+        told, after, more = told + [e["id"] for e in got["events"]], got["next"], got["more"]
+        next(added, lambda: None)()
+    assert told[:len(first)] == first and len(told) == len(set(told)) == len(first) + 3
+    assert set(told) == {e["id"] for e in signals.collect(tmp_path)["events"]}
+    got = signals.stream(tmp_path, after)
+    assert got["events"] == [] and not got["more"] and got["next"] == after
+
+
 # However many programs a run started, the next one is shown.
 def test_a_run_of_very_many_programs_still_shows_the_next(tmp_path):
     line = json.dumps({"event": "exec", "ts": time.time(), "decision": "allow", "via": "x", "argv": ["ls"],
@@ -536,3 +726,29 @@ def test_a_run_of_very_many_programs_still_shows_the_next(tmp_path):
     with record.open("a", encoding="utf-8") as fh:
         fh.write(line)
     assert [e["id"] for e in signals.stream(tmp_path, after)["events"]] == ["exec:60000"]
+
+
+# Haskap's look at a step is told its last commands (what a command itself started only where there is nothing else)
+# and how it goes: how often it began, since when it works, when it last did anything, and how many commands or model
+# requests it made since it began.
+def test_a_step_at_work_is_told_by_its_last_commands_and_how_it_goes(tmp_path):
+    r = _Run(tmp_path)
+    r.start("solve", "mini-swe-agent", "solve")
+    r.command("early", "mini-swe-agent")
+    r.end("solve", "mini-swe-agent", "solve")
+    r.start("solve", "mini-swe-agent", "solve")
+    r.model()
+    for i in range(4):
+        r.command(f"echo {i}", "mini-swe-agent", allowed=i != 3)
+    live = signals.collect(tmp_path)
+    did = signals.did(tmp_path, ["solve"], 3)
+    assert [e["command"] for e in did] == ["echo 1", "echo 2", "echo 3"] and did[-1]["allowed"] is False
+    assert did == [e for e in live["events"] if e["kind"] == "command"][-3:]
+    assert signals.did(tmp_path, ["other"], 3) == []
+    steps, how = signals.going(tmp_path)
+    began = [e["at"] for e in live["events"] if e["kind"] == "step" and e["state"] == "working"]
+    assert steps == live["steps"] and list(how) == ["solve"]
+    assert how["solve"] == {"began": 2, "since": signals._epoch(began[1]), "last": signals._epoch(live["events"][-1]["at"]),
+                            "asked": 4}
+    r.end("solve", "mini-swe-agent", "solve")
+    assert signals.going(tmp_path)[1] == {}

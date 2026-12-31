@@ -53,10 +53,9 @@ import tempfile
 import time
 from pathlib import Path
 
-import yaml
-
 from harness.host import workflow as hw
 from harness.host.run_files import RUN_FILE
+from harness.platform import native
 from harness.runtime import file_lock
 
 # What a host run records as its in-run behaviours (run_start's features): its own marker.
@@ -258,8 +257,8 @@ def load_any(path: Path, host_agent: str = hw.DEFAULT_HOST_AGENT
     except OSError as exc:
         raise hw.HostWorkflowError([f"{path} cannot be read: {exc}"]) from exc
     try:
-        doc = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
+        doc = native.yaml(text)
+    except native.yaml_error() as exc:
         raise hw.HostWorkflowError([f"{path} is not JSON or YAML: {exc}"]) from exc
     if not isinstance(doc, dict):
         raise hw.HostWorkflowError([f"{path} does not hold a workflow"])

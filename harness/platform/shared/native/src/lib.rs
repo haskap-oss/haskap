@@ -17,6 +17,7 @@ mod crews;
 mod custom_entries;
 mod data;
 mod disk;
+mod documents;
 mod entries;
 mod files;
 mod github;
@@ -38,6 +39,7 @@ mod said;
 mod sre;
 mod subscription;
 mod sum;
+mod text_diff;
 mod ui;
 mod url;
 mod urls;
@@ -113,11 +115,15 @@ mod haskap_native {
     #[pymodule_export]
     use crate::custom_entries::folder::part as custom_entry_folder;
     #[pymodule_export]
+    use crate::documents::file_kinds::part as file_kinds;
+    #[pymodule_export]
     use crate::entries::accounts::part as accounts;
     #[pymodule_export]
     use crate::entries::areas::part as areas;
     #[pymodule_export]
     use crate::entries::bridge::part as bridge;
+    #[pymodule_export]
+    use crate::entries::file_watch::part as file_watch;
     #[pymodule_export]
     use crate::entries::install::part as install;
     #[pymodule_export]
@@ -329,6 +335,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::subscription::search_cap::part as search_cap;
     #[pymodule_export]
+    use crate::text_diff::part as text_diff;
+    #[pymodule_export]
     use crate::ui::front::part as front;
     #[pymodule_export]
     use crate::ui::kept::part as kept;
@@ -539,7 +547,7 @@ mod haskap_native {
         use pyo3::prelude::*;
         use pyo3::types::PyDict;
 
-        use crate::entries::signals::{self as rules, Helpers, Want};
+        use crate::entries::signals::{self as rules, Helpers, Since, Want};
         use crate::entries::steps::{Asked, Place, Rule, Seen};
         use crate::py;
 
@@ -661,18 +669,42 @@ mod haskap_native {
         fn read<'py>(
             py: Python<'py>,
             folder: PathBuf,
-            seen: Option<HashMap<String, usize>>,
+            since: Option<Since>,
             what: &str,
             helpers: Helpers,
             graph: &Bound<'py, PyAny>,
             said: &Bound<'py, PyAny>,
         ) -> PyResult<Bound<'py, PyDict>> {
             let want = match what {
-                "events" => Want::Events(seen.as_ref()),
+                "events" => Want::Events(since.as_ref()),
                 "now" => Want::Now,
                 _ => Want::Steps,
             };
             rules::read(py, &folder, &want, &helpers, graph, said)
+        }
+
+        #[pyfunction]
+        fn did<'py>(
+            py: Python<'py>,
+            folder: PathBuf,
+            nodes: Vec<String>,
+            most: usize,
+            helpers: Helpers,
+            graph: &Bound<'py, PyAny>,
+            said: &Bound<'py, PyAny>,
+        ) -> PyResult<Vec<Bound<'py, PyDict>>> {
+            rules::did(py, &folder, &nodes, most, &helpers, graph, said)
+        }
+
+        #[pyfunction]
+        fn going<'py>(
+            py: Python<'py>,
+            folder: PathBuf,
+            helpers: Helpers,
+            graph: &Bound<'py, PyAny>,
+            said: &Bound<'py, PyAny>,
+        ) -> PyResult<(Bound<'py, PyAny>, HashMap<String, rules::Going>)> {
+            rules::going(py, &folder, &helpers, graph, said)
         }
 
         #[pyfunction]

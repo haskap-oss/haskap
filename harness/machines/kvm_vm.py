@@ -54,8 +54,6 @@ import time
 import urllib.request
 from pathlib import Path
 
-import yaml
-
 from harness.machines import local_vm, registry, ssh_machine, tunnel, vm_hold
 from harness.machines.registry import MachineError
 from harness.runtime import file_lock, run_control
@@ -247,19 +245,20 @@ def _which(name: str) -> str:
     return shutil.which(name, path=TOOL_PATH) or ""
 
 
-# The version each QEMU program answered, by its path and what its file is now: it is a program to
-# start, and the Machines page asks at every look.
-_VERSIONS: dict[tuple, tuple[int, ...]] = {}
+# The version each QEMU program answered, and what its file was then: it is a program to start, and the
+# Machines page asks at every look (several at once: each look takes or puts one whole answer).
+_VERSIONS: dict[str, tuple[tuple, tuple[int, ...]]] = {}
 
 
 def _version_of(binary: str) -> tuple[int, ...]:
     try:
         st = os.stat(binary)
-        key = (binary, st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+        key = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
     except (OSError, ValueError):
         key = None
-    if key in _VERSIONS:
-        return _VERSIONS[key]
+    known = _VERSIONS.get(binary)
+    if known and known[0] == key:
+        return known[1]
     try:
         out = subprocess.run([binary, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
                              check=False, env=subprocess_env()).stdout
@@ -267,11 +266,9 @@ def _version_of(binary: str) -> tuple[int, ...]:
         return ()
     m = re.search(r"version (\d+)\.(\d+)(?:\.(\d+))?", out or "")
     got = tuple(int(x) for x in m.groups() if x is not None) if m else ()
-    # (One that did not answer is asked again. One entry a program: an upgrade takes its place.)
+    # (One that did not answer is asked again.)
     if got and key is not None:
-        for old in [k for k in _VERSIONS if k[0] == binary]:
-            _VERSIONS.pop(old, None)
-        _VERSIONS[key] = got
+        _VERSIONS[binary] = (key, got)
     return got
 
 
@@ -466,6 +463,8 @@ WantedBy=timers.target
 #   systemd manager kept running (a step's scope), the SSH server's drop-in and the idle
 #   power-off; READY_FILE last.
 def cloud_init(k: dict) -> tuple[str, str]:
+    import yaml
+
     files = [(f"/etc/ssh/haskap/{USER}", k["login_pub"] + "\n", "0644"),
              ("/etc/ssh/sshd_config.d/40-haskap.conf", _SSHD_DROP_IN, "0644"),
              ("/usr/local/sbin/haskap-idle", _IDLE_SCRIPT, "0755"),

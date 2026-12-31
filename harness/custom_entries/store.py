@@ -259,7 +259,7 @@ def difference(v: View) -> dict:
 # Returns: The unified text difference between the approved version of entry ``slug`` and its
 #   folder now, at most ``limit`` characters, for the person to read before approving again.
 def diff_text(slug: str, limit: int = 60_000) -> str:
-    import difflib
+    from harness.platform import native
 
     v = view(slug)
     approved = str(v.record.get("approved") or "")
@@ -270,17 +270,16 @@ def diff_text(slug: str, limit: int = 60_000) -> str:
     out: list[str] = []
     size = 0
 
-    def lines(where: Path, rel: str) -> list[str]:
+    def text(where: Path, rel: str) -> str:
         try:
-            return folder.read(where, rel).decode("utf-8").splitlines()
+            return folder.read(where, rel).decode("utf-8")
         except UnicodeDecodeError:
-            return ["(not text)"]
+            return "(not text)"
         except CustomRefused:
-            return []
+            return ""
 
     for rel in sorted({*ch["added"], *ch["removed"], *ch["changed"]}):
-        for line in difflib.unified_diff(lines(old, rel), lines(new, rel), rel, rel,
-                                         lineterm="", n=2):
+        for line in native.part("text_diff").unified(text(old, rel), text(new, rel), rel, rel, 2):
             size += len(line) + 1
             if size > limit:
                 return "\n".join([*out, "..."])

@@ -599,3 +599,23 @@ def test_a_file_that_cannot_be_read_has_no_schedules(w):
     assert len(store.every()) == 1
     path.write_text("not json", encoding="utf-8")
     assert store.every() == []
+
+
+# A schedule that this Haskap cannot run, and what else a newer one keeps there, stays in the file whatever is done to the others.
+def test_what_cannot_be_read_of_the_file_is_never_lost(w):
+    from harness.runtime import private_json
+
+    row = w.save()
+    path = private_json.config_dir() / store.NAME
+    odd = [{"id": "x", "workflow": "y", "rule": {"every": "moon"}, "made": 1}, "by hand", None]
+    doc = json.loads(path.read_text("utf-8"))
+    path.write_text(json.dumps({**doc, "version": 2, "more": [1], "deleted": odd,
+                                "schedules": [odd[0], *doc["schedules"], *odd[1:]]}), encoding="utf-8")
+    for change in (lambda: store.pause(row["id"], True), lambda: w.save(sid=row["id"]), w.save,
+                   lambda: store.delete(row["id"]), lambda: store.restore(row["id"])):
+        change()
+        kept = json.loads(path.read_text("utf-8"))
+        assert (kept["version"], kept["more"]) == (2, [1])
+        assert [[r for r in kept[k] if r in odd] for k in ("schedules", "deleted")] == [odd, odd]
+        assert [r for r in kept["schedules"] if r not in odd] == store.every()
+    assert len(store.every()) == 2

@@ -84,52 +84,87 @@ mod tree {
         to.set_times(FileTimes::new().set_accessed(read).set_modified(written))
     }
 
+    // Returns: Where the next data of ``file`` from ``at`` on begins, None when there is none, or where the next hole does for
+    //   ``hole``. Errors: The system's.
+    fn next(file: &File, at: u64, hole: bool) -> io::Result<Option<u64>> {
+        use rustix::fs::SeekFrom::{Data, Hole};
+        match rustix::fs::seek(file, if hole { Hole(at) } else { Data(at) }) {
+            Ok(at) => Ok(Some(at)),
+            Err(rustix::io::Errno::NXIO) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     // Copies what is in ``from`` to the new file ``to``: shared between both where the file system can, the holes of one
-    //   that has some left out.
+    //   that has some left out. Errors: The system's: nothing that could not be read is left out as a hole.
     fn fill(from: &mut File, to: &mut File) -> io::Result<()> {
         #[cfg(target_os = "linux")]
         if rustix::fs::ioctl_ficlone(&*to, &*from).is_ok() {
             return Ok(());
         }
         let about = from.metadata()?;
-        if about.blocks() * 512 >= about.len() {
+        let is_full = about.blocks() * 512 >= about.len();
+        // (Not every file system can say where the data is.)
+        let first = if is_full {
+            None
+        } else {
+            next(from, 0, false).ok()
+        };
+        let Some(mut start) = first else {
+            from.rewind()?;
             return io::copy(from, to).map(drop);
-        }
-        let mut at = 0;
-        while let Ok(start) = rustix::fs::seek(&*from, rustix::fs::SeekFrom::Data(at)) {
-            let end = rustix::fs::seek(&*from, rustix::fs::SeekFrom::Hole(start))?;
-            from.seek(SeekFrom::Start(start))?;
-            to.seek(SeekFrom::Start(start))?;
-            let n = io::copy(&mut io::Read::take(&mut *from, end - start), to)?;
-            if n < end - start {
+        };
+        while let Some(at) = start {
+            // (None where the file was cut shorter meanwhile.)
+            let Some(end) = next(from, at, true)? else {
+                break;
+            };
+            from.seek(SeekFrom::Start(at))?;
+            to.seek(SeekFrom::Start(at))?;
+            let n = io::copy(&mut io::Read::take(&mut *from, end - at), to)?;
+            if n < end - at {
                 break;
             }
-            at = end;
+            start = next(from, end, false)?;
         }
-        to.set_len(about.len())
+        to.set_len(about.len().min(from.metadata()?.len()))
     }
 
     // Copies plain file ``name`` in ``at`` to the new file ``to``; ``names``: where those that have several names went, by
-    //   what tells them apart, so that they do again. Errors: The system's, of ``name`` in ``at``.
+    //   what tells them apart, so that they do again; ``left``: how many bytes may still be copied (None: any), less it.
+    //   One that is gone is left out (is_gone).
+    // Returns: Whether it was no more than that; it is not copied when not. Errors: Python's own OSError.
     fn file(
         at: &Folder,
         name: &OsStr,
         to: &Path,
         names: &mut HashMap<(u64, u64), PathBuf>,
-    ) -> io::Result<()> {
-        let mut from = at.file(name)?;
-        let about = from.metadata()?;
+        left: &mut Option<u64>,
+    ) -> PyResult<bool> {
+        let path = at.path.join(name);
+        let Some(mut from) = unless_gone(at.file(name), &path)? else {
+            return Ok(true);
+        };
+        let about = from.metadata().map_err(|e| python(&e, &path))?;
+        if let Some(most) = left {
+            match most.checked_sub(about.len()) {
+                Some(rest) => *most = rest,
+                None => return Ok(false),
+            }
+        }
         if about.nlink() > 1 {
             let was = names.entry((about.dev(), about.ino())).or_insert(to.into());
             if was != to && std::fs::hard_link(was, to).is_ok() {
-                return Ok(());
+                return Ok(true);
             }
         }
         let mut how = std::fs::OpenOptions::new();
-        let mut made = how.write(true).create_new(true).mode(0o600).open(to)?;
-        fill(&mut from, &mut made)?;
+        let made = how.write(true).create_new(true).mode(0o600).open(to);
+        let mut made = made.map_err(|e| python(&e, to))?;
+        fill(&mut from, &mut made).map_err(|e| python(&e, &path))?;
         give(&from, &made);
-        set(&about, &made)
+        set(&about, &made).map_err(|e| python(&e, to))?;
+        Ok(true)
     }
 
     // Makes link ``to`` name what ``name`` in ``at`` does, with its times. Errors: The system's.
@@ -149,21 +184,38 @@ mod tree {
         Ok(())
     }
 
-    // Copies folder ``src`` to ``dest``: its files and folders with their modes and times, its links as links where
-    //   ``links``, nothing of a name in ``leave_out``. ``dest`` must not exist, but where ``over``: then what is there stays,
-    //   and a file takes the place of one of its name. What is gone, or is no more what it was, when its turn comes is
-    //   left out. Errors: Python's own OSError.
+    // What of a folder is copied: its links (as links), nothing called as one of ``leave_out``, nothing called as the
+    //   second of a pair of ``beside`` that is in one folder with something called as the first, and its files' contents
+    //   up to ``most`` bytes in all.
+    pub struct What {
+        pub links: bool,
+        pub leave_out: Vec<OsString>,
+        pub beside: Vec<(OsString, OsString)>,
+        pub most: Option<u64>,
+    }
+
+    // Copies folder ``rel`` in ``src`` ("" for itself), no link on the way to it, to ``dest``: its files and folders with
+    //   their modes and times. ``dest`` must not exist, but where ``over``: then what is there stays, and a file takes the
+    //   place of one of its name. What is gone, or is no more what it was, when its turn comes is left out.
+    // Returns: Whether it held no more than ``what.most`` (what was copied until then stays). Errors: Python's own OSError.
     pub fn copy_tree(
         src: &Path,
+        rel: &Path,
         dest: &Path,
-        links: bool,
-        leave_out: &[OsString],
+        what: &What,
         over: bool,
-    ) -> PyResult<()> {
+    ) -> PyResult<bool> {
+        let mut left = what.most;
         let mut names = HashMap::new();
         // (A folder's mode and times are set last: it may be read only.)
         let mut folders: Vec<(PathBuf, Metadata)> = Vec::new();
-        let root = Folder::open_itself(src).map_err(|e| python(&e, src))?;
+        let root = if rel.as_os_str().is_empty() {
+            Folder::open_itself(src)
+        } else {
+            Folder::open(src).and_then(|root| root.at(rel))
+        };
+        let src = &src.join(rel);
+        let root = root.map_err(|e| python(&e, src))?;
         let mut todo = Walk::new(root, Text::default());
         while let Some((rel, at)) = todo.next() {
             let path = walk::path_of(&rel)?;
@@ -190,12 +242,24 @@ mod tree {
                 give(&*at, made);
             }
             folders.push((here.clone(), about));
-            for (name, kind) in all {
-                let to = here.join(&name);
-                if leave_out.contains(&name) || kind == Kind::Other || kind == Kind::Link && !links
-                {
+            let is_beside = |name: &OsString| {
+                let mut pairs = what.beside.iter().filter(|(_, left)| left == name);
+                pairs.any(|(with, _)| all.iter().any(|(other, _)| other == with))
+            };
+            let unwanted: Vec<bool> = all
+                .iter()
+                .map(|(name, kind)| {
+                    what.leave_out.contains(name)
+                        || *kind == Kind::Other
+                        || *kind == Kind::Link && !what.links
+                        || is_beside(name)
+                })
+                .collect();
+            for ((name, kind), unwanted) in all.into_iter().zip(unwanted) {
+                if unwanted {
                     continue;
                 }
+                let to = here.join(&name);
                 if kind == Kind::Folder {
                     let rel = walk::within(&rel, &walk::text(&name));
                     todo.push(&at, name, rel);
@@ -204,18 +268,18 @@ mod tree {
                 if over {
                     let _ = std::fs::remove_file(&to);
                 }
-                let done = match kind {
-                    Kind::Link => link(&at, &name, &to),
-                    _ => file(&at, &name, &to, &mut names),
-                };
-                unless_gone(done, &from.join(&name))?;
+                if kind == Kind::Link {
+                    unless_gone(link(&at, &name, &to), &from.join(&name))?;
+                } else if !file(&at, &name, &to, &mut names, &mut left)? {
+                    return Ok(false);
+                }
             }
         }
         for (here, about) in folders.iter().rev() {
             let done = File::open(here).and_then(|made| set(about, &made));
             done.map_err(|e| python(&e, here))?;
         }
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -225,15 +289,26 @@ pub mod part {
 
     #[cfg(unix)]
     #[pyfunction]
+    #[allow(clippy::too_many_arguments)]
     fn copy_tree(
         py: Python<'_>,
         src: PathBuf,
+        rel: Text,
         dest: PathBuf,
         links: bool,
         leave_out: Vec<std::ffi::OsString>,
+        beside: Vec<(std::ffi::OsString, std::ffi::OsString)>,
+        most: Option<u64>,
         over: bool,
-    ) -> PyResult<()> {
-        py.detach(|| tree::copy_tree(&src, &dest, links, &leave_out, over))
+    ) -> PyResult<bool> {
+        let rel = walk::path_of(&rel)?;
+        let what = tree::What {
+            links,
+            leave_out,
+            beside,
+            most,
+        };
+        py.detach(|| tree::copy_tree(&src, &rel, &dest, &what, over))
     }
 
     // Copies file ``rel`` of folder ``root`` to ``to`` (the folders on the way there made), when it is a plain file of at

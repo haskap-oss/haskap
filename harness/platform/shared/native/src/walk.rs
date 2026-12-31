@@ -2,7 +2,7 @@
 // Purpose: Goes over a folder that an agent may be changing at that very moment, each folder and file opened from the one
 //   it is in and never through a link: one put in the place of a folder or file after it was listed leads nowhere.
 //   A pipe or a device is never waited for.
-// Used by: host/kept_copies.rs, host/sites.rs, runtime/plain_copy.rs.
+// Used by: entries/file_watch.rs, host/kept_copies.rs, host/sites.rs, runtime/plain_copy.rs.
 // (Windows opens nothing from an open folder here: there each is found by its whole path, a link told by what it is.)
 
 use std::ffi::{OsStr, OsString};
@@ -16,9 +16,9 @@ use pyo3::prelude::*;
 use crate::files::{self, raised, shown};
 use crate::py::Text;
 
-// How many folders are gone down into: each is held open while what is in it is gone over. (A path as long as the system
-// takes one has no more in any project; a deeper folder counts as one that cannot be read.)
-const DEEPEST: usize = 256;
+// How many folders deep a Walk holds open what it comes back to (a program may hold no more than some hundred files open):
+// it finds a deeper one again from where it began.
+const HELD: usize = 32;
 
 // What the system says of a file, never of what a link names.
 pub struct About {
@@ -120,9 +120,6 @@ mod system {
 
         // Returns: The folder ``name`` in it. Errors: The system's; for a link, or what is no folder, too.
         pub fn folder(&self, name: &OsStr) -> io::Result<Folder> {
-            if self.depth >= DEEPEST {
-                return Err(io::Error::from_raw_os_error(libc::ENAMETOOLONG));
-            }
             let how = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
             Ok(Folder {
                 path: self.path.join(name),
@@ -230,7 +227,7 @@ mod system {
 
         pub fn folder(&self, name: &OsStr) -> io::Result<Folder> {
             let path = self.path.join(name);
-            if self.depth >= DEEPEST || !path.symlink_metadata()?.is_dir() || is_junction(&path) {
+            if !path.symlink_metadata()?.is_dir() || is_junction(&path) {
                 return Err(io::ErrorKind::NotADirectory.into());
             }
             let depth = self.depth + 1;
@@ -382,19 +379,52 @@ pub fn within(folder: &Text, name: &Text) -> Text {
     out
 }
 
+// Where a folder that is still to be gone into is.
+enum Above {
+    // It is where the walk begins.
+    None,
+    Held(Arc<Folder>),
+    // In the folder at this path, which is opened again.
+    Far(PathBuf),
+}
+
 // The folders that are still to be gone into; the last put on is the next. Only those with something left to go into are
-// held open.
-pub struct Walk(Vec<(Option<Arc<Folder>>, OsString, Text)>, Option<Folder>);
+// held open, and of the deep ones (HELD) only the last.
+pub struct Walk {
+    todo: Vec<(Above, OsString, Text)>,
+    root: Arc<Folder>,
+    last: Option<Arc<Folder>>,
+}
 
 impl Walk {
     // One that begins with ``root``, called ``rel``.
     pub fn new(root: Folder, rel: Text) -> Walk {
-        Walk(vec![(None, OsString::new(), rel)], Some(root))
+        Walk {
+            todo: vec![(Above::None, OsString::new(), rel)],
+            root: Arc::new(root),
+            last: None,
+        }
     }
 
     // Has folder ``name`` in ``above``, called ``rel``, gone into.
     pub fn push(&mut self, above: &Arc<Folder>, name: OsString, rel: Text) {
-        self.0.push((Some(above.clone()), name, rel));
+        let at = if above.depth <= self.root.depth + HELD {
+            Above::Held(above.clone())
+        } else {
+            self.last = Some(above.clone());
+            Above::Far(above.path.clone())
+        };
+        self.todo.push((at, name, rel));
+    }
+
+    // Returns: The folder at ``path``, a deep one, no link followed on the way to it. Errors: Folder::at's.
+    fn again(&mut self, path: &Path) -> io::Result<Arc<Folder>> {
+        if let Some(last) = self.last.take_if(|last| last.path == path) {
+            return Ok(last);
+        }
+        let rel = path.strip_prefix(&self.root.path);
+        let rel = rel.map_err(|_| io::ErrorKind::InvalidInput)?;
+        self.root.at(rel).map(Arc::new)
     }
 }
 
@@ -403,12 +433,17 @@ impl Iterator for Walk {
     type Item = (Text, io::Result<Arc<Folder>>);
 
     fn next(&mut self) -> Option<Self::Item> {
-        let (above, name, rel) = self.0.pop()?;
+        let (above, name, rel) = self.todo.pop()?;
         let at = match above {
-            Some(above) => above.folder(&name),
-            None => self.1.take().ok_or(io::ErrorKind::NotFound.into()),
+            Above::None => Ok(self.root.clone()),
+            Above::Held(above) => above.folder(&name).map(Arc::new),
+            Above::Far(path) => self.again(&path).and_then(|above| {
+                let at = above.folder(&name);
+                self.last = Some(above);
+                at.map(Arc::new)
+            }),
         };
-        Some((rel, at.map(Arc::new)))
+        Some((rel, at))
     }
 }
 

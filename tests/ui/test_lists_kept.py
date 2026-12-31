@@ -21,7 +21,7 @@ from harness.config import load_config
 from harness.haskap_agents import conversation, drafts
 from harness.platform import native
 from harness.ui import agents_routes, conversation_list, host_runs, server
-from tests.support import host_records, signin
+from tests.support import host_records, limit_world, signin
 
 ROOT = Path(__file__).resolve().parents[2]
 CHATS, TITLES, RUNS = "/api/agents/conversations", "/api/conversations", "/api/entry-runs"
@@ -44,9 +44,12 @@ def ui(tmp_path, monkeypatch):
     srv.server_close()
 
 
-# Asks for a list as the page does, naming the answer it has.
+# Asks for a list as the page does, naming the answer it has, once what was written is older than a tick of the clock
+#   (src/ui/kept.rs TICK; ``at_once``: at once).
 # Returns: (status, the answer, its ETag).
-def _ask(ui, path, etag='""'):
+def _ask(ui, path, etag='""', *, at_once=False):
+    if not at_once:
+        time.sleep(0.05)
     status, got, headers = signin.call(ui[0], path, session=ui[1], headers={"If-None-Match": etag})
     return status, got, headers["ETag"]
 
@@ -389,3 +392,93 @@ def test_an_answer_that_tells_the_time_left_is_made_each_time(ui, monkeypatch, t
         made = _made(monkeypatch, agents_routes, "view")
         etag = _ask(ui, f"/api/agents/c/{cid}")[2]
         assert _ask(ui, f"/api/agents/c/{cid}", etag)[0] == 304 and len(made) == 2
+
+
+# Whatever the clock says of a file, what it says now is told: one written again at once and as long as it was, one whose
+# time was set back, and one replaced by another of the same length and time.
+def test_a_file_changed_within_a_tick_of_the_clock_or_with_its_time_kept_is_seen(ui):
+    cid = "planner-00000000000000aa"
+    path, at = f"/api/agents/c/{cid}", conversation.store() / f"{cid}.json"
+    _say(cid, [{"who": "person", "text": "wxyz", "at": 1.0}])
+    record = at.read_text()
+
+    def told(etag):
+        return _ask(ui, path, etag, at_once=True)[0]
+
+    for n in range(1, 60):
+        etag = _ask(ui, path, at_once=True)[2]
+        at.write_text(record.replace("wxyz", f"{n:04}"))
+        assert told(etag) == 200, n
+    for replaced in (False, True):
+        etag, was = _ask(ui, path)[2], at.stat()
+        assert told(etag) == 304
+        new = at.with_name("new") if replaced else at
+        new.write_text(record.replace("wxyz", "last" if replaced else "same"))
+        os.utime(new, ns=(was.st_atime_ns, was.st_mtime_ns))
+        if replaced:
+            os.replace(new, at)
+        assert (at.stat().st_mtime_ns, at.stat().st_size) == (was.st_mtime_ns, was.st_size)
+        time.sleep(0.05)
+        assert told(etag) == 200
+
+
+# A mark taken of a file in the tick it was written in says nothing about the next look, and after it it does.
+def test_a_file_just_written_is_not_taken_for_unchanged(tmp_path):
+    mark = native.part("kept").mark
+    places = [(tmp_path, "*.json")]
+    for _ in range(20):
+        (tmp_path / "a.json").write_text("{}")
+        if time.time_ns() - (tmp_path / "a.json").stat().st_ctime_ns < 20_000_000:
+            assert mark(places) != mark(places)
+    time.sleep(0.05)
+    assert mark(places) == mark(places)
+
+
+# What changes a chat's page and is not the chat's: the next look tells it, just as a page that was opened then has it.
+def test_a_change_of_settings_shows_on_the_next_look_at_a_chat_that_did_not_change(ui, monkeypatch, tmp_path):
+    from harness import experiments
+    from harness.access import web
+    from harness.providers import accounts
+    from harness.runtime import agent_profiles, language
+
+    cid = _rich(tmp_path)
+    path = f"/api/agents/c/{cid}"
+    record = conversation.store() / f"{cid}.json"
+
+    def limited(more):
+        assert limit_world.hit_limit("claude-code", time.time() + 9000 + more)
+
+    def stopped():
+        record.write_text(json.dumps({**json.loads(record.read_text()), "connection": "claude-code/claude-sonnet-5",
+                                      "stop": {"kind": "plan_limit", "error": "Limit."}}))
+
+    changes = [
+        ("language", lambda: language.save("fr"), None), ("language back", lambda: language.save("en"), None),
+        ("an agent's colour", lambda: agent_profiles.set_agent_color("critic", "#654321"), True),
+        ("signed out of one", lambda: accounts.disconnect("openrouter"), None),
+        ("signed in to one", lambda: limit_world.connect(monkeypatch, "claude-code"), None),
+        ("a connection off", lambda: accounts.set_permitted("claude-code", False), None),
+        ("a connection on", lambda: accounts.set_permitted("claude-code", True), None),
+        ("a plan limit no reply met", lambda: limited(0), None), ("a reply met it", stopped, True),
+        ("the limit moved", lambda: limited(9000), True), ("the limit is over", lambda: accounts.clear_limit("claude-code"), True),
+        ("experiments on", experiments.turn_on, None), ("experiments off", experiments.turn_off, None),
+    ]
+    _s, mine, etag = _ask(ui, path)
+    for what, change, shows in changes:
+        assert _ask(ui, path, etag)[0] == 304, what
+        change()
+        status, got, new = _ask(ui, path, etag, at_once=True)
+        if status == 200:
+            mine = _with_parts(mine, got["haskap_parts"]) if "haskap_parts" in got else got
+            etag = new
+        whole = signin.call(ui[0], path, session=ui[1])[1]
+        for v in (mine, whole):
+            v["activity"].pop("now", None)
+        assert mine == whole, what
+        assert shows is None or (status == 200) is shows, what
+    # A browser that was signed out is told nothing, whatever it has.
+    other = signin.mint(label="Another browser")
+    known = signin.call(ui[0], path, session=other, headers={"If-None-Match": '""'})[2]["ETag"]
+    assert signin.call(ui[0], path, session=other, headers={"If-None-Match": known})[0] == 304
+    web.sign_out(other)
+    assert signin.call(ui[0], path, session=other, headers={"If-None-Match": known})[0] == 401

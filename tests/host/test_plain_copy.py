@@ -5,9 +5,14 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
+import platform
 import shutil
+import subprocess
+import sys
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -142,3 +147,132 @@ def test_one_file_or_folder_is_taken_only_where_no_link_leads(tmp_path):
     assert not (tmp_path / "no").exists() and (person / "sub" / "a.txt").is_file()
     assert plain_copy.move_folder(src, "sub", tmp_path / "moved" / "sub")
     assert (tmp_path / "moved" / "sub" / "a.txt").is_file() and not (src / "sub").exists()
+
+
+# Returns: How each adapter copies a project, or a plugin in it, that an agent may still be changing.
+def _adapters_copies():
+    from adapters._shared.project_copy import copy_project
+    from adapters.copilot_cli_adapter.plugins import copied
+    from adapters.opengrep_adapter.runner import copy_with_git
+    from adapters.osv_scanner_adapter.runner import _build_copy
+
+    return {"project": copy_project, "opengrep": copy_with_git, "osv": _build_copy,
+            "copilot": lambda ws, to: copied(ws / "sub" / "plugin", ws, to)}
+
+
+@pytest.mark.skipif(os.name == "nt", reason="there a folder is copied by its path")
+@pytest.mark.parametrize("how", ["project", "opengrep", "osv", "copilot"])
+def test_no_adapters_copy_of_a_project_is_led_out_of_it(tmp_path, how):
+    src = _made_by_confined_code(tmp_path / "ws")
+    for d, says in ((src / "sub", "a project"), (tmp_path / "person", "TOPSECRET")):
+        for n in range(100):
+            (d / "plugin").mkdir(parents=True, exist_ok=True)
+            (d / f"{n}.txt").write_text(says, encoding="utf-8")
+            (d / "plugin" / f"{n}.txt").write_text(says, encoding="utf-8")
+    with swapping(src / "sub", tmp_path / "person"):
+        for n in range(60):
+            dest = tmp_path / "copies" / str(n)
+            dest.parent.mkdir(exist_ok=True)
+            with contextlib.suppress(OSError):
+                _adapters_copies()[how](src, dest)
+            for at, _folders, names in os.walk(dest):
+                files = [Path(at, f) for f in names if not os.path.islink(os.path.join(at, f))]
+                assert not [f for f in files if f.read_text(encoding="utf-8") == "TOPSECRET"]
+            shutil.rmtree(dest, ignore_errors=True)
+
+
+# What is left out of a copy: a folder beside a file of a name (Cargo's target), what is over the most it may hold; and
+# a folder in the project is reached through no link.
+def test_a_copy_leaves_out_what_it_is_told_to(tmp_path):
+    src = _made_by_confined_code(tmp_path / "ws")
+    for d in ("crate/target", "crate/src", "target", "sub/.venv"):
+        (src / d).mkdir(parents=True)
+        (src / d / "x").write_text("1234", encoding="utf-8")
+    (src / "crate" / "Cargo.toml").write_text("", encoding="utf-8")
+    os.symlink(src / "sub", src / "way")
+
+    def held(name):
+        return sorted(p.relative_to(tmp_path / name).as_posix() for p in (tmp_path / name).rglob("*"))
+
+    assert plain_copy.copy_tree(src, tmp_path / "1", beside=[("Cargo.toml", "target")], links=False,
+                                leave_out=[".venv"])
+    assert held("1") == ["crate", "crate/Cargo.toml", "crate/src", "crate/src/x", "metrics.json", "sub", "sub/a.txt",
+                         "target", "target/x"]
+    assert plain_copy.copy_tree(src, tmp_path / "2", rel="crate/src", most=4) and held("2") == ["x"]
+    assert not plain_copy.copy_tree(src, tmp_path / "3", rel="crate/src", most=3)
+    for n, rel in enumerate(("way", "way/.venv", "../person", "none")):
+        with pytest.raises((OSError, ValueError)):
+            plain_copy.copy_tree(src, tmp_path / f"no{n}", rel=rel)
+        assert not (tmp_path / f"no{n}").exists()
+
+
+# A disk that fails while it is asked where a file's data is never leaves a copy with zeros in the data's place: the file is
+# read whole, or the copy fails and says of which file. (The system is made to answer so in a process of its own.)
+@pytest.mark.skipif(sys.platform != "linux" or platform.machine() not in ("x86_64", "aarch64"),
+                    reason="makes the system fail as Linux on these processors can")
+@pytest.mark.parametrize("later", [False, True])
+def test_a_disk_error_is_never_copied_as_zeros(tmp_path, later):
+    src = tmp_path / "src"
+    src.mkdir()
+    with open(src / "holes.bin", "wb") as f:
+        f.write(b"a" * (1 << 20))
+        f.seek(8 << 20)
+        f.write(b"b" * (1 << 20))
+    done = subprocess.run([sys.executable, "-c", _FAILING_DISK, str(src), str(tmp_path / "dest"), str(int(later))],
+                          check=False, capture_output=True, text=True, timeout=60)
+    if later:
+        assert (done.returncode, done.stdout.strip()) == (1, f"{errno.EIO} {src / 'holes.bin'}"), done.stderr
+    else:
+        assert done.returncode == 0, done.stderr
+        assert (tmp_path / "dest" / "holes.bin").read_bytes() == (src / "holes.bin").read_bytes()
+
+
+# Has each question where data begins (lseek's SEEK_DATA; for argument 3 "1" those after a file's start) answered with a
+# disk error, then copies argument 1 to argument 2.
+_FAILING_DISK = """
+import ctypes, platform, struct, sys
+from pathlib import Path
+from harness.runtime import plain_copy
+number, later = {"x86_64": 8, "aarch64": 62}[platform.machine()], sys.argv[3] == "1"
+rules = [(0x20, 0, 0, 0), (0x15, 0, 5, number), (0x20, 0, 0, 32), (0x15, 0, 3, 3), (0x20, 0, 0, 24),
+         (0x15, 1 if later else 0, 0, 0), (0x06, 0, 0, 0x00050000 | 5), (0x06, 0, 0, 0x7FFF0000)]
+kept = ctypes.create_string_buffer(b"".join(struct.pack("HBBI", *r) for r in rules))
+program = ctypes.create_string_buffer(struct.pack("HxxxxxxP", len(rules), ctypes.addressof(kept)))
+libc = ctypes.CDLL(None, use_errno=True)
+assert libc.prctl(38, 1, 0, 0, 0) == 0
+assert libc.prctl(22, 2, program, 0, 0) == 0
+try:
+    plain_copy.copy_tree(Path(sys.argv[1]), Path(sys.argv[2]))
+except OSError as e:
+    print(e.errno, e.filename)
+    sys.exit(1)
+"""
+
+
+# However deep its folders go, a project is copied and looked at whole, with few files held open at once.
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no path as long")
+def test_folders_of_any_depth_are_copied_and_looked_at(tmp_path):
+    import resource
+
+    from harness.host import run_files
+
+    src, want = tmp_path / "src", {}
+    at = src
+    for n in range(400):
+        for name in ("a", "z"):
+            (at / name).mkdir(parents=True)
+            (at / name / "f").write_text(f"{name}{n}", encoding="utf-8")
+            want[str((at / name / "f").relative_to(src))] = f"{name}{n}"
+        at = at / "m"
+        at.mkdir()
+    was = resource.getrlimit(resource.RLIMIT_NOFILE)
+    held = os.dup(0)
+    os.close(held)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (max(held, *map(int, os.listdir("/dev/fd"))) + 64, was[1]))
+    try:
+        plain_copy.copy_tree(src, tmp_path / "dest")
+        seen = run_files.snapshot(src)
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, was)
+    assert {p: (tmp_path / "dest" / p).read_text(encoding="utf-8") for p in want} == want
+    assert set(want) <= set(seen) and run_files.snapshot(tmp_path / "dest") == seen

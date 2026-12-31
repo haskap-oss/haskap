@@ -588,21 +588,32 @@ function crRun(rid, hooks){
   me.drawFiles = () => { if (!me.dv) return; me.dvReady = dlDraw(delivered, me, !going()); crSteps(steps, me); wsRunRead(me); };
   me.stop = () => { me.stopped = true; };
   let lastKey = '', liveKey = '', dvKey = '', note = '', proposed = null;
-  me.again = () => { lastKey = ''; setTimeout(tick, 300); };
+  // (One reading at a time, however often it is asked for: what is asked for during one is read right after it.)
+  let timer = 0, busy = false, asked = false, anew = false;
+  const soon = ms => { if (busy) { asked = true; return; } clearTimeout(timer); timer = setTimeout(tick, ms); };
+  me.again = () => { anew = true; soon(300); };
   // (What it printed, when a step failed, is that step's.)
   const select = k => { const fl = k === 'activity' && me.v && me.v.failure; wsOpen(k, fl && fl.node ? {node: fl.node, name: fl.step} : {}); };
   const tick = async () => {
-    if (me.stopped || (hooks.alive && !hooks.alive())) { me.stopped = true; return; }
+    busy = true;
+    let ms = 0;
+    // (Pressed: all is drawn again, also where the answers are the same.)
+    if (anew) { anew = false; lastKey = ''; }
+    try { ms = await readOnce(); } finally { busy = false; if (asked || ms) soon(asked ? 300 : ms); asked = false; }
+  };
+  // Reads the run and draws what changed. Returns: when it is to be read again, in ms (0: it can change no more).
+  const readOnce = async () => {
+    if (me.stopped || (hooks.alive && !hooks.alive())) { me.stopped = true; return 0; }
     let v;
     try { v = await api(asking('/api/entry-runs/' + encodeURIComponent(rid))); }
-    catch (err) { if (err.message !== 'locked' && !me.stopped) { tell(T('Could not read this run: {error}', {error: err.message})); setTimeout(tick, CR_POLL * 3); } return; }
-    if (me.stopped) return;
-    if (v.error) { tell(v.error); return; }
+    catch (err) { if (err.message !== 'locked' && !me.stopped) { tell(T('Could not read this run: {error}', {error: err.message})); return CR_POLL * 3; } return 0; }
+    if (me.stopped) return 0;
+    if (v.error) { tell(v.error); return 0; }
     const live = await me.act.read().catch(() => null);
     const props = await api(asking('/api/entry-runs/' + encodeURIComponent(rid) + '/proposal')).catch(() => ({}));
-    if (me.stopped) return;
+    if (me.stopped) return 0;
     // (The very answers that are drawn: nothing changed, and they are not looked through.)
-    if (v === me.v && props === proposed && live && live.same && lastKey) { crAfterRead(v, me); next(v); return; }
+    if (v === me.v && props === proposed && live && live.same && lastKey) { crAfterRead(v, me); return next(v); }
     me.v = v; me.proposals = props.proposals || []; proposed = props;
     const key = JSON.stringify([v.state, v.busy, v.can, v.question, v.detail, v.events.length, v.output, v.pause_asked, v.applied, v.refused, v.publish,
       (v.browser || []).length, v.browser_approval, (v.asking || []).map(q => q.id).join(','), (v.checks || []).map(c => c.check + c.status), v.needs_you,
@@ -632,16 +643,15 @@ function crRun(rid, hooks){
       crStatus(status, v, me.act, {said: psaid, again: me.again, past: !hooks.stateInto}); gbLines(lines, v); crVersions(vers, me); crSteps(steps, me);
       wsRunRead(me); if (hooks.changed) hooks.changed(me);
     }
-    next(v);
+    return next(v);
   };
-  // Reads it again in a while, when it can still change.
+  // Returns: when it is read again, in ms, while it can still change (else 0).
   const next = v => {
-    const soon = going() || v.busy || (v.connect || []).length;
+    const works = going() || v.busy || (v.connect || []).length;
     // Its pull request, watched by Haskap, changes the finish card in place: read less often.
     const watching = (v.finish && CR_WATCHED.includes(v.finish.stage)) || v.scheduled;
-    if (soon || watching) setTimeout(tick, soon ? CR_POLL : CR_POLL_PR);
+    return works ? CR_POLL : watching ? CR_POLL_PR : 0;
   };
-  me.tick = tick;
   tick();
   return me;
 }
