@@ -597,9 +597,7 @@ def delete_home(entry, *, running: bool = False) -> bool:
     from harness.entries import homes
 
     beside = homes.programs(home)
-    if home.is_symlink() and not home.is_dir():
-        raise SetupRefused("What {name} keeps is in {folder}, which is not there now: connect its disk first.",
-                           name=entry.manifest.name, folder=os.path.realpath(home))
+    homes.there(home, entry.manifest.name)
     # (Wherever it is cut off: first what waits to be put in the home, or it would bring back what was deleted; then
     # the home; then what is beside it, which says which of the home's things may be trusted.)
     if not beside.is_symlink():
