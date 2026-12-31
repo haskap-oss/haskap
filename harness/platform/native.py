@@ -18,8 +18,10 @@ from __future__ import annotations
 
 import functools
 import importlib.util
+import os
 import platform
 import re
+import stat
 import sys
 from importlib.machinery import ExtensionFileLoader
 from pathlib import Path
@@ -58,10 +60,17 @@ def _is_old(path: Path) -> bool:
     noted = path.with_suffix(".d")
     if not noted.is_file():
         return False
-    sources = [Path(s.replace("\\ ", " ")) for line in noted.read_text(encoding="utf-8").splitlines()
-               for s in re.findall(r"(?:\\ |\S)+", line.partition(": ")[2])]
     built = path.stat().st_mtime
-    return any(not s.is_file() or s.stat().st_mtime > built for s in sources)
+    # (Every program of Haskap's asks this as it starts, of some 200 files: one look at each, no more.)
+    for line in noted.read_text(encoding="utf-8").splitlines():
+        for source in re.findall(r"(?:\\ |\S)+", line.partition(": ")[2]):
+            try:
+                of = os.stat(source.replace("\\ ", " "))
+            except OSError:
+                return True
+            if of.st_mtime > built or not stat.S_ISREG(of.st_mode):
+                return True
+    return False
 
 
 # Returns: Whether this copy of Haskap carries the library for Linux too (the Windows package does:
