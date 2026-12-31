@@ -49,7 +49,8 @@ def run_outputs(run_dir: Path) -> list[dict]:
 
 
 # Returns: Every Library row: the outputs of the host runs under runs_roots (run_outputs), the
-#   uploads under tickets_root, one row per sha256 with every use, newest first; an entry replaced by an upload of the same name is left out.
+#   uploads under tickets_root, one row per sha256 with every use, newest first; an entry replaced by an upload of the
+#   same name is left out, and so is one whose record or file cannot be read, alone.
 def index(runs_roots: list[Path], tickets_root: Path) -> list[dict]:
     # An entry replaced by an upload of the same name (replace) is no longer listed; what used its file keeps its
     # own copy.
@@ -121,8 +122,8 @@ def used_of(runs_roots: list[Path], tickets_root: Path) -> int:
     return _native.used(runs_roots, tickets_root, replaced())
 
 
-# Returns: The bytes of the plain files in ``folder`` and below, links not followed.
-# Errors: OSError for a file that cannot be looked at.
+# Returns: The bytes of the plain files in ``folder`` and below, links not followed; what cannot be looked at counts
+#   nothing.
 def bytes_below(folder: Path) -> int:
     return _native.bytes_below(folder)
 

@@ -13,7 +13,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use aho_corasick::AhoCorasick;
 use indexmap::IndexMap;
-use pyo3::exceptions::{PyAttributeError, PyOSError, PyValueError};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
 use pyo3::types::{PyBytes, PyDict, PyList};
@@ -294,8 +294,9 @@ impl Left {
             if TELLING.as_ref().is_some_and(|t| !t.is_match(&line)) {
                 continue;
             }
-            if let Some(e @ Val::Dict(_)) = val::loaded_bytes(&line)? {
-                left.take(&e, n)?;
+            // (A record of an odd shape is that record's trouble: the others say what they say.)
+            if let Ok(Some(e @ Val::Dict(_))) = val::loaded_bytes(&line) {
+                let _ = left.take(&e, n);
             }
         }
         Ok(Some(left))
@@ -347,10 +348,10 @@ fn run_outputs(
             continue;
         }
         let path: PathBuf = path.into_pyobject(py)?.extract()?;
-        let file = files::resolve(py, &run.join(path))?;
-        if !file.starts_with(&root) {
+        let file = files::resolve(py, &run.join(path)).ok();
+        let Some(file) = file.filter(|f| f.starts_with(&root)) else {
             continue;
-        }
+        };
         let used = dict(vec![
             ("kind", "run".into()),
             ("run_id", rid.clone()),
@@ -366,7 +367,8 @@ fn run_outputs(
             date: o.ts.clone(),
             used,
         };
-        rows.extend(item(py, (&mut *was, &mut *now), &file, given)?);
+        // (One that cannot be read is left out, not all the run made.)
+        rows.extend(item(py, (&mut *was, &mut *now), &file, given).unwrap_or_default());
     }
     Ok(rows)
 }
@@ -423,6 +425,31 @@ fn uploaded(record: &Val) -> PyResult<Dict> {
     Ok(used)
 }
 
+// Returns: The row of the upload in ``folder``, None where its record or its file is none.
+// Errors: Its file's, or its record's when that is of an odd shape.
+fn upload(
+    py: Python<'_>,
+    (was, now): (&mut Held, &mut Held),
+    folder: &Path,
+) -> PyResult<Option<Row>> {
+    let record = files::json(&folder.join("record.json"))?;
+    let Some(record) = record.filter(|r| r.dict().is_some()) else {
+        return Ok(None);
+    };
+    let name = match word(record.get("name"))? {
+        t if t.is("") => files::shown(py, Path::new(folder.file_name().unwrap_or_default()))?,
+        t => t,
+    };
+    let given = Given {
+        name,
+        kind: "upload".into(),
+        sha: word(record.get("sha256"))?,
+        date: word(record.get("uploaded"))?,
+        used: uploaded(&record)?,
+    };
+    item(py, (was, now), &folder.join("original"), given)
+}
+
 // Returns: Every Library row: the outputs of the host runs under ``roots``, the uploads under ``tickets``, one
 //   row per sha256 with every use, newest first; those in ``gone`` left out.
 fn index(
@@ -459,42 +486,16 @@ fn listed(
                 && !e.file_name().as_encoded_bytes().starts_with(b".")
         };
         for run in folders(root, &run)? {
-            match run_outputs(py, (&mut *was, &mut *now), &run) {
-                Ok(rows) => rows.into_iter().for_each(|row| merge(&mut all, row)),
-                Err(e)
-                    if e.is_instance_of::<PyOSError>(py)
-                        || e.is_instance_of::<PyValueError>(py) => {}
-                Err(e) => return Err(e),
-            }
+            // (A run that cannot be read is left out, not the Library.)
+            let rows = run_outputs(py, (&mut *was, &mut *now), &run).unwrap_or_default();
+            rows.into_iter().for_each(|row| merge(&mut all, row));
         }
     }
     let uploads = tickets.join("attachments");
     if uploads.is_dir() {
         for folder in folders(&uploads, &|e| e.path().is_dir())? {
-            let Some(record) = files::json(&folder.join("record.json"))? else {
-                continue;
-            };
-            if record.dict().is_none() {
-                let kind = record.into_pyobject(py)?.get_type().name()?.to_string();
-                return Err(PyAttributeError::new_err(format!(
-                    "'{kind}' object has no attribute 'get'"
-                )));
-            }
-            let name = match word(record.get("name"))? {
-                t if t.is("") => {
-                    files::shown(py, Path::new(folder.file_name().unwrap_or_default()))?
-                }
-                t => t,
-            };
-            let given = Given {
-                name,
-                kind: "upload".into(),
-                sha: word(record.get("sha256"))?,
-                date: word(record.get("uploaded"))?,
-                used: uploaded(&record)?,
-            };
-            let file = folder.join("original");
-            if let Some(row) = item(py, (&mut *was, &mut *now), &file, given)? {
+            // (So is an upload.)
+            if let Ok(Some(row)) = upload(py, (&mut *was, &mut *now), &folder) {
                 merge(&mut all, row);
             }
         }
@@ -591,42 +592,21 @@ fn page<'py>(
     rows.iter().map(shown).collect()
 }
 
-// Returns: How many bytes the plain files in folder ``top`` and below have, links not followed; a folder that cannot be
-//   listed counts nothing.
-// Errors: Which file could not be looked at, and why (a folder that can be listed and not entered).
-fn bytes_below(top: &Path) -> Result<u64, (std::io::Error, PathBuf)> {
-    use std::io::ErrorKind::{NotADirectory, NotFound};
+// Returns: How many bytes the plain files in folder ``top`` and below have, links not followed; what cannot be looked at
+//   (in a folder that cannot be listed or entered) counts nothing.
+fn bytes_below(top: &Path) -> u64 {
     let (mut left, mut total) = (vec![top.to_path_buf()], 0);
     while let Some(folder) = left.pop() {
-        let Ok(Ok(all)) = std::fs::read_dir(&folder).map(Iterator::collect::<Result<Vec<_>, _>>)
-        else {
-            continue;
-        };
-        let from = left.len();
-        let mut refused: Option<(bool, std::io::Error, PathBuf)> = None;
-        for entry in all {
+        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
             // (``metadata`` is the entry's own: of a link, the link's.)
             match entry.metadata() {
                 Ok(about) if about.is_file() => total += about.len(),
                 Ok(about) if about.is_dir() => left.push(entry.path()),
-                Ok(_) => {}
-                Err(e) if matches!(e.kind(), NotFound | NotADirectory) => {}
-                Err(e) => {
-                    // (Python looked at a folder's folders first.)
-                    let folder = entry.file_type().is_ok_and(|t| t.is_dir());
-                    let first = refused.as_ref().is_none_or(|(was, ..)| !was && folder);
-                    if first {
-                        refused = Some((folder, e, entry.path()));
-                    }
-                }
+                _ => {}
             }
         }
-        if let Some((_, e, path)) = refused {
-            return Err((e, path));
-        }
-        left[from..].reverse();
     }
-    Ok(total)
+    total
 }
 
 #[pymodule(name = "library")]
@@ -688,8 +668,7 @@ pub mod part {
     }
 
     #[pyfunction]
-    fn bytes_below(py: Python<'_>, top: PathBuf) -> PyResult<u64> {
+    fn bytes_below(py: Python<'_>, top: PathBuf) -> u64 {
         py.detach(|| super::bytes_below(&top))
-            .map_err(|(e, path)| crate::files::raised(py, &e, &path))
     }
 }
