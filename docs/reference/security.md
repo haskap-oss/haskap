@@ -316,7 +316,9 @@ git in a working copy and the model server of a local model.
   Nor can they read where you keep sign-ins and history of your own: the folders
   of the agents and accounts in the catalog, other command-line accounts,
   browsers, password managers and shell histories, also where a variable such as
-  `CODEX_HOME` puts them (`harness/runtime/person_places.py`). A program that
+  `CODEX_HOME` puts them and where a link in them leads
+  (`harness/runtime/person_places.py`; not a folder an agent's own folder links
+  to, which is a skill or a project). A program that
   lies in one of them and is on your PATH still runs. The rest of your home
   folder stays readable to them, for the toolchains there.
   The attachment reader, the document tools and workspace commands also cannot

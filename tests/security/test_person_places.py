@@ -42,6 +42,7 @@ def home(tmp_path, monkeypatch):
     from harness.runtime import confined_driver
 
     monkeypatch.setattr(confined_driver, "temp_places", list)
+    monkeypatch.setattr(person_places, "_WRITTEN", set())
     _places, moved = person_places.named()
     for name in (*person_places.MOVED, *person_places.MOVED_IN, *person_places.XDG, *moved):
         monkeypatch.delenv(name, raising=False)
@@ -247,6 +248,121 @@ def test_what_a_link_in_a_closed_place_leads_to_is_closed(home, tmp_path):
         str(home / ".codex/AGENTS.md"), str(home / ".codex/packages/tool")}
 
 
+# Returns: A new file ``path`` with ``text``, one that can be started when it begins as a script.
+def _file(path: Path, text: str = "SECRET") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o755 if text.startswith("#!") else 0o600)
+    return path
+
+
+def _link(at: Path, to: Path) -> Path:
+    at.parent.mkdir(parents=True, exist_ok=True)
+    at.symlink_to(to)
+    return at
+
+
+# A browser's folder on another disk, passwords in a synchronised folder, an account's in dotfiles: closed by both paths, with
+# what is linked in them. An agent's skill or project is not, nor the person's documents, which a snap shows by a link.
+@jailed
+def test_a_folder_that_an_accounts_place_links_to_is_closed(home, tmp_path):
+    disk = tmp_path / "disk"
+    closed = {}
+    for at, to in {".mozilla/firefox": "firefox", ".local/share/keyrings/old": "keyrings", ".password-store/work": "passwords",
+                   ".aws/sso": "sso", "snap/firefox/common/.mozilla/firefox": "snapped"}.items():
+        _file(disk / to / "a" / "logins")
+        closed[_link(home / at, disk / to)] = disk / to
+    _file(tmp_path / "far" / "key4.db")
+    _link(disk / "firefox" / "b", tmp_path / "far")
+    opened = [_file(tmp_path / "skills" / "one" / "secret", "open"), _file(home / "Documents" / "secret", "open"),
+              _file(disk / "beside", "open")]
+    _link(home / ".claude" / "skills" / "one", tmp_path / "skills" / "one")
+    _link(home / "snap" / "firefox" / "current" / "Documents", home / "Documents")
+    tried = [str(d / "a" / "logins") for pair in closed.items() for d in pair]
+    tried += [str(tmp_path / "far" / "key4.db"), str(disk / "firefox" / "b" / "key4.db")]
+    assert all(Path(p).read_text() == "SECRET" for p in tried)
+    assert _read(tmp_path, [*tried, *map(str, opened)]) == set(map(str, opened))
+
+
+# A script that sets keys begins as a program does: in an account's place it is one only where PATH leads to it.
+@jailed
+def test_a_script_with_keys_is_no_program(home, tmp_path, monkeypatch):
+    dots = home / "dotfiles"
+    keys = [_file(dots / "env.sh", "#!/bin/sh\nexport KEY=SECRET\n"), _file(dots / "op.sh", "#!/bin/sh\nexport KEY=SECRET\n")]
+    tool, skill = _file(dots / "aws-login", "#!/bin/sh\necho in\n"), _file(home / "skills" / "run.sh", "#!/bin/sh\necho in\n")
+    _link(home / ".aws" / "env.sh", keys[0])
+    _link(home / ".config" / "op" / "op.sh", keys[1])
+    _link(home / ".aws" / "login", tool)
+    _link(home / ".codex" / "run.sh", skill)
+    _link(home / "bin" / "aws-login", home / ".aws" / "login")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(home / "bin"), "/usr/bin", "/bin"]))
+    assert _read(tmp_path, [str(p) for p in (*keys, tool, skill)]) == {str(tool), str(skill)}
+    # (A link that an agent planted in a project on PATH does not make it one.)
+    planted = home / "work" / "bin"
+    _file(home / "work" / "pyproject.toml", "")
+    _link(planted / "x", keys[0])
+    monkeypatch.setenv("PATH", os.pathsep.join([str(planted), "/usr/bin", "/bin"]))
+    assert _read(tmp_path, [str(keys[0])]) == set()
+
+
+# An agent's folder may link to files of the project: a test in one part of it reads those in another, and lists its top.
+@jailed
+@pytest.mark.parametrize("mark", [".git", "package.json"])
+def test_the_whole_project_stays_as_it_is(home, tmp_path, mark):
+    project = home / "work" / "project"
+    (project / "part").mkdir(parents=True)
+    (project / mark).touch()
+    ours = _file(project / "agents" / "settings.json", "ours")
+    other = _file(home / "work" / "other" / "settings.json")
+    _link(home / ".claude" / "settings.json", ours)
+    _link(home / ".claude" / "other.json", other)
+    done = untrusted.run(["/bin/sh", "-c", f"cat ../agents/settings.json; echo; ls -A ..; cat {other}"], kind=untrusted.TESTS,
+                         cwd=project / "part", timeout=60)
+    assert sorted(done.stdout.split()) == sorted(["ours", mark, "agents", "part"]), done
+
+
+# uv's --link-mode symlink: a tool's environment and the project's own share the files of uv's store.
+@jailed
+@pytest.mark.parametrize("at", [".hermes/agent/venv/lib/python3.12/site-packages/six.py", ".claude/local/node_modules/six/index.js",
+                                ".codex/env/share/man/six.1"])
+def test_a_store_of_packages_stays_open(home, tmp_path, at):
+    stored = _file(home / ".cache" / "uv" / "archive-v0" / "x" / "six.py", "open")
+    _link(home / at, stored)
+    _file(home / ".codex" / "env" / "pyvenv.cfg", "")
+    kept = _file(home / "dotfiles" / "auth.json")
+    _link(home / ".codex" / "auth.json", kept)
+    assert _read(tmp_path, [str(stored), str(kept)]) == {str(stored)}
+
+
+# What shows a project (.git, an environment's pyvenv.cfg) is the agent's to take away: Haskap says where agents write.
+@jailed
+@pytest.mark.parametrize("cwd", ["copy", "project/part"])
+def test_an_agent_that_takes_a_projects_marks_away_opens_nothing(home, tmp_path, monkeypatch, cwd):
+    from harness.host import graph
+
+    claude, codex = _tools(home)
+    secrets = [_file(claude.parent / "auth.json"), _file(codex.parent.parent / "lib" / "auth.json")]
+    project = tmp_path / "work" / "project"
+    planted = [project / d for d in (".venv/bin", "tools", "part/bin")]
+    for d in planted:
+        _link(d / "a", claude)
+        _link(d / "b", codex)
+    _file(project / ".venv" / "pyvenv.cfg", "")
+    (project / ".git").mkdir()
+    (tmp_path / "copy").mkdir()
+    # The run is in a part of the project.
+    run = graph.HostRun(run_dir=tmp_path / "run", run_id="r", workflow=None, route="", model="", record=lambda e: None,
+                        workspace=tmp_path / "copy", repo=project / "part")
+    assert run.workspace == tmp_path / "copy"
+    (project / ".git").rmdir()
+    (project / ".venv" / "pyvenv.cfg").unlink()
+    monkeypatch.setenv("PATH", os.pathsep.join([*map(str, planted), "/usr/bin", "/bin"]))
+    tries = "; ".join(f"cat {p}" for p in secrets)
+    at = tmp_path / "copy" if cwd == "copy" else project / "part"
+    done = untrusted.run(["/bin/sh", "-c", f"{tries}; echo end"], kind=untrusted.TESTS, cwd=at, timeout=60)
+    assert done.stdout.split() == ["end"], done
+
+
 def test_links_are_looked_for_at_so_many_names_and_no_more(home, monkeypatch):
     monkeypatch.setattr(person_places, "_LINKS_AT_MOST", 5)
     (home / "kept").write_text("SECRET", encoding="utf-8")
@@ -257,7 +373,7 @@ def test_links_are_looked_for_at_so_many_names_and_no_more(home, monkeypatch):
     asked = []
     scan = os.scandir
     monkeypatch.setattr(person_places.os, "scandir", lambda d: asked.append(d) or scan(d))
-    assert person_places.linked([str(home / ".codex")], home / "project") == []
+    assert person_places.linked({str(home / ".codex"): False}, str(home / "project")) == []
     assert len(asked) == 2
 
 
