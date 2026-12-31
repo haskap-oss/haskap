@@ -56,6 +56,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::providers::chat_messages::part as chat_messages;
     #[pymodule_export]
+    use crate::record::conversations::part as conversations;
+    #[pymodule_export]
     use crate::record::jsonl::part as jsonl;
     #[pymodule_export]
     use crate::record::library::part as library;

@@ -70,6 +70,17 @@ fn open(path: &Path) -> io::Result<File> {
     how.open(path)
 }
 
+// Returns: The bytes of file ``path``; on Windows as Python reads one that another program may just be replacing
+//   (harness.runtime.file_lock.read_bytes).
+// Errors: Python's own OSError.
+pub fn whole(py: Python<'_>, path: &Path) -> PyResult<Vec<u8>> {
+    if cfg!(windows) {
+        let lock = py.import("harness.runtime.file_lock")?;
+        return lock.call_method1("read_bytes", (path,))?.extract();
+    }
+    std::fs::read(path).map_err(|e| raised(py, &e, path))
+}
+
 // Reads a run artifact the way the host must read files agents could have written: never through a symlink,
 //   never from a FIFO or device, never more than ``cap`` bytes.
 // Errors: FileNotFoundError when absent; OSError for a symlink or anything that is not a regular file;
@@ -141,6 +152,19 @@ pub fn json_dict(path: &Path) -> PyResult<Dict> {
         Some(Val::Dict(d)) => d,
         _ => Dict::new(),
     })
+}
+
+// Returns: ``Path(path).name``.
+pub fn name(path: &Text) -> PyResult<Text> {
+    if cfg!(windows) {
+        return Python::attach(|py| {
+            let path = py.import("pathlib")?.getattr("Path")?.call1((path,))?;
+            path.getattr("name")?.extract()
+        });
+    }
+    let parts = crate::chars::split(path.as_ref(), b'/');
+    let last = parts.filter(|p| !p.is_empty() && *p != b".").last();
+    Ok(Text::part(last.unwrap_or(b"")))
 }
 
 // Returns: ``Path(path).resolve()``. Errors: Python's own.

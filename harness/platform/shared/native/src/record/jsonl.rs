@@ -1,7 +1,7 @@
 // harness/platform/shared/native/src/record/jsonl.rs
 // Purpose: The records of a run's JSON Lines files as Python data, a piece of the file at a time: its text is
 //   read while the server's other work goes on, and only the records themselves are held.
-// Used by: lib.rs (harness/record/jsonl.py, whose header says what a record is and what is not one).
+// Used by: lib.rs (harness/record/jsonl.py and audit.py; the first's header says what a record is and what is not one).
 
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -107,6 +107,8 @@ pub mod part {
         Text, decoded, files, lines, strict,
     };
     use pyo3::prelude::*;
+    use std::fs::OpenOptions;
+    use std::io::{Read, Seek, SeekFrom};
 
     #[pyfunction]
     fn read_text(py: Python<'_>, path: PathBuf, cap: u64) -> PyResult<Bound<'_, PyString>> {
@@ -133,6 +135,34 @@ pub mod part {
         let data = files::artifact(py, &path, cap)?;
         let place = files::shown(py, &path)?.into_pyobject(py)?;
         strict(py, &decoded(&data), place.as_any())
+    }
+
+    // Cuts file ``path`` back to its last completed line. Returns: How many bytes went, 0 where nothing did.
+    // Errors: Python's own OSError.
+    #[pyfunction]
+    fn cut_unfinished(py: Python<'_>, path: PathBuf) -> PyResult<u64> {
+        let cut = || -> std::io::Result<u64> {
+            let mut file = OpenOptions::new().read(true).write(true).open(&path)?;
+            let size = file.metadata()?.len();
+            // (From the end: a long record's last line is all that is read of it.)
+            let (mut end, mut piece) = (size, vec![0; 1 << 16]);
+            while end > 0 {
+                let start = end.saturating_sub(piece.len() as u64);
+                let piece = &mut piece[..(end - start) as usize];
+                file.seek(SeekFrom::Start(start))?;
+                file.read_exact(piece)?;
+                if let Some(i) = memchr::memrchr(b'\n', piece) {
+                    end = start + i as u64 + 1;
+                    break;
+                }
+                end = start;
+            }
+            if end < size {
+                file.set_len(end)?;
+            }
+            Ok(size - end)
+        };
+        py.detach(cut).map_err(|e| files::raised(py, &e, &path))
     }
 
     type Tolerant<'py> = (Bound<'py, PyList>, Bound<'py, PyList>, Vec<usize>, bool);

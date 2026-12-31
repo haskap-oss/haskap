@@ -2,6 +2,7 @@
 // Purpose: What reads a run's records in Rust.
 // Used by: harness/platform/shared/native/src/lib.rs.
 
+pub mod conversations;
 pub mod jsonl;
 pub mod kept;
 pub mod library;
