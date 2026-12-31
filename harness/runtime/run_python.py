@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from harness.runtime import anchored
+
 # What a tree declares, in the order uv is given them.
 REQUIREMENT_FILES = ("requirements.txt", "requirements-dev.txt", "requirements-test.txt",
                      "requirements_test.txt", "test-requirements.txt")
@@ -38,13 +40,13 @@ def declared(tree: Path) -> tuple[list[str], list[str], list[str]]:
         if p.is_file() and not p.is_symlink():
             manifests.append(name)
             args += ["-r", name]
-            names += _requirement_names(p)
+            names += _requirement_names(_text(tree, name, 200_000))
     py = tree / "pyproject.toml"
     if py.is_file() and not py.is_symlink():
         import tomllib
 
         try:
-            project = (tomllib.loads(py.read_text(errors="replace", encoding="utf-8")[:500_000])
+            project = (tomllib.loads(_text(tree, "pyproject.toml", 500_000))
                        .get("project") or {})
         except (ValueError, OSError):
             project = {}
@@ -61,15 +63,20 @@ def declared(tree: Path) -> tuple[list[str], list[str], list[str]]:
     return manifests, args, sorted(set(names))[:200]
 
 
-# The package names a requirements file lists; comments, option lines (starting with
-# "-") and unmatched lines are skipped. [] when it cannot be read.
-def _requirement_names(p: Path) -> list[str]:
-    out = []
+# The first ``most`` characters of file ``name`` of the tree: "" for a link, or one that cannot be read.
+def _text(tree: Path, name: str, most: int) -> str:
     try:
-        lines = p.read_text(errors="replace", encoding="utf-8")[:200_000].splitlines()
+        data = anchored.read_bytes(tree.resolve(), name) or b""
     except OSError:
-        return out
-    for line in lines:
+        return ""
+    return data.decode("utf-8", "replace")[:most]
+
+
+# The package names a requirements file's ``text`` lists; comments, option lines (starting with
+# "-") and unmatched lines are skipped.
+def _requirement_names(text: str) -> list[str]:
+    out = []
+    for line in text.splitlines():
         line = line.split("#", 1)[0].strip()
         if not line or line.startswith("-"):
             continue

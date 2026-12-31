@@ -30,10 +30,14 @@ import os
 import re
 import shlex
 import shutil
+import tempfile
 import tomllib
 from pathlib import Path
 
+from adapters._shared import project_copy
+from adapters._shared.injail import plain_file
 from adapters.gascity_adapter import pack_imports
+from harness.runtime import plain_copy
 
 # The name the city imports it by: its agents are own.<name>.
 BINDING = "own"
@@ -136,7 +140,7 @@ def _agent_problems(doc: dict, where: str, keys: frozenset[str] = AGENT_KEYS) ->
 # Errors: ValueError when it cannot be, or writes a name Haskap reads in another case.
 def _toml(path: Path, said: str) -> dict:
     try:
-        doc = tomllib.loads(path.read_text(encoding="utf-8"))
+        doc = tomllib.loads(plain_file.read_text(path))
     except (OSError, ValueError) as exc:
         raise ValueError(f"the pack's {said} could not be read: {exc}") from exc
     if odd := _other_case(doc):
@@ -492,12 +496,35 @@ def _tell_skills(dest: Path, seat: Path, hosts: dict[str, str]) -> list[str]:
 def _take_one(src: Path, dest: Path, shell: Path, scripts: Path, root: Path, host: str, said: str,
               notes: list[str], services: list[dict], places: dict[Path, Path],
               main: Path) -> list[tuple[Path, Path, str]]:
-    if src.is_symlink() or (src / "pack.toml").is_symlink() or not (src / "pack.toml").is_file():
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".pack-") as held:
+        _hold(src, root, Path(held))
+        return _take_held(Path(held), src, dest, shell, scripts, root, host, said, notes, services,
+                          places, main)
+
+
+# Copies what is taken of the pack at ``src`` (in the folder ``root``) to ``held``, where no agent of the project can
+#   change it: what is looked at is then what is given. A link in it is one there too, and refused as such.
+# Errors: ValueError when it is no pack; OSError.
+def _hold(src: Path, root: Path, held: Path) -> None:
+    top, rel = project_copy.place(src, root)
+    if src.is_symlink() or not plain_copy.copy_file(top, f"{rel}/pack.toml".lstrip("/"), held / "pack.toml"):
         raise ValueError(f"pack: {src.name} is not a Gas City pack: it has no pack.toml")
-    doc = _toml(src / "pack.toml", "pack.toml")
+    for name in TAKEN:
+        if (src / name).is_symlink():
+            (held / name).symlink_to(".")
+        elif (src / name).is_dir():
+            project_copy.copy_folder(src / name, root, held / name)
+
+
+# As _take_one, with ``held``, Haskap's own copy of the pack at ``src``.
+def _take_held(held: Path, src: Path, dest: Path, shell: Path, scripts: Path, root: Path, host: str,
+               said: str, notes: list[str], services: list[dict], places: dict[Path, Path],
+               main: Path) -> list[tuple[Path, Path, str]]:
+    doc = _toml(held / "pack.toml", "pack.toml")
     wrong = [f"it has {n}: {NOT_TAKEN.get(n, 'Haskap does not know what it would run')}"
              for n in doc if n not in TABLES]
-    if host not in MCP_HOSTS and (src / "mcp").is_dir():
+    if host not in MCP_HOSTS and (held / "mcp").is_dir():
         wrong.append("it has mcp/: Gas City gives MCP servers to Claude Code, Gemini CLI and "
                      "OpenCode, not to this city's agent")
     if (doc.get("pack") or {}).get("includes"):
@@ -528,13 +555,13 @@ def _take_one(src: Path, dest: Path, shell: Path, scripts: Path, root: Path, hos
         "name the coding agent of each in its own agent.toml" if k == "provider" else
         "Haskap starts each agent itself, with its own controls")
         for k in doc.get("agent_defaults") or {} if k not in DEFAULTS]
-    if list((src / "formulas").rglob("*.formula.json")):
+    if list((held / "formulas").rglob("*.formula.json")):
         wrong.append("it has a .formula.json: write it as .toml, Gas City's current form")
-    links = [p for d in TAKEN for p in ((src / d), *(src / d).rglob("*")) if p.is_symlink()]
-    wrong += [f"{p.relative_to(src)} is a link" for p in links[:5]]
+    links = [p for d in TAKEN for p in ((held / d), *(held / d).rglob("*")) if p.is_symlink()]
+    wrong += [f"{p.relative_to(held)} is a link" for p in links[:5]]
     settings = list((doc.get("patches") or {}).get("agent") or [])
     if not links:
-        for path in sorted((src / "agents").glob("*/agent.toml")):
+        for path in sorted((held / "agents").glob("*/agent.toml")):
             where = f"agent {path.parent.name}"
             settings.append(_toml(path, f"agents/{path.parent.name}/agent.toml"))
             wrong += _agent_problems(settings[-1], where)
@@ -542,11 +569,11 @@ def _take_one(src: Path, dest: Path, shell: Path, scripts: Path, root: Path, hos
         raise ValueError(f"{said} cannot be used as it is: " + "; ".join(wrong))
     dest.mkdir(parents=True)
     for name in TAKEN:
-        if (src / name).is_dir():
-            shutil.copytree(src / name, dest / name)
+        if (held / name).is_dir():
+            shutil.copytree(held / name, dest / name)
     _overlay_settings(dest, {str(a["overlay_dir"]) for a in settings if a.get("overlay_dir")})
     # (Its imports are this copy's own folders, and its services the city's alone.)
-    text = _without_tables((src / "pack.toml").read_text(encoding="utf-8"), ("imports", "service"))
+    text = _without_tables((held / "pack.toml").read_text(encoding="utf-8"), ("imports", "service"))
     (dest / "pack.toml").write_text(text, encoding="utf-8")
     left = _toml(dest / "pack.toml", "pack.toml")
     if {k: v for k, v in doc.items() if k not in ("imports", "service")} != left:

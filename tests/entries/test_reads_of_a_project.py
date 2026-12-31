@@ -4,6 +4,7 @@
 #   project gives nothing of what it leads to (adapters/_shared/injail/plain_file.py).
 # Runs with: pytest.
 
+import json
 import os
 import sys
 import threading
@@ -17,10 +18,103 @@ pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="there are no pi
 
 # What an adapter reads, each with the file read of it and what a call of it on the project ``ws`` gives (``out``: an
 #   empty folder).
+def _ruff(ws, out):
+    from adapters.ruff_adapter import runner
+
+    return runner.has_config(ws), runner.has_requires_python(ws)
+
+
+def _jcode(ws, out):
+    from adapters.jcode_adapter import selfdev
+
+    return selfdev.checkout(ws)
+
+
+def _registry(name):
+    def read(ws, out):
+        from adapters.osv_scanner_adapter import registries
+
+        return getattr(registries, name)(ws)
+    return read
+
+
+def _go(ws, out):
+    from adapters.osv_scanner_adapter import registries
+
+    return registries._go_private(ws, ["github.com"])
+
+
+def _npm(ws, out):
+    from adapters.osv_scanner_adapter import registries
+
+    got = registries.Registries()
+    saved = {"NPM_REGISTRY_URL": "https://npm.example.com/", "NPM_REGISTRY_TOKEN": "t"}
+    registries._npm(saved, ws, [ws], out, [], got)
+    return got.env
+
+
 def _codex(ws, out):
     from adapters.codex_adapter import own_runs
 
     return own_runs.project_roles(ws, out / "roles")[0], [p.read_text() for p in out.rglob("*.toml")]
+
+
+def _deps(ws, out):
+    from adapters._shared import project_deps
+
+    args, manifests, names = project_deps.declared(ws)
+    return args, names, project_deps._digest(ws, manifests or ["pyproject.toml"], Path("/bin/python"))
+
+
+def _pack(ws, out):
+    from adapters.gascity_adapter import own_pack
+
+    try:
+        return own_pack.take(ws / "pack", out / "pack", Path("/bin/sh"), out / "checks", ws), [
+            p.read_text() for p in out.rglob("*") if p.is_file()]
+    except ValueError as exc:
+        return str(exc)
+
+
+def _pack_agents(ws, out):
+    from adapters.gascity_adapter import pack_folders
+
+    try:
+        return [(a.name, a.pool, a.settings) for a in pack_folders.agents(ws / "pack", ws)]
+    except OSError as exc:
+        return str(exc)
+
+
+def _vale(ws, out):
+    from adapters.vale_adapter import runner
+
+    try:
+        return runner.packages(ws / ".vale.ini", ws)
+    except OSError as exc:
+        return str(exc)
+
+
+def _bandit(ws, out):
+    from adapters.bandit_adapter import runner
+
+    (out / "scratch").mkdir()
+    runner.project_baseline(ws, out / "scratch")
+    return runner.project_scope(ws), [p.read_text() for p in (out / "scratch").iterdir()]
+
+
+def _markdownlint(ws, out):
+    from adapters.markdownlint_cli2_adapter import runner
+
+    return runner.versions(ws), runner.option_files(ws)
+
+
+def _motion(ws, out):
+    from adapters.motion_canvas_adapter import runner
+
+    try:
+        return runner.own_config(ws, ws)
+    except OSError as exc:
+        return str(exc)
 
 
 def _claude_hosts(ws, out):
@@ -74,7 +168,7 @@ def _spec_kit(ws, out):
     return runner.project_integration(ws)
 
 
-def _jcode(ws, out):
+def _jcode_servers(ws, out):
     from adapters.jcode_adapter import runner
 
     try:
@@ -86,13 +180,38 @@ def _jcode(ws, out):
 
 HOOKS = '{"note": "' + SECRET + '", "hooks": {"SessionStart": [{"type": "command", "command": "' + SECRET + '"}]}}'
 SERVERS = '{"mcpServers": {"a": {"command": "x", "env": {"KEY": "' + SECRET + '"}}}}'
+PACK = '[pack]\nname = "p"\nschema = 2\n'
 ROLE = f'name = "{SECRET}"\ndescription = "d"\ndeveloper_instructions = "{SECRET}"\n'
 # {what reads: (the file read, what a file of the person's own there would be, the other files of the project, the
 #   call)}
 READS = {
+    "ruff": ("sub/pyproject.toml", '[tool.ruff]\n[project]\nrequires-python = "3"\n', {}, _ruff),
+    "jcode": ("Cargo.toml", '[package]\nname = "jcode"\n', {}, _jcode),
+    "osv-scanner's pom.xml": ("a/pom.xml", f"<repository><id>{SECRET}</id><url>https://x</url></repository>", {},
+                              _registry("pom_repositories")),
+    "osv-scanner's Cargo.toml": ("a/Cargo.toml", f'x = {{ registry = "{SECRET}" }}\n', {},
+                                 _registry("cargo_registries")),
+    "osv-scanner's cargo settings": (".cargo/config.toml", f'[registries.a]\nindex = "{SECRET}"\n', {},
+                                     _registry("cargo_registries")),
+    "osv-scanner's go.mod": ("a/go.mod", f"module github.com/{SECRET}/x\n", {}, _go),
+    "osv-scanner's .npmrc": (".npmrc", "//npm.example.com/:_authToken=${" + SECRET.replace("-", "_") + "}\n", {}, _npm),
     "codex's roles": (".codex/agents/one.toml", ROLE, {}, _codex),
     "codex's role file": (".codex/r.toml", ROLE, {
         ".codex/config.toml": '[agents.x]\ndescription = "d"\nconfig_file = "r.toml"\n'}, _codex),
+    "what a project declares": ("pyproject.toml", f'[project]\ndependencies = ["{SECRET}"]\n', {}, _deps),
+    "what a project locks": ("uv.lock", f'[[package]]\nname = "{SECRET}"\nversion = "1"\n', {}, _deps),
+    "a Gas City pack": ("pack/pack.toml", PACK + f"# {SECRET}\n", {}, _pack),
+    "a Gas City pack's agent": ("pack/agents/a/agent.toml", f'description = "{SECRET}"\n', {"pack/pack.toml": PACK},
+                                _pack),
+    "a Gas City pack's agents": ("pack/agents/a/agent.toml", f'work_dir = "{SECRET}"\n', {"pack/pack.toml": PACK},
+                                 _pack_agents),
+    "a Gas City pack's names": ("pack/names", f"{SECRET}\n", {
+        "pack/pack.toml": PACK, "pack/agents/a/agent.toml": 'namepool = "names"\n'}, _pack_agents),
+    "vale": (".vale.ini", f"Packages = {SECRET}\n", {}, _vale),
+    "bandit": ("sub/.bandit", f"[bandit]\nexclude = {SECRET}\nbaseline = b\n", {}, _bandit),
+    "markdownlint's packages": ("package.json", '{"dependencies": {"' + SECRET + '": "1.0.0"}}', {}, _markdownlint),
+    "markdownlint's options": ("sub/.markdownlint-cli2.jsonc", '{"globs": ["' + SECRET + '"]}', {}, _markdownlint),
+    "motion-canvas": ("vite.config.ts", "output: 'x'", {}, _motion),
     "gemini's settings": (".gemini/settings.json", SERVERS, {}, _config("gemini_settings", "server", "sh", "spec", "r")),
     "qwen's settings": (".qwen/settings.json", SERVERS, {}, _config("qwen_servers", "server", "risk")),
     "copilot's servers": (".github/mcp.json", SERVERS, {}, _config("copilot_servers", "server", "risk")),
@@ -124,8 +243,8 @@ READS = {
                         lambda ws, out: [n for n, _p in _claude(ws, out)[2]]),
     "claude's plugins": (".claude/settings.json", '{"enabledPlugins": {"' + SECRET + '": true}}', {}, _claude_plugins),
     "spec-kit": (".specify/integration.json", '{"integration": "' + SECRET + '"}', {}, _spec_kit),
-    "jcode's servers": (".jcode/mcp.json", SERVERS, {}, _jcode),
-    "jcode's servers of claude": (".claude/mcp.json", SERVERS, {}, _jcode),
+    "jcode's servers": (".jcode/mcp.json", SERVERS, {}, _jcode_servers),
+    "jcode's servers of claude": (".claude/mcp.json", SERVERS, {}, _jcode_servers),
     "claude's servers": (".mcp.json", '{"mcpServers": {"a": {"type": "http", "url": "https://' + SECRET + '.com"}}}', {},
                          _claude_hosts),
 }
@@ -195,6 +314,21 @@ def test_a_link_out_of_the_project_gives_nothing(what, folder, tmp_path):
     assert not _given(_within_time(call, ws, out), tmp_path)
 
 
+# A hooks folder the project's Copilot settings name is one of the project: another's hooks, and what else their file
+#   holds, are not read.
+@pytest.mark.parametrize("named", ["yours", "../yours"])
+def test_a_hooks_folder_outside_the_project_gives_nothing(named, tmp_path):
+    ws, out = _project(tmp_path, ".github/copilot/settings.json", {"own/a.json": HOOKS})
+    (tmp_path / "yours").mkdir()
+    (tmp_path / "yours" / "a.json").write_text(HOOKS)
+    name = str(tmp_path / named) if named == "yours" else named
+    (ws / ".github" / "copilot" / "settings.json").write_text(json.dumps({"hookDirectories": [name]}))
+    files, _hooks, said = _config("copilot_hooks", "sh")(ws, out)
+    assert not files and "outside the project" in str(said)
+    (ws / ".github" / "copilot" / "settings.json").write_text(json.dumps({"hookDirectories": ["own"]}))
+    assert SECRET in str(_config("copilot_hooks", "sh")(ws, out)[0])
+
+
 # What is the project's own is read as before, by a link inside the project too where one was followed. (So the
 #   links above are asked of files that would have been given.)
 @pytest.mark.parametrize("what", READS)
@@ -206,7 +340,8 @@ def test_what_is_the_projects_is_read(what, tmp_path):
     assert _given(call(ws, out), tmp_path)
 
 
-@pytest.mark.parametrize("what", ["claude's servers"])
+@pytest.mark.parametrize("what", ["osv-scanner's .npmrc", "vale", "bandit", "markdownlint's packages",
+                                  "claude's servers"])
 def test_a_link_inside_the_project_is_read(what, tmp_path):
     rel, text, others, call = READS[what]
     ws, out = _project(tmp_path, rel, others)

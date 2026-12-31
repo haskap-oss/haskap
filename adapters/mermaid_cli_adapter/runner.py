@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import scanner
+from adapters._shared.injail import plain_file
 from harness.entries.contract import Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -50,7 +51,7 @@ def task_options(ctx) -> list[str]:
                 raise ValueError(f"{a!r} is not a file of the working copy")
             if options[i - 1] in ("-c", "--configFile"):
                 try:
-                    level = json.loads(path.read_text(encoding="utf-8")).get("securityLevel")
+                    level = json.loads(plain_file.read_text(path, within=root)).get("securityLevel")
                 except (OSError, ValueError, AttributeError):
                     raise ValueError(f"{a} is not Mermaid's JSON configuration") from None
                 if level not in (None, "strict"):
@@ -124,10 +125,16 @@ def markdown_mode(ctx) -> bool:
 #   input or the workspace, when it holds a Markdown file with a ```mermaid block.
 # Errors: ValueError when it holds none.
 def markdown_sources(ctx) -> tuple[str, ...]:
+    # Returns: Whether file ``p`` has one.
+    def drawn(p: Path) -> bool:
+        try:
+            return FENCE.search(plain_file.read_text(p, errors="replace", within=folder)) is not None
+        except OSError:
+            return False
+
     given = ctx.inputs.get("sources")
     folder = Path(given) if given is not None else ctx.workspace
-    found = [p for p in folder.rglob("*.md") if p.is_file() and not p.is_symlink()
-             and FENCE.search(p.read_text(encoding="utf-8", errors="replace"))] \
+    found = [p for p in folder.rglob("*.md") if p.is_file() and not p.is_symlink() and drawn(p)] \
         if folder.is_dir() else []
     if not found:
         raise ValueError(f"there is no Markdown file with a ```mermaid block in {folder}")

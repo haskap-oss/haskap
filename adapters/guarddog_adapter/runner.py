@@ -36,6 +36,7 @@ from pathlib import Path
 
 from adapters._shared import outputs as collect_outputs
 from adapters._shared import scanner
+from adapters._shared.injail import plain_file
 from harness.entries.contract import LaunchPlan, Outcome
 
 SHIM = Path(__file__).resolve().parent / "shim"
@@ -244,8 +245,10 @@ def targets(ws: Path) -> tuple[list[dict], list[str]]:
             add("npm", p)
         elif p.is_dir() and p.name.endswith(".dist-info") and p.parent.name == "site-packages":
             record = p / "RECORD"
-            rows = csv.reader(record.read_text(errors="replace").splitlines()) \
-                if record.is_file() else ()
+            try:
+                rows = list(csv.reader(plain_file.read_text(record, errors="replace", within=ws).splitlines()))
+            except OSError:
+                rows = []
             tops = sorted({r[0].split("/", 1)[0] for r in rows if r and "/" in r[0]})
             for top in tops:
                 d = p.parent / top

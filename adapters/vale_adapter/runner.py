@@ -51,6 +51,8 @@ from pathlib import Path
 
 from adapters._shared import outputs as collect_outputs
 from adapters._shared import said, scanner
+from adapters._shared.injail import plain_file
+from adapters._shared.project_copy import copy_files
 from harness.entries.contract import Outcome
 
 # What its jail says of its steps, for its graph (adapters/_shared/said.py; its manifest's
@@ -164,21 +166,13 @@ CHECK_REFUSED = ("--config", "--minAlertLevel", "--filter", "--glob", "--ext",
 # Errors: ValueError past MAX_BYTES.
 def copy_prose(workspace: Path, dest: Path, inert: bool = True,
                read: frozenset[str] | None = None) -> int:
-    n = size = 0
-    for p in sorted(workspace.rglob("*")):
-        rel = p.relative_to(workspace)
-        if (not checked(p.name, read) or p.is_symlink() or not p.is_file()
-                or SKIPPED.intersection(rel.parts[:-1])):
-            continue
-        size += p.stat().st_size
-        if size > MAX_BYTES:
-            raise ValueError(f"the working copy's prose is over {MAX_BYTES >> 20} MB")
-        (dest / rel).parent.mkdir(parents=True, exist_ok=True)
-        text = p.read_text(encoding="utf-8", errors="replace")
+    copied = copy_files(workspace, dest, lambda rel: checked(rel.name, read) and not SKIPPED.intersection(rel.parts[:-1]),
+                        most=MAX_BYTES, what="the working copy's prose")
+    for rel in copied:
+        text = (dest / rel).read_text(encoding="utf-8", errors="replace")
         (dest / rel).write_text(SWITCH.sub(r"<!--\1haskap-ignored", text) if inert else text,
                                 encoding="utf-8")
-        n += 1
-    return n
+    return len(copied)
 
 
 # Returns: Whether Haskap's own configuration checks a file named ``name``: its extension is
@@ -306,12 +300,12 @@ def project_config(workspace: Path) -> Path | None:
     return None
 
 
-# Returns: (the packages configuration file ``ini`` names in its Packages, as Vale reads them
+# Returns: (the packages configuration file ``ini``, one of ``workspace``, names in its Packages, as Vale reads them
 #   (internal/core/config.go: GetPackages: its core section's Packages, comma-separated),
 #   its StylesPath as written, or "").
-def packages(ini: Path) -> tuple[list[str], str]:
+def packages(ini: Path, workspace: Path) -> tuple[list[str], str]:
     found, path, section = [], "", ""
-    for line in ini.read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in plain_file.read_text(ini, errors="replace", within=workspace).splitlines():
         s = line.strip()
         if s.startswith("["):
             section = s
@@ -346,17 +340,8 @@ def package_hosts(names: list[str]) -> tuple[str, ...]:
 # Copies ``workspace`` (no links, not NOT_WALKED) into ``dest``, at the same paths.
 # Errors: ValueError past MAX_PROJECT_BYTES.
 def copy_project(workspace: Path, dest: Path) -> None:
-    size = 0
-    for p in sorted(workspace.rglob("*")):
-        rel = p.relative_to(workspace)
-        if NOT_WALKED.intersection(rel.parts) or p.is_symlink() or not p.is_file():
-            continue
-        size += p.stat().st_size
-        if size > MAX_PROJECT_BYTES:
-            raise ValueError(f"the project is over {MAX_PROJECT_BYTES >> 20} MB to copy for "
-                             "its Vale packages")
-        (dest / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(p, dest / rel)
+    copy_files(workspace, dest, lambda rel: not NOT_WALKED.intersection(rel.parts), most=MAX_PROJECT_BYTES,
+               what="the project, copied for its Vale packages,")
 
 
 # Returns: The prose files of ``workspace`` copy_prose would copy, as paths relative to it.
@@ -476,7 +461,7 @@ class _Runner:
         config = own_config or (project_config(ctx.workspace) if own else None)
         library = (getattr(ctx, "inputs", None) or {}).get("library")
         if config is not None:
-            names, styles_path = packages(config)
+            names, styles_path = packages(config, ctx.workspace)
             # A --config the person named is passed as its path; a top-level .vale.ini Vale
             # finds itself (chdir). The person's Library files are a second target besides ".".
             flag = ["--config", str(own_config)] if own_config is not None else []

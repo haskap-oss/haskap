@@ -54,6 +54,7 @@ from urllib.request import url2pathname
 
 from adapters._shared import lint, said, scanner, source_metadata
 from adapters._shared import outputs as collect_outputs
+from adapters._shared.injail import plain_file
 from adapters.gitleaks_adapter.runner import SHIM, asked_formats, each_format
 from harness.entries.contract import LaunchPlan
 
@@ -158,9 +159,9 @@ def project_baseline(workspace: Path, scratch: Path) -> tuple[str | None, Path |
         return None, None
     config = configparser.ConfigParser()
     try:
-        config.read(found[0], encoding="utf-8")
+        config.read_string(plain_file.read_text(found[0], within=workspace))
         baseline = config.get("bandit", "baseline", fallback=None)
-    except (configparser.Error, UnicodeDecodeError):
+    except (OSError, configparser.Error, UnicodeDecodeError):
         return None, None
     if not baseline:
         return None, None
@@ -193,10 +194,10 @@ def project_scope(workspace: Path) -> tuple[list[str], list[str]]:
         return [], []
     config = configparser.ConfigParser()
     try:
-        config.read(found[0], encoding="utf-8")
+        config.read_string(plain_file.read_text(found[0], within=workspace))
         exclude = config.get("bandit", "exclude", fallback="")
         targets = config.get("bandit", "targets", fallback="")
-    except (configparser.Error, UnicodeDecodeError):
+    except (OSError, configparser.Error, UnicodeDecodeError):
         return [], []
     return split_csv(exclude), split_csv(targets)
 

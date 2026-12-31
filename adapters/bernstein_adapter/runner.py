@@ -49,15 +49,14 @@ import json
 import os
 import re
 import shlex
-import shutil
 import sys
 from pathlib import Path
 
-from adapters._shared import grant_env, host_agents, page, project_home
+from adapters._shared import grant_env, host_agents, project_home
 from adapters._shared.jail_path import git_folder, jail_path
 from adapters.bernstein_adapter import pull_request
 from harness.entries.contract import LaunchPlan, Outcome
-from harness.runtime import anchored
+from harness.runtime import anchored, plain_copy
 
 HERE = Path(__file__).resolve().parent
 # How many agents attempt the task, unless the task's "attempts: N" line asks for more (each is a
@@ -175,9 +174,11 @@ def attempt_dir(ctx, n: int) -> Path:
 # Copies the skills of the project in working copy ``ws`` into folder ``to``, not those of a folder outside it that a
 #   link the project carries leads to: its jail reads what is there.
 def project_skills(ws: Path, to: Path) -> None:
-    for at in (ws / ".agents/skills", ws / ".codex/skills"):
-        if at.is_dir() and page.is_inside(ws, at):
-            shutil.copytree(at, to, symlinks=True, dirs_exist_ok=True)
+    top = Path(ws).resolve()
+    for at in (top / ".agents/skills", top / ".codex/skills"):
+        real = at.resolve()
+        if real.is_dir() and real.is_relative_to(top):
+            plain_copy.copy_tree(top, to, rel=real.relative_to(top).as_posix(), over=True)
 
 
 class _Runner:

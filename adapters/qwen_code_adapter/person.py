@@ -260,7 +260,7 @@ def given(entry_id: str, qwen_dir: Path, server: Path, risk_socket: str, grant: 
             continue
         try:
             name, theirs = family.extension(source, qwen_dir / "extensions", "qwen-extension.json",
-                                            server, risk_socket, grant, said)
+                                            server, risk_socket, grant, said, qwen)
         except (OSError, ValueError) as exc:
             said.append(f"your extension {source.name} ({exc})")
             continue

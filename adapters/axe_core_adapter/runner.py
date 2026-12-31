@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import scanner
+from adapters._shared.injail import plain_file
 from harness.entries.contract import Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -149,19 +150,19 @@ def configure_files(ctx, roots: tuple[Path, ...]) -> list[dict]:
                          "(a configure: line)")
     out = []
     for name in names:
-        found = where = None
+        found = where = top = None
         for root in roots:
             f = (root / name).resolve()
             if f.is_relative_to(root.resolve()) and f.is_file() and not (root / name) \
                     .is_symlink():
-                found, where = f, root / name
+                found, where, top = f, root / name, root
                 break
         if found is None:
             raise ValueError(f"configure: {name!r} is not a file of the pages or the working "
                              "copy")
         if found.suffix.lower() == ".json":
             try:
-                config = json.loads(found.read_text(encoding="utf-8"))
+                config = json.loads(plain_file.read_text(found, within=top))
             except ValueError as exc:
                 raise ValueError(f"configure: {name} is not JSON ({exc})") from None
             if not isinstance(config, dict):

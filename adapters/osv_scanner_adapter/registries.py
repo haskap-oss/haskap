@@ -25,6 +25,8 @@ import tomllib
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from adapters._shared.injail import plain_file
+
 # The hosts anyone's code is on, whose modules Go's public proxy serves: only the person's own
 # there are private.
 PUBLIC = ("github.com", "gitlab.com", "bitbucket.org", "gitea.com", "codeberg.org")
@@ -98,6 +100,14 @@ def _port(value: str) -> str:
         return ""
 
 
+# Returns: The text of the project's file at ``path``, "" when it cannot be read, or is no file in ``root``.
+def _text(path: Path, root: Path) -> str:
+    try:
+        return plain_file.read_text(path, errors="replace", within=root)
+    except OSError:
+        return ""
+
+
 # Returns: (whether ``root`` has a pom.xml, [(repository id, its address)] each one names).
 def pom_repositories(root: Path) -> tuple[bool, list[tuple[str, str]]]:
     found, any_pom = [], False
@@ -106,8 +116,7 @@ def pom_repositories(root: Path) -> tuple[bool, list[tuple[str, str]]]:
         if "pom.xml" not in files:
             continue
         any_pom = True
-        text = (Path(here) / "pom.xml").read_text(encoding="utf-8", errors="replace")
-        text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+        text = re.sub(r"<!--.*?-->", "", _text(Path(here) / "pom.xml", root), flags=re.DOTALL)
         for block in re.findall(r"<repository>(.*?)</repository>", text, re.DOTALL):
             one = [re.search(rf"<{tag}>\s*([^<]*?)\s*</{tag}>", block) for tag in ("id", "url")]
             if all(one):
@@ -157,13 +166,13 @@ def _address(value: str, what: str) -> str:
 
 
 # Gives ``out`` what osv-scanner's fix needs to read the person's npm registry for the packages of the
-# ``projects`` (the folders of the manifest and lockfile it fixes): its login in the sandbox home
+# ``projects`` (the folders of ``root`` with the manifest and lockfile it fixes): its login in the sandbox home
 # ``home``'s .npmrc, by the variables' names; and, unless a project's own .npmrc says which packages
 # are that registry's, the scopes the account names, else every package. A variable the project's own
 # .npmrc takes that registry's login from (//host/:_authToken=${NPM_TOKEN}) is given it too: the
 # project's file comes before the home's.
 # Errors: ValueError for an address or scope it cannot use.
-def _npm(saved: dict[str, str], projects: list[Path], home: Path, options: list[str],
+def _npm(saved: dict[str, str], root: Path, projects: list[Path], home: Path, options: list[str],
          out: Registries) -> None:
     address = _address(saved["NPM_REGISTRY_URL"], "npm registry").rstrip("/") + "/"
     host = urlsplit(address).netloc.lower()
@@ -174,8 +183,7 @@ def _npm(saved: dict[str, str], projects: list[Path], home: Path, options: list[
     password = saved.get("NPM_REGISTRY_PASSWORD")
     if user and not re.fullmatch(r"[^\s\"'$\\;#:]+", user):
         raise ValueError("your npm registry's username has a character an .npmrc cannot hold")
-    own = "\n".join(f.read_text(encoding="utf-8", errors="replace") for f in
-                    (p / ".npmrc" for p in dict.fromkeys(projects)) if f.is_file())
+    own = "\n".join(_text(p / ".npmrc", root) for p in dict.fromkeys(projects))
     own = re.sub(r"^\s*[#;].*$", "", own, flags=re.MULTILINE)
     lines = []
     if not re.search(rf"^\s*(@[^\s=:]+:)?registry\s*=\s*[\"']?https?://{re.escape(host)}(/|[\"'\s]|$)",
@@ -219,7 +227,7 @@ def cargo_registries(root: Path) -> tuple[dict[str, str], dict[str, str], set[st
                     if Path(here).name == ".cargo" else [])
         for name in settings[:1]:
             try:
-                doc = tomllib.loads((Path(here) / name).read_text(encoding="utf-8"))
+                doc = tomllib.loads(plain_file.read_text(Path(here) / name, within=root))
             except (ValueError, OSError):
                 continue
             for table, key in (("registries", "index"), ("source", "registry")):
@@ -228,8 +236,8 @@ def cargo_registries(root: Path) -> tuple[dict[str, str], dict[str, str], set[st
                     if isinstance(one, dict) and isinstance(one.get(key), str):
                         given[table].setdefault(n, one[key])
         if "Cargo.toml" in files:
-            text = (Path(here) / "Cargo.toml").read_text(encoding="utf-8", errors="replace")
-            used.update(re.findall(r"\bregistry\s*=\s*[\"']([A-Za-z][A-Za-z0-9_-]*)[\"']", text))
+            used.update(re.findall(r"\bregistry\s*=\s*[\"']([A-Za-z][A-Za-z0-9_-]*)[\"']",
+                                   _text(Path(here) / "Cargo.toml", root)))
     return given["registries"], given["source"], used
 
 
@@ -279,8 +287,7 @@ def _go_private(root: Path, hosts: list[str]) -> list[str]:
     for here, dirs, files in os.walk(root):
         dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "vendor")]
         if "go.mod" in files:
-            text = (Path(here) / "go.mod").read_text(encoding="utf-8", errors="replace")
-            m = re.search(r'^\s*module\s+"?([^\s"]+)', text, re.MULTILINE)
+            m = re.search(r'^\s*module\s+"?([^\s"]+)', _text(Path(here) / "go.mod", root), re.MULTILINE)
             parts = m.group(1).split("/") if m else []
             if len(parts) > 1 and parts[0] in hosts and parts[0] in PUBLIC:
                 out.append(f"{parts[0]}/{parts[1]}")
@@ -333,7 +340,7 @@ def plan(ctx, text: str, root: Path, home: Path, options: list[str], npm: list[P
     maven = bool(out.options)
     by_git: list[str] = []
     if npm:
-        _npm(saved, npm, home, options, out)
+        _npm(saved, root, npm, home, options, out)
     if rust:
         _cargo(saved, root, out, logins, by_git)
     if modules:
