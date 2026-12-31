@@ -443,6 +443,84 @@ def test_only_what_leads_somewhere_is_judged_in_a_hidden_folder(tmp_path, monkey
     assert not [p for p in asked if "/hidden/file " in p]
 
 
+LATER = r"""
+import os, sys
+from harness.runtime import confine
+top = sys.argv[1]
+hidden, home, open_, kept, secret = (os.path.join(top, n) for n in ("hidden", "home", "open", "home/way/kept", "home/secret"))
+real_scandir, listed = os.scandir, []
+
+
+def write(path):
+    with open(path, "w") as f:
+        f.write("NEW")
+
+
+def link(path, to):
+    os.rename(path, path + ".was")
+    os.symlink(to, path)
+
+
+# Another program's changes, each right after the folder was listed and before a name in it is judged: new names, a plain
+# file and a place that was readable made links to a hidden folder, a hidden one made a link to a readable folder, and the
+# way to a kept folder made a link to a hidden one.
+class Listing:
+    def __init__(self, d):
+        self.d, self.it = d, real_scandir(d)
+
+    def __enter__(self):
+        return self.it.__enter__()
+
+    def __exit__(self, *a):
+        self.it.__exit__(*a)
+        if self.d in (top, hidden, home):
+            listed.append(os.path.basename(self.d))
+            write(os.path.join(self.d, "new"))
+        if self.d == top:
+            link(os.path.join(top, "plain"), secret)
+            link(os.path.join(top, "place"), secret)
+        if self.d == hidden:
+            link(os.path.join(hidden, "plain"), secret)
+            link(os.path.join(hidden, "to-open"), open_)
+        if self.d == home:
+            link(os.path.join(home, "way2"), secret)
+
+
+os.scandir = Listing
+confine.restrict([], hidden=[hidden, home], readable=[kept, os.path.join(home, "way2", "kept"), os.path.join(hidden, "way")])
+os.scandir = real_scandir
+print(sorted(listed))
+for rel in ("new", "hidden/new", "home/new", "plain/key", "place/key", "hidden/plain/key", "home/way2/key", "home/secret/key",
+            "hidden/to-open/word", "open/word", "home/way/kept/word"):
+    try:
+        with open(os.path.join(top, rel)) as f:
+            print(rel, f.read())
+    except OSError as e:
+        print(rel, type(e).__name__)
+"""
+
+
+# What another program does in a folder between its listing and the start gives the confined command no more to read: a
+# name that appears there gets no rule, and one that was listed and is a link by then is judged where it leads.
+def test_what_changes_between_the_listing_and_the_start_opens_nothing(tmp_path):
+    if confine.abi() < 1:
+        pytest.skip("this kernel offers no Landlock")
+    top = tmp_path.resolve()
+    for d in ("hidden/to-open", "hidden/way", "home/secret", "home/way/kept", "home/way2/kept", "open", "place"):
+        (top / d).mkdir(parents=True)
+    for f, text in (("plain", "x"), ("hidden/plain", "x"), ("home/secret/key", "SECRET"), ("open/word", "open"),
+                    ("home/way/kept/word", "kept"), ("place/key", "x")):
+        (top / f).write_text(text, encoding="utf-8")
+    proc = subprocess.run([sys.executable, "-c", LATER, str(top)], capture_output=True, text=True, timeout=60, cwd=ROOT,
+                          check=False, env={**os.environ, "PYTHONPATH": str(ROOT)})
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.splitlines() == [
+        "['hidden', 'home', '" + top.name + "']",
+        *(f"{n} PermissionError" for n in ("new", "hidden/new", "home/new", "plain/key", "place/key", "hidden/plain/key",
+                                           "home/way2/key", "home/secret/key")),
+        "hidden/to-open/word open", "open/word open", "home/way/kept/word kept"]
+
+
 # The argv that command() builds starts confine.py from its compiled copy: the workspace it starts in, and the search
 # path and compiled files the environment names, give it none of its code, and it still refuses what confine.py refuses.
 @needs_landlock
