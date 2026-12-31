@@ -1761,7 +1761,7 @@ def _diff(work: Path, commit: str) -> bytes:
     if not base:
         raise DiffError("the copy it started from is not in its Git history")
     proc = host_git.run_confined_bytes(work, "diff", "--binary", "--no-color", "--no-ext-diff",
-                                       "--no-renames", base[-1], commit)
+                                       "--no-textconv", "--no-renames", base[-1], commit)
     if proc.returncode != 0:
         raise DiffError("Git could not make its change into a patch")
     return proc.stdout

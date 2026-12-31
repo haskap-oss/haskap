@@ -67,13 +67,14 @@ def is_generated(path: str) -> bool:
 # Runs git confined (host_git.run_confined) in the working copy or a worktree, whose config,
 # attributes and .git pointers builders can write.
 # Inputs: writable is all that git, or a filter or driver the repository names, may change;
-#   () for a read; extra_env is added to its environment.
+#   () for a read; readable is what else they may read (a worktree's git_dir); extra_env is
+#   added to its environment.
 # Returns: stdout (not stripped).
 # Errors: GitError on a non-zero exit when check; ConfinementRefused, GitUnsafe through
 #   host_git.run_confined.
-def _agent_git(repo: Path, *args: str, writable: tuple[Path, ...] = (),
+def _agent_git(repo: Path, *args: str, writable: tuple[Path, ...] = (), readable: tuple[Path, ...] = (),
                check: bool = True, extra_env: dict[str, str] | None = None) -> str:
-    proc = host_git.run_confined(repo, *args, writable=writable,
+    proc = host_git.run_confined(repo, *args, writable=writable, readable=readable,
                                  **({"extra_env": extra_env} if extra_env else {}))
     if check and proc.returncode != 0:
         raise GitError(f"git {' '.join(args)} failed in {repo}: {proc.stderr.strip()}")
@@ -217,10 +218,11 @@ def commit_all(*, worktree: Worktree, message: str, exclude: tuple[str, ...] = (
 # newly added. Files the repository ignores are not seen. Changes nothing.
 # Errors: GitError through _agent_git for a git failure.
 def something_to_commit(worktree: Worktree) -> bool:
-    if _agent_git(worktree.path, "rev-parse", "HEAD").strip() != worktree.base_ref:
+    if _agent_git(worktree.path, "rev-parse", "HEAD",
+                  readable=worktree.writable).strip() != worktree.base_ref:
         return True
     listed = _agent_git(worktree.path, "--no-optional-locks", "status", "--porcelain", "-z",
-                        "--no-renames", "--untracked-files=all")
+                        "--no-renames", "--untracked-files=all", readable=worktree.writable)
     return any(line and not (line[0] in " ?A" and is_generated(line[3:]))
                for line in listed.split("\0"))
 

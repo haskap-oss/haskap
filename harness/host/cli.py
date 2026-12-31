@@ -305,6 +305,14 @@ def working_copy(repo: Path, dest: Path) -> list[str]:
                         "--no-hardlinks", "--", str(repo), str(dest)],
                        check=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
                        env=subprocess_env(harness_tools=False))
+        borrowed = dest / ".git" / "objects" / "info" / "alternates"
+        if borrowed.exists():
+            # (The repository borrows objects from another: the copy gets them all, since its steps and Haskap's
+            # git there read nothing outside it.)
+            subprocess.run(["git", "-C", str(dest), "-c", "core.hooksPath=/dev/null", "repack", "-a", "-d", "-q"],
+                           check=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env=subprocess_env(harness_tools=False))
+            borrowed.unlink()
         return []
     from harness import paths
     from harness.checks.gate import denylisted_paths

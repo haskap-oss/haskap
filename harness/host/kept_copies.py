@@ -386,8 +386,9 @@ class _BaseTree:
             copies = route_copies.Copies(self.folder / "git")
             repo = copies._repo(route_copies.RUN)
             (repo / "objects" / "info").mkdir(parents=True, exist_ok=True)
+            copies.objects_from = tuple(at.resolve() for at in map(_objects, self.sources) if at)
             (repo / "objects" / "info" / "alternates").write_text("".join(
-                f"{at.resolve()}\n" for at in map(_objects, self.sources) if at), encoding="utf-8")
+                f"{at}\n" for at in copies.objects_from), encoding="utf-8")
             with contextlib.suppress(route_copies.CopiesError, host_git.GitError):
                 copies.settle(self.base, self.at)
         return self.at

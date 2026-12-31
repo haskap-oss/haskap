@@ -130,7 +130,7 @@ def recent_subjects(f: dict) -> list[str]:
         return []
     try:
         out = host_git.run_confined(Path(repo), "log", "--no-merges", f"-n{RECENT}",
-                                    "--format=%s", base, "--", timeout=30)
+                                    "--format=%s", base, "--", timeout=30, persons=True)
     except Exception:  # noqa: BLE001 - a history that cannot be read shows no style
         return []
     if out.returncode:

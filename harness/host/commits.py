@@ -149,7 +149,7 @@ def _files(frozen: Path, ids: list[str]) -> dict[str, list[str]]:
 def _theirs(run, base: str) -> set[str]:
     if not run.repo:
         return set()
-    got = host_git.run_confined(run.repo, "rev-list", "--all", "--not", base, "--")
+    got = host_git.run_confined(run.repo, "rev-list", "--all", "--not", base, "--", persons=True)
     return set(got.stdout.split()) if got.returncode == 0 else set()
 
 

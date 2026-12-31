@@ -352,7 +352,7 @@ git configuration, a model's commands, a downloaded package.
 | Haskap's own agents (the planner, a conversation's guests) | model output | the plan's client in its own bubblewrap sandbox (home hidden), its own tools off, Haskap's tools only |
 | The test suite of a change and its re-runs; installs of a project's declared packages | yes | `confine.py` (Landlock, seccomp) with registries only, from `harness/runtime/untrusted.py` |
 | The attachment reader, the document tools, archive readers, workspace commands | the files they read; a workspace command | `confine.py` with no network |
-| git in a working copy | its config and attributes | `host_git.run_confined` (Landlock, no network). `host_git.run` (command settings off, no global configuration) is used only in repositories that Haskap made, such as frozen candidates and the commit store |
+| git in a working copy | its config and attributes | `host_git.run_confined` (Landlock, no network, reads of that copy and the system's programs only). `host_git.run` (command settings off, no global configuration) is used only in repositories that Haskap made, such as frozen candidates and the commit store |
 | The model server of a local model | no | `confine.py` with loopback only, in a systemd scope held to the model's memory |
 | A crew's step for a teammate | yes | their Haskap, under their own controls ([Crews](#crews)) |
 | A Git publishing step (push, pull request, merge) | no | your account; it holds the GitHub token |
@@ -725,6 +725,18 @@ They can read the rest of what your account can read, such as your other
 projects, because a test suite needs the toolchains installed in your home
 folder. The test suite is code that an agent may have written. A credential
 kept anywhere else is not covered.
+
+**git in a working copy reads only that copy.** A repository can name programs
+that git runs on its files (filters, `textconv`, diff drivers). In a repository
+an agent can write, they run confined and read the repository, the system's
+folders (`/usr`, `/etc`, `/opt`), Haskap's toolchains and your own list of
+ignored files (`~/.config/git/ignore`), and nothing else of yours: no other
+project, no terminal and no variable of your session. A filter program that is
+only in your home folder does not run there. A repository whose `.git`, or whose
+borrowed objects, are in a folder Haskap did not make for it is refused, with
+that folder's name. git in your own repository, which no agent can write, reads
+what you can. What such a program can still see on Linux is which programs you are
+running and their command lines, as every program of your account can.
 
 **What is copied into a run is visible to its entries.** The run's copy of a
 Git repository holds its committed files, including a secret-like file that git
