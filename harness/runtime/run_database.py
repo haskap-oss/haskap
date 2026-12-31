@@ -148,15 +148,21 @@ def reading(db: Path, do: Callable[[Path, float], Any], end: float, wait: float 
 # Errors: as ``answer``.
 def _asked(at: Path, ask: _Question, wait: float) -> list[tuple]:
     got = answer(WORKER, {"at": str(at), "of": ask.of, "query": ask.query, "values": ask.values, "most": ask.most,
-                          "longest": LONGEST, "wait": wait}, ask.end, SECONDS, rw=(at.parent,))
+                          "longest": LONGEST, "wait": wait}, ask.end, SECONDS, rw=(at.parent,), ro=held(at))
     try:
         return [tuple(base64.b64decode(v["bytes"]) if isinstance(v, dict) else v for v in row) for row in got["rows"]]
     except (ValueError, KeyError, TypeError):
         raise Never("its reading ended without an answer") from None
 
 
+# Returns: The database ``at`` and what is beside it: a run's own files by a second name, in which a program that only
+#   reads them can write nothing.
+def held(at: Path) -> tuple[Path, ...]:
+    return tuple(p for p in (at.with_name(at.name + more) for more in ("", *_BESIDE)) if p.exists())
+
+
 # Has the program ``worker`` do what ``request`` says, until ``end`` (time.monotonic(); ``seconds`` all told). In its
-#   jail it is shown the files ``ro``, and can write in the folders ``rw``.
+#   jail it can write in the folders ``rw``, but not in the files ``ro``, which it is shown too.
 # Returns: Its answer.
 # Errors: sqlite3.OperationalError when the database does not have what is asked of it; Never; _CutOff; Damaged;
 #   Unreadable.
@@ -202,7 +208,9 @@ def answer(worker: Path, request: dict, end: float, seconds: float, *, rw: tuple
 def started(worker: Path, *, rw: tuple[Path, ...], ro: tuple[Path, ...] = (), **streams) -> subprocess.Popen:
     argv = _jailed(worker, rw, ro) if sys.platform.startswith("linux") else [
         sys.executable, *confine.PYTHON_FLAGS, str(worker)]
-    return subprocess.Popen(argv, env=subprocess_env(), start_new_session=True,
+    # (Of Haskap's variables it has none: one could hold a secret.)
+    env = subprocess_env({"PATH": "/usr/bin:/bin"}, harness_tools=False)
+    return subprocess.Popen(argv, env=env, start_new_session=True,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **streams)
 
 
@@ -215,16 +223,16 @@ def unjailed(err: BinaryIO) -> str:
 
 # Returns: What starts ``worker`` in a jail as an entry's is (harness/runtime/jail.py): a database that finds a fault in
 #   SQLite finds nothing else. It is shown the system's own programs and libraries, Haskap's Python, itself (and the
-#   reader, whose parts it may use), the files ``ro`` and the folders of Haskap's own ``rw``, the only ones it can write
-#   in, and has no network. (Not Landlock, which confines Haskap's checks: a jail is what the entry whose database it is
+#   reader, whose parts it may use) and the folders of Haskap's own ``rw``, the only ones it can write in (not in the
+#   files ``ro``, there or elsewhere), and has no network. (Not Landlock, which confines Haskap's checks: a jail is what the entry whose database it is
 #   runs in, so it is there on every Linux that runs one.)
 # Errors: Never where there can be no jail: the database is not read then.
 def _jailed(worker: Path, rw: tuple[Path, ...], ro: tuple[Path, ...]) -> list[str]:
     from harness.runtime import jail
 
     python, root = os.path.realpath(sys.executable), os.path.realpath(sys.base_prefix)
-    shown = [*([] if root == "/usr" else [root]), worker, Path(run_database_read.__file__).resolve(), *ro]
-    mounts = [("--unshare-net",), *(jail.ro(p) for p in dict.fromkeys(shown)), *(jail.rw(p) for p in rw)]
+    shown = [*([] if root == "/usr" else [root]), worker, Path(run_database_read.__file__).resolve()]
+    mounts = [("--unshare-net",), *map(jail.ro, dict.fromkeys(shown)), *map(jail.rw, rw), *map(jail.ro, ro)]
     return jail.argv(jail.JailSpec(chdir=rw[0], mounts=tuple(mounts)), [python, *confine.PYTHON_FLAGS, str(worker)],
                      missing=Never("Haskap reads it only in a sandbox, and bubblewrap, bwrap, is not installed"))
 

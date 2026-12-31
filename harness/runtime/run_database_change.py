@@ -53,7 +53,8 @@ def only(source: Path, to: Path, columns: dict[str, str], ids: Iterable[str], th
         def copied(at: Path, wait: float) -> bool:
             for more in ("", "-journal", "-wal", "-shm"):
                 out.with_name(out.name + more).unlink(missing_ok=True)
-            _asked({"do": "copy", "from": str(at), "to": str(out), "wait": wait}, end, out.parent, at.parent)
+            _asked({"do": "copy", "from": str(at), "to": str(out), "wait": wait}, end, out.parent, at.parent,
+                   ro=run_database.held(at))
             return True
 
         run_database.reading(source, copied, end, 30)
@@ -105,9 +106,9 @@ def _changed(to: Path, request: dict, end: float, room: Path) -> dict:
             errno.EIO, f"{to.name} cannot be made: {why}") from None
 
 
-# Has the program do ``request``; it can write in the folders ``rw``.
-def _asked(request: dict, end: float, *rw: Path) -> dict:
-    return run_database.answer(WORKER, {**request, "file": _room_for(rw[0])}, end, SECONDS, rw=rw)
+# Has the program do ``request``; it can write in the folders ``rw``, but not in the files ``ro``.
+def _asked(request: dict, end: float, *rw: Path, ro: tuple[Path, ...] = ()) -> dict:
+    return run_database.answer(WORKER, {**request, "file": _room_for(rw[0])}, end, SECONDS, rw=rw, ro=ro)
 
 
 # Returns: How long, in bytes, one file may become in ``folder``: half of what is free there.
