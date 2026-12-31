@@ -748,13 +748,16 @@ def test_a_page_is_passed_only_the_requests_that_were_looked_at(kept_open, tmp_p
     # a body that looks like a request is none.
     own = head("/two", f"Origin: http://localhost:{port}")
     connect(head("/one") + own)
+    assert _until(lambda: b"GET /two " in stand.got[-1])
     like = b"GET /in HTTP/1.1\r\nCookie: haskap_preview_1=body\r\n\r\n"
     chunks = b"5;a=b\r\nhello\r\n%x\r\n%s\r\n0\r\nX: y\r\n\r\n" % (len(like), like)
     for field, body in ((f"Content-Length: {len(like)}", like), ("Transfer-Encoding: chunked", chunks)):
         c = connect(head("/one", field, method="POST") + body[:4])
         time.sleep(0.1)
         c.sendall(body[4:] + own)
-        assert _until(lambda b=body: stand.got[-1].count(b"\r\n\r\n" + b + b"GET /two ") == 1)
+        # (Of a body in chunks only the sizes and what they hold, in this proxy's own words.)
+        said = body.replace(b"5;a=b", b"5").replace(b"X: y\r\n", b"")
+        assert _until(lambda b=said: stand.got[-1].count(b"\r\n\r\n" + b + b"GET /two ") == 1)
     assert _until(lambda: [got.count(b"GET /two ") for got in stand.got] == [0, 0, 1, 1, 1])
     for got in stand.got:
         assert b"theirs" not in got and f"haskap_preview_{port}".encode() not in got
@@ -779,6 +782,27 @@ def test_a_request_whose_end_is_not_clear_is_not_passed_on(kept_open):
     assert _answer(c)[0] == "100"
     c.sendall(b"rest")
     assert _until(lambda: stand.got[-1].endswith(b"rest"))
+
+
+# The lines between the pieces of a body were passed on as they came: where some servers take half a line end for a whole
+# one, what follows it was a request to them that nobody had looked at.
+def test_no_request_hides_between_the_pieces_of_a_body(kept_open):
+    port, stand, connect, head = kept_open
+    hidden = b"GET /hidden HTTP/1.1\r\nCookie: haskap_preview_1=hidden\r\n\r\n"
+    bodies = [b"%x;a\nx\r\n0\r\n\r\n%szz\r\n0\r\n\r\n" % (len(hidden) + 7, hidden), b"0;x\n\n" + hidden,
+              b"0;x\r\r" + hidden, b"0\n\n" + hidden, b"0\r\nT: z\n\n" + hidden, b"0\r\n\n" + hidden,
+              b"0\r\nT: z\r\r" + hidden, b"2;\nzz\r\nab\r\n0\r\n\r\n" + hidden, b"2\r\nab\n" + hidden,
+              b"0x2\r\nab\r\n0\r\n\r\n" + hidden]
+    for n, body in enumerate(bodies):
+        c = connect(head("/one", "Transfer-Encoding: chunked", method="POST") + body)
+        with contextlib.suppress(ConnectionResetError):
+            while c.recv(4096):
+                pass
+        assert _until(lambda n=n: len(stand.got) == n + 1) and b"hidden" not in stand.got[n], body
+    # The fields after a body say nothing to the page's server.
+    after = b"0\r\nCookie: haskap_preview_1=hidden\r\n\r\n" + head("/two", f"Origin: http://localhost:{port}")
+    connect(head("/one", "Transfer-Encoding: chunked", method="POST") + after)
+    assert _until(lambda: b"\r\n\r\n0\r\n\r\nGET /two " in stand.got[-1]) and b"hidden" not in stand.got[-1]
 
 
 # A page's WebSocket goes on both ways once its server has said yes to it, and only then: until that what comes next is

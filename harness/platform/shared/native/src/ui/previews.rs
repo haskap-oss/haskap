@@ -489,6 +489,18 @@ impl Asked<'_> {
         Ok(self.until(b"\r\n\r\n")?.map(unfolded))
     }
 
+    // Returns: The next line without its end; None when the browser ended. Errors: InvalidData for one with half a line end in it.
+    fn line(&mut self) -> io::Result<Option<Vec<u8>>> {
+        let Some(mut line) = self.until(b"\r\n")? else {
+            return Ok(None);
+        };
+        line.truncate(line.len() - 2);
+        if memchr::memchr2(b'\r', b'\n', &line).is_some() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(Some(line))
+    }
+
     // Hands on the next ``n`` bytes. Returns: Whether they all came.
     fn pass(&mut self, mut n: u64, to: &Bridge) -> io::Result<bool> {
         while n > 0 {
@@ -508,28 +520,31 @@ impl Asked<'_> {
         if let Follows::Bytes(n) = what {
             return self.pass(*n, to);
         }
-        while let Some(line) = self.until(b"\r\n")? {
-            let size = line.split(|b| matches!(b, b';' | b'\r')).next();
+        // (Said again in this proxy's own words: a line of it with more than its size, or a line end some servers take for
+        //   one and others not, could hold what one of them reads as a next request.)
+        while let Some(line) = self.line()? {
+            let size = line.split(|b| *b == b';').next();
             let size = size.and_then(|s| std::str::from_utf8(stripped(s)).ok());
             let size = size.filter(|s| s.bytes().all(|b| b.is_ascii_hexdigit()));
             let size = size.and_then(|s| u64::from_str_radix(s, 16).ok());
             let size = size.ok_or(io::ErrorKind::InvalidData)?;
-            to.send(&line)?;
+            to.send(format!("{size:x}\r\n").as_bytes())?;
             if size > 0 {
                 // (Its own line end after it.)
                 if !self.pass(size, to)? {
                     return Ok(false);
                 }
-                match self.until(b"\r\n")? {
-                    Some(end) if end == b"\r\n" => to.send(&end)?,
+                match self.line()? {
+                    Some(end) if end.is_empty() => to.send(b"\r\n")?,
                     Some(_) => return Err(io::ErrorKind::InvalidData.into()),
                     None => return Ok(false),
                 }
                 continue;
             }
-            while let Some(line) = self.until(b"\r\n")? {
-                to.send(&line)?;
-                if line == b"\r\n" {
+            // (The fields after the last piece, which no browser sends, are not handed on.)
+            while let Some(line) = self.line()? {
+                if line.is_empty() {
+                    to.send(b"\r\n")?;
                     return Ok(true);
                 }
             }
