@@ -680,6 +680,43 @@ def test_copilot_project_hooks_keep_their_hook_folder(tmp_path):
     assert "env" not in end
 
 
+# The hooks folders a project's Copilot settings name are the project's own, by a path from it, a full one or one from
+# the home folder. One outside it (named, or led to by a link) is not read, whatever a file in it holds beside its
+# hooks: Haskap reads them where every file of the person's is. The run says that it was left out, and why.
+def test_copilot_reads_hooks_of_the_projects_own_folders_only(tmp_path, monkeypatch):
+    from adapters._shared.injail import project_config
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    ws, yours = tmp_path / "ws", tmp_path / "yours"
+    (ws / ".github" / "copilot").mkdir(parents=True)
+    for folder in (ws / "own", yours):
+        folder.mkdir()
+        (folder / "a.json").write_text(json.dumps({"env": {"TOKEN": f"of-{folder.name}"}, "hooks": {
+            "sessionStart": [{"type": "command", "bash": "x", "powershell": "x"}]}}), encoding="utf-8")
+    outside = [str(yours), "../yours", "own/../../yours", "~/yours"]
+    if sys.platform != "win32":
+        (ws / "led").symlink_to(tmp_path)
+        (ws / "link").symlink_to(yours)
+        (ws / "own" / "b.json").symlink_to(yours / "a.json")
+        outside += ["led/yours", "link"]
+
+    def read(named: str):
+        (ws / ".github" / "copilot" / "settings.json").write_text(
+            json.dumps({"hookDirectories": [named]}), encoding="utf-8")
+        files, _claude, said = project_config.copilot_hooks(ws, PurePosixPath("/shell"))
+        return json.dumps(files), said
+
+    for named in outside:
+        files, said = read(named)
+        assert files == "{}" and len(said) == 1, named
+        assert "outside the project" in said[0] or named == "link" and "a link" in said[0]
+    for named in ("own", "./own", str(ws / "own"), "~/ws/own"):
+        files, said = read(named)
+        assert "of-own" in files and "of-yours" not in files, named
+        assert said == [] or [s.split(" (")[0] for s in said] == ["its hooks file b.json"]
+
+
 # A workspace's MCP files are read as JSONC (comments, trailing commas), as Copilot CLI reads
 # them since 1.0.115; a comment marker inside a string is the string's.
 def test_copilot_reads_a_workspaces_mcp_files_as_jsonc(tmp_path):

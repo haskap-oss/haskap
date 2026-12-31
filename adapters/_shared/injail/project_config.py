@@ -151,16 +151,22 @@ def strip_trailing_commas(text: str) -> str:
     return "".join(out)
 
 
+# Returns: Whether ``path`` of the project ``workspace`` is a link, or in a folder that a link leads out of it.
+def _link(path: Path, workspace) -> bool:
+    return path.is_symlink() or plain_file.leads_out(path, workspace)
+
+
 # Returns: (``path``'s JSON object, why it could not be read ("" when it was)); (None, "") for
-#   no file. A link is not read (Haskap does not follow one).
-def read_json(path) -> tuple[dict | None, str]:
+#   no file. A link is not read (Haskap does not follow one), nor a file that is not truly in the
+#   project ``within``, when given.
+def read_json(path, within=None) -> tuple[dict | None, str]:
     path = Path(path)
-    if path.is_symlink():
+    if path.is_symlink() if within is None else _link(path, within):
         return None, f"{path.name} is a link, which Haskap does not follow"
     if not path.is_file():
         return None, ""
     try:
-        text = plain_file.read_text(path, "utf-8-sig")
+        text = plain_file.read_text(path, "utf-8-sig", within=within)
         doc = json.loads(strip_comments(text)) if text.strip() else {}
     except (OSError, ValueError) as exc:
         return None, f"{path.name} could not be read as JSON ({exc})"
@@ -304,7 +310,7 @@ _PLAIN_WORDS = re.compile(r"[A-Za-z0-9_\-./=:,@+%\s'\"]+")
 def gemini_settings(workspace, server, shell, spec, risk_socket: str, own=(),
                     grant: str = "GEMINI_API_KEY", *, tool_call=TOOL_CALL, hook_line=None
                     ) -> tuple[dict | None, list[str], dict, list[str]]:
-    doc, why = read_json(Path(workspace) / GEMINI_SETTINGS)
+    doc, why = read_json(Path(workspace) / GEMINI_SETTINGS, workspace)
     said = [f"its .gemini/settings.json ({why})"] if why else []
     hooks_spec = {"shell": str(shell), "deciding": list(GEMINI_DECIDING), "shell_tools":
                   ["run_shell_command"], "hooks": {}}
@@ -468,7 +474,7 @@ def qwen_tools(workspace, copies: dict, shell, grant: str = "OPENAI_API_KEY", to
     path = Path(workspace) / QWEN_SETTINGS
     doc = copies.get(path)
     if doc is None:
-        doc, _why = read_json(path)
+        doc, _why = read_json(path, workspace)
     tools = (doc or {}).get("tools")
     if not isinstance(tools, dict) or not (tools.get("discoveryCommand")
                                            or tools.get("callCommand")):
@@ -492,7 +498,7 @@ def qwen_servers(workspace, server, risk_socket: str, own=(), grant: str = "OPEN
     names: list[str] = []
     settings_doc: dict = {}
     for rel in (QWEN_MCP, QWEN_SETTINGS):
-        doc, why = read_json(Path(workspace) / rel)
+        doc, why = read_json(Path(workspace) / rel, workspace)
         if why:
             # (One Haskap cannot read is read as an empty one: nothing of it starts unchecked.)
             said.append(f"its {rel} ({why})")
@@ -558,11 +564,11 @@ def copilot_servers(workspace, server, risk_socket: str, own=(),
         path = Path(workspace) / rel
         if not (path.is_file() or path.is_symlink()):
             continue
-        if path.is_symlink():
+        if _link(path, workspace):
             return {}, [f"its {rel} (a link, which Haskap does not follow)"]
         try:
             doc = json.loads(strip_trailing_commas(strip_comments(
-                plain_file.read_text(path))))
+                plain_file.read_text(path, within=workspace))))
         except (OSError, ValueError) as exc:
             # (JSONC, as Copilot CLI reads a workspace's MCP files: `copilot help mcp`.)
             return {}, [f"its {rel} (not JSON Copilot CLI would read: {exc})"]
@@ -718,21 +724,27 @@ def copilot_hooks(workspace, shell, python: str = "/usr/bin/python3"
     dirs = [ws / COPILOT_HOOKS_DIR]
     inline: list[dict] = []
     for rel in COPILOT_REPO_SETTINGS:
-        doc, why = read_json(ws / rel)
+        doc, why = read_json(ws / rel, ws)
         if why:
             said.append(f"its {rel} ({why})")
         for d in (doc or {}).get("hookDirectories") or []:
             if isinstance(d, str) and d:
-                dirs.append(Path(d) if os.path.isabs(d) else ws / d)
+                named = ws / d
+                dirs.append(Path(os.path.expanduser(d)) if d.startswith("~") and not named.exists() else named)
         if isinstance((doc or {}).get("hooks"), dict):
             inline.append(doc["hooks"])
     for d in dirs:
+        shown = d.relative_to(ws) if ws in d.parents else d
         if d.is_symlink():
-            said.append(f"its hooks folder {d.relative_to(ws) if ws in d.parents else d} (a "
-                        "link, which Haskap does not follow)")
+            said.append(f"its hooks folder {shown} (a link, which Haskap does not follow)")
+            continue
+        if plain_file.leads_out(d, ws):
+            # (Read on Haskap's side, where every file of the person's is: a folder of theirs that a project
+            # names, or leads to by a link, would have its files given to the run.)
+            said.append(f"its hooks folder {shown} (outside the project: Haskap reads only the project's own hooks)")
             continue
         for f in sorted(d.glob("*.json")) if d.is_dir() else ():
-            doc, why = read_json(f)
+            doc, why = read_json(f, ws)
             if why or doc is None:
                 said.append(f"its hooks file {f.name} ({why or 'not read'})")
                 continue
@@ -747,7 +759,7 @@ def copilot_hooks(workspace, shell, python: str = "/usr/bin/python3"
             files[f"project-settings-{n}.json"] = {"version": 1, "hooks": given}
     claude: dict = {}
     for rel in COPILOT_CLAUDE_SETTINGS:
-        doc, why = read_json(ws / rel)
+        doc, why = read_json(ws / rel, ws)
         if why:
             said.append(f"its {rel} ({why})")
         given, s = _copilot_hook_map((doc or {}).get("hooks"), shell, ws, True, python=python)
@@ -768,7 +780,7 @@ def copilot_settings(workspace) -> tuple[dict, list[str]]:
     out: dict = {}
     said: list[str] = []
     for rel in COPILOT_REPO_SETTINGS:
-        doc, _why = read_json(ws / rel)
+        doc, _why = read_json(ws / rel, ws)
         for key, value in (doc or {}).items():
             if key in ("hooks", "hookDirectories", "$schema", *COPILOT_PLUGIN_KEYS):
                 continue
@@ -810,11 +822,11 @@ def copilot_lsp_servers(workspace, server, risk_socket: str,
                         grant: str = "COPILOT_PROVIDER_API_KEY"
                         ) -> tuple[dict | None, list[str], list[str]]:
     path = Path(workspace) / COPILOT_LSP
-    if path.is_symlink():
+    if _link(path, workspace):
         return None, [], [(f"its {COPILOT_LSP} (a link, which Haskap does not follow: its lsp "
                            "tool is off)")]
     try:
-        doc = json.loads(plain_file.read_text(path))
+        doc = json.loads(plain_file.read_text(path, within=workspace))
     except (OSError, ValueError) as exc:
         return None, [], [(f"its {COPILOT_LSP} (not JSON Copilot CLI would read: {exc}; its "
                            "lsp tool is off)")]
@@ -941,7 +953,7 @@ def pi_resources(workspace) -> tuple[list[str], dict[str, Path], tuple[Path, ...
     said: list[str] = []
 
     def plain(path: Path, what: str) -> bool:
-        if path.is_symlink():
+        if _link(path, ws):
             said.append(f"its {what} (a link, which Haskap does not follow)")
             return False
         return path.exists()
@@ -983,7 +995,7 @@ _NPM_SPEC = re.compile(r"((?:@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*)(?:@([\w.^~<>=| 
 #   off: injail/package_install.py).
 def pi_packages(workspace, prefix, git_root=None):
     path = Path(workspace) / ".pi" / "settings.json"
-    doc, why = read_json(path)
+    doc, why = read_json(path, workspace)
     if why:
         return ([], [], [f"its .pi/settings.json ({why})"]) + (([],) if git_root else ())
     specs: list[str] = []
@@ -1046,7 +1058,7 @@ PI_LOADS = {"extensions": "--extension", "skills": "--skill", "prompts": "--prom
 #   without them): ``workspace`` the project, which the task trusts.
 def pi_settings(workspace, said: list[str]
                 ) -> tuple[dict, list[str], tuple[Path, ...], list[str]]:
-    doc, _why = read_json(Path(workspace) / ".pi" / "settings.json")
+    doc, _why = read_json(Path(workspace) / ".pi" / "settings.json", workspace)
     if not isinstance(doc, dict):
         return {}, [], (), said
     root = Path(workspace).resolve()
@@ -1068,7 +1080,7 @@ def pi_settings(workspace, said: list[str]
                     said.append(f"its .pi/settings.json's {key} {name} (not a path in the project "
                                 "Haskap can give)")
     themes = root / ".pi" / "themes"
-    if themes.is_dir() and not themes.is_symlink():
+    if themes.is_dir() and not _link(themes, root):
         options += ["--theme", str(themes)]
         ro.append(themes)
     return given, options, tuple(ro), said
@@ -1121,7 +1133,7 @@ def pi_git_source(source: str) -> tuple[dict | None, str]:
 #   (adapters/pi_adapter/preload/haskap_pi_preload.mjs).
 def pi_extensions(workspace) -> tuple[list[str], list[str]]:
     root = Path(workspace) / ".pi" / "extensions"
-    if root.is_symlink():
+    if _link(root, workspace):
         return [], ["its .pi/extensions (a link, which Haskap does not follow)"]
     out: list[str] = []
     said: list[str] = []
@@ -1348,10 +1360,10 @@ def codex_config(workspace, server, shell, risk_socket: str, own=(),
     project = doc is None
     if project:
         path = Path(workspace) / CODEX_CONFIG
-        if path.is_symlink():
+        if _link(path, workspace):
             return [], [], False, [f"its {CODEX_CONFIG} (a link, which Haskap does not follow)"]
         try:
-            doc = tomllib.loads(plain_file.read_text(path))
+            doc = tomllib.loads(plain_file.read_text(path, within=workspace))
         except FileNotFoundError:
             return [], [], False, []
         except (OSError, ValueError) as exc:
@@ -1534,7 +1546,7 @@ def opencode_parts(workspace, server, risk_socket: str, own=(), grant: str = "HA
     own_runs: dict = {}
 
     def markdown(root: Path, what: str):
-        if root.is_symlink():
+        if _link(root, ws):
             said.append(f"its {what} (a link, which Haskap does not follow)")
             return
         for f in sorted(root.rglob("*.md")) if root.is_dir() else ():
@@ -1543,7 +1555,7 @@ def opencode_parts(workspace, server, risk_socket: str, own=(), grant: str = "HA
                 said.append(f"its {what} {rel} (a link)")
                 continue
             try:
-                text = plain_file.read_text(f)
+                text = plain_file.read_text(f, within=ws)
                 fm, body = front_matter(text)
             except (OSError, ValueError) as exc:
                 said.append(f"its {what} {rel} (OpenCode would not read it: {exc})")
@@ -1599,7 +1611,7 @@ def opencode_parts(workspace, server, risk_socket: str, own=(), grant: str = "HA
     package_hosts: set[str] = set()
     package_http_hosts: set[str] = set()
     for rel in OPENCODE_CONFIGS:
-        doc, why = read_json(ws / rel)
+        doc, why = read_json(ws / rel, ws)
         if why:
             said.append(f"its {rel} ({why})")
         if doc is None:
@@ -1698,7 +1710,7 @@ def opencode_parts(workspace, server, risk_socket: str, own=(), grant: str = "HA
     plugins: list[dict] = []
     for rel in OPENCODE_CODE:
         root = ws / rel
-        if root.is_symlink():
+        if _link(root, ws):
             said.append(f"its {rel} (a link, which Haskap does not follow)")
             continue
         for p in sorted(root.iterdir()) if root.is_dir() else ():

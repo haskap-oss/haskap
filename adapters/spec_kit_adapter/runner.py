@@ -374,7 +374,7 @@ def literal_integrations(doc: dict) -> list[str]:
 #   .specify/integration.json), or "".
 def project_integration(workspace: Path) -> str:
     try:
-        doc = json.loads(plain_file.read_text(workspace / SPECIFY_DIR / "integration.json"))
+        doc = json.loads(plain_file.read_text(workspace / SPECIFY_DIR / "integration.json", within=workspace))
     except (OSError, ValueError):
         return ""
     key = doc.get("integration") if isinstance(doc, dict) else None

@@ -1000,11 +1000,11 @@ def _project_hosts(ctx, disabled, env: dict, servers: dict | None = None
     from adapters._shared.injail import claude_project_mcp
     from harness.entries.manifest import MAX_HOSTS, MODEL_HOSTS
 
-    source = ctx.workspace / claude_project.MCP_JSON
+    source, within = ctx.workspace / claude_project.MCP_JSON, ctx.workspace
     if servers is not None:
-        source = ctx.scratch / "plugin-mcp.json"
+        source, within = ctx.scratch / "plugin-mcp.json", None
         source.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
-    found = [h for h in claude_project_mcp.url_hosts(source, disabled, env)
+    found = [h for h in claude_project_mcp.url_hosts(source, disabled, env, within)
              if not (ctx.proxy_token and ctx.proxy_token in h)]
     room = MAX_HOSTS - len(ctx.entry.manifest.network.hosts)
     kept = [h for h in found if h not in MODEL_HOSTS][:max(room, 0)]
