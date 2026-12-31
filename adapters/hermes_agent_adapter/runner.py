@@ -1042,6 +1042,8 @@ class _Runner:
             if anchored.read_bytes(ctx.scratch, "hermes-home/.env") is not None:
                 anchored.write_bytes(ctx.scratch, "hermes-home/.env", b"")
         if ctx.entry_point.id == EXTRAS_POINT:
+            with contextlib.suppress(OSError, ValueError):
+                added.settled(kept_home(ctx), ctx.entry.source_dir, base_site(ctx.install_dir))
             return
         from adapters.hermes_agent_adapter import extras
 
