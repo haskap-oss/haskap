@@ -532,7 +532,7 @@ def self_check(*, network: bool = True) -> list[str]:
 # be read.
 def _signallable(pid: int) -> bool:
     try:
-        for line in Path(f"/proc/{pid}/status").read_text(encoding="utf-8").splitlines():
+        for line in Path(f"/proc/{pid}/status").read_text(encoding="utf-8", errors="replace").splitlines():
             if line.startswith("Uid:"):
                 ids = line.split()[1:]
                 return bool({os.getuid(), os.geteuid()} & {int(ids[0]), int(ids[2])})
