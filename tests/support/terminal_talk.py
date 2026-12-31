@@ -36,10 +36,11 @@ def _frame(payload: bytes, opcode: int = 2) -> bytes:
 
 
 # Types in the terminal on ``port`` of the run ``served``: for each (text, keys) of ``steps``, once
-# ``text`` was drawn after the last keys, ``keys`` are sent (b"" only waits).
+# ``text`` was drawn after the last keys, ``keys`` are sent (b"" only waits). ``may_end``: the program may
+# end by itself before the last step, which is then left out.
 # Returns: Everything drawn.
 # Errors: AssertionError naming the text that did not come in ``wait`` seconds.
-def talk(served, port: int, steps, wait: float = 90.0, size=(120, 40)) -> bytes:
+def talk(served, port: int, steps, wait: float = 90.0, size=(120, 40), may_end: bool = False) -> bytes:
     # (As Haskap's preview opens it: with the word only the person's page brings.)
     s = terminal_words.bridge(served.where, port) or preview_run.bridge_socket(served.where)
     key = base64.b64encode(os.urandom(16)).decode()
@@ -59,13 +60,16 @@ def talk(served, port: int, steps, wait: float = 90.0, size=(120, 40)) -> bytes:
     s.sendall(_frame(json.dumps({"AuthToken": "", "columns": size[0],
                                  "rows": size[1]}).encode()))
     out, seen = b"", 0
-    for text, keys in steps:
+    for step, (text, keys) in enumerate(steps, 1):
         end = time.monotonic() + wait
         while text not in plain(out[seen:]).encode():
             assert time.monotonic() < end, (
                 f"{text!r} did not come; drawn since the last keys: {plain(out[seen:])[-3000:]}")
             try:
                 got = s.recv(65536)
+                if not got and may_end and step == len(steps):
+                    s.close()
+                    return out
                 assert got, f"the terminal closed before {text!r}: {plain(out[seen:])[-3000:]}"
                 buf += got
             except TimeoutError:

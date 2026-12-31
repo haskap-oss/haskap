@@ -132,8 +132,6 @@ KNOWN = {
             aider_adapter/own_runs.py resumed
             claude_code_adapter/own_runs.py _from_plan
             gemini_cli_adapter/own_runs.py remembered
-            hermes_agent_adapter/sessions.py _locked
-            hermes_agent_adapter/sessions.py copy_db
             jcode_adapter/selfdev.py chosen 2
             jcode_adapter/selfdev.py use_build
             mini_swe_agent_adapter/runner.py _Runner._history

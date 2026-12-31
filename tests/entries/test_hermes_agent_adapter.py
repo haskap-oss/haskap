@@ -252,6 +252,29 @@ def test_its_environment_records_its_source_as_its_install(tmp_path):
     assert (dist / "RECORD").read_text(encoding="utf-8").count("\n") == 4
 
 
+# Another copy of Haskap on the same data, or this one since its folder was moved, may run what was installed
+# from elsewhere: the record names the source it runs before each start, or its own installer adds nothing.
+def test_its_installation_names_the_source_it_is_run_from_before_each_start(tmp_path):
+    from adapters.hermes_agent_adapter import runner
+
+    ctx = _surface_ctx(tmp_path, "acp")
+    _python_of(ctx)
+    site = ctx.install_dir / "venv" / ("Lib" if sys.platform == "win32" else "lib/python3.14") / "site-packages"
+    ours, other = site / "hermes_agent-0.0.0.dist-info", site / "other-1.0.dist-info"
+    stale = json.dumps({"url": (tmp_path / "earlier").as_uri(), "dir_info": {"editable": True}}) + "\n"
+    for dist, by in ((ours, "haskap\n"), (other, "uv\n")):
+        dist.mkdir(parents=True)
+        (dist / "INSTALLER").write_text(by, encoding="utf-8")
+        (dist / "direct_url.json").write_text(stale, encoding="utf-8")
+    shared = tmp_path / "shared.json"    # (Another installation's name for the same file.)
+    os.link(ours / "direct_url.json", shared)
+    runner.RUNNER.prepare(ctx)
+    assert json.loads((ours / "direct_url.json").read_text(encoding="utf-8")) == {
+        "url": ctx.entry.source_dir.resolve().as_uri(), "dir_info": {"editable": True}}
+    assert shared.read_text(encoding="utf-8") == stale == (other / "direct_url.json").read_text(encoding="utf-8")
+    assert sorted(f.name for f in ours.iterdir()) == ["INSTALLER", "direct_url.json"]
+
+
 def test_its_python_3_14_is_pinned_for_every_platform_and_pins_its_installation(monkeypatch):
     from harness.runtime import toolchain_install, toolchains
 
@@ -1797,6 +1820,20 @@ ASK_OWN = ("import pm\n"
 USE_OWN = "import defusedxml\nopen('used.txt', 'w').write(defusedxml.__file__)\n"
 
 
+MAY_ASK = ("from pm import paths\n"
+           "from pm.environments import running_from_selected_environment as own\n"
+           "open('may.txt', 'w').write(str(own(paths.repo_root())))\n")
+
+
+# (Nothing is downloaded: only whether its installer takes the environment it runs in as its own, which it
+# asks before it adds an extra.)
+@pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
+def test_its_own_installer_takes_the_environment_haskap_made_as_its_own(tmp_path):
+    asked, _s, _q = scenario(tmp_path / "ask", connected={}, steps=[("execute_code", {"code": MAY_ASK}), None])
+    assert asked.status == "completed", asked
+    assert _read(tmp_path / "ask" / "ws" / "may.txt") == "True"
+
+
 @pytest.mark.slow
 @pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
 def test_a_tool_asking_its_own_installer_for_an_extra_gets_it():
@@ -1811,14 +1848,14 @@ def test_a_tool_asking_its_own_installer_for_an_extra_gets_it():
         # Its installer installed it (this process started before it, so it says to restart).
         said = _read(Path(t) / "ask" / "ws" / "asked.txt")
         assert said == "" or "wecom installed" in said, said
-        assert added.waiting(kept) == ["wecom"]
+        assert added.waiting(kept, _source()) == ["wecom"]
         used, _s, _q = scenario(Path(t) / "use", kept=kept, connected={},
                                 steps=[("execute_code", {"code": USE_OWN}), None])
         assert used.status == "completed", used
         where = _read(Path(t) / "use" / "ws" / "used.txt")
         # (Haskap's own step installed it before that run, from its lock.)
         assert where.startswith(str(extras.site_dir(added.programs(kept)))), where
-        assert added.waiting(kept) == []
+        assert added.waiting(kept, _source()) == []
 
 
 # ------------------------------------------------------------------ its editor and browser surfaces

@@ -26,6 +26,8 @@ from harness.runtime import file_lock
 
 # The folder under Haskap's data root that holds every entry's home.
 FOLDER = "entry-homes"
+# What the name of the folder of a home's programs ends with (programs).
+PROGRAMS = ".programs"
 # In the folder beside a home (programs): what of it a run may be given; and the entries whose runs may be
 # given any of it, as their runner says (Hermes Agent's: adapters/hermes_agent_adapter/added.py).
 OPEN = "open"
@@ -41,7 +43,8 @@ def _private(p: Path) -> None:
 
 # Returns: Entry ``entry_id``'s home (<data root>/entry-homes/<id>), made when missing.
 def home(entry_id: str) -> Path:
-    if not entry_id or "/" in entry_id or entry_id.startswith("."):
+    # (An id that ends as the name of another home's programs does would be given them to write.)
+    if not entry_id or "/" in entry_id or entry_id.startswith(".") or entry_id.lower().endswith(PROGRAMS):
         raise ValueError(f"not an entry id: {entry_id!r}")
     p = paths.data_dir() / FOLDER / entry_id
     _private(p.parent)
@@ -53,7 +56,7 @@ def home(entry_id: str) -> Path:
 #   processes run, and what Haskap notes of them (adapters/hermes_agent_adapter/added.py), or what its next run
 #   obeys (adapters/duckdb_adapter/page_home.py). Not made here.
 def programs(home: Path) -> Path:
-    return Path(home).with_name(f"{Path(home).name}.programs")
+    return Path(home).with_name(f"{Path(home).name}{PROGRAMS}")
 
 
 # Makes that folder of home ``home``, with its OPEN. Returns: The folder.
