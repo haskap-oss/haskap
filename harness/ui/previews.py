@@ -7,7 +7,10 @@
 #   calls back to its server) work as they would on the person's own machine. A signed-in
 #   request makes a short-lived address for it; only a browser that opened that address (a
 #   cookie for that port, set from it) is served; anything else is refused. Each preview ends
-#   when its run's jail is gone or the person closes it. A run on a machine is served alike:
+#   when its run's jail is gone or the person closes it. Browsers send a cookie to every port of a
+#   computer, so what a page of another run asks of a preview, and what any other page asks of the
+#   person's own terminal (harness.entries.terminal_words), is refused by the page it says it is
+#   from, and no jail is given a preview's cookie. A run on a machine is served alike:
 #   its preview folder here holds a stand-in for the bridge there (harness.entries.inbound
 #   serve_machine_bridge), its socket's connections joined to the ones the bridge there keeps
 #   open home through a tunnel, and its list of ports said from there.
@@ -27,6 +30,7 @@ import urllib.parse
 from pathlib import Path
 
 from harness.entries import terminal_words
+from harness.runtime import anchored
 from harness.ui.words import tr
 
 DIR = "haskap-preview"
@@ -34,8 +38,25 @@ QUERY = "__haskap_preview"
 # How long a bridge's list of ports may be old before its run is taken to be gone.
 FRESH_S = 10.0
 MAX_HEAD = 65536
+# The longest list of ports a bridge writes (every port there is), in bytes.
+MAX_LIST = 1 << 19
 _PREVIEWS: dict[int, Preview] = {}
+# Whose page each port of this computer showed last: its preview folder. (A page stays open in the
+# browser when its run is over.)
+_SHOWED: dict[int, Path] = {}
+_LOOPBACK = ("localhost", "127.0.0.1", "::1")
 _LOCK = threading.Lock()
+
+
+# Returns: A request's head ``head`` without the cookies that open previews: a page's server has no use for
+#   them, and another run's is among them.
+def _without_ours(head: bytes) -> bytes:
+    def kept(m) -> bytes:
+        rest = [c for c in m.group(2).split(b";") if not c.strip().startswith(b"haskap_preview_")]
+        return m.group(1) + b";".join(rest).lstrip() + b"\r\n" if rest else b""
+
+    top, end, body = head.partition(b"\r\n\r\n")
+    return re.sub(rb"(?im)^(cookie:[ \t]*)([^\r\n]*)\r\n", kept, top + b"\r\n")[:-2] + end + body
 
 
 # Returns: The preview folders of the run in ``folder``: [(step folder name, preview folder)].
@@ -46,17 +67,17 @@ def _dirs(folder: Path) -> list[tuple[str, Path]]:
     return out
 
 
-# Returns: The ports its bridge lists now in ``d`` (none when its list is old or missing).
+# Returns: The ports its bridge lists now in ``d`` (none when its list is old or missing). The jail can write there:
+#   a pipe in the list's place, or a link to what has no end, would hold the run's page.
 def ports_in(d: Path, now: float | None = None) -> list[int]:
     try:
-        doc = json.loads((d / "ports.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        doc = json.loads(anchored.read_bytes(d.parent, f"{d.name}/ports.json", MAX_LIST) or b"{}")
+        ports, at = list(doc["ports"]), float(doc["at"])
+    except (OSError, ValueError, TypeError, LookupError, RecursionError):
         return []
-    if not isinstance(doc, dict) or (now or time.time()) - float(doc.get("at") or 0) > FRESH_S:
+    if (now or time.time()) - at > FRESH_S or not (d / "bridge.sock").exists():
         return []
-    if not (d / "bridge.sock").exists():
-        return []
-    return [int(p) for p in doc.get("ports") or [] if isinstance(p, int) and 1024 <= p <= 65535]
+    return sorted({int(p) for p in ports if isinstance(p, int) and 1024 <= p <= 65535})
 
 
 # Returns: The run's live previews now, as its page shows them: [{"step", "port", "open"
@@ -79,12 +100,12 @@ def of_run(folder: Path) -> list[dict]:
 #   (what listens), "address" (host:port on this computer), "port" (that port), "inside" (its
 #   port in the jail)}].
 def exposed_of(folder: Path, now: float | None = None) -> list[dict]:
-    from harness.entries.inbound import EXPOSED
+    from harness.entries.inbound import exposed_file
 
     out = []
     for step, d in _dirs(folder):
         try:
-            doc = json.loads((d / EXPOSED).read_text(encoding="utf-8"))
+            doc = json.loads(exposed_file(d).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         # (Said again every few seconds while it is served: an old one is a run gone.)
@@ -140,6 +161,23 @@ class Preview:
             threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
         self.close()
 
+    # Returns: Whether the page a request says it is from (its Origin, "" for none said) may ask this one
+    #   anything: itself, and for a page that is not kept for the person alone (a terminal's) every
+    #   other but another run's.
+    def _may_ask(self, origin: str) -> bool:
+        if not origin:
+            return True
+        try:
+            from_ = urllib.parse.urlsplit(origin)
+            port = (from_.port or 80) if from_.hostname in _LOOPBACK else 0
+        except ValueError:
+            return False
+        if port == self.port:
+            return True
+        with _LOCK:
+            theirs = _SHOWED.get(port, self.where)
+        return theirs == self.where and not terminal_words.is_kept(self.where, self.port)
+
     def _reply(self, conn, status: str, headers: dict, body: bytes = b"") -> None:
         head = f"HTTP/1.1 {status}\r\n" + "".join(f"{k}: {v}\r\n" for k, v in headers.items())
         conn.sendall((head + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n")
@@ -185,6 +223,11 @@ class Preview:
             if not secrets.compare_digest(cookies.get(self.cookie, ""), self.token):
                 return self._reply(conn, "403 Forbidden", {"Content-Type": "text/plain"},
                                    b"Open this preview from its run in Haskap.\n")
+            said = re.search(rb"(?im)^origin:[ \t]*([^\r\n]*)", head.split(b"\r\n\r\n", 1)[0])
+            if not self._may_ask(said.group(1).decode("latin-1").strip() if said else ""):
+                return self._reply(conn, "403 Forbidden", {"Content-Type": "text/plain"},
+                                   b"Another page asked for this one.\n")
+            head = _without_ours(head)
             # (A terminal of the person's own, or a page with a key: over the run's own bridge, a
             # terminal's with the word that opens it.)
             up = terminal_words.bridge(self.where, self.port) or connect(self.where)
@@ -239,7 +282,7 @@ def open_preview(folder: Path, step: str, port: int) -> tuple[int, dict]:
                 return 409, {"error": tr("Port {port} is in use on this computer, so its "
                                          "preview cannot open there: stop what uses it and try "
                                          "again.", port=port)}
-            _PREVIEWS[port] = live
+            _PREVIEWS[port], _SHOWED[port] = live, found
     return 200, {"url": f"http://localhost:{port}/?{QUERY}={live.token}", "port": port}
 
 

@@ -20,10 +20,10 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 from pathlib import Path
 
 from adapters._shared import page
+from harness.runtime import anchored
 
 # Motion Canvas's editor's usual port.
 PORT = 9000
@@ -85,6 +85,19 @@ def project(ws: Path, text: str) -> tuple[str, list[str]]:
     return "motion", ["./src/project.ts"]
 
 
+# Puts Motion Canvas's starter project ``starter`` in folder ``at`` of the working copy ``ws``, both without a link
+#   on their way. (A link in the place of one of its files is replaced, never written through.)
+# Errors: OSError.
+def begin(starter: Path, ws: Path, at: Path) -> None:
+    to = at.relative_to(ws)
+    for p in sorted(starter.rglob("*")):
+        rel = p.relative_to(starter)
+        if p.is_dir():
+            anchored.folder(ws, (to / rel).as_posix())
+        elif p.name not in ("gitignore", ".gitkeep"):
+            anchored.put_file(starter, rel.as_posix(), ws, (to / rel).as_posix())
+
+
 # Returns: The project's own Vite configuration in folder ``at``, when it is to be kept: None when it
 #   has none, or one that writes to a folder outside the project (an earlier run's outputs).
 def own_config(at: Path) -> Path | None:
@@ -109,10 +122,11 @@ class _Runner:
         where, projects = project(ctx.workspace,
                                   Path(task).read_text(encoding="utf-8") if task else "")
         at = ctx.workspace / where
+        if not page.is_inside(ctx.workspace, at):
+            raise ValueError(f"the project's folder {where} is a link out of the working copy")
         if where == "motion" and not (at / "src").exists():
-            starter = ctx.entry.source_dir / "packages" / "create" / "template-2d-ts"
-            shutil.copytree(starter, at, dirs_exist_ok=True,
-                            ignore=shutil.ignore_patterns("gitignore", ".gitkeep"))
+            begin(ctx.entry.source_dir / "packages" / "create" / "template-2d-ts", ctx.workspace.resolve(),
+                  at.resolve())
         installed = at / "node_modules"
         if installed.is_symlink() and not installed.exists():
             # (A link an earlier run of it left, to an installation that is gone.)

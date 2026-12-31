@@ -116,6 +116,12 @@ def _kept(where: Path, port: int) -> tuple[Path, dict] | None:
     return (path, doc) if doc.get("port") == port else None
 
 
+# Returns: Whether the page on ``port`` of the preview in ``where`` is the person's alone (a terminal, or one with
+#   a key).
+def is_kept(where: Path, port: int) -> bool:
+    return _kept(where, port) is not None
+
+
 # Returns: The next word for the page on ``port`` of the preview in ``where``; "" when that is no
 #   terminal's page, or its words are used up.
 def word(where: Path, port: int) -> str:

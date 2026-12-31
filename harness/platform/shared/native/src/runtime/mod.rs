@@ -6,6 +6,7 @@ pub mod browser_relay;
 pub mod chrome_files;
 pub mod language;
 pub mod licences;
+pub mod plain_copy;
 pub mod processes;
 pub mod profile_defaults;
 pub mod provider_keys;

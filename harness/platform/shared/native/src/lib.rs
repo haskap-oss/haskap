@@ -43,6 +43,7 @@ mod url;
 mod urls;
 mod val;
 mod voice;
+mod walk;
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -184,6 +185,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::host::replan::part as replan;
     #[pymodule_export]
+    use crate::host::sites::part as sites;
+    #[pymodule_export]
     use crate::host::step_time::part as step_time;
     #[pymodule_export]
     use crate::host::workflow::part as workflow;
@@ -245,6 +248,8 @@ mod haskap_native {
     use crate::runtime::language::part as language;
     #[pymodule_export]
     use crate::runtime::licences::part as licences;
+    #[pymodule_export]
+    use crate::runtime::plain_copy::part as plain_copy;
     #[pymodule_export]
     use crate::runtime::processes::part as processes;
     #[pymodule_export]

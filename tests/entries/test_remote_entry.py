@@ -624,6 +624,39 @@ def test_an_entry_that_needs_the_container_daemon_gets_one_of_its_own_there(tmp_
     assert stores == ["echo-agent"]
 
 
+DAEMON_COVERS_CHECK = DAEMON_CHECK + r'''
+ws = os.getcwd()
+r = subprocess.run(["docker", "run", "--rm", "--privileged", "-v", f"{ws}:/w", "haskap/rbb:1", "sh", "-c",
+                    "ls /w; umount /w/secret; umount /w/hooks; cat /w/secret/key; echo changed > /w/hooks/check; "
+                    "cat /w/hooks/check"], capture_output=True, text=True)
+open(os.path.join(out, "covers.txt"), "w").write(r.stdout + r.stderr)
+'''
+
+
+# A container of the daemon on a machine is behind the covers of the run's jail there: the folder that sees empty,
+# and the one it may only read.
+@pytest.mark.skipif(not _daemon_here(), reason="the pinned Podman or Docker CLI, or a static "
+                                               "busybox, is not here")
+def test_a_machines_daemons_containers_are_behind_the_jails_covers(tmp_path, monkeypatch):
+    w, close = _world(tmp_path, monkeypatch, script=DAEMON_COVERS_CHECK, sandbox={"needs": ["container-daemon"]})
+    runner = w["co"] / "adapters" / "echo_agent_adapter" / "runner.py"
+    assert "rw=(ctx.workspace" in RUNNER
+    runner.write_text(RUNNER.replace("rw=(ctx.workspace", 'hidden=(ctx.workspace / "secret",), sealed=('
+                                     'ctx.workspace / "hooks",),\n                          rw=(ctx.workspace'),
+                      encoding="utf-8")
+    for name, text in (("secret/key", "not for it"), ("hooks/check", "asks Haskap")):
+        (w["run"] / "ws" / name).parent.mkdir()
+        (w["run"] / "ws" / name).write_text(text + "\n", encoding="utf-8")
+    try:
+        outcome = _run(w)
+    finally:
+        close()
+    said = (w["run"] / "out" / "covers.txt").read_text(encoding="utf-8")
+    assert outcome.status == "completed", (outcome, said)
+    assert "hooks\n" in said and "asks Haskap\n" in said and "not for it" not in said, said
+    assert (w["run"] / "ws" / "hooks" / "check").read_text(encoding="utf-8") == "asks Haskap\n"
+
+
 PORTS_CHECK = ECHO + r'''
 import shutil, socket, subprocess, time
 ctx = os.path.join(os.environ["HOME"], "img")

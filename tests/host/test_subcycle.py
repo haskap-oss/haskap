@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import re
+import shutil
 import threading
 import time
 from types import SimpleNamespace
@@ -21,7 +23,7 @@ from types import SimpleNamespace
 import pytest
 
 from harness.haskap_agents import hosting, spread
-from harness.host import evidence, graph, refusals, subcycle
+from harness.host import evidence, graph, kept_copies, refusals, subcycle
 from harness.host import workflow as hw
 from harness.record import events
 from harness.subscription import classify
@@ -271,6 +273,32 @@ def test_the_next_model_starts_clean_and_the_first_ones_work_is_kept(world):
     from harness.runtime import host_git
 
     assert host_git.out(world.workspace, "rev-parse", "HEAD").strip() == world.base
+
+
+@pytest.mark.skipif(os.name == "nt", reason="making a link needs a right there")
+def test_what_a_step_put_a_link_in_front_of_stays_the_persons(world, tmp_path, monkeypatch):
+    person, ws = tmp_path / "person", world.workspace
+    for at in (ws / "a", person):
+        (at / "node_modules").mkdir(parents=True)
+        (at / "node_modules" / "x.js").write_text(f"of {at.name}")
+    (person / "notes.txt").write_text("TOPSECRET")
+    (ws / ".git" / "info" / "exclude").write_text("node_modules/\n")
+    monkeypatch.setattr(kept_copies, "GROUP_BYTES", 1)
+
+    def script(n):
+        if n:
+            return act(outputs=DONE)
+        shutil.rmtree(ws / "a")
+        os.symlink(person, ws / "a")
+        return act(workspace={"app.py": "broken\n"}, cannot=cannot("work"))
+    world.script["strix"] = script
+    out = world.host(_wf()).start()
+    assert out["outcome"] == "completed", out
+    assert (person / "node_modules" / "x.js").read_text() == "of person"
+    assert not (ws / "a" / "node_modules").exists()
+    (row,) = _rows(world)
+    assert sorted(p.name for p in (world.run_dir / row["kept"] / "files").rglob("*")) == ["app.py"]
+    assert not [p for p in world.run_dir.rglob("*") if p.is_file() and b"TOPSECRET" in p.read_bytes()]
 
 
 def test_the_keys_for_runs_are_never_kept_and_are_there_again(world, monkeypatch):

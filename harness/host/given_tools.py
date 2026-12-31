@@ -15,13 +15,12 @@ from __future__ import annotations
 
 import contextvars
 import os
-import shutil
 import threading
 from pathlib import Path
 
 from harness.custom_entries import tools
 from harness.custom_entries.refusals import CustomRefused
-from harness.runtime import anchored
+from harness.runtime import anchored, plain_copy
 
 # The most of them one agent may run at the same time.
 AT_ONCE = 4
@@ -108,7 +107,7 @@ class Given:
             if t.workspace == "none":
                 workspace.mkdir(parents=True, exist_ok=True)
             else:
-                shutil.copytree(self.workspace, workspace, symlinks=True)
+                plain_copy.copy_tree(self.workspace, workspace)
         state = f"{self.node.id}-tool-{n}"
         controls, watching = graph._held_while_paused(
             Path(run.run_dir), self.node.id, lambda: run.stopped() or gone())

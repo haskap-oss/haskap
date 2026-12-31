@@ -230,10 +230,7 @@ def exposed(port: int) -> socket.socket:
     return srv
 
 
-# The file in a preview's folder naming the port it exposes to this computer while it is served
-# (serve_exposed): {"host", "port", "inside", "what", "at"}, its "at" made new every SAID_EVERY
-# seconds meanwhile, which the run's page shows (harness.ui.previews.exposed_of).
-EXPOSED = "exposed.json"
+# How often the port a run exposes to this computer is said again while it is served (exposed_file), in seconds.
 SAID_EVERY = 3.0
 # How long a connection here waits for one of the jail's on a machine (serve_machine_bridge).
 DIAL_WAIT = 30.0
@@ -256,34 +253,13 @@ def dial_socket(path: Path) -> socket.socket:
     return srv
 
 
-# Puts ``doc`` as the EXPOSED file of ``folder``, or takes that file away (None). The jail can write in
-#   that folder and put another in its place, so nothing in it is followed: a link there, to a file or a
-#   folder of the person's, would be written through.
-# Errors: OSError when it cannot be, or ``folder`` is a link.
-def _say(folder: Path, doc: dict | None) -> None:
-    import json
-    import os
-
-    if sys.platform == "win32":
-        # (Which reaches no file through its folder's descriptor.)
-        if doc is None:
-            (folder / EXPOSED).unlink(missing_ok=True)
-        else:
-            terminal_words.put(folder / EXPOSED, doc)
-        return
-    at = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        part = EXPOSED + ".part"
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(EXPOSED if doc is None else part, dir_fd=at)
-        if doc is None:
-            return
-        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=at)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(doc, f)
-        os.replace(part, EXPOSED, src_dir_fd=at, dst_dir_fd=at)
-    finally:
-        os.close(at)
+# Returns: The file that names the port exposed to this computer through the preview in ``folder`` while it is
+#   served (serve_exposed): {"host", "port", "inside", "what", "at"}, its "at" made new every SAID_EVERY seconds
+#   meanwhile, which the run's page shows (harness.ui.previews.exposed_of). It is beside the run's scratch folder,
+#   where no jail can write: one could otherwise have the page name a port of a program of the person's.
+def exposed_file(folder: Path) -> Path:
+    scratch = Path(folder).parent
+    return scratch.with_name(scratch.name + ".exposed.json")
 
 
 # Serves listening socket ``srv`` (exposed's) while the block runs, carrying each connection to
@@ -291,7 +267,7 @@ def _say(folder: Path, doc: dict | None) -> None:
 #   machine, ``machine``, serve_machine_bridge's there, which joins it to one of the
 #   connections the bridge there keeps open home). ``emit`` is told of the listener and of
 #   each connection (``what`` names what listens: "OWASP ZAP's proxy"), and its address is in
-#   ``folder``/EXPOSED meanwhile. Closed when the block ends.
+#   exposed_file(``folder``) meanwhile. Closed when the block ends.
 @contextlib.contextmanager
 def serve_exposed(srv: socket.socket, port: int, folder: Path, emit, what: str,
                   machine: bool = False):
@@ -303,9 +279,8 @@ def serve_exposed(srv: socket.socket, port: int, folder: Path, emit, what: str,
     def say() -> None:
         while not stop.is_set():
             with contextlib.suppress(OSError):
-                Path(folder).mkdir(parents=True, exist_ok=True)
-                _say(Path(folder), {"host": host, "port": at, "inside": port, "what": what,
-                                    "at": time.time()})
+                terminal_words.put(exposed_file(folder), {"host": host, "port": at, "inside": port,
+                                                          "what": what, "at": time.time()})
             stop.wait(SAID_EVERY)
 
     def accept() -> None:
@@ -331,7 +306,7 @@ def serve_exposed(srv: socket.socket, port: int, folder: Path, emit, what: str,
         stop.set()
         saying.join(timeout=5)
         with contextlib.suppress(OSError):
-            _say(Path(folder), None)
+            exposed_file(folder).unlink(missing_ok=True)
         with contextlib.suppress(OSError):
             srv.shutdown(socket.SHUT_RDWR)
         srv.close()

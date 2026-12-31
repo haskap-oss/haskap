@@ -115,7 +115,7 @@ def watched(ws: Path, text: str) -> str:
         raise ValueError("D2 shows one source at a time: name it on a line of its own, such as "
                          f"file: {found[0]} (there are {', '.join(found)})")
     if not found:
-        (ws / "diagram.d2").write_text("x -> y: hello\n", encoding="utf-8")
+        page.first(ws, "diagram.d2", b"x -> y: hello\n")
     return found[0] if found else "diagram.d2"
 
 

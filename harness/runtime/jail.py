@@ -367,7 +367,8 @@ def release(layout: JailSpec) -> JailSpec:
 def binds_by_fd(program: str) -> bool:
     try:
         said = subprocess.run([program, "--help"], stdin=subprocess.DEVNULL, capture_output=True,
-                              text=True, errors="replace", check=False, timeout=10)
+                              text=True, errors="replace", check=False, timeout=10,
+                              env={"PATH": "/usr/bin:/bin"})
     except (OSError, subprocess.TimeoutExpired):
         return False
     said = said.stdout + said.stderr

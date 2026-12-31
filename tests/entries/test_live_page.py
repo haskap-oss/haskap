@@ -16,6 +16,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -215,6 +216,65 @@ def test_done_ends_it_as_complete_and_its_servers_end_is_its_own(tmp_path):
     assert s.proc.wait(20) not in (0, None)
     with pytest.raises(OSError):
         socket.create_connection(("127.0.0.1", s.inner), 2)
+
+
+# A working copy with links in it that lead to the person's own folders (a project can carry them, and an earlier
+# step leave them): what an entry puts there before its page opens is written through none of them.
+@pytest.mark.skipif(sys.platform == "win32", reason="these pages open on Linux only")
+def test_a_projects_first_files_are_written_through_no_link(tmp_path):
+    from types import SimpleNamespace
+
+    from adapters.bernstein_adapter import runner as bernstein
+    from adapters.d2_adapter import runner as d2
+    from adapters.motion_canvas_adapter import runner as motion
+    from adapters.strudel_adapter import runner as strudel
+
+    ws, mine, scratch = tmp_path / "ws", tmp_path / "mine", tmp_path / "scratch"
+    for d in (ws / "own", mine / "skill", scratch):
+        d.mkdir(parents=True)
+    (mine / "package.json").write_text("mine", encoding="utf-8")
+    ctx = SimpleNamespace(workspace=ws, scratch=scratch)
+    for name, start in (("diagram.d2", lambda: d2.watched(ws, "")), ("pattern.js", lambda: strudel.pattern(ws, "")),
+                        ("slides.md", lambda: page.first(ws, "slides.md", b"# One"))):
+        (ws / name).symlink_to(mine / name)
+        with pytest.raises(ValueError, match=f"{name} in the working copy is a link"):
+            start()
+        (ws / name).unlink()
+        start()
+        assert (ws / name).read_bytes()
+    # Motion Canvas's starter project, into a folder with a link in the place of one of its files.
+    starter = tmp_path / "starter"
+    (starter / "src").mkdir(parents=True)
+    for name in ("package.json", "gitignore", "src/project.ts"):
+        (starter / name).write_text(f"its {name}", encoding="utf-8")
+    (ws / "motion").mkdir()
+    (ws / "motion" / "package.json").symlink_to(mine / "package.json")
+    motion.begin(starter, ws, ws / "motion")
+    assert sorted(p.relative_to(ws).as_posix() for p in (ws / "motion").rglob("*")) == [
+        "motion/package.json", "motion/src", "motion/src/project.ts"]
+    assert (ws / "motion" / "package.json").read_text(encoding="utf-8") == "its package.json"
+    # What stands there only for the run.
+    (ws / "away").symlink_to(mine)
+    with pytest.raises(ValueError, match="link out of the working copy"):
+        page.make(ctx, ws / "away" / "node_modules", to=scratch)
+    page.passing(ctx, ws / "away" / "preview")
+    assert not page._MADE
+    page.make(ctx, ws / "vite.config.mts", "x")
+    (ws / "vite.config.mts").unlink()
+    os.mkfifo(ws / "vite.config.mts")
+    ending = threading.Thread(target=page.ended, args=(ctx,), daemon=True)
+    ending.start()
+    ending.join(5)
+    assert not ending.is_alive()
+    # Bernstein's copy of the project's skills, which its sandbox reads.
+    (ws / "own" / "skills" / "a").mkdir(parents=True)
+    (ws / ".codex").symlink_to("own")
+    (ws / ".agents").mkdir()
+    (ws / ".agents" / "skills").symlink_to(mine)
+    bernstein.project_skills(ws, scratch / "project-skills")
+    assert [p.name for p in (scratch / "project-skills").iterdir()] == ["a"]
+    assert sorted(p.name for p in mine.iterdir()) == ["package.json", "skill"]
+    assert (mine / "package.json").read_text(encoding="utf-8") == "mine"
 
 
 def test_its_words_are_in_the_persons_language(monkeypatch):
