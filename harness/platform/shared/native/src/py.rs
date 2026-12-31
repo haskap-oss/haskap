@@ -486,6 +486,24 @@ fn civil(z: i64) -> (i64, i64, i64) {
     )
 }
 
+// Returns: The second ``at`` since 1970 as an HTTP header writes it ("Thu, 01 Jan 1970 00:00:00 GMT").
+pub fn http_date(at: i64) -> String {
+    const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let (day, s) = (at.div_euclid(86_400), at.rem_euclid(86_400));
+    let (y, m, d) = civil(day);
+    format!(
+        "{}, {d:02} {} {y:04} {:02}:{:02}:{:02} GMT",
+        DAYS[day.rem_euclid(7) as usize],
+        MONTHS[(m - 1) as usize],
+        s / 3600,
+        s / 60 % 60,
+        s % 60
+    )
+}
+
 // Returns: The microseconds since 1970 of an ISO time in UTC as Haskap writes it (its fraction of three
 //   or six digits, or none), or None for any other.
 fn utc_micros(text: &str) -> Option<i64> {
@@ -703,6 +721,7 @@ mod tests {
         assert_eq!(utc_micros("2026-02-29T00:00:00+00:00"), None);
         assert_eq!(utc_micros("1970-01-02T00:00:01.500Z"), Some(86_401_500_000));
         assert_eq!(utc_micros("1970-01-02 00:00:01Z"), None);
+        assert_eq!(http_date(951_827_696), "Tue, 29 Feb 2000 12:34:56 GMT");
     }
 
     #[test]
