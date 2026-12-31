@@ -78,7 +78,7 @@ def preview(pptx: Path, out: Path, *, max_slides: int = MAX_SLIDES) -> dict:
     try:
         got = confined.request({"path": str(pptx), "out": str(out.resolve()), "width": WIDTH,
                                 "max_slides": max_slides},
-                               cwd=out, writable=[out], readable=[pptx.parent],
+                               cwd=out, writable=[out], readable=[pptx],
                                limits=_limits(), driver=driver())
     except confined.Unavailable as exc:
         return {"ok": False, "error": f"Slide pictures cannot be drawn here: {exc}"}

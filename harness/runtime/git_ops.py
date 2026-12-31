@@ -5,8 +5,8 @@
 # Worktree isolation is a thin wrapper over git worktree. Diff facts (file list, line
 # counts, the patch whose sha256 approvals compare) are computed here from git, never
 # reported by an agent, so a builder cannot understate its own change. git in the working
-# copy or a worktree runs confined (_agent_git); git in a repository the harness owns (a
-# frozen candidate, a temporary room) runs through host_git.run.
+# copy or a worktree, or reading objects from one, runs confined (_agent_git); git in a repository
+# only the harness writes (a frozen candidate) runs through host_git.run.
 
 from __future__ import annotations
 
@@ -14,7 +14,9 @@ import hashlib
 import os
 import re
 import stat
+import sys
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -271,15 +273,39 @@ def freeze(*, repo: Path, branch: str, expect: str, dest: Path) -> Path:
         file_lock.rmtree(dest)
     dest.mkdir(parents=True)
     host_git.out(dest, "init", "-q", "--bare")
+    source = Path(repo).resolve()
     # (--update-shallow: a history cut off, as a shallow clone's is, is taken as it is.)
-    host_git.out(dest, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--update-shallow",
-                 "--end-of-options", str(Path(repo).resolve()),
-                 f"+refs/heads/{branch}:refs/frozen/candidate")
+    fetch = ("-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "--quiet", "--no-tags",
+             "--no-write-fetch-head", "--update-shallow", "--end-of-options", str(source),
+             f"+refs/heads/{branch}:refs/frozen/candidate")
+    if sys.platform == "win32":
+        # (Git starts upload-pack by its sh there, which cannot start in Windows' sandbox. It starts nothing
+        # the repository it reads names: tests/security/test_git_boundary.py.)
+        host_git.out(dest, *fetch)
+    else:
+        # Where the history was cut off is told dest before, so that the fetch writes only objects and refs,
+        # never what decides how the next Git runs there.
+        cut = _cut_off(source)
+        if cut:
+            (dest / "shallow").write_bytes(cut)
+        _agent_git(dest, *fetch, writable=(dest / "objects", dest / "refs"), readable=(source,))
     tip = host_git.out(dest, "rev-parse", "--verify", "refs/frozen/candidate^{commit}").strip()
     if tip != expect:
         raise GitError(f"{branch} moved to {tip[:12]} after it was committed at {expect[:12]}; "
                        "something changed it while the candidate was being taken")
     return dest
+
+
+# Returns: Where the history in working copy ``repo`` was cut off (git's own list of commits, checked to be
+#   one); b"" when it is whole. No link is followed.
+def _cut_off(repo: Path) -> bytes:
+    from harness.runtime import anchored
+
+    try:
+        cut = anchored.read_bytes(repo, ".git/shallow", 1_000_000) or b""
+    except OSError:
+        return b""
+    return cut if re.fullmatch(rb"(?:[0-9a-f]{40}(?:[0-9a-f]{24})?\n)+", cut) else b""
 
 
 # Returns where a builder's committed candidate is exported for its checks: <worktree>.check
@@ -299,33 +325,35 @@ def candidate_tree(worktree: Path | str) -> Path:
 
 
 # Writes the tree of commit sha into dest byte for byte, with no .git.
-# Inputs: git_dir is the repository holding sha (a frozen candidate, or the working copy).
+# Inputs: git_dir is the repository holding sha (a frozen candidate, or the working copy); readable are
+#   the folders it borrows objects from, if any.
 # Returns: dest.
 # Errors: GitError when sha has no tree, git fails, or the export holds a link that resolves
 #   outside dest (the exported files stay in dest in that case).
-# Side effects: Replaces dest; writes a
-#   temporary index beside dest and a temporary bare repository, both removed.
+# Side effects: Replaces dest; writes a temporary bare repository, removed.
 # Not git archive, which obeys the tree's own .gitattributes (export-ignore could hide
 # tests). read-tree and checkout-index run in a fresh bare repository of the harness's own,
 # with git_dir's objects as an alternate, attributes from the empty tree and autocrlf off,
-# so no filter, eol conversion or export rule from git_dir applies. The two rev-parse calls
-# that find the tree and git_dir's object store run unconfined in git_dir itself.
-def export_tree(git_dir: Path, sha: str, dest: Path) -> Path:
+# so no filter, eol conversion or export rule from git_dir applies. All of it runs confined, reading
+# git_dir and readable: objects a run wrote cannot bring in those of another project.
+def export_tree(git_dir: Path, sha: str, dest: Path, *, readable: Sequence[Path] = ()) -> Path:
     dest = Path(dest)
     if dest.exists():
         file_lock.rmtree(dest)
     dest.mkdir(parents=True)
-    index = dest.parent / f".{dest.name}.index"
-    env = {"GIT_INDEX_FILE": str(index)}
+    git_dir, reads = Path(git_dir), (Path(git_dir).resolve(), *readable)
     # Checked out in a repository of the harness's own, with git_dir's objects as
     # its alternate store: git_dir may be the working copy, whose config,
     # info/attributes and attributesFile an agent can write, and a filter named
     # there is a command checkout-index would run. Only its objects are used.
-    tree = host_git.out(git_dir, "rev-parse", "--verify", "--end-of-options",
-                        f"{sha}^{{tree}}").strip()
-    common = Path(host_git.out(git_dir, "rev-parse", "--path-format=absolute",
-                               "--git-common-dir").strip())
-    room = Path(tempfile.mkdtemp(prefix="haskap-export-"))
+    host_git.within_reach(git_dir)
+    said = host_git.run_confined_each(
+        git_dir, ("rev-parse", "--verify", "--end-of-options", f"{sha}^{{tree}}"),
+        ("rev-parse", "--path-format=absolute", "--git-common-dir"), readable=readable)
+    if any(p.returncode for p in said):
+        raise GitError(f"could not export {sha}: {said[0].stderr.strip()[:300]}")
+    tree, common = said[0].stdout.strip(), Path(said[1].stdout.strip())
+    room = Path(tempfile.mkdtemp(prefix="haskap-export-")).resolve()
     try:
         host_git.out(room, "init", "-q", "--bare")
         # (One LF line: git would take a CR, as Windows' text mode writes it, as part of the path.)
@@ -334,14 +362,13 @@ def export_tree(git_dir: Path, sha: str, dest: Path) -> Path:
         # --work-tree: the repository is bare.
         for args in (("read-tree", tree), ("checkout-index", "--all", "--force")):
             # (core.longpaths: Git for Windows refuses paths past 260 characters otherwise.)
-            proc = host_git.run(room, f"--attr-source={EMPTY_TREE}", "-c",
-                                "core.autocrlf=false", "-c", "core.longpaths=true",
-                                "--work-tree", str(dest), *args,
-                                extra_env=env)
+            proc = host_git.run_confined(room, f"--attr-source={EMPTY_TREE}", "-c",
+                                         "core.autocrlf=false", "-c", "core.longpaths=true",
+                                         "--work-tree", str(dest.resolve()), *args,
+                                         writable=(room, dest.resolve()), readable=reads)
             if proc.returncode != 0:
                 raise GitError(f"could not export {sha}: {proc.stderr.strip()[:200]}")
     finally:
-        index.unlink(missing_ok=True)
         file_lock.rmtree(room, ignore_errors=True)
     real = dest.resolve()
     for link in (p for p in dest.rglob("*") if p.is_symlink()):

@@ -231,6 +231,16 @@ def _without_git_vars(env: dict[str, str]) -> dict[str, str]:
 FROZEN_SUFFIX = ".frozen"
 
 
+# Makes frozen candidate ``repo`` (git_ops.freeze) readable again: only the harness writes it, but an agent
+# process can still change the modes of what it can reach, which would make git fail to read it. Any other
+# repository is left alone. Side effects: harness.record.reclaim.restore_tree.
+def within_reach(repo: Path | str) -> None:
+    if str(repo).endswith(FROZEN_SUFFIX):
+        from harness.record.reclaim import restore_tree
+
+        restore_tree(repo, root=Path(repo).parent)
+
+
 # Runs git -C repo with SAFE_CONFIG pinned, for a repository whose config the harness wrote.
 # Inputs: extra_env is added last (it may set GIT_* variables); binary=True returns stdout
 #   and stderr as bytes, for a caller that writes file content back unchanged; input is given
@@ -246,13 +256,7 @@ FROZEN_SUFFIX = ".frozen"
 def run(repo: Path | str, *args: str, extra_env: dict[str, str] | None = None, timeout: int = 600,
         binary: bool = False, input: bytes | str | None = None) -> subprocess.CompletedProcess:
     text = {} if binary else {"text": True, "encoding": "utf-8", "errors": "replace"}
-    if str(repo).endswith(FROZEN_SUFFIX):
-        # A frozen candidate (git_ops.freeze): only the harness writes it, but an agent
-        # process can still change the modes of what it can reach, which would make git
-        # fail to read it. Access is restored first (harness.record.reclaim).
-        from harness.record.reclaim import restore_tree
-
-        restore_tree(repo, root=Path(repo).parent)
+    within_reach(repo)
     return subprocess.run(
         [git_binary(), "-C", str(repo), *SAFE_CONFIG, *args],
         capture_output=True, check=False, timeout=timeout, input=input, **text,
