@@ -11,9 +11,7 @@
 
 from __future__ import annotations
 
-import os
 import shutil
-import stat
 import typing
 from pathlib import Path
 
@@ -22,6 +20,7 @@ from pydantic import BaseModel
 from harness.custom_entries import accounts, folder, locks, manifest
 from harness.custom_entries.refusals import CustomRefused
 from harness.entries import manifest as built_in
+from harness.platform import native
 
 HOW, FIELDS, REFERENCE = "HOW.md", "FIELDS.md", "reference"
 EXAMPLE = Path(__file__).parent / "example" / "word-count"
@@ -41,15 +40,11 @@ SHOWN = {
 }
 # The largest file of those that is copied (their locks are left out).
 _SHOWN_BYTES = 64 << 10
-# Files that hold a person's secrets, whatever program they are beside.
-_SECRET = (".env", ".pem", ".key", ".p12", ".pfx", ".keystore", "id_rsa", "id_ed25519",
-           "credentials.json", ".netrc", ".npmrc", ".pypirc")
+_RUST = native.part("custom_entry_folder")
 
 
 # Returns: Whether a file called ``name`` is one that usually holds a secret.
-def secret_name(name: str) -> bool:
-    low = name.lower()
-    return low.startswith(".env") or low.endswith(_SECRET)
+secret_name = _RUST.secret_name
 
 
 # Copies the program in ``src`` to ``dest``: plain files alone (``only`` these when given), no
@@ -57,33 +52,10 @@ def secret_name(name: str) -> bool:
 # Returns: How many files were copied.
 # Errors: CustomRefused when it is too large or has nothing in it.
 def copy_program(src: Path, dest: Path, only: list[str] | None = None) -> int:
-    src, n, size = Path(src), 0, 0
-    if only is None:
-        only = []
-        for here, dirs, names in os.walk(src, followlinks=False):
-            dirs[:] = sorted(d for d in dirs if d not in folder.IGNORED
-                             and not (Path(here) / d).is_symlink())
-            only += [(Path(here) / x).relative_to(src).as_posix() for x in sorted(names)
-                     if x not in folder.IGNORED]
-            if len(only) > MAX_FILES:
-                break
-    for rel in only:
-        p = src / rel
-        try:
-            st = p.lstat()
-        except OSError:
-            continue
-        if not stat.S_ISREG(st.st_mode) or secret_name(p.name) or any(
-                x.is_symlink() for x in p.parents if src in x.parents):
-            continue
-        n, size = n + 1, size + st.st_size
-        if n > MAX_FILES or size > MAX_BYTES:
-            raise CustomRefused("That program is too large to make an entry of: at most {files} "
-                                "files and {mb} MB.", files=MAX_FILES, mb=MAX_BYTES >> 20)
-        to = dest / rel
-        to.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(p, to)
-        to.chmod(0o755 if st.st_mode & 0o100 else 0o644)
+    n = _RUST.copy_program(src, dest, only, MAX_FILES, MAX_BYTES)
+    if n is None:
+        raise CustomRefused("That program is too large to make an entry of: at most {files} "
+                            "files and {mb} MB.", files=MAX_FILES, mb=MAX_BYTES >> 20)
     if not n:
         raise CustomRefused("There is no program there to make an entry of.")
     return n
