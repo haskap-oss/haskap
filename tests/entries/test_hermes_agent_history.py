@@ -232,6 +232,80 @@ def test_a_pipe_there_is_not_waited_for(three, name):
     assert len(said) == (0 if name.endswith("lock") else 1)
 
 
+# Haskap is stopped with the finished history (session "new" in it) not in the home yet, and an older Haskap that does not
+# know of it is at the home before it is started again: what that merged there is there too, what it deleted is not.
+@pytest.mark.parametrize("older", ["merges", "forgets", "deletes all", "deletes all, and merges"])
+def test_what_an_older_haskap_does_after_a_stop_counts(three, tmp_path, monkeypatch, older):
+    kept, run, _mine = three
+    with monkeypatch.context() as m:
+        m.setattr(sessions, "_into_place", lambda *_a: (_ for _ in ()).throw(Stopped()))
+        with pytest.raises(Stopped):
+            sessions.merge_back(run, None, kept)
+    want = {"old": "a question", "new": "another"}
+    if older == "merges":
+        hermes._add_session(kept, "by-it", ["its own"])
+        hermes._add_session(kept, "old-2", ["more", "more"])
+        want |= {"by-it": "its own", "old-2": "more more"}
+    if older == "forgets":
+        with contextlib.closing(sqlite3.connect(kept)) as con:
+            con.executescript("DELETE FROM messages; DELETE FROM sessions")
+        kept.with_name(sessions.FORGOTTEN).write_text("old\n", encoding="utf-8")
+        del want["old"]
+    if older.startswith("deletes"):
+        shutil.rmtree(kept.parent)
+        kept.parent.mkdir()
+        want = {}
+    if older.endswith("and merges"):
+        hermes._add_session(kept, "by-it", ["its own"], ddl=True)
+        want = {"by-it": "its own"}
+    sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db")
+    assert (hermes._sessions_in(tmp_path / "copy.db") if (tmp_path / "copy.db").exists() else {}) == want
+    assert (hermes._sessions_in(kept) if kept.exists() else {}) == want
+    assert [p.name for p in homes.programs(kept.parent).iterdir()] == [sessions.LOCK]
+
+
+# What the person forgets stays forgotten wherever Haskap is stopped as it does: a run that still has it ends later.
+def test_a_stop_as_a_session_is_forgotten_never_brings_it_back(three, tmp_path, monkeypatch):
+    kept, _run, _mine = three
+    still = tmp_path / "still.db"
+    sessions.start_copy(kept, still, tmp_path / "base.db")
+    hermes._add_session(still, "new", ["another"])
+    with monkeypatch.context() as m:
+        m.setattr(sessions, "_put_back", lambda *_a: (_ for _ in ()).throw(Stopped()))
+        with pytest.raises(Stopped):
+            sessions.forget(kept, "old")
+    sessions.merge_back(still, tmp_path / "base.db", kept)
+    assert hermes._sessions_in(kept) == {"new": "another"}
+
+
+# A home on another disk: a stop in the middle of the copy leaves nothing there once the next run has begun.
+@pytest.mark.skipif(sys.platform == "win32", reason="moved by another call there")
+def test_a_stop_in_the_copy_to_another_disk_leaves_nothing_there(three, tmp_path, monkeypatch):
+    kept, run, _mine = three
+    rename, copy = os.rename, shutil.copyfileobj
+
+    def other_disk(src, dst, **how):
+        if Path(src).is_absolute():
+            raise OSError(errno.EXDEV, "Invalid cross-device link")
+        rename(src, dst, **how)
+
+    def half(src, dst, *more):
+        if str(getattr(src, "name", "")).endswith(sessions.READY):
+            dst.write(src.read(100))
+            raise Stopped
+        copy(src, dst, *more)
+
+    monkeypatch.setattr(os, "rename", other_disk)
+    with monkeypatch.context() as m:
+        m.setattr(shutil, "copyfileobj", half)
+        with pytest.raises(Stopped):
+            sessions.merge_back(run, None, kept)
+    assert len(beside(kept)) == 2
+    sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db")
+    assert hermes._sessions_in(tmp_path / "copy.db") == {"old": "a question", "new": "another"} == hermes._sessions_in(kept)
+    assert beside(kept) == ["state.db"]
+
+
 ENDLESS = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT count(*) FROM n"
 
 

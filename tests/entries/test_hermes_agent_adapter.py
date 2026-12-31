@@ -1209,7 +1209,7 @@ CREATE TRIGGER sessions_elsewhere BEFORE DELETE ON sessions BEGIN DELETE FROM El
 
 
 # Returns: What database ``db`` holds: ([its tables but SQLite's own and its search index's], [its triggers], [its
-#   views], its state_meta).
+#   views], its state_meta without Haskap's own notes).
 def _held(db: Path):
     import sqlite3
 
@@ -1217,7 +1217,8 @@ def _held(db: Path):
         names = {kind: sorted(n for (n,) in con.execute("SELECT name FROM sqlite_master WHERE type = ?", (kind,))
                               if not n.startswith(("sqlite_", "messages_fts_"))) for kind in ("table", "view")}
         triggers = sorted(n for (n,) in con.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'"))
-        meta = dict(con.execute("SELECT key, value FROM state_meta")) if "state_meta" in names["table"] else {}
+        meta = {k: v for k, v in con.execute("SELECT key, value FROM state_meta") if not k.startswith("haskap.")} \
+            if "state_meta" in names["table"] else {}
     return names["table"], triggers, names["view"], meta
 
 
