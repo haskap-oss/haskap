@@ -256,3 +256,31 @@ def test_the_project_sheet_in_chrome(journey, hosts, tmp_path):
         assert not page.errors, page.errors
     finally:
         page.close()
+
+
+# "Show more" goes on from where the list ends, each time: pressed again it gave the second part once more, and what came
+# after that never.
+@pytest.mark.browser
+@pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")
+def test_a_long_list_of_what_is_known_is_shown_to_its_end(journey, tmp_path):
+    page = Page(tmp_path / "chrome")
+    try:
+        signin.open_signed_in(page, journey, "/")
+        assert page.js("""const own = api;
+          api = async (p, o) => { if (!p.startsWith('/api/project/p1/context')) return own(p, o);
+            const at = Number(new URL(p, location.href).searchParams.get('offset') || 0);
+            const items = Array.from({length: Math.min(30, 100 - at)}, (_, i) => ({key: 'k' + (at + i), ref: '', text: 'Goal ' + (at + i),
+              kind: 'goal', kind_label: 'Goal', status: '', status_label: '', current: true, source: {}}));
+            return {ok: true, share_context: true, readiness: {}, knowledge: {groups: {goals: {label: 'Goals', total: 100, offset: at, items}}}}; };
+          projCtxSheet({id: 'p1', name: 'Long'});
+          const rows = () => [...document.querySelectorAll('[data-part=knowledge-item]')];
+          const more = () => [...document.querySelectorAll('[data-part=knowledge-group] > button')][0];
+          await until(() => rows().length, 10000);
+          const said = [];
+          for (let n = 0; more() && n < 6; n++) { said.push(more().textContent); const was = rows().length; more().click();
+            await until(() => rows().length > was, 10000); await until(() => !more() || !more().disabled, 10000); }
+          const texts = rows().map(x => (x.innerText.match(/Goal \\d+/) || [''])[0]);
+          return [said, texts.length, new Set(texts).size]""") == [["Show more (70)", "Show more (40)", "Show more (10)"], 100, 100]
+        assert not page.errors, page.errors
+    finally:
+        page.close()
