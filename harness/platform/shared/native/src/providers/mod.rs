@@ -4,4 +4,6 @@
 
 pub mod chat_messages;
 pub mod fetch;
+pub mod openrouter;
+pub mod search;
 pub mod wire;

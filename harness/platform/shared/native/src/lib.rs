@@ -54,6 +54,10 @@ mod haskap_native {
     #[pymodule_export]
     use crate::providers::fetch::part as fetch;
     #[pymodule_export]
+    use crate::providers::openrouter::part as openrouter;
+    #[pymodule_export]
+    use crate::providers::search::part as search;
+    #[pymodule_export]
     use crate::providers::wire::part as wire;
     #[pymodule_export]
     use crate::runtime::proxy::part as proxy;
