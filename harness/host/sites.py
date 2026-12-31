@@ -80,7 +80,8 @@ def find(workspace: Path) -> Path | None:
         for at in (d for d in _folders(home) if d.name in BUILT):
             # (Some builds put the page a folder or two down: dist/<app>/browser.)
             deeper = [p for a in _folders(at) for p in (a, a / "browser")]
-            built += [p for p in (at, at / "client", at / "browser", *deeper) if _ready(p, False)][:1]
+            built += [p for p in (at, at / "client", at / "browser", *deeper)
+                      if not p.is_symlink() and _ready(p, False)][:1]
     if built:
         return max(built, key=lambda p: (p / "index.html").stat().st_mtime)
     return next((h for h in homes if _ready(h, True)), None)

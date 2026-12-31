@@ -68,6 +68,14 @@ def test_only_the_pages_own_files_are_kept(tmp_path, monkeypatch):
     assert sites.digest(work) == "" and not sites.keep(run, "big", work, "")
 
 
+def test_a_page_behind_a_link_is_none(tmp_path):
+    _write(tmp_path / "theirs", {"index.html": PAGE, "notes.txt": "private"})
+    (tmp_path / "work" / "dist").mkdir(parents=True)
+    for name in ("client", "browser"):
+        (tmp_path / "work" / "dist" / name).symlink_to(tmp_path / "theirs")
+    assert sites.find(tmp_path / "work") is None and not sites.keep(tmp_path / "run", "page", tmp_path / "work", "")
+
+
 # A run: the step that builds the page has it, the next that only writes a script has none, and what the first left
 # stays as it was when a later one changes it.
 def test_a_run_keeps_each_steps_page(tmp_path, monkeypatch):

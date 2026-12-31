@@ -50,6 +50,13 @@ class KeptError(RuntimeError):
     pass
 
 
+# Returns: The project's own Git objects in working copy ``ws``, None for none. (Where a run put a link in their place, or in
+#   the place of a folder on the way there, they are not the project's, and nothing is read there.)
+def _objects(ws: Path) -> Path | None:
+    way = (ws, ws / ".git", ws / GIT_OBJECTS)
+    return way[-1] if all(p.is_dir() and not p.is_symlink() and not p.is_junction() for p in way) else None
+
+
 # Returns: Whether relative path ``rel`` stays inside the folder it is put in.
 def _plain(rel: str) -> bool:
     return bool(rel) and not rel.startswith("/") and ".." not in rel.split("/") and "\0" not in rel
@@ -275,8 +282,7 @@ class Kept:
 
         if not (dest / ".git").is_dir():
             return
-        for s in sources:
-            root = s / GIT_OBJECTS
+        for root in filter(None, map(_objects, sources)):
             for here, inside, names in os.walk(root, followlinks=False):
                 to = dest / GIT_OBJECTS / os.path.relpath(here, root)
                 to.mkdir(parents=True, exist_ok=True)
@@ -374,8 +380,7 @@ class _BaseTree:
             repo = copies._repo(route_copies.RUN)
             (repo / "objects" / "info").mkdir(parents=True, exist_ok=True)
             (repo / "objects" / "info" / "alternates").write_text("".join(
-                f"{(s / GIT_OBJECTS).resolve()}\n" for s in self.sources
-                if (s / GIT_OBJECTS).is_dir()), encoding="utf-8")
+                f"{at.resolve()}\n" for at in map(_objects, self.sources) if at), encoding="utf-8")
             with contextlib.suppress(route_copies.CopiesError, host_git.GitError):
                 copies.settle(self.base, self.at)
         return self.at / rel

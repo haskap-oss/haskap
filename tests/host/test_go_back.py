@@ -415,6 +415,27 @@ def test_the_plan_is_the_one_the_run_had_then(world):
 
 
 # The keys for runs are in its .env while its steps work: they are never kept, and the new run gets them itself.
+# What a step left in its folder is copied with its links as links: nothing is written, read or waited for through one.
+def test_no_link_a_step_left_is_followed(world, tmp_path):
+    assert world.go(LINE)["outcome"] == "completed"
+    theirs, run = tmp_path / "theirs", world.run_dir
+    (theirs / "info").mkdir(parents=True)
+    (theirs / "info" / "alternates").write_text(f"{run}/x\r\n")
+    left = next((run / "host" / "nodes").glob("one-1*")) / "outputs"
+    for name in ("a", "b", "c"):
+        (left / name).mkdir(parents=True)
+    (left / "a" / "objects").symlink_to(theirs)
+    (left / "b" / "objects").mkdir()
+    (left / "b" / "objects" / "info").symlink_to(theirs / "info")
+    # (A file of the run's folder kept then, its folder a link since.)
+    start = run / "host" / "steps" / "two-1.json"
+    start.write_text(json.dumps({**json.loads(start.read_text()), "loose": ["old/info/alternates"]}))
+    (run / "old").symlink_to(theirs)
+    w = world.back("two")
+    assert (theirs / "info" / "alternates").read_bytes() == f"{run}/x\r\n".encode()
+    assert not (w.run_dir / "old").exists()
+
+
 def test_the_keys_for_runs_are_not_kept(world):
     secret, seen = "sk-test-0123456789abcdefXYZ", []
     run_keys.save("STRIPE_SECRET_KEY", secret, "api.stripe.com")

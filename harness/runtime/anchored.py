@@ -2,7 +2,7 @@
 # Purpose: Reads, writes and deletes files inside a tree that agent code can change, never through a symlink.
 # Used by: harness.checks.efficacy, harness.entries.broker, harness.entries.packs,
 #   harness.entries.rendered_skills, harness.entries.run, harness.entries.vendor_signins,
-#   harness.host.deliverables, harness.record.reclaim; the adapters
+#   harness.host.{deliverables,extracted,run_key_files}, harness.record.reclaim; the adapters
 #   that write in a home kept between runs, or keep or write files once a run has ended;
 #   tests/runtime/test_anchored.py.
 # File operations inside a directory tree that agent-controlled code can also change: a
