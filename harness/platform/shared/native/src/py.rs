@@ -2,11 +2,12 @@
 // Purpose: What Python's own conversions give, for the parts that read what Python wrote: str(), int()
 //   of any size, split(), an ISO time's seconds. What is common is done here; the rest is asked of Python itself
 //   (its json, int and datetime), so an odd value is read as it always was.
-// Used by: entries/broker.rs, entries/signals.rs, record/tail.rs.
+// Used by: entries/broker.rs, entries/signals.rs, providers/chat_messages.rs, record/tail.rs.
 
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyOverflowError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBytes, PyDict, PyList, PyString};
 use serde_json::{Number, Value};
 
@@ -49,6 +50,38 @@ pub fn str_of(any: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(String::from_utf16_lossy(&units))
 }
 
+// Returns: ``held.get(key)``. Errors: Python's own, for what has no keys.
+pub fn get<'py>(held: &Bound<'py, PyAny>, key: &str) -> PyResult<Bound<'py, PyAny>> {
+    match held.cast::<PyDict>() {
+        Ok(d) => Ok(d
+            .get_item(key)?
+            .unwrap_or_else(|| held.py().None().into_bound(held.py()))),
+        Err(_) => held.call_method1("get", (key,)),
+    }
+}
+
+// Returns: ``value or other``.
+pub fn or<'py>(value: &Bound<'py, PyAny>, other: &str) -> PyResult<Bound<'py, PyAny>> {
+    if value.is_truthy()? {
+        Ok(value.clone())
+    } else {
+        Ok(PyString::new(value.py(), other).into_any())
+    }
+}
+
+// Returns: ``json.loads(text)``. Errors: Python's own.
+pub fn loads<'py>(text: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    static LOADS: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+    LOADS.import(text.py(), "json", "loads")?.call1((text,))
+}
+
+// Returns: ``json.dumps(value)``: plain ASCII. Errors: Python's own.
+pub fn dumps<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyString>> {
+    static DUMPS: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+    let text = DUMPS.import(value.py(), "json", "dumps")?.call1((value,))?;
+    Ok(text.cast_into()?)
+}
+
 // Text exactly as Python holds it: its code points in order, half of a pair (a name that is not text, half an
 // emoji) kept as the half it is, which Rust's own text cannot. Two are equal, and in order, as in Python.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -57,6 +90,19 @@ pub struct Text(Vec<u8>);
 impl Text {
     pub fn push(&mut self, more: impl AsRef<[u8]>) {
         self.0.extend_from_slice(more.as_ref());
+    }
+
+    // Returns: A piece of a text, cut beside a plain ASCII character.
+    pub fn part(bytes: &[u8]) -> Self {
+        Text(bytes.into())
+    }
+
+    pub fn is(&self, text: &str) -> bool {
+        self.0 == text.as_bytes()
+    }
+
+    pub fn starts_with(&self, start: &str) -> bool {
+        self.0.starts_with(start.as_bytes())
     }
 
     pub fn ends_with(&self, end: &str) -> bool {
@@ -72,6 +118,12 @@ impl Text {
 impl AsRef<[u8]> for Text {
     fn as_ref(&self) -> &[u8] {
         &self.0
+    }
+}
+
+impl From<String> for Text {
+    fn from(text: String) -> Self {
+        Text(text.into())
     }
 }
 

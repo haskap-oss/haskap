@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 mod entries;
+mod providers;
 mod py;
 mod record;
 
@@ -35,6 +36,10 @@ fn raised(error: String) -> PyErr {
 #[pymodule]
 mod haskap_native {
     use pyo3::prelude::*;
+
+    // Parts that say themselves what Python calls: each at the end of its own file.
+    #[pymodule_export]
+    use crate::providers::chat_messages::part as chat_messages;
 
     #[pymodule]
     mod broker {
