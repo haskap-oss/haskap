@@ -106,6 +106,7 @@ from pathlib import Path
 
 from adapters._shared import model_env, own_sessions, skills
 from adapters._shared import terminal as terminal_mod
+from adapters._shared.injail import plain_file
 from adapters.codex_adapter import own_runs, system_skills
 from harness.entries.contract import LaunchPlan, Outcome
 from harness.runtime import file_lock
@@ -1031,7 +1032,7 @@ def _turns_argv(ctx, binary, bare: str, over: list[str], options, asked: str, sh
     if options.output_schema:
         path = own_runs.in_workspace(ctx.workspace, options.output_schema, "a file")
         try:
-            schema = json.loads(path.read_text(encoding="utf-8"))
+            schema = json.loads(plain_file.read_text(path, within=ctx.workspace))
         except (OSError, ValueError) as exc:
             raise ValueError(f"the output schema {options.output_schema} cannot be read: {exc}") \
                 from None
