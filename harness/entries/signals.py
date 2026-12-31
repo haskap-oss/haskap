@@ -191,14 +191,19 @@ class ProgramWatch:
         return _RULES.programs(data, self.step, _helpers())
 
 
-# Returns: The cursor ``after`` read: {source: lines already given}.
-def read_cursor(after: str) -> dict[str, int]:
-    got: dict[str, int] = {}
-    for part in str(after or "").split(","):
-        name, _, n = part.partition(".")
-        if name in SOURCES and n.isdigit():
-            got[name] = min(int(n), sys.maxsize)
-    return got
+# Returns: The cursor ``after`` (stream's "next") read: {"from" ({source: lines already given}), "to" (the lines the events
+#   being given a part at a time go up to, None for all there are), "given" (how many of those were)}.
+def read_cursor(after: str) -> dict:
+    def lines(text: str) -> dict[str, int]:
+        got = ((name, number(n)) for name, _, n in (part.partition(".") for part in text.split(",")))
+        return {name: n for name, n in got if name in SOURCES and n is not None}
+
+    def number(text: str) -> int | None:
+        return min(int(text), sys.maxsize) if text.isdecimal() else None
+
+    first, _, rest = str(after or "").partition("~")
+    upto, _, given = rest.partition("~")
+    return {"from": lines(first), "to": lines(upto) if rest else None, "given": number(given) or 0}
 
 
 def _cursor(counts: dict[str, int]) -> str:
@@ -242,12 +247,12 @@ def _graph_of(entry: str, point: str):
     return made
 
 
-# Returns: What the records of run folder ``run_dir`` say: its "events" since ``seen`` ({source: lines already given};
-#   None: all of it, however much), or only its "steps", or those and what each is doing "now".
-def _read(run_dir: Path, seen: dict[str, int] | None = None, what: str = "events") -> dict:
+# Returns: What the records of run folder ``run_dir`` say: its "events" ``since`` (read_cursor; None: all of it, however
+#   much), or only its "steps", or those and what each is doing "now".
+def _read(run_dir: Path, since: dict | None = None, what: str = "events") -> dict:
     from harness.ui.words import saying_text
 
-    return _RULES.read(os.fspath(run_dir), seen, what, _helpers(), _graph_of, saying_text)
+    return _RULES.read(os.fspath(run_dir), since, what, _helpers(), _graph_of, saying_text)
 
 
 # Returns: Every live event of run folder ``run_dir``, oldest first, each mapped to its
@@ -282,8 +287,12 @@ def now(run_dir: Path) -> dict:
 def stream(run_dir: Path, after: str = "") -> dict:
     from harness.entries import steering
 
-    got = _read(run_dir, read_cursor(after))
-    return {"events": got["events"], "next": _cursor(got["counts"]), "more": got["more"], "steps": got["steps"],
+    since = read_cursor(after)
+    got = _read(run_dir, since)
+    # (Where there are more of them, the cursor says which they are and how many were given.)
+    upto = _cursor(got["counts"])
+    after = "~".join([_cursor(since["from"]), upto, str(got["given"])]) if got["given"] else upto
+    return {"events": got["events"], "next": after, "more": got["more"], "steps": got["steps"],
             "notes": [{k: n.get(k) for k in ("id", "text", "by", "step", "posted")}
                       for n in steering.notes(run_dir, steering.PENDING)
                       + steering.notes(run_dir, steering.TAKEN)],
