@@ -20,6 +20,7 @@ import io
 import json
 import os
 import stat
+import subprocess
 import sys
 import tarfile
 import threading
@@ -456,3 +457,23 @@ def test_the_workspace_stays_in_trash_comes_back_on_restore_and_goes_on_purge(ho
     assert code == 200 and body["removed"] == {"conversation": True, "workspace": True}
     assert not space.dir.exists() and not ws_mod.audit_path(cid).exists()
     assert conversations.get(home / "tickets", cid).get("trashed_at") in (None, "")
+
+
+# The end of a confined program is seen as it ends, not at the next look some time later; one that goes on is waited for
+# no longer than asked.
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux' pidfd tells the end")
+def test_the_end_of_a_confined_program_is_seen_at_once(monkeypatch):
+    from harness.runtime import confined_driver, run_control
+
+    proc = subprocess.Popen(["/bin/sh", "-c", "read x"], stdin=subprocess.PIPE)
+    pin = run_control.pin_child(proc)[0]
+    try:
+        monkeypatch.setattr(proc, "wait", lambda *a, **k: pytest.fail("it looks for the end again and again"))
+        confined_driver._wait(proc, pin, 0.01)
+        assert proc.poll() is None
+        proc.stdin.close()
+        confined_driver._wait(proc, pin, 60)
+        assert proc.poll() is not None
+    finally:
+        os.close(pin)
+        proc.kill()
