@@ -7,7 +7,9 @@
 #     task's SQL never sees it (the runner's ``hidden``);
 #   * its server, whose SQL is the task's, starts with a copy (copy_for), which ends with the run but
 #     for the certificate it makes once (keep_certificate), whose fingerprint they gave their
-#     other computers.
+#     other computers. The secrets it stores (CREATE PERSISTENT SECRET) are in a folder of their own
+#     (STORE), which its later runs have and no other run sees; the page's are lent to it there.
+#   Both folders' secrets are listed for the person (secrets: Settings > Memory), never their values.
 #   Earlier versions let every run that opened a kept database write there. What stood in it then is
 #   put aside once (ASIDE, never read again but by the person), but its .duckdb folder (notebooks,
 #   secrets, the certificate) and the plain settings of its start file (plain_settings) (settle).
@@ -17,6 +19,8 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import json
 import os
 import re
 from pathlib import Path
@@ -26,6 +30,10 @@ from harness.runtime import anchored, file_lock
 
 PAGE, ASIDE = "ui-home", "ui-home-before"
 START, OWN = ".duckdbrc", ".duckdb"
+STORE, SECRETS, ENDING = "server-secrets", f"{OWN}/stored_secrets", ".duckdb_secret"
+# In PAGE: which files of STORE are copies of the page's ({name: its sha256}).
+LENT = ".haskap-lent.json"
+MOST = 1 << 20
 # In PAGE: that it is as this version keeps it.
 SETTLED, LOCK = ".haskap-page", ".haskap-page.lock"
 CERTIFICATE = tuple(f"{OWN}/extension_data/quack/{n}" for n in ("private_key.pem", "server.pem"))
@@ -116,25 +124,127 @@ def settle(kept: Path) -> bool:
         os.close(fd)
 
 
-# Returns: What of ``kept`` a run that is not the page's must not see.
-def closed(kept: Path) -> tuple[Path, ...]:
-    return tuple(p for p in (kept / PAGE, kept / ASIDE) if p.is_dir())
+# Returns: What of ``kept`` a run of entry point ``point`` must not see.
+def closed(kept: Path, point: str = "") -> tuple[Path, ...]:
+    anchored.folder(kept, STORE)      # (A link a server left there is replaced.)
+    mine = {"ui": PAGE, "serve": STORE}.get(point)
+    return tuple(kept / n for n in (PAGE, ASIDE, STORE) if n != mine and _real_folder(kept / n))
 
 
-# Puts a copy of the page's home in ``kept``, but its notebooks, in the folder ``home``: a server's own.
+# Returns: The files of folder ``rel`` of ``kept`` that hold a stored secret ({name: what it holds}); none
+#   that a link leads out of ``kept`` to.
+def _stored(kept: Path, rel: str) -> dict[str, bytes]:
+    out, folder = {}, Path(kept) / rel
+    with contextlib.suppress(OSError):
+        for name in sorted(os.listdir(folder)) if not plain_file.leads_out(folder, kept) else ():
+            if name.endswith(ENDING):
+                with contextlib.suppress(OSError):
+                    out[name] = plain_file.read_bytes(folder / name, within=kept, most=MOST)
+    return out
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _lent(kept: Path) -> dict[str, str]:
+    try:
+        doc = json.loads(plain_file.read_bytes(kept / PAGE / LENT, within=kept / PAGE, most=MOST))
+        return {str(k): str(v) for k, v in doc.items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+# Puts the page's stored secrets in STORE beside the server's own, as they are now: one of the server's of
+#   the same name stays, and one the page has no more goes.
+def _lend(kept: Path) -> None:
+    page = kept / PAGE
+    store = anchored.folder(kept, STORE)
+    with open(page / LOCK, "a+b") as lock:
+        file_lock.flock(lock.fileno(), file_lock.LOCK_EX)
+        ours, theirs, was, now = _stored(kept, f"{PAGE}/{SECRETS}"), _stored(kept, STORE), _lent(kept), {}
+        for name, sha in was.items():
+            if name not in ours and name in theirs and _sha(theirs[name]) == sha:
+                anchored.unlink(store, name)
+        for name, data in ours.items():
+            if name in theirs and _sha(theirs[name]) not in (was.get(name), _sha(data)):
+                continue
+            if theirs.get(name) != data:
+                anchored.put_bytes(store, name, data, mode=0o600)
+            now[name] = _sha(data)
+        if now != was:
+            anchored.put_bytes(page, LENT, (json.dumps(now, indent=1) + "\n").encode(), mode=0o600)
+
+
+# Makes ``home``, a server's own: it starts as the page does and has the page's certificate, and stores its
+#   secrets in STORE (said in its start file: once a secret is used it can be said no more).
 def copy_for(kept: Path, home: Path) -> None:
     page = kept / PAGE
-
+    _lend(kept)
+    start, part = b"", f"{OWN}/extension_data/quack"
+    with contextlib.suppress(OSError):
+        start = plain_file.read_bytes(page / START, within=page)
+    store = str(kept / STORE).replace("'", "''")
+    anchored.put_bytes(home, START, f"SET secret_directory = '{store}';\n".encode() + start)
     # (A link out of it that an earlier version's run left is not followed.)
-    def there(rel: str) -> bool:
-        return (page / rel).exists() and not plain_file.leads_out(page / rel, page)
+    if (page / part).is_dir() and not plain_file.leads_out(page / part, page):
+        anchored.put_tree(page / part, home, part)
 
-    if there(START) and (page / START).is_file():
-        anchored.put_file(page, START, home, START)
-    anchored.folder(home, OWN)
-    for part in ("stored_secrets", "extension_data/quack"):
-        if there(f"{OWN}/{part}") and (page / OWN / part).is_dir():
-            anchored.put_tree(page / OWN / part, home, f"{OWN}/{part}")
+
+# ---- The secrets it stored, for the person
+
+# Returns: (its type, its name, the addresses it is for) of the stored secret ``data`` (DuckDB's own form: fields 100
+#   its type, 101 its provider, 102 its name, 103 its scope).  Errors: ValueError when it is not one.
+def _about(data: bytes) -> tuple[str, str, list[str]]:
+    at = 0
+
+    def number() -> int:
+        nonlocal at
+        n = shift = 0
+        while True:
+            if at >= len(data) or shift > 28:
+                raise ValueError("it ends early")
+            n, more = n | (data[at] & 127) << shift, data[at] & 128
+            at, shift = at + 1, shift + 7
+            if not more:
+                return n
+
+    def text() -> str:
+        nonlocal at
+        n = number()
+        at += n
+        if at > len(data):
+            raise ValueError("it ends early")
+        return data[at - n:at].decode("utf-8", "replace")
+
+    def field(n: int) -> bool:
+        nonlocal at
+        there = data[at:at + 2] == n.to_bytes(2, "little")
+        at += 2 if there else 0
+        return there
+
+    got = [text() if field(n) else "" for n in (100, 101, 102)]
+    if not got[0] or not got[2]:
+        raise ValueError("it is no secret of DuckDB's")
+    return got[0], got[2], [text() for _ in range(min(number(), 50))] if field(103) else []
+
+
+# Returns: The secrets stored in ``kept``: [{"id", "file" (in kept), "name", "type", "scope", "server" (the server's
+#   own, else the page's)}]; "type" "" for one that cannot be read. A value is never in it.
+def secrets(kept: Path) -> list[dict]:
+    out, lent = [], _lent(kept)
+    for rel, server in ((f"{PAGE}/{SECRETS}", False), (STORE, True)):
+        for name, data in _stored(kept, rel).items():
+            if server and lent.get(name) == _sha(data):
+                continue
+            try:
+                kind, called, scope = _about(data)
+            except ValueError:
+                kind, called, scope = "", name.removesuffix(ENDING), []
+            out.append({"id": f"secret:{'server' if server else 'page'}:{name}", "file": f"{rel}/{name}",
+                        "name": called[:80], "type": kind[:40], "scope": [x[:200] for x in scope],
+                        "server": server, "size": len(data)})
+    return out
 
 
 # Keeps the certificate a server made in its ``home`` when ``kept`` has none yet.

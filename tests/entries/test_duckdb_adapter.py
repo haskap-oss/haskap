@@ -1048,4 +1048,75 @@ def test_links_in_the_pages_home_are_not_followed(tmp_path):
     (kept / "ui-home" / ".duckdb" / "extension_data").symlink_to(theirs)
     (kept / "ui-home" / ".duckdbrc").symlink_to(theirs / "quack" / "server.pem")
     page_home.copy_for(kept, home)
-    assert not list(home.rglob("*.pem")) and not (home / ".duckdbrc").exists()
+    assert not list(home.rglob("*.pem")) and "secret'" not in (home / ".duckdbrc").read_text()
+    assert (home / ".duckdbrc").read_text().startswith("SET secret_directory = ")
+    assert len((home / ".duckdbrc").read_text().splitlines()) == 1
+
+
+# A secret its server's SQL stores is there again in the server's later runs, beside the ones the
+# page stored, and in no other run: not in the page's home, nor for a query, with a kept database
+# or without. The person sees each by name, type and address, never its value, and can forget it.
+@pytest.mark.skipif(sys.platform != "linux" or not _reaches(), reason=NOT_READY)
+def test_a_secret_its_server_stores_is_kept_for_the_server_alone(tmp_path, page_home):
+    from adapters.duckdb_adapter import runner
+
+    def stored(name: str) -> str:
+        return (f"CREATE PERSISTENT SECRET {name} (TYPE http, SCOPE 'https://{name}.example/', "
+                f"BEARER_TOKEN 'value-of-{name}');")
+
+    # (Its page's SQL is the person's, typed there: its start file stands for it.)
+    _until(tmp_path / "a", "ui", UP["ui"])
+    (page_home / "ui-home" / ".duckdbrc").write_text(stored("of_page") + "\n")
+    _until(tmp_path / "b", "ui", UP["ui"])
+    (page_home / "ui-home" / ".duckdbrc").unlink()
+    _until(tmp_path / "c", "serve", UP["serve"], stored("of_server"))
+    names = f"COPY (SELECT name FROM duckdb_secrets() ORDER BY name) TO '{page_home}/%s.csv' (HEADER false);"
+    _until(tmp_path / "d", "serve", UP["serve"], names % "served")
+    assert (page_home / "served.csv").read_text().split() == ["of_page", "of_server"]
+    page = page_home / "ui-home" / ".duckdb" / "stored_secrets"
+    assert [p.name for p in page.iterdir()] == ["of_page.duckdb_secret"]
+    for at, line in (("e", "database: sales\n"), ("f", "")):
+        (tmp_path / at).mkdir()
+        outcome, _ = _run(tmp_path / at, (
+            f"{line}SELECT name FROM duckdb_secrets() UNION ALL "
+            f"SELECT filename FROM read_blob('{page_home}/*secret*/**') UNION ALL "
+            f"SELECT filename FROM read_blob('{page_home}/ui-home/**');"))
+        assert outcome.detail == "DuckDB ran the query: 0 rows.", outcome
+    shown = runner.home_items(page_home)
+    assert [(x["name"], x["detail"]) for x in shown] == [
+        ("Stored secret of_page", "stored in its page · http · https://of_page.example/"),
+        ("Stored secret of_server", "stored by its server · http · https://of_server.example/")]
+    assert "https://of_server.example/" in runner.home_item_text(page_home, shown[1]["id"])
+    assert "value-of" not in str(shown) + "".join(
+        runner.home_item_text(page_home, x["id"]) for x in shown)
+    for x in shown:
+        runner.home_forget(page_home, x["id"])
+    _until(tmp_path / "g", "serve", UP["serve"], names % "after")
+    assert (page_home / "after.csv").read_text() == "" and not runner.home_items(page_home)
+
+
+# A server that puts links where Haskap lists, writes or closes leads it nowhere, and stops no later run.
+@pytest.mark.skipif(sys.platform == "win32", reason="its links need a privilege on Windows")
+def test_links_a_server_leaves_are_not_followed(tmp_path):
+    from adapters.duckdb_adapter import page_home, runner
+
+    theirs, kept, home = tmp_path / "theirs", tmp_path / "kept", tmp_path / "home"
+    theirs.mkdir()
+    home.mkdir()
+    (theirs / "x.duckdb_secret").write_bytes(b"d\0\4httpf\0\1x")
+    page_home.settle(kept)
+    (kept / "server-secrets").symlink_to(theirs)
+    (kept / "ui-home-before").symlink_to(theirs)
+    assert runner.home_items(kept) == []
+    assert page_home.closed(kept) == (kept / "ui-home", kept / "server-secrets")
+    assert not (kept / "server-secrets").is_symlink()
+    (kept / "server-secrets" / "y.duckdb_secret").symlink_to(theirs / "x.duckdb_secret")
+    assert runner.home_items(kept) == []
+    page = kept / "ui-home" / ".duckdb" / "stored_secrets"
+    page.mkdir()
+    (page / "y.duckdb_secret").write_bytes(b"mine")
+    page_home.copy_for(kept, home)
+    assert (kept / "server-secrets" / "y.duckdb_secret").read_bytes() == b"mine"
+    assert (theirs / "x.duckdb_secret").read_bytes().startswith(b"d")
+    # (Listed by its file's name, though it is no secret DuckDB would read.)
+    assert [x["name"] for x in runner.home_items(kept)] == ["Stored secret y"]

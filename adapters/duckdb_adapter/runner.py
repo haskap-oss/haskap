@@ -420,7 +420,7 @@ class _Runner:
         ro = [folder] if not folder.is_relative_to(ctx.workspace) else []
         plan = scanner.plan(ctx, argv, {**env, **odbc_env}, ro=ro, chdir=work)
         return said.plan(dataclasses.replace(plan, rw=(*plan.rw, kept),
-                                             hidden=page_home.closed(kept)),
+                                             hidden=page_home.closed(kept, "serve")),
                          [*(PUT_ASIDE if moved_aside else ()), "DuckDB opens your database"])
 
     # Its server's certificate, made on its first start, is kept for the next ones.
@@ -466,7 +466,8 @@ class _Runner:
         plan = scanner.plan(ctx, argv, environment, ro=ro, chdir=work)
         import dataclasses
 
-        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, kept)),
+        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, kept),
+                                             hidden=page_home.closed(kept, "ui")),
                          [*(PUT_ASIDE if moved_aside else ()), "DuckDB's page opens"])
 
     def prepare(self, ctx):
@@ -586,3 +587,44 @@ class _Runner:
 
 
 RUNNER = _Runner()
+
+
+# What it keeps, for Settings > Memory and its Setup: the secrets its page and its server stored, which they use by
+# themselves, so that the person sees one they do not know. Never a value.
+def home_items(home: Path) -> list[dict]:
+    from harness.ui.words import tr
+
+    return [{"kind": "other", "id": x["id"], "name": tr("Stored secret {name}", name=x["name"]),
+             "detail": " · ".join((tr("stored by its server") if x["server"] else tr("stored in its page"),
+                                   *([x["type"]] if x["type"] else []), *x["scope"])),
+             "size": x["size"], "changed": _changed(Path(home) / x["file"])}
+            for x in page_home.secrets(Path(home))]
+
+
+def _changed(path: Path) -> float:
+    try:
+        return path.lstat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def _secret(home: Path, item: str) -> dict:
+    found = next((x for x in page_home.secrets(Path(home)) if x["id"] == item), None)
+    if found is None:
+        raise ValueError("it keeps no such thing now")
+    return found
+
+
+def home_item_text(home: Path, item: str) -> str:
+    from harness.ui.words import tr
+
+    x = _secret(home, item)
+    return "\n\n".join([
+        "# " + tr("Stored secret {name}", name=x["name"]),
+        tr("DuckDB uses it by itself when it reaches the addresses it is for. Its value is not shown "
+           "here. Forget it if you do not know it."),
+        *(f"`{line}`" for line in (x["type"], *x["scope"]) if line)])
+
+
+def home_forget(home: Path, item: str) -> None:
+    anchored.unlink(Path(home), _secret(home, item)["file"])

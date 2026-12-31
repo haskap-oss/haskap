@@ -18,7 +18,14 @@
 
 from __future__ import annotations
 
-from adapters.duckdb_adapter.runner import OUTPUT, _Runner, settings  # noqa: F401
+from adapters.duckdb_adapter.runner import (  # noqa: F401
+    OUTPUT,
+    _Runner,
+    home_forget,
+    home_item_text,
+    home_items,
+    settings,
+)
 
 # The build of MotherDuck's code its loader loads (motherduck_impl.<this>.duckdb_extension,
 # pinned in manifest install.extra), as MotherDuck's api.motherduck.com/extension_version
