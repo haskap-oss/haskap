@@ -8,7 +8,7 @@
 #   (config/image-prices.yaml) inside the run's API spending limit, and charged from the usage
 #   OpenAI reports. Also the words that say which connection pays, and what to connect when none
 #   can.
-# Used by: harness.runtime.proxy (_Handler._image), harness.entries.run, harness.ui (an entry's
+# Used by: harness.runtime.proxy (in Rust: runtime/proxy_media.rs), harness.entries.run, harness.ui (an entry's
 #   facts), tests/providers/test_images.py.
 
 from __future__ import annotations

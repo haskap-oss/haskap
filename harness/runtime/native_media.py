@@ -11,7 +11,7 @@
 #   Each request is read for what it may cost (its model, pictures asked for and given, its
 #   text's characters as the provider counts them), refused unsent for a model with no pinned
 #   price, and charged from its answer (the pictures it made; the characters it read).
-# Used by: harness.runtime.proxy (_Handler._native_media), tests/providers/test_native_media.py.
+# Used by: harness.runtime.proxy (in Rust: runtime/proxy_media.rs), tests/providers/test_native_media.py.
 
 from __future__ import annotations
 

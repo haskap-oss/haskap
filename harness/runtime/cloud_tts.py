@@ -7,7 +7,7 @@
 #   its worst case from the pinned prices (config/speech-prices.yaml, google_cloud_tts) inside the
 #   run's spending limit, and charged per character by the voice's family, or, for a Gemini-TTS
 #   model, per text token and per second of the audio it made.
-# Used by: harness.runtime.proxy (_Handler._cloud_tts), tests/providers/test_cloud_tts.py.
+# Used by: harness.runtime.proxy (in Rust: runtime/proxy_media.rs), tests/providers/test_cloud_tts.py.
 
 from __future__ import annotations
 

@@ -81,7 +81,7 @@ fn details<'py>(held: &Dict<'py>, key: &str) -> PyResult<Any<'py>> {
 type Counts<'py> = (Any<'py>, Any<'py>, Any<'py>, Any<'py>, Any<'py>);
 
 #[pyfunction]
-fn usage<'py>(protocol: &Any<'py>, body: &Any<'py>) -> PyResult<Option<Counts<'py>>> {
+pub fn usage<'py>(protocol: &Any<'py>, body: &Any<'py>) -> PyResult<Option<Counts<'py>>> {
     let py = body.py();
     let Some(body) = as_dict(body) else {
         return Ok(None);
@@ -159,7 +159,7 @@ pub fn total_tokens<'py>(body: &Any<'py>) -> PyResult<Any<'py>> {
 }
 
 #[pyfunction]
-fn truncated(protocol: &Any<'_>, body: &Any<'_>) -> PyResult<bool> {
+pub fn truncated(protocol: &Any<'_>, body: &Any<'_>) -> PyResult<bool> {
     let Some(body) = as_dict(body) else {
         return Ok(false);
     };
@@ -182,7 +182,7 @@ fn truncated(protocol: &Any<'_>, body: &Any<'_>) -> PyResult<bool> {
 }
 
 #[pyfunction]
-fn refusal(protocol: &Any<'_>, body: &Any<'_>) -> PyResult<&'static str> {
+pub fn refusal(protocol: &Any<'_>, body: &Any<'_>) -> PyResult<&'static str> {
     let Some(body) = as_dict(body) else {
         return Ok("");
     };
@@ -249,7 +249,7 @@ pub fn set_output_limit(protocol: &Any<'_>, doc: &Dict<'_>, limit: &Any<'_>) -> 
 }
 
 #[pyfunction]
-fn answered_model(body: &Any<'_>) -> PyResult<Text> {
+pub fn answered_model(body: &Any<'_>) -> PyResult<Text> {
     let Some(body) = as_dict(body) else {
         return Ok(Text::default());
     };
@@ -286,7 +286,7 @@ pub fn ask_for_stream_usage(protocol: &Any<'_>, doc: &Dict<'_>) -> PyResult<bool
 }
 
 #[pyfunction]
-fn stream_error<'py>(
+pub fn stream_error<'py>(
     protocol: &Any<'py>,
     message: &Bound<'py, PyString>,
     code: &Bound<'py, PyString>,
@@ -318,7 +318,7 @@ fn stream_error<'py>(
 }
 
 #[pyfunction]
-fn error_message<'py>(body: &Any<'py>) -> PyResult<Any<'py>> {
+pub fn error_message<'py>(body: &Any<'py>) -> PyResult<Any<'py>> {
     let py = body.py();
     let nothing = PyString::new(py, "").into_any();
     let Some(body) = as_dict(body) else {
@@ -370,25 +370,25 @@ pub struct StreamTally {
     #[pyo3(get)]
     usage: Option<Py<PyDict>>,
     #[pyo3(get)]
-    r#final: bool,
+    pub r#final: bool,
     #[pyo3(get)]
-    stop: Text,
+    pub stop: Text,
     #[pyo3(get)]
     response: Option<Py<PyDict>>,
     #[pyo3(get)]
-    error: Option<Py<PyDict>>,
+    pub error: Option<Py<PyDict>>,
     #[pyo3(get)]
     events: u64,
     #[pyo3(get)]
-    ended: bool,
+    pub ended: bool,
     #[pyo3(get)]
-    garbled: bool,
+    pub garbled: bool,
 }
 
 #[pymethods]
 impl StreamTally {
     #[new]
-    fn new(protocol: &Any<'_>) -> Self {
+    pub fn new(protocol: &Any<'_>) -> Self {
         StreamTally {
             kind: Protocol::of(protocol),
             held: Vec::new(),
@@ -418,7 +418,11 @@ impl StreamTally {
 
     // Adds ``data``.
     // Returns: The events now complete, byte for byte, each read into the tally.
-    fn feed<'py>(&mut self, py: Python<'py>, data: &[u8]) -> PyResult<Vec<Bound<'py, PyBytes>>> {
+    pub fn feed<'py>(
+        &mut self,
+        py: Python<'py>,
+        data: &[u8],
+    ) -> PyResult<Vec<Bound<'py, PyBytes>>> {
         self.held.extend_from_slice(data);
         let mut out = Vec::new();
         while let Some(end) = event_end(&self.held, self.seen) {
@@ -434,7 +438,7 @@ impl StreamTally {
 
     // Returns: What is left when the stream ends: a cut-off event, read for what it carries (it never ended, so
     //   that it does not parse does not mark the stream garbled), as it is.
-    fn rest<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+    pub fn rest<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         let raw = std::mem::take(&mut self.held);
         self.seen = 0;
         let garbled = self.garbled;
@@ -445,7 +449,7 @@ impl StreamTally {
 
     // Returns: What the stream said, shaped as the unstreamed answer, with no ``usage`` unless the stream's final
     //   usage arrived.
-    fn answer<'py>(&self, py: Python<'py>) -> PyResult<Dict<'py>> {
+    pub fn answer<'py>(&self, py: Python<'py>) -> PyResult<Dict<'py>> {
         let stop = Some(&self.stop).filter(|stop| !stop.is(""));
         let doc = match self.kind {
             Protocol::Anthropic => {

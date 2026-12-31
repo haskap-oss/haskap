@@ -10,7 +10,7 @@
 #   client as its protocol's tool call, and the plan's turn waits; the entry runs the tool in
 #   its own jail, and its next request's result answers the waiting call. The entry's own
 #   loop, prompts and tools run unchanged; only where its model is answered changes.
-# Used by: harness.runtime.proxy (``_Handler._rehost`` for a grant minted with ``rehost``),
+# Used by: harness.runtime.proxy (proxy_request.rs, for a grant minted with ``rehost``),
 #   tests/entries/test_rehost.py.
 #
 # Four client protocols are read and answered, whole or streamed: Chat Completions,

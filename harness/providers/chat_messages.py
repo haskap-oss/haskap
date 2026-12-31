@@ -7,7 +7,7 @@
 #   the client Anthropic's answer, whole or streamed, its tool calls and its errors as Chat
 #   Completions. Nothing in the entry changes; only the protocol on Haskap's side of the wire.
 #   The translation is Rust: harness/platform/shared/native/src/providers/chat_messages.rs.
-# Used by: harness.runtime.proxy (_Handler._post, _Handler._relay), tests/providers/test_chat_to_messages.py.
+# Used by: harness.runtime.proxy (in Rust: runtime/proxy_request.rs), tests/providers/test_chat_to_messages.py.
 #
 # Read from a request: its messages (system and developer messages become the system prompt;
 # a user's text, pictures (a data: URL or a link) and files (a PDF or a text file as a
