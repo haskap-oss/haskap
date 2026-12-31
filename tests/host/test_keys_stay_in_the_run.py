@@ -171,7 +171,7 @@ def test_the_larger_part_of_a_key_is_known_anywhere():
     key = "sk-ant-api03-Zk3vWq8LmT0xR5yB7nHd"
     run_keys.save("A_KEY", key, "api.example.org")
     hide = redaction.hiding()
-    for cut in (key[:21], key[:30], key[-8:], key[-20:]):
+    for cut in (key[:21], key[:30], key[-8:], key[-20:]):      # (sk-ant-api03- and eight more, or its last eight.)
         assert hide(f"a {cut}, b {cut}[...] c") == f"a {redaction.KNOWN}, b {redaction.KNOWN}[...] c", cut
     code = "if key.startswith('sk-ant-api03-'): return 'sk-ant-api03-Example'"
     assert hide(code) == code
@@ -226,6 +226,9 @@ def test_a_record_still_says_where_a_thing_is():
     e = {"event": "adapter_finished", "detail": "wrote the customer list", "call_id": "customer-1", "path": "a/customer.md",
          "outputs": [{"name": "customer-list", "kind": "report", "path": "/r/customer-report.md", "sha256": "ab"}],
          "problems": ["no customer"]}
+    more = {"said": "the customer said", "paid": "customer", "valid": "a customer", "id": "customer", "node_id": "customer-2"}
+    assert redaction.hidden_in(more, redaction.hiding()) == {
+        **more, "said": "the [redacted secret] said", "paid": "[redacted secret]", "valid": "a [redacted secret]"}
     assert redaction.hidden_in(e, redaction.hiding(ends=True)) == {
         **e, "detail": "wrote the [redacted secret] list", "problems": ["no [redacted secret]"]}
 
@@ -233,25 +236,107 @@ def test_a_record_still_says_where_a_thing_is():
 # An agent is shown a mark where a file holds a key. It cannot write the mark over the key.
 def test_no_agent_writes_the_mark_over_a_key(tmp_path):
     space = workspace.Workspace("chat-0123456789abcdef", root=tmp_path / "convs")
-    held = f"PAY_KEY={KEY}\nMODE=test\n"
+    held = f"PAY_KEY={KEY}\nMODE=test\nABOUT=a {redaction.KNOWN} is shown for a key\n"
     space.write("deploy.env", held)
-    mark = redaction.KNOWN
-    shown = redaction.hiding()(held)
-    assert mark in shown
+    mark, shown = redaction.KNOWN, redaction.hiding()(held)
+    assert shown.count(mark) == 2
     for change in (lambda: space.write("deploy.env", shown.replace("test", "live")),
-                   lambda: space.write("deploy.env", f"COPY={mark}\n", append=True),
-                   lambda: space.write("new.env", shown),
-                   lambda: space.edit("deploy.env", shown, shown.replace("test", "live")),
-                   lambda: space.edit("deploy.env", "MODE=test", f"MODE=live\nOTHER={mark}"),
-                   lambda: space.run(f"printf '%s' 'PAY_KEY={mark}' > deploy.env")):
-        with pytest.raises(workspace.WorkspaceError, match="the place of one of the person's keys"):
+                   # (The line that held the mark itself left out: as many marks as before, and no key.)
+                   lambda: space.write("deploy.env", f"PAY_KEY={mark}\nMODE=test\n"),
+                   lambda: space.edit("deploy.env", shown, shown.replace("test", "live"))):
+        with pytest.raises(workspace.WorkspaceError, match="the key would be lost"):
             change()
-    assert space.path("deploy.env").read_text(encoding="utf-8") == held and not space.path("new.env").exists()
+        assert space.path("deploy.env").read_text(encoding="utf-8") == held
+    # (What it says to do works, and so does taking the key out on purpose.)
     space.edit("deploy.env", "MODE=test", "MODE=live")
     assert space.path("deploy.env").read_text(encoding="utf-8") == held.replace("test", "live")
-    # (A file that held the mark itself, a text about it, is written as any other.)
-    space.path("about.md").write_text(f"The mark is {mark}.\n", encoding="utf-8")
-    space.write("about.md", f"The mark: {mark}\n")
+    space.edit("deploy.env", "is shown for a key", "stands for a key")
+    space.write("deploy.env", "MODE=live\n")
+
+
+# The mark itself is only words: whoever writes about it writes it, until the conversation was told one for a key.
+def test_an_agent_writes_about_the_mark(tmp_path):
+    space = workspace.Workspace("chat-0123456789abcdef", root=tmp_path / "convs")
+    mark = redaction.KNOWN
+    words = f"# How it is hidden\n\nEach key is shown as {mark}.\n"
+
+    def all_of_it():
+        space.write("about.md", words)
+        space.write("about.md", f"See {mark}.\n", append=True)
+        space.edit("about.md", "Each key", f"A {mark}: each key")
+        space.write("about.md", f"Only {mark}.\n")
+        assert space.run(f"grep -c '{mark}' about.md")["stdout"].strip() == "1"
+
+    all_of_it()                                     # (With a key saved, and none told.)
+    server = tools.Server([tools.Spec("read", "", {"type": "object"}, lambda a: (words if a.get("about") else f"PAY_KEY={KEY}", False))],
+                          marked=space.mark)
+    try:
+        server.call("read", {"about": True})
+        all_of_it()
+        server.call("read", {})
+    finally:
+        server.close()
+    for change in (lambda: space.write("new.env", f"PAY_KEY={mark}\n"),
+                   lambda: space.write("about.md", f"PAY_KEY={mark}\n", append=True),
+                   lambda: space.run(f"printf '%s' 'PAY_KEY={mark}' > new.env")):
+        with pytest.raises(workspace.WorkspaceError, match="read the key by its name"):
+            change()
+    space.edit("about.md", "Only", "Always")        # (Its own mark was there before.)
+    space.path("deploy.env").write_text(f"PAY_KEY={KEY}\n", encoding="utf-8")
+    space.run("cp deploy.env copy.env")
+    assert KEY in space.path("copy.env").read_text(encoding="utf-8") and not space.path("new.env").exists()
+
+
+def test_an_agent_writes_about_the_mark_with_no_key_saved(tmp_path):
+    for name in ("DB_WORDS", "ODD_WORDS"):
+        run_keys.remove(name)
+    run_keys._seen.clear()
+    space = workspace.Workspace("chat-0123456789abcdef", root=tmp_path / "convs")
+    space.mark()                                    # (One it was told of a key that is gone since.)
+    space.write("about.md", f"A key is shown as {redaction.KNOWN}.\n")
+    space.edit("about.md", "A key", f"{redaction.KNOWN}: a key")
+
+
+# Every session an agent of a conversation has says when it is told a mark in the place of a key.
+def test_a_session_says_when_it_is_told_a_mark(monkeypatch):
+    marked = []
+    monkeypatch.setattr(hosting, "refusal", lambda ref: "")
+    monkeypatch.setattr(hosting, "through_gateway", lambda ref: False)
+    session = hosting.open_session("claude-plan/claude-sonnet-5-5", "Be kind", "/s", marked=lambda: marked.append(1), opener=lambda **_: (
+        SimpleNamespace(turn=lambda **_kw: {}, close=lambda: None), None))
+    session.turn(text=f"Write about {redaction.KNOWN} for me.")
+    assert not marked
+    session.turn(text=f"The key is {KEY}.")
+    session.turn(text="Then: " + redaction.hiding()(f"USED={ODD}!"))
+    assert len(marked) == 2
+
+
+# An address has parts that others share. Only its secret one is known by a piece.
+def test_an_address_as_a_key_takes_no_other_address_with_it():
+    run_keys.save("DB_URL", "postgres://app:qz7Vw93kLmR0pTx8@localhost:5432/app", "db.example.org")
+    run_keys.save("HOOK", "https://hooks.example.com/services/T0A1/B0C2/qZ7vW93kLmR0pTx8Yb4c", "hooks.example.com")
+    run_keys.save("MAIL_USER", "ann.lee@example.com", "mail.example.com")
+    said = ("postgres://ci:ci@localhost:5432/app\nhttps://hooks.example.com/docs\nhttps://hooks.example.com/services/new\n"
+            "bob.lee@example.com, ann.li@example.com\nwrite to ann.lee\nexample.com is down\nsee postgres://\nlocalhost:5432/app")
+    for hide in (redaction.hiding(), redaction.hiding(ends=True)):
+        assert hide(said) == said
+        for key in ("postgres://app:qz7Vw93kLmR0pTx8@localhost:5432/app", "ann.lee@example.com",
+                    "https://hooks.example.com/services/T0A1/B0C2/qZ7vW93kLmR0pTx8Yb4c"):
+            assert hide(f"x {key} y") == f"x {redaction.KNOWN} y"
+        for part in ("postgres://app:qz7Vw93kLm", "password qz7Vw93kLmR0pTx8 failed", "93kLmR0pTx8@localhost:5432/app and more",
+                     "https://hooks.example.com/services/T0A1/B0C2/qZ7vW93kLmR0p"):
+            got = hide(f"x\n{part}\ny")
+            assert redaction.KNOWN in got and "Vw93" not in got and "vW93" not in got and "R0pTx8" not in got, part
+    # (One without its scheme, and one whose password has a "/" in it.)
+    run_keys.save("DB_URL", "app:hG5/tR8wQ1nM4bC7@localhost:5432/app", "db.example.org")
+    run_keys.save("HOOK", "postgres://app:jK9/xL2vP6sD3fZ8@db.example.org/app", "db.example.org")
+    for hide in (redaction.hiding(), redaction.hiding(ends=True)):
+        for text in ("ci:ci@localhost:5432/app", "postgres://ci:ci@db.example.org/app", "a@db.example.org/app"):
+            assert hide(text) == text
+        assert "tR8w" not in hide("it said hG5/tR8wQ1nM4bC7 is wrong") and "xL2v" not in hide("it said jK9/xL2vP6sD3fZ8 is wrong")
+    run_keys.save("AI_KEY", "sk-ant-api03-Zk3vWq8LmT0xR5yB7nHd", "api.example.org")
+    code = "if key.startswith('sk-ant-'):  # as in sk-ant-api03-\n    return 'sk-ant-api03-'"
+    assert redaction.hiding(ends=True)(code) == code
 
 
 # ---------------------------------------------- the places a text goes to a model from

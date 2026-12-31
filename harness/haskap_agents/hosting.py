@@ -138,13 +138,16 @@ def _gateway_host(route: str) -> str:
 #   (what a tool answers is cleaned where it answers: harness.haskap_agents.tools.Server.call).
 class _Clean:
 
-    def __init__(self, session) -> None:
-        self._session = session
+    def __init__(self, session, marked=None) -> None:
+        self._session, self._marked = session, marked
 
     def turn(self, *, text: str, **how) -> dict:
         from harness.record import redaction
 
-        return self._session.turn(text=redaction.hiding()(text), **how)
+        text = redaction.hiding()(text)
+        if self._marked is not None and redaction.stands_for_a_value(text):
+            self._marked()
+        return self._session.turn(text=text, **how)
 
     def __getattr__(self, name: str):
         return getattr(self._session, name)
@@ -155,12 +158,13 @@ class _Clean:
 # Inputs: ``opener`` broker.session's signature (tests give a fake); None for the broker or,
 #   on a connection that is not a plan, the gateway; ``place`` the conversation's folder for a
 #   gateway session (its spending ledger), ``limit`` its spending limit (None: the planning
-#   ceiling), ``agent`` whose session it is ("planner", "guest-critic").
+#   ceiling), ``agent`` whose session it is ("planner", "guest-critic"), ``marked`` called when it is told a mark in the
+#   place of one of the person's keys.
 # Returns: The session (``turn``, ``close``).
 # Errors: HostUnavailable when ``ref`` cannot host (or a gateway session has no place); the
 #   opener's own errors (broker.PlanSessionError, gateway's RuntimeUnavailable) otherwise.
 def open_session(ref: str, instructions: str, tools_socket, opener=None, *, place=None,
-                 limit: float | None = None, agent: str = "agent"):
+                 limit: float | None = None, agent: str = "agent", marked=None):
     why = refusal(ref)
     if why:
         raise HostUnavailable(why)
@@ -180,9 +184,9 @@ def open_session(ref: str, instructions: str, tools_socket, opener=None, *, plac
             session, _opened = opener(provider=gateway.PROVIDER, route=route, model=model,
                                       instructions=instructions, tools_socket=tools_socket,
                                       place=place, limit=limit, agent=agent)
-            return _Clean(session)
+            return _Clean(session, marked)
         return _Clean(gateway.open_session(route=route, model=model, instructions=instructions, tools_socket=tools_socket,
-                                           place=place, limit=limit, agent=agent))
+                                           place=place, limit=limit, agent=agent), marked)
     if opener is None:
         from harness.subscription import broker
 
@@ -193,7 +197,7 @@ def open_session(ref: str, instructions: str, tools_socket, opener=None, *, plac
     session, _opened = opener(provider=provider_of(route),
                               model=policy.plan_model(f"{route}/{model}"),
                               instructions=instructions, tools_socket=tools_socket, together=True)
-    return _Clean(session)
+    return _Clean(session, marked)
 
 
 # Returns: The usage limit that stands now on ``ref``'s plan, as Haskap recorded it from the

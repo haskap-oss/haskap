@@ -6860,5 +6860,5 @@
  "How a step is going": "Что с шагом",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "Что означает каждый цвет в графе. Рамка шага и линии к нему одного цвета.",
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "Это хранится в {folder}, куда вы это перенесли: всё в этой папке будет удалено.",
- "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Это значение короткое или обычное слово. Haskap скрывает значение ключа во всём, что даёт агентам и рецензентам, поэтому такой же текст в вашем коде и результатах тоже скрыт от них. Более длинное случайное значение этого избежит."
+ "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Это значение короткое, состоит из обычных слов или является адресом электронной почты. Haskap скрывает значение ключа во всём, что даёт агентам и рецензентам, поэтому такой же текст в вашем коде и результатах тоже скрыт от них. Более длинное случайное значение этого избежит."
 }

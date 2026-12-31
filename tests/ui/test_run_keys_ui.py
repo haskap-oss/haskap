@@ -83,7 +83,7 @@ def test_a_key_is_added_shown_masked_and_removed(journey, tmp_path):
                               "Sorts the scraped reviews")], saved
     assert edited["rows"][0].endswith("Sorts reviews, test project only"), edited
     # (A word that may stand in the person's own code is hidden there too.)
-    assert [k for k, _ in common] == ["DB_PASSWORD"] and "ordinary word" in common[0][1], common
+    assert [k for k, _ in common] == ["DB_PASSWORD"] and "ordinary words" in common[0][1], common
     assert kept == {"OPENAI_API_KEY": KEY}
     assert saved["pop"] is None, saved
     assert KEY not in saved["text"]

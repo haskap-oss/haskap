@@ -213,9 +213,9 @@ def _one(conv, row: dict, ask: dict, who: str, name: str, connection: str, opene
             text = groupchat.brief(conv.doc, ask["question"] + (
                 f"\n\nWhat it decides: {ask['decides']}" if ask["decides"] else ""),
                 label=f"{name} asks you ({ask['perspective']}):")
-        server = Server(specs, recorder=_Steps(row))
+        server = Server(specs, recorder=_Steps(row), marked=conv.key_marked)
         session = hosting.open_session(connection, told, server.path, opener, place=conv.place(),
-                                       limit=conv.spend_allowance(), agent=f"helper-{who}")
+                                       limit=conv.spend_allowance(), agent=f"helper-{who}", marked=conv.key_marked)
         r = {"status": "interrupted"} if stop() else session.turn(
             text=text, images=[], output_schema=None, timeout=SECONDS, cancelled=stop,
             on_text=None, effort=effort.for_turn(who, connection, conv.doc.get("effort")))
