@@ -259,6 +259,14 @@ def unlink(root: Path | str, rel: str) -> None:
         return
 
 
+# Removes whatever is at rel inside root, a folder with all it holds; a link is removed itself, never
+#   what it leads to. Nothing there is no error.
+# Errors: UnsafePath for a link or a file on the way to it, or an invalid rel; other OSError.
+def remove(root: Path | str, rel: str) -> None:
+    with contextlib.suppress(FileNotFoundError), parent_of(root, rel) as (d, name):
+        remove_at(d, name)
+
+
 # Returns: The os.stat_result of the entry ``name`` in the folder open as ``fd``, never followed:
 #   a link (on Windows any reparse point: a junction too) is S_IFLNK.
 # Errors: FileNotFoundError when nothing is there; other OSError as os.stat.

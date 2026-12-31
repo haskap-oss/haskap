@@ -46,8 +46,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from adapters._shared.injail import plain_file
 from harness.platform import native
-from harness.runtime import file_lock
+from harness.runtime import anchored, file_lock
 from harness.ui.words import Said
 
 # The Markdown files of a home the page may show: only these folders, only .md, at most this big.
@@ -363,7 +364,7 @@ def _plain_items(entry, home: Path) -> list[dict]:
     for rel in got["skills"]:
         p = home / rel
         try:
-            text = p.read_text(encoding="utf-8", errors="replace")[:65536]
+            text = plain_file.read_bytes(p, home, 262144).decode("utf-8", "replace")[:65536]
         except OSError:
             text = ""
         size, at = _stat(p)
@@ -450,7 +451,12 @@ def forget_item(entry, item: str, *, running: bool = False) -> str:
     if item.startswith("file:"):
         rel = item[5:]
         home_file(entry, rel)          # (checks it is one of its shown Markdown files)
-        (home / rel).unlink()
+        # (Its memory folder may be a link into the home: the file is deleted where it is, through no other link.)
+        real = home.resolve()
+        try:
+            anchored.unlink(real, (home / rel).resolve().relative_to(real).as_posix())
+        except (OSError, ValueError):
+            raise SetupRefused("There is no such file.") from None
     else:
         fn = getattr(_adapter_module(entry), "home_forget", None)
         if fn is None:
@@ -527,7 +533,10 @@ def home_file(entry, rel: str) -> str:
         raise SetupRefused("There is no such file.")
     if real.stat().st_size > MAX_FILE:
         raise SetupRefused("The file is too big to show.")
-    return real.read_text(encoding="utf-8", errors="replace")
+    try:
+        return plain_file.read_text(real, errors="replace", within=home)
+    except OSError:
+        raise SetupRefused("There is no such file.") from None
 
 
 # Checks Python extra ``request`` for the entry's home through its adapter's check_extra (its

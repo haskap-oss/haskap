@@ -404,7 +404,7 @@ def test_a_workflow_tasks_lines_become_its_run_command(tmp_path):
     ws.mkdir()
     source, path = runner.workflow_source(ws, s["workflow"])
     assert source == "bugfix" and path == runner.BUNDLED / "bugfix" / "workflow.yml"
-    doc = runner._definition(path)
+    doc = runner._definition(path, ws)
     # The task's text is its first required input the lines leave out (bugfix's report); the
     # integration the task names is its integration input.
     assert runner.workflow_args(s, source, doc, "codex") == [
@@ -414,7 +414,7 @@ def test_a_workflow_tasks_lines_become_its_run_command(tmp_path):
     task.write_text("Add a dark mode.\n", encoding="utf-8")
     s = runner.workflow_settings(task)
     source, path = runner.workflow_source(ws, s["workflow"])
-    assert runner.workflow_args(s, source, runner._definition(path), "") == [
+    assert runner.workflow_args(s, source, runner._definition(path, ws), "") == [
         "workflow", "run", "speckit", "-i", "spec=Add a dark mode."]
     task.write_text("resume: haskap-0123abcd\ninput: spec=More.\n", encoding="utf-8")
     s = runner.workflow_settings(task)
