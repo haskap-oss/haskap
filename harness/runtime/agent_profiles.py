@@ -178,6 +178,10 @@ class _Profiles(Sequence):
     def __getitem__(self, i):
         return _current()[0][i]
 
+    # Iterates the profiles of now: the catalogue is asked once, not for each.
+    def __iter__(self):
+        return iter(_current()[0])
+
     # Returns the number of profiles now.
     def __len__(self) -> int:
         return len(_current()[0])
@@ -630,10 +634,14 @@ def clear(profile_id: str) -> bool:
 #   entry not eligible now, "skip"), "status" and "effective" (None when nothing is saved).
 # Errors: KeyError for an unknown profile id.
 def view(profile_id: str, rts=None) -> dict:
+    return _view(profile_id, get(profile_id), rts)
+
+
+# Returns view() of profile_id, whose saved chain is cfg (None: none).
+def _view(profile_id: str, cfg: Config | None, rts) -> dict:
     from harness.providers import availability
 
     d = BY_ID[profile_id]
-    cfg = get(profile_id)
     out = {**d.view(), "saved": cfg.view() if cfg else None, "chain": []}
     if cfg:
         for i, sel in enumerate(cfg.chain()):
@@ -663,4 +671,5 @@ def view(profile_id: str, rts=None) -> dict:
 
 # Returns view() for every profile in page order.
 def views(rts=None) -> list[dict]:
-    return [view(p.id, rts=rts) for p in PROFILES]
+    held = saved()
+    return [_view(p.id, held.get(p.id), rts) for p in PROFILES]
