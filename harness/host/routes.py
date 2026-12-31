@@ -168,6 +168,7 @@ class RouteRun:
     #   run stops here).
     def _looked_at(self, cut) -> str:
         from harness.host import replan
+        from harness.record import redaction
 
         snap = self.graph.get_state(self.config)
         values = snap.values or {}
@@ -183,7 +184,8 @@ class RouteRun:
             "detail": str(result.get("detail") or "")[:4000],
             "next": snap.next[0] if snap.next else hw.JOIN, "trail": trail,
             "route": self.route.title or self.route.id, "path": [self.node_id, self.route.id],
-            "patch": self.change()[:PATCH_CHARS]}, cut)
+            # (No key of the person's in it: another model reads it.)
+            "patch": redaction.hiding()(self.change())[:PATCH_CHARS]}, cut)
         if go == "change":
             self._changed()
             return "change"
@@ -688,7 +690,10 @@ def _test_together(run, journal, node, visit: int, folder: Path, copies: route_c
                     high = mid
             failing = ", ".join(got.failing_tests[:5]) or (
                 got.summary.strip().splitlines() or [f"{command} ended {got.exit_code}"])[-1]
-            broke = {"broke": changed[low].id, "why": failing[:400], "output": got.output[-12_000:]}
+            from harness.record import redaction
+
+            broke = {"broke": changed[low].id, "why": failing[:400],
+                     "output": redaction.hiding()(got.output)[-12_000:]}
             held.save(tests=broke)
             said(run, node, visit, changed[low], "tests_failed", detail=broke["why"])
         since = next(r for r in changed if r.id == broke["broke"])

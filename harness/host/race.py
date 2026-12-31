@@ -463,6 +463,7 @@ def compare(run, node, visit: int, folder: Path, held, tries) -> dict:
     from harness.checks import gate
     from harness.checks import review as rv
     from harness.host import checks, deliverables, graph
+    from harness.record import redaction
     from harness.review import blind
     from harness.review.families import model_family
 
@@ -483,16 +484,16 @@ def compare(run, node, visit: int, folder: Path, held, tries) -> dict:
                                                r["agent"], r["name"]) if len(t) > 2}, key=len, reverse=True)
     deny = checks.gate_config().denylist_paths
     pictures = rv.takes_images(model)
-    parts, images = [], []
+    parts, images, hide, ends = [], [], redaction.hiding(), redaction.hiding(ends=True)
     for letter, row in zip("AB", rows, strict=True):
-        patch = _patch(folder, row["id"])
+        patch = hide(_patch(folder, row["id"]))
         left_out = {f for f, _ in gate.denylisted_paths(row["files"], deny)}
         patch = deliverables.visible("".join(
             text for path, text in blind.split_patch_by_file(patch) if path not in left_out))
         shown = [f"# Attempt [{letter}]"]
         if row["checks"]:
             shown.append("What Haskap's checks say of it:\n" + "\n".join(
-                f"- {c['check']}: {c['status']}. {c['detail']}" for c in row["checks"]))
+                f"- {c['check']}: {c['status']}. {ends(str(c['detail']))}" for c in row["checks"]))
         if patch:
             cut = "\n[... the rest of the change is not shown ...]" if len(patch) > PATCH_CHARS else ""
             shown.append(f"The files it changed ({len(row['files'])}):\n```diff\n{patch[:PATCH_CHARS]}{cut}\n```")

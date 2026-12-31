@@ -5795,5 +5795,6 @@
  "How steps run": "كيف تعمل الخطوات",
  "How a step is going": "كيف تسير الخطوة",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "ما يعنيه كل لون في الرسم البياني. لمربع الخطوة والخطوط المؤدية إليها اللون نفسه.",
- "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "محفوظ في {folder} حيث نقلته: سيُحذف كل ما في ذلك المجلد."
+ "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "محفوظ في {folder} حيث نقلته: سيُحذف كل ما في ذلك المجلد.",
+ "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "هذه القيمة قصيرة أو كلمة عادية. يحجب Haskap قيمة المفتاح في كل ما يعطيه للوكلاء والمراجعين، لذا يُحجب عنهم النص نفسه في الكود والنتائج أيضًا. قيمة أطول وعشوائية تجنّب ذلك."
 }

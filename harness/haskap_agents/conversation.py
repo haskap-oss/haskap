@@ -60,6 +60,7 @@ from pathlib import Path
 
 from harness.haskap_agents import activity, declined, drafts, hosting, tools
 from harness.platform import native
+from harness.record import redaction
 from harness.runtime.data_copy import deepcopy
 from harness.ui.words import saying_text
 
@@ -549,7 +550,7 @@ class Conversation:
                     # A teammate's message in a crew's conversation (harness.crews).
                     label = f"{m['name']} (teammate)"
                 lines.append(f"[{label}] {m['text']}")
-        text = "\n\n".join(lines)[-HANDOFF_CHARS:]
+        text = redaction.hiding()("\n\n".join(lines))[-HANDOFF_CHARS:]
         hold = self.holding()
         summed = False
         with contextlib.suppress(Exception):

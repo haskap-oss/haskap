@@ -323,18 +323,20 @@ def explanations(folder: Path) -> list[dict]:
 # Returns: What the explainer is given: the card, and the records' excerpts it is about (the
 #   check's details, the tests' summary, the reviews' reasons), bounded.
 def packet(folder: Path, c: dict) -> str:
-    folder = Path(folder)
+    from harness.record import redaction
+
+    folder, hide = Path(folder), redaction.hiding()
     record = _candidate(folder)
     parts = [f"Haskap's summary: {c['title']}. {c['what']}",
              "Reasons: " + ("; ".join(c["why"]) or "none recorded"),
              "Options: " + ", ".join(o["words"] for o in c["options"])]
     t = record.get("tests") if isinstance(record.get("tests"), dict) else {}
     if t.get("summary"):
-        parts.append("The tests' summary:\n" + str(t["summary"])[-3000:])
+        parts.append("The tests' summary:\n" + hide(str(t["summary"]))[-3000:])
     for r in _rows(folder / "audit.jsonl", "host_result_check", "host_step"):
         if r.get("detail"):
-            parts.append(f"[{r.get('event')} {r.get('node')}] {str(r['detail'])[:1500]}")
-    text = "\n\n".join(parts)
+            parts.append(f"[{r.get('event')} {r.get('node')}] {hide(str(r['detail']))[:1500]}")
+    text = hide("\n\n".join(parts))
     return text[:MAX_RECORDS]
 
 

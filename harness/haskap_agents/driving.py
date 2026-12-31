@@ -122,11 +122,12 @@ def _cut(text, n: int) -> str:
 
 # Returns: What the last commands of an agent gave (the end of each, where a test run says how it
 #   went), read from its own log ``text``: a JSON document whose "messages" hold a "tool" message for
-#   each answer, as the chat protocol of most agents has them. "" for any other data.
-def _answers(text: str) -> str:
+#   each answer, as the chat protocol of most agents has them. "" for any other data. ``clean``: done to
+#   each answer before it is cut.
+def _answers(text: str, clean=str) -> str:
     try:
         rows = json.loads(text).get("messages")
-        said = [str(m["content"]).strip() for m in rows
+        said = [clean(str(m["content"]).strip()) for m in rows
                 if m.get("role") == "tool" and isinstance(m.get("content"), str)]
     except (ValueError, AttributeError, TypeError, KeyError):
         return ""
@@ -151,10 +152,21 @@ def _took(folder: Path, n: dict) -> str:
             if got else "")
 
 
-# Returns: What came of step ``ask["at"]`` of run ``folder`` and what is left, as text.
+# Returns: What came of step ``ask["at"]`` of run ``folder`` and what is left, as text, no secret in it: an
+#   agent may have copied a key the run was given anywhere, and what it did is read by another model. Each part
+#   is cleaned before it is cut (half a key is not found), and all of it once more at the end.
 def digest(folder: Path, ask: dict) -> str:
     from harness.entries import signals
     from harness.host import deliverables
+    from harness.record import redaction
+
+    hide, shaped = redaction.hiding(), redaction.Redactor(redaction.known_secrets()).text
+
+    def clean(text: str) -> str:
+        return shaped(hide(text))
+
+    def cut(text, n: int) -> str:
+        return _cut(clean(str(text or "")), n)
 
     folder, wf = Path(folder), _workflow(folder)
     nodes = {n["id"]: n for n in wf.get("nodes") or []}
@@ -203,7 +215,7 @@ def digest(folder: Path, ask: dict) -> str:
             "member": f"The step {name(at)} leads a team and is still working. {ask.get('member')}, a "
                       f"member of its team, just {'finished' if ask.get('how') == 'completed' else 'ended without finishing'}"
                       + (f" ({ask['detail']})" if ask.get("detail") else "")
-                      + ". It was asked to: " + _cut(ask.get("task"), 1500) + "\nIt changed: "
+                      + ". It was asked to: " + cut(ask.get("task"), 1500) + "\nIt changed: "
                       + (", ".join(ask.get("files") or ()) or "no file") + ". Its leader decides whether "
                       "to bring that in or have it done again; it gets your note at once. Is this what "
                       "the goal needs, and does the leader hand out the right work?",
@@ -222,7 +234,7 @@ def digest(folder: Path, ask: dict) -> str:
         out.append("That was the last step: what the whole run made is below. Hold it to the goal "
                    "and to each part of \"Done when\" (After the last step).")
     if ask.get("type") not in (*WORKING, "budget") and ask.get("detail"):
-        out.append("Its own words:\n" + _cut(ask["detail"], 2500))
+        out.append("Its own words:\n" + cut(ask["detail"], 2500))
     with contextlib.suppress(Exception):
         groups = deliverables.of_run(folder)["groups"]
         # (The step that just ended first, then, after the last one, what each earlier step made.)
@@ -233,7 +245,7 @@ def digest(folder: Path, ask: dict) -> str:
                 continue
             who = "It" if mine else f"Earlier, {name(str(g.get('node')))}"
             if g.get("said") and mine:
-                out.append("What it said it did:\n" + _cut(g["said"], 1500))
+                out.append("What it said it did:\n" + cut(g["said"], 1500))
             for d in g["deliverables"]:
                 for x in ([] if d["name"] == "Code change" else d["items"][:4]):
                     p = folder / str(x.get("path") or "")
@@ -245,8 +257,8 @@ def digest(folder: Path, ask: dict) -> str:
                     most = DATA_CHARS if d.get("kind") == "data" else (
                         TEXT_CHARS if mine else EARLIER_CHARS)
                     out.append(made + ("" if "\x00" in text[:2000] else
-                                       ":\n<<<\n" + _cut(text, most) + "\n>>>"))
-                    gave = _answers(text) if mine and d.get("kind") == "data" else ""
+                                       ":\n<<<\n" + cut(text, most) + "\n>>>"))
+                    gave = _answers(text, clean) if mine and d.get("kind") == "data" else ""
                     if gave:
                         out.append("What its last commands gave, the latest last:\n<<<\n" + gave + "\n>>>")
     with contextlib.suppress(Exception):
@@ -259,24 +271,24 @@ def digest(folder: Path, ask: dict) -> str:
                 f"  {f['path']} +{f['added']} -{f['removed']}" for f in files[:40]))
             # (A line: [kind, its number before, its number now, its text].)
             lines = [f"{f['path']}\n" + "\n".join(
-                {"add": "+", "del": "-"}.get(x[0], " ") + str(x[3])[:LINE_CHARS]
+                {"add": "+", "del": "-"}.get(x[0], " ") + clean(str(x[3]))[:LINE_CHARS]
                 for h in f["hunks"] for x in h["lines"]) for f in files[:12]]
             shown = "\n".join(lines).split("\n")
             more = len(shown) - DIFF_LINES
-            out.append("<<<\n" + _cut("\n".join(shown[:DIFF_LINES]), DIFF_CHARS)
+            out.append("<<<\n" + cut("\n".join(shown[:DIFF_LINES]), DIFF_CHARS)
                        + (f"\n[... {more:,} more lines]" if more > 0 else "") + "\n>>>")
     with contextlib.suppress(Exception):
         did = signals.did(folder, ask.get("nodes") or (at,), 15)
         if did:
             out.append("Its last commands:\n" + "\n".join(
-                f"  {_cut(e.get('text'), 200)}" + ("" if e.get("allowed", True) else " [refused]")
+                f"  {cut(e.get('text'), 200)}" + ("" if e.get("allowed", True) else " [refused]")
                 for e in did))
     was = [r for r in live_driving.rows(folder) if r.get("kind") in ("note", "plan")]
     if was:
         out.append("What you decided earlier in this run:\n" + "\n".join(
             f"  after {r.get('at')}: {r.get('words')}" for r in was[-DECIDED:]))
     # (What is told first, what ran and how it ended, is never what is cut.)
-    return _cut("\n\n".join(out), DIGEST_CHARS)
+    return cut("\n\n".join(out), DIGEST_CHARS)
 
 
 # ----------------------------------------------------------------- what it decides

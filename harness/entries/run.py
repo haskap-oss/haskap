@@ -1428,8 +1428,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # What it last printed, so a failure says why without opening its records.
                 from dataclasses import replace
 
+                from harness.record import redaction
+
                 outcome = replace(outcome,
-                                  detail=(outcome.detail + "\n" + tail[-1500:]).strip())
+                                  detail=(outcome.detail + "\n" + redaction.hiding(ends=True)(tail)[-1500:]).strip())
         if outcome.status == "failed" and _meter_over(meter, where_limit):
             # Its own program stopped its agents at the limit, with what they made kept.
             from dataclasses import replace as _replace_stopped
@@ -1460,6 +1462,15 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     account_slots.release(places)
     _runner_ended(runner, ctx)
     _grants_ended(revoked, (pack or entry).id, ENDED.get(outcome.status, "failed"), emit)
+    # (Its words go to the steps after it, to whoever leads it, to Haskap and to reviewers: none is told a key.)
+    from dataclasses import replace as _replace_words
+
+    from harness.record import redaction
+
+    # (An adapter may have cut them in the middle of one.)
+    hide = redaction.hiding(ends=True)
+    outcome = _replace_words(outcome, **{k: redaction.hidden_in(getattr(outcome, k), hide)
+                                         for k in ("detail", "said", "problems", "cannot")})
     emit({"event": "adapter_finished", "entry_id": (pack or entry).id, "entry_point": point.id,
           "status": outcome.status, "detail": outcome.detail,
           "outputs": [{"name": o.name, "kind": o.kind, "path": str(o.path),

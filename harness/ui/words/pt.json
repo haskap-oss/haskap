@@ -5789,5 +5789,6 @@
  "How steps run": "Como os passos são executados",
  "How a step is going": "Como está um passo",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "O que cada cor significa num gráfico. A caixa de um passo e as linhas que chegam a ele têm a mesma.",
- "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "Fica em {folder}, para onde você o moveu: tudo nessa pasta será excluído."
+ "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "Fica em {folder}, para onde você o moveu: tudo nessa pasta será excluído.",
+ "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Este valor é curto ou é uma palavra comum. O Haskap oculta o valor de uma chave em tudo o que dá aos agentes e revisores, então o mesmo texto no seu código e nos resultados também fica oculto para eles. Um valor mais longo e aleatório evita isso."
 }

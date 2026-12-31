@@ -5774,5 +5774,6 @@
  "How steps run": "단계가 실행되는 방식",
  "How a step is going": "단계의 상태",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "그래프에서 각 색이 뜻하는 것입니다. 단계의 상자와 그 단계로 가는 선은 같은 색입니다.",
- "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "사용자가 옮긴 {folder}에 보관되어 있습니다. 그 폴더에 있는 모든 것이 삭제됩니다."
+ "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "사용자가 옮긴 {folder}에 보관되어 있습니다. 그 폴더에 있는 모든 것이 삭제됩니다.",
+ "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "이 값은 짧거나 흔한 단어입니다. Haskap은 에이전트와 검토자에게 주는 모든 내용에서 키 값을 가리므로 코드와 결과에 있는 같은 텍스트도 가려집니다. 더 길고 무작위인 값을 쓰면 이를 피할 수 있습니다."
 }
