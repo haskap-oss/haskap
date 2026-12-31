@@ -588,6 +588,21 @@ def test_a_result_the_host_cannot_keep_now_is_sent_again(haskaps, monkeypatch, t
     assert not (run.folder / "result").exists()
 
 
+# Two outputs that are two names of one file come out as two files, on a teammate's side too.
+def test_outputs_that_are_one_file_are_sent_as_two(tmp_path):
+    import os
+
+    from harness.crews import copies
+
+    (tmp_path / "ws").mkdir()
+    (tmp_path / "ws" / "a.txt").write_text("same", encoding="utf-8")
+    os.link(tmp_path / "ws" / "a.txt", tmp_path / "ws" / "b.txt")
+    outputs = [{"name": n, "kind": "document", "path": f"{n}.txt"} for n in ("a", "b")]
+    copies.pack_result(tmp_path / "sent.tar", {"status": "completed"}, b"", outputs, tmp_path / "ws")
+    got = copies.unpack_result(tmp_path / "sent.tar", tmp_path / "got")[1]
+    assert [(tmp_path / "got" / o["file"]).read_text(encoding="utf-8") for o in got] == ["same", "same"]
+
+
 def test_a_change_that_cannot_be_read_is_never_sent_as_no_change(tmp_path):
     import pytest
 

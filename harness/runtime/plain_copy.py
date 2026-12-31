@@ -86,12 +86,14 @@ def _copy(src: Path, dest: Path, links: bool, leave_out: list[str], over: bool, 
     # Copies one file; where another name of it was copied already, as one more name of that copy.
     def one(at: str, to: str, *, follow_symlinks: bool = True) -> str:
         about = os.stat(at, follow_symlinks=False)
+        if over:
+            # (What is there goes first: written into, it would change under all its other names too.)
+            with contextlib.suppress(OSError):
+                Path(to).unlink(missing_ok=True)
         if stat.S_ISREG(about.st_mode) and about.st_nlink > 1 and about.st_ino and (links or most is None):
             first = made.setdefault((about.st_dev, about.st_ino), to)
             if first != to:
                 with contextlib.suppress(OSError):
-                    if over:
-                        Path(to).unlink(missing_ok=True)
                     os.link(first, to)
                     return to
         return shutil.copy2(at, to, follow_symlinks=follow_symlinks)

@@ -25,6 +25,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import os
@@ -244,6 +245,91 @@ def test_deleted_beads_leave_no_result_behind(tmp_path):
     assert not list(tmp_path.glob("*.exit")) and not list(tmp_path.glob("*.said"))
     bd.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     assert subprocess.run([*call, "init"], env=env, timeout=20, check=False).returncode == 0
+
+
+# Those that ask at the same time for beads that were set aside are all given them, and none builds them again.
+@pytest.mark.skipif(sys.platform == "win32", reason="its jail is Linux")
+def test_all_who_ask_at_once_are_given_beads_that_were_set_aside(tmp_path):
+    import fcntl
+
+    bd, beads = tmp_path / "bd", tmp_path / ".beads"
+    beads.mkdir()
+    bd.write_text("#!/bin/sh\necho x >> \"$BEADS_DIR/built\"\necho words >&2\nsleep 0.5\n", encoding="utf-8")
+    bd.chmod(0o755)
+    call = ["/usr/bin/python3", "-I", str(SHIM / "haskap_bd_init.py"), str(bd), str(tmp_path)]
+    env = {"PATH": "/usr/bin:/bin", "BEADS_DIR": str(beads)}
+    asker = subprocess.Popen([*call, "init"], env=env, start_new_session=True)
+    while not (beads / "built").exists():
+        time.sleep(0.05)
+    os.killpg(asker.pid, 9)
+    asker.wait()
+    assert subprocess.run([*call, "set-aside"], env=env, timeout=20, check=False).returncode == 0
+    beads.mkdir()
+    # (They all wait for one that looks, and go on at once.)
+    lock = next(tmp_path.glob("*.lock"))
+    with lock.open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        asking = [subprocess.Popen([*call, "init"], env=env, stderr=subprocess.PIPE, text=True) for _ in range(4)]
+        time.sleep(1)
+    assert [(p.communicate(timeout=30)[1], p.returncode) for p in asking] == [("", 0)] * 4
+    assert (beads / "built").read_text(encoding="utf-8") == "x\n"
+
+
+# The one that started a `bd init` is given its result too where another asker was quicker to take it.
+def test_who_started_it_is_given_a_result_another_took(tmp_path, monkeypatch):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("haskap_bd_init", SHIM / "haskap_bd_init.py")
+    shim = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(shim)
+
+    def start(_argv, one):
+        one.with_suffix(".said").write_text("words", encoding="utf-8")
+        one.with_suffix(".took").write_text("0", encoding="utf-8")
+
+    monkeypatch.setattr(shim, "_start", start)
+    assert shim.init(["bd", "init"], tmp_path / ".beads", tmp_path / "one") == 0
+
+
+# What a killed `bd init` had started does not write on beside the next one, nor in beads that are deleted; what one that
+# came to its end left running (its database's server) does.
+@pytest.mark.skipif(sys.platform != "linux", reason="its jail is Linux")
+def test_what_a_killed_bd_init_started_does_not_write_on(tmp_path):
+    bd, beads = tmp_path / "bd", tmp_path / ".beads"
+    beads.mkdir()
+    bd.write_text("#!/bin/sh\nsetsid sh -c 'echo $$ >> \"$BEADS_DIR/../left\"; exec sleep 60' &\n"
+                  "ps -o ppid= -p $$ > \"$BEADS_DIR/../holder\"\n"
+                  "while [ $(wc -l < \"$BEADS_DIR/../left\") -lt 1 ]; do sleep 0.05; done\n"
+                  "[ -e \"$BEADS_DIR/../ok\" ] || exec sleep 60\n", encoding="utf-8")
+    bd.chmod(0o755)
+    (tmp_path / "left").touch()
+    call = ["/usr/bin/python3", "-I", str(SHIM / "haskap_bd_init.py"), str(bd), str(tmp_path)]
+    env = {"PATH": "/usr/bin:/bin", "BEADS_DIR": str(beads)}
+
+    def left() -> list[Path]:
+        return [Path("/proc", n) for n in (tmp_path / "left").read_text().split()]
+
+    try:
+        for then in ("init", "forget"):
+            (tmp_path / "ok").unlink(missing_ok=True)
+            (tmp_path / "holder").unlink(missing_ok=True)
+            before = len(left())
+            asker = subprocess.Popen([*call, "init"], env=env, start_new_session=True)
+            end = time.time() + 30
+            while len(left()) == before or not (tmp_path / "holder").exists() or not (tmp_path / "holder").read_text().strip():
+                assert time.time() < end
+                time.sleep(0.05)
+            os.killpg(asker.pid, 9)
+            asker.wait()
+            os.kill(int((tmp_path / "holder").read_text()), 9)
+            (tmp_path / "ok").touch()
+            assert subprocess.run([*call, then], env=env, timeout=30, check=False).returncode == 0
+            time.sleep(0.2)
+            assert [p.exists() for p in left()][before:] == ([False, True] if then == "init" else [False])
+    finally:
+        for p in left():
+            with contextlib.suppress(OSError):
+                os.kill(int(p.name), 9)
 
 
 def test_a_project_with_a_file_named_beads_is_told_so(tmp_path):
