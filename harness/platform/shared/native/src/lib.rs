@@ -296,6 +296,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::ui::previews::part as previews;
     #[pymodule_export]
+    use crate::ui::run_finish::part as run_finish;
+    #[pymodule_export]
     use crate::ui::run_steps::part as run_steps;
     #[pymodule_export]
     use crate::ui::run_web::part as run_web;

@@ -11,6 +11,8 @@
 #   pushes to the same pull request with what GitHub said. Nothing is posted to GitHub without the
 #   person's press, except what a standing request asked for. A repository whose changes go through a
 #   saved workflow before they are merged is held at Ready until it finished (harness.ui.before_merge).
+#   What a run's own record says of its end (its last decision, checks, failure and the steps sent
+#   back) is worked out in Rust (harness/platform/shared/native/src/ui/run_finish.rs).
 # Used by: harness.ui.host_runs (view parts, listing, routes), harness.voice.call_actions (the
 #   card's presses said on a voice call: act, opens_pr), harness.ui.entries_routes
 #   (GET/POST /api/finish-settings), page/run_cards.js, page/running_settings.js,
@@ -49,7 +51,9 @@ import threading
 import time
 from pathlib import Path
 
-from harness.ui.words import tr
+from harness.platform import native
+from harness.record.jsonl import MAX_ARTIFACT, run_steps
+from harness.ui.words import _WORDS, N_, tr
 
 SETTINGS = "finish.json"
 INTENT = "finish.json"
@@ -215,13 +219,47 @@ def _set_intent(state, rid: str, **fields) -> dict:
     return got
 
 
-def _audit(folder: Path) -> list[dict]:
-    from harness.record.jsonl import read_steps
-
-    try:
-        return [r for r in read_steps(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
-    except (OSError, ValueError):
-        return []
+# The sentences harness/platform/shared/native/src/ui/run_finish.rs says, by the names it knows them by.
+FINISH_WORDS = {
+    "and": N_("{items} and {last}"),
+    "your_decision": N_("your decision"),
+    "haskaps_checks": N_("Haskap's checks"),
+    # What Haskap's checks and its reviewer found.
+    "the_build": N_("the build"),
+    "tests": N_("tests"),
+    "the_lint": N_("the lint"),
+    "the_quotations": N_("the quotations"),
+    "the_measurement": N_("the measurement"),
+    "other_checks": N_("{n} other checks"),
+    "checks_passed": N_("{checks} passed."),
+    "checks_not_passed": N_("{checks} did not pass."),
+    "haskaps_checks_passed": N_("Haskap's checks passed."),
+    "the_reviewer": N_("The reviewer"),
+    "reviewer": N_("Reviewer ({model})"),
+    "passed_it": N_("{reviewer} passed it."),
+    "one_suggestion": N_("{reviewer} passed it with one small suggestion: {suggestion}."),
+    "suggestions": N_("{reviewer} passed it with {n} small suggestions, the first: {suggestion}."),
+    "not_passed": N_("{reviewer} did not pass it."),
+    "not_passed_why": N_("{reviewer} did not pass it: {finding}."),
+    "no_other_family": N_("No model of another family was connected to review it."),
+    "reviewers_passed": N_("Reviewers passed it."),
+    "reviewer_passed": N_("Reviewer ({model}) passed it."),
+    "role_passed": N_("the {role} passed it"),
+    "role_blocked": N_("the {role} blocked it"),
+    # Why a run failed.
+    "failed": N_("{step} failed"),
+    "haskaps_checks_not_passed": N_("Haskap's checks did not pass"),
+    "stopped_before": N_("It stopped before it finished"),
+    "step_failed": N_("step {node} failed: {detail}"),
+    "step_stopped": N_("step {node} stopped: {detail}"),
+    # A step sent back and put right.
+    "sent_it_back": N_("{step} sent it back"),
+    "sent_back": N_("✗ {what} · sent back to {step}"),
+    "sent_back_try": N_("✗ {what} · sent back to {step} (try {n} of {most})"),
+    "fixed_it": N_("✓ {step} fixed it"),
+}
+_FINISH = native.part("run_finish").Finish(
+    native.part("words").Sentences(FINISH_WORDS, _WORDS), MAX_ARTIFACT)
 
 
 def _first(text, n: int = 240) -> str:
@@ -229,31 +267,10 @@ def _first(text, n: int = 240) -> str:
     return line if len(line) <= n else line[:n - 1] + "…"
 
 
-def _cap(text: str) -> str:
-    return text[:1].upper() + text[1:] if text else text
-
-
-# Returns: "a", "a and b", "a, b and c".
-def _and(items: list[str]) -> str:
-    items = [x for x in items if x]
-    return items[0] if len(items) == 1 else tr("{items} and {last}", items=", ".join(items[:-1]),
-                                               last=items[-1]) \
-        if items else ""
-
-
 # Returns: The name a run is said by on its card: its plan's title, else its entry's name.
 def _title(v: dict) -> str:
     return str(((v.get("plan") or {}).get("title")) or ((v.get("entry") or {}).get("name"))
                or "")
-
-
-# Returns: The name of node ``nid`` of the run's flow (v["flow"]), else the id.
-def _step_name(v: dict, nid: str) -> str:
-    s = next((x for x in v.get("flow") or [] if x.get("id") == nid), None)
-    if s:
-        return tr("your decision") if s.get("type") == "person" else str(s.get("entry")
-                                                                         or s.get("label") or nid)
-    return tr("Haskap's checks") if nid == "check" else nid
 
 
 # Returns: What a decision the run waits for is: {"kind": "step", "next" (the step it goes on
@@ -281,41 +298,19 @@ def decision_of(v: dict) -> dict | None:
 # Returns: The person's last decision on the run (approve | revise | reject), from its
 #   records, or "".
 def _last_decision(folder: Path) -> str:
-    rows = [r for r in _audit(folder) if r.get("event") == "host_step"
-            and r.get("node_type") == "person"]
-    out = str((rows[-1] if rows else {}).get("outcome") or "")
-    return {"accept": "approve"}.get(out, out)
+    return _FINISH.last_decision(Path(folder))
 
 
 # Returns: Why an approval could not be applied (harness.host.graph records it as a reject with
 #   "<who> chose approve, but the change was not applied: <why>"), or "" when the last
 #   decision was not an approval that failed so.
 def _approval_not_applied(folder: Path) -> str:
-    rows = [r for r in _audit(folder) if r.get("event") == "host_step"
-            and r.get("node_type") == "person"]
-    detail = str((rows[-1] if rows else {}).get("detail") or "")
-    mark = ", but the change was not applied: "
-    return detail.split(mark, 1)[1].strip() if mark in detail else ""
+    return _FINISH.not_applied(Path(folder))
 
 
 # ------------------------------------------------------------------ the Done sentence
 
 _SUMMARY: dict[str, tuple[str, dict]] = {}
-# The gate's checks a person does not know by name: said after the others, or only counted.
-QUIET_CHECKS = frozenset({"efficacy", "fail to pass", "denylist paths", "protected files",
-                          "max diff files", "max diff lines", "verdict freshness",
-                          "reviewer coverage", "test change analysis", "dependency scan"})
-
-
-# Returns: What a check is called in a sentence ("required_check:tests" -> "tests").
-def _check_name(check: str) -> str:
-    # Split and joined, not str.replace: the UI's read-only AST test takes any .replace() call
-    # for Path.replace.
-    name = " ".join("".join(str(check or "").split("required_check:")).split("_")).strip()
-    return tr("the build") if name == "build" else tr("tests") if name == "tests" \
-        else tr("the lint") if name == "lint" else name
-
-
 # Returns: {"fixes": {"number", "kind" (check | review | comments | conflict, or "" when not
 #   recorded), "name" (the failed check's), "who" (the reviewer), "n" (how many comments)}} for
 #   a round that fixes a pull request (Fix it), else {}.
@@ -355,7 +350,6 @@ def summary(folder: Path, v: dict) -> dict:
 
 def _summary(folder: Path, v: dict) -> dict:
     from harness.host import deliverables, needs_you
-    from harness.host.needs_you import suite_name
 
     changed, made = None, []
     with contextlib.suppress(Exception):    # a change that cannot be read is not said
@@ -368,79 +362,8 @@ def _summary(folder: Path, v: dict) -> dict:
         with contextlib.suppress(Exception):
             for g in deliverables.of_run(folder)["groups"]:
                 made += [str(d["name"]) for d in g["deliverables"] if not d.get("pending")]
-    ok, bad = [], []
-    record = needs_you._candidate(Path(folder))
-    for f in record.get("findings") or ():
-        if not isinstance(f, dict) or f.get("check") in ("human_approval", "reviewer_consensus"):
-            continue
-        suites = record.get("suites") if f.get("check") == "required_check:tests" else None
-        for s in suites or ():      # each by name, when more than the project's own ran
-            (ok if s.get("passed") and not s.get("collected_nothing") else bad).append(suite_name(s))
-        if not suites:
-            (ok if f.get("passed") else bad).append(_check_name(str(f.get("check"))))
-    review, review_bad = "", False
-    latest: dict[tuple, dict] = {}
-    for r in _audit(folder):
-        if r.get("event") == "host_result_check":
-            latest[(r.get("node"), r.get("check"))] = r
-    for r in latest.values():
-        check, status = str(r.get("check") or ""), str(r.get("status") or "")
-        if check == "review":
-            who = str(r.get("model") or "").split("/")[-1]
-            found = [str(i.get("finding")) for i in r.get("items") or ()
-                     if isinstance(i, dict) and i.get("finding")]
-            name = tr("Reviewer ({model})", model=who) if who else tr("The reviewer")
-            if status == "passed":
-                first = _first(found[0], 200 if len(found) == 1 else 160) if found else ""
-                # (A suggestion's own closing full stop is the sentence's.)
-                said = first.removesuffix(".")
-                review = tr("{reviewer} passed it with one small suggestion: {suggestion}.",
-                            reviewer=name, suggestion=said) if len(found) == 1 else tr(
-                    "{reviewer} passed it with {n} small suggestions, the first: {suggestion}.",
-                    reviewer=name, n=len(found), suggestion=said) if found else tr(
-                    "{reviewer} passed it.", reviewer=name)
-                review_bad = "did not pass" in first
-            elif status in ("failed", "blocked"):
-                review = tr("{reviewer} did not pass it: {finding}.", reviewer=name,
-                            finding=_first(found[0], 200)) if found else tr(
-                    "{reviewer} did not pass it.", reviewer=name)
-                review_bad = True
-            elif status == "not_reviewed":
-                review = tr("No model of another family was connected to review it.")
-                review_bad = False
-            continue
-        name = _step_name(v, str(r.get("node") or "")) if check == "findings" \
-            else tr("the quotations") if check == "quotes" \
-            else tr("the measurement") if check == "measure" else check
-        (ok if status == "passed" else bad).append(name)
-    reviews = record.get("reviews") if isinstance(record.get("reviews"), dict) else {}
-    if not review and reviews:
-        said = [(" ".join(role.split("_")), r.get("verdict"), str(r.get("model") or ""))
-                for role, r in reviews.items() if isinstance(r, dict)]
-        if said and all(x[1] == "pass" for x in said):
-            review = (tr("Reviewers passed it.") if len(said) > 1
-                      else tr("Reviewer ({model}) passed it.", model=said[0][2].split("/")[-1]))
-        elif said:
-            review = _and([tr("the {role} passed it", role=x[0]) if x[1] == "pass"
-                           else tr("the {role} blocked it", role=x[0]) for x in said])
-            review = _cap(review) + "."
-    ok, bad = list(dict.fromkeys(ok)), list(dict.fromkeys(bad))
-    # The checks a person knows by name first (the tests, the build, a check step's entry), the
-    # gate's own bookkeeping last; past three, the rest are counted.
-    ok.sort(key=lambda x: x in QUIET_CHECKS)
-    if len(ok) > 3:
-        ok = ok[:2] + [tr("{n} other checks", n=len(ok) - 2)]
-    checks = ""
-    if ok:
-        checks = tr("{checks} passed.", checks=_cap(_and(ok)))
-    if bad:
-        checks += (" " if checks else "") + tr("{checks} did not pass.", checks=_cap(_and(bad)))
-    if not checks:
-        checks = tr("Haskap's checks passed.") if any(
-            r.get("event") == "host_step" and r.get("node_type") == "check"
-            and r.get("outcome") == "passed" for r in _audit(folder)) else ""
-    return {"title": _title(v), "changed": changed, "made": made[:6], "checks": checks,
-            "review": review, "all_passed": not bad and not review_bad}
+    return {"title": _title(v), "changed": changed, "made": made[:6],
+            **_FINISH.checked(Path(folder), v, needs_you._candidate(Path(folder)))}
 
 
 # ------------------------------------------------------------------ the finish card
@@ -671,51 +594,12 @@ def plan_limit_of(folder: Path, v: dict) -> dict | None:
 def failure_of(folder: Path, v: dict) -> dict | None:
     if v.get("state") != "ended" or v.get("outcome") == "completed":
         return None
-    if _last_decision(folder) == "reject":
+    out = _FINISH.failure(Path(folder), v, _read(Path(folder) / "host" / "workflow.json") or {},
+                          _language() == "en")
+    if out is None:
         return None
-    from harness.host import workflow as hw
-
-    # (One of two attempts at a step that did not finish is no failure of the run: its step's is.)
-    tries = hw.attempts(_read(Path(folder) / "host" / "workflow.json") or {})
-    steps = [r for r in _audit(folder) if r.get("event") == "host_step" and r.get("node") not in tries
-             and r.get("node_type") in ("entry", "agent", "extracted", "check")]
-    bad = next((r for r in reversed(steps) if r.get("outcome") in ("failed", "stopped",
-                                                                    "blocked")), None)
-    c = v.get("needs_you") or {}
-    why = [w for w in c.get("why") or [] if w]
-    node = str((bad or {}).get("node") or "")
-    name = _step_name(v, node) if node else ""
-    reason = why[0] if why else _first((bad or {}).get("detail") or v.get("detail") or "", 300)
-    # (The title names the step already: "step build failed: X" says X.)
-    reason = re.sub(r"^step \S+ (failed|stopped|blocked): ", "", reason)
-    if why and _language() != "en":
-        # The same reason in the language in force (harness.host.needs_you.reasons says the
-        # last step that failed or stopped as tr("step {node} failed: {detail}")): its detail.
-        own = [r for r in steps if r.get("node_type") in ("entry", "agent", "extracted")]
-        last = own[-1] if own else {}
-        said = _first(last.get("detail"), 200)
-        if reason in (tr("step {node} failed: {detail}", node=last.get("node"), detail=said),
-                      tr("step {node} stopped: {detail}", node=last.get("node"), detail=said)):
-            reason = said
-    title = (tr("{step} failed", step=_cap(name)) if name and name != tr("Haskap's checks")
-             else tr("Haskap's checks did not pass") if name
-             else tr("It stopped before it finished"))
-    # What Fix it and try again gives Haskap to find a fix from: the failed step's whole detail
-    # (its tool's last words) and the model that step was on, else the run's.
     from harness.ui import fix_hints
 
-    detail = str((bad or {}).get("detail") or v.get("detail") or "")
-    # Haskap's checks: each check that did not pass, in its own words (which check, and why).
-    checks = [f"{r.get('check') or 'check'} at {r.get('node') or 'its step'}: {r.get('detail')}"
-              for r in _audit(folder) if r.get("event") == "host_result_check"
-              and r.get("detail") and r.get("status") in ("failed", "blocked", "not_reviewed")]
-    if checks:
-        detail = (detail + "\n" if detail else "") + "\n".join(checks[-6:])
-    detail = detail[-2000:]
-    on = next((s for s in v.get("flow") or [] if node and s.get("id") == node), {})
-    out = {"step": name, "node": node, "reason": _cap(reason.rstrip(".")) + "." if reason
-           else "", "title": title, "detail": detail,
-           "model": str(on.get("model_now") or on.get("model") or v.get("model") or "")}
     # Known causes and their usual fixes (harness.ui.fix_hints), for Haskap's proposal.
     out["hints"] = fix_hints.hints(out)
     return out
@@ -726,32 +610,7 @@ def failure_of(folder: Path, v: dict) -> dict | None:
 #   after one ("✓ Claude Code fixed it"), from the run's host_step records and its workflow's
 #   edges.
 def retries_of(folder: Path, v: dict) -> list[dict]:
-    wf = _read(Path(folder) / "host" / "workflow.json") or {}
-    edges = [e for e in wf.get("edges") or [] if isinstance(e, dict)]
-    seen, sent, waiting, out = set(), {}, {}, []
-    for r in _audit(folder):
-        if r.get("event") != "host_step":
-            continue
-        nid, nxt, how = str(r.get("node") or ""), str(r.get("next") or ""), str(
-            r.get("outcome") or "")
-        if r.get("node_type") != "person" and nxt and nxt in seen and how in (
-                "revise", "failed", "blocked"):
-            sent[nxt] = sent.get(nxt, 0) + 1
-            cap = next((int(e["max"]) for e in edges if str(e.get("from")) == nid
-                        and str(e.get("to")) == nxt and isinstance(e.get("max"), int)), 0)
-            what = _first(r.get("detail") or "", 160).rstrip(".") \
-                or tr("{step} sent it back", step=_step_name(v, nid))
-            out.append({"at": str(r.get("ts") or ""), "tone": "bad",
-                        "text": tr("✗ {what} · sent back to {step} (try {n} of {most})",
-                                   what=what, step=_step_name(v, nxt), n=sent[nxt], most=cap)
-                        if cap else tr("✗ {what} · sent back to {step}", what=what,
-                                       step=_step_name(v, nxt))})
-            waiting[nid] = nxt
-        elif nid in waiting and how in ("accept", "passed", "completed"):
-            out.append({"at": str(r.get("ts") or ""), "tone": "",
-                        "text": tr("✓ {step} fixed it", step=_step_name(v, waiting.pop(nid)))})
-        seen.add(nid)
-    return out
+    return _FINISH.retries(Path(folder), v, _read(Path(folder) / "host" / "workflow.json") or {})
 
 
 # Returns: The parts this module adds to a run's view (GET /api/entry-runs/<id>): "decision",
@@ -1505,7 +1364,7 @@ def _fetch_base(state, folder: Path, full: str, base: str, token: str) -> str:
 def _to_run(folder: Path, wf: dict, now) -> set[str]:
     from harness.host import workflow as hw
 
-    done = {str(r.get("node") or "") for r in _audit(folder) if r.get("event") == "host_step"}
+    done = {str(r.get("node") or "") for r in run_steps(folder) if r.get("event") == "host_step"}
     waits = str((_read(folder / "host" / "status.json") or {}).get("node") or "")
     first = {str(n.get("id")) for n in wf.get("nodes") or [] if isinstance(n, dict)
              and (str(n.get("id")) not in done or n.get("id") in (*now, waits))}
@@ -1536,7 +1395,7 @@ def switch(state, rid: str, model: str) -> tuple[int, dict]:
     if not (v.get("can") or {}).get("resume"):
         limit = plan_limit_of(folder, v)
         return relaunch(state, rid, model=model, instead=str((limit or {}).get("route") or ""))
-    rows = _audit(folder)
+    rows = run_steps(folder)
     wf, now, on = _read(folder / "host" / "workflow.json") or {}, subcycle.under_way(rows), refusals.models_now(rows)
     again = _to_run(folder, wf, now)
     given = [n for n in wf.get("nodes") or [] if isinstance(n, dict)

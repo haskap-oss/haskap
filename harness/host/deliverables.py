@@ -58,14 +58,12 @@ def _kind_name(kid: str) -> str:
     return catalog_text(k.name) if k else kid
 
 
-# Returns: The run's records (harness.record.jsonl.read_steps), [] when they cannot be read.
+# Returns: The run's records (harness.record.jsonl.run_steps: nobody changes them), [] when they
+#   cannot be read.
 def _records(run_dir: Path) -> list[dict]:
-    from harness.record.jsonl import read_steps
+    from harness.record.jsonl import run_steps
 
-    try:
-        return read_steps(Path(run_dir) / "audit.jsonl")
-    except (OSError, ValueError):
-        return []
+    return run_steps(run_dir)
 
 
 # Returns: The ids of the workflow's steps that make things (entry, agent, extracted), in the

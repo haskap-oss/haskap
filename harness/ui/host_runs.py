@@ -2200,7 +2200,6 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
     from harness.host import deliverables as dv
     from harness.host import step_time
     from harness.host import workflow as hw
-    from harness.record.jsonl import read_steps
     from harness.ui import plan_graph
 
     folder = run_dir(state, run_id)
@@ -2219,10 +2218,7 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
 
     live = signals.now(folder)
     states: dict[str, str] = {}
-    try:
-        rows = [r for r in read_steps(folder / "audit.jsonl") if isinstance(r, dict)]
-    except (OSError, ValueError):
-        rows = []
+    rows = _STEPS.rows(folder)
     tries = hw.attempts(wf)
     back, again = plan_graph.sent_back(wf, race_view.folded(rows, wf))
     again |= {a for a in tries if hw.step_of(tries, a) in again}
@@ -2670,13 +2666,7 @@ def steer_folder(folder: Path, text: str, step: str = "", *,
                if s["state"] == "working"]
     steps += [k for k in tries if k == step]
     trail = set(((_describe(folder) or {}).get("status") or {}).get("trail") or [])
-    try:
-        from harness.record.jsonl import read_steps
-
-        trail |= {str(r.get("node")) for r in read_steps(folder / "audit.jsonl")
-                  if isinstance(r, dict) and r.get("event") == "host_step"}
-    except (OSError, ValueError):
-        pass
+    trail |= {str(r.get("node")) for r in _STEPS.rows(folder) if r.get("event") == "host_step"}
     if step not in steps:
         named = next((str(n.get("id")) for n in wf.get("nodes") or []
                       if n.get("type") in ("entry", "agent", "extracted")
