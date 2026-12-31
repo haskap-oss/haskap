@@ -461,3 +461,35 @@ def test_on_the_plan_the_configuration_is_the_projects(tmp_path, monkeypatch):
     assert json.loads((config / ".claude.json").read_text()) == {
         "hasCompletedOnboarding": True, "theme": "dark", "oauthAccount": {"emailAddress": "me@example.org"}}
     assert not [p for p in config.rglob("*") if p.is_file() and "SECRETWORDS" in p.read_text()]
+
+
+# What Claude Code's agents learned of the person in runs on the plan, kept with its sign-in in an earlier
+# version, is theirs in every project, and what a run takes away of it does not come back.
+def test_what_was_learned_of_the_person_on_the_plan_stays(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from harness.entries import homes
+
+    home = tmp_path / "claude-code"
+    monkeypatch.setenv("HASKAP_CLAUDE_CODE_HOME", str(home))
+    old = home / "config" / own_runs.PERSONS / "helper"
+    old.mkdir(parents=True)
+    (old / "MEMORY.md").write_text("likes tea")
+    (old / "old.md").write_text("of the plan")
+    theirs = homes.home("claude-code") / "config" / own_runs.PERSONS / "helper" / "old.md"
+    theirs.parent.mkdir(parents=True)
+    theirs.write_text("newer, on a key")
+
+    def config(project: str) -> Path:
+        return own_runs.kept_config(SimpleNamespace(
+            entry=SimpleNamespace(id="claude-code"), workspace=tmp_path / "ws", project=project,
+            scratch=tmp_path)) / own_runs.PERSONS / "helper"
+
+    (tmp_path / own_runs.STARTED).touch()
+    for project in ("one", "two"):
+        assert {p.name: p.read_text() for p in config(project).iterdir()} == {
+            "MEMORY.md": "likes tea", "old.md": "newer, on a key"}
+    (config("one") / "MEMORY.md").unlink()
+    own_runs.ended(SimpleNamespace(entry=SimpleNamespace(id="claude-code"), workspace=tmp_path / "ws",
+                                   project="one", scratch=tmp_path), config("one").parents[1])
+    assert [p.name for p in config("two").iterdir()] == ["old.md"]

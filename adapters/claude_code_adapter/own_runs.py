@@ -140,9 +140,27 @@ PERSONS = "agent-memory"
 def kept_config(ctx) -> Path:
     at = own_sessions.place(ctx)
     config = own_sessions.kept(own_sessions.own(at, _bring), "config", KEPT)
-    own_sessions.newer(own_sessions.kept(at.home, "config", KEPT), config, PERSONS)
+    shared = own_sessions.kept(at.home, "config", KEPT)
+    _from_plan(shared)
+    own_sessions.newer(shared, config, PERSONS)
     first_start(config)
     return config
+
+
+# Copies to ``shared``, once, what its agents learned of the person on the plan, which was kept in the folder
+#   of the plan's sign-in: each file that is newer there.
+def _from_plan(shared: Path) -> None:
+    from harness.subscription import claude_code
+
+    old, note = Path(claude_code.config_dir()), shared.parent / "plan-sessions-brought"
+    if note.exists():
+        return
+    for p in (old / PERSONS).rglob("*"):
+        to = shared / p.relative_to(old)
+        if not p.is_symlink() and p.is_file() \
+                and not (to.is_file() and to.stat().st_mtime_ns >= p.stat().st_mtime_ns):
+            own_sessions.brought(old, p.relative_to(old).as_posix(), shared)
+    note.touch(mode=0o600)
 
 
 # Copies to ``folder`` what was the project's when every project's was together, in the folder of its
