@@ -475,12 +475,11 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
             and not workspace.exists():
         # Read files without Edit files: its own copy of the work, which the run never takes. A
         # link stays a link (never what it points to), so nothing outside the copy is copied in.
-        import shutil
+        from harness.runtime import plain_copy
 
         try:
             # (Never the keys for runs in its .env: harness.host.run_key_files.)
-            shutil.copytree(Path(run.workspace), workspace, symlinks=True,
-                            ignore=(shutil.ignore_patterns(".env") if run.run_keys else None))
+            plain_copy.copy_tree(Path(run.workspace), workspace, leave_out=(".env",) if run.run_keys else ())
         except OSError as exc:
             return _failed(f"{node.id}: its copy of the work could not be made: {exc}")
     if aside is not None and aside.fill is not None and not workspace.exists():

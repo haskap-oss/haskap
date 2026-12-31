@@ -26,7 +26,6 @@ import gzip
 import hashlib
 import json
 import os
-import stat
 import tempfile
 import time
 import zlib
@@ -41,7 +40,6 @@ _native = native.part("kept_copies")
 GROUP_BYTES, GROUP_FILES = 32 * 1024 * 1024, 4000
 # A larger file than this is only listed, whatever it is.
 FILE_BYTES = 256 * 1024 * 1024
-_CHUNK = 1 << 20
 GIT_OBJECTS = ".git/objects"
 
 
@@ -190,7 +188,7 @@ class Kept:
     def _own_objects(self, ws: Path) -> Path:
         at = self.folder / "git-objects.gz"
         if not isinstance(self._read_gz(at, None), list):
-            self._write_gz(at, _native.names(ws / GIT_OBJECTS, GIT_OBJECTS))
+            self._write_gz(at, _native.names(ws, GIT_OBJECTS))
         return at
 
     # Keeps working copy ``ws`` as it is now; ``base``: the commit it was cloned at ("" for none).
@@ -278,19 +276,10 @@ class Kept:
     #   as each is named by its content.
     @staticmethod
     def _git_objects(dest: Path, sources: list[Path]) -> None:
-        import shutil
-
         if not (dest / ".git").is_dir():
             return
-        for root in filter(None, map(_objects, sources)):
-            for here, inside, names in os.walk(root, followlinks=False):
-                to = dest / GIT_OBJECTS / os.path.relpath(here, root)
-                to.mkdir(parents=True, exist_ok=True)
-                inside[:] = [d for d in inside if not os.path.islink(os.path.join(here, d))]
-                for name in names:
-                    p = Path(here) / name
-                    if not (to / name).exists() and not p.is_symlink() and p.is_file():
-                        shutil.copyfile(p, to / name)
+        for ws in filter(_objects, sources):
+            _native.add(ws, GIT_OBJECTS, dest / GIT_OBJECTS)
 
     # Writes the file ``row`` lists at ``rel`` in ``dest``.
     # Errors: KeptError when no source has it as it was.
@@ -305,9 +294,10 @@ class Kept:
         if how == "s" and self.has(sha):
             to.write_bytes(self.get(sha))
         else:
-            for p in (*(s / rel for s in sources), own):
-                p = p.file(rel) if isinstance(p, _BaseTree) else p
-                if p is not None and _copied(p, to, size, sha):
+            # (Each read by handles, from the folder down: a working copy may be changing.)
+            for at in (*sources, own):
+                at = at.tree() if isinstance(at, _BaseTree) else at
+                if at is not None and _native.take(at, rel, to, size, sha):
                     break
             else:
                 raise KeptError(f"not kept: {rel}")
@@ -366,8 +356,8 @@ class _BaseTree:
         self.folder, self.sources, self.base = folder, sources, base
         self.at: Path | None = None
 
-    # Returns: Where the commit's file ``rel`` is, or None when the commit cannot be had.
-    def file(self, rel: str) -> Path | None:
+    # Returns: The folder with the commit's files (none when it cannot be read), None with no commit.
+    def tree(self) -> Path | None:
         from harness.host import route_copies
         from harness.runtime import host_git
 
@@ -383,28 +373,7 @@ class _BaseTree:
                 f"{at.resolve()}\n" for at in map(_objects, self.sources) if at), encoding="utf-8")
             with contextlib.suppress(route_copies.CopiesError, host_git.GitError):
                 copies.settle(self.base, self.at)
-        return self.at / rel
-
-
-# Copies file ``p`` to ``to`` when it is a plain file of ``size`` bytes and sha256 ``sha``.
-# Returns: Whether it was.
-def _copied(p: Path, to: Path, size: int, sha: str) -> bool:
-    try:
-        st = os.lstat(p)
-        if not stat.S_ISREG(st.st_mode) or st.st_size != size:
-            return False
-        h = hashlib.sha256()
-        with open(p, "rb") as f, open(to, "wb") as out:
-            for chunk in iter(lambda: f.read(_CHUNK), b""):
-                h.update(chunk)
-                out.write(chunk)
-    except OSError:
-        to.unlink(missing_ok=True)
-        return False
-    if h.hexdigest() == sha:
-        return True
-    to.unlink(missing_ok=True)
-    return False
+        return self.at
 
 
 __all__ = ("Kept", "KeptError")

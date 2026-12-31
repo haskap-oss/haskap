@@ -9,14 +9,19 @@
 #   real: the host's graph and checkpoint, harness.entries.step.run_in's budget admission
 #   and adapter events, the candidate checks (git, the sandboxed tests, the gate), the
 #   journal and the audit log.
+#   Besides, a folder that is swapped for a link while something goes over it (swapping).
 # Used by: tests/host/test_host_graph.py, tests/host/test_host_cli.py,
 #   tests/host/test_host_checks.py, tests/host/test_result_checks.py.
 
 from __future__ import annotations
 
+import contextlib
+import ctypes
 import hashlib
 import json
+import os
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -58,6 +63,36 @@ def git_repo(path: Path, files: dict[str, str]) -> Path:
     subprocess.run([*git, "add", "-A"], check=True)
     subprocess.run([*git, "commit", "-qm", "base"], check=True)
     return path
+
+
+# While it lasts, folder ``at`` is again and again taken away and a link to ``to`` put in its place, as an agent that
+#   works in the folder above could.
+@contextlib.contextmanager
+def swapping(at: Path, to: Path):
+    real, link, done = to.with_name(".real"), to.with_name(".link"), threading.Event()
+    os.symlink(to, link)
+    # (On Linux both change places in one step, so that one of them is always there.)
+    change = getattr(ctypes.CDLL(None), "renameat2", None) if sys.platform == "linux" else None
+
+    def swap() -> None:
+        while not done.is_set():
+            if change is not None:
+                for _ in range(2):
+                    change(-100, os.fsencode(at), -100, os.fsencode(link), 2)
+                continue
+            os.rename(at, real)
+            os.rename(link, at)
+            os.rename(at, link)
+            os.rename(real, at)
+
+    thread = threading.Thread(target=swap, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join()
+        link.unlink()
 
 
 def _point(pid: str, *outs: tuple[str, str, bool, str], findings: str = ""):

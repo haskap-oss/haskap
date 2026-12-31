@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import shutil
 import subprocess
@@ -18,7 +19,7 @@ import pytest
 
 from harness.host import kept_copies
 from harness.host.kept_copies import Kept, KeptError
-from tests.host.host_world import git_repo
+from tests.host.host_world import git_repo, swapping
 
 
 # Returns: Everything in folder ``d``: {path: (mode, content or link target or None for a folder)}, Git's
@@ -150,3 +151,32 @@ def test_the_run_keys_are_not_kept(ws, tmp_path):
     assert not (tmp_path / "none" / ".env").exists()
     k.restore(k.keep(ws, instead={".env": b"OWN=1\n"}), tmp_path / "own", [ws])
     assert (tmp_path / "own" / ".env").read_bytes() == b"OWN=1\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="there a folder is gone over by its path")
+def test_a_folder_swapped_for_a_link_while_it_is_kept_leads_nowhere(ws, tmp_path):
+    # (The person's has files of the same names, sizes and times.)
+    secret = "TOPSECRET"
+    (tmp_path / "person").mkdir()
+    for at, text in ((ws / "docs", "a project"), (tmp_path / "person", secret)):
+        for n in range(50):
+            (at / f"{n}.md").write_text(text)
+            os.utime(at / f"{n}.md", (1_700_000_000, 1_700_000_000))
+    (ws / "a.txt").write_text(os.urandom(500_000).hex())
+    with swapping(ws / "docs", tmp_path / "person"):
+        for n in range(60):
+            k = Kept(tmp_path / "kept" / str(n))
+            # (A copy that changes under it may be one that cannot be kept, as it always was.)
+            with contextlib.suppress(OSError):
+                k.keep(ws)
+            assert not k.has(hashlib.sha256(secret.encode()).hexdigest())
+            shutil.rmtree(k.folder)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="there are no such files")
+def test_a_pipe_is_not_kept_and_never_waited_for(ws, tmp_path):
+    os.mkfifo(ws / "docs" / "pipe")
+    k = Kept(tmp_path / "kept")
+    sha = k.keep(ws)
+    k.restore(sha, tmp_path / "again", [ws])
+    assert sorted(os.listdir(tmp_path / "again" / "docs")) == ["a.md"]
