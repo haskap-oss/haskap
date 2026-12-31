@@ -2,7 +2,7 @@
 // Purpose: Goes over a folder that an agent may be changing at that very moment, each folder and file opened from the one
 //   it is in and never through a link: one put in the place of a folder or file after it was listed leads nowhere.
 //   A pipe or a device is never waited for.
-// Used by: host/kept_copies.rs, host/sites.rs, runtime/plain_copy.rs.
+// Used by: crews/copies.rs, host/kept_copies.rs, host/sites.rs, runtime/plain_copy.rs.
 // (Windows opens nothing from an open folder here: there each is found by its whole path, a link told by what it is.)
 
 use std::ffi::{OsStr, OsString};

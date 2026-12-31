@@ -734,3 +734,34 @@ def test_the_same_word_from_a_teammate_adds_one_line(haskaps, monkeypatch, tmp_p
         sam.node.send(ray.id, {"t": "step.status", "crew": crew_id, "step": run.step,
                                "state": "accepted", "words": ""})
     assert sum(line.startswith("Sam accepted") for line in notices(ray, cid)) == 1
+
+
+# A working copy is sent to a teammate while another step's agent may still be changing it: a folder swapped for a link at
+#   that moment does not put the person's own files in what is sent.
+def test_a_folder_swapped_for_a_link_while_it_is_packed_sends_nothing_of_the_persons(tmp_path):
+    import contextlib
+    import os
+    import tarfile
+
+    import pytest
+
+    from harness.crews import copies
+    from tests.host.host_world import swapping
+
+    if os.name == "nt":
+        pytest.skip("there a folder is read by its path")
+    ws, person = tmp_path / "ws", tmp_path / "person"
+    for folder, words in ((ws / "sub", "a project"), (person, "TOPSECRET")):
+        folder.mkdir(parents=True)
+        for n in range(100):
+            (folder / f"{n}.txt").write_text(words, encoding="utf-8")
+    sent = tmp_path / "base.tar"
+    assert copies.pack(ws, sent) == (100, 900)
+    with swapping(ws / "sub", person):
+        for _ in range(60):
+            with contextlib.suppress(OSError):
+                copies.pack(ws, sent)
+                assert b"TOPSECRET" not in sent.read_bytes()
+    copies.pack(ws, sent)
+    with tarfile.open(sent) as tar:
+        assert len(tar.getnames()) == 101 and tar.getnames()[0] == "sub"
