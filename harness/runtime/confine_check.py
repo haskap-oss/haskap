@@ -289,7 +289,7 @@ def _probe_one(mode: str, flags: list[str], root: Path) -> list[str]:
     mine, outside = root / "own", root / "outside"
     mine.mkdir(parents=True)
     outside.mkdir()
-    argv = [sys.executable, *confine.PYTHON_FLAGS, str(confine.CONFINE_PY),
+    argv = [sys.executable, *confine.PYTHON_FLAGS, str(confine.START_PY),
             "--write", str(mine), *flags, "--",
             sys.executable, *confine.PYTHON_FLAGS, "-c", _PROBE, str(outside)]
     from harness.runtime.run_env import subprocess_env
