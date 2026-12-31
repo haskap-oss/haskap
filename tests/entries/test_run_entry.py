@@ -446,6 +446,41 @@ def test_a_link_a_run_leaves_in_its_folders_is_not_followed(world, tmp_path):
     assert {p.name: p.read_text(encoding="utf-8") for p in away.iterdir()} == {"notes.txt": "private"}
 
 
+PLANTS = """import os
+out, away = os.environ["OUT"], os.environ["TASK_AWAY"]
+if os.environ["LEFT"] == "pipe":
+    os.mkfifo(os.path.join(out, "collaborate.json"))
+else:
+    os.symlink(os.path.join(away, "private.json"), os.path.join(out, "collaborate.json"))
+open(os.path.join(out, "report.md"), "w").write("# Done\\n")
+"""
+
+
+# An adapter reads its run's outputs by name once its program has ended (Gas City's record of what its polecats did):
+# a link the program left there leads it to no file of the person's, and a pipe does not keep it waiting.
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows' jail makes no links")
+@pytest.mark.parametrize("left", ["link", "pipe"])
+def test_an_adapter_reads_no_output_through_what_its_run_left_there(world, tmp_path, left):
+    away = tmp_path / "home of the person"
+    away.mkdir()
+    (away / "private.json").write_text(json.dumps({"why": "private"}), encoding="utf-8")
+    src = world["co"] / "catalog_upstream" / "echo-agent"
+    (src / "echo_agent.py").write_text(PLANTS, encoding="utf-8")
+    upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1", licence="MIT",
+                          imported="2026-11-13")
+    runner = world["co"] / "adapters" / "echo_agent_adapter" / "runner.py"
+    runner.write_text(RUNNER.replace(
+        "        return LaunchPlan(", f"""        env.update(TASK_AWAY={str(away)!r}, LEFT={left!r})
+        return LaunchPlan(""").replace("        if returncode == 0", """        from adapters.gascity_adapter.runner import _record
+        return Outcome(status="completed", detail=f"record: {_record(ctx.outputs_dir / 'collaborate.json')}")
+        if returncode == 0"""), encoding="utf-8")
+    got = []
+    done = threading.Thread(target=lambda: got.append(_run(world)), daemon=True)
+    done.start()
+    done.join(60)
+    assert got and got[0].detail == "record: {}", got
+
+
 # Which links go: those out of its folders, through another link, into a folder it closed, or to this process's own
 # files. Those inside and those that were there before (as they were) stay.
 @pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="folders closed to their owner")
