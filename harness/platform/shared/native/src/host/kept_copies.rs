@@ -18,6 +18,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 use sha2::{Digest, Sha256};
 
+use super::read_before::Reading;
 use crate::files::shown;
 use crate::py::Text;
 use crate::val::{self, Dict, TIGHT, Val};
@@ -58,7 +59,7 @@ fn hex(digest: impl AsRef<[u8]>) -> String {
 }
 
 // Hands ``each`` what is in ``file`` a piece at a time.
-fn pieces(mut file: File, mut each: impl FnMut(&[u8])) -> io::Result<()> {
+pub fn pieces(mut file: File, mut each: impl FnMut(&[u8])) -> io::Result<()> {
     let mut piece = Vec::with_capacity(CHUNK.min(1 << 16));
     loop {
         piece.clear();
@@ -78,12 +79,14 @@ fn sha_of(file: File) -> io::Result<String> {
 // ---------------------------------------------------------------- a snapshot
 
 // Returns: Every file under ``root`` (no link followed, .git left out) by its path in it: its sha256, "link:<target>" for a
-//   link, "special" for what is no file, "unreadable"; at most ``most`` of them.
-fn snapshot(root: &Path, most: usize) -> IndexMap<Text, Text> {
+//   link, "special" for what is no file, "unreadable"; at most ``most`` of them. ``anew``: each file is read, else those
+//   that are as they were when they were last read are not.
+fn snapshot(from: &Path, most: usize, anew: bool) -> IndexMap<Text, Text> {
     let mut out = IndexMap::new();
-    let Ok(root) = Folder::open(root) else {
+    let Ok(root) = Folder::open(from) else {
         return out;
     };
+    let mut reading = Reading::of(from, anew);
     let mut todo = Walk::new(root, Text::default());
     while let Some((rel, at)) = todo.next() {
         let Ok((at, all)) = at.and_then(|at| listed(&at).map(|all| (at, all))) else {
@@ -99,8 +102,8 @@ fn snapshot(root: &Path, most: usize) -> IndexMap<Text, Text> {
                     said.push(to);
                     said
                 }),
-                Ok(a) if a.kind == Kind::File => match at.file(&item.own).and_then(sha_of) {
-                    Ok(sha) => Ok(sha.into()),
+                Ok(a) if a.kind == Kind::File => match reading.sha(&at, &item.own, &a) {
+                    Ok(sha) => Ok(hex(sha).into()),
                     Err(e) => Err(python(&e, &at.path)),
                 },
                 Ok(_) => Ok("special".into()),
@@ -110,6 +113,7 @@ fn snapshot(root: &Path, most: usize) -> IndexMap<Text, Text> {
             let said = said.unwrap_or_else(|_| "unreadable".into());
             out.insert(within(&rel, &item.name), said);
             if out.len() >= most {
+                reading.keep(from);
                 return out;
             }
         }
@@ -123,6 +127,7 @@ fn snapshot(root: &Path, most: usize) -> IndexMap<Text, Text> {
             todo.push(&at, item.own, rel);
         }
     }
+    reading.keep(from);
     out
 }
 
@@ -688,10 +693,26 @@ pub mod part {
     #[pyfunction]
     fn snapshot(py: Python<'_>, root: PathBuf, most: usize) -> PyResult<Bound<'_, PyDict>> {
         let out = PyDict::new(py);
-        for (rel, said) in py.detach(|| super::snapshot(&root, most)) {
+        for (rel, said) in py.detach(|| super::snapshot(&root, most, true)) {
             out.set_item(rel, said)?;
         }
         Ok(out)
+    }
+
+    // Returns: What tells folder ``root`` as it is now from itself changed: the sha256 of its snapshot, for which only the
+    //   files that changed since the last one are read.
+    #[pyfunction]
+    fn mark(py: Python<'_>, root: PathBuf, most: usize) -> String {
+        py.detach(|| {
+            let mut whole = Sha256::new();
+            for (rel, said) in super::snapshot(&root, most, false) {
+                for part in [&rel, &said] {
+                    whole.update((part.as_ref().len() as u64).to_le_bytes());
+                    whole.update(part);
+                }
+            }
+            hex(whole.finalize())
+        })
     }
 
     // Returns: (the sha256 of the list of the working copy ``asked`` names, the index of it as JSON).

@@ -14,8 +14,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -299,3 +301,73 @@ def test_harness_host_publish_status_says_what_can_be_done(tmp_path, monkeypatch
     args = parser.parse_args(["host", "publish", w.run_id, "push", "--runs-root", str(w.root)])
     assert cli.cmd_host(args) == 3
     assert "GitHub is not connected" in capsys.readouterr().err
+
+
+# The run page asks where publishing stands every few seconds.
+def test_git_is_asked_again_only_once_something_changed_and_the_answer_is_never_old(tmp_path, monkeypatch):
+    w, g = _world(tmp_path, monkeypatch)
+    from harness.runtime import host_git, run_control, run_keys
+
+    asked = []
+    for name in ("run", "run_confined"):
+        real = getattr(host_git, name)
+        monkeypatch.setattr(host_git, name, lambda *a, _real=real, **kw: (asked.append(a), _real(*a, **kw))[1])
+    monkeypatch.setattr(publish, "SETTLED_NS", -(10**18))        # (As if all was written a while ago.)
+
+    # Returns: The view, checked against one read anew, and how often Git was started for it.
+    def view():
+        asked.clear()
+        got = publish.view(w.run_dir, git_base=g["git_base"])
+        n = len(asked)
+        assert got == publish._view(w.run_dir, publish.facts(w.run_dir), g["git_base"])
+        return got, n
+
+    first, n = view()
+    assert n and view() == (first, 0) and view() == (first, 0)
+    first["draft"]["title"] = "written over"                     # (What is given is the caller's own.)
+    host, branch = w.run_dir / "host", f"refs/heads/{first['branch']}"
+
+    def rewrite(name, **more):
+        (host / name).write_text(json.dumps({**(publish._read(host / name) or {}), **more}))
+
+    changes = {
+        "a step done": lambda: publish._append(w.run_dir, {"event": "pushed", "branch": "b", "final_commit": "1" * 40}),
+        "the task": lambda: rewrite("run.json", goal="Another task."),
+        "the cost": lambda: rewrite("ledger.json", usd=1.5),
+        "a request": lambda: (w.run_dir / "proxy.jsonl").open("a").write('{"status": 200, "model": "x/y"}\n'),
+        "the text of a step": lambda: (_made(host / "nodes" / "late-1" / "outputs") / publish.PR_TEXT).write_text("# Late\n"),
+        "the branch moved": lambda: _git(w.repo, "update-ref", branch, w.base),
+        "and back, packed": lambda: (_git(w.repo, "update-ref", branch, first["commit"]),
+                                     _git(w.repo, "pack-refs", "--all")),
+        "the branch gone": lambda: _git(w.repo, "update-ref", "-d", branch),
+        "the origin": lambda: _git(w.repo, "remote", "set-url", "origin", "https://github.com/o/other.git"),
+        "no origin": lambda: _git(w.repo, "remote", "remove", "origin"),
+        "a key for runs": lambda: monkeypatch.setattr(run_keys, "by_value", lambda: {"hello, world": "K"}),
+        "it runs again": lambda: (monkeypatch.setattr(run_control, "pid_alive", lambda pid: True),
+                                  (host / "live.json").write_text('{"pid": 5}')),
+        "and stops": lambda: monkeypatch.setattr(run_control, "pid_alive", lambda pid: False),
+        "the checked commit": lambda: _git(Path(publish._read(host / "candidate.json")["frozen"]), "update-ref",
+                                           "refs/frozen/candidate", w.base),
+        "the project gone": lambda: w.repo.rename(w.repo.with_name("away"))}
+    for what, change in changes.items():
+        change()
+        _got, n = view()
+        assert n or what == "it runs again", what
+        assert view()[1] == 0, what
+    # A repository whose branch stands on more than Haskap looks at is asked each time.
+    w.repo.with_name("away").rename(w.repo)
+    _git(w.repo, "config", "include.path", "more")
+    assert view()[1] and view()[1]
+
+
+def _made(d: Path) -> Path:
+    d.mkdir(parents=True)
+    return d
+
+
+# Two writes within a tick of the disk's clock look the same: an answer is kept only once all is written a while ago.
+def test_what_was_just_written_is_not_taken_for_settled(tmp_path, monkeypatch):
+    w, g = _world(tmp_path, monkeypatch)
+    publish._append(w.run_dir, {"event": "requested"})
+    publish.view(w.run_dir, git_base=g["git_base"])
+    assert not [k for k in publish._VIEWS if k[0] == str(w.run_dir)]

@@ -34,6 +34,7 @@ from __future__ import annotations
 import bisect
 import copy
 import json
+import os
 import re
 import shutil
 import time
@@ -54,7 +55,7 @@ from harness.host.replan import WORK
 from harness.host.run_files import RUN_FILE
 from harness.platform import native
 from harness.record import events
-from harness.record.jsonl import read_jsonl
+from harness.record.jsonl import read_steps
 from harness.runtime import file_lock
 from harness.ui.words import Said
 
@@ -66,6 +67,8 @@ _TOGETHER = frozenset({"merged", "conflict", "tests_passed", "tests_failed", "te
 AUDIT, PROXY = "audit.jsonl", "proxy.jsonl"
 # What the window keeps for a run beside the runs (harness.ui.host_runs) that the run itself reads.
 OURS = ("library", "documents")
+# Where the routes, the attempts and the teams of a run's steps are, in its host folder.
+BESIDE = (routes.FOLDER, race.FOLDER, lead.FOLDER)
 
 
 # Why a run cannot go back to a step, for the page (harness.ui.words.said_error_text) and in English;
@@ -74,6 +77,12 @@ class GoBackError(Said, ValueError):
     def __init__(self, why="", /, kind: str = "run", **values):
         super().__init__(why, **values)
         self.kind = kind
+
+
+# Returns: What is called ``name`` in the folder of each route, attempt and member's start in host folder ``host``: Haskap's
+#   own, never one of that name in a project they work in.
+def _beside(host: Path, name: str) -> list[Path]:
+    return [p for d in BESIDE for p in (host / d).glob(f"*/*/{'*/' if d == lead.FOLDER else ''}{name}")]
 
 
 # Returns: The step a row of a run's records is about, "" when it names none.
@@ -104,7 +113,7 @@ class Back:
         if (runs.describe(self.dir) or {}).get("state") == "running":
             raise GoBackError("This run is still working. Pause or stop it, then go back to a step.",
                               kind="running")
-        self.rows = [r for r in read_jsonl(self.dir / AUDIT) if isinstance(r, dict)]
+        self.rows = read_steps(self.dir / AUDIT)
         self.visits = sorted({int(r.get("visit") or 0) for r in self.rows
                               if r.get("event") == "host_step" and r.get("node") == node})
         if not self.visits:
@@ -420,9 +429,7 @@ class Back:
 
     # Returns: The copies of the project the run still has, where a file only listed may be read.
     def _sources(self) -> list[Path]:
-        out = [self.host / "workspace"]
-        for d in (routes.FOLDER, lead.FOLDER, race.FOLDER):
-            out += [p for p in (self.host / d).glob("*/**/workspace") if p.is_dir()]
+        out = [self.host / "workspace", *_beside(self.host, "workspace")]
         # (A link a run left under that name is no copy of the project.)
         return [p for p in out if p.is_dir() and not p.is_symlink()]
 
@@ -780,12 +787,13 @@ class _Copy:
             shutil.copy2(src, dest)
             return
         route_copies.copy_tree(src, dest)
-        for p in dest.rglob("objects/info/alternates"):
-            if p.is_file() and not any(x.is_symlink() for x in (p, p.parent, p.parent.parent)):
-                p.write_text(re.sub(self._from.pattern.replace(r"(?=[/\\\"])", r"(?=/)"),
-                                    lambda _m: str(self.dest), p.read_text(encoding="utf-8")), encoding="utf-8")
-        for p in dest.rglob(run_files.CHECKPOINT):
-            if p.is_file() and not p.is_symlink() and dest.parent.name in ("routes", "teams", "races"):
+        # (Only Haskap's own: a project may have a checkpoint.json or a repository of its own.)
+        for p in [p for d in BESIDE for p in (self.host / d).glob("*/*.git/objects/info/alternates")]:
+            if p.is_relative_to(dest) and p.is_file() and not any(x.is_symlink() for x in (p, p.parent, p.parent.parent)):
+                p.write_bytes(os.fsencode(re.sub(self._from.pattern.replace(r"(?=[/\\\"])", r"(?=/)"),
+                                                 lambda _m: str(self.dest), os.fsdecode(p.read_bytes()))))
+        for p in _beside(self.host, run_files.CHECKPOINT):
+            if p.is_relative_to(dest) and p.is_file() and not p.is_symlink():
                 self._checkpoint_file(p, p)
 
     # The team as it stood: Haskap's snapshots of it, the checkpoints and copies of members still at work, and

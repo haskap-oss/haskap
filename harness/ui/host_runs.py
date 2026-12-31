@@ -168,10 +168,9 @@ def _ui_dir(state, run_id: str) -> Path:
 
 # Returns: The JSON at path, or None.
 def _read(path: Path):
-    try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    from harness.host import run_files
+
+    return run_files.read_json(path)
 
 
 # Writes data as JSON at path, making its folder: through the host's own writer

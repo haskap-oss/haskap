@@ -173,6 +173,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::haskap_agents::workspace::part as workspace;
     #[pymodule_export]
+    use crate::host::change_message::part as change_message;
+    #[pymodule_export]
     use crate::host::deliverables::part as deliverables;
     #[pymodule_export]
     use crate::host::estimate::part as estimate;
@@ -189,7 +191,11 @@ mod haskap_native {
     #[pymodule_export]
     use crate::host::replan::part as replan;
     #[pymodule_export]
+    use crate::host::runs::part as runs;
+    #[pymodule_export]
     use crate::host::sites::part as sites;
+    #[pymodule_export]
+    use crate::host::stands_on::part as stands_on;
     #[pymodule_export]
     use crate::host::step_time::part as step_time;
     #[pymodule_export]
@@ -244,6 +250,10 @@ mod haskap_native {
     use crate::record::prices::part as prices;
     #[pymodule_export]
     use crate::record::redaction::part as redaction;
+    #[pymodule_export]
+    use crate::record::saved_workflows::part as saved_workflows;
+    #[pymodule_export]
+    use crate::record::schedule_times::part as schedule_times;
     #[pymodule_export]
     use crate::record::trash::part as conversation_trash;
     #[pymodule_export]
