@@ -196,13 +196,14 @@ def _optional(pack_id: str, name: str = "") -> int:
 
 
 # Makes what a skill pack gives its host for one run (the request on standard input: {"pack",
-# "entry_point", "outputs_dir", "scratch", "checkout"}), as harness.entries.run does on a Linux
-# PC; its later environments and its checkout only with "checkout" (none on a saved machine).
+# "entry_point", "outputs_dir", "scratch", "checkout", "project"}), as harness.entries.run does on a Linux
+# PC; its later environments, its checkout and what it keeps for the run's project (pack_kept) only
+# with "checkout" (none on a saved machine).
 def _pack() -> int:
-    from harness.entries import packs
+    from harness.entries import pack_kept, packs
     from harness.entries.run import _pack_later_environments
 
-    ask, said = json.loads(sys.stdin.readline()), []
+    ask, said, kept = json.loads(sys.stdin.readline()), [], []
     pack = _entry(str(ask["pack"]))
     point = next((p for p in pack.manifest.entry_points if p.id == ask["entry_point"]), None)
     try:
@@ -213,11 +214,13 @@ def _pack() -> int:
         if ask.get("checkout"):
             _pack_later_environments(pack, said.append)
             packs.prepare_checkout(pack)
+            if pack_kept.rules(pack) is not None:
+                kept = pack_kept.before(pack, str(ask.get("project") or ""), None)
     except (ValueError, OSError) as exc:
         print(json.dumps({"refused": str(exc)}))
         return 0
     print(json.dumps({"brief": brief, "workdir": str(workdir) if workdir else "",
-                      "events": said}))
+                      "events": said, "kept": kept}))
     return 0
 
 

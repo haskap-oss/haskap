@@ -356,7 +356,7 @@ def test_a_packs_kept_folder(kept, monkeypatch):
 
     (kept.home / "a").symlink_to(kept.person)
     monkeypatch.setattr(broker, "_homes", lambda _e: [kept.home.resolve()])
-    pack = SimpleNamespace(manifest=SimpleNamespace(name="A pack", pack=SimpleNamespace(
+    pack = SimpleNamespace(adapter_dir=kept.work, manifest=SimpleNamespace(name="A pack", pack=SimpleNamespace(
         keeps=("a/b",))))
     [(flag, at, inside)] = broker._kept_mounts(pack, Path("/home/x"))
     _untouched(kept)

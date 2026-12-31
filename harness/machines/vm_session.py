@@ -414,21 +414,24 @@ class Session:
 
     # Has the guest make what installed skill pack ``pack`` gives its host for this run's entry
     # point ``point`` (vm_guest's ``pack``): its working copy, in ``scratch`` (brought back here),
-    # and with ``checkout`` the checkout kept across its runs.
+    # and with ``checkout`` the checkout kept across its runs and what it keeps for
+    # ``project``: what the person is told of that is added to ``kept``.
     # Returns: (the brief before the task, "" for none, naming the guest's folders; its working
     #   copy here, or None).
     # Errors: ValueError with why the pack cannot run there; VmRefused.
     def pack(self, pack, point, *, outputs_dir: Path, scratch: Path, checkout: bool,
-             said=None) -> tuple[str, Path | None]:
+             said=None, project: str = "", kept: list | None = None) -> tuple[str, Path | None]:
         self.push([scratch])
         got = self._guest("pack", input=json.dumps({
             "pack": pack.id, "entry_point": point.id, "outputs_dir": self.there(outputs_dir),
-            "scratch": self.there(scratch), "checkout": checkout}).encode() + b"\n",
+            "scratch": self.there(scratch), "checkout": checkout, "project": project}).encode() + b"\n",
             timeout=INSTALL_TIMEOUT)
         if got.get("refused"):
             raise ValueError(str(got["refused"]))
         for event in got.get("events") or () if said else ():
             said(event)
+        if kept is not None:
+            kept += [str(x) for x in got.get("kept") or ()]
         workdir = PurePosixPath(str(got.get("workdir") or "")).name
         if workdir:
             self.pull([scratch])

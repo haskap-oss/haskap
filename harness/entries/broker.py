@@ -1503,7 +1503,7 @@ class Broker:
             if pack_m.pack.keeps and not remote:
                 # What its scripts keep for a later run under the home (pack.keeps), from the
                 # home Haskap keeps for the pack; a machine's run starts without it.
-                mounts += _kept_mounts(pack_entry, jail_home)
+                mounts += _kept_mounts(pack_entry, jail_home, str(req.get("project") or ""))
             if pack_m.pack.own_programs and not remote:
                 more, own_env, its_path = _own_program_mounts(pack_entry)
                 pack_mounts = [*pack_mounts, *more]
@@ -3934,14 +3934,21 @@ def _home_links(pack, home: Path) -> list[tuple[str, ...]]:
 # Returns: The jail arguments giving pack ``pack`` the folders it keeps across its runs (manifest
 #   pack.keeps) in a jail whose home is ``home``: each from the home Haskap holds for the pack
 #   (harness.entries.homes, made when missing), read-write at its place under ``home`` (on
-#   Windows a junction there, made now: vendor_signins.link_home).
+#   Windows a junction there, made now: vendor_signins.link_home); one its adapter keeps by project
+#   from the folder of the run's own ``project`` there (harness.entries.pack_kept).
 # Errors: Refused when one cannot be put there.
-def _kept_mounts(pack, home: Path) -> list[tuple[str, ...]]:
-    from harness.entries import vendor_signins
+def _kept_mounts(pack, home: Path, project: str = "") -> list[tuple[str, ...]]:
+    from harness.entries import pack_kept, vendor_signins
 
     out: list[tuple[str, ...]] = []
-    (held,) = _homes(pack)
+    (top,) = _homes(pack)
+    rules = pack_kept.rules(pack)
+    try:
+        apart = pack_kept.folder(pack, project).resolve() if rules is not None else top
+    except (OSError, ValueError) as exc:
+        raise Refused(f"what {pack.manifest.name} keeps cannot be given to this run: {exc}") from exc
     for rel in pack.manifest.pack.keeps:
+        held = apart if rules is not None and rel in rules.BY_PROJECT else top
         # (A link an earlier run left in its place is replaced by a folder.)
         kept = anchored.folder(held, rel)
         if held not in kept.resolve().parents:

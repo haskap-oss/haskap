@@ -48,6 +48,7 @@ from pathlib import Path
 from adapters._shared import outputs as collect_outputs
 from harness.entries import (
     broker,
+    pack_kept,
     project_names,
     proxy_grant_ttl,
     registry,
@@ -423,6 +424,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     except OSError as exc:
         raise refused_as(f"{m.name}: what an earlier run of it left cannot be looked at ({exc})") from exc
     pack, skills, workdir = None, (), None
+    kept_said: list[str] = []
     if workspace_skills:
         # Skills an earlier host step wrote into the working copy, copied read-only by Haskap
         # (harness.host.workspace_skills): offered to a host agent as a pack's skills are.
@@ -449,7 +451,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 _vm.pack_installed(pack, emit)
                 _pack_first_use(pack, checker, emit, machine, _vm)
                 brief, workdir = _vm.pack(pack, point, outputs_dir=outputs_dir, scratch=scratch,
-                                          checkout=not machine, said=emit)
+                                          checkout=not machine, said=emit, project=project,
+                                          kept=kept_said)
             else:
                 skills = packs.skills(pack)
                 # A pack that gives its host an engine's programs: installed as pinned (the
@@ -485,6 +488,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 packs.prepare_checkout(pack)
             except (ValueError, OSError) as exc:
                 raise refused_as(exc) from exc
+            # What its scripts keep, apart for each project, as this run is given it.
+            if pack_kept.rules(pack) is not None:
+                try:
+                    kept_said = pack_kept.before(pack, project, getattr(checker, "run_dir", None))
+                except (ValueError, OSError) as exc:
+                    raise refused_as(exc) from exc
     # Files from the person's Library (its input manifest.LIBRARY_INPUT: a folder of read-only
     # copies harness.host.graph staged outside the working copy): named in the task, each with
     # what it is, and bound read-only in its jail (below, after its runner's plan).
@@ -1212,6 +1221,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 "risk_socket": _as_tmp(risk, tmp) if risky else "",
                 # A skill pack's skills the broker binds read-only.
                 "pack": pack.id if pack else "",
+                # The project it works on, whose own part of what the pack keeps it is given.
+                "project": project,
                 # Its working copy (pack.workdir), where the broker binds its installed
                 # packages read-only.
                 **({"workdir": str(workdir)} if pack and workdir else {}),
@@ -1449,6 +1460,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             from dataclasses import replace as _replace_said
 
             outcome = _replace_said(outcome, problems=(*outcome.problems, *said))
+        if kept_said:
+            # What was done with what its scripts keep, before it started.
+            from dataclasses import replace as _replace_kept
+
+            outcome = _replace_kept(outcome, detail="\n".join([*([outcome.detail] if outcome.detail else []), *kept_said]))
         if asking.reported:
             from dataclasses import replace as _replace_cannot
 
