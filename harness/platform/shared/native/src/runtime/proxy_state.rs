@@ -632,6 +632,10 @@ impl State {
             .cap_of(&id)
             .filter(|_| !locked(&state.caps).searches.contains_key(&id));
         if let Some((cap, most)) = cap.and_then(|cap| cap.max_usd.map(|most| (cap, most))) {
+            // (One asked again holds nothing until it has room.)
+            if let Some(flying) = locked(&state.caps).flying.get_mut(&own) {
+                flying.1 = 0.0;
+            }
             let spent = Self::spent(slf, &cap)?;
             if spent >= most {
                 return Ok(Some(usd_reached(slf.py(), most)?));

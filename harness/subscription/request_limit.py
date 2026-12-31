@@ -2,7 +2,8 @@
 # Purpose: The model requests and tokens of this process's calls, counted in a ledger before
 #   anything is sent, and the input tokens held for a request against the task token limit.
 # Used by: harness.runtime.proxy (take_one, untake, note_tokens, hold_tokens, release_tokens),
-#   harness.providers.search.helper_search and key_search (reserve, settle, take_one, untake).
+#   harness.runtime.realtime (take_one, untake), harness.providers.search.helper_search and
+#   key_search (reserve, settle, take_one, untake).
 # Every request the egress proxy forwards is counted before it is sent (take_one) and given
 # back when it is refused after all (untake); a plan turn is written down at what it was given
 # before it is sent (reserve) and settled with what it reported (settle). The input tokens a
