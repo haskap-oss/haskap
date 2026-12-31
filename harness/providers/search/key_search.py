@@ -42,6 +42,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from harness.platform import native
 from harness.providers.search.search import (
     MAX_LIMIT,
     MAX_QUERY,
@@ -80,11 +81,9 @@ INSTRUCTIONS = (
 
 @functools.lru_cache(maxsize=2)
 def _read(path: str, mtime: float) -> dict:
-    import yaml
-
     try:
-        doc = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError, yaml.YAMLError):
+        doc = native.yaml(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, native.yaml_error()):
         return {}
     return doc if isinstance(doc, dict) else {}
 

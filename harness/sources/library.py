@@ -9,9 +9,8 @@ import re
 from collections.abc import Mapping
 from urllib.parse import urlsplit
 
-import yaml
-
 from harness.paths import harness_root
+from harness.platform import native
 
 REGISTRY = "config/sources.yaml"
 FIELDS = ("id", "name", "kind", "url", "sha256", "licence", "terms_url",
@@ -82,14 +81,14 @@ def _declaration(raw: Mapping) -> dict:
 
 def _builtins() -> dict[str, dict]:
     try:
-        doc = yaml.safe_load((harness_root() / REGISTRY).read_text(encoding="utf-8")) or {}
+        doc = native.yaml((harness_root() / REGISTRY).read_text(encoding="utf-8")) or {}
         rows = doc.get("sources")
         if not isinstance(rows, list):
             raise SourceError("config/sources.yaml must contain a sources list")
         declarations = [_declaration(row) for row in rows]
     except SourceError:
         raise
-    except (OSError, ValueError, yaml.YAMLError) as exc:
+    except (OSError, ValueError, native.yaml_error()) as exc:
         raise SourceError(f"the source registry cannot be read: {exc}") from None
     result = {}
     for declaration in declarations:

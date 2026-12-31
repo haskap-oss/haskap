@@ -21,6 +21,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from harness.paths import env, harness_root
+from harness.platform import native
 from harness.runtime import file_lock, once
 from harness.runtime.data_copy import deepcopy
 
@@ -114,8 +115,6 @@ def declared_one(name: str) -> dict:
 # Returns: declared()'s mapping itself, kept until the file changes; never handed out
 #   (declared and declared_one copy what they give), so no caller can change another's.
 def _declared() -> dict:
-    import yaml
-
     path = harness_root() / DECLARED
     try:
         st = path.stat()
@@ -127,7 +126,7 @@ def _declared() -> dict:
         if hit is not None and hit[0] == stamp:
             return hit[1]
         doc = deepcopy(_parsed(path.read_text(encoding="utf-8") if text is None else text))
-    except (OSError, ValueError, yaml.YAMLError):
+    except (OSError, ValueError, native.yaml_error()):
         return {}
     if not isinstance(doc, dict):
         return {}
@@ -141,9 +140,13 @@ def _declared() -> dict:
 _DECLARED: dict = {}
 
 
+# (By PyYAML while setup has not built the native library yet.)
 @lru_cache(maxsize=1)
 def _parsed(content: str):
-    import yaml
+    try:
+        return native.yaml(content) or {}
+    except ImportError:
+        import yaml
 
     return yaml.load(content, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) or {}
 

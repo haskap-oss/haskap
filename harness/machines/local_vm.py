@@ -44,8 +44,6 @@ import time
 import urllib.request
 from pathlib import Path
 
-import yaml
-
 from harness.machines import vm_hold
 from harness.machines.registry import MachineError
 from harness.runtime import file_lock, run_control
@@ -582,6 +580,8 @@ WantedBy=timers.target
 #   network one is turned off), and the idle power-off. The SSH server is turned on last, so a
 #   guest that answers is one that finished.
 def cloud_init(k: dict) -> tuple[str, str]:
+    import yaml
+
     files = [("/etc/ssh/haskap_sshd_config", _SSHD_CONFIG, "0600"),
              ("/etc/systemd/system/haskap-ssh.socket", _SSH_SOCKET, "0644"),
              ("/etc/systemd/system/haskap-ssh@.service", _SSH_SERVICE, "0644"),

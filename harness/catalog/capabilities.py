@@ -246,10 +246,7 @@ _TABLE: list = []
 # Errors: OSError and yaml.YAMLError through reading and parsing.
 def raw() -> dict:
     if not _RAW:
-        import yaml
-
-        data = yaml.load(PATH.read_text(encoding="utf-8"),
-                         Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) or {}
+        data = native.yaml(PATH.read_text(encoding="utf-8")) or {}
         _RAW.update(data if isinstance(data, dict) else {})
     return _RAW
 
