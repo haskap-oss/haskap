@@ -113,6 +113,26 @@ def test_a_coding_agent_its_turns_and_commands(tmp_path):
     assert done["steps"]["solve"]["rounds"] == {"agent": 1, "bash": 1}
 
 
+# The graph's own look at a run (now): the last five lines of each step, requests to one model in a row as one, and the
+# tool it used last; where the steps are is what collect says.
+def test_what_each_step_is_doing_now(tmp_path):
+    r = _Run(tmp_path)
+    r.start("solve", "mini-swe-agent", "solve")
+    r.command("ls -la", "mini-swe-agent")
+    for _ in range(3):
+        r.model()
+    got = signals.now(tmp_path)
+    asked = {"model": "gpt-6-luna", "n": 3, "tin": 360, "tout": 90, "refused": False}
+    assert got["doing"]["solve"][-1] == asked and got["steps"] == signals.collect(tmp_path)["steps"]
+    for n in range(7):
+        r.file("solve", "mini-swe-agent", f"f{n}.py")
+        r._add("execve-audit.jsonl", {"ts": r.ts(), "agent": "mini-swe-agent", "argv": [f"tool{n}"], "tool": f"tool{n}",
+                                      "decision": "allow"})
+    got, events = signals.now(tmp_path), signals.collect(tmp_path)["events"]
+    assert [x["text"] for x in got["doing"]["solve"]] == [e["text"] for e in events][-5:]
+    assert got["used"] == {e["node"]: e["tool"] for e in events if e["kind"] == "tool"} != {}
+
+
 # A program Haskap's own controls start in the jail (its pre-tool hook, its meter), directly or
 # through a shell, is not one of the agent's tool calls; the agent's own programs are, and so is a
 # shell line that only begins with a helper, or a refused one.

@@ -492,7 +492,7 @@ mod haskap_native {
         use pyo3::prelude::*;
         use pyo3::types::PyDict;
 
-        use crate::entries::signals::{self as rules, Helpers};
+        use crate::entries::signals::{self as rules, Helpers, Want};
         use crate::entries::steps::{Asked, Place, Rule, Seen};
         use crate::py;
 
@@ -615,12 +615,17 @@ mod haskap_native {
             py: Python<'py>,
             folder: PathBuf,
             seen: Option<HashMap<String, usize>>,
-            events: bool,
+            what: &str,
             helpers: Helpers,
             graph: &Bound<'py, PyAny>,
             said: &Bound<'py, PyAny>,
         ) -> PyResult<Bound<'py, PyDict>> {
-            rules::read(py, &folder, seen.as_ref(), events, &helpers, graph, said)
+            let want = match what {
+                "events" => Want::Events(seen.as_ref()),
+                "now" => Want::Now,
+                _ => Want::Steps,
+            };
+            rules::read(py, &folder, &want, &helpers, graph, said)
         }
 
         #[pyfunction]
