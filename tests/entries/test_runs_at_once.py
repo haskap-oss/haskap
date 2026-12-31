@@ -154,6 +154,30 @@ def _touch(file: Path) -> None:
     os.utime(file, ns=(later, later))
 
 
+def test_what_two_runs_remember_is_kept(place):
+    at = place("gemini-cli", "zero")
+    known = at.home / gemini.MEMORY
+    known.write_text("# Me\n- likes tea\n- lives in Lima\n")
+    places = [place("gemini-cli", n) for n in ("one", "two", "three", "four", "five")]
+    one, two, three, four, five = (_gemini(p) for p in places)
+    # (Nothing; a line beside another; one taken away; one after the notes, where the file ends; the notes only.)
+    change = {two: ("- likes tea\n", "- likes tea\n- likes jazz\n"), three: ("- lives in Lima\n", ""),
+              four: ("More notes.", "More notes.\n- likes maps\n"), five: ("More notes.", "Less.")}
+    for folder, (old, new) in change.items():
+        text = (folder / "GEMINI.md").read_text()
+        assert old in text
+        (folder / "GEMINI.md").write_text(text.replace(old, new))
+    for at, folder in reversed([*zip(places, (one, two, three, four, five), strict=True)]):
+        gemini.ended(at, folder / "record", folder)
+    assert known.read_text() == "# Me\n- likes tea\n- likes jazz\n- likes maps\n"
+    # Alone, exactly as the run left it.
+    six = place("gemini-cli", "six")
+    folder = _gemini(six)
+    (folder / "GEMINI.md").write_text("Anew.\n\n\n- x" + gemini.NOTES + "Notes.\nMore notes.")
+    gemini.ended(six, folder / "record", folder)
+    assert known.read_text() == "Anew.\n\n\n- x"
+
+
 # A session of a run that is going on is left as it is; once it is over, a next run's names its own folder.
 def test_gemini_leaves_a_running_session_alone(place):
     one, two, three, four = (place("gemini-cli", n) for n in ("one", "two", "three", "four"))
