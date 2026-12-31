@@ -39,6 +39,7 @@ import threading
 import time
 from pathlib import Path
 
+from harness.platform import native
 from harness.runtime import file_lock
 
 # How Haskap's tools name a workspace file.
@@ -70,6 +71,11 @@ LEDGER_LINES = 10
 LEDGER_CHARS = 1200
 # The most rows a listing gives.
 LIST_ROWS = 500
+# The most files looked at to say which a command made.
+NAMED = 50_000
+
+# The workspace's files listed, measured and searched (harness/platform/shared/native/src/haskap_agents/workspace.rs).
+_RUST = native.part("workspace")
 
 _LOCKS: dict[str, threading.RLock] = {}
 _MU = threading.Lock()
@@ -134,14 +140,7 @@ def size_words(n: int) -> str:
 
 # Returns: The bytes of the files under ``path`` (links not followed).
 def tree_bytes(path: Path) -> int:
-    total = 0
-    for d, dirs, files in os.walk(path, followlinks=False):
-        for name in files:
-            with contextlib.suppress(OSError):
-                st = os.lstat(os.path.join(d, name))
-                if stat.S_ISREG(st.st_mode):
-                    total += st.st_size
-    return total
+    return _RUST.files_below(path, 0)[1]
 
 
 # Returns: The bytes of every conversation's workspace (``root``: the conversations' folder).
@@ -371,46 +370,26 @@ class Workspace:
             if rel:
                 raise WorkspaceError(f"There is nothing at {rel} in your workspace.")
             return {"rows": [], "files": 0, "bytes": 0, "more": 0}
-        if base.is_file():
-            base_rows = [base]
-        else:
-            base_rows = None
         doc = self.meta()
         groups = {g.get("into"): g for g in doc["groups"]}
-        rows, files, total, more = [], 0, 0, 0
-        walk = [(str(base.parent), [], [base.name])] if base_rows else os.walk(base, followlinks=False)
-        for d, dirs, names in walk:
-            dirs.sort()
-            for name in sorted(dirs) + sorted(names):
-                p = Path(d) / name
-                try:
-                    st = os.lstat(p)
-                except OSError:
-                    continue
-                r = p.relative_to(self.dir).as_posix()
-                is_dir = stat.S_ISDIR(st.st_mode)
-                if not is_dir:
-                    files += 1
-                    total += st.st_size if stat.S_ISREG(st.st_mode) else 0
-                if len(rows) >= limit:
-                    more += 1
-                    continue
-                row = {"path": r, "name": name, "folder": is_dir,
-                       "size": st.st_size if stat.S_ISREG(st.st_mode) else 0,
-                       "modified": round(st.st_mtime, 3)}
-                if stat.S_ISLNK(st.st_mode):
-                    row["link"] = True
-                if not is_dir and stat.S_ISREG(st.st_mode):
-                    row.update(self._type(p, name))
-                meta = doc["files"].get(r) or {}
-                origin = meta.get("origin") or self._origin_from_groups(r, groups)
-                if is_dir and r in groups:
-                    origin = f"extracted from {groups[r].get('from')}"
-                if origin:
-                    row["origin"] = origin
-                if meta.get("about"):
-                    row["about"] = meta["about"]
-                rows.append(row)
+        got, files, total, more = _RUST.listing(self.dir, base, limit)
+        rows = []
+        for r, name, (is_dir, is_link, is_plain), size, modified, head in got:
+            row = {"path": r, "name": name, "folder": is_dir, "size": size,
+                   "modified": round(modified, 3)}
+            if is_link:
+                row["link"] = True
+            if is_plain:
+                row.update(self._type(name, head))
+            meta = doc["files"].get(r) or {}
+            origin = meta.get("origin") or self._origin_from_groups(r, groups)
+            if is_dir and r in groups:
+                origin = f"extracted from {groups[r].get('from')}"
+            if origin:
+                row["origin"] = origin
+            if meta.get("about"):
+                row["about"] = meta["about"]
+            rows.append(row)
         return {"rows": rows, "files": files, "bytes": total, "more": more}
 
     @staticmethod
@@ -420,14 +399,11 @@ class Workspace:
                 return f"extracted from {g.get('from')}"
         return ""
 
-    def _type(self, p: Path, name: str) -> dict:
+    # Returns: What a file is, by its name and its first bytes.
+    @staticmethod
+    def _type(name: str, head: bytes) -> dict:
         from harness.documents.attachments import file_type
 
-        try:
-            with self._open(p) as f:
-                head = f.read(1024)
-        except (OSError, WorkspaceError):
-            head = b""
         t = file_type(name, head)
         return {"type": t["label"], "family": t["family"], "kind": kind_word(name)}
 
@@ -458,7 +434,7 @@ class Workspace:
         if not str(text or "").strip():
             raise WorkspaceError("Give the words to search for.")
         try:
-            pat = re.compile(text if regex else re.escape(text), re.IGNORECASE)
+            pattern = re.compile(text, re.IGNORECASE) if regex else None
         except re.error as exc:
             raise WorkspaceError(f"That is not a pattern Haskap can search with: {exc}.") from None
         max_hits = min(max(int(max_hits or SEARCH_HITS), 1), 500)
@@ -466,39 +442,8 @@ class Workspace:
         base = self.path(rel)
         if not self.exists() or not base.exists():
             return "Your workspace is empty." if not rel else f"There is nothing at {rel}."
-        hits, searched, skipped = [], 0, 0
-        targets = [base] if base.is_file() else None
-        walk = [(str(base.parent), [], [base.name])] if targets else os.walk(base, followlinks=False)
-        for d, dirs, names in walk:
-            dirs.sort()
-            for name in sorted(names):
-                p = Path(d) / name
-                try:
-                    st = os.lstat(p)
-                except OSError:
-                    continue
-                if not stat.S_ISREG(st.st_mode) or st.st_size > SEARCH_FILE_BYTES:
-                    skipped += 1
-                    continue
-                try:
-                    with self._open(p) as f:
-                        data = f.read()
-                except (OSError, WorkspaceError):
-                    continue
-                if b"\x00" in data[:8192]:
-                    skipped += 1
-                    continue
-                searched += 1
-                r = p.relative_to(self.dir).as_posix()
-                for n, line in enumerate(data.decode("utf-8", "replace").splitlines(), 1):
-                    if pat.search(line):
-                        hits.append(f"{r}:{n}: {line.strip()[:300]}")
-                        if len(hits) >= max_hits:
-                            break
-                if len(hits) >= max_hits:
-                    break
-            if len(hits) >= max_hits:
-                break
+        hits, searched, skipped = _RUST.search(self.dir, base, text, pattern, max_hits,
+                                               SEARCH_FILE_BYTES)
         if not hits:
             return (f"No line holds {text!r} in the {searched} text file(s) searched"
                     + (f" ({skipped} not text or too large)" if skipped else "") + ".")
@@ -609,8 +554,8 @@ class Workspace:
                 n, freed = 1, (os.lstat(p).st_size if not os.path.islink(p) else 0)
                 os.unlink(p)
             else:
-                n = sum(len(f) for _d, _s, f in os.walk(p, followlinks=False))
-                freed = tree_bytes(p)
+                names, freed = _RUST.files_below(p, sys.maxsize)
+                n = len(names)
                 file_lock.rmtree(p)
             self.forget(rel)
         return rel, n, freed
@@ -806,15 +751,7 @@ class Workspace:
                 "made": made, "check": decision.reason, "limit_seconds": seconds}
 
     def _names(self) -> set[str]:
-        out = set()
-        if not self.exists():
-            return out
-        for d, _dirs, names in os.walk(self.dir, followlinks=False):
-            for name in names:
-                out.add((Path(d) / name).relative_to(self.dir).as_posix())
-                if len(out) > 50_000:
-                    return out
-        return out
+        return set(_RUST.files_below(self.dir, NAMED)[0]) if self.exists() else set()
 
     # ---- for the ledger
 
@@ -836,10 +773,9 @@ class Workspace:
             if name.startswith(".") and ".extracting-" in name:
                 continue
             if stat.S_ISDIR(st.st_mode):
-                inner = [Path(d, f).relative_to(entry).as_posix()
-                         for d, _s, fs in os.walk(entry, followlinks=False) for f in fs]
+                inner, inside = _RUST.files_below(entry, sys.maxsize)
                 files += len(inner)
-                total += tree_bytes(entry)
+                total += inside
                 g = groups.get(name)
                 count = f"{len(inner)} file{'s' if len(inner) != 1 else ''}"
                 kinds = kinds_words(inner)

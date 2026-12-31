@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -143,39 +142,12 @@ def keep_version(slug: str, src: Path) -> str:
             file_lock.rmtree(work, ignore_errors=True)
 
 
-# The last hash of each folder by what its files' times and sizes say: a listing of the Catalog
-# asks for every entry's, and a folder is read whole only when something in it changed. (Only a
-# list is made from it: a run checks Haskap's own copy byte for byte, registry.why_not.)
-_HASHED: dict[str, tuple[tuple, str]] = {}
-_HASHED_LOCK = threading.Lock()
-
-
-# Returns: The hash of the entry in ``where``, read again only when a file changed.
-# Errors: CustomRefused, as folder.files.
-def quick_digest(where: Path) -> str:
-    sig = []
-    for i in folder.files(where):
-        st = (where / i.rel).lstat()
-        sig.append((i.rel, i.executable, st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino))
-    key, sig = str(where), tuple(sig)
-    with _HASHED_LOCK:
-        kept = _HASHED.get(key)
-    if kept is not None and kept[0] == sig:
-        return kept[1]
-    digest = folder.digest(where)
-    with _HASHED_LOCK:
-        if len(_HASHED) > 256:
-            _HASHED.clear()
-        _HASHED[key] = (sig, digest)
-    return digest
-
-
 # Returns: What is wrong with the entry in ``where`` as an entry (a CustomRefused), or None;
 #   with its hash, manifest and packages as far as they could be read.
 def examined(where: Path) -> tuple[str, manifest.Authored | None, tuple, CustomRefused | None]:
     digest, a = "", None
     try:
-        digest = quick_digest(where)
+        digest = folder.quick_digest(where)
         a = manifest.authored(where)
         packages = tuple(manifest.locked(where))
         rows = {i.rel for i in folder.files(where)}

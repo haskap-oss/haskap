@@ -297,3 +297,21 @@ def test_an_expression_without_end_is_not_free():
         assert not areas.is_free(expr)
         assert areas.ids_of(expr) == [expr]
     assert areas.is_free("(" * 20 + "MIT" + ")" * 20)
+
+
+# A licence that is not text Haskap can read (half an emoji) is not free, and stops nothing.
+def test_a_licence_that_cannot_be_read_is_not_free():
+    assert not areas.is_free("MIT\ud83d")
+    assert areas.terms("MIT\ud83d")[1] == "unknown"
+
+
+# On a Mac or Windows a card's Linux-only skills follow the Linux VM the person sets up or turns off.
+def test_a_cards_skills_follow_the_linux_vm(monkeypatch):
+    from harness.entries import registry
+    from harness.machines import vm_session
+    from harness.ui import entries_routes
+
+    entry = registry.get("trail-of-bits-skills")
+    for platform, offered in (("windows-x64", False), ("linux-x64", True), ("windows-x64", False)):
+        monkeypatch.setattr(vm_session, "run_platform", lambda m, p=platform: p)
+        assert [g["here"] for g in entries_routes.card(entry)["platform_skills"]] == [offered]

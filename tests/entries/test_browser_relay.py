@@ -24,6 +24,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
@@ -497,6 +498,26 @@ def test_a_file_reaches_a_page_only_from_inside_the_upload_folders(tmp_path):
         assert svc._refusal(None, "", method, params(str(up / "ok.txt"))) == ""
         for bad in (str(up / "link"), str(up / ".." / "secret"), "ok.txt"):
             assert "upload folders" in svc._refusal(None, "", method, params(bad)), bad
+
+
+# What the relay checked is what the browser reads: of a name a command has twice the last counts,
+# and only that one is sent; and a message ends where the relay ends it.
+def test_the_browser_is_sent_the_command_that_was_checked(tmp_path):
+    svc, _sent = _service(tmp_path)
+    written, answered = [], []
+    svc._write = written.append
+    key = svc._relay.join("root")
+    svc._clients[key] = SimpleNamespace(send=answered.append)
+    svc._from_client(key, '{"id": 1, "method": "Input.dispatchDragEvent", "params": {"data": '
+                          '{"files": ["/etc/passwd"], "files": []}, "x": 1, "x": 2}}')
+    (one,) = written
+    assert one.endswith(b"\0") and one.count(b"\0") == 1
+    assert b"passwd" not in one and b'"x":1' not in one.replace(b" ", b"")
+    assert json.loads(one[:-1])["params"] == {"data": {"files": []}, "x": 2}
+    svc._from_client(key, '{"id": 2, "method": "Browser.\\u0063lose"}')
+    svc._from_client(key, '{"id": 3, "method": "Page.reload", "params": {"a": "\0{}"}}')
+    assert len(written) == 1 and "Haskap refused Browser.close" in answered[0]
+
 
 def test_the_run_page_shows_the_pages_and_asks_for_the_approval(tmp_path, monkeypatch):
     from harness.ui import host_runs

@@ -87,7 +87,7 @@ def _process_started() -> str:
         except (OSError, ValueError, ImportError):
             return ""
     try:
-        fields = Path("/proc/self/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()
+        fields = Path("/proc/self/stat").read_text(encoding="utf-8", errors="replace").rsplit(")", 1)[1].split()
         boot = next(float(line.split()[1]) for line in Path("/proc/stat").read_text(encoding="utf-8").splitlines()
                     if line.startswith("btime "))
         return _utc(boot + int(fields[19]) / os.sysconf("SC_CLK_TCK"))

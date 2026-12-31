@@ -381,6 +381,8 @@ def _card(e) -> dict:
     cannot = cannot_give(m) if here in m.platforms else []
     gpu_here = needs.gpu_mode(m) == "required" and not _need_blocks("gpu")
     removable = install.removable(e)
+    # (Whether this computer offers them goes by its Linux VM too, off Linux.)
+    skills_here = packs.platform_skills(m)
 
     def make() -> dict:
         tier = risk_tier(m)
@@ -421,7 +423,7 @@ def _card(e) -> dict:
                 # (packs.platform_skills); [] when every skill runs wherever it does.
                 "platform_skills": [{**g, "platforms": [PLATFORM_WORDS.get(p, p)
                                                         for p in g["platforms"]]}
-                                    for g in packs.platform_skills(m)],
+                                    for g in skills_here],
                 # One "Works best with" line: a GPU it uses when there is one, a companion entry
                 # (linked), the person's own programs it uses where installed.
                 "works_best": works_best(m),
@@ -467,7 +469,7 @@ def _card(e) -> dict:
 
     # (A copy, whose own keys a caller may set.)
     return dict(_made("card", m, (e.custom, st, sup, blocked, signin, licence, accts, on, ways, machine_ready,
-                                  images, limit, notices, companions, cannot, gpu_here, removable, here),
+                                  images, limit, notices, companions, cannot, gpu_here, removable, here, skills_here),
                       make))
 
 

@@ -1,7 +1,6 @@
 // harness/platform/shared/native/src/pyre.rs
 // Purpose: Python's `re` for the parts that take a rule over with its pattern: a pattern written for Python
-//   finds here what it finds there. What \w, \d and \s are is asked of the Python that runs (it goes by its
-//   own Unicode), once. A pattern runs on the text with each character it does not name put in the place of
+//   finds here what it finds there, \w, \d and \s being what they are to the Python that runs (chars.rs). A pattern runs on the text with each character it does not name put in the place of
 //   its whole class (a word character, a digit, a space, any other), so that no pattern carries Unicode's
 //   tables and none can tell apart what Python's would not.
 //   Not as Python does it: after an empty match the search goes on one character further.
@@ -14,46 +13,36 @@ use std::sync::{LazyLock, OnceLock};
 use pyo3::prelude::*;
 use regex_syntax::hir::{ClassUnicode, ClassUnicodeRange};
 
+use crate::chars::{ALNUM, DECIMAL, LETTERS};
+
 type Span = (u32, u32);
 
 // How far a pattern with a look-around may go back over one text before it is taken to find nothing (may_be_in
 // tells that apart).
 const STEPS: usize = 200_000_000;
 
-// The characters past ASCII that Python has as \w, as \d and as \s, as spans in order.
+// The characters past ASCII that Python has as \w, as \d and as \s, as spans in order. (Python itself is never asked:
+// these are made while a lock is held, and a thread that waits for that lock would keep Python from ever answering.)
+static CLASSES: LazyLock<Classes> = LazyLock::new(|| Classes {
+    word: past_ascii(&ALNUM),
+    digit: past_ascii(&DECIMAL),
+    space: ('\u{80}'..='\u{3000}')
+        .filter(|c| c.is_whitespace())
+        .map(|c| (c as u32, c as u32))
+        .collect(),
+});
+static LETTERS_PAST_ASCII: LazyLock<Vec<Span>> = LazyLock::new(|| past_ascii(&LETTERS));
+
 struct Classes {
     word: Vec<Span>,
     digit: Vec<Span>,
     space: Vec<Span>,
 }
 
-// Returns: The classes as this Python has them.
-fn classes() -> &'static Classes {
-    static MADE: OnceLock<Classes> = OnceLock::new();
-    MADE.get_or_init(|| {
-        Python::attach(|py| {
-            let found = |class: &str| -> PyResult<Vec<Span>> {
-                let all: Vec<(u32, u32)> = py
-                    .eval(
-                        std::ffi::CString::new(format!(
-                            "[(m.start() + 128, m.end() + 127) for m in __import__('re').finditer(\
-                             r'{class}+', ''.join(map(chr, range(128, 0x32400))))]"
-                        ))?
-                        .as_c_str(),
-                        None,
-                        None,
-                    )?
-                    .extract()?;
-                Ok(all)
-            };
-            let of = |class| found(class).unwrap_or_default();
-            Classes {
-                word: of(r"\w"),
-                digit: of(r"\d"),
-                space: of(r"\s"),
-            }
-        })
-    })
+// Returns: The part of ``spans`` past ASCII.
+fn past_ascii(spans: &[Span]) -> Vec<Span> {
+    let past = spans.iter().filter(|s| s.1 >= 128);
+    past.map(|s| (s.0.max(128), s.1)).collect()
 }
 
 fn within(spans: &[Span], c: char) -> bool {
@@ -64,22 +53,15 @@ fn within(spans: &[Span], c: char) -> bool {
 
 // Returns: Whether ``c`` is \w to Python (a letter or a digit of any script, or "_").
 pub fn is_word(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_' || (!c.is_ascii() && within(&classes().word, c))
+    c.is_ascii_alphanumeric() || c == '_' || (!c.is_ascii() && within(&CLASSES.word, c))
 }
 
 // Returns: Whether ``c`` is a letter to Python (str.isalpha).
 pub fn is_alpha(c: char) -> bool {
-    static LETTERS: OnceLock<Vec<Span>> = OnceLock::new();
     if c.is_ascii() {
         return c.is_ascii_alphabetic();
     }
-    let letters = LETTERS.get_or_init(|| {
-        let asked = c"[(m.start() + 128, m.end() + 127) for m in __import__('re').finditer(r'1+', \
-                      ''.join('1' if chr(c).isalpha() else '0' for c in range(128, 0x32400)))]";
-        let asked = Python::attach(|py| py.eval(asked, None, None)?.extract());
-        asked.unwrap_or_else(|_: PyErr| classes().word.clone())
-    });
-    within(letters, c)
+    within(&LETTERS_PAST_ASCII, c)
 }
 
 // Returns: ``text`` as a pattern that finds just it (Python's re.escape; "/" and "_" stay as they are).
@@ -96,7 +78,7 @@ pub fn escaped(text: &str) -> String {
 
 // Returns: Whether ``c`` is \d to Python (str.isdecimal).
 pub fn is_digit(c: char) -> bool {
-    c.is_ascii_digit() || (!c.is_ascii() && within(&classes().digit, c))
+    c.is_ascii_digit() || (!c.is_ascii() && within(&CLASSES.digit, c))
 }
 
 // Returns: Whether ``c`` is \s to Python (str.isspace).
@@ -519,7 +501,7 @@ impl Re {
         // (Whether \b, asked of the characters named, would answer otherwise than Python.)
         let mut plain_edge = true;
         if !named.is_empty() {
-            let of = classes();
+            let of = &*CLASSES;
             classes_named = [&of.word, &of.digit, &of.space].map(|c| shared(&named, c));
             let has = |c: char| within(&classes_named[0], c);
             let each = named.iter().flat_map(|s| s.0..=s.1);
@@ -626,7 +608,7 @@ impl Re {
         if text.is_ascii() {
             return (text.into(), vec![]);
         }
-        let of = classes();
+        let of = &*CLASSES;
         let (mut out, mut places) = (String::with_capacity(text.len()), vec![]);
         for (at, c) in text.char_indices() {
             let put = if c.is_ascii() || within(&self.named, c) {
@@ -665,17 +647,6 @@ impl Re {
     pub fn search<'t>(&self, text: &'t str) -> Option<Found<'t>> {
         let (seen, places) = self.seen(text);
         found(&self.engine, text, &seen, &places, 0)
-    }
-
-    // Returns: Python's pattern.search(text, at), ``at`` a place between two characters.
-    pub fn search_from<'t>(&self, text: &'t str, at: usize) -> Option<Found<'t>> {
-        let (seen, places) = self.seen(text);
-        let mut from = at;
-        let past = places.partition_point(|p| p.1 <= at);
-        if let Some((there, here)) = past.checked_sub(1).map(|i| places[i]) {
-            from = there + (at - here);
-        }
-        found(&self.engine, text, &seen, &places, from)
     }
 
     // Returns: Python's pattern.match(text).
@@ -1035,7 +1006,7 @@ pub fn lines_and_ends(text: &str) -> Vec<(&str, &str)> {
 pub mod part {
     use super::*;
 
-    type Found = Option<Vec<Option<(usize, usize)>>>;
+    type Found = Option<Spans>;
 
     // Returns: The groups' places of (search, match, fullmatch), and of finditer's matches.
     #[pyfunction]
@@ -1043,7 +1014,7 @@ pub mod part {
         pattern: &str,
         flags: &str,
         text: &str,
-    ) -> PyResult<(Found, Found, Found, Vec<Vec<Option<(usize, usize)>>>)> {
+    ) -> PyResult<(Found, Found, Found, Vec<Spans>)> {
         let re = Re::read(pattern, flags).map_err(pyo3::exceptions::PyValueError::new_err)?;
         let of = |f: Option<super::Found<'_>>| f.map(|f| f.spans);
         Ok((
@@ -1052,5 +1023,38 @@ pub mod part {
             of(re.whole(text)),
             re.all(text).into_iter().map(|f| f.spans).collect(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Every character this Python knows (one that is newer than its Unicode is not looked at).
+    #[test]
+    fn a_letter_a_digit_and_a_space_are_what_python_says() {
+        let asked = c"[(c, bool(re.match(r'\\w', chr(c))), bool(re.match(r'\\d', chr(c))), \
+                      bool(re.match(r'\\s', chr(c))), chr(c).isalpha()) \
+                      for re, u in [(__import__('re'), __import__('unicodedata'))] for c in range(0x110000) \
+                      if u.category(chr(c)) not in ('Cn', 'Cs')]";
+        type Row = (u32, bool, bool, bool, bool);
+        Python::initialize();
+        let all: Vec<Row> =
+            Python::attach(|py| py.eval(asked, None, None)?.extract::<Vec<Row>>()).unwrap();
+        assert!(all.len() > 140_000);
+        let space = |c: char| c.is_ascii_whitespace() || matches!(c, '\x0b' | '\x1c'..='\x1f');
+        for (n, word, digit, blank, alpha) in all {
+            let c = char::from_u32(n).unwrap();
+            let is_blank = if c.is_ascii() {
+                space(c)
+            } else {
+                within(&CLASSES.space, c)
+            };
+            assert_eq!(
+                (is_word(c), is_digit(c), is_blank, is_alpha(c)),
+                (word, digit, blank, alpha),
+                "{n:x}"
+            );
+        }
     }
 }

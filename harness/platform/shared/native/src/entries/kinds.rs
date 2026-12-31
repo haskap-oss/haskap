@@ -581,6 +581,11 @@ fn get(kid: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.id == kid)
 }
 
+// Returns: Whether ``kid`` is a kind Haskap knows.
+pub fn is_known(kid: &str) -> bool {
+    get(kid).is_some()
+}
+
 // Returns: The kind's name in lower case for a sentence ("a CAD model"), or the id.
 pub fn words(kid: String) -> Result<String, String> {
     Ok(in_words(&kid))

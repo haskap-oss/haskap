@@ -1,16 +1,14 @@
 // harness/platform/shared/native/src/entries/rules.rs
 // Purpose: What the checks of a manifest are made of: a name of plain characters, a path that stays in its
-//   folder, a name given twice, and a text or a list written into a refusal as Python's repr() writes it.
+//   folder, a name given twice, the form of a version or an image, and a text or a list written into a refusal as Python's repr() writes it.
 // Used by: entries/manifest_checks.rs, entries/entry_graph.rs, entries/injection.rs, entries/signal_rules.rs.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::hash::Hash;
-use std::sync::{LazyLock, Mutex};
 
 use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
 use pyo3::types::PyString;
-use regex::Regex;
 
 use crate::bad;
 use crate::model::{Bad, Sound};
@@ -58,27 +56,107 @@ pub fn is_variable(name: &str) -> bool {
     named(name, "A-Z", "A-Z0-9_", 64)
 }
 
-// Returns: Whether all of ``text`` is ``pattern``. (What Python's own patterns see otherwise, a text that is not
-//   plain ASCII, is asked of Python.)
-pub fn matches(pattern: &'static str, text: &str) -> PyResult<bool> {
-    static MADE: LazyLock<Mutex<HashMap<&str, Regex>>> = LazyLock::new(Mutex::default);
-    if !text
-        .bytes()
-        .all(|b| b.is_ascii() && !(0x1c..0x20).contains(&b))
-    {
-        return Python::attach(|py| {
-            let re = py.import("re")?;
-            let found = re.call_method1("fullmatch", (pattern, text))?;
-            Ok(!found.is_none())
-        });
+// A form a text has whole: Python's pattern for it, and the same for a text of plain ASCII.
+pub struct Form(&'static str, fn(&str) -> bool);
+
+const WORD: &str = "A-Za-z0-9_.-";
+
+fn digits(text: &str, least: usize, most: usize) -> bool {
+    text.len() >= least && named(text, "0-9", "0-9", most)
+}
+
+fn some(text: &str, class: &str) -> bool {
+    named(text, class, class, usize::MAX)
+}
+
+fn is_hub(text: &str) -> bool {
+    text.split_once('/').is_some_and(|(org, rest)| {
+        let (repo, commit) = rest.split_once('@').unwrap_or_default();
+        named(org, "A-Za-z0-9", WORD, usize::MAX) && some(repo, WORD) && hex(commit, 40)
+    })
+}
+
+fn is_hub_file(text: &str) -> bool {
+    let mut parts = text.splitn(8, '/');
+    let mut next = || parts.next().unwrap_or_default();
+    let host = next() == "https:" && next().is_empty() && next() == "huggingface.co";
+    let repo = some(next(), WORD) && some(next(), WORD) && next() == "resolve" && hex(next(), 40);
+    let file = next();
+    host && repo && !file.is_empty() && !file.contains(crate::py::is_space)
+}
+
+// Whether ``text`` is a registry's name, with a port or without, then a path of names that hold one or two
+// of . _ - between their letters.
+fn is_image(text: &str) -> bool {
+    let Some((registry, path)) = text.split_once('/') else {
+        return false;
+    };
+    let (host, port) = registry.split_once(':').unwrap_or((registry, "1"));
+    let own = |c: &str| {
+        let runs = c.split(['.', '_', '-']);
+        let mut ends = !c.starts_with(['.', '_', '-']) && !c.ends_with(['.', '_', '-']);
+        let mut empty = false;
+        for run in runs {
+            // (An empty run is between two separators; two of them, between three.)
+            ends &= !(run.is_empty() && empty);
+            empty = run.is_empty();
+            ends &= empty || some(run, "a-z0-9");
+        }
+        ends && !c.is_empty()
+    };
+    named(host, "a-z0-9", "a-z0-9.-", usize::MAX)
+        && !host.ends_with(['.', '-'])
+        && digits(port, 1, 5)
+        && path.split('/').all(own)
+}
+
+pub const SHARED_LIBRARY: Form = Form("[A-Za-z0-9_./+-]+", |t| some(t, "A-Za-z0-9_./+-"));
+pub const HUB: Form = Form(r"[A-Za-z0-9][\w.-]*/[\w.-]+@[0-9a-f]{40}", is_hub);
+pub const HUB_REF: Form = Form(r"[A-Za-z0-9][\w.-]{0,99}", |t| {
+    named(t, "A-Za-z0-9", WORD, 100)
+});
+pub const HUB_FILE: Form = Form(
+    r"https://huggingface\.co/[\w.-]+/[\w.-]+/resolve/[0-9a-f]{40}/\S+",
+    is_hub_file,
+);
+pub const IMAGE: Form = Form(
+    r"([a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?)/([a-z0-9]+([._-]{1,2}[a-z0-9]+)*(/[a-z0-9]+([._-]{1,2}[a-z0-9]+)*)*)",
+    is_image,
+);
+pub const CUDA: Form = Form(r"[0-9]+\.[0-9]+", |t| {
+    let most = usize::MAX;
+    t.split_once('.')
+        .is_some_and(|(a, b)| digits(a, 1, most) && digits(b, 1, most))
+});
+pub const PYTHON: Form = Form(r"3\.\d{1,2}", |t| {
+    t.strip_prefix("3.")
+        .is_some_and(|minor| digits(minor, 1, 2))
+});
+pub const DAY: Form = Form(r"\d{4}-\d{2}-\d{2}", |t| {
+    let parts: Vec<&str> = t.split('-').collect();
+    matches!(parts[..], [y, m, d] if digits(y, 4, 4) && digits(m, 2, 2) && digits(d, 2, 2))
+});
+
+impl Form {
+    // Returns: Whether all of ``text`` has this form. (What Python's own patterns see otherwise, a text that is
+    //   not plain ASCII, is asked of Python.)
+    pub fn is(&self, text: &str) -> PyResult<bool> {
+        if text
+            .bytes()
+            .all(|b| b.is_ascii() && !(0x1c..0x20).contains(&b))
+        {
+            return Ok(self.1(text));
+        }
+        self.in_python(text)
     }
-    let mut made = MADE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let ready = made.entry(pattern).or_insert_with(|| {
-        Regex::new(&format!("^(?:{pattern})$")).expect("a pattern of Haskap's own")
-    });
-    Ok(ready.is_match(text))
+
+    fn in_python(&self, text: &str) -> PyResult<bool> {
+        Python::attach(|py| {
+            let re = py.import("re")?;
+            let found = re.call_method1("fullmatch", (self.0, text))?;
+            Ok(!found.is_none())
+        })
+    }
 }
 
 // Returns: ``text`` as Python's repr() writes it.
@@ -204,4 +282,79 @@ pub fn normal(v: &str) -> String {
     }
     let made = format!("{root}{}", out.join("/"));
     if made.is_empty() { ".".into() } else { made }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Each form is what Python's pattern for it says, on texts made of the pieces such texts are made of.
+    #[test]
+    fn a_form_is_what_python_says() {
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        let file = format!("https://huggingface.co/a/b.c/resolve/{commit}/x/y z");
+        let hub = format!("org/repo@{commit}");
+        let pieces = [
+            commit,
+            &commit[1..],
+            &file,
+            &file[..file.len() - 2],
+            &hub,
+            "https:",
+            "/",
+            "/",
+            "huggingface.co",
+            "resolve",
+            "@",
+            ":",
+            "80",
+            "123456",
+            "docker.io",
+            "library",
+            "a",
+            "B",
+            "3",
+            ".",
+            ".",
+            "-",
+            "-",
+            "_",
+            "12",
+            "2024-01-02",
+            "3.12",
+            " ",
+            "\n",
+            "+",
+            "",
+        ];
+        let forms = [
+            SHARED_LIBRARY,
+            HUB,
+            HUB_REF,
+            HUB_FILE,
+            IMAGE,
+            CUDA,
+            PYTHON,
+            DAY,
+        ];
+        let mut seed = 7_u32;
+        let mut pick = |n: usize| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as usize % n
+        };
+        Python::initialize();
+        for _ in 0..4000 {
+            let text: String = (0..1 + pick(6))
+                .map(|_| pieces[pick(pieces.len())])
+                .collect();
+            for form in &forms {
+                assert_eq!(
+                    form.is(&text).unwrap(),
+                    form.in_python(&text).unwrap(),
+                    "{} {text:?}",
+                    form.0
+                );
+            }
+        }
+    }
 }

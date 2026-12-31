@@ -12,7 +12,7 @@ use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 
-use super::{Cx, Given, How, Loc, Model, More, Str, Value, ask, read};
+use super::{Cx, Given, How, Loc, Model, More, Str, Texts, Value, ask, read};
 
 // The limits of a field: ("ge", 0), ("max_length", 4).
 pub type Limits = &'static [(&'static str, i64)];
@@ -21,6 +21,11 @@ pub trait Kind: Sized + Clone + PartialEq {
     // Returns: It as ``given`` has it, or None when it was refused (its problems are noted). Errors: an
     //   exception of Python's that is no refusal.
     fn read(cx: &mut Cx, given: &Value, limits: Limits) -> PyResult<Option<Self>>;
+
+    // Returns: The same in memory of its own, each text the one ``texts`` holds.
+    fn anew(&self, _texts: &mut Texts) -> Self {
+        self.clone()
+    }
     fn give(&self, py: Python<'_>) -> Given;
     fn dump(&self, py: Python<'_>, _how: How) -> Given {
         self.give(py)
@@ -124,6 +129,10 @@ impl Kind for Str {
         Ok(sound.then_some(made))
     }
 
+    fn anew(&self, texts: &mut Texts) -> Self {
+        texts.one(self)
+    }
+
     fn give(&self, py: Python<'_>) -> Given {
         Ok(PyString::new(py, self).into_any().unbind())
     }
@@ -215,6 +224,10 @@ impl<T: Kind> Kind for Option<T> {
         Ok(T::read(cx, given, limits)?.map(Some))
     }
 
+    fn anew(&self, texts: &mut Texts) -> Self {
+        self.as_ref().map(|it| it.anew(texts))
+    }
+
     fn give(&self, py: Python<'_>) -> Given {
         self.as_ref()
             .map_or_else(|| Ok(py.None()), |it| it.give(py))
@@ -233,6 +246,10 @@ impl<T: Kind> Kind for Option<T> {
 impl<M: Model> Kind for Arc<M> {
     fn read(cx: &mut Cx, given: &Value, _limits: Limits) -> PyResult<Option<Self>> {
         read::<M>(cx, given, M::NAME)
+    }
+
+    fn anew(&self, texts: &mut Texts) -> Self {
+        Arc::new(M::anew(self, texts))
     }
 
     fn give(&self, py: Python<'_>) -> Given {
@@ -415,6 +432,10 @@ impl<T: Kind> Kind for List<T> {
         Ok((cx.problems.len() == before).then(|| List(out.into())))
     }
 
+    fn anew(&self, texts: &mut Texts) -> Self {
+        List(self.iter().map(|x| x.anew(texts)).collect())
+    }
+
     fn give(&self, py: Python<'_>) -> Given {
         let all = self.iter().map(|x| x.give(py)).collect::<PyResult<_>>()?;
         listed(py, all, false)
@@ -455,6 +476,10 @@ impl<T: Kind> Kind for Range<T> {
         };
         let (a, b) = (one(0)?, one(1)?);
         Ok(a.zip(b).map(|(a, b)| Range(a, b)))
+    }
+
+    fn anew(&self, texts: &mut Texts) -> Self {
+        Range(self.0.anew(texts), self.1.anew(texts))
     }
 
     fn give(&self, py: Python<'_>) -> Given {
@@ -550,6 +575,11 @@ impl<K: Kind, T: Kind> Kind for Keyed<K, T> {
             out.extend(k.zip(v));
         }
         Ok((cx.problems.len() == before).then(|| Keyed(out.into())))
+    }
+
+    fn anew(&self, texts: &mut Texts) -> Self {
+        let rows = self.0.iter();
+        Keyed(rows.map(|(k, v)| (k.anew(texts), v.anew(texts))).collect())
     }
 
     fn give(&self, py: Python<'_>) -> Given {

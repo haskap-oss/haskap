@@ -39,7 +39,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import os
 import re
 import sys
@@ -57,6 +56,8 @@ from harness.runtime.model_orders import ORDERS
 from harness.runtime.recommend import Option, Seat
 from harness.ui.words import tr, tr_n
 
+# What a saved chain is and who chose it (src/runtime/saved.rs).
+_SAVED = native.part("saved")
 # The engine (src/runtime/profile_defaults.rs).
 _ENGINE = native.part("profile_defaults")
 
@@ -360,27 +361,7 @@ REQ_WORDS = {"reasoning": "careful reasoning", "scientific_analysis": "scientifi
 # The action part appears only when plan added "action"; the current labels only for keep,
 # unknown, replace and update.
 def mapping_lines(out: dict) -> list[str]:
-    lines = []
-    for a in out["agents"]:
-        if a["proposed"]:
-            labels = [x["label"] + (" (paid API, used only if enabled and approved)"
-                                    if x["billing"] == "api" else "")
-                      for x in a.get("positions") or ()] or a["proposed_labels"]
-            text = f"{a['name']}: {labels[0]}"
-            if labels[1:]:
-                text += "; then " + ", ".join(labels[1:])
-            if a.get("reasoning_words"):
-                text += f". Reasoning: {a['reasoning_words']}"
-            if a.get("action"):
-                act = a["action_words"]
-                if a["action"] in ("keep", "unknown", "replace", "update") and a.get("current_labels"):
-                    act += "; now: " + ", ".join(a["current_labels"])
-                text += f". {act}"
-            lines.append(f"{text}. {a['reason']}")
-        else:
-            lines.append(f"{a['name']}: unchanged. {a['reason']}")
-    lines += [f"Note: {g}" for g in out["gaps"]]
-    return lines
+    return _SAVED.lines(out)
 
 
 # ------------------------------------------------------------------ apply, back up, restore
@@ -450,18 +431,7 @@ def state() -> dict:
         return {}
     if not isinstance(data, dict):
         return {}
-    for k in _STATE_LISTS + _STATE_MAPS + _STATE_ROWS:
-        v = data.get(k)
-        if k not in data:
-            continue
-        if k in _STATE_MAPS:
-            ok = isinstance(v, dict)
-        else:
-            ok = isinstance(v, list)
-            if ok:
-                data[k] = [x for x in v if isinstance(x, str if k in _STATE_LISTS else dict)]
-        if not ok:
-            del data[k]
+    _SAVED.only_sound(data, _STATE_LISTS, _STATE_MAPS, _STATE_ROWS)
     return data
 
 
@@ -469,17 +439,13 @@ def state() -> dict:
 #   here is written in; else None. Two stamps are equal only when both are numbers, so a
 #   damaged stamp never matches (the profile then reads as kept, never as Haskap's to replace).
 def _stamp(v) -> float | None:
-    if isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v):
-        return float(v)
-    return None
+    return _SAVED.stamp(v)
 
 
 # Returns: Whether the saved_at of raw[pid] (an entry of the profiles file) and stamp are the
 #   same number; False when either is missing or not a number.
 def _same_stamp(raw: dict, pid: str, stamp) -> bool:
-    row = raw.get(pid)
-    mine = _stamp(row.get("saved_at")) if isinstance(row, dict) else None
-    return mine is not None and mine == _stamp(stamp)
+    return _SAVED.same_stamp(raw, pid, stamp)
 
 
 # Keeps only the last 20 entries of events and applied (in data itself), then writes the state
@@ -502,13 +468,7 @@ def _profiles_raw() -> dict:
 # Returns a saved profile entry's chain, primary then backups, each normalised
 # (agent_profiles.normalise) and invalid ones dropped; [] for an entry that is not a dict.
 def _chain_of(raw: dict | None) -> list[dict]:
-    from harness.runtime import agent_profiles as ap
-
-    if not isinstance(raw, dict):
-        return []
-    listed = raw.get("backups") if isinstance(raw.get("backups"), list) else []
-    return [x for x in (ap.normalise(raw.get("primary")),
-                        *(ap.normalise(b) for b in listed)) if x]
+    return _SAVED.chain_of(raw)
 
 
 # Writes a backup of profiles as agent-profiles-<local time>.json (with a "-<n>" suffix on a
@@ -586,9 +546,7 @@ ACTIONS = {"fill": "Fills an empty profile",
 # wrote there: the state's "recommended" marks, then "auto" over them. A state without them
 # marks nothing, so its profiles read as having no record of who chose them.
 def _marks(st: dict) -> dict[str, dict]:
-    marks = {k: v for k, v in (st.get("recommended") or {}).items() if isinstance(v, dict)}
-    marks.update({k: v for k, v in (st.get("auto") or {}).items() if isinstance(v, dict)})
-    return marks
+    return _SAVED.marks(st)
 
 
 # Records that the person saved profile pid at saved_at (agent_profiles.save calls it for every
@@ -603,29 +561,12 @@ def note_owner(pid: str, saved_at: float) -> None:
     _save_state(st)
 
 
-# Returns whether the state's owner record for pid equals the saved_at of raw[pid]; False when
-# either is missing or not a number.
-def _owned(st: dict, pid: str, raw: dict) -> bool:
-    owner = st.get("owner") if isinstance(st.get("owner"), dict) else {}
-    return pid in owner and _same_stamp(raw, pid, owner[pid])
-
-
 # Classifies a profile's saved entry.
 # Returns: "empty" (no saved chain); "recommended" (chain and saved_at equal its mark, as an
 #   automatic fill or Apply wrote it); "custom" (the state's owner record matches its
 #   saved_at, or st is None); else "unknown" (saved, with no record of who chose it).
 def standing(pid: str, raw: dict, marks: dict, st: dict | None = None) -> str:
-    if pid not in raw or not _chain_of(raw.get(pid)):
-        return "empty"
-    m = marks.get(pid)
-    chain = m.get("chain") if isinstance(m, dict) else None
-    if isinstance(chain, list) and _chain_of(raw.get(pid)) == [x for x in chain
-                                                             if isinstance(x, dict)] \
-            and _same_stamp(raw, pid, m.get("saved_at")):
-        return "recommended"
-    if st is None or _owned(st, pid, raw):
-        return "custom"
-    return "unknown"
+    return _SAVED.standing(pid, raw, marks, st)
 
 
 # Returns the first 16 hex characters of the SHA-256 of each agent whose proposal differs from
@@ -656,7 +597,7 @@ def plan(rts=None, *, include=(), skip=(), raw: dict | None = None,
     rts = rts if rts is not None else accounts.routes()
     raw = _profiles_raw() if raw is None else raw
     st = state() if st is None else st
-    saved = {pid: c for pid in raw if (c := ap.get(pid)) is not None}
+    saved = ap.configs(raw)
     marks = _marks(st)
     wanted = {str(x) for x in include or ()}
     skipped = {str(x) for x in skip or ()} - wanted
@@ -664,29 +605,7 @@ def plan(rts=None, *, include=(), skip=(), raw: dict | None = None,
     # (A profile nobody is recorded as choosing is kept too: it may be theirs.)
     out = for_profiles(rts, saved, kept={pid for pid in saved if pid not in wanted and (
         pid in skipped or standing(pid, raw, marks, st) in ("custom", "unknown"))})
-    changes = []
-    for a in out["agents"]:
-        pid = a["profile"]
-        a["standing"] = standing(pid, raw, marks, st)
-        if not a["proposed"]:
-            a["action"] = "none"
-        elif not a["changed"]:
-            a["action"] = "same"
-        elif a["standing"] in ("empty", "recommended") and pid in skipped:
-            a["action"] = "skip"
-        elif a["standing"] == "empty":
-            a["action"] = "fill"
-        elif a["standing"] == "recommended":
-            a["action"] = "update"
-        else:
-            # Customised, or with no record of who chose it: replaced only
-            # when the person ticks it; the preview shows which it is.
-            a["action"] = "replace" if pid in wanted else (
-                "keep" if a["standing"] == "custom" else "unknown")
-        a["action_words"] = ACTIONS[a["action"]]
-        if a["action"] in ("fill", "update", "replace"):
-            changes.append({"profile": pid, "before": a["current"], "after": a["proposed"],
-                            "action": a["action"]})
+    changes = _SAVED.decide(out["agents"], (raw, marks, st), (wanted, skipped), ACTIONS)
     return {"proposal": out, "changes": changes, "digest": _digest(out["agents"]),
             "kept": [a["profile"] for a in out["agents"] if a["action"] in ("keep", "unknown")],
             "skipped": [a["profile"] for a in out["agents"] if a["action"] == "skip"],
@@ -859,7 +778,7 @@ def fill_new_connections(rts=None) -> dict | None:
     filled: list[str] = []
     with ap._locked():
         raw = _profiles_raw()
-        saved = {pid: c for pid in raw if (c := ap.get(pid)) is not None}
+        saved = ap.configs(raw)
 
         # Returns whether pid's saved chain and saved_at still equal what the last
         # automatic fill wrote.
