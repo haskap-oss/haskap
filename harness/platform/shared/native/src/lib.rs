@@ -12,6 +12,7 @@ mod checks;
 mod context;
 mod copied;
 mod entries;
+mod github;
 mod memory;
 mod paths;
 mod providers;
@@ -67,6 +68,10 @@ mod haskap_native {
     use crate::context::project_sources::part as project_sources;
     #[pymodule_export]
     use crate::copied::part as data_copy;
+    #[pymodule_export]
+    use crate::github::feedback::part as github_feedback;
+    #[pymodule_export]
+    use crate::github::publishing::part as publishing;
     #[pymodule_export]
     use crate::memory::meaning::part as meaning;
     #[pymodule_export]
