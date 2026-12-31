@@ -51,6 +51,8 @@ SESSIONS = "sessions/sessions.db"
 # In its sessions database, the column of each table that says whose session a row is, and the tables
 # whose rows are only counted.
 _OF, _COUNTED = {"sessions": "id", "*": "session_id"}, ("messages", "usage_ledger")
+# (The chats an earlier version of it had sessions in, each with a name: those of the sessions copied.)
+_THEN = ("DELETE FROM threads WHERE id NOT IN (SELECT thread_id FROM sessions WHERE thread_id IS NOT NULL)",)
 
 
 # ---- What is each project's
@@ -94,7 +96,7 @@ def _sessions(old: Path, new: Path, ids: list[str]) -> None:
         ids = [*ids, *more]
     if ids:
         (new / SESSIONS).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        own_sessions.only_of(old / SESSIONS, new / SESSIONS, _OF, ids)
+        own_sessions.only_of(old / SESSIONS, new / SESSIONS, _OF, ids, _THEN)
 
 
 # Copies the scheduled jobs ``ids`` of when every project's were together to the project's folder

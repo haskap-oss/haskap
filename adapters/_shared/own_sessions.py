@@ -20,12 +20,15 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import hashlib
 import json
+import os
 import re
 import shlex
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import IO
 
 from harness.runtime import anchored, file_lock
 
@@ -238,6 +241,82 @@ def brought(source: Path, rel: str, folder: Path, to: str = "") -> None:
 def _fault_of_ours(exc: OSError) -> None:
     if exc.errno in (errno.ENOSPC, errno.EDQUOT, errno.EIO, errno.EROFS):
         raise exc
+
+
+# Holds the home to itself: what is read and written in it meanwhile, no other run's start or end changes.
+#   (own, project_folder, fetched and note_last do so themselves: none of them in it.)
+@contextlib.contextmanager
+def alone(at: Place):
+    at.home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with open(at.home / "projects.lock", "a+b") as held:
+        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+        yield
+
+
+# The runs going on now, a file each in this folder of the home: the run's working copy and the session it
+# goes on with, written when it started. The process of Haskap's that the run is of holds it locked, so
+# one that was cut off counts no longer.
+GOING = "going"
+_held: dict[tuple[str, str], IO[str]] = {}
+
+
+# Notes that a run in ``at``'s working copy starts now (what is kept is ready for it), on session ``sid``
+#   (when Haskap knows it), and is going on until ``over``.
+def going(at: Place, sid: str = "") -> None:
+    here = str(at.workspace.resolve())
+    over(at)
+    with alone(at):
+        file = anchored.folder(at.home, GOING, mode=0o700) / hashlib.sha256(os.fsencode(here)).hexdigest()
+        held = open(file, "w", encoding="utf-8", errors="surrogateescape")  # noqa: SIM115 - held until over
+        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+        held.write(json.dumps([here, sid]))
+        held.flush()
+        _held[at.entry, here] = held
+
+
+# Notes that it is over.
+def over(at: Place) -> None:
+    held = _held.pop((at.entry, str(at.workspace.resolve())), None)
+    if held is not None:
+        with alone(at):
+            Path(held.name).unlink(missing_ok=True)
+            held.close()
+
+
+# Returns: The agent's other runs that are going on now, {its working copy: (when it started, in
+#   nanoseconds; the session it goes on with)}.
+def others(at: Place) -> dict[str, tuple[int, str]]:
+    out, here = {}, str(at.workspace.resolve())
+    if not (at.home / GOING).is_dir():
+        return out
+    with alone(at):
+        for file in list((at.home / GOING).iterdir()):
+            with open(file, "r+", encoding="utf-8", errors="surrogateescape") as f:
+                try:
+                    file_lock.flock(f.fileno(), file_lock.LOCK_EX | file_lock.LOCK_NB)
+                    file.unlink()
+                except BlockingIOError:
+                    folder, sid = json.loads(f.read())
+                    out[folder] = os.fstat(f.fileno()).st_mtime_ns, sid
+    out.pop(here, None)
+    return out
+
+
+# Returns: Whether ``words`` name one of ``folders`` (working copies), or something in one.
+def names(words: str, folders) -> bool:
+    return any(re.search(re.escape(f) + r"(?![\w-]|\.\w)", words) for f in folders)
+
+
+# Returns: Whether one of the runs ``going_on`` (others') is working in session ``sid``, so it is that run's
+#   to write in: it goes on with it, or ``words`` of it name that run's working copy (as ``spelled``) and it
+#   wrote in ``file`` of it since it started.
+def used(going_on: dict[str, tuple[int, str]], sid: str, words: str, file: Path, spelled=str) -> bool:
+    try:
+        wrote = file.lstat().st_mtime_ns
+    except OSError:
+        wrote = 0
+    return any(sid == on or wrote > since and names(words, (spelled(folder),))
+               for folder, (since, on) in going_on.items())
 
 
 # ---- What an agent keeps of the person themselves
@@ -604,6 +683,14 @@ def first_line(folder: Path, rel: str) -> dict:
 #   is replaced, never followed.
 def put(folder: Path, rel: str, text: str) -> None:
     anchored.put_bytes(folder, rel, text.encode("utf-8", "surrogateescape"), mode=0o600)
+
+
+# Puts ``change`` of its text in place of the file ``rel`` of ``folder``, one a run could write in and may be
+#   adding to now, of which nothing is lost; a link, or nothing there, is left as it is.
+def rewritten(folder: Path, rel: str, change) -> None:
+    with contextlib.suppress(FileNotFoundError, anchored.UnsafePath):
+        anchored.rewrite(folder, rel, lambda had: change(had.decode("utf-8", "surrogateescape")).encode(
+            "utf-8", "surrogateescape"), mode=0o600)
 
 
 # Copies session ``file``, kept in a folder below ``top``, to ``rel`` of ``folder``, no link a run

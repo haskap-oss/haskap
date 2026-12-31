@@ -801,6 +801,7 @@ class _Runner:
         session, sid, goes_on = own_runs.resumed(own_sessions.place(ctx), given)
         (home / STORAGE / "tasks").symlink_to(own_runs.tasks(own_sessions.place(ctx)))
         (ctx.scratch / own_runs.RECORD).write_text(json.dumps({"id": sid}), encoding="utf-8")
+        own_sessions.going(own_sessions.place(ctx), sid)
         inner = [*program, *options(ctx, shell, given.args()), *session]
         if terminal:
             words = [text.strip()] if text.strip() else []
@@ -836,6 +837,7 @@ class _Runner:
     # empty folders prepare made in the working copy to cover them are taken away again.
     def ended(self, ctx):
         unmade(ctx.scratch / MADE_RECORD, ctx.workspace)
+        own_sessions.over(own_sessions.place(ctx))
 
     # Returns: completed when its result says it succeeded; failed otherwise, saying what it
     #   reported.

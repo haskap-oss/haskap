@@ -398,10 +398,13 @@ class _Runner:
 
     # Returns: completed when it exited 0; failed otherwise, with the end of what it said.
     def interpret(self, ctx, returncode, outputs, problems):
-        sid = own_runs.ended(own_sessions.place(ctx), ctx.outputs_dir / HISTORY,
-                             ctx.scratch / own_runs.RECORD) if own_runs.applies(ctx) else ""
+        sid, beside = own_runs.ended(own_sessions.place(ctx), ctx.outputs_dir / HISTORY,
+                                     ctx.scratch / own_runs.RECORD) if own_runs.applies(ctx) else ("", False)
         kept = f" Its chat is kept: an `aider: --session {sid}` line goes on with it." \
             if sid else ""
+        if beside:
+            kept += (" (Another run went on with the same chat meanwhile and is kept too, "
+                     "under the chat's earlier id.)")
         if ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
                            detail="Aider's terminal was closed." + kept)

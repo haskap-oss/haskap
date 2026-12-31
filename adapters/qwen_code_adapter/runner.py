@@ -266,6 +266,7 @@ class _Runner:
                 own_runs.resumed(own_sessions.place(ctx), given, terminal)
             options += own_runs.arguments(given, ctx.workspace)
             own_runs.started(ctx.scratch / own_runs.RECORD, sid)
+            own_sessions.going(own_sessions.place(ctx), sid)
             if trusted:
                 (qwen_dir / "trustedFolders.json").write_text(json.dumps(
                     {str(Path(ctx.workspace).resolve()): "TRUST_FOLDER"}), encoding="utf-8")
@@ -525,6 +526,7 @@ class _Runner:
         writes += own_runs.linked(own_sessions.place(ctx), qwen_dir)
         own_runs.all_moved(own_sessions.place(ctx))
         own_runs.started(ctx.scratch / own_runs.RECORD, "")
+        own_sessions.going(own_sessions.place(ctx))
         env = {**self._env(ctx, home, shell, node, settings_file), **extra,
                # (Its daemon's key, kept from every command as its grant is.)
                own_runs.KEY_ENV: secrets.token_urlsafe(32)}
@@ -642,6 +644,10 @@ class _Runner:
                              ctx.scratch / HOME_DIR / ".qwen", str(result.get("session_id") or ""))
         return f" Its session is kept: a `qwen: --resume {sid}` line goes on with it." \
             if sid else ""
+
+    # Prepared but never launched, or launched and ended (harness.entries.run).
+    def ended(self, ctx):
+        own_sessions.over(own_sessions.place(ctx))
 
     # Returns: completed when its result says success; failed otherwise, saying what it
     #   reported.

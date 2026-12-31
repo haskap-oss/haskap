@@ -175,10 +175,16 @@ def session_script(cli: Path, options: list[str]) -> str:
             f"await import({json.dumps(Path(cli).as_uri())});\n")
 
 
-# Makes every kept session of the project in ``workspace`` this run's working copy's, so its page lists them.
+# Makes every kept session of the project in ``workspace`` this run's working copy's, so its page or terminal
+#   lists them; but those another run is working in (Qwen Code may stop writing in one that another
+#   program changed).
 def all_moved(at: own_sessions.Place) -> None:
+    others = own_sessions.others(at)
     for file in (project(at) / "chats").glob("*.jsonl"):
-        if file.is_file() and not file.is_symlink():
+        if file.is_file() and not file.is_symlink() \
+                and not (others and own_sessions.used(
+                    others, file.stem, own_sessions.text(file.parent, file.name), file,
+                    lambda p: f'"cwd":"{_json(p)}')):
             moved(file, at.workspace)
 
 
@@ -243,8 +249,7 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given, terminal: bool
         sid = str(uuid.uuid4())
         return ["--session-id", sid], sid
     if named == "" and terminal:
-        for file in here.glob("*.jsonl"):
-            moved(file, at.workspace)
+        all_moved(at)
         return ["--resume"], ""
     if last or (named or "").lower() == "last":
         named = own_sessions.last(at, ID)
@@ -272,14 +277,22 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given, terminal: bool
 # Names ``workspace``, this run's working copy, as the folder of the session kept in ``file``,
 # wherever it names the one it was kept from (Qwen Code goes on only with a folder's own).
 def moved(file: Path, workspace: Path) -> None:
-    text = own_sessions.text(file.parent, file.name)
-    new = json.dumps(str(Path(workspace).resolve()), ensure_ascii=False)[1:-1]
-    for old in dict.fromkeys(re.findall(r'"cwd":"((?:[^"\\]|\\.)*)"', text)):
-        # (A session of a git worktree of the project's is in that folder's own.)
-        old = old.partition("/.qwen/worktrees/")[0]
-        if old and old != new:
-            text = re.sub(re.escape(old) + r'(?=["/\\])', lambda _m: new, text)
-    own_sessions.put(file.parent, file.name, text)
+    new = _json(str(Path(workspace).resolve()))
+
+    def change(text: str) -> str:
+        for old in dict.fromkeys(re.findall(r'"cwd":"((?:[^"\\]|\\.)*)"', text)):
+            # (A session of a git worktree of the project's is in that folder's own.)
+            old = old.partition("/.qwen/worktrees/")[0]
+            if old and old != new:
+                text = re.sub(re.escape(old) + r'(?=["/\\])', lambda _m: new, text)
+        return text
+
+    own_sessions.rewritten(file.parent, file.name, change)
+
+
+# Returns: Folder ``path`` as its sessions write one.
+def _json(path: str) -> str:
+    return json.dumps(path, ensure_ascii=False)[1:-1]
 
 
 # Notes in ``record`` which session a run is, and when it started.

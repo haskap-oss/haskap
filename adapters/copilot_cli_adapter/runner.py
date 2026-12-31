@@ -690,6 +690,7 @@ class _Runner:
             kept = own_runs.linked(own_sessions.place(ctx), home)
             session, sid = own_runs.resumed(own_sessions.place(ctx), lines, terminal)
             own_runs.started(ctx.scratch / own_runs.RECORD, sid)
+            own_sessions.going(own_sessions.place(ctx), sid)
             more = (*more, *session, *own_runs.arguments(lines, ctx.workspace, ctx.outputs_dir))
         ext_env: dict[str, str] = {}
         # (On Windows its package, run on Haskap's pinned Node: program_line.)
@@ -923,6 +924,10 @@ class _Runner:
                             "tool is off)")
         (ctx.scratch / WITHHELD).write_text(json.dumps(said) + "\n", encoding="utf-8")
         return out, more, swapped
+
+    # Prepared but never launched, or launched and ended (harness.entries.run).
+    def ended(self, ctx):
+        own_sessions.over(own_sessions.place(ctx))
 
     # Returns: completed when its result says it ended with status 0; failed otherwise, saying
     #   what it reported.

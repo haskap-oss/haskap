@@ -349,6 +349,7 @@ class _Runner:
             more, files = own_runs.arguments(given, ctx.workspace)
             options += more
             own_runs.started(ctx.scratch / own_runs.RECORD, sid)
+            own_sessions.going(own_sessions.place(ctx), sid)
             more, extensions = self._extensions(ctx, given, sorted(own), gemini_dir)
             names += more
             project_ro = (*project_ro, *files, *extensions)
@@ -512,6 +513,10 @@ class _Runner:
                              ctx.scratch / HOME_DIR / ".gemini")
         return f" Its session is kept: a `gemini: --resume {sid}` line goes on with it." \
             if sid else ""
+
+    # Prepared but never launched, or launched and ended (harness.entries.run).
+    def ended(self, ctx):
+        own_sessions.over(own_sessions.place(ctx))
 
     # Returns: completed when its result says success; failed otherwise, saying what it
     #   reported.

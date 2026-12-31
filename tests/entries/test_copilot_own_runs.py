@@ -12,11 +12,14 @@ from __future__ import annotations
 
 import json
 import shutil
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 
 import pytest
 
+from adapters._shared import own_sessions
 from adapters.copilot_cli_adapter import own_runs, runner
 from harness.runtime import toolchains
 from tests.entries.test_run_entry import _bwrap_works
@@ -83,6 +86,49 @@ def test_a_session_goes_on_in_another_copy(tmp_path):
     with pytest.raises(ValueError, match="no session"):
         agent_runs.run("copilot-cli", "change", tmp_path / "two",
                        "copilot: --resume 00000000-0000-0000-0000-000000000000\nMORE\n", stand, **RUN)
+
+
+# Of the index the pinned program makes, a project's own copy has the rows of its sessions alone: of every
+# table, those this one does not know too, and no word of another project's.
+@jailed
+def test_a_projects_copy_of_the_index_has_nothing_of_another(tmp_path, monkeypatch):
+    out, _ = agent_runs.run("copilot-cli", "change", tmp_path / "theirs", "SECRETWORDS\n",
+                            agent_runs.Stand([], done="SECRETANSWER"), project="theirs", **RUN)
+    assert out.status == "completed", out
+    at = own_sessions.Place("copilot-cli", tmp_path / "ws", "mine")
+    # As it was when every project's sessions were together, one of this project's among them.
+    made = own_sessions.own_folder(own_sessions.Place("copilot-cli", tmp_path / "theirs" / "ws", "theirs"))
+    shutil.copytree(made / own_runs.INDEX, at.home / own_runs.INDEX)
+    sid, ws = "00000001-1111-2222-3333-444444444444", str(at.workspace)
+    (at.home / own_runs.SESSIONS / sid).mkdir(parents=True)
+    (at.home / own_runs.SESSIONS / sid / "haskap-folder.txt").write_text(ws)
+    monkeypatch.setattr(own_sessions, "worked_in", lambda _at, folder: folder == ws)
+    with closing(sqlite3.connect(at.home / own_runs.INDEX / own_runs.STORE)) as db, db:
+        theirs = db.execute("SELECT cwd FROM sessions").fetchone()[0]
+        db.execute("INSERT INTO sessions (id, cwd, repository, branch) VALUES (?, ?, 'me/mine', 'main')", (sid, ws))
+        db.execute("INSERT INTO search_index VALUES ('mywords', ?, 'turn', '1')", (sid,))
+        for folder, words in ((theirs, "SECRETSKILL"), (ws, "myskill")):
+            db.execute("INSERT INTO forge_skill_proposals (id, git_root_path, branch_name, trigger_mode, status, "
+                       "summary_json, created_at, updated_at) VALUES (?, ?, 'main', 'x', 'x', ?, 'x', 'x')",
+                       (words, folder, words))
+        for repository, words in (("you/theirs", "SECRETNOTE"), ("me/mine", "mynote")):
+            db.execute("INSERT INTO dynamic_context_items (repository, branch, src, name, content) "
+                       "VALUES (?, 'main', 'x', 'x', ?)", (repository, words))
+        db.execute("CREATE TABLE later (session_id TEXT, words TEXT)")
+        db.execute("INSERT INTO later VALUES ('theirs', 'SECRETLATER')")
+    (tmp_path / "mine").mkdir()
+    own_runs._bring(at, tmp_path / "mine")
+    copy = tmp_path / "mine" / own_runs.INDEX / own_runs.STORE
+    assert b"secret" not in copy.read_bytes().lower()
+    with closing(sqlite3.connect(copy)) as db:
+        assert db.execute("SELECT session_id FROM search_index WHERE search_index MATCH 'mywords'").fetchall() == [(sid,)]
+        assert db.execute("SELECT id FROM forge_skill_proposals").fetchall() == [("myskill",)]
+        assert db.execute("SELECT content FROM dynamic_context_items").fetchall() == [("mynote",)]
+        rows = {n: db.execute(f'SELECT count(*) FROM "{n}"').fetchone()[0] for (n,) in db.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' "
+            "AND name NOT LIKE 'search_index%'")}
+    assert {n for n, c in rows.items() if c} == {"schema_version", "sessions", "forge_skill_proposals",
+                                                 "dynamic_context_items"}
 
 
 # A plugin of the project (its server and a hook, each through Haskap's checks), a name its session
