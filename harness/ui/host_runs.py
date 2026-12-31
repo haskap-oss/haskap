@@ -175,11 +175,11 @@ def _read(path: Path):
 
 
 # Writes data as JSON at path, making its folder: through the host's own writer
-# (harness.host.graph.write_json: a temporary file, fsync, rename); this module writes no file.
+# (harness.host.run_files.write_json: a temporary file, fsync, rename); this module writes no file.
 def _write(path: Path, data) -> None:
-    from harness.host import graph
+    from harness.host import run_files
 
-    graph.write_json(Path(path), data)
+    run_files.write_json(Path(path), data)
 
 
 # ------------------------------------------------------------------ the start form
@@ -2067,9 +2067,9 @@ def stop(state, run_id: str) -> tuple[int, dict]:
     # Once only, whichever window asks: the first Stop of this process (its pid and start time)
     # takes the claim, made atomically beside the run, and ends its tree; a Stop while that is
     # still ending sends nothing and says so.
-    from harness.host import graph
+    from harness.host import run_files
 
-    if not graph.claim(_ui_dir(state, run_id) / f"stopping-{ident.pid}-{ident.start}"):
+    if not run_files.claim(_ui_dir(state, run_id) / f"stopping-{ident.pid}-{ident.start}"):
         return 200, {"ok": True, "already_stopping": True,
                      "words": tr("It is already stopping.")}
     _write(_ui_dir(state, run_id) / "stopped.json", {"at": time.time(), "pid": int(pid)})
