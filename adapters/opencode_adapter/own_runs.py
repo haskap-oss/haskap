@@ -144,11 +144,9 @@ def kept_home(entry_id: str) -> tuple[Path, Path]:
     out = []
     for kind, keep in KEPT.items():
         folder = own_sessions.kept(entry_id, kind, re.compile("opencode"))
-        inside = folder / "opencode"
-        inside.mkdir(exist_ok=True)
-        for p in list(inside.iterdir()):
-            if p.is_symlink() or not keep.fullmatch(p.name):
-                own_sessions.remove(p)
+        # (Another run may be writing there: in the folder that is open, whatever is put in its place.)
+        own_sessions.folder(folder, "opencode")
+        own_sessions.only(folder, "opencode", keep)
         out.append(folder)
     return out[0], out[1]
 
@@ -195,12 +193,10 @@ def _row(data: Path, query: str, values: tuple):
     import sqlite3
 
     for db in sorted((data / "opencode").glob("opencode*.db")):
-        if not own_sessions.database(db):
-            continue
         try:
-            with sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5) as c:
+            with own_sessions.reading(db, 5) as c:
                 row = c.execute(query, values).fetchone()
-        except sqlite3.Error:
+        except (OSError, sqlite3.Error):
             continue
         if row:
             return row

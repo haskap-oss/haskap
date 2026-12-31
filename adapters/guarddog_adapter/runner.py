@@ -37,6 +37,7 @@ from adapters._shared import outputs as collect_outputs
 from adapters._shared import scanner
 from adapters._shared.injail import plain_file
 from harness.entries.contract import LaunchPlan, Outcome
+from harness.runtime import anchored
 
 SHIM = Path(__file__).resolve().parent / "shim"
 REPORT = "guarddog.json"
@@ -414,7 +415,7 @@ def metadata_file(ws: Path, library, given: str, found: list, remote: list) -> s
 #   downloaded_timestamp), 0 for a file with none (a list it does not refresh, or unreadable).
 def _downloaded(path: Path) -> int:
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc = json.loads(anchored.read_bytes(path.parent, path.name) or b"")
     except (OSError, ValueError):
         return 0
     stamp = doc.get("downloaded_timestamp") if isinstance(doc, dict) else None
@@ -461,7 +462,6 @@ class _Runner:
         # newer, so a run within 30 days of the last refresh reaches none of their hosts. Its
         # pinned source stays read-only.
         from harness.entries import homes
-        from harness.runtime import anchored
 
         cache = homes.home(ctx.entry.id) / "top-packages"
         cache.mkdir(parents=True, exist_ok=True)

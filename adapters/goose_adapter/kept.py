@@ -23,6 +23,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+from adapters._shared import own_sessions
 from harness.runtime import anchored, plain_copy
 
 CONFIG, AGENTS = "config", "agents"
@@ -43,13 +44,7 @@ _LINE = re.compile(r"^\s*job:\s*(.+?)\s*$", re.IGNORECASE)
 # Returns: ``path``, made a folder; a link a run left at it or at a folder between it and ``home``
 #   taken away first, so nothing outside is read or written through one.
 def _folder(home: Path, path: Path) -> Path:
-    at = Path(home)
-    for part in Path(path).relative_to(home).parts:
-        at = at / part
-        if at.is_symlink() or at.exists() and not at.is_dir():
-            at.unlink()
-        at.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return at
+    return own_sessions.folder(Path(home), Path(path).relative_to(home).as_posix())
 
 
 # Makes the kept folders ready under ``home`` and links them into ``scratch``, goose's home
@@ -78,7 +73,8 @@ def linked(home: Path, scratch: Path, writes: bool
 
 # Takes the keys goose wrote in its kept configuration away.
 def forget_keys(home: Path) -> None:
-    (_folder(home, Path(home) / CONFIG / "goose") / SECRETS).unlink(missing_ok=True)
+    _folder(home, Path(home) / CONFIG / "goose")
+    anchored.remove(home, f"{CONFIG}/goose/{SECRETS}")
 
 
 # Remembers ``urls``, the remote MCP servers a task of the person's named.
@@ -129,8 +125,9 @@ def gateway(config: Path, who: list[str], workspace: Path) -> None:
         at = chats / person
         if not person.isdigit() or at.is_dir() and not at.is_symlink():
             continue
-        at.unlink(missing_ok=True)
-        at.symlink_to(workspace, target_is_directory=True)
+        with anchored.parent_of(config, at.relative_to(config).as_posix()) as (held, name):
+            anchored.remove_at(held, name)
+            anchored.link_at(held, name, workspace)
     doc = _yaml(path)
     had = doc.get("gateway_configs")
     doc["gateway_configs"] = [x for x in (had if isinstance(had, list) else [])

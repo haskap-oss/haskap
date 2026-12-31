@@ -15,6 +15,10 @@ from tests.support.project_reads import Finder
 
 NAMES = """It lists names. A listing opens no file, so it waits for no pipe, and goes through no linked folder below the one
 it is given; what it finds is read in the tool's jail, or on Haskap's side by a call that is itself checked here."""
+OF_HOME = """It lists names, and a run that goes on may at that moment put a link in the place of a folder it is in: a
+name that is not the entry's may come out. What is read, copied, written or deleted by one goes through
+harness/runtime/anchored.py, which reaches every folder in a home from the home itself, no link followed; or the
+folder is one a run is given itself, which it can put nothing in the place of, or one that no run is given."""
 SHARED = "It is the one shared way to read: it asks the open file whether it is a plain one, and in the folder."
 GIT = "Haskap's own git folder, which git reads the names of files by; it has so long, and no longer."
 COPY = "It reads Haskap's own copy, which no run can write."
@@ -22,7 +26,6 @@ RUNS = "It reads what Haskap itself wrote for this run just before, in the run's
 JAIL = "It runs in the jail."
 PINNED = "It copies pinned files of Haskap's or an installation's."
 TOP = "It is in a part of the home that no jail is given to write."
-STAMP = "Haskap asks first that it is a plain file and no link, and takes a number from it."
 NEW = "It makes a new file only (O_EXCL)."
 CHECKED = "It follows no link, waits for no pipe, and asks the open file whether it is a plain one."
 
@@ -140,21 +143,19 @@ KNOWN = {
             mini_swe_agent_adapter/runner.py _Runner._history
             mini_swe_agent_adapter/runner.py keep_trajectories
             ''',
-        NAMES: '''
-            _shared/own_sessions.py kept
+        OF_HOME: '''
             _shared/project_copy.py copy_plugin
             _shared/project_deps.py _prune
             _shared/skills.py link
             bambooai_adapter/runner.py app_config
             claude_code_adapter/own_runs.py resumed 3
             claude_code_adapter/own_runs.py session_said
-            codex_adapter/own_runs.py kept_home 3
             copilot_cli_adapter/own_runs.py ended
             copilot_cli_adapter/own_runs.py resumed
             gemini_cli_adapter/own_runs.py _sessions
             gemini_cli_adapter/own_runs.py resumed
             jcode_adapter/ambient.py begin
-            jcode_adapter/ambient.py end 2
+            jcode_adapter/ambient.py end
             jcode_adapter/replies.py for_cycle
             jcode_adapter/runner.py last_here
             jcode_adapter/runner.py resumed
@@ -166,7 +167,6 @@ KNOWN = {
             kimi_cli_adapter/own_runs.py session_of
             mini_swe_agent_adapter/runner.py _Runner._inspect
             opencode_adapter/own_runs.py _row
-            opencode_adapter/own_runs.py kept_home
             paper_qa_adapter/runner.py zotero_cache
             pi_adapter/own_runs.py _file_of 2
             pi_adapter/own_runs.py session_of
@@ -177,11 +177,7 @@ KNOWN = {
             roo_cli_adapter/own_runs.py newest_task
             shinka_evolve_adapter/runner.py _Runner.prepare
             strix_adapter/runner.py _Runner._view
-            strix_adapter/runner.py _Runner.interpret
             strix_adapter/runner.py this_run
-            ''',
-        STAMP: '''
-            guarddog_adapter/runner.py _downloaded
             ''',
         RUNS: '''
             _shared/host_agents.py _json_object

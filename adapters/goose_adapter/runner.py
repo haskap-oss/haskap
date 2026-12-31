@@ -141,16 +141,13 @@ def _sessions(ctx, sql: str, args: tuple = ()) -> list[tuple]:
     import sqlite3
 
     db = sessions_db(ctx)
-    if not own_sessions.database(db):
-        return []
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)
     try:
-        con.execute("PRAGMA trusted_schema=OFF")
-        return con.execute(sql, args).fetchall()
+        with own_sessions.reading(db, 30) as con:
+            return con.execute(sql, args).fetchall()
+    except OSError:
+        return []
     except sqlite3.Error as exc:
         raise ValueError(f"goose's sessions cannot be read: {exc}") from None
-    finally:
-        con.close()
 
 
 # Returns: (its id, its saved extensions) of the session a "resume:" line names: "last" (its
