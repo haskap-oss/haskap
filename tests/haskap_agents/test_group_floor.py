@@ -588,12 +588,12 @@ def test_semantic_threshold_separates_the_labelled_set_with_the_real_model():
     emb = floor._area_embedder("model")
     if emb is None:
         pytest.skip("the tool-search model is not installed; the lexical fallback is used")
-    from harness.haskap_agents.tool_search import _dot
+    from harness.haskap_agents.tool_search import likeness
 
     def cos(utterance, topic):
         qv = emb([utterance], query=True)[0]
         pv = emb([floor._profile("Guest", topic)], query=False)[0]
-        return _dot(qv, pv)
+        return likeness(qv, pv)
 
     for utt, topic in _SHOULD_MATCH:
         assert cos(utt, topic) >= floor.AREA_THRESHOLD, (utt, topic, cos(utt, topic))

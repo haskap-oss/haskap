@@ -136,7 +136,7 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
                 " await until(() => document.querySelector('[data-part=run-file-open]'), 20000);"
                 " return 1")
         dv = page.js("""const p = document.querySelector('[data-part=ws-deliverables]');
-            return {list: p.querySelector('[data-part=run-group]').innerText, shown: await until(() => (p.querySelector('[data-part=run-file-shown]') || {}).innerText, 10000),
+            return {list: p.querySelector('[data-part=run-group]').innerText, shown: await until(() => { const t = (p.querySelector('[data-part=run-file-shown]') || {}).innerText || ''; return /All good/.test(t) && t; }, 10000),
               rows: p.querySelectorAll('[data-part=run-file]').length, download: !!p.querySelector('[data-part=run-file] [data-part=result-download]')}""")
         # The report itself is on the page, under its step, with no press.
         assert "gitleaks" in dv["list"] and "Report" in dv["list"] and "All good." in dv["shown"], dv

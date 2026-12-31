@@ -28,13 +28,17 @@ import os
 import shutil
 import tempfile
 import time
-from collections.abc import MutableMapping, Sequence
+from collections.abc import Iterable, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.paths import config_dir
+from harness.platform import native
 from harness.runtime import file_lock, private_json
 from harness.ui.words import tr
+
+# The rules of a saved chain (src/runtime/saved.rs).
+_SAVED = native.part("saved")
 
 # The positions of every agent's chain: a primary and up to five ordered
 # backups. The one limit: the pages, the recommendation, a run's definition
@@ -173,6 +177,10 @@ class _Profiles(Sequence):
     # Returns the profile at index i (or a tuple for a slice).
     def __getitem__(self, i):
         return _current()[0][i]
+
+    # Iterates the profiles of now: the catalogue is asked once, not for each.
+    def __iter__(self):
+        return iter(_current()[0])
 
     # Returns the number of profiles now.
     def __len__(self) -> int:
@@ -455,7 +463,7 @@ def guest_roster_saved(guest_id: str) -> list[dict] | None:
     rows = raw.get(guest_id) if isinstance(raw, dict) else None
     if not isinstance(rows, list):
         return None
-    return [r for r in (normalise(x) for x in rows) if r][:POSITIONS]
+    return _SAVED.selections(rows, POSITIONS)
 
 
 # Returns a built-in guest's saved roster ([] when none is saved: guest_roster_saved).
@@ -467,7 +475,7 @@ def guest_roster(guest_id: str) -> list[dict]:
 # person's own empty list; None forgets it, so its default follows what is connected again),
 # preserving every profile and other setting. Errors: OSError through _keep_damaged and _write.
 def set_guest_roster(guest_id: str, rows: list[dict] | None) -> list[dict]:
-    clean = [r for r in (normalise(x) for x in rows or []) if r][:POSITIONS]
+    clean = _SAVED.selections(rows or [], POSITIONS)
     with _locked():
         _keep_damaged()
         s = settings()
@@ -489,13 +497,7 @@ def set_guest_roster(guest_id: str, rows: list[dict] | None) -> list[dict]:
 # (providers.split), which for openai/..., anthropic/..., kimi/... and glm/... is the API
 # route, not the subscription route. The route is not checked here.
 def normalise(sel: dict | None) -> dict | None:
-    from harness import providers
-
-    if not isinstance(sel, dict) or not str(sel.get("model") or "").strip():
-        return None
-    model = str(sel["model"]).strip()
-    route = str(sel.get("route") or "").strip() or (providers.split(model)[0])
-    return {"route": route, "model": model}
+    return _SAVED.normalise(sel)
 
 
 # Returns a profile's saved chain, never a default.
@@ -503,22 +505,24 @@ def normalise(sel: dict | None) -> dict | None:
 #   None when nothing is saved for the profile or its primary is not a valid selection.
 # A saved_at that is not a number reads as 0; backups that are not a list read as none.
 def get(profile_id: str) -> Config | None:
-    raw = profiles_raw().get(profile_id)
-    if not isinstance(raw, dict):
-        return None
-    primary = normalise(raw.get("primary"))
-    if primary is None:
-        return None
-    listed = raw.get("backups") if isinstance(raw.get("backups"), list) else []
-    backups = [b for b in (normalise(x) for x in listed) if b][:MAX_BACKUPS]
-    return Config(profile_id, primary, backups, private_json.number(raw.get("saved_at")))
+    return configs(profiles_raw(), (profile_id,)).get(profile_id)
+
+
+# Returns {profile id: Config} of each of ids (None: all) that has a saved chain in raw, the profiles
+# file's entries; what each holds is as get says.
+def configs(raw: dict, ids: Iterable[str] | None = None) -> dict[str, Config]:
+    out = {}
+    for pid in raw if ids is None else ids:
+        if (held := _SAVED.entry(raw.get(pid), MAX_BACKUPS)) is not None:
+            out[pid] = Config(pid, *held, private_json.number(raw[pid].get("saved_at")))
+    return out
 
 
 # Returns {profile id: Config} for every current profile with a saved chain; file entries for
 # ids not in PROFILES are left out. Such an entry (a built-in agent Haskap removed) is unsupported
 # data: never read or used, and kept in the file as it is by every save (never converted).
 def saved() -> dict[str, Config]:
-    return {p.id: c for p in PROFILES if (c := get(p.id)) is not None}
+    return configs(profiles_raw(), [p.id for p in PROFILES])
 
 
 # Checks whether a chain may be saved for a profile.
@@ -592,7 +596,7 @@ def save(profile_id: str, primary: dict | None, backups: list[dict] | None = (),
         if problems:
             raise SelectionRefused(problems)
         cfg = Config(profile_id, normalise(primary),
-                     [b for b in (normalise(x) for x in backups or ()) if b][:MAX_BACKUPS],
+                     _SAVED.selections(list(backups or ()), MAX_BACKUPS),
                      time.time())
         _keep_damaged()
         data = profiles_raw()
@@ -630,10 +634,14 @@ def clear(profile_id: str) -> bool:
 #   entry not eligible now, "skip"), "status" and "effective" (None when nothing is saved).
 # Errors: KeyError for an unknown profile id.
 def view(profile_id: str, rts=None) -> dict:
+    return _view(profile_id, get(profile_id), rts)
+
+
+# Returns view() of profile_id, whose saved chain is cfg (None: none).
+def _view(profile_id: str, cfg: Config | None, rts) -> dict:
     from harness.providers import availability
 
     d = BY_ID[profile_id]
-    cfg = get(profile_id)
     out = {**d.view(), "saved": cfg.view() if cfg else None, "chain": []}
     if cfg:
         for i, sel in enumerate(cfg.chain()):
@@ -663,4 +671,5 @@ def view(profile_id: str, rts=None) -> dict:
 
 # Returns view() for every profile in page order.
 def views(rts=None) -> list[dict]:
-    return [view(p.id, rts=rts) for p in PROFILES]
+    held = saved()
+    return [_view(p.id, held.get(p.id), rts) for p in PROFILES]

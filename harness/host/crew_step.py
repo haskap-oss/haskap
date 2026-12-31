@@ -138,14 +138,14 @@ def run(run, journal, node, visit: int, results: dict) -> dict:
 # Returns: The result.json the UI server wrote for the step in ``folder``, once it is there; or
 #   {"crew_local": True, "why"} once it is to run here instead (local.json).
 def _wait(folder: Path) -> dict:
-    from harness.host import graph
+    from harness.host import run_files
 
     path = folder / "result" / RESULT
     while True:
-        got = graph.read_json(path)
+        got = run_files.read_json(path)
         if isinstance(got, dict):
             return got
-        here = graph.read_json(folder / LOCAL)
+        here = run_files.read_json(folder / LOCAL)
         if isinstance(here, dict):
             return {"crew_local": True, "why": str(here.get("why") or "")}
         time.sleep(POLL_SECONDS)
@@ -156,11 +156,11 @@ def _wait(folder: Path) -> dict:
 def _result(run, node, folder: Path, got: dict, workspace: Path, shared: bool,
             declared: list, entry_id: str, point_id: str) -> dict:
     from harness.crews import copies
-    from harness.host import graph
+    from harness.host import run_files
 
     who = str(got.get("by_name") or node.crew.name or "a teammate")
     base = {"entry": entry_id, "entry_point": point_id, "declared": declared,
-            "shared": shared, "workspace": graph._rel(workspace, run.run_dir),
+            "shared": shared, "workspace": run_files._rel(workspace, run.run_dir),
             "model": str(got.get("model") or ""), "calls_model": False,
             "crew": {"owner": str(got.get("by") or node.crew.owner), "name": who}}
     if got.get("status") != "completed":
@@ -183,7 +183,7 @@ def _result(run, node, folder: Path, got: dict, workspace: Path, shared: bool,
         if not isinstance(o, dict) or not p.is_file():
             continue
         outputs.append({"name": o["name"], "kind": o["kind"],
-                        "sha256": copies.sha256_of(p), "path": graph._rel(p, run.run_dir)})
+                        "sha256": copies.sha256_of(p), "path": run_files._rel(p, run.run_dir)})
     return {**base, "status": "completed", "outcome": "completed", "outputs": outputs,
             "problems": [], "detail": str(got.get("detail") or f"done on {who}'s Haskap")[:4000]}
 

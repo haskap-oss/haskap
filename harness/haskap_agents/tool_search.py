@@ -1,7 +1,9 @@
 # harness/haskap_agents/tool_search.py
 # Purpose: Haskap's search over its tool library (the skills of the catalog's entries): the skills that best fit a request, by the pinned search model, or by keyword matching when the model is not installed.
+#   The two indexes themselves are in harness/platform/shared/native/src/haskap_agents/tool_search.rs.
 # Used by: harness.haskap_agents.tools (the planner's search_tools), harness.tool_search.install
-#   (the first index), tests/tool_search/.
+#   (the first index), harness.haskap_agents.floor (likeness), harness.memory (fit_by_words),
+#   tests/tool_search/.
 #
 # search(query, k) answers the k skills nearest the request: entry, skill, description, licence
 # area (and, outside main, the licence line, what it allows and the question Haskap asks
@@ -33,33 +35,29 @@
 from __future__ import annotations
 
 import array
-import base64
 import hashlib
-import json
-import math
-import operator
 import os
-import sys
 import threading
-from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from harness.runtime import file_lock, text_words
+from harness.platform import native
+from harness.runtime import file_lock
 from harness.tool_search import library
+
+_RUST = native.part("tool_search")
 
 DEFAULT_K = 20
 MAX_K = 50
-INDEX_FORMAT = 1
 SYNC_LIMIT = 48
 SEMANTIC, KEYWORD = "semantic", "keyword"
 # Reciprocal rank fusion of the semantic and keyword rankings: each skill's 1/(RRF_K + rank) in
 # each (the keyword one only where it matched a word), the semantic one weighted.
 RRF_K = 60
 SEMANTIC_WEIGHT = 2.0
-# How much the whole request weighs on the ranking of one of its needs. By keywords (in_context):
+# How much the whole request weighs on the ranking of one of its needs. By keywords (by_keywords):
 # a skill that fits the request as well as the best one does scores (1 + CONTEXT_WEIGHT) times
-# its score for the need. By the model (semantic_scores): the similarity ranked is the need's
+# its score for the need. By the model (by_meaning): the similarity ranked is the need's
 # plus REQUEST_SIMILARITY times the request's (weighing the fused score instead lowered best@1).
 # Both chosen on the labelled requests' dev split and checked on the held-out one
 # (tests/tool_search/test_tool_choice_eval.py): per need, keywords 0.741 -> 0.768 nDCG@10 and
@@ -127,69 +125,41 @@ def index_path() -> Path:
     return paths.data_dir() / "tool-search" / "index.json"
 
 
-# The index last read (by path, size and modification time), so a search does not read it again.
-_LOADED: dict = {}
-
-
-# Returns: The index at path ({"format", "model", "dim", "rows": {id: {"pinned", "digest",
-#   "vector": array('f')}}}), or None when it is missing, unreadable or of another format. The
-#   copy returned is shared: refresh() copies it before changing it.
-def load_index(path: Path | None = None) -> dict | None:
-    path = index_path() if path is None else path
-    try:
-        st = path.stat()
-        key = (str(path), st.st_size, st.st_mtime_ns)
-        if _LOADED.get("key") == key:
-            return _LOADED["index"]
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(doc, dict) or doc.get("format") != INDEX_FORMAT:
-        return None
-    rows = {}
-    for sid, row in (doc.get("rows") or {}).items():
-        try:
-            v = array.array("f")
-            v.frombytes(base64.b64decode(row["vector"]))
-            if sys.byteorder != "little":
-                v.byteswap()
-        except (KeyError, TypeError, ValueError):
-            continue
-        rows[sid] = {"pinned": row.get("pinned"), "digest": row.get("digest"), "vector": v}
-    index = {"format": INDEX_FORMAT, "model": doc.get("model"), "dim": doc.get("dim"),
-             "rows": rows}
-    _LOADED.update(key=key, index=index)
-    return index
+# Returns: The index at path (harness/platform/shared/native/src/haskap_agents/tool_search.rs, Meanings:
+#   ``model``, its length, ``out_of_date``, ``updated``), or None when it is missing, unreadable or of another
+#   format. Read again only when the file changes.
+def load_index(path: Path | None = None):
+    return _RUST.load(index_path() if path is None else path)
 
 
 # Writes index to path (a temporary file renamed into place, owner-only).
-def save_index(index: dict, path: Path | None = None) -> None:
+def save_index(index, path: Path | None = None) -> None:
     path = index_path() if path is None else path
     path.parent.mkdir(parents=True, exist_ok=True)
-    rows = {}
-    for sid, row in sorted(index["rows"].items()):
-        v = array.array("f", row["vector"])
-        if sys.byteorder != "little":
-            v.byteswap()
-        rows[sid] = {"pinned": row["pinned"], "digest": row["digest"],
-                     "vector": base64.b64encode(v.tobytes()).decode()}
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.BINARY, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump({"format": INDEX_FORMAT, "model": index["model"], "dim": index["dim"],
-                   "rows": rows}, fh)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(index.stored())
     file_lock.replace(tmp, path)
 
 
 # Returns: The skills of skills whose index row is missing or out of date in index (another
 #   model, another pinned commit or another text): all of them when index is None or of
 #   another model.
-def out_of_date(index: dict | None, skills: Sequence[library.Skill], model: str) -> list:
-    if index is None or index.get("model") != model:
+def out_of_date(index, skills: Sequence[library.Skill], model: str) -> list:
+    if index is None or index.model != model:
         return list(skills)
-    rows = index["rows"]
-    return [s for s in skills if (rows.get(s.id) or {}).get("digest") != s.digest()
-            or (rows.get(s.id) or {}).get("pinned") != s.pinned]
+    return [skills[i] for i in index.out_of_date([(s.id, s.pinned, s.digest()) for s in skills])]
+
+
+# Returns: A vector's 32-bit floats as bytes, as this computer keeps them.
+def _floats(vector) -> bytes:
+    return array.array("f", vector).tobytes()
+
+
+# Returns: The cosine similarity of two unit vectors.
+def likeness(a, b) -> float:
+    return _RUST.likeness(_floats(a), _floats(b))
 
 
 # Brings the index up to date for skills with embed: embeds the out-of-date skills, drops rows
@@ -198,29 +168,21 @@ def out_of_date(index: dict | None, skills: Sequence[library.Skill], model: str)
 # Returns: The index, or None when more than limit skills are out of date (nothing embedded).
 # Errors: Whatever embed raises (the index is left as it was).
 def refresh(skills: Sequence[library.Skill], embed: Embedder, *, limit: int | None = None,
-            path: Path | None = None) -> dict | None:
+            path: Path | None = None):
     name = str(getattr(embed, "name", "embedder"))
     index = load_index(path)
     todo = out_of_date(index, skills, name)
     if limit is not None and len(todo) > limit:
         return None
-    if index is None or index.get("model") != name:
-        index = {"format": INDEX_FORMAT, "model": name, "dim": None, "rows": {}}
-    elif todo or any(k not in {s.id for s in skills} for k in index["rows"]):
-        index = {**index, "rows": dict(index["rows"])}
-    changed = bool(todo)
-    if todo:
-        vecs = embed([s.document() for s in todo], query=False)
-        for s, v in zip(todo, vecs):
-            index["rows"][s.id] = {"pinned": s.pinned, "digest": s.digest(), "vector": v}
-            index["dim"] = len(v)
-    ids = {s.id for s in skills}
-    for sid in [k for k in index["rows"] if k not in ids]:
-        del index["rows"][sid]
-        changed = True
-    if changed:
-        save_index(index, path)
-    return index
+    if index is None or index.model != name:
+        index = _RUST.Meanings(name)
+    vecs = embed([s.document() for s in todo], query=False) if todo else []
+    changed = index.updated([(s.id, s.pinned, s.digest(), _floats(v)) for s, v in zip(todo, vecs)],
+                            {s.id for s in skills})
+    if changed is None:
+        return index
+    save_index(changed, path)
+    return changed
 
 
 _BUILD = {"thread": None, "error": ""}
@@ -257,86 +219,37 @@ def build_index(path: Path | None = None) -> int:
     if embed is None:
         raise RuntimeError(why)
     index = refresh(library_skills(), embed, path=path)
-    return len(index["rows"]) if index else 0
+    return len(index) if index is not None else 0
 
 
 # ----------------------------------------------------------------- keyword search
-
-_STOP_WORDS = """a an the and or of to in on for with my me i we our you your it is are be
-can could would should please want need help this that these those some any from by at as so
-do does did have has just like make get into about up out how what when which who people ask
-"""
-STOP = frozenset(_STOP_WORDS.split())
-_SUFFIXES = ("ization", "ational", "fulness", "iveness", "ations", "ation", "ments", "ingly",
-             "ness", "ment", "ings", "ing", "ies", "ied", "ers", "est", "ed", "er", "ly", "es",
-             "s")
-
-
-# Returns: word with a common English suffix removed (a light stemmer: "testing", "tests" and
-#   "tested" become "test"), when at least three letters stay.
-def stem(word: str) -> str:
-    for suf in _SUFFIXES:
-        if word.endswith(suf) and len(word) - len(suf) >= 3:
-            base = word[:-len(suf)]
-            if suf in ("ies", "ied"):
-                base += "y"
-            return base
-    return word
-
 
 # Returns: The stemmed words of text, lower case, without stop words, in any language
 #   (harness.runtime.text_words: Chinese, Japanese and Korean as pairs of characters); a word in
 #   Latin letters with its accents dropped ("configuración" meets "configuracion") and its
 #   English ending taken off; a word of another script as it is.
 def tokens(text: str) -> list[str]:
-    out = []
-    for w in text_words.words(text):
-        if w in STOP:
-            continue
-        folded = text_words.latin_folded(w)
-        out.append(stem(folded) if folded.isascii() else w)
-    return out
+    return _RUST.tokens(text)
 
 
-# BM25 (Okapi) over documents' tokens, with rank_bm25's floor for common words' idf.
-class BM25:
-    # Indexes docs (lists of tokens).
-    def __init__(self, docs: list[list[str]], k1: float = 1.5, b: float = 0.75,
-                 epsilon: float = 0.25):
-        self.k1, self.b = k1, b
-        self.tf = [Counter(d) for d in docs]
-        self.len = [len(d) for d in docs]
-        self.avg = (sum(self.len) / len(docs)) if docs else 0.0
-        df = Counter(w for d in docs for w in set(d))
-        n = len(docs)
-        idf = {w: math.log(n - c + 0.5) - math.log(c + 0.5) for w, c in df.items()}
-        floor = epsilon * (sum(idf.values()) / len(idf)) if idf else 0.0
-        self.idf = {w: (v if v >= 0 else floor) for w, v in idf.items()}
-
-    # Returns: Each document's score for query tokens q.
-    def scores(self, q: list[str]) -> list[float]:
-        out = []
-        for tf, n in zip(self.tf, self.len):
-            s = 0.0
-            for w in q:
-                f = tf.get(w)
-                if f:
-                    s += self.idf.get(w, 0.0) * f * (self.k1 + 1) / (
-                        f + self.k1 * (1 - self.b + self.b * n / (self.avg or 1)))
-            out.append(s)
-        return out
+# Returns: How well each of ``texts`` fits ``query`` by keywords (BM25 over just those texts).
+def fit_by_words(texts: Sequence[str], query: str) -> list[float]:
+    index = _RUST.Keywords(list(texts))
+    return index.scores(query)
 
 
-_BM25: dict[str, BM25] = {}
+_KEYWORDS: dict = {}
 
 
-# Returns: The BM25 index of skills (kept per their texts).
-def bm25_of(skills: Sequence[library.Skill]) -> BM25:
+# Returns: The keyword index (BM25) of skills (kept per their texts).
+def keywords_of(skills: Sequence[library.Skill]):
     key = hashlib.sha256("\0".join(s.digest() for s in skills).encode()).hexdigest()
-    if key not in _BM25:
-        _BM25.clear()
-        _BM25[key] = BM25([tokens(s.document()) for s in skills])
-    return _BM25[key]
+    index = _KEYWORDS.get(key)
+    if index is None:
+        index = _RUST.Keywords([s.document() for s in skills])
+        _KEYWORDS.clear()
+        _KEYWORDS[key] = index
+    return index
 
 
 # ----------------------------------------------------------------- search
@@ -388,55 +301,29 @@ def row(s: library.Skill, score: float) -> dict:
     return out
 
 
-# Returns: The dot product of two vectors of equal length.
-def _dot(a, b) -> float:
-    return sum(map(operator.mul, a, b))
-
-
-# Returns: Each skill's score for text by keywords (BM25), by index in skills.
-def keyword_scores(skills: Sequence[library.Skill], text: str) -> list[float]:
-    return bm25_of(skills).scores(tokens(text))
-
-
-# Returns: Each skill's score for text by the search model, by index in skills (0.0 for a skill
-#   not in the index): its rank by cosine similarity fused with its keyword rank (reciprocal rank
-#   fusion, the semantic ranking weighted SEMANTIC_WEIGHT), and each skill's cosine similarity.
-#   With request (the whole request text is one need of), the similarity ranked is the need's plus
-#   REQUEST_SIMILARITY times the request's, and the keyword scores are weighed by the request's
-#   (in_context).
-def semantic_scores(skills: Sequence[library.Skill], text: str, embed: Embedder, idx: dict,
-                    request: str = "") -> tuple[list[float], list[float]]:
+# Returns: The k skills that fit text best by the search model, best first, each its place in skills
+#   and its cosine similarity: its rank by that similarity fused with its keyword rank (reciprocal
+#   rank fusion, the semantic ranking weighted SEMANTIC_WEIGHT). With request (the whole request
+#   text is one need of), the similarity ranked is the need's plus REQUEST_SIMILARITY times the
+#   request's, and the keyword scores are weighed by the request's (by_keywords).
+def by_meaning(skills: Sequence[library.Skill], text: str, embed: Embedder, index, k: int,
+               request: str = "") -> list[tuple[int, float]]:
     vecs = embed([text, request] if request else [text], query=True)
-    rows = idx["rows"]
-    cos = [_dot(vecs[0], rows[s.id]["vector"]) if s.id in rows else 0.0 for s in skills]
-    sim = cos
-    if request:
-        sim = [c + REQUEST_SIMILARITY * (_dot(vecs[1], rows[s.id]["vector"]) if s.id in rows
-                                         else 0.0) for c, s in zip(cos, skills)]
-    order = sorted((i for i, s in enumerate(skills) if s.id in rows), key=lambda i: -sim[i])
-    kw = keyword_scores(skills, text)
-    if request:
-        kw = in_context(kw, keyword_scores(skills, request))
-    kw_order = sorted((i for i in range(len(skills)) if kw[i] > 0), key=lambda i: -kw[i])
-    fused = [0.0] * len(skills)
-    for r, i in enumerate(order):
-        fused[i] += SEMANTIC_WEIGHT / (RRF_K + r)
-    for r, i in enumerate(kw_order):
-        if skills[i].id in rows:
-            fused[i] += 1 / (RRF_K + r)
-    return fused, cos
+    return _RUST.by_meaning(
+        index, keywords_of(skills), [s.id for s in skills],
+        (text, request), [_floats(v) for v in vecs],
+        (SEMANTIC_WEIGHT, RRF_K, REQUEST_SIMILARITY, CONTEXT_WEIGHT, k))
 
 
-# Returns: scores weighed by how well each skill fits the whole request: each times
-#   (1 + CONTEXT_WEIGHT x its share of the best context score), so of the skills that fit a
-#   need, the one that fits the job it is part of comes first ("add a voiceover" in a video job
-#   is a video's voice track, not screen-reader testing). A skill that does not fit the need
-#   (score 0) stays out however well it fits the request.
-def in_context(scores: list[float], context: list[float]) -> list[float]:
-    top = max(context, default=0.0)
-    if top <= 0:
-        return scores
-    return [s * (1 + CONTEXT_WEIGHT * max(c, 0.0) / top) for s, c in zip(scores, context)]
+# Returns: The k skills that fit text best by keywords (BM25), best first, each its place in skills and
+#   its score; a skill none of whose words match is left out. With request, the scores are weighed by
+#   how well each skill fits the whole request: each times (1 + CONTEXT_WEIGHT x its share of the best
+#   score for the request), so of the skills that fit a need, the one that fits the job it is part of
+#   comes first ("add a voiceover" in a video job is a video's voice track, not screen-reader testing).
+def by_keywords(skills: Sequence[library.Skill], text: str, k: int,
+                request: str = "") -> list[tuple[int, float]]:
+    return _RUST.by_words(keywords_of(skills), text,
+                          request, CONTEXT_WEIGHT, k)
 
 
 # Returns: The k skills that best fit query, best first (Results, with its mode and note):
@@ -444,7 +331,7 @@ def in_context(scores: list[float], context: list[float]) -> list[float]:
 # Inputs: embed: the embedder (the installed model's by default; tests pass a stand-in, or
 #   None to force keyword search); skills: the library (the checkout's by default); index:
 #   where the index is kept (index_path() by default); request: the whole request query is one
-#   need of, when it is one, so that the skills that fit it in that job come first (in_context).
+#   need of, when it is one, so that the skills that fit it in that job come first.
 def search(query: str, k: int = DEFAULT_K, *, embed: Embedder | None | str = "model",
            skills: Sequence[library.Skill] | None = None, index: Path | None = None,
            request: str = "") -> Results:
@@ -468,20 +355,15 @@ def search(query: str, k: int = DEFAULT_K, *, embed: Embedder | None | str = "mo
                 why = ("the search model's index is being rebuilt for the catalog's current "
                        "skills")
             else:
-                fused, cos = semantic_scores(skills, query, embed, idx, request)
-                order = sorted((i for i, s in enumerate(skills) if s.id in idx["rows"]),
-                               key=lambda i: -fused[i])
-                return Results([row(skills[i], cos[i]) for i in order[:k]], SEMANTIC)
+                found = by_meaning(skills, query, embed, idx, k, request)
+                return Results([row(skills[i], score) for i, score in found], SEMANTIC)
         except Exception as exc:  # noqa: BLE001 - search goes on with keywords
             why = f"the search model could not run here ({str(exc)[:200]})"
-    scores = keyword_scores(skills, query)
-    if request:
-        scores = in_context(scores, keyword_scores(skills, request))
-    best = sorted(range(len(skills)), key=lambda i: -scores[i])[:k]
     note = ("Search is in its simpler mode (keyword matching): "
             + (why.rstrip(".") or "the search model is not installed") + ". "
             + "Results may miss skills described in other words; read_entry tells you more.")
-    return Results([row(skills[i], scores[i]) for i in best if scores[i] > 0], KEYWORD, note)
+    return Results([row(skills[i], score) for i, score in by_keywords(skills, query, k, request)],
+                   KEYWORD, note)
 
 
 # The most needs one search takes, and how many skills each gets by default when there are several.
@@ -496,7 +378,7 @@ K_PER_NEED = 8
 #   tools is found far more completely searched per need than as one query (Re-Invoke: +39%
 #   relative on multi-tool requests; Arcade: most misses were a need never searched for).
 #   Each need is ranked in the light of request, the person's whole request, when it is given
-#   (in_context): a short need alone ("model the enclosure", "add a voiceover") has words of
+#   (by_keywords): a short need alone ("model the enclosure", "add a voiceover") has words of
 #   several meanings, which the request settles.
 # Inputs: as search; k: skills per need (K_PER_NEED by default).
 def search_needs(needs: Sequence[str], k: int = K_PER_NEED, *, embed: Embedder | None | str = "model",

@@ -40,10 +40,13 @@ import wave
 from dataclasses import dataclass
 from pathlib import Path
 
+from harness.platform import native
 from harness.voice import runtime
 
 HERE = Path(__file__).resolve().parent
 RESULT_MARK = "HASKAP_VOICE_RESULT "
+# What is done with a clip's samples: harness/platform/shared/native/src/voice/audio.rs.
+_AUDIO = native.part("voice_audio")
 MAX_SECONDS = 120
 MIN_SECONDS = 0.2
 RATES = (8000, 48000)
@@ -118,7 +121,7 @@ def read_wav(data: bytes) -> Clip:
     if sys.byteorder != "little":
         samples.byteswap()
     if channels == 2:
-        samples = array.array("h", ((a + b) // 2 for a, b in zip(samples[0::2], samples[1::2])))
+        samples = array.array("h", _AUDIO.one_channel(samples))
     clip = Clip(rate=rate, samples=samples)
     if clip.seconds > MAX_SECONDS:
         raise VoiceError("too_large", f"The recording is too long: at most {MAX_SECONDS} "
@@ -130,12 +133,7 @@ def read_wav(data: bytes) -> Clip:
 
 # Returns: The RMS of each FRAME_SECONDS frame of samples.
 def frame_levels(samples: array.array, rate: int) -> list[float]:
-    n = max(1, int(rate * FRAME_SECONDS))
-    out = []
-    for i in range(0, len(samples), n):
-        f = samples[i:i + n]
-        out.append((sum(x * x for x in f) / len(f)) ** 0.5 if len(f) else 0.0)
-    return out
+    return _AUDIO.levels(samples, rate, FRAME_SECONDS)
 
 
 # Returns: [start, end) sample ranges covering the clip, each at most MAX_CHUNK seconds, cut at
@@ -143,21 +141,7 @@ def frame_levels(samples: array.array, rate: int) -> list[float]:
 #   when given: CHUNK_SECONDS of the model's kind); ranges with no frame above SILENCE_RMS are
 #   left out (so a silent clip gives []).
 def chunks(clip: Clip, bounds: tuple[float, float] = (MIN_CHUNK, MAX_CHUNK)) -> list[list[int]]:
-    min_chunk, max_chunk = bounds
-    rate, total = clip.rate, len(clip.samples)
-    n = max(1, int(rate * FRAME_SECONDS))
-    levels = frame_levels(clip.samples, rate)
-    out, start = [], 0
-    while start < total:
-        end = total
-        if total - start > max_chunk * rate:
-            lo, hi = (start + int(min_chunk * rate)) // n, (start + int(max_chunk * rate)) // n
-            quiet = min(range(lo, hi), key=lambda i: levels[i])
-            end = min(total, quiet * n + n // 2)
-        if max(levels[start // n:max(start // n + 1, end // n)], default=0.0) >= SILENCE_RMS:
-            out.append([start, end])
-        start = end
-    return out
+    return _AUDIO.chunks(clip.samples, clip.rate, FRAME_SECONDS, bounds, SILENCE_RMS)
 
 
 # Returns: The model to use: the owner's own (runtime.owner_model) when they named one, else

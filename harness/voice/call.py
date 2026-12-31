@@ -889,7 +889,7 @@ class Call:
                         msg["voice"] = vname
                     # Said with its cue marks (they move the stage); kept without them.
                     texts.append(str(msg["text"]))
-                    if stage.CUE.search(msg["text"]):
+                    if stage.has_mark(msg["text"]):
                         msg["text"] = stage.strip_cues(msg["text"])
                 elif msg.get("who") == "haskap" and msg.get("stop"):
                     self.emit("notice", text=str(msg.get("text") or "")[:400])

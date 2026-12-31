@@ -96,7 +96,11 @@ def strict(script, *, limit_field: str = "", schema_refused: tuple = (), no_sche
                 if b.get("stream"):
                     from harness.entries import rehost
 
-                    return self._send(rehost._messages_stream(answer), 200, "text/event-stream")
+                    turn = rehost.Turn(got.get("content") or "", [
+                        ("toolu_" + c["id"], c["function"]["name"], c["function"]["arguments"])
+                        for c in calls], 50, 10)
+                    asked = rehost.Request(rehost.MESSAGES, b["model"], "", [], [], True)
+                    return self._send(rehost.encode(asked, turn)[1], 200, "text/event-stream")
                 return self._send(json.dumps(answer).encode())
             base = {"id": f"c{len(seen)}", "created": 1, "model": b["model"]}
             finish = "tool_calls" if calls else "stop"

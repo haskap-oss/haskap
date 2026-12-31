@@ -5,6 +5,8 @@
 //   harness/runtime/proxy.py says why each is so. A request nothing is changed in is sent as the bytes it came as.
 // Used by: harness/runtime/proxy.py, through harness/platform/shared/native/src/lib.rs.
 
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use memchr::memmem;
@@ -13,7 +15,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyInt, PyList, PyString};
 use regex::Regex;
 
-use crate::data::{Any, Dict, as_dict, dict, is, text};
+use crate::data::{Any, Dict, as_dict, below, dict, is, text};
 use crate::providers::wire::{self, Protocol};
 use crate::py::{Text, dumps, get, loads};
 
@@ -234,7 +236,7 @@ fn apps_listing<'py>(out: &Body<'py>, kind: &str) -> PyResult<Body<'py>> {
 }
 
 // Returns: ``text`` with each %XX in it as the byte it stands for.
-fn unquoted(text: &str) -> Vec<u8> {
+pub fn unquoted(text: &str) -> Vec<u8> {
     let raw = text.as_bytes();
     let digit = |at: usize| raw.get(at).and_then(|b| char::from(*b).to_digit(16));
     let mut out = Vec::with_capacity(raw.len());
@@ -267,47 +269,118 @@ fn aardvark_allowed(method: &str, sub: &str) -> bool {
 
 // ---- what a request asks for
 
+// What a request's tools are given in. (Only these are read to their depth: a conversation is long, and holds none.)
+const GIVES_TOOLS: [&[u8]; 3] = [b"tools", b"plugins", b"mcp_servers"];
+
+// Returns: The text of the JSON string ``inside`` its quotes, as bytes.
+fn unescaped(inside: &[u8]) -> Cow<'_, [u8]> {
+    if !inside.contains(&b'\\') {
+        return inside.into();
+    }
+    let quoted = [b"\"", inside, b"\""].concat();
+    // (One with half an emoji in it is no tool's key: compared as it is written.)
+    serde_json::from_slice::<String>(&quoted).map_or(inside.into(), |text| text.into_bytes().into())
+}
+
+// Returns: Whether the JSON object ``body``, which Python has read, names each key once: at its top, and at every
+//   depth of what its tools are given in. Of a key named twice Python takes the last, and what a provider takes is
+//   not known: what was checked would not be what it reads.
+fn names_keys_once(body: &[u8]) -> bool {
+    // The keys met in each object that is open, None for a list or an object that is not looked at.
+    let mut open: Vec<Option<HashSet<Cow<'_, [u8]>>>> = Vec::new();
+    let (mut at, mut in_tools) = (0, false);
+    while let Some(&byte) = body.get(at) {
+        at += 1;
+        match byte {
+            // (UTF-16 or 32, which Python reads as well and no provider's API is given.)
+            0 => return false,
+            b'{' => open.push((open.is_empty() || in_tools).then(HashSet::new)),
+            b'[' => open.push(None),
+            b'}' | b']' => {
+                open.pop();
+            }
+            b'"' => {
+                let from = at;
+                while body.get(at).is_some_and(|b| *b != b'"') {
+                    at += if body[at] == b'\\' { 2 } else { 1 };
+                }
+                let Some(text) = body.get(from..at) else {
+                    return false;
+                };
+                at += 1;
+                let mut next = body[at.min(body.len())..].iter();
+                let is_key = next.find(|b| !b.is_ascii_whitespace()) == Some(&b':');
+                let top = open.len() == 1;
+                if is_key && let Some(Some(keys)) = open.last_mut() {
+                    let key = unescaped(text);
+                    if top {
+                        in_tools = GIVES_TOOLS.contains(&key.as_ref());
+                    }
+                    if !keys.insert(key) {
+                        return false;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
+// Returns: The hosted tools ``body`` asks for, or None when it cannot be read, or could be read otherwise than here:
+//   what it asks for is then not known.
 #[pyfunction]
-fn hosted_tools_in(protocol: &Any<'_>, body: &Body<'_>) -> PyResult<Vec<&'static str>> {
+fn hosted_tools_in(protocol: &str, body: &Body<'_>) -> PyResult<Option<Vec<&'static str>>> {
     let mut found = Vec::new();
-    let Some(doc) = object(body)? else {
-        return Ok(found);
+    let Some(doc) = read(body)? else {
+        return Ok(None);
     };
+    let Some(doc) = as_dict(&doc) else {
+        return Ok(Some(found));
+    };
+    if !names_keys_once(body.as_bytes()) {
+        return Ok(None);
+    }
     let mut add = |name| {
         if !found.contains(&name) {
             found.push(name);
         }
     };
-    let protocol = Protocol::of(protocol);
+    // (By its exact name: a Gemini request is none of these.)
+    let is = |known: Protocol| protocol == known.name();
     if let Ok(tools) = get(&doc, "tools")?.cast::<PyList>() {
         for tool in tools {
             let Some(tool) = as_dict(&tool) else {
                 continue;
             };
             let kind = text(&get(&tool, "type")?)?;
-            let known = match protocol {
-                Protocol::Anthropic => ["web_search", "web_fetch", "code_execution"]
+            let known = if is(Protocol::Anthropic) {
+                ["web_search", "web_fetch", "code_execution"]
                     .into_iter()
-                    .find(|name| kind.starts_with(name)),
-                Protocol::Responses if kind.starts_with("web_search") => Some("web_search"),
-                Protocol::Responses if kind.is("code_interpreter") => Some("code_execution"),
-                Protocol::Responses => ["file_search", "image_generation", "mcp"]
+                    .find(|name| kind.starts_with(name))
+            } else if !is(Protocol::Responses) {
+                None
+            } else if kind.starts_with("web_search") {
+                Some("web_search")
+            } else if kind.is("code_interpreter") {
+                Some("code_execution")
+            } else {
+                ["file_search", "image_generation", "mcp"]
                     .into_iter()
-                    .find(|name| kind.is(name)),
-                _ => None,
+                    .find(|name| kind.is(name))
             };
             if let Some(known) = known {
                 add(known);
             }
         }
     }
-    if protocol == Protocol::Anthropic && get(&doc, "mcp_servers")?.is_truthy()? {
+    if is(Protocol::Anthropic) && get(&doc, "mcp_servers")?.is_truthy()? {
         add("mcp");
     }
-    if protocol == Protocol::Chat && doc.contains("web_search_options")? {
+    if is(Protocol::Chat) && doc.contains("web_search_options")? {
         add("web_search");
     }
-    Ok(found)
+    Ok(Some(found))
 }
 
 #[pyfunction]
@@ -423,13 +496,14 @@ fn named_model<'py>(body: &Body<'py>, names: &Dict<'py>) -> PyResult<Body<'py>> 
     Ok(body.clone())
 }
 
-// Returns: A tool's JSON Schema without the keywords ``names``, at every depth.
-fn plain_schema<'py>(schema: &Any<'py>, names: &[String]) -> PyResult<Any<'py>> {
+// Returns: A tool's JSON Schema without the keywords ``names``, at every depth. Errors: ``below``'s.
+fn plain_schema<'py>(schema: &Any<'py>, names: &[String], depth: usize) -> PyResult<Any<'py>> {
     let py = schema.py();
+    let depth = below(depth)?;
     if let Ok(list) = schema.cast::<PyList>() {
         let out: Vec<_> = list
             .iter()
-            .map(|one| plain_schema(&one, names))
+            .map(|one| plain_schema(&one, names, depth))
             .collect::<PyResult<_>>()?;
         return Ok(PyList::new(py, out)?.into_any());
     }
@@ -447,11 +521,11 @@ fn plain_schema<'py>(schema: &Any<'py>, names: &[String]) -> PyResult<Any<'py>> 
             Some(held) => {
                 let made = PyDict::new(py);
                 for (name, under) in held {
-                    made.set_item(name, plain_schema(&under, names)?)?;
+                    made.set_item(name, plain_schema(&under, names, depth)?)?;
                 }
                 made.into_any()
             }
-            None => plain_schema(&value, names)?,
+            None => plain_schema(&value, names, depth)?,
         };
         out.set_item(key, value)?;
     }
@@ -481,7 +555,14 @@ fn without_schema_keywords<'py>(body: &Body<'py>, names: Vec<String>) -> PyResul
         };
         let schema = get(&function, "parameters")?;
         if schema.is_instance_of::<PyDict>() {
-            function.set_item("parameters", plain_schema(&schema, &names)?)?;
+            let plain = match plain_schema(&schema, &names, 0) {
+                // (Too deep to follow: sent as it is, for the provider to judge.)
+                Err(e) if e.is_instance_of::<PyRecursionError>(body.py()) => {
+                    return Ok(body.clone());
+                }
+                plain => plain?,
+            };
+            function.set_item("parameters", plain)?;
         }
     }
     written(&doc)

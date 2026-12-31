@@ -17,11 +17,10 @@
 
 from __future__ import annotations
 
-import json
 import re
-import threading
 import time
 
+from harness.platform import native
 from harness.runtime import private_json
 
 NAME = "language.json"
@@ -77,45 +76,18 @@ def primary(tag) -> str:
     return re.split(r"[-_]", text, maxsplit=1)[0].lower()
 
 
-# The saved choice as last read, by (path, mtime, size) of language.json: every translated
-# string asks for it (harness.ui.words.tr, a thousand times for one catalog answer), so the
-# file is read again only when it changes. save() clears it, so a choice just saved is the
-# one in force at once even on a filesystem whose mtime does not move.
-_CHOICE: tuple[tuple[str, int, int] | None, str] | None = None
-_CHOICE_LOCK = threading.Lock()
+# The saved choice (harness/platform/shared/native/src/runtime/language.rs Choice): every translated string asks
+# for it (harness.ui.words.tr, a thousand times for one catalog answer), so the file is read again only
+# when it changes. save() has it forgotten, so a choice just saved is the one in force at once even on a
+# filesystem whose mtime does not move.
+_CHOICE = native.part("language").Choice(NAME, list(BY_CODE))
 
+# choice() -> str. Returns: The saved choice: AUTO or a code of LANGUAGES.
+choice = _CHOICE.choice
 
-# Returns: The saved choice: AUTO or a code of LANGUAGES.
-def choice() -> str:
-    global _CHOICE
-    path = private_json.config_dir() / NAME
-    try:
-        st = path.stat()
-        key: tuple[str, int, int] | None = (str(path), st.st_mtime_ns, st.st_size)
-    except OSError:
-        key = None
-    with _CHOICE_LOCK:
-        if _CHOICE is not None and _CHOICE[0] == key and key is not None:
-            return _CHOICE[1]
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
-        return AUTO
-    got = doc.get("language") if isinstance(doc, dict) else None
-    made = got if isinstance(got, str) and got in BY_CODE else AUTO
-    if key is not None:
-        with _CHOICE_LOCK:
-            _CHOICE = (key, made)
-    return made
-
-
-# Returns: The language in force: the saved one, or with AUTO the browser's (English when the
-#   browser's is not one Haskap offers, or none was seen yet).
-def current() -> str:
-    c = choice()
-    if c != AUTO:
-        return c
-    return _browser or "en"
+# current() -> str. Returns: The language in force: the saved one, or with AUTO the browser's (_browser;
+#   English when the browser's is not one Haskap offers, or none was seen yet).
+current = _CHOICE.current
 
 
 # Saves ``value`` (AUTO or a code of LANGUAGES).
@@ -128,9 +100,7 @@ def save(value) -> tuple[int, dict]:
     path = private_json.config_dir() / NAME
     with private_json.locked("language.lock"):
         private_json.write_json(path, {"version": 1, "language": value, "saved_at": time.time()})
-    global _CHOICE
-    with _CHOICE_LOCK:
-        _CHOICE = None
+    _CHOICE.forget()
     return 200, view()
 
 
@@ -176,10 +146,7 @@ def view() -> dict:
 def kept(said: dict) -> str:
     from harness.ui import words
 
-    values = {k: kept(v) if isinstance(v, dict) and isinstance(v.get("t"), str) else v
-              for k, v in (said.get("v") or {}).items()}
-    with words.as_sayings():
-        return words.tr_known(said["t"], **values)
+    return words._WORDS.keep(said)
 
 
 # Returns: text as the person reads it now: one kept with its saying (kept(), as_sayings) in the

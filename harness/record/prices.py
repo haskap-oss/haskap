@@ -17,12 +17,8 @@
 
 from __future__ import annotations
 
-import base64
-import binascii
 import importlib.metadata
 import importlib.util
-import json
-import math
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -30,10 +26,15 @@ from typing import Any
 
 import yaml
 
+from harness.platform import native
+
+# The prices, litellm's table and a request's size are in Rust: src/record/prices.rs in
+# harness/platform/shared/native.
+_RUST = native.part("prices")
+
 CONFIG = Path(__file__).resolve().parents[2] / "config" / "prices.yaml"
 FILE_NAME = "prices.json"
 SCHEMA = 1
-MTOK = 1_000_000
 
 # Before a run has recorded a request on a model, one request is estimated at
 # this size. The run's own largest request replaces it as soon as there is one.
@@ -77,20 +78,9 @@ UNMODELLED = {"speed": {"fast"}, "service_tier": {"priority"},
               "inference_geo": {"us", "eu"}}
 
 
-# USD per million tokens, by category.
-@dataclass(frozen=True)
-class Rates:
-    input: float
-    output: float
-    cache_read: float
-    cache_write_5m: float
-    cache_write_1h: float
-
-    # Returns: The rates keyed by category name.
-    def as_dict(self) -> dict[str, float]:
-        return {"input": self.input, "cache_write_5m": self.cache_write_5m,
-                "cache_write_1h": self.cache_write_1h, "cache_read": self.cache_read,
-                "output": self.output}
+# USD per million tokens, by category (input, output, cache_read, cache_write_5m, cache_write_1h);
+# as_dict() gives them keyed by category name. Immutable; equal by value.
+Rates = _RUST.Rates
 
 
 # One request's token counts. `prompt` is all input, cached included; `cache_read`,
@@ -115,81 +105,13 @@ class Usage:
         return self.prompt + self.output
 
 
-# One model's price: base rates, the source label, and an optional long-context tier
-# that applies when a request's input is above `above` tokens.
-@dataclass(frozen=True)
-class Price:
-    rates: Rates
-    source: str
-    long_context: Rates | None = None
-    above: int = 0                  # input tokens above which `long_context` applies
-
-    # Returns: The long-context rates when prompt_tokens is above `above` and a tier exists,
-    #   else the base rates.
-    def rates_for(self, prompt_tokens: int) -> Rates:
-        if self.long_context is not None and self.above and prompt_tokens > self.above:
-            return self.long_context
-        return self.rates
-
-    # Returns: The calculated USD cost of one request from its usage, at the tier its input reaches.
-    def cost(self, usage: Usage) -> float:
-        r = self.rates_for(usage.prompt)
-        return (usage.uncached * r.input + usage.cache_read * r.cache_read
-                + usage.cache_write * r.cache_write_5m + usage.cache_write_1h * r.cache_write_1h
-                + usage.output * r.output) / MTOK
-
-    # Returns: The USD cost of a request of this size, every input token at the higher of
-    #   the input and 5-minute cache-write rates.
-    def estimate(self, input_tokens: int, output_tokens: int) -> float:
-        r = self.rates_for(input_tokens)
-        return (input_tokens * max(r.input, r.cache_write_5m) + output_tokens * r.output) / MTOK
-
-    # Returns: (input, output) USD per token for a request's worst case: the highest input
-    #   rate that can apply (the 1-hour cache-write rate too when one_hour is set) and the
-    #   output rate, at the long-context tier when input_tokens reaches it. The tier prices
-    #   the whole request, so a request just under it costs less, never more.
-    def bound_rates(self, input_tokens: int, *, one_hour: bool = False) -> tuple[float, float]:
-        r = self.rates_for(input_tokens)
-        rate_in = max(r.input, r.cache_write_5m, r.cache_write_1h if one_hour else 0.0)
-        return rate_in / MTOK, r.output / MTOK
-
-    # Returns: The price as stored in prices.json (read back by from_dict).
-    def as_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {**self.rates.as_dict(), "source": self.source}
-        if self.long_context is not None:
-            out["long_context"] = {"above": self.above, **self.long_context.as_dict()}
-        return out
-
-    # Builds a price from its stored form; a long-context tier without `above` is ignored.
-    # Returns: The Price, or None when the input or output rate is missing or not above 0.
-    @classmethod
-    def from_dict(cls, d: dict[str, Any], source: str = "") -> Price | None:
-        rates = _rates(d)
-        if rates is None:
-            return None
-        lc = d.get("long_context")
-        long_rates = _rates(lc) if isinstance(lc, dict) else None
-        above = int(lc.get("above") or 0) if isinstance(lc, dict) else 0
-        return cls(rates, str(d.get("source") or source), long_rates if above else None, above)
-
-
-# Returns: v as a float when it is a non-negative int or float (not a bool), else None.
-def _num(v: Any) -> float | None:
-    return float(v) if isinstance(v, int | float) and not isinstance(v, bool) and v >= 0 else None
-
-
-# Builds Rates from a table entry. A cache category the entry leaves out is charged at
-#   the input rate, which never understates a read and understates a write only by its premium.
-# Returns: Rates, or None unless input and output are both present and above 0.
-def _rates(d: Any) -> Rates | None:
-    if not isinstance(d, dict):
-        return None
-    i, o = _num(d.get("input")), _num(d.get("output"))
-    if not i or not o:
-        return None
-    read, w5, w1 = (_num(d.get(k)) for k in ("cache_read", "cache_write_5m", "cache_write_1h"))
-    return Rates(input=i, output=o, cache_read=i if read is None else read,
-                 cache_write_5m=i if w5 is None else w5, cache_write_1h=i if w1 is None else w1)
+# One model's price: Price(rates, source, long_context=None, above=0): base rates, the source label,
+# and an optional long-context tier that applies when a request's input is above `above` tokens.
+# rates_for(prompt_tokens) gives the rates that apply, cost(usage) one request's calculated USD cost,
+# estimate(input_tokens, output_tokens) that of a request of this size, bound_rates(input_tokens,
+# one_hour=False) its worst case per token as (input, output), as_dict() its form in prices.json,
+# which Price.from_dict(d, source="") reads back (None without an input and output rate above 0).
+Price = _RUST.Price
 
 
 # ------------------------------------------------------------------ the tables
@@ -209,7 +131,8 @@ class Table:
 @lru_cache(maxsize=4)
 def _configured_at(path: str, mtime: float) -> Table:
     try:
-        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+        raw = yaml.load(Path(path).read_text(encoding="utf-8"),
+                        Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) or {}
     except (OSError, yaml.YAMLError):
         raw = {}
     version = str(raw.get("version") or "")
@@ -232,21 +155,23 @@ def configured() -> Table:
     return _configured_at(str(CONFIG), mtime)
 
 
-# Returns: litellm's installed model_prices_and_context_window_backup.json (beside the
-#   package) as a dict, or {} when litellm or the file is missing or unreadable. Never downloaded.
+# Returns: litellm's installed model_prices_and_context_window_backup.json (beside the package),
+#   held in Rust as each model's rates; an empty table when litellm or the file is missing or
+#   unreadable. Never downloaded.
 @lru_cache(maxsize=1)
-def _bundled() -> dict:
+def _bundled():
     found = importlib.util.find_spec("litellm")
     if found is None or not found.origin:
-        return {}
+        return _RUST.Bundled("{}")
     path = Path(found.origin).with_name("model_prices_and_context_window_backup.json")
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return _RUST.Bundled(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {}
+        return _RUST.Bundled("{}")
 
 
 # Returns: The installed litellm version, or "unknown".
+@lru_cache(maxsize=1)
 def _litellm_version() -> str:
     try:
         return importlib.metadata.version("litellm")
@@ -254,27 +179,13 @@ def _litellm_version() -> str:
         return "unknown"
 
 
-# Looks up `model` in the litellm file by full name, else without its provider prefix,
-#   converting per-token costs to per million, with litellm's above-272k-token tier when
-#   it lists input and output rates for it.
+# Looks up `model` in the litellm file by full name, else without its provider prefix, per million
+#   tokens, with litellm's above-272k-token tier when it lists input and output rates for it.
 # Returns: A Price labelled as not checked against the provider, or None when its rates
 #   are incomplete.
 def _from_bundled(model: str) -> Price | None:
-    table = _bundled()
-    e = table.get(model) or table.get(model.split("/", 1)[-1]) or {}
-    per = {"input": e.get("input_cost_per_token"), "output": e.get("output_cost_per_token"),
-           "cache_read": e.get("cache_read_input_token_cost"),
-           "cache_write_5m": e.get("cache_creation_input_token_cost"),
-           "cache_write_1h": e.get("cache_creation_input_token_cost_above_1hr")}
-    d: dict[str, Any] = {k: v * MTOK for k, v in per.items() if isinstance(v, int | float)}
-    lc = {"input": e.get("input_cost_per_token_above_272k_tokens"),
-          "output": e.get("output_cost_per_token_above_272k_tokens"),
-          "cache_read": e.get("cache_read_input_token_cost_above_272k_tokens")}
-    if all(isinstance(v, int | float) for v in (lc["input"], lc["output"])):
-        d["long_context"] = {"above": 272_000, **{k: v * MTOK for k, v in lc.items()
-                                                  if isinstance(v, int | float)}}
-    return Price.from_dict(d, f"litellm {_litellm_version()} table installed with the "
-                              "harness, not checked against the provider")
+    return _bundled().price(model, f"litellm {_litellm_version()} table installed with the "
+                                   "harness, not checked against the provider")
 
 
 # Looks up `model` in the pinned models.dev snapshot (config/models-dev.json, read by
@@ -386,43 +297,12 @@ class RequestSize:
 
 # Returns: (width, height) read from the header of base64 PNG or JPEG data, or None when
 #   it cannot be decoded or is neither format.
-def _image_size(data: str) -> tuple[int, int] | None:
-    try:
-        head = base64.b64decode(data[:4096] + "=" * (-len(data[:4096]) % 4), validate=False)
-    except (binascii.Error, ValueError):
-        return None
-    if head[:8] == b"\x89PNG\r\n\x1a\n" and len(head) >= 24:
-        return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
-    if head[:2] == b"\xff\xd8":
-        i = 2
-        while i + 9 < len(head):
-            if head[i] != 0xFF:
-                i += 1
-                continue
-            marker, size = head[i + 1], int.from_bytes(head[i + 2:i + 4], "big")
-            if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
-                return int.from_bytes(head[i + 7:i + 9], "big"), int.from_bytes(head[i + 5:i + 7], "big")
-            i += 2 + size
-    return None
-
-
-# Returns: The tokens an image is counted as. Anthropic: 28-pixel patches after scaling the
-#   longest side to at most 2576 pixels, capped at 4,784. Other providers: 32-pixel
+_image_size = _RUST.image_size
+# image_tokens(provider, w, h): the tokens an image is counted as. Anthropic: 28-pixel patches after
+#   scaling the longest side to at most 2576 pixels, capped at 4,784. Other providers: 32-pixel
 #   patches times 1.2. An image of unknown size (0 by 0) counts at the most one image can
-#   be counted as: 4,784 for Anthropic, 36,000 otherwise.
-def image_tokens(provider: str, w: int, h: int) -> int:
-    if not w or not h:
-        # The most one image can be billed as: Anthropic downscales to 4,784
-        # visual tokens; OpenAI refuses an image above 30,000 patches.
-        return 4784 if provider == "anthropic" else 36_000
-    if provider == "anthropic":
-        scale = min(1.0, 2576 / max(w, h, 1))
-        w2, h2 = max(1, int(w * scale)), max(1, int(h * scale))
-        return min(4784, math.ceil(w2 / 28) * math.ceil(h2 / 28))
-    return math.ceil(math.ceil(w / 32) * math.ceil(h / 32) * 1.2)
-
-
-_DATA_URL = "data:image/"
+#   be billed as: 4,784 for Anthropic, 36,000 otherwise (OpenAI refuses one above 30,000 patches).
+image_tokens = _RUST.image_tokens_of
 
 
 # Measures a request body before it is sent.
@@ -441,60 +321,6 @@ def measure(provider: str, body: Any) -> RequestSize:
         from harness import providers
 
         image_provider = providers.family_of("openrouter/" + str(body.get("model") or ""))
-    chars = 0
-    images: list[tuple[int, int]] = []
-
-    # Records one image's size; an unreadable size is recorded as (0, 0).
-    def image(data: str) -> None:
-        # An image whose size cannot be read is counted at the most one image
-        # can be counted as (0 by 0 stands for that; see image_tokens).
-        size = _image_size(data)
-        images.append(size if size else (0, 0))
-
-    # Counts text characters and collects images (data: URLs, and "data" fields over 256
-    #   characters) through the body.
-    def walk(v: Any, key: str = "") -> None:
-        nonlocal chars
-        if isinstance(v, str):
-            if v.startswith(_DATA_URL) and ";base64," in v[:64]:
-                image(v.split(",", 1)[1])
-            elif key == "data" and len(v) > 256:
-                image(v)
-            else:
-                chars += len(v)
-        elif isinstance(v, list):
-            for x in v:
-                walk(x, key)
-        elif isinstance(v, dict):
-            for k, x in v.items():
-                walk(x, k)
-
-    # Returns: A copy of the body with image data replaced by "", for the byte bound.
-    def strip(v: Any, key: str = "") -> Any:
-        if isinstance(v, str):
-            return "" if ((v.startswith(_DATA_URL) and ";base64," in v[:64])
-                          or (key == "data" and len(v) > 256)) else v
-        if isinstance(v, list):
-            return [strip(x, key) for x in v]
-        if isinstance(v, dict):
-            return {k: strip(x, k) for k, x in v.items()}
-        return v
-
-    doc = body if isinstance(body, dict) else {}
-    walk({k: v for k, v in doc.items() if k != "model"})
-    cfg = doc.get("generationConfig") if isinstance(doc.get("generationConfig"), dict) else {}
-    limit = (doc.get("max_tokens") or doc.get("max_output_tokens")
-             or doc.get("max_completion_tokens") or cfg.get("maxOutputTokens"))
-    tokens_img = sum(image_tokens(image_provider, w, h) for w, h in images)
-    text_bytes = len(json.dumps(strip(doc), ensure_ascii=False).encode("utf-8"))
-    flat = json.dumps(doc)[:2_000_000] if doc else ""
-    unmodelled = tuple(f"{k}={doc.get(k)}" for k, bad in UNMODELLED.items()
-                       if str(doc.get(k) or "").lower() in bad)
-    return RequestSize(model=str(doc.get("model") or ""),
-                       input_tokens=math.ceil(chars / CHARS_PER_TOKEN) + tokens_img
-                       + REQUEST_OVERHEAD,
-                       text_chars=chars, images=tuple(images), image_tokens=tokens_img,
-                       max_output=int(limit) if isinstance(limit, int | float) else None,
-                       bound_tokens=text_bytes + tokens_img + BOUND_OVERHEAD,
-                       text_bytes=text_bytes, one_hour_cache='"ttl": "1h"' in flat,
-                       unmodelled=unmodelled)
+    return RequestSize(**_RUST.measure(image_provider, body, _image_size,
+                                       (REQUEST_OVERHEAD, BOUND_OVERHEAD, CHARS_PER_TOKEN),
+                                       UNMODELLED))

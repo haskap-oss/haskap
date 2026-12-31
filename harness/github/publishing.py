@@ -16,6 +16,7 @@ from collections.abc import Sequence
 
 from harness.github.auth import redact
 from harness.github.client import GitHubClient, GitHubError
+from harness.platform import native
 
 
 # The candidate cannot be published as it stands; kind says why. Raised before
@@ -192,23 +193,7 @@ def pr_not_ours(pr: dict, *, full: str, head: str, sha: str, base: str,
 #   result; failure: any conclusion other than success, neutral or skipped.
 def checks_of(runs: Sequence[dict], statuses: Sequence[dict],
               required: Sequence[str] | None) -> dict:
-    req = set(required or [])
-    rows = [{"name": str(r.get("name") or ""), "status": str(r.get("status") or ""),
-             "conclusion": str(r.get("conclusion") or ""), "required": r.get("name") in req}
-            for r in runs]
-    sts = [{"context": str(s.get("context") or ""), "state": str(s.get("state") or ""),
-            "required": s.get("context") in req} for s in statuses]
-    seen = {r["name"] for r in rows} | {s["context"] for s in sts}
-    missing = sorted(req - seen)
-    pending = any(r["status"] != "completed" for r in rows) or any(
-        s["state"] == "pending" for s in sts) or bool(missing)
-    failed = any(r["status"] == "completed" and r["conclusion"] not in
-                 ("success", "neutral", "skipped") for r in rows) or any(
-        s["state"] in ("failure", "error") for s in sts)
-    state = ("failure" if failed else "pending" if pending else
-             "success" if rows or sts else "none")
-    return {"state": state, "runs": rows, "statuses": sts, "missing_required": missing,
-            "required": None if required is None else sorted(req)}
+    return native.part("publishing").checks_of(list(runs), list(statuses), required)
 
 
 # Returns: The reviews of a pull request by each reviewer's latest decision:
@@ -216,23 +201,7 @@ def checks_of(runs: Sequence[dict], statuses: Sequence[dict],
 #   "unknown", "required", "approved", "changes_requested"}; required None is
 #   unknown (GitHub did not show the rule).
 def reviews_of(reviews: Sequence[dict], required: int | None) -> dict:
-    latest: dict[str, str] = {}
-    for r in reviews:
-        who = str((r.get("user") or {}).get("login") or "")
-        if r.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
-            latest[who] = str(r.get("state"))
-    approved = sum(1 for s in latest.values() if s == "APPROVED")
-    changes = sum(1 for s in latest.values() if s == "CHANGES_REQUESTED")
-    if changes:
-        state = "changes_requested"
-    elif required is None:
-        state = "approved" if approved else "unknown"
-    elif approved < required:
-        state = "review_required"
-    else:
-        state = "approved" if approved else "none"
-    return {"state": state, "required": required, "approved": approved,
-            "changes_requested": changes}
+    return native.part("publishing").reviews_of(list(reviews), required)
 
 
 # Returns: The merge preconditions of pull request pr for the approved head sha,
@@ -242,77 +211,7 @@ def reviews_of(reviews: Sequence[dict], required: int | None) -> dict:
 #   and kind "precondition_unknown".
 def preconditions(pr: dict, sha: str, method: str, methods: dict, checks: dict,
                   reviews: dict) -> list[dict]:
-    head = str((pr.get("head") or {}).get("sha") or "")
-    ms = str(pr.get("mergeable_state") or "unknown")
-    out = []
-
-    # Adds one precondition; one GitHub did not show (ok None) that a person may
-    # acknowledge is named by what is unknown (unknown, kind precondition_unknown).
-    def add(name: str, ok: bool | None, why: str, kind: str = "", unknown: str = "") -> None:
-        out.append({"name": name, "ok": ok, "why": why,
-                    "kind": "precondition_unknown" if ok is None and unknown else kind,
-                    **({"unknown": unknown} if ok is None and unknown else {})})
-
-    add("open", pr.get("state") == "open" and not pr.get("merged"),
-        "the pull request is open" if pr.get("state") == "open" and not pr.get("merged")
-        else f"the pull request is {'merged' if pr.get('merged') else pr.get('state')}",
-        "pr_closed")
-    add("head", head == sha, f"its head is the approved commit {sha[:12]}" if head == sha
-        else f"its head is {head[:12]}, not the approved {sha[:12]}", "head_moved")
-    add("ready", not pr.get("draft"), "ready for review" if not pr.get("draft") else
-        "it is a draft: mark it ready for review first (Mark ready for review on the Approve "
-        "tab, or on GitHub)", "pr_draft")
-    mergeable = pr.get("mergeable")
-    add("conflicts", mergeable if isinstance(mergeable, bool) else None,
-        {True: "no conflicts with the base", False: f"GitHub reports conflicts with the base "
-         f"({ms})"}.get(mergeable, "GitHub is still working out whether it can be merged"),
-        "not_mergeable" if mergeable is False else "mergeable_unknown")
-    cs = checks.get("state")
-    # Passing checks say nothing when which checks are required cannot be read.
-    known = checks.get("required") is not None
-    add("checks", {"success": known or None, "none": known or None, "pending": False,
-                   "failure": False}.get(cs),
-        {"success": "every check passed", "none": "no checks reported",
-         "pending": "checks are not complete" + (
-             f" (no result yet: {', '.join(checks['missing_required'])})"
-             if checks.get("missing_required") else ""),
-         "failure": "a check failed"}.get(cs, "the checks are unknown")
-        + ("" if known else "; which checks are required is unknown"),
-        "checks_incomplete", unknown="required_checks")
-    rs = reviews.get("state")
-    add("reviews", {"approved": True, "none": True, "changes_requested": False,
-                    "review_required": False}.get(rs),
-        {"approved": "the required reviews are given", "none": "no review is required",
-         "changes_requested": "a reviewer requested changes",
-         "review_required": f"{reviews.get('required')} approving "
-                            f"review{'' if reviews.get('required') == 1 else 's'} required, "
-                            f"{reviews.get('approved')} given"}.get(
-            rs, "which reviews are required is unknown"), "reviews_required",
-        unknown="required_reviews")
-    # A merge GitHub blocks for the checks or reviews already listed as unmet is said once,
-    # by them; it stays unmet through them.
-    said = ms == "blocked" and any(p["name"] in ("checks", "reviews") and p["ok"] is False
-                                   for p in out)
-    if not said:
-        add("rules", {"clean": True, "has_hooks": True, "unstable": False, "blocked": False,
-                      "behind": False, "dirty": False, "draft": False}.get(ms),
-            {"clean": "GitHub reports it can be merged",
-             "has_hooks": "GitHub reports it can be merged",
-             "unstable": "GitHub reports a failing check", "blocked": "GitHub reports the merge is "
-             "blocked by a branch rule (required checks or reviews)", "behind": "the base requires "
-             "the branch to be up to date with it", "dirty": "GitHub reports conflicts",
-             "draft": "it is a draft"}.get(ms, "GitHub has not said whether its rules allow it"),
-            {"behind": "base_elsewhere", "dirty": "not_mergeable"}.get(ms, "checks_incomplete"
-                                                                      if ms == "unstable" else
-                                                                      "reviews_required"),
-            unknown="protection")
-    if method:
-        allowed = methods.get(method)
-        add("method", allowed is not False,
-            f"{method} is allowed" if allowed else f"{method} is not allowed in this repository"
-            if allowed is False else f"whether {method} is allowed is unknown; GitHub decides",
-            "merge_method_not_allowed")
-    return out
+    return native.part("publishing").preconditions(pr, sha, method, methods, checks, reviews)
 
 
 # Reads a pull request's state from GitHub: the pull request, the checks on its

@@ -8,6 +8,7 @@
 # (/proc stat field 22), the boot id and a random token in the run's environment (TOKEN_ENV);
 # the other processes of its tree by start time and boot id (Tree). Every check opens a pidfd
 # first and signals through it, so a pid reused between check and signal is never signalled.
+# Linux's /proc is read in Rust (harness/platform/shared/native/src/runtime/processes.rs).
 # Nothing here writes a run's record.
 
 from __future__ import annotations
@@ -25,6 +26,10 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+
+from harness.platform import native
+
+_NATIVE = native.part("processes")
 
 TOKEN_ENV = "HASKAP_RUN_TOKEN"
 # The signal that ends a process at once (Windows has no SIGKILL: harness.platform.windows.windows_process
@@ -64,13 +69,8 @@ def proc_stat(pid: int) -> dict | None:
     if sys.platform == "darwin":
         from harness.platform.macos import macos_process
         return macos_process.stat(pid)
-    try:
-        raw = Path(f"/proc/{int(pid)}/stat").read_text(encoding="utf-8")
-        f = raw.rsplit(")", 1)[1].split()
-        return {"state": f[0], "ppid": int(f[1]), "pgrp": int(f[2]), "session": int(f[3]),
-                "start": f[19]}
-    except (OSError, ValueError, IndexError):
-        return None
+    found = _NATIVE.stat(int(pid))
+    return None if found is None else dict(zip(("state", "ppid", "pgrp", "session", "start"), found))
 
 
 # Returns: The arguments process ``pid`` was started with, its program first ([] when it has ended or
@@ -82,10 +82,7 @@ def arguments(pid: int) -> list[bytes]:
     if sys.platform == "darwin":
         from harness.platform.macos import macos_process
         return macos_process.args_environment(pid)[0]
-    try:
-        return Path(f"/proc/{int(pid)}/cmdline").read_bytes().split(b"\0")[:-1]
-    except OSError:
-        return []
+    return _NATIVE.arguments(int(pid))
 
 
 # Returns: Whether process ``pid`` runs (one that ended and is not reaped yet does not) and its
@@ -110,13 +107,12 @@ def runs(pid: int, fits) -> bool:
 def carries(pid: int, token: str) -> bool:
     if sys.platform in ("darwin", "win32"):
         return _native_receipt(pid, token)
-    if not token:
-        return False
-    try:
-        env = Path(f"/proc/{int(pid)}/environ").read_bytes()
-    except (OSError, ValueError):
-        return False
-    return f"{TOKEN_ENV}={token}".encode() in env.split(b"\0")
+    return bool(token) and _NATIVE.carries(int(pid), _word(token))
+
+
+# Returns: ``token`` as it stands in an environment (b"" for none).
+def _word(token: str) -> bytes:
+    return f"{TOKEN_ENV}={token}".encode() if token else b""
 
 
 # One process as no other can be: pid, kernel start time, boot id and (optional) token.
@@ -242,27 +238,23 @@ def send(ident: Identity, sig: int) -> bool:
 def find(token: str) -> Identity | None:
     if not token:
         return None
-    found = []
-    for name in _pid_names():
-        if name.isdigit() and carries(int(name), token):
-            st = proc_stat(int(name))
+    if sys.platform in ("darwin", "win32"):
+        found = []
+        for pid in _pids():
+            st = proc_stat(pid) if carries(pid, token) else None
             if st is not None and not carries(st["ppid"], token):
-                found.append(int(name))
+                found.append(pid)
+    else:
+        found = _NATIVE.first_carriers(_word(token))
     return identify(found[0], token) if len(found) == 1 else None
 
 
-# Returns: proc_stat of every readable process, by pid.
+# Returns: macOS and Windows: proc_stat of every readable process, by pid.
 def _table() -> dict[int, dict]:
     if sys.platform == "win32":
         from harness.platform.windows import windows_process
         return windows_process.table()          # one snapshot, not one per process
-    out = {}
-    for name in _pid_names():
-        if name.isdigit():
-            st = proc_stat(int(name))
-            if st is not None:
-                out[int(name)] = st
-    return out
+    return {pid: st for pid in _pids() if (st := proc_stat(pid)) is not None}
 
 
 # Sets process ``pid`` apart as ``name`` (in place of the one set apart so before): it outlives the run
@@ -315,12 +307,16 @@ class Tree:
     def __init__(self, root: Identity, seed: dict[int, str] | None = None, *,
                  leader: bool = False, pinned: bool = False) -> None:
         self.root = root
-        self.members: dict[int, str] = {}
         self.seed = {int(p): str(s) for p, s in (seed or {}).items()}
         self.leader = leader
         self.pinned = pinned
-        # Members known only by the token they carry: they prove no session and no descendant.
-        self._by_token: set[int] = set()
+        # The members, held and gathered in Rust (harness/platform/shared/native/src/runtime/processes.rs).
+        self._held = None
+
+    # Returns: The members so far, pid -> start time.
+    @property
+    def members(self) -> dict[int, str]:
+        return self._held.members if self._held is not None else {}
 
     # Adds the tree's current processes to members.
     # Side effects: Scans /proc; nothing when the boot id changed since the root was identified.
@@ -339,62 +335,27 @@ class Tree:
     def gather(self) -> None:
         if self.root.boot != boot_id():
             return
+        root = self.root
+        if self._held is None:
+            self._held = _NATIVE.Tree(root.pid, root.start, int(root.start), _word(root.token),
+                                      self.seed, self.leader)
+        if sys.platform not in ("darwin", "win32"):
+            self._held.gather(_apart())
+            return
         table = _table()
         for pid, start in _apart().items():
             if table.get(pid, {}).get("start") == start:
                 del table[pid]
-        floor = int(self.root.start)
-        token = self.root.token
-        known = {**self.seed, **{p: s for p, s in self.members.items() if p not in self._by_token}}
-        known[self.root.pid] = self.root.start
-        # The run's processes the scan shows as themselves.
-        shown = {p: s for p, s in known.items()
-                 if s.isdigit() and int(s) >= floor and table.get(p, {}).get("start") == s}
-        root_alive = alive(self.root)
-        kids: dict[int, list[int]] = {}
-        for pid, st in table.items():
-            kids.setdefault(st["ppid"], []).append(pid)
-        todo = [(p, s) for p, s in shown.items()
-                if (root_alive if p == self.root.pid else alive(Identity(p, s, self.root.boot)))]
-        if self.pinned and not root_alive and sys.platform == "win32":
+        ended_root = False
+        if self.pinned and sys.platform == "win32":
             # (The ended root, held open by the caller: its number is its own, so a process
             # that names it as its parent and started after it is its child.)
-            st = proc_stat(self.root.pid)
-            if st is not None and st.get("start") == self.root.start:
-                todo.append((self.root.pid, self.root.start))
-        done: set[int] = set()
-        while todo:
-            p, s = todo.pop()
-            if p in done:
-                continue
-            done.add(p)
-            self.members[p] = s
-            self._by_token.discard(p)
-            shown[p] = s
-            for c in kids.get(p, []):
-                cs = table[c]["start"]
-                if int(cs) >= max(floor, int(s)):
-                    todo.append((c, cs))
-        sessions = {table[p]["session"] for p in shown} if self.leader else set()
-        # The root's session number is the root's own only while something shows it: the root
-        # alive, or a process of the run (a zombie too) or a carrier of its token in it. No
-        # process at the root's pid shows nothing: the session may have ended and its number be
-        # another's (a daemon's, its leader gone).
-        if root_alive or any(
-                st["session"] == self.root.pid and int(st["start"]) >= floor
-                and (shown.get(pid) == st["start"] or (token and carries(pid, token)))
-                for pid, st in table.items()):
-            sessions.add(self.root.pid)
-        for pid, st in table.items():
-            if int(st["start"]) < floor or st["state"] in ("Z", "X"):
-                continue
-            if st["session"] in sessions:
-                if self.members.get(pid) != st["start"]:
-                    self.members[pid] = st["start"]
-                self._by_token.discard(pid)
-            elif token and carries(pid, token) and pid not in self.members:
-                self.members[pid] = st["start"]
-                self._by_token.add(pid)
+            st = proc_stat(root.pid)
+            ended_root = st is not None and st.get("start") == root.start
+        self._held.gather_from(
+            table, ended_root,
+            lambda pid, start, whole: alive(Identity(pid, start, root.boot, root.token if whole else "")),
+            lambda pid: carries(pid, root.token))
 
     # Sends SIGKILL to every member still running as itself (pid, start and boot checked through
     # a pidfd before each signal; the token is not required here), the root last.
@@ -702,14 +663,13 @@ def signal_pin(fd: int, sig: int) -> None:
         signal.pidfd_send_signal(fd, sig)
 
 
-def _pid_names() -> list[str]:
+# Returns: macOS and Windows: the pids of the processes there are.
+def _pids() -> list[int]:
     if sys.platform == "win32":
         from harness.platform.windows import windows_process
-        return [str(pid) for pid in windows_process.pids()]
-    if sys.platform == "darwin":
-        from harness.platform.macos import macos_process
-        return [str(pid) for pid in macos_process.pids()]
-    return os.listdir("/proc")
+        return list(windows_process.pids())
+    from harness.platform.macos import macos_process
+    return list(macos_process.pids())
 
 
 def _native_receipt(pid: int, token: str) -> bool:

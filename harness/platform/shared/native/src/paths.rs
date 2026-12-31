@@ -1,7 +1,7 @@
 // harness/platform/shared/native/src/paths.rs
 // Purpose: Haskap's folders as harness/paths.py worked them out, given again while nothing they follow from
 //   has changed; and where a path really leads, its links followed.
-// Used by: harness/paths.py.
+// Used by: harness/paths.py, disk.rs.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -75,7 +75,7 @@ fn modules(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
 }
 
 // Returns: Whether pytest is loaded here: a test began after a folder was kept.
-fn tested(py: Python<'_>) -> PyResult<bool> {
+pub fn tested(py: Python<'_>) -> PyResult<bool> {
     let all = modules(py)?;
     Ok(all.contains(intern!(py, "pytest"))? || all.contains(intern!(py, "_pytest"))?)
 }
@@ -132,7 +132,7 @@ impl Folders {
 
 // Returns: ``path`` (an absolute one) with every link in it followed, as os.path.realpath gives it. What
 //   does not exist stays as it is named, and so does all that follows a link that leads round to itself.
-fn followed(path: &Path) -> std::io::Result<PathBuf> {
+pub fn followed(path: &Path) -> std::io::Result<PathBuf> {
     // What is still to follow, last first: a part of a path, or the end of a link's own path.
     enum Part {
         Name(OsString),
