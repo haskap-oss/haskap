@@ -9,7 +9,6 @@
 
 mod access;
 mod catalog;
-#[allow(dead_code)]
 mod chars;
 mod checks;
 mod context;
@@ -17,7 +16,6 @@ mod copied;
 mod data;
 mod disk;
 mod entries;
-#[allow(dead_code)]
 mod files;
 mod github;
 mod haskap_agents;
@@ -33,13 +31,12 @@ mod raw;
 mod record;
 mod runtime;
 mod said;
-#[allow(dead_code)]
 mod sre;
 mod subscription;
 mod sum;
 mod ui;
 mod url;
-#[allow(dead_code)]
+mod urls;
 mod val;
 mod voice;
 
@@ -106,6 +103,10 @@ mod haskap_native {
     use crate::copied::part as data_copy;
     #[pymodule_export]
     use crate::entries::areas::part as areas;
+    #[pymodule_export]
+    use crate::entries::key_nostr::part as key_nostr;
+    #[pymodule_export]
+    use crate::entries::key_sign::part as key_sign;
     #[pymodule_export]
     use crate::entries::manifest_part::part as manifest;
     #[pymodule_export]
