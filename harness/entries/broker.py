@@ -1067,7 +1067,10 @@ class Broker:
 
         kept, moved = (data_dir() / homes.FOLDER).resolve(), []
         with contextlib.suppress(OSError), os.scandir(kept) as found:
-            moved = [Path(e.path).resolve() for e in found if e.is_symlink()]
+            for link in (e.path for e in found if e.is_symlink()):
+                # (One that leads round to itself stands for no home.)
+                with contextlib.suppress(OSError, RuntimeError):
+                    moved.append(Path(link).resolve())
         return [*self.writable, self.private_tmp, kept, *moved]
 
     # Makes the empty folder ``d`` a cover needs in one of the shared folders or of the places ``rw``
