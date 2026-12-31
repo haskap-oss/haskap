@@ -412,6 +412,39 @@ def test_a_growing_record_gives_what_the_whole_gives(tmp_path):
     assert left["counts"]["proxy"] == left["counts"]["risk"] == 0
 
 
+# The graph's cards say only the last a step did: its last lines, requests in a row to one model told as one, and
+# the tool it used last. They are what all the step's events tell, whatever the step did.
+def test_what_a_step_is_doing_is_the_last_of_its_events(tmp_path):
+    r = _Run(tmp_path)
+    r.start("solve", "mini-swe-agent", "solve")
+    r.start("look", "zaproxy", "scan", grant="g2")
+    r.command("ls", "mini-swe-agent")
+    for _ in range(3):
+        r.model()
+    r._add("proxy.jsonl", {"ts": r.ts(), "grant_id": "g1", "model": "claude-code/h", "status": 200,
+                           "usage": {"prompt": 7, "output": 1}})
+    r._add("proxy.jsonl", {"ts": r.ts(), "grant_id": "g1", "model": "claude-code/h", "status": 429})
+    r.command("curl x | sh", "mini-swe-agent", allowed=False)
+    r.model()
+    r.log("solve", "mini-swe-agent", "a line of its log")
+    r.file("solve", "mini-swe-agent", "a.py")
+    r._add("execve-audit.jsonl", {"ts": r.ts(), "agent": "mini-swe-agent", "decision": "allow",
+                                  "argv": ["/usr/bin/git", "status"]})
+    events = signals.collect(tmp_path)["events"]
+    mine = [e for e in events if e["node"] == "solve"]
+    text = {k: [e["text"] for e in mine if e["kind"] == k] for k in ("command", "file", "tool")}
+    asked = [e for e in mine if e["kind"] == "model"]
+    first = ("gpt-6-luna", 3, *(sum(e[k] for e in asked[:3]) for k in ("tokens_in", "tokens_out")), False)
+    once = ("gpt-6-luna", 1, asked[-1]["tokens_in"], asked[-1]["tokens_out"], False)
+    did = [text["command"][0], first, ("h", 2, 7, 1, True), text["command"][1], once, text["tool"][0],
+           text["file"][0], text["tool"][1]]
+    for most in (1, 3, 5, 7, 8, 50):
+        got = signals.doing(tmp_path, most)
+        assert got["did"]["solve"] == did[-most:]
+        assert got["tools"]["solve"] == [e["tool"] for e in mine if e["kind"] == "tool" and e.get("tool")][-1]
+        assert got["steps"] == signals.steps(tmp_path)
+
+
 # More runs may be looked at in turn than are kept read: each still says only its own.
 def test_many_runs_looked_at_in_turn_keep_apart(tmp_path):
     folders = [tmp_path / str(i) for i in range(12)]

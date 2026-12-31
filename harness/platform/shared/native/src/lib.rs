@@ -627,6 +627,18 @@ mod haskap_native {
         }
 
         #[pyfunction]
+        fn doing<'py>(
+            py: Python<'py>,
+            folder: PathBuf,
+            most: usize,
+            helpers: Helpers,
+            graph: &Bound<'py, PyAny>,
+            said: &Bound<'py, PyAny>,
+        ) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyAny>)> {
+            rules::doing(py, &folder, most, &helpers, graph, said)
+        }
+
+        #[pyfunction]
         fn programs<'py>(
             py: Python<'py>,
             data: &[u8],

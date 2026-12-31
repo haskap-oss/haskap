@@ -259,6 +259,18 @@ def collect(run_dir: Path) -> dict:
     return {k: got[k] for k in ("events", "steps", "counts")}
 
 
+# Returns: What the run's graph shows of collect's events, without giving them all, however many: {"did" ({node: the last
+#   ``most`` things it did, oldest first: an event's words, or for its requests to one model one after another (model,
+#   how many, tokens in, tokens out, whether the last was refused)}), "tools" ({node: the tool it used last, or ""}),
+#   "steps" (collect's)}.
+def doing(run_dir: Path, most: int) -> dict:
+    from harness.ui.words import saying_text
+
+    got, at = _RULES.doing(os.fspath(run_dir), most, _helpers(), _graph_of, saying_text)
+    return {"did": {k: did for k, (did, _tool) in got.items() if did}, "tools": {k: t for k, (_did, t) in got.items()},
+            "steps": at}
+
+
 # Returns: collect's "steps" alone: where each entry run is, without what it did.
 def steps(run_dir: Path) -> dict[str, dict]:
     return _read(run_dir, events=False)["steps"]
