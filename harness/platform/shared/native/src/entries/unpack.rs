@@ -3,7 +3,7 @@
 //   written outside the folder it is unpacked into, whatever an archive's own names and links say. A tar as Python's
 //   tarfile does with its "data" filter (applied again once the first folders are left out), or as plain files alone
 //   (Windows); a zip; and the files a sandboxed unpacker or an opened disk image gives.
-// Used by: harness/platform/shared/native/src/lib.rs, for harness/entries/install.py.
+// Used by: harness/platform/shared/native/src/lib.rs, for harness/entries/install.py, and crews/copies.rs (write).
 
 // (Windows makes no link, so what follows them is not used there.)
 #![cfg_attr(not(unix), allow(dead_code))]
@@ -531,7 +531,7 @@ fn set_time(at: &Path, member: &Member) -> PyResult<io::Result<()>> {
 }
 
 // Writes the data of ``member`` into ``made``, the file at ``at``.
-fn write(tar: &mut Tar, member: &Member, made: &mut File, at: &Path) -> PyResult<()> {
+pub fn write(tar: &mut Tar, member: &Member, made: &mut File, at: &Path) -> PyResult<()> {
     use std::io::{Seek, SeekFrom};
     let failed = |e: io::Error| refused_at(&e, at);
     let mut there = 0;

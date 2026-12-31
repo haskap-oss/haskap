@@ -14,6 +14,7 @@ mod chars;
 mod checks;
 mod context;
 mod copied;
+mod crews;
 mod custom_entries;
 mod data;
 mod disk;
@@ -94,6 +95,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::checks::efficacy::part as efficacy;
     #[pymodule_export]
+    use crate::checks::environment::part as environment;
+    #[pymodule_export]
     use crate::checks::gate::part as gate;
     #[pymodule_export]
     use crate::checks::quotes::part as quotes;
@@ -107,6 +110,8 @@ mod haskap_native {
     use crate::context::project_sources::part as project_sources;
     #[pymodule_export]
     use crate::copied::part as data_copy;
+    #[pymodule_export]
+    use crate::crews::copies::part as crew_copies;
     #[pymodule_export]
     use crate::custom_entries::folder::part as custom_entry_folder;
     #[pymodule_export]
