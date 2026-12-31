@@ -1524,7 +1524,9 @@ addEventListener('popstate', e => { if (lockShown) e.stopImmediatePropagation();
 let lockShown = null;
 // This browser's time zone (an IANA name), sent with every API call so the clock times in the
 // server's sentences are this viewer's local times (harness.ui.clock); '' when unknown.
-const VIEWER_ZONE = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } })();
+// (Asked of Temporal where the browser has it: the other way makes a whole date format, several
+// milliseconds of the page's start.)
+const VIEWER_ZONE = (() => { try { return (window.Temporal ? Temporal.Now.timeZoneId() : Intl.DateTimeFormat().resolvedOptions().timeZone) || ''; } catch (e) { return ''; } })();
 // This browser's language (a BCP 47 tag), sent beside the time zone: Settings, System, Language's
 // Automatic follows it (harness/runtime/language.py).
 const VIEWER_LANG = (() => { try { return String(navigator.language || '').slice(0, 35); } catch (e) { return ''; } })();
