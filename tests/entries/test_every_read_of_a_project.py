@@ -130,6 +130,7 @@ KNOWN = {
             _shared/own_sessions.py _noted
             aider_adapter/own_runs.py ended
             aider_adapter/own_runs.py resumed
+            claude_code_adapter/own_runs.py _from_plan
             gemini_cli_adapter/own_runs.py remembered
             hermes_agent_adapter/sessions.py _locked
             hermes_agent_adapter/sessions.py copy_db
