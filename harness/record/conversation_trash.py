@@ -24,13 +24,16 @@
 
 from __future__ import annotations
 
-import json
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from harness import paths as _paths
+from harness.platform import native
 from harness.record import jsonl
+
+# The journal as it is read, and what it hides (harness/platform/shared/native/src/record/trash.rs).
+_native = native.part("conversation_trash")
 
 # How long a conversation stays in Trash before it is deleted permanently.
 RETENTION_DAYS = 30
@@ -161,33 +164,19 @@ def record(tickets_root: Path, event: str, sid: str, *, at: datetime, by: str,
 
 # Returns: The journal's lines in order; a damaged line is skipped.
 def journal(tickets_root: Path) -> list[dict]:
-    try:
-        text = journal_path(tickets_root).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
-    out = []
-    for raw in text.splitlines():
-        try:
-            rec = json.loads(raw)
-        except ValueError:
-            continue
-        if isinstance(rec, dict) and isinstance(rec.get("id"), str):
-            out.append(rec)
-    return out
+    return _native.journal(journal_path(tickets_root))
 
 
 # Returns: The ids of the conversations deleted permanently (a "deleted" journal line).
 def deleted_ids(tickets_root: Path) -> set[str]:
-    return {r["id"] for r in journal(tickets_root) if r.get("event") == "deleted"}
+    return _native.deleted_ids(journal_path(tickets_root))
 
 
 # Returns: The ids of the conversations in Trash (records, the store's conversations; read
 #   from the store when None) and of those deleted permanently.
 def hidden_ids(tickets_root: Path, records: dict | None = None) -> set[str]:
     if records is None:
-        from harness.record import conversations
-
-        records = conversations.read_all(tickets_root).get("conversations") or {}
+        return _native.hidden_ids(tickets_root, journal_path(tickets_root))
     trashed = {cid for cid, r in records.items()
                if isinstance(r, dict) and r.get("trashed_at")}
     return trashed | deleted_ids(tickets_root)

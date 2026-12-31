@@ -70,7 +70,7 @@ from pathlib import Path
 from harness.entries import adapter_accounts, mcp_oauth
 from harness.entries.mcp_oauth import OAuth
 from harness.paths import config_dir, guard_write
-from harness.runtime import file_lock
+from harness.runtime import file_lock, once
 
 
 @dataclass(frozen=True)
@@ -189,6 +189,10 @@ def use_store(path: Path) -> None:
 
 
 def _read() -> dict:
+    return once.of(_read_store)
+
+
+def _read_store() -> dict:
     try:
         data = json.loads(store_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -407,7 +411,7 @@ def _masked(value: str) -> str:
 #   use it; only ``ids`` when given (an entry's declared accounts).
 def status(ids=None) -> list[dict]:
     saved = _read()
-    users = _users()
+    users = once.of(_users)
     out = []
     # (The custom entries' own accounts, and the tool servers named, after the kinds Haskap knows.)
     own = [i for i in (users if ids is None else ids) if i.startswith(("custom-", "mcp-"))]

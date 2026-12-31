@@ -5,6 +5,8 @@
 //   harness/runtime/proxy.py says why each is so. A request nothing is changed in is sent as the bytes it came as.
 // Used by: harness/runtime/proxy.py, through harness/platform/shared/native/src/lib.rs.
 
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use memchr::memmem;
@@ -267,7 +269,66 @@ fn aardvark_allowed(method: &str, sub: &str) -> bool {
 
 // ---- what a request asks for
 
-// Returns: The hosted tools ``body`` asks for, or None when it cannot be read: what it asks for is then unknown.
+// What a request's tools are given in. (Only these are read to their depth: a conversation is long, and holds none.)
+const GIVES_TOOLS: [&[u8]; 3] = [b"tools", b"plugins", b"mcp_servers"];
+
+// Returns: The text of the JSON string ``inside`` its quotes, as bytes.
+fn unescaped(inside: &[u8]) -> Cow<'_, [u8]> {
+    if !inside.contains(&b'\\') {
+        return inside.into();
+    }
+    let quoted = [b"\"", inside, b"\""].concat();
+    // (One with half an emoji in it is no tool's key: compared as it is written.)
+    serde_json::from_slice::<String>(&quoted).map_or(inside.into(), |text| text.into_bytes().into())
+}
+
+// Returns: Whether the JSON object ``body``, which Python has read, names each key once: at its top, and at every
+//   depth of what its tools are given in. Of a key named twice Python takes the last, and what a provider takes is
+//   not known: what was checked would not be what it reads.
+fn names_keys_once(body: &[u8]) -> bool {
+    // The keys met in each object that is open, None for a list or an object that is not looked at.
+    let mut open: Vec<Option<HashSet<Cow<'_, [u8]>>>> = Vec::new();
+    let (mut at, mut in_tools) = (0, false);
+    while let Some(&byte) = body.get(at) {
+        at += 1;
+        match byte {
+            // (UTF-16 or 32, which Python reads as well and no provider's API is given.)
+            0 => return false,
+            b'{' => open.push((open.is_empty() || in_tools).then(HashSet::new)),
+            b'[' => open.push(None),
+            b'}' | b']' => {
+                open.pop();
+            }
+            b'"' => {
+                let from = at;
+                while body.get(at).is_some_and(|b| *b != b'"') {
+                    at += if body[at] == b'\\' { 2 } else { 1 };
+                }
+                let Some(text) = body.get(from..at) else {
+                    return false;
+                };
+                at += 1;
+                let mut next = body[at.min(body.len())..].iter();
+                let is_key = next.find(|b| !b.is_ascii_whitespace()) == Some(&b':');
+                let top = open.len() == 1;
+                if is_key && let Some(Some(keys)) = open.last_mut() {
+                    let key = unescaped(text);
+                    if top {
+                        in_tools = GIVES_TOOLS.contains(&key.as_ref());
+                    }
+                    if !keys.insert(key) {
+                        return false;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
+// Returns: The hosted tools ``body`` asks for, or None when it cannot be read, or could be read otherwise than here:
+//   what it asks for is then not known.
 #[pyfunction]
 fn hosted_tools_in(protocol: &str, body: &Body<'_>) -> PyResult<Option<Vec<&'static str>>> {
     let mut found = Vec::new();
@@ -277,6 +338,9 @@ fn hosted_tools_in(protocol: &str, body: &Body<'_>) -> PyResult<Option<Vec<&'sta
     let Some(doc) = as_dict(&doc) else {
         return Ok(Some(found));
     };
+    if !names_keys_once(body.as_bytes()) {
+        return Ok(None);
+    }
     let mut add = |name| {
         if !found.contains(&name) {
             found.push(name);

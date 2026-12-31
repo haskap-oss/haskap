@@ -26,6 +26,7 @@ import threading
 import time
 import urllib.error
 
+from harness.runtime import once
 from harness.runtime.language import kept, shown
 from harness.ui.words import N_, saying, saying_text, tr_known
 
@@ -147,7 +148,7 @@ class Installs:
         if active:
             return 200, self.view(entry_id)
         try:
-            done = install.installed(e) is not None
+            done = once.about(install.installed, e) is not None
         except Exception:  # noqa: BLE001 - an installation that cannot be read is not one
             done = False
         if done:

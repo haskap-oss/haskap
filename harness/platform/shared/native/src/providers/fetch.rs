@@ -2,6 +2,7 @@
 // Purpose: A fetched page's text as a person would read it, plain or with its links, headings and code as Markdown.
 // Used by: harness/providers/search/fetch.py, through harness/platform/shared/native/src/lib.rs.
 
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use pyo3::exceptions::PyValueError;
@@ -199,9 +200,15 @@ struct Marked<J> {
     plain: Readable,
     base: String,
     open: Vec<Open>,
+    // How many of each tag are open.
+    counts: HashMap<String, usize>,
+    // How much has been read again to put marks around it: a page made to take forever is marked up to MOST_WORK.
+    work: usize,
     // Returns: The address a link leads to from the page at the first, with its scheme; None when it cannot be read.
     join: J,
 }
+
+const MOST_WORK: usize = 200_000_000;
 
 fn mark_of(tag: &str) -> Option<&'static str> {
     match tag {
@@ -233,16 +240,33 @@ impl<J: FnMut(&str, &str) -> Option<(String, String)>> Marked<J> {
         }
     }
 
+    // Returns: Where the last open ``tag`` is. (Only looked for when there is one: most ends of a hostile page end
+    //   nothing.)
+    fn last_open(&self, tag: &str) -> Option<usize> {
+        (*self.counts.get(tag)? > 0)
+            .then(|| self.open.iter().rposition(|open| open.tag == tag))
+            .flatten()
+    }
+
     // Puts the marks of the last open ``tag`` around the words since.
     fn ended(&mut self, tag: &str) {
-        let Some(at) = self.open.iter().rposition(|open| open.tag == tag) else {
+        let Some(at) = self.last_open(tag) else {
             return;
         };
         // (Tags closed out of order: those within it mark nothing.)
         let mut closed = self.open.split_off(at);
+        for one in &closed {
+            if let Some(count) = self.counts.get_mut(&one.tag) {
+                *count -= 1;
+            }
+        }
         let Open { start, address, .. } = closed.swap_remove(0);
         let start = start.min(self.plain.parts.len());
         let parts = &self.plain.parts[start..];
+        if self.work > MOST_WORK {
+            return;
+        }
+        self.work += parts.iter().map(|part| part.len() + 1).sum::<usize>();
         let broken = parts.iter().any(|part| is_break(part));
         let whole = parts.concat();
         let new = if let Some(mark) = mark_of(tag) {
@@ -311,11 +335,12 @@ impl<J: FnMut(&str, &str) -> Option<(String, String)>> Reader for Marked<J> {
             self.plain.parts.push("#".repeat(level) + " ");
         } else if tag == "pre" {
             self.plain.part("```\n");
-        } else if tag == "img" && self.open.iter().any(|open| open.tag == "a") {
+        } else if tag == "img" && self.counts.get("a").is_some_and(|n| *n > 0) {
             // (A picture that is a link says what it is by its other words.)
             let says = value(attrs, "alt").replace('\0', "");
             self.plain.parts.push(joined_words(&says));
         } else if self.plain.pre == 0 && (tag == "a" || mark_of(tag).is_some()) {
+            *self.counts.entry(tag.into()).or_default() += 1;
             self.open.push(Open {
                 tag: tag.into(),
                 start: self.plain.parts.len(),
@@ -395,6 +420,8 @@ fn marked(py: Python<'_>, page: &Bound<'_, PyAny>, base: String) -> PyResult<Str
             plain: Readable::default(),
             base,
             open: Vec::new(),
+            counts: HashMap::new(),
+            work: 0,
             join,
         };
         html::read(page, names, &mut reader);

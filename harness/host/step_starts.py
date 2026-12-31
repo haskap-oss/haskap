@@ -91,7 +91,7 @@ def _files(run, kept: Kept) -> tuple[str, str]:
 # Keeps the start of step ``node``'s ``visit`` in ``run``, whose state is ``state``; once, however often
 #   the step is started again after a pause.
 def keep(run, node, visit: int, state: dict) -> None:
-    from harness.host import graph
+    from harness.host import run_files
 
     path = _dir(run.run_dir) / f"{node.id}-{visit}.json"
     if node.type == "end" or path.exists():
@@ -101,7 +101,7 @@ def keep(run, node, visit: int, state: dict) -> None:
         ledger = getattr(getattr(run.proxy, "state", None), "ledger", None)
         logs = _logs(run.run_dir)
         files, why = _files(run, kept)
-        graph.write_json(path, {
+        run_files.write_json(path, {
             "node": node.id, "visit": visit, "at": time.time(), "within": list(run.within),
             "state": kept.put_json({k: v for k, v in state.items() if k not in ("route", "halt")}),
             "plan": _plan(run, kept), "files": files, "why": why, "logs": logs,
@@ -118,12 +118,12 @@ def keep(run, node, visit: int, state: dict) -> None:
 # Keeps what route ``rid`` of node ``node`` made on its ``visit``, as it ended: brought together, its
 #   copy is removed.
 def keep_end(run, node_id: str, visit: int, rid: str) -> None:
-    from harness.host import graph
+    from harness.host import run_files
 
     try:
         kept = contents(run.run_dir)
         files, why = _files(run, kept)
-        graph.write_json(end_path(run.run_dir, node_id, visit, rid), {
+        run_files.write_json(end_path(run.run_dir, node_id, visit, rid), {
             "at": time.time(), "files": files, "why": why, "plan": _plan(run, kept),
             "logs": _logs(run.run_dir)})
     except (OSError, ValueError, TypeError):
@@ -136,25 +136,25 @@ def end_path(run_dir: Path, node_id: str, visit: int, rid: str) -> Path:
 
 # Keeps the whole plan of ``run`` as it is now (a route's own run holds its part of it alone).
 def _plan(run, kept: Kept) -> str:
-    from harness.host import graph
+    from harness.host import run_files
 
-    at = run.host_dir / graph.WORKFLOW
+    at = run.host_dir / run_files.WORKFLOW
     return kept.put(at.read_bytes()) if at.is_file() else kept.put_json(run.workflow.dump())
 
 
 # Returns: The start of step ``node``'s ``visit`` as run ``run_dir`` kept it, or None.
 def read(run_dir: Path, node: str, visit: int) -> dict | None:
-    from harness.host import graph
+    from harness.host import run_files
 
-    got = graph.read_json(_dir(run_dir) / f"{node}-{int(visit)}.json")
+    got = run_files.read_json(_dir(run_dir) / f"{node}-{int(visit)}.json")
     return got if isinstance(got, dict) and got.get("node") == node else None
 
 
 # Returns: What run ``run_dir`` kept as route ``rid`` of node ``node_id`` ended on its ``visit``, or None.
 def read_end(run_dir: Path, node_id: str, visit: int, rid: str) -> dict | None:
-    from harness.host import graph
+    from harness.host import run_files
 
-    got = graph.read_json(end_path(run_dir, node_id, visit, rid))
+    got = run_files.read_json(end_path(run_dir, node_id, visit, rid))
     return got if isinstance(got, dict) else None
 
 

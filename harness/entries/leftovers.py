@@ -15,11 +15,10 @@ from __future__ import annotations
 
 import re
 import shutil
-import stat
 from pathlib import Path
 
 from harness.entries import install, registry, vendor_signins
-from harness.runtime import file_lock
+from harness.platform import native
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 
@@ -82,16 +81,7 @@ def _strays(parent: Path, known: set[str]) -> dict[str, Path]:
 
 # Returns: The space ``folder`` takes, in bytes (what cannot be read counts as nothing).
 def _bytes(folder: Path) -> int:
-    total = 0
-    for p in folder.rglob("*"):
-        try:
-            info = p.lstat()
-        except OSError:
-            continue
-        # One stat: a second is_symlink() call doubled the lookups on a large install.
-        if not stat.S_ISLNK(info.st_mode):
-            total += file_lock.disk_bytes(info)
-    return total
+    return native.part("sizes").held(folder)
 
 
 # Returns: Each entry no longer in the catalog that left something here: [{"id", "name",

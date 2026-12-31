@@ -48,12 +48,6 @@ _LOCK = threading.Lock()
 _LIMITS: dict[str, tuple[float, dict | None]] = {}
 
 
-def _jsonl(path: Path) -> list[dict]:
-    from harness.host import estimate
-
-    return estimate._jsonl(Path(path))
-
-
 # ------------------------------------------------------------------ what it spent
 
 # Returns: {node: {"requests", "usd" (None when no request had a price)}} of run ``folder``'s
@@ -62,17 +56,7 @@ def _jsonl(path: Path) -> list[dict]:
 def spend(folder: Path, runs: dict[str, list[dict]]) -> dict[str, dict]:
     from harness.host import estimate
 
-    rows = [r for r in _jsonl(Path(folder) / "proxy.jsonl") if estimate._sent(r.get("status"))]
-    call_of = {str(r.get("grant_id") or ""): str(r.get("call_id") or "") for r in rows}
-    by_call: dict[str, list[dict]] = {}
-    for r in rows:
-        by_call.setdefault(str(r.get("call_id") or ""), []).append(r)
-    out = {}
-    for node, rs in runs.items():
-        calls = {call_of[g] for r in rs for g in r["grants"] if call_of.get(g)}
-        mine = [x for c in calls for x in by_call.get(c, [])]
-        out[node] = {"requests": len(mine), "usd": estimate._usd(mine)}
-    return out
+    return estimate.spent_on(Path(folder), {node: [g for r in rs for g in r["grants"]] for node, rs in runs.items()})
 
 
 # Returns: The usage readings of connection ``route`` Haskap keeps, as Settings, Models shows

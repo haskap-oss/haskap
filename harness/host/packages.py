@@ -182,14 +182,14 @@ def _asked(run, step: str, held: list[Held]) -> bool:
 # Returns: Those of the packages ``held`` the person allows in run ``run``: as they answered before in
 #   it, else asked now (never, when one is refused and a step is to fix it first: ``fixed_first``).
 def allowed(run, step: str, held: list[Held], *, fixed_first: bool) -> list[Held]:
-    from harness.host import graph
+    from harness.host import run_files
 
     path = Path(run.host_dir) / ANSWERS
-    said = graph.read_json(path)
+    said = run_files.read_json(path)
     said = said if isinstance(said, dict) else {}
     new = [h for h in held if h.words not in said]
     if new and not (fixed_first and any(h.refused for h in held)):
         yes = _asked(run, step, new)
         said.update({h.words: yes for h in new})
-        graph.write_json(path, said)
+        run_files.write_json(path, said)
     return [h for h in held if said.get(h.words)]

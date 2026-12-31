@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 
 from harness import paths
+from harness.runtime import once
 
 FOLDER = "entry-accounts"
 
@@ -127,7 +128,7 @@ def _installation(entry) -> Path | None:
     from harness.entries import install
 
     try:
-        return install.installed(entry)
+        return once.about(install.installed, entry)
     except Exception:  # noqa: BLE001 - not installed as pinned: nothing to sign in with yet
         return None
 

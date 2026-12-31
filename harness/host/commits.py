@@ -80,9 +80,9 @@ def snapshots(run) -> set[str]:
 
 # Notes that Haskap made ``commit`` in the run's copy.
 def note(run, commit: str) -> None:
-    from harness.host import graph
+    from harness.host import run_files
 
-    graph.write_json(Path(run.host_dir) / SNAPSHOTS, {"commits": sorted(snapshots(run) | {commit})})
+    run_files.write_json(Path(run.host_dir) / SNAPSHOTS, {"commits": sorted(snapshots(run) | {commit})})
 
 
 # Returns: git's output in ``frozen``, as bytes, given ``data``.

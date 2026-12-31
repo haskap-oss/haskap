@@ -20,85 +20,36 @@
 # ``stream_idle_timeout_ms`` 5 minutes, Claude Code 3; not among models.yaml's
 # sources), and below the 15 minutes after which OpenAI was seen to close a stalled
 # stream. ``MAX_SECONDS`` is the most ``plan_stream_idle_seconds`` may set.
+# The clock is Rust (harness/platform/shared/native/src/subscription/idle_bound.rs).
 
 from __future__ import annotations
 
-import time
+from harness.platform import native
+
+_RULES = native.part("idle_bound")
 
 DEFAULT_SECONDS = 600
 MIN_SECONDS = 60
 MAX_SECONDS = 1800
-SETTING = "plan_stream_idle_seconds"
+SETTING = _RULES.SETTING
 # The failure's code, on every runtime (``classify``); Codex's own error
 # names are camelCase, and the turn's error carries this one.
-CODE = "haskapStreamIdle"
+CODE = _RULES.CODE
 
 
 # A duration in words: whole or one-decimal minutes from 120 seconds, else seconds.
 def duration_words(seconds: float) -> str:
-    s = round(float(seconds))
-    if s >= 120:
-        m = s / 60
-        return f"{m:.0f} minutes" if abs(m - round(m)) < 0.05 else f"{m:.1f} minutes"
-    return f"{s} seconds"
+    return _RULES.duration_words(seconds)
 
 
 # The turn's error text: what Haskap saw and that it ended the turn. The last event
 # heard is in ``Watch.fire``'s record.
 def message(seconds: float) -> str:
-    return (f"the provider sent nothing for {duration_words(seconds)} (no streamed text, "
-            f"reasoning, item or tool call), so Haskap ended the turn ({SETTING}: "
-            f"{int(seconds)} seconds)")
+    return _RULES.message(seconds)
 
 
 # The idle clock of one turn. Callers call ``heard`` on every event of the turn,
 # ``tool_started``/``tool_ended`` around Haskap's own tool calls (the clock stands
 # still while any runs), and poll ``due``; ``fire`` records the bound once, after
 # which ``due`` stays False.
-class Watch:
-    # Inputs: ``seconds`` is the bound (None or 0: never due); ``clock`` the time source.
-    def __init__(self, seconds: float | None, clock=time.monotonic):
-        self.seconds = float(seconds) if seconds else None
-        self._clock = clock
-        self.last = clock()
-        self.last_event = "the turn's start"
-        self.tools: set[str] = set()
-        self.fired: dict | None = None
-
-    # Restarts the clock and keeps ``what`` as the last event.
-    def heard(self, what: str) -> None:
-        self.last = self._clock()
-        self.last_event = what
-
-    # Marks one of Haskap's tool calls as running; counts as an event.
-    def tool_started(self, item_id: str) -> None:
-        self.tools.add(str(item_id))
-        self.heard("a tool call started")
-
-    # Marks the tool call as finished (not an event).
-    def tool_ended(self, item_id: str) -> None:
-        self.tools.discard(str(item_id))
-
-    # Seconds since the last event.
-    def silent_for(self) -> float:
-        return self._clock() - self.last
-
-    # Whether the bound has passed: never without a bound, after ``fire``, or while a
-    # Haskap tool runs (the clock is then reset to now).
-    def due(self) -> bool:
-        if self.seconds is None or self.fired is not None:
-            return False
-        if self.tools:
-            # Haskap's own tool is working: the provider is not being waited for.
-            self.last = self._clock()
-            return False
-        return self.silent_for() > self.seconds
-
-    # Records the bound that fired: its setting name, seconds, the silence and the last
-    # event heard.
-    # Returns: The record (also kept as ``fired``).
-    def fire(self) -> dict:
-        self.fired = {"bound": SETTING, "bound_seconds": int(self.seconds or 0),
-                      "silent_seconds": round(self.silent_for(), 1),
-                      "last_event": self.last_event}
-        return self.fired
+Watch = _RULES.Watch

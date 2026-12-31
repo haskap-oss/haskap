@@ -288,3 +288,12 @@ def test_the_area_is_in_the_catalog():
 def test_every_listed_entry_s_area_is_its_own_manifest_s():
     for i, e in registry.entries().items():
         assert areas.area(e.manifest) == areas.area(ALL[i], _lookup), i
+
+
+# An expression longer or deeper than any licence cannot be read, so it is not free.
+def test_an_expression_without_end_is_not_free():
+    for expr in (" AND ".join(["MIT"] * 50_000), " OR ".join(["MIT"] * 50_000),
+                 "(" * 50_000 + "MIT" + ")" * 50_000):
+        assert not areas.is_free(expr)
+        assert areas.ids_of(expr) == [expr]
+    assert areas.is_free("(" * 20 + "MIT" + ")" * 20)

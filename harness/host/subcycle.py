@@ -288,9 +288,9 @@ class Cycle:
         if self.aside is not None:
             # (A reviewing turn runs on the host agent of its model's own connection.)
             from harness.entries import registry
-            from harness.host import graph
+            from harness.host.workflow import host_agent_for
 
-            m = getattr(registry.get(graph.host_agent_for(route)), "manifest", m)
+            m = getattr(registry.get(host_agent_for(route)), "manifest", m)
             point = m.entry_points[0]
         conn = support.connection_of(route)
         conns = getattr(getattr(m, "models", None), "connections", None) or {}
@@ -610,11 +610,11 @@ def under_way(rows) -> dict[str, int]:
 #   it had been moved to, and is shown on it from now on. A question about the step is answered by it.
 def picked(run_dir: Path, step: str, visit: int, model: str, was: str = "") -> None:
     from harness.entries import ask_person
-    from harness.host import graph
+    from harness.host import run_files
     from harness.record import jsonl
 
     run_dir = Path(run_dir)
-    last = _last(run_dir / graph.HOST_DIR, step, visit)
+    last = _last(run_dir / run_files.HOST_DIR, step, visit)
     act, kind = last.get("act"), str(last.get("kind") or "")
     # (What a model that did not do the step left in the project is put back before the next one starts,
     # unless it is worth going on from: Cycle.begin. "to_clean" says that it is still to be done.)
@@ -630,7 +630,7 @@ def picked(run_dir: Path, step: str, visit: int, model: str, was: str = "") -> N
            **({"to_clean": True} if dirty else {})}
     words = refusals.english(say)
     if last:
-        refusals.record(run_dir / graph.HOST_DIR, {**row, "words": words, "say": say})
+        refusals.record(run_dir / run_files.HOST_DIR, {**row, "words": words, "say": say})
     for q in ask_person.pending(run_dir):
         if not q.get("entry_id") and q.get("step") == step:
             ask_person.finish(run_dir, q["id"], "withdrawn", why="another model was picked")
@@ -682,7 +682,7 @@ def skippable(run, node) -> bool:
 # Returns: The folder it is kept in, relative to the run's.
 # Errors: ValueError with no start; harness.host.kept_copies.KeptError, OSError: the copy is as it was.
 def set_aside(run, step: str, visit: int, n: int, workspace: Path, start: str) -> str:
-    from harness.host import graph, run_key_files, step_starts
+    from harness.host import run_files, run_key_files, step_starts
 
     if not start:
         raise ValueError("where the project stood before this step was not kept")
@@ -703,7 +703,7 @@ def set_aside(run, step: str, visit: int, n: int, workspace: Path, start: str) -
             continue
         (dest / "files" / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dest / "files" / rel)
-    graph.write_json(dest / "changes.json", {"changed": [p for p in changed if not p.startswith(".git/")],
+    run_files.write_json(dest / "changes.json", {"changed": [p for p in changed if not p.startswith(".git/")],
                                              "removed": [p for p in removed if not p.startswith(".git/")],
                                              "before": start, "after": now})
     fresh, old = (workspace.with_name(f"{workspace.name}.{x}") for x in ("fresh", "old"))

@@ -24,16 +24,15 @@
 
 from __future__ import annotations
 
-import array
 import hashlib
 import logging
-import math
-import operator
 import sqlite3
 import threading
 import time
 from collections.abc import Callable, Hashable, Sequence
 from contextlib import AbstractContextManager
+
+from harness.platform import native
 
 log = logging.getLogger(__name__)
 
@@ -89,16 +88,8 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
 
 
-# Returns: Unit vector ``v`` as signed bytes, its largest value at 127.
-def _packed(v: Sequence[float]) -> bytes:
-    top = max((abs(x) for x in v), default=0.0) or 1.0
-    return array.array("b", [round(127 * x / top) for x in v]).tobytes()
-
-
-# Returns: The cosine of two packed vectors.
-def _cosine(a: array.array, b: array.array) -> float:
-    size = math.sqrt(sum(map(operator.mul, a, a)) * sum(map(operator.mul, b, b)))
-    return sum(map(operator.mul, a, b)) / size if size else 0.0
+# (A vector as signed bytes, and which are nearest: harness/platform/shared/native/src/memory/meaning.rs.)
+_RULES = native.part("meaning")
 
 
 # Reads ``rows`` with the model and keeps their vectors, BATCH at a time, until ``until`` (a
@@ -106,22 +97,21 @@ def _cosine(a: array.array, b: array.array) -> float:
 #   A text deleted meanwhile keeps nothing.
 # Returns: The vectors read, by row.
 def _read(open_db: Open, table: str, embed, rows: Sequence[tuple[int, str]],
-          until: float | None) -> dict[int, array.array]:
-    out: dict[int, array.array] = {}
+          until: float | None) -> dict[int, bytes]:
+    out: dict[int, bytes] = {}
     size = BEHIND if until is None else BATCH
     for i in range(0, len(rows), size):
         began = time.monotonic()
         if until is not None and began >= until:
             break
         some = rows[i:i + size]
-        packed = [_packed(v) for v in embed([t for _, t in some], query=False)]
+        packed = [_RULES.packed(v) for v in embed([t for _, t in some], query=False)]
         with open_db() as db:
             for (item, text), blob in zip(some, packed, strict=True):
                 db.execute(
                     f"INSERT OR REPLACE INTO vectors SELECT rowid, ?, ?, ? FROM {table} "
                     "WHERE rowid=?", (embed.name, _digest(text), blob, item))
-        out.update({item: array.array("b", blob)
-                    for (item, _), blob in zip(some, packed, strict=True)})
+        out.update({item: blob for (item, _), blob in zip(some, packed, strict=True)})
         if until is None:
             time.sleep(time.monotonic() - began)
     return out
@@ -159,11 +149,11 @@ def order(open_db: Open, table: str, name: str, rows: Sequence[tuple[int, str]],
         embed = _embedder(wait)
         if embed is None:
             return None
-        q = array.array("b", _packed(embed([query], query=True)[0]))
+        q = _RULES.packed(embed([query], query=True)[0])
         with open_db() as db:
             kept = {r[0]: (r[1], r[2]) for r in db.execute(
                 "SELECT item, digest, vector FROM vectors WHERE model=?", (embed.name,))}
-        have = {item: array.array("b", kept[item][1]) for item, text in rows
+        have = {item: kept[item][1] for item, text in rows
                 if item in kept and kept[item][0] == _digest(text)}
         new = [r for r in rows if r[0] not in have]
         if new and wait:
@@ -171,11 +161,10 @@ def order(open_db: Open, table: str, name: str, rows: Sequence[tuple[int, str]],
             new = [r for r in new if r[0] not in have]
         if new:
             _read_behind(open_db, table, embed, new, name)
-        near = {item: _cosine(q, v) for item, v in have.items()}
+        return _RULES.nearest(q, list(have.items()))
     except Exception as exc:  # noqa: BLE001 - the words are still searched
         log.info("memory is searched by words only: %s", exc)
         return None
-    return sorted(near, key=lambda item: -near[item])
 
 
 # Returns: Two rankings as one, best first (reciprocal rank fusion, the one by meaning weighing

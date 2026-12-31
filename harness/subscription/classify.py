@@ -34,14 +34,16 @@
 # ``responseTooManyFailedAttempts`` with the status only, so whether it was the
 # allowance is lost: that is ``rate_limit_unknown``, retried with ``BACKOFF_SECONDS``
 # (Haskap assumes a refused request uses no allowance) and never recorded as a used-up
-# allowance. A reset time is only ever the provider's.
+# allowance. A reset time is only ever the provider's. The classifying is Rust
+# (harness/platform/shared/native/src/subscription/classify.rs).
 
 from __future__ import annotations
 
-import json
-import re
-import time
 from dataclasses import dataclass
+
+from harness.platform import native
+
+_RULES = native.part("classify")
 
 EXHAUSTED = "allowance_exhausted"
 LIMITED = "rate_limited"
@@ -287,87 +289,13 @@ class Failure:
 # A turn Haskap ended at the idle bound: an AMBIGUOUS failure with code
 # ``haskapStreamIdle`` and the bound that fired (from ``error["haskapIdle"]``).
 def idle_failure(error: dict) -> Failure:
-    fired = error.get("haskapIdle") or {}
-    seconds = fired.get("bound_seconds")
-    return Failure(AMBIGUOUS, str(error.get("message") or "the provider stopped responding"),
-                   None, "haskapStreamIdle", None,
-                   float(seconds) if isinstance(seconds, int | float) else None)
-
-
-# The turn error's ``codexErrorInfo`` name and the HTTP status it carries (None
-# when absent).
-def _info(error: dict) -> tuple[str, int | None]:
-    info = error.get("codexErrorInfo")
-    if isinstance(info, str):
-        return info, None
-    if isinstance(info, dict) and info:
-        name, body = next(iter(info.items()))
-        status = (body or {}).get("httpStatusCode") if isinstance(body, dict) else None
-        return name, int(status) if status is not None else None
-    return "", None
+    return Failure(*_RULES.idle_failure(error))
 
 
 # When the plan's exhausted windows reset, from the provider's snapshot: the latest
 # future ``resetsAt`` among the ``primary`` and ``secondary`` windows at 100%, or None.
 def exhausted_reset(rate_limits: dict, now: float | None = None) -> float | None:
-    now = now or time.time()
-    resets = []
-    for key in ("primary", "secondary"):
-        w = (rate_limits or {}).get(key) or {}
-        if float(w.get("usedPercent") or 0) >= 100 and w.get("resetsAt"):
-            resets.append(float(w["resetsAt"]))
-    later = [r for r in resets if r > now]
-    return max(later) if later else None
-
-
-SIWC_CODES = {
-    SHARING_LIMIT: EXHAUSTED,
-    "subscription_sharing_usage_unavailable": OUTAGE,
-    "subscription_sharing_user_unavailable": OUTAGE,
-    "subscription_sharing_user_not_eligible": REFUSED,
-    "subscription_sharing_invalid_user": AUTH,
-    "subscription_sharing_unsupported_capability": UNSUPPORTED,
-}
-
-
-# ``error.code`` from a JSON error body the runtime passed on verbatim, or "".
-def _body_code(detail: str) -> str:
-    try:
-        body = json.loads(detail)
-    except ValueError:
-        return ""
-    err = body.get("error") if isinstance(body, dict) else None
-    return str(err.get("code") or "") if isinstance(err, dict) else ""
-
-
-# What the provider said in words where the runtime passed on no code. Codex turns a
-# response stream that ends in ``response.failed`` into "stream disconnected before
-# completion: <the provider's message>" (codexErrorInfo ``other``). For the ChatGPT
-# plan's allowance for apps, OpenAI's message was observed through the pinned Codex
-# 0.160.0 as "The ChatGPT user has reached their Subscription Sharing usage limit..."; and
-# Codex's own words for a plan at its limit are "You've hit your usage limit. ...",
-# where its ``usageLimitExceeded`` did not reach Haskap. A disconnect that says none of
-# this stays ambiguous.
-_LIMIT_WORDS = (
-    (re.compile(r"\breached (?:their|your) Subscription Sharing usage limit\b",
-                re.IGNORECASE), SHARING_LIMIT),
-    (re.compile(r"\bYou(?:'|\u2019)ve hit your usage limit\b", re.IGNORECASE),
-     "usageLimitExceeded"),
-)
-
-
-# A documented Sign in with ChatGPT code named in the error text, else a known limit
-# wording's code; "" otherwise.
-def _words_code(detail: str) -> str:
-    for code in SIWC_CODES:
-        # A documented code named in the text itself (also a JSON body after
-        # the runtime's own prefix).
-        if re.search(r"(?<![A-Za-z0-9_])" + code + r"(?![A-Za-z0-9_])", detail):
-            return code
-    for words, code in _LIMIT_WORDS:
-        if words.search(detail):
-            return code
-    return ""
+    return _RULES.exhausted_reset(rate_limits, now)
 
 
 # A Codex turn's failure from its ``TurnError`` (``codexErrorInfo``, HTTP status, a
@@ -379,49 +307,4 @@ def _words_code(detail: str) -> str:
 #   bound, search limit, tool boundary, time limit) and session errors; otherwise
 #   AMBIGUOUS.
 def classify(error: dict, rate_limits: dict | None = None) -> Failure:
-    code, status = _info(error or {})
-    if code == "haskapStreamIdle":
-        return idle_failure(error or {})
-    detail = str((error or {}).get("message") or "")
-    reset = exhausted_reset(rate_limits or {})
-    body = _body_code(detail) or _words_code(detail)
-    if body in SIWC_CODES:
-        kind = SIWC_CODES[body]
-        return Failure(kind, detail, status, body, reset if kind == EXHAUSTED else None)
-    reached = (rate_limits or {}).get("rateLimitReachedType") or ""
-    if body == "usageLimitExceeded":
-        code = body
-    if code == "usageLimitExceeded" or reset is not None or reached:
-        return Failure(EXHAUSTED, detail, status or 429, code or reached, reset)
-    if code == "rateLimitExceeded":
-        return Failure(LIMITED, detail, status or 429, code)
-    if status == 429:
-        return Failure(RATE_UNKNOWN, detail or "429 Too Many Requests", 429, code)
-    if code == "unauthorized" or status == 401:
-        return Failure(AUTH, detail, status or 401, code)
-    if status == 403 or code in SAFETY_CODES:
-        return Failure(REFUSED, detail, status, code)
-    if status == 404:
-        return Failure(UNSUPPORTED, detail, status, code)
-    if status == 400:
-        return Failure(REFUSED, detail, status, code)
-    if code in ("serverOverloaded", "internalServerError", "flexUnavailable") or (
-            status is not None and status >= 500):
-        return Failure(OUTAGE, detail, status, code)
-    if code == "haskapRequestBound":
-        return Failure(BOUND, detail, status, code)
-    if code == "haskapSearchLimit":
-        # Stopped by Haskap at a search past the session's allowance
-        # (harness.subscription.search_cap): the role's, never the account's.
-        return Failure(ROLE, detail, status, code)
-    if code == "haskapToolBoundary":
-        # The runtime ran a tool its session was not granted (a web search
-        # without the grant): refused, never retried as a transport error.
-        return Failure(REFUSED, detail, status, code)
-    if code in ("contextWindowExceeded", "sessionBudgetExceeded", "tooManyDenials",
-                "sandboxError", "threadRollbackFailed",
-                # The turn's own time limit: the role's, as on Claude Code and
-                # the Kimi Code CLI (Codex makes no retries it could have been in).
-                "haskapTimeout"):
-        return Failure(ROLE, detail, status, code)
-    return Failure(AMBIGUOUS, detail or "the turn failed without a reason", status, code)
+    return Failure(*_RULES.classify(error, rate_limits))
