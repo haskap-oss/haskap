@@ -7,3 +7,4 @@ pub mod fetch;
 pub mod openrouter;
 pub mod search;
 pub mod wire;
+pub mod zai;

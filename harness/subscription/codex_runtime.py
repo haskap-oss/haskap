@@ -28,7 +28,6 @@ import contextlib
 import json
 import os
 import queue
-import re
 import subprocess
 import sys
 import threading
@@ -36,8 +35,12 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from harness.platform import native
 from harness.runtime import file_lock, toolchains
 from harness.runtime.run_env import subprocess_env
+
+# What Codex says read, and the turn followed (src/subscription/codex_runtime.rs of the native library).
+_RULES = native.part("codex_runtime")
 
 PROVIDER_ID = "haskap_chatgpt_plan"
 CLIENT_NAME = "haskap"          # the registration's agent name, as Codex reports it
@@ -68,13 +71,6 @@ FEATURES_OFF = (
     "worktrees", "write_stdin_approval", "view_image",
 )
 TOOL_TIMEOUT_SECONDS = 1800
-# A turn's items that are not a tool call: any other started item means the
-# model asked for a tool, and so for another request after its result. A
-# ``contextCompaction`` is the runtime condensing the thread (the pinned
-# 0.160.0 sends it as an item; its ``thread/compacted`` notification is
-# deprecated and never sent).
-_ANSWER_ITEMS = ("userMessage", "agentMessage", "reasoning", "contextCompaction")
-COMPACTION_ITEM = "contextCompaction"
 MCP_SERVER = "haskap"
 BRIDGE = Path(__file__).resolve().with_name("mcp_bridge.py")
 # On Windows, Haskap's tools over MCP's HTTP transport in Codex's sandbox (its stdio servers'
@@ -90,29 +86,9 @@ CONFIG_TOML = ("# Written by Haskap at every start. Everything Codex runs with i
                "# given on its command line; nothing here adds to it.\n")
 
 
-# Haskap's own reasons to end a turn, kept over what the runtime reports of
-# the interrupt they caused.
-_HASKAP_STOPS = ("haskapRequestBound", "haskapStreamIdle", "haskapSearchLimit")
-
-
 # The pinned runtime is not installed, would not start, or did not answer.
 class RuntimeUnavailable(RuntimeError):
     pass
-
-
-# How many searches a standalone search call sends: one per query in
-# ``search_query`` (one request carries them all, each a search of its own), else one.
-def _gate_queries(args: dict) -> int:
-    qs = args.get("search_query") if isinstance(args, dict) else None
-    return max(1, sum(1 for q in qs if isinstance(q, dict))) if isinstance(qs, list) else 1
-
-
-# The query a standalone search call names, as one line of at most 400 characters.
-def _gate_query(args: dict) -> str:
-    qs = args.get("search_query") if isinstance(args, dict) else None
-    if isinstance(qs, list):
-        return "; ".join(str(q.get("q") or "") for q in qs if isinstance(q, dict))[:400]
-    return str((args or {}).get("query") or "")[:400]
 
 
 # A JSON-RPC error answer to ``method``; ``error`` as the runtime sent it.
@@ -228,25 +204,12 @@ def model_catalog(home: Path, *, hosted: bool = False) -> Path:
     if proc.returncode != 0:
         raise RuntimeUnavailable("the Codex runtime would not list its models: "
                                  + (proc.stderr.strip().splitlines() or ["no detail"])[-1])
-    try:
-        catalog = json.loads(proc.stdout)
-    except ValueError:
-        catalog = None
-    if not _catalog_shape(catalog):
+    catalog = _RULES.catalog(proc.stdout, hosted)
+    if catalog is None:
         raise RuntimeUnavailable("the Codex runtime listed its models in a shape Haskap does not "
                                  "know")
-    for m in catalog.get("models") or []:
-        m.update(tool_mode=None, multi_agent_version=None, apply_patch_tool_type=None,
-                 supports_search_tool=False, include_skills_usage_instructions=False,
-                 include_apps_usage_instructions=False, include_plugin_usage_instructions=False,
-                 **({"use_responses_lite": False} if hosted else {}))
-        messages = m.get("model_messages")
-        if isinstance(messages, dict):
-            for k in ("multi_agent", "collaboration_modes", "auto_review", "guardian_v2",
-                      "token_budget"):
-                messages.pop(k, None)
     tmp = out.with_suffix(".tmp")
-    tmp.write_text(json.dumps(catalog), encoding="utf-8")
+    tmp.write_text(catalog, encoding="utf-8")
     tmp.replace(out)
     return out
 
@@ -255,31 +218,18 @@ def model_catalog(home: Path, *, hosted: bool = False) -> Path:
 CATALOG_SECONDS = 60.0
 
 
-# Says whether catalog is a JSON object whose "models", when given, is a list of objects.
-def _catalog_shape(catalog) -> bool:
-    models = catalog.get("models") if isinstance(catalog, dict) else None
-    return isinstance(catalog, dict) and (models is None or (
-        isinstance(models, list) and all(isinstance(m, dict) for m in models)))
-
-
 # The models the pinned runtime knows, by slug, with display name, input modalities,
 # context window, reasoning levels and visibility; {} when the catalog cannot be read
 # (model_catalog raises RuntimeUnavailable, a timeout, a listing of another shape and Codex
-# not installed included, or OSError; or the file it names is not of _catalog_shape).
+# not installed included, or OSError; or the file it names is no JSON object whose "models"
+# is a list of objects).
 # Errors: none.
 def known_models(home: Path) -> dict[str, dict]:
     try:
-        catalog = json.loads(model_catalog(home).read_text(encoding="utf-8"))
+        catalog = model_catalog(home).read_text(encoding="utf-8")
     except (OSError, ValueError, RuntimeUnavailable):
         return {}
-    if not _catalog_shape(catalog):
-        return {}
-    return {m["slug"]: {"display_name": m.get("display_name") or m["slug"],
-                        "input_modalities": list(m.get("input_modalities") or ["text"]),
-                        "context_window": m.get("context_window"),
-                        "reasoning": [r.get("effort") for r in m.get("supported_reasoning_levels") or []],
-                        "visibility": m.get("visibility", "list")}
-            for m in catalog.get("models") or [] if m.get("slug")}
+    return _RULES.known_models(catalog)
 
 
 # The ChatGPT plans each model is for, as the pinned Codex's own model catalogue says
@@ -297,7 +247,7 @@ def plan_lists(home: Path) -> dict[str, list[str]]:
         if isinstance(got, dict):
             return got
     try:
-        found = _embedded_plans(binary())
+        found = _RULES.embedded_plans(binary())
     except (OSError, ValueError, RuntimeUnavailable):
         return {}
     if not found or set(found) != set(known_models(home)):
@@ -309,42 +259,13 @@ def plan_lists(home: Path) -> dict[str, list[str]]:
     return found
 
 
-# The model catalogue the Codex binary at ``path`` carries ({"models": [...]}, found by its
-# first ``available_in_plans``), as {slug: plans}; {} without one.
-# Errors: OSError reading the file.
-def _embedded_plans(path: Path) -> dict[str, list[str]]:
-    import mmap
-
-    with open(path, "rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
-        at = mm.find(b'"available_in_plans"')
-        head = mm.rfind(b'"models"', 0, at) if at >= 0 else -1
-        start = mm.rfind(b"{", 0, head) if head >= 0 else -1
-        if start < 0 or at - start > 1_000_000:
-            return {}
-        text = mm[start:start + 8_000_000].decode("utf-8", "replace")
-    try:
-        doc, _end = json.JSONDecoder().raw_decode(text)
-    except ValueError:
-        return {}
-    if not _catalog_shape(doc):
-        return {}
-    return {str(m["slug"]): [str(p).lower() for p in m["available_in_plans"]]
-            for m in doc.get("models") or []
-            if m.get("slug") and isinstance(m.get("available_in_plans"), list)}
-
-
-# ``value`` as a TOML literal for a ``-c`` override (JSON syntax).
-def _toml(value) -> str:
-    return json.dumps(value)
-
-
 # Web search, only for a session it was granted to (harness.providers.search.routes):
 # Codex's own search on the ChatGPT plan, run by Codex with the plan's sign-in.
 # It is OpenAI's hosted ``web_search`` tool, inside the model's own Responses request:
 # what OpenAI documents for an app's Sign in with ChatGPT ("Web search remains subject to
 # model and account/workspace policy",
 # developers.openai.com/siwc/token-sharing-open-source/preview-limitations, read
-# 2026-12-15). Its results are the links OpenAI cites in the answer (``_cited``).
+# 2026-12-15). Its results are the links OpenAI cites in the answer.
 # Codex has a second way, which its catalogue's models use by themselves: a standalone
 # endpoint (POST {base_url}/alpha/search), advertised with
 # ``supports_standalone_web_search``. OpenAI refuses it to that sign-in (401,
@@ -358,7 +279,7 @@ SEARCH_MODE = "cached"
 SEARCH_MODES = ("cached", "live")
 # The thread item a Codex web search is reported as (app-server v2 schema,
 # WebSearchThreadItem: query, action, results).
-SEARCH_ITEM = "webSearch"
+SEARCH_ITEM = _RULES.SEARCH_ITEM
 # Haskap's search gate: Codex 0.160 runs a ``PreToolUse`` hook
 # before its standalone search tool (the ``web`` namespace's ``run``, which
 # the hook is told as ``webrun``), and sends nothing when the hook blocks it
@@ -372,43 +293,15 @@ SEARCH_ITEM = "webSearch"
 # OpenAI's hosted ``web_search`` tool (gpt-5.5 in 0.160's bundled catalog;
 # no ChatGPT plan model in Haskap's catalogue is given it) never
 # asks: such a search is counted as it starts and the turn is interrupted at
-# the first one past the allowance (``_allowed``). Codex has no
+# the first one past the allowance (``allowed`` of codex_runtime.rs). Codex has no
 # setting for how many searches a session or turn may make, and its
 # ``web_search`` mode is fixed for a loaded thread (a config write with
 # ``reloadUserConfig`` does not change the next turn's tools), so the hook is
 # the one control before dispatch.
 # A search Codex completed with no results that its record says was refused or failed
 # (``AppServer._settle``), and the most of a thread's record read at a time.
-SEARCH_FAILED = "haskapSearchFailed"
-RECORD_READ_BYTES = 8 * 1024 * 1024
-
-
-# The reason a refused or failed search's output gives (Codex 0.171: the error text, such as
-# "http 401 Unauthorized: Some(\"{...}\")"), as the provider's status and words.
-def _search_error(output) -> str:
-    from harness.providers.search import refusals
-
-    text = output if isinstance(output, str) else json.dumps(output)[:2000]
-    return (refusals.reason_from([text]) or refusals.clean(text)
-            or "the search failed and Codex gave no reason")
-
-
-# The links OpenAI cited in an assistant message's record (its ``url_citation`` annotations),
-# [{"title", "url"}], each once, without the ``utm_source=openai`` OpenAI adds.
-def _cited(message: dict) -> list[dict]:
-    out: dict[str, dict] = {}
-    for part in message.get("content") or []:
-        for a in (part.get("annotations") if isinstance(part, dict) else None) or []:
-            if not isinstance(a, dict) or a.get("type") != "url_citation":
-                continue
-            url = re.sub(r"([?&])utm_source=openai(&|$)",
-                         lambda m: m.group(1) if m.group(2) else "", str(a.get("url") or ""))
-            if url.startswith(("http://", "https://")):
-                out.setdefault(url, {"title": str(a.get("title") or ""), "url": url})
-    return list(out.values())
-
-
-GATE_TOOL = "webrun"
+SEARCH_FAILED = _RULES.SEARCH_FAILED
+GATE_TOOL = _RULES.GATE_TOOL
 GATE_HOOK = Path(__file__).resolve().with_name("search_gate_hook.py")
 GATE_DIR = "search-gate"
 GATE_HOOK_TIMEOUT = 120
@@ -429,52 +322,13 @@ def config_args(*, base_url: str, catalog: Path, mcp: dict | None,
                 search: bool = False, search_mode: str = "", gate: str = "",
                 hosted: bool = False, compaction: dict | None = None, provider: str = PROVIDER_ID,
                 provider_name: str = "ChatGPT plan") -> list[str]:
-    mode = search_mode if search_mode in SEARCH_MODES else SEARCH_MODE
-    gate = gate if search else ""
-    p = f"model_providers.{provider}"
-    over = [f'model_provider="{provider}"', f"{p}.name={_toml(provider_name)}",
-            f"{p}.base_url={_toml(base_url)}", f'{p}.env_key="ACCESS_TOKEN"',
-            f'{p}.wire_api="responses"', f"{p}.requires_openai_auth=false",
-            f"{p}.supports_websockets=false", f"{p}.request_max_retries=0",
-            f"{p}.stream_max_retries=0",
-            'approval_policy="never"', 'sandbox_mode="read-only"',
-            f'web_search="{mode if search else "disabled"}"',
-            f"{p}.supports_standalone_web_search={'true' if search and not hosted else 'false'}",
-            # Codex's own sub-agents, whatever a feature or the model's
-            # catalog entry says.
-            "agents.enabled=false",
-            "include_apps_instructions=false", "include_collaboration_mode_instructions=false",
-            "include_permissions_instructions=false", "include_environment_context=false",
-            "project_doc_max_bytes=0", "skills.include_instructions=false",
-            "skills.bundled.enabled=false", "tools.experimental_request_user_input.enabled=false",
-            "check_for_update_on_startup=false", "analytics.enabled=false",
-            'history.persistence="none"', 'shell_environment_policy.inherit="none"',
-            f"model_catalog_json={_toml(str(catalog))}"]
-    # Where it compacts the thread, when the call's strategy says
-    # (``model_auto_compact_token_limit``, documented in Codex's config reference).
-    over += [f"{k}={int(v)}" for k, v in sorted((compaction or {}).items())]
-    over += [f"features.{f}=false" for f in FEATURES_OFF if not (gate and f == "hooks")]
-    if gate:
-        hook = (f'{{type="command", command={_toml(gate)}, timeout={GATE_HOOK_TIMEOUT}}}')
-        over += ["features.hooks=true",
-                 f"hooks.PreToolUse=[{{matcher={_toml('^' + GATE_TOOL + '$')}, hooks=[{hook}]}}]"]
-    if mcp:
-        s = f"mcp_servers.{MCP_SERVER}"
-        if mcp.get("url"):
-            # Over HTTP (Windows: codex_mcp_http), with the token in the variable it names.
-            over += [f"{s}.url={_toml(mcp['url'])}",
-                     f"{s}.bearer_token_env_var={_toml(mcp['bearer_token_env_var'])}"]
-        else:
-            over += [f"{s}.command={_toml(mcp['command'])}",
-                     f"{s}.args={_toml(mcp.get('args', []))}"]
-        over += [f"{s}.required=true", f'{s}.default_tools_approval_mode="approve"',
-                 f"{s}.startup_timeout_sec=60", f"{s}.tool_timeout_sec={TOOL_TIMEOUT_SECONDS}"]
-        if mcp.get("env"):
-            over += [f"{s}.env.{k}={_toml(v)}" for k, v in mcp["env"].items()]
-    args: list[str] = []
-    for o in over:
-        args += ["-c", o]
-    return args
+    return _RULES.config_args({
+        "base_url": base_url, "catalog": str(catalog), "mcp": mcp, "search": bool(search),
+        "mode": search_mode if search_mode in SEARCH_MODES else SEARCH_MODE, "gate": gate,
+        "hosted": bool(hosted), "compaction": compaction, "provider": provider,
+        "provider_name": provider_name, "features_off": FEATURES_OFF,
+        "hook_timeout": GATE_HOOK_TIMEOUT, "tool_timeout": TOOL_TIMEOUT_SECONDS,
+        "mcp_server": MCP_SERVER})
 
 
 # A Python for the bridge and hook that the runtime's sandbox can see (the system's).
@@ -905,7 +759,7 @@ class AppServer:
             mine = ours()
             if mine and any(h.get("trustStatus") != "trusted" for h in mine):
                 self.request("config/batchWrite", {"edits": [
-                    {"keyPath": f'hooks.state.{_toml(h["key"])}.trusted_hash',
+                    {"keyPath": f'hooks.state.{json.dumps(h["key"])}.trusted_hash',
                      "value": h.get("currentHash"), "mergeStrategy": "upsert"} for h in mine],
                     "reloadUserConfig": True}, timeout=60)
                 mine = ours()
@@ -986,35 +840,9 @@ class AppServer:
         # This process's own queue: one started again (``_withdraw``) reads a new one.
         events = self._events
         for line in self.proc.stdout:
-            try:
-                msg = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(msg, dict):
-                continue
-            if "id" in msg and "method" in msg:
-                self._answer(msg)
-            elif "id" in msg:
-                waiting = self._pending.pop(msg["id"], None)
-                if waiting is not None:
-                    waiting[1].append(msg)
-                    waiting[0].set()
-            else:
-                if msg.get("method") == "mcpServer/startupStatus/updated":
-                    prm = msg.get("params") or {}
-                    self.mcp_servers[str(prm.get("name"))] = str(prm.get("status"))
-                if msg.get("method") == "account/rateLimits/updated":
-                    # A response without rate-limit headers reports its
-                    # windows as null; the window an earlier response in this
-                    # session reported (an absolute reset time) is kept.
-                    new = dict((msg.get("params") or {}).get("rateLimits") or {})
-                    for k in ("primary", "secondary"):
-                        if new.get(k) is None and self.rate_limits.get(k):
-                            new[k] = self.rate_limits[k]
-                    self.rate_limits = new
-                events.put(msg)
+            _RULES.take(self, events, line)
         events.put({"method": "_exit"})
-        for rid, waiting in list(self._pending.items()):
+        for waiting in list(self._pending.values()):
             waiting[1].append({"error": {"message": "the Codex runtime exited"}})
             waiting[0].set()
 
@@ -1028,27 +856,7 @@ class AppServer:
     # Answers the runtime's own requests: every approval, elicitation, user-input and
     # client tool request is declined; any other method gets error -32601.
     def _answer(self, msg: dict) -> None:
-        method = msg.get("method", "")
-        self.declined.append(method)
-        result: dict | None
-        if method in ("item/commandExecution/requestApproval", "item/fileChange/requestApproval"):
-            result = {"decision": "decline"}
-        elif method in ("execCommandApproval", "applyPatchApproval"):
-            result = {"decision": "denied"}
-        elif method == "item/permissions/requestApproval":
-            result = {"permissions": {}}
-        elif method == "mcpServer/elicitation/request":
-            result = {"action": "decline"}
-        elif method == "item/tool/requestUserInput":
-            result = {"answers": {}}
-        elif method == "item/tool/call":
-            result = {"success": False, "contentItems": [
-                {"type": "inputText", "text": "This tool is not available."}]}
-        else:
-            self._send({"jsonrpc": "2.0", "id": msg["id"],
-                        "error": {"code": -32601, "message": "not supported by Haskap"}})
-            return
-        self._send({"jsonrpc": "2.0", "id": msg["id"], "result": result})
+        _RULES.answer(self, msg)
 
     # ---- threads and turns
 
@@ -1125,55 +933,12 @@ class AppServer:
     # repeated question, or one past the allowance, gets the refusal text. Answers are
     # written atomically.
     def _gate(self, here: Path, stop: threading.Event) -> None:
-        while True:
-            for ask in sorted(here.glob("ask-*.json")):
-                answer = here / ("answer-" + ask.name[len("ask-"):-len(".json")])
-                if answer.exists():
-                    continue
-                try:
-                    q = json.loads(ask.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
-                    continue
-                cid = str(q.get("tool_call_id") or "")
-                args = q.get("tool_input") if isinstance(q.get("tool_input"), dict) else {}
-                from harness.subscription import search_gate_check
-
-                n = _gate_queries(args)
-                with self._gate_lock:
-                    # Too late for the hook to read a yes: refused, nothing taken.
-                    ok = (not search_gate_check.late(ask) and q.get("tool_name") == GATE_TOOL
-                          and bool(cid)
-                          and cid not in self._permitted and cid not in self._refused
-                          and self.allowance.start(cid, n))
-                    if ok:
-                        self._permitted.add(cid)
-                    elif cid:
-                        self._refused[cid] = {"id": cid, "query": _gate_query(args),
-                                              "run": self.allowance.why == "run"}
-                    # A call listing more queries than are left: how many it may list.
-                    left = self.allowance.left() if not ok and n > 1 else 0
-                tmp = answer.with_suffix(".tmp")
-                tmp.write_text("allow" if ok else self.allowance.note(left), encoding="utf-8")
-                tmp.replace(answer)
-            if stop.wait(0.02):
-                return
+        _RULES.gate(self, here, stop)
 
     # Adds each search the hook refused this turn to the turn's items as refused before
     # it was sent (``search_cap.limit_item``, ``sent: false``).
     def _gate_refusals(self, out: TurnResult) -> None:
-        from harness.subscription import search_cap
-
-        with self._gate_lock:
-            refused, self._refused = dict(self._refused), {}
-        for started in refused.values():
-            item = search_cap.limit_item(started, int(self.allowance.cap or 0), asked=True,
-                                         run=bool(started.get("run")))
-            out.items.append(item)
-            if self.on_item is not None:
-                self.on_item(item)
-        if refused:
-            self.boundary["search_allowance"] = {**self.boundary.get("search_allowance", {}),
-                                                 **self.allowance.view(), "enforced_by": "hook"}
+        _RULES.gate_refusals(self, out)
 
     # How long a turn ended at the idle bound waits for the runtime to report
     # it ended (its ``turn/completed``), so what it finished is recorded.
@@ -1259,35 +1024,7 @@ class AppServer:
     # ``SEARCH_REASON_WAIT_SECONDS`` (Codex 0.160 failed the call there and never completed
     # the item; 0.171 completes it with no results, which ``_settle`` reads).
     def _search_failures(self, out: TurnResult, err_mark: int) -> None:
-        left = [i for i in getattr(self, "_searching", {}).values()]
-        self._searching = {}
-        if not left:
-            return
-        from harness.providers.search import refusals
-
-        # The stderr lines written since the turn started.
-        def since() -> list[str]:
-            n = self.stderr_lines - err_mark
-            return list(self.stderr_tail[-n:]) if n > 0 else []
-
-        reason = refusals.reason_from(since())
-        deadline = time.monotonic() + self.SEARCH_REASON_WAIT_SECONDS
-        while not reason and time.monotonic() < deadline:
-            time.sleep(0.1)
-            reason = refusals.reason_from(since())
-        if not reason:
-            err = out.error or {}
-            reason = refusals.clean(str(err.get("message") or "")) or (
-                "the search never completed and Codex reported no reason")
-        for started in left:
-            item = {"type": SEARCH_ITEM, "id": started.get("id"),
-                    "query": started.get("query") or "", "action": started.get("action"),
-                    "results": None, "status": "failed",
-                    "error": {"message": reason, "codexErrorInfo": "haskapSearchIncomplete"}}
-            self.allowance.stamp(item)
-            out.items.append(item)
-            if self.on_item is not None:
-                self.on_item(item)
+        _RULES.search_failures(self, out, err_mark)
 
     # How a search Codex completed with no results ended, read from the thread's record.
     # Codex 0.171 completes a standalone search the provider refused, or that failed, as a
@@ -1304,144 +1041,12 @@ class AppServer:
     # Inputs: ``wait`` seconds to wait for the record to say; ``final``: what is still not
     #   said after that is recorded as failed, never as a search that ran.
     def _settle(self, thread_id: str, *, wait: float = 0.0, final: bool = False) -> None:
-        if not self._unsettled:
-            return
-        deadline = time.monotonic() + wait
-        while True:
-            for payload in self._record_lines(thread_id):
-                kind = payload.get("type")
-                if kind == "function_call_output":
-                    cid, output = str(payload.get("call_id") or ""), payload.get("output")
-                    if cid in self._unsettled:
-                        ran = isinstance(output, list)
-                        self._settled(cid, ran, "" if ran else _search_error(output))
-                elif kind == "web_search_call":
-                    cid, status = str(payload.get("id") or ""), str(payload.get("status") or "")
-                    if cid in self._unsettled and status == "completed":
-                        if cid not in self._hosted_done:
-                            self._hosted_done.append(cid)
-                    elif cid in self._unsettled and status:
-                        self._settled(cid, False, f"OpenAI's hosted search ended {status}")
-                elif kind == "message" and payload.get("role") == "assistant":
-                    self._citations += _cited(payload)
-            left = set(self._unsettled) - set(self._hosted_done)
-            if time.monotonic() >= deadline or (
-                    not left and (self._citations or not self._hosted_done)):
-                break
-            time.sleep(0.05)
-        if final:
-            from harness.providers.search import native
-
-            # (A page the model opened within the hosted tool is no search: no results of its own.)
-            first = next((c for c in self._hosted_done
-                          if native.is_search(self._unsettled.get(c) or {})), "")
-            if first:
-                self._unsettled[first]["results"] = list(self._citations)
-            for cid in self._hosted_done:
-                self._settled(cid, True, "")
-            for cid in list(self._unsettled):
-                self._settled(cid, False, "Codex reported this search with no results and "
-                                          "recorded no outcome for it")
-
-    # Records how the unsettled search ``cid`` ended: ran (``completed``), or ``failed``
-    # with ``reason``; then passes it to ``on_item``.
-    def _settled(self, cid: str, ran: bool, reason: str) -> None:
-        item = self._unsettled.pop(cid, None)
-        if item is None:
-            return
-        if ran:
-            item["status"] = "completed"
-        else:
-            item.update(status="failed", error={"message": reason,
-                                                "codexErrorInfo": SEARCH_FAILED})
-        if self.on_item is not None:
-            self.on_item(item)
-
-    # The response items this turn added to ``thread_id``'s record since it was last read
-    # (whole lines only; at most RECORD_READ_BYTES at a time); none without a record.
-    def _record_lines(self, thread_id: str) -> list[dict]:
-        path = self._records.get(thread_id)
-        if path is None:
-            return []
-        start = self._read_to.get(thread_id, 0)
-        try:
-            with open(path, "rb") as fh:
-                fh.seek(start)
-                data = fh.read(RECORD_READ_BYTES)
-        except OSError:
-            return []
-        end = data.rfind(b"\n")
-        if end < 0:
-            return []
-        self._read_to[thread_id] = start + end + 1
-        out = []
-        for line in data[:end].splitlines():
-            with contextlib.suppress(ValueError):
-                rec = json.loads(line)
-                if isinstance(rec, dict) and rec.get("type") == "response_item" \
-                        and isinstance(rec.get("payload"), dict):
-                    out.append(rec["payload"])
-        return out
-
-    # Whether a web search the runtime started may go on: one the hook already allowed,
-    # or one within the allowance (counted here). Past it, or under strict limits one that
-    # did not ask the hook, the turn is interrupted once and the search is kept for
-    # ``_stopped_searches`` with no results.
-    def _allowed(self, started: dict, out: TurnResult, thread_id: str) -> bool:
-        from harness.providers.search import native
-        from harness.subscription import search_cap
-
-        if not native.is_search(started):
-            return True     # a page opened or searched within: not a search
-        with self._gate_lock:
-            if str(started.get("id") or "") in self._permitted:
-                return True     # allowed (and counted) when the hook asked
-            if self.gate:
-                # Run without asking the hook: OpenAI's hosted search, or a
-                # hook Codex could not run. Counted here.
-                gate = self.boundary.setdefault("search_gate_unasked", 0)
-                self.boundary["search_gate_unasked"] = gate + 1
-            if self.gate and self.search_strict:
-                # Strict limits, where only a hook-asking model searches: the
-                # hook failed open. The turn stops here, its results unused,
-                # and the session's search is turned off (``run_turn``).
-                self._gate_failed = "a search ran without asking Haskap's search hook"
-                self._over[str(started.get("id") or "")] = {**dict(started), "gate": True}
-                self.boundary["search_gate"] = "failed: " + self._gate_failed
-                if not out.error and out.status == "inProgress":
-                    self.interrupt(thread_id, out.turn_id)
-                    out.error = {"message": search_cap.GATE_MESSAGE,
-                                 "codexErrorInfo": search_cap.CODE}
-                return False
-            within = self.allowance.start(str(started.get("id") or ""))
-        if within:
-            return True
-        cap = int(self.allowance.cap or 0)
-        # On the record when the turn ends (``_stopped_searches``), with the
-        # query if the runtime reports it after the stop (a started item
-        # names none).
-        self._over[str(started.get("id") or "")] = dict(started)
-        self.boundary["search_allowance"] = {**self.boundary.get("search_allowance", {}),
-                                             **self.allowance.view(), "enforced_by": "interrupt"}
-        self._over[str(started.get("id") or "")]["run"] = self.allowance.why == "run"
-        if not out.error and out.status == "inProgress":
-            self.interrupt(thread_id, out.turn_id)
-            out.error = {"message": search_cap.message(cap), "codexErrorInfo": search_cap.CODE}
-        return False
+        _RULES.settle(self, thread_id, wait, final)
 
     # Adds each search stopped past the allowance this turn to the items
     # (``search_cap.limit_item``), with its query when known.
     def _stopped_searches(self, out: TurnResult) -> None:
-        from harness.subscription import search_cap
-
-        over, self._over = getattr(self, "_over", {}), {}
-        for started in over.values():
-            item = search_cap.limit_item(started, int(self.allowance.cap or 0),
-                                         run=bool(started.get("run")),
-                                         gate=bool(started.get("gate")))
-            out.items.append(item)
-            if self.on_item is not None:
-                self.on_item(item)
+        _RULES.stopped_searches(self, out)
 
     # The turn itself: ``turn/start``, then this turn's notifications until
     # ``turn/completed``. Counts each model request from token usage updates (a
@@ -1470,201 +1075,10 @@ class AppServer:
             params["outputSchema"] = output_schema
         if effort:
             params["effort"] = effort
-        before: dict | None = None
-        # Inside a compaction the runtime sends three usage updates for its one
-        # request: the last one again, the compaction's, and a reset of
-        # ``last`` (observed with 0.160.0); only one whose total grew is a request.
-        compacting: dict | None = None
         turn = self.request("turn/start", params)["turn"]
         out = TurnResult(turn_id=turn["id"], status="inProgress")
-        deadline = time.monotonic() + timeout
-        # At the request bound the turn may still end with that request's
-        # answer; it is stopped once that request asked for a tool, since the
-        # model's next request would follow the tool's result.
-        acted = at_bound = False
-
-        # Interrupts the turn at the request bound, once, with error ``haskapRequestBound``.
-        def stop_at_bound() -> None:
-            if not out.error and out.status == "inProgress":
-                self.interrupt(thread_id, out.turn_id)
-                out.error = {"message": f"stopped at the request bound of {max_requests}",
-                             "codexErrorInfo": "haskapRequestBound"}
-
-        # No event of this turn for ``idle_seconds`` (harness.subscription.
-        # idle_bound): the turn is interrupted and ends as a dropped connection.
-        # Its ``turn/completed`` is waited for a short while, so what it finished
-        # is on the record; a runtime that never sends it is not waited for.
-        from harness.subscription import idle_bound
-
-        watch = idle_bound.Watch(idle_seconds)
-        settle_until: float | None = None
-        while True:
-            if cancelled():
-                self.interrupt(thread_id, out.turn_id)
-                cancelled = lambda: False
-            if watch.due() and not out.error and out.status == "inProgress":
-                fired = watch.fire()
-                self.boundary["idle"] = fired
-                self.interrupt(thread_id, out.turn_id)
-                out.error = {"message": idle_bound.message(fired["bound_seconds"]),
-                             "codexErrorInfo": idle_bound.CODE, "haskapIdle": fired}
-                settle_until = time.monotonic() + self.IDLE_SETTLE_SECONDS
-            if settle_until is not None and time.monotonic() > settle_until:
-                out.status = "failed"
-                out.rate_limits = dict(self.rate_limits)
-                return out
-            # A search completed with no results: its outcome as soon as the record says it.
-            self._settle(thread_id)
-            # The last delta of a burst, passed on once its quarter second is up.
-            draft.tick()
-            try:
-                msg = self._events.get(timeout=1)
-            except queue.Empty:
-                if time.monotonic() > deadline:
-                    self.interrupt(thread_id, out.turn_id)
-                    out.status, out.error = "failed", {"message": "the turn exceeded its time limit",
-                                                       "codexErrorInfo": "haskapTimeout"}
-                    return out
-                continue
-            method, params_ = msg.get("method"), msg.get("params") or {}
-            if method == "_exit":
-                out.status = "failed"
-                out.error = out.error or {"message": "the Codex runtime exited",
-                                          "codexErrorInfo": "haskapRuntimeExited"}
-                return out
-            if params_.get("threadId") not in (None, thread_id):
-                continue
-            if params_.get("turnId") not in (None, out.turn_id):
-                # An earlier turn's, sent after that turn stopped waiting for
-                # it (its time limit): every item, usage and error
-                # notification names its turn (the pinned app-server's schema
-                # requires ``turnId``), so none is taken as this turn's.
-                self._seen["foreign_updates"] += 1
-                continue
-            item_ = params_.get("item") or {}
-            watch.heard(f"{method} {item_.get('type') or ''}".strip())
-            if method == "item/started" and item_.get("type") not in _ANSWER_ITEMS \
-                    and item_.get("id"):
-                watch.tool_started(item_["id"])
-            elif method == "item/completed" and item_.get("id"):
-                watch.tool_ended(item_["id"])
-            if method == "item/started":
-                started = params_.get("item") or {}
-                if started.get("type") == COMPACTION_ITEM:
-                    compacting = {"total": self._totals.get(thread_id)}
-                elif started.get("type") not in _ANSWER_ITEMS:
-                    if started.get("type") == SEARCH_ITEM and self.search \
-                            and not self._allowed(started, out, thread_id):
-                        continue
-                    if started.get("type") == SEARCH_ITEM and started.get("id"):
-                        # Until it completes; one that never does failed.
-                        self._searching[str(started["id"])] = dict(started)
-                    acted = True
-                    if at_bound:
-                        stop_at_bound()
-                    if self.on_started is not None and started.get("id"):
-                        self.on_started(started)
-            elif method == "item/completed":
-                item = params_.get("item") or {}
-                if item.get("type") == COMPACTION_ITEM:
-                    compacting = None
-                    from harness.context import observe
-
-                    out.context.setdefault("compactions", []).append(
-                        observe.compaction(trigger="auto", pre_tokens=None))
-                if item.get("type") == SEARCH_ITEM and str(item.get("id") or "") in self._over:
-                    # The search stopped at the allowance, reported after the
-                    # stop: its query is kept, nothing else (``_allowed``).
-                    from harness.providers.search import native
-
-                    self._over[str(item["id"])]["query"] = native.query_of(item)
-                    self.boundary.setdefault("search_allowance", {})["reported_after_stop"] = \
-                        int(self.boundary.get("search_allowance", {}).get(
-                            "reported_after_stop") or 0) + 1
-                    continue
-                unsettled = False
-                if item.get("type") == SEARCH_ITEM:
-                    # Completed: Codex's item says so only by arriving. One with results
-                    # ran; one without may have been refused or failed (``_settle``).
-                    self._searching.pop(str(item.get("id") or ""), None)
-                    unsettled = (self.search and item.get("results") is None
-                                 and "status" not in item and bool(item.get("id")))
-                    item.setdefault("status", "completed")
-                    self.allowance.stamp(item)
-                out.items.append(item)
-                if unsettled:
-                    self._unsettled[str(item["id"])] = item
-                    self._settle(thread_id)
-                    continue
-                if item.get("type") == SEARCH_ITEM and not self.search:
-                    # A search this session was not granted: the turn is
-                    # stopped and fails; nothing of it is taken as an answer.
-                    self.declined.append(SEARCH_ITEM)
-                    self.boundary["ungranted_search"] = True
-                    self.interrupt(thread_id, out.turn_id)
-                    out.error = {"message": "Codex ran a web search this session was not "
-                                            "granted", "codexErrorInfo": "haskapToolBoundary"}
-                    out.status = "failed"
-                    if self.on_item is not None:
-                        self.on_item(item)
-                    return out
-                if item.get("type") == "agentMessage":
-                    out.text = item.get("text") or ""
-                    self._seen["messages"] += 1
-                if self.on_item is not None:
-                    self.on_item(item)
-            elif method == "item/agentMessage/delta":
-                # The reply so far, for the page only: never the turn's answer.
-                draft.add(params_.get("delta"), params_.get("itemId"))
-            elif method == "thread/tokenUsage/updated":
-                usage = params_.get("tokenUsage") or {}
-                total = usage.get("total") or {}
-                last = usage.get("last") or {}
-                grand = int(total.get("totalTokens") or 0)
-                request = compacting is None or grand > int(
-                    compacting.get("total") if compacting.get("total") is not None else -1)
-                self._totals[thread_id] = grand
-                if compacting is not None:
-                    compacting["total"] = grand
-                if usage.get("modelContextWindow"):
-                    out.context["context_window"] = int(usage["modelContextWindow"])
-                if before is None:
-                    before = ({k: int(total.get(k) or 0) - int(last.get(k) or 0) for k in total}
-                              if request else {k: int(total.get(k) or 0) for k in total})
-                out.usage = {k: int(total.get(k) or 0) - before.get(k, 0) for k in total}
-                if not request:
-                    continue
-                out.requests += 1
-                if max_requests is not None and out.requests >= max_requests:
-                    # The bound is reached: no request after this one.
-                    at_bound = True
-                    if acted or out.requests > max_requests:
-                        stop_at_bound()
-                acted = False
-                out.request_usage.append({k: int(v or 0) for k, v in last.items()
-                                          if isinstance(v, int | float)})
-                # The request's whole input (``cachedInputTokens`` is part of
-                # ``inputTokens``, as the Responses API reports it).
-                out.context["last_input_tokens"] = int(last.get("inputTokens") or 0)
-            elif method == "error":
-                out.error = params_.get("error") or {}
-            elif method == "turn/completed":
-                t = params_.get("turn") or {}
-                if t.get("id") not in (None, out.turn_id):
-                    self._seen["foreign_updates"] += 1
-                    continue
-                self._seen["completed"] = True
-                out.status = t.get("status") or "failed"
-                stopped = (out.error or {}).get("codexErrorInfo") in _HASKAP_STOPS
-                if t.get("error") and not stopped:
-                    out.error = t["error"]
-                if stopped and out.status == "interrupted":
-                    # Haskap's own stop: the interrupt it sent is not the
-                    # person's. (A turn that completed before the interrupt
-                    # took effect keeps its answer.)
-                    out.status = "failed"
-                out.rate_limits = dict(self.rate_limits)
-                return out
+        _RULES.follow(self, thread_id, out, idle_seconds, draft, cancelled, timeout, max_requests)
+        return out
 
 
 # The client version Codex and the Kimi Code CLI are told (``harness.VERSION_LABEL``).

@@ -17,6 +17,7 @@ mod providers;
 mod py;
 mod record;
 mod runtime;
+mod subscription;
 mod ui;
 
 use pyo3::exceptions::PyRuntimeError;
@@ -64,9 +65,27 @@ mod haskap_native {
     #[pymodule_export]
     use crate::providers::wire::part as wire;
     #[pymodule_export]
+    use crate::providers::zai::part as zai;
+    #[pymodule_export]
     use crate::runtime::proxy::part as proxy;
     #[pymodule_export]
     use crate::runtime::text_words::part as text_words;
+    #[pymodule_export]
+    use crate::subscription::answer_text::part as answer_text;
+    #[pymodule_export]
+    use crate::subscription::classify::part as classify;
+    #[pymodule_export]
+    use crate::subscription::claude_runtime::part as claude_runtime;
+    #[pymodule_export]
+    use crate::subscription::codex_runtime::part as codex_runtime;
+    #[pymodule_export]
+    use crate::subscription::draft_text::part as draft_text;
+    #[pymodule_export]
+    use crate::subscription::idle_bound::part as idle_bound;
+    #[pymodule_export]
+    use crate::subscription::schema::part as schema;
+    #[pymodule_export]
+    use crate::subscription::search_cap::part as search_cap;
     #[pymodule_export]
     use crate::ui::page::part as page;
 
