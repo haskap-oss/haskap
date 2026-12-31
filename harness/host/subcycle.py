@@ -217,8 +217,7 @@ class Cycle:
 
         if not self.shared or self.team or self.workspace is None:
             return
-        got = step_starts.read(self.run.run_dir, self.node.id, self.visit) or {}
-        self.start = str(got.get("files") or "") or next(
+        self.start = step_starts.files_at(self.run, self.node.id, self.visit) or next(
             (str(r["start"]) for r in reversed(self.rows()) if r.get("start")), "")
         if not self.start:
             self.start = step_starts._files(self.run, step_starts.contents(self.run.run_dir))[0]

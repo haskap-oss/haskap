@@ -62,7 +62,7 @@ import os
 import secrets
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -185,6 +185,9 @@ class HostRun:
     # The routes and teams its steps are in, outermost first: {"node", "visit", "id" (the route's, or
     # the start's of a member of a team), "member"} (harness.host.step_starts).
     within: tuple = ()
+    # The working copy as it was kept at the start of each step begun here, by where that is recorded
+    # (harness.host.step_starts, which may still be waiting to be written there).
+    starts: dict[Path, str] = field(default_factory=dict)
 
     @property
     def host_dir(self) -> Path:
