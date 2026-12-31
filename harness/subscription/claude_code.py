@@ -531,6 +531,21 @@ def _settle_mark(profile: Profile) -> None:
         time.sleep(0.1)
 
 
+# The longest a Claude Code that has given its answer is left to end the renewal it is in: past the 30 s
+# it gives that request itself.
+RENEWAL_WAIT = 35.0
+
+
+# Waits until ``proc``, a Claude Code that is done and whose caller holds the sign-in, is in no renewal (its
+#   mark is gone, or it is). One ended before Anthropic's answer to it came leaves the spent sign-in
+#   stored, and the person signed out.
+def renewal_ended(proc: subprocess.Popen) -> None:
+    mark = signin_dir() / CLAUDE_MARK
+    until = time.monotonic() + RENEWAL_WAIT
+    while proc.poll() is None and os.path.lexists(mark) and time.monotonic() < until and not _mark_left(mark):
+        time.sleep(0.05)
+
+
 # Whether a profile's sign-in is one Claude Code renews (the Claude subscription's; a key or
 # a grant token is never renewed).
 def renews(profile: Profile = CLAUDE) -> bool:
@@ -679,14 +694,63 @@ class SignInWatch:
 def run(args: list[str], *, timeout: float = 60, input: str | None = None
         ) -> subprocess.CompletedProcess:
     prepare()
-    given = {"input": input} if input is not None else {"stdin": subprocess.DEVNULL}
     argv = jail_argv(args)
     with SignInHold() as held:
         if held.fault and "logout" not in args:
             raise Unavailable(held.fault[:1].upper() + held.fault[1:])
-        return subprocess.run(argv, env=subprocess_env(env(), harness_tools=False),
-                              cwd=str(work_dir()), **given,
-                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
+        if input is not None:
+            return _asked(argv, input, timeout)
+        return subprocess.run(argv, env=subprocess_env(env(), harness_tools=False), cwd=str(work_dir()),
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=timeout, check=False)
+
+
+# Starts ``argv``, a Claude Code, sends it ``input``, one control request, and ends its stdin once it has
+#   answered and is in no renewal (renewal_ended).
+# Returns: The CompletedProcess. Errors: subprocess.TimeoutExpired; OSError when it cannot start.
+def _asked(argv: list[str], input: str, timeout: float) -> subprocess.CompletedProcess:
+    until = time.monotonic() + timeout
+    proc = subprocess.Popen(argv, env=subprocess_env(env(), harness_tools=False), cwd=str(work_dir()),
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, encoding="utf-8", errors="replace", start_new_session=True)
+    said: dict[str, list[str]] = {"out": [], "err": []}
+    answered = threading.Event()
+
+    def read(pipe, lines: list[str], last: bool) -> None:
+        with contextlib.suppress(OSError, ValueError):
+            for line in pipe:
+                lines.append(line)
+                if last and '"control_response"' in line:
+                    answered.set()
+        if last:
+            answered.set()
+
+    readers = [threading.Thread(target=read, args=a, daemon=True, name="claude-asked")
+               for a in ((proc.stdout, said["out"], True), (proc.stderr, said["err"], False))]
+    try:
+        for t in readers:
+            t.start()
+        with contextlib.suppress(OSError):         # (One that ended at once says why.)
+            proc.stdin.write(input)
+            proc.stdin.flush()
+        if not answered.wait(timeout):
+            renewal_ended(proc)
+            raise subprocess.TimeoutExpired(argv, timeout)
+        renewal_ended(proc)
+        with contextlib.suppress(OSError):
+            proc.stdin.close()
+        code = proc.wait(max(1.0, until - time.monotonic()))
+        for t in readers:
+            t.join(5)
+        return subprocess.CompletedProcess(argv, code, "".join(said["out"]), "".join(said["err"]))
+    finally:
+        if proc.poll() is None:
+            from harness.runtime import switchgate
+
+            switchgate.kill_tree(proc)
+        for pipe in (proc.stdin, proc.stdout, proc.stderr):
+            with contextlib.suppress(OSError, ValueError):
+                pipe.close()
 
 
 # What ``claude auth status`` reports as ``authMethod`` (the values Haskap

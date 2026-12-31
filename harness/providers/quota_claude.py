@@ -192,6 +192,7 @@ def get_usage(timeout: float = 45.0) -> dict:
                 answer = resp
                 break
     finally:
+        cc.renewal_ended(p)
         try:
             p.stdin.close()
         except OSError:

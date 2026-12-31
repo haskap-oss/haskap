@@ -220,6 +220,28 @@ def test_what_is_held(tmp_path):
     jail.release(got)
 
 
+# A link put in the place of a checked folder is refused where it leads to another entry's folder too, though
+# that one is among the folders runs write.
+def test_a_link_to_another_entrys_folder_is_refused(tmp_path):
+    homes = tmp_path / "entry-homes"
+    mine, other = homes / "one" / "kept", homes / "other" / "kept"
+    mine.mkdir(parents=True)
+    other.mkdir(parents=True)
+    spec = jail.JailSpec(chdir=mine, mounts=(jail.rw(mine),))
+    jail.release(jail.hold(spec, [homes]))
+    mine.rename(homes / "one" / "aside")
+    mine.symlink_to(other)
+    with pytest.raises(anchored.UnsafePath):
+        jail.hold(spec, [homes])
+    # So is one on the way to it.
+    mine.unlink()
+    (homes / "one" / "aside").rmdir()
+    (homes / "one").rmdir()
+    (homes / "one").symlink_to(homes / "other")
+    with pytest.raises(anchored.UnsafePath):
+        jail.hold(spec, [homes])
+
+
 # The folder an entry's browser puts its downloads in, swapped as the browser's jail starts.
 @pytest.mark.skipif(bool(memory_limit.problem()), reason="no memory limit can be set here")
 def test_a_browsers_downloads_folder_is_the_one_checked(run, tmp_path, monkeypatch):
