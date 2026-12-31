@@ -409,6 +409,46 @@ def test_an_exposed_port_is_named_in_its_preview_folder_while_served(tmp_path, m
     assert not (tmp_path / inbound.EXPOSED).exists()
 
 
+# The jail can write in its preview folder and put another in its place: a link there, to a socket or a
+# file of the person's, is never followed.
+@pytest.mark.skipif(sys.platform == "win32", reason="links as a Linux or Mac jail leaves them")
+def test_a_link_left_in_the_preview_folder_is_not_followed(tmp_path, monkeypatch):
+    from harness.entries import inbound
+
+    # (A socket of this computer's own, as a key agent's is.)
+    agent = _StandinBridge(tmp_path / "agent", [])
+    where = tmp_path / "scratch" / previews.DIR
+    where.mkdir(parents=True)
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    (mine / "notes").write_text("the person's\n", encoding="utf-8")
+    monkeypatch.setattr(inbound, "SAID_EVERY", 0.05)
+    try:
+        with previews.connect(agent.where) as c:
+            c.sendall(b"1\nGET / HTTP/1.1\r\n\r\n")
+            assert c.recv(99)
+        (where / "bridge.sock").symlink_to(agent.where / "bridge.sock")
+        with pytest.raises(OSError):
+            previews.connect(where)
+        for name in (inbound.EXPOSED, inbound.EXPOSED + ".part", inbound.EXPOSED + ".new"):
+            (where / name).symlink_to(mine / "notes")
+        with inbound.serve_exposed(inbound.exposed(_free_port()), 8090, where, lambda e: None, "x"):
+            _until(lambda: not (where / inbound.EXPOSED).is_symlink())
+        assert (mine / "notes").read_text(encoding="utf-8") == "the person's\n"
+        # The folder itself, with one of the person's in its place.
+        where.rename(tmp_path / "moved")
+        where.symlink_to(agent.where)
+        with pytest.raises(OSError):
+            previews.connect(where)
+        where.unlink()
+        where.symlink_to(mine)
+        with inbound.serve_exposed(inbound.exposed(_free_port()), 8090, where, lambda e: None, "x"):
+            time.sleep(0.3)
+        assert [f.name for f in mine.iterdir()] == ["notes"]
+    finally:
+        agent.close()
+
+
 # On a machine: each connection here is carried through the run's bridge here
 # (inbound.serve_machine_bridge), joined to one of the connections the jail's bridge keeps open
 # home (preview_bridge.py --dial, here outside a jail, against a local server), its first line
