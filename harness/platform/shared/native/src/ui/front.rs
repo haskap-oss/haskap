@@ -557,12 +557,12 @@ impl Exchange {
         of: page::Sources,
         demo: &str,
         lang: &str,
-        html: &Bound<'_, PyAny>,
+        made: &Bound<'_, PyAny>,
         policy: &str,
         vary: &str,
     ) -> PyResult<u16> {
         let gzip = page::accepts_gzip(py, &asked(headers, "Accept-Encoding")?)?;
-        let (body, etag) = pages.kept(py, &of, demo, lang, html, gzip)?;
+        let (body, etag) = pages.kept(py, &of, demo, lang, made, gzip)?;
         let about = About {
             kind: "text/html; charset=utf-8",
             policy,

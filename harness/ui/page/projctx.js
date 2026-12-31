@@ -2,7 +2,7 @@
 // Purpose: A project's shared context on the page: its "Share context between conversations" switch,
 //   the index's readiness and the project knowledge with Correct, Exclude, Mark outdated, Remove and
 //   Restore.
-// Used by: inlined into the page by harness.ui.server.page_bytes; page/projects.js (the project ⋯ menu,
+// Used by: the page, as one of its parts (harness.ui.server.page_script); page/projects.js (the project ⋯ menu,
 //   projCtxSheet).
 //
 // Everything is read from the server: GET /api/project/<pid>/context (harness.ui.project_context_view).

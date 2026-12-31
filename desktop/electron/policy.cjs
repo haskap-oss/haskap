@@ -111,7 +111,8 @@ function notificationPayload(raw){
 function notificationClickScript(id){if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(id))return null;return 'window.HaskapNotifications&&window.HaskapNotifications.open("'+id+'")';}
 function workspaceCommandScript(command){return Object.hasOwn(WORKSPACE_COMMAND_SCRIPTS,command)?WORKSPACE_COMMAND_SCRIPTS[command]:null;}
 // backgroundThrottling is Electron's default, stated so a hidden or minimised window keeps Chromium's timer throttling.
-const WORKSPACE_PREFERENCES=Object.freeze({nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,navigateOnDragDrop:false,backgroundThrottling:true});
+// The page's scripts are kept compiled from the first time they ran, not only from the third.
+const WORKSPACE_PREFERENCES=Object.freeze({nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,navigateOnDragDrop:false,backgroundThrottling:true,v8CacheOptions:'bypassHeatCheck'});
 // Whether the workspace page may use a permission: the clipboard write, and the microphone (the voice pages call
 // getUserMedia({audio})) for audio only, never the camera or a screen. ``media`` is the request's details.mediaTypes
 // (a list) or the check's details.mediaType (one word). The page must be on the backend's exact origin.

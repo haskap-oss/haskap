@@ -1,8 +1,8 @@
 <!doctype html>
 <!-- harness/ui/index.html
      Purpose: The whole browser page of Haskap: its styles, markup and main script (sign-in, conversations, runs, settings).
-     Used by: harness.ui.server.page_bytes, which serves it at / and /index.html with each page/*.js part
-     added as an inline script, before the closing body tag when the file has one, else at its end. -->
+     Used by: harness.ui.server.page_bytes, which serves it at / and /index.html with its script, and the page/*.js
+     parts, as files of their own (/page/main.js, /page/parts.js) in the place of its script. -->
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1411,11 +1411,6 @@ textarea,input{caret-color:var(--accent)}
   </main>
 </div>
 
-<script>
-// The browser's own window.open, kept before the script below declares the
-// page's open() (its router), which takes the name.
-window.nativeOpen = window.open.bind(window);
-</script>
 <script>
 'use strict';
 // The first element matching CSS selector s, or null.

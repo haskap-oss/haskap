@@ -1,12 +1,12 @@
 // harness/ui/page/defaults.js
 // Purpose: The Agent profiles page's Apply recommended setup preview and Restore previous profiles dialog.
-// Used by: inlined into the page by harness.ui.server.page_bytes; page/myagents.js awSplit
+// Used by: the page, as one of its parts (harness.ui.server.page_script); page/myagents.js awSplit
 //   (defaultsControl: the ▾ menu's Apply recommended setup and Restore previous models).
 //
 // Apply recommended setup and Restore previous profiles, on the Agent
 // profiles page (harness.runtime.profile_defaults; GET /api/profile-defaults,
 // POST /api/profile-defaults/apply and /restore). Served inside the page as an
-// inline script after index.html's own (harness.ui.server.page_bytes), so it
+// script after index.html's own (harness.ui.server.page_script), so it
 // uses the page's helpers (el, api, post, sentence, announce, kindBadge).
 //
 // Apply first shows the whole setup as a preview, one compact line per agent:

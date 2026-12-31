@@ -1,5 +1,5 @@
 # harness/ui/words.py
-# Purpose: The page's own words in another language: each language's catalogue (harness/ui/words/<code>.json, {English: translation}) put into the page as it is served, with the page's lang and dir, so T('English {name}', {name}) in the page's script shows the translation.
+# Purpose: The page's own words in another language: each language's catalogue (harness/ui/words/<code>.json, {English: translation}) given to the page as it is served by a script of its own, with the page's lang and dir, so T('English {name}', {name}) in the page's script shows the translation.
 # Used by: harness.ui.server (page_bytes, the page's language for a request), harness.runtime
 #   .language (whether a language's page is translated), tests/ui/test_page_words.py.
 #
@@ -56,20 +56,20 @@ def translated() -> list[str]:
     return sorted(p.stem for p in WORDS.glob("*.json") if _PAGE.any(WORDS, p.stem))
 
 
-# Returns: html (the page's bytes) for language code: its <html> element's lang (and dir="rtl" for
-#   a language written right to left) and, before its first script, the catalogue as
-#   window.HASKAP_WORDS. English, or a language with no catalogue, is the page as it is.
+# Returns: html (the page's bytes) for language code: its <html> element's lang, and dir="rtl" for a language
+#   written right to left. English, or a language with no catalogue, is the page as it is.
 def localise(html: bytes, code: str) -> bytes:
-    # (Inside a script, "</" would end it: written "<\\/", which JSON reads the same.)
-    data = _PAGE.script(WORDS, code)
-    if data is None:
+    if not _PAGE.any(WORDS, code):
         return html
-    tag = b'<html lang="en">'
     attrs = f'<html lang="{code}"' + (' dir="rtl"' if code in RTL else "") + ">"
-    html = re.sub(re.escape(tag), attrs.encode(), html, count=1)
-    script = f"<script>window.HASKAP_WORDS = {data};</script>\n".encode()
-    at = html.find(b"<script>")
-    return html[:at] + script + html[at:] if at >= 0 else html + script
+    return html.replace(b'<html lang="en">', attrs.encode(), 1)
+
+
+# Returns: The script that gives the page the catalogue of language code, as window.HASKAP_WORDS: it runs before the
+#   page's own. None for English, or a language with no catalogue.
+def script(code: str) -> bytes | None:
+    data = _PAGE.script(WORDS, code)
+    return None if data is None else f"window.HASKAP_WORDS = {data};\n".encode()
 
 
 # A call of T( (not a method, not part of a longer name).
