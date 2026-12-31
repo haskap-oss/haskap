@@ -45,7 +45,7 @@ def take(video: Path, out: Path, count: int = COUNT) -> dict:
     try:
         got = confined.request({"ffmpeg": str(ffmpeg), "video": str(video),
                                 "out": str(out.resolve()), "count": count},
-                               cwd=out, writable=[out], readable=[video.parent],
+                               cwd=out, writable=[out], readable=[video],
                                limits=_limits(), driver=driver)
     except confined.Unavailable as exc:
         return {"ok": False, "error": f"Frames cannot be taken here: {exc}"}
