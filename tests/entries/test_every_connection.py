@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from harness.entries import manifest, registry, support
@@ -78,3 +80,24 @@ def test_every_connection_at_once_says_what_each_says(entry_id, compute):
         assert whys == {c: support.refusal(one, c, compute) for c in EIGHT}
         assert [getattr(w, "say", None) for w in whys.values()] == [
             getattr(support.refusal(one, c, compute), "say", None) for c in EIGHT]
+
+
+# The rules read a manifest by its attributes, so a copy of it, one of a class made from it (a custom entry's) and a
+# plain object that has the same ones are each told what the manifest itself is.
+@pytest.mark.parametrize("entry_id", ["claude-code", "bernstein", "gstack", "artex", "duckdb"])
+def test_what_stands_for_a_manifest_is_told_the_same(entry_id):
+    from harness.custom_entries.manifest import CustomManifest
+
+    m = registry.load_one(entry_id).manifest
+    m = m.model_copy(update={"exceptions": (manifest.SupportException(
+        connection="kimi_sub", compute=("machine",), reason="It does not run there on that plan."),)})
+    names = ("id", "name", "kind", "models", "install", "agents", "sandbox", "compute", "controls", "pack", "exception")
+    like = SimpleNamespace(**{n: getattr(m, n) for n in names})
+
+    def told(one):
+        return (support.adapter_matrix(one), support._needs_of(one), support._checks_at_exec(one),
+                [(support._machine_gap(one, c), support.relayed_on_machine(one, c)) for c in EIGHT])
+
+    assert "does not run there" in support.adapter_refusal(m, "kimi_sub", "machine")
+    for one in (m.model_copy(), CustomManifest.model_validate(m), like):
+        assert told(one) == told(m), type(one)
