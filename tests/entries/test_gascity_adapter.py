@@ -1376,16 +1376,17 @@ try:
                          check=False, quiet=True).stdout
         # Its terminal settles: Gas City takes it past its first screens and gives it its
         # prompt, whose turn ends with no model behind the proxy; it then waits at its prompt.
+        # (Six looks in a row: it waits a moment before Gas City's prompt comes too, and a line
+        # typed while it works is not run.)
         def idle(t):
-            end = time.time() + t
-            while time.time() < end:
+            end, quiet = time.time() + t, 0
+            while time.time() < end and quiet < 6:
                 tail = "\n".join(shown().rstrip().splitlines()[-6:])
-                if "for shortcuts" in tail and "esc to interrupt" not in tail:
-                    return True
+                quiet = quiet + 1 if "for shortcuts" in tail and "esc to interrupt" not in tail else 0
                 time.sleep(2)
-            return False
+            return quiet >= 6
         said["panes"].append(shown()[-3000:])
-        said["idle"] = [idle(240)]
+        said["idle"] = [idle(600)]
         said["panes"].append(shown()[-3000:])
         for n, line in enumerate(json.loads(sys.argv[3])):
             s.run(["tmux", "-S", sock, "send-keys", "-t", name, "-l", line], check=False, quiet=True)
@@ -1394,11 +1395,11 @@ try:
             time.sleep(3)
             # Its line's result drawn (its output, or the checked shell's refusal), then
             # settled: under load the check can take longer than the prompt takes to return.
-            end = time.time() + 120
+            end = time.time() + 300
             want = ("HASKAP_OK42", "refusedthiscommand")[min(n, 1)]
             while time.time() < end and want not in re.sub(r"\s+", "", shown()):
                 time.sleep(1)
-            said["idle"].append(idle(120))
+            said["idle"].append(idle(300))
             said["after"].append(re.sub(r"\s+", "", shown()))
 finally:
     s.teardown(city, sup)
@@ -1464,6 +1465,7 @@ def test_a_typed_escape_in_a_polecats_codex_terminal_is_checked(tmp_path, monkey
     assert outcome.status == "completed", (outcome, log.read_text(encoding="utf-8")[-3000:] if log.is_file() else "")
     said = json.loads((tmp_path / "out" / "terminal.json").read_text(encoding="utf-8"))
     assert len(said["after"]) == 2, (said, log.read_text(encoding="utf-8")[-3000:])
+    assert said["idle"][:2] == [True, True], said["panes"]
     ran, refused = said["after"]
     # In the polecat's Codex terminal Gas City started, the escape ran its allowed line
     # through Haskap's checked shell, and refused the download piped to a shell.
