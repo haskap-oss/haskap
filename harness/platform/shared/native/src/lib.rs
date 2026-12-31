@@ -7,8 +7,10 @@
 
 #![forbid(unsafe_code)]
 
+mod chars;
 mod copied;
 mod data;
+mod disk;
 mod entries;
 mod files;
 mod haskap_agents;
@@ -19,8 +21,10 @@ mod providers;
 mod py;
 mod record;
 mod runtime;
+mod sre;
 mod subscription;
 mod ui;
+mod val;
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -46,6 +50,13 @@ fn raised(error: String) -> PyErr {
 #[pymodule]
 mod haskap_native {
     use pyo3::prelude::*;
+
+    // (Which Python this is says which characters are letters to it.)
+    #[pymodule_init]
+    fn init(m: &Bound<'_, PyModule>) -> PyResult<()> {
+        crate::chars::running(m.py().version_info().minor);
+        Ok(())
+    }
 
     // Parts that say themselves what Python calls: each at the end of its own file.
     #[pymodule_export]
@@ -78,6 +89,18 @@ mod haskap_native {
     use crate::providers::wire::part as wire;
     #[pymodule_export]
     use crate::providers::zai::part as zai;
+    #[pymodule_export]
+    use crate::record::conversations::part as conversations;
+    #[pymodule_export]
+    use crate::record::inputs::part as library_inputs;
+    #[pymodule_export]
+    use crate::record::jsonl::part as jsonl;
+    #[pymodule_export]
+    use crate::record::library::part as library;
+    #[pymodule_export]
+    use crate::record::redaction::part as redaction;
+    #[pymodule_export]
+    use crate::record::trash::part as conversation_trash;
     #[pymodule_export]
     use crate::runtime::processes::part as processes;
     #[pymodule_export]

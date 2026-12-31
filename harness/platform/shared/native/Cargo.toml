@@ -20,6 +20,7 @@ name = "haskap_native"
 crate-type = ["cdylib"]
 
 [dependencies]
+aho-corasick = "1"
 base64 = "0.22"
 # (gzip in Rust alone: nothing in C to build.)
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
@@ -29,6 +30,7 @@ memchr = "2"
 pyo3 = { version = "0.30", features = ["abi3-py312", "indexmap"] }
 pythonize = "0.30"
 regex = "1"
+regex-syntax = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 sha2 = "0.11"
