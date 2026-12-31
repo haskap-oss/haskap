@@ -44,6 +44,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from harness.platform import native
+from harness.record import jsonl
 from harness.runtime import file_lock
 from harness.ui.words import saying, saying_text
 
@@ -316,7 +317,7 @@ def record(host_dir: Path, row: dict) -> dict:
         # temporary name is never written through onto its target.
         fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
+            with os.fdopen(fd, "w", encoding="utf-8", errors="backslashreplace") as f:
                 f.write(json.dumps(rows, indent=1, ensure_ascii=False))
             file_lock.replace(tmp, path)
         except BaseException:
@@ -351,14 +352,12 @@ def remember(row: dict, project: str = "") -> None:
     if row.get("kind", "safety") in ("limit", "missing") or not _kept(project):
         return
     with contextlib.suppress(Exception), _LOCK:
-        path = _known_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"at": row.get("at") or datetime.now(UTC).isoformat(timespec="seconds"),
-                                "project": _project(project), "entry": row.get("entry", ""),
-                                "model": row.get("from_model", ""), "kind": row.get("kind", "safety"),
-                                "how": row.get("how", ""), "code": row.get("code", "")},
-                               ensure_ascii=False) + "\n")
+        jsonl.append_text(_known_path(), json.dumps(
+            {"at": row.get("at") or datetime.now(UTC).isoformat(timespec="seconds"),
+             "project": _project(project), "entry": row.get("entry", ""),
+             "model": row.get("from_model", ""), "kind": row.get("kind", "safety"),
+             "how": row.get("how", ""), "code": row.get("code", "")}, ensure_ascii=False),
+            mode=0o644, flush=False)
 
 
 # Returns: Whether what happens in ``project`` ("" for none) is remembered and used now.
@@ -434,7 +433,7 @@ def forget(project: str | None, entry: str = "", model: str = "") -> int:
         if gone:
             tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
             tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept),
-                           encoding="utf-8")
+                           encoding="utf-8", errors="backslashreplace")
             file_lock.replace(tmp, path)
     return gone
 

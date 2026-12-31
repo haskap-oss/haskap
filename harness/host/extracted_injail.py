@@ -287,14 +287,14 @@ class ResponsesClient:
 def _write_trajectory(req: dict, info: dict, messages: list) -> None:
     Path(req["trajectory"]).write_text(json.dumps(
         {"trajectory_format": TRAJECTORY_FORMAT, "info": info, "messages": messages},
-        indent=1, ensure_ascii=False), encoding="utf-8")
+        indent=1, ensure_ascii=False), encoding="utf-8", errors="backslashreplace")
 
 
 # Writes ``text`` to the last-message file ``req`` names, when it names one and ``text`` is
 # not None (the original writes none).
 def _write_last_message(req: dict, text: str | None) -> None:
     if req.get("last_message") and text is not None:
-        Path(req["last_message"]).write_text(text, encoding="utf-8")
+        Path(req["last_message"]).write_text(text, encoding="utf-8", errors="backslashreplace")
 
 
 # Runs a staged Responses agent (Codex CLI's turn) once. Returns: the exit status.
@@ -390,7 +390,7 @@ def main(argv: list[str]) -> int:
             "agent": req.get("credit") or {}}
     Path(req["trajectory"]).write_text(json.dumps(
         {"trajectory_format": TRAJECTORY_FORMAT, "info": info,
-         "messages": result.messages}, indent=1, ensure_ascii=False), encoding="utf-8")
+         "messages": result.messages}, indent=1, ensure_ascii=False), encoding="utf-8", errors="backslashreplace")
     print(f"{doc.get('name') or doc.get('id')}: {result.exit_status}"
           + (f" ({result.error})" if result.error else ""))
     return 0 if result.outcome == "completed" else 1

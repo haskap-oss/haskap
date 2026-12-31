@@ -113,7 +113,7 @@ def binding(row: dict, rec: dict) -> str:
     does = {k: v for k, v in (rec.get("workflow") or {}).items() if k != "name"}
     text = json.dumps([{k: row.get(k) for k in SETTINGS}, {k: rec.get(k) for k in WORK}, does],
                       sort_keys=True, ensure_ascii=False)
-    return hashlib.sha256(text.encode()).hexdigest()
+    return hashlib.sha256(text.encode("utf-8", "backslashreplace")).hexdigest()
 
 
 # Returns: Whether what the person confirmed for schedule ``row`` still holds: for ``words`` ({<entry>:

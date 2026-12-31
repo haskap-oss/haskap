@@ -213,7 +213,7 @@ def ensure(state, run_dir: Path, *, post=None) -> dict:
            "commit": m["commit"], "why": why[:300]}
     publish._folder(run_dir)
     tmp = path(run_dir).with_suffix(".tmp")
-    tmp.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8", errors="backslashreplace")
     tmp.replace(path(run_dir))
     return out
 

@@ -93,6 +93,20 @@ def test_a_question_waits_for_the_answer_and_is_recorded(tmp_path):
     assert len(done) == 1 and done[0]["status"] == "answered" and done[0]["choice"] == 1
 
 
+# (A file's name with bytes that are not UTF-8, as Python hands it to an agent's tool.)
+def test_a_question_and_an_answer_may_name_what_is_no_text(tmp_path):
+    name = os.fsdecode(b"caf\xe9.txt") if sys.platform != "win32" else "caf\udce9.txt"
+    with ask_person.serve(tmp_path, entry_id="echo") as svc:
+        out: dict = {}
+        t = _ask(svc.path, {"op": "ask", "question": f"Delete {name}?", "choices": [name, "No"]}, out)
+        q = _wait_pending(tmp_path)[0]
+        assert q["question"] == f"Delete {name}?"
+        ask_person.answer(tmp_path, q["id"], f"yes, {name}", choice=0)
+        t.join(5)
+    assert out["answer"] == f"{name}\n\nyes, {name}"
+    assert ask_person.ended(tmp_path)[0]["question"] == f"Delete {name}?"
+
+
 def test_answers_it_cannot_take_are_refused(tmp_path):
     q = ask_person.ask(tmp_path, "Go on?", ["Yes", "No"], other=False)
     with pytest.raises(ValueError, match="not one of the question's choices"):
