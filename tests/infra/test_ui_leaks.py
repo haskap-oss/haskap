@@ -36,6 +36,10 @@ class _Server:
     def server_close(self):
         pass
 
+    # Returns: True: nothing is being answered.
+    def finish(self, seconds):
+        return True
+
 
 # Checks that a process started while a registered UI was open carries its mark, and that
 #   after the UI closes the guard reports it, kills it and forgets the UI.

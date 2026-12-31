@@ -61,3 +61,20 @@ def test_every_offered_connection_is_one_of_the_eight_kinds():
     assert "glm" in offered and "qwen" in offered
     assert {support.connection_of(r) for r in offered} <= frozenset(EIGHT)
     assert support.connection_of("glm") == support.connection_of("qwen") == "api_key"
+
+
+# The Catalog asks for every connection at once: each answer is refusal()'s own, on either compute, for an
+# entry, a skill pack and one with a connection it does not take.
+@pytest.mark.parametrize("compute", support.COMPUTE)
+@pytest.mark.parametrize("entry_id", ["claude-code", "aider", "gstack", "artex"])
+def test_every_connection_at_once_says_what_each_says(entry_id, compute):
+    m = registry.load_one(entry_id).manifest
+    made = [m]
+    if m.models is not None:
+        off = {**m.models.connections, "kimi_sub": "unsupported", "local": "native"}
+        made.append(m.model_copy(update={"models": m.models.model_copy(update={"connections": off})}))
+    for one in made:
+        whys = support.refusals(one, compute)
+        assert whys == {c: support.refusal(one, c, compute) for c in EIGHT}
+        assert [getattr(w, "say", None) for w in whys.values()] == [
+            getattr(support.refusal(one, c, compute), "say", None) for c in EIGHT]

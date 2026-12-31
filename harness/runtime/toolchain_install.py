@@ -54,6 +54,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from harness.platform import native
 from harness.runtime import file_lock, mirror, toolchains
 from harness.runtime.run_env import subprocess_env
 
@@ -120,6 +121,49 @@ def _note_fetched(folder: Path, url: str, source: str) -> None:
     (folder / FETCHED_FROM).write_text(json.dumps({"url": url, "source": source}) + "\n", encoding="utf-8")
 
 
+# Downloads the pinned file at ``url`` into ``to`` (from the mirror when its own address cannot give
+#   it) and checks it against ``sha256``; a refusal calls it ``name``.
+# Returns: Which served it: "upstream" or "mirror". Errors: as _original_or_mirror.
+def _download(url: str, sha256: str, to: Path, name: str, *, timeout: int = 300) -> str:
+    def attempt(address: str) -> None:
+        with urllib.request.urlopen(address, timeout=timeout) as resp, open(to, "wb") as fh:
+            shutil.copyfileobj(resp, fh)
+        with to.open("rb") as source:
+            got = hashlib.file_digest(source, "sha256").hexdigest()
+        if got != sha256:
+            _refuse(f"refused: {name} has sha256 {got}, not the pinned {sha256}")
+
+    return _original_or_mirror(url, sha256, attempt)
+
+
+# Unpacks ``archive`` (already checked against its pin) into the folder ``into``, made when it is not
+#   there: a zip by _unzip, a tarball by the rules of tarfile's "data" filter (in Rust where links can be
+#   made: harness/platform/shared/native/src/entries/unpack.rs).
+# Errors: InstallError or tarfile's own naming the member; zipfile and OSError errors propagate.
+def _unpack(archive: Path, into: Path) -> None:
+    into.mkdir(exist_ok=True)
+    if archive.suffix == ".zip":
+        _unzip(archive, into)
+        return
+    with tarfile.open(archive) as tar:
+        if sys.platform == "win32":
+            tar.extractall(into, filter="data")
+        else:
+            native.part("unpack").untar(tar.fileobj, into, 0, [], [], archive.name)
+
+
+# Puts the complete toolchain folder ``folder`` in place as ``dest``: ``marker`` in its marker file and
+#   where its download came from (``url``, ``came``: _original_or_mirror) in FETCHED_FROM, an earlier
+#   ``dest`` removed.
+def _place(folder: Path, dest: Path, marker: str, url: str = "", came: str = "") -> None:
+    (folder / toolchains.MARKER).write_text(marker + "\n", encoding="utf-8")
+    if url:
+        _note_fetched(folder, url, came)
+    file_lock.rmtree(dest, ignore_errors=True)
+    folder.rename(dest)
+    _inherit(dest)
+
+
 # Refuses a declaration that cannot be installed on this machine (toolchains.unavailable: on
 # macOS, one with no darwin-arm64/darwin-x64 pin, or one whose block says why), before any
 # download, so a Linux artifact is never fetched for a Mac.
@@ -137,7 +181,6 @@ def _require_pin(name: str, decl: dict) -> None:
 # Errors: InstallError naming the member; zipfile and OSError errors propagate.
 def _unzip(archive: Path, into: Path) -> None:
     import stat as _stat
-    import zipfile
 
     root = into.resolve()
     with zipfile.ZipFile(archive) as z:
@@ -172,30 +215,14 @@ def install_node() -> str:
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         archive = Path(tmp) / Path(node_decl["url"]).name
 
-        def attempt(url: str) -> None:
-            with urllib.request.urlopen(url, timeout=120) as resp, open(archive, "wb") as fh:
-                shutil.copyfileobj(resp, fh)
-            with archive.open("rb") as source:
-                got = hashlib.file_digest(source, "sha256").hexdigest()
-            if got != node_decl["sha256"]:
-                _refuse(f"refused: {archive.name} has sha256 {got}, not the pinned "
-                                 f"{node_decl['sha256']}")
-
-        came = _original_or_mirror(node_decl["url"], node_decl["sha256"], attempt)
-        if archive.suffix == ".zip":
-            _unzip(archive, Path(tmp))          # Node's Windows archive
-        else:
-            with tarfile.open(archive) as tar:
-                tar.extractall(tmp, filter="data")
+        came = _download(node_decl["url"], node_decl["sha256"], archive, archive.name,
+                         timeout=120)
+        _unpack(archive, Path(tmp))
         unpacked = Path(tmp) / dest.name
         if not unpacked.is_dir():
             _refuse(f"refused: {archive.name} does not unpack to {dest.name}; nothing was "
                     "installed")
-        (unpacked / toolchains.MARKER).write_text(node_decl["sha256"] + "\n", encoding="utf-8")
-        _note_fetched(unpacked, node_decl["url"], came)
-        file_lock.rmtree(dest, ignore_errors=True)
-        unpacked.rename(dest)
-        _inherit(dest)
+        _place(unpacked, dest, node_decl["sha256"], node_decl["url"], came)
     return f"Node {node_decl['version']} installed at {dest} (sha256 checked)"
 
 
@@ -218,30 +245,12 @@ def install_uv() -> str:
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         archive = Path(tmp) / Path(decl["url"]).name
 
-        def attempt(url: str) -> None:
-            with urllib.request.urlopen(url, timeout=300) as resp, open(archive, "wb") as fh:
-                shutil.copyfileobj(resp, fh)
-            with archive.open("rb") as source:
-                got = hashlib.file_digest(source, "sha256").hexdigest()
-            if got != decl["sha256"]:
-                _refuse(f"refused: {archive.name} has sha256 {got}, not the pinned "
-                        f"{decl['sha256']}")
-
-        came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
+        came = _download(decl["url"], decl["sha256"], archive, archive.name)
         unpacked = Path(tmp) / "unpacked"
-        if archive.suffix == ".zip":
-            unpacked.mkdir()
-            _unzip(archive, unpacked)        # uv's Windows archive
-        else:
-            with tarfile.open(archive) as tar:
-                tar.extractall(unpacked, filter="data")
+        _unpack(archive, unpacked)
         if not (unpacked / decl["binary"]).is_file():
             _refuse(f"refused: {archive.name} does not hold {decl['binary']}; nothing was installed")
-        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
-        _note_fetched(unpacked, decl["url"], came)
-        file_lock.rmtree(dest, ignore_errors=True)
-        unpacked.rename(dest)
-        _inherit(dest)
+        _place(unpacked, dest, decl["sha256"], decl["url"], came)
     return f"uv {decl['version']} installed at {dest} (sha256 checked)"
 
 
@@ -265,25 +274,12 @@ def install_busybox() -> str:
         home.mkdir()
         exe = home / "busybox.exe"
 
-        def attempt(url: str) -> None:
-            with urllib.request.urlopen(url, timeout=300) as resp, open(exe, "wb") as fh:
-                shutil.copyfileobj(resp, fh)
-            with exe.open("rb") as source:
-                got = hashlib.file_digest(source, "sha256").hexdigest()
-            if got != decl["sha256"]:
-                _refuse(f"refused: {Path(decl['url']).name} has sha256 {got}, not the pinned "
-                        f"{decl['sha256']}")
-
-        came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
+        came = _download(decl["url"], decl["sha256"], exe, Path(decl["url"]).name)
         (home / "python3").write_bytes(toolchains.PYTHON3_SHIM.encode("ascii"))
         (home / toolchains.POSIX_FOLDER).mkdir()
         for name in toolchains.POSIX_NAMES:
             shutil.copyfile(exe, home / toolchains.POSIX_FOLDER / f"{name}.exe")
-        (home / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
-        _note_fetched(home, decl["url"], came)
-        file_lock.rmtree(dest, ignore_errors=True)
-        home.rename(dest)
-        _inherit(dest)
+        _place(home, dest, decl["sha256"], decl["url"], came)
     install_windows_launcher()
     return f"BusyBox {decl['version']} installed at {dest} (sha256 checked)"
 
@@ -305,22 +301,9 @@ def install_ttyd() -> str:
         home.mkdir()
         exe = home / "ttyd"
 
-        # Downloads it from ``url`` and checks it against its pin.
-        def attempt(url: str) -> None:
-            with urllib.request.urlopen(url, timeout=300) as resp, open(exe, "wb") as fh:
-                shutil.copyfileobj(resp, fh)
-            with exe.open("rb") as source:
-                got = hashlib.file_digest(source, "sha256").hexdigest()
-            if got != decl["sha256"]:
-                _refuse(f"refused: {Path(decl['url']).name} has sha256 {got}, not the pinned "
-                        f"{decl['sha256']}")
-
-        came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
+        came = _download(decl["url"], decl["sha256"], exe, Path(decl["url"]).name)
         exe.chmod(0o755)
-        (home / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
-        _note_fetched(home, decl["url"], came)
-        file_lock.rmtree(dest, ignore_errors=True)
-        home.rename(dest)
+        _place(home, dest, decl["sha256"], decl["url"], came)
     return f"ttyd {decl['version']} installed at {dest} (sha256 checked)"
 
 
@@ -364,10 +347,7 @@ def install_windows_launcher() -> str:
         home = Path(tmp) / "home"
         home.mkdir()
         (home / "launcher.exe").write_bytes(data)
-        (home / toolchains.MARKER).write_text(want + "\n", encoding="utf-8")
-        file_lock.rmtree(dest, ignore_errors=True)
-        home.rename(dest)
-        _inherit(dest)
+        _place(home, dest, want)
     return f"The Windows launcher {decl['version']} installed at {dest} (sha256 checked)"
 
 
@@ -388,27 +368,14 @@ def install_pwsh() -> str:
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         archive = Path(tmp) / Path(decl["url"]).name
 
-        def attempt(url: str) -> None:
-            with urllib.request.urlopen(url, timeout=300) as resp, open(archive, "wb") as fh:
-                shutil.copyfileobj(resp, fh)
-            with archive.open("rb") as source:
-                got = hashlib.file_digest(source, "sha256").hexdigest()
-            if got != decl["sha256"]:
-                _refuse(f"refused: {archive.name} has sha256 {got}, not the pinned "
-                        f"{decl['sha256']}")
-
-        came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
+        came = _download(decl["url"], decl["sha256"], archive, archive.name)
         home = Path(tmp) / "home"
         home.mkdir()
         _unzip(archive, home)
         if not (home / str(decl.get("binary") or "pwsh.exe")).is_file():
             _refuse(f"refused: {archive.name} does not hold {decl.get('binary')}; nothing was "
                     "installed")
-        (home / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
-        _note_fetched(home, decl["url"], came)
-        file_lock.rmtree(dest, ignore_errors=True)
-        home.rename(dest)
-        _inherit(dest)
+        _place(home, dest, decl["sha256"], decl["url"], came)
     return f"PowerShell {decl['version']} installed at {dest} (sha256 checked)"
 
 
@@ -435,31 +402,14 @@ def install_entry_python(version: str) -> Path:
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         archive = Path(tmp) / "python.tar.gz"
 
-        def attempt(url: str) -> None:
-            with urllib.request.urlopen(url, timeout=600) as resp, open(archive, "wb") as fh:
-                shutil.copyfileobj(resp, fh)
-            with archive.open("rb") as source:
-                got = hashlib.file_digest(source, "sha256").hexdigest()
-            if got != decl["sha256"]:
-                _refuse(f"refused: Python {decl['version']}'s archive has sha256 {got}, not "
-                        f"the pinned {decl['sha256']}")
-
-        came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
+        came = _download(decl["url"], decl["sha256"], archive,
+                         f"Python {decl['version']}'s archive", timeout=600)
         unpacked = Path(tmp) / "unpacked"
-        if archive.suffix == ".zip":
-            unpacked.mkdir()
-            _unzip(archive, unpacked)        # uv's Windows archive
-        else:
-            with tarfile.open(archive) as tar:
-                tar.extractall(unpacked, filter="data")
+        _unpack(archive, unpacked)
         if not (unpacked / decl["binary"]).is_file():
             _refuse(f"refused: Python {decl['version']}'s archive does not hold "
                     f"{decl['binary']}; nothing was installed")
-        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
-        _note_fetched(unpacked, decl["url"], came)
-        file_lock.rmtree(dest, ignore_errors=True)
-        unpacked.rename(dest)
-        _inherit(dest)
+        _place(unpacked, dest, decl["sha256"], decl["url"], came)
     return dest / decl["binary"]
 
 
@@ -514,23 +464,13 @@ def install_seven_zip() -> Path:
         for folder in (given, unpacked, kept):
             folder.mkdir()
 
-        def fetch(url: str, sha256: str, to: Path) -> str:
-            def attempt(u: str) -> None:
-                with urllib.request.urlopen(u, timeout=900) as resp, open(to, "wb") as fh:
-                    shutil.copyfileobj(resp, fh)
-                with to.open("rb") as source:
-                    got = hashlib.file_digest(source, "sha256").hexdigest()
-                if got != sha256:
-                    _refuse(f"refused: {Path(url).name} has sha256 {got}, not the pinned "
-                            f"{sha256}")
-
-            return _original_or_mirror(url, sha256, attempt)
-
         bootstrap = Path(tmp) / "7zr" / "7zr.exe"
         bootstrap.parent.mkdir()
-        fetch(decl["bootstrap_url"], decl["bootstrap_sha256"], bootstrap)
+        _download(decl["bootstrap_url"], decl["bootstrap_sha256"], bootstrap,
+                  Path(decl["bootstrap_url"]).name, timeout=900)
         installer = given / "7-zip-installer.exe"
-        came = fetch(decl["url"], decl["sha256"], installer)
+        came = _download(decl["url"], decl["sha256"], installer, Path(decl["url"]).name,
+                         timeout=900)
         run_confined([bootstrap, "x", "-y", "-bd", f"-o{unpacked}", str(installer),
                       "7z.exe", "7z.dll", "License.txt"], [unpacked], [given],
                      "taking 7-Zip out of its installer")
@@ -540,11 +480,7 @@ def install_seven_zip() -> Path:
         for name in (decl["binary"], "7z.dll", "License.txt"):
             if (unpacked / name).is_file():
                 shutil.copyfile(unpacked / name, kept / name)
-        (kept / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
-        _note_fetched(kept, decl["url"], came)
-        file_lock.rmtree(dest, ignore_errors=True)
-        kept.rename(dest)
-        _inherit(dest)
+        _place(kept, dest, decl["sha256"], decl["url"], came)
     return dest / decl["binary"]
 
 
@@ -558,8 +494,6 @@ def install_seven_zip() -> Path:
 # members checked to stay inside, tar with the data filter), writes the marker and renames it
 # into place. Nothing it holds is run here.
 def install_pinned_tool(name: str) -> Path:
-    import zipfile
-
     if name not in toolchains.PINNED_TOOLS:
         _refuse(f"refused: {name} is not a pinned tool")
     found = toolchains.pinned_tool(name)
@@ -572,16 +506,7 @@ def install_pinned_tool(name: str) -> Path:
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         archive = Path(tmp) / "download"
 
-        def attempt(url: str) -> None:
-            with urllib.request.urlopen(url, timeout=900) as resp, open(archive, "wb") as fh:
-                shutil.copyfileobj(resp, fh)
-            with archive.open("rb") as source:
-                got = hashlib.file_digest(source, "sha256").hexdigest()
-            if got != decl["sha256"]:
-                _refuse(f"refused: {name}'s download has sha256 {got}, not the pinned "
-                        f"{decl['sha256']}")
-
-        came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
+        came = _download(decl["url"], decl["sha256"], archive, f"{name}'s download", timeout=900)
         unpacked = Path(tmp) / "unpacked"
         unpacked.mkdir()
         if decl.get("unpack") == "file":
@@ -614,16 +539,11 @@ def install_pinned_tool(name: str) -> Path:
                     if mode and not info.is_dir():
                         os.chmod(target, mode)
         else:
-            with tarfile.open(archive) as tar:
-                tar.extractall(unpacked, filter="data")
+            _unpack(archive, unpacked)
         if not (unpacked / decl["binary"]).is_file():
             _refuse(f"refused: {name}'s archive does not hold {decl['binary']}; nothing was "
                     "installed")
-        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
-        _note_fetched(unpacked, decl["url"], came)
-        file_lock.rmtree(dest, ignore_errors=True)
-        unpacked.rename(dest)
-        _inherit(dest)
+        _place(unpacked, dest, decl["sha256"], decl["url"], came)
     return dest / decl["binary"]
 
 
@@ -800,12 +720,7 @@ def _install_package(decl: dict, dest: Path) -> str:
         came = _original_or_mirror(decl["url"], decl.get("sha256", ""), attempt)
         sha256 = digests[0]
         unpacked = Path(tmp) / "unpacked"
-        if archive.suffix == ".zip":
-            unpacked.mkdir()
-            _unzip(archive, unpacked)        # uv's Windows archive
-        else:
-            with tarfile.open(archive) as tar:
-                tar.extractall(unpacked, filter="data")
+        _unpack(archive, unpacked)
         binary = unpacked / decl["binary"]
         if decl.get("binary_sha256"):
             # The executable itself, as its publisher lists it (Claude Code:
@@ -822,11 +737,7 @@ def _install_package(decl: dict, dest: Path) -> str:
             (unpacked / "bin" / decl["command"]).symlink_to(
                 os.path.relpath(binary, unpacked / "bin"))
         # Every pinned digest matched above, so this marker is the pin itself.
-        (unpacked / toolchains.MARKER).write_text(toolchains.package_marker(decl) + "\n", encoding="utf-8")
-        _note_fetched(unpacked, decl["url"], came)
-        file_lock.rmtree(dest, ignore_errors=True)
-        unpacked.rename(dest)
-        _inherit(dest)
+        _place(unpacked, dest, toolchains.package_marker(decl), decl["url"], came)
     return sha256
 
 
@@ -969,10 +880,7 @@ def install_kimi_code() -> str:
         installed = json.loads((work / "node_modules" / decl["package"] / "package.json").read_text(encoding="utf-8"))
         if installed.get("version") != decl["version"] or not (work / decl["entry"]).is_file():
             _refuse("refused: npm ci installed another version of the Kimi Code CLI")
-        (work / toolchains.MARKER).write_text(decl["lockfile_sha256"] + "\n", encoding="utf-8")
-        file_lock.rmtree(dest, ignore_errors=True)
-        work.rename(dest)
-        _inherit(dest)
+        _place(work, dest, decl["lockfile_sha256"])
     return (f"Kimi Code CLI {decl['version']} installed at {dest} (every package checked "
             "against the lockfile's sha512)")
 
@@ -1329,61 +1237,16 @@ def _install_chrome_mac() -> str:
         code, version = _mac_tool([str(executable), "--version"], timeout=60)
         if code != 0:
             _refuse(f"refused: the copied Chrome does not run: {version.strip()[:300]}")
-        (staged / toolchains.MARKER).write_text(_chrome_marker(decl) + "\n", encoding="utf-8")
-        file_lock.rmtree(dest, ignore_errors=True)
-        staged.rename(dest)
-        _inherit(dest)
+        _place(staged, dest, _chrome_marker(decl))
     return (f"{version.strip()} installed at {dest} (Google's Developer ID signature, team "
             f"{decl['team_id']}, and notarization checked)")
 
 
 # Returns: (file offset, size) of the resource named ``name`` (any type and language) in the PE
 #   file whose first bytes are ``head``, or None when it is not there (or not inside ``head``'s
-#   resource folder's first part). Reads only Windows' own layout: the section table, then the
-#   .rsrc section's directory tree.
+#   resource folder's first part): the section table, then the .rsrc section's directory tree.
 def _pe_resource(head: bytes, name: str) -> tuple[int, int] | None:
-    import struct
-
-    try:
-        pe = struct.unpack_from("<I", head, 0x3C)[0]
-        if head[pe:pe + 4] != b"PE\0\0":
-            return None
-        count, opt = struct.unpack_from("<H", head, pe + 6)[0], struct.unpack_from("<H", head, pe + 20)[0]
-        rsrc = None
-        for i in range(count):
-            sec, _vsize, va, _rsize, raw = struct.unpack_from("<8sIIII", head, pe + 24 + opt + 40 * i)
-            if sec.rstrip(b"\0") == b".rsrc":
-                rsrc = (va, raw)
-        if rsrc is None:
-            return None
-        va, raw = rsrc
-
-        # Returns: The name a resource folder entry's label at ``off`` gives.
-        def label(off: int) -> str:
-            n = struct.unpack_from("<H", head, raw + off)[0]
-            return head[raw + off + 2:raw + off + 2 + 2 * n].decode("utf-16-le")
-
-        # Returns: (offset, size) of the first resource named ``name`` below the folder at
-        #   ``off`` (``depth`` 0 types, 1 names, 2 languages), or None.
-        def walk(off: int, depth: int, named: bool):
-            _c, _t, _ma, _mi, nn, ni = struct.unpack_from("<IIHHHH", head, raw + off)
-            for i in range(nn + ni):
-                ident, data = struct.unpack_from("<II", head, raw + off + 16 + 8 * i)
-                this = named or (depth == 1 and bool(ident & 0x80000000)
-                                 and label(ident & 0x7FFFFFFF).upper() == name.upper())
-                if data & 0x80000000:
-                    if depth < 2:
-                        got = walk(data & 0x7FFFFFFF, depth + 1, this)
-                        if got:
-                            return got
-                elif this:
-                    rva, size = struct.unpack_from("<II", head, raw + data)
-                    return raw + rva - va, size
-            return None
-
-        return walk(0, 0, False)
-    except (struct.error, UnicodeDecodeError):
-        return None
+    return native.part("chrome_files").pe_resource(head, name)
 
 
 # Installs Google Chrome on Windows into the toolchains folder (no administrator) unless a Chrome
@@ -1473,11 +1336,7 @@ def _install_chrome_windows() -> str:
             _refuse(f"refused: what Google Chrome's installer holds is not all validly signed by "
                     f"{decl['signer']}; nothing was installed")
         _VERIFIED.pop(str(exe.parent), None)
-        (kept / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
-        _note_fetched(kept, decl["url"], came)
-        file_lock.rmtree(dest, ignore_errors=True)
-        kept.rename(dest)
-        _inherit(dest)
+        _place(kept, dest, decl["sha256"], decl["url"], came)
     return (f"Google Chrome {decl['version']} installed at {dest} (Google's sha256 of its "
             f"installer and {decl['signer']}'s signature on every program and library checked)")
 
@@ -1501,78 +1360,36 @@ def _fetch(url: str, *, limit: int) -> bytes:
                 raise
 
 
-# Converts an ASCII-armored OpenPGP public key block to the binary packets gpgv reads.
-# Returns: The decoded bytes. Armor headers and the checksum line are skipped; the armor
-# checksum is not verified (the fingerprint and gpgv checks are what count).
-# Errors: InstallError when there is no BEGIN/END PUBLIC KEY BLOCK line; binascii.Error for
-# invalid base64.
+# Returns: The binary packets gpgv reads of an ASCII-armored OpenPGP public key block; the armor's
+#   checksum is not verified (the fingerprint and gpgv checks are what count).
+# Errors: InstallError when it is no such block; binascii.Error for invalid base64.
 def _dearmor(armored: str) -> bytes:
-    lines = armored.strip().splitlines()
-    try:
-        start = lines.index("-----BEGIN PGP PUBLIC KEY BLOCK-----")
-        end = lines.index("-----END PGP PUBLIC KEY BLOCK-----")
-    except ValueError:
+    body = native.part("chrome_files").armored(armored)
+    if body is None:
         _refuse("refused: Google's signing key is not an OpenPGP public key")
-    body = lines[start + 1:end]
-    while body and body[0].strip():         # armor headers, up to a blank line
-        if ":" not in body[0]:
-            break
-        body = body[1:]
-    data = "".join(x.strip() for x in body if x.strip() and not x.startswith("="))
-    return base64.b64decode(data)
+    return base64.b64decode(body)
 
 
-# Computes the v4 fingerprint of the first OpenPGP packet (a key file's primary public key).
-# Returns: The SHA-1 fingerprint in upper-case hex. The packet tag and key version are not
-# checked; a malformed packet gives a fingerprint that does not match the pin.
-# Errors: InstallError for an old-format packet of indeterminate length; IndexError for empty
-# input.
+# Returns: The v4 fingerprint (SHA-1, upper-case hex) of the first OpenPGP packet, a key file's
+#   primary public key. The packet's tag and the key's version are not checked; a malformed packet
+#   gives a fingerprint that does not match the pin.
+# Errors: InstallError for a packet whose length cannot be told; IndexError for empty input.
 def _primary_fingerprint(packets: bytes) -> str:
-    tag = packets[0]
-    if tag & 0x40:                          # new-format length
-        first = packets[1]
-        if first < 192:
-            size, at = first, 2
-        elif first < 224:
-            size, at = ((first - 192) << 8) + packets[2] + 192, 3
-        else:
-            size, at = int.from_bytes(packets[2:6], "big"), 6
-    else:                                   # old format: length type in the low bits
-        kind = tag & 0x03
-        n = {0: 1, 1: 2, 2: 4}.get(kind)
-        if n is None:
-            _refuse("refused: Google's signing key could not be read")
-        size, at = int.from_bytes(packets[1:1 + n], "big"), 1 + n
-    body = packets[at:at + size]
+    body = native.part("chrome_files").first_packet(packets)
+    if body is None:
+        _refuse("refused: Google's signing key could not be read")
     return hashlib.sha1(b"\x99" + len(body).to_bytes(2, "big") + body).hexdigest().upper()
 
 
-# Finds package name in a Debian Packages list.
-# Returns: The fields of the last stanza whose Package is name, or {} when there is none.
-# Continuation lines are ignored.
+# Returns: The fields of the last stanza of a Debian Packages list whose Package is ``name``, or {}.
 def _stanza(packages: str, name: str) -> dict:
-    best: dict = {}
-    for block in packages.split("\n\n"):
-        fields = dict(line.split(": ", 1) for line in block.splitlines()
-                      if ": " in line and not line.startswith(" "))
-        if fields.get("Package") == name:
-            best = fields
-    return best
+    return native.part("chrome_files").stanza(packages, name)
 
 
-# Returns {path: (sha256, size)} from the SHA256 section of a Debian Release file only: the
-# section ends at the next field (SHA512:, whose lines would otherwise replace these). {} when
-# there is no SHA256 section.
+# Returns: {path: (sha256, size)} from the SHA256 section of a Debian Release file only (it ends at the
+#   next field: SHA512:, whose lines would otherwise replace these); {} when there is none.
 def _sha256_section(index: str) -> dict[str, tuple[str, int]]:
-    _head, found, rest = ("\n" + index).partition("\nSHA256:")
-    listed: dict[str, tuple[str, int]] = {}
-    for line in rest.splitlines()[1:] if found else []:
-        if line and not line[0].isspace():
-            break
-        parts = line.split()
-        if len(parts) == 3 and parts[1].isdigit():
-            listed[parts[2]] = (parts[0], int(parts[1]))
-    return listed
+    return native.part("chrome_files").sha256_section(index)
 
 
 # Debian's architecture name for each machine Google publishes Chrome for.
@@ -1793,11 +1610,7 @@ def install_ffmpeg() -> str:
             _refuse(f"refused: the pinned FFmpeg build's ffmpeg has sha256 {got}, not the "
                     f"pinned {decl.get('ffmpeg_sha256')}; nothing was installed")
         (unpacked / "ffmpeg").chmod(0o755)
-        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
-        _note_fetched(unpacked, decl["url"], came)
-        file_lock.rmtree(dest, ignore_errors=True)
-        unpacked.rename(dest)
-        _inherit(dest)
+        _place(unpacked, dest, decl["sha256"], decl["url"], came)
     return (f"FFmpeg {decl['version']} installed at {dest} (the wheel's size and sha256, and "
             "its ffmpeg's sha256, checked)")
 

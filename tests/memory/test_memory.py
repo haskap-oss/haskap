@@ -690,3 +690,10 @@ def test_recall_in_other_languages(tmp_path, db):
     assert first("登录测试失败了") == zh.id
     assert first("Wie läuft die Migration?") == de.id
     assert first("the login tests fail") == en.id
+
+
+# A conversation's file that holds a list (damaged, or not Haskap's) names no project.
+def test_a_conversation_file_that_is_a_list_names_no_project(tmp_path):
+    (tmp_path / "planner-1.json").write_text('[{"path": "/tmp"}, 5, 6]', encoding="utf-8")
+    (tmp_path / "planner-2.json").write_text('{"project": {"path": "/srv"}, "updated": 5}', encoding="utf-8")
+    assert [path for path, _name, _at in memory._CONVERSATIONS.projects(tmp_path)] == ["/srv"]

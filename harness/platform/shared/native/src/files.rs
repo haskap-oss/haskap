@@ -7,7 +7,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use pyo3::exceptions::{PyFileNotFoundError, PyOSError, PyPermissionError, PyValueError};
+use pyo3::exceptions::{PyOSError, PyPermissionError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
@@ -167,7 +167,7 @@ pub fn sha(py: Python<'_>, path: &Path) -> PyResult<Text> {
     }
 }
 
-// Returns: The JSON file ``path`` holds, None where it cannot be read or is none. (What Python's
+// Returns: The JSON file ``path`` holds, None where it cannot be read, is none or is nested too deep. (What Python's
 //   ``json.loads(path.read_text(encoding="utf-8"))`` gives without its OSError and ValueError.)
 // Errors: Python's own others.
 pub fn json(path: &Path) -> PyResult<Option<Val>> {
@@ -251,9 +251,4 @@ fn order(py: Python<'_>, name: &std::ffi::OsStr) -> Text {
         return Text::part(&crate::chars::lowered(text.as_ref()));
     }
     text
-}
-
-// Returns: Whether ``error`` is one of a file that is not there.
-pub fn is_missing(py: Python<'_>, error: &PyErr) -> bool {
-    error.is_instance_of::<PyFileNotFoundError>(py)
 }

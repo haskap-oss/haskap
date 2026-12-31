@@ -154,7 +154,9 @@ fn head(path: &Path) -> PyResult<Head> {
     };
     // (A conversation can be long: only these three are kept of it.)
     let text = std::str::from_utf8(&raw).unwrap_or_default();
-    let sound = !text.contains("$serde_json::private");
+    // (A list of the three would be read as them too: only an object is a conversation.)
+    let is_object = text.trim_ascii_start().starts_with('{');
+    let sound = is_object && !text.contains("$serde_json::private");
     if sound && let Ok(head) = serde_json::from_str(text) {
         return Ok(head);
     }

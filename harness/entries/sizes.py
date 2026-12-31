@@ -97,7 +97,7 @@ def amount(n: int) -> str:
 # (model: whether Haskap's embedding model, when it comes with the entry, is counted: False for a
 #   size that installs it as a part of its own, harness.setup_sizes.)
 def estimate(entry_id: str, here: bool = False, model: bool = True) -> dict:
-    d = data()
+    d = once.of(data)
     rows = d.get("entries") or {}
     row = rows.get(entry_id) or {}
     needs = _requirements(entry_id)

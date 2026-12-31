@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 import shutil
 import subprocess
 import threading
@@ -244,3 +245,38 @@ def test_a_staged_tree_left_by_a_killed_restore_is_put_in_place(tmp_path, origin
     assert "unchanged" in upstream.restore(entry)
     assert upstream.refusal(entry, commit) == ""
     assert not staged.exists()
+
+
+# Before the library is built (scripts/upstream_restore.py, a maintainer's first step) Python works the tree
+# hash out itself: the same, and refusing the same.
+def test_the_tree_hash_is_the_same_before_the_library_is_built(tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    (src / "pkg" / "É").mkdir(parents=True)
+    for name in (upstream.RECORD, "a.py", "pkg/b", f"pkg/{upstream.RECORD}", "pkg-c", "pkg/É/日本"):
+        (src / name).write_text(name, encoding="utf-8")
+    (src / "pkg" / "b").chmod(0o755)
+    (src / "big").write_bytes(b"x" * (1 << 20) + b"y")
+    (src / "here").symlink_to("pkg")
+    (src / "nowhere").symlink_to("not/there")
+
+    def both() -> tuple:
+        out = []
+        for rules in (upstream._RULES, None):
+            monkeypatch.setattr(upstream, "_RULES", rules)
+            try:
+                out.append(upstream.tree_sha256(src))
+            except ValueError as exc:
+                out.append(str(exc))
+        monkeypatch.undo()
+        return tuple(out)
+
+    assert upstream._RULES is not None
+    first, plain = both()
+    assert first == plain and len(first) == 64
+    (src / upstream.RECORD).write_text("another", encoding="utf-8")
+    assert both() == (first, first)
+    (src / "a.py").chmod(0o755)
+    changed, plain = both()
+    assert changed == plain != first
+    os.mkfifo(src / "pkg" / "pipe")
+    assert both() == (f"{src / 'pkg' / 'pipe'}: not a regular file or a symlink",) * 2

@@ -907,11 +907,6 @@ impl Regex {
         self.needs.as_deref()
     }
 
-    // Returns: How many groups it has.
-    pub fn groups(&self) -> usize {
-        self.groups
-    }
-
     // Returns: The number of group ``name``.
     pub fn named(&self, name: &str) -> Option<usize> {
         self.names.get(name).copied()

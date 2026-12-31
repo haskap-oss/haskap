@@ -3,6 +3,7 @@
 // Used by: harness/platform/shared/native/src/lib.rs.
 
 pub mod data;
+pub mod front;
 pub mod page;
 pub mod plan_graph;
 pub mod run_events;

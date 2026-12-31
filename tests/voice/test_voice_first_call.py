@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import json
+import threading
 import time
 
 import pytest
@@ -53,6 +54,11 @@ def here(monkeypatch):
     speech._INSTALL.clear()
     yield got
     _settled()
+    # (The voices can be ready while the stage's tools still come: the thread that brings them
+    #   clears the state at its end, which must not be the next test's.)
+    for t in threading.enumerate():
+        if t.name == "voice-speech-install":
+            t.join(10)
     speech._INSTALL.clear()
     choices._INSTALLS.clear()
 
