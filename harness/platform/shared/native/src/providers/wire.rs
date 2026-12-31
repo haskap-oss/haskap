@@ -12,7 +12,7 @@ use crate::data::{Any, Dict, as_dict, dict, int, is, is_bool, items, lines, stri
 use crate::py::{Text, dumps, get, is_space, loads};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Protocol {
+pub enum Protocol {
     Anthropic,
     Chat,
     Responses,
@@ -21,7 +21,7 @@ enum Protocol {
 
 impl Protocol {
     // Returns: The protocol of a protocol's or a provider's name.
-    fn of(name: &Any<'_>) -> Self {
+    pub fn of(name: &Any<'_>) -> Self {
         [
             ("anthropic", Protocol::Anthropic),
             ("anthropic_messages", Protocol::Anthropic),
@@ -134,7 +134,7 @@ fn usage<'py>(protocol: &Any<'py>, body: &Any<'py>) -> PyResult<Option<Counts<'p
 }
 
 #[pyfunction]
-fn total_tokens<'py>(body: &Any<'py>) -> PyResult<Any<'py>> {
+pub fn total_tokens<'py>(body: &Any<'py>) -> PyResult<Any<'py>> {
     let py = body.py();
     let found = match as_dict(body) {
         Some(body) => dict_at(&body, "usage")?,
@@ -231,7 +231,7 @@ fn refusal(protocol: &Any<'_>, body: &Any<'_>) -> PyResult<&'static str> {
 }
 
 #[pyfunction]
-fn set_output_limit(protocol: &Any<'_>, doc: &Dict<'_>, limit: &Any<'_>) -> PyResult<()> {
+pub fn set_output_limit(protocol: &Any<'_>, doc: &Dict<'_>, limit: &Any<'_>) -> PyResult<()> {
     let protocol = Protocol::of(protocol);
     if protocol == Protocol::Anthropic {
         doc.set_item("max_tokens", limit)
@@ -263,7 +263,7 @@ fn answered_model(body: &Any<'_>) -> PyResult<Text> {
 }
 
 #[pyfunction]
-fn asks_for_stream(protocol: &Any<'_>, doc: &Any<'_>) -> PyResult<bool> {
+pub fn asks_for_stream(protocol: &Any<'_>, doc: &Any<'_>) -> PyResult<bool> {
     let Some(doc) = as_dict(doc) else {
         return Ok(false);
     };
@@ -271,7 +271,7 @@ fn asks_for_stream(protocol: &Any<'_>, doc: &Any<'_>) -> PyResult<bool> {
 }
 
 #[pyfunction]
-fn ask_for_stream_usage(protocol: &Any<'_>, doc: &Dict<'_>) -> PyResult<bool> {
+pub fn ask_for_stream_usage(protocol: &Any<'_>, doc: &Dict<'_>) -> PyResult<bool> {
     if Protocol::of(protocol) != Protocol::Chat {
         return Ok(false);
     }

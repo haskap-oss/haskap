@@ -36,6 +36,7 @@ dependencies = [
  "indexmap",
  "ipnet",
  "libc",
+ "memchr",
  "pyo3",
  "pythonize",
  "regex",

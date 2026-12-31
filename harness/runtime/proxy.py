@@ -25,7 +25,8 @@
 # Tokens are minted per LLM client (ProxyState.mint). Each carries a
 # public grant_id written to the proxy log and returned to the caller for the role's
 # record; the token stays in this process. The grant map lives in memory and dies with
-# the proxy.
+# the proxy. What is read from and changed in a request's body is Rust
+# (harness/platform/shared/native/src/runtime/proxy.rs).
 
 from __future__ import annotations
 
@@ -54,7 +55,10 @@ from typing import Any, Self
 
 from harness import providers
 from harness.paths import env
+from harness.platform import native
 from harness.providers import limits, wire
+
+_RULES = native.part("proxy")
 
 # Where each adapter's requests go, from the provider registry. A dict so a
 # stand-in can point an adapter at a local listener (tests, the demo).
@@ -100,25 +104,13 @@ PLAN_RELAY_HEADERS = {"claude-code": ("anthropic-beta", "anthropic-version",
 # publication reaches with the person's ChatGPT sign-in: re-hosted here for that entry alone
 # (AARDVARK_ENTRIES), its jail holding only its grant (its CODEX_SECURITY_CLOUD_BASE_URL is
 # AARDVARK_ROUTE on this proxy: adapters/codex_security_adapter). Each request is checked
-# against the requests its pinned CLI makes (AARDVARK_PATHS: cloud-publish.ts,
+# against the requests its pinned CLI makes (aardvark_allowed: cloud-publish.ts,
 # external-findings-publish.ts, private-finding-import.ts), sent with the person's ChatGPT
 # access token (plan_token, renewed when due) and account id in place of the grant, and
 # recorded (_aardvark). AARDVARK_UPSTREAM is a dict entry so a stand-in can take its place.
 AARDVARK_ROUTE = "/aardvark"
 AARDVARK_UPSTREAM = {"aardvark": "https://chatgpt.com/backend-api/aardvark"}
 AARDVARK_ENTRIES = frozenset({"codex-security"})
-_SEG = r"[^/?#]+"
-AARDVARK_PATHS = tuple((m, re.compile(p)) for m, p in (
-    ("POST", r"/cli/findings"),
-    ("GET", r"/external/repositories"),
-    ("GET", (rf"/external(?:/v2)?/repository_connectors/{_SEG}/repositories/{_SEG}"
-             rf"/source_reports(?:/{_SEG})?")),
-    ("POST", r"/external(?:/v2)?/finding_imports"),
-    ("GET", r"/finding-imports/context"),
-    ("POST", r"/finding-imports/files"),
-    ("GET", rf"/finding-imports/file-requests/{_SEG}"),
-    ("POST", r"/finding-imports/jobs"),
-    ("GET", rf"/finding-imports/jobs/{_SEG}")))
 AARDVARK_CONNECT = ("Codex Security's Cloud uses your ChatGPT plan: connect it (Sign in with "
                     "ChatGPT in Settings, Models), then run it again; not sent")
 # ChatGPT's Apps connector server (Codex's codex_apps MCP server, codex-rs/codex-mcp
@@ -127,86 +119,39 @@ AARDVARK_CONNECT = ("Codex Security's Cloud uses your ChatGPT plan: connect it (
 # connector_openai_defense_factory's defense_factory_* tools): re-hosted here for that entry
 # alone, the pinned Codex given APPS_ROUTE as its chatgpt_base_url and the run's grant as its
 # connectors token (adapters/codex_security_adapter). Only the JSON-RPC of an MCP session
-# (APPS_METHODS) passes, and of the connectors' tools only the reads that skill uses
-# (APPS_TOOLS): a tools/list answer keeps those alone, a call of any other is refused unsent.
+# passes, and of the connectors' tools only the reads that skill uses (apps_refusal,
+# apps_filtered): a tools/list answer keeps those alone, a call of any other is refused unsent.
 # Sent with the person's ChatGPT token and account id, each recorded (_apps).
 APPS_ROUTE = "/chatgpt-apps/backend-api"
 APPS_UPSTREAM = {"apps": "https://chatgpt.com/backend-api"}
-APPS_CONNECTOR = "connector_openai_defense_factory"
-APPS_TOOLS = frozenset(f"defense_factory_{t}" for t in (
-    "bootstrap", "github_search", "github_repositories", "github_get",
-    "workflow_repositories", "findings_list", "findings_get", "findings_evidence_read",
-    "workflow_get", "workflow_output", "workflow_artifact_read", "scan_history",
-    "workflow_list", "monitoring_scan_get"))
-APPS_METHODS = frozenset({"initialize", "notifications/initialized", "notifications/cancelled",
-                          "ping", "tools/list", "tools/call"})
 
 
-# Returns: Why the JSON-RPC message ``doc`` may not go to ChatGPT's Apps server (APPS_METHODS,
-#   APPS_TOOLS), or "" when it may.
+# Returns: Why the JSON-RPC message ``doc`` may not go to ChatGPT's Apps server (not part of
+#   an MCP session, or a tool the skill does not use), or "" when it may.
 def apps_refusal(doc) -> str:
-    if not isinstance(doc, dict) or doc.get("jsonrpc") != "2.0":
-        return "not one JSON-RPC message"
-    method = doc.get("method")
-    if method not in APPS_METHODS:
-        return f"{method!r} is not part of an MCP session's reads"
-    if method == "tools/call":
-        params = doc.get("params") if isinstance(doc.get("params"), dict) else {}
-        if params.get("name") not in APPS_TOOLS:
-            return (f"the tool {params.get('name')!r} is not one of the Codex Security Cloud "
-                    "reads its $cloud-findings skill makes")
-    return ""
+    return _RULES.apps_refusal(doc)
 
 
-# Returns: ``doc`` (a JSON-RPC answer to tools/list) with only the tools of APPS_TOOLS from
-#   APPS_CONNECTOR (or naming no connector); any other answer as it is.
+# Returns: ``doc`` (a JSON-RPC answer to tools/list) with only the tools
+#   that skill uses, from its connector (or naming none); any other answer as it is.
 def apps_filtered(doc):
-    result = doc.get("result") if isinstance(doc, dict) else None
-    if not isinstance(result, dict) or not isinstance(result.get("tools"), list):
-        return doc
-    def ours(t) -> bool:
-        meta = t.get("_meta") if isinstance(t.get("_meta"), dict) else {}
-        return t.get("name") in APPS_TOOLS and meta.get("connector_id", APPS_CONNECTOR) \
-            == APPS_CONNECTOR
-    return {**doc, "result": {**result, "tools": [t for t in result["tools"]
-                                                  if isinstance(t, dict) and ours(t)]}}
+    return _RULES.apps_filtered(doc)
 
 
 # Returns: A tools/list answer's body ``out`` (JSON, or server-sent events of ``kind``
 #   text/event-stream) with each JSON-RPC message in it apps_filtered; a body it cannot read
 #   is answered as an empty JSON-RPC error instead, so nothing unfiltered passes.
 def _apps_listing(out: bytes, kind: str) -> bytes:
-    error = json.dumps({"jsonrpc": "2.0", "id": None, "error": {
-        "code": -32603, "message": "Haskap could not read the connectors' tool list"}}).encode()
-    if "text/event-stream" not in kind:
-        try:
-            return json.dumps(apps_filtered(json.loads(out))).encode()
-        except ValueError:
-            return error
-    events = []
-    for ev in out.decode("utf-8", "replace").replace("\r\n", "\n").split("\n\n"):
-        lines = ev.split("\n")
-        data = "\n".join(ln[5:].lstrip(" ") for ln in lines if ln.startswith("data:"))
-        if data:
-            try:
-                doc = apps_filtered(json.loads(data))
-            except ValueError:
-                return error
-            lines = [ln for ln in lines if not ln.startswith("data:")] + [
-                "data: " + json.dumps(doc)]
-        events.append("\n".join(lines))
-    return "\n\n".join(events).encode()
+    return _RULES.apps_listing(out, kind)
 
 
 # Returns: Whether ``method`` on ``sub`` (a path below AARDVARK_ROUTE, its query apart) is one
-#   of the requests Codex Security's Cloud publication makes (AARDVARK_PATHS); no segment may
+#   of the requests Codex Security's Cloud publication makes; no segment may
 #   be, or decode to, a dot segment or hold a slash.
 def aardvark_allowed(method: str, sub: str) -> bool:
-    for seg in sub.split("/")[1:]:
-        plain = urllib.parse.unquote(seg)
-        if plain in (".", "..") or "/" in plain or "\\" in plain:
-            return False
-    return any(m == method and p.fullmatch(sub) for m, p in AARDVARK_PATHS)
+    return _RULES.aardvark_allowed(method, sub)
+
+
 # The Local model connection (harness.providers.local_models): its address is the person's
 # server, read from Settings at each request, or the server of the model Haskap runs, started
 # on demand before the request is sent (harness.local_llm.server); its key is optional (never
@@ -487,41 +432,16 @@ HOSTED_TOOLS = ("web_search", "web_fetch", "code_execution", "file_search",
 #   image_generation, mcp); Chat Completions' web_search_options; on OpenRouter (``provider``),
 #   every way it searches the web (harness.providers.openrouter.asks_search).
 def hosted_tools_in(protocol: str, body: bytes, provider: str = "") -> list[str]:
-    try:
-        doc = json.loads(body or b"{}")
-    except (ValueError, RecursionError):
-        return []
-    if not isinstance(doc, dict):
-        return []
-    found: list[str] = []
-
-    def add(name: str) -> None:
-        if name not in found:
-            found.append(name)
-
-    tools = doc.get("tools") if isinstance(doc.get("tools"), list) else []
-    for t in tools:
-        kind = str(t.get("type") or "") if isinstance(t, dict) else ""
-        if protocol == wire.ANTHROPIC:
-            for name in ("web_search", "web_fetch", "code_execution"):
-                if kind.startswith(name):
-                    add(name)
-        elif protocol == wire.OPENAI_RESPONSES:
-            if kind.startswith("web_search"):
-                add("web_search")
-            elif kind == "code_interpreter":
-                add("code_execution")
-            elif kind in ("file_search", "image_generation", "mcp"):
-                add(kind)
-    if protocol == wire.ANTHROPIC and doc.get("mcp_servers"):
-        add("mcp")
-    if protocol == wire.OPENAI_CHAT and "web_search_options" in doc:
-        add("web_search")
-    if protocol == wire.OPENAI_CHAT and provider == "openrouter":
+    found = _RULES.hosted_tools_in(protocol, body or b"{}")
+    if protocol == wire.OPENAI_CHAT and provider == "openrouter" and "web_search" not in found:
         from harness.providers import openrouter
 
+        try:
+            doc = json.loads(body or b"{}")
+        except (ValueError, RecursionError):
+            return found
         if openrouter.asks_search(doc):
-            add("web_search")
+            found.append("web_search")
     return found
 
 
@@ -1280,31 +1200,7 @@ def call_line(call: CallRecord, run_id: str) -> dict[str, Any]:
 # Side effects: Replaces doc["input"] when something was merged; the merged item's
 #   output is modified in place.
 def one_output_per_call(doc: Any) -> bool:
-    items = doc.get("input") if isinstance(doc, dict) else None
-    if not isinstance(items, list):
-        return False
-    merged: list[Any] = []
-    changed = False
-
-    # Returns: An output as a list of parts: a non-empty string as one input_text part, a
-    #   list as is, anything else as [].
-    def parts(v: Any) -> list[Any]:
-        if isinstance(v, str):
-            return [{"type": "input_text", "text": v}] if v else []
-        return list(v) if isinstance(v, list) else []
-
-    for item in items:
-        last = merged[-1] if merged else None
-        if (isinstance(item, dict) and item.get("type") == "function_call_output"
-                and isinstance(last, dict) and last.get("type") == "function_call_output"
-                and last.get("call_id") == item.get("call_id")):
-            last["output"] = parts(last.get("output")) + parts(item.get("output"))
-            changed = True
-            continue
-        merged.append(item)
-    if changed:
-        doc["input"] = merged
-    return changed
+    return _RULES.one_output_per_call(doc)
 
 
 # Returns: ``body`` with its model read as the run's when it names it by one of the names
@@ -1313,40 +1209,20 @@ def _named_model(grant: Grant, body: bytes) -> bytes:
     roles = getattr(grant, "role_models", None) or {}
     if (not grant.model_names and not roles) or not body:
         return body
-    try:
-        doc = json.loads(body)
-    except (ValueError, RecursionError):
-        return body
-    mapped = {**grant.model_names, **roles}
-    if not isinstance(doc, dict) or doc.get("model") not in mapped:
-        return body
-    doc["model"] = mapped[doc["model"]]
-    return json.dumps(doc).encode()
+    return _RULES.named_model(body, {**grant.model_names, **roles})
 
 
 # Returns: The model a request ``body`` names, as adapter ``a``'s ("<serves>/<model>"), or ""
 #   when it names none or is not JSON.
 def _model_named(a, body: bytes) -> str:
-    try:
-        doc = json.loads(body or b"{}")
-    except (ValueError, RecursionError):
-        return ""
-    model = doc.get("model") if isinstance(doc, dict) else None
-    if not isinstance(model, str) or not model:
-        return ""
-    serves = getattr(a, "serves", "") or ""
-    return model if not serves or model.startswith(serves + "/") else f"{serves}/{model}"
+    return _RULES.model_named(body or b"{}", getattr(a, "serves", "") or "")
 
 
 # Returns: Total tokens in a provider response, cached prompt tokens included
 #   (wire.total_tokens), comparable to the SDK's count on the span; 0 when the body is
 #   not JSON.
 def _extract_usage(body: bytes) -> int:
-    try:
-        data = json.loads(body)
-    except (ValueError, TypeError):
-        return 0
-    return wire.total_tokens(data)
+    return _RULES.extract_usage(body)
 
 
 # Returns: ``model``'s output limit on connection ``route_id`` as Haskap uses it
@@ -1371,36 +1247,7 @@ def _set_output_limit(provider: str, doc: dict, limit: int) -> None:
 #   parameters at every depth (a property's own name under ``properties`` is kept); unchanged
 #   when it names none or is not JSON.
 def _without_schema_keywords(body: bytes, names: tuple[str, ...]) -> bytes:
-    if not any(f'"{n}"'.encode() in body for n in names):
-        return body
-    try:
-        doc = json.loads(body)
-    except (ValueError, TypeError, RecursionError):
-        return body
-    if not isinstance(doc, dict) or not isinstance(doc.get("tools"), list):
-        return body
-
-    def clean(schema):
-        if isinstance(schema, list):
-            return [clean(x) for x in schema]
-        if not isinstance(schema, dict):
-            return schema
-        out = {}
-        for k, v in schema.items():
-            if k in names:
-                continue
-            if k in ("properties", "patternProperties", "$defs", "definitions") \
-                    and isinstance(v, dict):
-                out[k] = {name: clean(sub) for name, sub in v.items()}
-            else:
-                out[k] = clean(v)
-        return out
-
-    for t in doc["tools"]:
-        f = t.get("function") if isinstance(t, dict) else None
-        if isinstance(f, dict) and isinstance(f.get("parameters"), dict):
-            f["parameters"] = clean(f["parameters"])
-    return json.dumps(doc).encode("utf-8")
+    return _RULES.without_schema_keywords(body, list(names))
 
 
 # Returns: Chat Completions ``body`` with one system message, first (Adapter.one_system_message):
@@ -1410,41 +1257,7 @@ def _without_schema_keywords(body: bytes, names: tuple[str, ...]) -> bytes:
 #   JSON. (Qwen3.5's template knows no developer role: vLLM, which passes the role on, would
 #   refuse one; llama.cpp renames it itself.)
 def _one_system_message(body: bytes) -> bytes:
-    if b'"system"' not in body and b'"developer"' not in body:
-        return body
-    try:
-        doc = json.loads(body)
-    except (ValueError, TypeError, RecursionError):
-        return body
-    msgs = doc.get("messages") if isinstance(doc, dict) else None
-    if not isinstance(msgs, list):
-        return body
-
-    def system(m):
-        return isinstance(m, dict) and m.get("role") in ("system", "developer")
-
-    lead = 0
-    while lead < len(msgs) and system(msgs[lead]):
-        lead += 1
-    if lead <= 1 and not any(system(m) for m in msgs[lead:]) \
-            and (not lead or msgs[0].get("role") == "system"):
-        return body
-
-    def text(content):
-        if isinstance(content, str):
-            return content
-        if isinstance(content, list):
-            return "\n\n".join(p.get("text", "") for p in content
-                                if isinstance(p, dict) and p.get("type") == "text")
-        return ""
-
-    head = []
-    if lead:
-        head = [{"role": "system",
-                 "content": "\n\n".join(t for m in msgs[:lead] if (t := text(m.get("content"))))}]
-    rest = [{**m, "role": "user"} if system(m) else m for m in msgs[lead:]]
-    doc["messages"] = head + rest
-    return json.dumps(doc).encode("utf-8")
+    return _RULES.one_system_message(body)
 
 
 # Returns: Chat Completions ``body`` with an output limit a client wrote as ``max_tokens`` in
@@ -1452,27 +1265,7 @@ def _one_system_message(body: bytes) -> bytes:
 #   models require; they refuse max_tokens, as BambooAI, ShinkaEvolve and promptfoo send it);
 #   unchanged without one, or when it names its own max_completion_tokens.
 def _own_limit_field(body: bytes) -> bytes:
-    if b'"max_tokens"' not in body:
-        return body
-    try:
-        doc = json.loads(body)
-    except (ValueError, TypeError, RecursionError):
-        return body
-    if not isinstance(doc, dict) or "max_tokens" not in doc:
-        return body
-    limit = doc["max_tokens"]
-    if doc.get("max_completion_tokens") is not None or limit is None:
-        doc.pop("max_tokens")
-    elif isinstance(limit, int) and not isinstance(limit, bool):
-        wire.set_output_limit(wire.OPENAI_CHAT, doc, limit)
-    else:
-        return body
-    return json.dumps(doc).encode("utf-8")
-
-
-# A request's own reasoning controls: one that sets any is sent as it came (Adapter.cap_thinking).
-_REASONING_FIELDS = ("thinking_budget_tokens", "reasoning_budget_tokens", "thinking_token_budget",
-                     "reasoning_effort", "chat_template_kwargs", "reasoning", "thinking")
+    return _RULES.own_limit_field(body)
 
 
 # Returns: Chat Completions ``body`` with its thinking capped in ``field``: at half its output
@@ -1480,29 +1273,9 @@ _REASONING_FIELDS = ("thinking_budget_tokens", "reasoning_budget_tokens", "think
 #   limit of its own, at an eighth of the model's ``window`` (a small model can otherwise think
 #   until its window is full: PaperQA's one request, half an hour, live 2026-11-23). Unchanged
 #   without a field, without a limit or a known window, when it sets a reasoning control of its
-#   own (_REASONING_FIELDS), or when it is not JSON.
+#   own, or when it is not JSON.
 def _thinking_capped(body: bytes, field: str, window: int = 0) -> bytes:
-    if not field:
-        return body
-    try:
-        doc = json.loads(body)
-    except (ValueError, TypeError, RecursionError):
-        return body
-    if not isinstance(doc, dict) or any(k in doc for k in _REASONING_FIELDS):
-        return body
-    limit = doc.get("max_tokens") or doc.get("max_completion_tokens")
-    if limit is None and window >= 8:
-        limit = window // 4
-    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 2:
-        return body
-    doc[field] = limit // 2
-    return json.dumps(doc).encode("utf-8")
-
-
-# The sampling and thinking fields read back from a forwarded Local request to record what it was
-# effectively sent with (the ``field`` kind thinking budgets, and enable_thinking when off).
-_SAMPLING_KEYS = ("temperature", "top_p", "top_k", "min_p", "max_tokens",
-                  "thinking_budget_tokens", "thinking_token_budget")
+    return _RULES.thinking_capped(body, field, window)
 
 
 # Returns: Chat Completions ``body`` with the person's per-model Local generation settings written
@@ -1515,39 +1288,32 @@ _SAMPLING_KEYS = ("temperature", "top_p", "top_k", "min_p", "max_tokens",
 def _local_sampling(body: bytes) -> tuple[bytes, set[str]]:
     from harness.providers import local_models
 
-    try:
-        doc = json.loads(body)
-    except (ValueError, TypeError, RecursionError):
-        return body, set()
-    if not isinstance(doc, dict):
-        return body, set()
-    vals = local_models.params_for(str(doc.get("model") or ""))
+    model = _RULES.model_of(body)
+    vals = local_models.params_for(model) if model is not None else None
     if not vals:
         return body, set()
     kind = local_models.runtime_kind()
     supported = local_models._PARAM_SUPPORT.get(kind, local_models._PARAM_SUPPORT["server"])
+    fields: dict[str, Any] = {}
     applied: set[str] = set()
     for fid, (wire_name, *_rest) in local_models.PARAM_FIELDS.items():
         if fid in vals and fid in supported:
-            doc[wire_name] = vals[fid]
+            fields[wire_name] = vals[fid]
             applied.add(fid)
     t = vals.get("thinking")
+    off = False
     if t is not None and local_models.thinking_supported():
         if t == "off":
-            kw = doc.get("chat_template_kwargs")
-            if not isinstance(kw, dict):
-                kw = {}
-            kw["enable_thinking"] = False
-            doc["chat_template_kwargs"] = kw
+            off = True
             applied.add("thinking")
         elif isinstance(t, int) and not isinstance(t, bool):
             budget = local_models.thinking_budget_field()
             if budget:
-                doc[budget] = t
+                fields[budget] = t
                 applied.add("thinking")
     if not applied:
         return body, set()
-    return json.dumps(doc).encode("utf-8"), applied
+    return _RULES.with_settings(body, fields, off), applied
 
 
 # Returns: What a Local request was effectively sent with, for its proxy.jsonl record: the sampling
@@ -1555,39 +1321,14 @@ def _local_sampling(body: bytes) -> tuple[bytes, set[str]]:
 #   guard's alike), with ``set_by_panel`` naming the fields the person's Local settings set. {} when
 #   the body carries none, or is not JSON.
 def _sampling_record(body: bytes, set_by_panel: set[str]) -> dict:
-    try:
-        doc = json.loads(body)
-    except (ValueError, TypeError, RecursionError):
-        return {}
-    if not isinstance(doc, dict):
-        return {}
-    eff = {k: doc[k] for k in _SAMPLING_KEYS if k in doc}
-    kw = doc.get("chat_template_kwargs")
-    if isinstance(kw, dict) and "enable_thinking" in kw:
-        eff["enable_thinking"] = kw["enable_thinking"]
-    if not eff and not set_by_panel:
-        return {}
-    out: dict = {"effective": eff}
-    if set_by_panel:
-        out["set_by_panel"] = sorted(set_by_panel)
-    return out
+    return _RULES.sampling_record(body, sorted(set_by_panel))
 
 
 # A request body without the top-level fields `names` (a provider's undocumented ones,
 # Adapter.undocumented_fields), re-encoded only when one was there.
 # Returns: the body unchanged when it is not a JSON object or holds none of them.
 def _without_fields(body: bytes, names: tuple[str, ...]) -> bytes:
-    if not any(f'"{n}"'.encode() in body for n in names):
-        return body
-    try:
-        doc = json.loads(body)
-    except (ValueError, TypeError, RecursionError):
-        return body
-    if not isinstance(doc, dict) or not any(n in doc for n in names):
-        return body
-    for n in names:
-        doc.pop(n, None)
-    return json.dumps(doc).encode("utf-8")
+    return _RULES.without_fields(body, list(names))
 
 
 # Decides whether a request asks for a streamed answer and adjusts its body.
@@ -1600,25 +1341,7 @@ def _without_fields(body: bytes, names: tuple[str, ...]) -> bytes:
 #   with tools that does not set it.
 def _stream_request(protocol: str, body: bytes, ask_usage: bool = True,
                     tool_stream: bool = False) -> tuple[bool, bytes]:
-    if b'"stream"' not in body:
-        return False, body
-    try:
-        doc = json.loads(body)
-    except (ValueError, TypeError, RecursionError):
-        return False, body
-    if not wire.asks_for_stream(protocol, doc):
-        return False, body
-    changed = ask_usage and wire.ask_for_stream_usage(protocol, doc)
-    if not ask_usage and doc.pop("stream_options", None) is not None:
-        # A provider that reports the usage unasked documents no such option
-        # (Z.ai): the client library's own is not forwarded.
-        changed = True
-    if tool_stream and doc.get("tools") and "tool_stream" not in doc:
-        doc["tool_stream"] = True
-        changed = True
-    if changed:
-        body = json.dumps(doc).encode("utf-8")
-    return True, body
+    return _RULES.stream_request(protocol, body, ask_usage, tool_stream)
 
 
 # What accounting an answer needs, whole or streamed: provider, protocol, grant,
@@ -1644,11 +1367,7 @@ class _Answer:
 # Returns: body with one_output_per_call applied and re-encoded; unchanged when it is
 #   not JSON or nothing was merged.
 def _documented_tool_outputs(body: bytes) -> bytes:
-    try:
-        doc = json.loads(body)
-    except (ValueError, TypeError, RecursionError):
-        return body
-    return json.dumps(doc).encode("utf-8") if one_output_per_call(doc) else body
+    return _RULES.documented_tool_outputs(body)
 
 
 # Returns: The server-sent error event that ends a stream with finish_reason, in the
@@ -2803,7 +2522,7 @@ class _Handler(BaseHTTPRequestHandler):
         if a.id == LOCAL and protocol == wire.OPENAI_CHAT:
             # The person's per-model Local generation settings (override for the fields they set),
             # before the thinking guard: a set thinking budget adds a reasoning field, so the guard
-            # below then leaves it be (its _REASONING_FIELDS check); Auto adds none, so the guard
+            # below then leaves it be (it caps no request with a reasoning control); Auto adds none, so the guard
             # runs as today.
             body, local_sampled = _local_sampling(body)
         if a.cap_thinking and protocol == wire.OPENAI_CHAT:
