@@ -6693,6 +6693,7 @@ $('#planner-change').onclick = () => awOpenAgent('haskap', {model: true});
 $('#input').addEventListener('input', e => {
   e.target.style.height = 'auto';
   e.target.style.height = Math.min(200, e.target.scrollHeight) + 'px';
+  if (e.target.value) runAhead('typing', true);
   const where = whereNow(), d = drafts.get(where) || {};
   // (Emptied, a draft still carrying files or Library items keeps them.)
   if (e.target.value || (d.files || []).length || (d.library || []).length) drafts.set(where, {...d, text: e.target.value});

@@ -682,6 +682,7 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false,
     p.says = says;
   }
   if (!loading && (!f || f.error)) return;
+  if (f && !f.error && !(p && p.earlier)) runAhead('plan ' + cid + ' ' + f.task_version);
   const draw = () => {
     const back = loading ? null : hostPlanKept(node, pressed);
     hostPlanDraw(v, f, node, loading, {say, scope, picture});

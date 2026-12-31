@@ -2,7 +2,7 @@
 # Purpose: Starts host runs (`harness host run|resume|back ...`) from one process that has loaded Haskap
 #   already, so runs side by side share that memory and start at once: each is forked from it. Run on
 #   its own, every run loaded LangGraph and Haskap again, about 90 MB each.
-# Used by: harness.ui.host_runs (spawn, for every run this window starts), itself (`python -m
+# Used by: harness.ui.host_runs (spawn, for every run this window starts; ahead, when one may start soon), itself (`python -m
 #   harness.host.forker`, the process runs are forked from), tests/host/test_forker.py.
 #
 # Linux only: a fork that goes on without a new program is not safe on macOS, and Windows has none.
@@ -10,7 +10,8 @@
 # program of its own, which does the same.
 #
 #   * One process per environment and folder runs are started with, started with the first run and
-#     ended once it had none for IDLE_SECONDS. It has one thread, holds no key and no run's data, and
+#     ended once it had none for IDLE_SECONDS. It is started ahead of the first run (ahead: loading takes a second
+#     or more on a slow computer) only with AHEAD_FREE_MB of memory free: it holds about 60 MB. It has one thread, holds no key and no run's data, and
 #     opens nothing but the socket to this window.
 #   * A run forked from it is what it would be as a program: its own session, folder, output and
 #     command line (what `ps` and Haskap's own look at a run's process show), and then
@@ -40,6 +41,8 @@ import time
 from pathlib import Path
 
 IDLE_SECONDS = 300
+# How much memory must be free, in MB, for it to be started before a run asks for it.
+AHEAD_FREE_MB = 1536
 # The longest a run's start waits for the process to have loaded Haskap and forked it.
 START_SECONDS = 20
 # The room a run's command line has (its process's own is written over).
@@ -175,6 +178,28 @@ def spawn(argv: list[str], *, cwd: str, env: dict[str, str], out: int) -> Forked
             if not got.get("again"):
                 return None
     return None
+
+
+# Starts the process runs in folder ``cwd`` with environment ``env`` are forked from ahead of the first of them, so that it
+#   finds Haskap loaded: when there is none now, and with memory to spare. It ends after IDLE_SECONDS without a run.
+# Returns: Whether it was started. (It never waits, and what cannot be done is left to the run's own start.)
+def ahead(*, cwd: str, env: dict[str, str]) -> bool:
+    from harness.tool_search.worker import available_mb
+
+    if sys.platform != "linux" or (available_mb() or 0) < AHEAD_FREE_MB:
+        return False
+    if not _LOCK.acquire(blocking=False):
+        return False             # (a run is being started: it starts the process itself)
+    try:
+        if _NOW and _NOW["proc"].poll() is None:
+            return False
+        _drop()
+        _start(cwd, env)
+        return True
+    except OSError:
+        return False
+    finally:
+        _LOCK.release()
 
 
 # Asks the process for a run (spawn). Returns: it, or {"again": whether a new process may do it}.

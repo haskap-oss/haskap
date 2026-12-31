@@ -4,12 +4,13 @@
 #   exit code), and share its memory: the most each may hold to itself is held here, so that a change
 #   which makes every run bigger is seen. Also: a process that is gone, or whose code has changed, is
 #   replaced; a run outlives the window that started it; and what cannot be forked is left to the
-#   caller.
+#   caller. It can be started ahead of the first run, where memory is free.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -29,6 +30,8 @@ pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="runs are forked
 # The most memory a run that has not begun its work may hold that no other run shares, in MB. (It is
 # 4 or 5; one started as a program holds about 60.)
 MOST_MB = 12
+# The most the process holds while it waits for the first run, in MB. (It is about 60.)
+MOST_AHEAD_MB = 90
 
 
 @pytest.fixture(autouse=True)
@@ -189,3 +192,48 @@ def test_what_cannot_be_forked_is_left_to_the_caller(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     assert _spawn(_argv("status", "nope"), out) is None
     assert not out.read_text() and not forker._NOW
+
+
+# Started ahead, it is the one the next run is forked from, and it holds no more than MOST_AHEAD_MB; there is one at a
+# time, none where memory is short or cannot be told, and it ends by itself when no run comes.
+def test_it_is_started_ahead_of_a_run_where_memory_is_free(tmp_path, monkeypatch):
+    from harness.tool_search import worker
+
+    how = {"cwd": str(Path.cwd()), "env": subprocess_env()}
+    for free in (None, 0, forker.AHEAD_FREE_MB - 1):
+        monkeypatch.setattr(worker, "available_mb", lambda free=free: free)
+        assert forker.ahead(**how) is False and not forker._NOW
+    monkeypatch.setattr(worker, "available_mb", lambda: forker.AHEAD_FREE_MB)
+    with forker._LOCK:
+        assert forker.ahead(**how) is False and not forker._NOW
+    assert forker.ahead(**how) is True and forker.ahead(**how) is False
+    pid = forker._NOW["proc"].pid
+    assert _spawn(_argv("status", "nope", "--runs-root", str(tmp_path)), tmp_path / "out").wait(30) == 2
+    assert forker._NOW["proc"].pid == pid and _own_mb(pid) < MOST_AHEAD_MB
+
+
+def test_started_ahead_it_ends_when_no_run_comes():
+    ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    with ours, theirs:
+        code = ("import socket, sys; from harness.host import forker; forker.IDLE_SECONDS = 0.2;"
+                "sys.exit(0 if forker._serve(socket.socket(fileno=int(sys.argv[1]))) is None else 3)")
+        assert subprocess.run([sys.executable, "-c", code, str(theirs.fileno())], pass_fds=(theirs.fileno(),),
+                              cwd=ROOT, timeout=60).returncode == 0
+
+
+# The page's word that a run may start soon starts it with what the run itself will have, one that goes on too; a run
+# told to use custom entries has a process of its own only where there are some.
+def test_the_page_says_a_run_may_start_soon(monkeypatch):
+    from harness.custom_entries import registry
+
+    asked = []
+    monkeypatch.setattr(forker, "ahead", lambda **how: asked.append(how))
+    monkeypatch.setattr(registry, "on", lambda: False)
+    monkeypatch.setattr(registry, "entries", lambda **_how: {})
+    assert host_runs.ahead(SimpleNamespace()) == (200, {"ok": True})
+    assert asked == [host_runs._where("start")] == [host_runs._where("resume")]
+    assert registry.GOING not in asked[0]["env"]
+    monkeypatch.setattr(registry, "entries", lambda **_how: {"custom-x": object()})
+    assert host_runs._where("start") == asked[0] and host_runs._where("resume")["env"][registry.GOING] == "1"
+    # (Where runs are started some other way there is nothing to load.)
+    assert host_runs.ahead(SimpleNamespace(host_spawn=lambda *a, **k: None))[0] == 200 and len(asked) == 1
