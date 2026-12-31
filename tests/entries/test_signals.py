@@ -244,14 +244,62 @@ def test_a_pipe_among_the_files_is_never_waited_for(tmp_path):
 
     def look():
         w = signals.FileWatch({"outputs": tmp_path})
-        seen["files"] = list(w.seen)
-        seen["read"] = w._read_text(tmp_path / "stream.fifo", 0)
+        (tmp_path / "a.md").write_text("one\ntwo\n", encoding="utf-8")
+        os.mkfifo(tmp_path / "b.fifo")
+        seen["files"] = [c["path"] for c in w.scan()]
 
     t = threading.Thread(target=look, daemon=True)
     t.start()
     t.join(20)
     assert not t.is_alive(), "it waits for the pipe's other end"
-    assert seen == {"files": ["outputs/a.md"], "read": []}
+    assert seen == {"files": ["outputs/a.md"]}
+
+
+# However often a file changes, what is told is what this change did to it.
+def test_a_file_changed_very_often_is_told_right_each_time(tmp_path):
+    lines = [str(n) * 2000 for n in range(100, 180)]
+    w = signals.FileWatch({"outputs": tmp_path})
+    (tmp_path / "a.txt").write_text("\n".join(lines), encoding="utf-8")
+    assert [(c["change"], c["lines_added"]) for c in w.scan()] == [("added", 80)]
+    for n in range(80):
+        lines[n] = f"x{n:02}" * 2000
+        (tmp_path / "a.txt").write_text("\n".join(lines) + "\n" * (n % 2), encoding="utf-8")
+        assert [(c["lines_added"], c["lines_removed"]) for c in w.scan()] == [(1, 1)], n
+
+
+# A folder that the entry swaps for a link while its files are looked at leads nowhere: no name of what is outside is told.
+@pytest.mark.skipif(os.name == "nt", reason="there a folder is looked at by its path")
+def test_the_look_at_the_files_follows_no_link(tmp_path):
+    from tests.host.host_world import swapping
+
+    out, person = tmp_path / "out", tmp_path / "person"
+    (out / "sub").mkdir(parents=True)
+    person.mkdir()
+    for n in range(50):
+        (person / f"mine-{n}").write_text("mine", encoding="utf-8")
+        (out / "sub" / f"{n}").write_text("a project", encoding="utf-8")
+    os.symlink(person, out / "link")
+    with swapping(out / "sub", person):
+        w = signals.FileWatch({"outputs": out})
+        told = [c["path"] for _ in range(300) for c in w.scan()]
+    assert [p for p in told if "mine" in p] == []
+
+
+# The lines a change adds and removes are those that Python's own comparison finds.
+def test_lines_are_compared_as_python_does():
+    import difflib
+    import random
+
+    from harness.platform import native
+
+    same = native.part("file_watch").same
+    rnd = random.Random(7)
+    for size, kinds in ((8, 3), (60, 20), (400, 5), (400, 90), (400, 5000)) * 12:
+        a = [rnd.randrange(kinds) for _ in range(rnd.randrange(size))]
+        b = [x for x in a if rnd.random() < 0.8]
+        b[len(b) // 2:len(b) // 2] = [rnd.randrange(kinds) for _ in range(rnd.randrange(size))]
+        blocks = difflib.SequenceMatcher(None, a, b).get_matching_blocks()
+        assert same(a, b) == sum(x.size for x in blocks)
 
 
 # A checkpoint at a point between an entry's own steps: once its signals show it has finished
