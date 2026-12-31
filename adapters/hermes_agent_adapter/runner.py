@@ -823,6 +823,8 @@ class _Runner:
         python = install.venv_python(ctx.install_dir / "venv")
         if not python.exists():
             raise ValueError("the pinned Hermes Agent is not installed")
+        # (Its own installer adds an extra a tool asks for only where the record names this source.)
+        install.name_source(ctx.entry, ctx.install_dir)
         src = ctx.entry.source_dir
         s = ctx.scratch
         home, hermes, tmp = s / "home", s / "hermes-home", s / "tmp"
