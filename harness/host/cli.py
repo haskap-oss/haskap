@@ -56,9 +56,9 @@ from pathlib import Path
 import yaml
 
 from harness.host import workflow as hw
+from harness.host.run_files import RUN_FILE
 from harness.runtime import file_lock
 
-RUN_FILE = "run.json"
 # What a host run records as its in-run behaviours (run_start's features): its own marker.
 HOST_FEATURES = ("host/1",)
 
@@ -449,12 +449,12 @@ def plan_accounts(wf: hw.HostWorkflow, settings: dict) -> dict:
 def services(run_dir: Path, run_id: str, root: Path, max_usd: float, max_searches: int = 0,
              max_fetches: int = 0, max_pages: int = 0, max_web: int = 0, search: bool = True):
     from harness.entries import broker
-    from harness.host import graph
+    from harness.host import run_files
     from harness.record.budget import Ledger
     from harness.runtime import proxy
 
     ledger = Ledger(run_usd_ceiling=float(max_usd))
-    prior = graph.read_json(run_dir / graph.HOST_DIR / "ledger.json")
+    prior = run_files.read_json(run_dir / run_files.HOST_DIR / "ledger.json")
     if isinstance(prior, dict):
         ledger.carry(prior)
     from harness.runtime import socket_path
@@ -573,7 +573,7 @@ def _merge_base_in(workspace, root: Path, follow: dict) -> bool:
 # workflow until it ends, waits for a person, or is paused.
 # Returns: 0 when it ended completed or waits/paused; 1 for another outcome; 2 refused.
 def _run(args) -> int:
-    from harness.host import graph
+    from harness.host import run_files
     from harness.record import events
     from harness.record.audit import AuditLog
 
@@ -624,7 +624,7 @@ def _run(args) -> int:
         print(f"not running: {run_dir} exists; resume it", file=sys.stderr)
         return 2
     audit = AuditLog(root, run_id)
-    host_dir = run_dir / graph.HOST_DIR
+    host_dir = run_dir / run_files.HOST_DIR
     workspace = None
     if args.repo:
         from harness.github import person
@@ -700,13 +700,13 @@ def _run(args) -> int:
                 "second_model": second,
                 "goal": args.goal, "repo": str(Path(args.repo).resolve()) if args.repo else "",
                 "workspace": str(workspace) if workspace else "", "base": base,
-                "started": graph._now(), "test_command": args.test_command,
+                "started": run_files._now(), "test_command": args.test_command,
                 "fail_to_pass": list(args.fail_to_pass), "protected": list(args.protected),
                 "reviewers": list(args.reviewer),
                 "plan_accounts": plan_accounts(wf, {"model": args.model,
                                                     "reviewers": args.reviewer,
                                                     "second_model": second}),
-                "allowance": [{"usd": args.max_usd, "at": graph._now()}],
+                "allowance": [{"usd": args.max_usd, "at": run_files._now()}],
                 # How this run goes (never part of its workflow).
                 "modifiers": mods,
                 "modifiers_by": str(getattr(args, "modifiers_by", "") or "haskap"),
@@ -720,7 +720,7 @@ def _run(args) -> int:
         settings["follow_up"] = {k: follow.get(k) for k in (
             "run_id", "repo", "branch", "number", "url", "head_sha", "base_branch",
             "merge_base", "may_change_nothing")}
-    graph.write_json(host_dir / RUN_FILE, settings)
+    run_files.write_json(host_dir / RUN_FILE, settings)
     audit.record(events.RunStart(objective=args.goal or wf.name, ticket_path="", config="",
                                  resumed_from="", workflow_sha256=hw.sha256(wf),
                                  features=list(HOST_FEATURES)))
@@ -764,17 +764,17 @@ def _estimate(args) -> int:
 # (harness.host.needs_you.explain), with the run's proxy and budget (its ledger carried, and
 # written back with what the explanation cost). Refused while a process drives the run.
 def _explain(args) -> int:
-    from harness.host import graph, needs_you
+    from harness.host import needs_you, run_files
     from harness.record.audit import AuditLog
     from harness.runtime import run_help_settings
 
     root = runs_root(args.runs_root)
     run_dir = root / args.run_id
-    settings = graph.read_json(run_dir / graph.HOST_DIR / RUN_FILE)
+    settings = run_files.read_json(run_dir / run_files.HOST_DIR / RUN_FILE)
     if not isinstance(settings, dict):
         print(f"no host run {args.run_id} in {root}", file=sys.stderr)
         return 2
-    if (run_dir / graph.HOST_DIR / graph.LIVE).exists():
+    if (run_dir / run_files.HOST_DIR / run_files.LIVE).exists():
         print(f"{args.run_id} is running; explain it once it stops", file=sys.stderr)
         return 2
     chosen = run_help_settings.current()["explain"]
@@ -783,7 +783,7 @@ def _explain(args) -> int:
         return 2
     level = args.level or chosen["level"]
     model = str(settings.get("model") or "")
-    if plan := plan_refusals(hw.parse(graph.read_json(run_dir / graph.HOST_DIR / graph.WORKFLOW)),
+    if plan := plan_refusals(hw.parse(run_files.read_json(run_dir / run_files.HOST_DIR / run_files.WORKFLOW)),
                              {"model": model}):
         print(f"not explained: its plan cannot run now: {'; '.join(plan)}", file=sys.stderr)
         return 2
@@ -798,7 +798,7 @@ def _explain(args) -> int:
                                 run_id=args.run_id)
         ledger = getattr(getattr(p, "state", None), "ledger", None)
         if ledger is not None:
-            graph.write_json(run_dir / graph.HOST_DIR / "ledger.json", ledger.summary())
+            run_files.write_json(run_dir / run_files.HOST_DIR / "ledger.json", ledger.summary())
     _print(got)
     return 0 if got.get("status") == "explained" else 1
 
@@ -808,15 +808,15 @@ def _explain(args) -> int:
 # Returns: 0 when answered, 2 for no such run or nothing waiting.
 def _approve_action(args) -> int:
     from harness.entries import browser_approval
-    from harness.host import graph
+    from harness.host import run_files
 
     run_dir = runs_root(args.runs_root) / args.run_id
     given = Path(args.run_id)
-    if not (run_dir / graph.HOST_DIR / RUN_FILE).is_file() and given.is_absolute() \
+    if not (run_dir / run_files.HOST_DIR / RUN_FILE).is_file() and given.is_absolute() \
             and browser_approval.pending(given) is not None:
         # The folder of a run that is not a host run (`harness entries run`), named whole.
         run_dir = given
-    elif not (run_dir / graph.HOST_DIR / RUN_FILE).is_file():
+    elif not (run_dir / run_files.HOST_DIR / RUN_FILE).is_file():
         print(f"no host run {args.run_id}", file=sys.stderr)
         return 2
     try:
@@ -834,15 +834,15 @@ def _approve_action(args) -> int:
 # Returns: 0 when answered, 2 for no such run, nothing waiting, or an answer it cannot take.
 def _answer(args) -> int:
     from harness.entries import ask_person
-    from harness.host import graph
+    from harness.host import run_files
 
     run_dir = runs_root(args.runs_root) / args.run_id
     given = Path(args.run_id)
-    if not (run_dir / graph.HOST_DIR / RUN_FILE).is_file() and given.is_absolute() \
+    if not (run_dir / run_files.HOST_DIR / RUN_FILE).is_file() and given.is_absolute() \
             and ask_person.pending(given):
         # The folder of a run that is not a host run (`harness entries run`), named whole.
         run_dir = given
-    elif not (run_dir / graph.HOST_DIR / RUN_FILE).is_file():
+    elif not (run_dir / run_files.HOST_DIR / RUN_FILE).is_file():
         print(f"no host run {args.run_id}", file=sys.stderr)
         return 2
     waiting = ask_person.pending(run_dir)
@@ -1027,7 +1027,7 @@ def _publish(args: argparse.Namespace) -> int:
 # `harness host`: dispatches the action.
 # Returns: The exit status.
 def cmd_host(args: argparse.Namespace) -> int:
-    from harness.host import graph
+    from harness.host import run_files
 
     act = args.host_action
     if act == "run":
@@ -1058,7 +1058,7 @@ def cmd_host(args: argparse.Namespace) -> int:
         from harness.entries import steering
 
         run_dir = runs_root(args.runs_root) / args.run_id
-        if not (run_dir / graph.HOST_DIR / RUN_FILE).is_file():
+        if not (run_dir / run_files.HOST_DIR / RUN_FILE).is_file():
             print(f"no host run {args.run_id}", file=sys.stderr)
             return 2
         try:
@@ -1073,7 +1073,7 @@ def cmd_host(args: argparse.Namespace) -> int:
         return 0
     if act in ("pause", "status"):
         run_dir = runs_root(args.runs_root) / args.run_id
-        if not (run_dir / graph.HOST_DIR / RUN_FILE).is_file():
+        if not (run_dir / run_files.HOST_DIR / RUN_FILE).is_file():
             print(f"no host run {args.run_id}", file=sys.stderr)
             return 2
         if act == "pause":

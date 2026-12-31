@@ -38,11 +38,12 @@ import queue
 import re
 import secrets
 import threading
-import time
 from dataclasses import dataclass, field
-from typing import Any
 
+from harness.platform import native
 from harness.runtime import file_lock
+
+_RULES = native.part("rehost")
 
 CHAT, MESSAGES, RESPONSES = "openai_chat", "anthropic_messages", "openai_responses"
 GEMINI = "gemini_generate"
@@ -90,7 +91,7 @@ class Msg:
     calls: list[tuple[str, str, str]] = field(default_factory=list)   # (id, name, arguments)
     call_id: str = ""              # for a tool result: the call it answers
     # A user message's pictures, as (media type, bytes): given inline (a data: URL or a
-    # base64 source), each up to IMAGE_BYTES; the plan session is given them as files.
+    # base64 source), each up to 8 MB; the plan session is given them as files.
     images: list[tuple[str, bytes]] = field(default_factory=list)
 
 
@@ -104,22 +105,10 @@ class Tool:
     grammar: str = ""
     # A Responses API tool given in a namespace (Codex gives an MCP server's tools so: the
     # namespace "mcp__<server>", each tool by its own name): ``name`` is then the two joined
-    # (_joined), as Codex names the tool to its hooks, and the call goes back to the client in
-    # its namespace (``namespace``, ``inner``).
+    # ("mcp__haskap" and "note" give "mcp__haskap__note"), as Codex names the tool to its hooks,
+    # and the call goes back to the client in its namespace (``namespace``, ``inner``).
     namespace: str = ""
     inner: str = ""
-
-
-# Codex's namespace for tools given without one (codex-rs/protocol/src/tool_name.rs).
-DEFAULT_NAMESPACE = "functions"
-
-
-# Returns: The one name of tool ``name`` in ``namespace`` ("mcp__haskap" and "note" give
-#   "mcp__haskap__note"); ``name`` itself when it has none or Codex's default one.
-def _joined(namespace: str, name: str) -> str:
-    if not namespace or namespace == DEFAULT_NAMESPACE:
-        return name
-    return namespace + ("" if namespace.endswith("_") else "__") + name
 
 
 @dataclass
@@ -144,287 +133,14 @@ class Request:
 
 # ----------------------------------------------------------------- reading requests
 
-# Returns: The text of a content value: a string, or the text parts of a list of parts. A
-#   picture is a mark in the text: one of ``images`` (_image_of) where it is given to the
-#   session, else one it cannot be shown.
-def _text(content: Any, images: list | None = None) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        out = []
-        for p in content:
-            if isinstance(p, str):
-                out.append(p)
-            elif isinstance(p, dict) and p.get("type") in ("text", "input_text", "output_text"):
-                out.append(str(p.get("text") or ""))
-            elif isinstance(p, dict) and p.get("type") in ("image", "image_url", "input_image"):
-                got = _image_of(p) if images is not None and len(images) < MAX_IMAGES else None
-                if got is not None:
-                    images.append(got)
-                    out.append(f"[picture {len(images)} is attached to this message]")
-                else:
-                    out.append("[an image was given here; it cannot be shown in this session]")
-        return "\n".join(out)
-    return "" if content is None else str(content)
+# Reading a request and writing an answer are Rust
+# (harness/platform/shared/native/src/entries/rehost.rs).
 
-
-# The pictures a user message may carry to the session, and the largest of each.
+# The pictures a user message may carry to the session (each up to 8 MB: a data: URL or a
+# base64 source of one of these types; a link to a picture is never fetched).
 MAX_IMAGES = 8
-IMAGE_BYTES = 8 * 1024 * 1024
 IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp",
                "image/gif": ".gif"}
-
-
-# Returns: (media type, bytes) of a picture part given inline (Chat Completions' and the
-#   Responses API's data: URL, Messages' base64 source) of a type in IMAGE_TYPES and at
-#   most IMAGE_BYTES; None for any other (a link to a picture is never fetched).
-def _image_of(part: dict) -> tuple[str, bytes] | None:
-    import base64
-    import binascii
-
-    src = part.get("source") if part.get("type") == "image" else None
-    if isinstance(src, dict):
-        media, data = str(src.get("media_type") or ""), src.get("data")
-        if src.get("type") != "base64" or not isinstance(data, str):
-            return None
-    else:
-        url = part.get("image_url")
-        url = url.get("url") if isinstance(url, dict) else url
-        if not isinstance(url, str) or not url.startswith("data:") or ";base64," not in url:
-            return None
-        media, data = url[5:].split(";base64,", 1)
-    if media not in IMAGE_TYPES or len(data) > IMAGE_BYTES * 4 // 3 + 4:
-        return None
-    try:
-        raw = base64.b64decode(data, validate=True)
-    except (binascii.Error, ValueError):
-        return None
-    return (media, raw) if 0 < len(raw) <= IMAGE_BYTES else None
-
-
-def _add_call(msgs: list[Msg], call: tuple[str, str, str]) -> None:
-    if msgs and msgs[-1].role == "assistant":
-        msgs[-1].calls.append(call)
-    else:
-        msgs.append(Msg("assistant", calls=[call]))
-
-
-def _from_chat(doc: dict) -> tuple[str, list[Msg], list[Tool]]:
-    system, msgs = [], []
-    for m in doc.get("messages") or []:
-        if not isinstance(m, dict):
-            continue
-        role = m.get("role")
-        if role in ("system", "developer"):
-            system.append(_text(m.get("content")))
-        elif role == "assistant":
-            msgs.append(Msg("assistant", _text(m.get("content")), [
-                (str(c.get("id") or ""), str((c.get("function") or {}).get("name")),
-                 str((c.get("function") or {}).get("arguments") or "{}"))
-                for c in m.get("tool_calls") or [] if isinstance(c, dict)]))
-        elif role == "tool":
-            msgs.append(Msg("tool", _text(m.get("content")),
-                            call_id=str(m.get("tool_call_id") or "")))
-        else:
-            pics: list = []
-            msgs.append(Msg("user", _text(m.get("content"), pics), images=pics))
-    tools = [Tool(str(f.get("name")), str(f.get("description") or ""), f.get("parameters"))
-             for t in doc.get("tools") or [] if isinstance(t, dict) and t.get("type") == "function"
-             for f in [t.get("function") or {}]]
-    return "\n\n".join(system), msgs, tools
-
-
-def _from_messages(doc: dict) -> tuple[str, list[Msg], list[Tool]]:
-    system = _text(doc.get("system"))
-    msgs: list[Msg] = []
-    for m in doc.get("messages") or []:
-        if not isinstance(m, dict):
-            continue
-        content = m.get("content")
-        blocks = content if isinstance(content, list) else [{"type": "text", "text": content}]
-        if m.get("role") == "assistant":
-            msg = Msg("assistant")
-            for b in blocks:
-                if isinstance(b, dict) and b.get("type") == "text":
-                    msg.text += str(b.get("text") or "")
-                elif isinstance(b, dict) and b.get("type") == "tool_use":
-                    msg.calls.append((str(b.get("id") or ""), str(b.get("name")),
-                                      json.dumps(b.get("input") or {}, sort_keys=True)))
-            msgs.append(msg)
-            continue
-        text: list[str] = []
-        pics: list = []
-        for b in blocks:
-            if isinstance(b, dict) and b.get("type") == "tool_result":
-                out = _text(b.get("content"))
-                msgs.append(Msg("tool", ("[error] " if b.get("is_error") else "") + out,
-                                call_id=str(b.get("tool_use_id") or "")))
-            else:
-                text.append(_text([b], pics))
-        joined = "\n".join(t for t in text if t)
-        if joined:
-            msgs.append(Msg("user", joined, images=pics))
-    tools = [Tool(str(t.get("name")), str(t.get("description") or ""), t.get("input_schema"))
-             for t in doc.get("tools") or []
-             if isinstance(t, dict) and t.get("type") in (None, "custom")]
-    return system, msgs, tools
-
-
-def _from_responses(doc: dict) -> tuple[str, list[Msg], list[Tool]]:
-    system = [_text(doc.get("instructions"))] if doc.get("instructions") else []
-    items = doc.get("input")
-    msgs: list[Msg] = []
-    extra: list[dict] = []
-    for it in ([{"type": "message", "role": "user", "content": items}]
-               if isinstance(items, str) else items or []):
-        if not isinstance(it, dict):
-            continue
-        kind = it.get("type") or ("message" if it.get("role") else "")
-        if kind == "message":
-            role = it.get("role")
-            if role in ("system", "developer"):
-                system.append(_text(it.get("content")))
-            elif role == "assistant":
-                msgs.append(Msg("assistant", _text(it.get("content"))))
-            else:
-                pics: list = []
-                msgs.append(Msg("user", _text(it.get("content"), pics), images=pics))
-        elif kind == "function_call":
-            _add_call(msgs, (str(it.get("call_id") or ""),
-                             _joined(str(it.get("namespace") or ""), str(it.get("name"))),
-                             str(it.get("arguments") or "{}")))
-        elif kind == "custom_tool_call":
-            _add_call(msgs, (str(it.get("call_id") or ""),
-                             _joined(str(it.get("namespace") or ""), str(it.get("name"))),
-                             str(it.get("input") or "")))
-        elif kind in ("function_call_output", "custom_tool_call_output"):
-            msgs.append(Msg("tool", _text(it.get("output")), call_id=str(it.get("call_id") or "")))
-        elif kind == "additional_tools":
-            # Codex's lighter requests give their tools here, in namespaces.
-            extra += [t for t in it.get("tools") or [] if isinstance(t, dict)]
-    tools: list[Tool] = []
-
-    # Adds tool ``t`` (in ``namespace``) to the tools.
-    def add(t: dict, namespace: str = "") -> None:
-        name = str(t.get("name"))
-        where = ({"namespace": namespace, "inner": name}
-                 if namespace and namespace != DEFAULT_NAMESPACE else {})
-        if t.get("type") == "function":
-            tools.append(Tool(_joined(namespace, name), str(t.get("description") or ""),
-                              t.get("parameters"), **where))
-        elif t.get("type") == "custom":
-            fmt = t.get("format") or {}
-            tools.append(Tool(_joined(namespace, name), str(t.get("description") or ""), None,
-                              freeform=True, grammar=str(fmt.get("definition") or ""),
-                              **where))
-        elif t.get("type") == "namespace" and not namespace:
-            for inner in t.get("tools") or []:
-                if isinstance(inner, dict):
-                    add(inner, str(t.get("name") or ""))
-
-    for t in [*(x for x in doc.get("tools") or [] if isinstance(x, dict)), *extra]:
-        add(t)
-    return "\n\n".join(system), msgs, tools
-
-
-# Returns: ``schema`` (a Gemini function's parameters, whose types may be its OpenAPI names in
-#   capitals: "OBJECT", "STRING") as JSON Schema, with lower-case types.
-def _json_schema(schema: Any) -> Any:
-    if isinstance(schema, dict):
-        out = {k: _json_schema(v) for k, v in schema.items()}
-        if isinstance(out.get("type"), str):
-            out["type"] = out["type"].lower()
-        return out
-    if isinstance(schema, list):
-        return [_json_schema(v) for v in schema]
-    return schema
-
-
-# The text a Gemini function result is given back as: its "output" (or "content") when it is
-# text, else the whole result as JSON.
-def _gemini_result(response: Any) -> str:
-    if isinstance(response, dict):
-        for k in ("output", "content", "result"):
-            if isinstance(response.get(k), str) and len(response) == 1:
-                return response[k]
-        if isinstance(response.get("error"), str):
-            return "[error] " + response["error"]
-    return json.dumps(response, sort_keys=True)
-
-
-# Its tools Haskap cannot give a model on another provider: Gemini's own search grounding,
-# its URL context and its code execution (served only by Gemini itself).
-GEMINI_NATIVE_TOOLS = ("googleSearch", "google_search", "googleSearchRetrieval",
-                       "google_search_retrieval", "urlContext", "url_context", "codeExecution",
-                       "code_execution")
-
-
-def _from_gemini(doc: dict) -> tuple[str, list[Msg], list[Tool]]:
-    sys_doc = doc.get("systemInstruction") or doc.get("system_instruction") or {}
-    system = "\n".join(str(p.get("text") or "") for p in (sys_doc.get("parts") or [])
-                       if isinstance(p, dict)) if isinstance(sys_doc, dict) else _text(sys_doc)
-    msgs: list[Msg] = []
-    # Its calls in order, with the ids Gemini gave (or one made from where each is), so a
-    # result without an id answers the earliest unanswered call of its name.
-    n = 0
-    open_calls: list[tuple[str, str]] = []
-    for c in doc.get("contents") or []:
-        if not isinstance(c, dict):
-            continue
-        parts = [p for p in c.get("parts") or [] if isinstance(p, dict)]
-        if c.get("role") == "model":
-            msg = Msg("assistant")
-            for p in parts:
-                if p.get("thought") is True:
-                    continue
-                if "text" in p:
-                    msg.text += str(p.get("text") or "")
-                fc = p.get("functionCall") or p.get("function_call")
-                if isinstance(fc, dict):
-                    n += 1
-                    cid = str(fc.get("id") or f"gemini-call-{n}")
-                    name = str(fc.get("name"))
-                    msg.calls.append((cid, name, json.dumps(fc.get("args") or {},
-                                                            sort_keys=True)))
-                    open_calls.append((cid, name))
-            msgs.append(msg)
-            continue
-        text: list[str] = []
-        pics: list = []
-        for p in parts:
-            fr = p.get("functionResponse") or p.get("function_response")
-            if isinstance(fr, dict):
-                cid = str(fr.get("id") or "")
-                name = str(fr.get("name"))
-                if not cid or not any(i == cid for i, _ in open_calls):
-                    cid = next((i for i, nm in open_calls if nm == name), cid or name)
-                open_calls = [(i, nm) for i, nm in open_calls if i != cid]
-                msgs.append(Msg("tool", _gemini_result(fr.get("response")), call_id=cid))
-            elif "text" in p:
-                text.append(str(p.get("text") or ""))
-            elif isinstance(p.get("inlineData") or p.get("inline_data"), dict):
-                d = p.get("inlineData") or p.get("inline_data")
-                text.append(_text([{"type": "image", "source": {
-                    "type": "base64", "media_type": str(d.get("mimeType") or d.get("mime_type")
-                                                        or ""),
-                    "data": d.get("data")}}], pics))
-        joined = "\n".join(t for t in text if t)
-        if joined:
-            msgs.append(Msg("user", joined, images=pics))
-    tools: list[Tool] = []
-    for t in doc.get("tools") or []:
-        if not isinstance(t, dict):
-            continue
-        for f in t.get("functionDeclarations") or t.get("function_declarations") or []:
-            if isinstance(f, dict):
-                schema = f.get("parametersJsonSchema") or f.get("parameters")
-                tools.append(Tool(str(f.get("name")), str(f.get("description") or ""),
-                                  _json_schema(schema) if isinstance(schema, dict) else None))
-    return system, msgs, tools
-
-
-_READERS = {CHAT: _from_chat, MESSAGES: _from_messages, RESPONSES: _from_responses,
-            GEMINI: _from_gemini}
 
 
 # Returns: ``doc``, a request in ``protocol``, in the neutral form (a Gemini request's model and
@@ -432,16 +148,14 @@ _READERS = {CHAT: _from_chat, MESSAGES: _from_messages, RESPONSES: _from_respons
 # Errors: RehostError (400) for a protocol re-hosting does not read, or a Gemini request that
 #   asks for a tool only Gemini serves (its search grounding, URL context, code execution).
 def parse(protocol: str, doc: dict, path: str = "") -> Request:
-    reader = _READERS.get(protocol)
-    if reader is None:
+    if protocol == GEMINI and (own := _RULES.gemini_tool(doc)):
+        raise RehostError(f"{own} is Gemini's own tool, served only by the Gemini "
+                          "API: connect a Gemini API key to use it", 400)
+    read = _RULES.read(protocol, doc)
+    if read is None:
         raise RehostError(f"re-hosting does not read {protocol} requests", 400)
-    if protocol == GEMINI:
-        native = [k for t in doc.get("tools") or [] if isinstance(t, dict) for k in t
-                  if k in GEMINI_NATIVE_TOOLS]
-        if native:
-            raise RehostError(f"{native[0]} is Gemini's own tool, served only by the Gemini "
-                              "API: connect a Gemini API key to use it", 400)
-    system, msgs, tools = reader(doc)
+    system, msgs, tools = read
+    msgs, tools = [Msg(*m) for m in msgs], [Tool(*t) for t in tools]
     if protocol == GEMINI:
         m = GEMINI_PATH.match(path.split("?", 1)[0])
         return Request(protocol=protocol, model=m.group(2) if m else "", system=system,
@@ -507,15 +221,7 @@ GATHER_SECONDS = 0.3
 # working directory is `X`"), Codex ("<cwd>X</cwd>"), goose ("<working-directory>X</...>"), Qwen
 # Code ("working in the directory: X"), Gemini CLI ("**Workspace Directories:**", a list) and Roo
 # Code ("Current Workspace Directory (X) Files").
-_WORKS_IN = re.compile(
-    r"<(?:cwd|working-directory)>(?P<tag>[^<\n]+)</"
-    r"|(?:working directory(?: is|:)|working in the directory:"
-    r"|\*\*workspace directories:\*\*[ \t]*\n[ \t]*-)[ \t]*"
-    r"(?:`(?P<quoted>[^`\n]+)`|(?P<line>[^`\s][^\n]*))"
-    r"|current workspace directory \((?P<paren>[^\n]+)\) files", re.IGNORECASE)
-
-
-# Returns: The directory ``req``'s client says it works in (_WORKS_IN: the first it names that is
+# Returns: The directory ``req``'s client says it works in (the first it names that is
 #   one of ``places`` or inside one, the folders its entry works in), or "". An orchestrator's
 #   agents each work in a folder of their own on one grant, which only their requests tell apart;
 #   a path that is not in the entry's places (one a task quotes) is never taken.
@@ -528,9 +234,8 @@ def works_in(req: Request, places) -> str:
     if not roots:
         return ""
     for text in (req.system, *(m.text for m in req.messages if m.role == "user")):
-        for m in _WORKS_IN.finditer(text):
-            said = html.unescape(m["tag"]) if m["tag"] else m["quoted"] or m["line"] or m["paren"]
-            said = said.strip()
+        for tagged, said in _RULES.folders_named(text):
+            said = html.unescape(said).strip() if tagged else said
             if not (said.startswith("/") or os.path.isabs(said)):
                 continue
             # (As written, or with its links followed: a client names its folder either way.)
@@ -765,186 +470,14 @@ class Conversation:
 
 # ----------------------------------------------------------------- answers
 
-def _args_object(arguments: str) -> dict:
-    try:
-        v = json.loads(arguments or "{}")
-    except ValueError:
-        return {"input": arguments}
-    return v if isinstance(v, dict) else {"input": v}
-
-
-def _chat(req: Request, t: Turn) -> dict:
-    message: dict = {"role": "assistant", "content": t.content}
-    if t.calls:
-        message["tool_calls"] = [{"id": i, "type": "function",
-                                  "function": {"name": n, "arguments": a or "{}"}}
-                                 for i, n, a in t.calls]
-    return {"id": "chatcmpl-" + secrets.token_hex(8), "object": "chat.completion",
-            "created": int(time.time()), "model": req.model,
-            "choices": [{"index": 0, "message": message,
-                         "finish_reason": "tool_calls" if t.calls else "stop"}],
-            "usage": {"prompt_tokens": t.prompt, "completion_tokens": t.output,
-                      "total_tokens": t.prompt + t.output}}
-
-
-def _messages(req: Request, t: Turn) -> dict:
-    content: list[dict] = [{"type": "text", "text": t.content}] if t.content else []
-    content += [{"type": "tool_use", "id": i, "name": n, "input": _args_object(a)}
-                for i, n, a in t.calls]
-    return {"id": "msg_" + secrets.token_hex(12), "type": "message", "role": "assistant",
-            "model": req.model, "content": content,
-            "stop_reason": "tool_use" if t.calls else "end_turn", "stop_sequence": None,
-            "usage": {"input_tokens": t.prompt, "output_tokens": t.output,
-                      "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}
-
-
-def _responses(req: Request, t: Turn) -> dict:
-    freeform = {x.name for x in req.tools if x.freeform}
-    # A tool given in a namespace is called back in it, by its own name.
-    spaced = {x.name: {"namespace": x.namespace, "name": x.inner}
-              for x in req.tools if x.namespace}
-    output: list[dict] = []
-    if t.content:
-        output.append({"type": "message", "id": "msg_" + secrets.token_hex(12),
-                       "status": "completed", "role": "assistant",
-                       "content": [{"type": "output_text", "text": t.content,
-                                    "annotations": []}]})
-    for i, n, a in t.calls:
-        if n in freeform:
-            output.append({"type": "custom_tool_call", "id": "ctc_" + secrets.token_hex(12),
-                           "call_id": i, "name": n, "input": a, "status": "completed",
-                           **spaced.get(n, {})})
-        else:
-            output.append({"type": "function_call", "id": "fc_" + secrets.token_hex(12),
-                           "call_id": i, "name": n, "arguments": a or "{}",
-                           "status": "completed", **spaced.get(n, {})})
-    return {"id": "resp_" + secrets.token_hex(12), "object": "response",
-            "created_at": int(time.time()), "status": "completed", "model": req.model,
-            "output": output,
-            "usage": {"input_tokens": t.prompt, "output_tokens": t.output,
-                      "total_tokens": t.prompt + t.output,
-                      "input_tokens_details": {"cached_tokens": 0},
-                      "output_tokens_details": {"reasoning_tokens": 0}}}
-
-
-def _sse(events: list[tuple[str, dict]], done: bool = False) -> bytes:
-    out = b"".join((f"event: {name}\n" if name else "").encode()
-                   + f"data: {json.dumps(data)}\n\n".encode() for name, data in events)
-    return out + (b"data: [DONE]\n\n" if done else b"")
-
-
-def _chat_stream(answer: dict) -> bytes:
-    choice = answer["choices"][0]
-    msg = choice["message"]
-    delta: dict = {"role": "assistant", "content": msg.get("content") or ""}
-    if msg.get("tool_calls"):
-        delta["tool_calls"] = [{**c, "index": i} for i, c in enumerate(msg["tool_calls"])]
-    base = {"id": answer["id"], "object": "chat.completion.chunk",
-            "created": answer["created"], "model": answer["model"]}
-    return _sse([("", {**base, "choices": [{"index": 0, "delta": delta,
-                                            "finish_reason": None}]}),
-                 ("", {**base, "choices": [{"index": 0, "delta": {},
-                                            "finish_reason": choice["finish_reason"]}],
-                       "usage": answer["usage"]})], done=True)
-
-
-def _messages_stream(answer: dict) -> bytes:
-    start = {**answer, "content": [], "stop_reason": None,
-             "usage": {**answer["usage"], "output_tokens": 0}}
-    ev: list[tuple[str, dict]] = [("message_start", {"type": "message_start", "message": start})]
-    for i, block in enumerate(answer["content"]):
-        if block["type"] == "text":
-            ev += [("content_block_start", {"type": "content_block_start", "index": i,
-                                            "content_block": {"type": "text", "text": ""}}),
-                   ("content_block_delta", {"type": "content_block_delta", "index": i,
-                                            "delta": {"type": "text_delta",
-                                                      "text": block["text"]}})]
-        else:
-            ev += [("content_block_start", {"type": "content_block_start", "index": i,
-                                            "content_block": {**block, "input": {}}}),
-                   ("content_block_delta", {"type": "content_block_delta", "index": i,
-                                            "delta": {"type": "input_json_delta",
-                                                      "partial_json": json.dumps(
-                                                          block["input"])}})]
-        ev.append(("content_block_stop", {"type": "content_block_stop", "index": i}))
-    ev += [("message_delta", {"type": "message_delta",
-                              "delta": {"stop_reason": answer["stop_reason"],
-                                        "stop_sequence": None},
-                              "usage": {"output_tokens": answer["usage"]["output_tokens"]}}),
-           ("message_stop", {"type": "message_stop"})]
-    return _sse(ev)
-
-
-def _responses_stream(answer: dict) -> bytes:
-    seq = iter(range(1_000_000))
-    pending = {**answer, "status": "in_progress", "output": []}
-    ev: list[tuple[str, dict]] = [
-        ("response.created", {"type": "response.created", "sequence_number": next(seq),
-                              "response": pending}),
-        ("response.in_progress", {"type": "response.in_progress",
-                                  "sequence_number": next(seq), "response": pending})]
-    for i, item in enumerate(answer["output"]):
-        ev.append(("response.output_item.added", {
-            "type": "response.output_item.added", "sequence_number": next(seq),
-            "output_index": i, "item": {**item, "status": "in_progress",
-                                        **({"content": []} if item["type"] == "message"
-                                           else {})}}))
-        if item["type"] == "message":
-            text = item["content"][0]["text"]
-            ev += [("response.content_part.added", {
-                        "type": "response.content_part.added", "sequence_number": next(seq),
-                        "item_id": item["id"], "output_index": i, "content_index": 0,
-                        "part": {"type": "output_text", "text": "", "annotations": []}}),
-                   ("response.output_text.delta", {
-                        "type": "response.output_text.delta", "sequence_number": next(seq),
-                        "item_id": item["id"], "output_index": i, "content_index": 0,
-                        "delta": text}),
-                   ("response.output_text.done", {
-                        "type": "response.output_text.done", "sequence_number": next(seq),
-                        "item_id": item["id"], "output_index": i, "content_index": 0,
-                        "text": text}),
-                   ("response.content_part.done", {
-                        "type": "response.content_part.done", "sequence_number": next(seq),
-                        "item_id": item["id"], "output_index": i, "content_index": 0,
-                        "part": item["content"][0]})]
-        ev.append(("response.output_item.done", {
-            "type": "response.output_item.done", "sequence_number": next(seq),
-            "output_index": i, "item": item}))
-    ev.append(("response.completed", {"type": "response.completed",
-                                      "sequence_number": next(seq), "response": answer}))
-    return _sse(ev)
-
-
-def _gemini(req: Request, t: Turn) -> dict:
-    parts: list[dict] = [{"text": t.content}] if t.content else []
-    parts += [{"functionCall": {"id": i, "name": n, "args": _args_object(a)}}
-              for i, n, a in t.calls]
-    return {"candidates": [{"content": {"role": "model", "parts": parts},
-                            "finishReason": "STOP", "index": 0}],
-            "usageMetadata": {"promptTokenCount": t.prompt,
-                              "candidatesTokenCount": t.output,
-                              "totalTokenCount": t.prompt + t.output},
-            "modelVersion": req.model, "responseId": "resp-" + secrets.token_hex(8)}
-
-
-# Gemini's stream (?alt=sse): one event holding the whole answer.
-def _gemini_stream(answer: dict) -> bytes:
-    return _sse([("", answer)])
-
-
-_WRITERS = {CHAT: (_chat, _chat_stream), MESSAGES: (_messages, _messages_stream),
-            RESPONSES: (_responses, _responses_stream), GEMINI: (_gemini, _gemini_stream)}
-
-
 # Returns: (the answer to ``req`` from turn ``t`` in its protocol, as a document; the bytes
 #   to send; their Content-Type): whole JSON, or the protocol's server-sent events when the
 #   request asked for a stream.
 def encode(req: Request, t: Turn) -> tuple[dict, bytes, str]:
-    whole, streamed = _WRITERS[req.protocol]
-    answer = whole(req, t)
-    if req.stream:
-        return answer, streamed(answer), "text/event-stream"
-    return answer, json.dumps(answer).encode(), "application/json"
+    answer, sent = _RULES.write(
+        req.protocol, req.model, [(x.name, x.freeform, x.namespace, x.inner) for x in req.tools],
+        req.stream, t.content, t.calls, t.prompt, t.output)
+    return answer, sent, "text/event-stream" if req.stream else "application/json"
 
 
 # ----------------------------------------------------------------- translation
@@ -952,57 +485,14 @@ def encode(req: Request, t: Turn) -> tuple[dict, bytes, str]:
 # request is translated into Chat Completions and sent through the proxy's ordinary path
 # (priced, admitted, charged), and the answer is translated back (harness.runtime.proxy).
 
-# The parameters a freeform tool is given as a function.
-def _freeform_parameters(t: Tool) -> dict:
-    return {"type": "object", "required": ["input"], "properties": {"input": {
-        "type": "string", "description": "The raw input text"
-        + (f", matching this grammar:\n{t.grammar}" if t.grammar else "")}}}
-
-
 # Returns: ``req`` (read from ``doc``) as an unstreamed Chat Completions request.
 def to_chat(req: Request, doc: dict) -> dict:
-    freeform = {t.name for t in req.tools if t.freeform}
-    messages: list[dict] = [{"role": "system", "content": req.system}] if req.system else []
-    for m in req.messages:
-        if m.role == "tool":
-            messages.append({"role": "tool", "tool_call_id": m.call_id, "content": m.text})
-        elif m.role == "assistant":
-            out: dict = {"role": "assistant", "content": m.text or None}
-            if m.calls:
-                out["tool_calls"] = [{"id": i, "type": "function", "function": {
-                    "name": n, "arguments": json.dumps({"input": a}) if n in freeform
-                    else (a or "{}")}} for i, n, a in m.calls]
-            messages.append(out)
-        else:
-            messages.append({"role": "user", "content": m.text})
-    body: dict = {"model": req.model, "messages": messages}
-    if req.tools:
-        body["tools"] = [{"type": "function", "function": {
-            "name": t.name, "description": t.description,
-            "parameters": _freeform_parameters(t) if t.freeform
-            else (t.schema if isinstance(t.schema, dict) and t.schema else {"type": "object"})}}
-            for t in req.tools]
-    limit = doc.get("max_tokens") or doc.get("max_output_tokens") or (
-        (doc.get("generationConfig") or {}).get("maxOutputTokens")
-        if isinstance(doc.get("generationConfig"), dict) else None)
-    if isinstance(limit, int) and limit > 0:
-        body["max_tokens"] = limit
-    return body
+    return _RULES.to_chat(
+        req.model, req.system, [(m.role, m.text, m.calls, m.call_id) for m in req.messages],
+        [(t.name, t.description, t.schema, t.freeform, t.grammar) for t in req.tools], doc)
 
 
 # Returns: A Chat Completions ``answer`` to ``req`` as a Turn (a freeform tool's ``input``
 #   back as its raw text).
 def from_chat(req: Request, answer: dict) -> Turn:
-    freeform = {t.name for t in req.tools if t.freeform}
-    choice = (answer.get("choices") or [{}])[0] or {}
-    msg = choice.get("message") or {}
-    calls = []
-    for c in msg.get("tool_calls") or []:
-        f = c.get("function") or {}
-        name, args = str(f.get("name")), str(f.get("arguments") or "{}")
-        if name in freeform:
-            args = str(_args_object(args).get("input") or "")
-        calls.append((str(c.get("id") or "call_" + secrets.token_hex(12)), name, args))
-    u = answer.get("usage") or {}
-    return Turn(_text(msg.get("content")), calls, int(u.get("prompt_tokens") or 0),
-                int(u.get("completion_tokens") or 0))
+    return Turn(*_RULES.from_chat(answer, {t.name for t in req.tools if t.freeform}))

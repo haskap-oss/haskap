@@ -38,7 +38,7 @@ from harness.checks.exit_codes import (
     collected_nothing,
     runner_error,
 )
-from harness.checks.failed_tests import failed
+from harness.platform import native
 from harness.runtime import anchored, host_git, untrusted
 
 # Exit codes that mean the suite ran and genuinely failed, rather than failing
@@ -47,33 +47,18 @@ from harness.runtime import anchored, host_git, untrusted
 # verify a candidate whose test never executed.
 _GENUINE_FAILURE_CODES = GENUINE_FAILURE_CODES
 
-# Which tests failed is compared, not merely whether any did: pytest's and unittest's own ids
-# (harness.checks.failed_tests), and node --test's.
-# node --test's spec reporter, after "failing tests:": "test at <file>:<line>:<col>"
-# then "✖ <name> (<duration>)"; its TAP reporter: "not ok <n> - <name>".
-_NODE_FAILED = re.compile(r"^test at (\S+?):\d+:\d+\n\u2716 (.+?)(?: \([\d.]+m?s\))?$",
-                          re.MULTILINE)
-_TAP_FAILED = re.compile(r"^\s*not ok \d+ - (.+?)(?: # .*)?$", re.MULTILINE)
 _CANNOT_RUN_CODES = CANNOT_RUN_CODES
 
-# A file is a test if any of these match. Deliberately broad: misclassifying a
-# test as source only makes the check stricter, which is the safe direction.
-_TEST_PATTERNS = (
-    re.compile(r"(^|/)tests?/"),
-    re.compile(r"(^|/)test_[^/]+$"),
-    re.compile(r"_test\.[a-z]+$"),
-    re.compile(r"(^|/)conftest\.py$"),
-    re.compile(r"\.spec\.[cm]?[jt]sx?$"),
-    re.compile(r"\.test\.[cm]?[jt]sx?$"),
-)
+# Which files are tests or documentation, and which tests an output says failed:
+# harness/platform/shared/native/src/checks/efficacy.rs.
+_RULES = native.part("efficacy")
 
 
 # Returns: True when a path looks like a test (tests/ folder, test_*, *_test.*, conftest.py,
 #   *.spec.* or *.test.* for JS/TS, .mjs/.cjs/.mts/.cts included). Deliberately broad: misclassifying a test as source only
 #   makes the check stricter.
 def is_test_file(path: str) -> bool:
-    p = path.replace("\\", "/")
-    return any(rx.search(p) for rx in _TEST_PATTERNS)
+    return _RULES.is_test_file(path)
 
 
 # Prose no test imports or runs. Reverting it cannot make a test fail, so it
@@ -82,17 +67,11 @@ def is_test_file(path: str) -> bool:
 # Requirements files and other `.txt` files are not here; they can change what
 # runs. A test command that collects doctests from documents is a different
 # case, handled in `check`.
-_DOC_SUFFIXES = (".md", ".markdown", ".rst", ".adoc")
-_DOC_NAMES = re.compile(r"^(LICEN[CS]E|COPYING|AUTHORS|CHANGELOG|CHANGES|NOTICE|CONTRIBUTORS)"
-                        r"(\.(md|txt|rst))?$", re.IGNORECASE)
-
-
+#
 # Returns: True for prose no test imports or runs (.md, .markdown, .rst, .adoc, LICENSE,
 #   CHANGELOG and similar names).
 def is_doc_file(path: str) -> bool:
-    p = path.replace("\\", "/")
-    name = p.rsplit("/", 1)[-1]
-    return p.lower().endswith(_DOC_SUFFIXES) or bool(_DOC_NAMES.match(name))
+    return _RULES.is_doc_file(path)
 
 
 # Returns: (source, tests) of a diff's files; documentation is in neither unless docs_run
@@ -212,11 +191,7 @@ def _restore(worktree: Path, saved: dict[str, bytes | None]) -> None:
 #   for its test) or node --test's spec reporter (else TAP "not ok" lines); empty when the
 #   output names none.
 def _failing_ids(output: str) -> frozenset[str]:
-    ids = set(failed(output))
-    ids |= {f"{m.group(1)}::{m.group(2).strip()}" for m in _NODE_FAILED.finditer(output)}
-    if not ids:
-        ids |= {m.group(1).strip() for m in _TAP_FAILED.finditer(output)}
-    return frozenset(ids)
+    return frozenset(_RULES.failing(output))
 
 
 # Returns: Why an exit code means the command could not run: the program named for exit 127

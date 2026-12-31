@@ -24,7 +24,11 @@ from pathlib import Path
 
 from harness.catalog import capabilities
 from harness.paths import api_limits_path
+from harness.platform import native
 from harness.runtime import file_lock
+
+# What a key's record reads as and how a change leaves it: src/providers/limits.rs.
+_LIMITS = native.part("limits")
 
 # The per-token routes whose refusals are kept here: every pay-as-you-go
 # connection of the provider capability registry.
@@ -91,12 +95,7 @@ def record(route: str, cwd: Path | None = None, *, fp: str | None = None) -> dic
     fp = fingerprint(route, cwd) if fp is None else fp
     if not fp:
         return None
-    rec = _read_all().get(route)
-    if not isinstance(rec, dict) or rec.get("key_fingerprint") != fp:
-        return {"key_fingerprint": fp, "limit": None, "models": {}}
-    models = rec.get("models") if isinstance(rec.get("models"), dict) else {}
-    return {"key_fingerprint": fp, "limit": rec.get("limit") if isinstance(rec.get("limit"), dict)
-            else None, "models": {str(k): v for k, v in models.items() if isinstance(v, dict)}}
+    return _LIMITS.key_record(_read_all(), route, fp)
 
 
 # Keeps ``limit`` (None ends it) for the key the route uses now: for the whole key,
@@ -113,21 +112,7 @@ def update(route: str, limit: dict | None, *, model: str = "", fp: str | None = 
         return False
     with _locked():
         routes = _read_all()
-        rec = record(route, cwd, fp=now_fp) or {}
-        if model:
-            models = dict(rec.get("models") or {})
-            if limit is None:
-                models.pop(model, None)
-            else:
-                models[model] = limit
-            rec["models"] = models
-        else:
-            rec["limit"] = limit
-        if rec.get("limit") is None and not rec.get("models"):
-            routes.pop(route, None)
-        else:
-            routes[route] = {"key_fingerprint": now_fp, "limit": rec.get("limit"),
-                             "models": rec.get("models") or {}}
+        _LIMITS.keep_limit(routes, route, now_fp, limit, model)
         _write_all(routes)
     return True
 

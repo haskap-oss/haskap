@@ -9,14 +9,15 @@
 //   text could name another host.
 // Used by: harness/entries/target.py, through harness/platform/shared/native/src/lib.rs.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::LazyLock;
 
 use indexmap::IndexMap;
 use ipnet::IpNet;
 use regex::Regex;
 use serde::Deserialize;
-use unicode_normalization::UnicodeNormalization;
+
+use crate::url::{bracketed, hides_a_separator, ipv6};
 
 // How each entry point of an entry takes the person's app (see takes), by entry id and entry point id.
 type Points = IndexMap<String, IndexMap<String, String>>;
@@ -71,7 +72,6 @@ static URL_LINE: LazyLock<Regex> = LazyLock::new(|| regex(r"(?mi)^\s*url:\s*(\S+
 static BARE: LazyLock<Regex> = LazyLock::new(|| {
     regex(r"(?i)\A(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[::1\]):\d{1,5}(?:/\S*)?\z")
 });
-static IP_FUTURE: LazyLock<Regex> = LazyLock::new(|| regex(r"\Av[a-fA-F0-9]+\..+\z"));
 
 // The networks that are not the public internet (IANA's special-purpose registries, as Python's
 // ipaddress has them, with 100.64.0.0/10, which is neither private nor public), and the parts of
@@ -200,32 +200,6 @@ fn host(url: &str) -> Option<String> {
         || port.bytes().all(|b| b.is_ascii_digit())
             && port.trim_start_matches('0').parse::<u16>().is_ok();
     (readable && !name.is_empty()).then(|| name.to_lowercase())
-}
-
-// Returns: Whether ``place`` has a character that becomes one of an address's own separators when it is
-//   normalized (NFKC), so that it would name another host than it shows ("℀" is "a/c").
-fn hides_a_separator(place: &str) -> bool {
-    let shown: String = place.chars().filter(|c| !"@:#?".contains(*c)).collect();
-    let read: String = shown.nfkc().collect();
-    read != shown && read.contains(['/', '?', '#', '@', ':'])
-}
-
-// Returns: Whether ``name`` may stand in brackets: an IPv6 address, or a later version's.
-fn bracketed(name: &str) -> bool {
-    if name.starts_with('v') {
-        IP_FUTURE.is_match(name)
-    } else {
-        ipv6(name).is_some()
-    }
-}
-
-// Returns: The IPv6 address ``name`` writes, its zone ("%eth0") left out.
-fn ipv6(name: &str) -> Option<Ipv6Addr> {
-    match name.split_once('%') {
-        Some((_, zone)) if zone.is_empty() || zone.contains('%') => None,
-        Some((address, _)) => address.parse().ok(),
-        None => name.parse().ok(),
-    }
 }
 
 // Returns: Whether the address ``url`` is on this computer or a private network.

@@ -39,7 +39,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import os
 import re
 import sys
@@ -49,7 +48,7 @@ from pathlib import Path
 from typing import Any
 
 from harness.catalog import capabilities
-from harness.providers import eligibility
+from harness.platform import native
 from harness.runtime import file_lock, role_setup
 from harness.runtime import recommend as rc
 from harness.runtime.agent_profiles import MAX_BACKUPS
@@ -57,18 +56,17 @@ from harness.runtime.model_orders import ORDERS
 from harness.runtime.recommend import Option, Seat
 from harness.ui.words import tr, tr_n
 
+# What a saved chain is and who chose it (src/runtime/saved.rs).
+_SAVED = native.part("saved")
+# The engine (src/runtime/profile_defaults.rs).
+_ENGINE = native.part("profile_defaults")
+
 # Routes whose adapter sends image bytes to the model (subscription or API).
 IMAGE_ROUTES = capabilities.image_routes()
 
 # What each profile asks of its model: light, standard or deep, with its
 # reasoning setting and the guidance it follows (``role_setup.TIERS``).
 DEMAND: dict[str, str] = {pid: t.demand for pid, t in role_setup.TIERS.items()}
-# The writers whose families a reviewer's Backup 1 also stays outside.
-CORE_WRITERS = ("builder", "documentation")
-# The reviewers whose family the other writers leave free, so the reviewers' family stays one
-# and the writers keep every other.
-MAIN_REVIEWERS = ("reviewer-security", "reviewer-architecture", "evaluator")
-
 # The public evidence the orders rest on, read 2026-10-16 unless said.
 # Vendor-reported figures are the vendor's own; the Artificial Analysis index
 # is an independent composite (general reasoning and agentic tasks, not a
@@ -118,58 +116,6 @@ SOURCES: dict[str, str] = {
     "live-evidence": role_setup.SOURCES["live-evidence"],
 }
 
-# Per model: the plain sentence its place rests on (shown), the figures it is
-# cited from (shown under the preview's Sources, with ``SOURCES``), the
-# sources, and whether the evidence is provisional (vendor-reported only, or
-# no accepted Haskap run).
-EVIDENCE: dict[str, tuple[str, str, tuple[str, ...], bool]] = {
-    "anthropic/claude-opus-5-5": (
-        "the strongest of the subscription models for complex work that needs careful judgment",
-        ("Artificial Analysis index 54 at high effort, the highest among subscription models; "
-         "Anthropic: for complex work requiring careful judgment"),
-        ("aa-index", "anthropic-5-5", "claude-usage"), False),
-    "anthropic/claude-sonnet-5-5": (
-        "the best at everyday coding and documents, and fast; it has made accepted Haskap builds",
-        "best vendor agentic-coding result (Terminal-Bench 4.0 70.6%); accepted Haskap builds",
-        ("anthropic-5-5", "claude-usage", "live-evidence", "aa-index"), False),
-    "anthropic/claude-haiku-5-5": (
-        "the fastest Claude, for quick mechanical work",
-        "about 181 output tokens per second (Artificial Analysis), the fastest listed",
-        ("aa-index", "claude-usage"), False),
-    "openai/gpt-6.1-sol": (
-        ("OpenAI's model for complex coding and agentic work, close to its strongest at a fifth "
-         "of the plan usage; it has made accepted Haskap plans and reviews"),
-        ("Artificial Analysis index 48-50; 250 plan credits per million output tokens against "
-         "Astra's 1,250; accepted Haskap plans and reviews"),
-        ("aa-index", "openai-models", "live-evidence"), False),
-    "openai/gpt-6-astra": (
-        "OpenAI's strongest model, at five times GPT-6.1 Sol's plan usage",
-        "Artificial Analysis index 50-51; 1,250 plan credits per million output tokens",
-        ("aa-index", "openai-models"), False),
-    "openai/gpt-6-luna": (
-        "OpenAI's most efficient model for focused tasks",
-        "Artificial Analysis index 22 at low effort",
-        ("aa-index", "openai-models"), True),
-    "glm-coding/glm-5.3": (
-        "strong at agentic coding by Z.ai's own comparison, with its own subscription limit",
-        "Artificial Analysis index 45; Z.ai's own comparison: Terminal-Bench 2.1 88.2",
-        ("aa-index", "zai-glm-5.3", "glm-plan-usage"), True),
-    "glm-coding/glm-5.3-flash": (
-        "the strongest light model here, at a third of GLM-5.3's plan usage",
-        "Artificial Analysis index 42; 8 plan credits per output token against GLM-5.3's 24",
-        ("aa-index", "glm-plan-usage"), True),
-    "kimi-code/k3.1-pro": (
-        ("the model Kimi names in place of K3, its flagship until 18 December 2026, with its own "
-         "subscription limit"),
-        ("no independent result cited yet; K3's: Artificial Analysis index 44 at max effort, and "
-         "Terminal-Bench 2.1 88.3 in Z.ai's own comparison"),
-        ("aa-index", "kimi-code-models", "zai-glm-5.3"), True),
-    "kimi/kimi-k3": (
-        "Kimi's flagship, another provider for a last resort",
-        "Artificial Analysis index 44 at max effort",
-        ("aa-index", "kimi-code-models"), True),
-}
-
 # The order each kind of role tries models in, by tiers (harness.runtime.model_orders, where
 # they moved: a run's safety check reads them too).
 ROLE_ORDER: dict[str, str] = {
@@ -191,10 +137,8 @@ WORK_KINDS = {"coding": "code", "planning": "split", "reasoning": "deep", "resea
 # one task: reasoning-heavy or scientific work, or a task the planner calls hard.
 DEEP_WORK = frozenset({"reasoning", "scientific_analysis"})
 
-FAMILY_NAMES = {"anthropic": "Claude", "openai": "OpenAI", "moonshot": "Kimi", "zai": "GLM"}
-CONNECT_HINT = "the ChatGPT plan, the Claude subscription, Kimi Code or the GLM Coding Plan"
-IMAGE_HINT = "the ChatGPT plan, the Claude subscription or Kimi Code"
-PAID_NOTE = "paid API: used only if enabled in Settings and the run's spending is approved"
+# What a chain's paid API position is noted with.
+PAID_NOTE = _ENGINE.PAID_NOTE
 
 
 # Returns the built-in profile a profile runs as: a custom agent's base
@@ -260,33 +204,14 @@ def kind_for(profile: str, requirements=None) -> str:
     return kind
 
 
-# Returns the ORDERS tiers for the seat: its evidence-adjusted tiers when propose set them, else
-# ORDERS of its kind (the seat's own, else kind_of its profile).
+# Returns the ORDERS tiers for the seat: of its kind (the seat's own, else kind_of its profile).
 def _order(a: Seat) -> tuple[tuple[str, ...], ...]:
-    return a.tiers or ORDERS[a.kind or kind_of(a.profile)]
-
-
-# Returns the sort key (tier index, place in the tier, catalogue order) of an option for a
-# seat; lower is better. A model in no tier gets (number of tiers, 0, catalogue order).
-def _ranked_model(model: str) -> str:
-    if model.startswith("openrouter/"):
-        from harness.catalog import enforcement
-
-        return enforcement.model_info(model).get("underlying") or model
-    return model
-
-
-def rank(o: Option, a: Seat) -> tuple[int, int, int]:
-    model = _ranked_model(o.model)
-    for t, tier in enumerate(_order(a)):
-        if model in tier:
-            return (t, tier.index(model), o.order)
-    return (len(_order(a)), 0, o.order)
+    return ORDERS[a.kind or kind_of(a.profile)]
 
 
 # Returns whether the option's model is in the first tier of the seat's order.
 def suited(o: Option, a: Seat) -> bool:
-    return rank(o, a)[0] == 0
+    return _ENGINE.suited(o, _order(a))
 
 
 # Returns the profile's demand (light, standard or deep) from DEMAND, else its base's;
@@ -303,15 +228,7 @@ def _demand(a: Seat) -> str:
 # provider has said it retires there (models.yaml ``retired``), from the day that is recorded: a
 # setup proposed today must not stop working on a known day.
 def eligible(options: list[Option], a: Seat, *, allow_api: bool = True) -> list[Option]:
-    from harness.catalog.enforcement import model_info
-
-    def retiring(o: Option) -> bool:
-        days = model_info(o.model).get("retired")
-        return isinstance(days, dict) and bool(days.get(o.route) or days.get("*"))
-
-    return [o for o in options
-            if not retiring(o)
-            and eligibility.option_ok(o, a, allow_api=allow_api, image_routes=IMAGE_ROUTES)]
+    return _ENGINE.eligible(options, a.needs, IMAGE_ROUTES, allow_api)
 
 
 # Returns the seat's side for independence: its own "writer" or "reviewer"; else "other".
@@ -319,249 +236,18 @@ def _side(a: Seat) -> str:
     return a.side if a.side in ("writer", "reviewer") else "other"
 
 
-# Returns the model families of a saved chain's entries (dicts with a model); "" for a model
-# whose adapter declares none.
-def _families_of(chain) -> set[str]:
-    from harness import providers
-
-    return {providers.family_of(str(c.get("model"))) for c in chain
-            if isinstance(c, dict) and c.get("model")}
-
-
-# Returns the sort key for choosing a primary: a subscription before a paid API, no standing
-# usage limit before one, for a long-context task a window of at least LONG_CONTEXT, then rank
-# and the route id.
-def _primary_key(o: Option, a: Seat, long_context: bool) -> tuple:
-    return (o.billing != "subscription", o.limit,
-            long_context and o.context < rc.LONG_CONTEXT, rank(o, a), o.route)
-
-
-# Returns the best option for a primary (_primary_key) among those whose family is not in
-# avoid, or None when none is left.
-def _pick(pool: list[Option], a: Seat, avoid=frozenset(), *, long_context=False) -> Option | None:
-    ok = [o for o in pool if o.family not in avoid]
-    return min(ok, key=lambda o: _primary_key(o, a, long_context), default=None)
-
-
 # Builds a seat's chain: the primary and up to MAX_BACKUPS backups.
-# Inputs: pool is the seat's eligible options. exclude: families never used. b1_avoid:
-#   families Backup 1 avoids when it can. late and soft_avoid: families placed after the others
-#   (late is compared first). long_context prefers windows of at least LONG_CONTEXT.
+# Inputs: pool is the seat's eligible options.
 # Returns: A list of Options, primary first, at most MAX_BACKUPS + 1 long.
 # Legacy models (catalogue order 500 or more) are used only when the pool holds nothing else.
 # When the primary is a subscription, Backup 1 is the best suited subscription option: another
-# route than the primary's first, then a family outside b1_avoid, no standing limit, then rank.
+# route than the primary's first, then no standing limit, then rank.
 # Further subscription options follow by key below. When any paid API option is eligible, one
 # position is kept for it, and paid options fill whatever positions the subscriptions leave,
-# families outside soft_avoid, late and the chain's own first, then no standing limit and rank.
+# families outside the chain's own first, then no standing limit and rank.
 # A paid primary skips the Backup 1 step.
-def _chain(a: Seat, primary: Option, pool: list[Option], *, b1_avoid=frozenset(),
-           soft_avoid=frozenset(), exclude=frozenset(), late=frozenset(),
-           long_context=False) -> list[Option]:
-    pool = [o for o in pool if o.key != primary.key and o.family not in exclude]
-    # A legacy model only when nothing current is left.
-    pool = [o for o in pool if o.order < 500] or pool
-    out = [primary]
-
-    # Returns whether the chain built so far already has an entry on the option's quota
-    # account (eligibility.account_of: one per subscription, so a second model on the same
-    # subscription is no new quota).
-    def used_route(o: Option) -> bool:
-        return any((o.account or o.route) == (x.account or x.route) for x in out)
-
-    # Returns the sort key for the next subscription backup: an account not in the chain yet,
-    # not a late family, not a soft_avoid family, no standing limit, an account whose last usage
-    # reading is not nearly used up (unknown is neutral), a model not in the chain yet, a long
-    # enough window when needed, then rank and the route id.
-    def key(o: Option) -> tuple:
-        return (used_route(o), o.family in late, o.family in soft_avoid, o.limit, o.tight,
-                any(o.model == x.model for x in out),
-                long_context and o.context < rc.LONG_CONTEXT, rank(o, a), o.route)
-
-    subs = [o for o in pool if o.billing == "subscription"]
-    paid = [o for o in pool if o.billing != "subscription"]
-    if primary.billing == "subscription":
-        b1 = [o for o in subs if suited(o, a)]
-        first = min(b1, key=lambda o: (used_route(o), o.family in b1_avoid, o.limit,
-                                       rank(o, a), o.route), default=None)
-        if first is not None:
-            out.append(first)
-            subs.remove(first)
-    room = MAX_BACKUPS + 1 - len(out) - (1 if paid else 0)
-    while subs and room > 0:
-        nxt = min(subs, key=key)
-        out.append(nxt)
-        subs.remove(nxt)
-        room -= 1
-    fams = {x.family for x in out}
-    while paid and len(out) < MAX_BACKUPS + 1:
-        # A family not in the chain yet first, so a provider-wide outage still
-        # leaves one.
-        nxt = min(paid, key=lambda o: (o.family in soft_avoid or o.family in late,
-                                       o.family in fams, o.limit, rank(o, a), o.route))
-        out.append(nxt)
-        paid.remove(nxt)
-    return out
-
-
-# Returns a family's display name (FAMILY_NAMES), the id itself when unlisted, "unknown" for "".
-def _family(f: str) -> str:
-    return FAMILY_NAMES.get(f, f or "unknown")
-
-
-# Returns the families' display names as "A" or "A, B and C"; "" for none.
-def _names(fams) -> str:
-    out = [_family(f) for f in fams]
-    return out[0] if len(out) == 1 else ", ".join(out[:-1]) + " and " + out[-1] if out else ""
-
-
-# Returns the families as model families, "A models" or "A, B and C models" ("OpenAI models",
-# never "OpenAI", which reads as the OpenAI API connection); "" for none.
-def _family_models(fams) -> str:
-    names = _names(fams)
-    return f"{names} models" if names else ""
-
-
-# Returns the names of the supported subscription connections whose family is not in fams, as
-# "X" or "one of X, Y or Z", or "a subscription of another model family" when there is none.
-# Reads the adapter registry, not what is connected.
-def _others(fams) -> str:
-    from harness import providers
-
-    names = []
-    for a in providers.registry().values():
-        if a.route != providers.SUBSCRIPTION or a.id in rc.NEVER_ROUTES or a.unsupported:
-            continue
-        fam = a.family
-        if fam and fam not in fams and a.name not in names:
-            names.append(a.name)
-    if not names:
-        return "a subscription of another model family"
-    return ("one of " + ", ".join(names[:-1]) + " or " + names[-1]) if len(names) > 1 else names[0]
-
-
-# Returns an option's label "<model name> · <connection name>".
-def _label(o: Option) -> str:
-    return f"{_model(o)} · {o.route_name or o.route}"
-
-
-# Returns an option's model name (catalogue name, else the id after "/") without a trailing
-# " (Kimi Code)" or " (Coding Plan)".
-def _model(o: Option) -> str:
-    name = o.name or o.model.split("/", 1)[-1]
-    return re.sub(r"\s*\((Kimi Code|Coding Plan)\)$", "", name)
-
-
-WORK = {"spec": "planning the task", "research": "research",
-        "reviewer-security": "security review", "reviewer-architecture": "design review",
-        "evaluator": "independent evaluation",
-        "builder": "implementation", "test-engineer": "tests",
-        "documentation": "documentation",
-        "coordinator": "summaries", "browser-acceptance": "browser checks",
-        "visual-inspector": "visual inspection"}
-
-
-# Returns the EVIDENCE of an option's model for a seat: (sentence, cited figures, source keys,
-# provisional). A model outside the seat's first tier gets "the best eligible model left for
-# this role" before the sentence and is provisional; a model without evidence gives
-# ("", "", (), True) before that rule.
-def _why(o: Option, a: Seat) -> tuple[str, str, tuple[str, ...], bool]:
-    line, cited, srcs, prov = EVIDENCE.get(_ranked_model(o.model), ("", "", (), True))
-    if not suited(o, a):
-        line = "the best eligible model left for this role" + (f" ({line})" if line else "")
-        prov = True
-    return line, cited, srcs, prov
-
-
-# Describes each position of a proposed chain.
-# Inputs: a, when given, is the seat (for each position's reason); store and cls select the
-#   local evidence shown as confidence (model_evidence.stats; store None shows none).
-# Returns: One dict per entry: route, model, label, billing, shared_with (the index of the
-#   first earlier position on the same subscription account, else None), note (PAID_NOTE for
-#   a paid API, the shared usage limit, or "subscription"), account (eligibility.account_of),
-#   reason (one plain sentence: why this model here) and confidence ({"n", "accepted" (the
-#   results that went well), "label": "none"|"low"|"medium", "line"}). Two models on one
-#   subscription share its usage limit, so they are not independent capacity.
-def positions(chain: list[Option], a: Seat | None = None, *, store: dict | None = None,
-              cls: str | None = None) -> list[dict]:
-    from harness.providers import model_evidence
-
-    out = []
-    kind = (a.kind or kind_of(a.profile)) if a is not None else ""
-    for i, o in enumerate(chain):
-        acct = o.account or o.route
-        shared = next((j for j in range(i) if (chain[j].account or chain[j].route) == acct
-                       and o.billing == "subscription"), None)
-        note = PAID_NOTE if o.billing != "subscription" else (
-            f"shares {o.route_name or o.route}'s usage limit with "
-            + ("the primary" if shared == 0 else f"backup {shared}") if shared is not None
-            else "subscription")
-        st = (model_evidence.stats(o.route, o.model, kind, cls, store=store)
-              if store is not None and kind else {"n": 0, "good": 0, "confidence": "none",
-                                                   "line": ""})
-        out.append({"route": o.route, "model": o.model, "label": _label(o), "billing": o.billing,
-                    "shared_with": shared, "note": note, "account": acct,
-                    "reason": _position_reason(i, o, chain, a, shared),
-                    "confidence": {"n": st["n"], "accepted": st["good"],
-                                   "label": st["confidence"], "line": st["line"]}})
-    return out
-
-
-# Returns the one sentence a position's reason says: for the primary and Backup 1 the model's
-# EVIDENCE sentence for the seat (_why); for a later position why it adds resilience (another
-# account, or the same account as an earlier position, which covers a model failure only); for
-# a paid API the last-resort rule.
-def _position_reason(i: int, o: Option, chain: list[Option], a: Seat | None,
-                     shared: int | None) -> str:
-    if o.billing != "subscription":
-        return ("Paid API, a last resort: used only if it is turned on in Model providers and the "
-                "run's API spending is approved.")
-    if a is not None and i < 2:
-        line = _why(o, a)[0]
-        return (line[:1].upper() + line[1:] + ".") if line else ""
-    if shared is not None:
-        return (f"Same {o.route_name or o.route} account as "
-                + ("the primary" if shared == 0 else f"backup {shared}")
-                + ": it covers a model failure, not a used-up plan.")
-    return (f"Another account ({o.route_name or o.route}): it still works when the accounts "
-            "before it are at their usage limits.")
-
-
-# Explains why a seat's Primary and Backup 1 are what they are.
-# Inputs: chain is non-empty; w and r are the writers' and reviewers' primary families.
-# Returns: (text, evidence). The text names the primary and Backup 1 with their EVIDENCE
-#   sentences, says when Backup 1 shares the primary's subscription, names the reviewers'
-#   families for a writer or the writers' for a reviewer, and says an image role's
-#   connections send images. evidence holds both sentences, cited figures, provisional flags
-#   and source keys; the later positions are described by positions.
-def _reason(a: Seat, chain: list[Option], w: list[str], r: list[str]) -> tuple[str, dict]:
-    work = WORK.get(a.profile, "this role")
-    p = chain[0]
-    # The reason is plain words; the figures each line is cited from, and
-    # whether it is provisional, go with its sources (the preview's Sources).
-    pw, pc, ps, pp = _why(p, a)
-    text = (f"For {work}: {_model(p)} on {p.route_name or p.route}"
-            + (f", {pw}" if pw else "") + ".")
-    ev = {"primary": pw, "backup1": "", "primary_model": _model(p), "primary_cited": pc,
-          "backup1_model": "", "backup1_cited": "", "provisional": pp,
-          "primary_provisional": pp, "backup1_provisional": False, "sources": list(ps)}
-    if len(chain) > 1:
-        b = chain[1]
-        bw, bc, bs, bp = _why(b, a)
-        same = b.route == p.route and b.billing == "subscription"
-        text += (f" Backup 1 {_model(b)}" + (f": {bw}" if bw else "")
-                 + ("; the same subscription, so it covers a model failure, not a used-up plan."
-                    if same else "."))
-        ev.update(backup1=bw, backup1_model=_model(b), backup1_cited=bc, provisional=pp or bp,
-                  backup1_provisional=bp, sources=list(dict.fromkeys((*ps, *bs))))
-    side = _side(a)
-    if side == "writer" and r:
-        text += f" Reviewers begin on {_family_models(r)}."
-    elif side == "reviewer" and w:
-        text += f" Begins outside every builder's and helper's family ({_family_models(w)})."
-    if "vision" in a.needs:
-        text += " Its connections send images."
-    return text, ev
+def _chain(a: Seat, primary: Option, pool: list[Option]) -> list[Option]:
+    return _ENGINE.chain(primary, pool, _order(a), MAX_BACKUPS)
 
 
 # Computes the recommended setup for a set of seats.
@@ -588,241 +274,37 @@ def _reason(a: Seat, chain: list[Option], w: list[str], r: list[str]) -> tuple[s
 def propose(agents: list[Seat], options: dict[str, list[Option]], *, aux=(), needs=(),
             allow_api: bool = True, api_would=None, kept=frozenset(), requirements=None,
             evidence: dict | None = None) -> dict[str, Any]:
+    return _setup(agents, options, None, aux=aux, needs=needs, allow_api=allow_api,
+                  api_would=api_would, kept=kept, requirements=requirements, evidence=evidence)
+
+
+# propose(), or with options None the setup of every model on the connections rts (the options are
+# then worked out and kept where the engine is, and none is made here).
+def _setup(agents: list[Seat], options: dict[str, list[Option]] | None, rts, *, aux, needs,
+           allow_api: bool, kept, evidence: dict | None, api_would=None,
+           requirements=None) -> dict[str, Any]:
     import dataclasses
 
     from harness.providers import model_evidence
+    from harness.runtime import agent_profiles as ap
 
     req = requirements_of(requirements)
     if req.get("long_context"):
         needs = (*tuple(needs or ()), "long_context")
-    classes: dict[str, str | None] = {}
-    seated = []
+    seats = []
     for a in agents:
         kind = a.kind or (kind_for(a.profile, req) if req else kind_of(a.profile))
         cls = req.get("difficulty") or ("hard" if kind in ("deep", "conversation")
                                         else "routine")
-        classes[a.id] = cls
         tiers = (model_evidence.nudge(ORDERS[kind], kind, cls, store=evidence)
-                 if evidence else ())
-        seated.append(dataclasses.replace(a, kind=kind, tiers=tiers if tiers != ORDERS[kind]
-                                          else ()))
-    agents = seated
-    long_context = "long_context" in (needs or ())
-    opts = {a.id: eligible(options.get(a.profile, []), a, allow_api=allow_api) for a in agents}
-    if api_would is None:
-        api_would = {a.id: any(o.available and o.billing == "api" and o.route not in rc.NEVER_ROUTES
-                               and rc._suits(o, a) for o in options.get(a.profile, []))
-                     for a in agents}
-    fixed = {a.id for a in agents if a.profile in kept and a.current}
-    side = {a.id: _side(a) for a in agents}
-    writers = [a for a in agents if side[a.id] == "writer"]
-    reviewers = [a for a in agents if side[a.id] == "reviewer"]
-    judged = {a.id for a in rc.judged_seats(agents, lambda a: side[a.id] == "writer")}
-
-    prim: dict[str, Option | None] = {}
-    left_out: dict[str, list[str]] = {}
-
-    # Returns the families the seats in group begin on: a kept seat's saved primary family, else
-    # the family of the primary chosen for it so far.
-    def fam(group) -> set[str]:
-        out: set[str] = set()
-        for a in group:
-            if a.id in fixed:
-                out |= _families_of(a.current[:1])
-            elif prim.get(a.id) is not None:
-                out.add(prim[a.id].family)
-        return out
-
-    # 1. The writers' primaries: the builders and Documentation first (outside
-    # a kept reviewer's family when they can be); then the families the
-    # reviewers would begin on outside theirs are held for review, and the
-    # helpers and readers begin outside those when they can, so a helper's
-    # light model never takes the reviewers' only family.
-    # Returns whether every unkept reviewer with options still has one outside fams, counting only
-    # its subscription options when it has any (a paid API is no review capacity to plan on).
-    def leaves_review(fams: set[str]) -> bool:
-        # Returns whether reviewer r_ has an option outside fams (subscriptions only,
-        # when it has any).
-        def ok(r_: Seat) -> bool:
-            pool = [o for o in opts[r_.id] if o.billing == "subscription"] or opts[r_.id]
-            return any(o.family not in fams for o in pool)
-        return all(ok(r_) for r_ in reviewers if opts[r_.id] and r_.id not in fixed)
-
-    # Returns a writer's primary: from its options in a family the writers already begin on, or in
-    # a new one that still leaves review possible (leaves_review), outside avoid when it can; else
-    # the best of that pool; else the best of all its options. None when it has none.
-    def first(a: Seat, avoid) -> Option | None:
-        now = fam(writers)
-        pool = [o for o in opts[a.id] if o.family in now or leaves_review(now | {o.family})]
-        return (_pick(pool, a, avoid, long_context=long_context)
-                or _pick(pool, a, long_context=long_context)
-                or _pick(opts[a.id], a, long_context=long_context))
-
-    held_r = fam([a for a in reviewers if a.id in fixed])
-    by_core = sorted(writers, key=lambda a: (a.profile not in CORE_WRITERS,
-                                             CORE_WRITERS.index(a.profile)
-                                             if a.profile in CORE_WRITERS else 0))
-    for a in by_core:
-        if a.profile in CORE_WRITERS:
-            prim[a.id] = first(a, held_r)
-    core = fam([a for a in writers if a.profile in CORE_WRITERS])
-    held_r |= {o.family for a in reviewers if a.id not in fixed and a.profile in MAIN_REVIEWERS
-               and (o := _pick(opts[a.id], a, core, long_context=long_context))}
-    for a in by_core:
-        if a.profile not in CORE_WRITERS:
-            prim[a.id] = first(a, held_r)
-    w = sorted(fam(writers))
-    # 2. Reviewers and the Evaluator: outside every writer's primary family
-    # (the Evaluator also outside a kept Research's), or none (a gap).
-    held_j = fam([a for a in agents if a.id in judged and a.id in fixed])
-    for a in reviewers:
-        avoid = set(w) | (held_j if a.profile == rc.EVALUATOR else set())
-        prim[a.id] = _pick(opts[a.id], a, avoid, long_context=long_context)
-    r = sorted(fam(reviewers))
-    evaluator_f = fam([a for a in reviewers if a.profile == rc.EVALUATOR])
-    # 3. The rest; Research (judged by the Evaluator) outside its family.
-    for a in agents:
-        if a.id in prim:
-            continue
-        got = _pick(opts[a.id], a, long_context=long_context)
-        if a.id in judged and evaluator_f:
-            outside = _pick(opts[a.id], a, evaluator_f, long_context=long_context)
-            if outside is not None and got is not None and outside.key != got.key:
-                left_out[a.id] = sorted(evaluator_f)
-            got = outside or got
-        prim[a.id] = got
-
-    chosen: dict[str, list[Option] | None] = {}
-    for a in agents:
-        p = prim.get(a.id)
-        if p is None:
-            chosen[a.id] = None
-            continue
-        kw: dict[str, Any] = {"long_context": long_context}
-        if side[a.id] == "writer":
-            # Never the reviewers' family: no writer's fallback can leave a
-            # reviewer without an independent model.
-            kw["exclude"] = frozenset(r) - {p.family}
-        elif side[a.id] == "reviewer":
-            kw["b1_avoid"] = frozenset(core)
-            kw["soft_avoid"] = frozenset(w)
-        elif a.id in judged:
-            kw["b1_avoid"] = kw["soft_avoid"] = frozenset(evaluator_f)
-        chosen[a.id] = _chain(a, p, opts[a.id], **kw)
-
-    gaps: list[str] = []
-    why: dict[str, str] = {}
-    missing = [a for a in agents if chosen.get(a.id) is None]
-    if agents and not any(opts.values()):
-        connection = "model connection" if allow_api else "subscription"
-        gaps.append(f"No {connection} is connected: connect {CONNECT_HINT} in Model providers; "
-                    "every agent keeps its current choice.")
-        for a in agents:
-            why[a.id] = f"No {connection} is connected; its current choice is kept."
-        missing = []
-    vision = [a for a in missing if "vision" in a.needs and not opts[a.id]]
-    if vision:
-        without = " without API connections" if not allow_api and any(
-            api_would.get(a.id) for a in vision) else ""
-        connection = "connection" if allow_api else "subscription"
-        gaps.append(f"No {connection} that sends images to a model is connected{without}: "
-                    f"connect {IMAGE_HINT} for {rc._who(vision)} (no model that reads images "
-                    "is usable).")
-        for a in vision:
-            why[a.id] = "No connection that sends images is usable; its current choice is kept."
-    rev = [a for a in missing if side[a.id] == "reviewer" and a not in vision and opts[a.id]]
-    if rev:
-        fams = sorted({o.family for a in agents for o in opts[a.id]})
-        api = not allow_api and any(api_would.get(a.id) for a in rev) and any(
-            o.family not in fams for a in rev for o in options.get(a.profile, [])
-            if o.available and o.billing == "api" and o.route not in rc.NEVER_ROUTES)
-        gaps.append(f"No independent reviewer{' without API connections' if api else ''}: every "
-                    f"usable model is one of the builders' {_family_models(fams)}. Connect "
-                    f"{_others(fams)} for reviews; reviewers keep their current choice.")
-        for a in rev:
-            why[a.id] = "No model outside the builders' family is usable; its current choice is kept."
-    other = [a for a in missing if a not in vision and a not in rev]
-    if other:
-        gaps.append(f"No usable connection can run {rc._who(other)}: connect {CONNECT_HINT} "
-                    "in Model providers.")
-        for a in other:
-            why[a.id] = "No usable connection can run it; its current choice is kept."
-    if long_context:
-        short = [a for a in agents if chosen.get(a.id) and chosen[a.id][0].context < rc.LONG_CONTEXT]
-        if short:
-            gaps.append(f"No model with a long context window suits {rc._who(short)}.")
-    restricted = sorted({o.route_name or o.route for a in agents
-                         for o in options.get(a.profile, []) if o.kind == "restricted"})
-    for name in restricted:
-        gaps.append(f"{name} is used only where its provider's terms allow it, and it is "
-                    "never replaced by the same provider's paid API.")
-
-    aux_out = []
-    for x in aux:
-        if x.billing != "subscription" and allow_api and x.kind == "web_search":
-            # Paid web search with API routes allowed: the line says it can be
-            # selected for one run; no default setup turns it on.
-            aux_out.append({"kind": x.kind, "route": x.route, "name": x.name, "included": True,
-                            "line": rc.search_aux_line(x, excluded=False)[0]})
-            continue
-        if x.billing == "subscription":
-            aux_out.append({"kind": x.kind, "route": x.route, "name": x.name, "included": True,
-                            "line": ""})
-            continue
-        line, gap = (rc.search_aux_line(x, excluded=True) if x.kind == "web_search"
-                     else (f"{x.name} is left out: it is a paid API route.", True))
-        if gap:
-            gaps.append(line)
-        aux_out.append({"kind": x.kind, "route": x.route, "name": x.name, "included": False,
-                        "line": line})
-
-    out_agents = []
-    for a in agents:
-        cur = [{"route": str(c.get("route") or ""), "model": str(c.get("model") or "")}
-               for c in a.current if isinstance(c, dict) and c.get("model")]
-        chain = chosen.get(a.id) or []
-        prop = [o.entry() for o in chain] if chain else None
-        reason, ev = _reason(a, chain, w if r else [], r) if chain else (why.get(a.id, ""), {})
-        if chain and left_out.get(a.id):
-            reason += (f" Not on {_family_models(left_out[a.id])}, so the Evaluator, which judges its "
-                       "work, begins on another family.")
-        if prop and cur and prop[0] == cur[0] and prop != cur:
-            reason = "Keeps its model; its backups change. " + reason
-        known = {o.key: o for o in options.get(a.profile, [])}
-        cur_opts = [known.get((c["route"], c["model"])) for c in cur]
-        out_agents.append({
-            "id": a.id, "profile": a.profile, "name": a.name, "parent": a.parent,
-            "current": cur, "proposed": prop, "demand": _demand(a), "kind": a.kind,
-            "proposed_labels": [_label(o) for o in chain],
-            "billing": [o.billing for o in chain],
-            "positions": positions(chain, a, store=evidence, cls=classes.get(a.id)),
-            "evidence": ev,
-            "current_labels": [_label(o) if o else c["model"] for o, c in zip(cur_opts, cur,
-                                                                                 strict=True)],
-            "current_billing": [o.billing if o else "" for o in cur_opts],
-            "current_unavailable": [("" if o is None or o.available else (o.reason or "Unavailable"))
-                                    for o in cur_opts],
-            "changed": prop is not None and prop != cur, "reason": reason,
-            # The role's reasoning setting as each proposed entry would be
-            # sent it (``role_setup.effort_for``: None where the route takes
-            # none), and why the role has this demand, with its sources.
-            "reasoning": [role_setup.effort_for(_tiered(a.profile), o.route, o.model)
-                          for o in chain],
-            "reasoning_words": (role_setup.effort_words(_tiered(a.profile), chain[0].route,
-                                                        chain[0].model) if chain else ""),
-            "rationale": role_setup.tier(_tiered(a.profile)).why,
-            "sources": list(dict.fromkeys((*role_setup.tier(_tiered(a.profile)).sources,
-                                           "claude-effort-api", "chatgpt-selection")))})
-    spread: dict[str, int] = {}
-    for c in chosen.values():
-        if c:
-            spread[c[0].route] = spread.get(c[0].route, 0) + 1
-    # One line per connection placed after the others for a standing usage limit.
-    limits = rc.limit_lines(opts)
-    return {"agents": out_agents, "gaps": [*gaps, *limits], "limits": limits, "aux": aux_out,
-            "families": {"writers": w if r else [], "reviewers": r},
-            "spread": spread, "exclude_api": not allow_api, "allow_api": bool(allow_api),
-            "subscription_only": not allow_api}
+                 if evidence else ORDERS[kind])
+        seats.append((dataclasses.replace(a, kind=kind),
+                      (tiers, cls, _demand(a), _tiered(a.profile))))
+    return _ENGINE.propose(seats, options, rts, {
+        "aux": aux, "long_context": "long_context" in (needs or ()), "allow_api": allow_api,
+        "api_would": api_would, "kept": kept, "evidence": evidence, "images": IMAGE_ROUTES,
+        "backups": MAX_BACKUPS,
+        "research": [p.id for p in ap.PROFILES if p.role == "rnd_compare"]})
 
 
 # Returns the profile role_setup's tables are read for: the profile when it has a TIERS entry,
@@ -860,12 +342,11 @@ def for_profiles(rts=None, saved: dict | None = None, kept=frozenset(), *,
 
     rts = rts if rts is not None else accounts.routes()
     seats = profile_seats(saved)
-    options = {p.id: rc.option_list(p.id, rts) for p in ap.PROFILES}
     research = any(p.role == "rnd_compare" for p in ap.PROFILES)
     store = (model_evidence.load() if evidence is True else evidence
              if isinstance(evidence, dict) else None)
-    return propose(seats, options, aux=rc.aux_routes(rts, research), kept=kept,
-                   allow_api=allow_api, needs=needs, evidence=store)
+    return _setup(seats, None, rts, aux=rc.aux_routes(rts, research), kept=kept,
+                  allow_api=allow_api, needs=needs, evidence=store)
 
 
 # The words a task's requirements are said in (suggest_for_run's why).
@@ -880,27 +361,7 @@ REQ_WORDS = {"reasoning": "careful reasoning", "scientific_analysis": "scientifi
 # The action part appears only when plan added "action"; the current labels only for keep,
 # unknown, replace and update.
 def mapping_lines(out: dict) -> list[str]:
-    lines = []
-    for a in out["agents"]:
-        if a["proposed"]:
-            labels = [x["label"] + (" (paid API, used only if enabled and approved)"
-                                    if x["billing"] == "api" else "")
-                      for x in a.get("positions") or ()] or a["proposed_labels"]
-            text = f"{a['name']}: {labels[0]}"
-            if labels[1:]:
-                text += "; then " + ", ".join(labels[1:])
-            if a.get("reasoning_words"):
-                text += f". Reasoning: {a['reasoning_words']}"
-            if a.get("action"):
-                act = a["action_words"]
-                if a["action"] in ("keep", "unknown", "replace", "update") and a.get("current_labels"):
-                    act += "; now: " + ", ".join(a["current_labels"])
-                text += f". {act}"
-            lines.append(f"{text}. {a['reason']}")
-        else:
-            lines.append(f"{a['name']}: unchanged. {a['reason']}")
-    lines += [f"Note: {g}" for g in out["gaps"]]
-    return lines
+    return _SAVED.lines(out)
 
 
 # ------------------------------------------------------------------ apply, back up, restore
@@ -970,18 +431,7 @@ def state() -> dict:
         return {}
     if not isinstance(data, dict):
         return {}
-    for k in _STATE_LISTS + _STATE_MAPS + _STATE_ROWS:
-        v = data.get(k)
-        if k not in data:
-            continue
-        if k in _STATE_MAPS:
-            ok = isinstance(v, dict)
-        else:
-            ok = isinstance(v, list)
-            if ok:
-                data[k] = [x for x in v if isinstance(x, str if k in _STATE_LISTS else dict)]
-        if not ok:
-            del data[k]
+    _SAVED.only_sound(data, _STATE_LISTS, _STATE_MAPS, _STATE_ROWS)
     return data
 
 
@@ -989,17 +439,13 @@ def state() -> dict:
 #   here is written in; else None. Two stamps are equal only when both are numbers, so a
 #   damaged stamp never matches (the profile then reads as kept, never as Haskap's to replace).
 def _stamp(v) -> float | None:
-    if isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v):
-        return float(v)
-    return None
+    return _SAVED.stamp(v)
 
 
 # Returns: Whether the saved_at of raw[pid] (an entry of the profiles file) and stamp are the
 #   same number; False when either is missing or not a number.
 def _same_stamp(raw: dict, pid: str, stamp) -> bool:
-    row = raw.get(pid)
-    mine = _stamp(row.get("saved_at")) if isinstance(row, dict) else None
-    return mine is not None and mine == _stamp(stamp)
+    return _SAVED.same_stamp(raw, pid, stamp)
 
 
 # Keeps only the last 20 entries of events and applied (in data itself), then writes the state
@@ -1022,13 +468,7 @@ def _profiles_raw() -> dict:
 # Returns a saved profile entry's chain, primary then backups, each normalised
 # (agent_profiles.normalise) and invalid ones dropped; [] for an entry that is not a dict.
 def _chain_of(raw: dict | None) -> list[dict]:
-    from harness.runtime import agent_profiles as ap
-
-    if not isinstance(raw, dict):
-        return []
-    listed = raw.get("backups") if isinstance(raw.get("backups"), list) else []
-    return [x for x in (ap.normalise(raw.get("primary")),
-                        *(ap.normalise(b) for b in listed)) if x]
+    return _SAVED.chain_of(raw)
 
 
 # Writes a backup of profiles as agent-profiles-<local time>.json (with a "-<n>" suffix on a
@@ -1106,9 +546,7 @@ ACTIONS = {"fill": "Fills an empty profile",
 # wrote there: the state's "recommended" marks, then "auto" over them. A state without them
 # marks nothing, so its profiles read as having no record of who chose them.
 def _marks(st: dict) -> dict[str, dict]:
-    marks = {k: v for k, v in (st.get("recommended") or {}).items() if isinstance(v, dict)}
-    marks.update({k: v for k, v in (st.get("auto") or {}).items() if isinstance(v, dict)})
-    return marks
+    return _SAVED.marks(st)
 
 
 # Records that the person saved profile pid at saved_at (agent_profiles.save calls it for every
@@ -1123,29 +561,12 @@ def note_owner(pid: str, saved_at: float) -> None:
     _save_state(st)
 
 
-# Returns whether the state's owner record for pid equals the saved_at of raw[pid]; False when
-# either is missing or not a number.
-def _owned(st: dict, pid: str, raw: dict) -> bool:
-    owner = st.get("owner") if isinstance(st.get("owner"), dict) else {}
-    return pid in owner and _same_stamp(raw, pid, owner[pid])
-
-
 # Classifies a profile's saved entry.
 # Returns: "empty" (no saved chain); "recommended" (chain and saved_at equal its mark, as an
 #   automatic fill or Apply wrote it); "custom" (the state's owner record matches its
 #   saved_at, or st is None); else "unknown" (saved, with no record of who chose it).
 def standing(pid: str, raw: dict, marks: dict, st: dict | None = None) -> str:
-    if pid not in raw or not _chain_of(raw.get(pid)):
-        return "empty"
-    m = marks.get(pid)
-    chain = m.get("chain") if isinstance(m, dict) else None
-    if isinstance(chain, list) and _chain_of(raw.get(pid)) == [x for x in chain
-                                                             if isinstance(x, dict)] \
-            and _same_stamp(raw, pid, m.get("saved_at")):
-        return "recommended"
-    if st is None or _owned(st, pid, raw):
-        return "custom"
-    return "unknown"
+    return _SAVED.standing(pid, raw, marks, st)
 
 
 # Returns the first 16 hex characters of the SHA-256 of each agent whose proposal differs from
@@ -1176,7 +597,7 @@ def plan(rts=None, *, include=(), skip=(), raw: dict | None = None,
     rts = rts if rts is not None else accounts.routes()
     raw = _profiles_raw() if raw is None else raw
     st = state() if st is None else st
-    saved = {pid: c for pid in raw if (c := ap.get(pid)) is not None}
+    saved = ap.configs(raw)
     marks = _marks(st)
     wanted = {str(x) for x in include or ()}
     skipped = {str(x) for x in skip or ()} - wanted
@@ -1184,29 +605,7 @@ def plan(rts=None, *, include=(), skip=(), raw: dict | None = None,
     # (A profile nobody is recorded as choosing is kept too: it may be theirs.)
     out = for_profiles(rts, saved, kept={pid for pid in saved if pid not in wanted and (
         pid in skipped or standing(pid, raw, marks, st) in ("custom", "unknown"))})
-    changes = []
-    for a in out["agents"]:
-        pid = a["profile"]
-        a["standing"] = standing(pid, raw, marks, st)
-        if not a["proposed"]:
-            a["action"] = "none"
-        elif not a["changed"]:
-            a["action"] = "same"
-        elif a["standing"] in ("empty", "recommended") and pid in skipped:
-            a["action"] = "skip"
-        elif a["standing"] == "empty":
-            a["action"] = "fill"
-        elif a["standing"] == "recommended":
-            a["action"] = "update"
-        else:
-            # Customised, or with no record of who chose it: replaced only
-            # when the person ticks it; the preview shows which it is.
-            a["action"] = "replace" if pid in wanted else (
-                "keep" if a["standing"] == "custom" else "unknown")
-        a["action_words"] = ACTIONS[a["action"]]
-        if a["action"] in ("fill", "update", "replace"):
-            changes.append({"profile": pid, "before": a["current"], "after": a["proposed"],
-                            "action": a["action"]})
+    changes = _SAVED.decide(out["agents"], (raw, marks, st), (wanted, skipped), ACTIONS)
     return {"proposal": out, "changes": changes, "digest": _digest(out["agents"]),
             "kept": [a["profile"] for a in out["agents"] if a["action"] in ("keep", "unknown")],
             "skipped": [a["profile"] for a in out["agents"] if a["action"] == "skip"],
@@ -1379,7 +778,7 @@ def fill_new_connections(rts=None) -> dict | None:
     filled: list[str] = []
     with ap._locked():
         raw = _profiles_raw()
-        saved = {pid: c for pid in raw if (c := ap.get(pid)) is not None}
+        saved = ap.configs(raw)
 
         # Returns whether pid's saved chain and saved_at still equal what the last
         # automatic fill wrote.

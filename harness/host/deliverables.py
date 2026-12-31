@@ -153,14 +153,14 @@ def _raced(node: dict, recs: list[dict]) -> tuple[dict, set[str], dict]:
 def of_run(run_dir: Path, expected: dict | None = None) -> dict:
     from harness.custom_entries import registry as custom_registry
     from harness.entries import leftovers, registry
-    from harness.host import graph, sites
+    from harness.host import run_files, sites
 
     run_dir = Path(run_dir)
-    wf = graph.read_json(run_dir / graph.HOST_DIR / graph.WORKFLOW) or {}
+    wf = run_files.read_json(run_dir / run_files.HOST_DIR / run_files.WORKFLOW) or {}
     recs, signals = _records(run_dir), None
     steps = [r for r in recs if r.get("event") == "host_step"]
     checks = [r for r in recs if r.get("event") == "host_result_check"]
-    expected = expected or graph.read_json(run_dir / graph.HOST_DIR / "expected.json") or {}
+    expected = expected or run_files.read_json(run_dir / run_files.HOST_DIR / "expected.json") or {}
     by_node = {n["id"]: n for n in wf.get("nodes") or [] if isinstance(n, dict)}
     groups = []
     total = ready = 0
@@ -436,12 +436,12 @@ def _working_patch(ws: Path, base: str) -> str:
 #   ``now``: the working copy as it is, never the change as the checks last took it (steps may
 #   have run since).
 def change_of(run_dir: Path, *, now: bool = False) -> dict:
-    from harness.host import graph
+    from harness.host import run_files
 
     run_dir = Path(run_dir)
-    host = run_dir / graph.HOST_DIR
+    host = run_dir / run_files.HOST_DIR
     patch, source, truncated = "", "", False
-    cand = None if now else graph.read_json(host / "candidate.json")
+    cand = None if now else run_files.read_json(host / "candidate.json")
     folder = Path(str(cand.get("folder") or "")) if isinstance(cand, dict) else None
     if folder is not None and str(folder):
         got = _read_inside(run_dir, folder / "change.patch", MAX_PATCH_BYTES)
@@ -449,7 +449,7 @@ def change_of(run_dir: Path, *, now: bool = False) -> dict:
             (patch, truncated), source = got, "candidate"
     why = ""
     if not source:
-        settings = graph.read_json(host / "run.json") or {}
+        settings = run_files.read_json(host / "run.json") or {}
         ws, base = host / "workspace", str(settings.get("base") or "")
         if ws.is_dir() and not ws.is_symlink() and base:
             try:

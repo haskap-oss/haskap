@@ -2,7 +2,15 @@
 // Purpose: The parts of harness/runtime that are in Rust.
 // Used by: harness/platform/shared/native/src/lib.rs.
 
+pub mod browser_relay;
 pub mod language;
+pub mod processes;
+pub mod profile_defaults;
+pub mod provider_keys;
+pub mod proxy;
+pub mod recommend;
+pub mod saved;
+pub mod text_words;
 
 use std::time::{Duration, Instant};
 

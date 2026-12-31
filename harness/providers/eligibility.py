@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 from harness import providers
+from harness.platform import native
 
 
 # Returns the quota account an entry on route_id uses: for a subscription the account its plan
@@ -98,24 +99,13 @@ def entry(sel: dict, *, profile: str = "", needs=None, rts=None, where: str = "p
 # Returns whether a recommendation may propose option o (recommend.Option) for seat a.
 # Inputs: allow_api False drops every paid API option (Exclude API connections).
 # Returns: True when o is available now or unavailable only at a standing usage limit
-#   (recommend.at_limit, placed after the others), not on an unsupported connection, billed
+#   (placed after the others), not on an unsupported connection, billed
 #   "subscription" (or "api" when allow_api), with every capability the seat needs, and on a
 #   connection that sends images when the seat needs vision. availability.of already made an
 #   option on a restricted, turned-off or disconnected connection unavailable.
 def option_ok(o, a, *, allow_api: bool = True, image_routes=None) -> bool:
-    from harness.runtime import recommend as rc
+    if image_routes is None:
+        from harness.catalog import capabilities
 
-    if not (o.available or rc.at_limit(o)) or o.route in rc.NEVER_ROUTES:
-        return False
-    if o.billing != "subscription" and not (allow_api and o.billing == "api"):
-        return False
-    if not rc._suits(o, a):
-        return False
-    if "vision" in a.needs:
-        if image_routes is None:
-            from harness.catalog import capabilities
-
-            image_routes = capabilities.image_routes()
-        if o.route not in image_routes:
-            return False
-    return True
+        image_routes = capabilities.image_routes()
+    return native.part("recommend").option_ok(o, a.needs, image_routes, allow_api)

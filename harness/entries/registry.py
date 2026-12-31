@@ -25,11 +25,10 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
-import yaml
-
 from harness.entries import manifest as manifest_mod
 from harness.entries import upstream
 from harness.paths import harness_root
+from harness.platform import native
 from harness.runtime import file_lock
 
 INDEX = "index.yaml"
@@ -123,8 +122,7 @@ def _index(base: Path | None) -> dict:
         got = _INDEXED.get(key)
     if got is not None:
         return got
-    data = yaml.load(path.read_text(encoding="utf-8"),
-                     Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) or {}
+    data = native.part("manifest").yaml(path.read_text(encoding="utf-8")) or {}
     made = data if isinstance(data, dict) else {}
     with _INDEXED_LOCK:
         if len(_INDEXED) > 64:
@@ -241,6 +239,11 @@ def requirements_of(entry: Entry, base: Path | None = None) -> tuple[Entry, ...]
     return tuple(out)
 
 
+# Returns: Where the manifest of ``entry_id`` is under ``r``.
+def _manifest_path(r: Path, entry_id: str) -> Path:
+    return r / "adapters" / f"{entry_id.replace('-', '_')}_adapter" / "manifest.yaml"
+
+
 # Returns: The entry ``entry_id`` from the folders under ``base`` (listed or not: an unlisted
 #   adapter is loaded only by asking for it here, never by entries() or get()).
 # Errors: ValueError when its manifest is missing or refused, names another id, is listed
@@ -254,7 +257,7 @@ def load_one(entry_id: str, base: Path | None = None) -> Entry:
     from harness.runtime import remote_access
 
     r = root(base)
-    manifest_path = r / "adapters" / f"{entry_id.replace('-', '_')}_adapter" / "manifest.yaml"
+    manifest_path = _manifest_path(r, entry_id)
     key = (entry_id, str(r), _sig(manifest_path), _sig(r / "adapters" / INDEX),
            os.environ.get(upstream.UPSTREAM_ROOT_ENV) or "", remote_access.offered())
     with _LOADED_LOCK:
@@ -290,8 +293,8 @@ def _sig(path: Path) -> tuple[int, int] | None:
 
 def _load_one(entry_id: str, base: Path | None = None) -> Entry:
     r = root(base)
-    adapter_dir = r / "adapters" / f"{entry_id.replace('-', '_')}_adapter"
-    path = adapter_dir / "manifest.yaml"
+    path = _manifest_path(r, entry_id)
+    adapter_dir = path.parent
     if not path.is_file():
         raise ValueError(f"entry {entry_id!r} is listed but {path} does not exist")
     m = manifest_mod.load(path)
@@ -374,7 +377,9 @@ def _pins_signature(local_pins) -> tuple:
 
 @cache
 def _checkout_entries() -> tuple[tuple[str, Entry], ...]:
-    return tuple((i, _checkout_one(i)) for i in listed())
+    ids = listed()
+    manifest_mod.read_ahead([_manifest_path(root(), i) for i in ids])
+    return tuple((i, _checkout_one(i)) for i in ids)
 
 
 # Returns: The listed entry ``entry_id`` of the checkout, or None when it is not listed. Each is

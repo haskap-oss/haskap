@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import io
-import os
 import sys
 import tarfile
 from pathlib import Path
@@ -18,7 +17,6 @@ from pathlib import Path
 import pytest
 
 from harness.entries import install, manifest
-from harness.runtime.toolchain_install import InstallError
 
 
 def _tar(members: dict[str, bytes], mode: str = "w:gz") -> bytes:
@@ -157,9 +155,25 @@ def test_a_packs_platform_env_is_its_platforms_alone_and_checked_the_same():
         with pytest.raises(ValueError, match="may not set"):
             manifest.Pack(**pack, platform_env=bad)
 
-def test_tar_unpacking_is_refused_on_a_python_without_the_fixed_data_filter(monkeypatch):
-    # The patch releases with the data-filter bypass fixes add os.path.ALLOW_MISSING; without it
-    # the tar filter is refused, saying to update Python, rather than unpacking.
-    monkeypatch.delattr(os.path, "ALLOW_MISSING", raising=False)
-    with pytest.raises(InstallError, match="update Python"):
-        install._tar_filter(0)
+def test_no_chain_of_links_carries_a_tar_member_out(tmp_path):
+    # What got past tarfile's own filter before its patch releases (CVE-2025-4517, CVE-2025-4138): a path so long that
+    # its links are no longer followed, and a link whose name is changed after it was checked.
+    long = "d" * 247
+    archive = tmp_path / "a.tar"
+    with tarfile.open(archive, "w") as tar:
+        def add(name, kind, to=""):
+            info = tarfile.TarInfo(name)
+            info.type, info.linkname = kind, to
+            tar.addfile(info)
+
+        at = ""
+        for step in "abcdefghijklmnop":
+            add(at + long, tarfile.DIRTYPE)
+            add(at + step, tarfile.SYMTYPE, long)
+            at += step + "/"
+        add(at + "l" * 254, tarfile.SYMTYPE, "../" * 16)
+        add("escape", tarfile.SYMTYPE, at + "l" * 254 + "/../../out")
+        add("escape/new", tarfile.DIRTYPE)
+    with tarfile.open(archive) as tar, pytest.raises((tarfile.TarError, OSError)):
+        install._extract_tar(tar, tmp_path / "in" / "here", 0, (), (), archive)
+    assert not (tmp_path / "in" / "out").exists() and not (tmp_path / "out").exists()

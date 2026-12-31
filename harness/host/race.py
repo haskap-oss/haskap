@@ -302,7 +302,7 @@ def judge(run, node, result: dict, folder: Path, copies, rid: str, base: str, co
           files: list[str]) -> list[dict]:
     from harness.checks import gate, secrets
     from harness.entries import kinds
-    from harness.host import checks, graph
+    from harness.host import checks, run_files
     from harness.runtime import git_ops, host_git, testing
 
     out: list[dict] = []
@@ -313,7 +313,7 @@ def judge(run, node, result: dict, folder: Path, copies, rid: str, base: str, co
 
     bad = [str(p) for p in result.get("problems") or ()]
     for o in result.get("outputs") or ():
-        p = graph._inside(run.run_dir, str(o.get("path") or ""))
+        p = run_files._inside(run.run_dir, str(o.get("path") or ""))
         why = "it is missing" if p is None or not p.is_file() else kinds.check_file(str(o.get("kind")), p)
         if why:
             bad.append(f"{o.get('name')}: {why}")

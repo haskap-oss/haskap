@@ -14,51 +14,30 @@
 
 from __future__ import annotations
 
-import hashlib
-import re
 from pathlib import Path
 
-_cache: dict[Path, tuple[tuple[int, int], str]] = {}
+from harness.platform import native
+
+_PAGE = native.part("page")
 
 IMMUTABLE = "public, max-age=31536000, immutable"
 REVALIDATE = "no-cache"
 
 
-# Returns the first 12 hex digits of path's SHA-256, cached per path by (size, mtime_ns).
-# Errors: OSError (through Path.stat / read_bytes) when the file cannot be read.
-# Side effects: Updates the module-level digest cache.
+# Returns the first 12 hex digits of path's SHA-256, kept per path by its size and time.
+# Errors: OSError when the file cannot be read.
 def digest(path: Path) -> str:
-    st = path.stat()
-    key = (st.st_size, st.st_mtime_ns)
-    hit = _cache.get(path)
-    if hit and hit[0] == key:
-        return hit[1]
-    value = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
-    _cache[path] = (key, value)
-    return value
+    return _PAGE.digest(path)
 
 
-# A reference to an asset: after a quote or ``url(``, up to the closing
-# quote or parenthesis; an existing query is left alone.
-_REF = re.compile(rb"""(?<=["'(])(/favicon\.ico|/assets/[A-Za-z0-9._/-]+)(?=["')])""")
-
-
-# Adds "?v=<digest>" to each asset reference in page whose name is a key of files
+# Adds "?v=<digest>" to each asset reference in page (after a quote or ``url(``, up to the closing
+# quote or parenthesis; an existing query is left alone) whose name is a key of files
 # ("favicon.ico" for /favicon.ico), or "?v=<version>" for a name in versions (a derived
 # asset: {name: version}); other references are left unchanged.
 # Returns: the rewritten page bytes.
-# Errors: OSError through digest when a named file cannot be read.
+# Errors: OSError when a named file cannot be read.
 def versioned(page: bytes, files: dict[str, Path], versions: dict[str, str] | None = None) -> bytes:
-    # Rewrites one matched reference, or returns it unchanged when files has no such name.
-    def one(m: re.Match) -> bytes:
-        ref = m.group(1).decode()
-        name = "favicon.ico" if ref == "/favicon.ico" else ref[len("/assets/"):]
-        path = files.get(name)
-        v = digest(path) if path is not None else (versions or {}).get(name)
-        if v is None:
-            return m.group(0)
-        return (ref + "?v=" + v).encode()
-    return _REF.sub(one, page)
+    return _PAGE.versioned(page, files, versions or {})
 
 
 # Returns (Cache-Control, ETag) for a request for path that named version query_v

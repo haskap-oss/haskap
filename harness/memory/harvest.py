@@ -104,26 +104,8 @@ def _jsonl(path: Path) -> list[dict]:
     return out
 
 
-# Returns: The mark a run's records are read at (its status file's time and size), or "" for a
-#   run that is still running or has no records.
-def mark_of(run_dir: Path) -> str:
-    host = Path(run_dir) / "host"
-    st = host / "status.json"
-    if (host / "live.json").exists() or not st.is_file():
-        return ""
-    doc = _json(st) or {}
-    if doc.get("status") in ("running", "", None):
-        return ""
-    s = st.stat()
-    return f"{s.st_mtime_ns}:{s.st_size}"
-
-
-# Returns: The project a run worked on (its repository, resolved), or "".
-def project_of(run_dir: Path) -> str:
-    rec = _json(Path(run_dir) / "host" / "run.json") or {}
-    repo = str(rec.get("repo") or "")
-    if not repo:
-        return ""
+# Returns: The project that ``repo`` names (a run's record of its repository), resolved, or "".
+def project_of(repo: str) -> str:
     try:
         return str(Path(repo).resolve())
     except OSError:
@@ -304,4 +286,4 @@ def harvest(store: MemoryStore, run_dir: Path, project: str, kinds: tuple[str, .
     return out
 
 
-__all__ = ("BUILD_FILES", "harvest", "mark_of", "project_of", "started_of")
+__all__ = ("BUILD_FILES", "harvest", "project_of", "started_of")

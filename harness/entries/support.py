@@ -37,6 +37,7 @@ import functools
 import sys
 
 from harness.entries.manifest import CONNECTIONS, EntryManifest, own_point
+from harness.runtime import once
 from harness.runtime.language import kept
 from harness.ui.words import N_, known_saying, saying
 
@@ -335,7 +336,7 @@ def gap(m: EntryManifest, connection: str, compute: str = "local") -> str:
         why = _machine_gap(m, connection)
         if why:
             return why
-    for need in _needs_of(m):
+    for need in once.about(_needs_of, m):
         if need not in AVAILABLE_NEEDS:
             return _of(m.name, known_saying(_MISSING[need]))
     return ""
@@ -426,16 +427,22 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local",
 
             if native_claude.enabled():
                 return _of(m.name, known_saying(MAC_CLAUDE_PLAN))
+    return once.about(_lacking_here, m, not native)
+
+
+# Returns: What of ``m``'s needs this computer cannot give now, on whichever connection, or "" (here_refusal);
+#   ``web``: with the public web its entry reads.
+def _lacking_here(m: EntryManifest, web: bool) -> str:
     # Each sandbox need (and the GPU when required), as this computer can give it
     # (harness.entries.needs): a missing piece is named, never hidden. A machine's
     # own devices are checked when a run is placed there (harness.entries.remote).
     from harness.entries import needs
 
     for need in _needs_of(m):
-        why = needs.problem(need)
+        why = once.of(needs.problem, need)
         if why:
             return _of(m.name, why)
-    why = needs.network_problem(m, web=not native)
+    why = needs.network_problem(m, web=web)
     if why:
         return _of(m.name, why)
     if _checks_at_exec(m):
@@ -753,7 +760,7 @@ def _connection_gap(m: EntryManifest, connection: str, compute: str) -> str:
         return kept(saying("{name} on {connection} {why}", name=m.name, connection=name,
                            why=known_saying(_MISSING[route])))
     if route == "proxy":
-        unreached = _unreached_providers(m, connection)
+        unreached = once.of(_unreached, getattr(m.models, "protocol", "none"), connection)
         if unreached:
             return kept(saying("{name}'s model client speaks {protocol}, which Haskap does not "
                                "carry to {providers} on {connection} yet", name=m.name,
@@ -781,14 +788,13 @@ def _connection_gap(m: EntryManifest, connection: str, compute: str) -> str:
 
 
 # Returns: The providers of ``connection`` (an API key's: Anthropic, OpenAI, the GLM API...)
-#   that ``m``'s model client cannot reach through Haskap's proxy, as it is or translated
+#   that a model client speaking ``protocol`` cannot reach through Haskap's proxy, as it is or translated
 #   (harness.providers.translation): a connection is supported only when every provider of it
 #   is, so a run never meets the gap the matrix did not show.
-def _unreached_providers(m: EntryManifest, connection: str) -> list[str]:
+def _unreached(protocol: str, connection: str) -> list[str]:
     from harness import providers
     from harness.providers import translation
 
-    protocol = getattr(m.models, "protocol", "none")
     return [a.id for a in providers.registry().values()
             if providers.supported(a.id) and connection_of(a.id) == connection
             and not translation.way_for(a, protocol)]

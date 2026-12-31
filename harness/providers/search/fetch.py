@@ -37,12 +37,14 @@ import zlib
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from html.parser import HTMLParser
 from http import client as http_client
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
 from harness.paths import local_only as _local_only_process
+from harness.platform import native
 from harness.providers import wire
+
+_RULES = native.part("fetch")
 
 MAX_BYTES = 2_000_000
 # Pages of a fetched PDF read in the harness process: an untrusted PDF within the
@@ -551,210 +553,23 @@ def _charset(body: bytes, charset: str | None) -> str | None:
     return m.group(1).decode("ascii").lower() if m else charset
 
 
-# Returns (the readable text, the title) of an HTML body.
+# Returns (the readable text, the title) of an HTML body: the text a person would read (no
+# script, style, noscript or template content, paragraphs apart, list items and rows on their
+# own lines, preformatted text as it was) and the first title. (Read in Rust:
+# harness/platform/shared/native/src/providers/fetch.rs.)
 def _html(body: bytes, charset: str | None, truncated: bool,
           gaps: list[str]) -> tuple[str, str]:
-    parser = _Readable()
-    parser.feed(_decode(body, _charset(body, charset), gaps))
-    parser.close()
-    return parser.text(), parser.title()
-
-
-# HTML parser that keeps the text a person would read: no script, style, noscript or
-# template content, paragraphs apart, list items and rows on their own lines,
-# preformatted text as it was, and the first title kept apart.
-class _Readable(HTMLParser):
-    _DROP = frozenset({"script", "style", "noscript", "template"})
-    _PARAGRAPH = frozenset({
-        "address", "article", "aside", "blockquote", "caption", "dl", "figcaption",
-        "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr",
-        "main", "nav", "ol", "p", "pre", "section", "table", "ul"})
-    _LINE = frozenset({"br", "dd", "div", "dt", "li", "tr"})
-    # Breaks are marked while parsing and settled at the end, so a list
-    # item's end and the next one's start make one line break, not two.
-    _P, _L = "\x00P", "\x00L"
-    # The parts a line's text begins after.
-    _FRESH = frozenset({_P, _L, "- ", *("#" * n + " " for n in range(1, 7))})
-
-    # Starts empty parts and title, with character references converted.
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self._parts: list[str] = []
-        self._title: list[str] = []
-        self._drop = 0
-        self._pre = 0
-        self._in_title = False
-        self._titled = False
-
-    # Appends a paragraph or line break marker for a block or line tag.
-    def _break(self, tag: str) -> None:
-        if tag in self._PARAGRAPH:
-            self._parts.append(self._P)
-        elif tag in self._LINE:
-            self._parts.append(self._L)
-
-    # Tracks dropped and title tags; marks breaks, cell spacing, preformatted depth and list
-    # bullets.
-    def handle_starttag(self, tag, attrs):
-        if tag in self._DROP:
-            self._drop += 1
-        elif tag == "title" and not self._titled:
-            self._in_title = True
-        elif not self._drop:
-            self._break(tag)
-            if tag in ("td", "th") and self._parts and self._parts[-1] not in (
-                    self._P, self._L):
-                self._parts.append(" ")
-            elif tag == "pre":
-                self._pre += 1
-            elif tag == "li":
-                self._parts.append("- ")
-
-    # Closes dropped, title and preformatted tags and marks breaks.
-    def handle_endtag(self, tag):
-        if tag in self._DROP:
-            self._drop = max(0, self._drop - 1)
-        elif tag == "title" and self._in_title:
-            self._in_title, self._titled = False, True
-        elif not self._drop:
-            if tag == "pre":
-                self._pre = max(0, self._pre - 1)
-            if tag != "br":
-                self._break(tag)
-
-    # Collects text (title text separately), collapsing whitespace outside preformatted text.
-    def handle_data(self, data):
-        if self._drop:
-            return
-        data = data.replace("\x00", "")
-        if self._in_title:
-            self._title.append(data)
-            return
-        if not self._pre:
-            data = re.sub(r"\s+", " ", data)
-            if not self._parts or self._parts[-1] in self._FRESH:
-                data = data.lstrip()
-        if data:
-            self._parts.append(data)
-
-    # Returns the readable text, with paragraph and line break markers settled.
-    def text(self) -> str:
-        out = re.sub(r"[ \t]*\x00[PL](?:[ \t]*\x00[PL])*",
-                     lambda m: "\n\n" if self._P in m.group() else "\n",
-                     "".join(self._parts))
-        out = re.sub(r"[ \t]+\n", "\n", out)
-        return re.sub(r"\n{3,}", "\n\n", out).strip()
-
-    # Returns the page's first title, whitespace collapsed.
-    def title(self) -> str:
-        return re.sub(r"\s+", " ", "".join(self._title)).strip()
-
-
-# The longest address a link keeps: a page past it could not be asked for either
-# (harness.entries.search_service._fetch); it is data in the shape of an address.
-MAX_LINK = 2000
-
-
-# The same text with what its markup says, as Markdown: each link's address (whole, whatever the
-# page wrote), headings, code, bold and italic. A link with no words (an icon) is left out; one
-# within the page, or to no page (a script, a mail address's is kept), is its words alone.
-class _Marked(_Readable):
-    _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
-    _MARKS = frozenset("#" * n + " " for n in range(1, 7))
-    _AROUND = {"strong": "**", "b": "**", "em": "*", "i": "*", "code": "`"}  # noqa: RUF012 - read only
-
-    # Starts it for a page at ``base``.
-    def __init__(self, base: str) -> None:
-        super().__init__()
-        self._base = base
-        self._open: list[tuple[str, int, str]] = []      # (tag, where it begins, its address)
-
-    # As the plain text's; notes where a link or marked words begin.
-    def handle_starttag(self, tag, attrs):
-        if tag == "base" and (href := dict(attrs).get("href")):
-            self._base = self._join(href) or self._base
-        if tag == "a":
-            # (One that was never closed ends where the next begins.)
-            self._end("a")
-        super().handle_starttag(tag, attrs)
-        if self._drop or self._in_title:
-            return
-        if tag in self._HEADINGS:
-            self._parts.append("#" * int(tag[1]) + " ")
-        elif tag == "pre":
-            self._parts.append("```\n")
-        elif tag == "img" and any(t == "a" for t, _at, _to in self._open):
-            # (A picture that is a link says what it is by its other words.)
-            self._parts.append(" ".join(str(dict(attrs).get("alt") or "").replace("\x00", "").split()))
-        elif not self._pre and (tag == "a" or tag in self._AROUND):
-            self._open.append((tag, len(self._parts), str(dict(attrs).get("href") or "")))
-
-    # As the plain text's; puts the marks around what the tag held.
-    def handle_endtag(self, tag):
-        if not self._drop and not self._in_title:
-            if tag == "a" or tag in self._AROUND:
-                self._end(tag)
-            elif tag == "pre" and self._pre:
-                self._parts.append("\n```")
-            elif tag in self._HEADINGS and self._parts and self._parts[-1] in self._MARKS:
-                # (An empty heading.)
-                self._parts.pop()
-        super().handle_endtag(tag)
-
-    # Ends a link that was never closed too.
-    def close(self) -> None:
-        super().close()
-        self._end("a")
-
-    # Puts the marks of the last open ``tag`` around the words since.
-    def _end(self, tag: str) -> None:
-        at = next((n for n in range(len(self._open) - 1, -1, -1) if self._open[n][0] == tag), None)
-        if at is None:
-            return
-        _tag, start, href = self._open[at]
-        # (Tags closed out of order: those within it mark nothing.)
-        del self._open[at:]
-        parts = self._parts[start:]
-        broken = any(p in (self._P, self._L) for p in parts)
-        whole = "".join(parts)
-        if tag == "a":
-            words = " ".join("".join(" " if p in self._FRESH else p for p in parts).split())
-            to = self._join(href) if href.strip()[:1] not in ("", "#") else ""
-            if not to or (not words and not broken):
-                return
-            # (Around several blocks, as a card is: one line, in their place.)
-            new = f"[{words}]({to})" if words else ""
-        else:
-            if broken or not whole.strip():
-                return
-            mark = self._AROUND[tag]
-            words, new = whole.strip(), f"{mark}{whole.strip()}{mark}"
-        lead = " " if whole[:1].isspace() else ""
-        trail = " " if whole[-1:].isspace() else ""
-        self._parts[start:] = [x for x in (lead, new, trail) if x]
-
-    # Returns: ``href`` as a whole address, "" for one that leads to no page.
-    def _join(self, href: str) -> str:
-        try:
-            to = urljoin(self._base, "".join(href.split()))
-            scheme = urlsplit(to).scheme
-        except ValueError:
-            return ""
-        if scheme not in ("http", "https", "mailto") or len(to) > MAX_LINK:
-            return ""
-        return to.replace("(", "%28").replace(")", "%29")
+    return _RULES.readable(_decode(body, _charset(body, charset), gaps))
 
 
 # Returns: A fetched page's text with its links' addresses, headings and code as Markdown; its plain
-#   text for anything but an HTML page. The saved text, which quotations are checked against, is the
-#   plain one.
+#   text for anything but an HTML page. A link with no words (an icon) is left out; one within the
+#   page, or to no page (a script; a mail address's is kept), is its words alone. The
+#   saved text, which quotations are checked against, is the plain one.
 def markdown(page: FetchResult) -> str:
     if not page.html:
         return page.text
-    parser = _Marked(page.final_url)
-    parser.feed(page.html)
-    parser.close()
-    return parser.text()
+    return _RULES.marked(page.html, page.final_url)
 
 
 # Returns (the text layer of a PDF page by page, its metadata title), read with pypdf.

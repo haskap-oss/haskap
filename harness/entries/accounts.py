@@ -70,7 +70,7 @@ from pathlib import Path
 from harness.entries import adapter_accounts, mcp_oauth
 from harness.entries.mcp_oauth import OAuth
 from harness.paths import config_dir, guard_write
-from harness.runtime import file_lock
+from harness.runtime import file_lock, once
 
 
 @dataclass(frozen=True)
@@ -189,6 +189,10 @@ def use_store(path: Path) -> None:
 
 
 def _read() -> dict:
+    return once.of(_read_store)
+
+
+def _read_store() -> dict:
     try:
         data = json.loads(store_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -402,18 +406,28 @@ def _masked(value: str) -> str:
     return "…" + value[-4:] if len(value) >= 12 else "…"
 
 
+# Returns: The accounts Haskap knows of ``ids``, each once, in ACCOUNTS' order.
+def _known(ids) -> list[Account]:
+    at = once.of(_places)
+    return [ACCOUNTS[i] for i in sorted({i for i in ids if i in at}, key=at.__getitem__)]
+
+
+# Returns: {account id: its place in ACCOUNTS}.
+def _places() -> dict[str, int]:
+    return {i: n for n, i in enumerate(ACCOUNTS)}
+
+
 # Returns: Each account's status (never a value): its kind, connected, its fields (set or not,
 #   a masked tail for a secret, the value of a plain setting) and the catalog entries that can
 #   use it; only ``ids`` when given (an entry's declared accounts).
 def status(ids=None) -> list[dict]:
     saved = _read()
-    users = _users()
+    users = once.of(_users)
     out = []
     # (The custom entries' own accounts, and the tool servers named, after the kinds Haskap knows.)
     own = [i for i in (users if ids is None else ids) if i.startswith(("custom-", "mcp-"))]
-    for a in [*ACCOUNTS.values(), *(x for x in map(ACCOUNTS.get, own) if x is not None)]:
-        if ids is not None and a.id not in ids:
-            continue
+    known = ACCOUNTS.values() if ids is None else _known(ids)
+    for a in [*known, *(x for x in map(ACCOUNTS.get, own) if x is not None)]:
         mine = saved.get(a.id, {})
         allows = [f for f in a.fields if f.allows]
         out.append({

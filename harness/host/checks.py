@@ -133,7 +133,7 @@ def make_candidate(run, visit: int) -> dict:
 # Errors: git_ops.GitError; OSError.
 def signed_again(run, cand: dict) -> dict:
     from harness.github import identity, person
-    from harness.host import commits, graph
+    from harness.host import commits, run_files
     from harness.runtime import file_lock, git_ops, host_git
 
     old, who = Path(cand["folder"]), person.of(run.repo)
@@ -156,10 +156,10 @@ def signed_again(run, cand: dict) -> dict:
     new = {"id": sha[:12], "commit": sha, "author": identity.author_of(who), "folder": str(folder),
            "checked_commit": cand["commit"],
            **{k: str(folder / Path(cand[k]).relative_to(old)) for k in ("frozen", "files")}}
-    record = graph.read_json(folder / "checks.json")
+    record = run_files.read_json(folder / "checks.json")
     if isinstance(record, dict):
-        graph.write_json(folder / "checks.json", {**record, **new})
-    graph.write_json(Path(run.host_dir) / LATEST, {**cand, **new})
+        run_files.write_json(folder / "checks.json", {**record, **new})
+    run_files.write_json(Path(run.host_dir) / LATEST, {**cand, **new})
     return {**cand, **new}
 
 
@@ -328,11 +328,11 @@ def run_suites(cand: dict, files: tuple[str, ...], command: str, docs: str) -> t
 
 
 # Returns: Why the host agent that reviews on ``model`` (its route's own client, as
-#   graph.host_agent_for picks it) cannot run on this computer ("" when it can, or when that
+#   workflow.host_agent_for picks it) cannot run on this computer ("" when it can, or when that
 #   cannot be told).
 def _reviewer_refusal(model: str) -> str:
     from harness.entries import registry, support
-    from harness.host.graph import host_agent_for
+    from harness.host.workflow import host_agent_for
 
     route = model.split("/", 1)[0]
     try:
@@ -364,7 +364,7 @@ def run_checks(run, node, visit: int, results: dict,
     from harness.checks import beside, candidate, gate
     from harness.checks import efficacy as eff_mod
     from harness.checks import packages as package_rules
-    from harness.host import commits, graph, packages
+    from harness.host import commits, packages, run_files
     from harness.models import BuildResult, ReviewVerdict, Role, SuiteResults
     from harness.record import events
     from harness.review import blind
@@ -569,7 +569,7 @@ def run_checks(run, node, visit: int, results: dict,
     cand.update(gate_passed=passed, failures=sorted(failed), checked_at=visit, node=node.id,
                 not_reviewed=not_reviewed,
                 workspace_sha256=hashlib.sha256(json.dumps(
-                    graph.snapshot(run.workspace), sort_keys=True).encode()).hexdigest())
+                    run_files.snapshot(run.workspace), sort_keys=True).encode()).hexdigest())
     record = {**cand, "findings": [f.model_dump() for f in result.findings],
               "tests": suite.model_dump(mode="json"),
               # Each suite's own results, when more than the project's ran (harness.checks.beside).
@@ -578,8 +578,8 @@ def run_checks(run, node, visit: int, results: dict,
               "fail_to_pass": f2p, "reviews": reviews, "protected": protected,
               "person_notes_shown": [n["id"] for n in told],
               "authors": by, "files_changed": list(diff.files)}
-    graph.write_json(Path(cand["folder"]) / "checks.json", record)
-    graph.write_json(Path(run.host_dir) / LATEST, cand)
+    run_files.write_json(Path(cand["folder"]) / "checks.json", record)
+    run_files.write_json(Path(run.host_dir) / LATEST, cand)
     if not_reviewed:
         words["review"] = "not reviewed"
     if len(ran) > 1:

@@ -504,10 +504,10 @@ end your turn are stopped. """ + f"You may start members {hw.MAX_STARTS} times i
     #   "visits", "trail"}): a step whose change is in the agent's working copy worked there, one
     #   whose change is not is said to have changed nothing.
     def _of(self, s: dict) -> dict:
-        from harness.host import graph
+        from harness.host import run_files
 
         made = s.get("made") or {"results": {}, "visits": {}, "trail": []}
-        here = {"workspace": graph._rel(self.workspace or self.run.workspace, self.run.run_dir)} \
+        here = {"workspace": run_files._rel(self.workspace or self.run.workspace, self.run.run_dir)} \
             if s["merged"] else {"shared": False}
         return {**made, "results": {k: {**r, **(here if r.get("shared") else {})}
                                     for k, r in made["results"].items()}}

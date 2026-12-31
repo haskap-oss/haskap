@@ -113,7 +113,8 @@ def test_the_switch_downloads_and_turns_it_on(world):
     assert denoise.overview()["state"] == "not_downloaded"
     assert denoise.chosen().id == "gtcrn" and denoise.overview()["chosen"] == "gtcrn"
     got = denoise.set_enabled(True)
-    assert got["state"] == "installing" and got["id"] == "gtcrn"
+    # (Nothing of a download that is already done when it answers: the stand-in's takes no time.)
+    assert not got or (got["state"], got["id"]) == ("installing", "gtcrn")
     _until(denoise.installed)
     assert denoise.enabled() and choices.saved()["denoise"] is True
     f = denoise.model_file()

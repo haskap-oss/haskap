@@ -36,7 +36,6 @@
 from __future__ import annotations
 
 import errno
-import fnmatch
 import hashlib
 import http.client
 import json
@@ -63,11 +62,18 @@ from pathlib import Path, PurePosixPath
 from harness.entries import file_lock as entry_lock
 from harness.entries.registry import Entry
 from harness.entries.upstream import move_dir
-from harness.runtime import file_lock, mirror, toolchains
+from harness.platform import native
+from harness.runtime import file_lock, mirror, once, toolchains
 from harness.runtime.language import kept as said_kept
 from harness.runtime.run_env import subprocess_env
 from harness.runtime.toolchain_install import INSTALLERS, InstallError, npm_ci, npm_run
 from harness.ui.words import N_, saying
+
+# What unpacks a checked download (harness/platform/shared/native/src/entries/unpack.rs).
+_UNPACK = native.part("unpack")
+# What pins an installation (.../src/entries/pins.rs), and the pins worked out so far.
+_PIN_RULES = native.part("pins")
+_PINS = _PIN_RULES.Pins()
 
 MARKER = ".haskap-entry.json"
 # The folder of an installation holding its other Python environments (install.environments).
@@ -233,179 +239,20 @@ _PHASES = {"pip-venv": N_("Installing its Python packages"),
            "binary": N_("Installing it"), "none": N_("Checking it")}
 
 
-# Returns: ``pinned`` with the address of each file that its content already pins (a "url"
-#   beside its "sha256" or, for a gated Hub file, its git object id) left out, recursively:
-#   a file moved to another address with the same bytes is the same installation.
-def _by_content(pinned):
-    if isinstance(pinned, dict):
-        keyed = "url" in pinned and ("sha256" in pinned or "oid" in pinned)
-        return {k: _by_content(v) for k, v in pinned.items() if not (keyed and k == "url")}
-    if isinstance(pinned, list | tuple):
-        return [_by_content(v) for v in pinned]
-    return pinned
-
-
-# Returns: What pins ``entry``'s web frontends (install.node_builds): what each builds from (the
-#   source commit pins the folder), its lockfile and its scripts.
-def _node_builds_pin(entry: Entry) -> list[dict]:
-    return [{**b.model_dump(), "lockfile_sha256": hashlib.sha256(
-                 (entry.adapter_dir / b.lockfile).read_bytes()).hexdigest(),
-             "package_sha256": hashlib.sha256((entry.adapter_dir / b.lockfile).with_name(
-                 "package.json").read_bytes()).hexdigest()}
-            for b in entry.manifest.install.node_builds]
-
-
 # Returns: The sha256 of what pins the entry's installation beyond its commit: its
 #   lockfile (with its pinned data files, when it has any), or for a release its downloads
 #   and program as the manifest names them (every platform, so the folder is named the same
-#   on every computer), each download by its content, not its address (_by_content); "" for a
-#   binary entry.
+#   on every computer), each download by its content, not its address; "" for a binary entry.
+#   Kept while the entry, the files read for it and the pinned tools are what they were.
 def lock_sha256(entry: Entry) -> str:
-    m = entry.manifest.install
-    if m.method == "release":
-        # Defaults left out, so a field added later with its default moves no pin.
-        pinned = m.model_dump(include={"release", "program", "data", "extra", "builds"},
-                              exclude_defaults=True)
-        if m.builds:
-            # What its builds run with: the pinned tools they name, by their sha256.
-            from harness.entries import source_build
-
-            pinned["build_tools"] = source_build.tools_pin(entry)
-            # And the adapter's own files its builds are given, by content.
-            given = {a for bs in m.builds.values() for b in bs for a in b.adapter_files}
-            if given:
-                pinned["build_adapter_files"] = {
-                    a: hashlib.sha256((entry.adapter_dir / a).read_bytes()).hexdigest()
-                    for a in sorted(given)}
-        if m.lockfile:
-            # A release with a Python environment of its own: its lockfile pins it too.
-            pinned["lockfile_sha256"] = hashlib.sha256(
-                _lockfile(entry, m.lockfile).read_bytes()).hexdigest()
-            pinned["python"] = m.python
-        if m.node_lockfile and entry.source_dir is not None:
-            # Its Node packages: the project's own lock in its pinned source.
-            pinned["node_lockfile_sha256"] = hashlib.sha256(
-                (entry.source_dir / m.node_lockfile).read_bytes()).hexdigest()
-        if m.node_packages:
-            pinned["node_packages_sha256"] = _node_packages_sha256(entry)
-        if m.environments or m.source_builds:
-            pinned["environments"] = _environments_pin(entry)
-        if m.node_builds:
-            pinned["node_builds"] = _node_builds_pin(entry)
-        if m.bun_builds:
-            # Its Bun builds: what each runs (the source commit pins its folder and its
-            # bun.lock, which pins every package).
-            pinned["bun_builds"] = [b.model_dump() for b in m.bun_builds]
-            # And the adapter's own files its steps copy in ("{adapter}/..."), by content.
-            pinned["bun_adapter_files"] = {
-                a: hashlib.sha256((entry.adapter_dir / a.removeprefix("{adapter}/"))
-                                  .read_bytes()).hexdigest()
-                for b in m.bun_builds
-                for st in (*b.steps, *(s for v in b.platform_steps.values() for s in v))
-                for a in st if a.startswith("{adapter}/")}
-        return hashlib.sha256(json.dumps(_by_content(pinned), sort_keys=True).encode()).hexdigest()
-    if not m.lockfile:
-        return ""
-    lock = hashlib.sha256(_lockfile(entry, m.lockfile).read_bytes()).hexdigest()
-    interpreter = _pinned_interpreter(m.python)
-    if not m.data and not m.build and not interpreter and not m.extra and not m.record_source \
-            and not m.node_packages and not m.environments and not m.source_builds \
-            and not m.optional_packages and not m.node_builds:
-        # (Unchanged for an environment without data files, a build or a pinned interpreter,
-        # so no existing pin moves.)
-        return lock
-    pinned: dict = {"lockfile_sha256": lock}
-    if interpreter:
-        # The pinned Python it is built from (config/toolchains.yaml), by version and release,
-        # the same on every computer.
-        pinned["interpreter"] = interpreter
-    if m.data:
-        pinned["data"] = [d.model_dump(exclude_defaults=True) for d in m.data]
-    if m.extra:
-        # Its per-platform data files, every platform's (the folder is named the same on every
-        # computer).
-        pinned["extra"] = {p: [d.model_dump(exclude_defaults=True) for d in ds]
-                           for p, ds in sorted(m.extra.items())}
-    if m.record_source:
-        # Its environment records the upstream folder as its install of the project.
-        pinned["record_source"] = True
-    if m.optional_packages:
-        # Its platform's optional packages are part of it (npm ci without --omit=optional).
-        pinned["optional_packages"] = True
-    if m.node_packages:
-        # Its Node packages: the adapter's lock (and package.json) pin them.
-        pinned["node_packages_sha256"] = _node_packages_sha256(entry)
-    if m.environments or m.source_builds:
-        # Its other Python environments: each one's lockfiles, Python and source builds.
-        pinned["environments"] = _environments_pin(entry)
-    if m.build:
-        # The build scripts selected change what the installation holds, so they pin it too
-        # (the scripts' own code is in the pinned source commit).
-        pinned["build"] = list(m.build)
-    if m.node_builds:
-        # Its web frontends.
-        pinned["node_builds"] = _node_builds_pin(entry)
-    return hashlib.sha256(json.dumps(_by_content(pinned), sort_keys=True).encode()).hexdigest()
+    return _PINS.of(entry)
 
 
 # Returns: What pins ``entry``'s other Python environments (install.environments), by name:
 #   each file's sha256, its Python (and the pinned interpreter it is built from), and for one
 #   with source builds the pinned build tools and the CMake toolchain file they are given.
 def _environments_pin(entry: Entry) -> dict:
-    m = entry.manifest.install
-    out: dict = {}
-    for name, env in sorted(m.environments.items()):
-        version = env.python or m.python
-        one: dict = {"python": version, "interpreter": _pinned_interpreter(version)}
-        if env.layered:
-            one["layered"] = True
-        if env.gpu:
-            one["gpu"] = env.gpu
-        if env.with_data:
-            one["with_data"] = env.with_data
-        if env.preload:
-            one["preload"] = list(env.preload)
-        if env.build_path:
-            # Its folders' contents are the release's downloads, pinned with them.
-            one["build_path"] = list(env.build_path)
-        for what in ("lockfile", "builds", "build_requirements"):
-            rel = getattr(env, what)
-            if rel:
-                one[what] = hashlib.sha256((entry.adapter_dir / rel).read_bytes()).hexdigest()
-        if env.builds:
-            from harness.entries import py_source_build
-
-            one["build_tools"] = {t: toolchains.declared_one(t).get("sha256", "")
-                                  for t in py_source_build.TOOLS}
-            if py_source_build.uses_node(entry.adapter_dir / env.builds):
-                # A web client built with the pinned Node (a builds line's --npm).
-                one["build_tools"]["node"] = toolchains.declared_one("node").get("sha256", "")
-            one["cmake_toolchain"] = hashlib.sha256(
-                py_source_build.CMAKE_TOOLCHAIN.read_bytes()).hexdigest()
-        if env.cuda:
-            # Its CUDA build toolchain's packages (config/cuda-toolchains.yaml), by sha256.
-            from harness.entries import cuda_toolchain
-
-            try:
-                one["cuda_toolchain"] = {env.cuda: cuda_toolchain.pin(env.cuda)}
-            except cuda_toolchain.ToolchainError as exc:
-                _refuse(f"refused: {exc}")
-        out[name] = one
-    if m.source_builds:
-        # Its main environment's own source builds.
-        from harness.entries import py_source_build
-
-        out["(main)"] = {
-            "builds": hashlib.sha256((entry.adapter_dir / m.source_builds).read_bytes()
-                                     ).hexdigest(),
-            "build_requirements": hashlib.sha256(
-                (entry.adapter_dir / m.source_build_requirements).read_bytes()).hexdigest()
-            if m.source_build_requirements else "",
-            "build_tools": {t: toolchains.declared_one(t).get("sha256", "")
-                            for t in py_source_build.TOOLS},
-            "cmake_toolchain": hashlib.sha256(py_source_build.CMAKE_TOOLCHAIN.read_bytes()
-                                              ).hexdigest()}
-    return out
+    return _PIN_RULES.environments_pin(entry)
 
 
 # Returns: Whether ``env`` (another Python environment, install.environments, or an optional
@@ -446,7 +293,7 @@ def install_dir(entry: Entry) -> Path:
     up = entry.manifest.upstream
     name = (_pin_commit(entry)[:12] or f"terms{up.tag.replace('-', '')}") + (
         f"-{lock[:12]}" if lock else "")
-    return toolchains.install_root() / "entries" / entry.id / name
+    return once.of(toolchains.install_root) / "entries" / entry.id / name
 
 
 # Returns: What the marker of an installation of ``entry`` must say.
@@ -609,7 +456,7 @@ def _staging(entry: Entry, parent: Path):
 #   installed or what is there was installed for another pin.
 #   Not installed either while a vendor program it needs (pack.requires) is not.
 def installed(entry: Entry) -> Path | None:
-    found = own_installed(entry)
+    found = once.about(own_installed, entry)
     return found if found is None or not missing_requirements(entry) else None
 
 
@@ -652,7 +499,7 @@ def requirements(entry: Entry) -> tuple[Entry, ...]:
 
 # Returns: Those of ``requirements(entry)`` not installed as pinned.
 def missing_requirements(entry: Entry) -> tuple[Entry, ...]:
-    return tuple(r for r in requirements(entry) if own_installed(r) is None)
+    return tuple(r for r in requirements(entry) if once.about(own_installed, r) is None)
 
 
 # Returns: As ``installed``, of ``entry`` itself, whatever vendor program it needs.
@@ -1407,7 +1254,7 @@ def gpu_environments(entry: Entry) -> list[str]:
 # Returns: What GPU environment ``name`` of ``entry`` is pinned as (its marker's text).
 def _gpu_pin(entry: Entry, name: str) -> str:
     one = _environments_pin(entry)[name]
-    return hashlib.sha256(json.dumps(one, sort_keys=True).encode()).hexdigest() + "\n"
+    return _PIN_RULES.json_sha256(one) + "\n"
 
 
 # Returns: The folder of GPU environment ``name`` in installation ``installed_dir`` when it is
@@ -2216,7 +2063,7 @@ def _read_body(resp, part: Path, hasher, size: int, size_pin: int, url: str,
 
 # Places the checked download ``got`` as pinned download ``d`` says, in installation
 # ``work``: kept as a file at its path, or unpacked into its folder (a zip by _unzip, a tar
-# through _tar_filter: no link or path leading out, no special file). ``unpacked`` (when
+# by _extract_tar: no link or path leading out, no special file). ``unpacked`` (when
 # given): a folder of the installation's own temporary space where a Windows installer,
 # 7z archive or package is kept once unpacked, by its sha256, for the next download pinning
 # the same file (its other folders) to be placed from it (_windows_unpacked). A download with
@@ -2397,27 +2244,7 @@ def _unmsi(got: Path, d, tmp: Path) -> Path:
 # Errors: InstallError for a name that is not a plain path inside it, a link, or none of
 #   ``d.only`` there.
 def _place_unpacked(out: Path, d, target: Path, name: str) -> None:
-    copied = 0
-    for root, dirs, files in os.walk(out):
-        here = Path(root)
-        for n in [*dirs, *files]:
-            if (here / n).is_symlink() or _is_reparse(here / n):
-                _refuse(f"refused: {name} holds {n!r}, which is a link")
-        for f in files:
-            rel = (here / f).relative_to(out).as_posix()
-            if _not_windows_plain(rel):
-                _refuse(f"refused: {name} holds {rel!r}, which is not a plain file inside it")
-            if not _wanted(rel, d.only, d.skip):
-                continue
-            parts = PurePosixPath(rel).parts[d.strip:]
-            if not parts:
-                continue
-            dest = target.joinpath(*parts)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(here / f, dest)
-            copied += 1
-    if not copied:
-        _refuse(f"refused: {name} holds none of " + (", ".join(d.only) or "its files"))
+    _UNPACK.place_unpacked(out, target, d.strip, d.only, d.skip, name)
 
 
 # macOS's own tool that opens a disk image.
@@ -2459,48 +2286,11 @@ def _undmg(got: Path, d, target: Path) -> None:
 # Errors: InstallError for a link leading out of what is copied, a special file, or none of
 #   ``d.only`` there.
 def _place_mounted(mount: Path, d, target: Path, name: str) -> None:
-    import stat as _stat
-
-    copied = 0
-    for here, dirs, files in os.walk(mount):
-        for n in [*dirs, *files]:
-            path = Path(here) / n
-            rel = path.relative_to(mount)
-            if not _wanted(rel.as_posix(), d.only, d.skip) or len(rel.parts) <= d.strip:
-                continue
-            dest = target.joinpath(*rel.parts[d.strip:])
-            mode = os.lstat(path).st_mode
-            if _stat.S_ISLNK(mode):
-                to = os.readlink(path)
-                up = PurePosixPath(to).parts.count("..")
-                if to.startswith("/") or up > len(rel.parts) - d.strip - 1:
-                    _refuse(f"refused: {name} holds {rel.as_posix()!r}, a link leading out of it")
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                os.symlink(to, dest)
-            elif _stat.S_ISREG(mode):
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(path, dest)
-                dest.chmod(0o755 if mode & 0o111 else 0o644)
-                copied += 1
-            elif not _stat.S_ISDIR(mode):
-                _refuse(f"refused: {name} holds {rel.as_posix()!r}, which is no plain file")
-    if not copied:
-        _refuse(f"refused: {name} holds none of " + (", ".join(d.only) or "its files"))
-
-
-# Returns: Whether ``p`` is a reparse point (a junction or a link Windows made), never followed.
-def _is_reparse(p: Path) -> bool:
-    import stat as _stat
-
-    try:
-        attrs = getattr(os.lstat(p), "st_file_attributes", 0)
-    except OSError:
-        return False
-    return bool(attrs & getattr(_stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+    _UNPACK.place_mounted(mount, target, d.strip, d.only, d.skip, name)
 
 
 # Unpacks the archive held at member ``d.member`` of the checked zip ``got`` (a wheel's
-#   build) into ``target``, as a tar download is (_tar_filter, with ``d.strip`` and
+#   build) into ``target``, as a tar download is (_extract_tar, with ``d.strip`` and
 #   ``d.only`` naming its own members). The member is read to a temporary file beside
 #   ``target``, removed afterwards.
 # Errors: InstallError when the zip holds no such plain file or it cannot be unpacked.
@@ -2520,7 +2310,7 @@ def _untar_member(got: Path, d, target: Path) -> None:
         try:
             with _zst_tar(inner, d.member) if d.member.endswith(".zst") else \
                     tarfile.open(inner, "r:xz" if d.member.endswith(".xz") else "r:gz") as tar:
-                if d.only and not any(_wanted(m.name, d.only) for m in tar.getmembers()):
+                if d.only and not _UNPACK.holds_any(tar.fileobj, d.only):
                     _refuse(f"refused: {name}'s {d.member} holds none of {', '.join(d.only)}")
                 _extract_tar(tar, target, d.strip, d.only, d.skip, Path(d.url))
         except (tarfile.TarError, OSError) as exc:
@@ -2528,7 +2318,7 @@ def _untar_member(got: Path, d, target: Path) -> None:
 
 
 # Unpacks each Debian package in the checked tar archive ``got`` (download ``d`` with ``debs``)
-#   into ``target``, as a "deb" download is: only its data archive, through _tar_filter with
+#   into ``target``, as a "deb" download is: only its data archive, by _extract_tar with
 #   ``d.strip`` and ``d.only`` naming the packages' own paths. Each package is read from the
 #   archive into a temporary file beside ``target``, removed afterwards.
 # Errors: InstallError when the archive holds no package or one cannot be unpacked.
@@ -2631,8 +2421,7 @@ OPTIONAL_MARK = ".haskap-optional"
 #   in: the data store's optional/<entry>-<name>-<digest of its pins>/.
 def optional_dir(entry: Entry, name: str) -> Path:
     d = entry.manifest.install.optional_data[name]
-    digest = hashlib.sha256(json.dumps([f.model_dump() for f in d.files],
-                                       sort_keys=True).encode()).hexdigest()[:12]
+    digest = _PIN_RULES.json_sha256([f.model_dump() for f in d.files])[:12]
     return data_store() / "optional" / f"{entry.id}-{name}-{digest}"
 
 
@@ -2988,70 +2777,8 @@ def _fetch_data(entry: Entry, work: Path, tmp: Path, data_url: str = "",
 def _unzip(archive: Path, dest: Path, strip: int = 0, only: tuple[str, ...] = (),
            skip: tuple[str, ...] = ()) -> None:
     dest.mkdir(parents=True, exist_ok=True)
-    real = dest.resolve()
     with zipfile.ZipFile(archive) as z:
-        members = [i for i in z.infolist() if _wanted(i.filename, only, skip)]
-        if only and not members:
-            _refuse(f"refused: {archive.name} holds none of {', '.join(only)}")
-        links: list[tuple[tuple[str, ...], str]] = []
-        for info in members:
-            # (Its names are / paths whatever this computer's: on Windows "/abs" is no
-            # absolute Path, and a drive, a stream or a device name would lead elsewhere.)
-            p = PurePosixPath(info.filename)
-            kind = (info.external_attr >> 16) & 0o170000
-            if sys.platform == "win32" and _not_windows_plain(info.filename):
-                _refuse(f"refused: {archive.name} holds {info.filename!r}, which is not a plain "
-                        "file inside it")
-            if kind == 0o120000 and not (p.is_absolute() or ".." in p.parts):
-                parts = PurePosixPath(info.filename).parts[strip:]
-                target = z.read(info).decode("utf-8", "replace")
-                # How deep under what is unpacked it leads, step by step: never above it.
-                depth, out_of = len(parts) - 1, not parts
-                for step in target.split("/"):
-                    depth += -1 if step == ".." else 0 if step in ("", ".") else 1
-                    out_of = out_of or depth < 0
-                if not target or target.startswith("/") or out_of:
-                    _refuse(f"refused: {archive.name} holds {info.filename!r}, a link that "
-                            "leads out of it")
-                if parts:
-                    links.append((parts, target))
-                continue
-            if p.is_absolute() or ".." in p.parts or kind not in (0, 0o100000, 0o040000):
-                _refuse(f"refused: {archive.name} holds {info.filename!r}, which is not a plain "
-                        "file inside it")
-        for info in members:
-            if (info.external_attr >> 16) & 0o170000 == 0o120000:
-                continue
-            parts = PurePosixPath(info.filename).parts[strip:]
-            if not parts:
-                continue
-            out = dest.joinpath(*parts)
-            if info.is_dir():
-                _within(real, out, archive, parts)
-                out.mkdir(parents=True, exist_ok=True)
-                continue
-            _within(real, out.parent, archive, parts)
-            out.parent.mkdir(parents=True, exist_ok=True)
-            with z.open(info) as src, _open_new(out) as dst:
-                shutil.copyfileobj(src, dst)
-                file_lock.fchmod(dst.fileno(), 0o755 if (info.external_attr >> 16) & 0o111 else 0o644)
-        for parts, target in links:
-            out = dest.joinpath(*parts)
-            _within(real, out.parent, archive, parts)
-            out.parent.mkdir(parents=True, exist_ok=True)
-            _within(real, out.parent, archive, parts)
-            if out.is_symlink() or out.exists():
-                _refuse(f"refused: {archive.name} holds {'/'.join(parts)!r} twice")
-            # Where it leads from the folder it is really made in (an earlier link followed).
-            if not _inside(real, Path(os.path.realpath(out.parent)) / target):
-                _refuse(f"refused: {archive.name} holds {'/'.join(parts)!r}, a link that "
-                        "leads out of it")
-            os.symlink(target, out)
-        # Each link, once all are made, still leads inside (a later one never turns it out).
-        for parts, _target in links:
-            if not _inside(real, dest.joinpath(*parts)):
-                _refuse(f"refused: {archive.name} holds {'/'.join(parts)!r}, a link that "
-                        "leads out of it")
+        _UNPACK.unzip(z, dest, strip, only, skip, archive.name, sys.platform == "win32")
 
 
 # Returns: Whether ``path``, every link on its way followed, is ``root`` (a real path) or
@@ -3059,15 +2786,6 @@ def _unzip(archive: Path, dest: Path, strip: int = 0, only: tuple[str, ...] = ()
 def _inside(root: Path, path) -> bool:
     found = os.path.realpath(path)
     return found == str(root) or found.startswith(str(root) + os.sep)
-
-
-# Refuses member ``parts`` of ``archive`` when ``path`` (where it goes, or its folder), links
-# followed, is not inside ``root``: an earlier member's link never carries a later one out.
-# Errors: InstallError.
-def _within(root: Path, path: Path, archive: Path, parts) -> None:
-    if not _inside(root, path):
-        _refuse(f"refused: {archive.name} holds {'/'.join(parts)!r}, which a link in it "
-                "carries out of it")
 
 
 # Returns: File ``path`` opened for writing (created, or emptied), never through a link at
@@ -3095,152 +2813,34 @@ def _chmod_inside(work: Path, path: Path, mode: int) -> None:
 # Returns: Whether archive member ``name`` is unpacked: it is one of ``only`` or inside one (any
 #   member when ``only`` is empty) and matches none of the ``skip`` patterns.
 def _wanted(name: str, only: tuple[str, ...], skip: tuple[str, ...] = ()) -> bool:
-    if skip and any(fnmatch.fnmatchcase(name.rstrip("/"), pattern) for pattern in skip):
-        return False
-    if not only:
-        return True
-    parts = PurePosixPath(name).parts
-    return any(parts[:len(PurePosixPath(o).parts)] == PurePosixPath(o).parts for o in only)
+    return _UNPACK.wanted(name, only, skip)
 
 
 # Unpacks the open ``tar`` (downloaded as ``archive``) into ``dest``, its first ``strip``
-#   folders left out (with ``only``, just those members; without ``skip``'s): through tarfile's
-#   "data" filter (_tar_filter); on Windows by _untar_plain, which needs no filter.
-# Errors: InstallError for a member that would land outside ``dest`` or is no plain file.
+#   folders left out (with ``only``, just those members; without ``skip``'s): as tarfile does with
+#   its "data" filter (no absolute path, nothing leading out by a path or a link, no special
+#   file), applied again after a member is renamed, so a link is checked where it lands; on
+#   Windows by _untar_plain, which makes no link.
+# Errors: InstallError or tarfile.TarError for a member that would land outside ``dest`` or is
+#   no plain file.
 def _extract_tar(tar, dest: Path, strip: int, only: tuple[str, ...], skip: tuple[str, ...],
                  archive: Path) -> None:
     if sys.platform == "win32":
         _untar_plain(tar, dest, strip, only, skip, archive)
     else:
-        tar.extractall(dest, filter=_tar_filter(strip, only, skip))
+        _UNPACK.untar(tar.fileobj, dest, strip, only, skip, archive.name)
 
 
-# The names Windows gives its devices: a file so named (with any extension) is the device.
-_WINDOWS_DEVICES = frozenset({"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
-                              *(f"COM{i}" for i in range(10)), *(f"LPT{i}" for i in range(10))})
-
-
-# Returns: Whether archive member ``name`` could not be written on Windows as the plain file or
-#   folder it names inside what is unpacked: an absolute path, a drive, "..", a backslash, a
-#   colon (a stream), a trailing dot or space, or a device name.
-def _not_windows_plain(name: str) -> bool:
-    parts = PurePosixPath(name).parts
-    return (name.startswith("/") or "\\" in name or ".." in parts
-            or any(":" in s or s != s.rstrip(" .") or s.split(".")[0].upper() in _WINDOWS_DEVICES
-                   for s in parts))
-
-
-# Windows: unpacks ``tar`` as _extract_tar says, writing only folders and plain files, so it
-#   needs no extraction filter (the Python 3.12 Windows installers end at 3.12.10, whose filter
-#   has the bypasses _tar_filter names, all through links). Each name is checked first: no
-#   absolute path, drive, "..", backslash, colon (a stream), trailing dot or space, or device
-#   name. No link is made (Windows lets only an administrator or Developer Mode make one): a
-#   hard link is a copy of the member it names, written earlier inside; a symbolic link one of
-#   what it leads to inside the archive, once all else is written; any other kind is refused.
+# Windows: unpacks ``tar`` as _extract_tar says, writing only folders and plain files. Each name
+#   is checked first: no absolute path, drive, "..", backslash, colon (a stream), trailing dot
+#   or space, or device name. No link is made (Windows lets only an administrator or Developer
+#   Mode make one): a hard link is a copy of the member it names, written earlier inside; a
+#   symbolic link one of what it leads to inside the archive, once all else is written; any
+#   other kind is refused.
 # Errors: InstallError.
 def _untar_plain(tar, dest: Path, strip: int, only: tuple[str, ...], skip: tuple[str, ...],
                  archive: Path) -> None:
-    dest.mkdir(parents=True, exist_ok=True)
-    real = dest.resolve()
-
-    def checked(name: str) -> tuple[str, ...]:
-        if _not_windows_plain(name):
-            _refuse(f"refused: {archive.name} holds {name!r}, which is not a plain file inside it")
-        return PurePosixPath(name).parts[strip:]
-
-    written: dict[tuple[str, ...], Path] = {}
-    links: list[tuple[tuple[str, ...], tuple[str, ...]]] = []
-    for member in tar:
-        if not _wanted(member.name, only, skip):
-            continue
-        parts = checked(member.name)
-        if not parts:
-            continue
-        out = dest.joinpath(*parts)
-        _within(real, out.parent, archive, parts)
-        if member.isdir():
-            out.mkdir(parents=True, exist_ok=True)
-        elif member.isreg():
-            out.parent.mkdir(parents=True, exist_ok=True)
-            src = tar.extractfile(member)
-            with src, _open_new(out) as dst:
-                shutil.copyfileobj(src, dst)
-                file_lock.fchmod(dst.fileno(), 0o755 if member.mode & 0o111 else 0o644)
-            written[parts] = out
-        elif member.islnk():
-            to = checked(member.linkname)
-            if to not in written:
-                _refuse(f"refused: {archive.name} holds {member.name!r}, a link to what it "
-                        "does not hold before it")
-            out.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(written[to], out)
-            written[parts] = out
-        elif member.issym():
-            # Where it leads, from its own folder, step by step: never above what is unpacked.
-            at = list(parts[:-1])
-            for step in member.linkname.split("/"):
-                if step == "..":
-                    if not at:
-                        _refuse(f"refused: {archive.name} holds {member.name!r}, a link that "
-                                "leads out of it")
-                    at.pop()
-                elif step not in ("", "."):
-                    at.append(step)
-            if member.linkname.startswith("/") or not at:
-                _refuse(f"refused: {archive.name} holds {member.name!r}, a link that leads out "
-                        "of it")
-            links.append((parts, tuple(at)))
-        else:
-            _refuse(f"refused: {archive.name} holds {member.name!r}, which is not a plain file "
-                    "inside it")
-    # Each link as a copy of what it leads to (a link to a link followed, at most as many times
-    # as there are links); one that leads to nothing here is left out, as a dangling link is.
-    for _ in range(len(links)):
-        left = []
-        for parts, to in links:
-            src = dest.joinpath(*to)
-            if to in written or (src.is_dir() and _inside(real, src)):
-                out = dest.joinpath(*parts)
-                _within(real, out.parent, archive, parts)
-                out.parent.mkdir(parents=True, exist_ok=True)
-                if src.is_dir():
-                    shutil.copytree(src, out, dirs_exist_ok=True)
-                else:
-                    shutil.copyfile(src, out)
-                    written[parts] = out
-            else:
-                left.append((parts, to))
-        if len(left) == len(links):
-            break
-        links = left
-
-
-# Returns: The extraction filter for a tar unpacked with its first ``strip`` folders left
-#   out (and, with ``only``, just those members): tarfile's "data" filter (no absolute
-#   path, nothing leading out by a path or a link, no special file), applied again after a
-#   member is renamed, so a link is checked where it lands.
-# Errors: InstallError when this Python lacks os.path.ALLOW_MISSING: its tarfile data filter has
-#   bypasses (CVE-2025-4517, CVE-2025-4138, CVE-2025-4330) that the fixed patch releases close.
-def _tar_filter(strip: int, only: tuple[str, ...] = (), skip: tuple[str, ...] = ()):
-    if not hasattr(os.path, "ALLOW_MISSING"):
-        _refuse("refused: this Python's tarfile data filter has known bypasses (CVE-2025-4517, "
-                "CVE-2025-4138, CVE-2025-4330); update Python to its latest patch release and "
-                "run this again")
-
-    def keep(member: tarfile.TarInfo, dest: str) -> tarfile.TarInfo | None:
-        if not _wanted(member.name, only, skip):
-            return None
-        member = tarfile.data_filter(member, dest)
-        if not strip:
-            return member
-        parts = PurePosixPath(member.name).parts
-        if len(parts) <= strip:
-            return None
-        renamed = {"name": "/".join(parts[strip:])}
-        if member.islnk():
-            renamed["linkname"] = "/".join(PurePosixPath(member.linkname).parts[strip:])
-        return tarfile.data_filter(member.replace(**renamed, deep=False), dest)
-    return keep
+    _UNPACK.untar_plain(tar.fileobj, dest, strip, only, skip, archive.name)
 
 
 # Installs a release: every download for this platform fetched, checked against its pinned
@@ -3382,16 +2982,6 @@ def _node_packages(entry: Entry, dest: Path, tmp: Path) -> None:
     if proc.returncode != 0:
         _refuse(f"refused: npm ci did not install {entry.manifest.name}'s Node packages: "
                 + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
-
-
-# Returns: The sha256 of ``entry``'s Node packages' pin (install.node_packages): its lock and
-#   the package.json beside it, in the adapter folder.
-def _node_packages_sha256(entry: Entry) -> str:
-    lock = entry.adapter_dir / entry.manifest.install.node_packages
-    h = hashlib.sha256()
-    for f in (lock.with_name("package.json"), lock):
-        h.update(hashlib.sha256(f.read_bytes()).digest())
-    return h.hexdigest()
 
 
 # Where an installation keeps the Node packages of its adapter's lock (install.node_packages),
@@ -3864,30 +3454,7 @@ SUPERSEDED_AGE = 7 * 24 * 3600
 #   files' sizes; each file once, however many names it has there; links are not followed,
 #   what cannot be read counts as nothing).
 def _tree_bytes(path: Path) -> int:
-    import stat
-
-    seen: set[tuple[int, int]] = set()
-    total = 0
-    stack = [Path(path)]
-    while stack:
-        p = stack.pop()
-        try:
-            st = p.lstat()
-        except OSError:
-            continue
-        if (st.st_dev, st.st_ino) in seen:
-            continue
-        seen.add((st.st_dev, st.st_ino))
-        blocks = getattr(st, "st_blocks", None)
-        # Windows gives no allocated blocks: a file counts its size there.
-        total += blocks * 512 if blocks is not None else \
-            (0 if stat.S_ISDIR(st.st_mode) else st.st_size)
-        if p.is_dir() and not p.is_symlink():
-            try:
-                stack.extend(p.iterdir())
-            except OSError:
-                continue
-    return total
+    return _UNPACK.tree_bytes(path)
 
 
 # Returns: Whether a process holds ``folder``'s .live lock (an install working in a

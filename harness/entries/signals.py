@@ -42,11 +42,10 @@ import stat
 import sys
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-
 from harness.platform import native
 
 _RULES = native.part("signals")
+_MANIFEST = native.part("manifest")
 
 # What a live event is, as the run page's Activity names it.
 KINDS = ("model", "tool", "command", "file", "check", "note", "step", "told", "control")
@@ -54,92 +53,17 @@ KINDS = ("model", "tool", "command", "file", "check", "note", "step", "told", "c
 SOURCES = dict(_RULES.sources())
 
 
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-# One rule of an entry's signal mapping: the signals it names go to its graph's step
-# ``step``. A rule names one or more of: its model requests (``model``), tools or programs by
-# name (``tool``: a name, or a name's beginning and "*"), a pattern a command, a program's
-# command line or a tool call's words match (``command``), a glob of the files it writes
-# (``output``: a path under its outputs folder, or workspace/<path>), a pattern of the project's
-# own log lines (``log``: only lines a rule names are recorded), its searches and pages
-# (``web``). ``second`` narrows ``model`` to the requests on its second connection (an
-# orchestrator whose agents come from two model families), and ``after`` makes the rule hold
-# only once step ``after`` has worked (agents that take turns on one connection).
-class Rule(_Strict):
-    step: str
-    model: bool = False
-    second: bool = False
-    after: str = ""
-    tool: tuple[str, ...] = ()
-    command: str = ""
-    output: str = ""
-    log: str = ""
-    web: bool = False
-    # Its host agent says so (starting_step): when, in the adapter's words ("when you open
-    # agents/writer.md"), which its instructions give it.
-    told: str = ""
-    # A pattern of the instructions (and first message) of the model request one of its agents makes.
-    asks: str = ""
-    # Nothing shows this step: why, in plain words.
-    unseen: str = ""
-
-    @model_validator(mode="after")
-    def _sound(self) -> Rule:
-        if not (self.model or self.tool or self.command or self.output or self.log
-                or self.web or self.told or self.asks or self.unseen):
-            raise ValueError(f"signal rule for {self.step!r} names no signal")
-        if self.unseen and len(self.unseen.split()) < 4:
-            raise ValueError(f"signal rule for {self.step!r}: unseen gives its reason in plain words")
-        for what in ("command", "log", "asks"):
-            pat = getattr(self, what)
-            if pat:
-                try:
-                    re.compile(pat)
-                except re.error as exc:
-                    raise ValueError(f"signal rule for {self.step!r}: its {what} is not a "
-                                     f"pattern: {exc}") from exc
-        return self
-
-
-# An entry's signal mapping: rules in order (the first that matches decides), and rules of
-# their own for entry points whose graph is their own (by entry point id).
-class Signals(_Strict):
-    rules: tuple[Rule, ...] = ()
-    entry_points: dict[str, tuple[Rule, ...]] = Field(default_factory=dict)
-
-    # Returns: The rules for entry point ``point_id``.
-    def for_point(self, point_id: str) -> tuple[Rule, ...]:
-        return self.entry_points.get(point_id, self.rules)
-
+# One rule of an entry's signal mapping, and the mapping: rules in order (the first that matches decides), and
+# rules of their own for entry points whose graph is their own (what each field means and what is refused are
+# Rust: harness/platform/shared/native/src/entries/signal_rules.rs).
+Rule, Signals = _MANIFEST.Rule, _MANIFEST.Signals
 
 
 # Returns: The problems of manifest ``m``'s signal mapping against its graph: each rule's step
 #   must be a step of the graph its entry point is drawn with, and every entry point named
 #   must be one it has.
 def problems(m) -> list[str]:
-    sig = getattr(m, "signals", None)
-    if sig is None:
-        return []
-    out = []
-    points = {p.id for p in m.entry_points}
-    bad = sorted(set(sig.entry_points) - points)
-    if bad:
-        out.append(f"signals.entry_points names entry points it does not have: {bad}")
-    if m.graph is None:
-        return [*out, "signals map to the steps of its graph, and it has none"]
-    for p in m.entry_points:
-        steps = set(m.graph.flow(p.id).step_ids())
-        for r in sig.for_point(p.id):
-            if r.told and m.pack is None:
-                out.append(f"signal rule for {r.step!r}: only a skill pack's host agent is told to "
-                           "say which step begins")
-            for name in (r.step, r.after):
-                if name and name not in steps:
-                    out.append(f"signal rule names {name!r}, which is not a step of the graph "
-                               f"of {p.id}")
-    return sorted(set(out))
+    return _MANIFEST.signal_problems(m)
 
 
 # Returns: {entry point: its steps manifest ``m`` says nothing of} (neither how they are seen nor that

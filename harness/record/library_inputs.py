@@ -26,17 +26,16 @@
 
 from __future__ import annotations
 
-import hashlib
-import os
 import re
-import shutil
-import stat
 import threading
 import time
-import unicodedata
 from pathlib import Path
 
-from harness.runtime import file_lock
+from harness.platform import native
+
+# What an item's file is, the search and the checked copies
+#   (harness/platform/shared/native/src/record/inputs.rs: a new kind's extensions are added there).
+_native = native.part("library_inputs")
 
 # The most Library items one conversation holds for its next run.
 MAX_ITEMS = 10
@@ -44,38 +43,6 @@ MAX_ITEMS = 10
 MAX_FOUND = 10
 # A Library item's id: the sha256 of its bytes.
 ITEM_ID = re.compile(r"^[0-9a-f]{64}$")
-
-# The kind of a file by its extension, for the kinds an entry point can take as an input.
-_KIND_BY_EXT: dict[str, str] = {
-    **dict.fromkeys(("pdf",), "pdf"),
-    **dict.fromkeys(("png", "jpg", "jpeg", "webp", "gif", "svg"), "image"),
-    **dict.fromkeys(("pptx",), "deck"),
-    **dict.fromkeys(("docx",), "word"),
-    **dict.fromkeys(("wav", "mp3", "ogg", "flac", "m4a"), "audio"),
-    **dict.fromkeys(("mp4", "webm", "mov"), "video"),
-    **dict.fromkeys(("glb", "blend"), "3d-model"),
-    **dict.fromkeys(("md", "markdown", "txt", "rst"), "document"),
-    **dict.fromkeys(("json", "jsonl", "csv", "tsv"), "data"),
-    **dict.fromkeys(("sarif",), "scan-findings"),
-    **dict.fromkeys(("tex", "bib"), "latex-source"),
-    **dict.fromkeys(("step", "stp"), "cad-model"),
-    **dict.fromkeys(("dot", "mmd"), "diagram-source"),
-}
-# What a file with no kind is called, by its extension.
-_PLAIN_BY_EXT: dict[str, str] = {
-    **dict.fromkeys(("xlsx", "xlsm", "xls", "ods"), "spreadsheet"),
-    **dict.fromkeys(("zip", "tar", "gz", "tgz", "bz2", "xz", "7z"), "archive"),
-    **dict.fromkeys(("sqlite", "sqlite3", "db"), "database"),
-    **dict.fromkeys(("odt", "doc", "rtf"), "text document"),
-    **dict.fromkeys(("html", "htm"), "web page"),
-    **dict.fromkeys(("py", "js", "ts", "css", "yaml", "yml", "sh", "c", "h", "rs", "go",
-                     "java"), "code file"),
-}
-# Kinds an item recorded by a run keeps as its own (a run's report is a report).
-_RUN_KINDS_KEPT = frozenset({"report", "plan", "analysis", "assessment", "pdf", "image", "deck",
-                             "word", "audio", "video", "3d-model", "document", "data",
-                             "scan-findings", "latex-source", "cad-model", "diagram-source",
-                             "figure", "diagram", "paper"})
 
 # Where the Library is read from: (host runs folders, tickets root) as registered by the UI
 #   server; Haskap's own places when none were.
@@ -111,115 +78,34 @@ def index(where: tuple[list[Path], Path] | None = None) -> list[dict]:
     return library.index(roots, tickets)
 
 
-def _ext(name: str) -> str:
-    low = Path(str(name or "")).name.lower()
-    return low.rsplit(".", 1)[1] if "." in low else ""
-
-
 # Returns: The kind id of Library item ``row``'s file (harness.entries.kinds), or "" when Haskap
 #   has none for it: the kind a run recorded it as, when an input can take that kind; else
 #   by its file's extension.
 def kind_of(row: dict) -> str:
-    recorded = str(row.get("kind") or "")
-    if recorded in _RUN_KINDS_KEPT:
-        return recorded
-    return _KIND_BY_EXT.get(_ext(str(row.get("name") or "")), "")
+    return _native.kind_of(row)
 
 
 # Returns: What item ``row``'s file is, as a noun with its article for a sentence ("a PDF",
 #   "a spreadsheet", "data").
 def words_of(row: dict) -> str:
-    from harness.entries import kinds
-
-    kid = kind_of(row)
-    if kid:
-        return kinds.words(kid)
-    plain = _PLAIN_BY_EXT.get(_ext(str(row.get("name") or "")), "file")
-    return ("an " if plain[:1] in "aeiou" else "a ") + plain
+    return _native.words_of(row)
 
 
 # Returns: The short name of what item ``row``'s file is, for a filter or a chip ("PDF",
 #   "Spreadsheet", "Image").
 def kind_name(row: dict) -> str:
-    from harness.entries import kinds
-
-    kid = kind_of(row)
-    if kid:
-        k = kinds.get(kid)
-        return k.name if k is not None else kid
-    plain = _PLAIN_BY_EXT.get(_ext(str(row.get("name") or "")), "file")
-    return plain[:1].upper() + plain[1:]
+    return _native.kind_name(row)
 
 
 # Returns: Item ``row`` as a conversation keeps it: {"id", "name", "kind" (its kind id or ""),
 #   "kind_name", "words", "size", "date", "from" (where it came from, in words)}.
 def brief(row: dict) -> dict:
-    uses = row.get("uses") or []
-    return {"id": str(row["id"]), "name": str(row.get("name") or ""), "kind": kind_of(row),
-            "kind_name": kind_name(row), "words": words_of(row), "size": int(row.get("size") or 0),
-            "date": str(row.get("date") or ""),
-            "from": str((uses[0] if uses else {}).get("title") or "")}
+    return _native.brief(row)
 
 
 # Returns: ``n`` bytes in words ("2.1 MB").
 def size_words(n: int) -> str:
-    v, units = float(n or 0), ["B", "KB", "MB", "GB", "TB"]
-    i = 0
-    while v >= 1024 and i < len(units) - 1:
-        v /= 1024
-        i += 1
-    return f"{v:.0f} {units[i]}" if v >= 10 or i == 0 else f"{v:.1f} {units[i]}"
-
-
-# Words a search for an item ignores: they say nothing of its name or kind.
-_STOP = frozenset({"a", "an", "the", "my", "our", "your", "of", "from", "for", "to", "in", "on",
-                   "last", "this", "that", "week", "weeks", "week's", "month", "month's",
-                   "year", "year's", "yesterday", "today", "recent", "latest", "new", "old",
-                   "file", "files", "use", "with", "and", "or", "me", "it"})
-
-
-# Returns: Searchable text in the same form for the query and the Library's records.
-def _fold(text: str) -> str:
-    return unicodedata.normalize("NFC", text.casefold()).replace("’", "'")
-
-
-# Returns: The words that identify an item. Keep combining marks with their letters
-#   and punctuation inside filenames. One character can be a whole word, as in 猫.
-def _terms(words: str) -> list[str]:
-    text = "".join(c if c.isalnum() or c in "._'-" or unicodedata.category(c).startswith("M")
-                   else " " for c in _fold(words))
-    terms = []
-    for word in text.split():
-        term = word.strip("._'-")
-        if not term or term in _STOP or (len(term) == 1 and term.isascii()):
-            continue
-        # Match "Alex's" and "reports" without shortening "CSS" to "c" or "class" to "cla".
-        if term.endswith("'s"):
-            term = term[:-2]
-        elif term.isascii() and term.isalpha() and len(term) > 3 and not term.endswith("ss"):
-            term = term.removesuffix("s")
-        terms.append(term)
-    return terms
-
-
-# Returns: The item's searchable names, type and sources.
-def _haystack(row: dict) -> str:
-    uses = row.get("uses") or []
-    return _fold(" ".join([
-        str(row.get("name") or ""), str(row.get("kind") or ""), kind_name(row),
-        words_of(row), str(row.get("label") or ""),
-        *(str(u.get("title") or "") for u in uses),
-        *(str(u.get("run_id") or "") for u in uses),
-        *(str(u.get("conversation_id") or "") for u in uses)]))
-
-
-def _age_days(row: dict, now: float) -> float | None:
-    from datetime import datetime
-
-    try:
-        return (now - datetime.fromisoformat(str(row.get("date") or "")).timestamp()) / 86400
-    except ValueError:
-        return None
+    return _native.size_words(float(n or 0))
 
 
 # Returns: The Library items found by ``words`` (each word that says something of an item
@@ -231,25 +117,8 @@ def find(words: str = "", kind: str = "", days: float | None = None,
          limit: int = MAX_FOUND, rows: list[dict] | None = None,
          now: float | None = None) -> list[dict]:
     rows = index() if rows is None else rows
-    now = time.time() if now is None else now
-    want = str(kind or "").strip().lower()
-    tokens = _terms(str(words or ""))
-    scored = []
-    for row in rows:
-        if want and want not in (kind_of(row), kind_name(row).lower(),
-                                 words_of(row).split(" ", 1)[-1]):
-            continue
-        if days is not None:
-            age = _age_days(row, now)
-            if age is None or age > float(days):
-                continue
-        hay = _haystack(row)
-        hits = sum(1 for t in tokens if t in hay)
-        if tokens and not hits:
-            continue
-        scored.append((hits, str(row.get("date") or ""), row))
-    scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    return [brief(r) for _h, _d, r in scored[:max(1, int(limit))]]
+    return _native.find(rows, words, kind, None if days is None else float(days), int(limit),
+                        time.time() if now is None else now)
 
 
 # Returns: The Library items of ``ids`` in that order, as brief gives them.
@@ -261,16 +130,7 @@ def lookup(ids, rows: list[dict] | None = None) -> list[dict]:
         raise ValueError(f"Give at most {MAX_ITEMS} Library items.")
     if not ids:
         return []
-    rows = index() if rows is None else rows
-    by_id = {r["id"]: r for r in rows}
-    out = []
-    for i in dict.fromkeys(ids):
-        row = by_id.get(i) if ITEM_ID.match(i) else None
-        if row is None:
-            raise ValueError("A Library item is gone: it was deleted or changed. Remove it, "
-                             "then try again.")
-        out.append(brief(row))
-    return out
+    return _native.lookup(ids, index() if rows is None else rows)
 
 
 # ----------------------------------------------------------------- matching steps
@@ -360,16 +220,7 @@ def for_entry(library, entry_id: str, entry_point: str) -> list[dict] | None:
 # Returns: The plain sentence for ``refused`` items no step takes ("Nothing in this plan takes a
 #   spreadsheet (budget.xlsx). Ask Haskap to change the plan, or remove it."), or "" for none.
 def refusal(refused: list[dict]) -> str:
-    if not refused:
-        return ""
-    by_words: dict[str, list[str]] = {}
-    for it in refused:
-        by_words.setdefault(str(it.get("words") or "a file"), []).append(str(it.get("name")))
-    parts = [f"{w} ({', '.join(names)})" for w, names in by_words.items()]
-    said = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " or " + parts[-1]
-    one = len(refused) == 1
-    return (f"Nothing in this plan takes {said}. Ask Haskap to change the plan, or remove "
-            + ("it." if one else "them."))
+    return _native.refusal(refused)
 
 
 # Returns: The words of a step's Takes for its "library" entries: "report.pdf from your Library".
@@ -382,24 +233,7 @@ def takes_words(library: list[dict]) -> list[str]:
 # Returns: ``name`` as a plain file name: its last part, no control characters, never "." or
 #   ".." or starting with a dot, at most 120 characters ("item" when nothing is left).
 def safe_name(name: str) -> str:
-    base = re.sub(r"[\x00-\x1f\x7f/\\]", "", Path(str(name or "")).name).strip().lstrip(".")
-    return base[:120] or "item"
-
-
-def _sha(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-# Copies ``src`` to ``dest`` (never through a link) and makes the copy read-only.
-def _copy_ro(src: Path, dest: Path) -> None:
-    fd = os.open(src, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
-    with os.fdopen(fd, "rb") as f_in, open(dest, "xb") as f_out:
-        shutil.copyfileobj(f_in, f_out, 1024 * 1024)
-    os.chmod(dest, 0o444)
+    return _native.safe_name(name)
 
 
 # Copies each of ``items`` (as brief gives them) from the Library into ``dest`` for a run, each
@@ -411,27 +245,7 @@ def _copy_ro(src: Path, dest: Path) -> None:
 def copy_for_run(items: list[dict], dest: Path, rows: list[dict] | None = None) -> list[dict]:
     if not items:
         return []
-    rows = index() if rows is None else rows
-    by_id = {r["id"]: r for r in rows}
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=False)
-    try:
-        for it in items:
-            row = by_id.get(it["id"])
-            src = Path(str((row or {}).get("path") or ""))
-            if row is None or src.is_symlink() or not src.is_file():
-                raise ValueError(f"{it['name']} is no longer in your Library. Remove it, then "
-                                 "start again.")
-            folder = dest / it["id"]
-            folder.mkdir()
-            copy = folder / safe_name(it["name"])
-            _copy_ro(src, copy)
-            if _sha(copy) != it["id"]:
-                raise ValueError(f"{it['name']} changed in your Library since it was added. "
-                                 "Remove it and add it again.")
-    except BaseException:
-        file_lock.rmtree(dest, ignore_errors=True)
-        raise
+    _native.copy_for_run(items, dest, index() if rows is None else rows)
     return list(items)
 
 
@@ -451,54 +265,9 @@ READ_PREFIX = "lib-"
 #   "picture", "library"}, [(name, why it cannot be read)] for the others).
 def copy_for_reading(items: list[dict], dest: Path,
                      rows: list[dict] | None = None) -> tuple[list[dict], list[tuple[str, str]]]:
-    from harness.documents import attachments
-
     if not items:
         return [], []
-    rows = index() if rows is None else rows
-    by_id = {r["id"]: r for r in rows}
-    limits = attachments.Limits()
-    done, refused = [], []
-    for it in items:
-        row = by_id.get(it["id"])
-        src = Path(str((row or {}).get("path") or ""))
-        name = safe_name(it["name"])
-        if row is None or src.is_symlink() or not src.is_file():
-            refused.append((name, "it is no longer in the Library"))
-            continue
-        if src.stat().st_size > limits.max_bytes:
-            refused.append((name, (f"it is larger than {limits.max_bytes // (1024 * 1024)} MB, "
-                                   "the most an attached file may be")))
-            continue
-        try:
-            with src.open("rb") as f:
-                head = f.read(65536)
-            kind = attachments.kind_of(name, head, limits)
-        except (OSError, attachments.AttachmentError) as exc:
-            refused.append((name, str(exc)))
-            continue
-        if kind in ("image", "archive"):
-            refused.append((name, "the readers read no " + ("picture" if kind == "image"
-                                                            else "archive")))
-            continue
-        fid = READ_PREFIX + it["id"][:16]
-        folder = Path(dest) / fid
-        target = folder / name
-        try:
-            if not target.is_file():
-                folder.mkdir(parents=True, exist_ok=True)
-                _copy_ro(src, target)
-            if _sha(target) != it["id"]:
-                target.unlink()
-                refused.append((name, "it changed in the Library since it was added"))
-                continue
-        except OSError as exc:
-            refused.append((name, f"it could not be copied ({type(exc).__name__})"))
-            continue
-        done.append({"id": fid, "name": name, "kind": kind,
-                     "path": f"{attachments.VIEW_PREFIX}{fid}/{name}", "picture": "",
-                     "library": it["id"]})
-    return done, refused
+    return _native.copy_for_reading(items, dest, index() if rows is None else rows)
 
 
 # Copies a step's Library items (``library``: its node's [{"item", "name", "port"}]) from the
@@ -510,32 +279,7 @@ def copy_for_reading(items: list[dict], dest: Path,
 # Errors: ValueError, in words, for an entry that is not one, or a copy that is missing,
 #   is a link or is not the item's bytes.
 def stage(library: list[dict], source: Path, dest: Path) -> dict[str, Path]:
-    out: dict[str, Path] = {}
-    if not library:
-        return out
-    source, dest = Path(source), Path(dest)
-    if dest.exists():
-        file_lock.rmtree(dest, ignore_errors=True)
-    dest.mkdir(parents=True)
-    for x in library:
-        item, name, port = str(x.get("item") or ""), str(x.get("name") or ""), str(
-            x.get("port") or "")
-        if not ITEM_ID.match(item) or name != safe_name(name) or not port \
-                or port != safe_name(port):
-            raise ValueError("a Library input of this step is not one")
-        src = source / item / name
-        if not src.is_file() or src.is_symlink() or stat.S_ISLNK(os.lstat(src).st_mode):
-            raise ValueError(f"the run's copy of {name} from your Library is missing")
-        folder = dest / port
-        folder.mkdir(exist_ok=True)
-        target = folder / name
-        if target.exists():
-            target = folder / f"{item[:8]}-{name}"
-        _copy_ro(src, target)
-        if _sha(target) != item:
-            raise ValueError(f"the run's copy of {name} from your Library is not the item's")
-        out[port] = folder
-    return out
+    return dict(_native.stage(library or [], source, dest))
 
 
 __all__ = ("ITEM_ID", "MAX_FOUND", "MAX_ITEMS", "attach", "brief", "copy_for_run", "find",

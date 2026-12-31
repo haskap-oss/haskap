@@ -13,12 +13,17 @@
 # profile file cannot give a copy of itself more than its base allows.
 #
 # The model tables (model_info() and the plan functions) are filled once from
-# harness/catalog/models.yaml through harness.catalog.capabilities. No model,
-# network or SDK imports.
+# harness/catalog/models.yaml through harness.catalog.capabilities, in Rust
+# (harness/platform/shared/native/src/catalog/enforcement.rs). No model, network
+# or SDK imports.
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+from harness.platform import native
+
+_RULES = native.part("enforcement")
 
 # Tools a built-in profile may list, by what each one stands for.
 TOOLS: dict[str, str] = {
@@ -307,26 +312,5 @@ def _capability_table() -> dict[str, tuple[str, ...]]:
 
         _LISTED["token"] = client_models.token()
         raw = capabilities.raw()
-        added = client_models.additions()
-        if added:
-            merged = dict(raw.get("models") or {})
-            for k, v in added.items():
-                had = merged.get(k)
-                merged[k] = ({**had, "served_on": {**(had.get("served_on") or {}),
-                                                   **v["served_on"]}}
-                             if isinstance(had, dict) else v)
-            raw = {**raw, "models": merged}
-        SOURCES.update({str(k): str(v) for k, v in (raw.get("sources") or {}).items()})
-        for route, ladders in (raw.get("plans") or {}).items():
-            if isinstance(ladders, dict):
-                PLANS[str(route)] = {str(n): tuple(str(t) for t in (ts or ()))
-                                     for n, ts in ladders.items() if isinstance(ts, list)}
-        for route, entry_ in (raw.get("plan_entry") or {}).items():
-            if isinstance(entry_, dict):
-                PLAN_ENTRY[str(route)] = {str(k): str(v) for k, v in entry_.items() if v}
-        for k, v in (raw.get("models") or {}).items():
-            entry = dict(v) if isinstance(v, dict) else {"caps": list(v or ())}
-            entry["caps"] = tuple(entry.get("caps") or ())
-            _INFO[str(k)] = entry
-            _TABLE[str(k)] = entry["caps"]
+        _RULES.fill(raw, client_models.additions(), _TABLE, _INFO, SOURCES, PLANS, PLAN_ENTRY)
     return _TABLE

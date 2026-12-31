@@ -33,16 +33,17 @@
 from __future__ import annotations
 
 import contextlib
-import json
 import os
-import re
-import uuid
-from collections import deque
 from datetime import UTC, datetime
 from pathlib import Path
 
 from harness import paths as _paths
-from harness.runtime import file_lock, private_json
+from harness.platform import native
+from harness.runtime import file_lock
+
+# The store, held in memory while its file stays the same, every change to it, and the titles
+#   (harness/platform/shared/native/src/record/conversations.rs).
+_native = native.part("conversations")
 
 STORE_NAME = "conversations.json"
 _LOCK_NAME = ".conversations.lock"
@@ -52,12 +53,10 @@ RELATIONS = ("clarification", "revision", "resumed")
 # The longest automatic title, and the longest name a person may give.
 TITLE_MAX = 60
 NAME_MAX = 80
+# The most characters of an automatic conversation title (an ellipsis added when it is cut within
+# a clause); the sidebar shortens it further on screen.
+REQUEST_TITLE_MAX = 64
 DEFAULT_SETTINGS = {"auto_group": True}
-
-_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-_PID = re.compile(r"^prj-[0-9a-f]{10}$")
-_REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-_STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
 
 # A conversation or project id, a name, a field or a project that this store cannot use.
@@ -93,168 +92,17 @@ def locked(tickets_root: Path | str):
             file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
-# Returns: An empty document.
-def _blank() -> dict:
-    return {"v": FORMAT_VERSION, "settings": dict(DEFAULT_SETTINGS), "projects": {},
-            "conversations": {}, "declined": []}
-
-
-# Returns: v when it is a "YYYY-MM-DDTHH:MM:SSZ" time, else "".
-def _stamp(v: object) -> str:
-    return v if isinstance(v, str) and _STAMP.match(v) else ""
-
-
 # Returns: The conversation record for cid with every field present: raw's usable values,
 #   the defaults for the rest.
 def _conversation(cid: str, raw: object, kind: str = "planner") -> dict:
-    raw = raw if isinstance(raw, dict) else {}
-    rels = []
-    relations = raw.get("relations")
-    for r in relations if isinstance(relations, list) else ():
-        of = r.get("of") if isinstance(r, dict) else None
-        if isinstance(of, dict) and r.get("kind") in RELATIONS and of.get("kind") in KINDS \
-                and isinstance(of.get("id"), str) and _ID.match(of["id"]):
-            rels.append({"kind": r["kind"], "of": {"kind": of["kind"], "id": of["id"]},
-                         "at": _stamp(r.get("at"))})
-    title = raw.get("title") if isinstance(raw.get("title"), str) else ""
-    pid = raw.get("project_id") if isinstance(raw.get("project_id"), str) else ""
-    return {
-        "id": cid,
-        "kind": raw.get("kind") if raw.get("kind") in KINDS else kind,
-        "title": title[:NAME_MAX],
-        "title_source": "user" if raw.get("title_source") == "user" and title else "",
-        "project_id": pid if _PID.match(pid) else "",
-        "project_source": raw.get("project_source") if raw.get("project_source") in (
-            "manual", "auto") else "",
-        "pinned": raw.get("pinned") is True,
-        "trashed_at": _stamp(raw.get("trashed_at")),
-        "last_activity": _stamp(raw.get("last_activity")),
-        "relations": rels,
-        "signal": raw.get("signal") if isinstance(raw.get("signal"), str) else "",
-        "use_context": raw.get("use_context") is not False,
-    }
-
-
-# Returns: The project record for pid with every field present.
-def _project(pid: str, raw: object) -> dict:
-    raw = raw if isinstance(raw, dict) else {}
-    name = raw.get("name") if isinstance(raw.get("name"), str) else ""
-    repo = raw.get("repo") if isinstance(raw.get("repo"), str) else ""
-    ws = raw.get("workspace") if isinstance(raw.get("workspace"), str) else ""
-    return {"id": pid, "name": name[:NAME_MAX] or "Project",
-            "source": "auto" if raw.get("source") == "auto" else "manual",
-            "repo": repo.lower() if _REPO.match(repo) else "",
-            "workspace": ws if os.path.isabs(ws) else "",      # (C:\... on Windows too)
-            "collapsed": raw.get("collapsed") is True,
-            "share_context": raw.get("share_context") is not False,
-            "created": _stamp(raw.get("created")), "updated": _stamp(raw.get("updated"))}
-
-
-# Reads and normalises the store; a missing file is an empty store.
-# Returns: The document with every record normalised; a project_id naming no project reads
-#   as Ungrouped.
-# Errors: ConversationError for a file that exists but cannot be read, is not JSON or is not
-#   a version-1 document.
-def _load(tickets_root: Path | str) -> dict:
-    path = store_path(tickets_root)
-    try:
-        raw = json.loads(file_lock.read_text(path, encoding="utf-8"))
-    except FileNotFoundError:
-        return _blank()
-    except OSError as exc:
-        raise ConversationError(f"{STORE_NAME} cannot be read: {exc}") from exc
-    except (ValueError, RecursionError) as exc:
-        raise ConversationError(f"{STORE_NAME} is not JSON") from exc
-    if not isinstance(raw, dict) or raw.get("v") != FORMAT_VERSION:
-        raise ConversationError(f"{STORE_NAME} is not a version {FORMAT_VERSION} store")
-    projects = raw.get("projects") or {}
-    conversations = raw.get("conversations") or {}
-    declined = raw.get("declined") or []
-    if not isinstance(projects, dict) or not isinstance(conversations, dict) \
-            or not isinstance(declined, list):
-        raise ConversationError(f"{STORE_NAME} is not a version {FORMAT_VERSION} store")
-    doc = _blank()
-    settings = raw.get("settings") if isinstance(raw.get("settings"), dict) else {}
-    doc["settings"].update(settings)
-    doc["settings"]["auto_group"] = settings.get("auto_group", True) is not False
-    for pid, p in projects.items():
-        if isinstance(pid, str) and _PID.match(pid):
-            doc["projects"][pid] = _project(pid, p)
-    # Grouping keys of projects a person deleted ("repo:<owner/name>", "workspace:<path>"):
-    # automatic grouping leaves their conversations Ungrouped.
-    doc["declined"] = sorted({k for k in declined
-                              if isinstance(k, str) and k.startswith(("repo:", "workspace:"))})
-    for cid, c in conversations.items():
-        if isinstance(cid, str) and _ID.match(cid):
-            rec = _conversation(cid, c)
-            if rec["project_id"] and rec["project_id"] not in doc["projects"]:
-                rec["project_id"] = ""
-            doc["conversations"][cid] = rec
-    return doc
+    return _native.conversation(cid, raw, kind)
 
 
 # Returns: The whole store for a reader: {"settings", "projects" {pid: record},
 #   "conversations" {cid: record}, "problem"}; a damaged file reads as empty with its
 #   problem said, never as an error. Reads one small file, no conversation or run.
 def read_all(tickets_root: Path | str) -> dict:
-    try:
-        doc = _load(tickets_root)
-        problem = ""
-    except ConversationError as exc:
-        doc, problem = _blank(), str(exc)
-    return {"settings": doc["settings"], "projects": doc["projects"],
-            "conversations": doc["conversations"], "declined": doc["declined"],
-            "problem": problem}
-
-
-# Runs fn on the document under the lock and writes the result whole, atomically.
-# Inputs: fn(doc) changes doc in place and returns the caller's result.
-# Returns: fn's result.
-# Errors: ConversationError from fn (nothing is written); OSError from the write (the
-#   earlier document stays as it was).
-# Side effects: A damaged store is kept beside it as conversations.json.damaged-<time>
-#   before a new one is written, so nothing a person decided is overwritten unseen.
-def _change(tickets_root: Path | str, fn):
-    path = store_path(tickets_root)
-    with locked(tickets_root):
-        try:
-            doc = _load(tickets_root)
-        except ConversationError:
-            file_lock.replace(path, path.with_name(f"{STORE_NAME}.damaged-{now().replace(':', '')}"))
-            doc = _blank()
-        out = fn(doc)
-        _prune(doc)
-        private_json.write_json(path, doc)
-        return out
-
-
-# Removes from doc every automatic project that no conversation record names any more (its
-#   conversations moved out or deleted permanently; one in the Trash still counts). Its key is
-#   not declined: a later conversation of that repository or folder may make it again.
-#   Projects a person made stay, even when empty.
-def _prune(doc: dict) -> None:
-    used = {r["project_id"] for r in doc["conversations"].values() if r["project_id"]}
-    for pid in [pid for pid, p in doc["projects"].items()
-                if p["source"] == "auto" and pid not in used]:
-        del doc["projects"][pid]
-
-
-# Returns: cid when it is a usable conversation id.
-# Errors: ConversationError otherwise.
-def _cid(cid: str) -> str:
-    if not isinstance(cid, str) or not _ID.match(cid):
-        raise ConversationError(f"not a conversation id: {cid!r}")
-    return cid
-
-
-# Returns: The record for cid in doc, added with the defaults when absent.
-def _entry(doc: dict, cid: str, kind: str) -> dict:
-    if kind not in KINDS:
-        raise ConversationError(f"not a conversation kind: {kind!r}")
-    rec = doc["conversations"].get(cid)
-    if rec is None:
-        rec = doc["conversations"][cid] = _conversation(cid, {}, kind)
-    return rec
+    return _native.read_all(tickets_root)
 
 
 # Returns: name with its whitespace collapsed.
@@ -270,7 +118,7 @@ def _name(name: object) -> str:
 
 # Returns: The record for cid (the defaults when the store has none).
 def get(tickets_root: Path | str, cid: str) -> dict:
-    return read_all(tickets_root)["conversations"].get(_cid(cid)) or _conversation(cid, {})
+    return _native.get(tickets_root, cid)
 
 
 # Sets fields on cid's record and keeps the others.
@@ -279,32 +127,13 @@ def get(tickets_root: Path | str, cid: str) -> dict:
 # Returns: The record as written.
 # Errors: ConversationError for an unknown field or a value of the wrong shape.
 def update(tickets_root: Path | str, cid: str, *, kind: str = "planner", **fields) -> dict:
-    _cid(cid)
-    for k, v in fields.items():
-        if k == "pinned" and not isinstance(v, bool):
-            raise ConversationError("pinned is true or false")
-        if k in ("trashed_at", "last_activity") and v != "" and not _stamp(v):
-            raise ConversationError(f"{k} is a UTC time YYYY-MM-DDTHH:MM:SSZ or empty")
-        if k == "title" and not isinstance(v, str):
-            raise ConversationError("title is text")
-        if k == "title_source" and v not in ("", "user"):
-            raise ConversationError("title_source is '' or 'user'")
-        if k not in ("pinned", "trashed_at", "last_activity", "title", "title_source"):
-            raise ConversationError(f"not a field this store sets: {k}")
-
-    def change(doc):
-        rec = _entry(doc, cid, kind)
-        rec.update(fields)
-        doc["conversations"][cid] = _conversation(cid, rec, kind)
-        return doc["conversations"][cid]
-    return _change(tickets_root, change)
+    return _native.update(tickets_root, cid, kind, fields)
 
 
 # Drops cid's record (its permanent deletion).
 # Returns: True when there was one.
 def forget(tickets_root: Path | str, cid: str) -> bool:
-    _cid(cid)
-    return _change(tickets_root, lambda doc: doc["conversations"].pop(cid, None) is not None)
+    return _native.forget(tickets_root, cid)
 
 
 # Gives cid the title a person typed; it is never replaced automatically. An empty title
@@ -312,19 +141,7 @@ def forget(tickets_root: Path | str, cid: str) -> bool:
 # Returns: The record as written.
 # Errors: ConversationError for a title longer than NAME_MAX.
 def set_title(tickets_root: Path | str, cid: str, title: str, *, kind: str = "planner") -> dict:
-    _cid(cid)
-    flat = " ".join(str(title or "").split())
-    if len(flat) > NAME_MAX:
-        raise ConversationError(f"Use at most {NAME_MAX} characters.")
-
-    def change(doc):
-        rec = _entry(doc, cid, kind)
-        # Manual changes restart the inactivity period, just as pinning does.
-        source = "user" if flat else ""
-        if (rec["title"], rec["title_source"]) != (flat, source):
-            rec.update(title=flat, title_source=source, last_activity=now())
-        return dict(rec)
-    return _change(tickets_root, change)
+    return _native.set_title(tickets_root, cid, title, kind)
 
 
 # Puts cid in project_id ("" for Ungrouped) as a person's decision: automatic grouping never
@@ -334,67 +151,21 @@ def set_title(tickets_root: Path | str, cid: str, title: str, *, kind: str = "pl
 # Returns: The record as written.
 # Errors: ConversationError for a project that does not exist.
 def set_project(tickets_root: Path | str, cid: str, project_id: str, *, kind: str = "planner") -> dict:
-    _cid(cid)
-
-    def change(doc):
-        if project_id and project_id not in doc["projects"]:
-            raise ConversationError("That project does not exist any more.")
-        rec = _entry(doc, cid, kind)
-        if rec["project_id"] != (project_id or "") or rec["project_source"] != "manual":
-            rec.update(project_id=project_id or "", project_source="manual", last_activity=now())
-        if project_id:
-            p = doc["projects"][project_id]
-            p["updated"] = now()
-            # A conversation of a repository or folder moved into a project with no key of its
-            # own: that project takes the key when no other project a person made holds it (an
-            # automatic one gives it up and, once empty, is removed), so later conversations of
-            # it are grouped there; a declined key is accepted again.
-            kind_, _, key = rec["signal"].partition(":")
-            field_ = "repo" if kind_ == "repo" else "workspace"
-            holders = [h for h in doc["projects"].values() if key and h[field_] == key]
-            if key and not p["repo"] and not p["workspace"] \
-                    and all(h["source"] == "auto" for h in holders):
-                for h in holders:
-                    h[field_] = ""
-                p[field_] = key
-                if rec["signal"] in doc["declined"]:
-                    doc["declined"].remove(rec["signal"])
-        return dict(rec)
-    return _change(tickets_root, change)
-
-
-# Returns: A new project record in doc (not yet written).
-def _new_project(doc: dict, name: str, *, source: str, repo: str = "",
-                 workspace: str = "") -> dict:
-    pid = f"prj-{uuid.uuid4().hex[:10]}"
-    stamp = now()
-    doc["projects"][pid] = _project(pid, {"name": name, "source": source, "repo": repo,
-                                          "workspace": workspace, "created": stamp,
-                                          "updated": stamp})
-    return doc["projects"][pid]
+    return _native.set_project(tickets_root, cid, project_id, kind)
 
 
 # Creates a project a person named.
 # Returns: The project record.
 # Errors: ConversationError for an empty or too long name.
 def create_project(tickets_root: Path | str, name: str) -> dict:
-    flat = _name(name)
-    return _change(tickets_root, lambda doc: dict(_new_project(doc, flat, source="manual")))
+    return _native.create_project(tickets_root, _name(name))
 
 
 # Renames a project.
 # Returns: The project record.
 # Errors: ConversationError for an unknown project or an unusable name.
 def rename_project(tickets_root: Path | str, project_id: str, name: str) -> dict:
-    flat = _name(name)
-
-    def change(doc):
-        p = doc["projects"].get(project_id)
-        if p is None:
-            raise ConversationError("That project does not exist any more.")
-        p.update(name=flat, updated=now())
-        return dict(p)
-    return _change(tickets_root, change)
+    return _native.rename_project(tickets_root, project_id, _name(name))
 
 
 # Deletes a project, never its conversations: each member goes to Ungrouped as a manual
@@ -404,34 +175,14 @@ def rename_project(tickets_root: Path | str, project_id: str, name: str) -> dict
 # Returns: {"deleted": project record, "moved": [cid, ...]}.
 # Errors: ConversationError for an unknown project.
 def delete_project(tickets_root: Path | str, project_id: str) -> dict:
-    def change(doc):
-        p = doc["projects"].pop(project_id, None)
-        if p is None:
-            raise ConversationError("That project does not exist any more.")
-        moved = []
-        for cid, rec in doc["conversations"].items():
-            if rec["project_id"] == project_id:
-                rec.update(project_id="", project_source="manual")
-                moved.append(cid)
-        # The person's decision: no project is made again for its repository or folder.
-        key = signal_of(p["repo"], p["workspace"])
-        if key and key not in doc["declined"]:
-            doc["declined"].append(key)
-        return {"deleted": p, "moved": moved}
-    return _change(tickets_root, change)
+    return _native.delete_project(tickets_root, project_id)
 
 
 # Remembers whether a project is shown collapsed in the sidebar.
 # Returns: The project record.
 # Errors: ConversationError for an unknown project.
 def set_collapsed(tickets_root: Path | str, project_id: str, collapsed: bool) -> dict:
-    def change(doc):
-        p = doc["projects"].get(project_id)
-        if p is None:
-            raise ConversationError("That project does not exist any more.")
-        p["collapsed"] = bool(collapsed)
-        return dict(p)
-    return _change(tickets_root, change)
+    return _native.set_collapsed(tickets_root, project_id, collapsed)
 
 
 # Turns "Share context between conversations" on or off for a project. Off stops automatic
@@ -442,14 +193,7 @@ def set_collapsed(tickets_root: Path | str, project_id: str, collapsed: bool) ->
 def set_sharing(tickets_root: Path | str, project_id: str, on: bool) -> dict:
     if not isinstance(on, bool):
         raise ConversationError("share_context is true or false")
-
-    def change(doc):
-        p = doc["projects"].get(project_id)
-        if p is None:
-            raise ConversationError("That project does not exist any more.")
-        p.update(share_context=on, updated=now())
-        return dict(p)
-    return _change(tickets_root, change)
+    return _native.set_sharing(tickets_root, project_id, on)
 
 
 # Turns "Use project context" on or off for one conversation. It cannot turn on what its
@@ -457,16 +201,7 @@ def set_sharing(tickets_root: Path | str, project_id: str, on: bool) -> dict:
 # Returns: The conversation record.
 # Errors: ConversationError for an unusable id or kind, or a value that is not true or false.
 def set_use_context(tickets_root: Path | str, cid: str, on: bool, *, kind: str = "planner") -> dict:
-    _cid(cid)
-    if not isinstance(on, bool):
-        raise ConversationError("use_context is true or false")
-
-    def change(doc):
-        rec = _entry(doc, cid, kind)
-        if rec["use_context"] != on:
-            rec.update(use_context=on, last_activity=now())
-        return dict(rec)
-    return _change(tickets_root, change)
+    return _native.set_use_context(tickets_root, cid, on, kind)
 
 
 # Records that cid is a clarification, revision or resumed run of another conversation's work
@@ -478,33 +213,12 @@ def set_use_context(tickets_root: Path | str, cid: str, on: bool, *, kind: str =
 # Errors: ConversationError for an unknown relation, kind or id.
 def relate(tickets_root: Path | str, cid: str, *, kind: str = "planner", relation: str,
            of_kind: str, of_id: str, origin: str = "", title: str = "") -> dict:
-    _cid(cid)
-    _cid(of_id)
-    if relation not in RELATIONS or of_kind not in KINDS:
-        raise ConversationError(f"not a relation: {relation!r} of {of_kind!r}")
-    origin = _cid(origin) if origin else of_id
-
-    def change(doc):
-        rec = _entry(doc, cid, kind)
-        link = {"kind": relation, "of": {"kind": of_kind, "id": of_id}, "at": now()}
-        src = doc["conversations"].get(origin) or {}
-        if not any(r["kind"] == relation and r["of"] == link["of"] for r in rec["relations"]):
-            rec["relations"].append(link)
-            # A new relation: the record follows its origin's "Use project context" choice.
-            if src:
-                rec["use_context"] = src.get("use_context") is not False
-        if title and rec["title_source"] != "user":
-            rec["title"] = " ".join(title.split())[:NAME_MAX]
-        if rec["project_source"] != "manual" and src.get("project_id") \
-                and doc["settings"].get("auto_group", True):
-            rec.update(project_id=src["project_id"], project_source="auto")
-        return dict(rec)
-    return _change(tickets_root, change)
+    return _native.relate(tickets_root, cid, kind, relation, of_kind, of_id, origin, title or "")
 
 
 # Returns: The conversation settings ({"auto_group": bool, ...}).
 def settings(tickets_root: Path | str) -> dict:
-    return dict(read_all(tickets_root)["settings"])
+    return _native.settings(tickets_root)
 
 
 # Saves conversation settings and keeps the others.
@@ -527,11 +241,7 @@ def save_settings(tickets_root: Path | str, **changes) -> dict:
                 raise ConversationError(str(exc)) from exc
         else:
             raise ConversationError(f"not a conversation setting: {k}")
-
-    def change(doc):
-        doc["settings"].update(changes)
-        return dict(doc["settings"])
-    return _change(tickets_root, change)
+    return _native.save_settings(tickets_root, changes)
 
 
 # Returns: A concise title from text (a ticket headline or a request): its first line and
@@ -539,127 +249,24 @@ def save_settings(tickets_root: Path | str, **changes) -> dict:
 #   removed, cut at a word boundary to at most TITLE_MAX characters ("..." added when cut);
 #   "" for empty text.
 def title_of(text: str) -> str:
-    lines = [ln for ln in str(text or "").splitlines() if ln.strip()]
-    flat = " ".join((lines[0] if lines else "").split()).lstrip("# ").strip()
-    flat = re.sub(r"^[A-Za-z]+-\d+:\s*", "", flat)
-    flat = re.split(r"(?<=[.?!])\s", flat, maxsplit=1)[0].rstrip(".").strip()
-    if len(flat) <= TITLE_MAX:
-        return flat
-    cut = flat[:TITLE_MAX - 3].rsplit(" ", 1)[0].rstrip(" ,;:-")
-    return (cut or flat[:TITLE_MAX - 3]) + "..."
-
-
-# The most characters of an automatic conversation title (an ellipsis added when it is cut within
-# a clause); the sidebar shortens it further on screen. A clause end before _CLAUSE_MIN is too
-# early to say enough.
-REQUEST_TITLE_MAX = 64
-_CLAUSE_MIN = 32
-_CLOSE = {"(": ")", "[": "]", "{": "}"}
-# A sentence that only sets the scene ("The repository is empty.", "Currently ..."), a greeting
-# or thanks: never a title while the request says more.
-_BACKGROUND = re.compile(
-    r"^(?:(?:the|this|our|my) (?:repository|repo|project|code ?base|app|application|folder|"
-    r"directory|checkout|site|package)\b[^.?!]*\b(?:is|are|has|have|was|contains|uses|already)\b"
-    r"|there (?:is|are)\b|currently\b|right now\b|at the moment\b|for context\b|context:|"
-    r"background:|note:|fyi\b|(?:hi|hello|hey|thanks|thank you)\b[\s,!.]*(?:there\b)?[\s,!.]*$)",
-    re.IGNORECASE)
-# Words a request often opens with that a title leaves out.
-_ASKING = re.compile(r"^(?:(?:hi|hello|hey)\b[\s,!]*)?(?:please\s+|(?:can|could|would) you\s+"
-                     r"(?:please\s+)?|i(?:'d| would) like (?:you )?to\s+|i want (?:you )?to\s+|"
-                     r"help me\s+)", re.IGNORECASE)
-
-
-# Returns: text as plain words: fenced code left out, inline code, emphasis, link targets,
-#   headings, quotes and list markers removed, each line's whitespace collapsed.
-def _plain_words(text: str) -> list[str]:
-    text = re.sub(r"```.*?(?:```|$)", " ", str(text or ""), flags=re.DOTALL)
-    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = text.replace("`", "")
-    text = re.sub(r"(\*\*|__)(.+?)\1", r"\2", text)
-    text = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"\1", text)
-    lines = []
-    for ln in text.splitlines():
-        ln = re.sub(r"^\s*(?:#+|>+|[-*+]|\d+[.)])\s+", "", ln)
-        ln = " ".join(ln.split())
-        if ln:
-            lines.append(ln)
-    return lines
+    return _native.title_of(text)
 
 
 # Returns: A concise automatic title for a conversation from the person's request (or, when
-#   there is none, a ticket headline), made without a model: plain words (_plain_words), a
-#   ticket id prefix left out, the first sentence that is more than background (_BACKGROUND),
-#   its opening request words left out (_ASKING), shortened when longer than REQUEST_TITLE_MAX
-#   (_shortened: at a clause end, else at a word with an ellipsis), without trailing punctuation; ""
+#   there is none, a ticket headline), made without a model: plain words (no code, emphasis, link target or list marker), a
+#   ticket id prefix left out, the first sentence that is more than background,
+#   its opening request words left out, shortened when longer than REQUEST_TITLE_MAX
+#   (at a clause end, else at a word with an ellipsis), without trailing punctuation; ""
 #   for text with no words or only background.
 def request_title(text: str) -> str:
-    sentences: list[str] = []
-    for ln in _plain_words(text):
-        ln = re.sub(r"^[A-Za-z]+-\d+:\s*", "", ln)
-        sentences += [s.strip() for s in re.split(r"(?<=[.?!])\s+", ln) if s.strip()]
-    if not sentences:
-        return ""
-    told = [s for s in sentences if not _BACKGROUND.match(s)]
-    if not told:
-        return ""
-    flat = _ASKING.sub("", told[0]).strip()
-    if re.match(r"[a-z]+(?:\s|$)", flat):
-        flat = flat[:1].upper() + flat[1:]
-    if len(flat) > REQUEST_TITLE_MAX:
-        flat = _shortened(flat)
-    # An ellipsis (and the brackets closed after it) stays; other trailing punctuation goes.
-    return flat if "…" in flat[-3:] else flat.rstrip(" .,;:!?-").strip()
-
-
-# Returns: flat (longer than REQUEST_TITLE_MAX) shortened: to its last clause end (a comma,
-#   semicolon or colon followed by a space, or " - ") at or after _CLAUSE_MIN within
-#   REQUEST_TITLE_MAX characters, outside brackets and quotes; else to its last whole word that
-#   fits, with an ellipsis and the brackets and quotes still open closed after it.
-def _shortened(flat: str) -> str:
-    head = flat[:REQUEST_TITLE_MAX + 1]
-    opened: list[str] = []
-    ends: list[int] = []
-    for i, ch in enumerate(head[:REQUEST_TITLE_MAX]):
-        if ch in _CLOSE:
-            opened.append(ch)
-        elif opened and ch == _CLOSE[opened[-1]]:
-            opened.pop()
-        elif ch == '"':
-            if opened and opened[-1] == '"':
-                opened.pop()
-            else:
-                opened.append('"')
-        if opened or i < _CLAUSE_MIN:
-            continue
-        if (ch in ",;:" and flat[i + 1:i + 2] == " ") or flat[i:i + 3] == " - ":
-            ends.append(i)
-    if ends:
-        return flat[:ends[-1]].rstrip()
-    cut = head[:REQUEST_TITLE_MAX - 1].rsplit(" ", 1)[0] or head[:REQUEST_TITLE_MAX - 1]
-    cut = cut.rstrip(" .,;:!?-(")
-    still: list[str] = []
-    for ch in cut:
-        if ch in _CLOSE:
-            still.append(_CLOSE[ch])
-        elif still and ch == still[-1]:
-            still.pop()
-        elif ch == '"':
-            if still and still[-1] == '"':
-                still.pop()
-            else:
-                still.append('"')
-    return cut + "…" + "".join(reversed(still))
+    return _native.request_title(text)
 
 
 # Returns: The grouping key of a conversation's strong signal: "repo:<owner/name>" (lower
 #   case) for a GitHub repository, else "workspace:<path>" for an explicitly chosen local
 #   folder, else "".
 def signal_of(repo: str | None, workspace: str | None) -> str:
-    if repo and _REPO.match(repo):
-        return "repo:" + repo.lower()
-    if workspace and os.path.isabs(str(workspace)):
-        return "workspace:" + str(workspace)
-    return ""
+    return _native.signal_of(repo, workspace)
 
 
 # Groups conversations automatically, in one write, on strong signals only.
@@ -674,101 +281,4 @@ def signal_of(repo: str | None, workspace: str | None) -> str:
 # Side effects: Writes the store only when something changed; nothing when automatic
 #   grouping is off.
 def group(tickets_root: Path | str, found: list[dict]) -> list[str]:
-    cur = read_all(tickets_root)
-    if not cur["settings"].get("auto_group", True):
-        return []
-    convs = cur["conversations"]
-
-    # True when f could change something: never decided, with a signal not yet acted on (an
-    # origin counts when it is in a project or the relation is new).
-    def open_(f):
-        rec = convs.get(f["id"]) or {}
-        if rec.get("project_source"):
-            return False
-        if f.get("origin"):
-            of = f.get("of") or {}
-            known = any(r["of"] == {"kind": of.get("kind"), "id": of.get("id")}
-                        for r in rec.get("relations") or [])
-            return bool((convs.get(f["origin"]) or {}).get("project_id")) \
-                or (bool(of) and not known)
-        sig = signal_of(f.get("repo"), f.get("workspace"))
-        # (One never placed whose key is no longer declined is open again: a person accepted
-        # the repository back by moving another of its conversations into a project.)
-        return bool(sig) and (rec.get("signal") != sig or (
-            not rec.get("project_id") and sig not in cur["declined"]))
-    usable = {f["id"]: f for f in found if _ID.match(str(f.get("id") or ""))}
-    # Index the followers once. Even a known relation needs another look when its
-    # origin gains a project in this pass. Never follow through a manual placement.
-    followers: dict[str, list[str]] = {}
-    for cid, f in usable.items():
-        if f.get("origin") and not (convs.get(cid) or {}).get("project_source"):
-            followers.setdefault(f["origin"], []).append(cid)
-    placing = {cid for cid, f in usable.items() if open_(f)}
-    if not placing:
-        return []
-    pending = list(placing)
-    while pending:
-        for cid in followers.get(pending.pop(), ()):
-            if cid not in placing:
-                placing.add(cid)
-                pending.append(cid)
-
-    # Start with the conversations that have a signal of their own, then visit each
-    # origin before its followers. A cycle has no first member, so keep its input order.
-    todo = {cid: f for cid, f in usable.items() if cid in placing}
-    ready = deque(cid for cid, f in todo.items() if not f.get("origin"))
-    ready.extend(cid for cid, f in todo.items() if f.get("origin") and f["origin"] not in todo)
-    order = []
-    while ready:
-        cid = ready.popleft()
-        order.append(todo.pop(cid))
-        ready.extend(followers.get(cid, ()))
-    order.extend(todo.values())
-
-    def change(doc):
-        if not doc["settings"].get("auto_group", True):
-            return []
-        placed = []
-        by_repo = {p["repo"]: pid for pid, p in doc["projects"].items() if p["repo"]}
-        by_ws = {p["workspace"]: pid for pid, p in doc["projects"].items() if p["workspace"]}
-        names = {p["name"].lower() for p in doc["projects"].values()}
-        for f in order:
-            rec = _entry(doc, f["id"], f.get("kind") or "planner")
-            if rec["project_source"]:
-                continue
-            if f.get("origin"):
-                of = f.get("of") or {}
-                if f.get("relation") in RELATIONS and of.get("kind") in KINDS \
-                        and _ID.match(str(of.get("id") or "")) \
-                        and not any(r["of"] == {"kind": of["kind"], "id": of["id"]}
-                                    for r in rec["relations"]):
-                    rec["relations"].append({"kind": f["relation"], "of": {
-                        "kind": of["kind"], "id": of["id"]}, "at": now()})
-                src = doc["conversations"].get(f["origin"]) or {}
-                if src.get("project_id"):
-                    rec.update(project_id=src["project_id"], project_source="auto")
-                    placed.append(f["id"])
-                continue
-            sig = signal_of(f.get("repo"), f.get("workspace"))
-            if not sig:
-                continue
-            rec["signal"] = sig
-            if sig in doc["declined"]:
-                continue
-            kind, _, key = sig.partition(":")
-            pid = (by_repo if kind == "repo" else by_ws).get(key)
-            if pid is None:
-                label = (f.get("repo") or "").split("/")[-1] if kind == "repo" \
-                    else Path(key).name or key
-                if label.lower() in names and kind == "repo":
-                    label = f.get("repo") or label
-                p = _new_project(doc, label[:NAME_MAX] or "Project", source="auto",
-                                 repo=key if kind == "repo" else "",
-                                 workspace=key if kind == "workspace" else "")
-                pid = p["id"]
-                (by_repo if kind == "repo" else by_ws)[key] = pid
-                names.add(p["name"].lower())
-            rec.update(project_id=pid, project_source="auto")
-            placed.append(f["id"])
-        return placed
-    return _change(tickets_root, change)
+    return _native.group(tickets_root, found)

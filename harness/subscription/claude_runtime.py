@@ -24,7 +24,9 @@
 # (``zai_gate``). The session is Claude Code's own (``--session-id`` on the first turn,
 # ``--resume`` after), kept in its configuration directory, so a paused role resumes
 # its own conversation after a restart. A turn is ended by Claude Code's interrupt
-# request, then SIGINT; only a turn that will not end is killed.
+# request, then SIGINT; only a turn that will not end is killed. What each printed line
+# is and does to the turn, the ended turn's result and what a failed one was are Rust
+# (harness/platform/shared/native/src/subscription/claude_runtime.rs).
 
 from __future__ import annotations
 
@@ -33,7 +35,6 @@ import contextlib
 import json
 import os
 import queue
-import re
 import secrets
 import signal
 import subprocess
@@ -44,17 +45,19 @@ import uuid
 from pathlib import Path
 
 from harness.catalog import capabilities
+from harness.platform import native
 from harness.runtime import run_control
 from harness.runtime.run_env import subprocess_env
 from harness.subscription import classify, draft_text
 from harness.subscription import claude_code as cc
-from harness.subscription import claude_placeholder as placeholder
 from harness.subscription.codex_runtime import (
     BRIDGE,
     RpcError,
     RuntimeUnavailable,
     TurnResult,
 )
+
+_RULES = native.part("claude_runtime")
 
 PROVIDER = "claude-code"
 MCP_SERVER = "haskap"
@@ -138,18 +141,7 @@ MAX_ARGUMENT = 8_000 if sys.platform == "win32" else 100_000
 # results, or "": a structured result with no links that holds Anthropic's "Web search
 # error: <code>", or Claude Code's own "Web search was not performed" refusal.
 def search_error(structured) -> str:
-    if not isinstance(structured, dict) or not isinstance(structured.get("results"), list):
-        return ""
-    results = structured["results"]
-    if any(isinstance(r, dict) and r.get("content") for r in results):
-        return ""
-    for r in results:
-        text = str(r) if isinstance(r, str) else ""
-        if text.startswith("Web search error:"):
-            return "Anthropic's web search failed: " + text.split(":", 1)[1].strip()
-        if text.startswith("Web search was not performed"):
-            return "Claude Code did not run the search: " + text[:300]
-    return ""
+    return _RULES.search_error(structured)
 
 
 # The ``web-search-prime`` entry of ``--mcp-config`` for the plan's host; its
@@ -205,25 +197,11 @@ def flags(*, model: str, instructions: str, mcp: dict | None, session: str, resu
     return args
 
 
-_REFUSED = re.compile(r"Error in API request: (\d{3}) (\{.*\})\s*$")
-
-
 # The last refusal Claude Code logged, as ``"<status> <body>"``, or "". Claude Code's
 # result drops the body's ``code``, which is where Z.ai says what the refusal was; its
 # debug log keeps the body. Only the last ``tail`` bytes are read.
 def refused_body(path: Path, tail: int = 262144) -> str:
-    try:
-        with open(path, "rb") as fh:
-            fh.seek(0, os.SEEK_END)
-            fh.seek(max(0, fh.tell() - tail))
-            lines = fh.read().decode("utf-8", "replace").splitlines()
-    except OSError:
-        return ""
-    for line in reversed(lines):
-        m = _REFUSED.search(line)
-        if m:
-            return f"{m.group(1)} {m.group(2)}"
-    return ""
+    return _RULES.refused_body(path, tail)
 
 
 # Claude Code's transcript of ``session`` in the profile's configuration directory, or
@@ -475,13 +453,6 @@ class ClaudeRuntime:
         if self._turn_tool is not None:
             return self._turn_tool
         return GLM_SEARCH_TOOL if self.glm else SEARCH_TOOL
-
-    # Whether ``name`` is the search this session (this turn) was granted: ``search_tool``, or on
-    # the GLM plan either name of Z.ai's (``GLM_SEARCH_TOOLS``).
-    def _is_search(self, name: str) -> bool:
-        granted = self.search_tool
-        return bool(name and granted) and (
-            name in GLM_SEARCH_TOOLS if granted == GLM_SEARCH_TOOL else name == granted)
 
     # The search variables of a Claude subscription turn granted search: web fetch off and
     # Claude Code's per-turn search cap at what the session has left ({} otherwise).
@@ -891,12 +862,7 @@ class ClaudeRuntime:
                 # lets nothing go: the sign-in is held exactly as without them.)
                 hold.release()
             self._event(ev, state, out)
-            if state.stop is None and _at_bound(state, ev):
-                state.stop = "bound"
-            if state.stop is None and state.boundary_broken:
-                state.stop = "boundary"
-            if state.stop is None and state.credits and self.stop_on_credits:
-                state.stop = "credits"
+            state.after(ev, self.stop_on_credits)
             if state.result is not None:
                 break
         self._stop_proc(grace=5)
@@ -940,17 +906,14 @@ class ClaudeRuntime:
         return cc.jail_argv(argv, sockets=sockets, profile=self.profile, net=self.net,
                             workspace=self.workspace), env
 
-    # Queues each JSON line of the process's output; None at its end.
+    # Queues each event of the process's output that the turn reads (a partial message with
+    # nothing for the reply is passed over); None at its end.
     def _read(self, proc: subprocess.Popen, events: queue.Queue) -> None:
         assert proc.stdout is not None
         for line in proc.stdout:
-            try:
-                msg = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(msg, dict):
-                continue
-            events.put(msg)
+            msg = _RULES.read(line)
+            if msg is not None:
+                events.put(msg)
         events.put(None)
 
     # Keeps the last 40 lines of the process's stderr.
@@ -964,287 +927,9 @@ class ClaudeRuntime:
     # counted; a cut-response notice remembered), tool results as items (searches as
     # ``webSearch`` items; a search not asked about, or a foreign tool that ran, breaks
     # the boundary), rate-limit and usage-credit reports, compactions, retries,
-    # permission requests (``_permission``) and the final ``result``.
+    # permission requests and the final ``result``.
     def _event(self, ev: dict, st: _Turn, out: TurnResult) -> None:
-        kind = ev.get("type")
-        if kind == "stream_event":
-            # A partial message (``--include-partial-messages``): read for the reply so far
-            # only. Every check below reads the complete ``assistant`` event that follows, as
-            # without partial messages.
-            self._partial(ev, st)
-            return
-        if kind == "system" and ev.get("subtype") == "init":
-            st.initialized = True
-            init = {k: ev.get(k) for k in ("session_id", "model", "tools", "mcp_servers",
-                                            "apiKeySource", "claude_code_version",
-                                            "permissionMode")}
-            init["agents"], init["skills"] = len(ev.get("agents") or []), len(ev.get("skills") or [])
-            init["plugins"] = [p.get("name") for p in ev.get("plugins") or [] if isinstance(p, dict)]
-            self.inits.append(init)
-            self.mcp_servers = {str(s.get("name")): str(s.get("status"))
-                                for s in ev.get("mcp_servers") or [] if isinstance(s, dict)}
-            tools = [str(t) for t in ev.get("tools") or []]
-            self.boundary.update(tools_offered=tools, api_key_source=ev.get("apiKeySource"),
-                                 session=ev.get("session_id"), model=ev.get("model"),
-                                 cli_version_reported=ev.get("claude_code_version"),
-                                 mcp_servers=dict(self.mcp_servers))
-            # Claude Code's tool pool. Its inert placeholder is added to a
-            # request only, never here: a tool of that name here is a tool,
-            # foreign as any other (claude_placeholder).
-            foreign = [t for t in tools if not t.startswith(TOOL_PREFIX)
-                       and t != "StructuredOutput" and not self._is_search(t)]
-            others = [n for n in self.mcp_servers if n != MCP_SERVER
-                      and not (self.search_tool and self.glm and n == GLM_SEARCH_SERVER)]
-            if ev.get("apiKeySource") not in (None, "none") or foreign or others:
-                st.boundary_broken = True
-                st.boundary_detail = (f"api key source {ev.get('apiKeySource')!r}, tools "
-                                      f"{foreign or 'only Haskap’s'}, servers {others or 'only Haskap’s'}")
-            from harness.subscription import native_claude
-            if native_claude.enabled():
-                # The supported CLI reports two inert builtin plugins even with
-                # customizations disabled. They must offer no skills or agents;
-                # any user/plugin tool or server still fails the checks above.
-                builtin_plugins = {"cc-plugin-agents-md", "cc-plugin-plugin-authoring"}
-                plugins = ev.get("plugins") or []
-                unknown = [p for p in plugins if not isinstance(p, dict)
-                           or p.get("path") != "builtin" or p.get("name") not in builtin_plugins]
-                if init["skills"] or init["agents"] or unknown:
-                    st.boundary_broken = True
-                    st.boundary_detail = "native Claude loaded unexpected customizations"
-        elif kind == "assistant":
-            msg = ev.get("message") or {}
-            # One model response per message id; Claude Code's own notices
-            # (model "<synthetic>") are not requests.
-            if msg.get("model") != "<synthetic>" and msg.get("id") \
-                    and ev.get("parent_tool_use_id") is None and msg["id"] not in st.ids:
-                st.ids.append(msg["id"])
-                u = msg.get("usage") or {}
-                # (Its searches are counted from the session's usage, which
-                # holds the WebSearch side requests too: ``_finish``.)
-                out.request_usage.append({
-                    "inputTokens": int(u.get("input_tokens") or 0)
-                    + int(u.get("cache_read_input_tokens") or 0)
-                    + int(u.get("cache_creation_input_tokens") or 0),
-                    "cachedInputTokens": int(u.get("cache_read_input_tokens") or 0),
-                    "outputTokens": int(u.get("output_tokens") or 0)})
-                # The context the request was given: its whole input.
-                out.context["last_input_tokens"] = out.request_usage[-1]["inputTokens"]
-            elif msg.get("model") != "<synthetic>" and msg.get("id") in st.ids \
-                    and ev.get("parent_tool_use_id") is None:
-                # Another content block of the same response: its output so
-                # far, where Claude Code reports more than before.
-                one = out.request_usage[st.ids.index(msg["id"])]
-                one["outputTokens"] = max(one["outputTokens"], int(
-                    (msg.get("usage") or {}).get("output_tokens") or 0))
-            if ev.get("error"):
-                st.error = str(ev["error"])
-            if ev.get("parent_tool_use_id") is None:
-                # Whether the turn's last word on a model response is Claude
-                # Code's own report that the request failed (its API-error
-                # notice): from 2.1.288 Claude Code goes on from a response cut
-                # mid-stream ("Connection lost mid-response. The response above
-                # may be incomplete") and still ends the turn in success, with
-                # whatever of the answer had arrived. A later response clears it.
-                if ev.get("is_api_error_message") or (msg.get("model") == "<synthetic>"
-                                                      and ev.get("error")):
-                    st.cut = str(ev.get("error") or "api_error")
-                elif msg.get("model") != "<synthetic>" and msg.get("id"):
-                    st.cut = ""
-                    # Whether this response carries an answer (text, or the
-                    # StructuredOutput call) rather than only a tool call.
-                    st.answered = any(
-                        isinstance(b, dict) and (b.get("type") == "text" or b.get("name")
-                                                 == "StructuredOutput")
-                        for b in msg.get("content") or [])
-            for block in msg.get("content") or []:
-                if not isinstance(block, dict):
-                    continue
-                if block.get("type") == "tool_use":
-                    name = str(block.get("name") or "")
-                    if name == "StructuredOutput":
-                        continue
-                    st.calls[str(block.get("id"))] = {"tool": name, "arguments": block.get("input") or {}}
-                    if str(block.get("id")) in st.over:
-                        # Refused when Claude Code asked (``_permission``): on
-                        # the record already, never sent.
-                        continue
-                    if self.on_started is not None:
-                        self.on_started({"type": "mcpToolCall", "id": str(block.get("id")),
-                                         "tool": name.removeprefix(TOOL_PREFIX),
-                                         "arguments": block.get("input") or {},
-                                         "status": "inProgress"})
-                elif block.get("type") == "text" and msg.get("model") != "<synthetic>":
-                    st.text.append(str(block.get("text") or ""))
-        elif kind == "user":
-            msg = ev.get("message") or {}
-            for block in msg.get("content") or [] if isinstance(msg.get("content"), list) else []:
-                if not isinstance(block, dict) or block.get("type") != "tool_result":
-                    continue
-                c = st.calls.pop(str(block.get("tool_use_id")), None)
-                if c is None or str(block.get("tool_use_id")) in st.over:
-                    # (A search past the allowance is on the record already,
-                    # with no results, whatever its result says.)
-                    continue
-                content = block.get("content")
-                text = (" ".join(str(x.get("text") or "") for x in content if isinstance(x, dict))
-                        if isinstance(content, list) else str(content or ""))
-                failed = bool(block.get("is_error"))
-                item = {"type": "mcpToolCall", "server": MCP_SERVER,
-                        "id": str(block.get("tool_use_id")),
-                        "tool": c["tool"].removeprefix(TOOL_PREFIX), "arguments": c["arguments"],
-                        "status": "failed" if failed else "completed",
-                        "error": {"message": text[:400]} if failed else None,
-                        "result": {"content": [{"type": "text", "text": text[:4000]}]}}
-                if self._is_search(c["tool"]) \
-                        and str(block.get("tool_use_id")) not in st.permitted:
-                    # A search Claude Code ran without asking Haskap first:
-                    # outside the session's limits, whatever it returned.
-                    st.boundary_broken = True
-                    st.boundary_detail = (f"it ran {c['tool']!r} without asking Haskap, "
-                                          "which allows each search before it is sent")
-                if self._is_search(c["tool"]):
-                    # The search this session was granted, run by Claude Code (or,
-                    # on the GLM plan, by Z.ai's server): the role's search, on
-                    # the record as one (harness.providers.search.native).
-                    item = {"type": "webSearch", "id": str(block.get("tool_use_id")),
-                            "tool": c["tool"], "query": str((c["arguments"] or {}).get(
-                                "query") or (c["arguments"] or {}).get("search_query") or ""),
-                            "arguments": c["arguments"],
-                            "status": "failed" if failed else "completed",
-                            "error": {"message": text[:400]} if failed else None,
-                            "text": text[:20000]}
-                    if isinstance(ev.get("tool_use_result"), dict | list):
-                        # Claude Code's own structured account of the tool's
-                        # result, beside the text the model was given.
-                        item["structured"] = ev["tool_use_result"]
-                    why = search_error(item.get("structured"))
-                    if why and not failed:
-                        # Answered without an error, but what it holds is the
-                        # search's failure (2.1.296 lists Anthropic's
-                        # ``web_search_tool_result_error`` as "Web search
-                        # error: <code>"): a failed search, never an empty one.
-                        item.update(status="failed", error={"message": why[:400]})
-                    self.allowance.stamp(item)
-                elif not c["tool"].startswith(TOOL_PREFIX):
-                    self.declined.append(c["tool"])
-                    if not failed:
-                        # Answered as run: Claude Code ran a tool of its own.
-                        st.boundary_broken = True
-                        st.boundary_detail = (f"it ran the model's call to {c['tool']!r}, which "
-                                              "is not one of Haskap's tools")
-                    elif c["tool"] == placeholder.NAME:
-                        # Its inert placeholder, refused by Claude Code itself
-                        # (claude_placeholder): recorded as such on the call.
-                        self.boundary["placeholder_calls"] = \
-                            int(self.boundary.get("placeholder_calls") or 0) + 1
-                out.items.append(item)
-                if self.on_item is not None:
-                    self.on_item(item)
-        elif kind == "rate_limit_event":
-            info = dict(ev.get("rate_limit_info") or {})
-            st.rate = info
-            out.rate_limits = info
-            # Claude answered from usage credits (the pinned version reports
-            # ``isUsingOverage``, and ``overageInUse``, with the request's
-            # rate-limit status): that request is billed to them already; no
-            # further one is sent unless the run allows it.
-            if info.get("isUsingOverage") or info.get("overageInUse"):
-                st.credits = True
-        elif kind == "system" and ev.get("subtype") == "compact_boundary":
-            # Claude Code condensed the session (2.1.285 and the pinned 2.1.296:
-            # ``compact_metadata`` trigger, pre_tokens, post_tokens). Its
-            # summary request is not an ``assistant`` event.
-            from harness.context import observe
-
-            found = observe.claude_compaction(ev)
-            if found is not None:
-                out.context.setdefault("compactions", []).append(found)
-        elif kind == "system" and ev.get("subtype") == "api_retry":
-            st.retries += 1
-            st.retry_error = str(ev.get("error") or "")
-            st.retry_status = ev.get("error_status")
-        elif kind == "control_request":
-            self._permission(ev, st, out)
-        elif kind == "result":
-            st.result = ev
-
-    # Takes one ``stream_event`` line (Claude Code's partial message: {"type": "stream_event",
-    # "event": a Messages API stream event, "parent_tool_use_id"}) into the reply so far: a
-    # ``message_start`` begins a new model response, whose draft starts again (the turn's answer
-    # is its last response), each ``content_block_delta`` whose delta is a ``text_delta``
-    # adds its text, and a ``content_block_start`` of a ``tool_use`` block says which tool the
-    # model is writing a call to (Draft.tool: the page shows it until the call runs, since a
-    # long call, a whole plan, prints no text). Anything else, a sub-agent's, or a line not of
-    # that shape is passed over.
-    # Returns: None.
-    def _partial(self, ev: dict, st: _Turn) -> None:
-        e = ev.get("event")
-        if ev.get("parent_tool_use_id") is not None or not isinstance(e, dict):
-            return
-        if e.get("type") == "message_start":
-            st.draft.restart()
-        elif e.get("type") == "content_block_start" and isinstance(e.get("content_block"), dict) \
-                and e["content_block"].get("type") == "tool_use":
-            st.draft.tool(str(e["content_block"].get("name") or ""))
-        elif e.get("type") == "content_block_delta" and isinstance(e.get("delta"), dict) \
-                and e["delta"].get("type") == "text_delta":
-            st.draft.add(e["delta"].get("text"))
-
-    # Answers Claude Code asking before it runs a tool it was not given up front: the
-    # session's search tool is allowed while the turn's request bound has room for it and
-    # the session's allowance (and the run's shared searches) has one left, taken before
-    # anything is sent; past it the search is recorded as refused; anything else is
-    # denied. Other control requests get an error answer.
-    def _permission(self, ev: dict, st: _Turn, out: TurnResult) -> None:
-        req = ev.get("request") if isinstance(ev.get("request"), dict) else {}
-        rid = str(ev.get("request_id") or "")
-        if req.get("subtype") != "can_use_tool" or not rid:
-            if rid:
-                self._send({"type": "control_response", "response": {
-                    "subtype": "error", "request_id": rid,
-                    "error": "not supported by Haskap"}})
-            return
-        name = str(req.get("tool_name") or "")
-        bid = str(req.get("tool_use_id") or "")
-        args = req.get("input") if isinstance(req.get("input"), dict) else {}
-        allow = self._is_search(name) and bool(bid) \
-            and bid not in st.over and (st.bound is None or len(st.ids) + st.search_requests
-                                        + 2 <= st.bound) \
-            and self.allowance.start(bid)
-        if allow:
-            st.permitted.add(bid)
-            if not self.glm:
-                # Its own model request, sent once allowed (``run_turn``).
-                st.search_requests += 1
-            answer = {"behavior": "allow", "updatedInput": args, "toolUseID": bid}
-        else:
-            if self._is_search(name) and bid and bid not in st.over:
-                self._over_allowance({"id": bid, "input": args}, st, out)
-                message = self.allowance.note()
-            else:
-                self.declined.append(name or "can_use_tool")
-                message = "Haskap did not give this session that tool."
-            answer = {"behavior": "deny", "message": message, "toolUseID": bid}
-        self._send({"type": "control_response", "response": {
-            "subtype": "success", "request_id": rid, "response": answer}})
-
-    # Records a search asked for past the session's allowance (or the run's shared
-    # searches) as refused before it was sent, with no results.
-    def _over_allowance(self, block: dict, st: _Turn, out: TurnResult) -> None:
-        from harness.subscription import search_cap
-
-        bid = str(block.get("id") or "")
-        st.over.add(bid)
-        args = block.get("input") if isinstance(block.get("input"), dict) else {}
-        item = search_cap.limit_item(
-            {"id": bid, "query": args.get("query") or args.get("search_query") or "",
-             "arguments": args}, int(self.allowance.cap or 0), tool=self.search_tool,
-            asked=True, run=self.allowance.why == "run")
-        self.boundary["search_allowance"] = {**self.allowance.view(),
-                                             "enforced_by": "permission"}
-        out.items.append(item)
-        if self.on_item is not None:
-            self.on_item(item)
+        _RULES.event(st, self, ev, out)
 
     # Completes ``out`` from the ended turn: request count (the loop's plus allowed
     # searches'), the turn's usage (the session's ``modelUsage`` less what it held
@@ -1254,174 +939,12 @@ class ClaudeRuntime:
     # Returns: ``out``.
     def _finish(self, out: TurnResult, st: _Turn, proc: subprocess.Popen,
                 debug: Path | None = None) -> TurnResult:
-        from harness.subscription import native_claude
-        if native_claude.enabled() and not st.initialized:
-            st.stop = "boundary"
-            st.boundary_detail = "native Claude did not report its tool initialization"
-        res = st.result or {}
-        # The loop's requests and the searches' own (``run_turn``), the latter
-        # also kept apart, labelled, for the record (``plan_call.runtime``).
-        out.requests = len(st.ids) + st.search_requests
-        if st.search_requests:
-            self.boundary["search_requests"] = \
-                int(self.boundary.get("search_requests") or 0) + st.search_requests
-        model_usage = res.get("modelUsage") or {}
-        used = (model_usage.get(self.model) or model_usage.get(
-            next(iter(model_usage), "")) or {}) if model_usage else {}
-        window = used.get("contextWindow")
-        if isinstance(window, int) and window > 0:
-            out.context["context_window"] = window
-        # And its output limit for the model (``modelUsage[model].maxOutputTokens``).
-        most = used.get("maxOutputTokens")
-        if isinstance(most, int) and not isinstance(most, bool) and most > 0:
-            out.context["max_output_tokens"] = most
-        # The size of this call's context is the last request's own input
-        # (``_event``), never a session total; the turn's usage is the
-        # session's ``modelUsage`` less what it held before the turn.
-        out.context["size_method"] = "last_request_usage"
-        before = (st.prior or {}).get("modelUsage") or {}
-        out.context["usage_method"] = "modelUsage_delta" if st.prior else "modelUsage_first_turn"
-        if before:
-            model_usage = {k: {f: (int(v.get(f) or 0) - int((before.get(k) or {}).get(f) or 0))
-                               if isinstance(v.get(f), int | float) else v.get(f) for f in v}
-                           for k, v in model_usage.items()}
-        # The searches Anthropic reports running for this turn (its web search
-        # tool's own usage, ``webSearchRequests``): a WebSearch call's side
-        # request is not one of the loop's messages, so only the session's
-        # usage carries it. The provider's count, beside Claude Code's own
-        # ``searchCount`` of each call (``search_usage.backend_of``).
-        searched = sum(int(m.get("webSearchRequests") or 0) for m in model_usage.values()
-                       if isinstance(m, dict) and isinstance(m.get("webSearchRequests"), int))
-        if searched > 0:
-            self.boundary["web_search_requests"] = \
-                int(self.boundary.get("web_search_requests") or 0) + searched
-        if model_usage:
-            u = {"inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0}
-            for m in model_usage.values():
-                u["inputTokens"] += int(m.get("inputTokens") or 0) + int(
-                    m.get("cacheReadInputTokens") or 0) + int(m.get("cacheCreationInputTokens") or 0)
-                u["cachedInputTokens"] += int(m.get("cacheReadInputTokens") or 0)
-                u["outputTokens"] += int(m.get("outputTokens") or 0)
-            out.usage = u
-            # Claude Code's stream gives each response's usage as it stood
-            # when the response began: its output tokens are then a handful
-            # (a long structured answer was counted at 3). The turn's own
-            # usage has the whole; what the stream did not say is put on the
-            # turn's last request, so its requests add up to the turn's output
-            # in the run's ledger (harness.subscription.request_limit.note_tokens).
-            short = u["outputTokens"] - sum(int(r.get("outputTokens") or 0)
-                                            for r in out.request_usage)
-            if short > 0 and out.request_usage:
-                out.request_usage[-1]["outputTokens"] += short
-        else:
-            out.usage = {k: sum(r.get(k, 0) for r in out.request_usage)
-                         for k in ("inputTokens", "cachedInputTokens", "outputTokens")}
-        structured = res.get("structured_output")
-        out.text = (json.dumps(structured) if structured is not None
-                    else str(res.get("result") or "".join(st.text)).strip())
-        # How the answer was collected: Claude Code's ``result`` (its
-        # structured output, or its final text), else the assistant text read;
-        # and whether its output was read to its end or to its result.
-        out.collection = {
-            "source": ("structured_output" if structured is not None else "result"
-                       if res.get("result") else "assistant_text" if st.text else "none"),
-            "chars": len(out.text), "result_read": st.result is not None,
-            "output_ended": st.eof, "assistant_texts": len(st.text)}
-        self.boundary["collection"] = out.collection
-        # An answer that came with Claude Code's own notice that its response
-        # was cut (``_Turn.cut``), no HTTP status: never taken. 2.1.296 ends
-        # such a turn in success; 2.1.285 as an error, but with the cut answer
-        # as its structured output. An error with an HTTP status (a limit, a
-        # refusal, an outage) and a cut before any answer are handled by the
-        # other branches below.
-        incomplete = bool(st.cut) and res.get("subtype") == "success" \
-            and res.get("api_error_status") is None \
-            and (not res.get("is_error") or st.answered)
-        if structured is None and st.text and not incomplete:
-            item = {"type": "agentMessage", "text": "".join(st.text).strip()}
-            out.items.append(item)
-            if self.on_item is not None:
-                self.on_item(item)
-        stats = res.get("subagent_stats") or {}
-        self.boundary.update(
-            requests=out.requests, retries=st.retries,
-            models_used=sorted(model_usage),
-            # Claude Code prices what it reads at Anthropic's rates, which is
-            # not what Z.ai charges or counts: not recorded for the GLM plan.
-            estimated_cost_usd=None if self.glm else _turn_cost(res.get("total_cost_usd"), st.prior),
-            usage_method=out.context.get("usage_method"),
-            subagents_spawned=int(stats.get("spawned") or 0) if isinstance(stats, dict) else 0,
-            terminal_reason=res.get("terminal_reason"), num_turns=res.get("num_turns"),
-            permission_denials=len(res.get("permission_denials") or []))
-        if self.gate is not None:
-            self.boundary["network_reached"] = self.gate.reached()
-            self.boundary["network_refused"] = self.gate.refused()
-        if st.rate:
-            self.boundary["rate_limit"] = st.rate
-        if self.session:
-            self.resumable = session_file(self.session, self.profile) is not None
-        aux = [m for m in model_usage if m != self.model]
-        if st.stop == "boundary":
-            out.status, out.error = "failed", {"code": "haskap_boundary", "message":
-                                               "Claude Code started outside Haskap’s limits: "
-                                               + st.boundary_detail}
-        elif st.stop == "credits":
-            out.status, out.error = "failed", {"code": "claude_usage_credits", "message":
-                                               "Claude reported that a request used usage credits",
-                                               "rate": st.rate}
-        elif st.stop == "timeout":
-            out.status, out.error = "failed", {"code": "haskapTimeout",
-                                               "message": "the turn exceeded its time limit",
-                                               "retrying": st.retry_error,
-                                               "http_status": st.retry_status}
-        elif st.stop == "cancelled":
-            out.status = "interrupted"
-        elif st.stop == "bound":
-            out.status, out.error = "failed", {
-                "code": "haskapRequestBound",
-                "message": f"stopped at the request bound of {st.bound} (the session's "
-                           f"{st.search_requests} web search request(s) counted)"}
-        elif not st.result:
-            out.status, out.error = "failed", {
-                "code": "haskapRuntimeExited", "message": "Claude Code exited without a result"
-                + (f" (exit {proc.returncode})" if proc.returncode is not None else "")
-                + (": " + self.stderr_tail[-1] if self.stderr_tail else "")}
-        elif res.get("stop_reason") == "refusal":
-            out.status, out.error = "failed", {"code": "claude_refusal", "stop_reason": "refusal",
-                                               "message": "the model declined the request"}
-        elif incomplete:
-            # A response the connection cut is never the role's answer, however
-            # Claude Code ended the turn: a connection fault, and the turn is
-            # asked again (Haskap's resume never repeats a finished tool call).
-            out.status, out.text = "failed", ""
-            out.collection["incomplete"] = True
-            out.error = {"code": "claude_incomplete_response", "category": st.cut,
-                         "stop_reason": res.get("stop_reason"),
-                         "terminal_reason": res.get("terminal_reason"),
-                         "message": "Claude Code reported the connection lost during the model's "
-                                    "response; the answer may be incomplete and was not taken"}
-        elif res.get("subtype") == "success" and not res.get("is_error"):
-            out.status = "completed"
-        else:
-            out.status = "failed"
-            out.error = {"code": str(res.get("subtype") or ""), "category": st.error,
-                         "http_status": res.get("api_error_status"),
-                         "terminal_reason": res.get("terminal_reason"),
-                         "stop_reason": res.get("stop_reason"), "rate": st.rate,
-                         "message": str(res.get("result") or "; ".join(
-                             str(e) for e in (res.get("errors") or [])[:2])
-                             or res.get("terminal_reason") or "the turn failed")[:400]}
-        if debug is not None and out.status == "failed" and out.error is not None \
-                and res.get("terminal_reason") == "api_error":
-            body = refused_body(debug)
-            if body:
-                out.error["detail"] = body
-        if self.boundary.get("subagents_spawned"):
-            out.status, out.error = "failed", {"code": "haskap_boundary", "message":
-                                               "Claude Code started sub-agents of its own"}
-        if aux:
-            self.boundary["auxiliary_models"] = aux
+        _RULES.finish(st, self, out, proc.returncode, debug)
         return out
+
+    # Notes whether the session's transcript is there, so that its next turn resumes it.
+    def _note_session(self) -> None:
+        self.resumable = session_file(self.session, self.profile) is not None
 
 
 # The session's last ``cost-state`` line in its transcript (written at the end of each
@@ -1432,30 +955,7 @@ def last_cost_state(session: str, profile: cc.Profile = cc.CLAUDE,
     path = session_file(session, profile) if session else None
     if path is None:
         return None
-    try:
-        with open(path, "rb") as fh:
-            fh.seek(0, os.SEEK_END)
-            fh.seek(max(0, fh.tell() - tail))
-            lines = fh.read().decode("utf-8", "replace").splitlines()
-    except OSError:
-        return None
-    for line in reversed(lines):
-        if '"cost-state"' not in line:
-            continue
-        with contextlib.suppress(ValueError):
-            rec = json.loads(line)
-            if isinstance(rec, dict) and rec.get("type") == "cost-state":
-                return rec
-    return None
-
-
-# This turn's estimated cost: the session's total less its total before; None without
-# a total.
-def _turn_cost(total, prior: dict | None):
-    if not isinstance(total, int | float):
-        return None
-    before = (prior or {}).get("totalCostUSD")
-    return round(total - before, 6) if isinstance(before, int | float) else total
+    return _RULES.cost_state(path, tail)
 
 
 # Whether the turn stops at its request bound at this event: the loop asks for a tool
@@ -1463,70 +963,19 @@ def _turn_cost(total, prior: dict | None):
 # its searches' reach the bound they share. Claude Code's ``--max-turns`` counts only
 # the loop's, and holds the bound alone when no search was made.
 def _at_bound(st: _Turn, ev: dict) -> bool:
-    msg = ev.get("message") if ev.get("type") == "assistant" else None
-    goes_on = isinstance(msg, dict) and ev.get("parent_tool_use_id") is None and any(
-        isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") != "StructuredOutput"
-        for b in msg.get("content") or [])
-    return goes_on and st.bound is not None and st.search_requests > 0 \
-        and len(st.ids) + st.search_requests >= st.bound
+    return st.at_bound(ev)
 
 
 # What one turn has seen so far (``ClaudeRuntime._event``).
-class _Turn:
-    # An empty turn state.
-    def __init__(self) -> None:
-        self.prior: dict | None = None
-        self.ids: list[str] = []
-        self.calls: dict[str, dict] = {}
-        self.text: list[str] = []
-        self.result: dict | None = None
-        self.rate: dict = {}
-        self.error = ""
-        self.retries = 0
-        self.retry_error = ""
-        self.retry_status = None
-        self.stop: str | None = None
-        self.sigint = False
-        self.killed = False
-        self.credits = False
-        self.boundary_broken = False
-        self.initialized = False
-        self.boundary_detail = ""
-        self.eof = False
-        # Claude Code's API-error notice, when it is the turn's last word on a
-        # model response (``_event``): the error category, else "". And
-        # whether the last model response carried an answer (text or the
-        # StructuredOutput call), not only a tool call.
-        self.cut = ""
-        self.answered = False
-        # The searches asked for past the session's allowance, by call id;
-        # and those Haskap allowed when Claude Code asked (``_permission``).
-        self.over: set[str] = set()
-        self.permitted: set[str] = set()
-        # The model requests the allowed ``WebSearch`` calls sent (Claude
-        # subscription), and the turn's request bound they share with its
-        # loop (None: not bounded here).
-        self.search_requests = 0
-        self.bound: int | None = None
-        # The reply so far, for the turn's ``on_text`` (``ClaudeRuntime._partial``).
-        self.draft = draft_text.Draft(None)
+_Turn = _RULES.Turn
 
 
 # What a failed GLM Coding Plan turn was, from the Z.ai business code in the error
 # texts (Claude Code prints the refusal's body), classified by ``zai.classify``; None
 # when the turn carries no known code.
 def glm_failure(result: TurnResult) -> classify.Failure | None:
-    from harness.providers import zai
-
-    e = result.error or {}
-    text = " ".join(str(x) for x in (e.get("message"), e.get("category"), e.get("detail"),
-                                     e.get("terminal_reason")) if x)
-    code, _ = zai.error_of(text)
-    if code not in zai.CODES:
-        return None
-    status = e.get("http_status")
-    status = int(status) if isinstance(status, int | float) else zai.status_of(text)
-    return zai.classify(status or 429, text, route="glm-coding")
+    found = _RULES.glm_failure(result)
+    return None if found is None else classify.Failure(*found)
 
 
 # What a failed turn was, from what Claude Code reported: Haskap's own stop codes
@@ -1535,84 +984,5 @@ def glm_failure(result: TurnResult) -> classify.Failure | None:
 # error category, the result's ``api_error_status`` and ``stop_reason``. Message text
 # is shown, never read for a decision here. None for a completed turn.
 def failure_of(result: TurnResult, route: str = "claude-code") -> classify.Failure | None:
-    if result.status == "completed":
-        return None
-    e = result.error or {}
-    code = str(e.get("code") or "")
-    msg = str(e.get("message") or "the turn failed")
-    if code == "haskapSearchLimit":
-        return classify.Failure(classify.ROLE, msg, None, code)
-    if code in ("haskapRequestBound", "error_max_turns"):
-        return classify.Failure(classify.BOUND, "stopped at the request bound: " + msg,
-                                None, "haskapRequestBound")
-    if code == "error_max_structured_output_retries":
-        # Claude Code asked for the role's answer in its schema and did not
-        # get one: the role did not finish, nothing about the service.
-        return classify.Failure(classify.ROLE, "the agent did not give its answer in the "
-                                "required form: " + msg, None, "claude_structured_output")
-    if code == "error_max_budget_usd":
-        return classify.Failure(classify.ROLE, msg, None, "claude_budget")
-    if code == "haskapTimeout":
-        if e.get("retrying") in ("overloaded", "server_error"):
-            # Claude Code was still retrying a failing service when the time
-            # limit came: the service, not the role.
-            return classify.Failure(classify.OUTAGE, "Anthropic's service kept failing ("
-                                    + str(e["retrying"]) + ") until the turn's time limit",
-                                    e.get("http_status"), "claude_" + str(e["retrying"]))
-        if e.get("retrying") == "rate_limit":
-            return classify.Failure(classify.RATE_UNKNOWN, "requests were still being refused "
-                                    "with a rate limit at the turn's time limit", 429,
-                                    "claude_rate_limit")
-        return classify.Failure(classify.ROLE, msg, None, "haskapTimeout")
-    if code in ("haskapRuntimeExited", "haskapRuntimeUnavailable", "claude_incomplete_response"):
-        return classify.Failure(classify.AMBIGUOUS, msg, None, code)
-    if code == "haskap_boundary":
-        return classify.Failure(classify.REFUSED, msg, None, code)
-    if code == "claude_credit_billed":
-        return classify.Failure(classify.UNSUPPORTED, msg, None, code)
-    if code == "claude_refusal":
-        return classify.Failure(classify.REFUSED, msg, None, code)
-    if route == "glm-coding":
-        found = glm_failure(result)
-        if found is not None:
-            return found
-    rate = e.get("rate") or result.rate_limits or {}
-    reset = rate.get("resetsAt")
-    reset_at = float(reset) / (1000 if reset and float(reset) > 1e11 else 1) if reset else None
-    if code == "claude_usage_credits":
-        # The plan's included usage is used; Claude moved to usage credits.
-        return classify.Failure(classify.EXHAUSTED, "Claude reported that a request used usage "
-                                "credits, so the plan's included usage is used up", 429,
-                                "claude_usage_credits", reset_at)
-    if rate.get("status") == "rejected" or rate.get("errorCode") == "credits_required":
-        kind = str(rate.get("rateLimitType") or rate.get("errorCode") or "limit")
-        return classify.Failure(classify.EXHAUSTED, msg, int(e.get("http_status") or 429),
-                                "claude_" + kind, reset_at)
-    category = str(e.get("category") or "")
-    status = e.get("http_status")
-    status = int(status) if isinstance(status, int | float) else None
-    if category == "authentication_failed" or status == 401:
-        return classify.Failure(classify.AUTH, msg, status or 401, "claude_auth")
-    if category in ("oauth_org_not_allowed", "account_on_hold", "billing_error",
-                    "verification_required"):
-        return classify.Failure(classify.REFUSED, msg, status, "claude_" + category)
-    if category == "rate_limit" or status == 429:
-        return classify.Failure(classify.RATE_UNKNOWN, msg, 429, "claude_rate_limit")
-    if category in ("overloaded", "server_error") or (status is not None and status >= 500):
-        return classify.Failure(classify.OUTAGE, msg, status, "claude_" + (category or "server"))
-    if category == "model_not_found" or status == 404:
-        return classify.Failure(classify.UNSUPPORTED, msg, status, "claude_model_not_found")
-    if category == "invalid_request" or status == 400:
-        return classify.Failure(classify.REFUSED, msg, status, "claude_invalid_request")
-    if e.get("stop_reason") == "refusal":
-        return classify.Failure(classify.REFUSED, "the model declined the request", None,
-                                "claude_refusal")
-    if category == "max_output_tokens":
-        return classify.Failure(classify.ROLE, msg, None, "claude_max_output_tokens")
-    if code == "success" and status is None:
-        # Claude Code's own API-error ending with no HTTP status (its result
-        # says ``success`` with ``is_error``): the request ended without an
-        # answer from the service, as when its stream watchdog aborts a silent
-        # stream. A connection fault, not the result's subtype.
-        return classify.Failure(classify.AMBIGUOUS, msg, None, "claude_no_response")
-    return classify.Failure(classify.AMBIGUOUS, msg, status, code or "claude_unknown")
+    found = _RULES.failure_of(result, route)
+    return None if found is None else classify.Failure(*found)
