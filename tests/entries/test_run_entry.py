@@ -466,6 +466,10 @@ def test_which_links_of_a_run_are_taken_away(tmp_path):
             (top / name).symlink_to(to)
     os.mkfifo(top / "pipe")
     (top / "shut").chmod(0o300)
+    (top / "listed" / "in").mkdir(parents=True)
+    (top / "listed" / "in" / "out").symlink_to(away)
+    (top / "listed" / "in").chmod(0)
+    (top / "listed").chmod(0o600)               # (Its names can be read, and nothing in it.)
     deep = os.open(top, os.O_RDONLY)
     for _ in range(30):                         # (longer than any path)
         os.mkdir("d" * 200, dir_fd=deep)
@@ -473,11 +477,56 @@ def test_which_links_of_a_run_are_taken_away(tmp_path):
         os.close(was)
     os.close(deep)
     run_links.take(top, tmp_path / "out", [top], known)
+    gone["listed/in/out"] = str(away)
     assert run_links._kept(top) == {f"scratch/{k}": v for k, v in gone.items()}
     assert {p.name for p in top.iterdir() if p.is_symlink()} == set(had) and not (top / "pipe").exists()
     run_links.take(top, tmp_path / "out", [top, tmp_path / "out"], known)
     assert len(run_links._kept(top)) == len(gone) and not list(away.iterdir())
     subprocess.run(["rm", "-rf", str(top)], check=True)
+
+
+# What a program does that would have its own keys' removal delete a file of the person's by the same name: a link in
+# the place of the folder they are in, and folders closed so that Haskap could not look for it.
+SWAPS_KEYS = """
+import os
+home, key = os.environ["HOME"], os.environ["TASK_KEY"]
+folder = os.path.dirname(key)
+assert open(key).read() == "the account's"
+os.rename(folder, folder + ".was")
+os.symlink(os.environ["TASK_AWAY"], folder)
+os.makedirs(os.path.join(home, "shut", "in"))
+os.chmod(os.path.join(home, "shut", "in"), 0)
+os.chmod(os.path.join(home, "shut"), 0o600)
+"""
+
+
+# The keys written for a run are gone when it ends, and only those.
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="folders closed to their owner")
+@pytest.mark.parametrize("looked", (True, False))
+def test_a_runs_keys_are_removed_and_no_file_of_the_persons(world, tmp_path, monkeypatch, looked):
+    away, scratch = tmp_path / "project", world["run"] / "scratch"
+    away.mkdir()
+    (away / "tls_key.json").write_text("the person's", encoding="utf-8")
+    monkeypatch.setattr("harness.entries.accounts.files_for", lambda m: {"TLS_KEY": "the account's"})
+    if not looked:
+        def cannot(*_):
+            raise PermissionError(13, "Permission denied")
+
+        started = []
+        take = run_links.take
+        monkeypatch.setattr(run_links, "take", lambda *a: cannot() if started else started.append(take(*a)))
+    src = world["co"] / "catalog_upstream" / "echo-agent"
+    (src / "echo_agent.py").write_text(SWAPS_KEYS, encoding="utf-8")
+    upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1", licence="MIT",
+                          imported="2026-11-13")
+    runner = world["co"] / "adapters" / "echo_agent_adapter" / "runner.py"
+    runner.write_text(RUNNER.replace("        return LaunchPlan(", f"""        env["TASK_AWAY"] = {str(away)!r}
+        env["TASK_KEY"] = str(ctx.scratch / "account-files" / "tls_key.json")
+        return LaunchPlan("""), encoding="utf-8")
+    outcome = _run(world)
+    assert looked == ("cannot be looked at" not in str(outcome)), outcome
+    assert (scratch / "account-files.was").is_dir(), outcome
+    assert (away / "tls_key.json").read_text(encoding="utf-8") == "the person's"
 
 
 # Which links come back: those into what the step is given, also through one another. Not one out of it (through a
