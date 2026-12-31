@@ -27,6 +27,11 @@ import re
 import stat
 from pathlib import Path
 
+try:
+    from . import plain_file
+except ImportError:  # (run beside it in a jail, not as a package)
+    import plain_file
+
 # Its built-in marketplace (`copilot plugin marketplace --help`).
 BUILT_IN = {"awesome-copilot": {"source": "github", "repo": "github/awesome-copilot"}}
 # The repository settings files it reads enabledPlugins and extraKnownMarketplaces from, the
@@ -63,7 +68,7 @@ def read_doc(path: Path):
     if path.is_symlink():
         raise Withheld(f"{path.name} is a link, which Haskap does not follow")
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(plain_file.read_text(path))
     except (OSError, ValueError) as exc:
         raise Withheld(f"{path.name} is not JSON Copilot CLI would read ({exc})") from None
 

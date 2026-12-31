@@ -8,6 +8,7 @@ import contextlib
 import os
 import shutil
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -142,3 +143,60 @@ def test_one_file_or_folder_is_taken_only_where_no_link_leads(tmp_path):
     assert not (tmp_path / "no").exists() and (person / "sub" / "a.txt").is_file()
     assert plain_copy.move_folder(src, "sub", tmp_path / "moved" / "sub")
     assert (tmp_path / "moved" / "sub" / "a.txt").is_file() and not (src / "sub").exists()
+
+
+# Returns: How each adapter copies a project, or a plugin in it, that an agent may still be changing.
+def _adapters_copies():
+    from adapters._shared.project_copy import copy_project
+    from adapters.copilot_cli_adapter.plugins import copied
+    from adapters.opengrep_adapter.runner import copy_with_git
+    from adapters.osv_scanner_adapter.runner import _build_copy
+
+    return {"project": copy_project, "opengrep": copy_with_git, "osv": _build_copy,
+            "copilot": lambda ws, to: copied(ws / "sub" / "plugin", ws, to)}
+
+
+@pytest.mark.skipif(os.name == "nt", reason="there a folder is copied by its path")
+@pytest.mark.parametrize("how", ["project", "opengrep", "osv", "copilot"])
+def test_no_adapters_copy_of_a_project_is_led_out_of_it(tmp_path, how):
+    src = _made_by_confined_code(tmp_path / "ws")
+    for d, says in ((src / "sub", "a project"), (tmp_path / "person", "TOPSECRET")):
+        for n in range(100):
+            (d / "plugin").mkdir(parents=True, exist_ok=True)
+            (d / f"{n}.txt").write_text(says, encoding="utf-8")
+            (d / "plugin" / f"{n}.txt").write_text(says, encoding="utf-8")
+    with swapping(src / "sub", tmp_path / "person"):
+        for n in range(60):
+            dest = tmp_path / "copies" / str(n)
+            dest.parent.mkdir(exist_ok=True)
+            with contextlib.suppress(OSError):
+                _adapters_copies()[how](src, dest)
+            for at, _folders, names in os.walk(dest):
+                files = [Path(at, f) for f in names if not os.path.islink(os.path.join(at, f))]
+                assert not [f for f in files if f.read_text(encoding="utf-8") == "TOPSECRET"]
+            shutil.rmtree(dest, ignore_errors=True)
+
+
+# What is left out of a copy: a folder beside a file of a name (Cargo's target), what is over the most it may hold; and
+# a folder in the project is reached through no link.
+def test_a_copy_leaves_out_what_it_is_told_to(tmp_path):
+    src = _made_by_confined_code(tmp_path / "ws")
+    for d in ("crate/target", "crate/src", "target", "sub/.venv"):
+        (src / d).mkdir(parents=True)
+        (src / d / "x").write_text("1234", encoding="utf-8")
+    (src / "crate" / "Cargo.toml").write_text("", encoding="utf-8")
+    os.symlink(src / "sub", src / "way")
+
+    def held(name):
+        return sorted(p.relative_to(tmp_path / name).as_posix() for p in (tmp_path / name).rglob("*"))
+
+    assert plain_copy.copy_tree(src, tmp_path / "1", beside=[("Cargo.toml", "target")], links=False,
+                                leave_out=[".venv"])
+    assert held("1") == ["crate", "crate/Cargo.toml", "crate/src", "crate/src/x", "metrics.json", "sub", "sub/a.txt",
+                         "target", "target/x"]
+    assert plain_copy.copy_tree(src, tmp_path / "2", rel="crate/src", most=4) and held("2") == ["x"]
+    assert not plain_copy.copy_tree(src, tmp_path / "3", rel="crate/src", most=3)
+    for n, rel in enumerate(("way", "way/.venv", "../person", "none")):
+        with pytest.raises((OSError, ValueError)):
+            plain_copy.copy_tree(src, tmp_path / f"no{n}", rel=rel)
+        assert not (tmp_path / f"no{n}").exists()

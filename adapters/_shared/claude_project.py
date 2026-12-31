@@ -73,6 +73,7 @@ SKILLS = Path(".claude") / "skills"
 # Haskap's session-start step in an orchestrator's jail runs too); and its own instructions
 # Claude Code reads only from a local setting source, and how Haskap gives them
 # (injail/claude_project_mcp.py).
+from adapters._shared.injail import plain_file
 from adapters._shared.injail.claude_project_mcp import LOCAL_MD, local_md_stub  # noqa: F401
 from adapters._shared.injail.claude_settings import (  # noqa: F401
     DECIDING,
@@ -145,7 +146,7 @@ def read(folder: Path) -> Project:
         if not path.is_file():
             continue
         try:
-            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc = json.loads(plain_file.read_text(path))
         except (OSError, ValueError) as exc:
             # (Claude Code skips a settings file it cannot parse, saying so.)
             p.withheld.append(f"{rel} (not JSON Claude Code would read: {exc})")
@@ -202,7 +203,7 @@ def _read_agents(folder: Path, p: Project) -> None:
             p.withheld.append(f"its agent {rel} (a link)")
             continue
         try:
-            data, body = front_matter(path.read_text(encoding="utf-8"))
+            data, body = front_matter(plain_file.read_text(path))
         except (OSError, ValueError, yaml.YAMLError) as exc:
             p.withheld.append(f"its agent {rel} (Claude Code would not read it: {exc})")
             continue
@@ -228,7 +229,7 @@ def _read_agents(folder: Path, p: Project) -> None:
 def _read_skills(folder: Path, p: Project) -> None:
     def check(path: Path, what: str) -> bool:
         try:
-            data, _body = front_matter(path.read_text(encoding="utf-8"))
+            data, _body = front_matter(plain_file.read_text(path))
         except (OSError, ValueError, yaml.YAMLError) as exc:
             p.withheld.append(f"{what} (Claude Code would not read it: {exc})")
             return False
