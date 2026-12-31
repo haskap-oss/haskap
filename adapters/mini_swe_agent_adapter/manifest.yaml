@@ -132,7 +132,7 @@ entry_points:
     # It calls no model.
     model: false
     inputs:
-      # Trajectories (.traj.json) from your Library; without them, every one its runs kept.
+      # Trajectories (.traj.json) from your Library; without them, those its runs on the project kept.
       - {name: trajectories, kind: files, required: false}
     outputs:
       - {name: notes, kind: data, glob: "*.json", required: false}
@@ -173,7 +173,7 @@ sandbox:
   # daemon, rootless Podman in a sandbox of its own (harness.runtime.podman_engine), reached by
   # its `docker`; given where this computer can (its solve runs without it).
   optional_needs: [container-daemon]
-  # The trajectories its runs kept, for its inspector; its benchmarks' Hugging Face cache.
+  # Each project's trajectories and typed prompts; its benchmarks' Hugging Face cache.
   home: true
   # Its own terminal, and its inspector's (the inspect entry point), opened from the run's page; on Windows
   # ttyd names that terminal's pipes itself.

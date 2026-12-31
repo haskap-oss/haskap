@@ -4,8 +4,8 @@
 #   keeps them in a queue file its own background server reads (crates/jcode-app-core/src/ambient);
 #   here that server ends with its run, so:
 #   * each run has a queue of its own (``begin``), so a server of its swarm fires only what that
-#     run set. The wake-ups of earlier runs are in it for its tool to list and cancel, marked as
-#     for the "ambient" agent, which that server leaves alone;
+#     run set. The wake-ups of its project's earlier runs are in it for its tool to list and cancel,
+#     marked as for the "ambient" agent, which that server leaves alone;
 #   * Haskap reads each queue back (``collect``): a new wake-up is taken into jobs.json, one
 #     cancelled there is dropped. Those files are Haskap's: no sandbox holds them;
 #   * at its time the ``wake`` run goes on with the session that set it, as jcode's server would,
@@ -153,7 +153,7 @@ def collect(kept: Path) -> dict[str, dict]:
 
 
 # Returns: A folder for the run whose scratch is ``scratch`` to keep its queue in, with the
-#   wake-ups that wait in it for its tool to list and cancel. ``cycle``: a cycle of its ambient mode,
+#   wake-ups of its project that wait in it for its tool to list and cancel. ``cycle``: a cycle of its ambient mode,
 #   whose agent is given what is due for it instead.
 def begin(kept: Path, scratch: Path, cycle: bool = False) -> Path:
     from adapters.jcode_adapter import ambient
@@ -161,7 +161,8 @@ def begin(kept: Path, scratch: Path, cycle: bool = False) -> Path:
     folder = Path(kept) / FOLDER
     project = ambient.project(scratch)[0]
     waiting = ambient.due(kept, project) if cycle else {
-        jid: j for jid, j in collect(kept).items() if not j.get("taken")}
+        jid: j for jid, j in collect(kept).items()
+        if not j.get("taken") and j.get("project") == project}
     key = secrets.token_hex(8)
     own = folder / "runs" / key
     own.mkdir(parents=True)
@@ -296,13 +297,13 @@ def message(item: dict, workspace: Path) -> str:
 
 # Returns: The kept session wake-up ``job`` goes on in: the one that set it, a new one with that
 #   one's messages for "spawn", "" for a fresh one ("ambient", or a session no longer kept).
-def session_of(kept: Path, job: dict) -> str:
+def session_of(own: Path, job: dict) -> str:
     from adapters.jcode_adapter import runner
 
     target = job["item"].get("target") if isinstance(job["item"].get("target"), dict) else {}
     sid = str(job.get("session") or target.get("session_id") or target.get("parent_session_id")
               or "")
-    folder = Path(kept) / "sessions"
+    folder = Path(own) / "sessions"
     if not runner._SESSION.match(sid) or runner._session(folder / f"{sid}.json") is None:
         return ""
     if target.get("kind") != "spawn" or job.get("session"):

@@ -28,9 +28,9 @@ NONE = "no-project"
 # Haskap's note of the names projects had before ({"names": {name: [earlier names]}, "unread": {name:
 #   the folder whose repository could not be read then}, "form": FORM}), and the lock it is made under.
 NOTE, LOCK = "earlier-names.json", "earlier-names.lock"
-# The names of a project's runs' working copies are noted since form 2, for every run there was then: a
-# session kept with every project's together is the project's by the working copy it names.
-FORM = 2
+# The names of a project's runs and of their working copies are noted since form 3, for every run there was
+# then: a session kept with every project's together is the project's by the folder it names.
+FORM = 3
 # How long git may take to say a repository's first commit.
 SECONDS = 30
 
@@ -151,11 +151,11 @@ def _found(where: Path, known: dict | None = None) -> dict:
             "unread": unread}
 
 
-# Returns: Every host run there is: when it started, the project folder it was started on ("" for none), the
-#   working copies of its steps, by Haskap's own record of it, and whether an earlier version started it
-#   (its record names no "project").
+# Returns: Every host run there is: when it started, the project folder it was started on ("" for none), its
+#   folder and the working copies of its steps and members in it, by Haskap's own record of it, and whether
+#   an earlier version started it (its record names no "project").
 def _runs() -> list[tuple[str, str, list[str], bool]]:
-    from harness.host import cli, run_files
+    from harness.host import cli, go_back, run_files
 
     out = []
     root = cli.runs_root()
@@ -164,8 +164,9 @@ def _runs() -> list[tuple[str, str, list[str], bool]]:
         if isinstance(doc, dict):
             nodes = record.parent / "nodes"
             out.append((str(doc.get("started") or ""), str(doc.get("repo") or ""),
-                        [str(record.parent / "workspace"),
-                         *(str(n / "workspace") for n in (nodes.iterdir() if nodes.is_dir() else ()))],
+                        [str(record.parent), str(record.parent / "workspace"),
+                         *(str(n / "workspace") for n in (nodes.iterdir() if nodes.is_dir() else ())),
+                         *map(str, go_back.beside(record.parent, "workspace"))],
                         "project" not in doc))
     return out
 

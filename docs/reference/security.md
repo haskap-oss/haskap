@@ -531,6 +531,29 @@ process tree and runs a supervisor outside it:
 * Looking up an interface by name (`if_nametoindex`, a scoped IPv6 literal)
   needs a datagram socket and fails in registry-only and no-network processes.
 
+**What coding agents keep between runs.** A coding agent's sessions and what it
+remembers of a project are kept in a folder of that project, named after where
+your project folder is. A run is given the folder of its own project alone: it
+can neither read nor change another project's, nor what Haskap notes beside
+them.
+
+What an agent keeps about you is for all your projects, because that is what it
+is for. Text can pass from one project to another there: a run on a project you
+do not trust could write in it, and an agent would read it in your next project.
+These keep such notes:
+
+* **Hermes Agent:** all it learns and its past sessions.
+* **Claude Code:** what its agents with `memory: user` note.
+* **Qwen Code:** its memories about you.
+* **goose:** the apps it made.
+* **jcode:** what it remembers with the scope "global".
+* **OpenHands**, with `tools: tom`: its notes about you and its Tom agent's
+  profile of you.
+
+What was kept while all projects' was in one place goes to the project it names.
+What names none is given to no run and stays on your disk: benchmark runs of
+mini-swe-agent, and the lines typed in its terminal until then.
+
 ### Crews
 
 Crews ([crews.md](../guides/crews.md), `harness/crews/`) is off unless the owner turns it on, which

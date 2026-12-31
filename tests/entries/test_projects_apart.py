@@ -35,7 +35,10 @@ AGENTS = {
     "copilot-cli": ("copilot", "copilot", "--continue", None),
     "gemini-cli": ("gemini", "gemini", "--continue", None),
     "goose": ("goose", "resume", "last", lambda c: ("shell", {"command": c})),
+    "jcode": ("jcode", "resume", "last", None),
     "kimi-cli": ("kimi", "kimi", "--continue", None),
+    # (Its runs with its Tom agent keep their conversations: none goes on with another.)
+    "openhands": ("openhands", "tools", "", None),
     "opencode": ("opencode", "opencode", "--continue", lambda c: ("shell", {
         "command": c, "description": "look"})),
     "pi": ("pi", "pi", "--continue", lambda c: ("bash", {"command": c})),
@@ -119,7 +122,44 @@ def _codex(_entry: str, tmp_path: Path):
     return go
 
 
-RUNS = {"aider": _aider, "codex": _codex}
+# The same of jcode.
+def _jcode(_entry: str, tmp_path: Path):
+    from tests.support import jcode_world
+
+    if not jcode_world.ready():
+        pytest.skip(jcode_world.MISSING)
+
+    def go(folder: str, project: str, task: str, command: str, said: str) -> tuple[str, str]:
+        jcode_world.ScriptedModel.scripts = {"": [
+            *([("bash", {"command": command, "intent": "look"})] if command else []), ("text", said)]}
+        (tmp_path / folder).mkdir(exist_ok=True)
+        out = jcode_world.run(tmp_path / folder, task, project=project)
+        assert out.status == "completed", out
+        return json.dumps([s["body"]["messages"] for s in jcode_world.ScriptedModel.seen],
+                          ensure_ascii=False), _line(out)
+
+    return go
+
+
+# The same of OpenHands with its Tom agent.
+def _openhands(_entry: str, tmp_path: Path):
+    from tests.entries import test_openhands_adapter as tests
+
+    if not tests._ready():
+        pytest.skip("OpenHands or bubblewrap is missing")
+
+    def go(folder: str, project: str, task: str, command: str, said: str) -> tuple[str, str]:
+        (tmp_path / folder).mkdir(exist_ok=True)
+        out = tests._run_jailed(tmp_path / folder, f"{task}tools: tom\n", [
+            *([("terminal", {"command": command})] if command else []), ("finish", {"message": said})],
+            project=project)
+        assert out.status == "completed", out
+        return json.dumps([s["body"] for s in tests.ScriptedModel.seen], ensure_ascii=False), ""
+
+    return go
+
+
+RUNS = {"aider": _aider, "codex": _codex, "jcode": _jcode, "openhands": _openhands}
 
 
 @pytest.mark.parametrize("entry", AGENTS)
@@ -131,22 +171,24 @@ def test_a_run_has_only_its_own_projects_sessions(entry, tmp_path):
     go("a", ONE, "SECRETWORDS\n", "", "SECRETANSWER")
     theirs = _naming(kept, b"SECRETWORDS")
     assert theirs
-    try:
-        said, _ = go("b", TWO, _task(word, last), "", "Fine.")
-    except (ValueError, AssertionError) as exc:
-        assert re.search("no earlier|no session", str(exc)), exc
-    else:
-        pytest.fail(said)
+    if last:
+        with pytest.raises((ValueError, AssertionError), match="no earlier|no session"):
+            go("b", TWO, _task(word, last), "", "Fine.")
     look = (f"w=SECRET; grep -rlaF ${{w}}WORDS {kept} \"$HOME\" > found.txt; "
             f"find {kept} -type f -writable -exec sh -c 'echo PLANTED >> \"$1\"' _ {{}} \\; ; true")
     if entry != "aider":        # (It runs no command here; its home is not in its jail.)
-        go("c", TWO, "Look.\n", look, "Looked.")
+        # (In a file: some agents refuse such a line themselves.)
+        (tmp_path / "c" / "ws").mkdir(parents=True)
+        (tmp_path / "c" / "ws" / "look.sh").write_text(look)
+        go("c", TWO, "Look.\n", "sh look.sh; true", "Looked.")
         found = (tmp_path / "c" / "ws" / "found.txt").read_text()
         assert found == "", found
         # (What an agent remembers of the person themselves is every project's.)
         planted = {p for p in _naming(kept, b"PLANTED") if TWO not in p}
         assert not [p for p in planted if not p.startswith(("memories/", "data/goose/apps/"))], planted
     assert _naming(kept, b"SECRETWORDS") == theirs
+    if not last:
+        return
     said, _ = go("d", ONE, _task(word, last), "", "Fine.")
     assert "SECRETWORDS" in said and "SECRETANSWER" in said
     assert entry == "qwen-code" or "PLANTED" not in said
@@ -195,8 +237,9 @@ def test_a_run_reaches_nothing_beside_its_projects_folder(entry, tmp_path):
         assert a == b
     note = kept / own_sessions.LAST
     assert not note.is_file() or THREE not in note.read_text()
-    with pytest.raises((ValueError, AssertionError), match="no earlier|no session"):
-        go("d", THREE, _task(word, last), "", "Fine.")
+    if last:
+        with pytest.raises((ValueError, AssertionError), match="no earlier|no session"):
+            go("d", THREE, _task(word, last), "", "Fine.")
     said, _ = go("e", THREE, "On.\n", "", "Fine.")
     assert "FIRSTWORDS" not in said and "PLANTED" not in said
     # (Its own session tells of the command.)
@@ -219,7 +262,7 @@ def _as_before(kept: Path) -> None:
     shutil.rmtree(kept / own_sessions.APART)
 
 
-@pytest.mark.parametrize("entry", AGENTS)
+@pytest.mark.parametrize("entry", [a for a in AGENTS if AGENTS[a][2]])
 def test_what_was_kept_together_is_found_by_its_project(entry, tmp_path, monkeypatch):
     word, last = AGENTS[entry][1:3]
     kept = tmp_path / "homes" / entry

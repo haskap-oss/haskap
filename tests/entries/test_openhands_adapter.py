@@ -335,7 +335,7 @@ def test_its_presets_and_tools_come_from_the_tasks_lines_and_one_is_refused():
 def test_its_tom_agent_is_on_the_runs_model_its_key_held_and_its_user_model_kept(tmp_path):
     from adapters.openhands_adapter import runner
     from harness.entries import broker as entry_broker
-    from harness.entries import homes
+    from harness.entries import homes, project_names
     from harness.entries.contract import RunContext
 
     e = _entry()
@@ -357,14 +357,14 @@ def test_its_tom_agent_is_on_the_runs_model_its_key_held_and_its_user_model_kept
     assert env["LITELLM_BASE_URL"] == env["HASKAP_OH_BASE_URL"]
     assert env["DEFAULT_LLM_MODEL"] == env["HASKAP_OH_MODEL"]
     # OpenHands' user folder, and this run's conversation, kept in its home.
-    user = homes.home("openhands") / "openhands"
+    user = homes.home("openhands") / "by-project" / project_names.of(ctx.workspace) / "openhands"
     assert env["OH_PERSISTENCE_DIR"] == str(user) and user in plan.rw
     assert env["HASKAP_OH_STATE"] == str(user / "conversations")
     assert e.manifest.sandbox.home
     assert json.loads(env["HASKAP_OH_TOOLS"]) == ["tom_consult", "sleeptime_compute"]
 
 
-def _run_jailed(tmp_path, text: str, script: list):
+def _run_jailed(tmp_path, text: str, script: list, **more):
     from harness.entries import run as entry_run
     from harness.runtime import proxy
 
@@ -384,7 +384,7 @@ def _run_jailed(tmp_path, text: str, script: list):
             proxy_port=srv.server_address[1], provider="openai", workspace=ws,
             outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
             inputs={"task": task}, connection="api_key", model="openai/gpt-4.1-mini",
-            checker=Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+            checker=Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, **more)
     finally:
         b.stop()
         srv.shutdown()
@@ -445,12 +445,13 @@ def test_its_planning_preset_writes_its_plan_as_the_runs_report(tmp_path):
 
 # Its Tom agent ("tools: tom"): offered, asked at the proxy on the run's grant (tom-swe's own
 # client, given the run's model by its variables), and this run's conversation kept in
-# OpenHands' user folder in its home, where its sleeptime_compute indexes it.
+# OpenHands' user folder for the project in its home, where its sleeptime_compute indexes it.
 @pytest.mark.skipif(not _ready(), reason="OpenHands or bubblewrap is missing")
 def test_its_tom_agent_is_asked_at_the_proxy_and_its_conversations_kept(tmp_path):
-    from harness.entries import homes
+    from harness.entries import homes, project_names
 
-    conversations = homes.home("openhands") / "openhands" / "conversations"
+    conversations = homes.home("openhands") / "by-project" / project_names.of(tmp_path / "ws") \
+        / "openhands" / "conversations"
     before = set(conversations.iterdir()) if conversations.is_dir() else set()
     outcome = _run_jailed(tmp_path, "Say hello.\ntools: tom\n", [
         ("tom_consult", {"reason": "What does the person prefer?"}),
@@ -461,3 +462,56 @@ def test_its_tom_agent_is_asked_at_the_proxy_and_its_conversations_kept(tmp_path
     tom = [s for s in ScriptedModel.seen if not s["body"].get("tools")]
     assert tom and all("hx-" in str(s["auth"]) for s in tom)
     assert set(conversations.iterdir()) - before
+
+
+# ---- What it keeps between runs (adapters/openhands_adapter/own_runs.py)
+
+# What its Tom agent and it itself learned of the person is every project's, what each conversation was is
+# its project's: also of what was kept while every project's was together, and of two runs at once.
+def test_what_it_learned_of_the_person_is_every_projects_and_a_conversation_its_projects(tmp_path, monkeypatch):
+    from adapters._shared import own_sessions
+    from adapters.openhands_adapter import own_runs
+    from harness.entries import project_names
+    from tests.support import agent_runs
+
+    agent_runs.homes_in(tmp_path / "homes", monkeypatch)
+    monkeypatch.setattr(project_names, "before", lambda _name: ())
+    places = {n: own_sessions.Place("openhands", tmp_path / "ws", n, (project_names.of(tmp_path / f"{n}-copy"),))
+              for n in ("one", "two")}
+    home = places["one"].home
+    home.mkdir(parents=True, exist_ok=True)
+    for n in places:
+        own_sessions.put(home, f"{own_runs.CONVERSATIONS}/{n}/base_state.json", json.dumps(
+            {"workspace": {"working_dir": str(tmp_path / f"{n}-copy")}}))
+        own_sessions.put(home, f"{own_runs.MODELS}/session_models/{n}.json", "{}")
+    own_sessions.put(home, own_runs.READ, json.dumps({"one": 1, "two": 2}))
+    own_sessions.put(home, own_runs.MODEL, json.dumps({
+        "user_profile": {"likes": ["tea"]}, own_runs.SUMMARIES: [{"session_id": n, "said": n} for n in places]}))
+    own_sessions.put(home, "openhands/memory/MEMORY.md", "short answers")
+    before = {p: p.read_bytes() for p in home.rglob("*.json")}
+
+    folders = {n: own_runs.folder(at) for n, at in places.items()}
+    for n, folder in folders.items():
+        assert [p.name for p in (folder / "conversations").iterdir()] == [n]
+        assert [p.name for p in (folder / "usermodeling" / "session_models").iterdir()] == [f"{n}.json"]
+        assert json.loads((folder.parent / own_runs.READ).read_text()).keys() == {n}
+        model = json.loads((folder.parent / own_runs.MODEL).read_text())
+        assert model == {"user_profile": {"likes": ["tea"]}, own_runs.SUMMARIES: [{"session_id": n, "said": n}]}
+        assert (folder / "memory" / "MEMORY.md").read_text() == "short answers"
+        # Both runs are at work: each learns something.
+        model["user_profile"]["likes"].append(n)
+        (folder.parent / own_runs.MODEL).write_text(json.dumps(model))
+        (folder / "memory" / f"{n}.md").write_text(n)
+    for at in places.values():
+        own_runs.person(at)
+    for n, at in places.items():
+        folder = own_runs.folder(at)
+        model = json.loads((folder.parent / own_runs.MODEL).read_text())
+        assert sorted(model["user_profile"]["likes"]) == ["one", "tea", "two"]
+        assert [s["said"] for s in model[own_runs.SUMMARIES]] == [n]
+        assert sorted(p.name for p in (folder / "memory").iterdir()) == ["MEMORY.md", "one.md", "two.md"]
+    # Nothing that was kept is gone; one that broke its files takes nothing from the others.
+    assert {p for p in before if not p.is_file()} == set()
+    (folders["one"].parent / own_runs.MODEL).write_text("[" * 200000)
+    own_runs.person(places["one"])
+    assert "tea" in (home / own_runs.MODEL).read_text()

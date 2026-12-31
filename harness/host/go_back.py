@@ -81,7 +81,7 @@ class GoBackError(Said, ValueError):
 
 # Returns: What is called ``name`` in the folder of each route, attempt and member's start in host folder ``host``: Haskap's
 #   own, never one of that name in a project they work in.
-def _beside(host: Path, name: str) -> list[Path]:
+def beside(host: Path, name: str) -> list[Path]:
     return [p for d in BESIDE for p in (host / d).glob(f"*/*/{'*/' if d == lead.FOLDER else ''}{name}")]
 
 
@@ -429,7 +429,7 @@ class Back:
 
     # Returns: The copies of the project the run still has, where a file only listed may be read.
     def _sources(self) -> list[Path]:
-        out = [self.host / "workspace", *_beside(self.host, "workspace")]
+        out = [self.host / "workspace", *beside(self.host, "workspace")]
         # (A link a run left under that name is no copy of the project.)
         return [p for p in out if p.is_dir() and not p.is_symlink()]
 
@@ -792,7 +792,7 @@ class _Copy:
             if p.is_relative_to(dest) and p.is_file() and not any(x.is_symlink() for x in (p, p.parent, p.parent.parent)):
                 p.write_bytes(os.fsencode(re.sub(self._from.pattern.replace(r"(?=[/\\\"])", r"(?=/)"),
                                                  lambda _m: str(self.dest), os.fsdecode(p.read_bytes()))))
-        for p in _beside(self.host, run_files.CHECKPOINT):
+        for p in beside(self.host, run_files.CHECKPOINT):
             if p.is_relative_to(dest) and p.is_file() and not p.is_symlink():
                 self._checkpoint_file(p, p)
 

@@ -221,7 +221,8 @@ def test_every_clone_finds_what_was_kept_for_them_together(earlier):
     copy = earlier.runs / "r2" / "host" / "workspace"
     assert own_sessions.worked_in(_place(one), str(copy / "sub"))
     at = _place(late)
-    assert at.before == (project_names.of(earlier.runs / "r3" / "host" / "workspace"),)
+    host = earlier.runs / "r3" / "host"
+    assert at.before == (project_names.of(host), project_names.of(host / "workspace"))
     assert own_sessions.last(at, ID) == "" and not own_sessions.worked_in(at, str(copy))
     assert list(own_sessions.project_folder(at, earlier.home / "projects").iterdir()) == []
 
@@ -235,8 +236,24 @@ def test_an_earlier_note_is_made_again(earlier):
         _ran(earlier.runs, "r2", one, "2026-12-31T10:00:00+00:00", project=project_names.of(one))]
     (earlier.homes / project_names.NOTE).write_text(json.dumps(
         {"names": {name: ["git-" + "a" * 40]}, "unread": {}}))
-    want = (*map(project_names.of, copies), "git-" + "a" * 40)
+    want = (*(project_names.of(p) for c in copies for p in (c.parent, c)), "git-" + "a" * 40)
     assert project_names.before(name) == want and project_names.before(name) == want
+
+
+# What a run kept names its own folder, or the working copy of a step or of a member of one: each is the
+# project's, and one that lies beside them is not.
+def test_every_folder_of_a_run_is_its_projects(earlier):
+    one = _project(earlier.tmp / "one", "first")
+    host = _ran(earlier.runs, "r1", one, "2026-12-01T10:00:00+00:00").parent
+    copies = [host / "nodes" / "add-1" / "workspace", host / "routes" / "add-1" / "2" / "workspace"]
+    for c in copies:
+        c.mkdir(parents=True)
+    _ran(earlier.runs, "r2", None, "2026-12-02T10:00:00+00:00")
+    at = _place(one)
+    for folder in (host / "nodes" / "x" / "outputs", *copies, copies[1] / "sub"):
+        assert own_sessions.worked_in(at, str(folder)), folder
+    for folder in (earlier.runs, earlier.runs / "r2" / "host" / "workspace", earlier.tmp):
+        assert not own_sessions.worked_in(at, str(folder)), folder
 
 
 # A project without a repository had a name for each run's working copy: all are found, the memory

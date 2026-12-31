@@ -10,7 +10,7 @@
 #   planning agent, its PLAN.md the run's report), and a "tools:" line adds its other tools
 #   (glob, grep, apply_patch, its Gemini file tools, planning_file_editor, ask_oracle: the
 #   run's model as its "oracle" profile, held in its process; tom_consult and
-#   sleeptime_compute: its Tom agent, its user model kept in its home; workflow: its scripts
+#   sleeptime_compute: its Tom agent, what it keeps in own_runs.py; workflow: its scripts
 #   run in a process apart, on Linux; start_child_conversation: the task then runs on its own
 #   agent server, and what each child answered and changed is in the run's results). delegate is
 #   refused (REFUSED_TOOLS says why).
@@ -25,10 +25,11 @@ import secrets
 import sys
 from pathlib import Path
 
-from adapters._shared import jail_path, model_env
+from adapters._shared import jail_path, model_env, own_sessions
 from adapters._shared.injail import helper_bin
+from adapters.openhands_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
-from harness.runtime import anchored, request_limit
+from harness.runtime import request_limit
 
 HERE = Path(__file__).resolve().parent
 # Its plan, as its planning preset writes it (kept as the run's report).
@@ -189,12 +190,9 @@ class _Runner:
             # Its Tom agent (tom-swe, in its lock) on the run's model at the proxy, by its own
             # variables, its key the grant (read in its process only, as its model client's);
             # its user model and the conversations it indexes in OpenHands' own user folder
-            # (OH_PERSISTENCE_DIR, ~/.openhands upstream), kept in its home across runs, this
-            # run's conversation among them.
-            from harness.entries import homes
-
-            user = homes.home(ctx.entry.id) / "openhands"
-            anchored.folder(user, "conversations")
+            # (OH_PERSISTENCE_DIR, ~/.openhands upstream), kept in its home across the runs on
+            # this project (own_runs.py), this run's conversation among them.
+            user = own_runs.folder(own_sessions.place(ctx))
             env.update({"LITELLM_API_KEY": ctx.proxy_token,
                         "LITELLM_BASE_URL": env["HASKAP_OH_BASE_URL"],
                         "DEFAULT_LLM_MODEL": env["HASKAP_OH_MODEL"],
@@ -215,6 +213,12 @@ class _Runner:
                           ro=(ctx.install_dir, src, HERE / "shim", shared, Path(task),
                               *((interpreter,) if interpreter else ()), *jail_path.git_folder()),
                           rw=tuple(rw))
+
+    # Gives what its Tom agent learned of the person to the other projects' runs, however this one ended.
+    def ended(self, ctx) -> None:
+        at = own_sessions.place(ctx)
+        if own_sessions.own_folder(at).is_dir():
+            own_runs.person(at)
 
     def interpret(self, ctx, returncode, outputs, problems):
         if returncode == 0 and not problems:

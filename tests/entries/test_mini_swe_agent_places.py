@@ -161,8 +161,8 @@ def test_the_person_works_with_it_in_its_terminal(tmp_path, monkeypatch):
     assert "did not allow this command" in said and "call it c.txt" in said and "now e.txt" in said
     assert all(s["auth"].startswith("Bearer hx-") for s in mini.ScriptedModel.seen)
     # What was typed is there the next time.
-    assert "call it c.txt" in (tmp_path / "home" / "mini-swe-agent" / runner.HISTORY).read_text(
-        encoding="utf-8")
+    assert "call it c.txt" in (tmp_path / "home" / "mini-swe-agent" / "by-project" / preview_run.PROJECT
+                               / runner.HISTORY).read_text(encoding="utf-8")
 
 
 # Its commands in a container of the task's image, on the working copy: the image's own programs,
@@ -319,3 +319,57 @@ def test_no_modal_sandbox_starts_without_the_persons_yes(tmp_path, monkeypatch):
                      (DONE,), use, "No")
     assert got.status == "failed" and len(asked) == 1, got
     assert not (tmp_path / "scratch" / "modal.jsonl").exists() and mini.ScriptedModel.seen == []
+
+
+# The trajectories kept while every project's were together are their project's by the folder each says it
+# worked in, and what is typed in the terminal is the project's; a link a run left is no history.
+def test_its_trajectories_and_history_are_each_projects(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from adapters._shared import own_sessions
+    from adapters.mini_swe_agent_adapter import runner
+    from harness.entries import project_names
+    from tests.support import agent_runs
+
+    agent_runs.homes_in(tmp_path / "homes", monkeypatch)
+
+    def ctx(project: str) -> SimpleNamespace:
+        for d in ("scratch", "out"):
+            (tmp_path / project / d).mkdir(parents=True, exist_ok=True)
+        return SimpleNamespace(
+            entry=SimpleNamespace(id="mini-swe-agent"), workspace=tmp_path / "ws", project=project,
+            project_before=(project_names.of(tmp_path / f"{project}-copy"),), scratch=tmp_path / project / "scratch",
+            outputs_dir=tmp_path / project / "out", entry_point=SimpleNamespace(id="solve"))
+
+    home = own_sessions.place(ctx("one")).home
+    kept = home / runner.TRAJECTORIES
+    for name, config in (("r1", {"agent": {"output_path": str(tmp_path / "one-copy" / "t.traj.json")},
+                                 "environment": {}}),
+                         ("r2", {"agent": {}, "environment": {"cwd": str(tmp_path / "two-copy")}}),
+                         ("r3", {"agent": {}, "environment": {"cwd": "/testbed"}}), ("r4", "[")):
+        (kept / name).mkdir(parents=True)
+        (kept / name / "t.traj.json").write_text(json.dumps({"info": {"config": config}}))
+    (home / runner.HISTORY).write_text("typed before")
+    for project, run in (("one", "r1"), ("two", "r2")):
+        mine = runner.own(ctx(project))
+        assert [p.name for p in (mine / runner.TRAJECTORIES).iterdir()] == [run]
+        (tmp_path / project / "out" / "a.traj.json").write_text("{}")
+        runner.keep_trajectories(ctx(project))
+        assert len(list((mine / runner.TRAJECTORIES).iterdir())) == 2
+    assert sorted(p.name for p in kept.iterdir()) == ["r1", "r2", "r3", "r4"]
+    typed = tmp_path / "one" / "scratch" / "mini-swe-agent" / runner.HISTORY
+    runner.RUNNER._history(ctx("one"), back=False)
+    assert not typed.exists()
+    typed.parent.mkdir()
+    typed.write_text("SECRETWORDS")
+    runner.RUNNER._history(ctx("one"), back=True)
+    for project, there in (("one", True), ("two", False)):
+        there_ = tmp_path / project / "scratch" / "mini-swe-agent" / runner.HISTORY
+        there_.unlink(missing_ok=True)
+        runner.RUNNER._history(ctx(project), back=False)
+        assert there_.exists() is there
+    if sys.platform != "win32":
+        typed.unlink()
+        typed.symlink_to(home / runner.HISTORY)
+        runner.RUNNER._history(ctx("one"), back=True)
+        assert (runner.own(ctx("one")) / runner.HISTORY).read_text() == "SECRETWORDS"

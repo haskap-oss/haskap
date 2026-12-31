@@ -456,7 +456,7 @@ run on every connection, the plans re-hosted:
 * **OpenHands:** its software-agent SDK's default agent, run as the SDK's own standalone
   example runs it. Its main repository is now a desktop app, and its CLI is no longer
   maintained. Each terminal command is checked first by the SDK's PreToolUse hook (Haskap's
-  shared hook, told its shell tool is `terminal`). Its browser tool is offered, on the run's relay browser. It reads the project's own skills and AGENTS.md, and its sub-agents are offered with a `subagents: on` line. A `preset:` line picks another of its presets: `gemini`, `gpt5` (apply_patch for its edits) or `planning` (its read-only planning agent, whose PLAN.md is the run's report). A `tools:` line adds its other tools: `glob`, `grep`, `apply_patch`, `gemini` (its four file tools), `planning_file_editor`, `ask_oracle` (a second opinion from the run's model) and `tom` (its Tom agent's tom_consult and sleeptime_compute, on the run's model). `delegate`, which upstream keeps only to read old
+  shared hook, told its shell tool is `terminal`). Its browser tool is offered, on the run's relay browser. It reads the project's own skills and AGENTS.md, and its sub-agents are offered with a `subagents: on` line. A `preset:` line picks another of its presets: `gemini`, `gpt5` (apply_patch for its edits) or `planning` (its read-only planning agent, whose PLAN.md is the run's report). A `tools:` line adds its other tools: `glob`, `grep`, `apply_patch`, `gemini` (its four file tools), `planning_file_editor`, `ask_oracle` (a second opinion from the run's model) and `tom` (its Tom agent's tom_consult and sleeptime_compute, on the run's model; it reads the conversations of the same project, and what it and OpenHands note about you is there in every project). `delegate`, which upstream keeps only to read old
   sessions, is the one tool not offered: its task tool (`subagents: on`) replaced it.
   * **Sub-agents:** `subagents: on` gives it OpenHands' own built-in ones (general-purpose,
     bash-runner, code-explorer, web-researcher) and those of your project (`.openhands/agents`).
@@ -747,9 +747,9 @@ run on every connection, the plans re-hosted:
     fit, or with an `effort: swarm` line sets out to. They share one more process in the same
     sandbox, on the run's model and within its limits. Each more of them takes about 1.5 MB: a
     run with twelve waiting on the model took 87 MB in all on Linux (24 December 2026).
-  * **Its sessions and its memory** are kept in the home Haskap keeps for it. A `resume: last`
-    line (or `resume: <session id>`, named at the end of each run) continues one in the new
-    working copy, on the run's model.
+  * **Its sessions and its memory** of a project are kept for that project's runs; what it
+    remembers of you is there in every project. A `resume: last` line (or `resume: <session id>`,
+    named at the end of each run) continues one in the new working copy, on the run's model.
   * An `effort:` line sets how hard it thinks (`low`, `high`...), a `video:` line gives it a clip
     from the working copy or your Library, and an `mcp:` line a remote MCP server of yours. The
     project's own servers (`.jcode/mcp.json`, `.mcp.json`, `.claude/mcp.json`) start through
@@ -852,8 +852,8 @@ run on every connection, the plans re-hosted:
   one instance), each instance in its own container on Haskap's container daemon, every
   command checked before it runs there; its datasets come from the Hugging Face Hub or a
   dataset folder of the working copy, its images from Docker Hub, and its predictions
-  (preds.json) and trajectories are the run's outputs. Each run's trajectories are kept in the
-  entry's home, and its `inspect` entry point opens its inspector, its terminal UI, in a
+  (preds.json) and trajectories are the run's outputs. Each run's trajectories are kept for its
+  project, and its `inspect` entry point opens those in its inspector, its terminal UI, in a
   terminal in your browser (Linux). `config: swebench_modal` runs each instance in your Modal
   account instead. Its `programbench` entry point runs mini-extra's ProgramBench (`programbench:`
   lines: `--slice 0:5`, `--filter`, `-w 2`, `--redo-existing`); its containers ask for 20 CPUs

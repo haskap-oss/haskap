@@ -148,7 +148,7 @@ def test_it_runs_jailed_makes_a_change_and_is_refused_a_risky_command(tmp_path, 
     told = json.dumps(seen[2]["body"]["messages"])
     assert "did not allow this command" in told
     # Its trajectory kept in its home, for its inspector.
-    kept = list((tmp_path / "home" / "mini-swe-agent" / "trajectories").rglob("*.traj.json"))
+    kept = list((tmp_path / "home" / "mini-swe-agent" / "by-project").glob("*/trajectories/**/*.traj.json"))
     assert [p.name for p in kept] == ["trajectory.traj.json"]
 
 
@@ -362,7 +362,7 @@ def test_its_swebench_runs_each_instance_on_the_container_daemon(tmp_path, monke
     assert "original" in told and "fixed" in told
     assert "did not allow this command" in told
     assert all(s["auth"].startswith("Bearer hx-") for s in ScriptedModel.seen)
-    kept = list((tmp_path / "home" / "mini-swe-agent" / "trajectories").rglob("*.traj.json"))
+    kept = list((tmp_path / "home" / "mini-swe-agent" / "by-project").glob("*/trajectories/**/*.traj.json"))
     assert [p.name for p in kept] == ["haskap__tiny-1.traj.json"]
 
 
@@ -453,7 +453,8 @@ def test_its_inspector_is_a_terminal_in_the_preview(tmp_path, monkeypatch):
     from tests.support import preview_run
 
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
-    kept = tmp_path / "home" / "mini-swe-agent" / "trajectories" / "20261126-000000-solve"
+    kept = tmp_path / "home" / "mini-swe-agent" / "by-project" / preview_run.PROJECT / "trajectories" \
+        / "20261126-000000-solve"
     kept.mkdir(parents=True)
     (kept / "trajectory.traj.json").write_text(json.dumps({
         "info": {"exit_status": "Submitted", "submission": ""}, "trajectory_format":

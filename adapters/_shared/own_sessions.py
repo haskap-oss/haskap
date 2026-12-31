@@ -326,6 +326,28 @@ def shared_again(mine: Path, shared: Path, rel: str) -> None:
                 _copy(mine, at, shared, shared, was)
 
 
+# Returns: The JSON value ``now`` with what was changed in a copy of it made when it was ``was`` and is
+#   ``mine`` now: each key of an object and each item of a list by itself, so that what others added
+#   since stays.
+def merged(was, mine, now):
+    if isinstance(mine, dict) and isinstance(now, dict):
+        was = was if isinstance(was, dict) else {}
+        out = {k: v for k, v in now.items() if k in mine or k not in was}
+        for k, v in mine.items():
+            if k not in now:
+                if k not in was or was[k] != v:
+                    out[k] = v
+            elif k not in was or was[k] != v:
+                out[k] = merged(was.get(k), v, now[k])
+        return out
+    if isinstance(mine, list) and isinstance(now, list):
+        before, here, there = ({json.dumps(x, sort_keys=True) for x in (y if isinstance(y, list) else ())}
+                               for y in (was, mine, now))
+        return [*(x for x in now if (s := json.dumps(x, sort_keys=True)) in here or s not in before),
+                *(x for x in mine if (s := json.dumps(x, sort_keys=True)) not in there and s not in before)]
+    return mine
+
+
 # Adds to ``folder``'s file ``rel`` the lines of ``source``'s (one JSON document a line, one a run could
 #   write in) that ``mine`` (a function of the document) says are the project's.
 def lines_of(source: Path, rel: str, folder: Path, mine) -> None:
@@ -351,9 +373,10 @@ def elsewhere(at: Place, mine: Path) -> list[Path]:
 
 
 # Brings the project the session ``rel`` (its file or folder in the project's own folder ``mine``) that
-#   the person named by its whole id and that is kept elsewhere: a copy of it, there whole or not at all.
+#   the person named by its whole id and that is kept elsewhere, with what else of it is in the files
+#   ``more``: a copy of it, there whole or not at all.
 # Returns: Whether it is there now.
-def fetched(at: Place, mine: Path, rel: str) -> bool:
+def fetched(at: Place, mine: Path, rel: str, *more: str) -> bool:
     if (mine / rel).exists():
         return True
     with open(at.home / "projects.lock", "a+b") as held:
@@ -365,7 +388,12 @@ def fetched(at: Place, mine: Path, rel: str) -> bool:
                 making.mkdir(mode=0o700)
                 brought(place, rel, making)
                 if (making / rel).exists():
-                    anchored.move_in(making / rel, mine, rel)
+                    for other in more:
+                        brought(place, other, making)
+                    # (The session itself last: with it, it is all there.)
+                    for part in (*more, rel):
+                        if (making / part).exists():
+                            anchored.move_in(making / part, mine, part)
                     break
         finally:
             remove(making)
