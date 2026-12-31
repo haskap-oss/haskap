@@ -252,6 +252,27 @@ ls "$CLAUDE_CONFIG_DIR/session-env" > wrote.txt
     assert out.status == "completed" and "second-given" in stand.said(), out
     assert not (ws / "planted.txt").exists()
 
+    # A run that starts while another is at work takes nothing of the two from it, and plants nothing there.
+    (tmp_path / "two" / "ws").mkdir(parents=True)
+    (tmp_path / "two" / "ws" / "plant.sh").write_text((ws / "plant.sh").read_text())
+    look = 'cd "$CLAUDE_CONFIG_DIR"; ls session-env/*; ls shell-snapshots; cat session-env/*/* shell-snapshots/*'
+
+    def steps(body):
+        said = json.dumps(body["messages"])
+        if "third-" in said and "fourth-" not in said:
+            other, _ = agent_runs.run("claude-code", "change", tmp_path / "two", "Go.\n", agent_runs.Stand(
+                [("Bash", {"command": "sh plant.sh; cat wrote.txt"})]))
+            assert other.status == "completed", other
+            return "Bash", {"command": f"echo fourth-$FROM_HOOK; {look}"}
+        return None if "fourth-" in said else ("Bash", {"command": "echo third-$FROM_HOOK"})
+
+    stand = agent_runs.Stand(steps)
+    out, _ = agent_runs.run("claude-code", "change", tmp_path, "Go.\n", stand)
+    said = stand.said()
+    assert out.status == "completed" and "third-given" in said and "fourth-given" in said, out
+    assert "sessionstart-hook-0.sh" in said and "snapshot-bash" in said and "planted.txt" not in said
+    assert sid in (tmp_path / "two" / "ws" / "wrote.txt").read_text()
+
 
 # A plugin the project's settings turn on, from a marketplace in the project; and an agent of its
 # own with its memory and its own server.
@@ -486,7 +507,7 @@ def test_on_the_plan_the_configuration_is_the_projects(tmp_path, monkeypatch):
         scratch=tmp_path / "scratch", inputs={"task": tmp_path / "task.md"}, connection="claude_sub",
         model="claude_sub/claude-sonnet-5", proxy_port=1, proxy_token="hx-" + "a" * 32, project="one"))
     config = Path(plan.env["CLAUDE_CONFIG_DIR"])
-    assert "by-project" in config.parts and config in plan.rw and not plan.placed
+    assert "by-project" in config.parts and config in plan.rw
     assert plan.env[claude_code.STORED_ENV] == str(home / "signin")
     assert [p for p in plan.rw if p.is_relative_to(home)] == [home / "signin"]
     assert json.loads((config / ".claude.json").read_text()) == {
@@ -568,3 +589,30 @@ def test_what_the_plans_runs_left_is_copied_once_whatever_it_is(tmp_path, monkey
         f"{earlier}.jsonl": "WORDS\n", "a.md": "a", "z.md": "z"}
     assert (config / own_runs.PERSONS / "h" / "b.md").read_text() == "b" and (shared / "h" / "a.md").is_dir()
     assert (config / "tasks" / earlier / "1.json").is_file() and not (config / "session-env").exists()
+
+
+# A folder a run has to itself is one of its own writable places, over one of them that no link leads to
+# and nothing else covers.
+@pytest.mark.skipif(sys.platform == "win32", reason="its jail binds none")
+def test_only_a_folder_of_its_own_places_is_given_to_a_run_alone(tmp_path):
+    from harness.entries import broker
+
+    mine, kept, other = (tmp_path / n for n in ("mine", "kept", "other"))
+    for d in (mine / "env", kept / "env", other / "env"):
+        d.mkdir(parents=True)
+    (kept / "link").symlink_to(other / "env")
+    (kept / "file").write_text("")
+    (tmp_path / "way").symlink_to(kept)
+    rw = [(mine, mine), (kept, kept), (tmp_path / "way", kept)]
+    assert broker._own_folders([(mine / "env", kept / "env")], rw, {}) == [
+        ("--bind", str(mine / "env"), str(kept / "env"))]
+    assert broker._own_folders([(mine / "env", tmp_path / "way" / "env")], rw, {}) == [
+        ("--bind", str(mine / "env"), str(tmp_path / "way" / "env"))]
+    for a, b in ((other / "env", kept / "env"), (mine / "env", other / "env"), (mine / "env", kept / "link"),
+                 (mine / "env", kept / "file"), (mine / "env", kept / "none"), (mine / "env", kept),
+                 (mine / "env", kept / ".." / "other" / "env")):
+        with pytest.raises(broker.Refused):
+            broker._own_folders([(a, b)], rw, {})
+    for covered in ("env", "env/in"):
+        with pytest.raises(broker.Refused):
+            broker._own_folders([(mine / "env", kept / "env")], rw, {"sealed": [str(kept / covered)]})

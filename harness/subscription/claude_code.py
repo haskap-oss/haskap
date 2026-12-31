@@ -397,7 +397,8 @@ def jail_argv(argv: list[str], *, sockets: list[Path] = (), profile: Profile = C
         mounts.append(jail.tmpfs(cwd))
     mounts += [jail.ro(found["home"]), jail.rw(home(profile))]
     if renews(profile) and sys.platform.startswith("linux"):
-        # (The person's sign-in in their terminal is no session's to write in.)
+        # (The person's sign-in in their terminal is no session's to write in: after the folder both are
+        # in, which would show them again, and before the sockets, which could be in either.)
         mounts += [jail.tmpfs(d) for d in (terminal_dir(), home() / signin_home.EARLIER) if d.is_dir()]
     mounts += [jail.rw(sock) for sock in sockets]
     s = _way_out(profile, net)

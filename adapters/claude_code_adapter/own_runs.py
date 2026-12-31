@@ -96,10 +96,13 @@ MODES = ("acceptEdits", "auto", "manual", "dontAsk", "plan")
 # What of its configuration folder is kept between runs: its sessions, the
 # memory in them, its plans, tasks and to-do lists, what it changed (for its rewind) and its
 # prompt history. Anything else (settings, plugins, skills, agents, commands, a sign-in) goes, so
-# nothing a command wrote there is read as its own configuration by the next run; and session-env and
-# shell-snapshots, which its shell runs before each command, and which it makes anew at each start.
+# nothing a command wrote there is read as its own configuration by the next run.
 KEPT = re.compile(r"projects|sessions|todos|tasks|teams|plans|file-history"
                   r"|agent-memory|history\.jsonl|paste-cache|image-cache|stats-cache\.json")
+# What its shell runs before each command (what the session's hooks set, how the shell was at its start):
+# each run has these empty and to itself (``each_own``), and Claude Code makes them anew at each start. The
+# two in the folder itself stay, empty: a run at work has its own over them.
+EACH_OWN = ("session-env", "shell-snapshots")
 # A session's name (its transcript's file).
 _ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
@@ -140,7 +143,8 @@ PERSONS = "agent-memory"
 #   first-start questions (its theme, that this folder is trusted) already in it.
 def kept_config(ctx) -> Path:
     at = own_sessions.place(ctx)
-    config = own_sessions.kept(own_sessions.own(at, _bring), "config", KEPT)
+    config = own_sessions.kept(own_sessions.own(at, _bring), "config",
+                               re.compile("|".join((KEPT.pattern, *EACH_OWN))))
     shared = own_sessions.kept(at.home, "config", KEPT)
     _from_plan(shared)
     own_sessions.newer(shared, config, PERSONS)
@@ -148,17 +152,38 @@ def kept_config(ctx) -> Path:
     return config
 
 
+# Returns: The folders the run has to itself in ``config`` (LaunchPlan.own_folders), made. On a machine, whose
+#   copy of ``config`` is the run's alone, none: the two are emptied before they are sent there.
+def each_own(ctx, config: Path) -> tuple[tuple[Path, Path], ...]:
+    out = []
+    for name in EACH_OWN:
+        mine, there = ctx.scratch / "claude-own" / name, config / name
+        mine.mkdir(parents=True, exist_ok=True)
+        if there.is_symlink() or not there.is_dir():
+            own_sessions.remove(there)
+            there.mkdir(mode=0o700, exist_ok=True)
+        if getattr(ctx, "compute", "local") == "machine":
+            for p in there.iterdir():
+                own_sessions.remove(p)
+        else:
+            out.append((mine, there))
+    return tuple(out)
+
+
 # Copies to ``shared``, once, what its agents learned of the person on the plan, which was kept in the folder
 #   of the plan's sign-in: each file that is newer there. What is of another kind here (a folder where a file
 #   belongs) stays.
+# Errors: OSError when the disk is full: the next run's start goes on with it.
 def _from_plan(shared: Path) -> None:
     from harness.subscription import claude_code
 
     old, note = Path(claude_code.config_dir()), shared.parent / "plan-sessions-brought"
     if note.exists():
         return
-    with open(shared.parent / "plan-sessions.lock", "a+b") as held:
-        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+    # (No run is given the folder it is in: nothing there is a run's.)
+    held = os.open(shared.parent / "plan-sessions.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        file_lock.flock(held, file_lock.LOCK_EX)
         if note.exists():
             return
         for p in (old / PERSONS).rglob("*"):
@@ -167,6 +192,8 @@ def _from_plan(shared: Path) -> None:
                     and not (to.is_file() and to.stat().st_mtime_ns >= p.stat().st_mtime_ns):
                 own_sessions.brought(old, p.relative_to(old).as_posix(), shared)
         note.touch(mode=0o600)
+    finally:
+        os.close(held)
 
 
 # Copies to ``folder`` what was the project's when every project's was together, in the folder of its

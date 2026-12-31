@@ -156,25 +156,6 @@ def _real(raw: str) -> Path:
     return p.resolve()
 
 
-# Returns: The writable binds, (named, real) each, that show a launch its ``placed`` things ((what is
-#   shown, the place it is shown at): LaunchPlan.placed) over its other ones, ``rw_named``.
-# Errors: Refused where none can be shown (another computer, one that is not Linux), and for a place
-#   outside them, reached through a link, or not of the same kind (a folder, a file).
-def _placed(name: str, placed, rw_named, remote: bool) -> list[tuple[Path, Path]]:
-    if placed and (remote or not sys.platform.startswith("linux")):
-        raise Refused(f"{name} is shown a folder in another's place, which only a sandbox of this "
-                      "Linux computer does")
-    out = []
-    for shown, at in placed:
-        real, place = _real(str(shown)), Path(str(at))
-        if _real(str(at)) != place or not _within(place, [r for _n, r in rw_named]):
-            raise Refused(f"{name} may not be shown anything at {place}")
-        if not (real.is_dir() and place.is_dir() or real.is_file() and place.is_file()):
-            raise Refused(f"{name} cannot be shown {real} at {place}: they are not of one kind")
-        out.append((place, real))
-    return out
-
-
 # Returns: (the bwrap arguments covering a launch's ``hidden`` folders, each with an empty
 #   read-only folder, and binding its ``sealed`` folders again read-only, all after its
 #   binds (``ro_named`` and ``rw_named``: (named, real) pairs); the folders to make on this
@@ -207,6 +188,37 @@ def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named,
         raise Refused(why)
     args, make = made
     return [tuple(a) for a in args], [Path(p) for p in make]
+
+
+# Returns: The bwrap arguments binding each of a launch's ``own_folders`` ((the run's own, the folder it has it
+#   as): LaunchPlan.own_folders) over the folder, both folders inside its writable binds (``rw_named``).
+# Errors: Refused for one that is not there, is reached through a link, or is beside one of its covers.
+def _own_folders(pairs, rw_named, plan: dict) -> list[tuple[str, ...]]:
+    covered = [Path(str(p)) for p in (*(plan.get("hidden") or []), *(plan.get("sealed") or []),
+                                      *(d for _c, d in plan.get("swapped") or []))]
+    out: list[tuple[str, ...]] = []
+    for pair in pairs:
+        real = []
+        for p in (Path(str(p)) for p in pair):
+            named, there = max(((n, r) for n, r in rw_named if n in p.parents), key=lambda x: len(x[0].parts),
+                               default=(None, None))
+            way = [p, *p.parents][:len(p.parts) - len(named.parts)] \
+                if named is not None and ".." not in p.parts else []
+            if not way or not all(stat.S_ISDIR(_mode(there / q.relative_to(named))) for q in way):
+                raise Refused(f"{p} is no folder of the run's to have to itself")
+            real.append(there / p.relative_to(named))
+        if any(real[1] == c or real[1] in c.parents or c in Path(str(pair[1])).parents for c in covered):
+            raise Refused(f"{pair[1]} is covered")
+        out.append(("--bind", str(real[0]), str(pair[1])))
+    return out
+
+
+# Returns: The mode of ``path``, a link as itself; 0 when nothing is there.
+def _mode(path: Path) -> int:
+    try:
+        return path.lstat().st_mode
+    except OSError:
+        return 0
 
 
 # The computer's own build tools a plan may have hidden (LaunchPlan.system_build_tools False):
@@ -1256,7 +1268,6 @@ class Broker:
         # path the run named, so links inside the entry's installation still lead to it.
         ro_named = [(Path(str(p)), _real(str(p))) for p in plan.get("ro") or []]
         rw_named = [(Path(str(p)), _real(str(p))) for p in plan.get("rw") or []]
-        rw_named += _placed(entry.manifest.name, plan.get("placed") or [], rw_named, remote)
         # Wherever the run binds Haskap's in-jail helpers, their native form too, read-only at
         # its own path (the commands adapters/_shared/injail/helper_bin.py builds start it).
         from adapters._shared.injail import helper_bin
@@ -2220,6 +2231,9 @@ class Broker:
             with self._lock:
                 self._scrub += apple_run_dirs(suffix)
         mounts += covers
+        if sys.platform.startswith("linux") and not remote:
+            # (After the covers, which bind a folder on the way to one again.)
+            mounts += _own_folders(plan.get("own_folders") or [], rw_named, plan)
         layout = jail.JailSpec(chdir=chdir, mounts=tuple(mounts), forward=forward, root=root,
                                root_ro=bool(plan.get("hidden")),
                                mac_grants=tuple(dict.fromkeys(mac_grants)),
