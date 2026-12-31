@@ -102,6 +102,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::record::trash::part as conversation_trash;
     #[pymodule_export]
+    use crate::runtime::language::part as language;
+    #[pymodule_export]
     use crate::runtime::processes::part as processes;
     #[pymodule_export]
     use crate::runtime::proxy::part as proxy;
@@ -125,6 +127,12 @@ mod haskap_native {
     use crate::subscription::search_cap::part as search_cap;
     #[pymodule_export]
     use crate::ui::page::part as page;
+    #[pymodule_export]
+    use crate::ui::run_steps::part as run_steps;
+    #[pymodule_export]
+    use crate::ui::run_web::part as run_web;
+    #[pymodule_export]
+    use crate::ui::words::part as words;
 
     #[pymodule]
     mod broker {

@@ -12,10 +12,11 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import json
 import re
-import threading
+import sys
 from pathlib import Path
+
+from harness.platform import native
 
 HERE = Path(__file__).resolve().parent
 WORDS = HERE / "words"
@@ -24,22 +25,11 @@ SOURCES = (HERE / "index.html", HERE / "page")
 # The languages written right to left: a page translated into one of them runs right to left.
 RTL = frozenset({"ar", "he", "fa", "ur"})
 
-_CatalogueCache = dict[str, tuple[tuple[Path, int, int], dict[str, str]]]
-_CACHE: _CatalogueCache = {}
-_LOCK = threading.Lock()
-
-
-# The plural categories a translation may give forms for (CLDR's, for whole numbers).
-PLURAL_CATEGORIES = ("zero", "one", "two", "few", "many", "other")
-
-
-# Returns: Whether v is a usable translation: a text, or a text's plural forms ({category: text},
-#   "other" among them; Russian and Polish say "{n} files" three ways, chosen by n).
-def _usable(v) -> bool:
-    if isinstance(v, str):
-        return bool(v)
-    return (isinstance(v, dict) and isinstance(v.get("other"), str) and bool(v)
-            and all(k in PLURAL_CATEGORIES and isinstance(t, str) and t for k, t in v.items()))
+_NATIVE = native.part("words")
+# The catalogues read (harness/platform/shared/native/src/ui/words.rs Catalogues), each held compactly by its
+#   language and read again when its file changes: the page's, whose texts may have plural forms (CLDR's
+#   categories, "other" among them; Russian and Polish say "{n} files" three ways, chosen by n).
+_CACHE = _PAGE = _NATIVE.Catalogues(True)
 
 
 # Returns: The forms of translation v ([v] for a text, each plural form's text for forms).
@@ -47,88 +37,36 @@ def forms(v) -> list[str]:
     return list(v.values()) if isinstance(v, dict) else [v]
 
 
-# Returns: The CLDR plural category of the whole number n in language code ("one", "few",
-#   "many" or "other"), as the page's Intl.PluralRules gives it, for the languages Haskap is
-#   translated into.
-def plural_category(code: str, n) -> str:
-    try:
-        count = abs(int(n))
-    except (TypeError, ValueError):
-        return "other"
-    if code in _NO_ONE:
-        return "other"
-    if code in _ONE_WITH_ZERO:
-        return "one" if count in (0, 1) else "other"
-    if code in ("ru", "uk", "pl"):
-        last, last2 = count % 10, count % 100
-        if (count == 1) if code == "pl" else (last == 1 and last2 != 11):
-            return "one"
-        if 2 <= last <= 4 and not 12 <= last2 <= 14:
-            return "few"
-        return "many"
-    return "one" if count == 1 else "other"
+# plural_category(code, n) -> str. Returns: The CLDR plural category of the whole number n in language code
+#   ("one", "few", "many" or "other"), as the page's Intl.PluralRules gives it, for the languages Haskap
+#   is translated into.
+plural_category = _NATIVE.plural_category
 
 
-# Returns: Translation v of a text, for code, as one text: v itself, or the form n takes (its
-#   "other" when n is not a number or the form is not given).
-def pick_form(v, code: str, n=None) -> str:
-    if not isinstance(v, dict):
-        return v
-    return v.get(plural_category(code, n), v["other"]) if n is not None else v["other"]
-
-
-# Returns: The translations for code, or {} for English or an unreadable catalogue. Match
-#   the page cache's file stamp so rebuilding the page also picks up the new words.
-def _read_catalogue(folder: Path, code: str, cache: _CatalogueCache, *,
-                    plurals: bool) -> dict[str, str]:
-    if not code or code == "en" or not re.fullmatch(r"[A-Za-z0-9-]+", code):
-        return {}
-    path = folder / f"{code}.json"
-    try:
-        st = path.stat()
-    except OSError:
-        return {}
-    stamp = (path, st.st_size, st.st_mtime_ns)
-    with _LOCK:
-        hit = cache.get(code)
-        if hit is not None and hit[0] == stamp:
-            return hit[1]
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        raw = {}
-    if not isinstance(raw, dict):
-        raw = {}
-    got = {k: v for k, v in raw.items() if (plurals or isinstance(v, str)) and _usable(v)}
-    with _LOCK:
-        cache[code] = (stamp, got)
-    return got
-
-
-# Returns: The page catalogue of code, read again when its file changes.
+# Returns: The page catalogue of code ({} for English or an unreadable one), read again when its file
+#   changes.
 def catalogue(code: str) -> dict[str, str]:
-    return _read_catalogue(WORDS, code, _CACHE, plurals=True)
+    return _PAGE.dict(WORDS, code)
 
 
 # Returns: The languages whose page is translated (a catalogue with words), by code.
 def translated() -> list[str]:
     if not WORDS.is_dir():
         return []
-    return sorted(p.stem for p in WORDS.glob("*.json") if catalogue(p.stem))
+    return sorted(p.stem for p in WORDS.glob("*.json") if _PAGE.any(WORDS, p.stem))
 
 
 # Returns: html (the page's bytes) for language code: its <html> element's lang (and dir="rtl" for
 #   a language written right to left) and, before its first script, the catalogue as
 #   window.HASKAP_WORDS. English, or a language with no catalogue, is the page as it is.
 def localise(html: bytes, code: str) -> bytes:
-    words = catalogue(code)
-    if not words:
+    # (Inside a script, "</" would end it: written "<\\/", which JSON reads the same.)
+    data = _PAGE.script(WORDS, code)
+    if data is None:
         return html
     tag = b'<html lang="en">'
     attrs = f'<html lang="{code}"' + (' dir="rtl"' if code in RTL else "") + ">"
     html = re.sub(re.escape(tag), attrs.encode(), html, count=1)
-    # (Inside a script, "</" would end it: written "<\/", which JSON reads the same.)
-    data = re.sub(r"</", r"<\\/", json.dumps(words, ensure_ascii=False, separators=(",", ":")))
     script = f"<script>window.HASKAP_WORDS = {data};</script>\n".encode()
     at = html.find(b"<script>")
     return html[:at] + script + html[at:] if at >= 0 else html + script
@@ -328,13 +266,12 @@ def all_keys() -> list[str]:
 # first argument is a literal string, so tests/ui/test_server_words.py finds every one
 # (server_keys_tr). Text given to a model, written to a log or kept as a code is never tr()'s.
 SERVER = WORDS / "server"
-_SERVER_CACHE: _CatalogueCache = {}
-_HINT = re.compile(r"\{#[^}]*\}$")
+_SERVER_CACHE = _NATIVE.Catalogues(True)
 
 
 # Returns: The server catalogue of code ({} for English or none), read again when it changes.
 def server_catalogue(code: str) -> dict[str, str]:
-    return _read_catalogue(SERVER, code, _SERVER_CACHE, plurals=True)
+    return _SERVER_CACHE.dict(SERVER, code)
 
 
 # Set inside in_english(): tr() gives the English, for words another Haskap or a model reads.
@@ -362,21 +299,6 @@ def as_sayings():
         _SAYINGS.reset(token)
 
 
-# Returns: A value for a saying: a SaidStr's saying, a number as it is, anything else as text.
-def _saying_value(v):
-    if isinstance(v, SaidStr):
-        return v.say
-    if isinstance(v, (int, float)) and not isinstance(v, bool):
-        return v
-    return str(v)
-
-
-def _said(english: str, say: dict) -> SaidStr:
-    out = SaidStr(english)
-    out.say = say
-    return out
-
-
 # Usage: with in_english(): ... - every tr() and tr_n() inside gives the English as written (no
 #   Mac wording either): words sent to another Haskap, which shows them to someone who may have
 #   chosen another language, are never in this person's language.
@@ -389,78 +311,37 @@ def in_english():
         _ENGLISH.reset(token)
 
 
-# Returns: text (English, a literal) in the language in force (harness.runtime.language), with
-#   each {placeholder} filled from values; in the Mac app, its Mac wording's translation when the
-#   catalogue has it (harness.ui.platform_text). English, or a text with no translation, is the
-#   English (without a closing {#hint} for translators).
-def tr(text: str, /, **values) -> str:
-    if _SAYINGS.get():
-        say = {"t": text, "v": {k: _saying_value(v) for k, v in values.items()}}
-        return _said(saying_text(say, english=True), say)
-    try:
-        from harness.runtime import language
+# The catalog's own words, below.
+_CATALOG_CACHE = _NATIVE.Catalogues(False)
+# What says a sentence (harness/platform/shared/native/src/ui/words.rs Words).
+_WORDS = _NATIVE.Words(sys.modules[__name__], _SAYINGS.get, _ENGLISH.get, SaidStr, _SERVER_CACHE, _CATALOG_CACHE)
 
-        code = "en" if _ENGLISH.get() else language.current()
-    except Exception:  # noqa: BLE001 - English as written
-        code = "en"
-    cat = server_catalogue(code)
-    out = None
-    if cat:
-        from harness.ui import platform_text
-
-        if platform_text.native_mac():
-            out = cat.get(platform_text.mac_text(text))
-        out = out or cat.get(text)
-        if out is not None:
-            out = pick_form(out, code, values.get("n"))
-    if out is None:
-        out = _HINT.sub("", text)
-    if values:
-        out = re.sub(r"\{(\w+)\}", lambda m: str(values[m.group(1)])
-                     if m.group(1) in values else m.group(0), out)
-    return out
+# tr(text, /, **values) -> str. Returns: text (English, a literal) in the language in force
+#   (harness.runtime.language), with each {placeholder} filled from values; in the Mac app, its Mac
+#   wording's translation when the catalogue has it (harness.ui.platform_text). English, or a text with no
+#   translation, is the English (without a closing {#hint} for translators). Its n chooses a plural form.
+tr = _WORDS.tr
 
 
-# Returns: tr_known for the language in force now, worked out once: for many texts at a time
-#   (a table's names and choices).
+# Returns: What says a table's texts (its names and choices) one at a time, as tr_known does.
 def translator():
-    try:
-        from harness.runtime import language
-
-        code = "en" if _ENGLISH.get() else language.current()
-    except Exception:  # noqa: BLE001 - English as written
-        code = "en"
-    cat = server_catalogue(code)
-    if not cat:
-        return lambda text: _HINT.sub("", text)
-    return lambda text: tr_known(text) if text in cat else _HINT.sub("", text)
+    return _WORDS.known
 
 
 # The catalog's own words (each entry's summary, outcome, ways of working and risk reasons, from
 #   its manifest): harness/ui/words/catalog/<code>.json, {English: translation}, the English with
 #   its spaces as one ("summary" folded). Not literals in Haskap's code, so not tr()'s.
 CATALOG = WORDS / "catalog"
-_CATALOG_CACHE: _CatalogueCache = {}
 
 
 # Returns: The catalog catalogue of code ({} for English or none), read again when it changes.
 def catalog_catalogue(code: str) -> dict[str, str]:
-    return _read_catalogue(CATALOG, code, _CATALOG_CACHE, plurals=False)
+    return _CATALOG_CACHE.dict(CATALOG, code)
 
 
-# Returns: A catalog entry's text (from its manifest) in the language in force: its translation
-#   when the catalog catalogue has it, else the English (spaces folded) as it is.
-def catalog_text(text) -> str:
-    english = " ".join(str(text or "").split())
-    if not english or _ENGLISH.get():
-        return english
-    try:
-        from harness.runtime import language
-
-        code = language.current()
-    except Exception:  # noqa: BLE001 - English as written
-        return english
-    return catalog_catalogue(code).get(english) or english
+# catalog_text(text) -> str. Returns: A catalog entry's text (from its manifest) in the language in force: its
+#   translation when the catalog catalogue has it, else the English (spaces folded) as it is.
+catalog_text = _WORDS.catalog_text
 
 
 # Returns: The summaries of the voice models and noise filters Settings, Voice input offers
@@ -522,10 +403,9 @@ def N_(text: str, /) -> str:
     return text
 
 
-# Returns: text (English already marked with N_ or saying(), or read from a record) in the
-#   language in force, as tr gives it; for a text that is not a literal here.
-def tr_known(text: str, /, **values) -> str:
-    return tr(text, **values)
+# tr_known(text, /, **values) -> str. Returns: text (English already marked with N_ or saying(), or read from
+#   a record) in the language in force, as tr gives it; for a text that is not a literal here.
+tr_known = _WORDS.tr
 
 
 # Returns: {"t": text, "v": values}: a sentence kept in a record (a crew's line, which every
@@ -558,36 +438,10 @@ def said_error_text(exc: BaseException) -> str:
     return (saying_text(say) or str(exc)) if isinstance(say, dict) else str(exc)
 
 
-# Returns: saying s as words: in the language in force, or in English (english=True). A value
-#   that is a saying is said the same way; a list of them, one after another. A saying that is
-#   not one (an older record's plain text) is said as it is.
-def saying_text(s, english: bool = False, _depth: int = 0) -> str:
-    if isinstance(s, str):
-        return s
-    if not isinstance(s, dict) or not isinstance(s.get("t"), str) or _depth > 4:
-        return ""
-
-    def value(v):
-        if isinstance(v, dict):
-            return saying_text(v, english, _depth + 1)
-        if isinstance(v, list):
-            return " ".join(saying_text(x, english, _depth + 1) for x in v)
-        return str(v)
-    values = {str(k): value(v) for k, v in (s.get("v") or {}).items()} \
-        if isinstance(s.get("v"), dict) else {}
-    # (A plural kept by tr_n: its one and other forms, chosen by n in the language said in.)
-    if isinstance(s.get("o"), str) and isinstance((s.get("v") or {}).get("n"), int):
-        n = s["v"]["n"]
-        if english:
-            text = s["t"] if abs(n) == 1 else s["o"]
-            out = _HINT.sub("", text)
-            return re.sub(r"\{(\w+)\}", lambda m: values.get(m.group(1), m.group(0)), out)
-        rest = {k: v for k, v in values.items() if k != "n"}
-        return tr_n(n, s["t"], s["o"], **rest)
-    if english:
-        out = _HINT.sub("", s["t"])
-        return re.sub(r"\{(\w+)\}", lambda m: values.get(m.group(1), m.group(0)), out)
-    return tr_known(s["t"], **values)
+# saying_text(s, english=False) -> str. Returns: saying s as words: in the language in force, or in English
+#   (english=True). A value that is a saying is said the same way; a list of them, one after another. A
+#   saying that is not one (an older record's plain text) is said as it is.
+saying_text = _WORDS.saying_text
 
 
 # The crews refusals that keep their words as a saying (harness.crews.store), and an entry's
@@ -647,29 +501,7 @@ def server_keys_tr(root: Path | None = None) -> tuple[list[str], list[str]]:
     return list(keys), problems
 
 
-# The languages whose "one" form covers 0 as well as 1 (CLDR: French, Portuguese, Hindi), and those
-# with no "one" form at all (Chinese, Japanese, Korean, Indonesian, Vietnamese); Russian and Polish
-# have "few" and "many" too (plural_category, whose forms their catalogues give); any other
-# (Arabic and Hebrew among them: their other forms are written to read right for every count
-# above one) uses "one" for 1 alone, as the page's Intl.PluralRules does.
-_ONE_WITH_ZERO = frozenset({"fr", "pt", "hi"})
-_NO_ONE = frozenset({"zh", "ja", "ko", "id", "vi"})
-
-
-# Returns: tr(one, n=n, **values) when n takes the "one" form in the language in force, else
-#   tr(other, n=n, **values): both whole phrases with {n} in them ("{n} file", "{n} files").
-def tr_n(n: int, one: str, other: str, /, **values) -> str:
-    if _SAYINGS.get():
-        say = {"t": one, "o": other,
-               "v": {"n": n, **{k: _saying_value(v) for k, v in values.items()}}}
-        return _said(saying_text(say, english=True), say)
-    try:
-        from harness.runtime import language
-
-        code = language.current() if server_catalogue(language.current()) else "en"
-    except Exception:  # noqa: BLE001 - English as written
-        code = "en"
-    is_one = plural_category(code, n) == "one"
-    # (Its texts are its caller's literals, found by server_keys_tr as tr_n's arguments.)
-    pick = tr
-    return pick(one if is_one else other, **{"n": n, **values})
+# tr_n(n, one, other, /, **values) -> str. Returns: tr(one, n=n, **values) when n takes the "one" form in the
+#   language in force, else tr(other, n=n, **values): both whole phrases with {n} in them ("{n} file",
+#   "{n} files"). (Its texts are its caller's literals, found by server_keys_tr.)
+tr_n = _WORDS.tr_n
