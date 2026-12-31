@@ -838,6 +838,36 @@ git:
   sha256: 5818bd7d80b061bbbdfec8a433d609dc8818a05991f731ffc4a561e2ca18c653
   build_packages: [gcc, libc6-dev, make, libcurl4-gnutls-dev, zlib1g-dev]
   checked: "2026-10-21"          # against kernel.org's sha256sums.asc, signature verified
+# Rust, for a checkout on a computer whose own is missing or too old: ./setup.sh builds the part of
+# Haskap that is Rust with it (harness.platform.native_build), which Haskap cannot start without;
+# the desktop app brings that part built. Three parts, one version: the compiler, its standard
+# library and cargo, each by the sha256 in channel-rust-1.99.1.toml; build_packages is what it
+# links with.
+rust:
+  version: "1.99.1"
+  url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+  sha256: 2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f
+  build_packages: [gcc, libc6-dev]
+  checked: "2026-12-30"          # the same files adapters/gamedev_skills_adapter/manifest.yaml pins
+  aarch64:
+    url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+    sha256: acdcdfe09ae1f103aa9a2b7f88903a9588bc2e99288af10e6fbf5514e2e49f25
+rust_std:
+  version: "1.99.1"
+  url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+  sha256: 109b074225bf5b9ea3820890876bfdf4ed161adbfaf94b2b4b5984c85ee5d958
+  checked: "2026-12-30"          # as above
+  aarch64:
+    url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+    sha256: e25668477083d6a9ddb87b9beb9c00742225f38233ccb4bfba3afa7a07427f52
+rust_cargo:
+  version: "1.99.1"
+  url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+  sha256: 53f3521949404d595efb06a55c12c5658d4ed1c75566f33d3d514eaebe70bd8a
+  checked: "2026-12-30"          # as above
+  aarch64:
+    url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+    sha256: 5156832e0c1254e9b49a79edabdc6d4c35f32f8fc1cf3ca700f268ff96087ab0
 # Voice input (harness/voice): talking into any conversation box, beside typing, turned into text
 # on this computer; no audio leaves it. Installed by `./setup.sh install voice` (harness/voice/
 # install.py) into its own folder under the toolchains. The engine is sherpa-onnx (Apache-2.0,

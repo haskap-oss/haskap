@@ -1,17 +1,21 @@
 'use strict';
 // desktop/electron/test/build.native.test.cjs
 // Purpose: build.cjs builds every Cargo project in harness/platform/<system>/ for the system it runs on (a
-//   project naming its systems is skipped elsewhere) and stages each project's binaries at
+//   project naming its systems is skipped elsewhere) and stages each project's programs, and the
+//   library Python loads, at
 //   staged/Haskap/harness/platform/bin/, where harness.runtime.execve_guard looks first; the real
 //   harness/platform/linux/command-check is Linux's alone.
 // Used by: node --test (desktop/electron).
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {cargoProject,nativeProjects,buildNative}=require('../build.cjs');
+const {cargoProject,nativeProjects,buildNative,stageLinuxLibraries}=require('../build.cjs');
 
 test('a Cargo.toml gives its binaries and systems',()=>{
   const p=cargoProject('[package]\nname = "x-tool"\n\n[package.metadata.haskap]\nplatforms = ["linux", "macos"] # comment\n\n[[bin]]\nname = "x-one"\npath = "a.rs"\n[[bin]]\nname = "x-two"\n[dependencies]\nlibc = "0.2"\n','folder');
-  assert.deepEqual(p,{name:'x-tool',platforms:['linux','macos'],bins:['x-one','x-two']});
-  assert.deepEqual(cargoProject('[package]\nname = "plain"\n','f'),{name:'plain',platforms:null,bins:['plain']});
+  assert.deepEqual(p,{name:'x-tool',platforms:['linux','macos'],bins:['x-one','x-two'],libs:[]});
+  assert.deepEqual(cargoProject('[package]\nname = "plain"\n','f'),{name:'plain',platforms:null,bins:['plain'],libs:[]});
+  // A library Python loads is staged; one only other Rust uses is not.
+  assert.deepEqual(cargoProject('[package]\nname = "a-b"\n[lib]\ncrate-type = ["cdylib", "rlib"]\n','f'),{name:'a-b',platforms:null,bins:[],libs:['a_b']});
+  assert.deepEqual(cargoProject('[package]\nname = "h"\n[lib]\nname = "h_lib"\n[[bin]]\nname = "h"\n','f'),{name:'h',platforms:null,bins:['h'],libs:[]});
 });
 
 test('the exec check supervisor is built on Linux only',()=>{
@@ -21,6 +25,36 @@ test('the exec check supervisor is built on Linux only',()=>{
   assert(!on('darwin').includes('linux/command-check')&&!on('win32').includes('linux/command-check'));
   assert.deepEqual(nativeProjects(native,'linux').find(p=>p.folder==='linux/command-check').bins,['haskap-exec-guard']);
   assert(on('linux').includes('shared/sandbox-helpers'));
+  assert.deepEqual(nativeProjects(native,'linux').find(p=>p.folder==='shared/sandbox-helpers').bins,['haskap-helper']);
+  for(const system of ['linux','darwin','win32'])assert.deepEqual(nativeProjects(native,system).find(p=>p.folder==='shared/native').libs,['haskap_native']);
+});
+
+test('the library Haskap loads is staged under the name its system gives it',()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'haskap-library-'));
+  try{
+    const project=path.join(root,'harness','platform','shared','native'),made=path.join(project,'target','release');
+    fs.mkdirSync(made,{recursive:true});
+    fs.writeFileSync(path.join(project,'Cargo.toml'),'[package]\nname = "n"\n[lib]\nname = "n_lib"\ncrate-type = ["cdylib"]\n');
+    for(const [system,file] of [['linux','libn_lib.so'],['darwin','libn_lib.dylib'],['win32','n_lib.dll']]){
+      fs.writeFileSync(path.join(made,file),system);
+      const staged=path.join(root,'staged-'+system);
+      assert.deepEqual(buildNative(staged,root,system,()=>({status:0})),[path.join(staged,'harness','platform','bin',file)]);
+    }
+  }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test('the Windows package carries the library built for Linux on both architectures, or none',()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'haskap-linux-libraries-'));
+  try{
+    const from=path.join(root,'from'),staged=path.join(root,'staged'),file='libhaskap_native.so';
+    fs.mkdirSync(path.join(from,'linux-x64'),{recursive:true});fs.writeFileSync(path.join(from,'linux-x64',file),'x64');
+    assert.deepEqual(stageLinuxLibraries(staged,''),[]);
+    assert.throws(()=>stageLinuxLibraries(staged,from),/no linux-arm64\/libhaskap_native\.so/);
+    fs.mkdirSync(path.join(from,'linux-arm64'));fs.writeFileSync(path.join(from,'linux-arm64',file),'arm64');
+    const bin=path.join(staged,'harness','platform','bin');
+    assert.deepEqual(stageLinuxLibraries(staged,from),[path.join(bin,'linux-x64',file),path.join(bin,'linux-arm64',file)]);
+    assert.equal(fs.readFileSync(path.join(bin,'linux-arm64',file),'utf8'),'arm64');
+  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
 
 test('every project is built in release mode and its binaries staged',()=>{

@@ -123,7 +123,8 @@ def _index(base: Path | None) -> dict:
         got = _INDEXED.get(key)
     if got is not None:
         return got
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    data = yaml.load(path.read_text(encoding="utf-8"),
+                     Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) or {}
     made = data if isinstance(data, dict) else {}
     with _INDEXED_LOCK:
         if len(_INDEXED) > 64:

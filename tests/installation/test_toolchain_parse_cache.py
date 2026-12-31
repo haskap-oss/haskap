@@ -21,14 +21,14 @@ def pins(monkeypatch, tmp_path):
 
 def test_identical_contents_parse_once_but_results_are_independent(pins, monkeypatch):
     pins.write_text("node:\n  version: one\n  nested: [original]\n", encoding="utf-8")
-    original = yaml.safe_load
+    original = yaml.load
     calls = []
 
-    def parse(content):
+    def parse(content, Loader):
         calls.append(content)
-        return original(content)
+        return original(content, Loader=Loader)
 
-    monkeypatch.setattr(yaml, "safe_load", parse)
+    monkeypatch.setattr(yaml, "load", parse)
     first = toolchains.declared()
     first["node"]["nested"].append("changed")
     first["node"]["version"] = "changed"

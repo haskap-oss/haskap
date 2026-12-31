@@ -69,8 +69,9 @@ cd haskap
 ./setup.sh
 ```
 
-`setup.sh`는 빠진 것을 설치하고 모든 다운로드를 고정된 해시와 대조합니다. 설치를 이어 가거나 고치고 싶을 때 언제든 다시 실행하면 됩니다. Rust가 설치되어
-있으면 `harness/platform/`의 네이티브 프로그램도 빌드합니다. Rust가 없으면 Haskap은 그 프로그램들의 Python 버전을 사용합니다.
+`setup.sh`는 빠진 것을 설치하고 모든 다운로드를 고정된 해시와 대조합니다. 설치를 이어 가거나 고치고 싶을 때 언제든 다시 실행하면 됩니다. Rust로
+작성된 Haskap의 부분(`harness/platform/`)도 빌드합니다. 설치된 Rust를 쓰고, 없거나 너무 오래되었으면 고정된 버전을 내려받아 씁니다. 그 Rust 코드를
+바꾼 뒤에는 다시 실행하세요.
 
 키 없이 인터페이스를 써 보려면 `make demo-empty`를 실행하세요. 스크립트로 움직이는 에이전트와 로컬 대역으로 실제 앱을 띄우기 때문에, 모델을 호출하는
 일도, 무언가가 여러분의 컴퓨터 밖으로 나가는 일도 없습니다.
@@ -137,6 +138,9 @@ Haskap 자체의 새 기능은 [실험 기능](../../guides/experiments.md) 중 
 - Haskap은 아직 안정 버전을 낸 적이 없으므로, 개발 중에만 존재했던 데이터를 위한 마이그레이션이나 호환성 코드는 없습니다. 형식을 바로 바꾸세요.
 - 모든 파일은 짧은 헤더 주석(파일 경로, 무엇을 위한 파일인지, 무엇이 그것을 쓰는지)으로 시작하고, 각 함수 위에는 주석이 있습니다. 주변 파일의 스타일을 따라
   주세요.
+- Haskap 백엔드의 일부는 Rust 라이브러리 `harness/platform/shared/native/`입니다. Python 사본은 없습니다. Haskap의 나머지
+  부분과 모든 어댑터는 그 앞에 있는 Python 모듈(예: `harness/entries/kinds.py`)을 가져다 씁니다. 어댑터는
+  Python으로 작성합니다.
 - `harness/platform/`의 Rust 프로그램은 대체 수단으로 남아 있는 Python 코드와 짝을 이룹니다. 한쪽을 바꾸면 다른 쪽도 바꾸세요. 비교
   테스트(`tests/entries/test_exec_guard_rust.py`와 `tests/entries/test_native_helpers.py`)가 둘이 여전히
   똑같이 동작하는지 확인합니다.

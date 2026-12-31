@@ -13,7 +13,8 @@
 # writable places; what it may write is only the run's writable places; its two sockets
 # (the proxy relay and the risk service) must be in the run's private /tmp; its command
 # must start from what it may read or from the system's binaries. Anything else is refused
-# and nothing starts.
+# and nothing starts. Whether a place is inside what is given, the covers over what it must
+# not see or change, its ports and Haskap's grant tokens are decided in Rust (_RULES).
 #
 # A plan may also name folders inside what it may use that the entry must see empty and can
 # never write (``hidden``: where a host agent would find skills Haskap does not offer it) and
@@ -79,6 +80,7 @@ from pathlib import Path, PurePosixPath
 
 from harness.entries import install, registry
 from harness.entries import packs as packs_mod
+from harness.platform import native
 from harness.runtime import execve_guard, file_lock, jail, no_core, winsock_unix
 from harness.runtime.run_env import subprocess_env
 
@@ -114,17 +116,30 @@ SYSTEM_BIN = (Path("/usr/bin"), Path("/bin"), Path("/usr/local/bin"))
 # The stdlib forwarder run inside the jail (127.0.0.1:PROXY_PORT to the proxy relay).
 FORWARDER = Path(__file__).resolve().parent.parent / "subscription" / "claude_forward.py"
 STOP_GRACE = 10.0
-# A proxy grant token (harness.runtime.proxy.ProxyState.mint): "hx-" and 32 url-safe
-# characters.
-GRANT_TOKEN = re.compile(r"hx-[A-Za-z0-9_-]{32}")
+# What a launch may see and use is decided in Rust
+# (harness/platform/shared/native/src/entries/broker.rs); this module gathers its facts.
+_RULES = native.part("broker")
 
 
 class Refused(ValueError):
     pass
 
 
+# Returns: ``path`` as the rules take a place: its text, its parts, what each part is compared by
+#   (Windows' names in any case), and whether it is absolute.
+def _place(path: Path) -> tuple[str, tuple[str, ...], tuple[str, ...], bool]:
+    parts = path.parts
+    same = tuple(p.lower() for p in parts) if os.name == "nt" else parts
+    return str(path), parts, same, path.is_absolute()
+
+
+def _pairs(named) -> list[tuple]:
+    return [(_place(a), _place(b)) for a, b in named]
+
+
+# Returns: Whether ``path`` is one of ``roots`` or inside one.
 def _within(path: Path, roots: list[Path]) -> bool:
-    return any(path == r or r in path.parents for r in roots)
+    return _RULES.within(_place(path), [_place(r) for r in roots])
 
 
 def _real(raw: str) -> Path:
@@ -159,101 +174,13 @@ def _real(raw: str) -> Path:
 #   that is not as above.
 def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named,
             swapped: list[tuple[Path, Path]] = ()) -> tuple[list[tuple[str, ...]], list[Path]]:
-    binds = [(n, r, False) for n, r in ro_named] + [(n, r, True) for n, r in rw_named]
-    copies = {dest: copy for copy, dest in swapped}
-    items = sorted({*((p, "hidden") for p in hidden), *((p, "sealed") for p in sealed),
-                    *((p, "swapped") for p in copies)},
-                   key=lambda it: (len(it[0].parts), str(it[0]), it[1]))
-    out: list[tuple[str, ...]] = []
-    make: list[Path] = []
-    rebound: set[Path] = set()
-    done: list[Path] = []
-    hid: list[Path] = []
-    for named, kind in items:
-        if not named.is_absolute() or Path(os.path.normpath(named)) != named:
-            raise Refused(f"not an absolute, normal path: {named}")
-        if kind == "swapped" and any(d == named or d in named.parents for d in hid):
-            raise Refused(f"{named}, which Haskap gives as its own copy, is in a hidden folder")
-        if kind != "swapped" and any(d == named or d in named.parents for d in done):
-            continue
-        under = [(n, r, w) for n, r, w in binds if n in named.parents]
-        if not under:
-            raise Refused(f"{named} is not inside what it may use")
-        # The bind it is seen through: the deepest; at the same place, the later (writable).
-        b_named, b_real, writable = max(under, key=lambda b: (len(b[0].parts), b[2]))
-        parts = named.relative_to(b_named).parts
-        host, inside, skip = b_real, b_named, False
-        for i, part in enumerate(parts):
-            host, inside = host / part, inside / part
-            last = i == len(parts) - 1
-            try:
-                st = os.lstat(host)
-            except FileNotFoundError:
-                if kind in ("sealed", "swapped") and last:
-                    raise Refused(f"{named}, which it may only read, is not there") from None
-                if kind == "swapped":
-                    raise Refused(f"{named}, which Haskap gives as its own copy, is not there") \
-                        from None
-                if not writable:
-                    skip = True
-                    break
-                if host not in make:
-                    make.append(host)
-            else:
-                # A sealed path may be one file (an interactive Codex's configuration file,
-                # adapters/_shared/host_agents.py), as is a swapped one; every other is a
-                # folder, none a link.
-                file_ok = last and kind in ("sealed", "swapped") and stat.S_ISREG(st.st_mode)
-                if stat.S_ISLNK(st.st_mode) or not (stat.S_ISDIR(st.st_mode) or file_ok) \
-                        or (last and kind == "swapped" and not file_ok):
-                    raise Refused(f"{inside} is a link or not a folder, so Haskap cannot keep "
-                                  f"{named} as it must be")
-            if kind == "swapped" and inside in done and inside not in hid:
-                # (A sealed folder: read-only already, nothing in it bound again writable.)
-                writable = False
-            if not last and writable and inside not in rebound:
-                rebound.add(inside)
-                out.append(("--bind", str(host), str(inside)))
-        if kind == "swapped":
-            copy = _swap_copy(copies[named], sealed, binds)
-            out.append(("--ro-bind", "/dev/null" if sys.platform == "win32" else str(copy),
-                        str(named)))
-            continue
-        if skip or (kind == "sealed" and not writable):
-            continue
-        done.append(named)
-        if kind == "hidden":
-            hid.append(named)
-            out += [("--tmpfs", str(named)), ("--remount-ro", str(named))]
-        else:
-            out.append(("--ro-bind", str(host), str(named)))
-    return out, make
-
-
-# Returns: Where Haskap's copy ``copy`` of a swapped file (_covers) is on this computer: a
-#   regular file reached through no link, inside one of the launch's ``sealed`` paths, under one
-#   of its ``binds``.
-# Errors: Refused otherwise.
-def _swap_copy(copy: Path, sealed: list[Path], binds) -> Path:
-    if not copy.is_absolute() or Path(os.path.normpath(copy)) != copy:
-        raise Refused(f"not an absolute, normal path: {copy}")
-    if not any(s == copy or s in copy.parents for s in sealed):
-        raise Refused(f"{copy}, a copy Haskap gives in a file's place, is not among what it seals")
-    under = [(n, r, w) for n, r, w in binds if n in copy.parents]
-    if not under:
-        raise Refused(f"{copy} is not inside what it may use")
-    b_named, b_real, _w = max(under, key=lambda b: (len(b[0].parts), b[2]))
-    host = b_real
-    try:
-        for part in copy.relative_to(b_named).parts:
-            host = host / part
-            if stat.S_ISLNK(os.lstat(host).st_mode):
-                raise Refused(f"{copy} is reached through a link")
-        if not stat.S_ISREG(os.lstat(host).st_mode):
-            raise Refused(f"{copy} is not a file")
-    except FileNotFoundError:
-        raise Refused(f"{copy}, a copy Haskap gives in a file's place, is not there") from None
-    return host
+    why, made = _RULES.covers([_place(p) for p in hidden], [_place(p) for p in sealed],
+                              _pairs(swapped), _pairs(ro_named), _pairs(rw_named),
+                              sys.platform == "win32")
+    if why is not None:
+        raise Refused(why)
+    args, make = made
+    return [tuple(a) for a in args], [Path(p) for p in make]
 
 
 # The computer's own build tools a plan may have hidden (LaunchPlan.system_build_tools False):
@@ -858,14 +785,8 @@ def stood_in_directly(env: dict, hosts, signin: bool) -> dict[str, str]:
     from harness.entries.run import TOOL_PREFIX
 
     own = {h for hs in support.NATIVE_HOSTS.values() for h in hs} if signin else set()
-    out: dict[str, str] = {}
-    for name in ("NO_PROXY", "no_proxy"):
-        if name not in env:
-            continue
-        out[name] = ",".join([env[name], *sorted(set(hosts) - own)])
-        if own & set(hosts):
-            out[TOOL_PREFIX + name] = ",".join([env[name], *sorted(hosts)])
-    return out
+    proxies = [(name, env[name]) for name in ("NO_PROXY", "no_proxy") if name in env]
+    return dict(_RULES.stood_in_directly(proxies, list(hosts), own, TOOL_PREFIX))
 
 
 # Returns: The commands launch ``got`` of ``req`` starts in turn after its first, each Haskap's
@@ -1066,7 +987,7 @@ class Broker:
             raise Refused(f"{name}'s login shell {login!r} is not Haskap's checked shell")
         real = _real(login)
         sealed = [_real(str(s)) for s in plan.get("sealed") or []]
-        if not any(real == s or s in real.parents for s in sealed):
+        if not _within(real, sealed):
             raise Refused(f"{name}'s login shell must be in a folder it seals read-only")
         try:
             text = real.read_text(encoding="utf-8")
@@ -1286,12 +1207,10 @@ class Broker:
             readable.append(_real(native))
             ro_named.append((Path(native), _real(native)))
         ro, rw = [r for _n, r in ro_named], [r for _n, r in rw_named]
-        for p in ro:
-            if not _within(p, readable):
-                raise Refused(f"{entry.manifest.name} may not read {p}")
-        for p in rw:
-            if not _within(p, writable):
-                raise Refused(f"{entry.manifest.name} may not write {p}")
+        why = _RULES.places(entry.manifest.name, *([_place(p) for p in places]
+                                                   for places in (ro, readable, rw, writable)))
+        if why is not None:
+            raise Refused(why)
         chdir = _real(str(plan.get("chdir") or ""))
         if not _within(chdir, [*ro, *rw]):
             raise Refused(f"its working directory {chdir} is not one it may use")
@@ -1640,12 +1559,13 @@ class Broker:
         # A confirmed target app on this computer's loopback (the run's network target: a
         # server the person runs here): a listener on its port in the jail's own loopback,
         # carried to the way out as a CONNECT to exactly it (injail/target_forward.py).
+        # (Never one of Haskap's own in the jail: its proxy's, and the web forwarder's and DNS
+        # answerer's of a jail that reads the public web, harness.platform.linux.netjail.)
+        own_ports = (PROXY_PORT, jail.WEB_TCP_PORT, jail.WEB_DNS_PORT)
         forwarded: list[int] = []
         for t in req.get("target_forward") or ():
             host, port = str((t or [""])[0]), (t or [0, 0])[1]
-            if host not in ("127.0.0.1", "localhost", "::1") or not isinstance(port, int) \
-                    or isinstance(port, bool) or not 1 <= port <= 65535 \
-                    or port in (PROXY_PORT, jail.WEB_TCP_PORT, jail.WEB_DNS_PORT):
+            if host not in ("127.0.0.1", "localhost", "::1") or not _RULES.is_port(port, 1, own_ports):
                 raise Refused(f"its target app to forward is not a loopback port: {t!r}")
             if not str(req.get("proxy_socket") or ""):
                 raise Refused("its target app is reached through its way out, and it has none")
@@ -1718,7 +1638,7 @@ class Broker:
             # person: neither listed nor served, as Haskap's own proxy port is not.
             own = [x for p in forwarded for x in ("--exclude", str(p))]
             for p in plan.get("preview_exclude") or ():
-                if not isinstance(p, int) or isinstance(p, bool) or not 1024 <= p <= 65535:
+                if not _RULES.is_port(p, 1024, ()):
                     raise Refused(f"its preview's excluded port is not a port: {p!r}")
                 own += ["--exclude", str(p)]
             # Haskap's own ports in the jail: its proxy's, and the web forwarder's and DNS
@@ -1754,10 +1674,7 @@ class Broker:
                 raise Refused(f"{entry.manifest.name}'s webhooks are carried into its jail on "
                               "Linux and Windows on this computer only")
             ports = req.get("inbound_ports") or ()
-            if not ports or any(not isinstance(p, int) or isinstance(p, bool)
-                                or not 1024 <= p <= 65535
-                                or p in (PROXY_PORT, jail.WEB_TCP_PORT, jail.WEB_DNS_PORT)
-                                for p in ports):
+            if not ports or not all(_RULES.is_port(p, 1024, own_ports) for p in ports):
                 raise Refused(f"its webhook ports are not ports it may serve: {ports!r}")
             where = _real(inbound_dir)
             if not _within(where, writable):
@@ -2064,8 +1981,7 @@ class Broker:
                 raise Refused(f"{entry.manifest.name}'s sender names no such ports")
         elif asked and not declared:
             raise Refused(f"{entry.manifest.name} names no service hosts of its accounts")
-        if any(not isinstance(p, int) or isinstance(p, bool) or not 1 <= p <= 65535 or p == 53
-               for p in asked):
+        if not all(_RULES.is_port(p, 1, (53,)) for p in asked):
             raise Refused("its service hosts' ports are not TCP ports")
         service_ports = tuple(sorted({*asked, *((25,) if mail else ())}))
         # On Windows, its mail checks are carried by the jail's mail relay instead
@@ -2249,7 +2165,7 @@ class Broker:
         # Haskap grant token is not one (it is worth nothing outside the run's proxy, and
         # only until the grant is revoked), so a variable holding exactly one passes, under
         # whatever name the entry's client reads its key from.
-        tokens = {k: v for k, v in env.items() if GRANT_TOKEN.fullmatch(v)}
+        tokens = {k: v for k, v in env.items() if _RULES.is_grant_token(v)}
         # Its pack's connected accounts, never over a variable its host set (nor a key kept out).
         out_of_it = machine_keys.replacing() if machine_keys is not None else {}
         tokens.update({k: v for k, v in pack_secrets.items()

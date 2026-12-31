@@ -84,9 +84,9 @@ cd haskap
 ```
 
 `setup.sh` eksik olanları yükler ve her indirmeyi sabitlenmiş hash'ine göre kontrol eder. Bir
-kurulumu sürdürmek ya da onarmak için istediğiniz zaman yeniden çalıştırabilirsiniz. Rust
-yüklüyse `harness/platform/` içindeki yerel programları da derler. Rust yoksa Haskap onların Python
-sürümlerini kullanır.
+kurulumu sürdürmek ya da onarmak için istediğiniz zaman yeniden çalıştırabilirsiniz. Haskap'ın
+Rust ile yazılmış bölümlerini de (`harness/platform/`) derler: kendi Rust'ınızla ya da Rust yoksa veya çok
+eskiyse indirdiği sabitlenmiş bir sürümle. O Rust kodunu değiştirdikten sonra yeniden çalıştırın.
 
 Arayüzü hiç anahtar olmadan denemek için `make demo-empty` çalıştırın. Bu, gerçek uygulamayı
 senaryolu ajanlar ve yerel yedeklerle başlatır; böylece hiçbir şey bir modeli çağırmaz ya da
@@ -178,6 +178,9 @@ her parçayı ayrıntılı olarak anlatır.
   veriler için taşıma ya da uyumluluk kodu yok. Biçimleri doğrudan değiştirin.
 - Her dosya kısa bir başlık yorumuyla başlar (yolu, ne işe yaradığı ve onu neyin kullandığı) ve her
   fonksiyonun üstünde bir yorum vardır. Çevrenizdeki dosyaların üslubunu izleyin.
+- Haskap'ın arka ucunun bir bölümü bir Rust kitaplığıdır: `harness/platform/shared/native/`. Python kopyası yoktur;
+  Haskap'ın geri kalanı ve her adaptör, önündeki Python modülünü (örneğin `harness/entries/kinds.py`)
+  içe aktarır. Adaptörler Python ile yazılır.
 - `harness/platform/` içindeki Rust programları, yedekleri olarak yerinde kalan Python kodunun aynısıdır.
   Birini değiştirirseniz diğerini de değiştirin. Karşılaştırma testleri
   (`tests/entries/test_exec_guard_rust.py` ve `tests/entries/test_native_helpers.py`) hâlâ aynı

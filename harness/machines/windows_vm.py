@@ -70,6 +70,7 @@ from pathlib import Path
 
 from harness.machines import local_vm, vm_hold
 from harness.machines.registry import MachineError
+from harness.platform import native
 from harness.runtime import file_lock, run_control
 from harness.runtime.language import kept, shown
 from harness.ui.words import N_, known_saying, saying, tr, tr_known
@@ -112,6 +113,9 @@ GUEST_WHEELS = ("annotated-types", "pydantic", "pydantic-core", "pyyaml", "typin
 PACKAGES = ("bubblewrap", "ca-certificates", "curl", "dbus-user-session", "git", "iproute2",
             "libpam-systemd", "nftables", "procps", "python3", "python3-venv", "systemd",
             "systemd-sysv", "xz-utils", "zstd")
+# What the guest needs besides to build Haskap's native library, which it does where Haskap here
+# does not carry it for Linux (a checkout: harness.platform.native.carried_for_linux).
+COMPILER = ("gcc", "libc6-dev")
 FIRST_BOOT_WAIT = 2400.0
 BOOT_WAIT = 300.0
 SETUP_TIMEOUT = 3600.0
@@ -563,7 +567,7 @@ def apt_sources(snapshot: str) -> str:
 
 
 # Returns: The script (run as the guest's root once, at setup) that makes it what Haskap needs:
-#   Debian's PACKAGES from the pinned snapshot, USER with no password and no sudo, ENTER, the
+#   Debian's PACKAGES (and COMPILER where it is needed) from the pinned snapshot, USER with no password and no sudo, ENTER, the
 #   folders of a run's places (GUEST_DRIVES) and Haskap's data, USER's manager kept running
 #   (linger) and, on QEMU, this PC's own address refused (``qemu``) and USER's slice held to
 #   ``memory_mb``, then at each boot to the setting QEMU gives (BOOT_UNIT; WSL sets it at each
@@ -590,7 +594,7 @@ def first_boot_script(snapshot: str, qemu: bool = False, memory_mb: int = 0) -> 
     lines += [f"chmod 0755 {ENTER}",
               "apt-get -o Acquire::Retries=5 update",
               "apt-get -o Acquire::Retries=5 install -y --no-install-recommends "
-              + " ".join(PACKAGES),
+              + " ".join(PACKAGES if native.carried_for_linux() else PACKAGES + COMPILER),
               f"id -u {USER} >/dev/null 2>&1 || useradd -m -u {UID} -U -s /bin/sh {USER}",
               f"passwd -l {USER} >/dev/null",
               f"install -d -o {USER} -g {USER} -m 0755 {GUEST_DRIVES}",
@@ -753,6 +757,13 @@ def guest_python() -> str:
     return f"{GUEST_VENV}/bin/python"
 
 
+# Returns: The command that builds, in a guest whose Haskap ``python`` runs (after ``env``, its
+#   command prefix), the native library it cannot start without: at once where its copy of Haskap
+#   brought it, else with the pinned Rust and the guest's C compiler, saying what is lacking.
+def guest_library(env: str, python: str) -> str:
+    return f"{env}{shlex.quote(python)} -m harness.platform.native_build needed 2>&1"
+
+
 # Returns: The lines of requirements.lock (``lock``'s text) for GUEST_WHEELS, each with its
 #   hashes, for pip's --require-hashes.
 # Errors: MachineError when one of them is not in it.
@@ -786,7 +797,7 @@ def stale(stamp: str | None = None) -> bool:
 
 
 # Makes the guest's copy of Haskap the one here (sent as an archive when it differs) and its
-# small Python environment (GUEST_WHEELS, pinned by hash), and the pinned uv that installs
+# small Python environment (GUEST_WHEELS, pinned by hash), its native library (guest_library), and the pinned uv that installs
 # entries there with the Python GUEST_ENTRY_PYTHON. The VM must be running, and nothing else use it.
 # Errors: MachineError with what failed.
 def provision(*, progress=None, runner_=None) -> None:
@@ -815,10 +826,12 @@ def provision(*, progress=None, runner_=None) -> None:
              f"{venv}/bin/python -m pip install --quiet --disable-pip-version-check "
              f"--no-deps --require-hashes --only-binary :all: -r {venv}/wheels.txt 2>&1 "
              "| tail -n 20", input=reqs, timeout=SETUP_TIMEOUT)
-    check = call(guest_env() + f"{guest_python()} -c 'import harness.machines.vm_guest, "
-                 "harness.entries.broker'", timeout=300)
+    check = call(guest_library(guest_env(), guest_python()), timeout=SETUP_TIMEOUT)
+    if check.returncode == 0:
+        check = call(guest_env() + f"{guest_python()} -c 'import harness.machines.vm_guest, "
+                     "harness.entries.broker' 2>&1", timeout=300)
     if check.returncode != 0:
-        tail = "\n".join((str(p.stdout or "") + str(check.stderr or "")).strip()
+        tail = "\n".join((str(p.stdout or "") + str(check.stdout or "")).strip()
                          .splitlines()[-8:])
         raise MachineError("Haskap's Linux side did not finish in this PC's Linux VM:\n{tail}",
                            tail=tail)

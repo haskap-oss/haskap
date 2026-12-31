@@ -108,9 +108,9 @@ def ran(folder: Path) -> set[str]:
     folder = Path(folder)
     done = set(((runs.describe(folder) or {}).get("status") or {}).get("trail") or [])
     try:
-        from harness.record.jsonl import read_jsonl
+        from harness.record.jsonl import read_steps
 
-        for r in read_jsonl(folder / "audit.jsonl"):
+        for r in read_steps(folder / "audit.jsonl"):
             if not isinstance(r, dict):
                 continue
             if r.get("event") == "host_step":

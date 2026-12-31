@@ -5,12 +5,14 @@
 #   and on Windows Windows' own system programs (System32);
 #   and how a pack's programs are found on Windows (a Windows build by its .exe name, each
 #   tool's own folder on PATH, after the pack's own Python); and that a command whose caller
-#   starts its jail is given what its pack's programs need on Windows (their pipes by name).
+#   starts its jail is given what its pack's programs need on Windows (their pipes by name);
+#   and what is a port, and a grant token of Haskap's.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
 import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -153,3 +155,37 @@ def test_a_command_its_caller_starts_gets_the_windows_needs_of_its_pack(tmp_path
     monkeypatch.setattr(b.sys, "platform", "linux")
     brk._windows_needs(SimpleNamespace(win=win2, entry=manifest(True, True)), {})
     assert win2.plan == {} and win2.listed == 0
+
+
+# What a run sends is JSON: only a whole number is a port, never true, a text or half of one.
+def test_only_a_whole_number_in_range_is_a_port():
+    is_port = broker._RULES.is_port
+    assert is_port(1, 1, ()) and is_port(65535, 1024, (53,))
+    for not_one in (0, -1, 65536, 10**30, True, 80.0, "80", None, [80]):
+        assert not is_port(not_one, 1, ()), not_one
+    assert not is_port(1023, 1024, ()) and not is_port(53, 1, (53,))
+
+
+# A launch's environment keeps a variable that holds exactly a grant of the run's, as it is made.
+def test_a_grant_token_is_known_exactly():
+    token = secrets.token_urlsafe(24)          # (harness.runtime.proxy.ProxyState.mint)
+    assert broker._RULES.is_grant_token("hx-" + token)
+    for not_one in ("hx-" + token[1:], "hx-" + token + "a", " hx-" + token, "hx-" + token + "\n",
+                    "hx-" + token[1:] + "\u00e9", "hx-" + token[1:] + "\udcff", "sk-" + token, ""):
+        assert not broker._RULES.is_grant_token(not_one), ascii(not_one)
+
+
+# A name is compared and given back as Python holds it: the two spellings one name on disk can have
+# (its letters, and its bytes one by one) never count as one in one check and as two in another.
+@pytest.mark.skipif(os.name == "nt", reason="names are bytes on Linux and macOS")
+def test_a_name_that_is_not_plain_text_stays_as_it_is(tmp_path):
+    folder, bytes_of_it = tmp_path / "\u00e9", tmp_path / "\udcc3\udca9"
+    folder.mkdir()
+    assert broker._within(folder / "x", [folder]) and broker._within(bytes_of_it, [bytes_of_it])
+    assert not broker._within(bytes_of_it, [folder])
+    odd = tmp_path / "x\udcff"
+    args, make = broker._covers([odd / "skills"], [], [], [(tmp_path, tmp_path)])
+    assert args[-2:] == [("--tmpfs", str(odd / "skills")), ("--remount-ro", str(odd / "skills"))]
+    assert make == [odd, odd / "skills"]
+    with pytest.raises(broker.Refused, match="is not inside what it may use"):
+        broker._covers([Path("/elsewhere/\ud800")], [], [], [(tmp_path, tmp_path)])

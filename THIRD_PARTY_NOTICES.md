@@ -176,6 +176,7 @@ package declares.
 | Python packages in `requirements.lock` (105) | pinned there | PyPI | each package's own, in `.venv/lib/python3.12/site-packages/*.dist-info/` |
 | uv | `config/toolchains.yaml` | github.com/astral-sh/uv releases | Apache-2.0 or MIT |
 | Python 3.12 (when the computer has none) | chosen by uv | python-build-standalone, through uv | Python Software Foundation License, with the licences of its bundled components (`lib/python3.12/LICENSE.txt`) |
+| Rust (when the computer has none, or one too old to build Haskap's native parts) | `rust` in `config/toolchains.yaml` | static.rust-lang.org | MIT or Apache-2.0, with the licences of its bundled components (`share/doc/` in its folder) |
 | Node.js | `config/toolchains.yaml` | nodejs.org | MIT, with the licences of its bundled components (`LICENSE` in its folder) |
 | Codex | `config/toolchains.yaml` | npm, `@openai/codex` | Apache-2.0 |
 | Kimi Code CLI | `config/toolchains.yaml` | npm, `@moonshot-ai/kimi-code` and the dependencies in `config/kimi-code/package-lock.json` | MIT; its dependencies, each its own |
@@ -262,6 +263,15 @@ proxy-libintl) with their licence texts in
 GStreamer and GLib libraries, which are separate dynamically loaded files).
 On a Mac, Google Chrome is installed from Google's signed, notarized disk image
 (see `browser:` in `config/toolchains.yaml`; Google's terms of service apply).
+
+## Compiled into Haskap's native library
+
+`haskap_native`, the part of Haskap's backend written in Rust (`harness/platform/shared/native/`),
+is built by `./setup.sh`, and comes built in the desktop app. The crates its `Cargo.lock` names,
+from crates.io and each checked against the checksum recorded there, are compiled into it or used
+to build it, unmodified, with Rust's own standard library (MIT or Apache-2.0). Their versions,
+licences and full licence texts are in
+[`harness/platform/shared/native/CRATE-LICENCES.txt`](harness/platform/shared/native/CRATE-LICENCES.txt).
 
 ## Bundled in the Haskap Mac app
 

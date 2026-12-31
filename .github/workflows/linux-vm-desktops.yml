@@ -100,6 +100,9 @@ jobs:
           with open(os.environ['GITHUB_PATH'], 'a', encoding='utf-8') as path:
               path.write(f'{python.parent}\n')
 
+      # Part of Haskap's backend is Rust, and Haskap does not start without it: built with the runner's own.
+      - name: Haskap's native library
+        run: python -m harness.platform.native_build
       - name: Programs share the VM
         if: matrix.what == 'programs'
         run: >-

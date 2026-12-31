@@ -82,11 +82,11 @@ def offered(rows: list[dict], state: str, wf: dict | None = None) -> dict[str, l
 #   the runs that went back in this one), "why" (why the attempt could not be made, "" for none)}.
 def view_part(state, rid: str, folder: Path, now: str) -> dict:
     from harness.host import cli, graph
-    from harness.record.jsonl import read_jsonl
+    from harness.record.jsonl import read_steps
     from harness.ui import host_runs
 
     try:
-        rows = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
+        rows = [r for r in read_steps(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
     except (OSError, ValueError):
         rows = []
     ui = host_runs._ui_dir(state, rid)

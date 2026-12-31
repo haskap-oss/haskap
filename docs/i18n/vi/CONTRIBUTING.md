@@ -83,8 +83,9 @@ cd haskap
 ```
 
 `setup.sh` cài những gì còn thiếu và kiểm tra mọi bản tải xuống với hash đã ghim của nó. Bạn có thể
-chạy lại bất cứ lúc nào để tiếp tục hoặc sửa một bản cài đặt. Nếu bạn đã cài Rust, nó cũng build các
-chương trình native trong `harness/platform/`. Không có Rust, Haskap dùng phiên bản Python của chúng.
+chạy lại bất cứ lúc nào để tiếp tục hoặc sửa một bản cài đặt. Nó cũng build các phần
+của Haskap viết bằng Rust (`harness/platform/`), bằng Rust của bạn, hoặc bằng một bản đã ghim mà nó tải về khi
+máy bạn không có Rust hay Rust quá cũ. Sau khi sửa phần Rust đó, hãy chạy lại nó.
 
 Để thử giao diện mà không cần khóa nào, hãy chạy `make demo-empty`. Lệnh này khởi động ứng dụng
 thật với các agent chạy theo kịch bản và các bản thay thế cục bộ, nên không có gì gọi model hay rời
@@ -173,6 +174,9 @@ và [Một mục được xây dựng thế nào](../../guides/entries.md#how-an
   tồn tại trong quá trình phát triển. Hãy thay đổi định dạng trực tiếp.
 - Mỗi file bắt đầu bằng một comment đầu file ngắn (đường dẫn của nó, nó dùng để làm gì và cái gì dùng
   nó), và mỗi hàm có một comment phía trên. Hãy theo phong cách của các file xung quanh.
+- Một phần backend của Haskap là thư viện Rust `harness/platform/shared/native/`. Nó không có bản sao Python:
+  phần còn lại của Haskap và mọi adapter import module Python đứng trước nó (ví dụ
+  `harness/entries/kinds.py`). Adapter được viết bằng Python.
 - Các chương trình Rust trong `harness/platform/` là bản sao của code Python vẫn được giữ làm phương án dự
   phòng. Nếu bạn sửa bên này, hãy sửa cả bên kia. Các test so sánh
   (`tests/entries/test_exec_guard_rust.py` và `tests/entries/test_native_helpers.py`) kiểm tra

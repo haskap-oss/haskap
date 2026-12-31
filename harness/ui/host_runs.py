@@ -1117,10 +1117,10 @@ def _finding_line(i: dict) -> str:
 # Returns: The run's general checks of its results (host_result_check records), the latest
 #   of each check at each check step, in the order they first ran (result_check_view each).
 def result_checks_of(folder: Path) -> list[dict]:
-    from harness.record.jsonl import read_jsonl
+    from harness.record.jsonl import read_steps
 
     try:
-        raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl")
+        raw = [r for r in read_steps(Path(folder) / "audit.jsonl")
                if isinstance(r, dict) and r.get("event") == "host_result_check"]
     except (OSError, ValueError):
         return []
@@ -1565,12 +1565,12 @@ def asking_of(folder: Path) -> list[dict]:
 #   step it is about, "" for the run's own)}], at most MAX_EVENTS (the latest).
 def events_of(folder: Path, calls_model: bool = True) -> list[dict]:
     from harness.host import workflow as hw
-    from harness.record.jsonl import read_jsonl
+    from harness.record.jsonl import read_steps
 
     tries = hw.attempts(_read(Path(folder) / "host" / "workflow.json") or {})
 
     try:
-        raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
+        raw = [r for r in read_steps(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
     except (OSError, ValueError):
         return []
     out = []
@@ -1624,10 +1624,10 @@ def revisable(wf, folder: Path, node: str) -> bool:
     most = edges[0].get("max")
     if not isinstance(most, int) or isinstance(most, bool):
         return True
-    from harness.record.jsonl import read_jsonl
+    from harness.record.jsonl import read_steps
 
     try:
-        raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
+        raw = [r for r in read_steps(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
     except (OSError, ValueError):
         raw = []
     used = sum(1 for r in raw if r.get("event") == "host_step" and r.get("node") == node
@@ -1639,10 +1639,10 @@ def revisable(wf, folder: Path, node: str) -> bool:
 #   same conversation): [{"at", "note"}], oldest first, from its host_step records of a person
 #   step answered revise.
 def rounds_of(folder: Path) -> list[dict]:
-    from harness.record.jsonl import read_jsonl
+    from harness.record.jsonl import read_steps
 
     try:
-        raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
+        raw = [r for r in read_steps(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
     except (OSError, ValueError):
         return []
     return [{"at": str(r.get("ts") or ""), "note": str(r.get("detail") or "")[:300]}
@@ -2062,11 +2062,11 @@ def _step_calls(n: dict) -> bool:
 def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
     from harness.host import refusals
     from harness.host import workflow as hw
-    from harness.record.jsonl import read_jsonl
+    from harness.record.jsonl import read_steps
     from harness.ui import race_view
 
     try:
-        raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
+        raw = [r for r in read_steps(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
     except (OSError, ValueError):
         raw = []
     routes, leads, parts = _route_names(wf), _leads(wf), _parts_in(wf)
@@ -2285,13 +2285,13 @@ def listing(state) -> dict:
 #   counts (flow_of): {"n" (the step it is on, from 1), "of"}; n is 0 before any started.
 def progress_of(folder: Path, wf) -> dict:
     from harness.host import workflow as hw
-    from harness.record.jsonl import read_jsonl
+    from harness.record.jsonl import read_steps
     from harness.ui import race_view
 
     flow = flow_of(wf)
     ids = [s["id"] for s in flow]
     try:
-        raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
+        raw = [r for r in read_steps(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
     except (OSError, ValueError):
         raw = []
     raw = race_view.folded(_this_round(raw, {s["id"]: s["route"] for s in flow if s["route"]}), wf)
@@ -2698,7 +2698,7 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
     from harness.host import deliverables as dv
     from harness.host import step_time
     from harness.host import workflow as hw
-    from harness.record.jsonl import read_jsonl
+    from harness.record.jsonl import read_steps
     from harness.ui import plan_graph
 
     folder = run_dir(state, run_id)
@@ -2718,7 +2718,7 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
     live = signals.collect(folder)
     states: dict[str, str] = {}
     try:
-        rows = [r for r in read_jsonl(folder / "audit.jsonl") if isinstance(r, dict)]
+        rows = [r for r in read_steps(folder / "audit.jsonl") if isinstance(r, dict)]
     except (OSError, ValueError):
         rows = []
     tries = hw.attempts(wf)
@@ -2981,7 +2981,7 @@ def propose(state, run_id: str, body: dict) -> tuple[int, dict]:
                      None)
         if agent is None:
             return 400, {"error": tr("There is no agent @{handle} to put in.", handle=handle)}
-    working = [k for k, s in signals.collect(folder)["steps"].items() if s["state"] == "working"]
+    working = [k for k, s in signals.steps(folder).items() if s["state"] == "working"]
     try:
         rec = run_changes.propose(folder, kind, step=str(body.get("step") or ""), agent=agent,
                                   machine=str(body.get("machine") or ""),
@@ -3168,14 +3168,14 @@ def steer_folder(folder: Path, text: str, step: str = "", *,
 
     # (An attempt at a step two agents try works for its step: a note to the step is given to both.)
     tries = hw.attempts(wf)
-    working = [hw.step_of(tries, k) for k, s in signals.collect(folder)["steps"].items()
+    working = [hw.step_of(tries, k) for k, s in signals.steps(folder).items()
                if s["state"] == "working"]
     steps += [k for k in tries if k == step]
     trail = set(((_describe(folder) or {}).get("status") or {}).get("trail") or [])
     try:
-        from harness.record.jsonl import read_jsonl
+        from harness.record.jsonl import read_steps
 
-        trail |= {str(r.get("node")) for r in read_jsonl(folder / "audit.jsonl")
+        trail |= {str(r.get("node")) for r in read_steps(folder / "audit.jsonl")
                   if isinstance(r, dict) and r.get("event") == "host_step"}
     except (OSError, ValueError):
         pass

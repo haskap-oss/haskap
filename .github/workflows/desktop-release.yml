@@ -21,7 +21,38 @@ concurrency:
   group: desktop-release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  # The Windows package carries Haskap's native library for Linux too, x64 and ARM64: its Linux VM and
+  # a saved Linux machine load it from their copy of Haskap (desktop/electron/build.cjs
+  # stageLinuxLibraries).
+  linux-library:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: x64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: cargo build --release --locked
+        working-directory: harness/platform/shared/native
+      # (It loads on Debian 12 and Ubuntu 22.04 or later.)
+      - name: Check that it asks for no newer C library than glibc 2.35
+        working-directory: harness/platform/shared/native/target/release
+        run: |
+          newest=$(objdump -T libhaskap_native.so | grep -o 'GLIBC_[0-9.]*' | cut -d_ -f2 | sort -V | tail -1)
+          echo "newest: $newest"
+          test "$(printf '%s\n2.35\n' "$newest" | sort -V | tail -1)" = 2.35
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          retention-days: 1
+          name: haskap-library-linux-${{ matrix.arch }}
+          path: harness/platform/shared/native/target/release/libhaskap_native.so
+          if-no-files-found: error
   release:
+    needs: linux-library
     strategy:
       fail-fast: false
       matrix:
@@ -70,6 +101,16 @@ jobs:
         run: python -m unittest discover -s tests/platform/linux -p "test_linux*removal*.py" -v
       - name: Test staged source line endings
         run: python -m unittest discover -s tests/system -p test_desktop_source_newlines.py -v
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        if: matrix.target == 'windows'
+        with:
+          name: haskap-library-linux-x64
+          path: ${{ runner.temp }}/linux-libraries/linux-x64
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        if: matrix.target == 'windows'
+        with:
+          name: haskap-library-linux-arm64
+          path: ${{ runner.temp }}/linux-libraries/linux-arm64
       - run: npm run dist:${{ matrix.target }} -- ${{ matrix.arch }}
         working-directory: desktop/electron
         # The release credentials, present only when the repository owner has stored them, reach
@@ -77,6 +118,7 @@ jobs:
         # otherwise, and on every other job, the identity autodiscovery stays off exactly as in
         # desktop-build.yml.
         env:
+          HASKAP_LINUX_LIBRARIES: ${{ matrix.target == 'windows' && format('{0}/linux-libraries', runner.temp) || '' }}
           CSC_LINK: ${{ matrix.target == 'macos' && secrets.CSC_LINK || '' }}
           CSC_KEYCHAIN_PASSWORD: ${{ matrix.target == 'macos' && secrets.CSC_KEYCHAIN_PASSWORD || '' }}
           APPLE_ID: ${{ matrix.target == 'macos' && secrets.APPLE_ID || '' }}

@@ -6,7 +6,8 @@
 #   declares, so each step goes Planned, Working, Done. Mapped for five kinds of entry: a coding
 #   agent (mini-swe-agent), a scanner that calls no model
 #   (gitleaks) and an orchestrator with two
-#   connections (Ralph's review). Also: the cursor gives only what is new; files are seen as
+#   connections (Ralph's review). Also: the cursor gives only what is new, and a record that grows
+#   is read on from where it was; files are seen as
 #   they change; a hold after an entry's own step (a checkpoint at a point between its steps)
 #   holds its step; a rule naming a step its graph does not have is a manifest error.
 # Used by: pytest (scripts/run_tests.py collects it). Offline: records only, no jail.
@@ -15,7 +16,9 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -366,3 +369,109 @@ def test_a_first_step_is_lit_only_by_what_shows_it():
     point = m.entry_points[0].id
     sm = signals.StepMap(m.graph.flow(point), m.signals.for_point(point))
     assert sm.take({"kind": "model"}) == signals.first_step(m.graph.flow(point))
+
+
+# A record is read on from where the last look left it: what is given piece by piece, with a line still
+# being written, is what a first look at the whole gives. One written anew is read from its start.
+def test_a_growing_record_gives_what_the_whole_gives(tmp_path):
+    whole, grown = tmp_path / "whole", tmp_path / "grown"
+    whole.mkdir()
+    grown.mkdir()
+    r = _Run(whole)
+    r.start("solve", "mini-swe-agent", "solve")
+    for i in range(6):
+        r.model()
+        r.command(f"echo {i} é", "mini-swe-agent", allowed=i != 3)
+        r.log("solve", "mini-swe-agent", f"line {i}")
+    r.end("solve", "mini-swe-agent", "solve")
+    texts = {p.name: p.read_bytes() for p in whole.iterdir()}
+    given, after = [], ""
+    for name, data in texts.items():                     # Half a line, then the rest of it.
+        (grown / name).write_bytes(data[:-9])
+    signals.collect(grown)
+    for name, data in texts.items():
+        with open(grown / name, "ab") as f:
+            f.write(data[-9:])
+    assert signals.collect(grown) == signals.collect(whole)
+    for part in range(1, 12):
+        for name, data in texts.items():
+            some = data[:len(data) * part // 11]
+            (grown / name).write_bytes(some)
+            signals.collect(grown)
+            (grown / name).write_bytes(some[:some.rfind(b"\n") + 1])
+        got = signals.stream(grown, after)
+        assert signals.steps(grown) == signals.collect(grown)["steps"] == got["steps"]
+        given, after = given + got["events"], got["next"]
+    want = signals.collect(whole)
+    assert signals.collect(grown) == want and signals.stream(grown, after)["events"] == []
+    assert {e["id"] for e in given} == {e["id"] for e in want["events"]}
+    (grown / "proxy.jsonl").write_bytes(b"")
+    (grown / "risk-checks.jsonl").unlink()
+    left = signals.collect(grown)
+    assert {e["kind"] for e in left["events"]}.isdisjoint({"model", "command"})
+    assert left["counts"]["proxy"] == left["counts"]["risk"] == 0
+
+
+# More runs may be looked at in turn than are kept read: each still says only its own.
+def test_many_runs_looked_at_in_turn_keep_apart(tmp_path):
+    folders = [tmp_path / str(i) for i in range(12)]
+    for i, folder in enumerate(folders):
+        folder.mkdir()
+        r = _Run(folder)
+        r.start("solve", "mini-swe-agent", "solve")
+        r.command(f"echo {i}", "mini-swe-agent")
+    for _ in range(2):
+        for i, folder in enumerate(folders):
+            assert [e["command"] for e in signals.collect(folder)["events"]
+                    if e["kind"] == "command"] == [f"echo {i}"]
+
+
+# A line whose numbers no computer counts to is still said, digit for digit.
+def test_a_number_of_any_size_is_said(tmp_path):
+    r = _Run(tmp_path)
+    r.start("solve", "mini-swe-agent", "solve")
+    r.file("solve", "mini-swe-agent", "outputs/a.txt", size=10**25)
+    assert [e["size"] for e in signals.collect(tmp_path)["events"] if e["kind"] == "file"] == [10**25]
+
+
+# A record that is out of the ordinary is still told: a value nested so deep that following it would fill
+# the stack, a list that is a text, a cursor past every line.
+def test_an_odd_record_is_still_told(tmp_path):
+    r = _Run(tmp_path)
+    r.start("solve", "mini-swe-agent", "solve")
+    # (How deep Python itself reads differs between systems.)
+    deep = (200, 900, *((9900,) if sys.platform == "linux" else ()))
+    for depth in deep:
+        with open(tmp_path / "execve-audit.jsonl", "a") as f:
+            f.write(f'{{"ts": "{r.ts()}", "agent": "mini-swe-agent", "decision": "allow", "argv": ["ls"], '
+                    f'"more": {"[" * depth}{"]" * depth}}}\n')
+    r._add("proxy.jsonl", {"ts": r.ts(), "grant_id": "g1", "model": "m", "own_steps": "ab"})
+    got = signals.collect(tmp_path)["events"]
+    assert [e["text"] for e in got if e["kind"] == "tool"] == ["Started ls"] * len(deep)
+    assert [e["asked"] for e in got if e["kind"] == "model"] == [["a", "b"]]
+    assert signals.stream(tmp_path, f"exec.{10**30}")["steps"] == signals.steps(tmp_path)
+
+
+# A page that asks while a line is being written is given its event once the line is whole.
+def test_an_event_asked_for_while_its_line_is_half_written_is_not_lost(tmp_path):
+    _Run(tmp_path).start("solve", "mini-swe-agent", "solve")
+    line = json.dumps({"event": "exec", "ts": time.time() + 1, "decision": "allow", "via": "x", "argv": ["ls"],
+                       "program": "/usr/bin/ls", "node": "solve"}).encode() + b"\n"
+    record, after, told = tmp_path / "execve-audit.jsonl", "", []
+    for cut in (1, len(line) // 2, len(line) - 2, len(line) - 1, len(line)):
+        record.write_bytes(line + line[:cut])
+        got = signals.stream(tmp_path, after)
+        told, after = told + [e["id"] for e in got["events"]], got["next"]
+    assert [i for i in told if i.startswith("exec")] == ["exec:0", "exec:1"]
+
+
+# However many programs a run started, the next one is shown.
+def test_a_run_of_very_many_programs_still_shows_the_next(tmp_path):
+    line = json.dumps({"event": "exec", "ts": time.time(), "decision": "allow", "via": "x", "argv": ["ls"],
+                       "program": "/usr/bin/ls"}) + "\n"
+    record = tmp_path / "execve-audit.jsonl"
+    record.write_text(line * 60_000, encoding="utf-8")
+    after = f"exec.{signals.collect(tmp_path)['counts']['exec']}"
+    with record.open("a", encoding="utf-8") as fh:
+        fh.write(line)
+    assert [e["id"] for e in signals.stream(tmp_path, after)["events"]] == ["exec:60000"]

@@ -182,7 +182,7 @@ def kept(*names: str) -> dict[str, str]:
     return {"HASKAP_CLIENT_ONLY": ",".join(names), "HASKAP_SHARED": str(SHARED)}
 
 
-# Haskap's grant tokens (harness.entries.broker.GRANT_TOKEN): the run's model grant, its search
+# Haskap's grant tokens (harness.runtime.proxy.ProxyState.mint): the run's model grant, its search
 # grant, its Gemini grant...
 _GRANT = re.compile(r"hx-[A-Za-z0-9_-]{32}")
 

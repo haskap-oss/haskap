@@ -89,10 +89,10 @@ def resolve(decl, tag: str):
     return out
 
 
-# Reads config/toolchains.yaml from the checkout with yaml.safe_load, each declaration resolved
-# for this machine (resolve): on ARM64 Linux its "aarch64:" mapping replaces the keys it
-# names, on macOS its "darwin-arm64:" or "darwin-x64:" mapping; every machine's mapping is
-# then removed.
+# Reads config/toolchains.yaml from the checkout with PyYAML's safe reader (the compiled one where
+# it has one), each declaration resolved for this machine (resolve): on ARM64 Linux its "aarch64:"
+# mapping replaces the keys it names, on macOS its "darwin-arm64:" or "darwin-x64:" mapping; every
+# machine's mapping is then removed.
 # Returns: The resolved mapping, or {} when the file cannot be read, is not valid YAML, is empty
 # or is not a mapping. The file is read again when it changes (its size and times; on Windows,
 # whose stat gives the file's creation and not its last change, its contents too); only parsing
@@ -145,7 +145,7 @@ _DECLARED: dict = {}
 def _parsed(content: str):
     import yaml
 
-    return yaml.safe_load(content) or {}
+    return yaml.load(content, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) or {}
 
 
 # Returns why a resolved declaration cannot be installed on this machine ("" when it can).

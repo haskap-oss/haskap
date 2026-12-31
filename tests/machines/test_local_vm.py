@@ -462,11 +462,16 @@ def test_the_guest_never_gets_the_persons_data_or_dotenv_files(monkeypatch, tmp_
     monkeypatch.setattr(harness.paths, "haskap_home", lambda: src / "mydata")
     monkeypatch.setattr(harness.paths, "config_dir", lambda: src / "mydata" / "config")
     monkeypatch.setattr(harness.paths, "state_dir", lambda: src / "mydata" / "state")
+    stamp = local_vm.source_stamp(src)
+    (src / "harness" / "native" / "target" / "release").mkdir(parents=True)
+    (src / "harness" / "native" / "target" / "release" / "made_here").write_text("", encoding="utf-8")
     with local_vm._source_archive(src) as fh, tarfile.open(fileobj=fh, mode="r:gz") as tar:
         names = [n.removeprefix("./") for n in tar.getnames()]
     assert "harness/x.py" in names and "setup.sh" in names and ".env.example" in names
     assert ".env" not in names
     assert not any(n.startswith(("mydata", "haskap-data")) for n in names)
+    # Nor what cargo made for this computer, which is no change of Haskap's either.
+    assert not any("target" in n for n in names) and local_vm.source_stamp(src) == stamp
     # A data folder that is the checkout itself: nothing is sent.
     monkeypatch.setattr(harness.paths, "haskap_home", lambda: src)
     with pytest.raises(MachineError), local_vm._source_archive(src):

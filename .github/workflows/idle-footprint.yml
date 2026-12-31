@@ -70,6 +70,7 @@ jobs:
           uv venv --python 3.12 .venv
           uv pip sync --python .venv/bin/python --require-hashes requirements.lock
           uv pip install --python .venv/bin/python --no-deps --no-build-isolation -e .
+          .venv/bin/python -m harness.platform.native_build
       - name: Start demo backend
         id: demo
         if: steps.backend.outcome == 'success'

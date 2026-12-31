@@ -1452,8 +1452,8 @@ def without_grant_in_commands(host: str, flags: tuple[str, ...], env: dict,
 # Returns: (``flags``, ``env``) of host ``host``'s own launch with its own sub-agents off, as
 #   an orchestrator's agent runs it: Claude Code's Agent and Task tools refused (out of its
 #   allowed tools, into its refused ones), its built-in sub-agents off, its meter hooks on
-#   its requests (adapters/_shared/injail/meter_hook.py, for a run of the host itself) left
-#   out; Codex's multi-agent tools off (agents.enabled false), with its own bundled model
+#   its requests (adapters/_shared/injail/meter_hook.py, for a run of the host itself) and the
+#   list of models its sub-agents keep to left out; Codex's multi-agent tools off (agents.enabled false), with its own bundled model
 #   catalogue (the run's, written for a run of the host itself, is left out).
 def without_subagents(host: str, flags: tuple[str, ...], env: dict) -> tuple[tuple[str, ...],
                                                                              dict]:
@@ -1478,6 +1478,9 @@ def without_subagents(host: str, flags: tuple[str, ...], env: dict) -> tuple[tup
                     own[event] = kept
                 else:
                     del own[event]
+            # (What keeps its sub-agents on one model: with none, it would only keep an
+            # orchestrator from giving a session a model of its own. with_team sets it again.)
+            settings.pop("availableModels", None)
             out[i] = json.dumps(settings)
         env.pop("CLAUDE_CODE_SUBAGENT_MODEL", None)
         env[cc.BUILTIN_AGENTS_OFF] = "1"
