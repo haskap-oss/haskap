@@ -737,6 +737,12 @@ borrowed objects, are in a folder Haskap did not make for it is refused, with
 that folder's name. git in your own repository, which no agent can write, reads
 what you can.
 
+The same holds where steps that ran at the same time, a race's two attempts or a
+team's work are brought together. Haskap keeps snapshots of the copies in
+repositories of its own; the git that looks at a copy can add objects there, never
+settings, and Haskap writes those settings anew before each use, so no program
+that a copy names is started by a merge (`harness/host/route_copies.py`).
+
 **What is copied into a run is visible to its entries.** The run's copy of a
 Git repository holds its committed files, including a secret-like file that git
 tracks. A folder that is not a Git repository is copied without the files that

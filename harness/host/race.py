@@ -303,7 +303,7 @@ def judge(run, node, result: dict, folder: Path, copies, rid: str, base: str, co
     from harness.checks import gate, secrets
     from harness.entries import kinds
     from harness.host import checks, run_files
-    from harness.runtime import git_ops, host_git, testing
+    from harness.runtime import host_git, testing
 
     out: list[dict] = []
 
@@ -325,11 +325,11 @@ def judge(run, node, result: dict, folder: Path, copies, rid: str, base: str, co
             said("change", False, "it changed no file")
         return out
     rules = checks_after(run, node.id)
-    repo, room = copies.folder / f"{rid}.git", folder / f"{rid}-check"
+    room = folder / f"{rid}-check"
     try:
         room.mkdir(parents=True, exist_ok=True)
-        tree = git_ops.export_tree(repo, commit, room / "tree")
-        diff = git_ops.diff_between(repo, base, commit)
+        tree = copies.export(rid, commit, room / "tree")
+        diff = copies.diff(rid, base, commit)
         protected = list(dict.fromkeys([*(p for c in rules for p in c.protected), *run.protected]))
         hits = [f for f, _ in gate.protected_hits(diff.files, protected)] + [
             f for f, _ in gate.denylisted_paths(diff.files, checks.gate_config().denylist_paths)]
@@ -349,10 +349,10 @@ def judge(run, node, result: dict, folder: Path, copies, rid: str, base: str, co
                  f"{command}: {words}")
         ids = list(dict.fromkeys([*(t for c in rules for t in c.fail_to_pass), *run.fail_to_pass]))
         if ids:
-            ok, words, _ = checks.fail_to_pass(ids, {"files": str(tree), "frozen": str(repo), "base": base,
-                                                     "folder": str(room)})
+            ok, words, _ = checks.fail_to_pass(ids, {
+                "files": str(tree), "frozen": str(copies._repo(route_copies.RUN)), "base": base, "folder": str(room)})
             said("named_tests", ok, words)
-    except (git_ops.GitError, host_git.GitError, ValueError, RuntimeError) as exc:
+    except (host_git.GitError, ValueError, RuntimeError) as exc:
         said("tests", None, f"the checks could not be run on it: {str(exc)[:300]}")
     finally:
         file_lock.rmtree(room, ignore_errors=True)

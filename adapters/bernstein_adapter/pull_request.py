@@ -102,10 +102,13 @@ def _store(room: Path, repo: Path, base: str, bundle: Path) -> Path:
                        str(repo), f"{base}:refs/haskap/base")
     if got.returncode:
         raise ValueError("the commit the run started from is no longer in your project")
-    # (What the run wrote is read by a git that can change nothing but this folder.)
-    got = host_git.run_confined(store, "-c", "fetch.fsckObjects=true", "fetch", "--quiet", "--no-tags",
+    # (What the run wrote is read by a git that can add objects and refs here and change nothing else: not
+    # what decides how the next git runs here, which has the person's rights to push.)
+    got = host_git.run_confined(store, "-c", "fetch.fsckObjects=true", "-c", "gc.auto=0", "-c",
+                                "maintenance.auto=false", "fetch", "--quiet", "--no-tags",
                                 "--no-write-fetch-head", "--end-of-options", str(bundle),
-                                f"{GIVEN}:refs/haskap/given", writable=(store,), readable=(bundle.parent,))
+                                f"{GIVEN}:refs/haskap/given",
+                                writable=(store / "objects", store / "refs"), readable=(bundle.parent,))
     if got.returncode:
         raise ValueError(f"the run's commits could not be read ({got.stderr.strip()[-200:]})")
     return store
