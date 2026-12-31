@@ -520,8 +520,13 @@ A plan's Start lists the saved keys, none ticked. A run gets only the ones you t
 
 Haskap's agents are told the saved keys' names, services and what each is for, never their
 values, so a plan can name the key a step's code reads and keeps to what you said it is for.
-What it is for is refused if it holds a key or password, since the agents read it. The steps' own agents can read `.env`, and so can send a
-key to their model provider: use test or limited keys. A key for a model provider's address
+What it is for is refused if it holds a key or password, since the agents read it. Haskap takes a
+key's value out of every text it gives a model itself: the task and what one step hands to the next,
+what a reviewer reads, and what the model that drives the run is told. Where an agent of Haskap's
+reads one of its own files, it sees `[redacted secret]` there, and cannot write that over the key. A
+value you have since removed stays known until Haskap is closed. The steps' own agents can read
+`.env`, and so can send a key to their model provider, and an agent that wants to hide a key from
+Haskap can, by writing it in pieces or backwards: use test or limited keys. A key for a model provider's address
 (OpenAI, Anthropic, Gemini and the like) is allowed and marked **AI provider**: what the run's
 code spends on it is billed to that key, outside Haskap's spending cap and records. Haskap's
 own agents still reach models only through your connected models.

@@ -39,6 +39,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from harness.platform import native
+from harness.record import redaction
 
 CANDIDATES = "candidates"
 LATEST = "candidate.json"
@@ -197,7 +198,7 @@ def fail_to_pass(ids: list[str], cand: dict) -> tuple[bool, str, dict]:
                     or "they collected nothing") + "), so they show nothing of this change")
     else:
         words = f"the tests the task names ({named}) do not pass on this candidate: " + (
-            after.runner_error or after.summary[-600:] or "they failed")
+            after.runner_error or redaction.hiding()(after.summary)[-600:] or "they failed")
     return failed_before and passed_after, words, {
         "base": before.model_dump(mode="json"), "candidate": after.model_dump(mode="json")}
 

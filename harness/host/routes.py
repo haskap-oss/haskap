@@ -690,7 +690,10 @@ def _test_together(run, journal, node, visit: int, folder: Path, copies: route_c
                     high = mid
             failing = ", ".join(got.failing_tests[:5]) or (
                 got.summary.strip().splitlines() or [f"{command} ended {got.exit_code}"])[-1]
-            broke = {"broke": changed[low].id, "why": failing[:400], "output": got.output[-12_000:]}
+            from harness.record import redaction
+
+            broke = {"broke": changed[low].id, "why": failing[:400],
+                     "output": redaction.hiding()(got.output)[-12_000:]}
             held.save(tests=broke)
             said(run, node, visit, changed[low], "tests_failed", detail=broke["why"])
         since = next(r for r in changed if r.id == broke["broke"])

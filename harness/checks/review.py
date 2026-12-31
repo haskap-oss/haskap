@@ -246,11 +246,13 @@ def _glb(data: bytes) -> dict:
     return out
 
 
-# Returns: The text a reviewer reads of a file (bounded): a text file as it is, a PDF's text
+# Returns: The text a reviewer reads of a file (bounded): a text file as it is but for the person's keys, a PDF's text
 #   (its first MAX_PDF_PAGES pages); "" for a file it cannot read as text.
 def text_of(path: Path, kind: str) -> str:
     from harness.checks import quotes
+    from harness.record import redaction
 
+    hide = redaction.hiding()       # (Before it is cut: half a key is not known.)
     p = Path(path)
     suffix = p.suffix.lower()
     if suffix == ".pdf":
@@ -263,10 +265,10 @@ def text_of(path: Path, kind: str) -> str:
             return ""
     if suffix in TEXT_SUFFIXES or kind in ("report", "document", "data", "scan-findings"):
         try:
-            return p.read_text(encoding="utf-8", errors="replace")[:MAX_ONE_TEXT]
+            return hide(p.read_text(encoding="utf-8", errors="replace"))[:MAX_ONE_TEXT]
         except OSError:
             return ""
-    return quotes.source_text(p)[:MAX_ONE_TEXT] if suffix in quotes.HTML_SUFFIXES else ""
+    return hide(quotes.source_text(p))[:MAX_ONE_TEXT] if suffix in quotes.HTML_SUFFIXES else ""
 
 
 # Builds what a reviewer is shown of ``items`` ({"name", "kind", "node", "path"} each, path
@@ -351,7 +353,8 @@ def material(items: list[dict], pictures: bool, tokens) -> tuple[list[Shown], st
                 parts.append(f"{head}\nIt cannot be shown to you as text or a picture; its "
                              "facts: " + json.dumps(s.facts, sort_keys=True))
         shown.append(s)
-    return shown, "\n\n".join(parts), images
+    # (The outputs' names, their files' and their facts too.)
+    return shown, hide("\n\n".join(parts)), images
 
 
 # Returns: (the video's length in seconds, its frames as (time, PNG bytes), at most ``most``)
@@ -406,7 +409,7 @@ def sources_text(folders, tokens) -> str:
             if text.strip():
                 used += len(text)
                 parts.append(f"### document {rel}\n<<<\n{blind.scrub(text, tokens)}\n>>>")
-    return "\n\n".join(parts)
+    return hide("\n\n".join(parts))
 
 
 # Returns: The packet's text: the task, the person's own notes to the steps that made the
@@ -529,7 +532,8 @@ def request(route: str, bare: str, user: str, images: list, rehosted: bool,
 #   own for the admitted call ``call_id``, revoked when it is answered; ``on_revoked`` is
 #   given the grant's adapter_grant_revoked record. ``system``, ``role`` and ``use`` are the
 #   review's unless another of Haskap's own requests (an explanation) gives its own; ``max_tokens``
-#   bounds the answer (a theme with its background shader asks for more).
+#   bounds the answer (a theme with its background shader asks for more). None of the person's keys
+#   is in what is asked, whoever put it together.
 # Returns: (the answer's text, {"connection", "model", "answered_model", "grant_id",
 #   "request_id"}).
 # Errors: ReviewError for a failed request, or an answer from another model than asked;
@@ -539,8 +543,11 @@ def ask(*, state, base_url: str, model: str, call_id: str, user: str, images: li
         system: str = INSTRUCTIONS, role: str = RUN_ROLE,
         use: str = "review", max_tokens: int = MAX_ANSWER_TOKENS) -> tuple[str, dict]:
     from harness.entries import rehost, support
+    from harness.record import redaction
     from harness.runtime import risk_model
 
+    hide = redaction.hiding()
+    user, system = hide(user), hide(system)
     if state is None or not base_url:
         raise ReviewError("the run has no model proxy for the review")
     route, bare = model.split("/", 1)

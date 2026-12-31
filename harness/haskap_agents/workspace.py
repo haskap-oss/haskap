@@ -40,6 +40,7 @@ import time
 from pathlib import Path
 
 from harness.platform import native
+from harness.record import redaction
 from harness.runtime import file_lock
 
 # How Haskap's tools name a workspace file.
@@ -83,6 +84,12 @@ _MU = threading.Lock()
 
 class WorkspaceError(ValueError):
     pass
+
+
+# Why a text with the mark an agent is told in the place of a key (redaction.KNOWN) is not written.
+MARKED = ("{rel} was not changed. The text has {mark} in it: that is what you are shown in the place of one of the person's "
+          "keys, which the file itself may hold. Written back, it would take the key's place. Change only the lines around it, "
+          "with workspace_edit, or have the program read the key by its name.")
 
 
 # One of the workspace's controls refused what was asked (the risky-command check, a path out of
@@ -403,6 +410,19 @@ class Workspace:
             if not stat.S_ISDIR(st.st_mode):
                 raise WorkspaceError(f"{cur.relative_to(self.dir).as_posix()} is not a folder.")
 
+    # Errors: WorkspaceError when ``text``, written to file ``p`` (``append``: added to it), would leave more marks of a
+    #   key in it than it holds: the agent gives back what it was shown for a key, and the key would be gone.
+    def _no_mark(self, rel: str, p: Path, text: str, append: bool) -> None:
+        n = text.count(redaction.KNOWN)
+        if not n:
+            return
+        held = 0
+        if not append and os.path.lexists(p):
+            with self._open(p) as f:
+                held = f.read(WRITE_BYTES + 1).count(redaction.KNOWN.encode())
+        if n > held:
+            raise WorkspaceError(MARKED.format(rel=rel, mark=redaction.KNOWN))
+
     # Writes ``text`` to workspace file ``raw`` (made new, replaced, or added to with
     #   ``append``); ``about``: what it holds, in a few words, for the ledger.
     # Returns: (its path, whether it was new, its size).
@@ -419,6 +439,7 @@ class Workspace:
             self.ensure()
             p = self.path(rel)
             new = not os.path.lexists(p)
+            self._no_mark(rel, p, str(text or ""), append)
             incoming = len(data)
             if not new:
                 st = os.lstat(p)
@@ -454,6 +475,8 @@ class Workspace:
             raise WorkspaceError(f"{rel} is not text, so it is not edited.")
         text = data.decode("utf-8", "replace")
         n = text.count(find)
+        if n == 0 and redaction.KNOWN in find:
+            raise WorkspaceError(MARKED.format(rel=rel, mark=redaction.KNOWN))
         if n == 0:
             raise WorkspaceError(f"{rel} does not hold that text. Read it again and copy the "
                                  "text exactly.")
@@ -630,6 +653,10 @@ class Workspace:
         command = str(command or "").strip()
         if not command:
             raise WorkspaceError("Give the command to run.")
+        if redaction.KNOWN in command:
+            raise WorkspaceError(f"The command was not run. It has {redaction.KNOWN} in it, which is what you are shown in "
+                                 "the place of one of the person's keys, not the key. Have the program read the key by its "
+                                 "name from the file or the environment that holds it.")
         shell, readable = ["/bin/sh", "-c"], []
         if sys.platform == "win32":
             # BusyBox's sh: the POSIX shell that runs in Windows' sandbox.

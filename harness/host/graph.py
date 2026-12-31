@@ -324,7 +324,8 @@ def _handoff(run: HostRun, node, results: dict) -> str:
             else:
                 lines.append(f"- {o.get('name')} ({o.get('kind')}), kept by Haskap")
         parts.append("\n\n".join(lines))
-    return "\n\n".join(parts)
+    # (Its outputs' names too.)
+    return hide("\n\n".join(parts))
 
 
 # Returns: What an entry point is told when its step says nothing: its entry's summary where it

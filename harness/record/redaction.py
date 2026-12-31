@@ -27,9 +27,12 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
+import html
 import json
 import re
+import urllib.parse
 from collections.abc import Callable, Iterable
 
 from harness.platform import native
@@ -79,7 +82,7 @@ def known_secrets(extra: Iterable[str] = ()) -> tuple[str, ...]:
         # The person's keys for runs (harness.runtime.run_keys).
         from harness.runtime import run_keys
 
-        found.update(run_keys.all_values())
+        found.update((*run_keys.all_values(), *run_keys.withdrawn_values()))
     with contextlib.suppress(Exception):
         # The mail account's credential for sign-in codes (harness.access.config).
         from harness.access import config as access_config
@@ -98,27 +101,138 @@ def known_secrets(extra: Iterable[str] = ()) -> tuple[str, ...]:
 KNOWN = "[redacted secret]"
 
 
-# Returns: What takes every value known_secrets names now out of a text that goes to a model or a teammate, also as a .env
-#   or JSON file writes it, and changes nothing else: what only looks like a secret stays, so a reviewer reads the code as
-#   it is, and a patch keeps its lines. For text that is cut afterwards, never before: half a value is not found.
+# The least of a value that is known where a line begins or ends (hiding's ``ends``), and, when it is but the start of an
+#   ordinary word, how long that must be ("custom" is no piece of a key "customer").
+LEAST_PIECE, LEAST_WORD = 6, 12
+# How much of a value is known anywhere in a text: this many characters after the last sign among the first PREFIX of them,
+#   which a service puts before all its keys (sk-ant-api03-), but no more than MOST of the value (and LEAST_WORD).
+PREFIX, AFTER, MOST = 16, 8, 0.6
+# A sign-in as curl and browsers write it: the name and the password together, in base64.
+_BASIC = re.compile(r"(?i)(\bbasic\s+)([A-Za-z0-9+/_-]{8,}={0,2})")
+
+
+# Returns: Value ``v`` in the ways a file or a program writes it: as it is, in a .env, in JSON (also JSON within JSON), in an
+#   address, on a web page.
+def _written(v: str) -> set[str]:
+    out = {v, v.replace("\\", "\\\\").replace('"', '\\"'), html.escape(v)}
+    for plain in (True, False):
+        once = json.dumps(v, ensure_ascii=plain)[1:-1]
+        out |= {once, once.replace("/", "\\/"), json.dumps(once, ensure_ascii=plain)[1:-1]}
+    for safe in ("", "/"):
+        said = urllib.parse.quote(v, safe=safe)
+        out |= {said, re.sub("%[0-9A-F]{2}", lambda m: m[0].lower(), said)}
+    return out
+
+
+# Returns: What takes every value known_secrets names now out of a text that goes to a model or a teammate, in each way
+#   _written knows and in a Basic sign-in, and changes nothing else: what only looks like a secret stays, so a reviewer
+#   reads the code as it is, and a patch keeps its lines. The larger part of a value goes too (_head), since something may
+#   have cut the text; a text is still cleaned before Haskap cuts it. With ``ends``, for words that were cut before (a
+#   program's last ones, a page of a file), what a line begins or ends with goes as well where it is the rest or the start of
+#   a value (LEAST_PIECE characters of it or more).
 #   (A person's key for runs is never too short to be known: harness.runtime.run_keys.LEAST_CHARS is MIN_KNOWN.)
-def hiding() -> Callable[[str], str]:
-    known: set[str] = set()
-    for v in known_secrets():
-        env = v.replace("\\", "\\\\").replace('"', '\\"')
-        known |= {v, env, json.dumps(v)[1:-1], json.dumps(v, ensure_ascii=False)[1:-1]}
-    if not known:
+def hiding(*, ends: bool = False) -> Callable[[str], str]:
+    values = known_secrets()
+    if not values:
         return lambda text: text
+    known = {w for v in values for w in _written(v)}
     find = re.compile("|".join(re.escape(v) for v in sorted(known, key=lambda v: (-len(v), v))))
-    return lambda text: find.sub(KNOWN, text) if text else text
+    parts = [(v, _head(v), _head(v[::-1])) for v in values]
+
+    def sign_in(m: re.Match) -> str:
+        try:
+            said = base64.b64decode(m[2].rstrip("=") + "=" * (-len(m[2].rstrip("=")) % 4), altchars=None if
+                                    not set(m[2]) & {"-", "_"} else b"-_").decode("utf-8", "replace")
+        except ValueError:
+            return m[0]
+        return m[1] + KNOWN if any(v in said for v in values) else m[0]
+
+    def hide(text: str) -> str:
+        if not text:
+            return text
+        text = _BASIC.sub(sign_in, find.sub(KNOWN, text))
+        for v, first, last in parts:
+            if v[:first] in text or v[-last:] in text:
+                text = _without_parts(text, v, first, last)
+        return "\n".join(_without_pieces(line, values) for line in text.split("\n")) if ends else text
+
+    return hide
 
 
-# Returns: ``row`` (a record's strings, lists and dicts) with ``hide`` (hiding) done to every text in it.
+# Returns: How many of the first characters of ``v`` say that it is this value and no other of its kind.
+def _head(v: str) -> int:
+    signs = [i + 1 for i, c in enumerate(v[:PREFIX]) if not c.isalnum()]
+    n = min(max(signs, default=0) + AFTER, max(LEAST_WORD, round(len(v) * MOST)), len(v))
+    while n < len(v) and _plain(v[:n]):
+        n += 1
+    return n
+
+
+# Returns: Whether ``piece`` is ordinary words alone.
+def _plain(piece: str) -> bool:
+    return all(w.isalpha() and (w.islower() or w.isupper() or w.istitle()) for w in piece.split())
+
+
+# Returns: ``text`` without each start of ``v`` of ``first`` characters or more, and each end of it of ``last`` or more.
+def _without_parts(text: str, v: str, first: int, last: int) -> str:
+    out, at = [], 0
+    while (i := text.find(v[:first], at)) >= 0:
+        n = first
+        while n < len(v) and text[i + n:i + n + 1] == v[n]:
+            n += 1
+        out += [text[at:i], KNOWN]
+        at = i + n
+    text, out, at = "".join([*out, text[at:]]), [], 0
+    while (i := text.find(v[-last:], at)) >= 0:
+        n = last
+        while n < len(v) and i + last - n > at and text[i + last - n - 1] == v[-n - 1]:
+            n += 1
+        out += [text[at:i + last - n], KNOWN]
+        at = i + last
+    return "".join([*out, text[at:]])
+
+
+# Returns: Whether ``piece`` of a value may be told from an ordinary word.
+def _telling(piece: str) -> bool:
+    return len(piece) >= LEAST_PIECE and (len(piece.strip()) >= LEAST_WORD or not _plain(piece))
+
+
+# Returns: ``line`` without the end of one of ``values`` that it begins with, or the start of one that it ends with.
+def _without_pieces(line: str, values: tuple[str, ...]) -> str:
+    n = LEAST_PIECE
+    body = line.rstrip(" .\u2026\r")
+    if len(body) < n:
+        return line
+    for v in values:
+        at = v.find(body[:n], 1)
+        while at > 0:
+            if body.startswith(v[at:]) and _telling(v[at:]):
+                line = KNOWN + line[len(v) - at:]
+                break
+            at = v.find(body[:n], at + 1)
+        body = line.rstrip(" .\u2026\r")
+        at = v.find(body[-n:]) if len(body) >= n else -1
+        while at >= 0:
+            if body.endswith(v[:at + n]) and _telling(v[:at + n]):
+                line = body[:len(body) - at - n] + KNOWN + line[len(body):]
+                break
+            at = v.find(body[-n:], at + 1)
+        body = line.rstrip(" .\u2026\r")
+    return line
+
+
+# The parts of a record that say where a thing is or which one, by which it is found again. They stay: a key in one of them
+#   goes where a text for a model is made of it.
+AS_IT_IS = frozenset({"event", "signal", "path", "sha256", "outputs", "kind", "status", "state", "node", "commit", "model",
+                      "connection", "provider", "entry_point"})
+
+
+# Returns: ``row`` (a record's strings, lists and dicts) with ``hide`` (hiding) done to every text in it but those.
 def hidden_in(row, hide: Callable[[str], str]):
     if isinstance(row, str):
         return hide(row)
     if isinstance(row, dict):
-        return {k: hidden_in(v, hide) for k, v in row.items()}
+        return {k: v if k in AS_IT_IS or str(k).endswith("id") else hidden_in(v, hide) for k, v in row.items()}
     if isinstance(row, (list, tuple)):
         return type(row)([hidden_in(v, hide) for v in row])
     return row

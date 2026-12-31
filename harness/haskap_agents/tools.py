@@ -123,7 +123,7 @@ class Server(rehost_tools.Tools):
                 except Exception as exc:  # noqa: BLE001 - a tool's failure is the model's answer
                     text, error = f"The tool failed: {type(exc).__name__}: {exc}", True
             # (What a run made or a file holds is told without the person's keys.)
-            text = redaction.hiding()(str(text))
+            text = redaction.hiding(ends=True)(str(text))
         finally:
             if action is not None:
                 try:
