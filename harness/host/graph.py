@@ -97,7 +97,7 @@ from harness.host.run_files import (  # noqa: F401 - names others know here
 )
 from harness.host.workflow import HOST_AGENTS, host_agent_for  # noqa: F401 - names others know here
 from harness.record import events
-from harness.runtime import file_lock
+from harness.runtime import anchored, file_lock
 
 # A person's decisions and the outcome each gives the node.
 DECISIONS = {"approve": "accept", "revise": "revise", "reject": "reject"}
@@ -312,13 +312,14 @@ def _said_for(m, point) -> str:
 # Reads and removes a reviewing turn's verdict file from its working copy.
 # Returns: (verdict, note); ("cannot_verify", why) when there is no readable verdict.
 def _verdict(workspace: Path, name: str) -> tuple[str, str]:
-    p = Path(workspace) / name
-    if p.is_symlink() or not p.is_file():
-        return "cannot_verify", f"it wrote no {name}"
     try:
-        raw = p.read_bytes()[:VERDICT_BYTES + 1]
-        p.unlink()
+        # (The agent could write the working copy: a link at it, or at a folder on the way, is not followed.)
+        with anchored.parent_of(workspace, name) as (d, last):
+            raw = anchored.read_at(d, last, VERDICT_BYTES + 1)
+            anchored.remove_at(d, last)
         doc = json.loads(raw) if len(raw) <= VERDICT_BYTES else None
+    except (anchored.UnsafePath, FileNotFoundError):
+        return "cannot_verify", f"it wrote no {name}"
     except (OSError, ValueError):
         doc = None
     v = doc.get("verdict") if isinstance(doc, dict) else None
