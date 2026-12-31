@@ -70,6 +70,7 @@ from harness.subscription import account_slots
 
 # Which hosts a run may reach beside its own (native/src/entries/reach.rs).
 _REACH = native.part("reach")
+_LINKS = native.part("run_links")
 
 # How often the grant is kept alive while the entry runs.
 HEARTBEAT = 30.0
@@ -393,6 +394,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                            point=entry_point_id)
     second_connection = _second_refusal(m, provider, connection, second,
                                         "machine" if machine else "local", entry_point_id)
+    # (A step that was cut off, or goes on once its allowance is raised, runs in the folders it had: nothing its
+    # program left there leads what is written now out of them.)
+    try:
+        _LINKS.cut([scratch, outputs_dir], [scratch, outputs_dir])
+    except OSError as exc:
+        raise refused_as(f"{m.name}: what an earlier run of it left cannot be looked at ({exc})") from exc
     pack, skills, workdir = None, (), None
     if workspace_skills:
         # Skills an earlier host step wrote into the working copy, copied read-only by Haskap
@@ -1272,6 +1279,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # (Of a run that opened a terminal: also one whose entry point is not marked for it,
             # as it opens another on Windows.)
             terminal_words.pin(scratch, scratch / PREVIEW_DIR, bool(machine) or _vm is not None)
+            links = _LINKS.now(scratch)
             exited = _launch_and_wait(request, broker_path,
                                       _KeepAlive(proxy_state,
                                                  [*second_grants, *tool_grants, *searching]),
@@ -1305,6 +1313,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 if lost and exited.get("event") != "refused":
                     exited = {**exited, "returncode": -1,
                               "output": (str(exited.get("output") or "") + "\n" + lost).strip()}
+            # What its program left in its private folder is read below by name: no link of its own making leads
+            # that to what it could not read itself.
+            try:
+                _LINKS.cut([scratch], [scratch, outputs_dir, workspace, *plan.ro, *plan.rw], links)
+            except OSError as exc:
+                exited = {**exited, "event": "refused", "reason": f"what it left cannot be looked at: {exc}"}
             live.tick(final=True)
             if meter is not None:
                 counted = meter.total()
@@ -2476,6 +2490,9 @@ class _BrowserRun:
                  for r in browser_relay.rows(Path(self.request["record"]))
                  if r.get("kind") == "download" and r.get("status") == "completed"}
         dest = Path(outputs_dir) / "downloads"
+        if dest.is_symlink() or dest.is_junction():
+            # (Its program's own link: what was downloaded is never led out of its outputs.)
+            dest.unlink() if dest.is_symlink() else dest.rmdir()
         for guid, name in names.items():
             f = src / guid
             if not f.is_file() or f.is_symlink():
@@ -2484,7 +2501,7 @@ class _BrowserRun:
             base = Path(name).name.strip() or guid
             base = "".join(c if c.isalnum() or c in "._- ()" else "_" for c in base)[:150]
             target, n = dest / base, 1
-            while target.exists():
+            while os.path.lexists(target):
                 target = dest / f"{Path(base).stem} ({n}){Path(base).suffix}"
                 n += 1
             shutil.move(str(f), str(target))

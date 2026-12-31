@@ -391,3 +391,112 @@ def test_on_a_mac_the_native_claude_codes_own_folder_may_be_read(world, tmp_path
     req["plan"]["ro"] = [str(folder.parent)]
     with pytest.raises(broker.Refused, match="may not read"):
         world["broker"].command(req)
+
+
+# What the program of the first run leaves in its own folders: links that lead out of them, one that does not, and a
+# pipe nobody writes to.
+LEAVES = """
+import os
+home, out, away = os.environ["HOME"], os.environ["OUT"], os.environ["TASK_AWAY"]
+os.symlink(os.path.join(away, "notes.txt"), os.path.join(home, "settings.json"))
+os.symlink(away, os.path.join(home, "config"))
+os.symlink(os.path.join(away, "new.txt"), os.path.join(home, "later.json"))
+os.symlink(os.path.join(away, "notes.txt"), os.path.join(home, "said.json"))
+os.makedirs(os.path.join(home, "deep"))
+os.symlink("../kept.txt", os.path.join(home, "deep", "own"))
+os.mkfifo(os.path.join(home, "pipe"))
+open(os.path.join(home, "kept.txt"), "w").write("the run's own")
+open(os.path.join(out, "report.md"), "w").write("# Done\\n")
+"""
+
+
+# A step cut off runs again in the same folders: what Haskap and the adapter write and read there never goes through a
+# link the program left, and what it made there itself stays.
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows' jail makes no links")
+def test_a_link_a_run_leaves_in_its_folders_is_not_followed(world, tmp_path):
+    away = tmp_path / "home of the person"
+    away.mkdir()
+    (away / "notes.txt").write_text("private", encoding="utf-8")
+    src = world["co"] / "catalog_upstream" / "echo-agent"
+    (src / "echo_agent.py").write_text(LEAVES, encoding="utf-8")
+    upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1", licence="MIT",
+                          imported="2026-11-13")
+    runner = world["co"] / "adapters" / "echo_agent_adapter" / "runner.py"
+    runner.write_text(RUNNER.replace('        return LaunchPlan(', f"""        env["TASK_AWAY"] = {str(away)!r}
+        (ctx.scratch / "config").mkdir(exist_ok=True)
+        for name in ("settings.json", "later.json", "config/tool.json"):
+            (ctx.scratch / name).write_text("written by Haskap", encoding="utf-8")
+        for name in ("settings.json", "later.json", "config/tool.json", "config"):
+            at = ctx.scratch / name
+            at.rmdir() if at.is_dir() else at.unlink()
+        return LaunchPlan(""").replace('        if returncode == 0', """        said = ctx.scratch / "said.json"
+        if said.exists():
+            return Outcome(status="failed", detail="read " + said.read_text(encoding="utf-8"))
+        if returncode == 0"""), encoding="utf-8")
+    scratch = world["run"] / "scratch"
+    outcome = _run(world)
+    assert outcome.status == "completed", outcome
+    assert (scratch / "deep" / "own").read_text(encoding="utf-8") == "the run's own"
+    # (Cut off before Haskap looked at what it left.)
+    for name, to in (("settings.json", away / "notes.txt"), ("config", away), ("later.json", away / "new.txt")):
+        (scratch / name).unlink(missing_ok=True)
+        (scratch / name).symlink_to(to)
+    (scratch / "deep" / "own").unlink()
+    _run(world)
+    assert {p.name: p.read_text(encoding="utf-8") for p in away.iterdir()} == {"notes.txt": "private"}
+
+
+# Which links go: those out of its folders, through another link, into a folder it closed, or to this process's own
+# files. Those inside, to a program of the system's own, and those that were there before (as they were) stay.
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="folders closed to their owner")
+def test_which_links_of_a_run_are_taken_away(tmp_path):
+    top, away = tmp_path / "top", tmp_path / "away"
+    (top / "shut").mkdir(parents=True)
+    away.mkdir()
+    (top / "in.txt").write_text("in", encoding="utf-8")
+    had = {"in": "in.txt", "round": f"../{top.name}/in.txt", "before": str(away), "itself": "itself",
+           **({"system": "/bin/sh"} if os.stat("/bin/sh").st_uid == 0 else {})}
+    gone = {"out": "../away", "chain": "out/x", "me": "/proc/self/fd/0", "changed": str(away),
+            "none": str(tmp_path / "none"), "secret": str(tmp_path), "shut/out": str(away)}
+    (top / "before").symlink_to(away)
+    (top / "changed").symlink_to("in.txt")
+    known = entry_run._LINKS.now(top)
+    (top / "changed").unlink()
+    for name, to in {**had, **gone}.items():
+        if name != "before":
+            (top / name).symlink_to(to)
+    os.mkfifo(top / "pipe")
+    (top / "shut").chmod(0o300)
+    deep = os.open(top, os.O_RDONLY)
+    for _ in range(30):                         # (longer than any path)
+        os.mkdir("d" * 200, dir_fd=deep)
+        deep, was = os.open("d" * 200, os.O_RDONLY, dir_fd=deep), deep
+        os.close(was)
+    os.close(deep)
+    left = entry_run._LINKS.cut([top], [top], known)
+    assert {str(p.relative_to(top)) for p in left} == {*gone, "pipe"}
+    assert {p.name for p in top.iterdir() if p.is_symlink()} == set(had)
+    assert not entry_run._LINKS.cut([top, tmp_path / "no such folder"], [top], known) and not list(away.iterdir())
+    subprocess.run(["rm", "-rf", str(top)], check=True)
+
+
+# What a run's browser downloaded goes into the run's own outputs, never through a link its program put there.
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows' jail makes no links")
+def test_downloads_are_not_handed_on_through_a_link(tmp_path):
+    from harness.runtime import browser_relay
+
+    away, out, src = tmp_path / "away", tmp_path / "out", tmp_path / "got"
+    for d in (away, out, src):
+        d.mkdir()
+    record = tmp_path / "browser.jsonl"
+    record.write_text("".join(json.dumps({"kind": "download", "status": "completed", "guid": g, "name": n}) + "\n"
+                              for g, n in (("g1", ".profile"), ("g2", "b.txt"))), encoding="utf-8")
+    for g in ("g1", "g2"):
+        (src / g).write_text(g, encoding="utf-8")
+    (out / "downloads").symlink_to(away, target_is_directory=True)
+    run = object.__new__(entry_run._BrowserRun)
+    run.request, run.folder, run.entry_id = {"downloads": str(src), "record": str(record)}, tmp_path, "x"
+    run.hand_on(out)
+    assert not list(away.iterdir())
+    assert {p.name: p.read_text(encoding="utf-8") for p in (out / "downloads").iterdir()} == {".profile": "g1", "b.txt": "g2"}
+    assert browser_relay.rows(record)[-1]["status"] == "handed_on"
