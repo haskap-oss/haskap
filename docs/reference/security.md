@@ -313,6 +313,12 @@ git in a working copy and the model server of a local model.
   folder and the installed toolchains, or the
   credential files of `sandbox.secret_paths` (SSH, git, gh, netrc, Docker,
   GnuPG, keyrings, the coding plans' sign-ins) (`harness/runtime/untrusted.py`).
+  Nor can they read where you keep sign-ins and history of your own: the folders
+  of the agents and accounts in the catalog, other command-line accounts,
+  browsers, password managers and shell histories, also where a variable such as
+  `CODEX_HOME` puts them (`harness/runtime/person_places.py`). A program that
+  lies in one of them and is on your PATH still runs. The rest of your home
+  folder stays readable to them, for the toolchains there.
   The attachment reader, the document tools and workspace commands also cannot
   read your home folder or `/tmp` (`harness/runtime/confined_driver.py`).
 * **A seccomp filter with user notification** sends every `connect`, `bind`
