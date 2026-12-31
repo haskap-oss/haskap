@@ -21,6 +21,7 @@ pub mod proxy_state;
 pub mod recommend;
 pub mod rounds;
 pub mod saved;
+pub mod saved_json;
 pub mod text_words;
 
 use std::time::{Duration, Instant};

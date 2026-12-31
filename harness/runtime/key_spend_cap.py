@@ -287,11 +287,11 @@ def _round(changes: list[_Holding | _Settling]) -> list[tuple[str | None, str]]:
             usd, requests = _record(day)
         except (OSError, ValueError):
             usd = requests = None
-        flying = None
-        if any(isinstance(c, _Holding) or c.key for c in changes):
+        flying, holding = None, any(isinstance(c, _Holding) for c in changes)
+        if holding or any(c.key for c in changes):
             with contextlib.suppress(OSError, ValueError):
                 flying = _in_flight()
-        cap, counted, ended = current(), 0, False
+        cap, counted, ended = current() if holding else {}, 0, False
         for c in changes:
             if isinstance(c, _Holding):
                 now = _hold(c, cap, usd, flying)

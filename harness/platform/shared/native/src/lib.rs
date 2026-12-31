@@ -260,6 +260,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::runtime::saved::part as saved;
     #[pymodule_export]
+    use crate::runtime::saved_json::part as saved_json;
+    #[pymodule_export]
     use crate::runtime::text_words::part as text_words;
     #[pymodule_export]
     use crate::subscription::answer_text::part as answer_text;
