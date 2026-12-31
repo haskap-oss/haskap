@@ -15,12 +15,11 @@ import shutil
 import typing
 from pathlib import Path
 
-from pydantic import BaseModel
-
 from harness.custom_entries import accounts, folder, locks, manifest
 from harness.custom_entries.refusals import CustomRefused
 from harness.entries import manifest as built_in
 from harness.platform import native
+from harness.runtime.typed import BaseModel
 
 HOW, FIELDS, REFERENCE = "HOW.md", "FIELDS.md", "reference"
 EXAMPLE = Path(__file__).parent / "example" / "word-count"
