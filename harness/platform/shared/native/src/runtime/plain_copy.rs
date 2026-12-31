@@ -84,41 +84,65 @@ mod tree {
         to.set_times(FileTimes::new().set_accessed(read).set_modified(written))
     }
 
+    // Returns: Where the next data of ``file`` from ``at`` on begins, None when there is none, or where the next hole does for
+    //   ``hole``. Errors: The system's.
+    fn next(file: &File, at: u64, hole: bool) -> io::Result<Option<u64>> {
+        use rustix::fs::SeekFrom::{Data, Hole};
+        match rustix::fs::seek(file, if hole { Hole(at) } else { Data(at) }) {
+            Ok(at) => Ok(Some(at)),
+            Err(rustix::io::Errno::NXIO) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     // Copies what is in ``from`` to the new file ``to``: shared between both where the file system can, the holes of one
-    //   that has some left out.
+    //   that has some left out. Errors: The system's: nothing that could not be read is left out as a hole.
     fn fill(from: &mut File, to: &mut File) -> io::Result<()> {
         #[cfg(target_os = "linux")]
         if rustix::fs::ioctl_ficlone(&*to, &*from).is_ok() {
             return Ok(());
         }
         let about = from.metadata()?;
-        if about.blocks() * 512 >= about.len() {
+        let is_full = about.blocks() * 512 >= about.len();
+        // (Not every file system can say where the data is.)
+        let first = if is_full {
+            None
+        } else {
+            next(from, 0, false).ok()
+        };
+        let Some(mut start) = first else {
+            from.rewind()?;
             return io::copy(from, to).map(drop);
-        }
-        let mut at = 0;
-        while let Ok(start) = rustix::fs::seek(&*from, rustix::fs::SeekFrom::Data(at)) {
-            let end = rustix::fs::seek(&*from, rustix::fs::SeekFrom::Hole(start))?;
-            from.seek(SeekFrom::Start(start))?;
-            to.seek(SeekFrom::Start(start))?;
-            let n = io::copy(&mut io::Read::take(&mut *from, end - start), to)?;
-            if n < end - start {
+        };
+        while let Some(at) = start {
+            // (None where the file was cut shorter meanwhile.)
+            let Some(end) = next(from, at, true)? else {
+                break;
+            };
+            from.seek(SeekFrom::Start(at))?;
+            to.seek(SeekFrom::Start(at))?;
+            let n = io::copy(&mut io::Read::take(&mut *from, end - at), to)?;
+            if n < end - at {
                 break;
             }
-            at = end;
+            start = next(from, end, false)?;
         }
-        to.set_len(about.len())
+        to.set_len(about.len().min(from.metadata()?.len()))
     }
 
     // Copies plain file ``name`` in ``at`` to the new file ``to``; ``names``: where those that have several names went, by
-    //   what tells them apart, so that they do again. Errors: The system's, of ``name`` in ``at``.
+    //   what tells them apart, so that they do again. One that is gone is left out (is_gone). Errors: Python's own OSError.
     fn file(
         at: &Folder,
         name: &OsStr,
         to: &Path,
         names: &mut HashMap<(u64, u64), PathBuf>,
-    ) -> io::Result<()> {
-        let mut from = at.file(name)?;
-        let about = from.metadata()?;
+    ) -> PyResult<()> {
+        let path = at.path.join(name);
+        let Some(mut from) = unless_gone(at.file(name), &path)? else {
+            return Ok(());
+        };
+        let about = from.metadata().map_err(|e| python(&e, &path))?;
         if about.nlink() > 1 {
             let was = names.entry((about.dev(), about.ino())).or_insert(to.into());
             if was != to && std::fs::hard_link(was, to).is_ok() {
@@ -126,10 +150,11 @@ mod tree {
             }
         }
         let mut how = std::fs::OpenOptions::new();
-        let mut made = how.write(true).create_new(true).mode(0o600).open(to)?;
-        fill(&mut from, &mut made)?;
+        let made = how.write(true).create_new(true).mode(0o600).open(to);
+        let mut made = made.map_err(|e| python(&e, to))?;
+        fill(&mut from, &mut made).map_err(|e| python(&e, &path))?;
         give(&from, &made);
-        set(&about, &made)
+        set(&about, &made).map_err(|e| python(&e, to))
     }
 
     // Makes link ``to`` name what ``name`` in ``at`` does, with its times. Errors: The system's.
@@ -204,11 +229,11 @@ mod tree {
                 if over {
                     let _ = std::fs::remove_file(&to);
                 }
-                let done = match kind {
-                    Kind::Link => link(&at, &name, &to),
-                    _ => file(&at, &name, &to, &mut names),
-                };
-                unless_gone(done, &from.join(&name))?;
+                if kind == Kind::Link {
+                    unless_gone(link(&at, &name, &to), &from.join(&name))?;
+                } else {
+                    file(&at, &name, &to, &mut names)?;
+                }
             }
         }
         for (here, about) in folders.iter().rev() {

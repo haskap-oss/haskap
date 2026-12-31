@@ -5,8 +5,12 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
+import platform
 import shutil
+import subprocess
+import sys
 import threading
 
 import pytest
@@ -142,3 +146,46 @@ def test_one_file_or_folder_is_taken_only_where_no_link_leads(tmp_path):
     assert not (tmp_path / "no").exists() and (person / "sub" / "a.txt").is_file()
     assert plain_copy.move_folder(src, "sub", tmp_path / "moved" / "sub")
     assert (tmp_path / "moved" / "sub" / "a.txt").is_file() and not (src / "sub").exists()
+
+
+# A disk that fails while it is asked where a file's data is never leaves a copy with zeros in the data's place: the file is
+# read whole, or the copy fails and says of which file. (The system is made to answer so in a process of its own.)
+@pytest.mark.skipif(sys.platform != "linux" or platform.machine() not in ("x86_64", "aarch64"),
+                    reason="makes the system fail as Linux on these processors can")
+@pytest.mark.parametrize("later", [False, True])
+def test_a_disk_error_is_never_copied_as_zeros(tmp_path, later):
+    src = tmp_path / "src"
+    src.mkdir()
+    with open(src / "holes.bin", "wb") as f:
+        f.write(b"a" * (1 << 20))
+        f.seek(8 << 20)
+        f.write(b"b" * (1 << 20))
+    done = subprocess.run([sys.executable, "-c", _FAILING_DISK, str(src), str(tmp_path / "dest"), str(int(later))],
+                          check=False, capture_output=True, text=True, timeout=60)
+    if later:
+        assert (done.returncode, done.stdout.strip()) == (1, f"{errno.EIO} {src / 'holes.bin'}"), done.stderr
+    else:
+        assert done.returncode == 0, done.stderr
+        assert (tmp_path / "dest" / "holes.bin").read_bytes() == (src / "holes.bin").read_bytes()
+
+
+# Has each question where data begins (lseek's SEEK_DATA; for argument 3 "1" those after a file's start) answered with a
+# disk error, then copies argument 1 to argument 2.
+_FAILING_DISK = """
+import ctypes, platform, struct, sys
+from pathlib import Path
+from harness.runtime import plain_copy
+number, later = {"x86_64": 8, "aarch64": 62}[platform.machine()], sys.argv[3] == "1"
+rules = [(0x20, 0, 0, 0), (0x15, 0, 5, number), (0x20, 0, 0, 32), (0x15, 0, 3, 3), (0x20, 0, 0, 24),
+         (0x15, 1 if later else 0, 0, 0), (0x06, 0, 0, 0x00050000 | 5), (0x06, 0, 0, 0x7FFF0000)]
+kept = ctypes.create_string_buffer(b"".join(struct.pack("HBBI", *r) for r in rules))
+program = ctypes.create_string_buffer(struct.pack("HxxxxxxP", len(rules), ctypes.addressof(kept)))
+libc = ctypes.CDLL(None, use_errno=True)
+assert libc.prctl(38, 1, 0, 0, 0) == 0
+assert libc.prctl(22, 2, program, 0, 0) == 0
+try:
+    plain_copy.copy_tree(Path(sys.argv[1]), Path(sys.argv[2]))
+except OSError as e:
+    print(e.errno, e.filename)
+    sys.exit(1)
+"""
