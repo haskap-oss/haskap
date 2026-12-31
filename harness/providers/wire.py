@@ -270,7 +270,8 @@ class StreamTally:
     # does not parse marks the stream ``garbled``, an error event is kept as ``error``,
     # anything else goes to the protocol's reader.
     def _read(self, raw: bytes) -> None:
-        lines = raw.decode("utf-8", "replace").splitlines()
+        # (Not splitlines: it also cuts at U+2028 and U+0085, which may stand in an answer.)
+        lines = raw.decode("utf-8", "replace").replace("\r", "\n").split("\n")
         data = "\n".join(ln[5:].removeprefix(" ") for ln in lines if ln.startswith("data:"))
         if not data or data.strip() == "[DONE]":
             return

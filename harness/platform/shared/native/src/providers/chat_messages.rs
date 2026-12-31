@@ -880,7 +880,12 @@ pub fn too_long<'py>(py: Python<'py>, out: &[u8]) -> PyResult<Option<Counts<'py>
                     let digits = if group == 0 { "0" } else { &found[group] };
                     py.get_type::<PyInt>().call1((digits,))
                 };
-                return Ok(Some((count(*n)?, count(*m)?)));
+                match count(*n).and_then(|n| Ok((n, count(*m)?))) {
+                    Ok(counts) => return Ok(Some(counts)),
+                    // (Digits newer than Python's own list of them are no number to it.)
+                    Err(e) if e.is_instance_of::<PyValueError>(py) => {}
+                    Err(e) => return Err(e),
+                }
             }
         }
     }
@@ -984,16 +989,11 @@ fn event<'py>(json: &Bound<'py, PyBytes>) -> Vec<u8> {
     [b"data: ", json.as_bytes(), b"\n\n"].concat()
 }
 
-// Returns: The lines of ``text``, as str.splitlines() gives them.
+// Returns: The lines of a server-sent event: only a line feed, a carriage return or both end one. The
+//   other characters Unicode ends a line at (U+2028, U+0085) may stand in an answer's text.
 fn lines(text: &str) -> impl Iterator<Item = &str> {
-    let ends = |c: char| {
-        matches!(
-            c,
-            '\n' | '\r' | '\x0b' | '\x0c' | '\x1c'..='\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}'
-        )
-    };
-    // (Of "\r\n" the "\n" ends an empty line of its own, which holds no data either.)
-    text.split(ends)
+    // (Of "\r\n" the "\n" ends an empty line of its own, which holds no data.)
+    text.split(['\n', '\r'])
 }
 
 // A Messages stream read one server-sent event at a time and given as Chat Completions chunks: its text,

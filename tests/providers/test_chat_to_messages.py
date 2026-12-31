@@ -24,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from harness.providers import chat_messages as cm
+from harness.providers import wire
 from harness.record.budget import Ledger
 
 SONNET = "anthropic/claude-sonnet-5"
@@ -274,6 +275,25 @@ def test_a_stream_is_given_as_chat_completions_chunks():
 
 
 # ------------------------------------------------------------------ through the proxy
+
+# Characters Unicode ends a line at, but a server-sent event does not: an answer keeps them, whole.
+def test_a_streamed_answer_keeps_every_character_of_its_text():
+    text = "a\u2028b\u2029c\x85d"
+    raw = ("event: content_block_delta\r\ndata: " + json.dumps(
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}},
+        ensure_ascii=False) + "\r\n\r\n").encode()
+    assert _chunks(cm.Stream().event(raw))[0]["choices"][0]["delta"]["content"] == text
+    tally = wire.StreamTally(wire.ANTHROPIC)
+    assert tally.feed(raw) == [raw]
+    assert tally.events == 1 and not tally.garbled
+
+
+# A digit newer than Python's own list of them is not a count, and the error is still given.
+def test_an_error_with_digits_python_does_not_know_is_still_given():
+    out = json.dumps({"error": {"message": "prompt is too long: 1\U00010d40 tokens > 5 maximum"}}).encode()
+    assert cm.too_long(out) is None
+    assert "prompt is too long" in json.loads(cm.messages_error(400, out))["error"]["message"]
+
 
 class _Anthropic:
     # A local Messages stand-in: answers whole or streamed, or with ``fail`` (status, body).
