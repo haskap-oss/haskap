@@ -64,6 +64,12 @@ from harness.ui.words import said_error_text, tr
 # kept, are the native library's: src/ui/front.rs and src/ui/page.rs.)
 _FRONT = native.part("front")
 _PAGE = native.part("page")
+_KEPT = native.part("kept")
+# The page's lists as last answered (Handler._kept), each by the mark of what it was made of.
+_ANSWERS = _KEPT.Kept()
+# Seconds after which a list is made again whatever its files say: what else it tells (that a
+# project's folder is there, say) is then never older than this.
+KEPT_SECONDS = 30.0
 
 # The connections whose web search Check again is in progress (one at a time
 # per connection: ``UIState.search_check_again``).
@@ -2006,9 +2012,40 @@ class Handler(BaseHTTPRequestHandler):
                                      "{n} KB). Attach it as a file or shorten it.",
                                      n=limit // 1024)})
 
-    # Sends obj as a JSON answer with status.
+    # Sends obj as a JSON answer with status. A read that names the answer it has (If-None-Match)
+    # is told the ETag of this one, or, when it is the same, that and nothing else (304).
     def _json(self, status: int, obj) -> None:
-        self._send(status, json.dumps(obj, default=str).encode(), "application/json")
+        payload = json.dumps(obj, default=str).encode()
+        known = self.headers.get("If-None-Match") if status == 200 and self.command == "GET" else None
+        if known is None:
+            return self._send(status, payload, "application/json")
+        etag = _KEPT.etag(payload)
+        if self._asked is not None:
+            _ANSWERS.note(*self._asked, etag)
+        if etag == known:
+            status, payload = 304, b""
+        return self._send(status, payload, "application/json", etag=etag)
+
+    # What _kept was asked, for _json's note of the answer: (the question, the mark).
+    _asked: tuple[str, str] | None = None
+
+    # Answers one of the lists the page asks for every few seconds with ``make()``, or without
+    # making it (304) while what it is made of stands as it was when this browser last had it:
+    # ``places`` are its files (src/ui/kept.rs, mark) and ``now`` what of it is in this process
+    # alone. ``settled``: whether an answer is made of these only (a running run's is not).
+    def _kept(self, make, places: list[tuple[Path, str]], now: object = None,
+              settled=lambda _answer: True) -> None:
+        known = self.headers.get("If-None-Match")
+        if known is None:
+            return self._json(200, make())
+        key = f"{self.path} {language.current()} {self._session_header()}"
+        mark = f"{_KEPT.mark(places)} {now!r}"
+        if _ANSWERS.stands(key, mark, known, KEPT_SECONDS):
+            return self._send(304, b"", "application/json", etag=known)
+        answer = make()
+        if settled(answer):
+            self._asked = key, mark
+        return self._json(200, answer)
 
     # Sends payload as a file the browser saves (Content-Disposition attachment, the name
     # reduced to [A-Za-z0-9._-]), not stored by caches.
@@ -2664,8 +2701,9 @@ class Handler(BaseHTTPRequestHandler):
             # The sidebar's light list: titles, Projects and relations, from conversation
             # records and run audit heads only (harness.ui.conversation_list).
             from harness.ui import conversation_list
-            return self._json(200, self.state.page_cleaned(
-                conversation_list.listing(self.state), session=self._session_header() or ""))
+            return self._kept(lambda: self.state.page_cleaned(
+                conversation_list.listing(self.state), session=self._session_header() or ""),
+                conversation_list.places(self.state))
 
         if path.startswith("/api/project/") and path.endswith("/context"):
             # A project's shared context: its switch, the index's readiness and its knowledge

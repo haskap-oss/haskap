@@ -296,6 +296,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::ui::front::part as front;
     #[pymodule_export]
+    use crate::ui::kept::part as kept;
+    #[pymodule_export]
     use crate::ui::page::part as page;
     #[pymodule_export]
     use crate::ui::plan_graph::part as plan_graph;

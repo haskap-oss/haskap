@@ -235,6 +235,13 @@ def _lock(cid: str) -> _TurnLock:
         return got
 
 
+# Returns: The conversations someone speaks in now, in order.
+def speaking() -> list[str]:
+    with _LOCKS_MU:
+        locks = list(_LOCKS.items())
+    return sorted(cid for cid, lock in locks if lock.locked())
+
+
 # Asks the turn of conversation ``cid`` that runs now to stop: the runtime is interrupted and
 #   the turn ends as stopped, its message kept to retry. ``starting`` says the caller has asked
 #   for a turn that has not taken the conversation yet (it then stops before sending anything).
