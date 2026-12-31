@@ -1,6 +1,7 @@
 # harness/runtime/anchored.py
 # Purpose: Reads, writes and deletes files inside a tree that agent code can change, never through a symlink.
-# Used by: harness.checks.efficacy, harness.entries.packs, harness.record.reclaim;
+# Used by: harness.checks.efficacy, harness.entries.packs, harness.entries.rendered_skills,
+#   harness.record.reclaim;
 #   tests/runtime/test_anchored.py.
 # File operations inside a directory tree that agent-controlled code can also change: a
 # worktree, the export a candidate's suite ran in, the working copy's git directory. A
@@ -25,9 +26,9 @@
 # Beside the walk, what a caller does to the entries of a folder it holds is here too, the same
 # on every system (harness.entries.packs' checkout uses them, and has no Windows form of its
 # own): an entry looked at as itself (lstat_at: a link, any reparse point on Windows, is
-# S_IFLNK), a folder made (mkdir_at), an entry removed whatever it is, a folder with all it holds
-# and a link as itself (remove_at), a new file made only where nothing is (create_at), a file's
-# times set (set_times), and a link made to a folder or file of Haskap's own (link_at: a symbolic
+# S_IFLNK), its names and one of its files read (names_at, read_at), a folder made (mkdir_at),
+# an entry removed whatever it is, a folder with all it holds and a link as itself (remove_at), a
+# new file made only where nothing is (create_at), a file's times set (set_times), and a link made to a folder or file of Haskap's own (link_at: a symbolic
 # link elsewhere; on Windows, where an ordinary user may make none, a junction made through the
 # held folder for a folder, and for a file a copy of it). Opens harness.record.reclaim makes
 # itself with dir_fd have no Windows form: it runs only on Linux and macOS.
@@ -225,6 +226,31 @@ def lstat_at(fd: int, name: str) -> os.stat_result:
     if _win is not None:
         return _win.lstat(name, dir_fd=fd)
     return os.stat(name, dir_fd=fd, follow_symlinks=False)
+
+
+# Returns: The names in the folder open as ``fd``, in no order.
+# Errors: OSError when it cannot be listed.
+def names_at(fd: int) -> list[str]:
+    return os.listdir(fd) if _win is None else _win.listdir(fd)
+
+
+# Returns: The first ``most`` bytes of the regular file ``name`` in the folder open as ``fd``.
+# Errors: UnsafePath for a link or anything else that is not a regular file (one that would keep
+#   the open waiting is not waited for); FileNotFoundError when nothing is there; other OSError.
+def read_at(fd: int, name: str, most: int) -> bytes:
+    try:
+        file = (_win.open_file(name, dir_fd=fd) if _win is not None else os.open(
+            name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=fd))
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENXIO):
+            raise UnsafePath(exc.errno, f"{name} is a link or not a file") from None
+        raise
+    try:
+        _regular(file, name)
+        with os.fdopen(file, "rb", closefd=False) as f:
+            return f.read(most)
+    finally:
+        os.close(file)
 
 
 # Makes the folder ``name`` in the folder open as ``fd`` (0755 less the umask).
