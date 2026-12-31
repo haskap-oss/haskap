@@ -328,6 +328,7 @@ def _inner(plan: dict) -> int:
     for d in plan.get("dirs") or ():
         # Folders the daemon needs in its fresh /run (its XDG_RUNTIME_DIR), its own only.
         os.makedirs(d, mode=0o700, exist_ok=True)
+    _settle_db(plan.get("libpod_db"))
     _loopback_up()
     if plan.get("proxy"):
         proxy = plan["proxy"]
@@ -362,7 +363,9 @@ def _inner(plan: dict) -> int:
 # the database and then uses what it recorded over its settings (libpod mergeDBConfig), so a
 # store an earlier daemon recorded other places in (a run's work folder, gone since, and too long
 # for the sockets made under it) would otherwise keep them. Its containers, images and volumes
-# are kept; nothing else is changed. No database yet, or no sqlite3 here: nothing to do.
+# are kept; nothing else is changed. No database yet, or no sqlite3 here: nothing to do. Only in the
+# daemon's own sandbox: a run's containers can write the store, and SQLite, opening a database whose
+# writer was cut off, removes the file its journal names, wherever that is.
 def _settle_db(db) -> None:
     if not db or not os.path.isfile(str(db.get("path") or "")):
         return
@@ -446,7 +449,12 @@ def _with_starter(pid: int) -> int:
 def main(argv: list[str]) -> int:
     with open(argv[0], encoding="utf-8") as fh:
         plan = json.load(fh)
-    _settle_db(plan.get("libpod_db"))
+    if plan.get("libpod_db"):
+        # (Read now: the sandbox may not hold the interpreter's standard library.)
+        try:
+            import sqlite3  # noqa: F401
+        except ImportError:
+            pass
     uid, gid = os.getuid(), os.getgid()
     # Its cgroup, where it is this account's to divide (plan "cgroups"): a cgroup namespace of
     # its own rooted there, so the daemon sees that cgroup as the whole tree and gives each
