@@ -266,13 +266,17 @@ def test_its_installation_names_the_source_it_is_run_from_before_each_start(tmp_
         dist.mkdir(parents=True)
         (dist / "INSTALLER").write_text(by, encoding="utf-8")
         (dist / "direct_url.json").write_text(stale, encoding="utf-8")
-    shared = tmp_path / "shared.json"    # (Another installation's name for the same file.)
-    os.link(ours / "direct_url.json", shared)
-    runner.RUNNER.prepare(ctx)
-    assert json.loads((ours / "direct_url.json").read_text(encoding="utf-8")) == {
-        "url": ctx.entry.source_dir.resolve().as_uri(), "dir_info": {"editable": True}}
-    assert shared.read_text(encoding="utf-8") == stale == (other / "direct_url.json").read_text(encoding="utf-8")
-    assert sorted(f.name for f in ours.iterdir()) == ["INSTALLER", "direct_url.json"]
+    for _ in range(2):
+        runner.RUNNER.prepare(ctx)
+        said = {d.name: json.loads((d / "direct_url.json").read_text(encoding="utf-8"))["url"] for d in site.iterdir()}
+        mine = [n for n, url in said.items() if url == ctx.entry.source_dir.resolve().as_uri()]
+        # (The one that another copy of Haskap goes by, perhaps as its run works, is not touched.)
+        assert len(mine) == 1 and mine[0].startswith("hermes_agent-0.0.0+") and len(said) == 3
+        assert (ours / "direct_url.json").read_text(encoding="utf-8") == stale == \
+            (other / "direct_url.json").read_text(encoding="utf-8")
+    from importlib.metadata import distributions
+
+    assert len(list(distributions(name="hermes-agent", path=[str(site)]))) == 2
 
 
 def test_its_python_3_14_is_pinned_for_every_platform_and_pins_its_installation(monkeypatch):

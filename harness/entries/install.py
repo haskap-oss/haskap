@@ -1435,9 +1435,9 @@ def _preload_in(env: Path, libs: tuple[str, ...], installed: Path | None = None)
 # Records ``entry``'s upstream folder as environment ``venv``'s install of the project (its
 # pyproject's name and version): a dist-info with METADATA, INSTALLER, RECORD and a
 # direct_url.json naming the folder as an editable install, as `uv sync` writes for a checkout.
-# Nothing of the folder is read beyond its pyproject.toml.
+# Nothing of the folder is read beyond its pyproject.toml. ``more`` ends the version in the record's own name.
 # Errors: InstallError when its pyproject names no project.
-def _record_source(entry: Entry, venv: Path) -> None:
+def _record_source(entry: Entry, venv: Path, more: str = "") -> None:
     import tomllib
 
     try:
@@ -1451,15 +1451,20 @@ def _record_source(entry: Entry, venv: Path) -> None:
     sites = venv_site_packages(venv)
     if not sites:
         _refuse("refused: its environment has no site-packages to record its source in")
-    dist = sites[0] / f"{re.sub(r'[-_.]+', '_', name)}-{version}.dist-info"
-    dist.mkdir()
+    dist = sites[0] / f"{re.sub(r'[-_.]+', '_', name)}-{version}{more}.dist-info"
+    new = sites[0] / f".haskap-{os.getpid()}-{threading.get_ident()}"
+    new.mkdir()
     files = {"METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n",
              "INSTALLER": "haskap\n",
              SOURCE_RECORD: _source_said(entry)}
-    for rel, text in files.items():
-        (dist / rel).write_text(text, encoding="utf-8")
-    (dist / "RECORD").write_text("".join(f"{dist.name}/{rel},,\n" for rel in
-                                         (*files, "RECORD")), encoding="utf-8")
+    files["RECORD"] = "".join(f"{dist.name}/{rel},,\n" for rel in (*files, "RECORD"))
+    try:
+        for rel, text in files.items():
+            (new / rel).write_text(text, encoding="utf-8")
+        file_lock.replace(new, dist)
+    except BaseException:
+        shutil.rmtree(new, ignore_errors=True)
+        raise
 
 
 # The file of a dist-info that names the folder a project was installed from, and what it says of ``entry``.
@@ -1470,27 +1475,21 @@ def _source_said(entry: Entry) -> str:
     return json.dumps({"url": entry.source_dir.resolve().as_uri(), "dir_info": {"editable": True}}) + "\n"
 
 
-# Makes the record in ``entry``'s installation ``root`` (_record_source) name the upstream folder this Haskap
-# runs it from: another copy of Haskap that uses the same data, or this one before its folder was moved, may
-# have installed it, and the project's own package manager installs nothing for a folder the record does not
-# name. The file is replaced, never written into (it may be shared with other installations: shared_files).
-# Where it cannot be, it stays as it was.
+# Adds to ``entry``'s installation ``root`` a record (_record_source) that names the upstream folder this Haskap runs
+# it from, where none does: another copy of Haskap that uses the same data, or this one before its folder was moved,
+# may have installed it, and the project's own package manager installs nothing for a folder no record names. Each
+# copy has its own, so none changes another's while that runs it. Where it cannot be added, nothing changes.
 def name_source(entry: Entry, root: Path) -> None:
     if not entry.manifest.install.record_source:
         return
-    said = _source_said(entry)
-    for site in venv_site_packages(Path(root) / "venv"):
-        for dist in site.glob("*.dist-info"):
-            new = dist / f".haskap-{os.getpid()}-{threading.get_ident()}"
-            with contextlib.suppress(OSError):
-                if (dist / "INSTALLER").read_text(encoding="utf-8") != "haskap\n" \
-                        or (dist / SOURCE_RECORD).read_text(encoding="utf-8") == said:
-                    continue
-                try:
-                    new.write_text(said, encoding="utf-8")
-                    file_lock.replace(new, dist / SOURCE_RECORD)
-                finally:
-                    new.unlink(missing_ok=True)
+    said, venv, ours = _source_said(entry), Path(root) / "venv", []
+    for dist in (d for site in venv_site_packages(venv) for d in site.glob("*.dist-info")):
+        with contextlib.suppress(OSError):
+            if (dist / "INSTALLER").read_text(encoding="utf-8") == "haskap\n":
+                ours.append((dist / SOURCE_RECORD).read_text(encoding="utf-8"))
+    if ours and said not in ours:
+        with contextlib.suppress(OSError, InstallError):
+            _record_source(entry, venv, "+" + hashlib.sha256(said.encode()).hexdigest()[:12])
 
 
 # Installs an npm-ci entry: npm ci (scripts never run) from its lockfile, then its pinned
