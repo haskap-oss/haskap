@@ -9,6 +9,7 @@
 
 mod copied;
 mod entries;
+mod haskap_agents;
 mod paths;
 mod providers;
 mod py;
@@ -44,6 +45,8 @@ mod haskap_native {
     // Parts that say themselves what Python calls: each at the end of its own file.
     #[pymodule_export]
     use crate::copied::part as data_copy;
+    #[pymodule_export]
+    use crate::haskap_agents::heads::part as heads;
     #[pymodule_export]
     use crate::paths::part as paths;
     #[pymodule_export]
