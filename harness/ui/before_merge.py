@@ -252,7 +252,7 @@ def _changed(path: str, since: str, head: str) -> list[str]:
         return []
     try:
         got = host_git.run_confined(Path(path), "diff", "--name-only", "--no-ext-diff", "-z",
-                                    since, head)
+                                    since, head, persons=True)
     except Exception:  # noqa: BLE001 - files that cannot be listed are not named
         return []
     return [f for f in got.stdout.split("\0") if f] if got.returncode == 0 else []

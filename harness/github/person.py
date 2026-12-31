@@ -191,7 +191,7 @@ def drop_old(repo: Path | str) -> bool:
         if not any(v in text for v in OLD.values()):
             return False
         done = [host_git.run_confined(repo, "config", "--local", "--fixed-value", "--unset-all", key, value,
-                                      writable=(git_dir,)).returncode == 0 for key, value in OLD.items()]
+                                      writable=(git_dir,), persons=True).returncode == 0 for key, value in OLD.items()]
     except (OSError, subprocess.SubprocessError, host_git.GitError, host_git.GitUnsafe,
             confine_check.ConfinementRefused):
         return False
