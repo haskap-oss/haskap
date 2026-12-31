@@ -286,12 +286,7 @@ class PodmanEngine:
     def begin(self, covers=(), shared=()) -> None:
         from harness.runtime import jail
 
-        rows = []
-        for g in covers:
-            tops = [str(p) for p in (*self.writable, *self.readable) if g[-1].startswith(f"{p}/")]
-            if tops:
-                top = min(tops, key=len)
-                rows.append([g[0].lstrip("-"), g[1], top, g[-1][len(top) + 1:]])
+        rows = cover_rows(covers, (*self.writable, *self.readable))
         binds = [*(("--ro-bind", str(p), str(p)) for p in self.readable),
                  *(("--bind", str(p), str(p)) for p in self.writable),
                  *(("--ro-bind", r[1], f"{r[2]}/{r[3]}") for r in rows if r[0] in ("bind", "ro-bind"))]
@@ -407,6 +402,18 @@ def _own_lock(storage: Path):
                 anchored.remove_at(d, name)
         return os.fdopen(os.open(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600,
                                  dir_fd=d), "r+b")
+
+
+# Returns: The "covers" of a daemon's sandbox (podman_sandbox's plan) for ``covers`` (PodmanEngine.begin's), what of
+#   them is in one of ``places``, the run's.
+def cover_rows(covers, places) -> list[list[str]]:
+    rows = []
+    for g in covers:
+        tops = [str(p) for p in places if g[-1].startswith(f"{p}/")]
+        if tops:
+            top = min(tops, key=len)
+            rows.append([g[0].lstrip("-"), g[1], top, g[-1][len(top) + 1:]])
+    return rows
 
 
 # Returns: The spec of the daemon's sandbox (harness.runtime.podman_sandbox's plan) for a daemon

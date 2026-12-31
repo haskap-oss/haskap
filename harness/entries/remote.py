@@ -1204,7 +1204,12 @@ def _appliance_request(m: Machine, launch: Launch, run_dir: str) -> dict:
 #   places and the run's service sockets (tunnels home), as its jail has them.
 def _daemon_request(m: Machine, launch: Launch, plan: _Plan, run_dir: str) -> dict:
     from harness.entries import ask_person, meter_service, rendered_skills, signin_hold
-    from harness.entries.broker import DOCKER_INSIDE, PROXY_PORT, RISK_INSIDE
+    from harness.entries.broker import (
+        DOCKER_INSIDE,
+        PROXY_PORT,
+        RISK_INSIDE,
+        daemon_covers,
+    )
     from harness.runtime import podman_engine
 
     release = m.tree(Path(launch.daemon["podman"]))
@@ -1237,13 +1242,16 @@ def _daemon_request(m: Machine, launch: Launch, plan: _Plan, run_dir: str) -> di
     return {"files": podman_engine.configs(
                 Path(home), Path(work), Path(store), python="/usr/bin/python3", env=trust,
                 volumes=(intercept.KEYS_CA_INSIDE,) if trust else ()),
-            "spec": podman_engine.sandbox_spec(
+            # (What covers the run's writable places in its jail there covers their copies too.)
+            "spec": {"covers": podman_engine.cover_rows(
+                daemon_covers([there for _want, there in _pairs(launch, plan)], [(b, a) for a, b in writable]),
+                [a for a, _b in writable]), **podman_engine.sandbox_spec(
                 home, work, store, sock, way_out=way_out, readable_at=readable,
                 writable_at=writable, sockets_at=sockets, also_ports=(PROXY_PORT,),
                 system=None, uid=int(m.probe().get("uid") or 0), gid=0,
                 # Containers in cgroups of their own where the daemon's scope is delegated
                 # (remote_agent: Delegate=yes); otherwise in the daemon's, as before.
-                cgroups=True),
+                cgroups=True)},
             "work": work, "storage": store, "socket": sock,
             "memory_mb": int(launch.daemon["memory_mb"])}
 

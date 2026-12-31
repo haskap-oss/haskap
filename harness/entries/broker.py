@@ -2291,7 +2291,7 @@ class Broker:
                           f"{exc.strerror}") from exc
         if engine is not None and not isinstance(engine, container_engine.Engine):
             try:
-                engine.begin(_daemon_covers(mounts, rw_named), self._shared_roots())
+                engine.begin(daemon_covers(mounts, rw_named), self._shared_roots())
             except (RuntimeError, OSError) as exc:
                 _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens, risk=None,
                         gpu=gpu, made=tuple(made), engine=engine, stack=stack, gate=gate,
@@ -4156,7 +4156,7 @@ def _codex_client_mounts(pack, base: Path | None, env: dict,
 # Returns: What of a jail's ``mounts`` a container daemon given the jail's writable places (``rw_named``: (named,
 #   real) pairs) must have over them too, in turn, at its real path: folders it sees empty, those it may only
 #   read, and what is bound inside them. (PodmanEngine.begin leaves out what is in none of them.)
-def _daemon_covers(mounts, rw_named) -> list[tuple[str, ...]]:
+def daemon_covers(mounts, rw_named) -> list[tuple[str, ...]]:
     out = []
     for g in mounts:
         if g[0] not in ("--bind", "--ro-bind", "--tmpfs", "--remount-ro"):
