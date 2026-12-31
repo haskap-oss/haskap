@@ -10,6 +10,7 @@
 mod copied;
 mod data;
 mod entries;
+mod html;
 mod paths;
 mod providers;
 mod py;
@@ -48,6 +49,8 @@ mod haskap_native {
     use crate::paths::part as paths;
     #[pymodule_export]
     use crate::providers::chat_messages::part as chat_messages;
+    #[pymodule_export]
+    use crate::providers::fetch::part as fetch;
     #[pymodule_export]
     use crate::providers::wire::part as wire;
     #[pymodule_export]
