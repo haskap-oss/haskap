@@ -57,6 +57,7 @@ import secrets
 from pathlib import Path
 
 from adapters._shared import agent_project, host_agents, jail_path, terminal
+from adapters._shared.injail import plain_file
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -373,8 +374,7 @@ def literal_integrations(doc: dict) -> list[str]:
 #   .specify/integration.json), or "".
 def project_integration(workspace: Path) -> str:
     try:
-        doc = json.loads((workspace / SPECIFY_DIR / "integration.json").read_text(
-            encoding="utf-8"))
+        doc = json.loads(plain_file.read_text(workspace / SPECIFY_DIR / "integration.json"))
     except (OSError, ValueError):
         return ""
     key = doc.get("integration") if isinstance(doc, dict) else None
