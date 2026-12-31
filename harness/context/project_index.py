@@ -44,7 +44,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from harness.context import project_sources as ps
+from harness.platform import native
 from harness.runtime import file_lock, text_words
+
+_RULES = native.part("project_index")
+# Returns: The stems of a text, in any language, for the search without FTS5.
+_tokens = _RULES.tokens
 
 # 4: the sources are host runs, owned by the conversation with Haskap that started them.
 SCHEMA = "4"
@@ -140,45 +145,6 @@ CREATE INDEX terms_id ON terms(id);
 """
 
 
-# Returns: word stems for the fallback search: lowercase letters and digits, two or more,
-#   accents dropped from a word in Latin letters (as FTS5's remove_diacritics: "configuración"
-#   meets "configuracion"), with a few English endings taken off (so "tests", "tested" and
-#   "testing" meet "test"); a word of another script as it is.
-def _stem(word: str) -> str:
-    word = text_words.latin_folded(word)
-    if not word.isascii():
-        return word
-    for end in ("ing", "ed", "es", "s"):
-        if len(word) > len(end) + 2 and word.endswith(end):
-            return word[:-len(end)]
-    return word
-
-
-# Returns: The stems of text (fallback search), in any language (harness.runtime.text_words:
-#   Chinese, Japanese and Korean as pairs of characters); English endings and Latin accents
-#   taken off (_stem).
-def _tokens(text: str) -> list[str]:
-    return [_stem(w) for w in text_words.words(text) if len(w) >= 2 or text_words.is_cjk(w)]
-
-
-# Returns: What items.pairs keeps of an item's text for FTS5: its Chinese, Japanese and Korean
-#   words as pairs of characters, one space between ("" for text with none).
-def _pairs(text: str) -> str:
-    return " ".join(w for w in text_words.words(text) if text_words.is_cjk(w))
-
-
-# Returns: The query's terms: its words of any script, each letters and digits only (no search
-#   syntax from any text reaches MATCH; Chinese, Japanese and Korean as pairs of characters),
-#   at most 24, in order.
-def _clean_terms(terms: Iterable[str]) -> list[str]:
-    out: list[str] = []
-    for t in terms:
-        for w in text_words.words(t):
-            if w not in out:
-                out.append(w)
-    return out[:24]
-
-
 # Returns: An item row as a dict (supersedes as a list).
 def _row_dict(row: sqlite3.Row) -> dict:
     d = {k: row[k] for k in _ITEM_COLS}
@@ -204,6 +170,10 @@ class Index:
         self.problem = ""
         # Why the file was last rebuilt in this process ("" when it was not).
         self.repaired = ""
+        # The records as this instance last read them, and what the index was (its version by this
+        # connection, the conversations deleted) when a pass left nothing to do.
+        self._records = _RULES.Records()
+        self._settled: tuple | None = None
 
     # Opens (creating or repairing) the index of tickets_root. Never raises for a damaged or
     # foreign file: it is moved aside and built again. A folder that cannot be written leaves
@@ -277,7 +247,7 @@ class Index:
         except sqlite3.DatabaseError as exc:
             db.close()
             raise _Damaged(str(exc)) from None
-        self._db = db
+        self._db, self._settled = db, None
         self._ino = os.stat(self.path).st_ino
         self.problem = ""
 
@@ -409,93 +379,51 @@ class Index:
     # The scan itself, under the lock (scan).
     def _scan(self, root: Path, roots: list, t0: float, budget_s: float,
               only: set[str] | None) -> dict:
-        from harness.record import conversation_trash
+        from harness.record import conversation_trash, events
 
         db = self._db
         if db is None:
             return {"changed": 0, "removed": 0, "pending": -1}
         gone = conversation_trash.deleted_ids(root)
+        # Nothing to write while no record changed since the pass that left nothing to do, and no
+        # other process wrote the index: a pass then costs the look at the files alone.
+        changed = self._records.look([(label, Path(d)) for label, d in roots], ps.planners_folder())
+        settled = (db.execute("PRAGMA data_version").fetchone()[0], gone)
+        if not changed and self._settled == settled:
+            return {"changed": 0, "removed": 0, "pending": 0}
+        self._settled = None
         forgotten = {r[0] for r in db.execute("SELECT cid FROM forgotten")}
         new_gone = gone - forgotten
-        forgotten |= gone
-        stored = {r["source"]: r for r in db.execute("SELECT * FROM sources")}
-        stored_runs = {r["run_id"]: r for r in db.execute("SELECT * FROM runs")}
-
-        found: dict[str, dict] = {}
-        # Runs: a stat of each log and start record; its start facts only when they changed.
-        facts: dict[str, dict] = {}
-        where: dict[str, tuple[str, Path]] = {}
-        changed_runs: dict[str, dict] = {}
-        for label, d in _run_dirs(roots):
-            rid = d.name
-            asig = ps.digest(ps.file_sig(d / "audit.jsonl"),
-                             ps.file_sig(ps.ui_dir(d) / "started.json"))
-            row = stored_runs.get(rid)
-            f = _json(row["facts"]) if row is not None and row["fingerprint"] == asig \
-                and row["root"] == label else None
-            if f is None:
-                f = ps.run_facts(d)
-                if not f.get("start"):
-                    continue
-                changed_runs[rid] = {"label": label, "sig": asig, "facts": f}
-            facts[rid] = f
-            where[rid] = (label, d)
-        owner = ps.owners_of(facts, forgotten, ps.planner_runs())
-        # Each conversation's runs, oldest first: a run's task items replace its earlier ones'.
-        mine: dict[str, list[str]] = {}
-        for rid in sorted(owner, key=lambda r: (str(facts[r].get("started") or ""), r)):
-            mine.setdefault(owner[rid], []).append(rid)
-        for rid, cid in owner.items():
-            label, d = where[rid]
-            earlier = mine[cid][:mine[cid].index(rid)]
-            fp = ps.digest(cid, *earlier, *(ps.file_sig(p) for p in ps.run_files(d)))
-            found[f"run:{rid}"] = {"kind": "run", "cid": cid, "root": label, "seen": fp,
-                                   "info": {"dir": str(d), "earlier": earlier},
-                                   "title": str(facts[rid].get("goal") or ""),
-                                   "mtime": _mtime(ps.file_sig(d / "audit.jsonl"))}
+        plan = self._records.plan(
+            {r["source"]: r for r in db.execute("SELECT * FROM sources")},
+            {r["run_id"]: r for r in db.execute("SELECT * FROM runs")},
+            gone | forgotten, events.SCHEMA, ps.EXTRACTOR)
         removed = 0
         db.execute("BEGIN IMMEDIATE")
         try:
             for cid in sorted(new_gone):
                 db.execute("INSERT OR IGNORE INTO forgotten(cid, at) VALUES (?, ?)", (cid, _now()))
-            for src in [s for s in stored if s not in found]:
+            for src in plan.gone_sources:
                 removed += self._drop_source(db, src)
-            for rid in [r for r in stored_runs if r not in owner]:
-                db.execute("DELETE FROM runs WHERE run_id = ?", (rid,))
-            for rid, cid in owner.items():
-                f = facts[rid]
-                c = changed_runs.get(rid)
-                old = stored_runs.get(rid)
-                if c is None and old is not None and old["owner"] == cid:
-                    continue
-                db.execute(
-                    "INSERT INTO runs(run_id, root, owner, parent, started, ticket, "
-                    "unsupported, refused, fingerprint, facts) VALUES (?,?,?,?,?,?,?,?,?,?) "
-                    "ON CONFLICT(run_id) DO UPDATE SET root=excluded.root, owner=excluded.owner, "
-                    "parent=excluded.parent, "
-                    "started=excluded.started, ticket=excluded.ticket, "
-                    "unsupported=excluded.unsupported, refused=excluded.refused, "
-                    "fingerprint=excluded.fingerprint, facts=excluded.facts",
-                    (rid, where[rid][0], cid, "", f.get("started") or "", "",
-                     int(bool(f.get("unsupported"))), 0,
-                     c["sig"] if c else (old["fingerprint"] if old is not None else ""),
-                     json.dumps(f)))
-            for src, x in found.items():
-                old = stored.get(src)
-                info = json.dumps(x["info"])
-                if old is not None and old["seen"] == x["seen"] and old["conversation_id"] == x["cid"] \
-                        and old["info"] == info and old["title"] == x["title"]:
-                    continue
+            db.executemany("DELETE FROM runs WHERE run_id = ?", [(r,) for r in plan.gone_runs])
+            db.executemany(
+                "INSERT INTO runs(run_id, root, owner, parent, started, ticket, "
+                "unsupported, refused, fingerprint, facts) VALUES (?,?,?,'',?,'',?,0,?,?) "
+                "ON CONFLICT(run_id) DO UPDATE SET root=excluded.root, owner=excluded.owner, "
+                "parent=excluded.parent, "
+                "started=excluded.started, ticket=excluded.ticket, "
+                "unsupported=excluded.unsupported, refused=excluded.refused, "
+                "fingerprint=excluded.fingerprint, facts=excluded.facts", plan.runs)
+            for src, cid, label, seen, info, title, mtime, moved in plan.sources:
                 db.execute(
                     "INSERT INTO sources(source, kind, conversation_id, root, seen, info, title, "
-                    "touched) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(source) DO UPDATE SET "
+                    "touched) VALUES (?,'run',?,?,?,?,?,?) ON CONFLICT(source) DO UPDATE SET "
                     "kind=excluded.kind, conversation_id=excluded.conversation_id, "
                     "root=excluded.root, seen=excluded.seen, info=excluded.info, "
                     "title=excluded.title, touched=excluded.touched",
-                    (src, x["kind"], x["cid"], x["root"], x["seen"], info, x["title"], x["mtime"]))
-                if old is not None and old["conversation_id"] != x["cid"]:
-                    db.execute("UPDATE items SET conversation_id = ? WHERE source = ?",
-                               (x["cid"], src))
+                    (src, cid, label, seen, info, title, mtime))
+                if moved:
+                    db.execute("UPDATE items SET conversation_id = ? WHERE source = ?", (cid, src))
             if only is None:
                 db.execute("INSERT OR REPLACE INTO meta(k, v) VALUES ('scanned_at', ?)", (_now(),))
             db.execute("COMMIT")
@@ -505,22 +433,17 @@ class Index:
             raise
 
         # Extraction: the stale sources in scope, newest first, within the budget.
-        rows = {r["source"]: r for r in db.execute(
-            "SELECT source, fingerprint, extractor, seen FROM sources")}
-        stale = [s for s, x in found.items()
-                 if (rows[s]["fingerprint"] != x["seen"] or rows[s]["extractor"] != ps.EXTRACTOR)
-                 and (only is None or x["cid"] in only)]
-        stale.sort(key=lambda s: -found[s]["mtime"])
-        changed = 0
-        for src in stale:
-            if changed and time.monotonic() - t0 > budget_s:
+        stale = [s for s in plan.stale if only is None or s[2] in only]
+        done = 0
+        for src, folder, cid, earlier, seen in stale:
+            if done and time.monotonic() - t0 > budget_s:
                 break
-            x = found[src]
-            items, state = ps.extract_run(Path(x["info"]["dir"]), x["cid"],
-                                          x["info"].get("earlier") or ())
-            self._write_source(db, src, x["seen"], state, items)
-            changed += 1
-        return {"changed": changed, "removed": removed, "pending": len(stale) - changed}
+            items, state = ps.extract_run(folder, cid, earlier)
+            self._write_source(db, src, seen, state, items)
+            done += 1
+        if only is None and done == len(stale):
+            self._settled = settled
+        return {"changed": done, "removed": removed, "pending": len(stale) - done}
 
     # Replaces one source's items in one transaction and records its fingerprint and state.
     def _write_source(self, db: sqlite3.Connection, src: str, seen: str, state: str,
@@ -543,7 +466,7 @@ class Index:
                     (d["key"], src, d["conversation_id"], d["kind"], d["status"], d["title"],
                      d["text"], d["ts"], d["run_id"], d["candidate_id"], d["message_id"],
                      d["ticket"], d["artifact"], d["repo"], d["conditions"],
-                     json.dumps(d["supersedes"]), 0, _pairs(f"{it.title} {it.text}")))
+                     json.dumps(d["supersedes"]), 0, text_words.pairs(f"{it.title} {it.text}")))
                 keys.append(it.key)
                 if not self.fts:
                     toks = _tokens(f"{it.title} {it.text}")
@@ -601,6 +524,7 @@ class Index:
     def forget_conversation(self, cid: str) -> int:
         # The forgetting, in one transaction.
         def run(db):
+            self._settled = None
             db.execute("BEGIN IMMEDIATE")
             try:
                 srcs = [r[0] for r in db.execute(
@@ -632,7 +556,7 @@ class Index:
     #   terms found in the item). No conversation outside conversation_ids is ever read.
     def candidates(self, terms: list[str], conversation_ids: set[str], *,
                    limit: int = 200) -> list[dict]:
-        words = _clean_terms(terms)
+        words = _RULES.clean_terms(terms)
         if not words or not conversation_ids:
             return []
 
@@ -653,14 +577,14 @@ class Index:
             for r, score in scored:
                 d = _row_dict(r)
                 d["bm25"] = score
-                d["matched"] = _matched(words, f"{d['title']} {d['text']}")
+                d["matched"] = _RULES.matched(words, f"{d['title']} {d['text']}")
                 out.append(d)
             return out
         return self._use(run, [])
 
     # Returns: [(row, bm25)] best first, by a BM25 over the eligible items (no FTS5).
     def _fallback(self, db: sqlite3.Connection, words: list[str], limit: int) -> list:
-        stems = sorted({_stem(w) for w in words})
+        stems = sorted({_RULES.stem(w) for w in words})
         n_docs = db.execute("SELECT count(*), avg(nterms) FROM items WHERE conversation_id IN "
                             "(SELECT cid FROM temp.elig)").fetchone()
         total, avg = int(n_docs[0] or 0), float(n_docs[1] or 1.0) or 1.0
@@ -742,51 +666,3 @@ def _statements(script: str) -> list[str]:
             out.append(text)
             cur = []
     return out
-
-
-# Returns: The JSON object in text, {} when it does not read.
-def _json(text) -> dict:
-    try:
-        v = json.loads(text or "{}")
-    except (TypeError, ValueError):
-        return {}
-    return v if isinstance(v, dict) else {}
-
-
-# Returns: The modification time (seconds) in a file signature, 0 for none.
-def _mtime(sig: str) -> float:
-    try:
-        return int(sig.rsplit(":", 1)[1]) / 1e9
-    except (IndexError, ValueError):
-        return 0.0
-
-
-# Returns: The terms of words found in text (by stem).
-def _matched(words: list[str], text: str) -> list[str]:
-    have = set(_tokens(text))
-    low = str(text or "").lower()
-    return [w for w in words if _stem(w) in have or w in low]
-
-
-# Returns: The host run folders of roots: each folder that is a host run
-#   (harness.context.project_sources.is_host_run) and has an audit log, never a symlinked one
-#   nor this window's own folder (.ui); a run in two roots once, from the first.
-def _run_dirs(roots) -> list[tuple[str, Path]]:
-    seen: dict[str, tuple[str, Path]] = {}
-    for label, root in roots:
-        try:
-            entries = list(os.scandir(root))
-        except OSError:
-            continue
-        for e in entries:
-            if e.name.startswith(".") or e.name in seen:
-                continue
-            try:
-                if e.is_symlink() or not e.is_dir(follow_symlinks=False):
-                    continue
-            except OSError:
-                continue
-            d = Path(e.path)
-            if (d / "audit.jsonl").is_file() and ps.is_host_run(d):
-                seen[e.name] = (label, d)
-    return list(seen.values())

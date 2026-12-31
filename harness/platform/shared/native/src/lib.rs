@@ -7,12 +7,15 @@
 
 #![forbid(unsafe_code)]
 
+mod context;
 mod copied;
 mod entries;
 mod paths;
 mod providers;
 mod py;
+mod pyre;
 mod record;
+mod runtime;
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -41,11 +44,19 @@ mod haskap_native {
 
     // Parts that say themselves what Python calls: each at the end of its own file.
     #[pymodule_export]
+    use crate::context::project_index::part as project_index;
+    #[pymodule_export]
+    use crate::context::project_sources::part as project_sources;
+    #[pymodule_export]
     use crate::copied::part as data_copy;
     #[pymodule_export]
     use crate::paths::part as paths;
     #[pymodule_export]
     use crate::providers::chat_messages::part as chat_messages;
+    #[pymodule_export]
+    use crate::pyre::part as pyre;
+    #[pymodule_export]
+    use crate::runtime::text_words::part as text_words;
 
     #[pymodule]
     mod broker {

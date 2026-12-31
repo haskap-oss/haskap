@@ -20,11 +20,13 @@ name = "haskap_native"
 crate-type = ["cdylib"]
 
 [dependencies]
+fancy-regex = "0.16"
 indexmap = { version = "2", features = ["serde"] }
 ipnet = "2"
-pyo3 = { version = "0.30", features = ["abi3-py312"] }
+pyo3 = { version = "0.30", features = ["abi3-py312", "indexmap"] }
 pythonize = "0.30"
 regex = "1"
+regex-syntax = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 unicode-normalization = "0.1"
