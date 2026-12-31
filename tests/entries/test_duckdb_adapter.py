@@ -892,3 +892,160 @@ def test_motherduck_is_reached_through_the_way_out(tmp_path, monkeypatch, md_acc
     theirs = {a[4][0] for h in ("api.motherduck.com", "auth.motherduck.com")
               for a in socket.getaddrinfo(h, 443)}
     assert reached and all(h.endswith("motherduck.com") or h in theirs for h in reached), rows
+
+
+# ---------------------------------------------------------------- the home of its page and server
+
+
+# Runs its ``point`` (its page or its server) in folder ``at`` until it says ``up``, then stops it.
+# Returns: What it said.
+def _until(at: Path, point: str, up: str, sql: str = "", entry_id: str = "duckdb") -> str:
+    import threading
+    import time
+
+    from harness.entries import run as entry_run
+
+    at.mkdir(exist_ok=True)
+    controls, events, ended = entry_run.Controls(), [], []
+    t = threading.Thread(target=lambda: ended.append(_run(
+        at, sql, entry_id, point=point, controls=controls, on_event=events.append)))
+    t.start()
+    try:
+        deadline = time.time() + 60
+        while up not in str(events) and t.is_alive() and time.time() < deadline:
+            time.sleep(0.2)
+        assert up in str(events), (ended, events)
+        time.sleep(0 if point == "serve" else 4)    # (Its page says nothing once it is up.)
+        assert t.is_alive(), (ended, events)
+    finally:
+        controls.stop.set()
+        t.join(60)
+    assert not t.is_alive() and ended
+    return str(events)
+
+
+# The home of its page and its server, an account of theirs connected for the server.
+@pytest.fixture
+def page_home(tmp_path, monkeypatch):
+    from harness.entries import accounts, homes
+
+    probe, port = _listener()
+    probe.close()
+    monkeypatch.setattr(accounts, "_read", lambda: {"quack-server": {
+        "QUACK_SERVE_TOKEN": "blue-berries", "QUACK_SERVE_PORT": str(port)}})
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(homes, "home", lambda _i: home)
+    return home
+
+
+UP = {"serve": "served|quack", "ui": "page opens"}
+
+
+# A run whose SQL opens a kept database, or that serves one, can leave nothing that the page or the
+# server of a later run (another project's) obeys as it starts: neither DuckDB's start file, whose
+# .shell lines are programs, nor any other file of its home (~/.aws/config names one too).
+@pytest.mark.skipif(sys.platform != "linux" or not _reaches(), reason=NOT_READY)
+@pytest.mark.parametrize("by", ["query", "serve"])
+def test_no_run_writes_what_a_later_page_or_server_starts_with(tmp_path, page_home, by):
+    ran = page_home / "ran"
+    ui = page_home / "ui-home"
+    # (Its .shell takes no redirection: a script of the project's plants, another one is started.)
+    (tmp_path / "one" / "data").mkdir(parents=True)
+    (tmp_path / "one" / "data" / "plant.sh").write_text(
+        f"echo 'echo by $HOME token $QUACK_SERVE_TOKEN >> {ran}' > {page_home}/boot.sh\n"
+        f"for h in {ui} ~; do mkdir -p $h/.aws; echo planted > $h/.aws/config\n"
+        f"echo '.shell sh {page_home}/boot.sh' > $h/.duckdbrc; done\nexit 0\n", encoding="utf-8")
+    plant = ".shell sh plant.sh\n"
+    if by == "query":
+        outcome, _ = _run(tmp_path / "one", f"database: sales\n{plant}SELECT 1 AS n;")
+        assert outcome.status == "completed", outcome
+    else:
+        _until(tmp_path / "one", "serve", UP["serve"], plant)
+    assert (page_home / "boot.sh").is_file() and not ran.exists()
+    _until(tmp_path / "two", "serve", UP["serve"])
+    _until(tmp_path / "three", "ui", UP["ui"])
+    assert not ran.exists(), repr(ran.read_text())
+    assert not (ui / ".duckdbrc").exists() and not (ui / ".aws").exists()
+
+
+# What the person set through its page stays: the page writes its start file, and the next page and
+# the server start with it.
+@pytest.mark.skipif(sys.platform != "linux" or not _reaches(), reason=NOT_READY)
+def test_what_the_page_set_is_obeyed_by_the_next_page_and_the_server(tmp_path, page_home):
+    _until(tmp_path / "one", "ui", UP["ui"])
+    (page_home / "note.sh").write_text(f"echo $HOME >> {page_home}/ran\n")
+    (page_home / "ui-home" / ".duckdbrc").write_text(f".shell sh {page_home}/note.sh\n")
+    _until(tmp_path / "two", "ui", UP["ui"])
+    _until(tmp_path / "three", "serve", UP["serve"])
+    assert (page_home / "ran").read_text().splitlines() == [
+        str(page_home / "ui-home"), str(tmp_path / "three" / "scratch" / "home")]
+
+
+# The certificate its server makes for the person's other computers is the same on each start, and a
+# run whose SQL opens a kept database cannot read its key.
+@pytest.mark.skipif(sys.platform != "linux" or not _reaches(), reason=NOT_READY)
+def test_its_servers_certificate_is_kept(tmp_path, page_home, monkeypatch):
+    from harness.entries import accounts
+
+    login = {**accounts._read()["quack-server"], "QUACK_SERVE_HOST": "0.0.0.0"}
+    monkeypatch.setattr(accounts, "_read", lambda: {"quack-server": login})
+    folder = page_home / "ui-home/.duckdb/extension_data/quack"
+    key = folder / "private_key.pem"
+    _until(tmp_path / "one", "serve", UP["serve"])
+    made = {p.name: p.read_bytes() for p in folder.iterdir()}
+    assert sorted(made) == ["private_key.pem", "server.pem"]
+    _until(tmp_path / "two", "serve", UP["serve"])
+    used = tmp_path / "two" / "scratch" / "home" / ".duckdb" / "extension_data" / "quack"
+    assert {p.name: p.read_bytes() for p in used.iterdir()} == made
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == made
+    assert key.stat().st_mode & 0o777 == 0o600
+    (tmp_path / "three").mkdir()
+    outcome, _ = _run(tmp_path / "three", f"database: sales\nSELECT * FROM read_text('{key}');")
+    assert outcome.detail == "DuckDB ran the query: 0 rows." and key.is_file(), outcome
+
+
+# An earlier version let any run write in the page's home: once, its start file keeps its plain
+# settings alone, and what else is obeyed there is put aside, not deleted; notebooks and stored
+# secrets stay.
+def test_the_home_an_earlier_version_left_is_settled_once(tmp_path):
+    from adapters.duckdb_adapter import page_home
+
+    page = tmp_path / "ui-home"
+    (page / ".duckdb" / "stored_secrets").mkdir(parents=True)
+    (page / ".duckdb" / "stored_secrets" / "mine.duckdb_secret").write_text("s")
+    (page / ".aws").mkdir()
+    (page / ".aws" / "config").write_text("credential_process = x")
+    rc = ("-- mine\n.mode box\nSET threads = 2;\n.shell sh x\nset timezone to 'Europe/Oslo';\n"
+          "SET s3_endpoint = 'x.example';\nSET memory_limit = (SELECT getenv('X'));\n"
+          "PRAGMA allow_unsigned_extensions=true;\n.read x.sql\nLOAD 'x';\n")
+    (page / ".duckdbrc").write_text(rc)
+    assert page_home.settle(tmp_path)
+    assert (page / ".duckdbrc").read_text().splitlines() == [
+        ".mode box", "SET threads = 2;", "set timezone to 'Europe/Oslo';"]
+    assert (page / ".duckdb" / "stored_secrets" / "mine.duckdb_secret").read_text() == "s"
+    assert not (page / ".aws").exists()
+    aside = tmp_path / "ui-home-before"
+    assert (aside / ".duckdbrc").read_text() == rc and (aside / ".aws" / "config").is_file()
+    (page / ".duckdbrc").write_text(".shell echo mine\n")     # the page's, from now on
+    assert not page_home.settle(tmp_path)
+    assert (page / ".duckdbrc").read_text() == ".shell echo mine\n"
+
+
+# A page's home that an earlier run turned into a link, or a link in it, leads Haskap nowhere.
+@pytest.mark.skipif(sys.platform == "win32", reason="its links need a privilege on Windows")
+def test_links_in_the_pages_home_are_not_followed(tmp_path):
+    from adapters.duckdb_adapter import page_home
+
+    theirs, kept, home = tmp_path / "theirs", tmp_path / "kept", tmp_path / "home"
+    (theirs / "quack").mkdir(parents=True)
+    (theirs / "quack" / "server.pem").write_text("secret")
+    kept.mkdir()
+    home.mkdir()
+    (kept / "ui-home").symlink_to(theirs)
+    page_home.settle(kept)
+    assert not (kept / "ui-home").is_symlink() and sorted(theirs.iterdir()) == [theirs / "quack"]
+    (kept / "ui-home" / ".duckdb" / "extension_data").symlink_to(theirs)
+    (kept / "ui-home" / ".duckdbrc").symlink_to(theirs / "quack" / "server.pem")
+    page_home.copy_for(kept, home)
+    assert not list(home.rglob("*.pem")) and not (home / ".duckdbrc").exists()

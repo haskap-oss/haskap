@@ -38,6 +38,7 @@
 #   privilege a person may not have, it is started by itself in its folder and finds the data
 #   folder's files by their own names through its file_search_path setting instead (fixed with
 #   the rest); its web UI is kept running by a small Python program holding its input open.
+#   The home of that page is written by the page alone (page_home.py).
 # Used by: harness.entries.run (loaded from this file as RUNNER),
 #   adapters/motherduck_adapter/runner.py (the same runner, on DuckDB 1.5.6 with MotherDuck's
 #   extension).
@@ -49,6 +50,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import said, scanner
+from adapters.duckdb_adapter import page_home
 from adapters.duckdb_adapter.shim.duckdb import quack_secret, settings
 from harness.entries.contract import Outcome
 from harness.runtime import anchored
@@ -303,6 +305,10 @@ KEEP_OPEN = ("import subprocess, sys; "
              "sys.exit(subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE).wait())")
 
 
+# Said once, by the first run after an earlier version.
+PUT_ASIDE = [f"what earlier runs could have left for DuckDB's page is in {page_home.ASIDE} now"]
+
+
 class _Runner:
     # Its command line's own options before the rest: plain output, its agent mode off (a
     # DuckDB 2 option; MotherDuck's DuckDB 1.5.6 has no agent mode).
@@ -368,10 +374,11 @@ class _Runner:
         if folder.is_file():
             folder = folder.parent
         opened, _kept, how = database(ctx.entry, text, folder)
+        # (Its SQL is the task's: it starts with a copy of what the person set in its page's home.)
         kept = homes.home(ctx.entry.id)
-        ui_home = kept / "ui-home"
-        anchored.folder(kept, "ui-home/.duckdb")
-        env = self.environment(ctx, HOME=str(ui_home))
+        moved_aside = page_home.settle(kept)
+        env = self.environment(ctx)
+        page_home.copy_for(kept, Path(env["HOME"]))
         if len(env.get("QUACK_SERVE_TOKEN", "")) < 4:
             raise ValueError("connect “Your DuckDB, for your other computers (quack)” in "
                              "Settings first: its token is what they connect with")
@@ -412,8 +419,16 @@ class _Runner:
                  str(folder), *run])
         ro = [folder] if not folder.is_relative_to(ctx.workspace) else []
         plan = scanner.plan(ctx, argv, {**env, **odbc_env}, ro=ro, chdir=work)
-        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, kept)),
-                         ["DuckDB opens your database"])
+        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, kept),
+                                             hidden=page_home.closed(kept)),
+                         [*(PUT_ASIDE if moved_aside else ()), "DuckDB opens your database"])
+
+    # Its server's certificate, made on its first start, is kept for the next ones.
+    def ended(self, ctx) -> None:
+        from harness.entries import homes
+
+        if getattr(getattr(ctx, "entry_point", None), "id", "") == "serve":
+            page_home.keep_certificate(homes.home(ctx.entry.id), ctx.scratch / "home")
 
     # Returns: The launch of its local web UI (its ui extension's UI server, its pages from
     #   ui.duckdb.org through the run's way out) in the data folder, on its database (a
@@ -444,14 +459,15 @@ class _Runner:
         # below an existing ~/.duckdb), in its home so they are kept across runs.
         from harness.entries import homes
 
-        ui_home = homes.home(ctx.entry.id) / "ui-home"
-        anchored.folder(homes.home(ctx.entry.id), "ui-home/.duckdb")
-        environment = self.environment(ctx, HOME=str(ui_home))
+        # Written by its page alone (page_home.py).
+        kept = homes.home(ctx.entry.id)
+        moved_aside = page_home.settle(kept)
+        environment = self.environment(ctx, HOME=str(kept / page_home.PAGE))
         plan = scanner.plan(ctx, argv, environment, ro=ro, chdir=work)
         import dataclasses
 
-        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, homes.home(ctx.entry.id))),
-                         ["DuckDB's page opens"])
+        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, kept)),
+                         [*(PUT_ASIDE if moved_aside else ()), "DuckDB's page opens"])
 
     def prepare(self, ctx):
         if getattr(getattr(ctx, "entry_point", None), "id", "") == "ui":
@@ -506,8 +522,11 @@ class _Runner:
         # the first statement that fails (-bail), so a run that ended well ran each of them.
         cloud = re.search(r"^[^'\n-]*\bATTACH\b[^';]*'(md|motherduck):", body,
                           re.MULTILINE | re.IGNORECASE)
-        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, *((kept,) if kept else ()))),
-                         ["your SQL is ready", "DuckDB runs your SQL"],
+        moved_aside = page_home.settle(kept) if kept else False
+        plan = dataclasses.replace(plan, rw=(*plan.rw, *((kept,) if kept else ())),
+                                   hidden=page_home.closed(kept) if kept else ())
+        return said.plan(plan, [*(PUT_ASIDE if moved_aside else ()),
+                                "your SQL is ready", "DuckDB runs your SQL"],
                          [*(["MotherDuck ran its part"] if cloud else []),
                           "DuckDB wrote the last statement's rows"])
 
