@@ -425,14 +425,11 @@ impl<'a> Reader<'a> {
         if self.colon() {
             return None;
         }
-        if whole.is_empty() {
-            self.resolved(first)
-        } else {
-            Some(Value::Text(self.texts.one(&whole)))
-        }
+        // (A date and its time may be on two lines.)
+        self.resolved(if whole.is_empty() { first } else { &whole })
     }
 
-    // Returns: What plain text ``text`` of one line stands for: nothing, true or false, a number, or itself.
+    // Returns: What plain text ``text``, its lines joined, stands for: nothing, true or false, a number, or itself.
     fn resolved(&mut self, text: &str) -> Option<Value> {
         let own = |r: &mut Self| Some(Value::Text(r.texts.one(text)));
         match text {
