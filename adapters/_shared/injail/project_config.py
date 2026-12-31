@@ -32,10 +32,11 @@ import sys
 from pathlib import Path
 
 try:
-    from . import claude_settings, helper_bin
+    from . import claude_settings, helper_bin, plain_file
 except ImportError:  # (run beside them in a jail, not as a package)
     import claude_settings
     import helper_bin
+    import plain_file
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "project_hook.py")
@@ -151,15 +152,16 @@ def strip_trailing_commas(text: str) -> str:
 
 
 # Returns: (``path``'s JSON object, why it could not be read ("" when it was)); (None, "") for
-#   no file. A link is not read (Haskap does not follow one).
-def read_json(path) -> tuple[dict | None, str]:
+#   no file. A link is not read (Haskap does not follow one), nor a file that is not truly in the
+#   project ``within``, when given.
+def read_json(path, within=None) -> tuple[dict | None, str]:
     path = Path(path)
     if path.is_symlink():
         return None, f"{path.name} is a link, which Haskap does not follow"
     if not path.is_file():
         return None, ""
     try:
-        text = path.read_text(encoding="utf-8-sig")
+        text = plain_file.read_text(path, "utf-8-sig", within=within)
         doc = json.loads(strip_comments(text)) if text.strip() else {}
     except (OSError, ValueError) as exc:
         return None, f"{path.name} could not be read as JSON ({exc})"
@@ -722,16 +724,22 @@ def copilot_hooks(workspace, shell, python: str = "/usr/bin/python3"
             said.append(f"its {rel} ({why})")
         for d in (doc or {}).get("hookDirectories") or []:
             if isinstance(d, str) and d:
-                dirs.append(Path(d) if os.path.isabs(d) else ws / d)
+                named = ws / d
+                dirs.append(Path(os.path.expanduser(d)) if d.startswith("~") and not named.exists() else named)
         if isinstance((doc or {}).get("hooks"), dict):
             inline.append(doc["hooks"])
     for d in dirs:
+        shown = d.relative_to(ws) if ws in d.parents else d
         if d.is_symlink():
-            said.append(f"its hooks folder {d.relative_to(ws) if ws in d.parents else d} (a "
-                        "link, which Haskap does not follow)")
+            said.append(f"its hooks folder {shown} (a link, which Haskap does not follow)")
+            continue
+        if plain_file.leads_out(d, ws):
+            # (Read on Haskap's side, where every file of the person's is: a folder of theirs that a project
+            # names, or leads to by a link, would have its files given to the run.)
+            said.append(f"its hooks folder {shown} (outside the project: Haskap reads only the project's own hooks)")
             continue
         for f in sorted(d.glob("*.json")) if d.is_dir() else ():
-            doc, why = read_json(f)
+            doc, why = read_json(f, ws)
             if why or doc is None:
                 said.append(f"its hooks file {f.name} ({why or 'not read'})")
                 continue
