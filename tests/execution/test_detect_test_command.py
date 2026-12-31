@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -72,3 +73,11 @@ def test_a_js_projects_own_script_wins_over_stray_python_tests(tmp_path):
     assert detect_test_command(tmp_path, "pytest -q")["command"] == "npm test"
     (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
     assert detect_test_command(tmp_path, "pytest -q")["command"] == "pytest -q"
+
+
+# A named pipe called package.json is no project's file: opening it would wait for ever.
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="this system has no named pipes")
+def test_a_named_pipe_is_not_read(tmp_path):
+    os.mkfifo(tmp_path / "package.json")
+    os.symlink("package.json", tmp_path / "setup.cfg")
+    assert environment.detect_test_command(tmp_path, "pytest -q")["source"] == "default"

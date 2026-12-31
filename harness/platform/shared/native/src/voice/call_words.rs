@@ -6,13 +6,14 @@
 // Used by: harness/voice/call_actions.py, whose header says what becomes of a command.
 
 use std::collections::HashMap;
-use std::sync::LazyLock;
 
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 use crate::checks::plain_digits;
-use crate::pyre::{Halves, Lazy, Re, escaped, is_digit, is_word, lower, normal, one_line, strip};
+use crate::pyre::{
+    Halves, Lazy, Once, Re, escaped, is_digit, is_word, lower, normal, one_line, strip,
+};
 
 macro_rules! patterns {
     ($($name:ident = $pattern:expr;)*) => {
@@ -770,8 +771,8 @@ fn answers(english: &str, others: &[&str]) -> Re {
     Re::new(&format!("^{any}(?:{gap}{any})*$"), "")
 }
 
-static YES_ALL: Lazy = Lazy::new(|| answers(YES, YES_X));
-static NO_ALL: Lazy = Lazy::new(|| answers(NO, NO_X));
+static YES_ALL: Once<Re> = Once::new(|| answers(YES, YES_X));
+static NO_ALL: Once<Re> = Once::new(|| answers(NO, NO_X));
 
 // Returns: ``phrase`` as the strict reading compares it: folded, lower case, without spaces when it has a letter of
 //   a script that is not Latin ("실행 중지" and "실행중지" are one).
@@ -783,7 +784,7 @@ fn key(phrase: &str) -> String {
     text
 }
 
-static BY_PHRASE: LazyLock<HashMap<String, &str>> = LazyLock::new(|| {
+static BY_PHRASE: Once<HashMap<String, &str>> = Once::new(|| {
     let each = COMMANDS_X.iter();
     let each = each.flat_map(|(action, phrases)| phrases.iter().map(|p| (key(p), *action)));
     each.collect()

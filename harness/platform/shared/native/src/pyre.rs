@@ -448,6 +448,27 @@ pub struct Re {
 
 pub type Lazy = LazyLock<Re>;
 
+// What is made once and asks Python while it is (lower, casefold, normal). It is made before the lock that keeps it is
+// taken, by two threads at once if it so happens: a thread that waited for that lock would keep Python from answering.
+pub struct Once<T: 'static>(OnceLock<T>, fn() -> T);
+
+impl<T> Once<T> {
+    pub const fn new(make: fn() -> T) -> Self {
+        Self(OnceLock::new(), make)
+    }
+}
+
+impl<T> std::ops::Deref for Once<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        self.0.get().unwrap_or_else(|| {
+            let made = (self.1)();
+            self.0.get_or_init(|| made)
+        })
+    }
+}
+
 // Returns: The engine of ``pattern``. A pattern that is not sound is a fault in Haskap's own source: it
 //   finds nothing here, and `cargo test` says so (see the parts' own tests).
 fn engine(pattern: &str, around: bool) -> Result<Engine, String> {
