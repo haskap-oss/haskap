@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use pyo3::exceptions::{PyKeyError, PyOSError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyString};
+use pyo3::types::{PyBytes, PyString};
 
 use crate::data::{Any, Dict, string};
 use crate::disk::{bytes_of, path_of, refused_at};
@@ -242,6 +242,7 @@ struct Rules {
 
 #[cfg(unix)]
 mod pass {
+    use pyo3::types::PyDict;
     use std::collections::{BTreeSet, HashMap};
     use std::hash::{BuildHasher, RandomState};
     use std::os::unix::fs::{MetadataExt, PermissionsExt};

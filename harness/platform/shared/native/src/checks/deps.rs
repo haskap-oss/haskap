@@ -441,6 +441,9 @@ fn package_key(key: &str, major: &str) -> Option<(String, String)> {
     sound.then(|| (name.into(), version.into()))
 }
 
+// A hunk: its new start, its new length, and each line with its mark.
+type Hunk = (usize, usize, Vec<(char, String)>);
+
 // One file's part of a patch.
 #[pyclass(frozen)]
 struct PatchFile {
@@ -449,8 +452,7 @@ struct PatchFile {
     new: String,
     // Its part of the patch, headers included.
     lines: Vec<String>,
-    // (New start, new length, and each line with its mark.)
-    hunks: Vec<(usize, usize, Vec<(char, String)>)>,
+    hunks: Vec<Hunk>,
 }
 
 impl PatchFile {
@@ -603,8 +605,8 @@ impl PatchFile {
         self.halves.back(py, &self.old)
     }
 
-    #[getter]
-    fn new<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    #[getter(new)]
+    fn new_path<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         self.halves.back(py, &self.new)
     }
 
