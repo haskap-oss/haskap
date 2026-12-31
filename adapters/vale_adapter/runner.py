@@ -561,8 +561,7 @@ class _Runner:
             return Outcome(status="failed", outputs=outputs,
                            problems=problems or (f"{REPORT}: not Vale's JSON",),
                            detail="Vale ran but its report is not usable.")
-        (ctx.outputs_dir / scanner.FINDINGS).write_text(json.dumps(sarif(data), indent=1),
-                                                        encoding="utf-8")
+        collect_outputs.put(ctx, scanner.FINDINGS, json.dumps(sarif(data), indent=1))
         outputs, problems = collect_outputs.collect(ctx)
         if problems:
             return Outcome(status="failed", outputs=outputs, problems=problems,

@@ -3,7 +3,8 @@
 #   way for every entry: found where its manifest says (its glob, under the outputs
 #   folder, or the workspace for a code change), inside that folder (no link leading
 #   out), valid for its artifact kind (harness.entries.kinds.check_file), hashed.
-# Used by: harness.entries.run.
+#   put writes a file of Haskap's own there once the entry has exited.
+# Used by: harness.entries.run; the adapters that write an output of their entry's.
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from pathlib import Path
 
 from harness.entries import kinds as artifacts
 from harness.entries.contract import OutputFile, RunContext
+from harness.runtime import anchored
 
 # Kinds an entry produces as changes to its workspace rather than as files it writes.
 WORKSPACE_KINDS = frozenset({"candidate", "files"})
@@ -23,6 +25,13 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+# Writes ``text`` as the file ``rel`` of the outputs folder. The entry could write that folder: a
+#   link it left there is replaced by the file, never followed to a file of the person's.
+# Errors: OSError when it cannot be written (a folder of that name is there).
+def put(ctx: RunContext, rel: str, text: str) -> None:
+    anchored.put_bytes(ctx.outputs_dir, rel, text.encode("utf-8"))
 
 
 # Returns: (the outputs found and valid, a problem line for each required output that is

@@ -53,6 +53,7 @@ from urllib.parse import unquote, urlparse
 from urllib.request import url2pathname
 
 from adapters._shared import lint, said, scanner, source_metadata
+from adapters._shared import outputs as collect_outputs
 from adapters.gitleaks_adapter.runner import SHIM, asked_formats, each_format
 from harness.entries.contract import LaunchPlan
 
@@ -265,7 +266,7 @@ def _baseline_findings(ctx, new_json: Path | None = None) -> None:
         clone = (Path(ctx.scratch) / CLONE).resolve().as_uri()
         text = text.replace(json.dumps(clone)[1:-1], json.dumps(
             Path(ctx.workspace).resolve().as_uri())[1:-1])
-    (ctx.outputs_dir / scanner.FINDINGS).write_text(text, encoding="utf-8")
+    collect_outputs.put(ctx, scanner.FINDINGS, text)
 
 
 # Returns: The launch plan of its baseline entry point (bandit-baseline on a clone of the
@@ -414,10 +415,14 @@ class _Runner:
             # With a baseline: its findings made from its two reports.
             if (ctx.outputs_dir / REPORTS / "bandit.json").is_file() \
                     and not (ctx.scratch / NEW_JSON).is_file():
-                import shutil
+                import contextlib
 
-                shutil.copyfile(ctx.outputs_dir / REPORTS / "bandit.json",
-                                ctx.scratch / NEW_JSON)
+                from harness.runtime import anchored
+
+                # (A link out of the outputs its jail left there is no report of its.)
+                with contextlib.suppress(anchored.UnsafePath):
+                    anchored.put_file(ctx.outputs_dir, f"{REPORTS}/bandit.json",
+                                      ctx.scratch, NEW_JSON)
             return lint.finish(ctx, returncode, outputs, problems, name="Bandit",
                                noun="security findings", ran=RAN, failed_why=FAILED,
                                write=_baseline_findings)

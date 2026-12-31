@@ -2465,29 +2465,23 @@ class _BrowserRun:
     # Moves what its browser downloaded (each finished file, by the name the site gave it,
     # never over another) into ``outputs_dir``/downloads, and forgets what is left.
     def hand_on(self, outputs_dir: Path) -> None:
-        import shutil
-
         from harness.entries import browser_approval
-        from harness.runtime import browser_relay
+        from harness.runtime import anchored, browser_relay
 
         browser_approval.clear(self.folder)
         src = Path(self.request["downloads"])
         names = {str(r.get("guid")): str(r.get("name") or "")
                  for r in browser_relay.rows(Path(self.request["record"]))
                  if r.get("kind") == "download" and r.get("status") == "completed"}
-        dest = Path(outputs_dir) / "downloads"
         for guid, name in names.items():
             f = src / guid
             if not f.is_file() or f.is_symlink():
                 continue
-            dest.mkdir(parents=True, exist_ok=True)
-            base = Path(name).name.strip() or guid
+            base = Path(name).name.strip()
+            base = base if base.strip(".") else guid
             base = "".join(c if c.isalnum() or c in "._- ()" else "_" for c in base)[:150]
-            target, n = dest / base, 1
-            while target.exists():
-                target = dest / f"{Path(base).stem} ({n}){Path(base).suffix}"
-                n += 1
-            shutil.move(str(f), str(target))
+            # (The entry could write its outputs folder: a link it left there is not followed.)
+            target = anchored.move_in(f, outputs_dir, f"downloads/{base}")
             # Where it is now, so the run's safety check still knows it was downloaded.
             browser_relay.Record(Path(self.request["record"]), entry_id=self.entry_id).add(
                 {"kind": "download", "status": "handed_on", "guid": guid, "path": str(target)})

@@ -41,6 +41,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import glob
 import json
 import os
@@ -59,6 +60,7 @@ from adapters.codex_adapter.runner import (
     helper_python,
 )
 from harness.entries.contract import LaunchPlan
+from harness.runtime import anchored
 
 HERE = Path(__file__).resolve().parent
 
@@ -647,12 +649,14 @@ class _Runner:
                                   + note)
         scan_out = ctx.scratch / "scan-output"
         # Every file of its scan's results, as it wrote them.
+        # (Its jail could write there and in its outputs: no link out of either is followed.)
         if scan_out.is_dir():
-            shutil.copytree(scan_out, ctx.outputs_dir / "scan", dirs_exist_ok=True)
-        sarif_files = sorted(glob.glob(str(scan_out / "**" / "*.sarif"), recursive=True))
-        if sarif_files:
-            dst = ctx.outputs_dir / scanner.FINDINGS
-            shutil.copy2(sarif_files[0], dst)
+            anchored.put_tree(scan_out, ctx.outputs_dir, "scan")
+        for found in sorted(glob.glob(str(scan_out / "**" / "*.sarif"), recursive=True)):
+            with contextlib.suppress(FileNotFoundError, anchored.UnsafePath):
+                anchored.put_file(scan_out, Path(found).relative_to(scan_out).as_posix(),
+                                  ctx.outputs_dir, scanner.FINDINGS)
+                break
         outputs, problems = collect_outputs.collect(ctx)
         return scanner.interpret(ctx, returncode, outputs, problems,
                                  name="Codex Security", noun="vulnerabilities",

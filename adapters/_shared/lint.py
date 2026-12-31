@@ -85,8 +85,14 @@ def _windows_relative(uri: str, workspace: Path) -> str:
 
 
 # Makes every artifact location in SARIF file ``path`` relative to ``workspace`` (in place).
-# Errors: ValueError when the file is not JSON.
+#   The entry could write its folder: a link there out of that folder is not read or written
+#   through.
+# Errors: ValueError when the file is not JSON, or such a link.
 def make_relative(path: Path, workspace: Path) -> None:
+    from harness.runtime import anchored
+
+    if not path.resolve().is_relative_to(path.parent.resolve()):
+        raise ValueError(f"{path.name} leads outside its folder")
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -104,7 +110,7 @@ def make_relative(path: Path, workspace: Path) -> None:
                 walk(v)
 
     walk(data)
-    path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    anchored.put_bytes(path.parent, path.name, json.dumps(data, indent=1).encode("utf-8"))
 
 
 # Returns: How a lint run ended. When it exited with one of ``ran`` (findings or not),

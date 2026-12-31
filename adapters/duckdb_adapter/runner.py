@@ -528,9 +528,8 @@ class _Runner:
         return scanner.plan(ctx, argv, scanner.env(ctx), ro=(FORMATTER,), chdir=work, writes=True)
 
     def interpret(self, ctx, returncode, outputs, problems):
-        import shutil
-
         from adapters._shared import outputs as collect_outputs
+        from harness.runtime import anchored
 
         if getattr(getattr(ctx, "entry_point", None), "id", "") == "format":
             ok = returncode == 0 and not problems
@@ -544,9 +543,8 @@ class _Runner:
                             if (work / q) != work and (work / q).is_symlink())] \
             if work.is_dir() else []
         for p in made:
-            dest = ctx.outputs_dir / "files" / p.relative_to(work)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(p, dest)
+            rel = p.relative_to(work).as_posix()
+            anchored.put_file(work, rel, ctx.outputs_dir, f"files/{rel}")
         if made:
             outputs, problems = collect_outputs.collect(ctx)
         kept_up = {"ui": "DuckDB's web UI", "serve": "DuckDB's server"}.get(

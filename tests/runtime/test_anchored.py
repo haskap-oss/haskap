@@ -344,3 +344,67 @@ def test_a_link_is_made_to_a_folder_or_file_of_haskaps_own(tree):
     finally:
         os.close(top)
     assert (outside / "set" / "weights.bin").read_bytes() == b"w" * 3000
+
+
+# What Haskap itself puts in a tree replaces a link in its way, at the last place or before it,
+# and never writes through one, nor through a file shared with another place; a folder at its
+# place, or a file on the way, is refused.
+def test_what_haskap_puts_replaces_a_link_in_its_way(tree):
+    root, outside = tree
+    victim = outside / "victim"
+    victim.write_bytes(b"theirs")
+    _link_folder(outside, root / "way")
+    os.link(victim, root / "shared")
+    anchored.put_bytes(root, "way/victim", b"ours")
+    anchored.put_bytes(root, "shared", b"ours")
+    assert victim.read_bytes() == b"theirs" and len(list(outside.iterdir())) == 2
+    assert (root / "way" / "victim").read_bytes() == b"ours" == (root / "shared").read_bytes()
+    for rel in ("way", "shared/x"):
+        with pytest.raises(anchored.UnsafePath):
+            anchored.put_bytes(root, rel, b"x")
+    source = root / "from"
+    source.mkdir()
+    (source / "f").write_bytes(b"data")
+    os.utime(source / "f", ns=(10**18, 10**18))
+    anchored.put_file(source, "f", root, "a/b/f")
+    assert (root / "a" / "b" / "f").read_bytes() == b"data"
+    assert (root / "a" / "b" / "f").stat().st_mtime_ns == 10**18
+    _link_folder(outside, source / "out")
+    with pytest.raises(anchored.UnsafePath):
+        anchored.put_file(source, "out/victim", root, "stolen")
+    assert not (root / "stolen").exists()
+
+
+# A tree is copied with what its links inside it lead to; one leading out, to nothing or round
+# in a circle is left out and named, and so is a tree that is itself a link.
+def test_a_tree_is_copied_without_what_its_links_lead_out_to(tree):
+    root, outside = tree
+    (outside / "victim").write_bytes(b"theirs")
+    source = root / "from"
+    (source / "sub" / "deep").mkdir(parents=True)
+    (source / "sub" / "f").write_bytes(b"f")
+    (source / "empty").mkdir()
+    _link_folder(outside, source / "out")
+    _link_folder(source / "sub", source / "in")
+    _link_folder(source / "sub", source / "sub" / "deep" / "round")
+    assert anchored.put_tree(source, root, "to") == [
+        "in/deep/round", "out", "sub/deep/round"]
+    got = sorted(p.relative_to(root / "to").as_posix() for p in (root / "to").rglob("*"))
+    assert got == ["empty", "in", "in/deep", "in/f", "sub", "sub/deep", "sub/f"]
+    _link_folder(outside, root / "whole")
+    assert anchored.put_tree(root / "whole", root, "whole-to") == ["."]
+    assert not (root / "whole-to").exists()
+
+
+# A file is moved in by its name, or by the first free one beside it, a dangling link counted as
+# taken.
+def test_a_file_is_moved_in_by_a_free_name(tree, tmp_path):
+    root, outside = tree
+    _link_folder(outside, root / "way")
+    names = []
+    for data in (b"1", b"2"):
+        (tmp_path / "new").write_bytes(data)
+        names.append(anchored.move_in(tmp_path / "new", root, "way/a.txt"))
+    assert names == [root / "way" / "a.txt", root / "way" / "a (1).txt"]
+    assert [p.read_bytes() for p in names] == [b"1", b"2"]
+    assert [p.name for p in outside.iterdir()] == ["victim.txt"] and not (tmp_path / "new").exists()
