@@ -14,6 +14,7 @@ mod chars;
 mod checks;
 mod context;
 mod copied;
+mod custom_entries;
 mod data;
 mod disk;
 mod entries;
@@ -22,6 +23,7 @@ mod files;
 mod haskap_agents;
 mod host;
 mod html;
+mod machines;
 mod memory;
 mod model;
 mod paths;
@@ -100,6 +102,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::copied::part as data_copy;
     #[pymodule_export]
+    use crate::custom_entries::folder::part as custom_entry_folder;
+    #[pymodule_export]
     use crate::entries::areas::part as areas;
     #[pymodule_export]
     use crate::entries::manifest_part::part as manifest;
@@ -129,6 +133,8 @@ mod haskap_native {
     use crate::host::step_time::part as step_time;
     #[pymodule_export]
     use crate::host::workflow::part as workflow;
+    #[pymodule_export]
+    use crate::machines::ssh_config::part as ssh_config;
     #[pymodule_export]
     use crate::memory::meaning::part as meaning;
     #[pymodule_export]
@@ -175,6 +181,8 @@ mod haskap_native {
     use crate::runtime::browser_relay::part as browser_relay;
     #[pymodule_export]
     use crate::runtime::language::part as language;
+    #[pymodule_export]
+    use crate::runtime::licences::part as licences;
     #[pymodule_export]
     use crate::runtime::processes::part as processes;
     #[pymodule_export]
