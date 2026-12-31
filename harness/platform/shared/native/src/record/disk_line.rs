@@ -5,8 +5,14 @@
 // Used by: harness/record/audit.py, harness/host/{checkpoint,graph,journal,run_files}.py.
 //
 // What is asked for is done in rounds: all there is by then, first every line and every new content, then the files put
-// in their places in the order they were asked for. So a file is never there without the lines asked for before it. A
-// round that fails is told to whoever waits next, however many went well meanwhile.
+// in their places in the order they were asked for. So a file is never there without the lines asked for before it.
+//
+// What fails is told to all who wait for it, and to all who wait later for as long as it is not safe:
+//   * A file that could not be written is written again, whole and as a new file, with every later round, and those
+//     asked for after it wait for their places behind it. Once it is there, it is safe, and nobody is told any more.
+//   * Lines whose flush failed stay lost for as long as this line lasts: the system may have dropped them and call the
+//     next flush of the same file good, so none proves anything. No file is put in its place from then on (the run
+//     stands on the disk where it last was safe), and whoever waits is told.
 
 use std::collections::hash_map::RandomState;
 use std::fs::{File, OpenOptions};
@@ -43,12 +49,12 @@ struct Work {
     now: bool,
 }
 
-// What went wrong with a round, and whether one who waited was told.
+// What went wrong with a round, and whether lines were lost with it.
 struct Failed {
     code: Option<i32>,
     words: String,
     path: PathBuf,
-    told: bool,
+    lines: bool,
 }
 
 impl Failed {
@@ -57,7 +63,7 @@ impl Failed {
             code: error.raw_os_error(),
             words: error.to_string(),
             path: path.into(),
-            told: false,
+            lines: false,
         }
     }
 
@@ -78,7 +84,14 @@ struct Now {
     work: Work,
     // Whether a round is going on.
     busy: bool,
+    // What the latest round that failed failed with (where lines were lost, the one that lost them), how many of what
+    // was asked for were in it, and how many rounds have failed.
     failed: Option<Failed>,
+    failed_upto: u64,
+    failures: u64,
+    // Whether something that failed is still to be done again, and whether lines were lost.
+    again: bool,
+    lost: bool,
 }
 
 #[derive(Default)]
@@ -182,68 +195,81 @@ fn flush_all(all: &[&File]) -> Vec<io::Result<()>> {
 }
 
 impl Work {
-    // Does it all. A file that need not be written (its asker goes on without it) is left as it was where it cannot be.
-    // Errors: What failed first: then every line is flushed that can be, and no file is put in its place.
-    fn done(&self) -> Result<(), Failed> {
-        let (mut made, mut out) = (Vec::new(), Ok(()));
-        let mut went = |how: io::Result<()>, path: &Path, must: bool| {
-            let fine = how.is_ok();
-            if let (Err(e), true, true) = (how, must, out.is_ok()) {
-                out = Err(Failed::of(&e, path));
-            }
-            fine
-        };
-        for whole in &self.wholes {
-            match beside(&whole.path, &whole.data) {
-                Ok((at, file)) => made.push((at, file, whole)),
-                Err(e) => _ = went(Err(e), &whole.path, whole.must),
-            }
+    // Does it all; where lines were ``lost`` before, no more than the lines. A file that need not be written (its asker
+    // goes on without it) is left as it was where it cannot be.
+    // Errors: What failed first, lost lines before all else, and the files that are to be written again.
+    fn done(mut self, lost: bool) -> Result<(), (Failed, Vec<Whole>)> {
+        if lost {
+            self.wholes.clear();
         }
-        let lines = self.lines.iter().map(|(_, file)| &**file);
-        let all: Vec<_> = lines.chain(made.iter().map(|(_, file, _)| file)).collect();
-        let mut flushed = flush_all(&all).into_iter();
-        for ((path, _), how) in self.lines.iter().zip(&mut flushed) {
-            went(how, path, true);
-        }
-        made = made
-            .into_iter()
-            .zip(flushed)
-            .filter_map(|(one, how)| {
-                let fine = went(how, &one.2.path, one.2.must);
-                if !fine {
-                    let _ = std::fs::remove_file(&one.0);
-                }
-                fine.then_some(one)
-            })
+        // (Each file's new one beside it, or why there is none.)
+        let made: Vec<_> = self
+            .wholes
+            .iter()
+            .map(|whole| beside(&whole.path, &whole.data))
             .collect();
-        let mut folders: Vec<&Path> = Vec::new();
-        let mut made = made.into_iter();
-        while out.is_ok()
-            && let Some((at, file, whole)) = made.next()
-        {
-            // (Closed first: Windows moves no file that is open.)
-            drop(file);
-            match put(&at, &whole.path) {
-                Ok(()) => folders.extend(whole.path.parent().filter(|_| whole.folder)),
-                Err(e) => {
-                    let _ = std::fs::remove_file(&at);
-                    if whole.must {
-                        out = Err(Failed::of(&e, &whole.path));
-                    }
-                }
+        let new = made.iter().flatten().map(|(_, file)| file);
+        let lines = self.lines.iter().map(|(_, file)| &**file);
+        let mut flushed = flush_all(&lines.chain(new).collect::<Vec<_>>()).into_iter();
+        let mut out = None;
+        for ((path, _), how) in self.lines.iter().zip(&mut flushed) {
+            if let (Err(e), None) = (how, &out) {
+                let lines = true;
+                out = Some(Failed {
+                    lines,
+                    ..Failed::of(&e, path)
+                });
             }
         }
-        for (at, _, _) in made {
-            let _ = std::fs::remove_file(at);
+        let mut again = Vec::new();
+        let mut placed: Vec<Whole> = Vec::new();
+        for (whole, made) in self.wholes.into_iter().zip(made) {
+            let how = made.and_then(|(at, file)| {
+                let flushed = flushed.next().unwrap_or(Ok(()));
+                // (Closed first: Windows moves no file that is open.)
+                drop(file);
+                // (Behind one that failed, none is put in its place.)
+                let how = flushed.and_then(|()| match out {
+                    None => put(&at, &whole.path).map(|()| true),
+                    Some(_) => Ok(false),
+                });
+                if !matches!(how, Ok(true)) {
+                    let _ = std::fs::remove_file(&at);
+                }
+                how
+            });
+            match how {
+                Ok(true) => placed.push(whole),
+                Ok(false) => again.push(whole),
+                Err(e) if whole.must => {
+                    out.get_or_insert_with(|| Failed::of(&e, &whole.path));
+                    again.push(whole);
+                }
+                Err(_) => (),
+            }
         }
+        let mut folders: Vec<PathBuf> = placed
+            .iter()
+            .filter(|w| w.folder)
+            .filter_map(|w| w.path.parent().map(Into::into))
+            .collect();
         folders.sort_unstable();
         folders.dedup();
         for folder in folders {
-            if let (Err(e), true) = (flush_folder(folder), out.is_ok()) {
-                out = Err(Failed::of(&e, folder));
+            if let Err(e) = flush_folder(&folder) {
+                out.get_or_insert_with(|| Failed::of(&e, &folder));
+                // (Put there anew, so that the folder has something to flush again.)
+                let (theirs, others) = std::mem::take(&mut placed)
+                    .into_iter()
+                    .partition(|w| w.folder && w.path.parent() == Some(&*folder));
+                placed = others;
+                again.splice(0..0, theirs);
             }
         }
-        out
+        match out {
+            Some(failed) => Err((failed, again)),
+            None => Ok(()),
+        }
     }
 }
 
@@ -271,17 +297,27 @@ impl Line {
 
     // Does a round of all there is by now. (Called by who set ``busy``.)
     fn round(&self) {
-        let (upto, work) = {
+        let (upto, work, lost) = {
             let mut now = self.now();
-            (now.asked, std::mem::take(&mut now.work))
+            (now.asked, std::mem::take(&mut now.work), now.lost)
         };
-        let out = work.done();
+        let out = work.done(lost);
         let mut now = self.now();
         now.done = upto;
-        match out {
-            Err(failed) => now.failed = Some(failed),
-            Ok(()) if now.failed.as_ref().is_some_and(|f| f.told) => now.failed = None,
-            Ok(()) => (),
+        now.again = false;
+        if let Err((failed, mut again)) = out {
+            now.failures += 1;
+            now.failed_upto = upto;
+            if !now.lost {
+                now.lost = failed.lines;
+                now.failed = Some(failed);
+            }
+            if !now.lost {
+                // (One asked for anew meanwhile takes the place of its older content.)
+                again.retain(|w| now.work.wholes.iter().all(|new| new.path != w.path));
+                now.again = true;
+                now.work.wholes.splice(0..0, again);
+            }
         }
         self.ended.notify_all();
     }
@@ -315,11 +351,21 @@ impl Line {
         }
     }
 
-    // Returns once the first ``n`` things asked for are done, this thread doing them where no other is.
-    // Errors: What a round failed with; once that was told, the next one that goes well ends it.
+    // Returns once the first ``n`` things asked for are safe, this thread doing them where no other is, and again what
+    // failed before.
+    // Errors: What a round they were in failed with while this waited, whatever went well after it; and what is not safe
+    // still.
     fn wait(self: &Arc<Self>, n: u64) -> Result<(), (io::Error, PathBuf)> {
         let mut now = self.now();
-        while now.done < n {
+        let before = now.failures;
+        let failed = loop {
+            let done = now.done >= n;
+            if done && now.lost || now.failures > before && n <= now.failed_upto {
+                break true;
+            }
+            if done && !now.again {
+                break false;
+            }
             if now.busy {
                 now = self.ended.wait(now).unwrap_or_else(PoisonError::into_inner);
                 continue;
@@ -330,12 +376,9 @@ impl Line {
             now = self.now();
             now.busy = false;
             self.ended.notify_all();
-        }
-        let out = match &mut now.failed {
-            Some(failed) => {
-                failed.told = true;
-                Err((failed.error(), failed.path.clone()))
-            }
+        };
+        let out = match now.failed.as_ref().filter(|_| failed) {
+            Some(failed) => Err((failed.error(), failed.path.clone())),
             None => Ok(()),
         };
         drop(now);
@@ -456,7 +499,7 @@ impl DiskLine {
     }
 
     // Returns once all that was asked for is safe.
-    // Errors: The OSError of what failed, told until something asked for later was done.
+    // Errors: The OSError of what failed: told to all who wait until it was done again, and for lost lines ever after.
     fn wait(&self, py: Python<'_>) -> PyResult<()> {
         let n = py.detach(|| self.line.now().asked);
         self.line.safe(py, n)
@@ -589,25 +632,55 @@ mod tests {
         std::fs::remove_dir_all(at).unwrap();
     }
 
-    // What fails is told to who waits next, and leaves nothing behind.
+    // What fails is told until it was done again, holds back what was asked for after it, and leaves nothing behind.
     #[test]
-    fn a_failure_is_told() {
+    fn a_failure_is_told_until_it_was_done_again() {
         let (at, line) = (folder("fails"), Arc::new(Line::default()));
         whole(&line, &at.join("gone/a"), b"x", true);
-        let n = whole(&line, &at.join("b"), b"y", true);
-        let (e, path) = line.wait(n).unwrap_err();
-        assert_eq!(
-            (e.kind(), path),
-            (io::ErrorKind::NotFound, at.join("gone/a"))
-        );
-        let n = whole(&line, &at.join("b"), b"z", true);
-        line.wait(n).unwrap();
-        // (One that need not be written is no failure, and what is asked for beside it is done.)
-        whole(&line, &at.join("gone/optional"), b"x", false);
-        let n = whole(&line, &at.join("b"), b"z", true);
-        line.wait(n).unwrap();
+        for data in [b"y", b"z"] {
+            let n = whole(&line, &at.join("b"), data, true);
+            let (e, path) = line.wait(n).unwrap_err();
+            assert_eq!(
+                (e.kind(), path),
+                (io::ErrorKind::NotFound, at.join("gone/a"))
+            );
+        }
+        assert_eq!(std::fs::read_dir(&at).unwrap().count(), 0);
+        std::fs::create_dir(at.join("gone")).unwrap();
+        line.wait(1).unwrap();
+        assert_eq!(std::fs::read(at.join("gone/a")).unwrap(), b"x");
         assert_eq!(std::fs::read(at.join("b")).unwrap(), b"z");
-        assert_eq!(std::fs::read_dir(&at).unwrap().count(), 1);
+        // (One that need not be written is no failure, and what is asked for beside it is done.)
+        whole(&line, &at.join("none/optional"), b"x", false);
+        let n = whole(&line, &at.join("b"), b"w", true);
+        line.wait(n).unwrap();
+        assert_eq!(std::fs::read(at.join("b")).unwrap(), b"w");
+        assert_eq!(std::fs::read_dir(&at).unwrap().count(), 2);
+        std::fs::remove_dir_all(at).unwrap();
+    }
+
+    // Lines whose flush failed (a device's always does) are told to all who wait from then on, whatever goes well after
+    // them, and no file is put in its place any more.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn lost_lines_stay_lost_for_all() {
+        let (at, line) = (folder("lost"), Arc::new(Line::default()));
+        let null = Arc::new(opened(Path::new("/dev/null"), 0o600).unwrap());
+        let good = Arc::new(opened(&at.join("good"), 0o600).unwrap());
+        let n = line.wrote(Path::new("/dev/null"), &null);
+        std::thread::scope(|s| {
+            for _ in 0..16 {
+                s.spawn(|| {
+                    for _ in 0..50 {
+                        let other = line.wrote(&at.join("good"), &good);
+                        assert!(line.wait(other).is_err() && line.wait(n).is_err());
+                    }
+                });
+            }
+        });
+        let n = whole(&line, &at.join("b"), b"x", true);
+        assert_eq!(line.wait(n).unwrap_err().1, Path::new("/dev/null"));
+        assert!(!at.join("b").exists());
         std::fs::remove_dir_all(at).unwrap();
     }
 }

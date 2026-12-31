@@ -1,10 +1,10 @@
 # tests/host/test_safe_on_the_disk.py
 # Purpose: Checks what a host run waits for to be safe from a power cut, and when
 #   (harness/platform/shared/native/src/record/disk_line.rs): all that is recorded of a run is safe before an
-#   entry's program starts, before a check, before a person is asked, before Haskap looks at a step and before the run
-#   is told as ended; what only tells what has happened is not waited for one by one; the checkpoint's file
-#   does not grow with the steps that are done; and what could not be written stops the run, but for the start
-#   of a step that is only kept to go back to.
+#   entry's program starts, before a check, before a person is asked, before
+#   Haskap looks at a step and before the run is told as ended; what only tells what has happened is not waited for one
+#   by one; the checkpoint's file does not grow with the steps that are done; and what could not be written stops the
+#   run, however many wait for it, but for the start of a step that is only kept to go back to.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import sys
 import threading
 from pathlib import Path
 
@@ -178,10 +179,57 @@ def test_what_cannot_be_written_stops_the_run_but_for_a_start_to_go_back_to(tmp_
     with pytest.raises(PermissionError) as e:
         line.wait()
     assert e.value.filename == str(shut / "checkpoint.json")
+    # What comes after it waits behind it, and both are there once it can be written.
     line.replace(tmp_path / "status.json", b"{}")
+    with pytest.raises(PermissionError):
+        line.wait()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["journal.jsonl", "shut"]
+    shut.chmod(0o700)
     line.wait()
-    assert (tmp_path / "status.json").read_bytes() == b"{}"
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["journal.jsonl", "shut", "status.json"]
+    assert [p.read_bytes() for p in (shut / "checkpoint.json", tmp_path / "status.json")] == [b"{}"] * 2
+    assert [p.name for p in shut.iterdir()] == ["checkpoint.json"]
+
+
+def test_who_waits_after_another_was_told_is_told_too(tmp_path):
+    line = DiskLine()
+    line.replace(tmp_path / "gone" / "checkpoint.json", b"{}")
+    with pytest.raises(FileNotFoundError):
+        line.append(tmp_path / "other.jsonl", b"{}\n", True)
+    with pytest.raises(FileNotFoundError):
+        line.append(tmp_path / "other.jsonl", b"{}\n", True)
+    with pytest.raises(FileNotFoundError):
+        line.wait()
+
+
+# (A device takes the lines, and each flush of it fails.)
+@pytest.mark.skipif(sys.platform != "linux", reason="other systems flush a device")
+def test_lines_that_were_lost_are_told_to_all_who_wait_ever_after(tmp_path):
+    for _ in range(100):
+        line, told, ready = DiskLine(), [], threading.Barrier(9)
+        record = line.open(Path("/dev/null"), 0o644)
+
+        # Waits for the lost line; the others only for one of their own, then again.
+        def work(mine: bool, line=line, told=told, ready=ready, record=record) -> None:
+            if mine:
+                record.append(b"{}\n", False)
+            ready.wait()
+            for _ in range(3):
+                try:
+                    line.wait() if mine else line.append(tmp_path / "other.jsonl", b"{}\n", True)
+                    told.append("safe")
+                except OSError:
+                    told.append("failed")
+
+        threads = [threading.Thread(target=work, args=(k == 0,)) for k in range(9)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert told == ["failed"] * 27
+        line.replace(tmp_path / "status.json", b"{}")
+        with pytest.raises(OSError):
+            line.wait()
+        assert not (tmp_path / "status.json").exists()
 
 
 def test_a_line_after_one_that_was_cut_off_and_never_through_a_link(tmp_path):
