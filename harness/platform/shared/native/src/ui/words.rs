@@ -2,8 +2,8 @@
 // Purpose: The server's own words in the person's language: the catalogues of translations, each held as
 //   one piece of text with a table to look a sentence up in one step, and a sentence said from one
 //   (its translation, the plural form its number takes, its {placeholders} filled). One answer to the page
-//   says hundreds.
-// Used by: harness/ui/words.py; runtime/language.rs says which language is in force.
+//   says hundreds. And the sentences the other parts of the pages say (Sentences).
+// Used by: harness/ui/words.py, ui/run_events.rs; runtime/language.rs says which language is in force.
 
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
@@ -837,6 +837,67 @@ impl Words {
     }
 }
 
+// The sentences a part of the pages says, kept as they are written in the Python module in front of it
+// (where their translators find them), each by a short name.
+#[pyclass(frozen)]
+pub struct Sentences {
+    texts: Py<PyDict>,
+    words: Py<Words>,
+}
+
+#[pymethods]
+impl Sentences {
+    #[new]
+    fn new(texts: Py<PyDict>, words: Py<Words>) -> Self {
+        Sentences { texts, words }
+    }
+}
+
+impl Sentences {
+    fn text<'py>(&self, py: Python<'py>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+        self.texts.bind(py).as_any().get_item(name)
+    }
+
+    // Returns: The sentence ``name`` in the language in force, its placeholders filled from ``values`` (tr).
+    pub fn say<'py>(
+        &self,
+        py: Python<'py>,
+        name: &str,
+        values: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        self.words.get().tell(&self.text(py, name)?, values)
+    }
+
+    // Returns: The sentence ``one`` or ``other``, as ``n`` takes it (tr_n).
+    pub fn count<'py>(
+        &self,
+        n: &Bound<'py, PyAny>,
+        one: &str,
+        other: &str,
+        values: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let py = n.py();
+        let (one, other) = (self.text(py, one)?, self.text(py, other)?);
+        self.words.get().count(n, &one, &other, values)
+    }
+
+    // Returns: Saying ``s`` in the language in force (saying_text).
+    pub fn saying<'py>(&self, s: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        self.words.get().say(s, false, 0)
+    }
+}
+
+// The sentence ``$name`` of ``$all`` (Sentences), said with the values given.
+macro_rules! say {
+    ($all:expr, $py:expr, $name:expr $(,)?) => { $all.say($py, $name, None) };
+    ($all:expr, $py:expr, $name:expr, $($key:ident = $value:expr),+ $(,)?) => {{
+        let values = pyo3::types::PyDict::new($py);
+        $(values.set_item(stringify!($key), $value)?;)+
+        $all.say($py, $name, Some(&values))
+    }};
+}
+pub(crate) use say;
+
 trait Empty {
     fn is_empty(&self) -> PyResult<bool>;
 }
@@ -851,7 +912,7 @@ impl Empty for Bound<'_, PyString> {
 #[pymodule(name = "words")]
 pub mod part {
     #[pymodule_export]
-    use super::{Catalogues, Words, plural_category};
+    use super::{Catalogues, Sentences, Words, plural_category};
 }
 
 #[cfg(test)]
