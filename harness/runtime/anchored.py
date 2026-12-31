@@ -17,7 +17,9 @@
 # file; unlink removes the entry itself. Paths are relative names inside the anchor, with
 # no ".." component. Only the anchor's last component is checked for a symlink: its parents
 # are the caller's choice. But an anchor in a home Haskap keeps for an entry (KEPT_HOMES) is itself
-# reached from that home the same way: a run that goes on can swap any folder in it for a link. Not covered: a hard link to a file elsewhere is written through
+# reached from that home the same way: a run that goes on can swap any folder in it for a link. The home
+# itself may be one: no run can change the folder the homes are in, so the person made it (to keep a big home
+# on another disk). Not covered: a hard link to a file elsewhere is written through
 # (the link count is not checked), and writes other than the put_ ones are not atomic.
 # On Windows, which has no dir_fd, O_NOFOLLOW or O_DIRECTORY, the same walk goes through
 # harness.platform.windows.windows_anchored: each folder held by a handle Windows opens by one name
@@ -103,16 +105,22 @@ def open_anchor(root: Path | str) -> int:
             os.close(fd)
 
 
-# Returns: (the entry's home that ``root`` is in, the names from there to it); (``root``, []) for one that
-#   is in none, or a home itself.
+# Returns: (the entry's home that ``root`` is in, where it truly is, the names from there to it); (``root``, [])
+#   for one that is in none.
 def _of_home(root: Path | str) -> tuple[Path | str, list[str]]:
     parts = Path(root).parts
-    at = next((i + 2 for i, name in enumerate(parts) if name == KEPT_HOMES), len(parts))
-    if at >= len(parts):
+    at = next((i + 2 for i, name in enumerate(parts) if name == KEPT_HOMES), len(parts) + 1)
+    if at > len(parts):
         return root, []
-    if ".." in parts[at:]:
+    if ".." in parts[at - 1:]:
         raise UnsafePath(errno.EINVAL, f"not a plain path in its home: {root}")
-    return Path(*parts[:at]), list(parts[at:])
+    from harness import paths
+
+    home = Path(*parts[:at])
+    if home.parent == paths.data_dir() / KEPT_HOMES:
+        # (Another folder of that name could be a run's own.)
+        home = Path(os.path.realpath(home))
+    return home, list(parts[at:])
 
 
 def _open_dir(root: Path | str) -> int:
