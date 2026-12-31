@@ -753,10 +753,10 @@ def run_event(folder: Path) -> dict | None:
 
 
 def _audit(folder: Path) -> list[dict]:
-    from harness.record.jsonl import read_jsonl
+    from harness.record.jsonl import read_steps
 
     try:
-        return [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
+        return [r for r in read_steps(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
     except (OSError, ValueError):
         return []
 

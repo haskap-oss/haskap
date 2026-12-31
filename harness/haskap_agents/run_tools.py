@@ -112,7 +112,7 @@ def specs(conv) -> list[tools.Spec]:
         try:
             from harness.entries import signals
 
-            working = [k for k, s in signals.collect(folder)["steps"].items()
+            working = [k for k, s in signals.steps(folder).items()
                        if s["state"] == "working"]
         except Exception:  # noqa: BLE001 - the step working now is a default, never a need
             working = []

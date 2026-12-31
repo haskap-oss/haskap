@@ -80,10 +80,10 @@ def run_rows(state) -> list[dict]:
 
 # Returns: The time run_dir's audit log records its run_end, or "".
 def _ended(run_dir) -> str:
-    from harness.record.jsonl import read_jsonl
+    from harness.record.jsonl import read_steps
 
     try:
-        ends = [r for r in read_jsonl(run_dir / "audit.jsonl") if r.get("event") == "run_end"]
+        ends = [r for r in read_steps(run_dir / "audit.jsonl") if r.get("event") == "run_end"]
     except (OSError, ValueError):
         return ""
     return str(ends[-1].get("ts") or "") if ends else ""

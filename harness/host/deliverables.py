@@ -53,11 +53,13 @@ def _kind_name(kid: str) -> str:
     return catalog_text(k.name) if k else kid
 
 
-def _records(run_dir: Path) -> list[dict]:
-    from harness.record.jsonl import read_jsonl
+# Returns: The run's records (harness.record.jsonl.read_steps); ``signals``: its files and log lines instead.
+def _records(run_dir: Path, signals: bool = False) -> list[dict]:
+    from harness.record.jsonl import read_jsonl, read_steps
 
+    path = Path(run_dir) / "audit.jsonl"
     try:
-        return [r for r in read_jsonl(Path(run_dir) / "audit.jsonl") if isinstance(r, dict)]
+        return [r for r in read_jsonl(path) if r.get("event") == "adapter_signal"] if signals else read_steps(path)
     except (OSError, ValueError):
         return []
 
@@ -155,7 +157,7 @@ def of_run(run_dir: Path, expected: dict | None = None) -> dict:
 
     run_dir = Path(run_dir)
     wf = graph.read_json(run_dir / graph.HOST_DIR / graph.WORKFLOW) or {}
-    recs = _records(run_dir)
+    recs, signals = _records(run_dir), None
     steps = [r for r in recs if r.get("event") == "host_step"]
     checks = [r for r in recs if r.get("event") == "host_result_check"]
     expected = expected or graph.read_json(run_dir / graph.HOST_DIR / "expected.json") or {}
@@ -198,8 +200,9 @@ def of_run(run_dir: Path, expected: dict | None = None) -> dict:
         if running and started:
             t0 = str(started[-1].get("ts") or "")
             seen: dict[str, dict] = {}
-            for r in recs:
-                if r.get("event") == "adapter_signal" and r.get("state") in mine \
+            signals = _records(run_dir, signals=True) if signals is None else signals
+            for r in signals:
+                if r.get("state") in mine \
                         and r.get("signal") == "file" and str(r.get("ts") or "") >= t0:
                     path = str(r.get("path") or "")
                     if r.get("change") == "removed":

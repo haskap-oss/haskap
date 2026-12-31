@@ -19,7 +19,8 @@
 #   Also: FileWatch, which a running entry's run uses to see the files it writes (recorded as
 #   adapter_signal events).
 # Used by: harness.entries.manifest (EntryManifest.signals), harness.entries.run (FileWatch),
-#   harness.ui.host_runs (GET /api/entry-runs/<id>/live), tests/entries/test_signals.py.
+#   harness.ui.host_runs (GET /api/entry-runs/<id>/live), harness.haskap_agents.run_tools (steps),
+#   tests/entries/test_signals.py.
 #
 # The stream's sources, in the run folder: audit.jsonl (adapter_*, host_* events: steps,
 # Haskap's checks, steering notes, files, log lines), proxy.jsonl (model requests),
@@ -27,29 +28,30 @@
 # kernel), searches.jsonl (searches and pages), browser.jsonl (a browser's pages). Each event
 # has a stable id (<source>:<line>), so a page polling with ``after`` (the cursor it was given)
 # gets only what is new.
+#
+# What the records say, whose each event is and where a run is among its steps is worked out in Rust
+# (harness/platform/shared/native/src/entries/signals.rs and steps.rs), which reads each line of a
+# record once; this module gives it the catalog's graphs and rules.
 
 from __future__ import annotations
 
 import difflib
-import fnmatch
-import json
 import os
 import re
 import stat
-from datetime import UTC, datetime
+import sys
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from harness.platform import native
+
+_RULES = native.part("signals")
+
 # What a live event is, as the run page's Activity names it.
 KINDS = ("model", "tool", "command", "file", "check", "note", "step", "told", "control")
 # The sources a stream reads, by their name in an event's id and the cursor.
-SOURCES = {"audit": "audit.jsonl", "proxy": "proxy.jsonl", "risk": "risk-checks.jsonl",
-           "exec": "execve-audit.jsonl", "search": "searches.jsonl",
-           "browser": "browser.jsonl"}
-# The most lines read of one source, and the most events one answer gives.
-MAX_LINES = 50000
-MAX_EVENTS = 500
+SOURCES = dict(_RULES.sources())
 
 
 class _Strict(BaseModel):
@@ -168,38 +170,16 @@ def told(m, point_id: str) -> dict[str, str]:
 
 # ------------------------------------------------------------------ the mapping
 
-def _tool_matches(names: tuple[str, ...], tool: str) -> bool:
-    tool = tool.lower()
-    return any(tool == n.lower() or (n.endswith("*") and tool.startswith(n[:-1].lower()))
-               for n in names)
+# Returns: Rule ``r`` as the Rust follows it: its patterns made ready (they are Python's, so Python matches them).
+def _rule(r: Rule) -> dict:
+    return {**{k: getattr(r, k) for k in ("step", "model", "second", "after", "output", "web")}, "tool": list(r.tool),
+            **{k: re.compile(getattr(r, k)).search if getattr(r, k) else None for k in ("command", "log")},
+            **{k: bool(getattr(r, k)) for k in ("told", "asks", "unseen")}}
 
 
 # Returns: Whether rule ``r`` names signal ``ev`` (a live event).
 def matches(r: Rule, ev: dict) -> bool:
-    kind = ev.get("kind")
-    tool = str(ev.get("tool") or "")
-    text = str(ev.get("command") or ev.get("text") or "")
-    if kind == "told":
-        return bool(r.told) and ev.get("step") == r.step
-    if kind == "model" and r.asks:
-        return r.step in (ev.get("asked") or ())
-    if kind == "model":
-        return r.model and (not r.second or bool(ev.get("second")))
-    if kind == "file":
-        path = str(ev.get("path") or "")
-        bare = path.split("/", 1)[1] if path.startswith("outputs/") else path
-        return bool(r.output) and (fnmatch.fnmatch(bare, r.output)
-                                   or fnmatch.fnmatch(path, r.output))
-    if ev.get("web") and r.web:
-        return True
-    if kind == "tool" and ev.get("log"):
-        return bool(r.log) and re.search(r.log, text) is not None
-    if kind in ("tool", "command"):
-        if r.tool and tool and _tool_matches(r.tool, tool):
-            return True
-        if r.command and text and re.search(r.command, text) is not None:
-            return True
-    return False
+    return _RULES.matches(_rule(r), ev)
 
 
 # Returns: The step of ``flow`` (an entry's graph) a signal with no rule goes to at first: its
@@ -212,128 +192,54 @@ def first_step(flow) -> str:
     return flow.rows[0].steps[0].id
 
 
+# Returns: Graph ``flow`` (an entry point's own) with its ``rules``, ready to follow runs through. As its adapter
+#   says (every catalog adapter does, tests/entries/test_told_steps.py): of steps it says nothing of, Haskap
+#   guesses nothing.
+def _graph(flow, rules: tuple[Rule, ...]):
+    rows = [[(s.id, s.kind) for s in row.steps] for row in flow.rows]
+    edges = [(e.from_, list(e.to), bool(e.back)) for e in flow.edges]
+    return _RULES.Graph((rows, edges), list(flow.step_ids()), [_rule(r) for r in rules])
+
+
 # A step of one entry run's own graph, followed live: each signal moves the run to its step
 # (Working); the step before it is then Done; when the entry ends, its last step is Done (or
 # Failed, Stopped) and a step it never reached says so.
 class StepMap:
 
+    # ``current``: the step it is at ("" before the first); ``states`` and ``rounds``: each step's
+    # state and how often it was gone back to.
     def __init__(self, flow, rules: tuple[Rule, ...]) -> None:
-        self.flow = flow
-        # As its adapter says (every catalog adapter does, tests/entries/test_told_steps.py): of steps
-        # it says nothing of, Haskap guesses nothing.
-        self.rules = tuple(rules)
         self.order = flow.step_ids()
-        self.states = dict.fromkeys(self.order, "planned")
-        self.current = ""
-        self.rounds = dict.fromkeys(self.order, 0)
-        self._told = False
-        self._after = {s: self._reach(s) for s in self.order}
-        # Where what is seen before any rule matched goes: its first agent, else its first step when
-        # nothing says how that one is seen ("": to no step, as what shows it has not been seen).
-        self.first = first_step(flow)
-        kinds = {s.id: s.kind for r in flow.rows for s in r.steps}
-        self._opens = self.first if kinds.get(self.first) == "agent" or all(
-            r.step != self.first for r in self.rules) else ""
+        self._at = _RULES.Follow(_graph(flow, rules))
+        self.states: dict[str, str] = {}
+        self.rounds: dict[str, int] = {}
+        self._keep()
 
-    # Returns: The steps that come after ``step`` in its graph (its moves back left out).
-    def _reach(self, step: str) -> set[str]:
-        on: dict[str, list[str]] = {}
-        for e in self.flow.edges:
-            if not e.back:
-                on.setdefault(e.from_, []).extend(e.to)
-        if not on:
-            row = {s.id: i for i, r in enumerate(self.flow.rows) for s in r.steps}
-            return {s for s in self.order if row[s] > row[step]}
-        seen: set[str] = set()
-        todo = list(on.get(step, ()))
-        while todo:
-            x = todo.pop()
-            if x not in seen:
-                seen.add(x)
-                todo += on.get(x, [])
-        return seen
-
-    # Begins ``step``. Of the steps working, those it follows are done, and so are those it goes back
-    # before; one beside it (neither after the other) works on when ``beside``.
-    def _begin(self, step: str, beside: bool) -> None:
-        for s, st in self.states.items():
-            if st == "working" and s != step and not (
-                    beside and step not in self._after[s] and s not in self._after[step]):
-                self.states[s] = "completed"
-        if self.states[step] == "completed":
-            self.rounds[step] += 1
-        self.states[step] = "working"
-        self.current = step
+    def _keep(self) -> None:
+        self.current = self._at.current
+        self.states.update(self._at.states)
+        self.rounds.update(self._at.rounds)
 
     # Returns: The step signal ``ev`` goes to (and moves the map there); "" before the first is seen.
     def take(self, ev: dict) -> str:
-        self._told = self._told or ev.get("kind") == "told"
-        rule = next((r for r in self.rules if matches(r, ev) and (
-            not r.after or self.states.get(r.after, "planned") != "planned")), None)
-        step = rule.step if rule is not None else ""
-        if not step or step not in self.states:
-            step = self.current or self._opens
-        if not step:
-            return ""
-        if step != self.current or self.states[step] != "working":
-            self._begin(step, rule is not None and bool(rule.told or rule.asks))
+        step = self._at.take(ev)
+        self._keep()
         return step
-
-    # Returns: The steps something would have shown: those with a rule its manifest declares, one its
-    #   host agent is to say only when it said any.
-    def _seen(self) -> set[str]:
-        return {r.step for r in self.rules if not r.unseen and (not r.told or self._told)}
 
     # The entry ended with ``status`` (completed, failed or stopped).
     def end(self, status: str) -> None:
-        if not self.current and status != "completed":
-            # (It ended before anything showed a step: at its first.)
-            self.states[self.first] = "working"
-        for s, st in self.states.items():
-            if st == "working":
-                self.states[s] = ("completed" if status == "completed"
-                                  else "failed" if status == "failed" else "stopped")
-        seen = self._seen()
-        for s, st in self.states.items():
-            if st == "planned":
-                self.states[s] = "not_reached" if s in seen else "not_seen"
+        self._at.end(status)
+        self._keep()
 
 
-def _iso(v) -> str:
-    if isinstance(v, int | float):
-        return datetime.fromtimestamp(float(v), UTC).isoformat()
-    return str(v or "")
-
-
+# Returns: The seconds since 1970 of ISO time ``iso`` (0 for what is none).
 def _epoch(iso: str) -> float:
-    try:
-        return datetime.fromisoformat(iso).timestamp()
-    except (TypeError, ValueError):
-        return 0.0
+    return _RULES.epoch(native.text(iso))
 
 
 # Returns: When something recorded with ``ts`` (seconds, or an ISO time) happened, in seconds.
 def moment(ts) -> float:
-    return _epoch(_iso(ts))
-
-
-# Returns: The entry and the plan's step a row of the programs started names ("<entry>/<step>", as
-#   the broker writes it; a record made before that names only the entry).
-def _started_by(row: dict) -> tuple[str, str]:
-    entry, _, step = str(row.get("agent") or "").partition("/")
-    return entry, step
-
-
-# Returns: What a row of the programs started shows of the entry's work, as a rule reads it; None
-#   for its own launch and Haskap's own helpers.
-def _program_event(row: dict) -> dict | None:
-    ok = row.get("decision") == "allow"
-    if not row or row.get("via") == "launch" or (
-            ok and _own_helper(row.get("argv") or row.get("program"))):
-        return None
-    name, line = _program(row.get("argv") or row.get("program"))
-    return {"kind": "tool", "tool": name, "command": line} if ok else {
-        "kind": "command", "allowed": False, "tool": name, "command": line}
+    return _RULES.moment(ts)
 
 
 # The programs the plan's step ``step`` starts, read from the record as it grows (from its end now:
@@ -358,33 +264,7 @@ class ProgramWatch:
             return []
         data = data[:data.rfind(b"\n") + 1]
         self._at += len(data)
-        got = []
-        for ln in data.splitlines():
-            try:
-                row = json.loads(ln)
-            except ValueError:
-                continue
-            if isinstance(row, dict) and _started_by(row)[1] == self.step \
-                    and (ev := _program_event(row)) is not None:
-                got.append((row.get("ts"), ev))
-        return got
-
-
-def _lines(path: Path) -> list[dict]:
-    out = []
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            for i, ln in enumerate(f):
-                if i >= MAX_LINES:
-                    break
-                try:
-                    r = json.loads(ln)
-                except ValueError:
-                    r = None
-                out.append(r if isinstance(r, dict) else {})
-    except OSError:
-        return []
-    return out
+        return _RULES.programs(data, self.step, _helpers())
 
 
 # Returns: The cursor ``after`` read: {source: lines already given}.
@@ -393,7 +273,7 @@ def read_cursor(after: str) -> dict[str, int]:
     for part in str(after or "").split(","):
         name, _, n = part.partition(".")
         if name in SOURCES and n.isdigit():
-            got[name] = int(n)
+            got[name] = min(int(n), sys.maxsize)
     return got
 
 
@@ -401,290 +281,67 @@ def _cursor(counts: dict[str, int]) -> str:
     return ",".join(f"{k}.{v}" for k, v in sorted(counts.items()))
 
 
-def _tokens(usage: dict) -> tuple[int, int]:
-    u = usage if isinstance(usage, dict) else {}
-    return (int(u.get("prompt") or 0) + int(u.get("cache_read") or 0)
-            + int(u.get("cache_write") or 0), int(u.get("output") or 0))
-
-
-# Returns: The connection a proxy row's request went on, in words.
-def _connection(row: dict) -> str:
-    provider = str(row.get("provider") or "")
-    plan = row.get("billing") == "subscription"
-    return {"chatgpt": "ChatGPT plan", "claude-code": "Claude plan", "anthropic": "Anthropic key",
-            "openai": "OpenAI key", "openrouter": "OpenRouter", "local": "Local model"}.get(
-        provider, provider + (" plan" if plan else ""))
-
-
-# Returns: ``text`` on one line, shortened for the stream's words.
-def _one_line(text: str, n: int = 200) -> str:
-    flat = " ".join(str(text or "").split())
-    return flat if len(flat) <= n else flat[:n - 1] + "…"
-
-
-def _program(argv) -> tuple[str, str]:
-    words = [str(a) for a in argv or []] if isinstance(argv, list) else str(argv or "").split()
-    name = os.path.basename(words[0]) if words else ""
-    return name, " ".join(words)[:300]
-
-
 # Haskap's own helpers in a jail (its pre-tool hook, its meter, its bridges): programs it starts
 # there for its controls, not the agent's tool calls. The folder is mounted read-only.
 _OWN_HELPERS = str(Path(__file__).resolve().parents[2] / "adapters" / "_shared" / "injail") + os.sep
 
 
-# Returns: Whether argv started one of Haskap's own helpers (_OWN_HELPERS), directly, through
-#   Python (python3 -I <helper> ...) or their native form (haskap-helper <helper> ...: one of the
-#   places injail/helper_bin.py finds it, exactly), or as a shell's whole command (sh -c
-#   "python3 -I <helper> ..." with no other command in it).
-def _own_helper(argv) -> bool:
+# Returns: Where they are, and the places injail/helper_bin.py finds their native form.
+def _helpers() -> dict:
     from adapters._shared.injail import helper_bin
 
-    words = [str(a) for a in argv or []] if isinstance(argv, list) else str(argv or "").split()
-    if len(words) == 3 and os.path.basename(words[0]) in ("sh", "bash", "dash") \
-            and words[1] == "-c":
-        if any(c in words[2] for c in ";&|`$<>()\n"):
-            return False
-        words = words[2].split()
-    if words and (os.path.basename(words[0]).startswith("python")
-                  or words[0] in helper_bin.candidates()):
-        words = [w for w in words[1:] if not w.startswith("-")][:1]
-    return bool(words) and words[0].startswith(_OWN_HELPERS) and "/../" not in words[0]
+    return {"folder": _OWN_HELPERS, "native": helper_bin.candidates()}
+
+
+# The graphs made ready, by entry and entry point, each with the manifest it was made of.
+_READY: dict[tuple[str, str], tuple] = {}
+
+
+# Returns: The graph entry ``entry``'s entry point ``point`` is followed through, or None.
+def _graph_of(entry: str, point: str):
+    from harness.entries import registry
+
+    try:
+        e = registry.get(entry)
+    except ValueError:
+        e = None
+    m = e.manifest if e is not None else None
+    if m is None or m.graph is None:
+        return None
+    had = _READY.get((entry, point))
+    if had is not None and had[0] is m:
+        return had[1]
+    p = next((p for p in m.entry_points if p.id == point), None) or m.entry_points[0]
+    sig = getattr(m, "signals", None)
+    made = _graph(m.graph.flow(p.id), sig.for_point(p.id) if sig is not None else ())
+    _READY[entry, point] = m, made
+    return made
+
+
+# Returns: What the records of run folder ``run_dir`` say since ``seen`` ({source: lines already given}; None: all
+#   of it, however much), or without ``events`` only the steps.
+def _read(run_dir: Path, seen: dict[str, int] | None = None, events: bool = True) -> dict:
+    from harness.ui.words import saying_text
+
+    return _RULES.read(os.fspath(run_dir), seen, events, _helpers(), _graph_of, saying_text)
 
 
 # Returns: Every live event of run folder ``run_dir``, oldest first, each mapped to its
 #   workflow step (``node``), entry and own graph step, and the steps' states: {"events",
-#   "steps" ({node: {"entry", "entry_point", "state", "own": {step: state}, "current"}}),
+#   "steps" ({node: {"entry", "entry_point", "state", "own": {step: state}, "current", "rounds"}}),
 #   "counts" (lines read of each source)}.
 def collect(run_dir: Path) -> dict:
-    from harness.entries import registry
+    got = _read(run_dir)
+    return {k: got[k] for k in ("events", "steps", "counts")}
 
-    run_dir = Path(run_dir)
-    rows = {name: _lines(run_dir / f) for name, f in SOURCES.items()}
-    counts = {name: len(r) for name, r in rows.items()}
-    # Each entry run: its node, entry, entry point, grants and when it ran.
-    runs: list[dict] = []
-    grant_of: dict[str, dict] = {}
-    for r in rows["audit"]:
-        if r.get("event") == "adapter_started":
-            run = {"node": str(r.get("state") or ""), "entry": str(r.get("entry_id") or ""),
-                   "host": str(r.get("host") or ""),
-                   "entry_point": str(r.get("entry_point") or ""), "start": str(r.get("ts")),
-                   "end": "", "status": ""}
-            runs.append(run)
-            run["second"] = {str(c.get("grant_id")) for c in (r.get("connections") or [])[1:]
-                             if isinstance(c, dict) and c.get("grant_id")}
-            for g in [r.get("grant_id"), *(c.get("grant_id") for c in r.get("connections") or ()
-                                           if isinstance(c, dict))]:
-                if g:
-                    grant_of[str(g)] = run
-        elif r.get("event") == "adapter_finished":
-            run = next((x for x in reversed(runs) if x["node"] == r.get("state")
-                        and not x["end"]), None)
-            if run is not None:
-                run["end"], run["status"] = str(r.get("ts")), str(r.get("status") or "")
 
-    def running_at(at: str, entry: str = "", node: str = "") -> dict | None:
-        t = _epoch(at)
-        hit = [x for x in runs if (not node or x["node"] == node) and _epoch(x["start"]) <= t + 1
-               and (not x["end"] or t <= _epoch(x["end"]) + 1)
-               and (node or not entry or entry in (x["entry"], x["host"]))]
-        if hit:
-            return hit[-1]
-        return next((x for x in reversed(runs) if not entry or entry in (x["entry"], x["host"])),
-                    None)
-
-    events: list[dict] = []
-
-    def add(src: str, i: int, run: dict | None, **ev) -> None:
-        ev.setdefault("node", run["node"] if run else "")
-        ev.setdefault("entry", run["entry"] if run else "")
-        events.append({"id": f"{src}:{i}", **ev, "_run": run})
-
-    for i, r in enumerate(rows["audit"]):
-        e, at = r.get("event"), str(r.get("ts") or "")
-        node = str(r.get("state") or r.get("node") or "")
-        run = next((x for x in reversed(runs) if x["node"] == node
-                    and _epoch(x["start"]) <= _epoch(at) + 0.001), None) \
-            if r.get("state") else None
-        if e == "adapter_signal":
-            sig = r.get("signal")
-            if sig == "file":
-                ch = r.get("change")
-                words = {"added": "Wrote", "changed": "Changed", "removed": "Removed"}.get(
-                    str(ch), "Wrote")
-                stat = (f" (+{r.get('lines_added')} −{r.get('lines_removed')})"
-                        if r.get("lines_added") or r.get("lines_removed") else "")
-                add("audit", i, run, at=at, kind="file", path=str(r.get("path") or ""),
-                    change=str(ch or ""), size=int(r.get("size") or 0),
-                    lines_added=int(r.get("lines_added") or 0),
-                    lines_removed=int(r.get("lines_removed") or 0),
-                    text=f"{words} {r.get('path')}{stat}")
-            elif sig == "step":
-                add("audit", i, run, at=at, kind="told", step=str(r.get("step") or ""),
-                    text=str(r.get("text") or ""))
-            else:
-                add("audit", i, run, at=at, kind="tool", tool=str(r.get("tool") or ""),
-                    log=sig == "log", text=str(r.get("text") or ""))
-        elif e == "adapter_steering":
-            add("audit", i, run, at=at, kind="note", by=str(r.get("by") or ""),
-                note_id=str(r.get("note_id") or ""), via=str(r.get("via") or ""),
-                request_id=str(r.get("request_id") or ""),
-                text=(("Your note" if r.get("by") == "person" else "Haskap's note")
-                      + (f", added to its model request {r.get('request_id')}"
-                         if r.get("via") == "proxy" else
-                         ", given as a message in its own session" if r.get("via") == "session"
-                         else ", given before its next command")
-                      + f": “{str(r.get('text') or '')[:300]}”"), note=str(r.get("text") or ""))
-        elif e == "adapter_question":
-            # A question it asked the person with its tool (harness.entries.ask_person), and
-            # how it ended.
-            status, q = str(r.get("status") or ""), str(r.get("question") or "")
-            words = {"asked": f"It asked you: “{q[:300]}”",
-                     "answered": f"You answered: “{str(r.get('answer') or '')[:300]}”",
-                     "unanswered": f"No answer came to “{q[:200]}”",
-                     "withdrawn": f"Its question “{q[:200]}” was withdrawn"}.get(status, q)
-            add("audit", i, run, at=at, kind="control", control="question", status=status,
-                question_id=str(r.get("question_id") or ""), question=q,
-                choices=[str(c) for c in r.get("choices") or ()],
-                answer=str(r.get("answer") or ""), why=str(r.get("why") or ""),
-                text=words + (f" ({r.get('why')})" if r.get("why") else ""))
-        elif e == "adapter_started":
-            add("audit", i, run, at=at, kind="step", state="working",
-                text=f"{r.get('entry_id')} started in its sandbox")
-        elif e == "adapter_finished":
-            add("audit", i, run, at=at, kind="step", state=str(r.get("status") or ""),
-                text=f"{r.get('entry_id')} ended {r.get('status')}")
-        elif e == "adapter_control" and r.get("control") in ("pause", "resume", "stop",
-                                                              "gate_refused", "step_boundary",
-                                                              "spending_cap", "web_limit"):
-            add("audit", i, run, at=at, kind="control", control=str(r.get("control")),
-                text=f"{r.get('control')}: {str(r.get('reason') or '')[:300]}".rstrip(": "))
-        elif e == "host_step_moved":
-            # A step its model did not do, given to another one or asked about
-            # (harness.host.subcycle), in the reader's language.
-            from harness.ui.words import saying_text
-
-            add("audit", i, None, node=str(r.get("node") or ""), entry=str(r.get("entry") or ""),
-                at=at, kind="control", control="model_moved",
-                from_model=str(r.get("from_model") or ""), to_model=str(r.get("to_model") or ""),
-                why=str(r.get("kind") or ""), act=str(r.get("act") or ""),
-                text=((saying_text(r["say"]) if isinstance(r.get("say"), dict) else "")
-                      or str(r.get("words") or ""))[:900])
-        elif e == "host_result_check":
-            add("audit", i, None, node=str(r.get("node") or ""), entry="", at=at, kind="check",
-                check=str(r.get("check") or ""), verdict=str(r.get("status") or ""),
-                text=f"Haskap's {r.get('check')} check: {r.get('status')}: "
-                     f"{str(r.get('detail') or '')[:300]}")
-        elif e == "host_step" and r.get("node_type") == "check":
-            add("audit", i, None, node=str(r.get("node") or ""), entry="", at=at, kind="check",
-                check="checks", verdict=str(r.get("outcome") or ""),
-                text=f"Haskap's checks {'passed' if r.get('outcome') == 'passed' else 'did not pass'}")
-    for i, r in enumerate(rows["proxy"]):
-        if not r or r.get("route") == "/rehost/turn-end" or r.get("provider") == "haskap-search":
-            continue
-        run = grant_of.get(str(r.get("grant_id") or ""))
-        safety = r.get("role") == "risk-checker"
-        if run is None:
-            run = running_at(str(r.get("ts") or "")) if safety else None
-        tin, tout = _tokens(r.get("usage") or {})
-        secs = round(int(r.get("elapsed_ms") or 0) / 1000, 1)
-        ok = int(r.get("status") or 0) < 400
-        add("proxy", i, run, at=str(r.get("ts") or ""), kind="model",
-            connection=_connection(r), model=str(r.get("model") or ""), tokens_in=tin,
-            tokens_out=tout, seconds=secs, status=int(r.get("status") or 0),
-            request_id=str(r.get("request_id") or ""), safety=safety,
-            second=str(r.get("grant_id") or "") in ((run or {}).get("second") or ()),
-            steering=[s for s in r.get("steering") or [] if isinstance(s, dict)],
-            asked=[str(s) for s in r.get("own_steps") or []],
-            text=(("Safety check · " if safety else "") + f"{_connection(r)} · "
-                  f"{str(r.get('model') or '').split('/', 1)[-1]} · {tin:,} in / {tout:,} out"
-                  + (f" · {secs} s" if secs else "")
-                  + ("" if ok else f" · refused: {str(r.get('reason') or '')[:200]}")))
-    for i, r in enumerate(rows["risk"]):
-        if not r:
-            continue
-        at = _iso(r.get("ts"))
-        run = running_at(at, str(r.get("agent") or ""))
-        cmd = str((r.get("action") or {}).get("command") or "")
-        allowed = r.get("decision") == "allow"
-        add("risk", i, run, at=at, kind="command", allowed=allowed, command=cmd[:2000],
-            tool=_program(cmd)[0], reason=str(r.get("reason") or "")[:500],
-            text=f"{'Allowed' if allowed else 'Refused'}: {_one_line(cmd)} "
-                 f"({str(r.get('reason') or '')[:200]})")
-    for i, r in enumerate(rows["exec"]):
-        did = _program_event(r)
-        if did is None:
-            continue
-        at = _iso(r.get("ts"))
-        run = running_at(at, *_started_by(r))
-        line = did["command"]
-        if r.get("decision") == "allow":
-            add("exec", i, run, at=at, **did, text=f"Started {_one_line(line)}")
-        else:
-            add("exec", i, run, at=at, **did,
-                reason=str(r.get("reason") or "")[:500],
-                text=f"Refused at the kernel: {_one_line(line)} "
-                     f"({str(r.get('reason') or '')[:200]})")
-    for i, r in enumerate(rows["search"]):
-        if not r:
-            continue
-        at = str(r.get("ts") or "")
-        what = (f"Read the page {str(r.get('url') or '')[:300]}" if r.get("kind") == "fetch"
-                else f"Searched the web for “{str(r.get('query') or '')[:200]}”")
-        add("search", i, running_at(at), at=at, kind="tool", web=True,
-            tool="fetch" if r.get("kind") == "fetch" else "search",
-            text=f"{what} ({r.get('status')})")
-    for i, r in enumerate(rows["browser"]):
-        if not r or r.get("kind") != "page" or r.get("status") != "opened":
-            continue
-        at = str(r.get("ts") or "")
-        add("browser", i, running_at(at), at=at, kind="tool", web=True, tool="browser",
-            text=f"Its browser opened {str(r.get('url') or '')[:300]}")
-    events.sort(key=lambda ev: (_epoch(ev["at"]), ev["id"]))
-    # Each entry run's own steps, followed through its signals.
-    maps: dict[int, StepMap] = {}
-    flows: dict[int, object] = {}
-    for run in runs:
-        try:
-            e = registry.get(run["entry"])
-        except ValueError:
-            e = None
-        m = e.manifest if e is not None else None
-        if m is None or m.graph is None:
-            continue
-        point = next((p for p in m.entry_points if p.id == run["entry_point"]), None) \
-            or m.entry_points[0]
-        flow = m.graph.flow(point.id)
-        sig = getattr(m, "signals", None)
-        maps[id(run)] = StepMap(flow, sig.for_point(point.id) if sig is not None else ())
-        flows[id(run)] = flow
-    for ev in events:
-        run = ev.pop("_run", None)
-        sm = maps.get(id(run)) if run is not None else None
-        if sm is None or ev["kind"] in ("step", "check", "control"):
-            ev["own_step"] = ""
-            if sm is not None and ev["kind"] == "step" and ev.get("state") in (
-                    "completed", "failed", "stopped"):
-                sm.end(str(ev["state"]))
-            continue
-        if ev["kind"] == "note":
-            ev["own_step"] = sm.current
-            continue
-        ev["own_step"] = sm.take(ev)
-    steps: dict[str, dict] = {}
-    for run in runs:
-        sm = maps.get(id(run))
-        steps[run["node"]] = {
-            "entry": run["entry"], "entry_point": run["entry_point"],
-            "state": "working" if not run["end"] else run["status"] or "completed",
-            "own": dict(sm.states) if sm else {}, "current": sm.current if sm else "",
-            "rounds": {k: v for k, v in (sm.rounds if sm else {}).items() if v}}
-    return {"events": events, "steps": steps, "counts": counts}
+# Returns: collect's "steps" alone: where each entry run is, without what it did.
+def steps(run_dir: Path) -> dict[str, dict]:
+    return _read(run_dir, events=False)["steps"]
 
 
 # Returns: GET /api/entry-runs/<id>/live of run folder ``run_dir``: {"events" (what is new
-#   since cursor ``after``, oldest first, at most MAX_EVENTS: each {"id", "at", "kind",
+#   since cursor ``after``, oldest first, at most 500: each {"id", "at", "kind",
 #   "node", "entry", "own_step", "text", ...its details}), "next" (the cursor to pass next
 #   time), "more" (whether more is waiting), "steps" (each workflow step's state and its own
 #   steps' states), "notes" (steering notes still waiting for their request), "held" (the
@@ -692,21 +349,8 @@ def collect(run_dir: Path) -> dict:
 def stream(run_dir: Path, after: str = "") -> dict:
     from harness.entries import steering
 
-    got = collect(run_dir)
-    seen = read_cursor(after)
-    new = [ev for ev in got["events"]
-           if int(ev["id"].rsplit(":", 1)[1]) >= seen.get(ev["id"].split(":", 1)[0], 0)]
-    more = len(new) > MAX_EVENTS
-    new = new[:MAX_EVENTS]
-    counts = dict(got["counts"])
-    if more:
-        # Only as far as what was given, for each source.
-        given: dict[str, int] = {}
-        for ev in new:
-            src, line = ev["id"].split(":", 1)
-            given[src] = max(given.get(src, seen.get(src, 0)), int(line) + 1)
-        counts = {k: given.get(k, seen.get(k, 0)) for k in counts}
-    return {"events": new, "next": _cursor(counts), "more": more, "steps": got["steps"],
+    got = _read(run_dir, read_cursor(after))
+    return {"events": got["events"], "next": _cursor(got["counts"]), "more": got["more"], "steps": got["steps"],
             "notes": [{k: n.get(k) for k in ("id", "text", "by", "step", "posted")}
                       for n in steering.notes(run_dir, steering.PENDING)
                       + steering.notes(run_dir, steering.TAKEN)],

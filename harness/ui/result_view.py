@@ -164,10 +164,10 @@ def recorded(run_dir: Path) -> list[dict]:
 
 # Returns: recorded() read from the audit log at path.
 def _read_recorded(path: Path) -> list[dict]:
-    from harness.record.jsonl import read_jsonl
+    from harness.record.jsonl import read_steps
 
     try:
-        raw = read_jsonl(path)
+        raw = read_steps(path)
     except (OSError, ValueError):
         return []
     out = []

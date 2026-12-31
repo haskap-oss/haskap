@@ -2015,10 +2015,10 @@ def on_event(cid: str, key: str, text: str, *, root: Path | None = None,
 # Returns: The steps of the run in ``folder`` that finished, from its audit records:
 #   [{"node", "entry", "status"}] in the order they finished.
 def finished_steps(folder) -> list[dict]:
-    from harness.record.jsonl import read_jsonl
+    from harness.record.jsonl import read_steps
 
     try:
-        recs = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
+        recs = [r for r in read_steps(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
     except (OSError, ValueError):
         return []
     return [{"node": str(r.get("state") or r.get("node") or ""),

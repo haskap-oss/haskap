@@ -2,9 +2,9 @@
 # Purpose: Reads and appends the JSON Lines run artifacts with one parsing contract for every log.
 # Used by: harness.record.{audit,conversation_trash,library,run_dirs},
 #   harness.host.{apply,deliverables,journal,needs_you},
-#   harness.haskap_agents.{activity,groupchat,ledger,workspace}, harness.crews.runs,
+#   harness.haskap_agents.{activity,driving,groupchat,ledger,workspace}, harness.crews.runs,
 #   harness.providers.model_evidence, harness.runtime.risk_checker,
-#   harness.ui.{conversation_care,host_runs,result_view,run_changes,run_finish}.
+#   harness.ui.{conversation_care,go_back,host_runs,result_view,run_changes,run_finish}.
 # Every *.jsonl the harness writes (audit, spans, proxy, hooks) is appended one
 # whole line at a time, newline last, so the newline is the commit point. A final line with no newline is an incomplete write
 # (being appended now, or cut off by a crash): it is never returned as a record and is
@@ -162,6 +162,23 @@ def read(path: Path, *, cap: int = MAX_ARTIFACT) -> Parsed:
 # Returns: The completed records in a file (see `read` and `parse` for the errors).
 def read_jsonl(path: Path) -> list[dict]:
     return read(path).records
+
+
+# Returns: read_jsonl's of a run's own record (audit.jsonl), without the files and log lines its entries'
+#   work gave as it went (adapter_signal: most of a long run's record; the live view shows them). For a
+#   page that asks again and again: only what was added since the last time is read
+#   (harness/platform/shared/native/src/record/rows.rs).
+# Errors: read_jsonl's.
+def read_steps(path: Path) -> list[dict]:
+    from harness.platform import native
+
+    lines = native.part("rows").steps(path, MAX_ARTIFACT)
+    if lines is not None:
+        try:
+            return [json.loads(line) for line in lines]
+        except ValueError:
+            pass                        # Said by the whole record's reader, with its line.
+    return [r for r in read_jsonl(path) if r.get("event") != "adapter_signal"]
 
 
 # A file read to be shown, not trusted: every completed record that parses and each line

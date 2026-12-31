@@ -620,14 +620,14 @@ class Driver:
     # Returns: The ask for the member of a team that ended last and was not looked at, while its leader
     #   (one of the steps ``working``) goes on; or None.
     def _member(self, run_id: str, folder: Path, working: list[str]) -> dict | None:
-        from harness.record.jsonl import read_jsonl
+        from harness.record.jsonl import read_steps
 
         wf = _workflow(folder)
         leads = {n["id"]: n for n in wf.get("nodes") or [] if n.get("team") and n["id"] in working}
         if not leads:
             return None
         try:
-            rows = [r for r in read_jsonl(folder / "audit.jsonl") if isinstance(r, dict)
+            rows = [r for r in read_steps(folder / "audit.jsonl") if isinstance(r, dict)
                     and r.get("event") == "host_route" and r.get("node") in leads]
         except (OSError, ValueError):
             return None

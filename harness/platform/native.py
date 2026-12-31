@@ -9,7 +9,7 @@
 #   * harness/platform/shared/native/target/release/: a checkout's, built by setup.sh or
 #     `cargo build --release` there. One older than its own source is refused, because it would
 #     answer by yesterday's rules.
-# Used by: harness.entries.kinds, overlaps and target; harness.platform.native_build; tests/platform/test_native_library.py.
+# Used by: harness.entries.kinds, overlaps, signals and target; harness.record.jsonl; harness.platform.native_build; tests/platform/test_native_library.py.
 
 from __future__ import annotations
 

@@ -8,6 +8,8 @@
 #![forbid(unsafe_code)]
 
 mod entries;
+mod py;
+mod record;
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -111,6 +113,170 @@ mod haskap_native {
             entries: &Bound<'_, PyAny>,
         ) -> PyResult<Vec<String>> {
             rules::near(own, mine, taken(entries)?).map_err(raised)
+        }
+    }
+
+    #[pymodule]
+    mod signals {
+        use std::collections::HashMap;
+        use std::path::PathBuf;
+
+        use pyo3::prelude::*;
+        use pyo3::types::PyDict;
+
+        use crate::entries::signals::{self as rules, Helpers};
+        use crate::entries::steps::{Asked, Place, Rule, Seen};
+        use crate::py;
+
+        #[pymodule_export]
+        use crate::entries::steps::Graph;
+
+        #[pyfunction]
+        fn sources() -> Vec<(&'static str, &'static str)> {
+            rules::SOURCES.to_vec()
+        }
+
+        #[pyfunction]
+        fn epoch(text: &str) -> PyResult<f64> {
+            py::epoch(text)
+        }
+
+        #[pyfunction]
+        fn moment(ts: &Bound<'_, PyAny>) -> PyResult<f64> {
+            py::Moment::of(Some(&py::value_of(ts)?))?.epoch()
+        }
+
+        // Returns: ``str(ev[key] or "")``.
+        fn word(ev: &Bound<'_, PyDict>, key: &str) -> PyResult<String> {
+            Ok(match ev.get_item(key)? {
+                Some(v) if v.is_truthy()? => py::str_of(&v)?,
+                _ => String::new(),
+            })
+        }
+
+        fn is(ev: &Bound<'_, PyDict>, key: &str) -> PyResult<bool> {
+            ev.get_item(key)?.map_or(Ok(false), |v| v.is_truthy())
+        }
+
+        // Runs ``go`` with event ``ev`` (as Python has it) as a rule reads it.
+        fn with_seen<T>(
+            ev: &Bound<'_, PyDict>,
+            go: impl FnOnce(&Seen<'_>) -> PyResult<T>,
+        ) -> PyResult<T> {
+            let [kind, tool, command, text, path, step] =
+                ["kind", "tool", "command", "text", "path", "step"].map(|k| word(ev, k));
+            let (kind, tool, command, text, path, step) =
+                (kind?, tool?, command?, text?, path?, step?);
+            let asked: Vec<String> = match ev.get_item("asked")? {
+                Some(v) if v.is_truthy()? => v
+                    .try_iter()?
+                    .map(|x| x?.extract())
+                    .collect::<PyResult<_>>()?,
+                _ => Vec::new(),
+            };
+            go(&Seen {
+                kind: &kind,
+                tool: &tool,
+                text: if command.is_empty() { &text } else { &command }.into(),
+                path: &path,
+                step: &step,
+                asked: &asked,
+                second: is(ev, "second")?,
+                log: is(ev, "log")?,
+                web: is(ev, "web")?,
+            })
+        }
+
+        #[pyfunction]
+        fn matches(py: Python<'_>, rule: Rule, ev: &Bound<'_, PyDict>) -> PyResult<bool> {
+            with_seen(ev, |seen| rule.matches(py, seen))
+        }
+
+        // An entry run followed through its steps as it runs.
+        #[pyclass]
+        struct Follow(Place);
+
+        #[pymethods]
+        impl Follow {
+            #[new]
+            fn new(graph: Py<Graph>) -> Self {
+                Follow(Place::new(graph.into()))
+            }
+
+            fn take(&mut self, py: Python<'_>, ev: &Bound<'_, PyDict>) -> PyResult<String> {
+                let step = with_seen(ev, |seen| self.0.take(py, seen, &mut Asked::default()))?;
+                Ok(step.map_or(String::new(), |s| self.0.graph.get().steps[s].clone()))
+            }
+
+            fn end(&mut self, status: &str) {
+                self.0.end(status);
+            }
+
+            #[getter]
+            fn current(&self) -> &str {
+                self.0.current.map_or("", |s| &self.0.graph.get().steps[s])
+            }
+
+            #[getter]
+            fn states(&self) -> Vec<(&str, &str)> {
+                self.0
+                    .graph
+                    .get()
+                    .steps
+                    .iter()
+                    .map(String::as_str)
+                    .zip(self.0.states.iter().copied())
+                    .collect()
+            }
+
+            #[getter]
+            fn rounds(&self) -> Vec<(&str, u32)> {
+                self.0
+                    .graph
+                    .get()
+                    .steps
+                    .iter()
+                    .map(String::as_str)
+                    .zip(self.0.rounds.iter().copied())
+                    .collect()
+            }
+        }
+
+        #[pyfunction]
+        fn read<'py>(
+            py: Python<'py>,
+            folder: PathBuf,
+            seen: Option<HashMap<String, usize>>,
+            events: bool,
+            helpers: Helpers,
+            graph: &Bound<'py, PyAny>,
+            said: &Bound<'py, PyAny>,
+        ) -> PyResult<Bound<'py, PyDict>> {
+            rules::read(py, &folder, seen.as_ref(), events, &helpers, graph, said)
+        }
+
+        #[pyfunction]
+        fn programs<'py>(
+            py: Python<'py>,
+            data: &[u8],
+            step: &str,
+            helpers: Helpers,
+        ) -> PyResult<Vec<(Bound<'py, PyAny>, Bound<'py, PyDict>)>> {
+            rules::programs(py, data, step, &helpers)
+        }
+    }
+
+    #[pymodule]
+    mod rows {
+        use std::path::PathBuf;
+
+        use pyo3::prelude::*;
+
+        use crate::record::rows;
+
+        #[pyfunction]
+        fn steps(py: Python<'_>, path: PathBuf, cap: u64) -> Option<Vec<String>> {
+            rows::steps(py, &path, cap)
         }
     }
 
