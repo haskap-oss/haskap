@@ -666,7 +666,9 @@ def _spawn_new(state, run_id: str, argv: list[str], kind: str) -> subprocess.Pop
 
 # Returns: The argv of `harness host <args>` with the run's host runs folder.
 def _host_argv(state, *args: str) -> list[str]:
-    return [sys.executable, "-m", "harness.cli", "host", *args,
+    from harness.host import forker
+
+    return [*forker.command("harness.cli", Path.cwd()), "host", *args,
             "--runs-root", str(root_of(state))]
 
 

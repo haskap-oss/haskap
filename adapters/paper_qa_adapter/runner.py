@@ -42,11 +42,11 @@ from __future__ import annotations
 
 import json
 import re
+import stat
 from pathlib import Path
 
 from adapters._shared import model_env, offline, search_env
 from harness.entries.contract import LaunchPlan, Outcome
-from harness.runtime import file_lock
 
 HERE = Path(__file__).resolve().parent
 
@@ -429,15 +429,20 @@ def nemotron_hosts(params: dict, keys: dict[str, str]) -> tuple[tuple[str, ...],
     return (() if host == NVIDIA_HOST else (host,)), key
 
 
-# Puts each PDF attachment of a Zotero data folder's ``storage`` (storage/<attachment key>/
-# <file>.pdf, a folder holding one PDF) where ZoteroDB keeps the PDFs it has (``cache``/<key>.pdf,
-# its get_pdf's own layout), as a hard link where both are on one disk, else a copy; one it
-# already holds is replaced only when the person's file changed (its size or time).
+# Puts a copy of each PDF attachment of a Zotero data folder's ``storage`` (storage/<attachment
+# key>/<file>.pdf, a folder holding one PDF) where ZoteroDB keeps the PDFs it has
+# (``cache``/<key>.pdf, its get_pdf's own layout); one it already holds is copied again only when
+# the person's file changed (its size or time). A copy, never a link of any kind: its jail may
+# write there, and what it wrote would be in the person's own file.
 def zotero_cache(storage: Path, cache: Path) -> None:
-    import os
-    import shutil
+    from harness.runtime import anchored
 
     cache.mkdir(parents=True, exist_ok=True)
+    for held in cache.iterdir():
+        # (Haskap once put the person's files here as hard links: this name of them goes.)
+        st = held.lstat()
+        if stat.S_ISREG(st.st_mode) and st.st_nlink > 1:
+            held.unlink()
     for folder in sorted(storage.iterdir()):
         if not folder.is_dir() or folder.is_symlink() \
                 or not re.fullmatch(r"[A-Z0-9]{8}", folder.name):
@@ -452,13 +457,7 @@ def zotero_cache(storage: Path, cache: Path) -> None:
             held = dest.stat()
             if (held.st_size, int(held.st_mtime)) == (mine.st_size, int(mine.st_mtime)):
                 continue
-        tmp = cache / f".{folder.name}.pdf.part"
-        tmp.unlink(missing_ok=True)
-        try:
-            os.link(src, tmp)
-        except OSError:
-            shutil.copy2(src, tmp)
-        file_lock.replace(tmp, dest)
+        anchored.put_file(storage, f"{folder.name}/{src.name}", cache.parent, f"{cache.name}/{dest.name}")
 
 
 # The person's Semantic Scholar API key, which its metadata lookups send as x-api-key when it is
