@@ -17,6 +17,18 @@ use crate::disk::{real, refused_at};
 #[pyclass(frozen)]
 pub struct Links(HashMap<PathBuf, PathBuf>);
 
+// Returns: Whether folder ``folder`` keeps its own owner from its list or, as one with mode 0600, from all that is in it.
+#[cfg(unix)]
+fn is_closed(folder: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    fs::symlink_metadata(folder).is_ok_and(|is| is.permissions().mode() & 0o500 != 0o500)
+}
+
+#[cfg(not(unix))]
+fn is_closed(_folder: &Path) -> bool {
+    false
+}
+
 #[cfg(unix)]
 fn opened_up(folder: &Path) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
@@ -55,13 +67,10 @@ fn is_nowhere(error: &io::Error) -> bool {
 fn walk(top: &Path, each: &mut impl FnMut(bool, &Path) -> PyResult<()>) -> PyResult<()> {
     let mut waiting = vec![top.to_path_buf()];
     while let Some(folder) = waiting.pop() {
+        if is_closed(&folder) {
+            opened_up(&folder).map_err(|e| refused_at(&e, &folder))?;
+        }
         let listed = match fs::read_dir(&folder) {
-            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                opened_up(&folder).and_then(|()| fs::read_dir(&folder))
-            }
-            listed => listed,
-        };
-        let listed = match listed {
             Err(e) if is_nowhere(&e) => continue,
             listed => listed.map_err(|e| refused_at(&e, &folder))?,
         };

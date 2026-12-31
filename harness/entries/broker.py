@@ -580,8 +580,8 @@ class _Launch:
     risk: Path | None
     gpu: str
     # The empty folders made on this computer for its covers (_covers), removed when it
-    # ends if still empty (unmake).
-    made: tuple[Path, ...] = ()
+    # ends if still empty (unmake): each (the run's folder it is in, its place there).
+    made: tuple[tuple[Path, str], ...] = ()
     # A container entry's memory limit in MB (its manifest's compute.memory_mb; 0 for an
     # entry that runs on this computer's own system places): its jail runs in a systemd
     # user scope held to it (harness.runtime.memory_limit).
@@ -712,9 +712,10 @@ class _Launch:
             with contextlib.suppress(Exception):
                 close()
         self.closers = ()
-        for p in reversed(self.made):
+        self.layout = jail.release(self.layout)
+        for root, rel in reversed(self.made):
             with contextlib.suppress(OSError):
-                p.rmdir()
+                anchored.rmdir(root, rel)
         if self.mac is not None:
             with contextlib.suppress(Exception):
                 self.mac.close()
@@ -723,6 +724,17 @@ class _Launch:
             with contextlib.suppress(Exception):
                 self.win.close()
             self.win = None
+
+    # Holds each place its jail binds inside one of ``roots`` (jail.hold), so what is bound is what
+    #   was checked, whatever a program of another jail puts in its place meanwhile. Linux only;
+    #   ``unmake`` lets go of them.
+    # Errors: Refused for one that is not what was checked any more.
+    def hold(self, roots: list[Path]) -> None:
+        try:
+            self.layout = jail.hold(self.layout, roots)
+        except OSError as exc:
+            raise Refused(f"{self.entry.manifest.name} was given a folder that was changed while "
+                          f"its sandbox was made ({exc})") from exc
 
     # Returns: ``env`` as the jail's program is given it: on macOS each place a jail shows
     #   elsewhere named where it really is (macos_jail.MacJail.rewrite_env); as it is on Linux.
@@ -1010,6 +1022,25 @@ class Broker:
         files = host_view.identity_files(self._beside_tmp("login"), shell=login)
         return [("--ro-bind", str(helpers), str(helpers)),
                 ("--ro-bind", str(files["passwd"]), "/etc/passwd")]
+
+    # Returns: The folders on this computer a program of some jail may be writing in now: the
+    #   run's writable places, the /tmp it sees, and the homes Haskap keeps for entries.
+    def _shared_roots(self) -> list[Path]:
+        from harness.entries import homes
+        from harness.paths import data_dir
+
+        return [*self.writable, self.private_tmp, (data_dir() / homes.FOLDER).resolve()]
+
+    # Makes the empty folder ``d`` a cover needs in one of the shared folders or of the places ``rw``
+    #   its jail writes: a program of another jail may be writing there, so no link is followed.
+    # Returns: (that folder, d's place in it), as _Launch.made keeps it.
+    # Errors: OSError when it is there, or cannot be made.
+    def _make_cover(self, d: Path, rw: list[Path]) -> tuple[Path, str]:
+        top = next((r for r in (*self._shared_roots(), *rw) if r in d.parents), d.parent)
+        rel = d.relative_to(top).as_posix()
+        with anchored.parent_of(top, rel) as (at, name):
+            anchored.mkdir_at(at, name)
+        return top, rel
 
     # Returns: The jail command, the environment it was asked for (credentials still to be
     #   stripped by the caller, subprocess_env) and the grant tokens in it that pass. An
@@ -2079,6 +2110,18 @@ class Broker:
                                   ro_named, rw_named,
                                   [(Path(str(c)), Path(str(d)))
                                    for c, d in plan.get("swapped") or []])
+        # What the containers of an entry that starts its own may ask to be given: its jail's own
+        # places, no more writable than there and behind the same covers. (A container daemon,
+        # podman_engine, was started with those places as its own.)
+        from harness.runtime import container_engine
+
+        given = [(str(n), str(r), ro) for of, ro in ((ro_named, True), (rw_named, False))
+                 for n, r in of]
+        if isinstance(engine, container_engine.Engine):
+            engine.give(given, covers, self._shared_roots())
+        elif machine_engine is not None:
+            machine_engine.update(given=given, given_covers=[tuple(str(a) for a in g)
+                                                            for g in covers])
         if pack_m is not None and "container-engine" in _needs(pack_m):
             # A pack whose programs run on its pinned images (pack.container_tools): an engine
             # of its own for this launch, its socket bound in for its container tool.
@@ -2240,8 +2283,7 @@ class Broker:
         made = []
         try:
             for d in to_make:
-                d.mkdir()
-                made.append(d)
+                made.append(self._make_cover(d, rw))
         except OSError as exc:
             _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens, risk=None,
                     gpu=gpu, made=tuple(made), engine=engine, stack=stack, gate=gate,
@@ -2481,8 +2523,8 @@ class Broker:
         for started in _starts(got, req):
             guard.trust(started)
         # And what the jail starts it behind (the forwarder, or env_exec), exactly.
-        if jail.started(got.layout, got.argv) != list(got.argv):
-            guard.trust(jail.started(got.layout, got.argv))
+        for starter in jail.starters(got.layout, got.argv):
+            guard.trust(starter)
         return guard
 
     # Gives the Windows jail of ``got`` (built: _Launch.cmd) what the manifest of its entry, of
@@ -2554,7 +2596,8 @@ class Broker:
     #   Haskap container sandboxes: each on its pinned image, no network but the run's single
     #   way out (``proxy_sock``, or none), every command checked by the run's risk service
     #   (``risk_raw`` is the run's view of its socket), and held to the manifest's memory
-    #   limit. Its work is under the run's own writable place, thrown away with the run.
+    #   limit. Its work is under the run's own writable place, thrown away with the run. What
+    #   its containers may ask to be given is told it once the jail's places are known (give).
     # Errors: Refused when containers or a memory limit cannot run here, or no image is given.
     def _engine_for(self, entry, risk_raw: str, proxy_sock):
         from harness.runtime import container, container_engine, memory_limit
@@ -2670,7 +2713,7 @@ class Broker:
         return container_engine.Engine(
             images, work, way_out=None, risk=check, socket_dir=self.private_tmp,
             memory_mb=int(m.compute.memory_mb), binds=binds, image_binds=image_binds,
-            covers=covers)
+            covers=covers, shared=self._shared_roots())
 
     # Returns: (the service stack of skill pack ``pack`` for this launch, not yet started;
     #   the gate to its MCP server, or None when it has none). Everything about the stack is
@@ -2963,7 +3006,8 @@ class Broker:
             pages = browser_relay.PAGE_LIMIT
         return browser_relay.BrowserService(
             binary, record=record, downloads=downloads, uploads=uploads, max_pages=pages,
-            on_event=on_event, entry_id=entry.id, parent=self.private_tmp, profile=profile)
+            on_event=on_event, entry_id=entry.id, parent=self.private_tmp, profile=profile,
+            shared=tuple(self._shared_roots()))
 
     # Stops ``proc``'s whole jail: a resume and a stop to all of it, a kill after STOP_GRACE.
     #   On macOS also every process under its policy's mark, also once ``proc`` itself has
@@ -3007,6 +3051,22 @@ class Broker:
 
             screen = guard = got = browser = None
             env_r = env_w = -1
+
+            # Starts what its jail is given that runs beside it: its display, its browser, its
+            # skill pack's servers.
+            def beside() -> None:
+                if screen is not None:
+                    # Its own display, up before it starts, down when it ends.
+                    with self._lock:
+                        self._displays.add(screen)
+                    screen.start()
+                if browser is not None and sys.platform not in ("darwin", "win32"):
+                    # Its own browser and relay, up before it starts, down when it ends.
+                    browser.start()
+                if got.stack is not None:
+                    # Its skill pack's server stack, up and set up before its host starts.
+                    got.stack.start()
+
             stream = False
             # What its browser asked for, and its stop at the run's page-visit limit
             # (harness.runtime.browser_relay): sent to the run as they come; at the limit the
@@ -3051,6 +3111,10 @@ class Broker:
                     got.layout, env_fd=env_r, env_python=_system_python(),
                     env_helper=(helper_bin.binary(env_exec.__file__)
                                 if got.layout.root is None else None))
+                if sys.platform.startswith("linux"):
+                    # (First: the sockets of these are among the places held.)
+                    beside()
+                    got.hold(self._shared_roots())
                 cmd, asked, tokens = got.cmd(), got.env, got.tokens
                 guard = self._exec_guard(got, req)
                 if guard is not None:
@@ -3058,17 +3122,8 @@ class Broker:
                         cmd = guard.wrap(cmd)
                     except execve_guard.Unavailable as exc:
                         raise Refused(f"the exec check cannot run here: {exc}") from exc
-                if screen is not None:
-                    # Its own display, up before it starts, down when it ends.
-                    with self._lock:
-                        self._displays.add(screen)
-                    screen.start()
-                if browser is not None and sys.platform not in ("darwin", "win32"):
-                    # Its own browser and relay, up before it starts, down when it ends.
-                    browser.start()
-                if got.stack is not None:
-                    # Its skill pack's server stack, up and set up before its host starts.
-                    got.stack.start()
+                if not sys.platform.startswith("linux"):
+                    beside()
             except Exception as exc:  # noqa: BLE001 - every refusal is answered, nothing runs
                 if screen is not None:
                     self._close_display(screen)
@@ -3124,7 +3179,8 @@ class Broker:
                                             stdout=subprocess.PIPE,
                                             stderr=subprocess.PIPE if stream else subprocess.STDOUT,
                                             start_new_session=True, preexec_fn=no_core.off,  # noqa: PLW1509 - see no_core
-                                            pass_fds=(*(guard.pass_fds if guard else ()), env_r))
+                                            pass_fds=(*(guard.pass_fds if guard else ()), env_r,
+                                                      *jail.held_fds(got.layout)))
             except OSError as exc:
                 if screen is not None:
                     self._close_display(screen)
@@ -3137,6 +3193,7 @@ class Broker:
                 send({"event": "refused", "reason": str(exc)})
                 return
             os.close(env_r)
+            got.layout = jail.release(got.layout)
             mark = got.mac.mark if got.mac is not None else ""
             if mark:
                 with self._lock:
@@ -4123,7 +4180,10 @@ def _workdir_mounts(pack, workdir: str, rw: list[Path]) -> list[tuple[str, ...]]
 #   with a hub HF_HUB_CACHE and HF_HUB_OFFLINE; nothing when it is not made or its source is
 #   not here now (packs.checkout_source: an optional data set not fetched). The optional data
 #   sets its links lead to are bound read-only at their own paths with the pack's others.
-# Errors: Refused when the pack is not installed as pinned.
+# Errors: Refused when the pack is not installed as pinned, or a program of another of its runs, which
+#   work in the same checkout, has put a link on the way to a part since it was made ready: bubblewrap
+#   would make the part's folder where that leads. (The folders on the way are not bound themselves,
+#   which would hold them in place: a program could then move nothing from one part to another.)
 def _checkout_mounts(pack, env: dict) -> list[tuple[str, ...]]:
     from harness.entries import packs
 
@@ -4150,6 +4210,12 @@ def _checkout_mounts(pack, env: dict) -> list[tuple[str, ...]]:
         if root not in src.parents:
             raise Refused(f"{pack.manifest.name}: {rel} is not in its installation")
         if src.is_dir():
+            if sys.platform.startswith("linux"):
+                try:
+                    os.close(anchored.hold(real, at))
+                except OSError as exc:
+                    raise Refused(f"another run of {pack.manifest.name} changed {at} in the copy of its tools "
+                                  f"they share as this one started: start it again ({exc})") from exc
             out.append(("--ro-bind", str(src), str(real / at)))
     if c.links and len(out) == 1:
         # None of its parts is installed here (each only with an NVIDIA GPU): the host is told

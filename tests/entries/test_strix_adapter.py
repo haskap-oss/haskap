@@ -615,6 +615,51 @@ def test_its_headless_run_runs_live_with_its_container(tmp_path, monkeypatch):
     assert list((out / "strix").glob("*/penetration_test_report.md"))
 
 
+# Its headless run on the working copy ("target: ."), live: its agent finds the project in its sandbox
+# container, reads it and changes it there, and nothing else of this computer is in it.
+@pytest.mark.skipif(not __import__("tests.entries.test_scanner_entries", fromlist=["x"])
+                    ._ready("strix"), reason="Strix is not installed here, or no sandbox")
+def test_its_agent_works_on_the_working_copy_live(tmp_path, monkeypatch):
+    import json
+
+    from harness.entries import homes
+    from tests.support import preview_run
+
+    seen: list = []
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    ws = tmp_path / "ws"
+    (ws / "src").mkdir(parents=True)
+    (ws / "src" / "app.py").write_text("SECRET_IN_CODE = 1\n", encoding="utf-8")
+    target = tmp_path / "target.md"
+    target.write_text("target: .\nmode: quick\nLook at it.\n", encoding="utf-8")
+    look = ("cd /workspace; ls; cat */src/app.py; echo by-its-agent > \"$(ls -d */src)/found.txt\"; "
+            f"ls {tmp_path} 2>&1; echo STRIX-SANDBOX-OK")
+    with preview_run.serving("strix", "test", tmp_path, "", -1,
+                             inputs={"target": target}, model=_model_handler(seen, look)) as page:
+        pass
+    assert page.outcome is not None and page.outcome.status == "completed", page.outcome
+    outputs = json.dumps([i.get("output") for _m, _p, b in seen for i in (b or {}).get("input") or []
+                          if isinstance(i, dict) and i.get("type") == "function_call_output"])
+    assert "STRIX-SANDBOX-OK" in outputs and "SECRET_IN_CODE" in outputs, outputs
+    assert (ws / "src" / "found.txt").read_text(encoding="utf-8") == "by-its-agent\n"
+    assert "target.md" not in outputs, outputs
+
+
+# A target of the task that is in the working copy is given by its whole path, one that leads out of
+# it and one that is no file as the task has it.
+def test_a_target_may_be_a_folder_of_the_working_copy(tmp_path):
+    from adapters.strix_adapter.runner import target_of
+
+    ws = tmp_path / "ws"
+    (ws / "src").mkdir(parents=True)
+    (ws / "api.yaml").write_text("openapi: 3.1.0\n", encoding="utf-8")
+    (tmp_path / "else").mkdir()
+    assert [target_of(t, ws) for t in (".", "./", "src", "./src/", "api.yaml")] == [
+        str(ws), str(ws), str(ws / "src"), str(ws / "src"), str(ws / "api.yaml")]
+    for t in ("https://app.example/src", "app.example", "git@host:org/repo.git", "../else", "/etc", ""):
+        assert target_of(t, ws) == t
+
+
 # Strix's terminal shim and the container tool start on Windows too (their Linux jail is in this
 # PC's Linux VM, but the scripts are Haskap's own and load anywhere): each signal they name
 # directly is one this platform's signal module has (Windows has no SIGHUP), the others only

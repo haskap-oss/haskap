@@ -60,6 +60,7 @@ from harness.entries.manifest import agent_web, controls_of, on_host, workspace_
 from harness.entries.refusals import EntryRefused, refused_as
 from harness.platform import native
 from harness.runtime import (
+    anchored,
     execve_guard,
     file_lock,
     proxy_socket,
@@ -1361,13 +1362,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                              *((g, "tool_route") for g in tool_grants),
                                              (search_grant, "search"))
                    if gid and (r := proxy_state.revoke_grant(gid)) is not None]
-        if account_env is not None:
-            # Its tools' keys are not left behind (pack.accounts_env).
-            with contextlib.suppress(OSError):
-                account_env.unlink(missing_ok=True)
-        for f in (account_files or {}).values():
-            with contextlib.suppress(OSError):
-                f.unlink(missing_ok=True)
+        # Its tools' keys are not left behind (pack.accounts_env, its accounts' files).
+        for f in (account_env, *(account_files or {}).values()):
+            if f is not None:
+                _remove_keys(scratch, f)
         with contextlib.suppress(OSError):
             terminal_words.end(scratch)
         if not ran:
@@ -2010,6 +2008,15 @@ def _write_accounts_env(m, plan, scratch: Path) -> Path | None:
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write("".join(f"{k}={v}\n" for k, v in sorted(keys.items())))
     return target
+
+
+# Removes ``file``, the keys Haskap wrote in the run's ``scratch`` (_write_accounts_env,
+#   _write_account_files), once the run has ended: that file alone, never one of the person's by the
+#   same name in a folder the run put a link to in the place of the file's own.
+def _remove_keys(scratch: Path, file: Path) -> None:
+    root = Path(scratch).resolve()
+    with contextlib.suppress(OSError):
+        anchored.unlink(root, Path(file).relative_to(root).as_posix())
 
 
 # Returns: ``plan`` with its tools' routes (route_env) in its environment. A route's variable

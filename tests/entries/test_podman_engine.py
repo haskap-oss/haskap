@@ -825,3 +825,51 @@ def test_the_daemon_ends_when_haskap_is_killed(tmp_path):
         started.stdout.close()
         for pid in left():
             os.kill(pid, signal.SIGKILL)
+
+
+# What an earlier run's containers left in the entry's image store, which they could write: a database
+# whose journal names a file of the person's as SQLite's to remove, and a link to one in the place of
+# Haskap's lock. Neither file is touched by the next daemon's start.
+@pytest.mark.skipif(not sys.platform.startswith("linux") or shutil.which("bwrap") is None,
+                    reason="the daemon's sandbox is Linux namespaces")
+def test_an_earlier_runs_store_changes_no_file_of_the_persons(tmp_path):
+    import sqlite3
+    import struct
+
+    from harness.runtime import host_view, podman_sandbox
+
+    person, store, work = tmp_path / "me", tmp_path / "store", tmp_path / "work"
+    for d in (person, store / "libpod", work / "root", work / "vartmp", work / "tmp",
+              tmp_path / "sock", tmp_path / "release/usr/local"):
+        d.mkdir(parents=True)
+    theirs = person / "thesis.txt"
+    theirs.write_text("years of work\n", encoding="utf-8")
+    db = store / "libpod" / "db.sql"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE DBConfig(TmpDir TEXT, RunRoot TEXT)")
+    con.execute("INSERT INTO DBConfig VALUES ('/old', '/old')")
+    con.commit()
+    con.close()
+    # (SQLite's format: a journal's header, then the record naming the journal of several databases.)
+    magic, name = bytes.fromhex("d9d505f920a163d7"), str(theirs).encode()
+    head = magic + struct.pack(">5I", 0, 0, db.stat().st_size // 4096, 512, 4096)
+    (store / "libpod" / "db.sql-journal").write_bytes(
+        head.ljust(512, b"\0") + struct.pack(">I", (1 << 30) // 4096 + 1) + name
+        + struct.pack(">2I", len(name), sum(name)) + magic)
+    spec = podman_engine.sandbox_spec(
+        tmp_path / "release/usr/local", work, store, tmp_path / "sock" / "podman.sock",
+        way_out=None, system=podman_engine._system(host_view.runtime_args()), uid=os.getuid(),
+        gid=os.getgid())
+    (work / "sandbox.json").write_text(json.dumps({**spec, "argv": ["/bin/true"]}), encoding="utf-8")
+    ran = subprocess.run(["/usr/bin/python3", "-I", podman_sandbox.__file__,
+                          str(work / "sandbox.json")], capture_output=True, text=True, timeout=60,
+                         check=False)
+    assert ran.returncode == 0, ran.stderr
+    assert theirs.read_text(encoding="utf-8") == "years of work\n"
+    with sqlite3.connect(db) as con:
+        assert con.execute("SELECT * FROM DBConfig").fetchall() == [
+            (podman_engine.TMP_DIR, podman_engine.RUN_ROOT)]
+    (store / podman_engine.LOCK).symlink_to(person / "new.txt")
+    podman_engine._own_lock(store).close()
+    assert (store / podman_engine.LOCK).is_file() and not (store / podman_engine.LOCK).is_symlink()
+    assert [p.name for p in person.iterdir()] == ["thesis.txt"]

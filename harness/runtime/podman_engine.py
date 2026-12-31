@@ -41,12 +41,13 @@ import contextlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
 from pathlib import Path
 
-from harness.runtime import file_lock, memory_limit, podman_one_id, toolchains
+from harness.runtime import anchored, file_lock, memory_limit, podman_one_id, toolchains
 
 # The port the way out is served on inside the daemon's network namespace.
 PROXY_PORT = 3128
@@ -239,12 +240,12 @@ class PodmanEngine:
         # One daemon at a time writes the entry's store, whose database names its containers. One
         # that starts beside it (two routes, two runs) has a store of its own, gone with it, and
         # the entry's images read-only.
-        self._lock = open(self.storage / LOCK, "ab")  # noqa: SIM115 - held until close
+        self._lock = _own_lock(self.storage)
         try:
             file_lock.flock(self._lock, file_lock.LOCK_EX | file_lock.LOCK_NB)
         except OSError:
             self.storage, kept = self.work / "store", self.storage
-        (self.storage / "storage").mkdir(parents=True, exist_ok=True)
+        anchored.folder(self.storage, "storage")
         cfg = self.work / "config"
         (cfg / "containers").mkdir(parents=True, exist_ok=True)
         for d in ("networks", "libpod", "runroot", "home", "vartmp", "root"):
@@ -360,6 +361,18 @@ class PodmanEngine:
         self._lock.close()
         file_lock.rmtree(self._dir, ignore_errors=True)
         self.emit({"event": "adapter_control", "control": "container_daemon_stopped"})
+
+
+# Returns: The lock file of image store ``storage``, open. An earlier run's containers could write there:
+#   anything but a file in its place (a link to one of the person's) is replaced, never opened.
+# Errors: OSError when it cannot be.
+def _own_lock(storage: Path):
+    with anchored.own_way(storage, LOCK) as (d, name):
+        with contextlib.suppress(FileNotFoundError):
+            if not stat.S_ISREG(anchored.lstat_at(d, name).st_mode):
+                anchored.remove_at(d, name)
+        return os.fdopen(os.open(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600,
+                                 dir_fd=d), "r+b")
 
 
 # Returns: The spec of the daemon's sandbox (harness.runtime.podman_sandbox's plan) for a daemon

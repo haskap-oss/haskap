@@ -114,7 +114,8 @@ _KIT = (("harness/runtime/host_view.py", "harness/runtime/host_view.py"),
         # stack (harness.runtime.service_stack, its holder and its MCP gate), started there
         # before the jail for an entry that needs one, with what they import (the image pull
         # and its checks, the jail's flags and its check, the memory limit's scope).
-        *((f, f) for f in ("harness/paths.py", "harness/runtime/confine.py",
+        *((f, f) for f in ("harness/paths.py", "harness/runtime/anchored.py",
+                           "harness/runtime/confine.py",
                            "harness/runtime/confine_check.py", "harness/runtime/container.py",
                            "harness/runtime/container_engine.py",
                            "harness/runtime/container_files.py",
@@ -1294,12 +1295,16 @@ def _engine_request(m: Machine, launch: Launch, plan: _Plan, run_dir: str) -> di
     e = launch.engine
     pairs = _pairs(launch, plan)
     covers = []
-    for g in e.get("covers") or ():
+    for g in e.get("covers") or e.get("given_covers") or ():
         at = next((there for want, there in pairs if tuple(want) == tuple(g)), None)
         if at is None:
             raise RemoteRefused(f"{launch.entry_name}'s containers' covers are not its "
                                 "sandbox's")
         covers.append(list(at))
+    # What its containers may ask to be given, by the names the jail there has for it.
+    there = {tuple(want): at for want, at in pairs}
+    given = [[at[2], at[1], bool(ro)] for named, real, ro in e.get("given") or ()
+             if (at := there.get(("--ro-bind" if ro else "--bind", real, named))) is not None]
     way_out = bool(e.get("way_out")) and launch.spec.forward is not None
     return {"images": dict(e["images"]), "assembled": _assembled(m, e),
             "store": f"{m.probe()['root']}/container-images/{e['store']}",
@@ -1312,7 +1317,8 @@ def _engine_request(m: Machine, launch: Launch, plan: _Plan, run_dir: str) -> di
                       for s, t, ro in e.get("binds") or ()],
             "image_binds": {ref: [[m.tree(Path(s)), t, bool(ro)] for s, t, ro in rows]
                             for ref, rows in (e.get("image_binds") or {}).items()},
-            "covers": covers, "pull": f"{run_dir}/pull.sock",
+            **({"covers": covers} if e.get("covers") else {"given_covers": covers}),
+            "given": given, "pull": f"{run_dir}/pull.sock",
             # Its containers trust the run's authority too, when its jail holds placeholders
             # for account keys (their way out is the same KeyGate's).
             **_engine_keys(launch, plan, way_out)}

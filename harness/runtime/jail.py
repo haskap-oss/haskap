@@ -16,11 +16,19 @@
 # The order of the arguments is the caller's: ``mounts`` are added in the order given,
 # after the empty home, so a jail built here is argument for argument the one its caller
 # built by hand before (tests/entries/test_jail_goldens.py pins them).
+#
+# A place another running jail can write in the folder above of can be swapped for a link between
+# Haskap's check and bubblewrap's bind: ``hold`` opens each such place, with no link followed, and
+# ``argv`` then binds the place held, not its name.
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
+import functools
 import os
 import shutil
+import subprocess
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -269,6 +277,115 @@ class JailSpec:
     # module loader, git), where Windows lets a container see neither C:\ nor C:\Users; a Linux
     # jail's folders above its places are bubblewrap's own, always there.
     ways_down: bool = False
+    # Linux only: the places it binds that are held open (``hold``), bound by their descriptors.
+    held: tuple[Held, ...] = ()
+
+
+# The options that put something at a place in the jail, named last.
+PLACED = ("--bind", "--ro-bind", "--dev-bind", "--tmpfs", "--symlink")
+
+
+# A place a jail binds, held open (``hold``): its ``source`` as the mounts name it, where it is bound
+# (``inside``), the descriptor ``fd`` of it and its device and inode (``ident``); ``seen`` is False
+# when a later mount covers it there.
+@dataclass(frozen=True)
+class Held:
+
+    source: str
+    inside: str
+    fd: int
+    ident: str
+    seen: bool
+
+
+# Returns: ``layout`` with each place it binds that is inside one of ``roots`` (folders a program of
+#   a jail may be writing in now), or inside a folder this jail is itself given to write (another run
+#   of the same entry may be), held open: ``argv`` binds that very file or folder, and the process
+#   that runs it is given ``held_fds`` of it; ``release`` closes them. ``layout`` itself on macOS and
+#   Windows, whose sandboxes are given paths, never mounts.
+# Errors: OSError for a place that is a link, or is reached through one, out of the folder it is in, or
+#   is gone (none is left open).
+def hold(layout: JailSpec, roots: Sequence[Path] = ()) -> JailSpec:
+    from harness.runtime import anchored
+
+    if not sys.platform.startswith("linux"):
+        return layout
+    groups = [*layout.mounts, *_groups(layout.forward)]
+    binds = [(i, *g) for i, g in enumerate(groups) if len(g) == 3 and g[0] in ("--bind", "--ro-bind")]
+    tops = {os.path.realpath(r) for r in roots}
+    tops |= {os.path.realpath(source) for _i, op, source, _in_jail in binds
+             if op == "--bind" and os.path.isdir(source)}
+    held: list[Held] = []
+    try:
+        for i, _op, source, inside in binds:
+            real = os.path.realpath(source)
+            out = [t for t in tops if _in(source, t) and not _in(real, t)]
+            if out:
+                raise anchored.UnsafePath(f"{source} is a link out of {out[0]}")
+            around = [t for t in tops if _in(real, t)]
+            if not around:
+                continue
+            top = min(around, key=len)
+            fd = anchored.hold(top, os.path.relpath(real, top) if real != top else "")
+            st = os.fstat(fd)
+            covered = any(_in(inside, g[-1]) for g in groups[i + 1:] if g[0] in PLACED)
+            held.append(Held(source, inside, fd, f"{st.st_dev}:{st.st_ino}", not covered))
+    except BaseException:
+        for h in held:
+            os.close(h.fd)
+        raise
+    return dataclasses.replace(layout, held=tuple(held))
+
+
+# Returns: Whether path ``p`` is ``top`` or inside it (both normal).
+def _in(p: str, top: str) -> bool:
+    return p == top or p.startswith(top.rstrip("/") + "/")
+
+
+# Returns: ``forward``'s binds as mount groups; none without one.
+def _groups(forward: Forward | None) -> list[tuple[str, ...]]:
+    flat = forward.mounts() if forward is not None else ()
+    return [flat[i:i + 3] for i, a in enumerate(flat) if a in ("--bind", "--ro-bind")]
+
+
+# Returns: The descriptors the process that runs ``argv(layout)`` must inherit.
+def held_fds(layout: JailSpec) -> tuple[int, ...]:
+    return tuple(h.fd for h in layout.held)
+
+
+# Returns: ``layout`` with nothing held any more, its descriptors closed.
+def release(layout: JailSpec) -> JailSpec:
+    for h in layout.held:
+        with contextlib.suppress(OSError):
+            os.close(h.fd)
+    return dataclasses.replace(layout, held=()) if layout.held else layout
+
+
+# Returns: Whether the bubblewrap at ``program`` binds a place by a descriptor (--bind-fd: 0.10 and
+#   later), as its own help says.
+@functools.lru_cache(maxsize=8)
+def binds_by_fd(program: str) -> bool:
+    try:
+        said = subprocess.run([program, "--help"], stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, errors="replace", check=False, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    said = said.stdout + said.stderr
+    return "--bind-fd" in said and "--ro-bind-fd" in said
+
+
+# Where held_check is bound in a jail whose bubblewrap cannot bind by a descriptor (``hold``).
+HELD_CHECK_INSIDE = "/run/haskap-held-check.py"
+
+
+# Returns: ``run``, what bubblewrap starts, behind held_check: started only once each place of
+#   ``layout`` held is seen there to be the one held.
+def _checked(layout: JailSpec, run: list[str]) -> list[str]:
+    places = [x for h in layout.held if h.seen for x in (h.ident, h.inside)]
+    if not places:
+        return run
+    check = [layout.env_python, "-I", HELD_CHECK_INSIDE, *places, "--"]
+    return [*(layout.root.through_host(check) if layout.root is not None else check), *run]
 
 
 # Where env_exec is bound in a jail without a way out (JailSpec.env_fd).
@@ -277,8 +394,21 @@ ENV_EXEC_INSIDE = "/run/haskap-env-exec.py"
 
 # Returns: What bubblewrap starts for ``inner`` in ``layout``: ``inner`` behind the forwarder,
 #   or behind env_exec (JailSpec.env_fd), or ``inner`` itself; through the host's loader in
-#   a container.
+#   a container; all behind held_check where bubblewrap cannot bind a place held (``hold``).
 def started(layout: JailSpec, inner: Sequence[str]) -> list[str]:
+    run = _behind(layout, inner)
+    if layout.held and not binds_by_fd(shutil.which("bwrap") or "bwrap"):
+        return _checked(layout, run)
+    return run
+
+
+# Returns: Each command that starts the next before ``inner`` itself in ``layout``, in turn.
+def starters(layout: JailSpec, inner: Sequence[str]) -> list[list[str]]:
+    all_of = started(layout, inner), _behind(layout, inner)
+    return [c for i, c in enumerate(all_of) if c != list(inner) and c not in all_of[:i]]
+
+
+def _behind(layout: JailSpec, inner: Sequence[str]) -> list[str]:
     run = list(inner)
     if layout.forward is not None:
         run = layout.forward.wrap(run, layout.env_fd)
@@ -339,6 +469,11 @@ def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[
     if layout.root is None:
         # No network of its own: no name lookups through the host's resolver either.
         cmd += host_view.resolver_hidden(cmd)
+    pinned = bool(layout.held) and binds_by_fd(bwrap)
+    if layout.held and not pinned:
+        from harness.runtime import held_check
+
+        cmd += ("--ro-bind", held_check.__file__, HELD_CHECK_INSIDE)
     run = started(layout, inner)
     if layout.root_ro:
         # Last: bwrap makes the mount points of everything above on the root first.
@@ -346,12 +481,40 @@ def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[
     # Checked as the sandbox it must be, or refused (confine_check.jailed).
     from harness.runtime.confine_check import jailed
 
-    full = [*cmd, "--chdir", str(layout.chdir), "--", *run]
-    if layout.forward is not None and layout.forward.transparent:
-        if layout.root is not None:
-            raise ValueError("a transparent way out is not given to a container entry")
-        full = layout.forward.launcher(full)
-    return jailed(emulated(layout, full))
+    def launched(opts: list[str]) -> list[str]:
+        full = [*opts, "--chdir", str(layout.chdir), "--", *run]
+        if layout.forward is not None and layout.forward.transparent:
+            if layout.root is not None:
+                raise ValueError("a transparent way out is not given to a container entry")
+            full = layout.forward.launcher(full)
+        return emulated(layout, full)
+
+    full = jailed(launched(cmd))
+    # (What was checked names each place; what is run binds the places held.)
+    return launched(by_fd(layout, cmd)) if pinned else full
+
+
+# Returns: bubblewrap's options ``cmd`` (its command not among them) with each place of ``layout`` held
+#   bound by its descriptor; for one whose --bind-fd is there (binds_by_fd). bubblewrap closes each
+#   as it binds it, so a place bound twice has two.
+# Errors: ValueError for one bound more often than it is held.
+def by_fd(layout: JailSpec, cmd: list[str]) -> list[str]:
+    held: dict[tuple[str, str], list[int]] = {}
+    for h in layout.held:
+        held.setdefault((h.source, h.inside), []).append(h.fd)
+    out, i = [], 0
+    while i < len(cmd):
+        fds = held.get((cmd[i + 1], cmd[i + 2])) if cmd[i] in ("--bind", "--ro-bind") \
+            and i + 2 < len(cmd) else None
+        if fds is None:
+            out.append(cmd[i])
+            i += 1
+        elif fds:
+            out += [f"{cmd[i]}-fd", str(fds.pop(0)), cmd[i + 2]]
+            i += 3
+        else:
+            raise ValueError(f"{cmd[i + 1]} is bound more often than it is held")
+    return out
 
 
 # Returns: ``full`` (a jail's command) started by harness.runtime.binfmt_jail, which first

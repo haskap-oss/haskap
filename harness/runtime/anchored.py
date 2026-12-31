@@ -1,9 +1,9 @@
 # harness/runtime/anchored.py
 # Purpose: Reads, writes and deletes files inside a tree that agent code can change, never through a symlink.
 # Used by: harness.checks.efficacy, harness.entries.{broker,packs,rendered_skills,run,run_links,vendor_signins},
-#   harness.host.{deliverables,extracted,graph,run_key_files}, harness.record.reclaim; the adapters
-#   that write in a home kept between runs, or keep or write files once a run has ended;
-#   tests/runtime/test_anchored.py.
+#   harness.host.{deliverables,extracted,graph,run_key_files}, harness.record.reclaim,
+#   harness.runtime.{browser_relay,jail,podman_engine}; the adapters that write in a home kept between runs, or keep or
+#   write files once a run has ended; tests/runtime/test_anchored.py.
 # File operations inside a directory tree that agent-controlled code can also change: a
 # worktree, the export a candidate's suite ran in, the working copy's git directory. A
 # plain open or unlink there resolves the path component by component and follows any
@@ -139,6 +139,40 @@ def parent_of(root: Path | str, rel: str, *, create: bool = False) -> Iterator[t
     finally:
         for fd in fds:
             os.close(fd)
+
+
+# Holds what is at rel inside root ("" for root itself), a file, folder or socket, by a descriptor
+#   that only names it (O_PATH), so what is done through it is done to that very one, whatever is put
+#   in its place afterwards.
+# Returns: The descriptor; the caller closes it.
+# Errors: UnsafePath for a link at rel or on the way to it, or an invalid rel; FileNotFoundError when
+#   it is missing; other OSError. Linux only.
+def hold(root: Path | str, rel: str) -> int:
+    fd = os.open(root, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        for name in parts_of(rel) if rel else ():
+            above, fd = fd, os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+            os.close(above)
+        if stat.S_ISLNK(os.fstat(fd).st_mode):
+            raise UnsafePath(errno.ELOOP, f"{rel or root} is a link")
+    except OSError as exc:
+        os.close(fd)
+        if exc.errno == errno.ENOTDIR:
+            # (A link, or a file, on the way.)
+            raise UnsafePath(exc.errno, f"{rel} is reached through a link or a file") from None
+        raise
+    return fd
+
+
+# Removes the folder at rel inside root when it is empty, no link on the way to it followed.
+# Errors: UnsafePath through parent_of; OSError when it is not empty, not a folder or not there.
+def rmdir(root: Path | str, rel: str) -> None:
+    with parent_of(root, rel) as (d, name):
+        if _win is not None:
+            # (Its folders on the way are held, so none is replaced meanwhile.)
+            os.rmdir(Path(root, rel))
+        else:
+            os.rmdir(name, dir_fd=d)
 
 
 # Raises UnsafePath (EINVAL) unless the open descriptor fd is a regular file.
