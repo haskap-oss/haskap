@@ -14,6 +14,8 @@ pub mod copilot_runtime;
 pub mod draft_text;
 pub mod idle_bound;
 pub mod kimi_runtime;
+pub mod kimi_server;
+pub mod request_ledger;
 pub mod schema;
 pub mod search_cap;
 pub mod search_gate;
