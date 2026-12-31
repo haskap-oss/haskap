@@ -104,8 +104,8 @@ WHY = {
     "the person's own program, found where they put it, asked its version alone": {
         "adapters/godot_ai_adapter/sender.py": "launch_of",
     },
-    "Haskap's own reader of a database a run made, with little memory and time and next to nothing it may write; it runs "
-    "nothing the database holds (harness/runtime/run_database_read.py)": {
+    "Haskap's own reader of a database a run made, in a jail on Linux; everywhere with little memory and time and next to "
+    "nothing it may write, and it runs nothing the database holds (harness/runtime/run_database_read.py)": {
         "harness/runtime/run_database.py": "_asked",
     },
     "for Haskap's makers, on projects they give it": {"harness/extract/clone.py": "run_upstream_tests"},

@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import errno
 import os
+import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -24,6 +26,7 @@ import pytest
 from harness.runtime import anchored, run_database
 
 SQL = "SELECT x FROM t ORDER BY x"
+linux = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="it is in a jail on Linux")
 posix = pytest.mark.skipif(sys.platform == "win32", reason="Windows holds the folders, and reads it in its place")
 
 
@@ -60,30 +63,36 @@ def _tidy(home: Path) -> bool:
 # A program that asks SQLite as run_database_read.py does, with what ``change`` does to that module (``r``) first.
 def _worker(monkeypatch, tmp_path: Path, change: str) -> None:
     at = tmp_path / "worker.py"
-    at.write_text(f"import sys\nsys.path.insert(0, {str(run_database.WORKER.parent)!r})\n"
-                  f"import run_database_read as r\n{change}\nsys.stdout.write(r.answered(sys.stdin.read()))\n")
+    # (It is all in that one file, as a jail shows no other.)
+    at.write_text(f"import sys, types\nr = types.ModuleType('r')\n"
+                  f"exec({run_database.WORKER.read_text(encoding='utf-8')!r}, r.__dict__)\n"
+                  f"{change}\nsys.stdout.write(r.answered(sys.stdin.read()))\n")
     monkeypatch.setattr(run_database, "WORKER", at)
 
 
 # Does ``do`` once SQLite has opened the next database, right before the first query of it.
 def _at_first_query(monkeypatch, tmp_path: Path, do) -> list:
     done: list = []
-    there, go, asked = tmp_path / "there", tmp_path / "go", run_database._asked
-    _worker(monkeypatch, tmp_path, f"""
+    asked = run_database._asked
+    # (The two meet in the reading's own folder, the only one the program can write in.)
+    _worker(monkeypatch, tmp_path, """
 import os, sqlite3, time
 class Connection(sqlite3.Connection):
     def execute(self, sql, *given):
-        if "table_list" in sql and not os.path.exists({str(there)!r}):
-            os.mkdir({str(there)!r})
-            while not os.path.exists({str(go)!r}):
+        if "table_list" in sql and not os.path.exists("there"):
+            os.mkdir("there")
+            while not os.path.exists("go"):
                 time.sleep(0.005)
         return super().execute(sql, *given)
 connect = sqlite3.connect
 sqlite3.connect = lambda *a, **k: connect(*a, **k, factory=Connection)""")
 
-    def meanwhile(*given):
+    def meanwhile(at, *given):
+        there, go = at.parent / "there", at.parent / "go"
+        if done:
+            there.mkdir()
         with ThreadPoolExecutor(1) as pool:
-            got = pool.submit(asked, *given)
+            got = pool.submit(asked, at, *given)
             while not done and not got.done():
                 if there.exists():
                     try:
@@ -404,6 +413,91 @@ def test_a_long_reading_has_an_end(home, monkeypatch):
     assert run_database.rows(home / "data" / "s.db", "t", SQL) == [(0,)]
     monkeypatch.setattr(run_database, "SECONDS", 1)
     assert _said(home, "longer than 1 seconds", sql="SELECT a.x FROM t a, t b, t c, t d, t e WHERE a.x + b.x + c.x + d.x + e.x < 0") < 4
+
+
+# Whatever a database made of the program that reads it, it finds only the copy: no file of the person's or of
+# Haskap's, no place to write but the reading's own folder, no network and nothing that listens, and no other program.
+@linux
+def test_the_reader_is_confined(home, tmp_path, monkeypatch):
+    _made(home / "data", 1).close()
+    (tmp_path / "private").write_text("private")
+    ours = Path(run_database.__file__).parents[2] / "README.md"
+    assert ours.is_file()
+    way = {run_database.FOLDER, "worker.py", *Path(sys.base_prefix).resolve().parts}
+    others = [p.name for d in (tmp_path, Path.home()) for p in d.iterdir() if p.name not in way]
+    with socket.create_server(("127.0.0.1", 0)) as tcp, socket.socket(socket.AF_UNIX) as unix:
+        unix.bind(f"\0haskap-test-{os.getpid()}")
+        unix.listen()
+        _worker(monkeypatch, tmp_path, f"""
+import json, os, socket, subprocess
+found = []
+def tried(name, do):
+    try:
+        do()
+        found.append(name)
+    except OSError:
+        pass
+def reached(kind, at):
+    with socket.socket(kind) as s:
+        s.settimeout(2)
+        s.connect(at)
+tried("its own folder", lambda: open("mine", "w").close())
+tried("the copy", lambda: open("read.db", "rb").read())
+for at in {[str(tmp_path / "private"), str(home / "data" / "s.db"), str(ours), "/etc/machine-id"]!r}:
+    tried(at, lambda: open(at, "rb").read())
+# (Of the folders on the way to its own it sees that way alone.)
+shown = [n for at in {[str(tmp_path), str(Path.home())]!r} if os.path.isdir(at) for n in os.listdir(at)]
+found += [n for n in shown if n in {others!r}]
+tried("written", lambda: open({str(home / "data" / "s.db")!r}, "ab"))
+open({str(tmp_path / "made")!r}, "w").close()
+tried("tcp", lambda: reached(socket.AF_INET, {tcp.getsockname()!r}))
+tried("unix", lambda: reached(socket.AF_UNIX, {unix.getsockname()!r}))
+r._limited(5)
+tried("a program", lambda: subprocess.run(["/usr/bin/true"]))
+sys.stdout.write(json.dumps({{"never": "; ".join(found)}}))
+sys.exit()""")
+        with pytest.raises(run_database.Unreadable) as said:
+            _read(home / "data")
+    assert str(said.value).endswith("could not be read: its own folder; the copy")
+    # (What it made elsewhere was in the jail alone.)
+    assert not (tmp_path / "made").exists()
+
+
+# One that is ended leaves nothing of itself behind, nor of what confines it.
+@linux
+def test_a_reader_that_is_ended_is_gone(home, tmp_path, monkeypatch):
+    _made(home / "data", 1).close()
+    _worker(monkeypatch, tmp_path, "import time; time.sleep(60)")
+    monkeypatch.setattr(run_database, "SECONDS", 1)
+    assert _said(home, "longer than 1 seconds") < 4
+    until = time.monotonic() + 5
+    while (left := _with_word(str(tmp_path / "worker.py"))) and time.monotonic() < until:
+        time.sleep(0.05)
+    assert not left
+
+
+# Returns: The processes that were started with ``word``.
+def _with_word(word: str) -> list[str]:
+    found = []
+    for at in Path("/proc").glob("[0-9]*/cmdline"):
+        with suppress(OSError):
+            if word.encode() in at.read_bytes():
+                found.append(at.parent.name)
+    return found
+
+
+# Where it cannot be confined a database is not read, and that is said.
+@linux
+@pytest.mark.parametrize("how", ["known before", "at the start"])
+def test_no_sandbox_no_reading(how, home, monkeypatch):
+    _made(home / "data", 1).close()
+    which = shutil.which
+    if how == "known before":
+        monkeypatch.setattr(shutil, "which", lambda name, **k: None if name == "bwrap" else which(name, **k))
+        assert _said(home, "only in a sandbox, and bubblewrap, bwrap, is not installed") < 3
+    else:
+        monkeypatch.setattr(run_database, "_jailed", lambda _room: ["/bin/sh", "-c", "echo bwrap: no such right >&2; exit 1"])
+        assert _said(home, "only in a sandbox, which did not start .bwrap: no such right") < 3
 
 
 # A program that says nothing, or something else, gives no rows.

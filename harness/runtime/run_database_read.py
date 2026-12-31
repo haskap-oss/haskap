@@ -3,6 +3,7 @@
 #   do, it costs no more than the time, memory and disk this process may have, and ends only this process. What it
 #   answers is data alone.
 # Used by: harness/runtime/run_database.py starts it with Haskap's Python alone (-I -S): so it imports nothing of Haskap.
+#   On Linux it is in a jail as well (harness/runtime/jail.py).
 #
 # It reads one JSON object: "at" (the database), "of" (the one table that is read), "query", "values", "most" (rows),
 # "longest" (bytes of one value), "wait" (seconds for a lock), "cpu" (seconds of processor time). It answers one:
@@ -77,7 +78,7 @@ def _limited(cpu: int) -> None:
     import resource
 
     for which, most in ((resource.RLIMIT_AS, MEMORY), (resource.RLIMIT_FSIZE, ANSWER), (resource.RLIMIT_CPU, cpu),
-                        (resource.RLIMIT_CORE, 0)):
+                        (resource.RLIMIT_CORE, 0), (resource.RLIMIT_NPROC, 0)):
         hard = resource.getrlimit(which)[1]
         most = most if hard == resource.RLIM_INFINITY else min(most, hard)
         try:
