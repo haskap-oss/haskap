@@ -214,6 +214,22 @@ def test_a_command_runs_confined_after_the_risky_command_check_with_no_network(s
     assert not (space.dir / "never.txt").exists()
 
 
+# /var/tmp is a temporary folder as /tmp is: what other programs keep there is not a command's to read,
+# also when it names the file whole.
+@NEEDS_SHELL
+@pytest.mark.skipif(os.name != "posix", reason="Windows has no /tmp or /var/tmp")
+@pytest.mark.parametrize("base", ["/tmp", "/var/tmp"])
+def test_a_command_reads_nothing_of_the_temporary_folders(space, base):
+    import tempfile
+
+    space.ensure()
+    with tempfile.TemporaryDirectory(prefix="haskap-other-", dir=base) as other:
+        planted = Path(other) / "planted.txt"
+        planted.write_text("theirs", encoding="utf-8")
+        r = space.run(f"cat {planted}; ls {other}; echo done")
+    assert r["stdout"].strip() == "done" and "Permission denied" in r["stderr"], r
+
+
 @NEEDS_SHELL
 def test_a_command_is_stopped_at_its_time_limit_and_a_long_output_is_kept_in_a_file(space):
     space.ensure()
