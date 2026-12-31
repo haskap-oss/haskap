@@ -340,11 +340,16 @@ def project_servers(workspace: Path, server: Path, risk_socket: str, own
     said: list[str] = []
     for rel in PROJECT_MCP:
         path = Path(workspace) / rel
-        if path.is_symlink() or plain_file.leads_out(path, workspace):
+        if path.is_symlink():
             raise ValueError(f"the project's {rel.as_posix()} is a link, which Haskap does not "
                              "follow: make it a file")
         if not path.is_file():
             continue
+        if plain_file.leads_out(path, workspace):
+            # (Refused, not left out: jcode itself would start what it finds there unchecked.)
+            raise ValueError(f"the project's {rel.parts[0]} is a link that leads out of the project, "
+                             f"which Haskap does not follow: make it a folder, or take its {rel.name} "
+                             "away")
         try:
             doc = json.loads(plain_file.read_text(path, within=workspace))
         except (OSError, ValueError):

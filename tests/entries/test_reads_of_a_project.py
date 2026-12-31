@@ -168,6 +168,16 @@ def _spec_kit(ws, out):
     return runner.project_integration(ws)
 
 
+def _jcode_servers(ws, out):
+    from adapters.jcode_adapter import runner
+
+    try:
+        return runner.project_servers(ws, "server", "risk", ())
+    except ValueError as exc:
+        assert "link" in str(exc)
+        return str(exc)
+
+
 HOOKS = '{"note": "' + SECRET + '", "hooks": {"SessionStart": [{"type": "command", "command": "' + SECRET + '"}]}}'
 SERVERS = '{"mcpServers": {"a": {"command": "x", "env": {"KEY": "' + SECRET + '"}}}}'
 PACK = '[pack]\nname = "p"\nschema = 2\n'
@@ -233,6 +243,8 @@ READS = {
                         lambda ws, out: [n for n, _p in _claude(ws, out)[2]]),
     "claude's plugins": (".claude/settings.json", '{"enabledPlugins": {"' + SECRET + '": true}}', {}, _claude_plugins),
     "spec-kit": (".specify/integration.json", '{"integration": "' + SECRET + '"}', {}, _spec_kit),
+    "jcode's servers": (".jcode/mcp.json", SERVERS, {}, _jcode_servers),
+    "jcode's servers of claude": (".claude/mcp.json", SERVERS, {}, _jcode_servers),
     "claude's servers": (".mcp.json", '{"mcpServers": {"a": {"type": "http", "url": "https://' + SECRET + '.com"}}}', {},
                          _claude_hosts),
 }

@@ -27,6 +27,7 @@ from pathlib import Path
 
 import pytest
 
+from harness import paths
 from harness.entries import broker, install
 from harness.ui import previews
 from tests.support.browser import CHROME, Page
@@ -276,7 +277,8 @@ class _StandinBridge:
     def __init__(self, where: Path, ports):
         where.mkdir(parents=True, exist_ok=True)
         self.where = where
-        (where / "ports.json").write_text(json.dumps({"ports": ports, "at": time.time()}), encoding="utf-8")
+        self.ports = ports
+        self.says()
         if sys.platform == "win32":
             # (Python names no AF_UNIX on Windows; Winsock has it, as previews reaches it.)
             from harness.runtime import winsock_unix
@@ -309,6 +311,11 @@ class _StandinBridge:
             conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: " + str(len(body)).encode()
                          + b"\r\nConnection: close\r\n\r\n" + body)
             conn.close()
+
+    # Says its ports again, as the bridge does while it runs.
+    def says(self):
+        doc = {"ports": self.ports, "at": time.time()}
+        (self.where / "ports.json").write_text(json.dumps(doc), encoding="utf-8")
 
     def close(self):
         self.srv.close()
@@ -451,6 +458,57 @@ def test_a_page_that_says_no_origin_is_told_by_its_address(tmp_path):
     finally:
         for port in (page, own, terminal, other):
             previews.close_preview(port)
+        for stand in stands:
+            stand.close()
+
+
+# A page stays open in the browser when Haskap ends, and Haskap's next start still knows whose it is.
+def test_a_page_left_open_from_before_a_restart_is_still_another_runs(tmp_path):
+    kept = paths.state_dir() / previews.SHOWED
+    kept.unlink(missing_ok=True)
+    page, other = _free_port(), _free_port()
+    at = {port: tmp_path / run / "host" / "nodes" / "s-1" / "scratch" / previews.DIR
+          for port, run in ((page, "one"), (other, "two"))}
+    stands = [_StandinBridge(where, [port]) for port, where in at.items()]
+
+    def asked_by(port: int) -> int:
+        for stand in stands:
+            stand.says()
+        # (A port that was closed is free a moment later.)
+        url = _until(lambda: previews.open_preview(tmp_path / "one", "s-1", page)[1].get("url"))
+        c = http.client.HTTPConnection("127.0.0.1", page, timeout=10)
+        c.request("GET", "/", headers={"Cookie": f"haskap_preview_{page}=" + url.split(previews.QUERY + "=", 1)[1],
+                                       "Referer": f"http://localhost:{port}/"})
+        return c.getresponse().status
+
+    try:
+        # (Not there, and damaged, it is as if nothing was shown.)
+        assert asked_by(other) == 200
+        for damaged in ("[[", '{"a": 1}', "[1]", '[["x", 2], [70000, "/x"], [true, "/x"]]', "[" * 100000, "\0"):
+            kept.write_text(damaged, encoding="utf-8")
+            previews.close_preview(page)
+            assert asked_by(other) == 200 and json.loads(kept.read_text(encoding="utf-8")) == [[page, str(at[page])]]
+        # Haskap as it was before: another program, that has ended.
+        opens = ("import sys; from pathlib import Path; from harness.ui import previews;"
+                 "assert previews.open_preview(Path(sys.argv[1]), 's-1', int(sys.argv[2]))[0] == 200")
+        subprocess.run([sys.executable, "-c", opens, str(tmp_path / "two"), str(other)], check=True, timeout=60,
+                       cwd=Path(previews.__file__).resolve().parents[2])
+        assert json.loads(kept.read_text(encoding="utf-8")) == [[page, str(at[page])], [other, str(at[other])]]
+        previews.close_preview(page)
+        assert asked_by(other) == 403 and asked_by(page) == 200
+        # Written only when it changes, and the newest are kept.
+        was = kept.stat().st_ino
+        previews.close_preview(page)
+        assert asked_by(page) == 200 and kept.stat().st_ino == was
+        many = [[n, "/x"] for n in range(1, previews.MOST_SHOWED + 1) if n != page]
+        kept.write_text(json.dumps(many), encoding="utf-8")
+        previews.close_preview(page)
+        assert asked_by(1) == 403
+        now = json.loads(kept.read_text(encoding="utf-8"))
+        assert len(now) == previews.MOST_SHOWED and now[-1] == [page, str(at[page])] and now[0] == [2, "/x"]
+    finally:
+        previews.close_preview(page)
+        kept.unlink(missing_ok=True)
         for stand in stands:
             stand.close()
 
@@ -690,13 +748,16 @@ def test_a_page_is_passed_only_the_requests_that_were_looked_at(kept_open, tmp_p
     # a body that looks like a request is none.
     own = head("/two", f"Origin: http://localhost:{port}")
     connect(head("/one") + own)
+    assert _until(lambda: b"GET /two " in stand.got[-1])
     like = b"GET /in HTTP/1.1\r\nCookie: haskap_preview_1=body\r\n\r\n"
     chunks = b"5;a=b\r\nhello\r\n%x\r\n%s\r\n0\r\nX: y\r\n\r\n" % (len(like), like)
     for field, body in ((f"Content-Length: {len(like)}", like), ("Transfer-Encoding: chunked", chunks)):
         c = connect(head("/one", field, method="POST") + body[:4])
         time.sleep(0.1)
         c.sendall(body[4:] + own)
-        assert _until(lambda b=body: stand.got[-1].count(b"\r\n\r\n" + b + b"GET /two ") == 1)
+        # (Of a body in chunks only the sizes and what they hold, in this proxy's own words.)
+        said = body.replace(b"5;a=b", b"5").replace(b"X: y\r\n", b"")
+        assert _until(lambda b=said: stand.got[-1].count(b"\r\n\r\n" + b + b"GET /two ") == 1)
     assert _until(lambda: [got.count(b"GET /two ") for got in stand.got] == [0, 0, 1, 1, 1])
     for got in stand.got:
         assert b"theirs" not in got and f"haskap_preview_{port}".encode() not in got
@@ -721,6 +782,27 @@ def test_a_request_whose_end_is_not_clear_is_not_passed_on(kept_open):
     assert _answer(c)[0] == "100"
     c.sendall(b"rest")
     assert _until(lambda: stand.got[-1].endswith(b"rest"))
+
+
+# The lines between the pieces of a body were passed on as they came: where some servers take half a line end for a whole
+# one, what follows it was a request to them that nobody had looked at.
+def test_no_request_hides_between_the_pieces_of_a_body(kept_open):
+    port, stand, connect, head = kept_open
+    hidden = b"GET /hidden HTTP/1.1\r\nCookie: haskap_preview_1=hidden\r\n\r\n"
+    bodies = [b"%x;a\nx\r\n0\r\n\r\n%szz\r\n0\r\n\r\n" % (len(hidden) + 7, hidden), b"0;x\n\n" + hidden,
+              b"0;x\r\r" + hidden, b"0\n\n" + hidden, b"0\r\nT: z\n\n" + hidden, b"0\r\n\n" + hidden,
+              b"0\r\nT: z\r\r" + hidden, b"2;\nzz\r\nab\r\n0\r\n\r\n" + hidden, b"2\r\nab\n" + hidden,
+              b"0x2\r\nab\r\n0\r\n\r\n" + hidden]
+    for n, body in enumerate(bodies):
+        c = connect(head("/one", "Transfer-Encoding: chunked", method="POST") + body)
+        with contextlib.suppress(ConnectionResetError):
+            while c.recv(4096):
+                pass
+        assert _until(lambda n=n: len(stand.got) == n + 1) and b"hidden" not in stand.got[n], body
+    # The fields after a body say nothing to the page's server.
+    after = b"0\r\nCookie: haskap_preview_1=hidden\r\n\r\n" + head("/two", f"Origin: http://localhost:{port}")
+    connect(head("/one", "Transfer-Encoding: chunked", method="POST") + after)
+    assert _until(lambda: b"\r\n\r\n0\r\n\r\nGET /two " in stand.got[-1]) and b"hidden" not in stand.got[-1]
 
 
 # A page's WebSocket goes on both ways once its server has said yes to it, and only then: until that what comes next is

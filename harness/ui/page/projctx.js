@@ -117,7 +117,7 @@ function projCtxDraw(body, p, r, st, reload, close){
     const ul = el('ul', 'ctx-list');
     for (const e of grp.items) ul.append(projCtxRow(p, e, reload, close));
     sec.append(ul);
-    const total = grp.total || grp.items.length, at = (grp.offset || 0) + grp.items.length;
+    const total = grp.total || grp.items.length; let at = (grp.offset || 0) + grp.items.length;
     if (total > at) {
       const more = el('button', 'link small', T('Show more ({n})', {n: total - at})); more.type = 'button';
       more.onclick = async () => { more.disabled = true;
@@ -126,8 +126,8 @@ function projCtxDraw(body, p, r, st, reload, close){
         const next = a && a.knowledge && (a.knowledge.groups || {})[g];
         if (!next) { more.disabled = false; return; }
         for (const e of next.items || []) ul.append(projCtxRow(p, e, reload, close));
-        const now = (next.offset || at) + (next.items || []).length;
-        if (now >= (next.total || 0)) more.remove(); else { more.disabled = false; more.textContent = T('Show more ({n})', {n: next.total - now}); } };
+        at = (next.offset || at) + (next.items || []).length;  // where the next press goes on
+        if (at >= (next.total || 0)) more.remove(); else { more.disabled = false; more.textContent = T('Show more ({n})', {n: next.total - at}); } };
       sec.append(more);
     }
     body.append(sec);

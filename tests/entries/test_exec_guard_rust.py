@@ -246,6 +246,26 @@ def _same(got: dict) -> None:
         assert b == a, f"row {i} differs:\npython: {a}\nrust:   {b}"
 
 
+# The system gives up looking for a path with ".." when any folder of the computer is renamed meanwhile. Each program is
+# found all the same, and checked once.
+@pytest.mark.parametrize("backend", ["python", "rust"])
+def test_a_program_is_found_while_folders_are_renamed(monkeypatch, tmp_path, backend):
+    (tmp_path / "a").mkdir()
+    renames = subprocess.Popen([sys.executable, "-I", "-c", "import os, sys\nos.chdir(sys.argv[1])\nwhile True:\n    "
+                                + "os.rename('a', 'b'); os.rename('b', 'a')", str(tmp_path)])
+    script = "n=0; while [ $n -lt 1000 ]; do /usr/bin/../../usr/bin/../bin/true || exit 3; n=$((n+1)); done; echo all-done"
+    record = tmp_path / "audit.jsonl"
+    try:
+        guard = _guard(monkeypatch, backend, record=record, decide=_Policy())
+        code, out = _run(guard, ["/bin/sh", "-c", script])
+    finally:
+        renames.kill()
+        renames.wait()
+    assert (code, out) == (0, "all-done\n")
+    rows = eg.read_record(record)
+    assert not [r for r in rows if r.get("unresolved") or not r["program"]] and len(rows) == 1001
+
+
 def test_the_main_workload_is_recorded_the_same_by_both(monkeypatch, tmp_path):
     policies = {}
 

@@ -99,19 +99,32 @@ struct OpenHow {
 }
 
 // Returns: An O_PATH descriptor of ``path`` as the process whose root is ``root`` sees it
-//   (execve_guard._open_in_root). Errors: the lookup's errno.
+//   (execve_guard._open_in_root). A path with ".." is given up by the system (EAGAIN) when any folder of the computer is
+//   renamed meanwhile: it is asked again, TRIES times at most (a program in the jail can rename without end).
+//   Errors: the lookup's errno.
 pub fn open_in_root(root: i32, path: &[u8]) -> Result<i32, i32> {
     const RESOLVE_NO_MAGICLINKS: u64 = 0x02;
     const RESOLVE_IN_ROOT: u64 = 0x10;
+    const TRIES: usize = 1000;
     let how = OpenHow {
         flags: (libc::O_PATH | libc::O_CLOEXEC) as u64,
         mode: 0,
         resolve: RESOLVE_IN_ROOT | RESOLVE_NO_MAGICLINKS,
     };
     let c = cpath(path);
-    // SAFETY: c and how outlive the call; the size is how's.
-    let fd = unsafe { libc::syscall(SYS_OPENAT2, root, c.as_ptr(), &how, std::mem::size_of::<OpenHow>()) };
-    if fd < 0 { Err(errno()) } else { Ok(fd as i32) }
+    let mut e = 0;
+    for _ in 0..TRIES {
+        // SAFETY: c and how outlive the call; the size is how's.
+        let fd = unsafe { libc::syscall(SYS_OPENAT2, root, c.as_ptr(), &how, std::mem::size_of::<OpenHow>()) };
+        if fd >= 0 {
+            return Ok(fd as i32);
+        }
+        e = errno();
+        if e != libc::EAGAIN {
+            break;
+        }
+    }
+    Err(e)
 }
 
 // Returns: The text after the last ")" of ``b`` split on ASCII whitespace (bytes.split()).

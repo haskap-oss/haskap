@@ -21,12 +21,16 @@
 
 from __future__ import annotations
 
+import contextlib
+import json
 import secrets
 import threading
 from pathlib import Path
 
+from harness import paths
 from harness.entries import terminal_words
 from harness.platform import native
+from harness.runtime import file_lock, private_json
 from harness.ui.words import tr
 
 _PART = native.part("previews")
@@ -37,6 +41,9 @@ QUERY = "__haskap_preview"
 FRESH_S = 10.0
 # The longest head of a request, in bytes: a longer one is refused.
 MAX_HEAD = _PART.MAX_HEAD
+# Whose page each port showed last, kept in Haskap's state folder (which no jail can write) for its next start, as
+# pages stay open in the browser: how many of them, the newest.
+SHOWED, MOST_SHOWED = "previews-showed.json", 300
 _PREVIEWS: dict[int, Preview] = {}
 _LOCK = threading.Lock()
 
@@ -100,6 +107,17 @@ class Preview:
 connect = terminal_words.reach
 
 
+# Returns: Whose page each port showed last, as SHOWED keeps it, oldest first: [(port, preview folder)]; [] when it is
+#   not there or damaged.
+def _showed() -> list[tuple[int, str]]:
+    try:
+        rows = json.loads(file_lock.read_text(paths.state_dir() / SHOWED))
+        return [(port, where) for port, where in rows
+                if type(port) is int and 0 < port < 65536 and isinstance(where, str)]
+    except (OSError, ValueError, TypeError, RecursionError):
+        return []
+
+
 # Opens the preview of port ``port`` of the run in ``folder`` (its step ``step``), or gives its
 #   address again when it is open.
 # Returns: (status, {"url": the short-lived address}) or (status, {"error"}).
@@ -115,6 +133,8 @@ def open_preview(folder: Path, step: str, port: int) -> tuple[int, dict]:
             live.close()
             live = None
         if live is None:
+            before = _showed()
+            _PART.showed_before(before)
             try:
                 live = Preview(found, port)
             except OSError:
@@ -122,6 +142,11 @@ def open_preview(folder: Path, step: str, port: int) -> tuple[int, dict]:
                                          "preview cannot open there: stop what uses it and try "
                                          "again.", port=port)}
             _PREVIEWS[port] = live
+            now = [*(row for row in before if row[0] != port), (port, str(found))][-MOST_SHOWED:]
+            if now != before:
+                # (Not kept, it is still known until Haskap ends.)
+                with contextlib.suppress(OSError):
+                    private_json.write_json(paths.state_dir() / SHOWED, now)
     return 200, {"url": f"http://localhost:{port}/?{QUERY}={live.token}", "port": port}
 
 
