@@ -40,6 +40,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -51,9 +52,12 @@ import time
 from pathlib import Path
 
 POLL = 5.0
-# What Gas City says when its beads' database took over its 15 seconds to start, and how often a new
-# city is made for it (new_city).
+# What Gas City says when its beads' database took over its 15 seconds to start; when it stopped a
+# command of beads, two minutes being over; and when it stopped the one that adds its own kinds of
+# bead, without which no session can start, but calls all well (exit 0). How often it is asked again.
 SLOW_START = "waiting for proxy"
+STOPPED = ("deadline exceeded", "timed out after")
+UNTYPED = "custom bead types not registered"
 START_TRIES = 6
 # git run on the snapshot: no hooks, no signing, the same identity everywhere.
 GIT = ("git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
@@ -646,21 +650,69 @@ def keep_home() -> None:
         os.environ["GC_HOME"] = str(dest)
 
 
-# Makes the new city ``city`` from Gas City's Gastown template. Its beads give their database 15
-#   seconds to start (dbproxy/proxy/endpoint.go, openDeadline: no setting changes it), too few on a
-#   busy computer or a slow machine, so a city that stopped at that alone is made again, from none.
-# Errors: RuntimeError when it fails for another reason, or at that START_TRIES times.
+# Runs ``argv``, a Gas City command that makes a database for its beads, in ``cwd``: with beads'
+# `init` going on by itself where Gas City stops it (haskap_bd_init.py, its records in ``work``).
+# Returns: "" when it is done; else what it says of the database: SLOW_START, one of STOPPED, or
+#   UNTYPED.
+# Errors: RuntimeError when it fails for another reason.
+def makes_beads(argv: list[str], cwd: Path, work: Path) -> str:
+    bd = work / "beads-init" / "bd"
+    bd.parent.mkdir(parents=True, exist_ok=True)
+    write_text_safe(bd, "#!/bin/sh\nexec " + shlex.join([
+        "/usr/bin/python3", "-I", str(Path(__file__).with_name("haskap_bd_init.py")),
+        shutil.which("bd") or "bd", str(bd.parent)]) + ' "$@"\n')
+    bd.chmod(0o755)
+    try:
+        p = run(argv, cwd=cwd, timeout=900, env={**os.environ, "BD_BIN": str(bd)})
+        said, why = p.stdout + p.stderr, (UNTYPED,)
+    except RuntimeError as exc:
+        said, why = str(exc), (SLOW_START, *STOPPED)
+        if not any(w in said for w in why):
+            raise
+    return next((w for w in why if w in said), "")
+
+
+# Makes the new city ``city`` from Gas City's Gastown template. On a busy computer or a slow machine
+#   its beads' database can be too slow for Gas City, in two ways that no setting changes: over 15
+#   seconds to start (dbproxy/proxy/endpoint.go, openDeadline), and the city is made again, from
+#   none; or over two minutes to build (beads_provider_lifecycle.go, providerOpTimeout), and Gas
+#   City is asked again for the same city, whose database is being built all the while.
+# Errors: RuntimeError when it fails for another reason, or at those START_TRIES times.
 def new_city(city: Path, provider: str, work: Path) -> None:
-    for left in reversed(range(START_TRIES)):
-        try:
-            run(["gc", "init", "--template", "gastown", "--default-provider", provider,
-                 "--no-start", "--skip-provider-readiness", str(city)], cwd=work, timeout=300)
+    for _ in range(START_TRIES):
+        why = makes_beads(["gc", "init", "--template", "gastown", "--default-provider", provider,
+                           "--no-start", "--skip-provider-readiness", str(city)], work, work)
+        if not why:
             return
-        except RuntimeError as exc:
-            if not left or SLOW_START not in str(exc):
-                raise
-        say("Its database took too long to start: the city is made again")
-        shutil.rmtree(city, ignore_errors=True)
+        if why == SLOW_START:
+            say("Its database took too long to start: the city is made again")
+            shutil.rmtree(city, ignore_errors=True)
+        else:
+            say("Its database takes long to build: Gas City is asked again")
+    raise RuntimeError(f"Gas City's database was too slow {START_TRIES} times on this computer: {why}")
+
+
+# Adds the rig ``rig`` to ``city`` as ``name``, asked again where the rig's own database was too slow
+#   (new_city). Gas City adds a rig only where no beads are, so those it stopped waiting for are set
+#   aside once built, and what it runs next as `bd init` puts them back (haskap_bd_init.py); others
+#   it left are taken away. (It deletes a .beads it made when it fails, never one that was there.)
+# Errors: RuntimeError when it fails for another reason, or at that START_TRIES times.
+def add_rig(city: Path, rig: Path, name: str, work: Path) -> None:
+    beads, before = rig / ".beads", work / "beads-init" / "before"
+    beads.mkdir(mode=0o700, exist_ok=True)
+    shutil.copytree(beads, before, symlinks=True)
+    for _ in range(START_TRIES):
+        why = makes_beads(["gc", "rig", "add", str(rig), "--name", name], city, work)
+        if not why:
+            return
+        say("The rig's database takes long: Gas City is asked again")
+        if why != UNTYPED:
+            if why in STOPPED:
+                run([str(work / "beads-init" / "bd"), "set-aside"], check=False, timeout=1800,
+                    env={**os.environ, "BEADS_DIR": str(beads)})
+            shutil.rmtree(beads, ignore_errors=True)
+            shutil.copytree(before, beads, symlinks=True)
+    raise RuntimeError(f"Gas City's database was too slow {START_TRIES} times on this computer: {why}")
 
 
 # What of the city Gas City's commands write, under its folder's .gc: never its scripts, services or
@@ -728,7 +780,7 @@ def city_start(city: Path, rig: Path, a, work: Path) -> subprocess.Popen:
         allowed, why = risk_client.ask(line, str(rig))
         if not allowed:
             raise RuntimeError(f"Haskap refused the {name}: {why}")
-    run(["gc", "rig", "add", str(rig), "--name", a.rig], cwd=city, timeout=300)
+    add_rig(city, rig, a.rig, work)
     premade_worktrees(rig, list(getattr(a, "worktree", None) or ()),
                       list(getattr(a, "covered", None) or ()))
     write_text_safe(toml, toml.read_text(encoding="utf-8")

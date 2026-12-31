@@ -294,7 +294,7 @@ def own_plugins(given: own_sessions.Given, workspace: Path, folder: Path, shell:
     for i, name in enumerate(given.values("--plugin-dir")):
         source = in_project(workspace, name)
         copy = folder / str(i) / source.name
-        shutil.copytree(source, copy, symlinks=True)
+        plugins.copied(source, Path(workspace), copy)
         try:
             said += [f"its plugin {name}: {s}" for s in plugins.rewrite(
                 copy, {}, shell, server, risk_socket, grant, Path(workspace))]

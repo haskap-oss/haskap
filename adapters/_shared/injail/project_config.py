@@ -32,10 +32,11 @@ import sys
 from pathlib import Path
 
 try:
-    from . import claude_settings, helper_bin
+    from . import claude_settings, helper_bin, plain_file
 except ImportError:  # (run beside them in a jail, not as a package)
     import claude_settings
     import helper_bin
+    import plain_file
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "project_hook.py")
@@ -159,7 +160,7 @@ def read_json(path) -> tuple[dict | None, str]:
     if not path.is_file():
         return None, ""
     try:
-        text = path.read_text(encoding="utf-8-sig")
+        text = plain_file.read_text(path, "utf-8-sig")
         doc = json.loads(strip_comments(text)) if text.strip() else {}
     except (OSError, ValueError) as exc:
         return None, f"{path.name} could not be read as JSON ({exc})"
@@ -561,7 +562,7 @@ def copilot_servers(workspace, server, risk_socket: str, own=(),
             return {}, [f"its {rel} (a link, which Haskap does not follow)"]
         try:
             doc = json.loads(strip_trailing_commas(strip_comments(
-                path.read_text(encoding="utf-8"))))
+                plain_file.read_text(path))))
         except (OSError, ValueError) as exc:
             # (JSONC, as Copilot CLI reads a workspace's MCP files: `copilot help mcp`.)
             return {}, [f"its {rel} (not JSON Copilot CLI would read: {exc})"]
@@ -813,7 +814,7 @@ def copilot_lsp_servers(workspace, server, risk_socket: str,
         return None, [], [(f"its {COPILOT_LSP} (a link, which Haskap does not follow: its lsp "
                            "tool is off)")]
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc = json.loads(plain_file.read_text(path))
     except (OSError, ValueError) as exc:
         return None, [], [(f"its {COPILOT_LSP} (not JSON Copilot CLI would read: {exc}; its "
                            "lsp tool is off)")]
@@ -1350,7 +1351,7 @@ def codex_config(workspace, server, shell, risk_socket: str, own=(),
         if path.is_symlink():
             return [], [], False, [f"its {CODEX_CONFIG} (a link, which Haskap does not follow)"]
         try:
-            doc = tomllib.loads(path.read_text(encoding="utf-8"))
+            doc = tomllib.loads(plain_file.read_text(path))
         except FileNotFoundError:
             return [], [], False, []
         except (OSError, ValueError) as exc:
@@ -1542,7 +1543,7 @@ def opencode_parts(workspace, server, risk_socket: str, own=(), grant: str = "HA
                 said.append(f"its {what} {rel} (a link)")
                 continue
             try:
-                text = f.read_text(encoding="utf-8")
+                text = plain_file.read_text(f)
                 fm, body = front_matter(text)
             except (OSError, ValueError) as exc:
                 said.append(f"its {what} {rel} (OpenCode would not read it: {exc})")

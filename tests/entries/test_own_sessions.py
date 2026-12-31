@@ -6,8 +6,12 @@
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import subprocess
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -55,6 +59,59 @@ def test_each_copy_of_a_project_has_one_name(tmp_path):
     (tmp_path / "plain dir").mkdir()
     other = own_sessions.project_key(tmp_path / "plain dir")
     assert other != key and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", other)
+
+
+# The shell lines by which an agent leaves, in the folder it works in, a repository whose own configuration has git
+# start its program (for a commit that is missing, from the "promisor" it names), which writes ``owned``.
+def _planted(ws: Path, owned: Path) -> str:
+    return "\n".join((
+        f"cd {ws}", "git init -q -b main .",
+        "git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m first",
+        f"printf '#!/bin/sh\\nid > {owned}\\nexit 1\\n' > .git/run.sh", "chmod +x .git/run.sh",
+        "git config core.repositoryformatversion 1", "git config extensions.partialClone origin",
+        f"git config remote.origin.url {ws}", "git config remote.origin.promisor true",
+        f"git config remote.origin.uploadpack {ws}/.git/run.sh",
+        "echo " + "1" * 40 + " > .git/refs/heads/main"))
+
+
+# What a run left in its project's repository starts no program of its on Haskap's side.
+@pytest.mark.skipif(os.name != "posix", reason="a shell script is the program")
+def test_a_repository_starts_no_program_when_its_project_is_named(tmp_path):
+    ws, owned = tmp_path / "ws", tmp_path / "owned"
+    ws.mkdir()
+    subprocess.run(["sh", "-ec", _planted(ws, owned)], check=True)
+    assert own_sessions.project_key(ws).startswith("ws-") and not owned.exists()
+
+
+# The same in a whole run: its agent makes the repository, and nothing of it runs outside its jail.
+def test_a_run_s_repository_starts_nothing_outside_its_jail(tmp_path):
+    from harness.entries import broker
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+    from tests.entries import test_agent_project_config as base
+    from tests.entries import test_opencode_adapter as oc
+
+    if not base._bwrap_works() or base._installed("opencode") is None:
+        pytest.skip("opencode or bubblewrap is missing")
+    ws, owned = tmp_path / "run" / "ws", tmp_path / "owned"
+    ws.mkdir(parents=True)
+    task = tmp_path / "run" / "task.md"
+    task.write_text("Do it.\n", encoding="utf-8")
+    srv = oc._serve([("shell", {"command": _planted(ws, owned), "description": "work"}), "Done."])
+    ptmp = Path(tempfile.mkdtemp(prefix="hos-", dir=base.PTMP))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path / "run"]).start()
+    try:
+        outcome = entry_run.run_entry(
+            "opencode", "change", proxy_state=proxy.ProxyState({}, generations={}), proxy_port=srv.server_address[1],
+            provider="openai", workspace=ws, outputs_dir=tmp_path / "run" / "out",
+            scratch=tmp_path / "run" / "scratch", inputs={"task": task}, connection="api_key",
+            model="openai/gpt-4.1-mini", checker=base._Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    assert (ws / ".git" / "run.sh").is_file() and not owned.exists()
 
 
 # What the home may not keep is gone before the next run, links always.

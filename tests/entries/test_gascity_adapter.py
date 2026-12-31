@@ -31,9 +31,11 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import tomllib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -83,41 +85,140 @@ def _shim():
     return mod
 
 
-# A city whose database was too slow to start is made again from none; one that fails for another
-# reason, or keeps being too slow, is not.
-def test_a_city_whose_database_is_slow_to_start_is_made_again(tmp_path, monkeypatch):
+SLOW = ("gc init: provider-owned beads init: Error: failed to open uow provider: uow: get proxy "
+        "endpoint: timeout waiting for proxy to become ready on its OS-assigned port")
+STOPPED = "gc init: provider-owned beads init: context deadline exceeded"
+UNTYPED = ("gc: custom bead types not registered for /w/city: read types.custom: timed out after 2m0s; "
+           "run `gc doctor --fix`")
+
+
+# A city whose database was too slow is asked for again: from none where the database did not start,
+# and as it is where Gas City stopped waiting for it (it says so with exit 0 too). One that fails for
+# another reason, or keeps being too slow, is not. The same for the rig's own database.
+def test_a_city_whose_database_is_too_slow_is_made_all_the_same(tmp_path, monkeypatch):
     shim, city = _shim(), tmp_path / "city"
-    slow = ("`gc init --template` failed: gc init: provider-owned beads init: Error: failed to open "
-            "uow provider: uow: get proxy endpoint: timeout waiting for proxy to become ready on its "
-            "OS-assigned port")
+    monkeypatch.setattr(shim, "say", lambda *_a: None)
+    seen = []
 
-    # Runs new_city where `gc init` fails with each of ``whys`` in turn. Returns: How often it ran.
-    def tried(whys: list) -> int:
-        ran = []
+    # Runs ``make`` where Gas City's command ends each time as the next of ``ends`` says: an exit
+    # code and its words, 0 and none after them. Returns: Whether the city was there, each time.
+    def tried(make, ends: list) -> list[bool]:
+        seen.clear()
 
-        def run(argv, **_kw):
-            assert argv[:2] == ["gc", "init"] and not city.exists()
-            city.mkdir()
-            ran.append(argv)
-            if len(ran) <= len(whys):
-                raise RuntimeError(whys[len(ran) - 1])
+        def run(argv, **kw):
+            if argv[1] == "set-aside":
+                return None
+            assert argv[:2] == ["gc", "init"] or argv[:3] == ["gc", "rig", "add"]
+            assert os.access(kw["env"]["BD_BIN"], os.X_OK)
+            code, words = ends[len(seen)] if len(seen) < len(ends) else (0, "")
+            seen.append(city.exists())
+            city.mkdir(exist_ok=True)
+            if code:
+                raise RuntimeError(f"`{' '.join(argv[:3])}` failed: {words}")
+            return subprocess.CompletedProcess(argv, 0, "", words)
 
         monkeypatch.setattr(shim, "run", run)
-        monkeypatch.setattr(shim, "say", lambda *_a: None)
         try:
-            shim.new_city(city, "codex", tmp_path)
+            make()
         finally:
-            tried.count = len(ran)
-            shutil.rmtree(city)
-        return len(ran)
+            shutil.rmtree(city, ignore_errors=True)
+        return list(seen)
 
-    assert tried([]) == 1 and tried([slow, slow]) == 3
-    with pytest.raises(RuntimeError, match="no such template"):
-        tried(["no such template"])
-    assert tried.count == 1
-    with pytest.raises(RuntimeError, match="waiting for proxy"):
-        tried([slow] * 99)
-    assert tried.count == shim.START_TRIES
+    def new():
+        shim.new_city(city, "codex", tmp_path)
+
+    def rig():
+        (tmp_path / "rig").mkdir(exist_ok=True)
+        shutil.rmtree(tmp_path / "beads-init", ignore_errors=True)
+        shim.add_rig(city, tmp_path / "rig", "work", tmp_path)
+
+    assert tried(new, []) == [False]
+    assert tried(new, [(1, SLOW), (1, SLOW)]) == [False, False, False]
+    assert tried(new, [(1, STOPPED), (0, UNTYPED)]) == [False, True, True]
+    assert len(tried(rig, [(1, SLOW), (1, STOPPED), (0, UNTYPED)])) == 4
+    for make in (new, rig):
+        with pytest.raises(RuntimeError, match="no such template"):
+            tried(make, [(1, "no such template")])
+        assert len(seen) == 1
+        for slow in ((1, SLOW), (1, STOPPED), (0, UNTYPED)):
+            with pytest.raises(RuntimeError, match="too slow"):
+                tried(make, [slow] * 99)
+            assert len(seen) == shim.START_TRIES
+
+
+# Gas City stops a slow `bd init` with all it started: it is not left half done, and the next one
+# asked for the same beads gives its result. Beads' other commands are its own.
+def test_a_stopped_bd_init_is_finished_and_asked_for_again(tmp_path):
+    shim, seen = _shim(), {}
+    bd = tmp_path / "bin" / "bd"
+    bd.parent.mkdir()
+    bd.write_text("#!/bin/sh\necho \"$*\" >> \"$BEADS_DIR/ran\"\n"
+                  "[ \"$1\" = init ] || exit 7\n"
+                  "until [ -e \"$BEADS_DIR/go\" ]; do sleep 0.05; done\n"
+                  "echo built >> \"$BEADS_DIR/ran\"; echo its words >&2; exit 3\n", encoding="utf-8")
+    bd.chmod(0o755)
+    beads = tmp_path / ".beads"
+    beads.mkdir()
+    env = {"PATH": f"{bd.parent}:/usr/bin:/bin", "BEADS_DIR": str(beads)}
+    with pytest.MonkeyPatch.context() as m:
+        m.setenv("PATH", env["PATH"])
+        m.setattr(shim, "run", lambda argv, **kw: (seen.update(kw["env"]),
+                                                   subprocess.CompletedProcess(argv, 0, "", ""))[1])
+        assert shim.makes_beads(["gc", "init"], tmp_path, tmp_path) == ""
+    argv = [seen["BD_BIN"], "init", "-p", "a b"]
+    first = subprocess.Popen(argv, env=env, start_new_session=True)
+    try:
+        end = time.time() + 30
+        while not (beads / "ran").exists() and time.time() < end:
+            time.sleep(0.05)
+    finally:
+        os.killpg(first.pid, 9)
+        first.wait()
+        (beads / "go").touch()
+    again = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=60, check=False)
+    assert (again.returncode, again.stderr) == (3, "its words\n")
+    assert (beads / "ran").read_text(encoding="utf-8") == "init -p a b\nbuilt\n"
+    # (Its result is given once: one asked for after that is a new one.)
+    assert subprocess.run(argv, env=env, capture_output=True, timeout=60, check=False).returncode == 3
+    assert (beads / "ran").read_text(encoding="utf-8").count("built") == 2
+    assert subprocess.run([argv[0], "list"], env=env, timeout=60, check=False).returncode == 7
+
+
+# Gas City adds a rig only where no beads are: those whose `bd init` it stopped waiting for are built
+# to their end, set aside, and are there again after the `bd init` of its next try.
+def test_a_rigs_beads_that_took_too_long_are_used_on_the_next_try(tmp_path, monkeypatch):
+    shim, rig, tries = _shim(), tmp_path / "rig", []
+    monkeypatch.setattr(shim, "say", lambda *_a: None)
+    bd = tmp_path / "bin" / "bd"
+    bd.parent.mkdir()
+    bd.write_text("#!/bin/sh\nsleep 1\necho x >> \"$BEADS_DIR/built\"\n", encoding="utf-8")
+    bd.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bd.parent}:/usr/bin:/bin")
+    (rig / ".beads" / "formulas").mkdir(parents=True)
+    (rig / ".beads" / "formulas" / "own.toml").write_text("mine", encoding="utf-8")
+    real = shim.run
+
+    def run(argv, **kw):
+        if argv[0] != "gc":
+            return real(argv, **kw)
+        # (As Gas City does: a store that is there is refused.)
+        assert sorted(os.listdir(rig / ".beads")) == ["formulas"]
+        tries.append(argv)
+        p = subprocess.Popen([kw["env"]["BD_BIN"], "init"], start_new_session=True,
+                             env={**kw["env"], "BEADS_DIR": str(rig / ".beads")})
+        if len(tries) == 1:
+            time.sleep(0.6)
+            os.killpg(p.pid, 9)
+            p.wait()
+            raise RuntimeError("`gc rig add` failed: " + STOPPED)
+        assert p.wait(60) == 0
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(shim, "run", run)
+    shim.add_rig(tmp_path, rig, "work", tmp_path)
+    assert len(tries) == 2
+    assert (rig / ".beads" / "built").read_text(encoding="utf-8") == "x\n"
+    assert (rig / ".beads" / "formulas" / "own.toml").read_text(encoding="utf-8") == "mine"
 
 
 def _ctx(tmp_path: Path, connection: str, install_dir: Path):
@@ -1275,16 +1376,17 @@ try:
                          check=False, quiet=True).stdout
         # Its terminal settles: Gas City takes it past its first screens and gives it its
         # prompt, whose turn ends with no model behind the proxy; it then waits at its prompt.
+        # (Six looks in a row: it waits a moment before Gas City's prompt comes too, and a line
+        # typed while it works is not run.)
         def idle(t):
-            end = time.time() + t
-            while time.time() < end:
+            end, quiet = time.time() + t, 0
+            while time.time() < end and quiet < 6:
                 tail = "\n".join(shown().rstrip().splitlines()[-6:])
-                if "for shortcuts" in tail and "esc to interrupt" not in tail:
-                    return True
+                quiet = quiet + 1 if "for shortcuts" in tail and "esc to interrupt" not in tail else 0
                 time.sleep(2)
-            return False
+            return quiet >= 6
         said["panes"].append(shown()[-3000:])
-        said["idle"] = [idle(240)]
+        said["idle"] = [idle(600)]
         said["panes"].append(shown()[-3000:])
         for n, line in enumerate(json.loads(sys.argv[3])):
             s.run(["tmux", "-S", sock, "send-keys", "-t", name, "-l", line], check=False, quiet=True)
@@ -1293,11 +1395,11 @@ try:
             time.sleep(3)
             # Its line's result drawn (its output, or the checked shell's refusal), then
             # settled: under load the check can take longer than the prompt takes to return.
-            end = time.time() + 120
+            end = time.time() + 300
             want = ("HASKAP_OK42", "refusedthiscommand")[min(n, 1)]
             while time.time() < end and want not in re.sub(r"\s+", "", shown()):
                 time.sleep(1)
-            said["idle"].append(idle(120))
+            said["idle"].append(idle(300))
             said["after"].append(re.sub(r"\s+", "", shown()))
 finally:
     s.teardown(city, sup)
@@ -1363,6 +1465,7 @@ def test_a_typed_escape_in_a_polecats_codex_terminal_is_checked(tmp_path, monkey
     assert outcome.status == "completed", (outcome, log.read_text(encoding="utf-8")[-3000:] if log.is_file() else "")
     said = json.loads((tmp_path / "out" / "terminal.json").read_text(encoding="utf-8"))
     assert len(said["after"]) == 2, (said, log.read_text(encoding="utf-8")[-3000:])
+    assert said["idle"][:2] == [True, True], said["panes"]
     ran, refused = said["after"]
     # In the polecat's Codex terminal Gas City started, the escape ran its allowed line
     # through Haskap's checked shell, and refused the download piped to a shell.

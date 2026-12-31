@@ -70,13 +70,15 @@ def test_it_reaches_the_server_on_this_computer_it_names_and_no_other(jail, monk
     code = ("import sys, urllib.request as u\nout = []\nfor p in sys.argv[2:]:\n"
             "    try:\n        out.append(u.urlopen("
             "f'http://127.0.0.1:{p}/', timeout=10).read().decode())\n"
-            "    except OSError:\n        out.append('refused')\n"
+            "    except OSError as e:\n"
+            "        out.append(f'{type(e).__name__}: {getattr(e, \"reason\", e)!r}')\n"
             "open(sys.argv[1], 'w').write('|'.join(out))\n")
     world.write("asks", {"network": {"local_ports": [mine]}},
                 f'["/usr/bin/python3", ctx.entry.source_dir / "go.py", ctx.outputs_dir / '
                 f'"out.txt", {mine}, {other}]', {"tool/go.py": code})
     try:
-        assert ran(jail, "asks", monkeypatch) == "hello from here|refused"
+        # (The error itself: a computer too busy to answer in time is not taken for a port that was refused.)
+        assert ran(jail, "asks", monkeypatch) == "hello from here|HTTPError: 'Forbidden'"
     finally:
         for s in servers:
             s.shutdown()

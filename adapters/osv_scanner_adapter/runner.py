@@ -225,13 +225,11 @@ def _holds(root: Path, name: str) -> bool:
 def _build_copy(root: Path, dest: Path) -> Path:
     import shutil
 
-    def skip(folder: str, names: list[str]) -> list[str]:
-        return ["target"] if "Cargo.toml" in names and "target" in names else []
+    from harness.runtime import plain_copy
 
     if dest.exists():
         shutil.rmtree(dest)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(root, dest, symlinks=True, ignore=skip)
+    plain_copy.copy_tree(Path(root).resolve(), dest, beside=[("Cargo.toml", "target")])
     return dest
 
 

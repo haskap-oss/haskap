@@ -1221,13 +1221,13 @@ impl Records {
         })
     }
 
-    // Returns: {"events" (those from line ``seen`` of each source on, at most MAX_EVENTS when ``some``),
-    //   "steps", "counts" (the lines read of each source, only as far as what was given when there is
-    //   more), "more"}.
+    // Returns: {"events" (those of ``since``, at most MAX_EVENTS; every one without it), "steps", "counts" (the lines
+    //   read of each source, or as far as ``since`` goes), "given" (how many of that are given now, where there are
+    //   more of them; else 0), "more" (whether there is anything left)}.
     fn answer<'py>(
         &self,
         py: Python<'py>,
-        seen: Option<&HashMap<String, usize>>,
+        since: Option<&Since>,
         events: bool,
         said: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyDict>> {
@@ -1237,27 +1237,31 @@ impl Records {
             PyDict::new(py),
             PyDict::new(py),
         );
-        let empty = HashMap::new();
-        let (some, seen) = (seen.is_some(), seen.unwrap_or(&empty));
-        let from: Vec<usize> = SOURCES
-            .iter()
-            .map(|(name, _)| seen.get(*name).copied().unwrap_or(0))
-            .collect();
-        let (mut upto, mut more) = (from.clone(), false);
+        let of = |what: Option<&HashMap<String, usize>>, s: usize| what?.get(SOURCES[s].0).copied();
+        let from: [usize; 6] = std::array::from_fn(|s| of(since.map(|x| &x.from), s).unwrap_or(0));
+        // (What came meanwhile is not among those being given: it can be of an earlier time than the last of them.)
+        let to = since.and_then(|x| x.to.as_ref());
+        let to: [usize; 6] = std::array::from_fn(|s| {
+            to.map_or(self.sources[s].lines, |to| of(Some(to), s).unwrap_or(0))
+        });
+        let (before, mut seen, mut left) = (since.map_or(0, |x| x.given), 0, false);
         for x in self.found().filter(|_| events) {
             let (s, ev) = (x.source, x.ev);
-            if ev.line < from[s] {
+            if ev.line < from[s] || ev.line >= to[s] {
                 continue;
             }
-            if some && given.len() == MAX_EVENTS {
-                more = true;
+            seen += 1;
+            if seen <= before {
+                continue;
+            }
+            if since.is_some() && given.len() == MAX_EVENTS {
+                left = true;
                 break;
             }
             given.append(ev.object(py, SOURCES[s].0, x.run, x.own, said)?)?;
-            upto[s] = upto[s].max(ev.line + 1);
         }
         for (s, (name, _)) in SOURCES.iter().enumerate() {
-            counts.set_item(name, if more { upto[s] } else { self.sources[s].lines })?;
+            counts.set_item(name, to[s])?;
         }
         let f = self.followed.as_ref().expect("the records were followed");
         for (run, place) in f.runs.iter().zip(&f.places) {
@@ -1286,10 +1290,12 @@ impl Records {
             step.set_item("rounds", rounds)?;
             steps.set_item(&run.step, step)?;
         }
-        out.set_item("events", given)?;
+        out.set_item("events", &given)?;
         out.set_item("steps", steps)?;
         out.set_item("counts", counts)?;
-        out.set_item("more", more)?;
+        out.set_item("given", if left { before + given.len() } else { 0 })?;
+        let new = { self.sources.iter().zip(to) }.any(|(source, to)| source.lines > to);
+        out.set_item("more", left || new)?;
         Ok(out)
     }
 }
@@ -1360,10 +1366,21 @@ impl Records {
     }
 }
 
+// Which events are asked for: those of each source from line ``from`` on, up to line ``to`` where they are being given a
+//   part at a time, the first ``given`` of them given already. (They are given by their time, and a line can be written
+//   late: how far each source was read when the first part was given says which they are, not the last one given.)
+#[derive(FromPyObject)]
+#[pyo3(from_item_all)]
+pub struct Since {
+    from: HashMap<String, usize>,
+    to: Option<HashMap<String, usize>>,
+    given: usize,
+}
+
 // What is asked of a run's records.
 pub enum Want<'a> {
-    // Every event, or those from these lines of each source on, MAX_EVENTS at most.
-    Events(Option<&'a HashMap<String, usize>>),
+    // Every event, or the next of these, MAX_EVENTS at most.
+    Events(Option<&'a Since>),
     // Where each entry run is alone.
     Steps,
     // That, and what each step is doing now.
@@ -1405,11 +1422,11 @@ pub fn read<'py>(
     said: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyDict>> {
     looked(py, folder, helpers, graph, |me| {
-        let (seen, events) = match want {
-            Want::Events(seen) => (*seen, true),
+        let (since, events) = match want {
+            Want::Events(since) => (*since, true),
             Want::Steps | Want::Now => (None, false),
         };
-        let out = me.answer(py, seen, events, said)?;
+        let out = me.answer(py, since, events, said)?;
         if matches!(want, Want::Now) {
             me.doing(&out, said)?;
         }

@@ -42,6 +42,17 @@ const STACK: usize = 4 << 20;
 // is over.)
 static SHOWED: LazyLock<Mutex<HashMap<u16, PathBuf>>> = LazyLock::new(Mutex::default);
 
+// Notes whose page each port showed before Haskap's last start (``before``: port and preview folder), where it showed
+// none since.
+#[pyfunction]
+fn showed_before(py: Python<'_>, before: Vec<(u16, PathBuf)>) {
+    let showed = SHOWED.lock_py_attached(py);
+    let mut showed = showed.unwrap_or_else(PoisonError::into_inner);
+    for (port, folder) in before {
+        showed.entry(port).or_insert(folder);
+    }
+}
+
 // ---------------------------------------------------------------- what a run lists
 
 // Returns: The seconds since 1970 now.
@@ -478,6 +489,18 @@ impl Asked<'_> {
         Ok(self.until(b"\r\n\r\n")?.map(unfolded))
     }
 
+    // Returns: The next line without its end; None when the browser ended. Errors: InvalidData for one with half a line end in it.
+    fn line(&mut self) -> io::Result<Option<Vec<u8>>> {
+        let Some(mut line) = self.until(b"\r\n")? else {
+            return Ok(None);
+        };
+        line.truncate(line.len() - 2);
+        if memchr::memchr2(b'\r', b'\n', &line).is_some() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(Some(line))
+    }
+
     // Hands on the next ``n`` bytes. Returns: Whether they all came.
     fn pass(&mut self, mut n: u64, to: &Bridge) -> io::Result<bool> {
         while n > 0 {
@@ -497,28 +520,31 @@ impl Asked<'_> {
         if let Follows::Bytes(n) = what {
             return self.pass(*n, to);
         }
-        while let Some(line) = self.until(b"\r\n")? {
-            let size = line.split(|b| matches!(b, b';' | b'\r')).next();
+        // (Said again in this proxy's own words: a line of it with more than its size, or a line end some servers take for
+        //   one and others not, could hold what one of them reads as a next request.)
+        while let Some(line) = self.line()? {
+            let size = line.split(|b| *b == b';').next();
             let size = size.and_then(|s| std::str::from_utf8(stripped(s)).ok());
             let size = size.filter(|s| s.bytes().all(|b| b.is_ascii_hexdigit()));
             let size = size.and_then(|s| u64::from_str_radix(s, 16).ok());
             let size = size.ok_or(io::ErrorKind::InvalidData)?;
-            to.send(&line)?;
+            to.send(format!("{size:x}\r\n").as_bytes())?;
             if size > 0 {
                 // (Its own line end after it.)
                 if !self.pass(size, to)? {
                     return Ok(false);
                 }
-                match self.until(b"\r\n")? {
-                    Some(end) if end == b"\r\n" => to.send(&end)?,
+                match self.line()? {
+                    Some(end) if end.is_empty() => to.send(b"\r\n")?,
                     Some(_) => return Err(io::ErrorKind::InvalidData.into()),
                     None => return Ok(false),
                 }
                 continue;
             }
-            while let Some(line) = self.until(b"\r\n")? {
-                to.send(&line)?;
-                if line == b"\r\n" {
+            // (The fields after the last piece, which no browser sends, are not handed on.)
+            while let Some(line) = self.line()? {
+                if line.is_empty() {
+                    to.send(b"\r\n")?;
                     return Ok(true);
                 }
             }
@@ -626,6 +652,23 @@ fn cookie(head: &[u8], name: &str) -> String {
     out
 }
 
+// Returns: The port of this computer that the page at address ``page`` is on, 0 for a page of elsewhere; None when it
+//   names no page ("null").
+// Errors: InvalidInput when it cannot be read.
+fn asker(page: &[u8]) -> io::Result<Option<u16>> {
+    let page = wide(page);
+    let unread = || io::Error::from(io::ErrorKind::InvalidInput);
+    let from = url::split(page.trim_matches(py::is_space)).ok_or_else(unread)?;
+    match &*from.host() {
+        "" => Ok(None),
+        "localhost" | "127.0.0.1" | "::1" => {
+            let port = from.port().map_err(|()| unread())?;
+            Ok(Some(port.filter(|p| *p > 0).unwrap_or(80)))
+        }
+        _ => Ok(Some(0)),
+    }
+}
+
 impl Page {
     fn alive(&self) -> bool {
         self.stage() == Stage::Serving && bridged(&self.folder)
@@ -710,36 +753,63 @@ impl Page {
         })
     }
 
-    // Returns: Whether the page a request says it is from (each Origin it gives) may ask this one anything: itself, and
-    //   for a page that is not kept for the person alone (a terminal's) every other but another run's.
+    // Returns: Whether the page that made the request with head ``head`` may ask this one anything. The page's own may;
+    //   another run's never, nor for a page that is kept for the person alone (a terminal's) any other that says its
+    //   Origin, or that shows a preview.
     fn may_ask(&self, head: &[u8]) -> io::Result<bool> {
-        for origin in values(head, "origin").map(wide) {
-            let origin = origin.trim_matches(py::is_space);
-            if origin.is_empty() {
-                continue;
-            }
-            let Some(from) = url::split(origin) else {
-                return Ok(false);
-            };
-            let port = match &*from.host() {
-                "localhost" | "127.0.0.1" | "::1" => match from.port() {
-                    Ok(port) => port.filter(|p| *p > 0).unwrap_or(80),
-                    Err(()) => return Ok(false),
-                },
-                _ => 0,
-            };
-            if port == self.port {
-                continue;
-            }
-            let showed = SHOWED.lock().unwrap_or_else(PoisonError::into_inner);
-            let ours = showed.get(&port).is_none_or(|f| *f == self.folder);
-            drop(showed);
-            let is_kept = |said: &Bound<'_, PyAny>| said.is_truthy();
-            if !ours || self.asked("is_kept", None, is_kept)?.unwrap_or(false) {
-                return Ok(false);
-            }
+        let ports = |name| -> Option<Vec<u16>> {
+            let pages = values(head, name).filter_map(|page| asker(page).transpose());
+            pages.collect::<Result<_, _>>().ok()
+        };
+        let (Some(named), Some(pages)) = (ports("origin"), ports("referer")) else {
+            return Ok(false);
+        };
+        let (own, showed) = (|p: &u16| *p == self.port, |p: &u16| self.showed(*p));
+        let mut others = named.iter().chain(&pages).filter(|p| !own(p));
+        if others.any(|p| showed(p) == Some(false)) {
+            return Ok(false);
         }
-        Ok(true)
+        // (A browser says no Origin with a picture, a script, a style, a frame or a link, and "null" with the form of
+        // a page that keeps back which it is.)
+        let other = if named.is_empty() {
+            pages.iter().any(|p| !own(p) && showed(p).is_some())
+        } else {
+            !named.iter().all(own)
+        };
+        if other && self.is_kept()? {
+            return Ok(false);
+        }
+        if !named.is_empty() || pages.iter().any(|p| own(p) || showed(p).is_some()) {
+            return Ok(true);
+        }
+        let from: Vec<_> = values(head, "sec-fetch-site").collect();
+        let near = |site: &&[u8]| matches!(*site, b"same-origin" | b"none");
+        if !from.is_empty() && from.iter().all(near) {
+            return Ok(true);
+        }
+        let nobody = values(head, "origin").next().is_some();
+        if nobody || !pages.is_empty() || from.is_empty() {
+            return Ok(!nobody);
+        }
+        // By a page that keeps back which: only a page opened by itself, as Haskap's own page, which says no Referer,
+        // opens a preview. (One that another run's page opens so, with its Referer kept back, cannot be told from it.
+        // That page can read nothing of it.)
+        let is = |name, value: &[u8]| values(head, name).eq([value]);
+        Ok(head.starts_with(b"GET ")
+            && is("sec-fetch-mode", b"navigate")
+            && is("sec-fetch-dest", b"document"))
+    }
+
+    // Returns: Whether what ``port`` of this computer showed last was this run's; None when it showed no preview.
+    fn showed(&self, port: u16) -> Option<bool> {
+        let showed = SHOWED.lock().unwrap_or_else(PoisonError::into_inner);
+        showed.get(&port).map(|f| *f == self.folder)
+    }
+
+    // Returns: Whether this page is the person's alone.
+    fn is_kept(&self) -> io::Result<bool> {
+        let kept = self.asked("is_kept", None, |said| said.is_truthy())?;
+        Ok(kept.unwrap_or(false))
     }
 
     // Returns: The bridge this page is reached over: for a terminal of the person's own, or a page with a key, the one
@@ -986,7 +1056,7 @@ pub mod part {
     #[pymodule_export]
     const MAX_HEAD: usize = super::LONGEST_HEAD;
     #[pymodule_export]
-    use super::{Served, exposed, of_run, ports, without_ours};
+    use super::{Served, exposed, of_run, ports, showed_before, without_ours};
 }
 
 #[cfg(test)]
