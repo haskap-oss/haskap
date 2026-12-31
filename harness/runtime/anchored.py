@@ -478,6 +478,28 @@ def folder(root: Path | str, rel: str, *, mode: int | None = None, always: bool 
     return Path(root, rel)
 
 
+# Opens the lock file at rel inside root, a folder a run could write in, made when missing: a link there
+#   or anything else that is no file is taken away first, never followed or waited for.
+# Returns: A descriptor; the caller locks and closes it.
+# Errors: UnsafePath for a file on the way, or when something else keeps taking its place; other OSError.
+def lock_file(root: Path | str, rel: str) -> int:
+    with own_way(root, rel) as (d, name):
+        for _ in range(100):
+            with contextlib.suppress(FileExistsError):
+                return create_at(d, name)
+            try:
+                if not stat.S_ISREG(lstat_at(d, name).st_mode):
+                    remove_at(d, name)
+                    continue
+                fd = _open_at(d, name)
+            except (FileNotFoundError, UnsafePath):
+                continue
+            if stat.S_ISREG(os.fstat(fd).st_mode):
+                return fd
+            os.close(fd)
+    raise UnsafePath(errno.ELOOP, f"{rel} cannot be opened: something else puts itself in its place")
+
+
 # Returns: A context manager yielding a new file, open for writing, that takes the place of
 #   ``name`` in the folder open as ``fd`` once its block ends well: in one step, what was there (a
 #   link as itself) replaced (on Windows removed first). A block that fails leaves what was there.
