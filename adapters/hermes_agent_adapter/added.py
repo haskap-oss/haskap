@@ -215,30 +215,46 @@ def _is_there(lock: dict, requests: list[str], have) -> bool:
     return all(extras.norm(p["name"]) in have for p in extras.resolve(lock, requests, extras._environment())[0])
 
 
+# Takes out of ``doc`` (_read) what is in ``home`` or in Hermes' own site-packages ``base``, and what the lock files of its
+#   source ``src`` do not pin (now).
+def _less_there(doc: dict, home: Path, src: Path, base: Path) -> None:
+    from adapters.hermes_agent_adapter import extras
+
+    doc["extras"] = {r: doc["extras"].get(r, "") for r in _pinned(src, doc["extras"])}
+    lock = extras.load_lock(src / "uv.lock") if doc["extras"] else {}
+    have = extras.present(base, extras.site_dir(programs(home)))
+    for r in list(doc["extras"]):
+        try:
+            there = _is_there(lock, [r], have)
+        except extras.Refused:
+            there = True
+        if there:
+            del doc["extras"][r]
+    pinned, tools = _programs(src), _tools(programs(home) / "packages", programs(home))
+    doc["tools"] = {n: d for n, d in doc["tools"].items() if n in pinned and n not in tools}
+
+
+# Forgets what Haskap's step has installed now (due), as Setup lists what is still to install (waiting).
+def settled(home: Path, src: Path, base: Path) -> None:
+    with _locked(home):
+        doc = _read(home)
+        before = json.dumps(doc)
+        _less_there(doc, home, src, base)
+        if json.dumps(doc) != before:
+            _write(home, doc)
+
+
 # Returns: (requests to its pip, programs) that were installed before and are not in ``home`` yet, to be
 #   installed now by Haskap's step, from the lock files of its source ``src``; each at most once a day. One
 #   that is there, or that its lock files do not pin (now), is forgotten.
 def due(home: Path, src: Path, base: Path) -> tuple[list[str], list[str]]:
-    from adapters.hermes_agent_adapter import extras
-
     today = time.strftime("%Y-%m-%d")
     with _locked(home):
         doc = _read(home)
         if not doc["extras"] and not doc["tools"]:
             return [], []
         before = json.dumps(doc)
-        doc["extras"] = {r: doc["extras"].get(r, "") for r in _pinned(src, doc["extras"])}
-        lock = extras.load_lock(src / "uv.lock") if doc["extras"] else {}
-        have = extras.present(base, extras.site_dir(programs(home)))
-        for r in list(doc["extras"]):
-            try:
-                there = _is_there(lock, [r], have)
-            except extras.Refused:
-                there = True
-            if there:
-                del doc["extras"][r]
-        pinned, tools = _programs(src), _tools(programs(home) / "packages", programs(home))
-        doc["tools"] = {n: d for n, d in doc["tools"].items() if n in pinned and n not in tools}
+        _less_there(doc, home, src, base)
         got = tuple([n for n, d in doc[k].items() if d != today] for k in ("extras", "tools"))
         for k in ("extras", "tools"):
             doc[k] = {n: today for n in doc[k]}

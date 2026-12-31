@@ -668,13 +668,14 @@ def _speak_turn(conv, row: dict, text: str, opener, *, asked: str = "person", ca
         specs += entry_tools.specs(conv, connection, stop=stop,
                                    only=(rec.tools if rec is not None else ()) if agent else None)
         # (On a voice call a guest only speaks: no tools of the call; harness.voice.)
-        server = tools.Server(specs, recorder=activity.Recorder(conv.id, conv.root, g.id, g.name))
+        server = tools.Server(specs, recorder=activity.Recorder(conv.id, conv.root, g.id, g.name),
+                              marked=conv.key_marked)
         session = None
         try:
             told_how = (agent_instructions(rec) if agent else instructions(g)) + helpers.guide(web)
             session = hosting.open_session(connection, told_how, server.path,
                                            opener, place=conv.place(),
-                                           limit=conv.spend_allowance(), agent=f"guest-{g.id}")
+                                           limit=conv.spend_allowance(), agent=f"guest-{g.id}", marked=conv.key_marked)
             with conv.mu:
                 told = call_tools.note(conv.id, g.name) + brief(conv.doc, text, g.id, label,
                                                                       conv=conv)

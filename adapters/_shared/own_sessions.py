@@ -24,6 +24,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -158,15 +159,36 @@ def other_models(model: str, names) -> dict[str, str]:
 def kept(entry_id: str, name: str, keep: re.Pattern) -> Path:
     from harness.entries import homes
 
-    home = homes.home(entry_id) / name
-    home.mkdir(mode=0o700, exist_ok=True)
-    for p in list(home.iterdir()):
-        if p.is_symlink() or not (p.is_dir() or p.is_file()) or not keep.fullmatch(p.name):
-            remove(p)
-    return home
+    home = homes.home(entry_id)
+    only(home, name, keep)
+    return home / name
 
 
-# Takes away file, link or folder ``p``, if it is there.
+# Makes folder ``rel`` of ``home``, one a run could be writing in at this moment, hold only what ``keep``
+#   (a pattern of whole names) allows, and no link or pipe.
+# Returns: The folder.
+def only(home: Path, rel: str, keep: re.Pattern) -> Path:
+    return anchored.swept(home, rel, lambda name, st: not keep.fullmatch(name) or not (
+        stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)), mode=0o700)
+
+
+# Makes folder ``rel`` of ``home`` and those on the way to it, private; a link or a file a run left in the place
+#   of one is taken away first.
+# Returns: The folder.
+def folder(home: Path, rel: str) -> Path:
+    way = ""
+    for part in Path(rel).parts:
+        way = f"{way}/{part}" if way else part
+        try:
+            anchored.folder(home, way, mode=0o700)
+        except anchored.UnsafePath:
+            anchored.remove(home, way)
+            anchored.folder(home, way, mode=0o700)
+    return Path(home, rel)
+
+
+# Takes away file, link or folder ``p``, if it is there: one of a folder that no run can put another in the
+#   place of (anchored.remove takes away one further in).
 def remove(p: Path) -> None:
     if p.is_dir() and not p.is_symlink():
         shutil.rmtree(p, ignore_errors=True)

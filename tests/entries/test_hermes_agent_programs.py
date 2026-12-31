@@ -331,6 +331,32 @@ def test_what_a_run_needs_is_asked_of_haskaps_step_before_it(tmp_path, monkeypat
     assert first("solve", "Do it.\n") == ""
 
 
+def test_what_haskaps_step_has_installed_waits_no_more(tmp_path):
+    from adapters.hermes_agent_adapter import extras
+
+    src = hermes._entry().source_dir
+    kept, base, scratch = tmp_path / "kept", tmp_path / "base", tmp_path / "s"
+    for d in (kept, added.programs(kept), base):
+        d.mkdir()
+    facts = scratch / "hermes-home" / "installs" / "k" / "facts.json"
+    facts.parent.mkdir(parents=True)
+    facts.write_text(json.dumps({"packages": {"venv": {"environment": "/e", "extras": ["wecom", "daytona"]}}}),
+                     encoding="utf-8")
+    added.note(kept, src, scratch, "hermes-home", "tools")
+    assert added.waiting(kept, src) == ["daytona", "wecom"]
+    lock = extras.load_lock(src / "uv.lock")
+    site = extras.site_dir(added.programs(kept))
+    for p in extras.resolve(lock, ["hermes-agent[wecom]"], extras._environment())[0]:
+        made = site / f"{p['name'].replace('-', '_')}-{p['version']}.dist-info"
+        made.mkdir(parents=True)
+        (made / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {p['name']}\nVersion: {p['version']}\n",
+                                       encoding="utf-8")
+    added.settled(kept, src, base)
+    assert added.waiting(kept, src) == ["daytona"]
+    # Asked for on this day already or not, what is still to come is asked of the step before the next run.
+    assert added.due(kept, src, base) == (["hermes-agent[daytona]"], [])
+
+
 def test_an_earlier_start_of_a_run_leaves_it_no_programs(tmp_path, monkeypatch):
     kept = tmp_path / "kept"
     ctx, _ = _plan(tmp_path / "r", kept, monkeypatch, "dashboard")

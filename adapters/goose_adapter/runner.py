@@ -42,11 +42,11 @@ import secrets
 import shlex
 from pathlib import Path
 
-from adapters._shared import model_env, own_sessions
+from adapters._shared import model_env
 from adapters._shared.injail import plain_file
 from adapters.goose_adapter import container, kept
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
-from harness.runtime import request_limit
+from harness.runtime import anchored, request_limit
 
 # Haskap's in-jail helpers, and the shell it is given (adapters/_shared/injail/tool_shell.py).
 SHARED = Path(__file__).resolve().parent.parent / "_shared" / "injail"
@@ -89,6 +89,8 @@ SERVE_KEY = "GOOSE_SERVER__SECRET_KEY"
 # of its did not give of its configuration.
 SHELL_START = "goose-shell"
 WITHHELD = "goose-withheld.json"
+# And what else its outcome is to say, in sentences.
+TOLD = "goose-told.json"
 
 
 # Returns: Whether this run is on Windows (install.platform_key).
@@ -135,22 +137,20 @@ def sessions_db(ctx) -> Path:
     return (root / "data" if on_windows() else root / "goose") / "sessions" / "sessions.db"
 
 
-# Returns: Rows of its sessions database, read-only (its schema's own columns), or [] when it
-#   has none yet. The database is written in its jail, so it is read as data only.
+# Returns: The first row ``sql`` gives in its sessions database, read-only (its schema's own columns),
+#   or [] when it has none yet. The database is written in its jail, so it is read as data only.
+# Errors: ValueError when it is there and cannot be read.
 def _sessions(ctx, sql: str, args: tuple = ()) -> list[tuple]:
     import sqlite3
 
-    db = sessions_db(ctx)
-    if not own_sessions.database(db):
-        return []
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)
+    from harness.runtime import run_database
+
     try:
-        con.execute("PRAGMA trusted_schema=OFF")
-        return con.execute(sql, args).fetchall()
-    except sqlite3.Error as exc:
-        raise ValueError(f"goose's sessions cannot be read: {exc}") from None
-    finally:
-        con.close()
+        return run_database.rows(sessions_db(ctx), "sessions", sql, args, wait=30)
+    except FileNotFoundError:
+        return []
+    except (OSError, sqlite3.Error) as exc:
+        raise ValueError(f"goose's sessions cannot be read: {getattr(exc, 'strerror', None) or exc}") from None
 
 
 # Returns: (its id, its saved extensions) of the session a "resume:" line names: "last" (its
@@ -173,7 +173,7 @@ def resumed_session(ctx, which: str) -> tuple[str, list[dict]]:
     try:
         saved = (json.loads(data or "{}").get("enabled_extensions.v0") or {}).get(
             "extensions") or []
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
         raise ValueError(f"goose's session {sid} cannot be read") from None
     return str(sid), [x for x in saved if isinstance(x, dict)]
 
@@ -579,7 +579,9 @@ class _Runner:
         image = ""
         start.mkdir(parents=True, exist_ok=True)
         if point == "cron":
-            job = kept.take(home, data, text, ctx.workspace)
+            told: list[str] = []
+            job = kept.take(home, data, text, ctx.workspace, told)
+            (ctx.scratch / TOLD).write_text(json.dumps(told), encoding="utf-8")
             argv = behind_relay(ctx, [str(program), "schedule", "run-now", "--schedule-id", job],
                                 tokens)
         elif point == "gateway":
@@ -708,10 +710,8 @@ class _Runner:
             if made and point != "cron":
                 said += (" Its scheduled jobs made here are kept, and Haskap starts them at their "
                          f"times: {', '.join(made)}.")
-            try:
-                left = json.loads((ctx.scratch / WITHHELD).read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                left = []
+            left, told = (_list(ctx.scratch / name) for name in (WITHHELD, TOLD))
+            said += "".join(f" {x}" for x in told)
             if left:
                 said += f" Not started: {'; '.join(str(x) for x in left)}."
         if point not in ("review", "commands", "serve", "gateway"):
@@ -736,6 +736,15 @@ class _Runner:
             }.get(point, "goose finished its task.") + said)
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"goose exited with status {returncode}." + said)
+
+
+# Returns: The list in the file ``path`` of a run's scratch, [] for none.
+def _list(path: Path) -> list:
+    try:
+        got = json.loads(anchored.read_bytes(path.parent, path.name) or b"[]")
+    except (OSError, ValueError, RecursionError):
+        return []
+    return got if isinstance(got, list) else []
 
 
 # Returns: What its home holds, for its Setup (harness.entries.setup): its scheduled jobs.

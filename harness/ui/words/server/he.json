@@ -3096,6 +3096,19 @@
  "Allow everything on {site} for this run": "לאפשר הכול ב-{site} בהרצה הזו",
  "Version {version}, built by a run of jcode on itself from jcode {tag}. Its runs use it in place of that one, because you said yes to it. Forget it to go back to the jcode Haskap pins.": "גרסה {version}, שנבנתה בהרצה של jcode על עצמו מתוך jcode {tag}. ההרצות שלו משתמשות בה במקום בגרסה ההיא, כי אישרת אותה. אפשר לשכוח אותה כדי לחזור ל-jcode ש-Haskap מקבע.",
  "Your own build of jcode": "ה-build שלך של jcode",
+ "Stored secret {name}": "סוד שמור {name}",
+ "stored in its page": "נשמר בדף שלו",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "זה היה בתיקייה שגרסה קודמת התחילה איתה את הדף של DuckDB: נעשה שוב שימוש בגרסה קודמת, הרצה יצרה אותו, או שלא היה אפשר להעתיק את כולו בהתחלה. הוא לא בשימוש. הוא נמצא ב-{folder}: חפשו שם מחברות שחסרות לכם לפני ששוכחים אותו.",
+ "What an earlier version left ({number})": "מה שגרסה קודמת השאירה ({number})",
+ "stored by its server for {project}": "נשמר על ידי השרת שלו עבור {project}",
+ "stored by its server in runs without a project": "נשמר על ידי השרת שלו בהרצות ללא פרויקט",
+ "not used until you say yes": "לא בשימוש עד שתאשרו",
+ "put aside, not used": "הונח בצד, לא בשימוש",
+ "Earlier runs could write in the folder DuckDB's page started with, so it is not used any more. Your notebooks, certificate and plain settings were copied from it, and its stored secrets wait in this list. Forget it once you miss nothing.": "הרצות קודמות יכלו לכתוב בתיקייה שהדף של DuckDB התחיל איתה, ולכן היא כבר לא בשימוש. המחברות, האישור וההגדרות הפשוטות שלכם הועתקו ממנה, והסודות השמורים שלה ממתינים ברשימה הזו. אפשר לשכוח אותה כשלא חסר לכם דבר.",
+ "Haskap cannot read all of what this secret says, so it cannot be used again. If you need it, make it again in DuckDB; then forget this one.": "Haskap לא יכול לקרוא את כל מה שכתוב בסוד הזה, ולכן אי אפשר להשתמש בו שוב. אם צריך אותו, צרו אותו מחדש ב-DuckDB ואז שכחו את זה.",
+ "It was stored when any run could store one, so DuckDB does not use it until you say yes. Forget it if you do not know it or its address. Its value is not shown here.": "הוא נשמר כשכל הרצה יכלה לשמור סוד, ולכן DuckDB לא משתמש בו עד שתאשרו. אפשר לשכוח אותו אם הוא או הכתובת שלו לא מוכרים לכם. הערך שלו לא מוצג כאן.",
+ "DuckDB's page has a stored secret of that name already: forget one of them.": "לדף של DuckDB כבר יש סוד שמור בשם הזה: צריך לשכוח אחד מהם.",
+ "DuckDB uses it by itself when it reaches the addresses it is for. Its value is not shown here. Forget it if you do not know it.": "DuckDB משתמש בו מעצמו כשהוא פונה לכתובות שהוא מיועד להן. הערך שלו לא מוצג כאן. אפשר לשכוח אותו אם הוא לא מוכר לך.",
  "Use the jcode this run built in jcode's later runs? It takes the place of jcode {tag}, in the same sandbox and with the same checks, until you forget it on jcode's Setup.": "להשתמש ב-jcode שההרצה הזו בנתה בהרצות הבאות של jcode? הוא מחליף את jcode {tag}, באותו ארגז חול ועם אותן בדיקות, עד שתשכח אותו בהגדרה של jcode.",
  "Use it in later runs": "להשתמש בו בהרצות הבאות",
  "Keep jcode {tag}": "להישאר עם jcode {tag}",
@@ -3220,5 +3233,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "קודם צריך להתחבר אל {servers} בדפדפן: ללחוץ על \"חיבור\" כאן או בהגדרה של {name}, ואז להתחיל שוב",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} בפרויקט שלך מבקש את סוכן הקוד {called}, שאין ל-Haskap מתאם עבורו.",
  "Install {name} first: {agent} in your project works with it.": "יש להתקין קודם את {name}: ‏{agent} בפרויקט שלך עובד איתו.",
- "Agents of your project with a coding agent of their own: {agents}.": "סוכנים בפרויקט שלך עם סוכן קוד משלהם: {agents}."
+ "Agents of your project with a coding agent of their own: {agents}.": "סוכנים בפרויקט שלך עם סוכן קוד משלהם: {agents}.",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "מה ש-{name} שומר נמצא ב-{folder}, שאינה זמינה עכשיו: חברו קודם את הדיסק שלה."
 }

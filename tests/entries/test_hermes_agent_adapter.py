@@ -266,13 +266,24 @@ def test_its_installation_names_the_source_it_is_run_from_before_each_start(tmp_
         dist.mkdir(parents=True)
         (dist / "INSTALLER").write_text(by, encoding="utf-8")
         (dist / "direct_url.json").write_text(stale, encoding="utf-8")
-    shared = tmp_path / "shared.json"    # (Another installation's name for the same file.)
-    os.link(ours / "direct_url.json", shared)
+    for _ in range(2):
+        runner.RUNNER.prepare(ctx)
+        said = {d.name: json.loads((d / "direct_url.json").read_text(encoding="utf-8"))["url"] for d in site.iterdir()}
+        mine = [n for n, url in said.items() if url == ctx.entry.source_dir.resolve().as_uri()]
+        # (The one that another copy of Haskap goes by, perhaps as its run works, is not touched.)
+        assert len(mine) == 1 and mine[0].startswith("hermes_agent-0.0.0+") and len(said) == 3
+        assert (ours / "direct_url.json").read_text(encoding="utf-8") == stale == \
+            (other / "direct_url.json").read_text(encoding="utf-8")
+    from importlib.metadata import distributions
+
+    assert len(list(distributions(name="hermes-agent", path=[str(site)]))) == 2
+    # An older Haskap makes every record of Haskap's name its own folder: this one puts its own right again.
+    (site / mine[0] / "direct_url.json").write_text(stale, encoding="utf-8")
     runner.RUNNER.prepare(ctx)
-    assert json.loads((ours / "direct_url.json").read_text(encoding="utf-8")) == {
-        "url": ctx.entry.source_dir.resolve().as_uri(), "dir_info": {"editable": True}}
-    assert shared.read_text(encoding="utf-8") == stale == (other / "direct_url.json").read_text(encoding="utf-8")
-    assert sorted(f.name for f in ours.iterdir()) == ["INSTALLER", "direct_url.json"]
+    assert json.loads((site / mine[0] / "direct_url.json").read_text(encoding="utf-8"))["url"] == \
+        ctx.entry.source_dir.resolve().as_uri()
+    assert sorted(d.name for d in site.iterdir()) == sorted(said)
+    assert (ours / "direct_url.json").read_text(encoding="utf-8") == stale
 
 
 def test_its_python_3_14_is_pinned_for_every_platform_and_pins_its_installation(monkeypatch):
@@ -463,7 +474,8 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
     # Its settings, hook allowlist and .env read-only, so it cannot switch off its hook; and
     # the folder of its terminal's bash (Haskap's confined shell).
     assert set(plan.sealed) == {hermes / "config.yaml", hermes / "shell-hooks-allowlist.json",
-                                hermes / ".env", ctx.scratch / runner.CONFINED_SHELL_DIR}
+                                hermes / ".env", ctx.scratch / runner.CONFINED_SHELL_DIR,
+                                ctx.scratch / runner.HISTORY_SAID}
     assert plan.hidden == ()
     # Of the home Haskap keeps for it, the folders it writes: not its session history beside them.
     # (And its project's own packages: tests/entries/test_hermes_agent_programs.py.)
@@ -1037,6 +1049,19 @@ CREATE TRIGGER messages_display_order_insert AFTER INSERT ON messages
 """
 
 
+# (These stand for Hermes Agent's own triggers here: adapters/hermes_agent_adapter/history_schema.py.)
+def _own_schema() -> None:
+    import hashlib
+    import sqlite3
+
+    from adapters.hermes_agent_adapter import history_schema
+
+    with contextlib.closing(sqlite3.connect(":memory:")) as con:
+        con.executescript(SESSION_DDL)
+        history_schema.OWN.update((name, hashlib.sha256(sql.encode()).hexdigest()[:32]) for name, sql in con.execute(
+            "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND (type = 'trigger' OR name LIKE 'messages_fts%')"))
+
+
 def _add_session(path: Path, sid: str, texts: list[str], ddl: bool = False,
                  title: str | None = None) -> None:
     import sqlite3
@@ -1044,6 +1069,7 @@ def _add_session(path: Path, sid: str, texts: list[str], ddl: bool = False,
 
     con = sqlite3.connect(path)
     if ddl:
+        _own_schema()
         con.executescript(SESSION_DDL)
     con.execute("INSERT INTO sessions (id, title, message_count) VALUES (?, ?, ?)",
                 (sid, title or sid, len(texts)))
@@ -1190,7 +1216,7 @@ CREATE TRIGGER sessions_elsewhere BEFORE DELETE ON sessions BEGIN DELETE FROM El
 
 
 # Returns: What database ``db`` holds: ([its tables but SQLite's own and its search index's], [its triggers], [its
-#   views], its state_meta).
+#   views], its state_meta without Haskap's own notes).
 def _held(db: Path):
     import sqlite3
 
@@ -1198,7 +1224,8 @@ def _held(db: Path):
         names = {kind: sorted(n for (n,) in con.execute("SELECT name FROM sqlite_master WHERE type = ?", (kind,))
                               if not n.startswith(("sqlite_", "messages_fts_"))) for kind in ("table", "view")}
         triggers = sorted(n for (n,) in con.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'"))
-        meta = dict(con.execute("SELECT key, value FROM state_meta")) if "state_meta" in names["table"] else {}
+        meta = {k: v for k, v in con.execute("SELECT key, value FROM state_meta") if not k.startswith("haskap.")} \
+            if "state_meta" in names["table"] else {}
     return names["table"], triggers, names["view"], meta
 
 

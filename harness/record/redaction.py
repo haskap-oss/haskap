@@ -107,6 +107,12 @@ LEAST_PIECE, LEAST_WORD = 6, 12
 # How much of a value is known anywhere in a text: this many characters after the last sign among the first PREFIX of them,
 #   which a service puts before all its keys (sk-ant-api03-), but no more than MOST of the value (and LEAST_WORD).
 PREFIX, AFTER, MOST = 16, 8, 0.6
+# What a service puts before all its keys (sk-ant-api03-, ghp_), and how many characters after it say that a line ends with one.
+_SERVICE, SAID = re.compile(r"(?:[a-z][a-z0-9]{1,7}[-_]){1,3}"), 4
+# A plain mail address: many people's differ in their first letters alone, so it is known only as a whole.
+MAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# An address without its scheme: a name, its password (the group) and the host.
+_SIGNED_IN = re.compile(r"[^\s:/@]+:(\S+)@[\w-]+(?:\.[\w-]+)*(?::\d+)?(?:/\S*)?")
 # A sign-in as curl and browsers write it: the name and the password together, in base64.
 _BASIC = re.compile(r"(?i)(\bbasic\s+)([A-Za-z0-9+/_-]{8,}={0,2})")
 
@@ -137,7 +143,8 @@ def hiding(*, ends: bool = False) -> Callable[[str], str]:
         return lambda text: text
     known = {w for v in values for w in _written(v)}
     find = re.compile("|".join(re.escape(v) for v in sorted(known, key=lambda v: (-len(v), v))))
-    parts = [(v, _head(v), _head(v[::-1])) for v in values]
+    pieces = [p for v in values if (p := _secret_of(v))]
+    parts = [(v, _head(v), _head(v[::-1])) for v in pieces]
 
     def sign_in(m: re.Match) -> str:
         try:
@@ -150,13 +157,65 @@ def hiding(*, ends: bool = False) -> Callable[[str], str]:
     def hide(text: str) -> str:
         if not text:
             return text
+        was = text
         text = _BASIC.sub(sign_in, find.sub(KNOWN, text))
         for v, first, last in parts:
             if v[:first] in text or v[-last:] in text:
                 text = _without_parts(text, v, first, last)
-        return "\n".join(_without_pieces(line, values) for line in text.split("\n")) if ends else text
+        if ends:
+            text = "\n".join(_without_pieces(line, pieces) for line in text.split("\n"))
+        if text != was:
+            if len(_TOLD) > 5000:
+                _TOLD.clear()
+            _TOLD.update(_around(text))
+        return text
 
     return hide
+
+
+# What stood around each mark that hiding put in the place of a value, in this process: a text may also hold the same words
+#   because it is about them.
+_TOLD: set[tuple[str, str]] = set()
+
+
+# Returns: The few characters before and after each mark in ``text``, on its line.
+def _around(text: str) -> set[tuple[str, str]]:
+    out, at = set(), text.find(KNOWN)
+    while at >= 0:
+        end = at + len(KNOWN)
+        out.add((text[max(0, at - 6):at].rpartition("\n")[2], text[end:end + 6].partition("\n")[0]))
+        at = text.find(KNOWN, end)
+    return out
+
+
+# Returns: Whether a mark in ``text`` stands in the place of a value, as far as this process put it there.
+def stands_for_a_value(text: str) -> bool:
+    # (The line may have been put behind other words since, or before them.)
+    return KNOWN in text and any(there == told or len(told[0]) + len(told[1]) > 3 and there[0].endswith(told[0])
+                                 and there[1].startswith(told[1]) for there in _around(text) for told in tuple(_TOLD))
+
+
+# Returns: The part of value ``v`` that is the secret: all of it, but of an address its password, its name to sign in
+#   with, or the longest part of its path; "" for one that is known only as a whole (a mail address, an address without any).
+def _secret_of(v: str) -> str:
+    if MAIL.fullmatch(v):
+        return ""
+    _scheme, sep, rest = v.partition("://")
+    if not sep:
+        # (An address without its scheme: name:password@host. Any other "@" is one of the value's own signs.)
+        plain = _SIGNED_IN.fullmatch(v)
+        return v if plain is None else _worth(plain[1])
+    host = rest.partition("/")[0]
+    # (A password with a "/" in it as it is ends the host too early.)
+    who, at, _ = (rest if "@" not in host and re.search(r":\D", host) else host).rpartition("@")
+    if at:
+        return _worth(who.partition(":")[2] or who)
+    return _worth(max(re.split(r"[/?&=#]", rest.partition("/")[2]), key=len))
+
+
+# Returns: Part ``s`` of an address if it is long and odd enough to be known by itself, else "".
+def _worth(s: str) -> str:
+    return s if len(s) >= MIN_KNOWN and not _plain(s) else ""
 
 
 # Returns: How many of the first characters of ``v`` say that it is this value and no other of its kind.
@@ -192,13 +251,15 @@ def _without_parts(text: str, v: str, first: int, last: int) -> str:
     return "".join([*out, text[at:]])
 
 
-# Returns: Whether ``piece`` of a value may be told from an ordinary word.
-def _telling(piece: str) -> bool:
-    return len(piece) >= LEAST_PIECE and (len(piece.strip()) >= LEAST_WORD or not _plain(piece))
+# Returns: Whether ``piece`` of a value may be told from an ordinary word, and (``first``: a start of it) from the start of
+#   every key of its service.
+def _telling(piece: str, first: bool = False) -> bool:
+    before = _SERVICE.match(piece) if first else None
+    return len(piece) >= (before.end() + SAID if before else LEAST_PIECE) and (len(piece.strip()) >= LEAST_WORD or not _plain(piece))
 
 
 # Returns: ``line`` without the end of one of ``values`` that it begins with, or the start of one that it ends with.
-def _without_pieces(line: str, values: tuple[str, ...]) -> str:
+def _without_pieces(line: str, values: list[str]) -> str:
     n = LEAST_PIECE
     body = line.rstrip(" .\u2026\r")
     if len(body) < n:
@@ -213,7 +274,7 @@ def _without_pieces(line: str, values: tuple[str, ...]) -> str:
         body = line.rstrip(" .\u2026\r")
         at = v.find(body[-n:]) if len(body) >= n else -1
         while at >= 0:
-            if body.endswith(v[:at + n]) and _telling(v[:at + n]):
+            if body.endswith(v[:at + n]) and _telling(v[:at + n], True):
                 line = body[:len(body) - at - n] + KNOWN + line[len(body):]
                 break
             at = v.find(body[-n:], at + 1)
@@ -224,7 +285,7 @@ def _without_pieces(line: str, values: tuple[str, ...]) -> str:
 # The parts of a record that say where a thing is or which one, by which it is found again. They stay: a key in one of them
 #   goes where a text for a model is made of it.
 AS_IT_IS = frozenset({"event", "signal", "path", "sha256", "outputs", "kind", "status", "state", "node", "commit", "model",
-                      "connection", "provider", "entry_point"})
+                      "connection", "provider", "entry_point", "id", "cid", "rid", "sid", "mid", "nid", "oid", "uid", "pid"})
 
 
 # Returns: ``row`` (a record's strings, lists and dicts) with ``hide`` (hiding) done to every text in it but those.
@@ -232,7 +293,7 @@ def hidden_in(row, hide: Callable[[str], str]):
     if isinstance(row, str):
         return hide(row)
     if isinstance(row, dict):
-        return {k: v if k in AS_IT_IS or str(k).endswith("id") else hidden_in(v, hide) for k, v in row.items()}
+        return {k: v if k in AS_IT_IS or str(k).endswith("_id") else hidden_in(v, hide) for k, v in row.items()}
     if isinstance(row, (list, tuple)):
         return type(row)([hidden_in(v, hide) for v in row])
     return row

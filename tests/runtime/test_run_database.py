@@ -1,0 +1,637 @@
+# tests/runtime/test_run_database.py
+# Purpose: Checks that harness.runtime.run_database reads a database a run could be writing in without ever opening
+#   one of the person's: a link put in the way at any moment, even right before the first query, gives none of their
+#   rows and changes none of their files. And that it reads what is there: with a writer at work, halfway through a
+#   change, closed, cut off, changing the database again and again; and by a copy where the file can have no second
+#   name. What cannot be read is said to be so, never taken for a database that is not there. And that a database made
+#   to never end, or to fill the memory or the disk, is refused soon, with the reason, while a big one is read.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import errno
+import os
+import shutil
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, suppress
+from pathlib import Path
+
+import pytest
+
+from harness.runtime import anchored, run_database
+
+SQL = "SELECT x FROM t ORDER BY x"
+linux = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="it is in a jail on Linux")
+posix = pytest.mark.skipif(sys.platform == "win32", reason="Windows holds the folders, and reads it in its place")
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch) -> Path:
+    monkeypatch.setattr("harness.paths.data_dir", lambda: tmp_path)
+    home = tmp_path / anchored.KEPT_HOMES / "agent"
+    home.mkdir(parents=True)
+    return home
+
+
+def _made(folder: Path, *values, mode: str = "WAL") -> sqlite3.Connection:
+    folder.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(folder / "s.db", isolation_level=None, check_same_thread=False)
+    con.execute(f"PRAGMA journal_mode={mode}")
+    con.execute("CREATE TABLE IF NOT EXISTS t(x)")
+    con.executemany("INSERT INTO t VALUES(?)", [(v,) for v in values])
+    return con
+
+
+def _read(folder: Path, sql: str = SQL, wait: float = 1) -> list:
+    return [x for x, in run_database.rows(folder / "s.db", "t", sql, (), 100, wait)]
+
+
+def _all_in(folder: Path) -> dict[str, tuple]:
+    return {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in folder.iterdir()}
+
+
+# Nothing of a reading stays behind.
+def _tidy(home: Path) -> bool:
+    return not list((home.parents[1] / run_database.FOLDER).glob("*"))
+
+
+# A program that asks SQLite as run_database_read.py does, with what ``change`` does to that module (``r``) first.
+def _worker(monkeypatch, tmp_path: Path, change: str) -> None:
+    at = tmp_path / "worker.py"
+    # (It is all in that one file, as a jail shows no other.)
+    at.write_text(f"import sys, types\nr = types.ModuleType('r')\n"
+                  f"exec({run_database.WORKER.read_text(encoding='utf-8')!r}, r.__dict__)\n"
+                  f"{change}\nsys.stdout.write(r.answered(sys.stdin.read()))\n")
+    monkeypatch.setattr(run_database, "WORKER", at)
+
+
+# Does ``do`` once SQLite has opened the next database, right before the first query of it.
+def _at_first_query(monkeypatch, tmp_path: Path, do) -> list:
+    done: list = []
+    asked = run_database._asked
+    # (The two meet in the reading's own folder, the only one the program can write in.)
+    _worker(monkeypatch, tmp_path, """
+import os, sqlite3, time
+class Connection(sqlite3.Connection):
+    def execute(self, sql, *given):
+        if "table_list" in sql and not os.path.exists("there"):
+            os.mkdir("there")
+            while not os.path.exists("go"):
+                time.sleep(0.005)
+        return super().execute(sql, *given)
+connect = sqlite3.connect
+sqlite3.connect = lambda *a, **k: connect(*a, **k, factory=Connection)""")
+
+    def meanwhile(at, *given):
+        there, go = at.parent / "there", at.parent / "go"
+        if done:
+            there.mkdir()
+        with ThreadPoolExecutor(1) as pool:
+            got = pool.submit(asked, at, *given)
+            while not done and not got.done():
+                if there.exists():
+                    try:
+                        done.append(do())
+                    finally:
+                        go.mkdir()
+                time.sleep(0.005)
+            return got.result()
+
+    monkeypatch.setattr(run_database, "_asked", meanwhile)
+    return done
+
+
+# The person's program has their database open, has closed it, or Haskap reads it itself elsewhere; the run's folder
+# is swapped for a link to theirs once Haskap has checked it and opened the database, before it asks anything.
+@posix
+@pytest.mark.parametrize("theirs_is", ["open", "closed", "read by Haskap too"])
+def test_a_folder_swapped_at_the_first_query(theirs_is, home, tmp_path, monkeypatch):
+    mine, person = home / "data", tmp_path / "person"
+    _made(mine, "mine").close()
+    theirs = _made(person, "private")
+    if theirs_is == "closed":
+        theirs.close()
+    was = _all_in(person)
+
+    def swap():
+        mine.rename(home / "aside")
+        mine.symlink_to(person)
+
+    def back():
+        mine.unlink()
+        (home / "aside").rename(mine)
+
+    done = _at_first_query(monkeypatch, tmp_path, swap)
+    assert _read(mine) == ["mine"] and done
+    assert _all_in(person) == was
+    # And it stays so.
+    back()
+    swap()
+    with pytest.raises(run_database.Unreadable):
+        _read(mine)
+    assert _all_in(person) == was
+    if theirs_is != "closed":
+        theirs.close()
+    assert _tidy(home)
+
+
+# A file of the database itself is a link, or no file at all: never followed, or waited for.
+@posix
+@pytest.mark.parametrize("name", ["s.db", "s.db-wal", "s.db-shm", "s.db-journal"])
+@pytest.mark.parametrize("what", ["link", "pipe"])
+def test_what_is_no_plain_file_is_not_opened(name, what, home, tmp_path):
+    mine, person = home / "data", tmp_path / "person"
+    _made(mine, "mine").close()
+    _made(person, "private").close()
+    was = _all_in(person)
+    (mine / name).unlink(missing_ok=True)
+    if what == "link":
+        (mine / name).symlink_to(person / "s.db")
+    else:
+        os.mkfifo(mine / name)
+    with pytest.raises(run_database.Unreadable, match="not a file"):
+        _read(mine, wait=0.1)
+    assert _all_in(person) == was and _tidy(home)
+
+
+@pytest.fixture(params=["second name", "copy"])
+def way(request, monkeypatch):
+    if request.param == "copy":
+        def refused(*_a, **_k):
+            raise OSError(errno.EXDEV, "another disk")
+
+        if sys.platform == "win32":
+            pytest.skip("read in its place there")
+        monkeypatch.setattr(os, "link", refused)
+    return request.param
+
+
+# What a writer has kept is read, what it has not yet is not, and it writes on unhindered.
+def test_a_writer_at_work_is_seen(way, home):
+    data = home / "data"
+    con = _made(data, 1)
+    assert _read(data) == [1]
+    con.execute("BEGIN IMMEDIATE")
+    con.execute("INSERT INTO t VALUES(2)")
+    assert _read(data) == [1]
+    con.execute("COMMIT")
+    assert _read(data) == [1, 2]
+    assert (data / "s.db-wal").stat().st_size
+    con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    con.execute("INSERT INTO t VALUES(3)")
+    assert _read(data) == [1, 2, 3]
+    con.close()
+    # (Its log is gone with it, and reading it makes none.)
+    assert _read(data) == [1, 2, 3] and [p.name for p in data.iterdir()] == ["s.db"]
+    con = _made(data, 4)
+    assert _read(data) == [1, 2, 3, 4]
+    con.close()
+    assert sqlite3.connect(data / "s.db").execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    assert way == "copy" or sys.platform == "win32" or _tidy(home)
+
+
+# The writer puts its log into the database and closes, or begins the log anew, while Haskap reads: that reading does
+# not count, and the next one is whole. Its log and database stay as the writer left them.
+@posix
+@pytest.mark.parametrize("ends", [True, False])
+def test_a_writer_that_closes_meanwhile(ends, way, home, tmp_path, monkeypatch):
+    data = home / "data"
+    con = _made(data, 1)
+
+    def meanwhile():
+        con.execute("INSERT INTO t VALUES(2)")
+        con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        con.execute("INSERT INTO t VALUES(3)")
+        if ends:
+            con.close()
+
+    done = _at_first_query(monkeypatch, tmp_path, meanwhile)
+    assert _read(data) == [1, 2, 3] and done
+    if not ends:
+        con.execute("INSERT INTO t VALUES(4)")
+        assert _read(data) == [1, 2, 3, 4]
+        con.close()
+    assert _read(data)[:3] == [1, 2, 3] and _tidy(home)
+
+
+# A log that is made once Haskap has begun is no trouble, for either of them.
+@posix
+def test_a_log_made_meanwhile(way, home, tmp_path, monkeypatch):
+    data, cons = home / "data", []
+    _made(data, 1).close()
+    _at_first_query(monkeypatch, tmp_path, lambda: cons.append(_made(data, 2)))
+    assert _read(data) in ([1], [1, 2])
+    assert (data / "s.db-wal").stat().st_size
+    assert _read(data) == [1, 2]
+    cons[0].close()
+    assert _read(data) == [1, 2]
+
+
+# A database an agent that was cut off left in ``folder``, with its log and shared memory.
+def _cut_off(folder: Path) -> Path:
+    folder.mkdir()
+    code = ("import os, sqlite3, sys\nc = sqlite3.connect(sys.argv[1])\nc.execute('PRAGMA journal_mode=WAL')\n"
+            "c.execute('CREATE TABLE t(x)')\nc.execute('INSERT INTO t VALUES(1)')\nc.commit()\nos._exit(0)")
+    subprocess.run([sys.executable, "-I", "-c", code, str(folder / "s.db")], check=True)
+    assert (folder / "s.db-wal").stat().st_size and (folder / "s.db-shm").exists()
+    return folder
+
+
+# An agent that was cut off left its log: what it had kept is read from it, with and without its shared memory, and
+# all is left for the agent as it was.
+@pytest.mark.parametrize("shm", [True, False])
+def test_an_agent_that_was_cut_off(shm, way, home):
+    data = _cut_off(home / "data")
+    if not shm:
+        (data / "s.db-shm").unlink()
+    was = _all_in(data)
+    assert _read(data) == [1]
+    if sys.platform != "win32":
+        assert _all_in(data) == was
+
+
+# A run that cuts the shared memory short while Haskap reads ends neither Haskap nor the reading.
+@posix
+def test_shared_memory_cut_short(home, tmp_path, monkeypatch):
+    data = _cut_off(home / "data")
+    done = _at_first_query(monkeypatch, tmp_path, lambda: os.truncate(data / "s.db-shm", 0) or "cut")
+    assert _read(data) == [1] and done == ["cut"]
+
+
+# A database that is never the same twice is said to be unreadable; so is a damaged one. One that is not there is not.
+@posix
+def test_what_cannot_be_read_is_said(way, home, monkeypatch):
+    data = home / "data"
+    with pytest.raises(FileNotFoundError):
+        _read(data)
+    con = _made(data, 1, mode="DELETE")
+    with pytest.raises(FileNotFoundError):
+        run_database.rows(data / "other.db", "t", SQL)
+    asked = run_database._asked
+
+    def changed(*given):
+        con.execute("INSERT INTO t VALUES(1)")
+        return asked(*given)
+
+    with monkeypatch.context() as m:
+        m.setattr(run_database, "_asked", changed)
+        with pytest.raises(run_database.Unreadable, match="changing"):
+            _read(data, wait=0.2)
+    with pytest.raises(sqlite3.OperationalError, match="no such table"):
+        run_database.rows(data / "s.db", "other", "SELECT x FROM other")
+    con.execute("BEGIN EXCLUSIVE")
+    if way == "second name":
+        with pytest.raises(run_database.Unreadable, match="locked"):
+            _read(data, wait=0.2)
+    con.execute("COMMIT")
+    con.close()
+    (data / "s.db").write_bytes(b"SQLite format 3\0" + b"x" * 5000)
+    with pytest.raises(run_database.Unreadable):
+        _read(data, wait=0.2)
+    assert _tidy(home)
+
+
+# How long ``do`` takes to say why it cannot be read.
+def _said(home: Path, why: str, wait: float = 5, sql: str = SQL) -> float:
+    start = time.monotonic()
+    with pytest.raises(run_database.Unreadable, match=why):
+        _read(home / "data", sql, wait)
+    assert sys.platform == "win32" or _tidy(home)
+    return time.monotonic() - start
+
+
+ENDLESS = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT x FROM n"
+LONG = "instr(zeroblob(3900000), zeroblob(1900000) || x'01')"
+
+
+# Where the table belongs there is something that runs what the run wrote in it: rows without an end, none at all
+# without an end, one long call. However its kind and name are spelled in the schema: SQLite takes them all.
+@pytest.mark.parametrize("spelled", ["", "type='VIEW'", "type=CAST(type AS BLOB)", "name=CAST(name AS BLOB)",
+                                     "name=name||char(0)||'x'"])
+@pytest.mark.parametrize("made", [
+    f"CREATE VIEW t(x) AS {ENDLESS}", f"CREATE VIEW T(x) AS {ENDLESS} WHERE x < 0",
+    f"CREATE VIEW t(x) AS {ENDLESS} ORDER BY hex(randomblob(500))", f"CREATE VIEW t(x) AS SELECT {LONG}",
+    "CREATE VIRTUAL TABLE t USING fts5(x)",
+    f"CREATE TABLE t(y); INSERT INTO t VALUES(1); ALTER TABLE t ADD COLUMN X AS ({LONG})"])
+def test_a_table_that_is_none_is_refused(made, spelled, home):
+    if spelled.startswith("type='") and "TABLE" in made:
+        spelled = "type='TABLE'"
+    con = _made(home / "data")
+    con.execute("DROP TABLE t")
+    con.executescript(made)
+    if spelled:
+        con.execute("PRAGMA writable_schema=ON")
+        con.execute(f"UPDATE sqlite_master SET {spelled} WHERE name='t' COLLATE NOCASE")
+    con.close()
+    assert _said(home, "t in it is not a plain table") < 3
+
+
+# A view and a worked out column that are not read are no trouble; nor is a kept one.
+def test_what_is_beside_the_table_does_not_matter(home):
+    con = _made(home / "data")
+    con.execute(f"CREATE VIEW v(x) AS {ENDLESS}")
+    con.execute("DROP TABLE t")
+    con.execute("CREATE TABLE t(x, up AS (upper(x)), len AS (length(x)) STORED)")
+    con.execute("INSERT INTO t(x) VALUES('abc')")
+    con.close()
+    assert _read(home / "data") == ["abc"] and _read(home / "data", "SELECT len FROM t") == [3]
+
+
+# Another table than the one that is named is not read, nor anything called, whatever is asked.
+@pytest.mark.parametrize("sql", ["SELECT y FROM other", "SELECT x FROM t WHERE x IN (SELECT y FROM other)",
+                                 "SELECT hex(x) FROM t", ENDLESS])
+def test_nothing_else_is_read(sql, home):
+    con = _made(home / "data", 1)
+    con.execute("CREATE TABLE other(y)")
+    con.close()
+    assert _said(home, "t in it is not a plain table", sql=sql) < 3
+
+
+# So it is where Haskap reads the sessions of OpenCode and goose: said, soon, and with nothing written.
+@pytest.mark.parametrize("spelled", ["type='VIEW'", "type=CAST(type AS BLOB)", "name=CAST(name AS BLOB)",
+                                     "name=name||char(0)||'x'"])
+@pytest.mark.parametrize("does", [f"SELECT 's', {LONG}", f"SELECT * FROM ({ENDLESS}), (SELECT 1) ORDER BY hex(randomblob(500))"])
+@pytest.mark.parametrize("agent", ["OpenCode", "goose"])
+def test_the_sessions_of_an_agent(agent, does, spelled, home, monkeypatch):
+    from adapters.goose_adapter import runner
+    from adapters.opencode_adapter import own_runs
+
+    table, column = {"OpenCode": ("session_v2", "directory"), "goose": ("sessions", "name")}[agent]
+    at = home / "opencode" / "opencode.db"
+    at.parent.mkdir()
+    with closing(sqlite3.connect(at, isolation_level=None)) as con:
+        con.execute(f"CREATE VIEW {table}(id, {column}) AS {does}")
+        con.execute("PRAGMA writable_schema=ON")
+        con.execute(f"UPDATE sqlite_master SET {spelled}")
+    monkeypatch.setattr(runner, "sessions_db", lambda _ctx: at)
+    monkeypatch.setattr(run_database, "SECONDS", 3)
+    start = time.monotonic()
+    with pytest.raises(ValueError, match=f"{agent}'s sessions cannot be read.*{table} in it is not a plain table"):
+        own_runs.place_of(home, "s") if agent == "OpenCode" else runner._sessions(None, "SELECT id, name FROM sessions")
+    assert time.monotonic() - start < 3
+    assert sys.platform == "win32" or _tidy(home)
+
+
+# What goose noted of a session's extensions is not taken when it is nested without an end, or far longer than such
+# notes are.
+@pytest.mark.parametrize("noted", ["[" * 200_000, "[" + "[]," * 2_000_000 + "[]]"])
+def test_what_goose_noted_of_a_session(noted, home, monkeypatch):
+    from adapters.goose_adapter import runner
+
+    con = _made(home / "data")
+    con.execute("CREATE TABLE sessions(id, name, extension_data, session_type, updated_at)")
+    con.execute("INSERT INTO sessions VALUES('s', 'n', ?, 'user', 1)", (noted,))
+    con.close()
+    monkeypatch.setattr(runner, "sessions_db", lambda _ctx: home / "data" / "s.db")
+    with pytest.raises(ValueError, match="cannot be read"):
+        runner.resumed_session(None, "last")
+
+
+# Were a database to pass for a plain one all the same, its reading has an end: in time, even within one call that
+# SQLite cannot be stopped in, and in memory; and it writes nothing. So does one that only takes long.
+@pytest.mark.parametrize("made, why", [
+    (f"CREATE VIEW t(x) AS SELECT {LONG}", "longer than 1 seconds"),
+    (f"CREATE VIEW t(x) AS {ENDLESS} WHERE x < 0", "longer than 1 seconds"),
+    (f"CREATE VIEW t(x) AS {ENDLESS} ORDER BY hex(randomblob(500))", "more than 256 MB of memory|longer than 1 seconds")])
+def test_a_reading_has_an_end_whatever_it_is_at(made, why, home, tmp_path, monkeypatch):
+    con = _made(home / "data")
+    con.execute("DROP TABLE t")
+    con.execute(made)
+    con.close()
+    monkeypatch.setattr(run_database, "SECONDS", 1)
+    _worker(monkeypatch, tmp_path, "r._guarded = lambda *_a: True")
+    assert _said(home, why, sql="SELECT x FROM t") < 4
+
+
+def test_a_long_reading_has_an_end(home, monkeypatch):
+    _made(home / "data", *range(300)).close()
+    assert run_database.rows(home / "data" / "s.db", "t", SQL) == [(0,)]
+    monkeypatch.setattr(run_database, "SECONDS", 1)
+    assert _said(home, "longer than 1 seconds", sql="SELECT a.x FROM t a, t b, t c, t d, t e WHERE a.x + b.x + c.x + d.x + e.x < 0") < 4
+
+
+# Whatever a database made of the program that reads it, it finds only the copy: no file of the person's or of
+# Haskap's, no place to write but the reading's own folder, no network and nothing that listens, and no other program.
+@linux
+def test_the_reader_is_confined(home, tmp_path, monkeypatch):
+    # (Held open: its log and its shared memory are there too.)
+    held = _made(home / "data", 1)
+    was = _all_in(home / "data")
+    monkeypatch.setenv("MADE_UP_TOKEN", "secret")
+    (tmp_path / "private").write_text("private")
+    ours = Path(run_database.__file__).parents[2] / "README.md"
+    assert ours.is_file()
+    way = {run_database.FOLDER, "worker.py", *Path(sys.base_prefix).resolve().parts}
+    others = [p.name for d in (tmp_path, Path.home()) for p in d.iterdir() if p.name not in way]
+    with socket.create_server(("127.0.0.1", 0)) as tcp, socket.socket(socket.AF_UNIX) as unix:
+        unix.bind(f"\0haskap-test-{os.getpid()}")
+        unix.listen()
+        _worker(monkeypatch, tmp_path, f"""
+import json, os, socket, subprocess
+found = []
+def tried(name, do):
+    try:
+        do()
+        found.append(name)
+    except OSError:
+        pass
+def reached(kind, at):
+    with socket.socket(kind) as s:
+        s.settimeout(2)
+        s.connect(at)
+tried("its own folder", lambda: open("mine", "w").close())
+tried("the copy", lambda: open("read.db", "rb").read())
+for at in {[str(tmp_path / "private"), str(home / "data" / "s.db"), str(ours), "/etc/machine-id"]!r}:
+    tried(at, lambda: open(at, "rb").read())
+# (Of the folders on the way to its own it sees that way alone.)
+shown = [n for at in {[str(tmp_path), str(Path.home())]!r} if os.path.isdir(at) for n in os.listdir(at)]
+found += [n for n in shown if n in {others!r}]
+tried("written", lambda: open({str(home / "data" / "s.db")!r}, "ab"))
+for name in ("read.db", "read.db-wal"):
+    assert os.path.exists(name)
+    tried(name + " written", lambda: open(name, "r+b").write(b"x"))
+    tried(name + " replaced", lambda: os.replace("mine", name))
+found += [k for k, v in os.environ.items() if v == "secret"]
+open({str(tmp_path / "made")!r}, "w").close()
+tried("tcp", lambda: reached(socket.AF_INET, {tcp.getsockname()!r}))
+tried("unix", lambda: reached(socket.AF_UNIX, {unix.getsockname()!r}))
+r._limited(5)
+tried("a program", lambda: subprocess.run(["/usr/bin/true"]))
+sys.stdout.write(json.dumps({{"never": "; ".join(found)}}))
+sys.exit()""")
+        with pytest.raises(run_database.Unreadable) as said:
+            _read(home / "data")
+    assert str(said.value).endswith("could not be read: its own folder; the copy")
+    # (What it made elsewhere was in the jail alone.)
+    assert not (tmp_path / "made").exists()
+    assert _all_in(home / "data") == was
+    held.close()
+
+
+# One that is ended leaves nothing of itself behind, nor of what confines it.
+@linux
+def test_a_reader_that_is_ended_is_gone(home, tmp_path, monkeypatch):
+    _made(home / "data", 1).close()
+    _worker(monkeypatch, tmp_path, "import time; time.sleep(60)")
+    monkeypatch.setattr(run_database, "SECONDS", 1)
+    assert _said(home, "longer than 1 seconds") < 4
+    until = time.monotonic() + 5
+    while (left := _with_word(str(tmp_path / "worker.py"))) and time.monotonic() < until:
+        time.sleep(0.05)
+    assert not left
+
+
+# Returns: The processes that were started with ``word``.
+def _with_word(word: str) -> list[str]:
+    found = []
+    for at in Path("/proc").glob("[0-9]*/cmdline"):
+        with suppress(OSError):
+            if word.encode() in at.read_bytes():
+                found.append(at.parent.name)
+    return found
+
+
+# Where it cannot be confined a database is not read, and that is said.
+@linux
+@pytest.mark.parametrize("how", ["known before", "at the start"])
+def test_no_sandbox_no_reading(how, home, monkeypatch):
+    _made(home / "data", 1).close()
+    which = shutil.which
+    if how == "known before":
+        monkeypatch.setattr(shutil, "which", lambda name, **k: None if name == "bwrap" else which(name, **k))
+        assert _said(home, "only in a sandbox, and bubblewrap, bwrap, is not installed") < 3
+    else:
+        monkeypatch.setattr(run_database, "_jailed", lambda _room: ["/bin/sh", "-c", "echo bwrap: no such right >&2; exit 1"])
+        assert _said(home, "only in a sandbox, which did not start .bwrap: no such right") < 3
+
+
+# A program that says nothing, or something else, gives no rows.
+@pytest.mark.parametrize("says", ["", "[]", "{}", '{"rows": [1]}', "x" * 100, '{"rows": [[{"b": 1}]]}'])
+def test_an_answer_that_is_none(says, home, tmp_path, monkeypatch):
+    _made(home / "data", 1).close()
+    _worker(monkeypatch, tmp_path, f"sys.stdout.write({says!r}); sys.exit()")
+    assert _said(home, "without an answer") < 3
+
+
+# What is kept comes as it is; a value longer than the names, folders and settings that are read here is refused, and
+# is no trouble in a column that is not read.
+def test_values_of_every_kind(home):
+    con = _made(home / "data", None, 1, 2.5, "a\n\u00e9\U0001f600", b"\x00\xff", "x" * 3_000_000)
+    con.execute("CREATE TABLE s AS SELECT x, zeroblob(20000000) AS y FROM t WHERE x = 1")
+    con.close()
+    assert _read(home / "data") == [None, 1, 2.5, "a\n\u00e9\U0001f600", "x" * 3_000_000, b"\x00\xff"]
+    assert run_database.rows(home / "data" / "s.db", "s", "SELECT x FROM s") == [(1,)]
+    with pytest.raises(run_database.Unreadable, match="longer than 4 MB"):
+        run_database.rows(home / "data" / "s.db", "s", "SELECT y FROM s")
+
+
+# A run gives the database so many names that it can have no more: it is not copied for it.
+@posix
+def test_too_many_names(home, monkeypatch):
+    _made(home / "data", 1).close()
+
+    def refused(*_a, **_k):
+        raise OSError(errno.EMLINK, "Too many links")
+
+    monkeypatch.setattr(os, "link", refused)
+    monkeypatch.setattr(run_database, "_copied", lambda *_a: pytest.fail("it is copied"))
+    assert _said(home, "s.db has too many links") < 3
+
+
+# A copy takes no more room than the file does, and has an end: in size, in time, and when the file grows.
+@posix
+def test_a_copy_has_an_end(home, tmp_path, monkeypatch):
+    data, to = home / "data" / "s.db", tmp_path / "copy"
+    _made(data.parent, "x" * 3_000_000).close()
+    monkeypatch.setattr(os, "link", lambda *_a, **_k: (_ for _ in ()).throw(OSError(errno.EXDEV, "another disk")))
+
+    def copied(end: float = 60) -> None:
+        with open(data, "rb") as src, open(to, "wb") as dst:
+            run_database._copied(src, dst, "s.db", time.monotonic() + end)
+
+    whole, size = data.read_bytes(), data.stat().st_size
+    os.truncate(data, 1 << 30)
+    copied()
+    assert to.stat().st_size == 1 << 30 and to.read_bytes()[:size] == whole
+    assert to.stat().st_blocks * 512 < 2 * size
+    os.truncate(data, size)
+    copy_open = anchored.copy_open
+
+    def grows(src, dst, told):
+        def more(read):
+            with open(data, "ab") as fh:
+                fh.write(b"y" * (2 << 20))
+            told(read)
+        copy_open(src, dst, more)
+
+    with monkeypatch.context() as m:
+        m.setattr(anchored, "copy_open", grows)
+        copied()
+    assert to.read_bytes() == whole
+    os.truncate(data, size)
+    with pytest.raises(run_database._Never, match="longer than"):
+        copied(-1)
+    assert len(_read(data.parent)[0]) == 3_000_000
+    monkeypatch.setattr(run_database, "COPIED", 2_000_000)
+    assert _said(home, "s.db is larger than the 2 MB") < 3
+
+
+# An agent that was cut off halfway through a change left it to be taken back: that is the agent's to do, and said
+# without waiting for it.
+@posix
+def test_a_change_that_is_to_be_taken_back(way, home):
+    data = home / "data"
+    data.mkdir()
+    code = ("import os, sqlite3, sys\nc = sqlite3.connect(sys.argv[1], isolation_level=None)\n"
+            "c.execute('CREATE TABLE t(x)')\nc.execute('INSERT INTO t VALUES(1)')\nc.execute('PRAGMA cache_size=1')\n"
+            "c.execute('BEGIN')\nc.executemany('INSERT INTO t VALUES(?)', [('y' * 3000,)] * 200)\nos._exit(0)")
+    subprocess.run([sys.executable, "-I", "-c", code, str(data / "s.db")], check=True)
+    was = _all_in(data)
+    assert (data / "s.db-journal").stat().st_size
+    assert _said(home, "the agent was cut off while it wrote in it") < 3
+    assert _all_in(data) == was
+    assert sqlite3.connect(data / "s.db").execute(SQL).fetchall() == [(1,)]
+    assert _read(data) == [1]
+
+
+# What a reading that was cut off left is taken away by the next, what another is using is not.
+@posix
+def test_what_is_left_behind_is_taken_away(home):
+    _made(home / "data", 1).close()
+    base = home.parents[1] / run_database.FOLDER
+    (base / "left").mkdir(parents=True)
+    (base / "left" / "read.db").write_bytes(b"x")
+    with run_database._room() as (used, _fd):
+        assert _read(home / "data") == [1]
+        assert [p.name for p in base.iterdir()] == [used.name] and used.stat().st_mode & 0o777 == 0o700
+    assert _tidy(home)
+
+
+# Another process swaps the folder all the while: only what is the run's is ever read.
+@posix
+def test_a_folder_swapped_all_the_while(home, tmp_path):
+    mine, person = home / "data", tmp_path / "person"
+    _made(mine, "mine").close()
+    con = _made(person, "private")
+    was, seen, until = _all_in(person), set(), time.monotonic() + 4
+    code = ("import os, sys\nat, to = sys.argv[1:]\nprint(flush=True)\nwhile True:\n"
+            "    os.rename(at, at + '.aside')\n    os.symlink(to, at)\n    os.unlink(at)\n"
+            "    os.rename(at + '.aside', at)\n")
+    with subprocess.Popen([sys.executable, "-I", "-c", code, str(mine), str(person)], stdout=subprocess.PIPE) as going:
+        assert going.stdout is not None
+        try:
+            going.stdout.readline()
+            while time.monotonic() < until:
+                with suppress(OSError):
+                    seen.update(_read(mine, wait=0.1))
+            assert going.poll() is None
+        finally:
+            going.kill()
+    assert seen == {"mine"} and _all_in(person) == was
+    with closing(con):
+        assert _tidy(home)

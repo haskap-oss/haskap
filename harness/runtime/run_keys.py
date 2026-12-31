@@ -153,10 +153,19 @@ def _masked(value: str) -> str:
     return "…" + value[-4:] if len(value) >= 12 else "…"
 
 
-# Returns: Whether ``value`` may well stand in a person's own code or text for something else: shorter than 12 characters, or
-#   one ordinary word. harness.record.redaction.hiding takes it out of every text for a model, there too.
+# An ordinary word (none has more than 20 letters), or some written together with capitals (CustomerData), with a number after it.
+_WORD = re.compile(r"(?:[A-Z][a-z]{2,20})+\d{0,4}|([^\W\d_]{1,20})\d{0,4}")
+
+
+# Returns: Whether ``value`` may well stand in a person's own code or text for something else: shorter than 12 characters, up
+#   to three ordinary words (Customer2024, customer data) or a mail address. harness.record.redaction.hiding takes it out of
+#   every text for a model, there too.
 def _common(value: str) -> bool:
-    return len(value) < 12 or (len(value) < 16 and value.isalpha() and (value[1:].islower() or value.isupper()))
+    from harness.record import redaction
+
+    words = re.split(r"[\s_.-]+", value)
+    return len(value) < 12 or bool(redaction.MAIL.fullmatch(value)) or len(words) <= 3 and all(
+        (m := _WORD.fullmatch(w)) and (not m[1] or m[1][1:].islower() or m[1].isupper()) for w in words)
 
 
 # Returns: Every key, by name: {"name", "hosts", "about" (what it is for, as the person said),

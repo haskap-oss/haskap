@@ -23,6 +23,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+from adapters._shared import own_sessions
 from harness.runtime import anchored, plain_copy
 
 CONFIG, AGENTS = "config", "agents"
@@ -43,13 +44,7 @@ _LINE = re.compile(r"^\s*job:\s*(.+?)\s*$", re.IGNORECASE)
 # Returns: ``path``, made a folder; a link a run left at it or at a folder between it and ``home``
 #   taken away first, so nothing outside is read or written through one.
 def _folder(home: Path, path: Path) -> Path:
-    at = Path(home)
-    for part in Path(path).relative_to(home).parts:
-        at = at / part
-        if at.is_symlink() or at.exists() and not at.is_dir():
-            at.unlink()
-        at.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return at
+    return own_sessions.folder(Path(home), Path(path).relative_to(home).as_posix())
 
 
 # Makes the kept folders ready under ``home`` and links them into ``scratch``, goose's home
@@ -78,7 +73,8 @@ def linked(home: Path, scratch: Path, writes: bool
 
 # Takes the keys goose wrote in its kept configuration away.
 def forget_keys(home: Path) -> None:
-    (_folder(home, Path(home) / CONFIG / "goose") / SECRETS).unlink(missing_ok=True)
+    _folder(home, Path(home) / CONFIG / "goose")
+    anchored.remove(home, f"{CONFIG}/goose/{SECRETS}")
 
 
 # Remembers ``urls``, the remote MCP servers a task of the person's named.
@@ -129,8 +125,9 @@ def gateway(config: Path, who: list[str], workspace: Path) -> None:
         at = chats / person
         if not person.isdigit() or at.is_dir() and not at.is_symlink():
             continue
-        at.unlink(missing_ok=True)
-        at.symlink_to(workspace, target_is_directory=True)
+        with anchored.parent_of(config, at.relative_to(config).as_posix()) as (held, name):
+            anchored.remove_at(held, name)
+            anchored.link_at(held, name, workspace)
     doc = _yaml(path)
     had = doc.get("gateway_configs")
     doc["gateway_configs"] = [x for x in (had if isinstance(had, list) else [])
@@ -202,9 +199,11 @@ def _json(path: Path, kind: type):
     return got if isinstance(got, kind) else kind()
 
 
-# Returns: The jobs goose keeps in ``data``, its data folder, as it wrote them.
+# Returns: The jobs goose keeps in ``data``, its data folder, as it wrote them. A run writes them: one whose name has
+#   a line break, or another character nobody sees, is none, as its name becomes a line of a run's task.
 def _jobs(data: Path) -> list[dict]:
-    return [j for j in _json(Path(data) / SCHEDULE, list) if isinstance(j, dict) and j.get("id")]
+    return [j for j in _json(Path(data) / SCHEDULE, list)
+            if isinstance(j, dict) and j.get("id") and str(j["id"]).isprintable()]
 
 
 # Notes the jobs of ``data`` Haskap has not seen: made in run ``run``, on the working copy
@@ -259,7 +258,7 @@ def jobs(home: Path, data: Path) -> list[dict]:
 def turn(home: Path, data: Path, jid: str, on: bool) -> str:
     found = _json(Path(data) / SCHEDULE, list)
     job = next((j for j in found if isinstance(j, dict) and str(j.get("id")) == jid), None)
-    if job is None:
+    if job is None or not jid.isprintable():
         raise ValueError("goose has no such scheduled job")
     job["paused"] = not on
     _write(Path(data) / SCHEDULE, json.dumps(found, indent=2))
@@ -272,9 +271,10 @@ def turn(home: Path, data: Path, jid: str, on: bool) -> str:
 
 
 # Takes the job a scheduled run's task ``text`` names, in the run's working copy ``workspace``:
-#   its recipe's folder, where it finds the files it names, is given as this copy's.
+#   its recipe's folder, where it finds the files it names, is given as this copy's; what the run is to
+#   be told is added to ``said``.
 # Returns: The job's id.  Errors: ValueError for none, or one it does not have.
-def take(home: Path, data: Path, text: str, workspace: Path) -> str:
+def take(home: Path, data: Path, text: str, workspace: Path, said: list[str]) -> str:
     m = next((m for line in text.splitlines() if (m := _LINE.match(line))), None)
     if m is None:
         raise ValueError("a scheduled run of goose names its job")
@@ -288,24 +288,35 @@ def take(home: Path, data: Path, text: str, workspace: Path) -> str:
             if was and (base == was or base.startswith(was + "/")):
                 j["recipe_base_dir"] = str(workspace) + base[len(was):]
             j["currently_running"] = False
-            _unmodelled(Path(str(j.get("source") or "")), Path(data))
+            if not _unmodelled(str(j.get("source") or ""), Path(data)):
+                said.append(f"The recipe of its job {jid} is not a file in goose's own folder, so Haskap did not "
+                            "read it: goose runs the job as its list says.")
     _write(Path(data) / SCHEDULE, json.dumps(found, indent=2))
     notes[jid] = {**notes[jid], "workspace": str(workspace), "tried": time.time()}
     _write(Path(home) / NOTES, json.dumps(notes, indent=1))
     return jid
 
 
-# Takes the model a scheduled recipe names out of goose's own copy of it, ``source`` in ``data``: a
-# run's model is the one chosen in Haskap, as in every other run.
-def _unmodelled(source: Path, data: Path) -> None:
+# Takes the model a scheduled recipe names out of goose's own copy of it, the file ``source`` names in
+#   ``data``: a run's model is the one chosen in Haskap, as in every other run. (A run writes that name: it is
+#   taken as it is spelled, below ``data``, and read and written from there with no link followed.)
+# Returns: Whether it names such a file.
+def _unmodelled(source: str, data: Path) -> bool:
+    rel = next((Path(source).relative_to(d) for d in dict.fromkeys((data, data.resolve()))
+                if Path(source).is_relative_to(d)), None)
+    if rel is None or ".." in rel.parts or not rel.parts:
+        return False
     try:
-        text = _text(source)
-        if source.is_symlink() or not source.resolve().is_relative_to(Path(data).resolve()):
-            return
+        text = (anchored.read_bytes(data, rel.as_posix()) or b"").decode("utf-8")
     except (OSError, ValueError):
-        return
-    if source.suffix == ".json":
-        doc = _json(source, dict)
+        return False
+    if rel.suffix == ".json":
+        try:
+            doc = json.loads(text)
+        except (ValueError, RecursionError):
+            doc = None
+        if not isinstance(doc, dict):
+            return bool(text)
         had = doc.get("settings") if isinstance(doc.get("settings"), dict) else {}
         left = {k: v for k, v in had.items() if k not in ("goose_provider", "goose_model")}
         new = json.dumps({**doc, "settings": left}, indent=2) if left != had else text
@@ -313,7 +324,8 @@ def _unmodelled(source: Path, data: Path) -> None:
         new = re.sub(r"(?m)^[ \t]+goose_(?:provider|model)[ \t]*:.*\n?", "", text)
         new = re.sub(r"(?m)^settings:[ \t]*\n(?![ \t])", "", new)
     if new != text:
-        _write(source, new)
+        anchored.put_bytes(data, rel.as_posix(), new.encode("utf-8"), mode=0o600)
+    return bool(text)
 
 
 # Returns: The folder goose keeps its data in in a kept data folder ``root``, no link in the way.

@@ -87,9 +87,12 @@ class WorkspaceError(ValueError):
 
 
 # Why a text with the mark an agent is told in the place of a key (redaction.KNOWN) is not written.
-MARKED = ("{rel} was not changed. The text has {mark} in it: that is what you are shown in the place of one of the person's "
-          "keys, which the file itself may hold. Written back, it would take the key's place. Change only the lines around it, "
-          "with workspace_edit, or have the program read the key by its name.")
+MARKED = ("{rel} was not changed. It holds one of the person's keys, and you are shown {mark} in its place. Your text would "
+          "put those words where the key is, and the key would be lost. Leave that line out of what you change: "
+          "workspace_edit changes the other lines and keeps it as it is.")
+MARK_COPIED = ("{what}. It has {mark} in it, which is what you were shown in the place of one of the person's keys, not the key. "
+               "Have the program read the key by its name, from the environment or from the file that holds it; to copy such "
+               "a file as it is, run cp. If you mean the words themselves, write them another way, such as [redacted-secret].")
 
 
 # One of the workspace's controls refused what was asked (the risky-command check, a path out of
@@ -410,18 +413,42 @@ class Workspace:
             if not stat.S_ISDIR(st.st_mode):
                 raise WorkspaceError(f"{cur.relative_to(self.dir).as_posix()} is not a folder.")
 
-    # Errors: WorkspaceError when ``text``, written to file ``p`` (``append``: added to it), would leave more marks of a
-    #   key in it than it holds: the agent gives back what it was shown for a key, and the key would be gone.
+    # Notes that an agent here was told a mark (redaction.KNOWN) in the place of one of the person's keys.
+    def mark(self) -> None:
+        with _lock(self.cid):
+            doc = self.meta()
+            if not doc.get("marked"):
+                doc["marked"] = True
+                self._save_meta(doc)
+
+    # Returns: Whether the words of a mark may be one an agent here was told for a key that is still known.
+    def marked(self) -> bool:
+        return bool(self.meta().get("marked")) and bool(redaction.known_secrets())
+
+    # Errors: WorkspaceError when ``text``, written to file ``p`` (``append``: added to it), would take a key's place with the
+    #   mark an agent is told for one, or brings such a mark to where no key was. (A text about the mark is written.)
     def _no_mark(self, rel: str, p: Path, text: str, append: bool) -> None:
-        n = text.count(redaction.KNOWN)
-        if not n:
+        if redaction.KNOWN not in text:
             return
-        held = 0
+        now = ""
         if not append and os.path.lexists(p):
             with self._open(p) as f:
-                held = f.read(WRITE_BYTES + 1).count(redaction.KNOWN.encode())
-        if n > held:
+                now = f.read(64 * 1024 * 1024).decode("utf-8", "replace")
+        hide = redaction.hiding()
+        shown = hide(now)
+
+        def marked(s: str) -> set[str]:
+            return {line.rstrip("\r") for line in s.split("\n") if redaction.KNOWN in line}
+
+        def keys(s: str) -> int:
+            return hide(s).count(redaction.KNOWN) - s.count(redaction.KNOWN)
+
+        # (A line with a mark that is no line of the file as it is, or is what one with a key there was told as.)
+        of_keys = "\n".join(b for a, b in zip(now.split("\n"), shown.split("\n"), strict=False) if a != b)
+        if keys(text) < keys(now) and marked(text) - (marked(now) - marked(of_keys)):
             raise WorkspaceError(MARKED.format(rel=rel, mark=redaction.KNOWN))
+        if text.count(redaction.KNOWN) > now.count(redaction.KNOWN) and self.marked():
+            raise WorkspaceError(MARK_COPIED.format(what=f"{rel} was not written", mark=redaction.KNOWN))
 
     # Writes ``text`` to workspace file ``raw`` (made new, replaced, or added to with
     #   ``append``); ``about``: what it holds, in a few words, for the ledger.
@@ -475,7 +502,7 @@ class Workspace:
             raise WorkspaceError(f"{rel} is not text, so it is not edited.")
         text = data.decode("utf-8", "replace")
         n = text.count(find)
-        if n == 0 and redaction.KNOWN in find:
+        if n == 0 and redaction.KNOWN in find and redaction.hiding()(text) != text:
             raise WorkspaceError(MARKED.format(rel=rel, mark=redaction.KNOWN))
         if n == 0:
             raise WorkspaceError(f"{rel} does not hold that text. Read it again and copy the "
@@ -653,10 +680,8 @@ class Workspace:
         command = str(command or "").strip()
         if not command:
             raise WorkspaceError("Give the command to run.")
-        if redaction.KNOWN in command:
-            raise WorkspaceError(f"The command was not run. It has {redaction.KNOWN} in it, which is what you are shown in "
-                                 "the place of one of the person's keys, not the key. Have the program read the key by its "
-                                 "name from the file or the environment that holds it.")
+        if redaction.KNOWN in command and self.marked():
+            raise WorkspaceError(MARK_COPIED.format(what="The command was not run", mark=redaction.KNOWN))
         shell, readable = ["/bin/sh", "-c"], []
         if sys.platform == "win32":
             # BusyBox's sh: the POSIX shell that runs in Windows' sandbox.

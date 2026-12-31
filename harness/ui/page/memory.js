@@ -18,7 +18,7 @@
 // Used by: index.html renderSettings (drawMemorySettings), page/entry_setup.js (the .mem-doc look);
 //   reads GET /api/memory, /api/memory/projects and /api/entry-memory, /api/entries/<id>/kept-item,
 //   and saves with POST /api/memory/... (harness.ui.memory_routes, harness.memory) and
-//   /api/entries/<id>/home/delete (harness.ui.entry_setup_routes).
+//   /api/entries/<id>/home/delete, .../kept/forget and .../kept/use (harness.ui.entry_setup_routes).
 
 const MEMORY_CSS = `
 .mem-doc{font-size:14px;line-height:1.6}
@@ -280,8 +280,10 @@ function memoryRefused(x, project, changed, fail){
 }
 
 // A file as Haskap shows Markdown (the page's md()), in a pop-up: title, its text (a string, or
-// load() resolving to one) and ← All files when it was opened from a list (back()).
-function memoryFilePop(title, load, back){
+// load() resolving to one) and ← All files when it was opened from a list (back()). acts: its own
+// buttons, each [its words, its data-part, run() resolving to {error} or {ok}, words that ask once more
+// or '']; one that ends well closes the pop-up.
+function memoryFilePop(title, load, back, acts){
   const s = setPop(title, {wide: true, part: 'memory-file-pop'}); s.wrap.querySelector('.sheet').classList.add('mm-pop');
   s.wrap.querySelector('.set-pop-head h3').classList.add('set-mono');
   const doc = el('div', 'mem-doc'); doc.dataset.part = 'memory-doc'; s.body.append(doc);
@@ -290,11 +292,22 @@ function memoryFilePop(title, load, back){
   if (back) { const b = el('button', null, uiArrow(false) + ' ' + T('All files')); b.type = 'button'; b.dataset.part = 'memory-file-back';
     b.onclick = () => { s.close(); back(); }; s.foot.append(b); }
   s.foot.append(el('span', 'mm-sp'));
+  for (const [words, part, run, ask] of acts || []) {
+    const b = el('button', null, words); b.type = 'button'; b.dataset.part = part;
+    b.onclick = async () => {
+      if (ask && b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = ask; return; }
+      b.disabled = true;
+      const out = await run().catch(x => ({error: String(x)}));
+      if (out && !out.error) { s.close(); return; }
+      b.disabled = false; doc.prepend(el('p', 'problem', (out && out.error) || T('It could not be forgotten.')));
+    };
+    s.foot.append(b);
+  }
   const d = el('button', 'primary', T('Done')); d.type = 'button'; d.onclick = s.close; s.foot.append(d);
 }
 
 // A list of files in a pop-up, each opening rendered (memoryFilePop, with ← All files back
-// here). groups: [{name (a heading, or '' for none), files: [{name, what, text | load}]}]; a
+// here). groups: [{name (a heading, or '' for none), files: [{name, what, text | load, acts}]}]; a
 // file with neither cannot be opened and is listed only. A long list (over 10) gets a search
 // box.
 function memoryFilesPop(title, sub, groups){
@@ -318,7 +331,7 @@ function memoryFilesPop(title, sub, groups){
       b.dataset.part = 'memory-file'; b.dataset.file = f.name;
       const n = el('span'); n.append(el('span', 'mm-fn', f.name)); if (f.what) n.append(el('span', 'mm-fw', f.what));
       b.append(n); if (openable) b.append(el('span', 'mm-chev', '›'));
-      if (openable) b.onclick = () => { s.close(); memoryFilePop(f.name, f.load || f.text, () => memoryFilesPop(title, sub, groups)); };
+      if (openable) b.onclick = () => { s.close(); memoryFilePop(f.name, f.load || f.text, () => memoryFilesPop(title, sub, groups), f.acts); };
       li.append(b); ul.append(li);
     }
     if (head) s.body.append(head);
@@ -715,6 +728,16 @@ async function memoryEntriesCard(page, tell){
       open.dataset.part = 'memory-entry-open-files'; forget.dataset.part = 'memory-entry-forget';
       open.setAttribute('aria-label', T('Open what {name} keeps', {name: kk.name})); forget.setAttribute('aria-label', T('Forget what {name} keeps', {name: kk.name}));
       open.setAttribute('aria-haspopup', 'dialog'); forget.setAttribute('aria-haspopup', 'dialog');
+      // Forgets one thing, or lets the entry use one that waited for the person's yes (its `use`), then lists the rest.
+      const act = async (it, what) => {
+        const out = await post('/api/entries/' + encodeURIComponent(kk.id) + '/kept/' + what, {item: it.id});
+        if (!out || out.error) return out;
+        if (what === 'forget') tell(T('Forgot {name}.', {name: it.name}));
+        const got = await api('/api/entry-memory?entry=' + encodeURIComponent(kk.id)).catch(() => null);
+        draw((got && (got.entries || [])[0]) || {...kk, groups: []});
+        const again = r.querySelector('[data-part="memory-entry-open-files"]'); if (again) again.click();
+        return out;
+      };
       const facts = [kk.summary || T('Nothing yet'), size(kk.size), kk.changed ? T('changed {when}', {when: ago(kk.changed)}) : ''].filter(Boolean).join(' · ');
       const links = el('div', 'set-links'); links.append(open, forget);
       const row = setRow(kk.name, facts, links); row.dataset.part = 'memory-entry'; row.dataset.entry = kk.id;
@@ -724,13 +747,16 @@ async function memoryEntriesCard(page, tell){
         kk.groups.map(g => ({name: g.name, files: g.items.map(it => ({
           name: it.name, what: [it.detail, size(it.size), it.changed ? ago(it.changed) : ''].filter(Boolean).join(' · '),
           load: it.id ? async () => (await api('/api/entries/' + encodeURIComponent(kk.id) + '/kept-item?item=' + encodeURIComponent(it.id))).text : null,
+          acts: it.id ? [...(it.use ? [[it.use, 'memory-file-use', () => act(it, 'use'), '']] : []),
+            [T('Forget'), 'memory-file-forget', () => act(it, 'forget'), T('Forget it?')]] : [],
         }))})));
       forget.onclick = () => {
         const items = kk.groups.flatMap(g => g.items);
         const what = items.length <= 10 ? items.map(it => it.name + (it.detail ? ': ' + it.detail : ''))
           : String(kk.summary || '').split(', ').filter(Boolean);
         memoryForgetPop(T('Forget what {name} keeps?', {name: kk.name}), T('{name} will start from nothing next time. These go, with any packages it installed:', {name: kk.name}), what,
-          [T('Haskap’s own memory on this page stays.'), T('This can’t be undone.')], T('Forget it'), async () => {
+          [...(kk.moved ? [T('It is kept in {folder}, where you moved it: everything in that folder is deleted.', {folder: kk.moved})] : []),
+            T('Haskap’s own memory on this page stays.'), T('This can’t be undone.')], T('Forget it'), async () => {
             const out = await post('/api/entries/' + encodeURIComponent(kk.id) + '/home/delete', {confirm: true}).catch(x => ({error: String(x)}));
             if (!out || out.error) return {ok: false, error: (out && out.error) || T('It could not be forgotten.')};
             tell(T('Forgot what {name} kept.', {name: kk.name}));

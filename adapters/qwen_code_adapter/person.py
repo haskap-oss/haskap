@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -26,6 +27,7 @@ from urllib.parse import urlsplit
 from adapters._shared import gemini_family as family
 from adapters._shared import own_sessions, signed_in_mcp
 from adapters._shared.injail import project_config
+from harness.runtime import anchored
 
 HOME, DIR, AGENTS = "person", ".qwen", ".agents"
 # Its own folder's parts another run reads as they are: what holds no program Qwen Code starts by
@@ -59,10 +61,8 @@ class Given:
 #   it; a link a run left in the place of one taken away, so nothing outside is reached through it.
 def folder(entry_id: str) -> Path:
     home = own_sessions.kept(entry_id, HOME, re.compile(r"\.qwen|\.agents"))
-    for at in (home / DIR, home / AGENTS, home / DIR / "extensions"):
-        if at.is_symlink() or at.exists() and not at.is_dir():
-            at.unlink()
-        at.mkdir(mode=0o700, exist_ok=True)
+    for name in (AGENTS, f"{DIR}/extensions"):
+        own_sessions.folder(home, name)
     return home
 
 
@@ -73,10 +73,16 @@ def _text(path: Path) -> str:
 
 # Returns: The JSON object in ``path`` (comments allowed, as Qwen Code allows them), {} for none.
 def _json(path: Path) -> dict:
-    if path.is_symlink():
+    try:
+        doc = json.loads(project_config.strip_comments(_text(path).removeprefix("\ufeff")) or "{}")
+    except ValueError:
         return {}
-    doc = project_config.read_json(path)[0]
     return doc if isinstance(doc, dict) else {}
+
+
+# Returns: The person's own settings, {} for none.
+def settings_of(entry_id: str) -> dict:
+    return _json(folder(entry_id) / DIR / "settings.json")
 
 
 # Writes ``doc`` in ``path`` whole.
@@ -102,7 +108,9 @@ def home(entry_id: str) -> Path:
     at = folder(entry_id)
     qwen = at / DIR
     for name in (*PASSING, "projects"):
-        own_sessions.remove(qwen / name)
+        # (One that cannot be removed whole stays, as before.)
+        with contextlib.suppress(OSError):
+            anchored.remove(at, f"{DIR}/{name}")
     path = qwen / "settings.json"
     had = _json(path)
     if had and (new := _ours_out(had)) != had:
@@ -255,7 +263,7 @@ def given(entry_id: str, qwen_dir: Path, server: Path, risk_socket: str, grant: 
             continue
         try:
             name, theirs = family.extension(source, qwen_dir / "extensions", "qwen-extension.json",
-                                            server, risk_socket, grant, said, qwen)
+                                            server, risk_socket, grant, said, qwen.parent)
         except (OSError, ValueError) as exc:
             said.append(f"your extension {source.name} ({exc})")
             continue
@@ -297,8 +305,4 @@ def given(entry_id: str, qwen_dir: Path, server: Path, risk_socket: str, grant: 
 
 # Returns: The folder its channels keep who is paired and their chats in, for the ``channel`` runs to write.
 def channels(entry_id: str) -> Path:
-    at = folder(entry_id) / DIR / "channels"
-    if at.is_symlink() or at.exists() and not at.is_dir():
-        at.unlink()
-    at.mkdir(mode=0o700, exist_ok=True)
-    return at
+    return own_sessions.folder(folder(entry_id), f"{DIR}/channels")

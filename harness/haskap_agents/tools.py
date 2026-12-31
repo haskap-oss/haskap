@@ -64,14 +64,16 @@ READS = frozenset((
 
 # The MCP server of one session: ``specs`` by name, answered by their handlers. With a
 # ``recorder`` (harness.haskap_agents.activity.Recorder) each call is recorded on the conversation
-# while it runs: only recorded, never changed by it, and a record that fails never fails the call.
+# while it runs: only recorded, never changed by it, and a record that fails never fails the call. ``marked`` is called when
+# an answer told a mark in the place of one of the person's keys.
 class Server(rehost_tools.Tools):
 
     # Binds the socket (see rehost_tools.Tools) and serves ``specs`` until ``close``.
-    def __init__(self, specs: list[Spec], parent: str = socket_path.SHORT_DIR, recorder=None):
+    def __init__(self, specs: list[Spec], parent: str = socket_path.SHORT_DIR, recorder=None,
+                 marked=None):
         self.specs = {s.name: s for s in specs}
         self.calls: list[dict] = []
-        self.recorder = recorder
+        self.recorder, self.marked = recorder, marked
         # (The last call that changes something, set once it has ended.)
         self._acts, self._acted = threading.Lock(), threading.Event()
         self._acted.set()
@@ -124,6 +126,8 @@ class Server(rehost_tools.Tools):
                     text, error = f"The tool failed: {type(exc).__name__}: {exc}", True
             # (What a run made or a file holds is told without the person's keys.)
             text = redaction.hiding(ends=True)(str(text))
+            if self.marked is not None and redaction.stands_for_a_value(text):
+                self.marked()
         finally:
             if action is not None:
                 try:

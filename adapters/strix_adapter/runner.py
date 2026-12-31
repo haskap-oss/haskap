@@ -423,7 +423,7 @@ class _Runner:
             # Every file of its run, as it wrote them.
             # (Its jail could write there and in its outputs: no link out of either is followed.)
             anchored.put_tree(run, ctx.outputs_dir, f"strix/{run.name}")
-            md_files = sorted(p.name for p in run.glob("*.md"))
+            md_files = [n for n in anchored.names_in(run.parent, run.name) if n.endswith(".md")]
             for name, to in (("findings.sarif", scanner.FINDINGS),
                              *((n, "report.md") for n in md_files[-1:])):
                 with contextlib.suppress(FileNotFoundError, anchored.UnsafePath):
