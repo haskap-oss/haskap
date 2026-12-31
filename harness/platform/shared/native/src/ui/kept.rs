@@ -1,6 +1,7 @@
 // harness/platform/shared/native/src/ui/kept.rs
-// Purpose: Whether an answer the page asks for again and again (the sidebar's lists) would be the one it has: from
-//   how the files it is made of look now, without making it.
+// Purpose: What the page is told that asks for the same again and again (the sidebar's lists, an open conversation, a
+//   run): that it has the answer, from how the files it is made of look now, without making it, or once it is made; or
+//   only what of it is new.
 // Used by: harness/ui/server.py, through harness/platform/shared/native/src/lib.rs.
 
 use std::fs::{self, Metadata};
@@ -9,11 +10,11 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use pyo3::prelude::*;
-use pyo3::pybacked::PyBackedBytes;
+use pyo3::types::PyBytes;
 use sha2::{Digest, Sha256};
 
-use super::page;
-use crate::hash;
+use super::parts::{self, Part};
+use crate::hash::{self, Marks};
 
 // The most answers known (a few lists for each browser signed in).
 const MOST: usize = 64;
@@ -71,59 +72,115 @@ fn mark(py: Python<'_>, places: Vec<(PathBuf, String)>) -> String {
     })
 }
 
+// An answer the browser may name by its ETag: its parts, what it was made of (mark), when.
 struct Answer {
     key: String,
-    mark: String,
+    mark: Option<String>,
     etag: String,
     at: Instant,
+    part: Part,
+    many: usize,
 }
 
-// What was answered last to each question, by its ETag alone.
+// What was answered last to each question, never the answers themselves.
 #[pyclass(frozen)]
-struct Kept(Mutex<Vec<Answer>>);
+struct Kept {
+    marks: Marks,
+    all: Mutex<Vec<Answer>>,
+}
 
 #[pymethods]
 impl Kept {
     #[new]
     fn new() -> Self {
-        Kept(Mutex::default())
+        Kept {
+            marks: Marks::new(),
+            all: Mutex::default(),
+        }
     }
 
     // Returns: Whether the browser that says it has ``known`` (its If-None-Match) has the answer to ``key`` still:
     //   made at most ``seconds`` ago from what has the same ``mark`` now.
     fn stands(&self, key: &str, mark: &str, known: &str, seconds: f64) -> bool {
-        let all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
         let limit = Duration::try_from_secs_f64(seconds).unwrap_or_default();
+        let made = |a: &Answer| a.key == key && a.mark.as_deref() == Some(mark);
         all.iter()
-            .any(|a| a.key == key && a.mark == mark && a.etag == known && a.at.elapsed() < limit)
+            .any(|a| made(a) && a.etag == known && a.at.elapsed() < limit)
     }
 
-    // Notes that ``key`` was answered with ``etag``, made from what had this ``mark`` before it was.
-    fn note(&self, key: String, mark: String, etag: String) {
-        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        all.retain(|a| a.key != key);
-        if all.len() >= MOST {
-            all.remove(0);
-        }
-        let at = Instant::now();
-        all.push(Answer {
-            key,
-            mark,
-            etag,
-            at,
-        });
+    // Notes ``answer`` as the one to ``key``, made from what had this ``mark`` before it was (None: not to be told
+    //   again without making it). ``clock``: where in it the time it was made is, which alone is no change.
+    // Returns: What to send the browser that has ``known``, and the answer's ETag: b"" when it has this one;
+    //   {"haskap_parts": what of it is new (parts::changed)} when it has another that is known here and much is the
+    //   same; else the answer.
+    // Errors: parts::written's.
+    fn answer<'py>(
+        &self,
+        py: Python<'py>,
+        key: String,
+        mark: Option<String>,
+        answer: &Bound<'py, PyAny>,
+        known: &str,
+        clock: Vec<String>,
+    ) -> PyResult<(Bound<'py, PyBytes>, String)> {
+        let clock = Some(&*clock).filter(|c| !c.is_empty());
+        let (body, part) = parts::written(answer, clock, &self.marks)?;
+        let etag = format!("\"{:032x}\"", part.mark);
+        let send = {
+            let mut all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
+            let had = all.iter().find(|a| a.key == key && a.etag == known);
+            let send = match had {
+                Some(_) if etag == known => Vec::new(),
+                Some(had) => {
+                    let mut new = b"{\"haskap_parts\":".to_vec();
+                    parts::changed(&mut new, &had.part, &part, &body, clock);
+                    new.push(b'}');
+                    if new.len() < body.len() / 4 * 3 {
+                        new
+                    } else {
+                        body
+                    }
+                }
+                None if etag == known => Vec::new(),
+                None => body,
+            };
+            keep(&mut all, key, mark, etag.clone(), part);
+            send
+        };
+        Ok((PyBytes::new(py, &send), etag))
     }
 }
 
-// Returns: The ETag of an answer's bytes.
-#[pyfunction]
-fn etag(py: Python<'_>, body: PyBackedBytes) -> String {
-    py.detach(|| page::etag(&body))
+// The most answers held to one question (two browser tabs may have one each), and the most parts of all of them.
+const EACH: usize = 2;
+const PARTS: usize = 40_000;
+
+fn keep(all: &mut Vec<Answer>, key: String, mark: Option<String>, etag: String, part: Part) {
+    all.retain(|a| a.key != key || a.etag != etag);
+    while all.iter().filter(|a| a.key == key).count() >= EACH
+        && let Some(i) = all.iter().position(|a| a.key == key)
+    {
+        all.remove(i);
+    }
+    let at = Instant::now();
+    let many = part.many();
+    all.push(Answer {
+        key,
+        mark,
+        etag,
+        at,
+        part,
+        many,
+    });
+    while all.len() > MOST || all.len() > 1 && all.iter().map(|a| a.many).sum::<usize>() > PARTS {
+        all.remove(0);
+    }
 }
 
 // What harness/ui/server.py calls.
 #[pymodule(name = "kept")]
 pub mod part {
     #[pymodule_export]
-    use super::{Kept, etag, mark};
+    use super::{Kept, mark};
 }

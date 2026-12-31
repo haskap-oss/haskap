@@ -1,18 +1,23 @@
 # tests/ui/test_lists_kept.py
 # Purpose: Checks that the lists the page asks for every few seconds are not made or sent again
-#   while nothing changed, and are as soon as a conversation, a run or a turn did.
+#   while nothing changed, and are as soon as a conversation, a run or a turn did; and that of an open
+#   conversation or run only what is new is sent.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
+import json
 import os
+import random
 import threading
+import time
 from pathlib import Path
 
 import pytest
 
 from harness.config import load_config
-from harness.haskap_agents import conversation
+from harness.haskap_agents import conversation, drafts
+from harness.platform import native
 from harness.ui import agents_routes, conversation_list, host_runs, server
 from tests.support import host_records, signin
 
@@ -126,3 +131,131 @@ def test_a_list_is_made_again_after_a_while_whatever_its_files_say(ui, monkeypat
 def test_a_list_needs_the_session_whatever_it_names(ui):
     etag = _ask(ui, CHATS)[2]
     assert signin.call(ui[0], CHATS, headers={"If-None-Match": etag})[0] == 401
+
+
+# Puts the parts of an answer together as the page does (index.html withParts).
+def _with_parts(was, part):
+    how, a = part[:2]
+    if how == 1:
+        return {**was, **{k: _with_parts(was[k], p) for k, p in a}}
+    if how == 2:
+        return [*was[:a], *part[3], *was[a + part[2]:]]
+    if how == 3:
+        return [_with_parts(v, dict(a)[i]) if i in dict(a) else v for i, v in enumerate(was)]
+    return a
+
+
+# Writes conversation cid with these messages.
+def _say(cid, messages):
+    host_records.planner(cid)
+    path = conversation.store() / f"{cid}.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "messages": messages}))
+
+
+def test_of_an_open_conversation_only_what_is_new_is_sent(ui):
+    cid = "planner-00000000000000aa"
+    path = f"/api/agents/c/{cid}"
+    said = [{"who": "person", "text": f"Line {i}. " + "The export stops half way. " * 20, "at": float(i)}
+            for i in range(60)]
+    _say(cid, said)
+    _s, got, etag = _ask(ui, path)
+    assert len(got["messages"]) == 60 and got["activity"]["now"]
+    # Only the clock moved: nothing is sent.
+    time.sleep(0.02)
+    assert _ask(ui, path, etag)[0] == 304
+    _say(cid, [*said, {"who": "haskap", "text": "It is the disk.", "at": 61.0}])
+    status, new, later = _ask(ui, path, etag)
+    assert status == 200 and set(new) == {"haskap_parts"} and len(json.dumps(new)) < 2000
+    whole = signin.call(ui[0], path, session=ui[1])[1]
+    mine = _with_parts(got, new["haskap_parts"])
+    # (The time it was read comes with it, for the page's timers.)
+    assert mine["activity"].pop("now") > got["activity"]["now"] and whole["activity"].pop("now")
+    assert mine == whole and later != etag
+    # The one before named by another session, or one not known: it is sent whole.
+    other = signin.mint(label="Another browser")
+    assert "messages" in signin.call(ui[0], path, session=other, headers={"If-None-Match": etag})[1]
+    assert "messages" in _ask(ui, path, '"other"')[1]
+
+
+def test_a_draft_that_grows_is_sent_alone(ui):
+    cid = "planner-00000000000000aa"
+    path = f"/api/agents/c/{cid}"
+    _say(cid, [{"who": "person", "text": "The export stops. " * 200, "at": 1.0}])
+    write = drafts.Writer(cid, "haskap")
+    try:
+        write("It")
+        got, etag = _ask(ui, path)[1:]
+        write("It is")
+        new = _ask(ui, path, etag)[1]
+        assert _with_parts(got, new["haskap_parts"])["drafts"] == {"haskap": "It is"}
+        assert "messages" not in json.dumps(new)
+    finally:
+        write.close()
+
+
+def test_a_run_looked_at_is_sent_again_only_when_it_changed(ui, tmp_path):
+    host_records.write_run(tmp_path / "host-runs", "host-w1", status={"status": "ended", "outcome": "completed"})
+    for path in (f"{RUNS}/host-w1", f"{RUNS}/host-w1/live", f"{RUNS}/host-w1/proposal"):
+        status, got, etag = _ask(ui, path)
+        assert status == 200 and got
+        assert _ask(ui, path, etag)[0] == 304
+    path = f"{RUNS}/host-w1"
+    _s, got, etag = _ask(ui, path)
+    (tmp_path / "host-runs/host-w1/host/status.json").write_text('{"status": "ended", "outcome": "failed"}')
+    status, new, _e = _ask(ui, path, etag)
+    new = _with_parts(got, new["haskap_parts"]) if "haskap_parts" in new else new
+    assert status == 200 and new == signin.call(ui[0], path, session=ui[1])[1] != got
+
+
+# Returns: ``value``, or one like it with something in it added, taken away, moved or made another.
+def _changed(r, value):
+    new = json.loads(json.dumps(value))
+    at = new
+    while isinstance(at, dict | list) and at and r.random() < 0.8:
+        inner = at[(k := r.choice(list(at) if isinstance(at, dict) else range(len(at))))]
+        if not isinstance(inner, dict | list) or not inner:
+            break
+        at = inner
+    if isinstance(at, dict):
+        at[r.choice(["a", "b", "__proto__", "é\u2028", *at])] = r.choice([None, 7, "é😀\ud83d" * 40, {"x": [1.5]}])
+        if len(at) > 3 and r.random() < 0.3:
+            del at[r.choice(list(at))]
+    elif r.random() < 0.5 and at:
+        k = r.randrange(len(at))
+        at[k:k + r.randrange(3)] = []
+    else:
+        at.insert(r.randrange(len(at) + 1), {"n": r.random(), "text": "word " * r.randrange(80)})
+    return new
+
+
+def test_the_parts_sent_always_make_the_whole_answer():
+    r = random.Random(20261231)
+    kept, how = native.part("kept").Kept(), {"nothing": 0, "parts": 0, "whole": 0}
+    first = {"messages": [{"text": "word " * 60, "at": i, "of": {"a": [i]}} for i in range(40)],
+             "activity": {"turns": [{"id": i, "actions": [{"id": "x" * 40}] * 5} for i in range(9)], "now": 1.0}}
+    for n in range(600):
+        if n % 6 == 0:
+            was = json.loads(json.dumps(first))
+            body, etag = kept.answer("q", None, was, '""', ("activity", "now"))
+            assert json.loads(body) == was
+        new = was
+        for _ in range(r.randrange(3)):
+            new = _changed(r, new)
+        if isinstance(new.get("activity"), dict) and "now" in new["activity"]:
+            new = {**new, "activity": {**new["activity"], "now": float(n)}}
+        got, etag = kept.answer("q", None, new, etag, ("activity", "now"))
+        new = json.loads(json.dumps(new))
+        got = json.loads(got or "null")
+        if got is None:
+            how["nothing"] += 1
+            for x in (was, new):
+                if isinstance(x.get("activity"), dict):
+                    x["activity"].pop("now", None)
+            assert json.dumps(was) == json.dumps(new)
+            continue
+        parts = isinstance(got, dict) and "haskap_parts" in got
+        how["parts" if parts else "whole"] += 1
+        made = _with_parts(was, got["haskap_parts"]) if parts else got
+        assert json.dumps(made) == json.dumps(new)
+        was = new
+    assert how["nothing"] > 50 and how["parts"] > 200, how

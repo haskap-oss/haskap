@@ -527,7 +527,7 @@ def get(handler, path: str, query: dict) -> bool:
             return True
         status, v = view(cid)
         if not m.group(2) or status != 200:
-            handler._json(status, v)
+            handler._json(status, v, clock=("activity", "now"))
             return True
         if not v.get("workflow"):
             handler._json(404, {"error": tr("This conversation has no workflow yet.")})

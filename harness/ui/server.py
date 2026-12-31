@@ -2013,21 +2013,25 @@ class Handler(BaseHTTPRequestHandler):
                                      n=limit // 1024)})
 
     # Sends obj as a JSON answer with status. A read that names the answer it has (If-None-Match)
-    # is told the ETag of this one, or, when it is the same, that and nothing else (304).
-    def _json(self, status: int, obj) -> None:
-        payload = json.dumps(obj, default=str).encode()
+    # is told the ETag of this one with it, or only that it has it (304), or only what of it is new
+    # (src/ui/kept.rs, answer; index.html withParts puts it together). ``clock``: where in obj the
+    # time it was made is, a name a level: it alone makes no answer another one.
+    def _json(self, status: int, obj, clock: tuple[str, ...] = ()) -> None:
         known = self.headers.get("If-None-Match") if status == 200 and self.command == "GET" else None
-        if known is None:
-            return self._send(status, payload, "application/json")
-        etag = _KEPT.etag(payload)
-        if self._asked is not None:
-            _ANSWERS.note(*self._asked, etag)
-        if etag == known:
-            status, payload = 304, b""
-        return self._send(status, payload, "application/json", etag=etag)
+        if known is not None:
+            key, mark = self._asked or (self._question(), None)
+            # (One of an odd shape, as with a name that is no text, is sent whole.)
+            with contextlib.suppress(ValueError, RecursionError):
+                payload, etag = _ANSWERS.answer(key, mark, obj, known, clock)
+                return self._send(status if payload else 304, payload, "application/json", etag=etag)
+        return self._send(status, json.dumps(obj, default=str).encode(), "application/json")
 
     # What _kept was asked, for _json's note of the answer: (the question, the mark).
     _asked: tuple[str, str] | None = None
+
+    # Returns: What is asked, and by whom, for a browser's answers to be told from each other's.
+    def _question(self) -> str:
+        return f"{self.path} {language.current()} {self._session_header()}"
 
     # Answers one of the lists the page asks for every few seconds with ``make()``, or without
     # making it (304) while what it is made of stands as it was when this browser last had it:
@@ -2038,7 +2042,7 @@ class Handler(BaseHTTPRequestHandler):
         known = self.headers.get("If-None-Match")
         if known is None:
             return self._json(200, make())
-        key = f"{self.path} {language.current()} {self._session_header()}"
+        key = self._question()
         mark = f"{_KEPT.mark(places)} {now!r}"
         if _ANSWERS.stands(key, mark, known, KEPT_SECONDS):
             return self._send(304, b"", "application/json", etag=known)

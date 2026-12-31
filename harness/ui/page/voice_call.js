@@ -257,6 +257,8 @@
     s.innerHTML = '<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V3.5a1.5 1.5 0 0 1 3 0V11m0-6a1.5 1.5 0 0 1 3 0v7m0-4.5a1.5 1.5 0 0 1 3 0V15a7 7 0 0 1-7 7h-1a7 7 0 0 1-5.6-2.8L4.6 15a1.5 1.5 0 0 1 2.4-1.8L8 14.5"/>';
     return s; };
   const call = (path, opts) => (typeof api === 'function' ? api(path, opts) : fetch(path, opts).then(r => r.json()));
+  // (What is read again every few seconds: index.html asking.)
+  const again = path => call(typeof asking === 'function' ? asking(path) : path);
   const send = body => call('/api/voice/call', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
     .catch(e => { if (e && e.message === 'locked') throw e; return {error: T('Could not reach Haskap. Check it is still running, then try again.')}; });
   const raw = path => (typeof apiRaw === 'function' ? apiRaw(path) : fetch(path));
@@ -1813,13 +1815,13 @@
       try {
         if (!this.convAt || Date.now() - this.convAt > 5000) {
           this.convAt = Date.now();
-          const c = await call('/api/agents/c/' + encodeURIComponent(this.cid)).catch(() => null);
+          const c = await again('/api/agents/c/' + encodeURIComponent(this.cid)).catch(() => null);
           if (c && !c.error) { const runs = (c.runs || []).filter(r => r && r.run_id); this.runId = runs.length ? runs[runs.length - 1].run_id : ''; }
         }
         const st = this.view && this.view.stage;
         const shown = st && ['graph', 'deliverable', 'pr'].includes(st.kind) ? st.run_id : '';
         for (const rid of [...new Set([this.runId, shown].filter(Boolean))]) {
-          const v = await call('/api/entry-runs/' + encodeURIComponent(rid)).catch(() => null);
+          const v = await again('/api/entry-runs/' + encodeURIComponent(rid)).catch(() => null);
           if (this.closed) return;
           if (v && !v.error) this.runViews[rid] = v;
         }
@@ -1924,7 +1926,7 @@
     //   chat is read again (its Timeline as recorded).
     liveTurn(w, full) {
       const t = w && w.turn;
-      if (w && w.now) { try { npTlSkew = w.now - Date.now() / 1000; } catch (e) { /* the chat's clock is not on this page */ } }
+      try { npTlClock(w); } catch (e) { /* the chat's clock is not on this page */ }
       const before = this.liveId || '';
       this.liveId = t ? t.id : '';
       if (this.panel !== 'chat' || !this.msgsEl) return;
@@ -1943,7 +1945,7 @@
       const v = await call('/api/agents/c/' + encodeURIComponent(this.cid)).catch(() => null);
       if (!v || !this.msgsEl || this.panel !== 'chat') return;
       this.conv = v;
-      if (v.activity && v.activity.now) { try { npTlSkew = v.activity.now - Date.now() / 1000; } catch (e) { /* as above */ } }
+      try { npTlClock(v.activity); } catch (e) { /* as above */ }
       // What each turn did (v.activity, as the chat reads it), drawn in the first message of Haskap
       // or a guest that carries the turn's id; a turn with none gets a message of its own.
       const turns = new Map(((v.activity || {}).turns || []).map(t => [t.id, t]));

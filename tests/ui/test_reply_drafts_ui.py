@@ -4,7 +4,7 @@
 #   so far is the message it will be (its mark, name and colour, what it did on one line) in place of
 #   its working line; when the reply is finished, the message takes the draft's place, where it was, and no
 #   draft is left. An agent whose connection gives no partial text keeps its one-line working
-#   status, then its message, as before. At 1280 wide; a screenshot of the agent's draft (HASKAP_TEST_SHOTS, group-chat).
+#   status, then its message, as before. Meanwhile the rest of the chat is not drawn again. At 1280 wide; a screenshot of the agent's draft (HASKAP_TEST_SHOTS, group-chat).
 # Used by: pytest browser runs, one file at a time; no model or provider is contacted (Haskap's and
 #   the agents' sessions are the planner stand-in, tests/support/planner_standin.py, whose
 #   ("write", text) step hands its turn's ``on_text`` the text so far).
@@ -110,6 +110,47 @@ def test_a_reply_is_shown_as_it_is_written_then_replaced_by_the_message(chat, tm
         page.js("await until(() => [...document.querySelectorAll('[data-part=np-messages] > .np-msg[data-who=guest]')]"
                 ".some(m => /whole reply at once/.test(m.innerText)), 20000); return 1")
         assert page.js("return document.querySelectorAll('[data-part=np-draft]').length") == 0
+        assert not page.errors, page.errors
+    finally:
+        ctl.holding.clear()
+        page.close()
+
+
+# While Haskap works and writes, only that is drawn: the messages above stay the very same nodes, the
+# turn's timer moves, and what the page has of the conversation is what the server says it is.
+def test_what_is_said_already_is_not_drawn_again_while_a_reply_is_written(chat, tmp_path):  # noqa: F811
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    ctl = chat["ctl"]
+    try:
+        cid = _open(page, chat)
+        ctl.queue.append([("tool", "mcp__haskap__list_entries"), ("wait", "started"), ("write", "It is"),
+                          ("wait", "wrote"), ("write", "It is the disk, "), ("tool", "mcp__haskap__list_entries"),
+                          ("write", "It is the disk, I think"), ("wait", "haskap"),
+                          ("text", "It is the disk, I think. Move it.")])
+        page.js(SAY % (cid, "Why does it stop?"))
+        page.js("""await until(() => document.querySelector('[data-part=np-agent-working]'), 20000);
+          await until(() => [...document.querySelectorAll('.np-msg[data-who=person]')].some(m => /Why does it stop/.test(m.innerText)), 9000);
+          await new Promise(r => setTimeout(r, 2500));
+          window.kept = [...document.querySelectorAll('[data-part=np-messages] > .np-msg')];
+          window.timer = document.querySelector('[data-part=np-agent-working] [data-part=np-tl-timer]').textContent; return 1""")
+        # Nothing but the time changes: the line is the same one, its timer moves.
+        still = page.js("""const line = document.querySelector('[data-part=np-agent-working]'), path = '/api/agents/c/%s';
+          const a = await api(path); await new Promise(r => setTimeout(r, 4500)); const b = await api(path);
+          return {line: line.isConnected, same: a === b, timer: line.querySelector('[data-part=np-tl-timer]').textContent !== window.timer}""".replace("%s", cid))
+        assert still == {"line": True, "same": True, "timer": True}, still
+        for gate, words in (("started", "It is"), ("wrote", "It is the disk, I think")):
+            ctl.gate(gate).set()
+            got = page.js("""const words = %r; await until(() => { const d = document.querySelector('[data-part=np-draft] > .md'); return d && d.innerText.trim() === words; }, 20000);
+              const plain = await (await fetch('/api/agents/c/%s', {headers: {'X-Haskap-Session': localStorage.getItem('haskap_session')}})).json(), mine = await api('/api/agents/c/%s');
+              const said = v => JSON.stringify(v, (k, x) => k === 'now' ? undefined : x);
+              return {kept: window.kept.length > 1 && window.kept.every(n => n.isConnected), agree: said(plain) === said(mine),
+                drafts: document.querySelectorAll('[data-part=np-draft]').length, lines: document.querySelectorAll('[data-part=np-agent-working]').length}""".replace("%r", repr(words)).replace("%s", cid))
+            assert got == {"kept": True, "agree": True, "drafts": 1, "lines": 0}, got
+        ctl.gate("haskap").set()
+        done = page.js("""await until(() => [...document.querySelectorAll('.np-msg[data-who=planner]')].some(m => /Move it[.]/.test(m.innerText)), 20000);
+          return {drafts: document.querySelectorAll('[data-part=np-draft]').length, lines: document.querySelectorAll('[data-part=np-agent-working]').length,
+            asked: document.querySelectorAll('.np-msg[data-who=person]').length}""")
+        assert done == {"drafts": 0, "lines": 0, "asked": 2}, done
         assert not page.errors, page.errors
     finally:
         ctl.holding.clear()

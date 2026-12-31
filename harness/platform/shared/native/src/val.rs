@@ -309,7 +309,7 @@ fn kind(any: &Bound<'_, PyAny>) -> String {
 }
 
 // Returns: The digits of whole number ``any``, of whatever class it is. Errors: Python's own.
-fn int_text(any: &Bound<'_, PyAny>) -> PyResult<String> {
+pub fn int_text(any: &Bound<'_, PyAny>) -> PyResult<String> {
     any.py()
         .get_type::<PyInt>()
         .call_method1("__repr__", (any,))?

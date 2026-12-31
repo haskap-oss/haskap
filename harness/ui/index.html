@@ -1531,10 +1531,29 @@ const VIEWER_ZONE = (() => { try { return Intl.DateTimeFormat().resolvedOptions(
 // This browser's language (a BCP 47 tag), sent beside the time zone: Settings, System, Language's
 // Automatic follows it (harness/runtime/language.py).
 const VIEWER_LANG = (() => { try { return String(navigator.language || '').slice(0, 35); } catch (e) { return ''; } })();
-// The lists asked for every few seconds, each as last answered: {etag, value}. The server says when
-// one is unchanged, and it is then neither sent nor read again (harness/ui/server.py _kept). What
-// is kept here is never changed by the page.
+// What is asked for every few seconds, each as last answered: {etag, value}. The server says when
+// one is unchanged, and it is then neither sent nor read again: the very same value is the answer
+// (harness/ui/server.py _kept, _json). Of a changed one it may send the new parts only (withParts):
+// what did not change in it is the same object as before. What is kept here is never changed by the page.
 const ASKED_AGAIN = new Map(['/api/conversations', '/api/agents/conversations', '/api/entry-runs'].map(p => [p, {etag: '""'}]));
+// The open conversation, run and the like, asked for again while they are looked at: the last few.
+const ASKED_NOW = new Map(), ASKED_NOW_MOST = 6;
+// Returns: path p, asked for again from now on, for api(). of: what it asks of, when p itself changes as it is read
+// on (a run's live signals after a cursor): only the last p of it is kept.
+function asking(p, of = p){
+  const was = ASKED_NOW.get(of);
+  if (was !== p) { ASKED_AGAIN.delete(was); ASKED_AGAIN.set(p, {etag: '""'}); }
+  ASKED_NOW.delete(of); ASKED_NOW.set(of, p);
+  if (ASKED_NOW.size > ASKED_NOW_MOST) { const [first, path] = ASKED_NOW.entries().next().value; ASKED_NOW.delete(first); ASKED_AGAIN.delete(path); }
+  return p;
+}
+// Returns: value was with the new parts the server sent (harness/platform/shared/native/src/ui/parts.rs changed).
+function withParts(was, [how, a, many, put]){
+  if (how === 1) { const o = {...was}; for (const [k, p] of a) o[k] = withParts(was[k], p); return o; }
+  if (how === 2) return [...was.slice(0, a), ...put, ...was.slice(a + many)];
+  if (how === 3) { const l = was.slice(); for (const [i, p] of a) l[i] = withParts(was[i], p); return l; }
+  return a;
+}
 // Fetches the /api path p with this browser's session header (and VIEWER_ZONE) and returns the
 // parsed JSON. The server checks the session on every call; the page only carries it.
 // Errors: a 401 draws the sign-in screen and throws Error('locked'); once locked, every call throws
@@ -1555,8 +1574,10 @@ let api = async (p, o) => {
   if (r.status === 401) { showLocked(); throw new Error('locked'); }
   if (had && r.status === 304) return had.value;
   try {
-    const value = await r.json(), etag = had && r.status === 200 && r.headers && r.headers.get('ETag');
-    if (etag) ASKED_AGAIN.set(p, {etag, value});
+    let value = await r.json();
+    if (had && value && value.haskap_parts) value = withParts(had.value, value.haskap_parts);
+    const etag = had && r.status === 200 && r.headers && r.headers.get('ETag');
+    if (etag && ASKED_AGAIN.has(p)) ASKED_AGAIN.set(p, {etag, value});
     return value;
   } catch (e) { throw taggedOffline(e); } };
 // Like api() but returns the raw Response, for a binary or text download the body of which is not

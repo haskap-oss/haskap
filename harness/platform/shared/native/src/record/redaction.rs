@@ -6,7 +6,6 @@
 
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::hash::{BuildHasher, Hash, RandomState};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use aho_corasick::{AhoCorasick, MatchKind};
@@ -17,6 +16,7 @@ use pyo3::sync::MutexExt;
 use pyo3::types::{IntoPyDict, PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 
 use crate::chars;
+use crate::hash::Marks;
 use crate::py::Text;
 use crate::sre::{Match, Regex, Subject, pattern};
 
@@ -553,13 +553,13 @@ fn count(counts: &mut Counts, name: &str, n: usize) {
 // passes for another; never the text. They are of the text and of all that a Cleaner goes by, so one that knows
 // another secret takes nothing for read.
 struct Read {
-    keys: [RandomState; 2],
+    marks: Marks,
     // The last ones added, and those before them, which go when the last are many.
     held: Mutex<[HashSet<u128>; 2]>,
 }
 
 static READ: LazyLock<Read> = LazyLock::new(|| Read {
-    keys: [RandomState::new(), RandomState::new()],
+    marks: Marks::new(),
     held: Mutex::default(),
 });
 // How many of the last are kept, and the shortest text that is: a shorter one is read as fast as it is looked up.
@@ -567,11 +567,6 @@ const MOST_READ: usize = 16_384;
 const SHORTEST: usize = 16;
 
 impl Read {
-    fn mark(&self, of: impl Hash) -> u128 {
-        let [high, low] = self.keys.each_ref().map(|k| u128::from(k.hash_one(&of)));
-        high << 64 | low
-    }
-
     fn has(&self, mark: u128) -> bool {
         let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         held.iter().any(|h| h.contains(&mark))
@@ -602,7 +597,7 @@ impl Cleaner {
         if text.len() < SHORTEST {
             return self.text(text, counts);
         }
-        let mark = READ.mark((self.mark, text));
+        let mark = READ.marks.of((self.mark, text));
         if READ.has(mark) {
             return None;
         }
@@ -910,7 +905,7 @@ impl Redactor {
         let known: Vec<&[u8]> = values.iter().map(AsRef::as_ref).collect();
         Ok(Redactor {
             cleaner: Cleaner {
-                mark: READ.mark((known, &shapes, sign_in_lines)),
+                mark: READ.marks.of((known, &shapes, sign_in_lines)),
                 known: (!values.is_empty()).then_some(made),
                 rules: Rules::of(py, shapes)?,
                 lines: sign_in_lines,
@@ -988,15 +983,15 @@ mod tests {
     #[test]
     fn texts_read_are_kept_within_a_bound() {
         let read = Read {
-            keys: [RandomState::new(), RandomState::new()],
+            marks: Marks::new(),
             held: Mutex::default(),
         };
         for i in 0..3 * MOST_READ {
-            read.add(read.mark((1_u128, i)));
-            assert!(read.has(read.mark((1_u128, i))) && !read.has(read.mark((2_u128, i))));
+            read.add(read.marks.of((1_u128, i)));
+            assert!(read.has(read.marks.of((1_u128, i))) && !read.has(read.marks.of((2_u128, i))));
         }
-        assert!(!read.has(read.mark((1_u128, 0_usize))));
-        assert!(read.has(read.mark((1_u128, 2 * MOST_READ))));
+        assert!(!read.has(read.marks.of((1_u128, 0_usize))));
+        assert!(read.has(read.marks.of((1_u128, 2 * MOST_READ))));
         let held = read.held.lock().unwrap();
         assert!(held.iter().all(|h| h.len() <= MOST_READ));
     }
