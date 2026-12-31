@@ -9,6 +9,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyInt, PyList, PyString};
 
 use crate::data::{Any, Dict, as_dict, below, call, is};
+use crate::hash::sha256;
 use crate::py::{Text, loads, str_of};
 use crate::pyre::{lower, strip};
 
@@ -247,14 +248,9 @@ fn lifted(x: Num) -> Option<(Num, Num)> {
     Some((x, if is_odd(&y) { less(&P, &y) } else { y }))
 }
 
-fn hashed(py: Python<'_>, data: &[u8]) -> PyResult<[u8; 32]> {
-    let made = call(py, "hashlib", "sha256", (PyBytes::new(py, data),))?;
-    made.call_method0("digest")?.extract()
-}
-
-fn tagged(py: Python<'_>, tag: &str, data: &[&[u8]]) -> PyResult<[u8; 32]> {
-    let tag = hashed(py, tag.as_bytes())?;
-    hashed(py, &[&tag, &tag, &data.concat()[..]].concat())
+fn tagged(tag: &str, data: &[&[u8]]) -> [u8; 32] {
+    let tag = sha256(tag.as_bytes());
+    sha256(&[&tag, &tag, &data.concat()[..]].concat())
 }
 
 // Returns: The number ``bytes`` are, below N.
@@ -316,10 +312,10 @@ fn signed(py: Python<'_>, msg: &[u8; 32], d: Num, aux: Option<Vec<u8>>) -> PyRes
     let key = bytes_of(&public.0);
     let aux = aux.map_or_else(|| random(py, 32), Ok)?;
     let mut hidden = bytes_of(&d);
-    for (one, with) in hidden.iter_mut().zip(tagged(py, "BIP0340/aux", &[&aux])?) {
+    for (one, with) in hidden.iter_mut().zip(tagged("BIP0340/aux", &[&aux])) {
         *one ^= with;
     }
-    let nonce = below_n(&tagged(py, "BIP0340/nonce", &[&hidden, &key, msg])?);
+    let nonce = below_n(&tagged("BIP0340/nonce", &[&hidden, &key, msg]));
     if nonce == ZERO {
         return Err(PyValueError::new_err("BIP-340 made a zero nonce"));
     }
@@ -330,7 +326,7 @@ fn signed(py: Python<'_>, msg: &[u8; 32], d: Num, aux: Option<Vec<u8>>) -> PyRes
         nonce
     };
     let first = bytes_of(&r.0);
-    let e = below_n(&tagged(py, "BIP0340/challenge", &[&first, &key, msg])?);
+    let e = below_n(&tagged("BIP0340/challenge", &[&first, &key, msg]));
     let second = bytes_of(&add(&nonce, &mul_n(&e, &d), &N));
     Ok([first, second].concat())
 }
@@ -338,18 +334,18 @@ fn signed(py: Python<'_>, msg: &[u8; 32], d: Num, aux: Option<Vec<u8>>) -> PyRes
 // Returns: Whether ``sig`` is BIP-340's signature of ``msg`` by x-only public key ``public``.
 #[pyfunction]
 #[pyo3(signature = (msg, r#pub, sig))]
-fn verify(py: Python<'_>, msg: &[u8], r#pub: &[u8], sig: &[u8]) -> PyResult<bool> {
+fn verify(msg: &[u8], r#pub: &[u8], sig: &[u8]) -> bool {
     let (Ok(key), Some((first, second))) = (<&[u8; 32]>::try_from(r#pub), halves(sig)) else {
-        return Ok(false);
+        return false;
     };
     let (r, s) = (number(first), number(second));
     let Some(point) = lifted(number(key)).filter(|_| is_less(&r, &P) && is_less(&s, &N)) else {
-        return Ok(false);
+        return false;
     };
-    let e = below_n(&tagged(py, "BIP0340/challenge", &[first, key, msg])?);
+    let e = below_n(&tagged("BIP0340/challenge", &[first, key, msg]));
     let against = if e == ZERO { ZERO } else { less(&N, &e) };
     let got = plain(joined(times(&s, G), times(&against, point)));
-    Ok(got.is_some_and(|(x, y)| !is_odd(&y) && x == r))
+    got.is_some_and(|(x, y)| !is_odd(&y) && x == r)
 }
 
 fn halves(sig: &[u8]) -> Option<(&[u8; 32], &[u8; 32])> {
@@ -538,7 +534,7 @@ fn id_of(event: &Dict<'_>) -> PyResult<[u8; 32]> {
     for key in ["pubkey", "created_at", "kind", "tags", "content"] {
         all.append(at(event, key)?)?;
     }
-    hashed(py, dumped(&all)?.as_bytes())
+    Ok(sha256(dumped(&all)?.as_bytes()))
 }
 
 // Returns: NIP-01's id (sha256 of its serialization) of ``event``.
@@ -743,7 +739,7 @@ fn again<'py>(
         signature => signature?.extract()?,
     };
     let known = from_hex(&key.public).unwrap_or_default();
-    if lower(&str_of(&id)?) != hex(&mine) || !verify(py, &mine, &known, &signature)? {
+    if lower(&str_of(&id)?) != hex(&mine) || !verify(&mine, &known, &signature) {
         return Ok(None);
     }
     let out = event.copy()?;

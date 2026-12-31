@@ -18,6 +18,7 @@ pub mod manifest_part;
 pub mod overlaps;
 pub mod packs;
 pub mod pins;
+pub mod places;
 pub mod rehost;
 mod rules;
 pub mod shared;

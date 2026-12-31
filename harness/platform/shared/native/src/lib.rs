@@ -22,6 +22,7 @@ mod entries;
 #[allow(dead_code)]
 mod files;
 mod github;
+mod hash;
 mod haskap_agents;
 mod host;
 mod html;
@@ -126,6 +127,8 @@ mod haskap_native {
     use crate::entries::packs::part as packs;
     #[pymodule_export]
     use crate::entries::pins::part as pins;
+    #[pymodule_export]
+    use crate::entries::places::part as places;
     #[pymodule_export]
     use crate::entries::rehost::part as rehost;
     #[pymodule_export]
