@@ -941,7 +941,8 @@ def _start_engine(spec: dict):
             scope_argv=_scope_for, binds=rows(spec.get("binds") or ()),
             image_binds={k: rows(v) for k, v in (spec.get("image_binds") or {}).items()},
             covers=[tuple(g) for g in spec.get("covers") or ()],
-            env=dict(spec.get("env") or {}))
+            env=dict(spec.get("env") or {}), given=spec.get("given") or (),
+            given_covers=[tuple(g) for g in spec.get("given_covers") or ()])
     except OSError as exc:
         raise RuntimeError(f"its container engine could not start on the machine: {exc}") \
             from None

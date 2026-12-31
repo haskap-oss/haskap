@@ -10,7 +10,9 @@
 #   * it runs as the root of its own bubblewrap jail, an overlay thrown away when it stops;
 #   * it has no network of its own but the run's single way out (the model proxy relay or an
 #     allow-list gate, bound in behind the in-jail forwarder); the entry's own request to add
-#     capabilities, host networking, extra hosts or bind mounts is dropped, not honoured;
+#     capabilities, host networking or extra hosts is dropped, not honoured;
+#   * a folder or file the entry asks to have mounted in it is given only when it is in the
+#     entry's own places (its jail's), no more writable than there and with the same covers;
 #   * every command the entry runs in it (docker exec) is checked by Haskap's risk check
 #     before it runs, the same check as every entry's;
 #   * it is held to a memory limit (harness.runtime.memory_limit);
@@ -106,6 +108,12 @@ class _Container:
     # on the way there, each mounted over itself (_places).
     places: tuple = ()
     ways: tuple = ()
+    # What is bound in it, as bwrap argument groups in order (its binds, the engine's covers,
+    # what it asked for), and those held open as a jail's are (harness.runtime.jail.hold) while
+    # the container is there: ``lock`` is held to start a command with them and to let them go.
+    groups: tuple = ()
+    layout: object = None
+    lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 # The engine for one entry run. ``images`` maps each allowed image ref to its pinned digest
@@ -120,7 +128,7 @@ class Engine:
                  way_out: tuple[Path, int] | None = None, risk=None, memory_mb: int = 2048,
                  emit=None, socket_dir: Path | None = None, binds=(), image_binds=None,
                  covers=(), socket_path: Path | None = None, forwarder: Path | None = None,
-                 scope_argv=None, env=None) -> None:
+                 scope_argv=None, env=None, given=(), given_covers=(), shared=()) -> None:
         import tempfile
 
         self.images = dict(images)
@@ -130,11 +138,12 @@ class Engine:
         # argument groups put after every bind (folders kept hidden or read-only, as in the
         # caller's own jail). For a skill pack's container tools (harness.entries.broker):
         # its host's own writable places with its host's covers, and the pack's read-only
-        # files. None for Strix's.
+        # files. None for Strix's, whose containers ask for theirs (``give``).
         self.binds = [(Path(s), str(t), bool(r)) for s, t, r in binds]
         self.image_binds = {str(k): [(Path(s), str(t), bool(r)) for s, t, r in v]
                             for k, v in (image_binds or {}).items()}
         self.covers = [tuple(str(a) for a in g) for g in covers]
+        self.give(given, given_covers, shared)
         # Settings every container is given after its image's (on a machine whose run holds
         # placeholders for account keys: its TLS clients pointed at the run's authority, bound
         # in by ``binds``: harness.entries.intercept), an exec's own over them.
@@ -183,6 +192,7 @@ class Engine:
             self._containers.clear()
         for c in cons:
             self._stop(c)
+            self._let_go(c)
             # Its overlay (written as fake-root) is removed the way an image is removed.
             self._remove(c.work)
         with contextlib.suppress(OSError):
@@ -345,6 +355,69 @@ class Engine:
         body = json.dumps({"status": f"Pulled {pin.ref}@{pin.digest}"}).encode() + b"\n"
         return _send_raw(conn, 200, body, "application/json")
 
+    # ---- what a container may ask to be given -------------------------------------
+
+    # Sets what a container may ask to have mounted: files and folders in ``places``, the caller's
+    #   own as (path the caller sees, real path, read-only), behind the ``covers`` of the caller's
+    #   jail (bwrap argument groups, made after its places). ``shared``: the folders programs of
+    #   other jails may be writing in meanwhile (jail.hold).
+    def give(self, places, covers=(), shared=()) -> None:
+        self.given = [(os.path.normpath(str(n)), os.path.normpath(str(p)), bool(ro))
+                      for n, p, ro in places]
+        self.given_covers = [tuple(str(a) for a in g) for g in covers]
+        self.shared = tuple(Path(s) for s in shared)
+
+    # Returns: The bwrap argument groups of the mounts ``host`` (a container's HostConfig) asks
+    #   for and may have, each with the caller's covers inside it at its place in the container.
+    #   One it may not have is left out and recorded. One inside another is left out too: what it
+    #   names is there already, or is the container's to make.
+    def _asked(self, host: dict, taken: list) -> list[tuple]:
+        out: list[tuple] = []
+        there = [*(t for t, _folder in _places(taken, self.covers)[0]), "/sys", "/usr", "/etc",
+                 "/bin", "/sbin", "/lib", "/lib64"]
+        for source, inside, ro in sorted(_mounts_of(host), key=lambda m: m[1].count("/")):
+            groups, why = self._mounted(source, inside, ro, there)
+            self.emit({"event": "adapter_control", "source": source, "inside": inside,
+                       "control": "container_mount" + ("_refused" if why else ""),
+                       **({"reason": why} if why else {})})
+            if not why:
+                there.append(inside)
+                out += groups
+        return out
+
+    # Returns: (the groups that mount ``source``, a path of the caller's, at ``inside``, "") or
+    #   ([], why it is not mounted).
+    def _mounted(self, source: str, inside: str, ro: bool, there: list) -> tuple[list, str]:
+        if any(not p.startswith("/") or "\0" in p or os.path.normpath(p) != p or p == "/"
+               for p in (source, inside)):
+            return [], "it is not a whole, plain path"
+        if any(_in(inside, t) or _in(t, inside) for t in there):
+            return [], "something else is mounted there"
+        found = [g for g in self.given if _in(source, g[0])]
+        if not found:
+            return [], "it is not in the run's own folders"
+        named, real, only_read = max(found, key=lambda g: len(g[0]))
+        real, ro = _below(real, named, source), ro or only_read
+        within = []
+        for g in self.given_covers:
+            at = g[-1]
+            if _in(source, at):
+                # (The last of them is the one the caller sees.)
+                if g[0] == "--tmpfs":
+                    return [], "it is in a folder the run does not see"
+                ro = ro or g[0] in ("--ro-bind", "--remount-ro")
+                if len(g) == 3:
+                    real, within = _below(g[1], at, source), []
+            elif _in(at, source):
+                within.append((*g[:-1], _below(inside, source, at)))
+        work = os.path.realpath(self.work_root)
+        if _in(os.path.realpath(real), work) or _in(work, os.path.realpath(real)):
+            # (A container that can write to another's layer can make any folder of it a link.)
+            return [], "the containers' own files are there"
+        if not os.path.exists(real):
+            return [], "it is not there"
+        return [("--ro-bind" if ro else "--bind", real, inside), *within], ""
+
     # ---- containers ---------------------------------------------------------------
 
     def _container_create(self, conn, q, body: bytes) -> bool:
@@ -362,17 +435,21 @@ class Engine:
         labels = {k: str(v) for k, v in (doc.get("Labels") or {}).items()}
         exposed = tuple(sorted(int(k.split("/")[0]) for k in (doc.get("ExposedPorts") or {})
                                if k.split("/")[0].isdigit()))
-        # A mount the entry asks for (HostConfig's Binds and Mounts) is dropped, not honoured.
-        # There is nothing to allow: the one folder it could name of this engine's holds the
-        # containers' own layers, and a container that can write to another's layer can make
-        # any folder of it a link to the person's files before the next command binds it.
         binds = [*self.binds, *self.image_binds.get(pin.ref, ())]
+        asked = self._asked(doc.get("HostConfig") or {}, binds)
         c = _Container(cid=cid, image_ref=pin.ref, rootfs=rootfs, image_env=image_cfg,
-                       labels=labels, work=work, binds=binds, exposed=exposed)
-        c.places, c.ways = _places(binds, self.covers)
+                       labels=labels, work=work, binds=binds, exposed=exposed, groups=(
+                           *(("--ro-bind" if ro else "--bind", str(src), tgt)
+                             for src, tgt, ro in binds), *self.covers, *asked))
+        c.places, c.ways = _places((), c.groups)
         for i in range(len(c.ways)):
             (work / f"overlay-work-{i}").mkdir()
         self._hold(c)
+        try:
+            # What is bound is what was just looked at, whatever a program puts in its place.
+            c.layout = jail.hold(jail.JailSpec(chdir=Path("/"), mounts=c.groups), self.shared)
+        except OSError as exc:
+            raise EngineError(400, f"a folder of the container cannot be used: {exc}") from exc
         with self._lock:
             self._containers[cid] = c
         self.emit({"event": "adapter_control", "control": "container_created", "id": cid,
@@ -413,6 +490,7 @@ class Engine:
         self._stop(c)
         with self._lock:
             self._containers.pop(cid, None)
+        self._let_go(c)
         self._remove(c.work)
         self.emit({"event": "adapter_control", "control": "container_removed", "id": cid})
         return _send_text(conn, 204, "")
@@ -434,6 +512,14 @@ class Engine:
         c.running = True
         self.emit({"event": "adapter_control", "control": "container_started", "id": c.cid,
                    "image": c.image_ref, "memory_mb": self.memory_mb})
+
+    # Closes what ``c`` holds of the places bound in it; none of its commands starts after that.
+    @staticmethod
+    def _let_go(c: _Container) -> None:
+        with c.lock:
+            if c.layout is not None:
+                jail.release(c.layout)
+                c.layout = None
 
     def _stop(self, c: _Container) -> None:
         c.running = False
@@ -481,7 +567,8 @@ class Engine:
 
     # Returns: The bwrap command running ``argv`` in container ``c``'s jail: its pinned image
     #   with the container's persistent writable overlay as the root, its binds, and
-    #   its one way out (or no network). It is checked as a jail (confine_check.jailed).
+    #   its one way out (or no network). It is checked as a jail (confine_check.jailed). The
+    #   process that runs it must be given what ``c`` holds (jail.held_fds).
     def _exec_argv(self, c: _Container, argv: list[str], cwd: str, env: dict) -> list[str]:
         import shutil
 
@@ -514,9 +601,7 @@ class Engine:
             raise EngineError(500, f"the container's /tmp cannot be used: {exc.strerror}") \
                 from exc
         base += ["--bind", str(tmp), "/tmp", *self._over_ways(c, tmp=True)]
-        for src, tgt, ro in c.binds:
-            base += [("--ro-bind" if ro else "--bind"), str(src), tgt]
-        for group in self.covers:
+        for group in c.groups:
             base += [*group]
         # The command is the image's own binary, run directly. With a way out, the host's
         # forwarder (host python, through the host loader) sets up the relay and then execs
@@ -531,7 +616,11 @@ class Engine:
         else:
             base += ["--unshare-net"]
             run = list(argv)
-        return jailed([*base, "--chdir", cwd or "/", "--", *run])
+        rest = ["--chdir", cwd or "/", "--", *run]
+        jailed([*base, *rest])
+        # (What was checked names each place; what is run binds the places held: every bubblewrap that
+        # has the overlay above, 0.11, binds by a descriptor too.)
+        return [*jail.by_fd(c.layout, base), *rest]
 
     # ---- exec ---------------------------------------------------------------------
 
@@ -577,24 +666,25 @@ class Engine:
     def _run_exec(self, c: _Container, ex: dict, conn) -> int:
         import subprocess
 
-        try:
-            argv = self._exec_argv(c, ex["cmd"], ex["cwd"], ex["env"])
-        except EngineError as exc:
-            _write_frame(conn, _STDERR, (exc.message + "\n").encode())
-            return 126
         unit = memory_limit.unit_name(f"exec-{c.cid[:6]}")
         watch = memory_limit.Watch(unit, self.memory_mb) if self.memory_mb else None
         scope = ((self.scope_argv or memory_limit.argv)(self.memory_mb, unit)
                  if self.memory_mb else [])
         try:
-            p = subprocess.Popen([*scope, *argv],
-                                 # Nothing of this process's environment: the jail's own pid
-                                 # 1 keeps what it was started with, where a command in the
-                                 # container could read it.
-                                 env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
-                                      **memory_limit.bus_env()},
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                 stderr=subprocess.PIPE)
+            with c.lock:
+                if c.layout is None:
+                    raise EngineError(409, f"container {c.cid} was removed")
+                p = subprocess.Popen([*scope, *self._exec_argv(c, ex["cmd"], ex["cwd"], ex["env"])],
+                                     # Nothing of this process's environment: the jail's own pid
+                                     # 1 keeps what it was started with, where a command in the
+                                     # container could read it.
+                                     env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
+                                          **memory_limit.bus_env()},
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE, pass_fds=jail.held_fds(c.layout))
+        except EngineError as exc:
+            _write_frame(conn, _STDERR, (exc.message + "\n").encode())
+            return 126
         except OSError as exc:
             _write_frame(conn, _STDERR, f"the command could not start: {exc}\n".encode())
             return 126
@@ -832,6 +922,31 @@ def _env_list(env) -> dict:
 def _shell_join(cmd: list[str]) -> str:
     import shlex
     return " ".join(shlex.quote(c) for c in cmd)
+
+
+# Returns: The bind mounts a container's HostConfig ``host`` asks for, as (path of the caller's,
+#   path inside, read-only), from Docker's two forms (Binds, Mounts).
+def _mounts_of(host: dict) -> list[tuple[str, str, bool]]:
+    out = []
+    for row in host.get("Binds") or ():
+        source, _, rest = str(row).partition(":")
+        inside, _, how = rest.partition(":")
+        out.append((source, inside, "ro" in how.split(",")))
+    for m in host.get("Mounts") or ():
+        if isinstance(m, dict) and str(m.get("Type") or "").lower() == "bind":
+            out.append((str(m.get("Source") or ""), str(m.get("Target") or ""),
+                        bool(m.get("ReadOnly"))))
+    return out
+
+
+# Returns: Whether path ``p`` is ``top`` or inside it (both normal).
+def _in(p: str, top: str) -> bool:
+    return p == top or p.startswith(top.rstrip("/") + "/")
+
+
+# Returns: ``path``, which is ``top`` or inside it, at the same place below ``root``.
+def _below(root: str, top: str, path: str) -> str:
+    return os.path.normpath(os.path.join(root, os.path.relpath(path, top)))
 
 
 # Returns: (where a container with ``binds`` and ``covers`` has something mounted, as (path,

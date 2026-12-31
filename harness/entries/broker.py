@@ -2110,6 +2110,18 @@ class Broker:
                                   ro_named, rw_named,
                                   [(Path(str(c)), Path(str(d)))
                                    for c, d in plan.get("swapped") or []])
+        # What the containers of an entry that starts its own may ask to be given: its jail's own
+        # places, no more writable than there and behind the same covers. (A container daemon,
+        # podman_engine, was started with those places as its own.)
+        from harness.runtime import container_engine
+
+        given = [(str(n), str(r), ro) for of, ro in ((ro_named, True), (rw_named, False))
+                 for n, r in of]
+        if isinstance(engine, container_engine.Engine):
+            engine.give(given, covers, self._shared_roots())
+        elif machine_engine is not None:
+            machine_engine.update(given=given, given_covers=[tuple(str(a) for a in g)
+                                                            for g in covers])
         if pack_m is not None and "container-engine" in _needs(pack_m):
             # A pack whose programs run on its pinned images (pack.container_tools): an engine
             # of its own for this launch, its socket bound in for its container tool.
@@ -2584,7 +2596,8 @@ class Broker:
     #   Haskap container sandboxes: each on its pinned image, no network but the run's single
     #   way out (``proxy_sock``, or none), every command checked by the run's risk service
     #   (``risk_raw`` is the run's view of its socket), and held to the manifest's memory
-    #   limit. Its work is under the run's own writable place, thrown away with the run.
+    #   limit. Its work is under the run's own writable place, thrown away with the run. What
+    #   its containers may ask to be given is told it once the jail's places are known (give).
     # Errors: Refused when containers or a memory limit cannot run here, or no image is given.
     def _engine_for(self, entry, risk_raw: str, proxy_sock):
         from harness.runtime import container, container_engine, memory_limit
@@ -2700,7 +2713,7 @@ class Broker:
         return container_engine.Engine(
             images, work, way_out=None, risk=check, socket_dir=self.private_tmp,
             memory_mb=int(m.compute.memory_mb), binds=binds, image_binds=image_binds,
-            covers=covers)
+            covers=covers, shared=self._shared_roots())
 
     # Returns: (the service stack of skill pack ``pack`` for this launch, not yet started;
     #   the gate to its MCP server, or None when it has none). Everything about the stack is
