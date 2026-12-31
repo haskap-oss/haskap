@@ -350,8 +350,9 @@ def test_what_would_never_end_in_a_runs_history_holds_up_no_other_run(three, tmp
     assert ends(lambda: sessions.forget(kept, "later")) == (True, [])
 
 
-# One call that takes SQLite a very long time, and does not let itself be stopped; and one that makes a text of 900 MB.
-LONG, WIDE = "instr(zeroblob(900000000), zeroblob(450000000) || char(1))", "hex(zeroblob(450000000))"
+# One call that takes SQLite a very long time, and does not let itself be stopped; and one that makes a text
+# of some MB (no more: a Haskap that works it out for each row must not fill the disk, or the memory).
+LONG, WIDE = "instr(zeroblob(8000000), zeroblob(4000000) || char(1))", "hex(zeroblob(2000000))"
 # What a run can make of a table of its history (its messages, by what is put in the place of the first in the table's
 # text), for others to be refused or held up by.
 MADE = {
