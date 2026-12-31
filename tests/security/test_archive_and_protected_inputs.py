@@ -209,7 +209,7 @@ def test_each_reading_runs_confined_with_only_an_empty_scratch_writable(repo, mo
         writes = granted["writable"]
         assert granted["readable"] == [str(repo / "parts.zip"), str(archive_reader.WORKER)]
     else:
-        assert argv[:4] == [sys.executable, *confine.PYTHON_FLAGS, str(confine.CONFINE_PY)]
+        assert argv[:4] == [sys.executable, *confine.PYTHON_FLAGS, str(confine.START_PY)]
         writes = [argv[i + 1] for i, a in enumerate(argv) if a == "--write"]
     assert len(writes) == 1 and Path(writes[0]).name.startswith("haskap-archive-")
     assert str(repo) not in writes[0], "the repository is never writable to the reader"
