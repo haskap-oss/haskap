@@ -457,12 +457,14 @@ def _list_priced(route_id: str, ref: str) -> bool:
 # Returns: A value that changes when the cache file (its place, size and time) does, its place
 #   alone when there is none.
 def token():
-    path = _path()
+    from harness.paths import state_dir
+
+    path = f"{state_dir()}{os.sep}{FILE}"
     try:
         st = os.stat(path)
-        return (str(path), st.st_ino, st.st_size, st.st_mtime_ns)
+        return (path, st.st_ino, st.st_size, st.st_mtime_ns)
     except OSError:
-        return (str(path), None)    # missing: one state too, of this place
+        return (path, None)    # missing: one state too, of this place
 
 
 # Returns: What the catalogue adds for listed models: {ref: record} for each model a client

@@ -226,6 +226,17 @@ impl Text {
         Text::part(out)
     }
 
+    // Returns: ``text.strip()``.
+    pub fn trimmed(&self) -> Text {
+        let mut out = self.trimmed_end();
+        let mut start = 0;
+        if let Some(first) = out.0.utf8_chunks().next() {
+            start = first.valid().len() - first.valid().trim_start_matches(is_space).len();
+        }
+        out.0.drain(..start);
+        out
+    }
+
     // Returns: ``text.lower()``.
     pub fn lower(&self, py: Python<'_>) -> PyResult<Text> {
         if self.0.is_ascii() {

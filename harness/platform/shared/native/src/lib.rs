@@ -9,7 +9,6 @@
 
 mod access;
 mod catalog;
-#[allow(dead_code)]
 mod chars;
 mod checks;
 mod context;
@@ -17,7 +16,6 @@ mod copied;
 mod data;
 mod disk;
 mod entries;
-#[allow(dead_code)]
 mod files;
 mod haskap_agents;
 mod host;
@@ -31,12 +29,10 @@ mod pyre;
 mod record;
 mod runtime;
 mod said;
-#[allow(dead_code)]
 mod sre;
 mod subscription;
 mod sum;
 mod ui;
-#[allow(dead_code)]
 mod val;
 mod voice;
 
@@ -78,7 +74,11 @@ mod haskap_native {
     #[pymodule_export]
     use crate::catalog::capabilities::part as capabilities;
     #[pymodule_export]
+    use crate::catalog::custom::part as custom;
+    #[pymodule_export]
     use crate::catalog::enforcement::part as enforcement;
+    #[pymodule_export]
+    use crate::catalog::files::part as files;
     #[pymodule_export]
     use crate::checks::deps::part as deps;
     #[pymodule_export]
@@ -144,9 +144,13 @@ mod haskap_native {
     #[pymodule_export]
     use crate::providers::fetch::part as fetch;
     #[pymodule_export]
+    use crate::providers::limits::part as limits;
+    #[pymodule_export]
     use crate::providers::models_dev::part as models_dev;
     #[pymodule_export]
     use crate::providers::openrouter::part as openrouter;
+    #[pymodule_export]
+    use crate::providers::permissions::part as permissions;
     #[pymodule_export]
     use crate::providers::plans::part as plans;
     #[pymodule_export]
@@ -181,6 +185,8 @@ mod haskap_native {
     use crate::runtime::proxy::part as proxy;
     #[pymodule_export]
     use crate::runtime::recommend::part as recommend;
+    #[pymodule_export]
+    use crate::runtime::saved::part as saved;
     #[pymodule_export]
     use crate::runtime::text_words::part as text_words;
     #[pymodule_export]
