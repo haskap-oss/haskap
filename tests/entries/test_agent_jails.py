@@ -18,8 +18,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -159,6 +161,89 @@ def test_a_codex_call_gets_a_home_of_its_own_with_its_checked_skills(tmp_path):
     bound = dataclasses.replace(spec, rw=(tmp_path,))
     with pytest.raises(OSError, match="inside a folder its jail binds"):
         agent_jails.codex_call_home(bound, argv)
+
+
+# The agent's jail can write in that home: a link it leaves there gives another call's jail nothing of the person's.
+@pytest.mark.skipif(sys.platform == "win32", reason="links need rights there")
+def test_a_call_home_holds_nothing_a_link_leads_to_outside(tmp_path):
+    base, home, out = tmp_path / "codex", tmp_path / "home", tmp_path / "person"
+    for d in (base / "agents", home, out):
+        d.mkdir(parents=True)
+    (out / "key").write_text("secret", encoding="utf-8")
+    (base / "AGENTS.md").write_text("notes", encoding="utf-8")
+    (base / "agents" / "role.toml").write_text("role", encoding="utf-8")
+    (base / "in").symlink_to("AGENTS.md")
+    for link, to in ((base / "file", out / "key"), (base / "folder", out), (base / "agents" / "deep", out / "key")):
+        link.symlink_to(to)
+    assert agent_jails._copy_home(base, home) == ["AGENTS.md", "agents", "in"]
+    assert sorted(p.relative_to(home).as_posix() for p in home.rglob("*")) == ["AGENTS.md", "agents", "agents/role.toml", "in"]
+
+
+# Nor does a file or folder that is swapped for a link once it was looked at.
+@pytest.mark.skipif(sys.platform == "win32", reason="links need rights there")
+@pytest.mark.parametrize("name", ["agents", "notes.md"])
+def test_a_call_home_holds_nothing_of_what_is_swapped_for_a_link(tmp_path, name):
+    from tests.host.host_world import swapping
+
+    base, person = tmp_path / "codex", tmp_path / "person"
+    for at, words in ((base / name, "ours"), (person / name, "TOPSECRET")):
+        at.parent.mkdir(exist_ok=True)
+        if name == "agents":
+            at.mkdir()
+            for n in range(20):
+                (at / f"{n}.md").write_text(words, encoding="utf-8")
+        else:
+            at.write_text(words, encoding="utf-8")
+    with swapping(base / name, person / name):
+        for n in range(400):
+            home = tmp_path / f"home-{n}"
+            home.mkdir()
+            with contextlib.suppress(OSError):
+                agent_jails._copy_home(base, home)
+            assert not [p for p in home.rglob("*") if p.is_file() and p.read_text("utf-8") == "TOPSECRET"]
+
+
+# On Windows a junction, which is a folder to it, is copied where it leads to a folder of the same project alone, and not
+#   where that holds the folder it is in, by whatever way it came there: the copy would never end.
+def test_a_junction_out_of_the_project_is_left_out(tmp_path, monkeypatch):
+    from harness.runtime import plain_copy
+
+    src, out = tmp_path / "src", tmp_path / "person"
+    for d in (src / "real", out):
+        d.mkdir(parents=True)
+        (d / "a").write_text("a", encoding="utf-8")
+    (src / "in").symlink_to(src / "real")
+    (src / "out").symlink_to(out)
+    (src / "itself").symlink_to(src)
+    for link, to in (("a/b/loop", "a"), ("a/b/other", "real"), ("a/x/over", "y"), ("y/back", "a/x")):
+        (src / link).parent.mkdir(parents=True, exist_ok=True)
+        (src / link).symlink_to(src / to)
+    # (A junction as Windows tells of it: a folder, with its own tag.)
+    def lstat(path, **kw):
+        about = os.lstat(path, **kw)
+        if not os.path.islink(path):
+            return about
+        about = os.stat(path)
+        return SimpleNamespace(st_mode=about.st_mode, st_size=about.st_size, st_reparse_tag=plain_copy._JUNCTION)
+
+    monkeypatch.setattr(plain_copy, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(plain_copy, "os", SimpleNamespace(lstat=lstat, path=os.path))
+    left, gone_through = [], []
+
+    # (As shutil goes through folders, junctions as well.)
+    def copytree(at, dest, ignore, **_kw):
+        gone_through.append(at)
+        assert len(gone_through) < 50, "it never ends"
+        names = sorted(os.listdir(at))
+        skipped = ignore(str(at), names)
+        left.extend(os.path.relpath(os.path.join(at, n), src) for n in skipped)
+        for n in names:
+            if n not in skipped and os.path.isdir(os.path.join(at, n)):
+                copytree(os.path.join(at, n), dest, ignore)
+
+    monkeypatch.setattr(plain_copy.shutil, "copytree", copytree)
+    plain_copy.copy_tree(src, tmp_path / "copy")
+    assert left == ["itself", "out", "a/b/loop", "a/x/over/back", "y/back/over"]
 
 
 def test_the_codex_tui_is_refused_even_inside_an_orchestrator_session(tmp_path):

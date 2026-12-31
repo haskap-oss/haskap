@@ -18,7 +18,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -67,13 +66,9 @@ def folder(entry_id: str) -> Path:
     return home
 
 
-# Returns: What the file ``path`` holds, "" for none, or for a link.
+# Returns: What the file ``path`` holds, "" for none, or for a link or a pipe.
 def _text(path: Path) -> str:
-    try:
-        with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)), encoding="utf-8") as f:
-            return f.read()
-    except (OSError, ValueError):
-        return ""
+    return own_sessions.text(path.parent, path.name)
 
 
 # Returns: The JSON object in ``path`` (comments allowed, as Qwen Code allows them), {} for none.

@@ -195,6 +195,8 @@ def _row(data: Path, query: str, values: tuple):
     import sqlite3
 
     for db in sorted((data / "opencode").glob("opencode*.db")):
+        if not own_sessions.database(db):
+            continue
         try:
             with sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5) as c:
                 row = c.execute(query, values).fetchone()

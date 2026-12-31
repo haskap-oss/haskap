@@ -131,14 +131,14 @@ mod tree {
     }
 
     // Copies plain file ``name`` in ``at`` to the new file ``to``; ``names``: where those that have several names went, by
-    //   what tells them apart, so that they do again; ``left``: how many bytes may still be copied (None: any), less it.
-    //   One that is gone is left out (is_gone).
+    //   what tells them apart, so that they do again (None: each name is a file of its own); ``left``: how many bytes may
+    //   still be copied (None: any), less it. One that is gone is left out (is_gone).
     // Returns: Whether it was no more than that; it is not copied when not. Errors: Python's own OSError.
     fn file(
         at: &Folder,
         name: &OsStr,
         to: &Path,
-        names: &mut HashMap<(u64, u64), PathBuf>,
+        names: Option<&mut HashMap<(u64, u64), PathBuf>>,
         left: &mut Option<u64>,
     ) -> PyResult<bool> {
         let path = at.path.join(name);
@@ -152,7 +152,7 @@ mod tree {
                 None => return Ok(false),
             }
         }
-        if about.nlink() > 1 {
+        if let (Some(names), true) = (names, about.nlink() > 1) {
             let was = names.entry((about.dev(), about.ino())).or_insert(to.into());
             if was != to && std::fs::hard_link(was, to).is_ok() {
                 return Ok(true);
@@ -186,7 +186,8 @@ mod tree {
 
     // What of a folder is copied: its links (as links), nothing called as one of ``leave_out``, nothing called as the
     //   second of a pair of ``beside`` that is in one folder with something called as the first, and its files' contents
-    //   up to ``most`` bytes in all.
+    //   up to ``most`` bytes in all. A file with several names is one again; not in a copy without links that ``most``
+    //   bounds, where each is a file of its own.
     pub struct What {
         pub links: bool,
         pub leave_out: Vec<OsString>,
@@ -270,7 +271,10 @@ mod tree {
                 }
                 if kind == Kind::Link {
                     unless_gone(link(&at, &name, &to), &from.join(&name))?;
-                } else if !file(&at, &name, &to, &mut names, &mut left)? {
+                    continue;
+                }
+                let one = what.links || what.most.is_none();
+                if !file(&at, &name, &to, one.then_some(&mut names), &mut left)? {
                     return Ok(false);
                 }
             }

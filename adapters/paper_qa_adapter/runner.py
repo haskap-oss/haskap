@@ -92,7 +92,7 @@ def papers_dir(ctx, optional: bool = False) -> Path | None:
 # Returns: A writable copy of the papers (or an empty folder) in ctx's scratch, which the
 #   ask program adds the pages it found on the web to.
 def web_papers_dir(ctx, papers: Path | None) -> Path:
-    import shutil
+    from harness.runtime import plain_copy
 
     dest = ctx.scratch / "papers"
     dest.mkdir(parents=True, exist_ok=True)
@@ -100,7 +100,7 @@ def web_papers_dir(ctx, papers: Path | None) -> Path:
         for name in papers_in(papers):
             src = next(p for p in sorted(papers.rglob(name)) if p.is_file())
             if not src.is_symlink():
-                shutil.copyfile(src, dest / name)
+                plain_copy.copy_file(papers, src.relative_to(papers).as_posix(), dest / name)
     return dest
 
 

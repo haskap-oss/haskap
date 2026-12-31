@@ -17,14 +17,13 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from harness.runtime import anchored
+from harness.runtime import anchored, plain_copy
 
 CONFIG, AGENTS = "config", "agents"
 # goose's own files: its schedules, and its keys where it has no keyring.
@@ -72,7 +71,8 @@ def linked(home: Path, scratch: Path, writes: bool
         return config, (), (config, agents)
     copy = Path(scratch) / "config"
     shutil.rmtree(copy, ignore_errors=True)
-    shutil.copytree(config, copy, symlinks=True)
+    # (Another run of its own may be writing there now.)
+    plain_copy.copy_tree(config, copy)
     return copy, (agents,), ()
 
 
@@ -157,10 +157,12 @@ def _dumped(doc: dict) -> str:
     return yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
 
 
-# Returns: What the file ``path`` holds.  Errors: OSError for a link.
+# Returns: What the file ``path`` holds.  Errors: OSError for a link, a pipe, or none.
 def _text(path: Path) -> str:
-    with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)), encoding="utf-8") as f:
-        return f.read()
+    got = anchored.read_bytes(path.parent, path.name)
+    if got is None:
+        raise FileNotFoundError(path)
+    return got.decode("utf-8")
 
 
 # Writes in goose's configuration under ``config`` what each of its sessions there starts with:

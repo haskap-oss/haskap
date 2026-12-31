@@ -183,33 +183,40 @@ def _regular(fd: int, rel: str) -> None:
 
 # Reads a file inside root without following a symlink. ``most``: at most that many bytes of it (-1: all).
 # Returns: The file's bytes, or None when the file, a parent or the anchor is missing.
-# Errors: UnsafePath for a symlink anywhere on the path (including the file), an entry that
-#   is not a regular file, or an invalid rel; other OSError through os.open or read.
-# The file is opened with O_NONBLOCK so a planted FIFO does not block the open; it is then
-# refused because it is not a regular file.
+# Errors: As opened's, but for a missing one; other OSError through read.
 def read_bytes(root: Path | str, rel: str, most: int = -1) -> bytes | None:
     try:
-        with parent_of(root, rel) as (d, name):
-            try:
-                if _win is not None:
-                    fd = _win.open_file(name, dir_fd=d)
-                else:
-                    fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
-                                 | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), dir_fd=d)
-            except FileNotFoundError:
-                return None
-            try:
-                _regular(fd, rel)
-                with os.fdopen(fd, "rb", closefd=False) as fh:
-                    return fh.read(most)
-            finally:
-                os.close(fd)
+        with opened(root, rel) as fh:
+            return fh.read(most)
     except FileNotFoundError:
         return None
+
+
+# Returns: A context manager yielding the file at rel inside root, open for reading, no symlink followed.
+# Errors: UnsafePath for a symlink anywhere on the path (including the file), an entry that
+#   is not a regular file, or an invalid rel; FileNotFoundError when the file, a parent or the anchor is missing; other
+#   OSError through os.open.
+# The file is opened with O_NONBLOCK so a planted FIFO does not block the open; it is then
+# refused because it is not a regular file.
+@contextlib.contextmanager
+def opened(root: Path | str, rel: str) -> Iterator[BinaryIO]:
+    try:
+        with parent_of(root, rel) as (d, name):
+            if _win is not None:
+                fd = _win.open_file(name, dir_fd=d)
+            else:
+                fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                             | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), dir_fd=d)
     except OSError as exc:
         if exc.errno == errno.ELOOP:
             raise UnsafePath(exc.errno, f"{rel} is a link") from None
         raise
+    try:
+        _regular(fd, rel)
+        with os.fdopen(fd, "rb", closefd=False) as fh:
+            yield fh
+    finally:
+        os.close(fd)
 
 
 # Replaces a file's content inside root with data, creating missing parents.

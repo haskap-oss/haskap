@@ -31,25 +31,29 @@ def _place(fd: int, path) -> str:
     return real
 
 
-# Returns: Whether the file open as ``fd`` by ``path`` is truly in folder ``within``.
+# Returns: Whether the file open as ``fd`` by ``path`` is truly in folder ``within`` (or one of several, a tuple).
 def _is_in(fd: int, path, within) -> bool:
-    top = os.path.realpath(within)
-    return os.path.normcase(_place(fd, path)).startswith(os.path.normcase(os.path.join(top, "")))
+    at = os.path.normcase(_place(fd, path))
+    return any(at.startswith(os.path.normcase(os.path.join(os.path.realpath(top), "")))
+               for top in (within if isinstance(within, tuple) else (within,)))
 
 
 # Returns: Whether ``path`` leads out of the folder ``within`` by a link, its own or one on the way to it. (What is
 #   read is asked again as it is opened: read_bytes.)
 def leads_out(path, within) -> bool:
-    top, real = (os.path.normcase(os.path.realpath(p)) for p in (within, path))
+    try:
+        top, real = (os.path.normcase(os.path.realpath(p)) for p in (within, path))
+    except OSError:
+        return True      # (A folder on the way is being swapped for a link, or back, right now.)
     return real != top and not real.startswith(os.path.join(top, ""))
 
 
 # Returns: The bytes of the plain file at ``path``: at most ``most`` of them (-1: all). ``within``: the folder it
-#   must truly be in; a link inside that folder is followed.
+#   must truly be in, or a tuple of folders; a link inside that folder is followed. Without it a link is refused.
 # Errors: OSError when it cannot be read; one that says so when it is no plain file (ENXIO) or not in there (ELOOP).
 def read_bytes(path, within=None, most: int = -1) -> bytes:
     fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
-                 | getattr(os, "O_BINARY", 0))
+                 | getattr(os, "O_BINARY", 0) | (getattr(os, "O_NOFOLLOW", 0) if within is None else 0))
     with os.fdopen(fd, "rb") as f:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError(errno.ENXIO, "it is a pipe or a device, not a file", str(path))

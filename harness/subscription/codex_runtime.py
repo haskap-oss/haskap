@@ -196,7 +196,8 @@ def model_catalog(home: Path, *, hosted: bool = False) -> Path:
         return out
     try:
         proc = subprocess.run([str(binary()), "debug", "models", "--bundled"], capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", env=subprocess_env(_base_env(home), harness_tools=False),
+                              text=True, encoding="utf-8", errors="replace", cwd=home,
+                              env=subprocess_env(_base_env(home), harness_tools=False),
                               timeout=CATALOG_SECONDS, check=False)
     except subprocess.TimeoutExpired:
         raise RuntimeUnavailable("the Codex runtime did not list its models within "
