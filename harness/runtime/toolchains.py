@@ -532,7 +532,12 @@ _KEPT_SECONDS = 24 * 3600
 
 
 # Returns a file's sha256 hex digest, hashed again when its device, inode, size, time of writing or time
-# of change (which no program can set) is another one, or it was hashed over a day ago.
+# of change is another one, or it was hashed over a day ago. So a file that was written, replaced or given
+# another time in the usual ways is seen at once. One way is not: a program of this account that already holds
+# the file as writable shared memory (mmap) moves its times with the first byte it changes and not with those
+# that follow, until the system has written them to the disk. Such a change made after the file was hashed can go
+# unseen for up to a day. (No sandbox can write a program Haskap installed; whoever can is this account itself,
+# which could as well change Haskap.)
 # Errors: OSError from stat or open.
 # Side effects: Updates the module-level _DIGESTS cache and, for a large file, DIGESTS.
 def file_sha256(path: Path) -> str:
