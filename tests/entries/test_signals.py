@@ -14,8 +14,11 @@
 
 from __future__ import annotations
 
+import difflib
+import itertools
 import json
 import os
+import random
 import sys
 import threading
 import time
@@ -232,6 +235,92 @@ def test_files_are_seen_as_they_change_with_their_lines(tmp_path):
     assert got["outputs/b.png"]["change"] == "added" and got["outputs/b.png"]["size"] == 7
     (out / "a.md").unlink()
     assert [c["change"] for c in w.scan()] == ["removed"]
+
+
+# The lines added and removed are those difflib tells between the text of the last look and this one's, in
+# this watch and in the next one of the same folder, whatever was written between the two.
+def test_the_lines_that_changed_are_the_ones_difflib_tells(tmp_path):
+    r = random.Random(20261231)
+
+    def edited(lines: list[str]) -> list[str]:
+        out = list(lines)
+        for _ in range(r.randint(1, 8)):
+            at = r.randint(0, len(out))
+            out[at:at + r.randint(0, 4)] = [f"new {r.randint(0, 5)}\n"] * r.randint(0, 3)
+        return out
+
+    # (From 200 lines on difflib takes a line that is there very often for no match.)
+    texts = {f"{n}.txt": [f"{r.randint(0, n // 2 + 1)}{r.choice(['', ' é', '\x0b', '\u2028'])}\n" for _ in range(n)]
+             for n in (0, 1, 30, 199, 200, 900)}
+    folder = tmp_path / "work" / "sub"
+    folder.mkdir(parents=True)
+
+    def write() -> None:
+        for name, lines in texts.items():
+            (folder / name).write_text("".join(lines), encoding="utf-8", newline="")
+            # (Two writes in one tick of the clock would have the same time.)
+            os.utime(folder / name, ns=(next(times), next(times)))
+
+    times = itertools.count(10 ** 18)
+    write()
+    for _ in range(3):
+        watch = signals.FileWatch({"workspace": tmp_path / "work"})
+        for _ in range(4):
+            before = {k: "".join(v).splitlines() for k, v in texts.items()}
+            texts.update({k: edited(v) for k, v in texts.items()})
+            write()
+            right = {}
+            for name, old in before.items():
+                new = "".join(texts[name]).splitlines()
+                same = sum(b.size for b in difflib.SequenceMatcher(None, old, new).get_matching_blocks())
+                right[f"workspace/sub/{name}"] = len(new) - same, len(old) - same
+            got = {c["path"]: (c["lines_added"], c["lines_removed"]) for c in watch.scan()}
+            assert {k: v for k, v in right.items() if k in got or any(v)} == got
+        del watch
+        texts.update({k: edited(v) for k, v in texts.items()})
+        write()
+
+
+# The next watch of a folder reads only what was written since the last one ended, and what it tells is right all the
+# same: also of a file put there in another's place, as large and with its time.
+def test_the_next_watch_begins_where_the_last_one_ended(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    for name in ("same", "other", "swapped"):
+        (work / name).write_text("one\ntwo\n", encoding="utf-8")
+    (work / "picture").write_bytes(b"\0\1\2")
+    first = signals.FileWatch({"outputs": tmp_path / "1", "workspace": work})
+    assert first.scan() == []
+    del first
+    was = (work / "swapped").stat()
+    (tmp_path / "new").write_text("six\nten\n", encoding="utf-8")
+    os.utime(tmp_path / "new", ns=(was.st_atime_ns, was.st_mtime_ns))
+    os.replace(tmp_path / "new", work / "swapped")
+    (work / "other").write_text("one\ntwo\nthree\n", encoding="utf-8")
+    w = signals.FileWatch({"outputs": tmp_path / "2", "workspace": work})
+    assert w.scan() == []
+    (work / "same").write_text("one\n2\n3\n", encoding="utf-8")
+    (work / "other").write_text("one\n", encoding="utf-8")
+    (work / "swapped").write_text("six\nten\nmore\n", encoding="utf-8")
+    (work / "picture").write_text("text now\n", encoding="utf-8")
+    assert {c["path"]: (c["change"], c["lines_added"], c["lines_removed"]) for c in w.scan()} == {
+        "workspace/same": ("changed", 2, 1), "workspace/other": ("changed", 0, 2),
+        "workspace/swapped": ("changed", 1, 0), "workspace/picture": ("changed", 0, 0)}
+
+
+# A name that is not UTF-8 is told as Python has it, at each look.
+@pytest.mark.skipif(sys.platform != "linux", reason="other systems have no such names")
+def test_a_file_whose_name_is_not_utf_8_is_told(tmp_path):
+    w = signals.FileWatch({"outputs": tmp_path})
+    folder = os.path.join(os.fsencode(tmp_path), b"d\xff")
+    os.mkdir(folder)
+    odd = os.path.join(folder, b"n\xe9.txt")
+    with open(odd, "w", encoding="utf-8") as f:
+        f.write("one\n")
+    path = "outputs/" + os.fsdecode(b"d\xff/n\xe9.txt")
+    assert [(c["path"], c["change"], c["lines_added"]) for c in w.scan()] == [(path, "added", 1)]
+    os.unlink(odd)
+    assert [(c["path"], c["change"]) for c in w.scan()] == [(path, "removed")]
 
 
 # A pipe a program leaves among its files (AI Scientist's agents' streams) is no file it wrote, and

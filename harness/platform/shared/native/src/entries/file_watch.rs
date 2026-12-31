@@ -3,7 +3,8 @@
 //   removed since the last look, with the lines each text file gained and lost. No link is followed and no pipe or device
 //   opened (walk.rs), whatever the entry puts in a folder's place meanwhile.
 //   Bounded: at most MAX_FILES files are looked at, and lines kept for files of at most TEXT_BYTES, TEXT_TOTAL in all. Of
-//   a line only a number that tells it from others is kept, never its text.
+//   a line only a number that tells it from others is kept, never its text. The next watch of a folder begins with what the
+//   last one ended with, so the next step in a project reads only the files written in between.
 // Used by: lib.rs (harness/entries/signals.py: FileWatch).
 
 use std::collections::HashMap;
@@ -28,11 +29,27 @@ const TEXT_BYTES: u64 = 512 << 10;
 const TEXT_TOTAL: u64 = 32 << 20;
 const SKIP: [&str; 5] = [".git", "node_modules", "__pycache__", ".venv", ".haskap"];
 
+// How many folders' last look is kept for the next watch of them, and the most lines of them all.
+const FOLDERS_KEPT: usize = 4;
+const LINES_KEPT: usize = 2 << 20;
+
+type Files = HashMap<Text, Seen>;
+
+// The last look at folders whose watch has ended ([(what the folder is called and where it is, its files)]), the latest
+// last.
+static LAST: Mutex<Vec<((Text, PathBuf), Files)>> = Mutex::new(Vec::new());
+
 // What was seen of a file: its size and when it was last written, and the lines it had.
 struct Seen {
     size: u64,
     changed: i128,
+    // Which file it is, and when anything of it last changed, as its lines were read.
+    itself: (u64, i128),
     kept: Option<Lines>,
+    // Whether it was read and is no text.
+    no_text: bool,
+    // Which of the watch's folders it is in.
+    root: usize,
     // The look it was last seen in.
     look: u64,
 }
@@ -54,7 +71,9 @@ struct Change {
 
 struct Watch {
     roots: Vec<(Text, PathBuf)>,
-    seen: HashMap<Text, Seen>,
+    seen: Files,
+    // In the first look: what an earlier watch of the same folders saw.
+    earlier: Files,
     looks: u64,
     // How many bytes the lines kept count for.
     kept: u64,
@@ -84,7 +103,7 @@ impl Watch {
     fn look(&mut self) -> Vec<Change> {
         self.looks += 1;
         let (mut out, mut files) = (Vec::new(), 0);
-        'roots: for (label, root) in self.roots.clone() {
+        'roots: for (n, (label, root)) in self.roots.clone().into_iter().enumerate() {
             let Ok(root) = Folder::open(&root) else {
                 continue;
             };
@@ -114,7 +133,7 @@ impl Watch {
                     if files > MAX_FILES {
                         break 'roots;
                     }
-                    out.extend(self.file(&at, &name, within(&rel, &shown)));
+                    out.extend(self.file(&at, &name, within(&rel, &shown), n));
                 }
                 for (rel, name) in folders.into_iter().rev() {
                     if !SKIP.iter().any(|skip| name == *skip) {
@@ -141,8 +160,8 @@ impl Watch {
     }
 
     // Returns: What became of file ``name`` in ``at``, called ``path``, since the last look; None for nothing, and for a
-    //   pipe, a socket or a device, which is no file that was written.
-    fn file(&mut self, at: &Folder, name: &OsStr, path: Text) -> Option<Change> {
+    //   pipe, a socket or a device, which is no file that was written. ``root``: which of the watch's folders it is in.
+    fn file(&mut self, at: &Folder, name: &OsStr, path: Text, root: usize) -> Option<Change> {
         let about = at.about(name).ok()?;
         if !matches!(about.kind, Kind::File | Kind::Link) {
             return None;
@@ -158,9 +177,24 @@ impl Watch {
         let was = self.seen.remove(&path);
         let what = if was.is_none() { "added" } else { "changed" };
         let mut kept = was.and_then(|was| was.kept);
-        let is_text = about.kind == Kind::File && about.size <= TEXT_BYTES;
+        let itself = (about.ino, about.altered);
+        // (In the first look nothing is told, so what an earlier watch read is as good, and what will not be kept is not
+        // read.)
+        let earlier = self.earlier.remove(&path).filter(|was| {
+            (was.size, was.changed, was.itself) == (about.size, about.changed, itself)
+        });
+        let is_text = about.kind == Kind::File
+            && about.size <= TEXT_BYTES
+            && (self.looks > 1 || self.kept + about.size <= TEXT_TOTAL)
+            && !earlier.as_ref().is_some_and(|was| was.no_text);
         let (mut added, mut removed) = (0, 0);
-        if let Some(all) = if is_text { read(at, name) } else { None } {
+        let all = match earlier.and_then(|was| was.kept) {
+            Some(lines) if is_text => Some(lines.all),
+            _ if is_text => read(at, name),
+            _ => None,
+        };
+        let no_text = all.is_none() && is_text;
+        if let Some(all) = all {
             match &kept {
                 Some(old) => {
                     let blocks = text_diff::blocks(&old.all, &all);
@@ -178,7 +212,10 @@ impl Watch {
         let now = Seen {
             size: about.size,
             changed: about.changed,
+            itself,
             kept,
+            no_text,
+            root,
             look: self.looks,
         };
         self.seen.insert(path.clone(), now);
@@ -189,6 +226,49 @@ impl Watch {
             added,
             removed,
         })
+    }
+}
+
+impl Watch {
+    // Returns: A watch of ``roots`` as they are now.
+    fn new(roots: Vec<(Text, PathBuf)>) -> Watch {
+        let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+        let taken = last.extract_if(.., |(of, _)| roots.contains(of));
+        let earlier = taken.flat_map(|(_, files)| files).collect();
+        drop(last);
+        let mut watch = Watch {
+            roots,
+            seen: Files::new(),
+            earlier,
+            looks: 0,
+            kept: 0,
+        };
+        watch.look();
+        watch.earlier = Files::new();
+        watch
+    }
+}
+
+impl Drop for Watch {
+    // Keeps what it saw for the next watch of the same folders.
+    fn drop(&mut self) {
+        let mut each: Vec<Files> = self.roots.iter().map(|_| Files::new()).collect();
+        for (path, was) in self.seen.drain() {
+            each[was.root].insert(path, was);
+        }
+        let lines = |files: &Files| -> usize {
+            let kept = files.values().filter_map(|was| was.kept.as_ref());
+            kept.map(|lines| lines.all.len()).sum()
+        };
+        let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+        last.retain(|(of, _)| !self.roots.contains(of));
+        let all = self.roots.drain(..).zip(each);
+        last.extend(all.filter(|(_, files)| !files.is_empty()));
+        while last.len() > FOLDERS_KEPT
+            || last.iter().map(|(_, files)| lines(files)).sum::<usize>() > LINES_KEPT
+        {
+            last.remove(0);
+        }
     }
 }
 
@@ -205,14 +285,7 @@ pub mod part {
         // One of the files under ``roots`` ([(what it is called, folder)]) as they are now.
         #[new]
         fn new(py: Python<'_>, roots: Vec<(Text, PathBuf)>) -> FileWatch {
-            let mut watch = Watch {
-                roots,
-                seen: HashMap::new(),
-                looks: 0,
-                kept: 0,
-            };
-            py.detach(|| watch.look());
-            FileWatch(Mutex::new(watch))
+            FileWatch(Mutex::new(py.detach(|| Watch::new(roots))))
         }
 
         // Returns: What changed since the last look: [{"path", "change", "size", "lines_added", "lines_removed"}].
