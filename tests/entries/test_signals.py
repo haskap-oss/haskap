@@ -18,6 +18,7 @@ import json
 import os
 import sys
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -449,3 +450,28 @@ def test_an_odd_record_is_still_told(tmp_path):
     assert [e["text"] for e in got if e["kind"] == "tool"] == ["Started ls"] * len(deep)
     assert [e["asked"] for e in got if e["kind"] == "model"] == [["a", "b"]]
     assert signals.stream(tmp_path, f"exec.{10**30}")["steps"] == signals.steps(tmp_path)
+
+
+# A page that asks while a line is being written is given its event once the line is whole.
+def test_an_event_asked_for_while_its_line_is_half_written_is_not_lost(tmp_path):
+    _Run(tmp_path).start("solve", "mini-swe-agent", "solve")
+    line = json.dumps({"event": "exec", "ts": time.time() + 1, "decision": "allow", "via": "x", "argv": ["ls"],
+                       "program": "/usr/bin/ls", "node": "solve"}).encode() + b"\n"
+    record, after, told = tmp_path / "execve-audit.jsonl", "", []
+    for cut in (1, len(line) // 2, len(line) - 2, len(line) - 1, len(line)):
+        record.write_bytes(line + line[:cut])
+        got = signals.stream(tmp_path, after)
+        told, after = told + [e["id"] for e in got["events"]], got["next"]
+    assert [i for i in told if i.startswith("exec")] == ["exec:0", "exec:1"]
+
+
+# However many programs a run started, the next one is shown.
+def test_a_run_of_very_many_programs_still_shows_the_next(tmp_path):
+    line = json.dumps({"event": "exec", "ts": time.time(), "decision": "allow", "via": "x", "argv": ["ls"],
+                       "program": "/usr/bin/ls"}) + "\n"
+    record = tmp_path / "execve-audit.jsonl"
+    record.write_text(line * 60_000, encoding="utf-8")
+    after = f"exec.{signals.collect(tmp_path)['counts']['exec']}"
+    with record.open("a", encoding="utf-8") as fh:
+        fh.write(line)
+    assert [e["id"] for e in signals.stream(tmp_path, after)["events"]] == ["exec:60000"]

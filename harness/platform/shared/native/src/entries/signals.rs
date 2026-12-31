@@ -32,8 +32,7 @@ pub const SOURCES: [(&str, &str); 6] = [
     ("search", "searches.jsonl"),
     ("browser", "browser.jsonl"),
 ];
-// The most lines read of one source, and the most events one answer gives.
-const MAX_LINES: usize = 50_000;
+// The most events one answer gives.
 const MAX_EVENTS: usize = 500;
 // The runs whose records are kept read.
 const KEPT_RUNS: usize = 8;
@@ -763,7 +762,7 @@ impl Source {
         Ok(())
     }
 
-    // Reads what was added to it in run folder ``folder`` since the last look, no further than MAX_LINES.
+    // Reads what was added to it in run folder ``folder`` since the last look.
     // Returns: Whether anything was. Errors: Python's own, for a line that is not what Haskap writes (the
     //   next look then reads it all again).
     fn look(&mut self, which: usize, folder: &Path, helpers: &Helpers) -> PyResult<bool> {
@@ -773,7 +772,7 @@ impl Source {
                 return Ok(grew);
             };
             grew = true;
-            if !more || self.lines >= MAX_LINES {
+            if !more {
                 return Ok(grew);
             }
         }
@@ -799,18 +798,17 @@ impl Source {
         self.lines -= self.loose.0;
         self.events.truncate(self.events.len() - self.loose.1);
         self.marks.truncate(self.marks.len() - self.loose.2);
-        let read = |me: &mut Self, text: &str| {
-            lines(text).try_for_each(|l| {
-                if me.lines < MAX_LINES {
-                    me.add(which, l, helpers)
-                } else {
-                    Ok(())
-                }
-            })
-        };
+        let read =
+            |me: &mut Self, text: &str| lines(text).try_for_each(|l| me.add(which, l, helpers));
         let done = read(self, &whole).and_then(|()| {
             let was = (self.lines, self.events.len(), self.marks.len());
-            read(self, &rest)?;
+            // (A last line still being written is no line yet: counted now, its event would be taken for one
+            // already given.)
+            let written = match lines(&rest).last() {
+                Some(last) if py::row(last)?.is_none() => &rest[..rest.len() - last.len()],
+                _ => &rest,
+            };
+            read(self, written)?;
             self.loose = (
                 self.lines - was.0,
                 self.events.len() - was.1,
