@@ -153,7 +153,7 @@ def _account(names_folder: bool):
     a = registry.get("steamcmd").manifest.pack.account
     home = ("Steam", ".config/steam")
     env = {"STEAM_KEEPS": "{account}"} if names_folder else {}
-    return manifest.PackAccount(**{**a.model_dump(), "home": home, "env": env})
+    return manifest.PackAccount(**{**a.model_dump(), "home": home, "env": env, "programs": {}})
 
 
 # A folder standing in for one of the person's own.
@@ -241,7 +241,7 @@ done 2>/dev/null; exit 0
     cmd, env, _scrub = sessions.jailed(e)
     done = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60, check=False)
     assert done.returncode == 0, done.stderr
-    assert (where / "home" / "beside").is_file()
+    assert (accounts.signin_home("steamcmd") / "beside").is_file()
     assert _run("steamcmd", account, 'cat "$HOME/Steam/token" "$HOME/.config/steam/token"'
                 ).stdout.split() == ["kept", "kept"]
     assert [p.name for p in person.iterdir()] == ["own.txt"]

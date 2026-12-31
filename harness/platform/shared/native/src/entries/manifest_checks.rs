@@ -2215,6 +2215,21 @@ impl Model for PackAccount {
                 );
             }
         }
+        let named = |rel: &str| {
+            let there = self.platform_home.values().flat_map(strs);
+            strs(&self.home).chain(there).any(|h| h == rel)
+        };
+        for (rel, own) in self.programs.iter() {
+            if !named(rel) {
+                bad!(
+                    "pack.account programs names a folder that is not in its home: {}",
+                    repr(rel)
+                );
+            }
+            for each in own {
+                inside(each, "pack.account programs")?;
+            }
+        }
         if !says(&self.signin) {
             bad!("pack.account signin is the vendor's own sign-in command");
         }

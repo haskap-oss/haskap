@@ -1445,6 +1445,11 @@ models! {
         //   place of ``home`` there ({windows-x64: [AppData/Roaming/UnityHub]}); its programs are
         //   told that AppData is the home's own (harness.entries.vendor_signins.home_env).
         platform_home: Map<List<Str>> = {};
+        // Those of its folders the vendor's programs are kept in and run from, as they update themselves
+        //   there ({Steam: [config]}), each with the folders in it that are the account itself. A run
+        //   may write them, so the sign-in is given only the account's own folders of them, and
+        //   keeps programs of its own (harness.entries.vendor_signins.shared).
+        programs: Map<List<Str>> = {};
         // The sign-in and sign-out commands, as words for the person's terminal: "{account}" is
         //   the folder, "{install}" the pack's installation.
         signin: Str;
