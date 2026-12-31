@@ -207,6 +207,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::subscription::idle_bound::part as idle_bound;
     #[pymodule_export]
+    use crate::subscription::kimi_runtime::part as kimi_runtime;
+    #[pymodule_export]
     use crate::subscription::schema::part as schema;
     #[pymodule_export]
     use crate::subscription::search_cap::part as search_cap;
