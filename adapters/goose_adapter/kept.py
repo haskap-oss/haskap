@@ -129,7 +129,7 @@ def fetch(at: own_sessions.Place, mine: Path, rel: str, which: str) -> None:
     if not found:
         return
     _changed, sid, source = max(found)
-    making = anchored.folder(at.home, own_sessions.APART, mode=0o700) / f"making-{at.name}-{uuid.uuid4().hex}"
+    making = anchored.folder(at.home, own_sessions.APART, mode=0o700) / f"{own_sessions.MAKING}{at.name}-{uuid.uuid4().hex}"
     making.mkdir(mode=0o700)
     try:
         _sessions(source, making, [sid])
@@ -399,7 +399,7 @@ def turn_one(home: Path, rel: str, jid: str, on: bool) -> str:
 def _projects(home: Path) -> list[Path]:
     apart = Path(home) / own_sessions.APART
     return sorted(p for p in apart.iterdir() if p.is_dir() and not p.is_symlink()
-                  and not p.name.startswith("making-")) if apart.is_dir() else []
+                  and not p.name.startswith(own_sessions.MAKING)) if apart.is_dir() else []
 
 
 # Takes the job a scheduled run's task ``text`` names, in the run's working copy ``workspace``:

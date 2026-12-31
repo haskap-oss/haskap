@@ -142,20 +142,33 @@ open(sys.argv[2], "w").write(" ".join(x for x in out if x) or "nothing")
     assert (top / "two" / "plugin-data" / "same" / "kept.txt").read_text() == "TWOSWORD"
 
 
-# What a plugin kept while every project's was together goes to the project when its sessions are the only
-# ones there were; when another's are there too, to none, and the run says where it is.
-@pytest.mark.parametrize("other", ["", "a clone of it", "a folder no run names"])
+# What a plugin kept while every project's was together goes to the project when every run of the versions that
+# kept it so was on it, by Haskap's own record of them; else to none, and the run says where it is: also when
+# nothing is left of the other project's sessions, or their folder has another name. A later project never has it.
+@pytest.mark.parametrize("other", ["", "a later run", "a clone of it", "another", "no project", "one that cannot be read",
+                                   "a folder no run names"])
 def test_what_a_plugin_kept_before_goes_to_no_other_project(tmp_path, monkeypatch, other):
     from adapters._shared import own_sessions
     from harness.entries import homes, project_names
+    from harness.host import cli
 
-    home = homes.home("claude-code")
-    names = {"mine": ["git-1", "ws-1"], **({"clone": ["git-1"]} if other == "a clone of it" else {})}
+    home, runs, one = homes.home("claude-code"), tmp_path / "runs", str(tmp_path / "one")
+    monkeypatch.setattr(cli, "runs_root", lambda: runs)
     monkeypatch.setattr(project_names, "_homes", lambda: tmp_path / "noted")
+    mine, theirs = project_names.of(one), project_names.of(tmp_path / "making-two")
     monkeypatch.setattr(project_names, "_found", lambda *_a: {
-        "form": project_names.FORM, "names": names, "unread": {}})
-    for n in ("git-1", *(("ws-9",) if other == "a folder no run names" else ())):
-        (home / "config" / "projects" / n).mkdir(parents=True)
+        "form": project_names.FORM, "names": {mine: ["git-1", "ws-1"], **(
+            {theirs: ["git-1"]} if other == "a clone of it" else {})}, "unread": {}})
+    records = [json.dumps({"repo": one})]
+    if other in ("a clone of it", "another", "a later run"):
+        records.append(json.dumps({"repo": str(tmp_path / "making-two"), **({"project": theirs} if "later" in other else {})}))
+    records += {"no project": ['{"repo": ""}'], "one that cannot be read": ["{"]}.get(other, [])
+    for n, record in enumerate(records):
+        (runs / f"r{n}" / "host").mkdir(parents=True)
+        (runs / f"r{n}" / "host" / "run.json").write_text(record)
+    # (Of the other project's sessions: nothing, a folder a run renamed, or a name nobody knows.)
+    for name in {"a folder no run names": ("ws-9",), "another": ("-ws-2",)}.get(other, ()):
+        (home / "config" / "projects" / name).mkdir(parents=True)
     (claude_code.config_dir() / "projects" / "-tmp-haskaps-own").mkdir(parents=True)
     old = home / "plugin-data" / "p"
     old.mkdir(parents=True)
@@ -165,16 +178,27 @@ def test_what_a_plugin_kept_before_goes_to_no_other_project(tmp_path, monkeypatc
         return own_sessions.Place("claude-code", tmp_path, name, project_names.before(name))
 
     said: list[str] = []
-    new = own_runs.plugin_data(at("a later project"), "p", said)
+    new = own_runs.plugin_data(at(theirs), "p", said)
     assert list(new.iterdir()) == [] and str(old) in said[0] and (old / "kept.txt").is_file()
-    # (A run of that one has been here since, so nobody can say any more.)
-    assert list(own_runs.plugin_data(at("mine"), "p", said).iterdir()) == [] and len(said) == 2
-    own_sessions.remove(home / "by-project")
     said.clear()
-    mine = own_runs.plugin_data(at("mine"), "p", said)
-    assert [p.name for p in mine.iterdir()] == ([] if other else ["kept.txt"])
-    assert bool(said) == bool(other) and (old / "kept.txt").exists() == bool(other)
-    assert own_runs.plugin_data(at("mine"), "p", said) == mine
+    given = own_runs.plugin_data(at(mine), "p", said)
+    only = other in ("", "a later run")
+    assert [p.name for p in given.iterdir()] == (["kept.txt"] if only else [])
+    assert bool(said) == (not only) and (old / "kept.txt").exists() == (not only)
+    assert own_runs.plugin_data(at(mine), "p", said) == given
+
+
+# A project whose folder is called as a folder still being made once was is found by the others as any is.
+def test_a_project_called_making_something_is_a_project(tmp_path):
+    from adapters._shared import own_sessions
+    from harness.entries import project_names
+
+    name = project_names.of(tmp_path / "making-tea")
+    assert name.startswith("making-") and not project_names.of("/-making-tea").startswith(own_sessions.MAKING)
+    at = own_sessions.Place("claude-code", tmp_path, name)
+    theirs = own_sessions.own(at, lambda _at, _folder: None)
+    other = own_sessions.Place("claude-code", tmp_path, "other")
+    assert theirs in own_sessions.elsewhere(other, own_sessions.own(other, lambda _at, _folder: None))
 
 
 # One session over two runs: the second goes on with the first's, and each program it started was

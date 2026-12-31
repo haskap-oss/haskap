@@ -555,9 +555,9 @@ PLUGIN_DATA = "plugin-data"
 
 
 # Returns: The folder plugin ``name`` keeps things in between the project's runs, made. The first time,
-#   what a plugin of that name kept while every project's was together is moved there when the entry
-#   had run on no other project; else nobody can say whose it is: it stays where it is, given to no
-#   run, and ``said`` gets where.
+#   what a plugin of that name kept while every project's was together is moved there when the versions of
+#   Haskap that kept it so had run on no other project; else nobody can say whose it is: it stays where it
+#   is, given to no run, and ``said`` gets where.
 def plugin_data(at: own_sessions.Place, name: str, said: list[str]) -> Path:
     top = own_sessions.own(at, _bring) / PLUGIN_DATA
     folder, old = top / name, at.home / PLUGIN_DATA / name
@@ -575,17 +575,19 @@ def plugin_data(at: own_sessions.Place, name: str, said: list[str]) -> Path:
     return folder
 
 
-# Returns: Whether the entry kept sessions of this project and of no other.
+# Returns: Whether this project is the only one whose plugins could keep something there: by Haskap's own
+#   record of its runs, which no run writes. (Folders of sessions, which a run or Claude Code itself may
+#   have taken away or renamed, can only say no.)
 def _only(at: own_sessions.Place) -> bool:
     from harness.entries import project_names
     from harness.subscription import claude_code
 
-    names = {p.name for p in own_sessions.elsewhere(at, own_sessions.own_folder(at))[1:]}
+    names: set[str] = set()
     for config in (at.home / "config", Path(claude_code.config_dir())):
         if (config / "projects").is_dir():
             # (Claude Code's own name of a folder starts with a dash: Haskap's own sessions.)
             names |= {p.name for p in (config / "projects").iterdir()
-                      if not p.name.startswith(("-", "making-"))}
+                      if not p.name.startswith("-")}
     return project_names.alone(at.name, names)
 
 

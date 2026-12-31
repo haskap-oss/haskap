@@ -77,12 +77,14 @@ def before(name: str) -> tuple[str, ...]:
     return tuple(doc["names"].get(name, ()))
 
 
-# Returns: Whether ``kept``, the names of all the projects something was kept for together, are project
-#   ``name``'s and no other's; False when there are none, or that cannot be told.
+# Returns: Whether what earlier versions kept of every project together can only be project ``name``'s: by
+#   Haskap's own record every run they had was on it (one that cannot be read says no), and ``kept``, the
+#   names of projects found there, are its own and no other's. False when they had no run, or that cannot
+#   be told.
 def alone(name: str, kept: set[str]) -> bool:
     before(name)
     doc = _read(_homes() / NOTE)
-    if doc is None or not kept or set(doc["unread"]) - {name}:
+    if doc is None or set(doc["unread"]) - {name} or _worked_on() != {name}:
         return False
     had = {k: {k, *v} for k, v in doc["names"].items()}
     return kept <= had.pop(name, {name}) and not any(kept & v for v in had.values())
@@ -149,6 +151,22 @@ def _found(where: Path, known: dict | None = None) -> dict:
              for k, had in names.items()}
     return {"form": FORM, "names": {k: list(dict.fromkeys(v)) for k, v in names.items() if v},
             "unread": unread}
+
+
+# Returns: The names of the projects earlier versions had a run on; with None in it when a run's record cannot
+#   be read. (Deleting a conversation keeps its runs' folders and records.)
+def _worked_on() -> set[str | None]:
+    from harness.host import cli, run_files
+
+    out: set[str | None] = set()
+    root = cli.runs_root()
+    for record in root.glob(f"*/{run_files.HOST_DIR}/{cli.RUN_FILE}") if root.is_dir() else ():
+        doc = run_files.read_json(record)
+        if not isinstance(doc, dict):
+            out.add(None)
+        elif "project" not in doc:
+            out.add(of(str(doc.get("repo") or "")))
+    return out
 
 
 # Returns: Every host run there is: when it started, the project folder it was started on ("" for none), its

@@ -163,7 +163,7 @@ def project_folder(at: Place, parent: Path, named=str) -> Path:
     top, within = parent.parent, parent.name
     with _locked(at.home):
         if not folder.is_dir() or folder.is_symlink():
-            making = f"{within}/{named(f'making-{at.name}')}"
+            making = f"{within}/{named(MAKING + at.name)}"
             anchored.remove(top, f"{within}/{folder.name}")
             anchored.remove(top, making)
             anchored.folder(top, making)
@@ -178,6 +178,9 @@ def project_folder(at: Place, parent: Path, named=str) -> Path:
 # Where an agent that keeps every project's sessions together (one folder of them, one database) has
 # each project's apart: one folder a project, the only one a run on it is given.
 APART = "by-project"
+# What a folder that is still being made for a project is called before its name: no project's name starts
+# with a dash (harness.entries.project_names.of).
+MAKING = "-making-"
 
 
 # Returns: The folder of the agent's home that holds what is the project's alone, there or not (own).
@@ -196,7 +199,7 @@ def own(at: Place, bring) -> Path:
     at.home.mkdir(mode=0o700, parents=True, exist_ok=True)
     with _locked(at.home):
         if not folder.is_dir() or folder.is_symlink():
-            making = anchored.folder(at.home, APART, mode=0o700) / f"making-{at.name}"
+            making = anchored.folder(at.home, APART, mode=0o700) / (MAKING + at.name)
             for p in (folder, making):
                 remove(p)
             making.mkdir(mode=0o700)
@@ -481,7 +484,7 @@ def elsewhere(at: Place, mine: Path) -> list[Path]:
     apart = at.home / APART
     others = sorted(p for p in apart.iterdir() if p.is_dir() and not p.is_symlink()) \
         if apart.is_dir() else []
-    return [at.home, *(p for p in others if p != mine and not p.name.startswith("making-"))]
+    return [at.home, *(p for p in others if p != mine and not p.name.startswith(MAKING))]
 
 
 # Brings the project the session ``rel`` (its file or folder in the project's own folder ``mine``) that
@@ -492,7 +495,7 @@ def fetched(at: Place, mine: Path, rel: str, *more: str) -> bool:
     if (mine / rel).exists():
         return True
     with _locked(at.home):
-        making = at.home / APART / f"making-{at.name}"
+        making = at.home / APART / (MAKING + at.name)
         try:
             for place in elsewhere(at, mine):
                 remove(making)

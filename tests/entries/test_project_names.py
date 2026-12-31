@@ -297,7 +297,7 @@ def test_a_copy_cut_off_is_begun_again(earlier, monkeypatch):
     at, real = _place(one), anchored.put_file
 
     def cut(source, rel, root, to):
-        if rel == "b":
+        if Path(rel).name == "b":
             raise KeyboardInterrupt
         real(source, rel, root, to)
 
