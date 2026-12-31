@@ -1,7 +1,8 @@
 # harness/runtime/anchored.py
 # Purpose: Reads, writes and deletes files inside a tree that agent code can change, never through a symlink.
 # Used by: harness.checks.efficacy, harness.entries.broker, harness.entries.packs,
-#   harness.entries.rendered_skills, harness.entries.run, harness.entries.vendor_signins, harness.record.reclaim; the adapters
+#   harness.entries.rendered_skills, harness.entries.run, harness.entries.vendor_signins,
+#   harness.host.deliverables, harness.record.reclaim; the adapters
 #   that write in a home kept between runs, or keep or write files once a run has ended;
 #   tests/runtime/test_anchored.py.
 # File operations inside a directory tree that agent-controlled code can also change: a
@@ -147,13 +148,13 @@ def _regular(fd: int, rel: str) -> None:
         raise UnsafePath(errno.EINVAL, f"{rel} is not a regular file")
 
 
-# Reads a file inside root without following a symlink.
+# Reads a file inside root without following a symlink. ``most``: at most that many bytes of it (-1: all).
 # Returns: The file's bytes, or None when the file, a parent or the anchor is missing.
 # Errors: UnsafePath for a symlink anywhere on the path (including the file), an entry that
 #   is not a regular file, or an invalid rel; other OSError through os.open or read.
 # The file is opened with O_NONBLOCK so a planted FIFO does not block the open; it is then
 # refused because it is not a regular file.
-def read_bytes(root: Path | str, rel: str) -> bytes | None:
+def read_bytes(root: Path | str, rel: str, most: int = -1) -> bytes | None:
     try:
         with parent_of(root, rel) as (d, name):
             try:
@@ -167,7 +168,7 @@ def read_bytes(root: Path | str, rel: str) -> bytes | None:
             try:
                 _regular(fd, rel)
                 with os.fdopen(fd, "rb", closefd=False) as fh:
-                    return fh.read()
+                    return fh.read(most)
             finally:
                 os.close(fd)
     except FileNotFoundError:
