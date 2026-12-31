@@ -376,9 +376,6 @@ def test_the_look_at_the_files_follows_no_link(tmp_path):
 
 # The lines a change adds and removes are those that Python's own comparison finds.
 def test_lines_are_compared_as_python_does():
-    import difflib
-    import random
-
     from harness.platform import native
 
     blocks = native.part("text_diff").blocks
