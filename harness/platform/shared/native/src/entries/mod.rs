@@ -3,9 +3,23 @@
 //   of harness/entries whose rules are here.
 // Used by: harness/platform/shared/native/src/lib.rs.
 
+pub mod archive;
+pub mod areas;
 pub mod broker;
+pub mod entry_graph;
+mod flow_order;
+pub mod injection;
 pub mod kinds;
+pub mod manifest;
+pub mod manifest_checks;
+pub mod manifest_part;
 pub mod overlaps;
+pub mod packs;
+pub mod rehost;
+mod rules;
+pub mod signal_rules;
 pub mod signals;
+pub mod sizes;
 pub mod steps;
 pub mod target;
+pub mod unpack;

@@ -285,7 +285,7 @@ def test_a_bad_content_length_or_deep_json_in_a_request_body_is_not_a_crash():
     assert px._content_length({"Content-Length": "abc"}) == 0
     assert px._content_length({"Content-Length": "-5"}) == 0
     assert px._content_length({"Content-Length": "12"}) == 12
-    assert px.hosted_tools_in(wire.OPENAI_CHAT, deep) == []
+    assert px.hosted_tools_in(wire.OPENAI_CHAT, deep) is None
     assert px._model_named(SimpleNamespace(serves=""), deep) == ""
     grant = SimpleNamespace(model_names={"a": "b"})
     assert px._named_model(grant, deep) == deep

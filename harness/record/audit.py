@@ -20,6 +20,7 @@ import threading
 from pathlib import Path
 
 from harness.paths import guard_write
+from harness.platform import native
 from harness.record import events
 from harness.record.events import AuditEvent
 from harness.record.jsonl import MAX_ARTIFACT, parse, read_jsonl, write_all
@@ -75,22 +76,16 @@ class AuditLog:
     # Errors: PermissionError when access stays refused after harness.record.reclaim.after_denied.
     # Side effects: Truncates the log file.
     def _discard_incomplete_tail(self) -> int:
+        cut = native.part("jsonl").cut_unfinished
         try:
             try:
-                fh = open(self.path, "rb+")  # noqa: SIM115 - closed below
+                return cut(self.path)
             except PermissionError:
                 from harness.record.reclaim import after_denied
 
                 if not after_denied(self.path):
                     raise
-                fh = open(self.path, "rb+")  # noqa: SIM115
-            with fh:
-                data = fh.read()
-                if not data or data.endswith(b"\n"):
-                    return 0
-                keep = data.rfind(b"\n") + 1
-                fh.truncate(keep)
-                return len(data) - keep
+                return cut(self.path)
         except FileNotFoundError:
             return 0
 

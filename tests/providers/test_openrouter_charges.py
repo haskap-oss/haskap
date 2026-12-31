@@ -30,7 +30,7 @@ TOOL_MODELS = ("perplexity/sonar-reasoning-pro", "perplexity/sonar-pro-search",
 
 
 def test_the_whole_published_list_is_pinned_and_prices_tool_models():
-    doc = openrouter.pinned_list()
+    doc = json.loads(openrouter.LIST.read_text(encoding="utf-8"))
     assert doc["pinned"] == "2026-11-20" and len(doc["models"]) > 700
     for m in TOOL_MODELS:
         assert openrouter.price_of(m) is not None, m

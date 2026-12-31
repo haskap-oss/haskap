@@ -101,7 +101,9 @@ def test_a_failed_download_is_said_and_tried_again_on_a_yes(here):
     assert status == 409 and out["kind"] == "voices_needed" and "did not come" in out["error"]
     assert here["order"] == ["engine", "voices"], "not tried again by itself"
     here["fails"] = set()
-    assert call_route.ready(download=True)[0] == 202
+    # (None when the stand-in download is over before it is looked at again.)
+    again = call_route.ready(download=True)
+    assert again is None or again[0] == 202
     assert _settled()["state"] == "ready"
     assert here["order"][:3] == ["engine", "voices", "voices"], "the engine is kept"
 

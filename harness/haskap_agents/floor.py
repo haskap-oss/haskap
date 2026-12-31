@@ -583,14 +583,14 @@ def scores(text: str, cands: list[dict], embed="model") -> dict | None:
         q = _said_vector(emb, name, text)
     except Exception:          # noqa: BLE001 - the model could not run here: lexical fallback
         return None
-    from harness.haskap_agents.tool_search import _dot
+    from harness.haskap_agents.tool_search import likeness
 
     out = {}
     with _AREA_MU:
         for c in cands:
             vec = _profile_vector(name, c["id"], _profile(c["name"], c["topic"]))
             if vec is not None:
-                out[c["id"]] = _dot(q, vec)
+                out[c["id"]] = likeness(q, vec)
     return out
 
 

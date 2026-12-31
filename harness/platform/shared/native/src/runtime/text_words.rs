@@ -1,7 +1,10 @@
 // harness/platform/shared/native/src/runtime/text_words.rs
 // Purpose: The words of a text in any language: runs of letters and digits, and of Chinese, Japanese and
 //   Korean characters, which are written without spaces (cut into overlapping pairs).
-// Used by: harness/runtime/text_words.py; context/project_index.rs, context/project_sources.rs.
+// Used by: harness/runtime/text_words.py; context/project_index.rs, context/project_sources.rs,
+//   haskap_agents/tool_search.rs.
+
+use std::borrow::Cow;
 
 use pyo3::prelude::*;
 
@@ -60,20 +63,27 @@ fn runs<'t>(text: &'t str, mut each: impl FnMut(&'t str, bool)) {
     }
 }
 
-// Returns: The words of ``text``, lower case (casefold, after NFKC): each run, a run of Chinese, Japanese or
-//   Korean of three characters and more as its overlapping pairs.
-pub fn words(text: &str) -> Vec<String> {
-    let (plain, mut out) = (casefold(&normal("NFKC", text)), vec![]);
+// Runs ``each`` with each word of ``text``, lower case (casefold, after NFKC): each run, a run of Chinese,
+// Japanese or Korean of three characters and more as its overlapping pairs.
+pub fn words_of(text: &str, mut each: impl FnMut(&str)) {
+    let plain = casefold(&normal("NFKC", text));
     runs(&plain, |run, cjk| {
         if cjk && run.chars().nth(2).is_some() {
             let ends = run.char_indices().skip(2).map(|(at, _)| at);
             let starts = run.char_indices().map(|(at, _)| at);
-            let ends = ends.chain([run.len()]);
-            out.extend(starts.zip(ends).map(|(a, b)| run[a..b].to_string()));
+            for (a, b) in starts.zip(ends.chain([run.len()])) {
+                each(&run[a..b]);
+            }
         } else {
-            out.push(run.into());
+            each(run);
         }
     });
+}
+
+// Returns: The words of ``text`` (words_of).
+pub fn words(text: &str) -> Vec<String> {
+    let mut out = vec![];
+    words_of(text, |word| out.push(word.into()));
     out
 }
 
@@ -104,17 +114,17 @@ fn combines(c: char) -> bool {
 
 // Returns: ``word`` with its accents dropped when it is written in Latin letters; one of another script as
 //   it is.
-pub fn latin_folded(word: String) -> String {
+pub fn latin_folded(word: &str) -> Cow<'_, str> {
     if word.is_ascii() {
-        return word;
+        return word.into();
     }
-    let apart = normal("NFKD", &word);
+    let apart = normal("NFKD", word);
     let bare: String = apart.chars().filter(|c| c.is_ascii()).collect();
     // (What is dropped is a mark that combines; any other character past ASCII keeps the word as it is.)
     if apart.chars().all(|c| c.is_ascii() || combines(c)) {
-        bare
+        bare.into()
     } else {
-        word
+        word.into()
     }
 }
 
@@ -167,7 +177,7 @@ pub mod part {
     fn latin_folded(word: Bound<'_, PyString>) -> PyResult<Bound<'_, PyString>> {
         match word.to_str() {
             Ok(text) if !text.is_ascii() => {
-                Ok(PyString::new(word.py(), &super::latin_folded(text.into())))
+                Ok(PyString::new(word.py(), &super::latin_folded(text)))
             }
             _ => Ok(word),
         }

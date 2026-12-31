@@ -27,6 +27,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+import yaml
 
 from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
@@ -148,7 +149,7 @@ def test_the_attempts_and_review_lines():
 def test_its_agents_must_be_host_agents():
     from harness.entries import manifest
 
-    data = manifest.yaml.safe_load((ADAPTER / "manifest.yaml").read_text(encoding="utf-8"))
+    data = yaml.safe_load((ADAPTER / "manifest.yaml").read_text(encoding="utf-8"))
     for bad in (["claude-code", "claude-code"], ["cursor"]):
         with pytest.raises(ValueError, match="agents must name host agents"):
             manifest.EntryManifest.model_validate({**data, "agents": bad})

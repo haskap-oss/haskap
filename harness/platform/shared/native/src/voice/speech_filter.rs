@@ -346,7 +346,7 @@ fn hyphen_loop(word: &str) -> String {
     if parts.len() < LOOP_MIN {
         return word.into();
     }
-    let kept = runs(&parts, |p| casefold(p)).into_iter().flat_map(|run| {
+    let kept = runs(&parts, casefold).into_iter().flat_map(|run| {
         let most = if run.len() >= LOOP_MIN { 1 } else { run.len() };
         run[..most].iter().copied()
     });

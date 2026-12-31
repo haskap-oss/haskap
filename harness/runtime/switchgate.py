@@ -39,7 +39,10 @@ import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+from harness.platform import native
 from harness.runtime import socket_path
+
+_NATIVE = native.part("processes")
 
 # How long one gate waits for the route's earlier leases before applying a switch turned off.
 APPLY_SECONDS = 30.0
@@ -767,17 +770,7 @@ def _children() -> dict[int, list[int]]:
         for pid, st in macos_process.table().items():
             out.setdefault(st["ppid"], []).append(pid)
         return out
-    out: dict[int, list[int]] = {}
-    for d in os.listdir("/proc"):
-        if not d.isdigit():
-            continue
-        try:
-            stat = Path(f"/proc/{d}/stat").read_text(encoding="utf-8")
-        except OSError:
-            continue
-        ppid = int(stat.rsplit(")", 1)[1].split()[1])
-        out.setdefault(ppid, []).append(int(d))
-    return out
+    return _NATIVE.children()
 
 
 # kill_tree on Windows, where a process is pinned by the handle its Popen holds (``_handle``,
@@ -812,11 +805,8 @@ def _start_time(pid: int) -> str | None:
         from harness.platform.macos import macos_process
         st = macos_process.stat(pid)
         return st["start"] if st else None
-    try:
-        return Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[19]
-    except (OSError, IndexError):
-        return None
-
+    st = _NATIVE.stat(pid)
+    return st[4] if st is not None else None
 
 
 # Records in the registry ``entry`` where this process's gate listens (``target``): a symlink to
@@ -877,20 +867,7 @@ def _kill_same(pid: int, start: str | None, sig: int = KILL) -> None:
         from harness.platform.windows import windows_process
         windows_process.send(pid, start, sig)
         return
-    try:
-        fd = os.pidfd_open(pid)
-    except (AttributeError, OSError):
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            if _start_time(pid) == start:
-                os.kill(pid, sig)
-        return
-    try:
-        if _start_time(pid) == start:
-            signal.pidfd_send_signal(fd, sig)
-    except OSError:
-        pass
-    finally:
-        os.close(fd)
+    _NATIVE.send(pid, start, sig)
 
 
 # Waits up to wait seconds until pid is stopped, ended or gone (/proc/<pid>/stat state T, t, Z
@@ -907,15 +884,7 @@ def _held(pid: int, wait: float = 0.5) -> None:
                 return
             time.sleep(0.002)
         return
-    deadline = time.monotonic() + wait
-    while time.monotonic() < deadline:
-        try:
-            state = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0]
-        except (OSError, IndexError):
-            return
-        if state in ("T", "t", "Z", "X"):
-            return
-        time.sleep(0.002)
+    _NATIVE.held(pid, wait)
 
 
 # Returns: True when pid has no process or is a zombie (its sockets are closed already).
@@ -928,11 +897,8 @@ def _gone(pid: int) -> bool:
         from harness.platform.macos import macos_process
         st = macos_process.stat(pid)
         return st is None or st["state"] in ("Z", "X")
-    try:
-        state = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0]
-    except OSError:
-        return True
-    return state in ("Z", "X")
+    st = _NATIVE.stat(pid)
+    return st is None or st[0] in ("Z", "X")
 
 
 # Kills a runtime: SIGKILL to proc (a subprocess.Popen) and every descendant, deepest first, and

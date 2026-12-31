@@ -383,7 +383,7 @@ impl Records {
 // Returns: The stem of a word for the search without FTS5: accents dropped from a word in Latin letters (as
 //   FTS5's remove_diacritics), with a few English endings taken off; a word of another script as it is.
 fn stem(word: &str) -> String {
-    let mut word = latin_folded(word.into());
+    let mut word = latin_folded(word).into_owned();
     if word.is_ascii() {
         let end = ["ing", "ed", "es", "s"];
         let end = end.iter();

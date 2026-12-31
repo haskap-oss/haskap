@@ -1,0 +1,954 @@
+// harness/platform/shared/native/src/record/redaction.rs
+// Purpose: Takes secrets out of what a person is shown: the rules of harness/record/redaction.py, in the order
+//   they are tried in, on one text or on every text of a nested record. A rule is tried only on a text
+//   that holds a word every match of it has, all of those words being looked for at once.
+// Used by: lib.rs (harness/record/redaction.py, whose header says what is found and what is not).
+
+use std::borrow::Cow;
+use std::sync::{Arc, LazyLock, Mutex};
+
+use aho_corasick::{AhoCorasick, MatchKind};
+use indexmap::IndexMap;
+use pyo3::exceptions::{PyRecursionError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::sync::MutexExt;
+use pyo3::types::{IntoPyDict, PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
+
+use crate::chars;
+use crate::py::Text;
+use crate::sre::{Match, Regex, Subject, pattern};
+
+// Values this short are not worth (and would be unsafe) to replace by exact match.
+const MIN_KNOWN: usize = 8;
+// How deep a record is read, as deep as Python's own calls would go.
+const DEEPEST: usize = 990;
+// A text longer than this is read while the server's other work goes on.
+const LONG: usize = 4096;
+
+// What follows a credential's name when it is merely being talked about.
+const NOT_A_VALUE: &[&str] = &[
+    "none",
+    "null",
+    "nil",
+    "true",
+    "false",
+    "unset",
+    "missing",
+    "absent",
+    "present",
+    "empty",
+    "set",
+    "required",
+    "invalid",
+    "expired",
+    "rejected",
+    "refused",
+    "denied",
+    "removed",
+    "redacted",
+    "hidden",
+    "masked",
+    "yes",
+    "no",
+    "ok",
+    "error",
+    "failed",
+    "undefined",
+];
+
+pattern!(PLACEHOLDER, r"^\[redacted[^\]]*\]$");
+// What identifies a conversation or a run, not an owner's session.
+pattern!(
+    ID_LIKE,
+    r"(?i)^(?:spec|run|call|cand|candidate|builder|thr|thread|ticket|conv|T)-"
+);
+pattern!(HEX, r"[0-9a-fA-F]+");
+// Keys whose values only look like secrets: digests and identifiers the report exists to carry.
+pattern!(
+    NOT_SECRET_KEY,
+    concat!(
+        r"(?:sha\d*|digest|hash|checksum|fingerprint|_id$|^id$|tokens?_(?:in|out|used|ceiling|limit|count)",
+        r"|(?:input|output|cached|cache|total|max|prompt|completion|reasoning)_tokens?$)"
+    )
+);
+// Words that mean a string is about signing in; a mail's other tell-tales only count for digits that
+// stand alone on their line.
+pattern!(
+    SIGNIN_CUE,
+    concat!(
+        r"(?i)\b(?:codes?|otp|pass-?codes?|verification|verify|verifying|sign[ -]?in|log[ -]?in|login|",
+        r"one[ -]?time|2fa|mfa)\b"
+    )
+);
+pattern!(
+    MAIL_CUE,
+    r"(?i)\b(?:expires? (?:in|after)|do not share|don'?t share|did(?: not|n'?t) request)\b"
+);
+// What makes a record line about a sign-in code: a sign-in word, a mail's code phrasing, or a value named as
+// a code ("code": "482913", otp=482913). The bare word "code" ("experiment code") does not.
+pattern!(
+    SIGN_IN_LINE,
+    concat!(
+        r"(?i)\b(?:otp|pass-?codes?|verification|verify|verifying|sign[ -]?in|log[ -]?in|login|",
+        r"one[ -]?time|2fa|mfa)\b",
+        r#"|\b(?:\w*_)?(?:codes?|otp|pin|pass-?codes?)["']?\s*[:=]\s*["']?\d(?:[ -]?\d){3,7}\b"#
+    )
+);
+// 4-8 digits, alone (``123 456`` and ``1234-5678`` allowed), not part of a word, a decimal, a version, a
+// date, a host:port or a longer number.
+pattern!(
+    CODE_GROUP,
+    r"(?<![\w.\-/@#$%+,])(?:\d{3,4}[ -]\d{3,4}|\d{4,8})(?![\w@/#%$]|[.\-:,]\d)"
+);
+// What the digits are the answer to, when it is not a code.
+pattern!(
+    COUNT_WORD,
+    concat!(
+        r"(?i)^(?:ports?|pids?|ppid|uid|gid|lines?|rows?|cols?|columns?|count|counts|total|size|sizes|bytes?|",
+        r"tokens?_\w+|\w+_tokens|tokens|usd|cost|ids?|nr|num|number|ticket|issues?|pr|pulls?|bugs?|steps?|",
+        r"rounds?|attempts?|versions?|ver|v|build|runs?|calls?|index|offset|limit|max|min|timeout|seq|rev|",
+        r"revision|commit|pages?|retr(?:y|ies)|width|height|depth|elapsed|duration|ms|epoch|",
+        r"\w+_(?:ms|id|ids|count|total|size|bytes|at|port|pid|usd|ts))$"
+    )
+);
+// A name that says the digits ARE a code.
+pattern!(
+    CODE_WORD,
+    r"(?i)^(?:\w*_)?(?:codes?|otp|pass-?codes?|pin|token|verification|2fa|mfa)$"
+);
+pattern!(
+    UNIT_AFTER,
+    concat!(
+        r"(?i)^\s*(?:ms|msec|secs?|s|seconds?|min|mins|minutes?|hours?|hrs?|days?|bytes?|[kmgt]i?b|tokens?|",
+        r"chars?|characters?|lines?|files?|rows?|requests?|calls?|items?|errors?|warnings?|tests?|times|",
+        r"x|%|k|m|usd|dollars?|cents?|passed|failed|skipped|found|matches|entries|records|events|runs|users|",
+        r"attempts|retries|hits|misses|total)\b|^\s*%"
+    )
+);
+// A string about a failure: 4-5 digits there are most likely a provider's or program's error code ("HTTP 429,
+// code 1302"), which a report must keep.
+pattern!(
+    ERROR_CONTEXT,
+    concat!(
+        r"(?i)\b(?:http|https|status|exit|errno|errors?|err|exception|failed|failure|traceback|rate[ -]?limit|",
+        r"quota|limit|signal)\b"
+    )
+);
+pattern!(
+    DATE,
+    r"(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])"
+);
+pattern!(LISTED, r"\d[:,]$");
+pattern!(SIX, r"\d{6}");
+pattern!(NOT_NAME, r"[^a-z0-9]+");
+
+// What stands in for a match of a rule.
+#[derive(Clone, Copy)]
+enum How {
+    // This, whatever was there.
+    Put(&'static str),
+    // The first group, then this.
+    After(&'static str),
+    // The name and what follows it, then this, unless its value is none.
+    Header(&'static str),
+    Session,
+    Assignment,
+    // "[redacted <name>]"
+    Named,
+}
+
+struct Rule {
+    name: String,
+    find: Regex,
+    how: How,
+}
+
+// The names of credentials in an environment, and a value after ``NAME=`` or ``NAME: ``: quoted, or up to a
+// space, a quote or a separator.
+const NAMES: &str = concat!(
+    r"(?:(?:[A-Z][A-Z0-9]*_)*(?:API_?KEY|APIKEY|ACCESS_?KEY|SECRET_?KEY|SIGNING_?KEY|PRIVATE_?KEY|",
+    r"SECRET|TOKEN|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?|COOKIE|AUTH|APP_UP_SESSION|",
+    r"SESSION_(?:ID|TOKEN|KEY|COOKIE|SECRET))|(?:[A-Z][A-Z0-9]*_)+KEY)",
+    r"(?:_[A-Z0-9]+)*"
+);
+const VALUES: &str = concat!(
+    r#"(?:(?P<ph>\[redacted[^\]\n]*\])|"(?P<dq>[^"\n]{4,})"|'(?P<sq>[^'\n]{4,})'|"#,
+    r#"(?P<bare>[^\s"',;&<>]{6,}))"#
+);
+
+// (name, pattern, what stands in for it), APP being the product's own names, its earlier one with it. Order
+// matters only where one match would hide another: longer, more specific shapes first.
+const RULES: &[(&str, &str, How)] = &[
+    // The body bound is generous (a large RSA or post-quantum key armours to well past 8,000 characters, and
+    // every character past a smaller bound would be shown) but finite, so a BEGIN line with no END after
+    // it cannot make the match run over a whole record: 256 KiB of armour is far past any key a person
+    // pastes here.
+    (
+        "private_key_block",
+        r"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]{0,262144}?(?:-----END (?:[A-Z]+ )*PRIVATE KEY-----|$)",
+        How::Put("[redacted private_key_block]"),
+    ),
+    (
+        "setup_link",
+        r#"(?i)(?:#|%23)setup(?:=|%3D)[^\s"'&<>)\]]+"#,
+        How::Put("#setup=[redacted setup link]"),
+    ),
+    (
+        "url_secret",
+        concat!(
+            r"(?i)([?&#](?:access_token|id_token|refresh_token|token|api_key|apikey|secret|client_secret|",
+            r#"password|code_verifier|session|sid|auth|signature|sig)=)[^&\s"'<>)\]]+"#
+        ),
+        How::After("[redacted url_secret]"),
+    ),
+    (
+        "oauth_code",
+        r#"(?i)([?&#]code=)[^&\s"'<>)\]]{10,}"#,
+        How::After("[redacted oauth_code]"),
+    ),
+    (
+        "session_header",
+        concat!(
+            r"(?i)\b(?P<name>x-APP-session|APP[-_]session|x-api-key|api-key|x-auth-token|",
+            r#"proxy-authorization)(?P<sep>\s*[:=]\s*)(?P<val>[^\r\n"',;]{4,})"#
+        ),
+        How::Header("[redacted header]"),
+    ),
+    // A cookie header carries several ``name=value`` pairs; the whole line goes, whoever the cookies belong
+    // to.
+    (
+        "cookie_header",
+        r#"(?i)\b(?P<name>set-cookie|cookie)(?P<sep>\s*[:=]\s*)(?P<val>[^\r\n"']{4,})"#,
+        How::Header("[redacted header]"),
+    ),
+    (
+        "authorization",
+        concat!(
+            r"(?i)\b(?P<name>authorization)(?P<sep>\s*[:=]\s*)",
+            r#"(?P<val>(?:bearer|basic|token|digest)?\s*[^\s"',;]{4,})"#
+        ),
+        How::Header("[redacted authorization]"),
+    ),
+    // Needs a digit: "basic authentication" in prose is not a credential.
+    (
+        "bearer",
+        r"(?i)\b(bearer|basic)\s+(?=[A-Za-z0-9._~+/=\-]*\d)[A-Za-z0-9._~+/=\-]{12,}",
+        How::After(" [redacted token]"),
+    ),
+    (
+        "verification_code",
+        concat!(
+            r"(?i)\b((?:verification|confirmation|security|one[- ]?time|sign[- ]?in|log[- ]?in|login|access|",
+            r"email|e-mail|mail)\s+(?:code|pin|passcode|password)\b[^0-9\n]{0,60}?)\b\d(?:[ -]?\d){3,7}\b"
+        ),
+        How::After("[redacted code]"),
+    ),
+    (
+        "verification_code",
+        r"(?i)\b(code\s+(?:is|was|:|=)\s*)\d(?:[ -]?\d){4,7}\b",
+        How::After("[redacted code]"),
+    ),
+    // A session or cookie id written as ``session=...``, ``sid: "..."``, ``session_id=...``: it goes whoever
+    // owns it. (The owner session a report is being made for is also removed by value.)
+    (
+        "session_assign",
+        concat!(
+            r#"(?i)(?<![A-Za-z0-9])(?P<name>\\?["']?(?:APP[_-]?session|php_?sess_?id|jsession_?id|"#,
+            r#"sess(?:ion)?[_-]?(?:id|token|key|cookie|secret)|session|sid)\\?["']?)"#,
+            r#"(?P<sep>\s*[=:]\s*)(?P<q>\\?["']?)(?P<val>[A-Za-z0-9_\-.~+/]{8,})"#
+        ),
+        How::Session,
+    ),
+    // ``owner session <48 hex>``: the word "session" and a long id, nothing between.
+    (
+        "session_bare",
+        concat!(
+            r"(?i)\b(?P<name>APP[_-]?session|session(?:[ _-]?(?:id|token|key|cookie))?)\b(?P<sep>[ \t]+)",
+            r#"(?P<q>["']?)(?P<val>[A-Za-z0-9_\-]{24,})\b"#
+        ),
+        How::Session,
+    ),
+    // A Z.ai key is ``<hex id>.<secret>``. The legacy "Compatible" key's id was 32 lowercase hex; a newer
+    // "Coding Plan"/"Standard" key keeps the shape but its id may be longer and mixed case, so the id is
+    // matched as 24 to 64 hex of either case. The ``.`` and an 8+ character secret are still required, so a
+    // bare 32-hex git sha with no dot is not redacted. (Any ``sk-``-style Z.ai token is caught by the
+    // ``api_key`` rule below.)
+    (
+        "zai_key",
+        r"\b[0-9a-fA-F]{24,64}\.[A-Za-z0-9_\-]{8,}\b",
+        How::Put("[redacted zai_key]"),
+    ),
+    // The owner's password, as the owner record stores it (harness.access.passwords).
+    (
+        "password_hash",
+        r"\bscrypt\$\d{1,2}\$\d{1,2}\$\d\$[A-Za-z0-9+/]{8,}\$[A-Za-z0-9+/]{16,}",
+        How::Put("[redacted password_hash]"),
+    ),
+    (
+        "hx_grant",
+        r"\bhx-[A-Za-z0-9_\-]{16,}\b",
+        How::Put("[redacted hx_grant]"),
+    ),
+    (
+        "anthropic_key",
+        r"\bsk-ant-[0-9A-Za-z_\-]{8,}\b",
+        How::Put("[redacted anthropic_key]"),
+    ),
+    (
+        "api_key",
+        r"\bsk-[A-Za-z0-9_\-]{16,}\b",
+        How::Put("[redacted api_key]"),
+    ),
+    (
+        "google_token",
+        r"\b(?:ya29\.[A-Za-z0-9_\-]{20,}|1//[A-Za-z0-9_\-]{30,})",
+        How::Put("[redacted google_token]"),
+    ),
+    (
+        "package_token",
+        concat!(
+            r"\b(?:hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{30,}|glpat-[A-Za-z0-9_\-]{20,}|",
+            r"pypi-[A-Za-z0-9_\-]{40,})\b"
+        ),
+        How::Put("[redacted package_token]"),
+    ),
+    (
+        "env_credential",
+        r"\b(?P<name>NAMES)(?P<sep>\s*[=:]\s*)VALUES",
+        How::Assignment,
+    ),
+    (
+        "quoted_credential",
+        concat!(
+            r#"(?i)(?P<name>\\?["']?(?:api[_-]?key|apikey|secret|client[_-]?secret|password|passwd|passphrase|"#,
+            r#"token|[a-z_]*_token|authorization|cookie|private[_-]?key)\\?["']?)(?P<sep>\s*[:=]\s*)"#,
+            r#"(?P<q>\\?["'])(?P<val>[^"'\\\n]{6,})(?P=q)"#
+        ),
+        How::Assignment,
+    ),
+];
+
+// A key that says what its value is. Compared normalised: lowercase, "-" as "_".
+const SECRET_KEY: &str = concat!(
+    r"(?:^|_)(?:api_?key|apikey|secret|client_secret|password|passwd|passphrase|authorization|",
+    r"proxy_authorization|cookie|set_cookie|credentials?|private_key|signing_key|access_key|",
+    r"bearer|otp|passcode|verification_code|login_code|email_code|mail_code|sign_in_code|",
+    r"session_token|session_cookie|APP_session|x_APP_session|x_api_key|setup_token|setup_link|",
+    r"grant_token|plan_key|binding|smtp_password|password_hash|confirm_password|new_password|",
+    r"current_password|new_code)(?:$|_)|(?:^|_)token$"
+);
+
+// Which of several patterns may find something in a text, told by the words they need.
+struct Words {
+    all: Option<AhoCorasick>,
+    // The pattern each word is of.
+    of: Vec<usize>,
+    // The patterns that need none.
+    always: u128,
+}
+
+impl Words {
+    fn new<'a>(patterns: impl Iterator<Item = &'a Regex>) -> Result<Self, String> {
+        let (mut words, mut of, mut always) = (Vec::new(), Vec::new(), 0);
+        for (i, pattern) in patterns.enumerate() {
+            if i >= 128 {
+                return Err("too many patterns".into());
+            }
+            let Some(needs) = pattern.needs() else {
+                always |= 1 << i;
+                continue;
+            };
+            words.extend(needs.iter().cloned());
+            of.resize(words.len(), i);
+        }
+        let all = AhoCorasick::builder()
+            .ascii_case_insensitive(true)
+            .build(&words)
+            .map_err(|e| e.to_string())?;
+        Ok(Words {
+            all: (!words.is_empty()).then_some(all),
+            of,
+            always,
+        })
+    }
+
+    // Returns: A bit for each pattern that may find something in ``of``.
+    fn may(&self, of: &Subject<'_>) -> u128 {
+        let mut may = self.always;
+        if let Some(all) = &self.all {
+            let plain = if of.text.is_ascii() {
+                Cow::Borrowed(of.text)
+            } else {
+                Cow::Owned(of.plain())
+            };
+            for found in all.find_overlapping_iter(&*plain) {
+                may |= 1 << self.of[found.pattern().as_usize()];
+            }
+        }
+        may
+    }
+}
+
+// The rules, with the secret scan's own shapes after them.
+struct Rules {
+    all: Vec<Rule>,
+    words: Words,
+}
+
+type Shapes = Vec<(String, String)>;
+
+struct Own {
+    // The product's name and its earlier one, as a pattern.
+    app: String,
+    secret_key: Regex,
+}
+
+fn own() -> PyResult<&'static Own> {
+    static OWN: pyo3::sync::PyOnceLock<Own> = pyo3::sync::PyOnceLock::new();
+    Python::attach(|py| {
+        OWN.get_or_try_init(py, || {
+            let earlier: String = py
+                .import("harness.runtime.legacy_names")?
+                .getattr("LEGACY")?
+                .extract()?;
+            let app = format!("(?:haskap|{earlier})");
+            let secret_key =
+                Regex::new(&SECRET_KEY.replace("APP", &app), 0).map_err(PyValueError::new_err)?;
+            Ok(Own { app, secret_key })
+        })
+        .map(|own| -> &'static Own { own })
+    })
+}
+
+impl Rules {
+    fn new(app: &str, shapes: &Shapes) -> Result<Self, String> {
+        let mut all = Vec::new();
+        for (name, pattern, how) in RULES {
+            let pattern = pattern
+                .replace("NAMES", &NAMES.replace("APP_UP", &app.to_uppercase()))
+                .replace("VALUES", VALUES)
+                .replace("APP", app);
+            all.push(Rule {
+                name: (*name).into(),
+                find: Regex::new(&pattern, 0)?,
+                how: *how,
+            });
+        }
+        for (name, pattern) in shapes {
+            all.push(Rule {
+                name: name.clone(),
+                find: Regex::new(pattern, 0)?,
+                how: How::Named,
+            });
+        }
+        let words = Words::new(all.iter().map(|r| &r.find))?;
+        Ok(Rules { all, words })
+    }
+
+    // Returns: The rules with the shapes ``shapes``, made once for the same ones.
+    fn of(py: Python<'_>, shapes: Shapes) -> PyResult<Arc<Self>> {
+        static MADE: Mutex<Option<(Shapes, Arc<Rules>)>> = Mutex::new(None);
+        let app = &own()?.app;
+        let mut made = MADE.lock_py_attached(py).unwrap_or_else(|e| e.into_inner());
+        if let Some((of, rules)) = &*made
+            && *of == shapes
+        {
+            return Ok(rules.clone());
+        }
+        let rules = Arc::new(Rules::new(app, &shapes).map_err(PyValueError::new_err)?);
+        *made = Some((shapes, rules.clone()));
+        Ok(rules)
+    }
+}
+
+// Returns: Whether what follows a credential's name is a placeholder or an answer ("missing", "[redacted]",
+//   "$VAR", "<...>", masks, fewer than 6 characters), not a credential.
+fn benign(value: &[u8]) -> bool {
+    let quote = chars::one_of("\"'");
+    let v = chars::rstrip(chars::lstrip(chars::strip(value), &quote), &quote);
+    is_answer(v)
+        || PLACEHOLDER.begins(v)
+        || v.first().is_some_and(|c| b"$<{%".contains(c))
+        || v.iter().all(|c| b"*xX.-".contains(c))
+        || chars::len(v) < 6
+}
+
+fn is_answer(value: &[u8]) -> bool {
+    let low = chars::lowered(value);
+    NOT_A_VALUE.iter().any(|w| w.as_bytes() == low)
+}
+
+// Returns: Whether a key's name says its value is a secret (api_key, password, token, ...), compared
+//   lowercase with "-" and spaces as "_", and not a digest, id or token count.
+fn secret_key(key: &[u8]) -> PyResult<bool> {
+    let mut k = chars::lowered(key);
+    for c in &mut k {
+        if matches!(c, b'-' | b' ') {
+            *c = b'_';
+        }
+    }
+    let of = Subject::new(&k);
+    Ok(own()?.secret_key.find(&of, 0).is_some() && NOT_SECRET_KEY.find(&of, 0).is_none())
+}
+
+// Returns: What stands in for the value of a key that names a secret.
+fn stand_in(key: &[u8]) -> Vec<u8> {
+    let name = NOT_NAME.put(&chars::lowered(key), "_");
+    let bare = chars::one_of("_");
+    let name = chars::cut(chars::rstrip(chars::lstrip(&name, &bare), &bare), 40);
+    [b"[redacted ", name, b"]"].concat()
+}
+
+// Returns: The whole number the four digits ``digits`` are, of any script.
+fn year(digits: &[u8]) -> u32 {
+    chars::each(digits).fold(0, |n, (_, c)| n * 10 + chars::digit(c))
+}
+
+// Decides whether a digit group in a sign-in-related string is not a code: an 8-digit date, a number
+//   followed by a unit, part of a list or time, a value named by a count word or written directly after
+//   `name:`/`name=`, a short number in an error message, or a year. Digits alone on their line are a code
+//   unless they form a date.
+// Returns: Whether to keep the digits.
+fn keeps_digits(group: &[u8], before: &[u8], after: &[u8], errorish: bool, own_line: bool) -> bool {
+    let mut digits = Vec::new();
+    for (_, c) in chars::each(group).filter(|(_, c)| chars::is_digit(*c)) {
+        chars::push(&mut digits, c);
+    }
+    let many = chars::len(&digits);
+    if many == 8 && DATE.is_all(&digits) {
+        return true;
+    }
+    if own_line {
+        return false;
+    }
+    if UNIT_AFTER.begins(after) || LISTED.is_in(chars::end(before, 2)) {
+        return true;
+    }
+    // The word before them, with quotes, spaces and a ``:``, ``=`` or ``#`` between at most.
+    let near = chars::rstrip(before, chars::is_space);
+    let sign = near.last().is_some_and(|c| b":=#".contains(c));
+    let direct = sign && near.len() == before.len();
+    let near = if sign { &near[..near.len() - 1] } else { near };
+    let near = chars::rstrip(chars::rstrip(near, chars::is_space), chars::one_of("\"'\\"));
+    let word = &near[chars::rstrip(near, chars::is_word).len()..];
+    let code = CODE_WORD.begins(word);
+    if !word.is_empty() && !code && (direct || COUNT_WORD.begins(word)) {
+        return true;
+    }
+    many <= 5 && errorish || many == 4 && (1900..=2100).contains(&year(&digits)) && !code
+}
+
+type Counts = IndexMap<String, u64>;
+
+fn count(counts: &mut Counts, name: &str, n: usize) {
+    if n > 0 {
+        *counts.entry(name.into()).or_default() += n as u64;
+    }
+}
+
+// What is taken out: the exact secret values known, and what the rules find.
+struct Cleaner {
+    known: Option<AhoCorasick>,
+    rules: Arc<Rules>,
+    // Sign-in codes only on a line about signing in (harness.context.project_sources: records full of numbers).
+    lines: bool,
+}
+
+impl Cleaner {
+    // Returns: ``text`` with each secret found replaced: known values first, then the rules, the secret scan's
+    //   shapes, and sign-in codes when the text talks about signing in or reads like a sign-in mail;
+    //   None where nothing is. Adds each replacement to ``counts``.
+    fn text(&self, text: &[u8], counts: &mut Counts) -> Option<Vec<u8>> {
+        let mut out: Option<Vec<u8>> = None;
+        if let Some(known) = &self.known {
+            let mut n = 0;
+            let mut new = Vec::new();
+            known.replace_all_with_bytes(text, &mut new, |_, _, new| {
+                new.extend_from_slice(b"[redacted known secret]");
+                n += 1;
+                true
+            });
+            count(counts, "known_secret", n);
+            if n > 0 {
+                out = Some(new);
+            }
+        }
+        let mut may = None;
+        for (i, rule) in self.rules.all.iter().enumerate() {
+            let new = {
+                let now = out.as_deref().unwrap_or(text);
+                let of = std::cell::OnceCell::new();
+                let of = || of.get_or_init(|| Subject::new(now));
+                let may = *may.get_or_insert_with(|| self.rules.words.may(of()));
+                if may >> i & 1 == 0 {
+                    continue;
+                }
+                rule.on(of(), counts)
+            };
+            if new.is_some() {
+                (out, may) = (new, None);
+            }
+        }
+        if let Some(new) = self.sign_in_codes(text, out.as_deref().unwrap_or(text), counts) {
+            out = Some(new);
+        }
+        out
+    }
+
+    // Replaces standalone 4-8 digit groups in a string about signing in.
+    // Inputs: original decides the context (sign-in cue, error context); text is what is cleaned.
+    // Returns: The cleaned text, None where it is as it was. Digits on their own line are replaced even
+    //   without a cue; counts, ids, ports, sizes, versions, dates and error codes keep their digits.
+    fn sign_in_codes(&self, original: &[u8], text: &[u8], counts: &mut Counts) -> Option<Vec<u8>> {
+        static CUES: LazyLock<Option<Words>> =
+            LazyLock::new(|| Words::new([&*SIGNIN_CUE, &*MAIL_CUE].into_iter()).ok());
+        let was = Subject::new(original);
+        let may = CUES.as_ref().map_or(3, |words| words.may(&was));
+        let cue = may & 1 != 0 && SIGNIN_CUE.find(&was, 0).is_some();
+        let mail = || may & 2 != 0 && MAIL_CUE.find(&was, 0).is_some();
+        if !(cue || mail()) {
+            return None;
+        }
+        if self.lines && SIGN_IN_LINE.find(&was, 0).is_none() && !mail() {
+            return None;
+        }
+        let errorish = ERROR_CONTEXT.find(&was, 0).is_some();
+        let of = Subject::new(text);
+        let mut n = 0;
+        let (new, _) = CODE_GROUP.sub(&of, |m| {
+            let (start, end) = (of.byte(m.start()), of.byte(m.end()));
+            let from = memchr::memrchr(b'\n', &text[..start]).map_or(0, |i| i + 1);
+            let to = memchr::memchr(b'\n', &text[end..]).map_or(text.len(), |i| end + i);
+            let (before, after) = (&text[from..start], &text[end..to]);
+            let own_line = chars::strip(before).is_empty() && chars::strip(after).is_empty();
+            if !(cue || own_line)
+                || keeps_digits(&text[start..end], before, after, errorish, own_line)
+            {
+                return None;
+            }
+            n += 1;
+            Some(b"[redacted code]".into())
+        });
+        count(counts, "verification_code", n);
+        new
+    }
+}
+
+impl Rule {
+    // Returns: ``of`` with what the rule finds replaced, None where it finds nothing to replace.
+    fn on(&self, of: &Subject<'_>, counts: &mut Counts) -> Option<Vec<u8>> {
+        let text = |m: &Match, name: &str| -> &[u8] {
+            let group = self.find.named(name);
+            group.and_then(|g| m.text(g, of)).unwrap_or_default()
+        };
+        let mut done = 0;
+        let (new, all) = self.find.sub(of, |m| {
+            let new = match self.how {
+                How::Put(new) => new.into(),
+                How::Named => format!("[redacted {}]", self.name).into(),
+                How::After(new) => [m.text(1, of).unwrap_or_default(), new.as_bytes()].concat(),
+                How::Header(new) if !benign(text(m, "val")) => {
+                    [text(m, "name"), text(m, "sep"), new.as_bytes()].concat()
+                }
+                How::Header(_) => return None,
+                How::Session => {
+                    let (val, sep, q) = (text(m, "val"), text(m, "sep"), text(m, "q"));
+                    if is_answer(val) || ID_LIKE.begins(val) {
+                        return None;
+                    }
+                    let digit = val.iter().any(u8::is_ascii_digit);
+                    let long = chars::len(val);
+                    if !(digit || HEX.is_all(val) || long >= 24)
+                        || !sep.contains(&b'=') && q.is_empty() && !(digit && long >= 16)
+                    {
+                        return None;
+                    }
+                    [text(m, "name"), sep, q, b"[redacted session]"].concat()
+                }
+                How::Assignment => {
+                    let val = ["val", "ph", "dq", "sq", "bare"].map(|g| text(m, g));
+                    let val = val.into_iter().find(|v| !v.is_empty()).unwrap_or_default();
+                    if benign(val) {
+                        return None;
+                    }
+                    let quote = match text(m, "q") {
+                        b"" if !text(m, "dq").is_empty() => b"\"",
+                        b"" if !text(m, "sq").is_empty() => b"'",
+                        q => q,
+                    };
+                    let (name, sep) = (text(m, "name"), text(m, "sep"));
+                    [name, sep, quote, b"[redacted credential]", quote].concat()
+                }
+            };
+            done += 1;
+            Some(new)
+        });
+        match self.how {
+            How::Session => count(counts, "session_id", done),
+            How::Assignment => count(counts, &self.name, done),
+            // (A header left as it is counts here too, as it always has.)
+            _ => count(counts, &self.name, all),
+        }
+        new
+    }
+}
+
+// Replaces secrets in text and in nested records. `counts` maps each rule's name to how many values it
+// replaced, so a report can state what was removed (never the values).
+#[pyclass(name = "Redactor", module = "harness.record.redaction")]
+struct Redactor {
+    cleaner: Cleaner,
+    counts: Mutex<Counts>,
+}
+
+type Any<'py> = Bound<'py, PyAny>;
+
+impl Redactor {
+    // Returns: ``s`` cleaned: itself where nothing in it is a secret.
+    fn clean<'py>(&self, s: &Bound<'py, PyString>) -> PyResult<Any<'py>> {
+        let py = s.py();
+        let held;
+        let text = match s.to_str() {
+            Ok(sound) => sound.as_bytes(),
+            Err(_) => {
+                held = s.extract::<Text>()?;
+                held.as_ref()
+            }
+        };
+        let mut counts = Counts::new();
+        let new = if text.len() > LONG {
+            py.detach(|| self.cleaner.text(text, &mut counts))
+        } else {
+            self.cleaner.text(text, &mut counts)
+        };
+        if !counts.is_empty() {
+            let mut all = self
+                .counts
+                .lock_py_attached(py)
+                .unwrap_or_else(|e| e.into_inner());
+            for (name, n) in counts {
+                *all.entry(name).or_default() += n;
+            }
+        }
+        Ok(match new {
+            Some(new) => Text::part(&new).into_pyobject(py)?.into_any(),
+            None => s.clone().into_any(),
+        })
+    }
+
+    fn note(&self, py: Python<'_>, name: &str) {
+        let mut all = self
+            .counts
+            .lock_py_attached(py)
+            .unwrap_or_else(|e| e.into_inner());
+        count(&mut all, name, 1);
+    }
+
+    // Returns: ``obj`` with every text of it cleaned; with ``key`` (the name it stands under, "" for none) also
+    //   what a name says is a secret.
+    fn walk<'py>(&self, obj: &Any<'py>, key: Option<&Any<'py>>, deep: usize) -> PyResult<Any<'py>> {
+        let py = obj.py();
+        if deep > DEEPEST {
+            return Err(PyRecursionError::new_err(
+                "maximum recursion depth exceeded",
+            ));
+        }
+        if let Ok(text) = obj.cast::<PyString>() {
+            if let Some(key) = key
+                && let Some(new) = self.named(text, key)?
+            {
+                return Ok(Text::part(&new).into_pyobject(py)?.into_any());
+            }
+            return self.clean(text);
+        }
+        if let Ok(all) = obj.cast::<PyDict>() {
+            let out = PyDict::new(py);
+            for (k, v) in all.iter() {
+                let name = match k.cast::<PyString>() {
+                    Ok(name) => self.clean(name)?,
+                    Err(_) => k.clone(),
+                };
+                out.set_item(name, self.walk(&v, key.map(|_| &k), deep + 1)?)?;
+            }
+            return Ok(out.into_any());
+        }
+        if obj.is_instance_of::<PyList>() || obj.is_instance_of::<PyTuple>() {
+            let out = PyList::empty(py);
+            for v in obj.try_iter()? {
+                out.append(self.walk(&v?, key, deep + 1)?)?;
+            }
+            return Ok(out.into_any());
+        }
+        if let Some(key) = key
+            && (obj.is_instance_of::<PyInt>() || obj.is_instance_of::<PyFloat>())
+            && !obj.is_instance_of::<PyBool>()
+        {
+            let name = key.str()?.extract::<Text>()?;
+            if !name.is("") && secret_key(name.as_ref())? {
+                self.note(py, "secret_key");
+                return Ok(Text::part(&stand_in(name.as_ref()))
+                    .into_pyobject(py)?
+                    .into_any());
+            }
+        }
+        Ok(obj.clone())
+    }
+
+    // Returns: What stands in for ``text`` because of the key it stands under, None where that says nothing.
+    fn named<'py>(&self, text: &Bound<'py, PyString>, key: &Any<'py>) -> PyResult<Option<Vec<u8>>> {
+        let is_text = key.is_instance_of::<PyString>();
+        let name = key.str()?.extract::<Text>()?;
+        if is_text && name.is("") {
+            return Ok(None);
+        }
+        let value = text.extract::<Text>()?;
+        let value = value.as_ref();
+        if !value.is_empty()
+            && secret_key(name.as_ref())?
+            && !PLACEHOLDER.begins(value)
+            && !is_answer(value)
+        {
+            self.note(text.py(), "secret_key");
+            return Ok(Some(stand_in(name.as_ref())));
+        }
+        // A sign-in code under a key that says so ("code": "482913"): only the digits a code is, so an exit code
+        // or an error code of a few digits under another key stays.
+        if is_text && CODE_WORD.begins(name.as_ref()) && SIX.is_all(chars::strip(value)) {
+            self.note(text.py(), "verification_code");
+            return Ok(Some(b"[redacted code]".into()));
+        }
+        Ok(None)
+    }
+}
+
+#[pymethods]
+impl Redactor {
+    // Inputs: known are exact secret values to remove (shorter than MIN_KNOWN are ignored); sign_in_lines: digit
+    //   groups count as sign-in codes only on a line about signing in.
+    #[new]
+    #[pyo3(signature = (known=None, *, sign_in_lines=false))]
+    fn new(py: Python<'_>, known: Option<&Any<'_>>, sign_in_lines: bool) -> PyResult<Self> {
+        let mut values: Vec<Text> = Vec::new();
+        if let Some(known) = known {
+            for v in known.try_iter()? {
+                if let Ok(v) = v?.cast::<PyString>() {
+                    values.push(v.extract()?);
+                }
+            }
+        }
+        values.retain(|v| chars::len(v.as_ref()) >= MIN_KNOWN);
+        values.sort_by_key(|v| std::cmp::Reverse(chars::len(v.as_ref())));
+        let made = AhoCorasick::builder()
+            .match_kind(MatchKind::LeftmostFirst)
+            .build(&values)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        // The secret scan's own patterns.
+        let mut shapes = Shapes::new();
+        let scan = py.import("harness.checks.secrets")?;
+        for one in scan.getattr("_COMPILED")?.try_iter()? {
+            let (name, find): (String, Any<'_>) = one?.extract()?;
+            shapes.push((name, find.getattr("pattern")?.extract()?));
+        }
+        Ok(Redactor {
+            cleaner: Cleaner {
+                known: (!values.is_empty()).then_some(made),
+                rules: Rules::of(py, shapes)?,
+                lines: sign_in_lines,
+            },
+            counts: Mutex::default(),
+        })
+    }
+
+    // Returns: `s` with each secret found replaced by a "[redacted ...]" placeholder.
+    fn text<'py>(&self, s: &Any<'py>) -> PyResult<Any<'py>> {
+        if !s.is_truthy()? {
+            return Ok(s.clone());
+        }
+        self.clean(s.cast::<PyString>()?)
+    }
+
+    // Returns: `obj` with the same shape: every string cleaned with `text`, dict keys cleaned, a non-empty string
+    //   or a number under a secret-named key replaced whatever it looks like, a 6-digit string under a
+    //   code-named key replaced; tuples become lists.
+    fn value<'py>(&self, obj: &Any<'py>) -> PyResult<Any<'py>> {
+        let none = PyString::new(obj.py(), "").into_any();
+        self.walk(obj, Some(&none), 0)
+    }
+
+    // Returns: `obj` with secret shapes and held values removed from every string, and nothing else touched: no key
+    //   name decides anything, so counts, ids and digests stay exactly as they were. For page payloads with
+    //   many free-text fields. Tuples become lists.
+    fn free_text<'py>(&self, obj: &Any<'py>) -> PyResult<Any<'py>> {
+        self.walk(obj, None, 0)
+    }
+
+    #[getter]
+    fn counts<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let all = self
+            .counts
+            .lock_py_attached(py)
+            .unwrap_or_else(|e| e.into_inner());
+        all.clone().into_py_dict(py)
+    }
+
+    // Returns: {"values_removed": total, "by_rule": counts}.
+    fn summary<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let by_rule = self.counts(py)?;
+        let all = self
+            .counts
+            .lock_py_attached(py)
+            .unwrap_or_else(|e| e.into_inner());
+        let out = PyDict::new(py);
+        out.set_item("values_removed", all.values().sum::<u64>())?;
+        out.set_item("by_rule", by_rule)?;
+        Ok(out)
+    }
+}
+
+#[pymodule(name = "redaction")]
+pub mod part {
+    use pyo3::prelude::*;
+
+    #[pymodule_export]
+    use super::Redactor;
+
+    // Returns: Whether a key name says its value is a secret.
+    #[pyfunction]
+    fn secret_key(key: &Bound<'_, PyAny>) -> PyResult<bool> {
+        super::secret_key(key.str()?.extract::<crate::py::Text>()?.as_ref())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sre::IGNORECASE;
+
+    #[test]
+    fn every_pattern_is_one_that_is_read() {
+        for one in [
+            &PLACEHOLDER,
+            &ID_LIKE,
+            &HEX,
+            &NOT_SECRET_KEY,
+            &SIGNIN_CUE,
+            &MAIL_CUE,
+            &SIGN_IN_LINE,
+            &CODE_GROUP,
+            &COUNT_WORD,
+            &CODE_WORD,
+            &UNIT_AFTER,
+            &ERROR_CONTEXT,
+            &DATE,
+            &LISTED,
+            &SIX,
+            &NOT_NAME,
+        ] {
+            let _: &Regex = one;
+        }
+        let rules = Rules::new("(?:haskap|earlier)", &Vec::new()).unwrap();
+        // (Every rule has a word to look for, or each text would be searched for it.)
+        assert_eq!(rules.words.always, 0);
+        Regex::new(&SECRET_KEY.replace("APP", "(?:haskap|earlier)"), IGNORECASE).unwrap();
+    }
+}

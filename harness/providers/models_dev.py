@@ -7,28 +7,29 @@
 #
 # The snapshot is refreshed by scripts/models_dev_snapshot.py. It is metadata only: whether a
 # model can be used is what the connection's own client or provider lists
-# (harness.providers.client_models), never this file.
+# (harness.providers.client_models), never this file. It is held, and read, in Rust
+# (harness/platform/shared/native/src/providers/models_dev.rs).
 
 from __future__ import annotations
 
-import json
 from functools import lru_cache
 from pathlib import Path
 
+from harness.platform import native
+
+_RULES = native.part("models_dev")
+
 PATH = Path(__file__).resolve().parents[2] / "config" / "models-dev.json"
-# Haskap's model family (the part before "/" in a model reference) -> models.dev provider id.
-PROVIDER = {"anthropic": "anthropic", "openai": "openai", "openrouter": "openrouter",
-            "kimi": "moonshotai", "kimi-code": "moonshotai", "glm": "zai", "glm-coding": "zai"}
 
 
-# Returns: The snapshot document, or {} when the file is missing or unreadable.
+# Returns: The snapshot document (its ``get(key)`` gives what it has for key), an empty one when the
+#   file is missing or unreadable.
 @lru_cache(maxsize=1)
-def snapshot() -> dict:
+def snapshot():
     try:
-        doc = json.loads(PATH.read_text(encoding="utf-8"))
+        return _RULES.Snapshot(PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {}
-    return doc if isinstance(doc, dict) else {}
+        return _RULES.Snapshot("{}")
 
 
 # Returns: The day the snapshot was fetched ("" without one).
@@ -39,14 +40,7 @@ def fetched() -> str:
 # Returns: models.dev's record of ``model`` (a reference "family/id", or a bare id with
 #   ``family``), or None. OpenRouter's ids carry their own "vendor/model" after "openrouter/".
 def record(model: str, family: str = "") -> dict | None:
-    head, _, rest = model.partition("/")
-    if not rest:
-        head, rest = family, model
-    pid = PROVIDER.get(head)
-    provs = snapshot().get("providers") or {}
-    models = ((provs.get(pid) or {}).get("models") or {}) if pid else {}
-    got = models.get(rest)
-    return dict(got) if isinstance(got, dict) else None
+    return _RULES.record(snapshot(), model, family)
 
 
 # Returns: What Haskap shows of a model from its record: {"context", "max_output", "released",
@@ -54,18 +48,4 @@ def record(model: str, family: str = "") -> dict | None:
 #   Haskap names them), "source"}; {} without a record.
 def facts(model: str, family: str = "") -> dict:
     r = record(model, family)
-    if not r:
-        return {}
-    lim, cost = r.get("limit") or {}, r.get("cost") or {}
-    caps = [c for c, on in (("tool_calls", r.get("tool_call")),
-                            ("vision", "image" in (r.get("input") or []))) if on]
-    out = {"context": lim.get("context"), "max_output": lim.get("output"),
-           "released": r.get("release_date") or "", "caps": caps,
-           "source": f"models.dev snapshot {fetched()}"}
-    if isinstance(cost.get("input"), int | float) and isinstance(cost.get("output"), int | float):
-        out["price"] = {"input": cost["input"], "output": cost["output"],
-                        **({"cache_read": cost["cache_read"]}
-                           if isinstance(cost.get("cache_read"), int | float) else {}),
-                        **({"cache_write": cost["cache_write"]}
-                           if isinstance(cost.get("cache_write"), int | float) else {})}
-    return out
+    return _RULES.facts(r, f"models.dev snapshot {fetched()}") if r else {}

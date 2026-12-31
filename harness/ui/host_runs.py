@@ -83,8 +83,19 @@ import threading
 import time
 from pathlib import Path
 
+from harness.platform import native
+from harness.record.jsonl import MAX_ARTIFACT
 from harness.runtime import file_lock, language
-from harness.ui.words import said_error_text, saying, saying_text, tr, tr_known, tr_n
+from harness.ui.words import (
+    _WORDS,
+    N_,
+    said_error_text,
+    saying,
+    saying_text,
+    tr,
+    tr_known,
+    tr_n,
+)
 
 # A host run id this page accepts: never a dot first (no "." or ".." folder).
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
@@ -983,411 +994,190 @@ def launch(state, run_id: str, record: dict, *, model: str, usd: float, goal: st
 
 # ------------------------------------------------------------------ a run's page
 
-# Returns: What each kind of ending is called ("" for one not named here).
-def end_words(kind: str) -> str:
-    if kind == "completed":
-        return tr("Finished")
-    if kind == "target_unmet":
-        return tr("Ended without what you asked for")
-    if kind == "external_blocker":
-        return tr("Could not go on")
-    if kind == "resources_exhausted":
-        return tr("Ran out of steps")
-    return ""
+# What the events of a run are said with (harness/platform/shared/native/src/ui/run_events.rs says which
+#   sentence a record is and with which values).
+EVENT_WORDS = {
+    # How a run ended, and a run set up, started and gone back.
+    "end_completed": N_("Finished"),
+    "end_target_unmet": N_("Ended without what you asked for"),
+    "end_external_blocker": N_("Could not go on"),
+    "end_resources_exhausted": N_("Ran out of steps"),
+    "ended_as": N_("{ending}: {detail}"),
+    "set_up": N_("The run was set up."),
+    "started": N_("Started."),
+    "resumed": N_("Resumed."),
+    "went_back": N_("Went back to {step} of an earlier run, with what was done before it: that is what the lines "
+                    "above say."),
+    # The word for a status, outcome or decision code of a record (English shows each code itself).
+    "code_completed": N_("completed{#a run or step ended}"),
+    "code_failed": N_("failed{#a run or step ended}"),
+    "code_stopped": N_("stopped{#a run or step ended}"),
+    "code_passed": N_("passed{#a check}"),
+    "code_blocked": N_("blocked{#a step}"),
+    "code_approve": N_("approve{#a person's decision}"),
+    "code_revise": N_("revise{#a person's decision}"),
+    "code_reject": N_("reject{#a person's decision}"),
+    "code_review": N_("review{#a person's decision}"),
+    "code_approved": N_("approved{#an approval mode's decision}"),
+    "code_asked": N_("asked{#an approval mode's decision}"),
+    # The steps of the one-step workflow (another workflow's by their own id), and how a step ended.
+    "step_run": N_("the entry"),
+    "step_check": N_("Haskap's checks"),
+    "step_approve": N_("your decision"),
+    "checks_passed": N_("Haskap's checks passed."),
+    "checks_passed_why": N_("Haskap's checks passed: {detail}."),
+    "checks_failed": N_("Haskap's checks did not pass."),
+    "checks_failed_why": N_("Haskap's checks did not pass: {detail}."),
+    "decision": N_("Decision: {outcome}."),
+    "decision_why": N_("Decision: {outcome} ({detail})."),
+    "step_ended": N_("Step {step} ended {outcome}."),
+    "step_ended_why": N_("Step {step} ended {outcome}: {detail}."),
+    "answer_read": N_("{model} read this step's answer for Haskap, because its records left it unclear "
+                      "whether the step was done."),
+    # An entry: its start, its end, its questions, and a grant withdrawn from it (what for, and why).
+    "entry_started": N_("{entry} started in its sandbox."),
+    "entry_started_model": N_("{entry} started in its sandbox, on {model}."),
+    "entry_started_models": N_("{entry} started in its sandbox, on {models}."),
+    "and": N_("{one} and {other}"),
+    "deliverable": N_("{n} deliverable"),
+    "deliverables": N_("{n} deliverables"),
+    "problem": N_("{n} problem"),
+    "problems": N_("{n} problems"),
+    "made_problems": N_("{deliverables}; {problems}"),
+    "entry_ended": N_("{entry} ended {status}: {detail} ({counts})."),
+    "asked_you": N_("{entry} asked you: “{question}” It waits for your answer."),
+    "you_answered": N_("You answered “{question}”: “{answer}”."),
+    "unanswered": N_("No answer came to “{question}”."),
+    "unanswered_why": N_("No answer came to “{question}”: {why}."),
+    "withdrawn": N_("Its question “{question}” was withdrawn."),
+    "withdrawn_why": N_("Its question “{question}” was withdrawn: {why}."),
+    "withdrew_one": N_("Haskap withdrew {use} for {entry} ({grant}) after {n} request, because {ended}."),
+    "withdrew": N_("Haskap withdrew {use} for {entry} ({grant}) after {n} requests, because {ended}."),
+    "grant_model": N_("its model access"),
+    "grant_second_connection": N_("its second connection's model access"),
+    "grant_safety_check": N_("a safety check's model access"),
+    "grant_review": N_("a review's model access"),
+    "grant_answer_check": N_("the model access for reading an answer"),
+    "grant_search": N_("its web search access"),
+    "grant_other": N_("its access"),
+    "ended": N_("it ended"),
+    "ended_answered": N_("it was answered"),
+    "ended_finished": N_("it finished"),
+    "ended_stopped": N_("it was stopped"),
+    "ended_failed": N_("it failed"),
+    "ended_expired": N_("the access had expired"),
+    # Why it waits.
+    "decide": N_("approve, revise or reject"),
+    "waits_decision": N_("Waiting for your decision: {question}"),
+    "paused_budget": N_("Paused at its spending limit before {step}: {question}"),
+    "paused_machine": N_("Paused before {step}, which its machine cannot take: {question}"),
+    "paused_plan": N_("Paused before {step}, for Haskap's change to the plan."),
+    "paused_you": N_("Paused by you before {step}."),
+    # Its change approved, applied and published.
+    "approval_mode": N_("Your approval mode {decision}: {reason}"),
+    "applied": N_("The change was put on branch {branch} of {repo}."),
+    "pushed": N_("You pushed branch {branch} to {repo}."),
+    "opened_pr": N_("You opened pull request #{number} on {repo}."),
+    "marked_ready": N_("You marked pull request #{number} ready for review."),
+    "merged_pr": N_("You merged pull request #{number} ({method})."),
+    # A route that runs beside others, and a member of a team.
+    "member_started": N_("{agent} started {member}: {task}."),
+    "member_stopped": N_("{member} was stopped: {detail}."),
+    "member_conflict": N_("{member} was brought in. It and {agent} changed the same places in {files}, "
+                          "which {agent} settles."),
+    "route_started": N_("{route} started, beside the other routes."),
+    "route_started_on": N_("{route} started on {machine}, beside the other routes."),
+    "route_waits": N_("{route} waits for room on {machine}: other steps are using it."),
+    "route_share": N_("{route} has used its share of the spending limit. It goes on with what another "
+                      "route leaves."),
+    "route_tests_passed": N_("The project's tests pass with the routes' work together."),
+    "route_tests_failed": N_("The project's tests fail since {route} was brought in: {detail}. An agent puts it "
+                             "right."),
+    "route_tests_mended": N_("The project's tests pass again."),
+    "route_tests_left": N_("The project's tests still fail since {route} was brought in: {detail}."),
+    "route_completed": N_("{route} finished."),
+    "route_failed": N_("{route} did not finish."),
+    "route_failed_why": N_("{route} did not finish: {detail}."),
+    "route_merged_one": N_("{route} was brought in: {n} file changed."),
+    "route_merged": N_("{route} was brought in: {n} files changed."),
+    "route_conflict": N_("{route} changed the same places as another route in {files}."),
+    "and_more": N_("{files} and {n} more"),
+    # One of the two attempts at a step.
+    "attempt_started": N_("{name} started its attempt, on a copy of its own."),
+    "attempt_waits": N_("{name} waits for room on {machine}: other steps are using it."),
+    "attempt_share": N_("{name} has used its share of the spending limit. It goes on with what the other leaves."),
+    "attempt_completed": N_("{name} finished its attempt."),
+    "attempt_failed": N_("{name} did not finish."),
+    "attempt_failed_why": N_("{name} did not finish: {detail}."),
+    "attempt_merged_one": N_("{name}'s work was brought in: {n} file changed."),
+    "attempt_merged": N_("{name}'s work was brought in: {n} files changed."),
+    # Haskap's control of a running entry.
+    "browser_stopped": N_("Its browser was stopped before {action} on {url}; it waits for your approval."),
+    "you_approved": N_("You approved {action} on {url}."),
+    "you_declined": N_("You declined {action} on {url}."),
+    "an_action": N_("an action"),
+    "the_action": N_("the action"),
+    "action_login": N_("a login"),
+    "action_payment": N_("a payment"),
+    "action_purchase": N_("a purchase"),
+    "held": N_("Paused inside the entry."),
+    "held_why": N_("Held inside the entry: {reason}."),
+    "let_go": N_("Resumed inside the entry."),
+    "plan_place": N_("{entry} waits for its turn on {plan}: as many steps as you allow at once are "
+                     "working on it (Settings, Models)."),
+    "plan_place_taken": N_("{entry} has its turn on {plan}."),
+    "control_stop": N_("Haskap stopped the entry"),
+    "control_gate_refused": N_("Haskap refused a connection it tried to make"),
+    "control_browser_limit": N_("Its browser reached the run's page-visit limit"),
+    "control_hosts_reached": N_("It connected to the hosts of its own"),
+    "control_hosts_allowed": N_("Its way out allows the hosts its run was given"),
+    "control_web_reached": N_("It read public web pages from these sites"),
+    "control_web_limit": N_("It reached the run's web limit"),
+    "control": N_("Control: {control}"),
+    "did": N_("{what}."),
+    "did_why": N_("{what}: {why}."),
+    # Haskap's general checks of a result: what each is called, how it ended and what it found.
+    "check_review": N_("Review by another model family"),
+    "check_quotes": N_("Quotations"),
+    "check_findings": N_("Check step"),
+    "check_measure": N_("Measured again"),
+    "check_is_passed": N_("Passed"),
+    "check_is_failed": N_("Did not pass"),
+    "check_is_blocked": N_("Did not pass"),
+    "check_is_not_reviewed": N_("Not reviewed"),
+    "quote": N_("\"{quote}\" (cited: {source}): {why}"),
+    "no_rule": N_("(no rule)"),
+    "finding_at": N_("{finding} at {where}"),
+    "finding_says": N_("{finding}: {message}"),
+}
 
+_NATIVE = native.part("run_steps")
+_WEB = native.part("run_web")
+_EVENTS = _NATIVE.Events(native.part("words").Sentences(EVENT_WORDS, _WORDS))
+_STEPS = _NATIVE.Steps(_EVENTS, MAX_EVENTS, MAX_ARTIFACT)
 
-# Returns: What each step of the one-step workflow is called; other workflows' steps by their
-#   own id.
-# Returns: a status, outcome or decision code of a record ("completed", "failed", "approve",
-#   "approved", ...) as the word a sentence shows for it, in the person's language; any other
-#   code as it is. English shows each code itself.
-def _code_words(code):
-    c = str(code or "")
-    words = {
-        "completed": lambda: tr("completed{#a run or step ended}"),
-        "failed": lambda: tr("failed{#a run or step ended}"),
-        "stopped": lambda: tr("stopped{#a run or step ended}"),
-        "passed": lambda: tr("passed{#a check}"),
-        "blocked": lambda: tr("blocked{#a step}"),
-        "approve": lambda: tr("approve{#a person's decision}"),
-        "revise": lambda: tr("revise{#a person's decision}"),
-        "reject": lambda: tr("reject{#a person's decision}"),
-        "review": lambda: tr("review{#a person's decision}"),
-        "approved": lambda: tr("approved{#an approval mode's decision}"),
-        "asked": lambda: tr("asked{#an approval mode's decision}"),
-    }
-    # (Any other code exactly as the record has it, as before.)
-    return words[c]() if c in words else code
+# end_words(kind) -> str. Returns: What each kind of ending is called ("" for one not named here).
+end_words = _EVENTS.end_words
 
-def _step_words(node: str) -> str:
-    if node == "run":
-        return tr("the entry")
-    if node == "check":
-        return tr("Haskap's checks")
-    if node == "approve":
-        return tr("your decision")
-    return node
+# grant_words(r) -> str. Returns: A revoked grant (an adapter_grant_revoked record) in the person's words: what
+#   it was for, its grant id, how many requests it carried and why it ended.
+grant_words = _EVENTS.grant_words
 
+# result_check_view(r) -> dict. Returns: One of Haskap's general checks of a result (a host_result_check record)
+#   for the run page: {"node", "check", "label", "status", "status_words", "detail", "model", "items" (the
+#   first 5 of what it found, in words: each finding, quotation not found with its claimed source, scanner
+#   finding or measurement), "more" (how many more)}.
+result_check_view = _EVENTS.result_check_view
 
-# Returns: What a use of a revoked grant is called (adapter_grant_revoked).
-def _grant_use_words(use: str) -> str:
-    return {"model": lambda: tr("its model access"),
-            "second_connection": lambda: tr("its second connection's model access"),
-            "safety_check": lambda: tr("a safety check's model access"),
-            "review": lambda: tr("a review's model access"),
-            "answer_check": lambda: tr("the model access for reading an answer"),
-            "search": lambda: tr("its web search access")}.get(use, lambda: tr("its access"))()
-
-
-# Returns: Why a revoked grant ended, in words (adapter_grant_revoked).
-def _grant_end_words(use: str, why: str) -> str:
-    if use == "safety_check" and why == "finished":
-        return tr("it was answered")
-    return {"finished": lambda: tr("it finished"), "stopped": lambda: tr("it was stopped"),
-            "failed": lambda: tr("it failed"),
-            "expired": lambda: tr("the access had expired")}.get(
-        why, lambda: why or tr("it ended"))()
-
-
-# Returns: A revoked grant (an adapter_grant_revoked record) in the person's words: what it
-#   was for, its grant id, how many requests it carried and why it ended.
-def grant_words(r: dict) -> str:
-    n = r.get("requests")
-    n = n if isinstance(n, int) else 0
-    use = str(r.get("use") or "")
-    why = str(r.get("reason") or "")
-    return tr_n(n, "Haskap withdrew {use} for {entry} ({grant}) after {n} request, because "
-                "{ended}.", "Haskap withdrew {use} for {entry} ({grant}) after {n} requests, "
-                "because {ended}.", use=_grant_use_words(use), entry=r.get("entry_id"),
-                grant=r.get("grant_id"), ended=_grant_end_words(use, why))
-
-
-# Returns: What each of Haskap's general checks is called on the run page.
-def _check_label(check: str) -> str:
-    return {"review": lambda: tr("Review by another model family"),
-            "quotes": lambda: tr("Quotations"), "findings": lambda: tr("Check step"),
-            "measure": lambda: tr("Measured again")}.get(check, lambda: check)()
-
-
-# Returns: How one of Haskap's general checks ended, in words.
-def _check_status(status: str) -> str:
-    return {"passed": lambda: tr("Passed"), "failed": lambda: tr("Did not pass"),
-            "blocked": lambda: tr("Did not pass"),
-            "not_reviewed": lambda: tr("Not reviewed")}.get(status, lambda: status)()
-
-
-CHECK_ITEMS = 5
-
-
-# Returns: One of Haskap's general checks of a result (a host_result_check record) for the
-#   run page: {"node", "check", "label", "status", "status_words", "detail", "model",
-#   "items" (the first CHECK_ITEMS of what it found, in words: each finding, quotation not
-#   found with its claimed source, scanner finding or measurement), "more" (how many more)}.
-def result_check_view(r: dict) -> dict:
-    check, status = str(r.get("check") or ""), str(r.get("status") or "")
-    items = [i for i in r.get("items") or () if isinstance(i, dict)]
-    if check == "review":
-        lines = [str(i["finding"]) for i in items if i.get("finding")]
-    elif check == "quotes":
-        lines = [tr("\"{quote}\" (cited: {source}): {why}", quote=str(i.get("quote"))[:160],
-                    source=i.get("source"), why=i.get("why"))
-                 for i in items]
-    elif check == "findings":
-        lines = [_finding_line(i) for i in items]
-    else:
-        lines = []
-    return {"node": str(r.get("node") or ""), "check": check,
-            "label": _check_label(check), "status": status,
-            "status_words": _check_status(status),
-            "detail": str(r.get("detail") or "")[:1200], "model": str(r.get("model") or ""),
-            "items": [x[:400] for x in lines[:CHECK_ITEMS]],
-            "more": max(0, len(lines) - CHECK_ITEMS)}
-
-
-# Returns: A scanner finding of a check step in words: "<level> <rule> at <where>: <message>".
-def _finding_line(i: dict) -> str:
-    out = f"{i.get('level')} {i.get('rule') or tr('(no rule)')}"
-    if i.get("where"):
-        out = tr("{finding} at {where}", finding=out, where=i.get("where"))
-    if i.get("message"):
-        out = tr("{finding}: {message}", finding=out, message=str(i.get("message"))[:200])
-    return out
+# event_words(r, calls_model=True) -> str. Returns: An audit event of a host run in the person's words, or "" for
+#   one not shown. calls_model is False for a run of an entry that calls no model (its model is not named).
+event_words = _EVENTS.event_words
 
 
 # Returns: The run's general checks of its results (host_result_check records), the latest
 #   of each check at each check step, in the order they first ran (result_check_view each).
 def result_checks_of(folder: Path) -> list[dict]:
-    from harness.record.jsonl import read_steps
-
-    try:
-        raw = [r for r in read_steps(Path(folder) / "audit.jsonl")
-               if isinstance(r, dict) and r.get("event") == "host_result_check"]
-    except (OSError, ValueError):
-        return []
-    latest: dict[tuple[str, str], dict] = {}
-    for r in raw:
-        latest[(str(r.get("node") or ""), str(r.get("check") or ""))] = result_check_view(r)
-    return list(latest.values())
-
-
-# Returns: An audit event of a host run in the person's words, or "" for one not shown.
-#   calls_model is False for a run of an entry that calls no model (its model is not named).
-def event_words(r: dict, calls_model: bool = True) -> str:
-    ev = r.get("event")
-    node = str(r.get("node") or "")
-    if ev == "run_start":
-        return tr("The run was set up.")
-    if ev == "host_started":
-        return tr("Resumed.") if r.get("resumed") else tr("Started.")
-    if ev == "adapter_started":
-        model = str(r.get("model") or "")
-        both = [c for c in r.get("connections") or () if isinstance(c, dict)]
-        if both and calls_model:
-            # Two connections: which agent used which.
-            on = [f"{c.get('model')}" + (f" ({c.get('agent')})" if c.get("agent") else "")
-                  for c in both]
-            models = on[0]
-            for x in on[1:]:
-                models = tr("{one} and {other}", one=models, other=x)
-            return tr("{entry} started in its sandbox, on {models}.", entry=r.get("entry_id"),
-                      models=models)
-        if model and calls_model:
-            return tr("{entry} started in its sandbox, on {model}.", entry=r.get("entry_id"),
-                      model=model)
-        return tr("{entry} started in its sandbox.", entry=r.get("entry_id"))
-    if ev == "adapter_control":
-        return _control_words(r)
-    if ev == "adapter_question":
-        q, st = str(r.get("question") or "")[:300], r.get("status")
-        if st == "asked":
-            return tr("{entry} asked you: “{question}” It waits for your answer.",
-                      entry=r.get("entry_id"), question=q)
-        if st == "answered":
-            return tr("You answered “{question}”: “{answer}”.", question=q,
-                      answer=str(r.get("answer") or "")[:300])
-        why = str(r.get("why") or "")[:300]
-        if st == "unanswered":
-            return tr("No answer came to “{question}”: {why}.", question=q, why=why) \
-                if r.get("why") else tr("No answer came to “{question}”.", question=q)
-        return tr("Its question “{question}” was withdrawn: {why}.", question=q, why=why) \
-            if r.get("why") else tr("Its question “{question}” was withdrawn.", question=q)
-    if ev == "adapter_finished":
-        n = len(r.get("outputs") or [])
-        probs = r.get("problems") or []
-        counts = tr_n(n, "{n} deliverable", "{n} deliverables")
-        if probs:
-            counts = tr("{deliverables}; {problems}", deliverables=counts,
-                        problems=tr_n(len(probs), "{n} problem", "{n} problems"))
-        return tr("{entry} ended {status}: {detail} ({counts}).", entry=r.get("entry_id"),
-                  status=_code_words(r.get("status")), detail=str(r.get("detail") or "")[:400],
-                  counts=counts)
-    if ev == "adapter_grant_revoked":
-        return grant_words(r)
-    if ev == "host_step":
-        detail = (saying_text(r["detail_say"]) if isinstance(r.get("detail_say"), dict)
-                  else "") or str(r.get("detail") or "")
-        detail = detail[:600]
-        if r.get("node_type") == "check":
-            if r.get("outcome") == "passed":
-                return tr("Haskap's checks passed: {detail}.", detail=detail) if detail \
-                    else tr("Haskap's checks passed.")
-            return tr("Haskap's checks did not pass: {detail}.", detail=detail) if detail \
-                else tr("Haskap's checks did not pass.")
-        if r.get("node_type") == "person":
-            return tr("Decision: {outcome} ({detail}).", outcome=_code_words(r.get("outcome")),
-                      detail=detail) if detail \
-                else tr("Decision: {outcome}.", outcome=_code_words(r.get("outcome")))
-        if r.get("node_type") == "end" or r.get("outcome") == "completed":
-            # (An entry's own ending is said by its adapter_finished event.)
-            return ""
-        return tr("Step {step} ended {outcome}: {detail}.", step=_step_words(node),
-                  outcome=_code_words(r.get("outcome")), detail=detail) if detail \
-            else tr("Step {step} ended {outcome}.", step=_step_words(node),
-                    outcome=_code_words(r.get("outcome")))
-    if ev == "host_route":
-        return _route_words(r)
-    if ev == "host_race":
-        # (With neither done, the step's own ending says so.)
-        return " ".join(filter(None, (saying_text(x) for x in r.get("say") or ())))[:900] \
-            if r.get("winner") else ""
-    if ev == "host_step_moved":
-        # A step its model did not do: given to another, or asked about (harness.host.subcycle).
-        return ((saying_text(r["say"]) if isinstance(r.get("say"), dict) else "")
-                or str(r.get("words") or ""))[:900]
-    if ev == "host_answer_read":
-        from harness.host.refusals import model_name
-
-        return tr("{model} read this step's answer for Haskap, because its records left it unclear "
-                  "whether the step was done.", model=model_name(str(r.get("model")))) if r.get("model") else ""
-    if ev == "host_result_check":
-        # Shown in the run page's checks section (result_checks_of), not as a line here.
-        return ""
-    if ev == "host_paused":
-        reason = r.get("reason")
-        if reason == "person":
-            return tr("Waiting for your decision: {question}",
-                      question=r.get("question") or tr("approve, revise or reject"))
-        if reason == "budget":
-            return tr("Paused at its spending limit before {step}: {question}",
-                      step=_step_words(node), question=r.get("question"))
-        if reason == "machine":
-            return tr("Paused before {step}, which its machine cannot take: {question}",
-                      step=_step_words(node), question=r.get("question"))
-        if reason == "plan":
-            return tr("Paused before {step}, for Haskap's change to the plan.",
-                      step=_step_words(node))
-        return tr("Paused by you before {step}.", step=_step_words(node))
-    if ev == "host_went_back":
-        return tr("Went back to {step} of an earlier run, with what was done before it: that is what the lines "
-                  "above say.", step=_step_words(node))
-    if ev == "host_ended":
-        kind = str(r.get("kind"))
-        return tr("{ending}: {detail}", ending=end_words(kind) or kind,
-                  detail=str(r.get("detail") or "")[:600])
-    if ev == "approval_mode_applied":
-        return tr("Your approval mode {decision}: {reason}", decision=_code_words(r.get("decision")),
-                  reason=str(r.get("reason") or "")[:400])
-    if ev == "host_applied":
-        return tr("The change was put on branch {branch} of {repo}.", branch=r.get("branch"),
-                  repo=r.get("repo"))
-    if ev == "host_published":
-        act = str(r.get("action"))
-        if act == "push":
-            return tr("You pushed branch {branch} to {repo}.", branch=r.get("branch"),
-                      repo=r.get("repo"))
-        if act == "open_pr":
-            return tr("You opened pull request #{number} on {repo}.", number=r.get("number"),
-                      repo=r.get("repo"))
-        if act == "mark_ready":
-            return tr("You marked pull request #{number} ready for review.",
-                      number=r.get("number"))
-        if act == "merge":
-            return tr("You merged pull request #{number} ({method}).", number=r.get("number"),
-                      method=r.get("method"))
-        return ""
-    return ""
-
-
-# Returns: What happened to a route that runs beside others (a host_route record), in one
-#   sentence.
-def _route_words(r: dict) -> str:
-    status, name = str(r.get("status") or ""), str(r.get("title") or r.get("route") or "")
-    if r.get("race"):
-        return _attempt_words(r, status, name)
-    detail = str(r.get("detail") or "").rstrip(". ")[:400]
-    lead = str(r.get("lead") or "")
-    if lead and status == "started":
-        return tr("{agent} started {member}: {task}.", agent=lead, member=name,
-                  task=" ".join(detail.split()))
-    if status == "stopped":
-        return tr("{member} was stopped: {detail}.", member=name, detail=detail)
-    if status == "started":
-        machine = str(r.get("machine") or "")
-        return tr("{route} started on {machine}, beside the other routes.", route=name,
-                  machine=_machine_name(machine)) if machine \
-            else tr("{route} started, beside the other routes.", route=name)
-    if status == "waiting":
-        return tr("{route} waits for room on {machine}: other steps are using it.", route=name,
-                  machine=_machine_name(str(r.get("machine") or "")))
-    if status == "share":
-        return tr("{route} has used its share of the spending limit. It goes on with what another "
-                  "route leaves.", route=name)
-    if status == "tests_passed":
-        return tr("The project's tests pass with the routes' work together.")
-    if status == "tests_failed":
-        return tr("The project's tests fail since {route} was brought in: {detail}. An agent puts it "
-                  "right.", route=name, detail=detail)
-    if status == "tests_mended":
-        return tr("The project's tests pass again.")
-    if status == "tests_left":
-        return tr("The project's tests still fail since {route} was brought in: {detail}.",
-                  route=name, detail=detail)
-    if status == "completed":
-        return tr("{route} finished.", route=name)
-    if status == "failed":
-        return tr("{route} did not finish: {detail}.", route=name, detail=detail) if detail \
-            else tr("{route} did not finish.", route=name)
-    if status == "merged":
-        n = len(r.get("files") or [])
-        return tr_n(n, "{route} was brought in: {n} file changed.",
-                    "{route} was brought in: {n} files changed.", route=name)
-    files = [str(f) for f in r.get("conflicts") or []]
-    more = tr("{files} and {n} more", files=", ".join(files[:5]), n=len(files) - 5) \
-        if len(files) > 5 else ", ".join(files)
-    if lead:
-        return tr("{member} was brought in. It and {agent} changed the same places in {files}, "
-                  "which {agent} settles.", member=name, agent=lead, files=more)
-    return tr("{route} changed the same places as another route in {files}.", route=name,
-              files=more)
-
-
-# Returns: What happened to one of the two attempts at a step (a host_route record of a race), in one
-#   sentence; "" for what the race's own words say (harness.record.events.HostRace).
-def _attempt_words(r: dict, status: str, name: str) -> str:
-    detail = str(r.get("detail") or "").rstrip(". ")[:400]
-    if status == "started":
-        return tr("{name} started its attempt, on a copy of its own.", name=name)
-    if status == "waiting":
-        return tr("{name} waits for room on {machine}: other steps are using it.", name=name,
-                  machine=_machine_name(str(r.get("machine") or "")))
-    if status == "share":
-        return tr("{name} has used its share of the spending limit. It goes on with what the other leaves.",
-                  name=name)
-    if status == "completed":
-        return tr("{name} finished its attempt.", name=name)
-    if status == "failed":
-        return tr("{name} did not finish: {detail}.", name=name, detail=detail) if detail \
-            else tr("{name} did not finish.", name=name)
-    if status == "merged":
-        n = len(r.get("files") or [])
-        return tr_n(n, "{name}'s work was brought in: {n} file changed.",
-                    "{name}'s work was brought in: {n} files changed.", name=name)
-    return ""
-
-
-# Returns: An adapter_control record (Haskap's control of a running entry) in words.
-def _control_words(r: dict) -> str:
-    c = r.get("control")
-    url = str(r.get("url") or "")[:300]
-    if c == "browser_approval":
-        return tr("Its browser was stopped before {action} on {url}; it waits for your approval.",
-                  action=_action_words(str(r.get("action")), tr("an action")), url=url)
-    if c in ("presigned_left", "wire_withheld") and r.get("reason"):
-        # A presigned URL it wrote on a machine, not signed again here, or a password the
-        # key gate did not give a server: already in words.
-        return str(r.get("reason"))[:800]
-    if c == "model_cache" and r.get("reason"):
-        # Its model cache: what was checked, deleted and recorded, already in words.
-        return str(r.get("reason"))[:800]
-    if c == "pause" and r.get("reason"):
-        # Held for a reason of its own (a question waiting for your answer).
-        return tr("Held inside the entry: {reason}.", reason=str(r.get("reason"))[:300])
-    if c == "plan_place":
-        return tr("{entry} waits for its turn on {plan}: as many steps as you allow at once are "
-                  "working on it (Settings, Models).", entry=r.get("entry_id"),
-                  plan=str(r.get("reason") or "")[:100])
-    if c == "plan_place_taken":
-        return tr("{entry} has its turn on {plan}.", entry=r.get("entry_id"),
-                  plan=str(r.get("reason") or "")[:100])
-    if c == "browser_answer":
-        what = _action_words(str(r.get("action")), tr("the action"))
-        return tr("You approved {action} on {url}.", action=what, url=url) \
-            if r.get("decision") == "approve" \
-            else tr("You declined {action} on {url}.", action=what, url=url)
-    if c == "pause":
-        return tr("Paused inside the entry.")
-    if c == "resume":
-        return tr("Resumed inside the entry.")
-    what = {"stop": lambda: tr("Haskap stopped the entry"),
-            "gate_refused": lambda: tr("Haskap refused a connection it tried to make"),
-            "browser_limit": lambda: tr("Its browser reached the run's page-visit limit"),
-            "hosts_reached": lambda: tr("It connected to the hosts of its own"),
-            "hosts_allowed": lambda: tr("Its way out allows the hosts its run was given"),
-            "web_reached": lambda: tr("It read public web pages from these sites"),
-            "web_limit": lambda: tr("It reached the run's web limit")}.get(
-        str(c), lambda: tr("Control: {control}", control=c))()
-    why = str(r.get("reason") or "")
-    return tr("{what}: {why}.", what=what, why=why) if why else tr("{what}.", what=what)
+    return _STEPS.result_checks_of(folder)
 
 
 # Returns: The run's live previews now (harness.ui.previews.of_run).
@@ -1421,35 +1211,7 @@ def _run_images(folder: Path) -> dict | None:
 def searches_of(folder: Path) -> list[dict]:
     from harness.entries import search_service
 
-    out = []
-    for r in search_service.searches(folder)[-MAX_EVENTS:]:
-        results = r.get("results") if isinstance(r.get("results"), list) else [
-            {"title": "", "url": u} for q in r.get("queries") or [] if isinstance(q, dict)
-            for u in q.get("urls") or []]
-        query = str(r.get("query") or "; ".join(str(q.get("query") or "")
-                                               for q in r.get("queries") or []
-                                               if isinstance(q, dict)))
-        if r.get("kind") == "fetch":
-            # A page Haskap opened for an entry (status fetched, refused or failed).
-            out.append({"at": str(r.get("ts") or ""), "kind": "fetch",
-                        "url": str(r.get("url") or "")[:2000],
-                        "title": str(r.get("title") or "")[:300],
-                        "status": str(r.get("status") or ""),
-                        "why": str(r.get("why") or "")[:500], "searches": 0, "results": []})
-            continue
-        out.append({"at": str(r.get("ts") or ""), "kind": "search", "query": query[:500],
-                    "status": str(r.get("status") or ""), "why": str(r.get("why") or "")[:500],
-                    "backend": str(r.get("backend") or ""),
-                    "results": [{"title": str(x.get("title") or "")[:300],
-                                 "url": str(x.get("url") or "")[:2000]}
-                                for x in results[:10] if isinstance(x, dict)],
-                    # A search billed to a key: the key, and what it cost (None: not known).
-                    **({"key": str(r.get("key") or ""), "cost_usd": search_service.shown_usd(r.get("cost_usd")),
-                        "cost_estimated": bool(r.get("cost_estimated"))}
-                       if r.get("billing") == "key" else {}),
-                    "searches": int(r.get("searches") or (1 if r.get("status") == "searched"
-                                                          else 0))})
-    return out
+    return _WEB.search_rows(search_service.searches(folder)[-MAX_EVENTS:], search_service.shown_usd)
 
 
 # Returns: What the run's web searches were billed to a key (search_service.paid_total), or None.
@@ -1457,17 +1219,6 @@ def paid_search_of(folder: Path) -> dict | None:
     from harness.entries import search_service
 
     return search_service.paid_total(search_service.searches(folder))
-
-
-# Returns: What a browser action waiting for approval is called, else ``other``.
-def _action_words(action: str, other: str) -> str:
-    if action == "login":
-        return tr("a login")
-    if action == "payment":
-        return tr("a payment")
-    if action == "purchase":
-        return tr("a purchase")
-    return other
 
 
 # Returns: The pages the run's entries' browsers visited and what else their relay recorded,
@@ -1478,27 +1229,7 @@ def _action_words(action: str, other: str) -> str:
 def browser_of(folder: Path) -> list[dict]:
     from harness.runtime import browser_relay
 
-    out: list[dict] = []
-    opened: dict[str, dict] = {}
-    for r in browser_relay.rows(Path(folder) / browser_relay.RECORD):
-        kind, status = str(r.get("kind") or ""), str(r.get("status") or "")
-        key = f"{r.get('launch')}:{r.get('request')}"
-        if kind == "page" and status == "answered" and key in opened:
-            opened[key]["http_status"] = int(r.get("http_status") or 0)
-            if r.get("error"):
-                opened[key]["why"] = str(r["error"])[:300]
-            continue
-        if kind == "download" and status in ("started", "handed_on"):
-            continue
-        row = {"at": str(r.get("ts") or ""), "kind": kind, "status": status,
-               "url": str(r.get("url") or "")[:2000], "why": str(r.get("why") or "")[:500],
-               "http_status": 0, "n": int(r.get("n") or 0), "limit": int(r.get("limit") or 0),
-               "action": str(r.get("action") or ""), "name": str(r.get("name") or "")[:200],
-               "method": str(r.get("method") or "")[:100]}
-        if kind == "page" and status == "opened":
-            opened[key] = row
-        out.append(row)
-    return out[-MAX_EVENTS:]
+    return _WEB.browser_rows(browser_relay.rows(Path(folder) / browser_relay.RECORD), MAX_EVENTS)
 
 
 # Returns: What the run's browser waits for your approval of, or None: {"id", "action", "url",
@@ -1564,24 +1295,7 @@ def asking_of(folder: Path) -> list[dict]:
 # Returns: The run's events in words, oldest first: [{"at", "event", "text", "node" (the
 #   step it is about, "" for the run's own)}], at most MAX_EVENTS (the latest).
 def events_of(folder: Path, calls_model: bool = True) -> list[dict]:
-    from harness.host import workflow as hw
-    from harness.record.jsonl import read_steps
-
-    tries = hw.attempts(_read(Path(folder) / "host" / "workflow.json") or {})
-
-    try:
-        raw = [r for r in read_steps(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
-    except (OSError, ValueError):
-        return []
-    out = []
-    for r in raw:
-        if r.get("event") == "host_step" and r.get("node") in tries:
-            continue            # (An attempt at a step ends as its race says.)
-        text = event_words(r, calls_model)
-        if text:
-            out.append({"at": str(r.get("ts") or ""), "event": str(r.get("event")), "text": text,
-                        "node": str(r.get("state") or r.get("node") or "")})
-    return out[-MAX_EVENTS:]
+    return _STEPS.events_of(folder, calls_model)
 
 
 # Returns: A decision's question in the person's language when it is one of Haskap's own (the
@@ -1624,13 +1338,7 @@ def revisable(wf, folder: Path, node: str) -> bool:
     most = edges[0].get("max")
     if not isinstance(most, int) or isinstance(most, bool):
         return True
-    from harness.record.jsonl import read_steps
-
-    try:
-        raw = [r for r in read_steps(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
-    except (OSError, ValueError):
-        raw = []
-    used = sum(1 for r in raw if r.get("event") == "host_step" and r.get("node") == node
+    used = sum(1 for r in _STEPS.rows(folder) if r.get("event") == "host_step" and r.get("node") == node
                and r.get("outcome") == "revise")
     return used < most
 
@@ -1639,15 +1347,7 @@ def revisable(wf, folder: Path, node: str) -> bool:
 #   same conversation): [{"at", "note"}], oldest first, from its host_step records of a person
 #   step answered revise.
 def rounds_of(folder: Path) -> list[dict]:
-    from harness.record.jsonl import read_steps
-
-    try:
-        raw = [r for r in read_steps(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
-    except (OSError, ValueError):
-        return []
-    return [{"at": str(r.get("ts") or ""), "note": str(r.get("detail") or "")[:300]}
-            for r in raw if r.get("event") == "host_step" and r.get("node_type") == "person"
-            and r.get("outcome") == "revise"]
+    return _STEPS.rounds_of(folder)
 
 
 # Returns: Why `harness host` refused the last action this window started for run_id (it exited
@@ -1746,6 +1446,8 @@ def view(state, run_id: str) -> tuple[int, dict]:
            "resume": (st in ("paused", "interrupted", "stopped") and not busy)
            or (st == "running" and (folder / "pause.json").exists()),
            "stop": st == "running"}
+    # What its records say, all from one look at them: its events, rounds, checks, steps and how far it is.
+    told = _STEPS.page(folder, wf, st, str(status.get("outcome") or ""), calls)
     out = {"run_id": run_id, "state": st, "status": status, "busy": busy,
            "task": str(node.get("task") or ""), "model": desc.get("model", ""),
            "calls_model": calls,
@@ -1757,11 +1459,11 @@ def view(state, run_id: str) -> tuple[int, dict]:
            "approval_mode": status.get("approval_mode") or {},
            "not_reviewed": str(status.get("not_reviewed") or ""),
            "pause_asked": (folder / "pause.json").exists(),
-           "events": events_of(folder, calls), "searches": searches_of(folder),
+           "events": told["events"], "searches": searches_of(folder),
            # What its web searches were billed to a key, when any was (search_service.paid_total).
            "paid_search": paid_search_of(folder),
            # Each time the person asked for changes: the run's next round of its steps.
-           "rounds": rounds_of(folder),
+           "rounds": told["rounds"],
            # The images its entries made: how many, what they cost and which connection paid.
            "images": _run_images(folder),
            # Its entries' live previews: the servers listening in their jails now.
@@ -1773,14 +1475,13 @@ def view(state, run_id: str) -> tuple[int, dict]:
            "browser_approval": browser_approval_of(folder) if st == "running" else None,
            # The questions its entry asked you and waits for the answers to (ask_person).
            "asking": asking_of(folder) if st == "running" else [],
-           "checks": result_checks_of(folder),
+           "checks": told["checks"],
            "changes": changes if isinstance(changes, dict) else None,
            "output": _output_tail(state, run_id) if st in ("interrupted", "stopped") else "",
            "refused": _refused(state, run_id), "can": can}
     out.update(_entry_view(node.get("entry") or (started or {}).get("entry")))
-    out.update(steps=_steps_of(wf), plan=_plan_of(started), flow=flow_of(wf),
-               progress=progress_of(folder, wf),
-               stages=stages_of(folder, wf, st, out["outcome"]))
+    out.update(steps=told["steps"], plan=_plan_of(started), flow=told["flow"], progress=told["progress"],
+               stages=told["stages"])
     # (The steps you count name the model each is on now, as its row in the list of steps does.)
     now = {s["id"]: s["model_now"] for s in out["stages"]}
     for s in out["flow"]:
@@ -1933,26 +1634,7 @@ def resume_compute(steps: list[dict]) -> list[dict]:
 # Returns: The catalog steps of a host workflow's data, in its order: [{"id", "label", "entry",
 #   "name", "credit"}] (entry and extracted nodes; a run started from a plan has one per step).
 def _steps_of(wf) -> list[dict]:
-    nodes = (wf or {}).get("nodes") if isinstance(wf, dict) else None
-    out = []
-    for n in nodes or []:
-        if isinstance(n, dict) and n.get("type") in ("entry", "extracted") and n.get("entry"):
-            e = _entry_view(n.get("entry"))["entry"] or {}
-            out.append({"id": str(n.get("id") or ""), "label": str(n.get("label") or ""),
-                        "entry": str(n["entry"]), "name": e.get("name") or str(n["entry"]),
-                        "credit": e.get("credit")})
-    return out
-
-
-# Returns: The nodes of a host workflow's data in the order they are first reached from its
-#   start, then any left.
-def _in_order(wf) -> list[dict]:
-    from harness.host import workflow as hw
-
-    if not isinstance(wf, dict):
-        return []
-    nodes = {str(n.get("id")): n for n in wf.get("nodes") or [] if isinstance(n, dict)}
-    return [nodes[k] for k in hw.in_order(wf)]
+    return _STEPS.steps_of(wf)
 
 
 # Returns: The steps of a host workflow's data the person counts ("step 2 of 4"), in the order
@@ -1961,76 +1643,19 @@ def _in_order(wf) -> list[dict]:
 #   beside others, or of its member of a team; "" for none), "lead" (what the agent that leads the
 #   team it is on is called, "" for none)}]; Haskap's own checks and the ends are not counted.
 def flow_of(wf) -> list[dict]:
-    out, routes, leads = [], _route_names(wf), _leads(wf)
-    for n in _in_order(wf):
-        if n.get("type") not in ("entry", "agent", "extracted", "person"):
-            continue
-        nid = str(n.get("id"))
-        out.append({"id": nid, "type": str(n.get("type")), "label": str(n.get("label") or _does(n) or nid),
-                    "entry": _does(n),
-                    "model": str(n.get("model") or ""), "machine": str(n.get("machine") or ""),
-                    "route": routes.get(nid, ""), "lead": leads.get(nid, "")})
-    return out
-
-
-# Returns: {step id: the name of the route it runs in, beside others} of a host workflow's data,
-#   the innermost route's; a step in none is not in it.
-def _route_names(wf) -> dict[str, str]:
-    from harness.ui import plan_graph
-
-    # (Outermost first, so a nested route's name is the one kept.)
-    return {n: r["label"] for r in plan_graph.routes_of(wf if isinstance(wf, dict) else {})
-            for n in r["nodes"]}
-
-
-# Returns: {step id: what the agent whose team it is on is called} of a host workflow's data; a step on
-#   none is not in it.
-def _leads(wf) -> dict[str, str]:
-    from harness.ui import plan_graph
-
-    nodes = {str(n.get("id")): n for n in _in_order(wf)}
-    routes = plan_graph.routes_of(wf if isinstance(wf, dict) else {})
-    # (The innermost it runs in counts: a route a member holds is no team.)
-    inner = {n: r for r in routes for n in r["nodes"]}
-    return {n: leader_name(nodes[r["node"]]) for n, r in inner.items() if r["lead"]}
-
-
-# Returns: {step id: the routes and teams of a host workflow's data it runs in, outermost first} for the steps
-#   in any: [{"node" (the step that starts them), "label" (the route's or the member's name), "lead" (what the
-#   agent whose team it is is called; "" for a route)}].
-def _parts_in(wf) -> dict[str, list[dict]]:
-    from harness.ui import plan_graph
-
-    wf = wf if isinstance(wf, dict) else {}
-    nodes = {str(n.get("id")): n for n in _in_order(wf)}
-    out: dict[str, list[dict]] = {}
-    for r in plan_graph.routes_of(wf):
-        for n in r["nodes"]:
-            out.setdefault(n, []).append({"node": r["node"], "label": r["label"],
-                                          "lead": leader_name(nodes[r["node"]]) if r["lead"] else ""})
-    return out
+    return _STEPS.flow_of(wf)
 
 
 # Returns: What agent step ``n`` (a workflow's node, as data) is called as a team's leader: the person's
 #   agent by its name, else its host agent.
 def leader_name(n: dict) -> str:
-    return str((n.get("saved_agent") or {}).get("name") or _does(n))
+    return _STEPS.leader(n)
 
 
 # Returns: The name of the entry that does step ``n`` (a workflow's node, as data), a host agent's
 #   included; "" for a step none does.
 def _does(n: dict) -> str:
-    eid = n.get("entry") or n.get("agent") or ""
-    return str((_entry_view(eid)["entry"] or {}).get("name") or eid) if eid else ""
-
-
-# Returns: The records ``raw`` of the round under way: those after the last time the person asked
-#   for changes, which runs the steps again. (Asked inside a route, only that route's do.)
-def _this_round(raw: list[dict], routes: dict[str, str]) -> list[dict]:
-    last = max((k for k, r in enumerate(raw) if r.get("event") == "host_step"
-                and r.get("node_type") == "person" and r.get("outcome") == "revise"
-                and str(r.get("node")) not in routes), default=-1)
-    return raw[last + 1:]
+    return _STEPS.does(n)
 
 
 # Returns: Whether step ``n`` (a node of a host workflow) works on a model: one of your agents does,
@@ -2060,91 +1685,7 @@ def _step_calls(n: dict) -> bool:
 #   it failed, "" else)}]. Only the round under way counts: the records after the last time the
 #   person asked for changes.
 def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
-    from harness.host import refusals
-    from harness.host import workflow as hw
-    from harness.record.jsonl import read_steps
-    from harness.ui import race_view
-
-    try:
-        raw = [r for r in read_steps(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
-    except (OSError, ValueError):
-        raw = []
-    routes, leads, parts = _route_names(wf), _leads(wf), _parts_in(wf)
-    tries = hw.attempts(wf if isinstance(wf, dict) else {})
-    races = {}
-    if tries:
-        model = str((_read(Path(folder) / "host" / "run.json") or {}).get("model") or "")
-        races = {str(n["id"]): {"state": "planned", "attempts": race_view.planned(n, model)}
-                 for n in wf["nodes"] if n.get("race") is not None}
-        races.update(race_view.of_run(Path(folder), wf, _this_round(raw, routes), state == "running", model))
-        raw = race_view.folded(raw, wf)
-    began, ended, states, why, moved = {}, {}, {}, {}, {}
-    raw = _this_round(raw, routes)
-    on = refusals.models_now(raw)
-    for r in raw:
-        event, at = r.get("event"), str(r.get("ts") or "")
-        nid = str(r.get("state") or r.get("node") or "")
-        if event == "adapter_started":
-            began.setdefault(nid, at)
-            ended.pop(nid, None)
-            states[nid] = "running"
-        elif event == "adapter_finished" or event == "host_step":
-            how = str(r.get("status" if event == "adapter_finished" else "outcome") or "")
-            ended[nid] = at
-            states[nid] = "stopped" if how == "reject" else _NODE_STATE.get(how, "completed")
-            why[nid] = str(r.get("detail") or why.get(nid) or "")[:400]
-            if r.get("status") == "skipped":        # (By the person, asked about it.)
-                states[nid] = "skipped"
-        elif event == "host_step_moved":
-            # Its model did not do it: given to another one, or the person is asked
-            # (harness.host.subcycle), which its line says.
-            moved[nid] = event_words(r)
-            states[nid] = "waiting" if r.get("act") == "asked" else "running"
-            ended.pop(nid, None)
-    waits = hw.step_of(tries, (_read(Path(folder) / "host" / "status.json") or {}).get("node"))
-    out = []
-    for n in _in_order(wf):
-        if n.get("type") not in ("entry", "agent", "extracted", "check", "person"):
-            continue
-        nid = str(n.get("id"))
-        now = states.get(nid, "")
-        if state == "waiting" and nid == waits:
-            now = "waiting"
-        elif now == "running" and state == "running" and nid in races \
-                and race_view.step_state(races[nid]) == "waiting":
-            # (Both attempts are done and the person picks, or all that is left of them waits.)
-            now = "waiting"
-        elif now in ("running", "waiting") and state != "running":
-            # (Under way when the run left it: said as the run itself is.)
-            now = state if state in ("paused", "interrupted") else "stopped"
-        elif not now:
-            now = ("planned" if state in ("running", "starting", "waiting", "paused")
-                   else "skipped" if outcome == "completed" else "not_reached")
-        out.append({"id": nid, "type": str(n.get("type")), "label": str(n.get("label") or ""),
-                    "title": str(n.get("title") or ""),
-                    "entry": _does(n),
-                    "model": str(n.get("model") or ""), "model_now": on.get(nid, ""), "calls_model": _step_calls(n),
-                    "route": routes.get(nid, ""), "lead": leads.get(nid, ""), "in": parts.get(nid, []),
-                    "state": now, "began": began.get(nid, ""),
-                    "ended": ended.get(nid, "") if now != "running" else "",
-                    "detail": why.get(nid, "") if now in ("failed", "warning") else "",
-                    "moved": moved.get(nid, ""), **({"race": races[nid]} if nid in races else {})})
-    # (A check says only when it ends, and an entry's sandbox takes a moment to start: while the
-    # run goes on and no step says it is working, the next one is.)
-    # (While routes' work is brought together, no step is.)
-    joining = ""
-    for r in _this_round(raw, routes):
-        if r.get("event") == "host_route" and r.get("status") in ("merged", "conflict"):
-            joining = str(r.get("node"))
-        elif r.get("event") == "host_step" and r.get("node") == joining:
-            joining = ""
-    if state == "running" and not joining and not any(x["state"] in ("running", "waiting") for x in out):
-        nxt = next((x for x in out if x["state"] == "planned"), None)
-        if nxt is not None:
-            nxt["state"] = "running"
-            before = [x["ended"] for x in out[:out.index(nxt)] if x["ended"]]
-            nxt["began"] = max(before, default="")
-    return out
+    return _STEPS.stages_of(folder, wf, state, outcome)
 
 
 # Returns: How long is left of running run ``run_id`` of workflow ``wf`` (its view ``out``):
@@ -2284,28 +1825,7 @@ def listing(state) -> dict:
 # Returns: Where run ``folder`` (its workflow's data ``wf``) is among the steps the person
 #   counts (flow_of): {"n" (the step it is on, from 1), "of"}; n is 0 before any started.
 def progress_of(folder: Path, wf) -> dict:
-    from harness.host import workflow as hw
-    from harness.record.jsonl import read_steps
-    from harness.ui import race_view
-
-    flow = flow_of(wf)
-    ids = [s["id"] for s in flow]
-    try:
-        raw = [r for r in read_steps(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
-    except (OSError, ValueError):
-        raw = []
-    raw = race_view.folded(_this_round(raw, {s["id"]: s["route"] for s in flow if s["route"]}), wf)
-    done = {str(r.get("node") or "") for r in raw if r.get("event") == "host_step"} | {
-        str(r.get("state") or "") for r in raw if r.get("event") == "adapter_finished"}
-    began = {str(r.get("state") or "") for r in raw if r.get("event") == "adapter_started"}
-    waits = hw.step_of(hw.attempts(wf if isinstance(wf, dict) else {}),
-                       (_read(Path(folder) / "host" / "status.json") or {}).get("node"))
-    if waits in ids and waits not in done:
-        return {"n": ids.index(waits) + 1, "of": len(ids)}
-    finished = sum(1 for i in ids if i in done)
-    working = any(i in began and i not in done for i in ids)
-    n = min(finished + (1 if working or finished else 0), len(ids))
-    return {"n": n, "of": len(ids)}
+    return _STEPS.progress_of(folder, wf)
 
 
 # ------------------------------------------------------------------ the person's actions

@@ -4,11 +4,12 @@
 //   its pages do not read. Each line is read once. A row is given as its line, which Python reads
 //   (harness/record/jsonl.py), and whatever is out of the ordinary is Python's to read and to refuse:
 //   a record that is not there or not a plain file, or that has a line this cannot vouch for.
-// Used by: lib.rs (harness/record/jsonl.py: read_steps).
+// Used by: lib.rs (harness/record/jsonl.py: read_steps), ui/run_steps.rs.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Error, Result};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
@@ -23,9 +24,12 @@ use crate::py::{is_space, long_number};
 const SIGNAL: &str = "adapter_signal";
 
 static READ: Kept<Rows> = Kept::new(256);
+static MADE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Default)]
 struct Rows {
+    // Which reading of a record this is: another number for one read anew.
+    made: u64,
     tail: Tail,
     given: Vec<Box<str>>,
     // A line is Python's to read, so all of the record is.
@@ -75,6 +79,7 @@ impl Rows {
             };
             if anew {
                 (self.given, self.odd) = (Vec::new(), false);
+                self.made = MADE.fetch_add(1, Ordering::Relaxed);
             }
             for line in whole.split('\n').filter(|l| !l.chars().all(is_space)) {
                 match wanted(line) {
@@ -90,9 +95,13 @@ impl Rows {
     }
 }
 
-// Returns: The lines of the record at ``path``, but the signals', in their order; None where Python has to read
+// How far the lines of a record were taken: which reading of it, and how many of its lines.
+pub type Taken = (u64, usize);
+
+// Returns: The lines of the record at ``path``, but the signals', in their order: those past ``taken``, where it
+//   is still the record that was read then, else all; and how far they go. None where Python has to read
 //   it itself.
-pub fn steps(py: Python<'_>, path: &Path, cap: u64) -> Option<Vec<String>> {
+pub fn past(py: Python<'_>, path: &Path, cap: u64, taken: Taken) -> Option<(Vec<String>, Taken)> {
     let rows = READ.of(py, path);
     let mut rows = rows.lock_py_attached(py).unwrap_or_else(|e| e.into_inner());
     let me: &mut Rows = &mut rows;
@@ -100,7 +109,15 @@ pub fn steps(py: Python<'_>, path: &Path, cap: u64) -> Option<Vec<String>> {
         *me = Rows::default();
         return None;
     }
-    (!me.odd).then(|| me.given.iter().map(ToString::to_string).collect())
+    let from = if taken.0 == me.made { taken.1 } else { 0 };
+    let more = me.given.iter().skip(from).map(ToString::to_string);
+    (!me.odd).then(|| (more.collect(), (me.made, me.given.len())))
+}
+
+// Returns: The lines of the record at ``path``, but the signals', in their order; None where Python has to read
+//   it itself.
+pub fn steps(py: Python<'_>, path: &Path, cap: u64) -> Option<Vec<String>> {
+    past(py, path, cap, (0, 0)).map(|(lines, _)| lines)
 }
 
 #[cfg(test)]

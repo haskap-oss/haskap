@@ -22,8 +22,10 @@ fn forms(ip: &str, port: u16) -> Vec<String> {
     // Each four bytes of an address are printed as one number in this computer's byte order.
     let hex = |bytes: &[u8]| -> String {
         bytes
-            .chunks_exact(4)
-            .map(|b| format!("{:08X}", u32::from_ne_bytes([b[0], b[1], b[2], b[3]])))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| format!("{:08X}", u32::from_ne_bytes(*b)))
             .collect()
     };
     if let Ok(v4) = ip.parse::<Ipv4Addr>() {
