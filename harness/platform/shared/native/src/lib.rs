@@ -130,6 +130,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::entries::places::part as places;
     #[pymodule_export]
+    use crate::entries::reach::part as reach;
+    #[pymodule_export]
     use crate::entries::rehost::part as rehost;
     #[pymodule_export]
     use crate::entries::shared::part as shared;
