@@ -19,6 +19,7 @@ use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple};
 
 use crate::data::{Any, Dict, call, dict, int, is, items, quiet, some, string, text};
 use crate::py::{Text, dumps, get};
+use crate::runtime::flushed::Flushed;
 use crate::sum::Sum;
 
 const PROXY: &str = "harness.runtime.proxy";
@@ -72,6 +73,8 @@ pub struct State {
     // Told when a hold of ``caps`` is let go of.
     freed: Condvar,
     logs: Mutex<[Option<i64>; 2]>,
+    // How far requests.jsonl is flushed. (Its turn is never waited for while the proxy's lock is held.)
+    sent: Flushed,
 }
 
 fn locked<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -365,7 +368,8 @@ impl State {
 
     // Appends ``row`` as one JSON line to a log, its file opened once and held open: a mode changed after the first
     // line does not stop the record. A write that fails is let pass. (The proxy's lock is held.)
-    fn append(state: &Bound<'_, Self>, log: Log, row: &Dict<'_>) -> PyResult<()> {
+    // Returns: Whether it was written.
+    fn append(state: &Bound<'_, Self>, log: Log, row: &Dict<'_>) -> PyResult<bool> {
         let py = state.py();
         let path = state.getattr("log_path")?;
         let which = log as usize;
@@ -393,15 +397,18 @@ impl State {
             let mut line = dumps(row)?.to_str()?.to_owned();
             line.push('\n');
             call(py, "os", "write", (fd, PyBytes::new(py, line.as_bytes())))?;
-            if matches!(log, Log::Requests) {
-                call(py, "os", "fsync", (fd,))?;
-            }
             Ok(())
         };
-        match write() {
-            Err(e) if PyErr::is_instance_of::<PyOSError>(&e, py) => Ok(()),
-            done => done,
+        Ok(unless_refused(py, write())?.is_some())
+    }
+
+    // Flushes requests.jsonl to the disk, if it is open.
+    fn flush(&self, py: Python<'_>) -> PyResult<()> {
+        let open = locked(&self.logs)[Log::Requests as usize];
+        if let Some(fd) = open {
+            call(py, "os", "fsync", (fd,))?;
         }
+        Ok(())
     }
 
     // Records the tokens a re-hosted conversation reports as it ends: its client never saw the answer with them.
@@ -509,6 +516,7 @@ impl State {
             settled: Condvar::new(),
             freed: Condvar::new(),
             logs: Mutex::default(),
+            sent: Flushed::default(),
         }
     }
 
@@ -1196,7 +1204,8 @@ impl State {
         if slf.getattr("log_path")?.is_none() {
             return Ok(());
         }
-        Self::append(slf, Log::Calls, &call_line(call, &slf.getattr("run_id")?)?)
+        Self::append(slf, Log::Calls, &call_line(call, &slf.getattr("run_id")?)?)?;
+        Ok(())
     }
 
     fn record_sent(slf: &Bound<'_, Self>, row: &Dict<'_>) -> PyResult<()> {
@@ -1204,26 +1213,46 @@ impl State {
             return Ok(());
         }
         let py = slf.py();
-        let _held = Held::new(slf)?;
-        let line = dict!(py, {
-            "ts" => utc_now(py)?, "run_id" => slf.getattr("run_id")?,
-        });
-        line.update(row.as_mapping())?;
-        Self::append(slf, Log::Requests, &line)
+        let state = slf.get();
+        let line = {
+            let _held = Held::new(slf)?;
+            let line = dict!(py, {
+                "ts" => utc_now(py)?, "run_id" => slf.getattr("run_id")?,
+            });
+            line.update(row.as_mapping())?;
+            if !Self::append(slf, Log::Requests, &line)? {
+                return Ok(());
+            }
+            state.sent.wrote()
+        };
+        // It is not sent before its line is safe; meanwhile the others go on.
+        unless_refused(py, state.sent.wait(py, line, || state.flush(py)))?;
+        Ok(())
     }
 
     fn close_logs(slf: &Bound<'_, Self>) -> PyResult<()> {
-        let open = {
-            let _held = Held::new(slf)?;
-            std::mem::take(&mut *locked(&slf.get().logs))
-        };
+        let (py, state) = (slf.py(), slf.get());
+        let turn = state.sent.alone(py);
+        let _held = Held::new(slf)?;
+        // (For the lines whose threads wait for the turn this has.)
+        unless_refused(py, state.flush(py))?;
+        if let Some(turn) = &turn {
+            turn.all_safe();
+        }
+        let open = std::mem::take(&mut *locked(&state.logs));
         for fd in open.into_iter().flatten() {
-            match call(slf.py(), "os", "close", (fd,)) {
-                Err(e) if !e.is_instance_of::<PyOSError>(slf.py()) => return Err(e),
-                _ => {}
-            }
+            unless_refused(py, call(py, "os", "close", (fd,)))?;
         }
         Ok(())
+    }
+}
+
+// Returns: What ``got`` holds; None where the system refused it (an OSError). Errors: ``got``'s others.
+fn unless_refused<T>(py: Python<'_>, got: PyResult<T>) -> PyResult<Option<T>> {
+    match got {
+        Ok(got) => Ok(Some(got)),
+        Err(e) if e.is_instance_of::<PyOSError>(py) => Ok(None),
+        Err(e) => Err(e),
     }
 }
 
