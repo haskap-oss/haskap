@@ -7,22 +7,28 @@
 #     run, address and key together, and kept aside (ASIDE); the run's outcome says so;
 #   * what was stored while the folder was every project's is offered to the project, not given: the person is shown on
 #     the run's page which address goes with which service and what is stored for it, never a key, and a run is given it
-#     once they said yes. What holds neither an address nor a key is copied at once.
+#     once they said yes. What holds neither an address nor a key is copied at once;
+#   * what DataForSEO cost today is counted over all projects together (_spent_elsewhere): its daily limit is the
+#     person's money.
 #   The scripts read these files and no others that stay after a run (google_auth.py, backlinks_auth.py,
 #   matomo_auth.py, keyword_planner.py, dataforseo_costs.py; drift_baseline.py, commoncrawl_graph.py, moz_api.py).
 # Used by: harness.entries.pack_kept, tests/entries/test_claude_seo_kept.py.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import os
 import re
+import sys
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from harness.entries import accounts, pack_kept
-from harness.runtime import anchored
+from harness.runtime import anchored, file_lock
 
 CACHE, CONFIG = ".cache/claude-seo", ".config/claude-seo"
 BY_PROJECT = (CACHE, CONFIG)
@@ -64,11 +70,17 @@ SETTINGS = tuple(dict.fromkeys(s.file for s in SERVICES))
 PROPERTIES = {"default_property": "GSC_PROPERTY", "ga4_property_id": "GA4_PROPERTY_ID"}
 # What says neither where nor as whom: which sites, where in the kept folder, and the count of what was spent.
 PLAIN = ("sites", *PROPERTIES, "bing_verified_sites", "commoncrawl_cache_dir")
-PLAIN_FILES = ("dataforseo-costs.json", "dataforseo-ledger.json", "dataforseo-ledger.lock")
+PLAIN_FILES = ("dataforseo-costs.json",)
+# What DataForSEO cost (dataforseo_costs.py), as large as it may be, and its lock; the endpoint Haskap's own line in it
+# has, what the other projects spent today; and how long its lock is waited for.
+LEDGER, LEDGER_LOCK, LEDGER_MOST = f"{CONFIG}/dataforseo-ledger.json", f"{CONFIG}/dataforseo-ledger.lock", 16 << 20
+ELSEWHERE, LOCK_S = "haskap_other_projects", 5
+DRIFT = f"{CACHE}/drift"
 
 
 # Copies to ``making``, the folder of a project that has none yet, what is kept in home ``home`` for every project.
-# Returns: Haskap's note of it: "offer" ("new" when the person is to be asked, else ""), "left" (what was not copied).
+# Returns: Haskap's note of it: "offer" ("new" when the person is to be asked, else ""), "left" (what was not copied),
+#   "drift" (whether seo-drift's baselines were).
 def first(home: Path, making: Path) -> dict:
     left = [*pack_kept.copied(home, CACHE, making, CACHE), *pack_kept.copied(home, CONFIG, making, OFFERED)]
     anchored.folder(making, CONFIG, mode=0o700)
@@ -76,13 +88,24 @@ def first(home: Path, making: Path) -> dict:
         got = _bytes(making, f"{OFFERED}/{name}")
         if got:
             anchored.put_bytes(making, f"{CONFIG}/{name}", got, mode=0o600)
+        elif got is None and _is_there(making / OFFERED / name):
+            left.append(f"{CONFIG}/{name}")
         anchored.remove(making, f"{OFFERED}/{name}")
+    # (What was spent today counts for every project from where it lies: _spent_elsewhere.)
+    ledger = _ledger(making, f"{OFFERED}/{Path(LEDGER).name}")
+    if ledger:
+        _write(making, LEDGER, {**ledger, "entries": [e for e in ledger["entries"] if _today(e) is None]})
+    elif ledger is None:
+        left.append(LEDGER)
+    for name in (LEDGER, LEDGER_LOCK):
+        anchored.remove(making, f"{OFFERED}/{Path(name).name}")
     for name in SETTINGS:
         doc = _read(making, f"{OFFERED}/{name}")
         if doc is not None:
             _write(making, f"{CONFIG}/{name}", {k: v for k, v in doc.items() if k in PLAIN})
             _write(making, f"{OFFERED}/{name}", {k: v for k, v in doc.items() if k not in PLAIN})
-    return {"offer": "new" if _said(making / OFFERED) else "", "left": left}
+    return {"offer": "new" if _said(making / OFFERED) else "", "left": left,
+            "drift": bool(_files(making / DRIFT))}
 
 
 # Makes the settings of the project's folder ``mine`` ready for a run (harness.entries.pack_kept.before).
@@ -92,6 +115,10 @@ def before(mine: Path, run_dir: Path | None, entry_id: str) -> list[str]:
         said.append(f"Not copied from what claude-seo kept for every project, as it is a link or too large: "
                     f"{', '.join(_shown(x) for x in note['left'][:10])}. It is still in {mine.parents[1]}.")
         note = pack_kept.note(mine, {**note, "left": []})
+    if note.get("drift"):
+        said.append("The pages seo-drift compares with, stored by runs on any of your projects until now, were copied to "
+                    "this project. If one looks wrong, make its baseline anew.")
+        note = pack_kept.note(mine, {**note, "drift": False})
     if note.get("offer") == "asked":
         got = pack_kept.answer(str(note.get("run_dir") or ""), str(note.get("question") or ""),
                                float(note.get("asked") or 0))
@@ -118,7 +145,7 @@ def before(mine: Path, run_dir: Path | None, entry_id: str) -> list[str]:
                     f"({', '.join(name for name, _ in offered)}): " + (
                         "whether this project uses them is asked on the run's page." if run_dir is not None else
                         f"they are still in {mine.parents[1]}. Connect the accounts you want in claude-seo's Setup."))
-    return said + _set_aside(mine)
+    return said + _set_aside(mine) + _spent_elsewhere(mine)
 
 
 # Returns: The accounts of claude-seo's that are connected in Haskap.
@@ -228,6 +255,94 @@ def _set_aside(mine: Path) -> list[str]:
     return said
 
 
+# ---- What DataForSEO cost
+
+# Puts what the other projects' runs spent on DataForSEO today in the project's own ledger, as one line of Haskap's, so
+#   that its script counts from the sum: the daily limit holds over all projects together. Each project's runs write
+#   their own ledger alone, so one can make the others' limit be reached earlier, and never lower what they count
+#   themselves: only what is a finite number of zero or more counts, and a line that is not is taken out.
+#   (Two runs on different projects at the same moment do not see what the other spends meanwhile.)
+# Returns: What the person is told: a ledger that could not be read, and what was taken out of the project's own.
+def _spent_elsewhere(mine: Path) -> list[str]:
+    spent, unread, said = 0.0, [], []
+    home = mine.parents[1]
+    others = sorted(p for p in mine.parent.iterdir() if p != mine and not p.name.startswith(pack_kept.MAKING))
+    for root in (home, *others):
+        ledger = _ledger(root, LEDGER)
+        if ledger is None:
+            unread.append("what was kept for every project" if root == home else root.name)
+            continue
+        spent += sum(_today(e) or 0 for e in ledger.get("entries", ()))
+    if unread:
+        said.append("What DataForSEO cost today on these projects could not be read, so this run's daily limit did not "
+                    f"count it: {', '.join(unread)} (dataforseo-ledger.json in {mine.parent}).")
+    with _ledger_held(mine):
+        ledger = _ledger(mine, LEDGER)
+        if ledger is None:
+            _aside(mine, Path(LEDGER).name)
+            said.append("What DataForSEO cost on this project could not be read, so its count began again: the file was "
+                        f"taken out, and is kept in {mine / ASIDE} if it was an ordinary one.")
+            ledger = {}
+        had = ledger.get("entries", [])
+        entries = [e for e in had if not _elsewhere(e) and _cost(e) is not None]
+        if bad := sum(not _elsewhere(e) for e in had) - len(entries):
+            said.append(f"{bad} of the lines on what DataForSEO cost on this project named no amount it can have cost, "
+                        "and were taken out.")
+        if spent:
+            entries.append({"timestamp": datetime.now().isoformat(), "endpoint": ELSEWHERE,
+                            "cost": min(spent, sys.float_info.max),
+                            "note": "What your other projects spent today. The daily limit counts all together."})
+        if entries != had:
+            _write(mine, LEDGER, {**ledger, "entries": entries})
+    return said
+
+
+# Holds the project's ledger as its script does. A run that keeps it for itself is not waited for long.
+@contextlib.contextmanager
+def _ledger_held(mine: Path):
+    held = anchored.lock_file(mine, LEDGER_LOCK)
+    try:
+        until = time.monotonic() + LOCK_S
+        while time.monotonic() < until:
+            try:
+                file_lock.flock(held, file_lock.LOCK_EX | file_lock.LOCK_NB)
+                break
+            except OSError:
+                time.sleep(0.1)
+        yield
+    finally:
+        os.close(held)
+
+
+# Returns: The ledger ``rel`` of ``root``, {} for none there, None for one that cannot be read.
+def _ledger(root: Path, rel: str) -> dict | None:
+    if not _is_there(root / rel):
+        return {}
+    doc = _read(root, rel, LEDGER_MOST)
+    return doc if doc is not None and isinstance(doc.get("entries"), list) else None
+
+
+def _elsewhere(entry) -> bool:
+    return isinstance(entry, dict) and entry.get("endpoint") == ELSEWHERE
+
+
+# Returns: What line ``entry`` of a ledger says was spent, None for what is no amount.
+def _cost(entry) -> float | None:
+    cost, at = (entry.get("cost"), entry.get("timestamp")) if isinstance(entry, dict) else (None, None)
+    if type(cost) not in (int, float) or not isinstance(at, str):
+        return None
+    return float(cost) if 0 <= cost <= sys.float_info.max else None
+
+
+# Returns: What line ``entry`` says was spent today, as its script reads the day, None for one of another day. (Haskap's
+#   own lines, which are the other projects', count for none.)
+def _today(entry) -> float | None:
+    cost = _cost(entry)
+    if cost is None or not entry["timestamp"].startswith(datetime.now().strftime("%Y-%m-%d")):
+        return None
+    return 0.0 if _elsewhere(entry) else cost
+
+
 # Takes file ``name`` out of the project's settings, keeping it aside when it is an ordinary one. Returns: Where.
 def _aside(mine: Path, name: str) -> Path:
     got = _bytes(mine, f"{CONFIG}/{name}", 64 * MOST)
@@ -306,9 +421,9 @@ def _bytes(root: Path, rel: str, most: int = MOST) -> bytes | None:
 
 
 # Returns: The settings in file ``rel`` of ``root``, None for none that can be read.
-def _read(root: Path, rel: str) -> dict | None:
+def _read(root: Path, rel: str, most: int = MOST) -> dict | None:
     try:
-        doc = json.loads(_bytes(root, rel) or b"")
+        doc = json.loads(_bytes(root, rel, most) or b"")
     except (ValueError, RecursionError):
         return None
     return doc if isinstance(doc, dict) else None

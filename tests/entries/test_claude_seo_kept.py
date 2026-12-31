@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
+from datetime import datetime
 
 import pytest
 
@@ -149,6 +151,7 @@ def test_what_was_stored_for_every_project_is_shown_before_it_is_given(home, tmp
     accounts.save("moz", {"MOZ_API_KEY": "GIVEN"})
     run = tmp_path / "run"
     mine, said = _before("p-1", run)
+    assert "seo-drift" in said and "seo-drift" not in _before("p-1", run)[1]
     # At once: what says neither where nor as whom.
     assert (mine / kept.CACHE / "drift" / "baselines.db").read_bytes() == b"BASELINE"
     assert _doc(mine, "dataforseo-costs.json") == {"daily": 1} and _doc(mine, "google-api.json") == {"sites": {"a.org": {}}}
@@ -188,6 +191,54 @@ def test_what_was_stored_for_every_project_is_shown_before_it_is_given(home, tmp
     again = tmp_path / "again"
     assert "Matomo" in _before("p-3", again)[1] and len(ask_person.pending(again)) == 1
     assert {p: p.read_bytes() for p in before} == before
+
+
+# What its own script says of project ``project``'s spending, asked as in a run. ``args``: its command.
+def _costs(project: str, *args: str) -> dict:
+    env = {**os.environ, "CLAUDE_SEO_CONFIG_DIR": str(pack_kept.folder(pack._entry(), project) / kept.CONFIG)}
+    script = pack._entry().source_dir / "scripts" / "dataforseo_costs.py"
+    return json.loads(subprocess.run([sys.executable, "-I", str(script), *args], env=env, capture_output=True, text=True, check=True,
+                                     timeout=60).stdout)
+
+
+# The daily limit of DataForSEO's holds over all projects together, whatever a run on another wrote: it can be reached
+# earlier, and never later than by the project's own spending.
+def test_the_daily_limit_holds_over_all_projects(home, tmp_path):
+    now, call = datetime.now().isoformat(), "serp_organic_live_advanced"
+    old = "2020-01-01T00:00:00"
+    _settings(home, {"dataforseo-ledger.json": {"entries": [
+        {"timestamp": now, "endpoint": "x", "cost": 1.5}, {"timestamp": old, "endpoint": "x", "cost": 7}]}})
+    _before("p-1")
+    _before("p-2")
+    # What was spent today while there was one ledger counts once, and its history stays.
+    assert _costs("p-1", "today")["total_usd"] == _costs("p-2", "today")["total_usd"] == 1.5
+    assert _costs("p-1", "summary", "--days", "9999")["grand_total_usd"] == 8.5
+    _costs("p-2", "log", call, "1")
+    _costs("p-1", "log", call, "8.4995")
+    assert _costs("p-1", "check", call)["status"] == "blocked" and _costs("p-2", "check", call)["status"] != "blocked"
+    assert _before("p-2")[1] == ""
+    assert _costs("p-2", "check", call)["status"] == "blocked" and _costs("p-2", "today")["total_usd"] == 10.9995
+    # Counted anew each time, never what one project was told of the others.
+    for p in ("p-1", "p-2", "p-1", "p-2"):
+        _before(p)
+        assert _costs(p, "today")["total_usd"] == 10.9995
+    # What a run on the other project writes there.
+    theirs = pack_kept.folder(pack._entry(), "p-1") / kept.LEDGER
+    for cost in (0, -5, "-5", None, True, float("nan"), float("-inf"), float("inf")):
+        theirs.write_text(json.dumps({"entries": [{"timestamp": now, "endpoint": call, "cost": cost}]}))
+        assert _before("p-2")[1] == "" and _costs("p-2", "today")["total_usd"] == 2.5, cost
+    for make in (lambda: os.mkfifo(theirs), theirs.mkdir, lambda: theirs.symlink_to(tmp_path / "none"),
+                 lambda: theirs.write_text("{"), lambda: theirs.write_text('{"entries": 0}')):
+        if os.name == "nt" and make != theirs.mkdir:
+            continue
+        theirs.rmdir() if theirs.is_dir() else theirs.unlink()
+        make()
+        said = _before("p-2")[1]
+        assert "p-1" in said and "could not be read" in said and _costs("p-2", "today")["total_usd"] == 2.5
+    # And in its own: a line that lowers the count is taken out, and a file that cannot be read is said.
+    assert "began again" in _before("p-1")[1] and _costs("p-1", "today")["total_usd"] == 2.5
+    theirs.write_text(json.dumps({"entries": [{"timestamp": now, "endpoint": call, "cost": -99}]}))
+    assert "1 of the lines" in _before("p-1")[1] and _costs("p-1", "today")["total_usd"] == 2.5
 
 
 # The one copy: ordinary files alone and no more than the limits, one copy when two runs start at once, and what was left
