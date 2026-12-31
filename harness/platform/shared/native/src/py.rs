@@ -4,6 +4,8 @@
 //   (its json, int and datetime), so an odd value is read as it always was.
 // Used by: entries/broker.rs, entries/signals.rs, providers/chat_messages.rs, record/tail.rs.
 
+use std::borrow::Cow;
+
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyOverflowError, PyValueError};
 use pyo3::prelude::*;
@@ -50,6 +52,16 @@ pub fn str_of(any: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(String::from_utf16_lossy(&units))
 }
 
+// Returns: An error of Haskap's own class ``class`` of Python module ``module``, saying ``why``.
+pub fn error_of(module: &str, class: &str, why: &str) -> PyErr {
+    Python::attach(|py| {
+        let class = py.import(module).and_then(|m| m.getattr(class));
+        class
+            .and_then(|c| c.call1((why,)))
+            .map_or_else(|e| e, PyErr::from_value)
+    })
+}
+
 // Returns: ``held.get(key)``. Errors: Python's own, for what has no keys.
 pub fn get<'py>(held: &Bound<'py, PyAny>, key: &str) -> PyResult<Bound<'py, PyAny>> {
     match held.cast::<PyDict>() {
@@ -82,6 +94,14 @@ pub fn dumps<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyString>> {
     Ok(text.cast_into()?)
 }
 
+// Returns: ``value`` as text, "" where it is not true to Python (str(value or "")).
+pub fn said(value: Option<&Bound<'_, PyAny>>) -> PyResult<Text> {
+    match value {
+        Some(v) if v.is_truthy()? => v.str()?.extract(),
+        _ => Ok(Text::default()),
+    }
+}
+
 // Text exactly as Python holds it: its code points in order, half of a pair (a name that is not text, half an
 // emoji) kept as the half it is, which Rust's own text cannot. Two are equal, and in order, as in Python.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -101,6 +121,123 @@ impl Text {
         self.0 == text.as_bytes()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    // Returns: It as Rust's own text, or None where half of a pair is in it.
+    pub fn plain(&self) -> Option<&str> {
+        std::str::from_utf8(&self.0).ok()
+    }
+
+    // Returns: What stands before its first "/" and after it, or None without one.
+    pub fn halves(&self) -> Option<(Text, Text)> {
+        let at = self.0.iter().position(|b| *b == b'/')?;
+        Some((Text::part(&self.0[..at]), Text::part(&self.0[at + 1..])))
+    }
+
+    // Returns: A model reference's own id (harness/providers split()[1]): what follows its first "/", all of
+    //   it without one.
+    pub fn id(&self) -> Text {
+        self.halves().map_or_else(|| self.clone(), |(_, id)| id)
+    }
+
+    // Returns: ``id()``, or all of it where that is nothing.
+    pub fn bare(&self) -> Text {
+        let id = self.id();
+        if id.is_empty() { self.clone() } else { id }
+    }
+
+    // Returns: ``" ".join(text.split())``.
+    pub fn squeezed(&self) -> Text {
+        // Adds ``piece``, after a space where a gap came before it.
+        fn add(out: &mut Text, gap: &mut bool, piece: &[u8]) {
+            if std::mem::take(gap) && !out.is_empty() {
+                out.push(" ");
+            }
+            out.push(piece);
+        }
+        let (mut out, mut gap) = (Text::default(), false);
+        for chunk in self.0.utf8_chunks() {
+            for c in chunk.valid().chars() {
+                if is_space(c) {
+                    gap = true;
+                } else {
+                    add(&mut out, &mut gap, c.encode_utf8(&mut [0; 4]).as_bytes());
+                }
+            }
+            if !chunk.invalid().is_empty() {
+                add(&mut out, &mut gap, chunk.invalid());
+            }
+        }
+        out
+    }
+
+    // Returns: ``text[:1].upper() + text[1:]``, or its first letter made small.
+    pub fn first_letter(&self, large: bool) -> Text {
+        let sound = self.0.utf8_chunks().next().map_or("", |c| c.valid());
+        let Some(first) = sound.chars().next() else {
+            return self.clone();
+        };
+        let changed: String = if large {
+            first.to_uppercase().collect()
+        } else {
+            first.to_lowercase().collect()
+        };
+        joined(&[&changed, &&self.0[first.len_utf8()..]])
+    }
+
+    // Returns: What stands before the first ``mark`` in it, all of it without one.
+    pub fn before(&self, mark: &str) -> Text {
+        let at = self
+            .0
+            .windows(mark.len())
+            .position(|w| w == mark.as_bytes());
+        at.map_or_else(|| self.clone(), |at| Text::part(&self.0[..at]))
+    }
+
+    // Returns: ``text.replace(old, "")``.
+    pub fn without(&self, old: &str) -> Text {
+        let mut out = Text::default();
+        let mut rest = self.0.as_slice();
+        while let Some(at) = rest.windows(old.len()).position(|w| w == old.as_bytes()) {
+            out.push(&rest[..at]);
+            rest = &rest[at + old.len()..];
+        }
+        out.push(rest);
+        out
+    }
+
+    // Returns: ``text.rstrip(end)``.
+    pub fn cut_end(&self, end: char) -> Text {
+        let kept = self.0.iter().rposition(|b| *b != end as u8);
+        Text::part(&self.0[..kept.map_or(0, |i| i + 1)])
+    }
+
+    // Returns: ``text.rstrip()``.
+    pub fn trimmed_end(&self) -> Text {
+        let mut out = self.0.as_slice();
+        while let Some(last) = out.utf8_chunks().last()
+            && last.invalid().is_empty()
+            && let Some(c) = last.valid().chars().next_back().filter(|c| is_space(*c))
+        {
+            out = &out[..out.len() - c.len_utf8()];
+        }
+        Text::part(out)
+    }
+
+    // Returns: ``text.lower()``.
+    pub fn lower(&self, py: Python<'_>) -> PyResult<Text> {
+        if self.0.is_ascii() {
+            return Ok(Text(self.0.to_ascii_lowercase()));
+        }
+        self.into_pyobject(py)?.call_method0("lower")?.extract()
+    }
+
+    pub fn contains(&self, piece: &str) -> bool {
+        self.0.windows(piece.len()).any(|w| w == piece.as_bytes())
+    }
+
     pub fn starts_with(&self, start: &str) -> bool {
         self.0.starts_with(start.as_bytes())
     }
@@ -109,10 +246,34 @@ impl Text {
         self.0.ends_with(end.as_bytes())
     }
 
+    // Returns: The text with U+FFFD for each half of a pair, every byte of the rest in its place: what is found in it
+    //   is cut from the text itself.
+    pub fn seen(&self) -> Cow<'_, str> {
+        if let Ok(sound) = std::str::from_utf8(&self.0) {
+            return sound.into();
+        }
+        let mut bytes = self.0.clone();
+        for at in 0..bytes.len().saturating_sub(2) {
+            if bytes[at] == 0xED && bytes[at + 1] >= 0xA0 {
+                bytes[at..at + 3].copy_from_slice("\u{FFFD}".as_bytes());
+            }
+        }
+        String::from_utf8_lossy(&bytes).into_owned().into()
+    }
+
     #[cfg(test)]
     pub fn sound(&self) -> &str {
         std::str::from_utf8(&self.0).unwrap()
     }
+}
+
+// Returns: Text of ``parts`` one after the other.
+pub fn joined(parts: &[&dyn AsRef<[u8]>]) -> Text {
+    let mut out = Text::default();
+    for part in parts {
+        out.push(part);
+    }
+    out
 }
 
 impl AsRef<[u8]> for Text {

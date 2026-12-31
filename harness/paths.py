@@ -31,6 +31,9 @@
 # configuration's roots (copy_root and others) a custom place each (resolve()).
 # Otherwise the XDG_* variables are not used.
 #
+# A folder is worked out once and given again while the environment it follows from stays the same
+# (_folder); what keeps it is harness/platform/shared/native/src/paths.rs, loaded when first asked for.
+#
 # This module imports nothing from the harness at import time, except, under a
 # test or in an ad hoc process, harness.runtime.legacy_names (which imports only
 # the standard library),
@@ -103,11 +106,60 @@ def default_home() -> Path | None:
     return root / ROOT_DIR_NAME if root is not None else None
 
 
+# The environment variables the folders below follow from. (USERPROFILE, HOMEDRIVE and HOMEPATH name
+# the home directory on Windows; the last three say whether a folder may be used at all: _root.)
+_FOLLOWS = (LAYOUT_ENV, HOME_ENV, DATA_HOME_ENV, "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME",
+            "XDG_CACHE_HOME", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "HASKAP_REAL_DATA",
+            "HASKAP_TEST_MODE", "PYTEST_CURRENT_TEST")
+# What Haskap's native library does here, once asked for: [(how links are followed, the folders kept)].
+_NATIVE: list = []
+
+
+# Returns: How links are followed (os.path.realpath's answer) and the folders kept
+#   (harness/platform/shared/native/src/paths.rs Folders). Where the library is not (./setup.sh, which
+#   builds it; the few files of Haskap an entry's remote machine is given), Python follows the links and
+#   no folder is kept: each is worked out at every call.
+def _native() -> tuple:
+    if not _NATIVE:
+        # (So asked again while the library loads, by the write hook under a test, this answers.)
+        _NATIVE.append((os.path.realpath, None))
+        with contextlib.suppress(ImportError):
+            from harness.platform import native
+
+            if not hasattr(native, "part"):
+                # (Asked while that module is itself being imported: the next to ask gets the library.)
+                return _NATIVE.pop()
+            part = native.part("paths")
+            _NATIVE[0] = (os.path.realpath if sys.platform == "win32" else part.realpath,
+                          part.Folders(_FOLLOWS))
+    return _NATIVE[0]
+
+
+# Every page and every translated sentence asks for these folders, so each is worked out once and given
+# again until an environment variable it follows from changes, or the program running (ad_hoc). Under a
+# test, in an ad hoc process and in reference_only() it is always worked out, so every refusal stays live.
+# Returns: The folder ``name``: the one kept, else what ``work_out`` answers.
+# Errors: work_out's.
+def _folder(name: str, work_out) -> Path:
+    folders = _native()[1]
+    kept = folders.get(name) if folders is not None else None
+    if kept is not None:
+        return kept
+    folder = work_out()
+    if folders is not None and not (_REFERENCE.get() or test_mode() or ad_hoc()):
+        folders.keep(name, folder)
+    return folder
+
+
 # Returns: The folder that holds everything Haskap owns: HASKAP_HOME (absolute;
 #   a relative value is taken against the checkout), <checkout>/haskap-data, or
 #   under the isolation layout $XDG_DATA_HOME/haskap (where the root marker and
 #   a move's journal are kept).
 def haskap_home() -> Path:
+    return _folder("home", _haskap_home)
+
+
+def _haskap_home() -> Path:
     kind = layout()
     if kind == "custom":
         value = Path(os.environ[HOME_ENV].strip()).expanduser()
@@ -122,6 +174,10 @@ def haskap_home() -> Path:
 # Returns: The settings and credentials folder: <root>/config, or
 #   $XDG_CONFIG_HOME/haskap under the isolation layout. Does not create it.
 def config_dir() -> Path:
+    return _folder("config", _config_dir)
+
+
+def _config_dir() -> Path:
     if layout() == "xdg":
         return _root(_xdg("XDG_CONFIG_HOME", ".config") / APP)
     return _root(haskap_home() / "config")
@@ -130,28 +186,9 @@ def config_dir() -> Path:
 # Returns: The state folder: <root>/state, or $XDG_STATE_HOME/haskap under the
 #   isolation layout. Does not create it.
 def state_dir() -> Path:
-    # Polled endpoints ask for it thousands of times a request, and each answer walks the
-    # layout, two file checks and the real-data refusal. Outside a test it is worked out
-    # again only when an environment variable it depends on (or the working directory)
-    # changes; under a test it is always worked out, so every refusal stays live.
-    if test_mode() or _REFERENCE.get():
-        return _state_dir()
-    key = (*(os.environ.get(k) for k in _STATE_ENV), os.getcwd())
-    hit = _STATE_MEMO.get("hit")
-    if hit is not None and hit[0] == key:
-        return hit[1]
-    value = _state_dir()
-    _STATE_MEMO["hit"] = (key, value)
-    return value
+    return _folder("state", _state_dir)
 
 
-# The environment variables state_dir() depends on.
-_STATE_ENV = (LAYOUT_ENV, HOME_ENV, "XDG_STATE_HOME", "XDG_DATA_HOME", "HOME", "HASKAP_REAL_DATA",
-              "HASKAP_TEST_MODE")
-_STATE_MEMO: dict = {}
-
-
-# Returns: state_dir() worked out afresh.
 def _state_dir() -> Path:
     if layout() == "xdg":
         return _root(_xdg("XDG_STATE_HOME", ".local/state") / APP)
@@ -163,6 +200,10 @@ def _state_dir() -> Path:
 #   haskap_home(). Everything that is not settings, state or a cache lives under
 #   it, by kind (see DATA_KINDS and resolve()).
 def data_dir() -> Path:
+    return _folder("data", _data_dir)
+
+
+def _data_dir() -> Path:
     override = (env("DATA_HOME") or "").strip()
     if override:
         value = Path(override).expanduser()
@@ -329,6 +370,10 @@ def recorded_file(recorded: str | Path | None) -> str:
 # Returns: The cache folder: <root>/cache, or $XDG_CACHE_HOME/haskap under the
 #   isolation layout.
 def cache_dir() -> Path:
+    return _folder("cache", _cache_dir)
+
+
+def _cache_dir() -> Path:
     if layout() == "xdg":
         return _root(_xdg("XDG_CACHE_HOME", ".cache") / APP)
     return _root(haskap_home() / "cache")
@@ -556,7 +601,7 @@ def real_roots() -> tuple[str, ...]:
 #   at that moment), and a test root's marker names its root without it.
 def _real(path: str | bytes | os.PathLike) -> str:
     given = os.path.abspath(os.fsdecode(path))
-    real = os.path.realpath(given)
+    real = _native()[0](given)
     if sys.platform == "win32" and not given.startswith("\\\\?\\"):
         if real.startswith("\\\\?\\UNC\\"):
             real = "\\\\" + real[8:]
@@ -575,8 +620,17 @@ def _within(path: str, root: str) -> bool:
 
 # Returns: The place of real_roots() path is in (links followed), else None.
 def real_root_of(path: str | bytes | os.PathLike) -> str | None:
-    real = _real(path)
-    return next((r for r in real_roots() if _within(real, r)), None)
+    real = os.path.normcase(_real(path))
+    return next((root for root, whole, under in _judged(real_roots())
+                 if real == whole or real.startswith(under)), None)
+
+
+# Returns: (a root, the path that is it, how a path under it begins) for each of ``roots``, as _within
+#   judges them: worked out once, for real_root_of, which every write under a test asks.
+@functools.lru_cache(maxsize=2)
+def _judged(roots: tuple[str, ...]) -> tuple[tuple[str, str, str], ...]:
+    whole = [(root, os.path.normcase(root)) for root in roots]
+    return tuple((root, path, path.rstrip("/" + os.sep) + os.sep) for root, path in whole)
 
 
 # Lets the block name the person's own places under a test without the

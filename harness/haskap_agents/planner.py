@@ -2513,7 +2513,7 @@ def forget_licence(cid: str, entry: str, *, root: Path | None = None) -> dict:
 #   has no step ``n``, or its workflow cannot be made.
 def reown_step(cid: str, version: int, n: int, owner: dict | None, *,
                root: Path | None = None) -> dict:
-    import copy
+    from harness.runtime.data_copy import deepcopy
 
     conv = _load(Planner, cid, root)
     with conv.mu:
@@ -2521,7 +2521,7 @@ def reown_step(cid: str, version: int, n: int, owner: dict | None, *,
         task = doc.get("task") or {}
         if not doc.get("plan") or int(task.get("version") or 0) != int(version):
             raise AgentError("That version of the plan is no longer the current one.")
-        steps = copy.deepcopy(doc["plan"])
+        steps = deepcopy(doc["plan"])
         step = next((s for s in steps if s.get("n") == n), None)
         if step is None:
             raise AgentError(f"The plan has no step {n}.")
@@ -2533,7 +2533,7 @@ def reown_step(cid: str, version: int, n: int, owner: dict | None, *,
             step.pop("model", None)
         else:
             step.pop("owner", None)
-        brief = {k: copy.deepcopy(task[k]) for k in ("title", "goal", "done_when",
+        brief = {k: deepcopy(task[k]) for k in ("title", "goal", "done_when",
                                                      "kill_criteria", "inputs",
                                                      "documentation_only") if k in task}
         try:
@@ -2545,7 +2545,7 @@ def reown_step(cid: str, version: int, n: int, owner: dict | None, *,
         now = _now()
         plan_versions.keep(doc, now)
         doc["plan_at"] = now
-        doc["task"] = {**copy.deepcopy(task), "version": int(version) + 1}
+        doc["task"] = {**deepcopy(task), "version": int(version) + 1}
         doc["plan"] = steps
         doc.update(workflow=wf, workflow_sha256=sha, workflow_from="plan",
                    workflow_task_version=int(version) + 1, workflow_notes="")

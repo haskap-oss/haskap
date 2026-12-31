@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import collections
 import contextlib
-import copy
 import logging
 import re
 import threading
@@ -44,6 +43,7 @@ from pathlib import Path
 from harness.crews import capabilities, chat, invite, store, transport, wire
 from harness.crews import crew as crew_mod
 from harness.crews import rules as crew_rules
+from harness.runtime.data_copy import deepcopy
 from harness.ui.words import saying, saying_text, tr, tr_known
 
 _log = logging.getLogger(__name__)
@@ -1701,7 +1701,7 @@ class Node:
             if sent >= seq:
                 return
             q = self.recent.get(cid) or collections.deque()
-            missing = [copy.deepcopy(e) for e in q if e["seq"] > sent]
+            missing = [deepcopy(e) for e in q if e["seq"] > sent]
             # Someone new gets the crew as it is now, never its earlier changes (an earlier
             # "members" event does not name them).
             if sent == 0 or not missing or missing[0]["seq"] != sent + 1:

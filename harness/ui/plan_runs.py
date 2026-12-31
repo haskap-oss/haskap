@@ -45,6 +45,7 @@
 
 from __future__ import annotations
 
+import functools
 import re
 import threading
 import time
@@ -354,6 +355,8 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
               for route in part for s in route}
     leads = {s["led_by"] for s in plan if s.get("led_by")}
     crew_me = _crew_me(v)               # in a crew: this Haskap's person's id
+    # (The Catalog's card of each entry, worked out once: several steps may be one entry's.)
+    card_of = functools.cache(lambda eid: entries_routes.card(good[eid]))
 
     # What Start waits for of an agent of the plan: its install, its sign-in, what the person confirms
     #   and a connection it works on.
@@ -421,7 +424,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
         if not owned:
             manifests.append(m)
         p = next((x for x in m.entry_points if x.id == s["entry_point"]), None)
-        card = entries_routes.card(e)
+        card = card_of(s["entry"])
         mine = s.get("saved_agent") if isinstance(s.get("saved_agent"), dict) else None
         if mine:
             # One of the person's saved agents, checked again now: one deleted, turned off or
@@ -494,7 +497,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             continue
         ask_of(e, m, card, p is None or manifest_mod.calls_model(m, p))
         if second is not None:
-            its = entries_routes.card(second)
+            its = card_of(other)
             steps[-1]["race"]["second"] = {"entry": second.manifest.id, "name": second.manifest.name,
                                            **{k: its[k] for k in ("installed", "size", "install")}}
             ask_of(second, second.manifest, its)
@@ -1063,12 +1066,15 @@ def memory_texts(v: dict) -> dict:
 def compute_of_plan(manifests) -> list[dict]:
     from harness.ui import entries_routes
 
-    per = [(m, {c["id"]: c for c in entries_routes.compute_of(m)}) for m in manifests]
-    if not per:
+    # (Asked once of an entry that several steps are.)
+    distinct = list({id(m): m for m in manifests}.values())
+    if not distinct:
         return [{"id": "local", "kind": "this_pc", "name": "This PC", "startable": True,
                  "why": "", "note": ""}]
+    asked = [entries_routes.compute_of(m) for m in distinct]
+    per = [(m, {c["id"]: c for c in places}) for m, places in zip(distinct, asked, strict=True)]
     out = []
-    for c in entries_routes.compute_of(per[0][0]):
+    for c in asked[0]:
         startable, why = c["kind"] in ("this_pc", "machine"), ""
         for m, places in per:
             mine = places.get(c["id"])

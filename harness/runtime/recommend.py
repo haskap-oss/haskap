@@ -15,13 +15,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from harness import providers
+from harness.platform import native
+
+# What a setup is computed from (src/runtime/recommend.rs).
+_RULES = native.part("recommend")
 
 # The connections Haskap does not support (Adapter.unsupported; none at
 # present): never proposed, whatever their records say.
 NEVER_ROUTES = frozenset(a.id for a in providers.registry().values() if a.unsupported)
-# Context window in tokens below which profile_defaults ranks a model later where a seat
-# needs a long context.
-LONG_CONTEXT = 500_000
 # A usage window at this share or more, in a reading no older than quota.STALE_AFTER_S, makes
 # a backup on that account rank later (unknown usage is neutral).
 TIGHT_PERCENT = 90.0
@@ -31,9 +32,6 @@ TIGHT_PERCENT = 90.0
 # (``harness.providers.availability.REVIEWER_PROFILES``), the Evaluator among them.
 WRITERS = ("builder", "documentation")
 REVIEWERS = ("reviewer-security", "reviewer-architecture", "evaluator")
-# The Evaluator judges what Research produced as much as a candidate: Research then begins
-# outside the Evaluator's family (``judged_seats``).
-EVALUATOR = "evaluator"
 
 
 # One model on one connection, as an agent of some profile could use it, with its
@@ -70,8 +68,8 @@ class Option:
 
 # An agent to propose a chain for: a profile (Agent profiles page) or a team's agent (its id,
 # its profile, its parent in the delegation tree). current is its chain now. kind names the
-# profile_defaults.ORDERS kind it is ranked by ("" for its profile's own); tiers, when set, are
-# those tiers as local evidence reordered them (profile_defaults.propose sets both).
+# profile_defaults.ORDERS kind it is ranked by ("" for its profile's own; profile_defaults.propose
+# sets it).
 @dataclass(frozen=True)
 class Seat:
     id: str
@@ -82,7 +80,6 @@ class Seat:
     current: tuple[dict, ...] = ()
     parent: str | None = None
     kind: str = ""
-    tiers: tuple[tuple[str, ...], ...] = ()
 
 
 # A paid auxiliary route a setup would use (only kind "web_search" is built here), with the
@@ -101,24 +98,6 @@ class Aux:
     notes: tuple[str, ...] = ()
 
 
-# Returns (the line a setup shows about paid web search x, whether it is a gap).
-# Inputs: excluded is True when API connections are excluded from the setup.
-# Returns: Not excluded: a line that paid search can be selected per run, no gap. Excluded
-#   with subscription alternatives: a line naming them plus their billing notes, no gap.
-#   Excluded with none: a line that no subscription can search, a gap (True).
-def search_aux_line(x: Aux, *, excluded: bool) -> tuple[str, bool]:
-    if not excluded:
-        return ((f"Paid {x.name} search can be selected for a run; it counts against that "
-                 "run's API spending cap."), False)
-    if x.alternatives:
-        line = (f"Paid {x.name} search is left out; research searches through "
-                f"{' or '.join(x.alternatives)}, included in that subscription.")
-        return " ".join((line, *x.notes)), False
-    return ((f"Web search: no subscription here can search, and paid {x.name} search is left "
-             "out (paid per search). Research reads the repository and fetches pages you name; "
-             "connect a subscription that can search, or select paid search for one run."), True)
-
-
 # Returns which side of the work a profile is on: "writer", "reviewer" or "other".
 def side_of(profile: str) -> str:
     if profile in WRITERS:
@@ -128,64 +107,11 @@ def side_of(profile: str) -> str:
     return "other"
 
 
-# Returns the seats' distinct names as "A", or "A, B and C".
-# Errors: IndexError for an empty list.
-def _who(agents: list[Seat]) -> str:
-    names = list(dict.fromkeys(a.name for a in agents))
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-
-
-# Returns whether the option's model has every capability the seat needs ("text" always counts).
-def _suits(o: Option, a: Seat) -> bool:
-    return all(c == "text" or c in o.caps for c in a.needs)
-
-
-# Returns the seats whose work an Evaluator judges besides the candidate.
-# Inputs: writer tells whether a seat is on the builders' side (default: side == "writer").
-# Returns: [] when no seat has the evaluator profile. Otherwise every non-writer seat that is
-#   a research profile (engine role rnd_compare) or has one among its ancestors (parent links
-#   followed at most 10 steps).
-def judged_seats(seats: list[Seat], writer=lambda a: a.side == "writer") -> list[Seat]:
-    from harness.runtime import agent_profiles as ap
-
-    if not any(a.profile == EVALUATOR for a in seats):
-        return []
-    research = {p.id for p in ap.PROFILES if p.role == "rnd_compare"}
-    by_id = {a.id: a for a in seats}
-
-    # Returns whether a or one of its ancestors (up to 10 steps) has a research profile.
-    def under(a: Seat) -> bool:
-        cur, n = a, 0
-        while cur is not None and n < 10:
-            if cur.profile in research:
-                return True
-            cur, n = by_id.get(cur.parent or ""), n + 1
-        return False
-
-    return [a for a in seats if not writer(a) and under(a)]
-
-
 # Returns whether a usage limit state (accounts.limit_state output) stands now and resets on
 # its own: limited true, not persistent, and problem "rate" or absent (a subscription plan
 # window records none). A balance, outage or model refusal is not counted. limited is already
 # false once the reset time has passed or a person allowed one attempt.
-def standing_limit(state) -> bool:
-    return (isinstance(state, dict) and bool(state.get("limited"))
-            and not state.get("persistent")
-            and str(state.get("problem") or "rate") == "rate")
-
-
-# Returns whether an option is unavailable only because of a standing usage limit. The
-# engine places such options after the others instead of dropping them: the limit resets, and
-# which entry a run then uses is the chain's availability fallback (harness.providers.availability).
-def at_limit(o: Option) -> bool:
-    return o.limit and o.kind == "limited"
-
-
-# Returns one sorted line per connection with a standing usage limit among the options.
-def limit_lines(opts: dict[str, list[Option]]) -> list[str]:
-    names = sorted({o.route_name or o.route for os_ in opts.values() for o in os_ if o.limit})
-    return [f"{n} is at its usage limit, so its models are placed after others." for n in names]
+standing_limit = _RULES.standing_limit
 
 
 # Returns whether the connection's kept usage reading (harness.providers.quota, local file
@@ -226,41 +152,7 @@ def tight(route_id: str, now: float | None = None) -> bool:
 #   connection-level limit check below is skipped (only the option's own limit counts).
 # Errors: KeyError through availability.options for an unknown profile id.
 def option_list(profile_id: str, rts=None) -> list[Option]:
-    from harness.catalog import capabilities
-    from harness.catalog.enforcement import known_models, model_info
-    from harness.providers import availability, eligibility
-
-    order = {m: i for i, m in enumerate(known_models())}
-    tights: dict[str, bool] = {}
-    out = []
-    for o in availability.options(profile_id, rts=rts):
-        info = model_info(o["model"])
-        route = (rts or {}).get(o["route"]) if rts is not None else None
-        # A usage limit standing now, by what its record says (``limit_state``),
-        # never the record's mere presence: one whose reset time has passed, or
-        # that a person opened for one attempt, is not a limit.
-        limit = standing_limit(o.get("limit")) or (
-            route is not None and o.get("kind") in ("", "available", "limited")
-            and standing_limit(route.limit))
-        out.append(Option(route=o["route"], model=o["model"], family=o.get("family") or "",
-                          billing=o.get("route_kind") or "", route_name=o.get("route_name") or "",
-                          name=o.get("name") or "", caps=frozenset(info.get("caps") or ()),
-                          # The window on this connection (the capability
-                          # registry's: a ChatGPT plan's is Codex's 272,000,
-                          # not the API's), the account's own when its tier
-                          # caps it (``availability.of``'s ``context``: Kimi
-                          # Plus K3).
-                          context=int(o.get("context")
-                                      or capabilities.window(o["route"], o["model"]) or 0),
-                          available=bool(o["available"]),
-                          kind=o.get("kind") or "", reason=o.get("reason") or "",
-                          limit=limit,
-                          order=order.get(o["model"], 999)
-                          + (500 if info.get("lifecycle") == "legacy" else 0),
-                          account=eligibility.account_of(o["route"]),
-                          tight=tights[o["route"]] if o["route"] in tights
-                          else tights.setdefault(o["route"], tight(o["route"]))))
-    return out
+    return [Option(**o) for o in _RULES.option_list(profile_id, rts)]
 
 
 # Returns the paid auxiliary routes a setup would use.

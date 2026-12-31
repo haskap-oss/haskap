@@ -1,8 +1,8 @@
 # tests/platform/test_native_library.py
 # Purpose: The part of Haskap that is Rust: where it is looked for and what Haskap says without it
 #   (harness/platform/native.py), how a checkout builds it, with a pinned Rust of Haskap's own where
-#   the computer's is missing (harness/platform/native_build.py), and that it reads an address as
-#   Python does, whose reading the rest of Haskap acts on.
+#   the computer's is missing (harness/platform/native_build.py), that it reads an address and follows
+#   links as Python does, whose reading the rest of Haskap acts on, and when it forgets a folder.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -12,6 +12,8 @@ import io
 import ipaddress
 import itertools
 import os
+import subprocess
+import sys
 import tarfile
 import tomllib
 import types
@@ -285,3 +287,42 @@ def test_a_deeply_nested_file_does_not_end_haskap(tmp_path):
     deep.write_text("[" * 2_000_000, encoding="utf-8")
     with pytest.raises(RuntimeError):
         kinds.check_file("data", deep)
+
+
+# A folder of Haskap's is given again only while nothing it follows from has changed: a variable of the
+# environment, the program running, or a test begun. In a process of its own: under a test none is kept.
+def test_a_kept_folder_is_forgotten_when_what_it_follows_from_changes():
+    told = subprocess.run([sys.executable, "-c", """
+import os, sys, types
+from harness.platform import native
+main, kept = sys.modules["__main__"], native.part("paths").Folders(("HASKAP_HOME", "XDG_DATA_HOME"))
+assert kept.get("config") is None
+def told_after(change):
+    kept.keep("config", "/a/config")
+    assert kept.get("config") == "/a/config" and kept.get("state") is None
+    change()
+    return kept.get("config")
+assert told_after(lambda: os.environ.update(HASKAP_HOME="/b")) is None
+assert told_after(lambda: os.environ.update(HASKAP_HOME="")) is None
+assert told_after(lambda: os.environ.pop("HASKAP_HOME")) is None
+assert told_after(lambda: os.environ.update(OTHER="1")) == "/a/config"
+assert told_after(lambda: setattr(main, "__file__", "/elsewhere.py")) is None
+assert told_after(lambda: sys.modules.update(pytest=types.ModuleType("pytest"))) is None
+print("done")
+"""], capture_output=True, text=True, check=False, cwd=native.PLATFORM.parents[1])
+    assert told.stdout == "done\n", told.stderr
+
+
+# Links are followed as Python follows them, through what is not there and links that lead round.
+def test_links_are_followed_as_python_follows_them(tmp_path):
+    realpath = native.part("paths").realpath
+    (tmp_path / "a" / "b").mkdir(parents=True)
+    for name, leads in {"up": "a/b/../..", "far": str(tmp_path / "a"), "deep": "far/b", "gone": "no/such",
+                         "one": "two/x", "two": "one/../a", "self": "self", "\udce9": "a"}.items():
+        (tmp_path / name).symlink_to(leads)
+    names = [p.name for p in tmp_path.iterdir()]
+    for parts in itertools.product(names, ["", "/b", "/../up/a", "/no/../b"]):
+        path = f"{tmp_path}/{''.join(parts)}"
+        assert realpath(path) == os.path.realpath(path), path
+    with pytest.raises(ValueError, match="null character"):
+        realpath("/a\0b")

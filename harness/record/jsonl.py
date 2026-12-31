@@ -20,11 +20,14 @@ from __future__ import annotations
 import errno
 import json
 import os
-import stat
 from dataclasses import dataclass
 from pathlib import Path
 
+from harness.platform import native
 from harness.runtime import file_lock
+
+# The records of a file as Python data (harness/platform/shared/native/src/record/jsonl.rs).
+_native = native.part("jsonl")
 
 # Far above any real run's artifacts; low enough that a planted multi-GB file
 # cannot take the UI's memory with it.
@@ -42,28 +45,7 @@ MAX_ARTIFACT = 128 << 20
 #   owner access once (harness.record.reclaim.after_denied) and retries: a confined agent
 #   can change a record's mode although Landlock refuses it the content.
 def read_text_safely(path: Path, *, cap: int = MAX_ARTIFACT) -> str:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0)
-    try:
-        fd = os.open(path, flags | getattr(os, "O_BINARY", 0))
-    except PermissionError:
-        from harness.record.reclaim import after_denied
-
-        if not after_denied(path):
-            raise
-        fd = os.open(path, flags | getattr(os, "O_BINARY", 0))
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            raise OSError(f"{path} is not a regular file")
-        if info.st_size > cap:
-            raise ValueError(f"{path} is {info.st_size} bytes, more than {cap}")
-        with os.fdopen(fd, "rb", closefd=False) as fh:
-            data = fh.read(cap + 1)
-    finally:
-        os.close(fd)
-    if len(data) > cap:
-        raise ValueError(f"{path} grew past {cap} bytes")
-    return data.decode("utf-8", errors="replace")
+    return _native.read_text(path, cap)
 
 
 # Writes all of data to fd, going on after a short write.
@@ -126,20 +108,7 @@ class Parsed:
 # Returns: Parsed(records, incomplete) where incomplete means a final line with no newline.
 # Errors: CorruptRecord for a completed line that is not JSON or not a JSON object.
 def parse(text: str, where: str = "<log>") -> Parsed:
-    lines = text.split("\n")
-    tail = lines.pop()                  # "" when the text ends with a newline
-    out: list[dict] = []
-    for i, line in enumerate(lines, start=1):
-        if not line.strip():
-            continue
-        try:
-            obj = json.loads(line)
-        except ValueError:
-            raise CorruptRecord(where, i, "is not JSON") from None
-        if not isinstance(obj, dict):
-            raise CorruptRecord(where, i, "is not a JSON object")
-        out.append(obj)
-    return Parsed(out, incomplete=bool(tail.strip()))
+    return Parsed(*_native.parse(text, where))
 
 
 # Parses a file read with read_text_safely. A missing file is empty (an optional
@@ -149,14 +118,13 @@ def parse(text: str, where: str = "<log>") -> Parsed:
 #   past `cap`; CorruptRecord through parse.
 def read(path: Path, *, cap: int = MAX_ARTIFACT) -> Parsed:
     try:
-        text = read_text_safely(Path(path), cap=cap)
+        return Parsed(*_native.read(Path(path), cap))
     except FileNotFoundError:
         return Parsed([])
     except OSError as exc:
         # A symlink (ELOOP from O_NOFOLLOW), FIFO or device where an artifact
         # should be: not a missing artifact, an unreadable one.
         raise ValueError(f"{path}: {exc.strerror or exc}") from None
-    return parse(text, str(path))
 
 
 # Returns: The completed records in a file (see `read` and `parse` for the errors).
@@ -170,8 +138,6 @@ def read_jsonl(path: Path) -> list[dict]:
 #   (harness/platform/shared/native/src/record/rows.rs).
 # Errors: read_jsonl's.
 def read_steps(path: Path) -> list[dict]:
-    from harness.platform import native
-
     lines = native.part("rows").steps(path, MAX_ARTIFACT)
     if lines is not None:
         try:
@@ -205,25 +171,7 @@ class Tolerant:
 # Like `parse` but continues past a line that is not a JSON object, recording it in `problems`.
 # Returns: Tolerant (never raises for the text's content).
 def parse_tolerant(text: str) -> Tolerant:
-    lines = text.split("\n")
-    tail = lines.pop()
-    out: list[dict] = []
-    at: list[int] = []
-    problems: list[dict] = []
-    for i, line in enumerate(lines, start=1):
-        if not line.strip():
-            continue
-        try:
-            obj = json.loads(line)
-        except ValueError:
-            problems.append({"line": i, "why": "is not JSON"})
-            continue
-        if not isinstance(obj, dict):
-            problems.append({"line": i, "why": "is not a JSON object"})
-            continue
-        out.append(obj)
-        at.append(i)
-    return Tolerant(out, problems, at, incomplete=bool(tail.strip()))
+    return Tolerant(*_native.parse_tolerant(text))
 
 
 # Reads a file's records for display.
@@ -231,10 +179,9 @@ def parse_tolerant(text: str) -> Tolerant:
 #   device, oversized or otherwise unreadable file. Never raises for the state of the file.
 def read_tolerant(path: Path, *, cap: int = MAX_ARTIFACT) -> Tolerant:
     try:
-        text = read_text_safely(Path(path), cap=cap)
+        return Tolerant(*_native.read_tolerant(Path(path), cap))
     except FileNotFoundError:
         return Tolerant([], [], [], missing=True)
     except (OSError, ValueError) as exc:
         why = getattr(exc, "strerror", None) or str(exc)
         return Tolerant([], [], [], unreadable=str(why))
-    return parse_tolerant(text)

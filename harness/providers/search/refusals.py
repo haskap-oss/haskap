@@ -31,6 +31,9 @@ import threading
 import time
 from pathlib import Path
 
+from harness.platform import native
+
+_RULES = native.part("search")
 NAME = "search-refusals.json"
 # What a sandboxed run's supervisor knew when it started the run: JSON of
 # ``{connection: entry}`` (``all_current``).
@@ -141,8 +144,6 @@ def runtime_of(connection: str) -> tuple[str, str]:
 # ------------------------------------------------------------------ reasons
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-_HTTP = re.compile(r"\bhttp (\d{3})((?: [A-Za-z]+)*)(?=:|\s*$)", re.IGNORECASE)
-_FIELD = re.compile(r'\\*"(message|type|code)\\*"\s*:\s*\\*"((?:[^"\\]|\\.)*?)\\*"')
 
 
 # Returns provider text fit to keep and show: terminal colours removed, Bearer tokens and
@@ -176,43 +177,14 @@ def own_words(reason: str) -> str:
 # (the last line naming an HTTP status), as "http <status> <text>: <message> (type ...,
 # code ...)", cleaned; "" when no line names an HTTP status.
 def reason_from(lines) -> str:
-    for raw in reversed(list(lines or [])):
-        line = _ANSI.sub("", str(raw or ""))
-        m = _HTTP.search(line)
-        if m is None:
-            continue
-        head = f"http {m.group(1)}" + (f" {m.group(2).strip()}" if m.group(2).strip() else "")
-        fields = {}
-        for k, v in _FIELD.findall(line[m.end():]):
-            fields.setdefault(k, v.replace('\\"', '"').strip())
-        tail = ", ".join(f"{k} {fields[k]}" for k in ("type", "code") if fields.get(k))
-        msg = fields.get("message", "")
-        return clean(head + (f": {msg}" if msg else "") + (f" ({tail})" if tail else ""))
-    return ""
+    return clean(_RULES.reason_from(list(lines or [])))
 
 
 # Classifies a failed search's message by keywords and status codes: "refused" (401,
 # 403, the OAuth boundary, not eligible, unauthorized, forbidden, or denied and similar),
 # "timeout", "quota" (429 and usage-limit words), "cancelled", or "failed".
 def kind_of(message: str) -> str:
-    m = (message or "").lower()
-    status = re.search(r"\b(?:http |status[: ]+)?(401|403|429)\b", m)
-    if "rejected_by_hardened_oauth_boundary" in m or "not_eligible" in m or (
-            status and status.group(1) in ("401", "403")) or any(
-            w in m for w in ("unauthorized", "forbidden", "not authorized")):
-        return "refused"
-    if any(w in m for w in ("timed out", "timeout", "deadline", "time limit")):
-        return "timeout"
-    if (status and status.group(1) == "429") or any(
-            w in m for w in ("quota", "limit", "too many", "too_many_requests", "exhausted",
-                             "1308", "1113")):
-        return "quota"
-    if any(w in m for w in ("cancel", "interrupt", "stopped")):
-        return "cancelled"
-    if any(w in m for w in ("denied", "refused", "not allowed", "permission",
-                             "disabled by your organization")):
-        return "refused"
-    return "failed"
+    return _RULES.kind_of(message)
 
 
 # ------------------------------------------------------------------ the record

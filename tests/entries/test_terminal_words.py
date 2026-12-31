@@ -164,6 +164,20 @@ def _opened(port, word):
     return s.recv(65536).split(b"\r\n", 1)[0].decode(), s
 
 
+# Returns: What the terminal printed in ``heard``, the page's messages from it (it may come in several).
+def _printed(heard):
+    out, i = b"", 0
+    while i + 2 <= len(heard):
+        size, start = heard[i + 1], i + 2
+        if size > 125:
+            wide = 2 if size == 126 else 8
+            size, start = int.from_bytes(heard[start:start + wide]), start + wide
+        if heard[i] == 0x82 and heard[start:start + 1] == b"0":
+            out += heard[start + 1:start + size]
+        i = start + size
+    return out
+
+
 # A word is good once, words that came to nothing do not keep the next one out, a large paste and what the
 # page asks to wait for arrive whole, the run's program gets the person's keys and its status is the
 # terminal's own; and no process of it can push keys in.
@@ -226,14 +240,14 @@ def test_a_word_is_good_once_and_the_page_is_ttyds(tmp_path):
         heard = b""
         while data := one.recv(65536):
             heard += data
-        assert b"GOT 100000" in heard and heard.endswith(b"\x88\x02\x03\xe8")
+        assert b"GOT 100000" in _printed(heard) and heard.endswith(b"\x88\x02\x03\xe8")
         assert proc.wait(10) == 7
         said = proc.stdout.read().decode()
         assert "errno 1" in said and "READY" in said and "GOT 100000" in said, said
         held = b""
         while data := two.recv(65536):
             held += data
-        assert b"GOT 100000" in held
+        assert b"GOT 100000" in _printed(held)
     finally:
         proc.kill()
         proc.wait()

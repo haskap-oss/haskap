@@ -84,9 +84,12 @@ def share_of(facts: Mapping[str, Any]) -> dict[str, Any]:
 
 def list_resources(*, hosts: Sequence[Mapping[str, Any]] | None = None,
                    local_capabilities: Sequence[str] | None = None) -> list[dict[str, Any]]:
-    saved = registry.load() if hosts is None else hosts
-    return [local_resource(capabilities=local_capabilities),
-            *(machine_resource(m) for m in saved)]
+    return [local_resource(capabilities=local_capabilities), *list_machines(hosts=hosts)]
+
+
+# Returns: list_resources without this PC, whose sandbox, programs and readers are then not looked at.
+def list_machines(*, hosts: Sequence[Mapping[str, Any]] | None = None) -> list[dict[str, Any]]:
+    return [machine_resource(m) for m in (registry.load() if hosts is None else hosts)]
 
 
 def find_saved(name: str, *, hosts: Sequence[Mapping[str, Any]] | None = None) -> Mapping[str, Any] | None:

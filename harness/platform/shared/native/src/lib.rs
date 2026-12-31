@@ -7,11 +7,36 @@
 
 #![forbid(unsafe_code)]
 
+mod access;
+mod catalog;
+#[allow(dead_code)]
+mod chars;
+mod checks;
+mod context;
+mod copied;
+mod data;
+mod disk;
 mod entries;
+#[allow(dead_code)]
+mod files;
+mod haskap_agents;
+mod html;
+mod memory;
 mod model;
+mod paths;
 mod providers;
 mod py;
+mod pyre;
 mod record;
+mod runtime;
+mod said;
+#[allow(dead_code)]
+mod sre;
+mod subscription;
+mod ui;
+#[allow(dead_code)]
+mod val;
+mod voice;
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -38,7 +63,38 @@ fn raised(error: String) -> PyErr {
 mod haskap_native {
     use pyo3::prelude::*;
 
+    // (Which Python this is says which characters are letters to it.)
+    #[pymodule_init]
+    fn init(m: &Bound<'_, PyModule>) -> PyResult<()> {
+        crate::chars::running(m.py().version_info().minor);
+        Ok(())
+    }
+
     // Parts that say themselves what Python calls: each at the end of its own file.
+    #[pymodule_export]
+    use crate::access::peers::part as peers;
+    #[pymodule_export]
+    use crate::catalog::capabilities::part as capabilities;
+    #[pymodule_export]
+    use crate::catalog::enforcement::part as enforcement;
+    #[pymodule_export]
+    use crate::checks::deps::part as deps;
+    #[pymodule_export]
+    use crate::checks::efficacy::part as efficacy;
+    #[pymodule_export]
+    use crate::checks::gate::part as gate;
+    #[pymodule_export]
+    use crate::checks::quotes::part as quotes;
+    #[pymodule_export]
+    use crate::checks::secrets::part as secrets;
+    #[pymodule_export]
+    use crate::checks::version_ranges::part as version_ranges;
+    #[pymodule_export]
+    use crate::context::project_index::part as project_index;
+    #[pymodule_export]
+    use crate::context::project_sources::part as project_sources;
+    #[pymodule_export]
+    use crate::copied::part as data_copy;
     #[pymodule_export]
     use crate::entries::areas::part as areas;
     #[pymodule_export]
@@ -46,9 +102,99 @@ mod haskap_native {
     #[pymodule_export]
     use crate::entries::packs::part as packs;
     #[pymodule_export]
+    use crate::entries::rehost::part as rehost;
+    #[pymodule_export]
     use crate::entries::sizes::part as sizes;
     #[pymodule_export]
+    use crate::entries::unpack::part as unpack;
+    #[pymodule_export]
+    use crate::haskap_agents::tool_search::part as tool_search;
+    #[pymodule_export]
+    use crate::memory::meaning::part as meaning;
+    #[pymodule_export]
+    use crate::memory::runs::part as memory_runs;
+    #[pymodule_export]
+    use crate::paths::part as paths;
+    #[pymodule_export]
+    use crate::providers::availability::part as availability;
+    #[pymodule_export]
     use crate::providers::chat_messages::part as chat_messages;
+    #[pymodule_export]
+    use crate::providers::client_models::part as client_models;
+    #[pymodule_export]
+    use crate::providers::fetch::part as fetch;
+    #[pymodule_export]
+    use crate::providers::models_dev::part as models_dev;
+    #[pymodule_export]
+    use crate::providers::openrouter::part as openrouter;
+    #[pymodule_export]
+    use crate::providers::plans::part as plans;
+    #[pymodule_export]
+    use crate::providers::search::part as search;
+    #[pymodule_export]
+    use crate::providers::wire::part as wire;
+    #[pymodule_export]
+    use crate::providers::zai::part as zai;
+    #[pymodule_export]
+    use crate::pyre::part as pyre;
+    #[pymodule_export]
+    use crate::record::conversations::part as conversations;
+    #[pymodule_export]
+    use crate::record::inputs::part as library_inputs;
+    #[pymodule_export]
+    use crate::record::jsonl::part as jsonl;
+    #[pymodule_export]
+    use crate::record::library::part as library;
+    #[pymodule_export]
+    use crate::record::prices::part as prices;
+    #[pymodule_export]
+    use crate::record::redaction::part as redaction;
+    #[pymodule_export]
+    use crate::record::trash::part as conversation_trash;
+    #[pymodule_export]
+    use crate::runtime::language::part as language;
+    #[pymodule_export]
+    use crate::runtime::processes::part as processes;
+    #[pymodule_export]
+    use crate::runtime::profile_defaults::part as profile_defaults;
+    #[pymodule_export]
+    use crate::runtime::proxy::part as proxy;
+    #[pymodule_export]
+    use crate::runtime::recommend::part as recommend;
+    #[pymodule_export]
+    use crate::runtime::text_words::part as text_words;
+    #[pymodule_export]
+    use crate::subscription::answer_text::part as answer_text;
+    #[pymodule_export]
+    use crate::subscription::classify::part as classify;
+    #[pymodule_export]
+    use crate::subscription::claude_runtime::part as claude_runtime;
+    #[pymodule_export]
+    use crate::subscription::codex_runtime::part as codex_runtime;
+    #[pymodule_export]
+    use crate::subscription::draft_text::part as draft_text;
+    #[pymodule_export]
+    use crate::subscription::idle_bound::part as idle_bound;
+    #[pymodule_export]
+    use crate::subscription::schema::part as schema;
+    #[pymodule_export]
+    use crate::subscription::search_cap::part as search_cap;
+    #[pymodule_export]
+    use crate::ui::page::part as page;
+    #[pymodule_export]
+    use crate::ui::run_steps::part as run_steps;
+    #[pymodule_export]
+    use crate::ui::run_web::part as run_web;
+    #[pymodule_export]
+    use crate::ui::words::part as words;
+    #[pymodule_export]
+    use crate::voice::audio::part as voice_audio;
+    #[pymodule_export]
+    use crate::voice::call_words::part as call_words;
+    #[pymodule_export]
+    use crate::voice::speech_filter::part as speech_filter;
+    #[pymodule_export]
+    use crate::voice::stage::part as voice_stage;
 
     #[pymodule]
     mod broker {

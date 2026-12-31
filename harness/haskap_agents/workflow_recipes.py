@@ -23,7 +23,6 @@
 
 from __future__ import annotations
 
-import copy
 import json
 import re
 
@@ -31,6 +30,7 @@ from harness.haskap_agents import catalog_view, tools
 from harness.haskap_agents.conversation import AgentError, _now
 from harness.haskap_agents.quoted import own_words
 from harness.record import saved_workflows as store
+from harness.runtime.data_copy import deepcopy
 
 _STR = {"type": "string"}
 _STRS = {"type": "array", "items": {"type": "string"}}
@@ -326,7 +326,7 @@ def made(conv, a: dict) -> tuple[dict | None, str]:
 #   saved, or one the store refuses (its problems).
 def _save(conv, version: int) -> dict:
     with conv.mu:
-        prop = copy.deepcopy(conv.doc.get("recipe") or {})
+        prop = deepcopy(conv.doc.get("recipe") or {})
     if not prop:
         raise AgentError("Haskap has not proposed a workflow here")
     if prop.get("version") != version:
@@ -448,7 +448,7 @@ def taking(a: dict) -> tuple[dict, dict | None, list[str]]:
             "and the person has not said it: ask them with ask_questions (sets: other, one "
             "question each, its hint in your words), then call propose_task again with their "
             "answers in from_workflow's inputs"]
-    plan = copy.deepcopy(rec["steps"] or steps_of(rec["workflow"]))
+    plan = deepcopy(rec["steps"] or steps_of(rec["workflow"]))
     # The models the person chose for its steps this time (a saved workflow keeps none): each
     # set on its step as a plan step's model, checked by planner.step_models as one.
     models = fw.get("models") if fw.get("models") is not None else {}
@@ -507,7 +507,7 @@ def for_run(use: dict, task: dict, steps: list[dict]) -> tuple[dict | None, str,
     rec = use["rec"]
     if rec.get("shape") != "own":
         return None, "", []
-    wf = copy.deepcopy(rec["workflow"])
+    wf = deepcopy(rec["workflow"])
     done = "; ".join(task.get("done_when") or [])
     from harness.entries import target
 
@@ -612,8 +612,8 @@ def save_plan(cid: str, version: int, which: str, doc: dict, inputs: list[dict],
 
     conv = load(planner.Planner, cid, root)
     with conv.mu:
-        task = copy.deepcopy(conv.doc.get("task") or {})
-        plan = copy.deepcopy(conv.doc.get("plan") or [])
+        task = deepcopy(conv.doc.get("task") or {})
+        plan = deepcopy(conv.doc.get("plan") or [])
     if not task or int(task.get("version") or 0) != version:
         raise AgentError("the plan changed since you read it: read it again")
     goal = " ".join(str(task.get("goal") or "").split())
@@ -623,7 +623,7 @@ def save_plan(cid: str, version: int, which: str, doc: dict, inputs: list[dict],
         wf = workflow_of_steps(name, description, plan)
     else:
         # Haskap's own workflow for the plan, its steps' tasks without this task's goal.
-        wf = copy.deepcopy(doc)
+        wf = deepcopy(doc)
         for n in wf.get("nodes") or []:
             text = str(n.get("task") or "")
             if goal and text.startswith(task.get("goal") or "\0"):
