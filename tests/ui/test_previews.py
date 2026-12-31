@@ -371,6 +371,20 @@ def test_an_old_list_of_ports_is_a_run_that_is_gone(tmp_path):
     assert previews.ports_in(where) == []
 
 
+# What a jail writes in its list of ports is never waited for, and no list of its own breaks the run's page.
+@pytest.mark.skipif(sys.platform == "win32", reason="named pipes as a Linux or Mac jail makes them")
+def test_an_odd_list_of_ports_is_none(tmp_path):
+    where = tmp_path / "run" / "host" / "nodes" / "s-1" / "scratch" / previews.DIR
+    where.mkdir(parents=True)
+    (where / "bridge.sock").write_text("", encoding="utf-8")
+    for odd in ('{"ports": [5173], "at": "now"}', json.dumps({"ports": 7, "at": time.time()}), "[" * 99999):
+        (where / "ports.json").write_text(odd, encoding="utf-8")
+        assert previews.of_run(tmp_path / "run") == []
+    (where / "ports.json").unlink()
+    os.mkfifo(where / "ports.json")
+    assert previews.of_run(tmp_path / "run") == []
+
+
 # The ports a run exposes to this computer (harness.entries.inbound serve_exposed's exposed.json
 # in a step's preview folder, said again every few seconds while it serves) are the run's while
 # it is said, an address on this computer's loopback only; an old one, or another address, is
