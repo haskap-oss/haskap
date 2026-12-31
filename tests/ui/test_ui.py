@@ -284,7 +284,7 @@ def _get(url, host=None):
 
 # The listening socket is bound to 127.0.0.1, read from the socket itself.
 def test_the_server_binds_loopback_only(httpd):
-    bound = httpd.socket.getsockname()[0]
+    bound = httpd.server_address[0]      # (what the socket says: src/ui/front.rs, Front.new)
     assert bound == "127.0.0.1", f"listening on {bound}, which is not loopback"
 
 

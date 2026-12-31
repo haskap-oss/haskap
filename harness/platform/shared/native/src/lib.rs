@@ -240,6 +240,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::subscription::search_cap::part as search_cap;
     #[pymodule_export]
+    use crate::ui::front::part as front;
+    #[pymodule_export]
     use crate::ui::page::part as page;
     #[pymodule_export]
     use crate::ui::plan_graph::part as plan_graph;
