@@ -90,13 +90,17 @@ def scrub(text: str, tokens: Iterable[str]) -> str:
 def split_patch_by_file(patch: str) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     current: list[str] = []
-    for line in patch.splitlines(keepends=True):
+    # (Git ends a line at a line feed alone. What a file holds after a carriage return or the like must not pass for the
+    # start of another file: a reviewer would not be shown it.)
+    for line in patch.split("\n"):
+        line += "\n"
         if line.startswith("diff --git ") and current:
             out.append((_section_path(current), "".join(current)))
             current = []
         current.append(line)
     if current:
-        out.append((_section_path(current), "".join(current)))
+        # (What follows the last line feed: nothing, but for a patch that was cut.)
+        out.append((_section_path(current), "".join(current)[:-1]))
     return [(path, body) for path, body in out if path]
 
 
@@ -118,7 +122,7 @@ def _section_path(lines: list[str]) -> str:
 # Returns: The count of added and removed lines, ignoring ---/+++ headers.
 def _changed_lines(patch: str) -> int:
     n = 0
-    for line in patch.splitlines():
+    for line in patch.split("\n"):
         if line.startswith(("+++", "---")):
             continue
         if line.startswith(("+", "-")):

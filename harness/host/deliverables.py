@@ -288,6 +288,12 @@ def parse_patch(patch: str) -> list[dict]:
     return _native.parse_patch(patch, MAX_FILES, MAX_FILE_LINES)
 
 
+# Returns: Patch ``text`` with each character nobody sees, or that ends a line for some programs though not for git, written
+#   out ("<U+000D>"), as the change's page shows one: for a model, whose tools may read it as a line of its own.
+def visible(text: str) -> str:
+    return _native.visible(text)
+
+
 # Returns: The text of ``path`` (at most ``limit`` bytes; whether it was cut), or None when it
 #   is not a plain file inside ``root``. Read by a walk from ``root`` that follows no link
 #   (harness.runtime.anchored): agents work in there, and one could put a link to a file of
