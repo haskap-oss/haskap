@@ -178,6 +178,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::memory::runs::part as memory_runs;
     #[pymodule_export]
+    use crate::model::typed::part as typed;
+    #[pymodule_export]
     use crate::paths::part as paths;
     #[pymodule_export]
     use crate::providers::availability::part as availability;

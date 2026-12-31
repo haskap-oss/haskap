@@ -52,7 +52,7 @@ def _greenfield_target(args: argparse.Namespace, config, *,
 # Errors: SystemExit(2) with a plain sentence on stderr when the configuration
 #   cannot be used (for example started in a folder that holds the temporary folder).
 def _config_for(args: argparse.Namespace):
-    import pydantic
+    from harness.runtime.typed import refusals
 
     try:
         config = load_config(
@@ -60,7 +60,7 @@ def _config_for(args: argparse.Namespace):
             test_command=getattr(args, "test_command", None),
             mode=getattr(args, "mode", None),
         )
-    except pydantic.ValidationError as exc:
+    except refusals() as exc:
         _config_refused(args, exc)
     # Resolved after the first load because creating the project needs to know
     # where projects go, which is configuration. Re-loaded afterwards so the
