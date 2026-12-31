@@ -322,14 +322,13 @@ def test_lines_are_compared_as_python_does():
 
     from harness.platform import native
 
-    same = native.part("file_watch").same
+    blocks = native.part("text_diff").blocks
     rnd = random.Random(7)
     for size, kinds in ((8, 3), (60, 20), (400, 5), (400, 90), (400, 5000)) * 12:
         a = [rnd.randrange(kinds) for _ in range(rnd.randrange(size))]
         b = [x for x in a if rnd.random() < 0.8]
         b[len(b) // 2:len(b) // 2] = [rnd.randrange(kinds) for _ in range(rnd.randrange(size))]
-        blocks = difflib.SequenceMatcher(None, a, b).get_matching_blocks()
-        assert same(a, b) == sum(x.size for x in blocks)
+        assert blocks(a, b) == [tuple(x) for x in difflib.SequenceMatcher(None, a, b).get_matching_blocks()[:-1]]
 
 
 # A checkpoint at a point between an entry's own steps: once its signals show it has finished

@@ -20,6 +20,7 @@ use pyo3::types::PyDict;
 use crate::chars;
 use crate::data::dict;
 use crate::py::Text;
+use crate::text_diff;
 use crate::walk::{Folder, Kind, Walk, text, within};
 
 const MAX_FILES: usize = 5000;
@@ -75,79 +76,6 @@ fn read(at: &Folder, name: &OsStr) -> Option<Box<[u64]>> {
         hasher.finish()
     };
     Some(chars::lines(&data).map(number).collect())
-}
-
-// Returns: How many lines of ``a`` and ``b`` are the same ones, matched as Python's difflib.SequenceMatcher matches them:
-//   the longest run of lines that both have, then again on either side of it; a line that is more than a hundredth of a
-//   ``b`` of 200 lines or more begins no run.
-fn same(a: &[u64], b: &[u64]) -> usize {
-    if a == b {
-        return a.len();
-    }
-    // Where each line is in ``b``.
-    let mut places: HashMap<u64, Vec<usize>> = HashMap::new();
-    for (j, line) in b.iter().enumerate() {
-        places.entry(*line).or_default().push(j);
-    }
-    if b.len() >= 200 {
-        places.retain(|_, at| at.len() <= b.len() / 100 + 1);
-    }
-    let places: Vec<&[usize]> = a
-        .iter()
-        .map(|line| places.get(line).map_or(&[][..], Vec::as_slice))
-        .collect();
-    // How long the run is that ends with the line of ``a`` before and line j - 1 of ``b``, and with this one and line j.
-    let (mut last, mut now) = (vec![0; b.len() + 1], vec![0; b.len() + 1]);
-    // (Each with the longest a run in it can be: no part of what was gone over has a longer one than the whole had.)
-    let (mut out, mut todo) = (0, vec![(0..a.len(), 0..b.len(), usize::MAX)]);
-    while let Some((of_a, of_b, most)) = todo.pop() {
-        let (mut i, mut j, mut n) = (of_a.start, of_b.start, 0);
-        let mut before: &[usize] = &[];
-        for at in of_a.clone() {
-            let all = places[at];
-            let all = &all[all.partition_point(|p| *p < of_b.start)..];
-            let all = &all[..all.partition_point(|p| *p < of_b.end)];
-            for &p in all {
-                let run = last[p] + 1;
-                now[p + 1] = run;
-                if run > n {
-                    (i, j, n) = (at + 1 - run, p + 1 - run, run);
-                    if n == most {
-                        break;
-                    }
-                }
-            }
-            for &p in before {
-                last[p + 1] = 0;
-            }
-            std::mem::swap(&mut last, &mut now);
-            before = all;
-            if n == most {
-                break;
-            }
-        }
-        let most = n;
-        for &p in before {
-            last[p + 1] = 0;
-        }
-        while i > of_a.start && j > of_b.start && a[i - 1] == b[j - 1] {
-            (i, j, n) = (i - 1, j - 1, n + 1);
-        }
-        while i + n < of_a.end && j + n < of_b.end && a[i + n] == b[j + n] {
-            n += 1;
-        }
-        if n == 0 {
-            continue;
-        }
-        out += n;
-        if of_a.start < i && of_b.start < j {
-            todo.push((of_a.start..i, of_b.start..j, most));
-        }
-        if i + n < of_a.end && j + n < of_b.end {
-            todo.push((i + n..of_a.end, j + n..of_b.end, most));
-        }
-    }
-    out
 }
 
 impl Watch {
@@ -235,7 +163,8 @@ impl Watch {
         if let Some(all) = if is_text { read(at, name) } else { None } {
             match &kept {
                 Some(old) => {
-                    let same = same(&old.all, &all);
+                    let blocks = text_diff::blocks(&old.all, &all);
+                    let same: usize = blocks.iter().map(|(_, _, n)| n).sum();
                     (added, removed) = (all.len() - same, old.all.len() - same);
                 }
                 None if what == "added" => added = all.len(),
@@ -305,11 +234,5 @@ pub mod part {
             };
             all.into_iter().map(row).collect()
         }
-    }
-
-    // Returns: same's, of two lists of lines.
-    #[pyfunction]
-    fn same(a: Vec<u64>, b: Vec<u64>) -> usize {
-        super::same(&a, &b)
     }
 }

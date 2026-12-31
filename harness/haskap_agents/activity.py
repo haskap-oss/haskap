@@ -783,20 +783,16 @@ def tail(stdout: str, stderr: str, saved_text: str = "", total_lines: int | None
 #   (None: deleted), in harness.host.deliverables.parse_patch's shape with at most DIFF_LINES
 #   lines ("cut" says how many more), secrets removed; and the whole unified diff as text.
 def diff(path: str, old: str | None, new: str | None) -> tuple[dict, str]:
-    import difflib
-
     from harness.host import deliverables
 
-    a = [] if old is None else str(old).splitlines()
-    b = [] if new is None else str(new).splitlines()
     head = [f"diff --git a/{path} b/{path}"]
     if old is None:
         head.append("new file mode 100600")
     elif new is None:
         head.append("deleted file mode 100600")
-    body = list(difflib.unified_diff(a, b, "/dev/null" if old is None else f"a/{path}",
-                                     "/dev/null" if new is None else f"b/{path}", lineterm="",
-                                     n=3))
+    body = native.part("text_diff").unified(
+        "" if old is None else str(old), "" if new is None else str(new),
+        "/dev/null" if old is None else f"a/{path}", "/dev/null" if new is None else f"b/{path}", 3)
     whole = safe("\n".join(head + body), DIFF_FILE_BYTES, fold=False)
     files = deliverables.parse_patch(whole)
     f = files[0] if files else {"path": path, "old_path": path, "status": "changed",
