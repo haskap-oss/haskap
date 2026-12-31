@@ -24,6 +24,8 @@ import sys
 from importlib.machinery import ExtensionFileLoader
 from pathlib import Path
 
+from harness.platform import leaving
+
 NAME = "haskap_native"
 PLATFORM = Path(__file__).resolve().parent
 PROJECT = PLATFORM / "shared" / "native"
@@ -93,6 +95,7 @@ def _module():
     spec = importlib.util.spec_from_file_location(NAME, loader.path, loader=loader)
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
+    leaving.at_exit()
     return module
 
 

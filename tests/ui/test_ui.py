@@ -180,6 +180,7 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "library_inputs.register": "process memory only (where the Library is read from)",
         "reclaim.register_config": "process memory only",
         "run_control.end_tree": "signals a run's processes",
+        "signal.set_wakeup_fd": "process memory only (what wakes the page server for Ctrl+C)",
     }
     calls = _server_write_calls()
     assert calls - set(sanctioned) - set(not_writes) == set(), "a write no one sanctioned"

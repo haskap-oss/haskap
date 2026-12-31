@@ -30,6 +30,9 @@ const MOST_LINES: usize = 100;
 const STACK: usize = 16 << 20;
 // How long a head may take before Python is asked how long it may.
 const AT_ONCE: Duration = Duration::from_millis(50);
+// How long the connection that wakes a waiting accept may take, where only a connection does.
+#[cfg(not(target_os = "linux"))]
+const TO_WAKE: Duration = Duration::from_secs(1);
 // How long an answer of this file's own may stall.
 const STALLED: Duration = Duration::from_secs(60);
 
@@ -755,10 +758,44 @@ fn attended(stream: TcpStream, files: &Arc<Files>, server: &Py<PyAny>) {
     let _ = wire.stream.shutdown(Shutdown::Write);
 }
 
+// The port, and what has a thread that waits for a connection there give up.
+struct Port {
+    listener: Arc<TcpListener>,
+    // (The same socket again, as what can be shut: made with the port, for a time when no file can be opened.)
+    #[cfg(target_os = "linux")]
+    same: TcpStream,
+}
+
+impl Port {
+    // Takes ``port`` of ``host``. Errors: The system's.
+    fn new(host: IpAddr, port: u16) -> io::Result<Self> {
+        let listener = TcpListener::bind((host, port))?;
+        Ok(Port {
+            #[cfg(target_os = "linux")]
+            same: std::os::fd::OwnedFd::from(listener.try_clone()?).into(),
+            listener: Arc::new(listener),
+        })
+    }
+
+    // Wakes the thread that waits for a connection. Linux does as the socket is shut. Elsewhere it takes a
+    // connection, which may not come about: no file can be opened, or the system drops it.
+    // Returns: Whether the thread is sure to wake.
+    #[cfg(target_os = "linux")]
+    fn wake(&self) -> bool {
+        self.same.shutdown(Shutdown::Both).is_ok()
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn wake(&self) -> bool {
+        let address = self.listener.local_addr();
+        address.is_ok_and(|a| TcpStream::connect_timeout(&a, TO_WAKE).is_ok())
+    }
+}
+
 // The server's address, and the connections it takes.
 #[pyclass(frozen)]
 struct Front {
-    listener: Mutex<Option<Arc<TcpListener>>>,
+    port: Mutex<Option<Port>>,
     taking: Mutex<Option<JoinHandle<()>>>,
     address: SocketAddr,
     files: Arc<Files>,
@@ -768,14 +805,15 @@ struct Front {
 // Takes connections until ``under`` says stop, each answered in a thread of its own.
 fn take(listener: &TcpListener, files: &Arc<Files>, under: &Arc<Under>, server: &Arc<Py<PyAny>>) {
     while !under.stop.load(Ordering::SeqCst) {
-        let Ok((stream, _)) = listener.accept() else {
+        let taken = listener.accept();
+        if under.stop.load(Ordering::SeqCst) {
+            break;
+        }
+        let Ok((stream, _)) = taken else {
             // (Too many files open, or a caller already gone.)
             thread::sleep(AT_ONCE);
             continue;
         };
-        if under.stop.load(Ordering::SeqCst) {
-            break;
-        }
         *held(&under.count) += 1;
         let counted = Counted(under.clone());
         let (files, server) = (files.clone(), server.clone());
@@ -803,14 +841,14 @@ impl Front {
         server: String,
     ) -> PyResult<Self> {
         let taken = py.detach(|| {
-            let listener = TcpListener::bind((host, port))?;
-            let address = listener.local_addr()?;
-            Ok((listener, address))
+            let port = Port::new(host, port)?;
+            let address = port.listener.local_addr()?;
+            Ok((port, address))
         });
         let place = PathBuf::from(format!("{host}:{port}"));
-        let (listener, address) = taken.map_err(|e: io::Error| disk::refused_at(&e, &place))?;
+        let (port, address) = taken.map_err(|e: io::Error| disk::refused_at(&e, &place))?;
         Ok(Front {
-            listener: Mutex::new(Some(Arc::new(listener))),
+            port: Mutex::new(Some(port)),
             taking: Mutex::default(),
             address,
             files: Arc::new(Files { assets, server }),
@@ -827,32 +865,27 @@ impl Front {
     // ``server.attend(exchange)``, a stall allowed for ``server.timeout`` seconds.
     // Errors: ValueError when the port was given up; OSError when no thread can be started.
     fn serve(&self, server: Py<PyAny>) -> PyResult<()> {
-        let listener = held(&self.listener).clone();
+        let listener = held(&self.port).as_ref().map(|p| p.listener.clone());
         let listener = listener.ok_or_else(|| PyValueError::new_err("this server is closed"))?;
         let (files, under) = (self.files.clone(), self.under.clone());
         let server = Arc::new(server);
-        under.stop.store(false, Ordering::SeqCst);
         let taking = Builder::new().spawn(move || take(&listener, &files, &under, &server))?;
         *held(&self.taking) = Some(taking);
         Ok(())
     }
 
-    // Takes no more connections. The requests under way go on.
+    // Takes no more connections, for good, and gives the port up. The requests under way go on.
     fn stop(&self, py: Python<'_>) {
-        let taking = held(&self.taking).take();
-        let Some(taking) = taking else { return };
         self.under.stop.store(true, Ordering::SeqCst);
+        let (port, taking) = (held(&self.port).take(), held(&self.taking).take());
         py.detach(|| {
-            // (It waits for a connection: this one.)
-            drop(TcpStream::connect_timeout(&self.address, STALLED));
-            let _ = taking.join();
+            if let (Some(port), Some(taking)) = (port, taking) {
+                // (One that nothing woke ends with the next connection, or with the process.)
+                if port.wake() {
+                    let _ = taking.join();
+                }
+            }
         });
-    }
-
-    // Gives the port up.
-    fn close(&self, py: Python<'_>) {
-        self.stop(py);
-        drop(held(&self.listener).take());
     }
 
     // Waits at most ``seconds`` for the requests under way. Returns: Whether all ended.
