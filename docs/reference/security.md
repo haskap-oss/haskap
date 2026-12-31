@@ -735,7 +735,8 @@ project, no terminal and no variable of your session. A filter program that is
 only in your home folder does not run there. A repository whose `.git`, or whose
 borrowed objects, are in a folder Haskap did not make for it is refused, with
 that folder's name. git in your own repository, which no agent can write, reads
-what you can.
+what you can. What such a program can still see on Linux is which programs you are
+running and their command lines, as every program of your account can.
 
 **What is copied into a run is visible to its entries.** The run's copy of a
 Git repository holds its committed files, including a secret-like file that git
