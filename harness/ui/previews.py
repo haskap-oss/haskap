@@ -10,7 +10,8 @@
 #   when its run's jail is gone or the person closes it. Browsers send a cookie to every port of a
 #   computer, so what a page of another run asks of a preview, and what any other page asks of the
 #   person's own terminal (harness.entries.terminal_words), is refused by the page it says it is
-#   from, and no jail is given a preview's cookie. A run on a machine is served alike:
+#   from (Origin; for a picture, a script or a frame, Referer), or by its saying only that it is from
+#   another port (Sec-Fetch-Site), and no jail is given a preview's cookie. A run on a machine is served alike:
 #   its preview folder here holds a stand-in for the bridge there (harness.entries.inbound
 #   serve_machine_bridge), its socket's connections joined to the ones the bridge there keeps
 #   open home through a tunnel, and its list of ports said from there.
@@ -64,6 +65,14 @@ def _without_ours(head: bytes) -> bytes:
 def _said(head: bytes, name: bytes) -> list[bytes]:
     fields = (line.partition(b":") for line in head.partition(b"\r\n\r\n")[0].split(b"\r\n")[1:])
     return [value.strip() for key, _, value in fields if key.strip().lower() == name]
+
+
+# Returns: The port of this computer that each of ``pages`` (addresses) is on, 0 for one of elsewhere; one that names
+#   no page ("null") is left out.
+# Errors: ValueError when one cannot be read.
+def _ports_of(pages: list[bytes]) -> list[int]:
+    named = [url for url in (urllib.parse.urlsplit(p.decode("latin-1")) for p in pages) if url.hostname]
+    return [(url.port or 80) if url.hostname in _LOOPBACK else 0 for url in named]
 
 
 # Returns: How long the body after a request's head ``head`` is, in bytes; None for one sent in chunks.
@@ -189,22 +198,36 @@ class Preview:
             threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
         self.close()
 
-    # Returns: Whether the page a request says it is from (its Origin, "" for none said) may ask this one
-    #   anything: itself, and for a page that is not kept for the person alone (a terminal's) every
-    #   other but another run's.
-    def _may_ask(self, origin: str) -> bool:
-        if not origin:
-            return True
+    # Returns: Whether the page that made the request with head ``head`` may ask this one anything. The page's own may;
+    #   another run's never, nor for a page that is kept for the person alone (a terminal's) any other that says its
+    #   Origin, or that shows a preview.
+    def _may_ask(self, head: bytes) -> bool:
+        origins = _said(head, b"origin")
         try:
-            from_ = urllib.parse.urlsplit(origin)
-            port = (from_.port or 80) if from_.hostname in _LOOPBACK else 0
+            named, pages = _ports_of(origins), _ports_of(_said(head, b"referer"))
         except ValueError:
             return False
-        if port == self.port:
-            return True
         with _LOCK:
-            theirs = _SHOWED.get(port, self.where)
-        return theirs == self.where and not terminal_words.is_kept(self.where, self.port)
+            showed = {port: _SHOWED.get(port) for port in (*named, *pages) if port != self.port}
+        if any(run not in (None, self.where) for run in showed.values()):
+            return False
+        # (A browser says no Origin with a picture, a script, a style, a frame or a link, and "null" with the form of a
+        # page that keeps back which it is.)
+        others = [port for port in named or pages if port != self.port and (named or showed[port])]
+        if others and terminal_words.is_kept(self.where, self.port):
+            return False
+        if named or any(port == self.port or showed[port] for port in pages):
+            return True
+        by = _said(head, b"sec-fetch-site")
+        if by and all(site in (b"same-origin", b"none") for site in by):
+            return True
+        if origins or pages or not by:
+            return not origins
+        # By a page that keeps back which: only a page opened by itself, as Haskap's own page, which says no Referer,
+        # opens a preview. (One that another run's page opens so, with its Referer kept back, cannot be told from it.
+        # That page can read nothing of it.)
+        return head.startswith(b"GET ") and _said(head, b"sec-fetch-mode") == [b"navigate"] \
+            and _said(head, b"sec-fetch-dest") == [b"document"]
 
     def _reply(self, conn, status: str, headers: dict, body: bytes = b"") -> None:
         head = f"HTTP/1.1 {status}\r\n" + "".join(f"{k}: {v}\r\n" for k, v in headers.items())
@@ -257,8 +280,7 @@ class Preview:
             if not secrets.compare_digest(cookies.get(self.cookie, ""), self.token):
                 return self._reply(conn, "403 Forbidden", {"Content-Type": "text/plain"},
                                    b"Open this preview from its run in Haskap.\n")
-            said = re.search(rb"(?im)^origin:[ \t]*([^\r\n]*)", head.split(b"\r\n\r\n", 1)[0])
-            if not self._may_ask(said.group(1).decode("latin-1").strip() if said else ""):
+            if not self._may_ask(head):
                 return self._reply(conn, "403 Forbidden", {"Content-Type": "text/plain"},
                                    b"Another page asked for this one.\n")
             try:
@@ -274,6 +296,13 @@ class Preview:
             up.sendall(f"{self.port}\n".encode()
                        + terminal_words.head_for(self.where, self.port, head))
         except OSError:
+            conn.close()
+            return
+        except (ValueError, TypeError):
+            # (An address or a cookie that cannot be read. The browser would wait for an answer.)
+            with contextlib.suppress(OSError):
+                self._reply(conn, "403 Forbidden", {"Content-Type": "text/plain"},
+                            b"Open this preview from its run in Haskap.\n")
             conn.close()
             return
         conn.settimeout(None)
