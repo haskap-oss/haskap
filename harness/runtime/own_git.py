@@ -9,7 +9,7 @@
 # 24.04's 2.43), ./setup.sh builds the git that config/toolchains.yaml pins (git:) into its own
 # folder under the toolchains, git-<version>:
 #   1. the source tarball is downloaded and checked against its pinned sha256 before it is
-#      unpacked (tarfile's data filter);
+#      unpacked (toolchain_install._unpack);
 #   2. make builds and installs it into a temporary folder beside the destination: relocatable
 #      (RUNTIME_PREFIX), https through libcurl, without Tcl/Tk, gettext, Perl, Python, OpenSSL
 #      (git's own hashes) and Rust;
@@ -35,7 +35,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 import urllib.request
@@ -143,7 +142,7 @@ def _system_path_env() -> dict:
 #   place when complete; an earlier folder of that name is replaced.
 def install() -> str:
     from harness.runtime import host_git
-    from harness.runtime.toolchain_install import InstallError
+    from harness.runtime.toolchain_install import InstallError, _unpack
 
     if _windows():
         return install_windows()
@@ -173,8 +172,7 @@ def install() -> str:
         if got != decl["sha256"]:
             raise InstallError(f"refused: {archive.name} has sha256 {got}, not the pinned "
                                f"{decl['sha256']}")
-        with tarfile.open(archive) as tar:
-            tar.extractall(work / "src", filter="data")
+        _unpack(archive, work / "src")
         tops = [p for p in (work / "src").iterdir() if p.is_dir()]
         if len(tops) != 1:
             raise InstallError(f"refused: {archive.name} does not unpack to one folder")

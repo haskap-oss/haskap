@@ -40,8 +40,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.paths import claude_code_home, glm_coding_home, local_only
+from harness.platform import native
 from harness.runtime import file_lock, toolchains
 from harness.runtime.run_env import subprocess_env
+
+_RULES = native.part("claude_code")
 
 PROVIDER = "claude-code"
 # The stand-in recorder of a local-only instance: its proxy's Unix socket
@@ -421,21 +424,6 @@ CLAUDE_MARK_UNOWNED = 2.0
 CLAUDE_MARK_WAIT = 15.0
 
 
-# Returns: Whether any process this one can see is in pid namespace ``ns`` ("pid:[N]").
-def _namespace_alive(ns: str) -> bool:
-    try:
-        pids = [d for d in os.listdir("/proc") if d.isdigit()]
-    except OSError:
-        return True
-    for pid in pids:
-        try:
-            if os.readlink(f"/proc/{pid}/ns/pid") == ns:
-                return True
-        except OSError:
-            continue
-    return False
-
-
 # Returns: Whether Claude Code's renewal mark ``mark`` was left by a process that has ended: its
 #   owner record names a pid namespace no process is in any more (or this one's, and its pid is
 #   gone; on Windows this computer, and its pid is gone), or it has had no owner record for
@@ -468,7 +456,7 @@ def _mark_left(mark: Path) -> bool:
         return False
     if ns == mine:
         return not os.path.exists(f"/proc/{pid}")
-    return not _namespace_alive(ns)
+    return not _RULES.namespace_alive(ns)
 
 
 # Returns: Whether the owner of a renewal mark made on Windows ("win32:<computer name>", as
@@ -623,18 +611,10 @@ class SignInWatch:
                 if self._seen.get(f) == size:
                     continue
                 self._seen[f] = size
-                with open(f, "rb") as fh:
-                    data = fh.read(4_000_000)
             except OSError:
                 continue
-            for line in data.splitlines():
-                if b'"assistant"' not in line:
-                    continue
-                try:
-                    if json.loads(line).get("type") == "assistant":
-                        return True
-                except (ValueError, AttributeError):
-                    continue
+            if _RULES.has_answer(f):
+                return True
         return False
 
     def done(self) -> bool:

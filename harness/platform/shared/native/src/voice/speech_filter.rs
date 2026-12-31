@@ -36,11 +36,12 @@
 // "und", "y", a hyphen loop "A-b-b-b-b-b-b-"): tests/voice/test_speech_filter.py keeps them.
 
 use std::collections::HashSet;
-use std::sync::LazyLock;
 
 use pyo3::prelude::*;
 
-use crate::pyre::{Found, Halves, Lazy, Re, casefold, is_alpha, is_word, normal, one_line, strip};
+use crate::pyre::{
+    Found, Halves, Lazy, Once, Re, casefold, is_alpha, is_word, normal, one_line, strip,
+};
 
 // The longest text inside a bracket that is taken as a caption (a longer one is kept as words).
 const TAG_CHARS: usize = 40;
@@ -313,7 +314,7 @@ fn letters(text: &str) -> String {
     text.chars().filter(|c| is_alnum(*c)).collect()
 }
 
-static STOCK: LazyLock<HashSet<String>> = LazyLock::new(|| {
+static STOCK: Once<HashSet<String>> = Once::new(|| {
     let each = STOCK_LINES.iter().map(|x| letters(x));
     each.filter(|x| !x.is_empty()).collect()
 });

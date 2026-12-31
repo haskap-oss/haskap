@@ -126,6 +126,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::entries::places::part as places;
     #[pymodule_export]
+    use crate::entries::reach::part as reach;
+    #[pymodule_export]
     use crate::entries::rehost::part as rehost;
     #[pymodule_export]
     use crate::entries::shared::part as shared;
@@ -224,6 +226,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::runtime::browser_relay::part as browser_relay;
     #[pymodule_export]
+    use crate::runtime::chrome_files::part as chrome_files;
+    #[pymodule_export]
     use crate::runtime::language::part as language;
     #[pymodule_export]
     use crate::runtime::licences::part as licences;
@@ -236,6 +240,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::runtime::proxy::part as proxy;
     #[pymodule_export]
+    use crate::runtime::proxy_state::part as proxy_state;
+    #[pymodule_export]
     use crate::runtime::recommend::part as recommend;
     #[pymodule_export]
     use crate::runtime::saved::part as saved;
@@ -247,6 +253,8 @@ mod haskap_native {
     use crate::subscription::antigravity_runtime::part as antigravity_runtime;
     #[pymodule_export]
     use crate::subscription::classify::part as classify;
+    #[pymodule_export]
+    use crate::subscription::claude_code::part as claude_code;
     #[pymodule_export]
     use crate::subscription::claude_runtime::part as claude_runtime;
     #[pymodule_export]

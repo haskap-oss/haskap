@@ -40,10 +40,11 @@ _JS_MANAGERS = (("pnpm-lock.yaml", "pnpm", "pnpm test"), ("yarn.lock", "yarn", "
                 ("bun.lockb", "bun", "bun test"), ("bun.lock", "bun", "bun test"))
 
 
-# Returns: A file's text (invalid bytes replaced), at most `cap` characters; "" when unreadable.
+# Returns: A file's text (invalid bytes replaced), at most `cap` characters; "" when unreadable or no file.
 def _read(p: Path, cap: int = 200_000) -> str:
     try:
-        return p.read_text(errors="replace", encoding="utf-8")[:cap]
+        # (A regular file only: opening a named pipe waits for a writer, for ever.)
+        return p.read_text(errors="replace", encoding="utf-8")[:cap] if p.is_file() else ""
     except OSError:
         return ""
 
