@@ -7,7 +7,7 @@
 #![cfg_attr(not(unix), allow(dead_code))]
 
 use indexmap::IndexMap;
-use pyo3::exceptions::PyOverflowError;
+use pyo3::exceptions::{PyEOFError, PyOverflowError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
@@ -28,6 +28,21 @@ pub fn damaged(why: &str) -> PyErr {
     })
 }
 
+// Returns: ``error``, or the ReadError saying it when it is what Python raises for compressed data that is damaged or
+//   ends too soon, so that an archive is refused in one way whatever is wrong with it.
+fn told(py: Python<'_>, error: PyErr) -> PyErr {
+    let class = error.get_type(py);
+    let named = |n: &str| class.name().is_ok_and(|c| c == n);
+    let of = |n: &str| class.module().is_ok_and(|m| m == n);
+    if named("error") && of("zlib") {
+        damaged(&format!("zlib error: {}", error.value(py)))
+    } else if named("LZMAError") || error.is_instance_of::<PyEOFError>(py) {
+        damaged(&error.value(py).to_string())
+    } else {
+        error
+    }
+}
+
 // A file object of Python's, read in large pieces. ``at`` is where the next byte read is in it.
 struct Source {
     file: Py<PyAny>,
@@ -42,7 +57,10 @@ impl Source {
         if self.from < self.held.as_bytes(py).len() {
             return Ok(true);
         }
-        let read = self.file.bind(py).call_method1("read", (AT_ONCE,))?;
+        // (read1: what could be read is handed over first, and an error only met when more is asked for, so that what
+        // follows the archive's own end does not matter.)
+        let read = self.file.bind(py).call_method1("read1", (AT_ONCE,));
+        let read = read.map_err(|e| told(py, e))?;
         self.held = read.cast_into::<PyBytes>()?.unbind();
         self.from = 0;
         Ok(!self.held.as_bytes(py).is_empty())
@@ -97,7 +115,8 @@ impl Source {
                 self.from = usize::try_from(to - back).unwrap_or(0);
             } else {
                 // (What a file object can go to; a compressed one reads on, or again from its start.)
-                self.file.bind(py).call_method1("seek", (to,))?;
+                let gone = self.file.bind(py).call_method1("seek", (to,));
+                gone.map_err(|e| told(py, e))?;
                 self.held = PyBytes::new(py, b"").unbind();
                 self.from = 0;
             }

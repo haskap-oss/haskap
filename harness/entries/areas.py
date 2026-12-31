@@ -54,23 +54,23 @@ CONNECTION_RUNTIME = {"claude_sub": "claude-code", "glm_sub": "claude-code",
 #   exception, if any); "A OR B" when either is; "A AND B" when both are. An expression that
 #   cannot be read is not free.
 def is_free(expr: str) -> bool:
-    return _LICENCES.is_free(expr or "")
+    return _LICENCES.is_free(native.text(expr or ""))
 
 
 # Returns: The ids named in ``expr`` (SPDX's spelling where known); [expr] when it cannot be read.
 def ids_of(expr: str) -> list[str]:
-    return _LICENCES.ids_of(expr or "")
+    return _LICENCES.ids_of(native.text(expr or ""))
 
 
 # Returns: Licence expression ``expr`` as people know it ("CC-BY-NC-4.0" is "CC BY-NC 4.0").
 def shown(expr: str) -> str:
-    return _LICENCES.shown(expr or "")
+    return _LICENCES.shown(native.text(expr or ""))
 
 
 # Returns: (what licence ``expr`` allows in one plain sentence, the limit on its use Haskap
 #   asks about: "non-commercial", "unknown", or "" when it asks nothing).
 def terms(expr: str) -> tuple[str, str]:
-    return _LICENCES.terms(expr or "")
+    return _LICENCES.terms(native.text(expr or ""))
 
 
 # ------------------------------------------------------------------ entries
