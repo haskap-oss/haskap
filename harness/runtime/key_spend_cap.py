@@ -39,9 +39,11 @@ import secrets
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from harness.platform import native
 from harness.runtime import private_json
 from harness.ui.words import tr
 
@@ -57,6 +59,10 @@ WAIT_S = 0.25
 # The holds this process has in flight, and what those that wait for room are told by when one ends.
 _ours: set[str] = set()
 _settled = threading.Condition()
+
+
+# What gathers the holds and the settlings asked for at once (src/runtime/rounds.rs of the native library).
+_ROUNDS = native.part("rounds").Rounds()
 
 
 def _path() -> Path:
@@ -126,16 +132,25 @@ def _today() -> str:
 # Returns: What was spent on keys on ``day`` (today by default), in US dollars.
 # Errors: OSError or ValueError when the day's record exists and cannot be read.
 def spent(day: str = "") -> float:
-    p = _day_dir() / f"{day or _today()}.json"
+    return _record(day or _today())[0]
+
+
+# Returns: What was spent on keys on ``day``, and in how many requests. Errors: spent's.
+def _record(day: str) -> tuple[float, int]:
+    p = _day_dir() / f"{day}.json"
     try:
         doc = json.loads(p.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return 0.0
+        return 0.0, 0
     usd = doc.get("usd") if isinstance(doc, dict) else None
     if isinstance(usd, bool) or not isinstance(usd, (int, float)) or not math.isfinite(usd) \
             or usd < 0:
         raise ValueError(f"the spending record {p.name} cannot be read")
-    return float(usd)
+    try:
+        had = int(doc.get("requests") or 0)
+    except (TypeError, ValueError, OverflowError):
+        had = 0
+    return float(usd), had
 
 
 # Adds ``usd`` (a request's cost) to today's spending. Never raises: a record that cannot be
@@ -147,8 +162,8 @@ def add(usd: float | None) -> None:
         return
     if not math.isfinite(usd) or not usd > 0:
         return          # a NaN is not > 0 either; an infinity is not a cost
-    with contextlib.suppress(Exception), private_json.locked(DAY_LOCK):
-        _count(_today(), usd, 1)
+    with contextlib.suppress(Exception):
+        _change(_Settling("", usd))
 
 
 # Returns: What requests on their way are held at: {hold: {"usd", "pid", "start", "boot"}}, without
@@ -203,17 +218,11 @@ def hold(usd: float | None, estimate: bool = True,
         return "", ""
     while True:
         try:
-            with private_json.locked(DAY_LOCK):
-                why, limit = refusal(amount, estimate), current()["usd_per_day"]
-                if why:
-                    return None, why
-                if limit is None:
-                    return "", ""
-                held = _in_flight()
-                if spent() + sum(h["usd"] for h in held.values()) + amount <= limit + 1e-9:
-                    return _hold(held, amount), ""
+            told = _change(_Holding(amount, estimate))
         except (OSError, ValueError):
             return None, UNREADABLE
+        if told != NO_ROOM:
+            return told
         why = stop()
         if not why:
             with _settled:
@@ -221,19 +230,6 @@ def hold(usd: float | None, estimate: bool = True,
             why = stop()
         if why:
             return None, why
-
-
-# Adds a hold of ``amount`` to ``held``, those in flight; DAY_LOCK is held. Returns: It.
-def _hold(held: dict[str, dict], amount: float) -> str:
-    from harness.runtime import run_control
-
-    key, me = secrets.token_hex(8), run_control.identify(os.getpid())
-    if me is None:
-        raise ValueError("this process cannot be told from another")
-    held[key] = {"usd": amount, "pid": me.pid, "start": me.start, "boot": me.boot}
-    private_json.write_json(_day_dir() / IN_FLIGHT, held)
-    _ours.add(key)
-    return key
 
 
 # Ends a hold: adds what its request cost (``usd``; nothing when it was not sent) to today's
@@ -247,45 +243,109 @@ def settle(held: str | None, usd: float | None) -> None:
         cost = float(usd or 0.0)
     except (TypeError, ValueError):
         cost = math.nan
-    with contextlib.suppress(Exception), private_json.locked(DAY_LOCK):
-        if held not in _ours:
-            return
-        try:
-            holds = _in_flight()
-        except (OSError, ValueError):
-            holds = {}
-        _ours.discard(held)
-        was = holds.pop(held, None)
-        if not math.isfinite(cost):
-            cost = was["usd"] if was else 0.0
-        # (Counted before it is let go of: in between it counts twice, never not at all.)
-        with contextlib.suppress(OSError, ValueError):
-            if cost > 0:
-                _count(_today(), cost, 1)
-        if was:
-            private_json.write_json(_day_dir() / IN_FLIGHT, holds)
+    with contextlib.suppress(Exception):
+        _change(_Settling(held, cost))
     _ours.discard(held)
     with _settled:
         _settled.notify_all()
 
 
-# Adds ``usd`` and ``n`` requests to the record of ``day``; DAY_LOCK is held.
-# Errors: OSError or ValueError when the day's record exists and cannot be read (spent): it is
-#   left as it is, never written over from $0, so refusal keeps refusing while a cap is set
-#   (add and settle pass the error over).
-def _count(day: str, usd: float, n: int) -> None:
-    if not math.isfinite(usd):
-        return          # never a NaN-derived total: it would read back as $0 spent
-    p = _day_dir() / f"{day}.json"
-    before = spent(day)
-    if not math.isfinite(before + usd):
-        return
-    try:
-        had = int((json.loads(p.read_text(encoding="utf-8")) or {}).get("requests") or 0)
-    except (OSError, ValueError, AttributeError):
-        had = 0
-    private_json.write_json(p, {"day": day, "usd": round(max(0.0, before + usd), 6),
-                                "requests": had + n})
+# A hold of ``usd`` that is asked for (hold), and the end of hold ``key`` ("": there was none) whose request cost
+# ``usd`` (settle, add).
+@dataclass(frozen=True)
+class _Holding:
+    usd: float
+    estimate: bool
+
+
+@dataclass(frozen=True)
+class _Settling:
+    key: str
+    usd: float
+
+
+# What a hold is told when only what others are held at is in its way.
+NO_ROOM: tuple[None, str] = (None, "")
+
+
+# Makes ``change`` with those asked for by other threads meanwhile. Returns: What it is told (_round).
+# Errors: _round's.
+def _change(change: _Holding | _Settling) -> tuple[str | None, str]:
+    return _ROUNDS.change(f"{private_json.config_dir()}\n{_day_dir()}", change, _round)
+
+
+# Makes ``changes`` to today's spending and to what is in flight, as if each came alone, in their order, under
+# DAY_LOCK; each file is written once. A day's record that cannot be read is left as it is, never written over from
+# $0, so refusal keeps refusing while a cap is set.
+# Returns: What each is told: a hold what hold() returns, or NO_ROOM; a settling nothing of use.
+# Errors: OSError where the lock cannot be taken: nothing is changed.
+def _round(changes: list[_Holding | _Settling]) -> list[tuple[str | None, str]]:
+    told, made = [], []
+    with private_json.locked(DAY_LOCK):
+        day = _today()
+        try:
+            usd, requests = _record(day)
+        except (OSError, ValueError):
+            usd = requests = None
+        flying = None
+        if any(isinstance(c, _Holding) or c.key for c in changes):
+            with contextlib.suppress(OSError, ValueError):
+                flying = _in_flight()
+        cap, counted, ended = current(), 0, False
+        for c in changes:
+            if isinstance(c, _Holding):
+                now = _hold(c, cap, usd, flying)
+                if now[0]:
+                    made.append(len(told))
+                told.append(now)
+                continue
+            told.append(("", ""))
+            cost = c.usd
+            if c.key:
+                if c.key not in _ours:
+                    continue
+                _ours.discard(c.key)
+                was = (flying or {}).pop(c.key, None)
+                ended = ended or was is not None
+                if not math.isfinite(cost):
+                    cost = was["usd"] if was else 0.0
+            # (Never a total that is no number: it would read back as $0 spent.)
+            if cost > 0 and usd is not None and math.isfinite(usd + cost):
+                usd, counted = round(max(0.0, usd + cost), 6), counted + 1
+        # (A request is counted before it is let go of: in between it counts twice, never not at all.)
+        if counted:
+            with contextlib.suppress(OSError, ValueError):
+                private_json.write_json(_day_dir() / f"{day}.json",
+                                        {"day": day, "usd": usd, "requests": requests + counted})
+        if made or ended:
+            try:
+                private_json.write_json(_day_dir() / IN_FLIGHT, flying)
+                _ours.update(told[i][0] for i in made)
+            except (OSError, ValueError):
+                for i in made:
+                    told[i] = (None, UNREADABLE)
+    return told
+
+
+# Adds hold ``c`` to those in ``flying`` where the cap has room for it beside ``usd``, what was spent today (each
+# None: it cannot be read). Returns: What _round tells it.
+def _hold(c: _Holding, cap: dict, usd: float | None, flying: dict[str, dict] | None) -> tuple[str | None, str]:
+    from harness.runtime import run_control
+
+    limit = cap["usd_per_day"]
+    if limit is None:
+        return "", ""
+    why = _over(cap, usd, c.usd, c.estimate)
+    if why:
+        return None, why
+    me = run_control.identify(os.getpid())
+    if flying is None or me is None:        # (or this process cannot be told from another)
+        return None, UNREADABLE
+    if usd + sum(h["usd"] for h in flying.values()) + c.usd > limit + 1e-9:
+        return NO_ROOM
+    key = secrets.token_hex(8)
+    flying[key] = {"usd": c.usd, "pid": me.pid, "start": me.start, "boot": me.boot}
+    return key, ""
 
 
 # Why nothing is sent while what the cap is checked against cannot be read.
@@ -298,14 +358,23 @@ UNREADABLE = ("today's spending on keys could not be read, so the spending cap f
 #   ``estimate``: it is what the request is expected to cost (a paid search), not its most.
 def refusal(worst_usd: float | None, estimate: bool = False) -> str:
     cap = current()
+    if cap["usd_per_day"] is None:
+        return ""
+    try:
+        today = spent()
+    except (OSError, ValueError):
+        today = None
+    return _over(cap, today, worst_usd, estimate)
+
+
+# Returns: refusal's answer under the cap ``cap``, with ``today`` spent (None: it cannot be read).
+def _over(cap: dict, today: float | None, worst_usd: float | None, estimate: bool) -> str:
     limit = cap["usd_per_day"]
     if limit is None:
         return ""
     if cap["problem"]:
         return cap["problem"].rstrip(".") + "; not sent"
-    try:
-        today = spent()
-    except (OSError, ValueError):
+    if today is None:
         return UNREADABLE
     try:
         worst = None if worst_usd is None else float(worst_usd)

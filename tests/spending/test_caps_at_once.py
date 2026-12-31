@@ -370,3 +370,74 @@ def test_without_a_cap_a_request_writes_once(world, monkeypatch):
     monkeypatch.setattr(private_json, "write_json", lambda path, doc: written.append(path.name) or real(path, doc))
     assert world.ask()[0][0] == 200
     assert written == [f"{cap._today()}.json"]
+
+
+# Requests of one process that hold or settle at once share the writes, each of which waits for the disk; none
+# goes on before what it holds or cost is safe there, and together they never pass the cap.
+def test_requests_at_once_share_the_writes(monkeypatch):
+    assert cap.save(3.0)["ok"]
+    real, written, wrong = os.fsync, [], []
+
+    def slow(fd: int) -> None:
+        time.sleep(0.02)
+        real(fd)
+        written.append(1)
+
+    monkeypatch.setattr(os, "fsync", slow)
+    lock, spent = threading.Lock(), [0.0]
+
+    def ask() -> None:
+        held, why = cap.hold(0.25)
+        there = _held()
+        with lock:
+            if why or held not in there or cap.spent() + sum(h["usd"] for h in there.values()) > 3.0 + 1e-9:
+                wrong.append((held, why))
+        cap.settle(held, 0.1)
+        with lock:
+            spent[0] += 0.1
+            if cap.spent() < spent[0] - 1e-9 or held in _held():
+                wrong.append(held)
+
+    threads = [threading.Thread(target=ask) for _ in range(24)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not wrong and cap.spent() == pytest.approx(2.4) and not _held()
+    assert json.loads((cap._day_dir() / f"{cap._today()}.json").read_text(encoding="utf-8"))["requests"] == 24
+    assert len(written) < 48            # one after another they are 72
+
+
+# A round tells each thread its own; where it breaks off, the thread that made it gets the error itself and the
+# others an OSError; changes at another place are made in a round of their own.
+def test_a_round_that_breaks_off_leaves_nobody_waiting():
+    from harness.platform import native
+
+    rounds, got, first = native.part("rounds").Rounds(), {}, threading.Event()
+
+    def make(changes: list) -> list:
+        if "first" in changes:
+            first.set()
+            time.sleep(0.3)
+        if "bad" in changes:
+            raise KeyError("bad")
+        return [(c, len(changes)) for c in changes]
+
+    def change(place: str, what: str) -> None:
+        try:
+            got[what] = rounds.change(place, what, make)
+        except Exception as e:  # noqa: BLE001 - whichever it is is what is looked at
+            got[what] = type(e)
+
+    threads = [threading.Thread(target=change, args=a) for a in (
+        ("here", "first"), ("here", "bad"), ("here", "b"), ("here", "c"), ("there", "d"), ("there", "e"))]
+    threads[0].start()
+    assert first.wait(10)
+    for t in threads[1:]:
+        t.start()
+    for t in threads:
+        t.join(10)
+        assert not t.is_alive()
+    assert got["first"] == ("first", 1) and got["d"] == ("d", 2) and got["e"] == ("e", 2)
+    assert sorted(got[w].__name__ for w in ("bad", "b", "c")) == ["KeyError", "OSError", "OSError"]
+    assert rounds.change("here", "again", make) == ("again", 1)

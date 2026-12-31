@@ -256,6 +256,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::runtime::recommend::part as recommend;
     #[pymodule_export]
+    use crate::runtime::rounds::part as rounds;
+    #[pymodule_export]
     use crate::runtime::saved::part as saved;
     #[pymodule_export]
     use crate::runtime::text_words::part as text_words;

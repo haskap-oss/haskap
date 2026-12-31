@@ -19,6 +19,7 @@ pub mod proxy_request;
 pub mod proxy_send;
 pub mod proxy_state;
 pub mod recommend;
+pub mod rounds;
 pub mod saved;
 pub mod text_words;
 
