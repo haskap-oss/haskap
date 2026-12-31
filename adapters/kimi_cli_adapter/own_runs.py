@@ -299,15 +299,15 @@ def plugin(source: Path, plugins: Path, server: Path, workspace: Path) -> None:
     (to / "plugin.json").write_text(json.dumps(spec, indent=2), encoding="utf-8")
 
 
-# Returns: (the servers of MCP configuration file ``path`` ({name: entry}), each one it starts
+# Returns: (the servers of MCP configuration file ``path`` of the project ({name: entry}), each one it starts
 #   started by Haskap's checked ``server``, behind SERVER, which notes in ``ended`` one that ends
 #   before it answers; why each other one is not given), ``taken`` the names of Haskap's own.
 # Errors: ValueError when it is no MCP configuration.
-def servers(path: Path, server: Path, risk_socket: str, grant: str, ended: Path, taken=()
+def servers(path: Path, workspace: Path, server: Path, risk_socket: str, grant: str, ended: Path, taken=()
             ) -> tuple[dict, list[str]]:
     from adapters._shared.injail import project_config
 
-    doc, why = project_config.read_json(path)
+    doc, why = project_config.read_json(path, workspace)
     theirs = doc.get("mcpServers") if isinstance(doc, dict) else None
     if why or not isinstance(theirs, dict) or not theirs:
         raise ValueError(f"{path.name} is no MCP configuration ({why or 'no mcpServers'})")

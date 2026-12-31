@@ -588,7 +588,7 @@ def own_plan(ctx):
                         ctx.workspace)
     doc, said, ro = mcp_config(ctx), [], []
     for name in given.values("--mcp-config-file"):
-        more, why = own_runs.servers(own_runs.in_project(ctx.workspace, name, False), server,
+        more, why = own_runs.servers(own_runs.in_project(ctx.workspace, name, False), ctx.workspace, server,
                                      ctx.risk_socket, GRANT_ENV, ctx.scratch / ENDED,
                                      tuple(doc["mcpServers"]))
         doc["mcpServers"].update(more)
