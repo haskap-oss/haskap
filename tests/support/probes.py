@@ -19,16 +19,16 @@ from harness.models import Diff
 # the index, never format-patch, so no author or committer identity is in the patch).
 # Side effects: stages every change in the worktree (`git add -A`, artifacts excluded).
 def capture_diff(*, worktree) -> Diff:
-    from harness.runtime import git_ops
+    from harness.runtime import git_ops, host_git
 
     # Runs git in the worktree the way the harness runs an agent's git.
     def git(*args: str) -> str:
         return git_ops._agent_git(worktree.path, *args, writable=worktree.writable)
 
     git("add", "-A", "--", ".", *git_ops._ARTIFACT_EXCLUDES)
-    patch = git("diff", "--cached", *git_ops.DIFF_FLAGS, worktree.base_ref, "--")
-    name_only = git("diff", "--cached", "--name-only", *git_ops.DIFF_FLAGS, worktree.base_ref, "--")
-    numstat = git("diff", "--cached", "--numstat", *git_ops.DIFF_FLAGS, worktree.base_ref, "--")
+    patch = git("diff", "--cached", *host_git.DIFF_FLAGS, worktree.base_ref, "--")
+    name_only = git("diff", "--cached", "--name-only", *host_git.DIFF_FLAGS, worktree.base_ref, "--")
+    numstat = git("diff", "--cached", "--numstat", *host_git.DIFF_FLAGS, worktree.base_ref, "--")
     files = tuple(f.strip() for f in name_only.splitlines() if f.strip())
     return Diff(patch=patch, files=files, lines_changed=git_ops._lines_changed(numstat))
 

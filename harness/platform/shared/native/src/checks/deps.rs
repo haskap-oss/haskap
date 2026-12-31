@@ -769,6 +769,14 @@ fn files(halves: Halves, patch: &str) -> Vec<PatchFile> {
     out
 }
 
+// Returns: Whether ``path`` is a file whose changed lines are read for packages.
+pub fn is_read(path: &str) -> bool {
+    let name = leaf(path);
+    MANIFESTS.contains(&name)
+        || LOCKS.contains(&name)
+        || matches!(name, "pnpm-lock.yaml" | "pnpm-workspace.yaml")
+}
+
 // What harness/checks/deps.py and harness/runtime/dep_files.py call.
 #[pymodule(name = "deps")]
 pub mod part {

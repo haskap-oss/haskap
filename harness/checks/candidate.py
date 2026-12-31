@@ -18,7 +18,7 @@ from harness.checks.deps import reader_of as deps_reader_of
 from harness.checks.efficacy import is_test_file
 from harness.checks.gate import DECISION_POLICY
 from harness.checks.requirement_changes import removal_waives_efficacy
-from harness.checks.secrets import scan_secrets
+from harness.checks.secrets import scan_change
 from harness.config import GateConfig
 from harness.models import (
     BuildResult,
@@ -188,7 +188,7 @@ def automated_checks(build: BuildResult, gate: GateConfig,
     # dependency change introduced in an earlier round and carried forward is
     # still in the change being judged, and scanning only the delta would stop
     # seeing it the moment a round chained.
-    secrets = scan_secrets(build.gate_diff.patch)
+    secrets = scan_change(build.gate_diff)
     # pyproject.toml and pnpm-lock.yaml read by their structure, both
     # versions compared; what cannot be read or contradicts itself
     # is a problem the gate blocks on.

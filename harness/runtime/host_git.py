@@ -23,14 +23,18 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import secrets
 import shlex
 import shutil
 import subprocess
 import sys
-from collections.abc import Sequence
+import tempfile
+import threading
+from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import IO
 
 from harness.runtime.run_env import subprocess_env
 
@@ -49,7 +53,19 @@ SAFE_CONFIG = (
 )
 
 # Flags for every diff whose text is read, hashed or shown.
-DIFF_FLAGS = ("--no-color", "--no-ext-diff", "--no-textconv", "--no-renames")
+DIFF_FLAGS = ("--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--default-prefix")
+
+# `git hash-object -t tree /dev/null`: attributes read from here are none.
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+
+# What stands before the command that compares two commits (diff, diff-tree). No .gitattributes counts, neither one of the
+# change nor the person's: one there could have git say of a file only that it differs. (--attr-source is git's since 2.41,
+# before MIN_VERSION. What a repository's own info/attributes and settings still make git call binary is read by
+# harness.runtime.changed.) And a path is written as it is, not in git's own way for one that holds an é, which no rule
+# about paths knows.
+AS_IT_IS = (f"--attr-source={EMPTY_TREE}", "-c", f"core.attributesFile={os.devnull}", "-c", "core.quotePath=false")
+
 
 # Identity is a GIT_* setting the harness means to pass on (the sandbox sets
 # it so commits work without ~/.gitconfig), and so are the user's own CA
@@ -249,6 +265,12 @@ def as_text(got: subprocess.CompletedProcess) -> subprocess.CompletedProcess:
     return got
 
 
+# Returns: The environment of a git with Haskap's own rights (see run).
+def _own_env(extra_env: dict[str, str] | None = None) -> dict[str, str]:
+    return {**_without_git_vars(subprocess_env()), "GIT_TERMINAL_PROMPT": "0", **_ISOLATED, **_transport_limits(),
+            **(extra_env or {})}
+
+
 # Runs git -C repo with SAFE_CONFIG pinned, for a repository whose config the harness wrote.
 # Inputs: extra_env is added last (it may set GIT_* variables); binary=True returns stdout
 #   and stderr as bytes, for a caller that writes file content back unchanged; input is given
@@ -267,8 +289,7 @@ def run(repo: Path | str, *args: str, extra_env: dict[str, str] | None = None, t
     got = subprocess.run(
         [git_binary(), "-C", str(repo), *SAFE_CONFIG, *args],
         capture_output=True, check=False, timeout=timeout, input=input.encode() if isinstance(input, str) else input,
-        env={**_without_git_vars(subprocess_env()), "GIT_TERMINAL_PROMPT": "0",
-             **_ISOLATED, **_transport_limits(), **(extra_env or {})})
+        env=_own_env(extra_env))
     return got if binary else as_text(got)
 
 
@@ -402,6 +423,13 @@ def run_confined_bytes(repo: Path | str, *args: str, writable: Sequence[Path | s
 
 # Runs one git command for run_confined and run_confined_bytes, its output as bytes.
 def _confined(repo, args, writable, timeout, hidden, readable, persons, extra_env):
+    argv, how, may = _confined_start(repo, args, writable, hidden, readable, persons, extra_env)
+    got = subprocess.run(argv, capture_output=True, check=False, timeout=timeout, **how)
+    return _with_reason(got, repo, [*may, *writable], persons)
+
+
+# Returns: (the words that start git confined, what else its start is given, what it may read).
+def _confined_start(repo, args, writable, hidden, readable, persons, extra_env) -> tuple[list[str], dict, list[str]]:
     from harness.runtime import confine, confine_check
 
     confine_check.require_confined("git")
@@ -410,11 +438,44 @@ def _confined(repo, args, writable, timeout, hidden, readable, persons, extra_en
     argv = confine.command([git, "-C", str(repo), *SAFE_CONFIG, *args],
                            [str(p) for p in writable], parent=os.getpid(), hidden=kept_out,
                            readable=may, ways_down=True)
-    got = subprocess.run(
-        argv, capture_output=True, check=False, timeout=timeout,
-        **({"cwd": str(Path(repo).resolve())} if sys.platform in ("darwin", "win32") else {}),
-        env=_confined_env(extra_env))
-    return _with_reason(got, repo, [*may, *writable], persons)
+    where = {"cwd": str(Path(repo).resolve())} if sys.platform in ("darwin", "win32") else {}
+    return argv, {**where, "env": _confined_env(extra_env)}, may
+
+
+# Runs git in ``repo`` and gives what it prints as it comes: for what may be too large to hold (a file's content of any
+#   size). ``asked`` is its standard input. By ``run`` (a repository whose settings Haskap wrote), or, ``confined``, by
+#   run_confined, ``readable`` as there.
+# Yields: Its standard output, bytes. What is left of it when the caller is done is not read.
+# Errors: GitError when git failed, or took longer than ``timeout`` seconds, though the caller read to the end; otherwise
+#   as run and run_confined.
+@contextlib.contextmanager
+def reading(repo: Path | str, *args: str, asked: bytes = b"", confined: bool = False,
+            readable: Sequence[Path | str] = (), timeout: int = 600) -> Iterator[IO[bytes]]:
+    if confined:
+        argv, how, _may = _confined_start(repo, args, (), (), readable, False, None)
+    else:
+        within_reach(repo)
+        argv, how = [git_binary(), "-C", str(repo), *SAFE_CONFIG, *args], {"env": _own_env()}
+    with tempfile.TemporaryFile() as given, tempfile.TemporaryFile() as said:
+        given.write(asked)
+        given.seek(0)
+        proc = subprocess.Popen(argv, stdin=given, stdout=subprocess.PIPE, stderr=said, **how)
+        late = threading.Timer(timeout, proc.kill)
+        late.daemon = True
+        late.start()
+        try:
+            yield proc.stdout
+            whole = not proc.stdout.read(1)
+        except BaseException:
+            proc.kill()
+            raise
+        finally:
+            late.cancel()
+            proc.stdout.close()
+            code = proc.wait()
+        if whole and code:
+            said.seek(0)
+            raise GitError(f"git {' '.join(args)} failed in {repo}: {said.read(2000).decode('utf-8', 'replace').strip()}")
 
 
 # Returns: ``got`` with the reason added to its stderr when git failed for a folder it was not given.

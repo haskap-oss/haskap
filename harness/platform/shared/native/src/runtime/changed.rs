@@ -1,0 +1,592 @@
+// harness/platform/shared/native/src/runtime/changed.rs
+// Purpose: The files of a change that git calls binary: a patch by file, whether such a file is mostly text, and the
+//   search for keys through one that is not, a piece at a time.
+// Used by: lib.rs (harness/runtime/changed.py, harness/review/blind.py).
+
+use std::collections::HashSet;
+
+use pyo3::prelude::*;
+use pyo3::types::PyBytes;
+
+use crate::checks::secrets::Scanner;
+use crate::host::deliverables::{both, path_of};
+use crate::py::Text;
+
+// The least characters in a row that are looked at (harness.runtime.run_keys takes no shorter key).
+const LEAST: usize = 8;
+// The most of one run of text looked at at once, and how much of it is looked at again with what follows (as long as
+// the longest key harness.runtime.run_keys takes, and some).
+const MOST: usize = 64 * 1024;
+const AGAIN: usize = 9 * 1024;
+// The different finds kept of one file.
+const MOST_FOUND: usize = 10_000;
+// The shapes (harness/checks/secrets.py) that count here only with a digit in them, which a real key all but always has. A
+// program keeps its words one after the other: "...sk--page-server-no-restart--..." is no key, nor is the
+// "://user:password@" of its help.
+const LOOSE: [&str; 3] = ["openai_key", "basic_auth_url", "generic_assignment"];
+// What a private key itself is made of, and how far below its first line it may begin (an encrypted one says how first).
+const KEY_LINE: usize = 40;
+const KEY_WITHIN: usize = 6;
+
+// One file's part of a patch.
+struct Section<'a> {
+    path: Vec<u8>,
+    text: &'a [u8],
+    // Whether git shows no line of it because it holds it for no text.
+    binary: bool,
+    // Its content before and after, as its "index" line names it ("" for none).
+    ids: (&'a [u8], &'a [u8]),
+}
+
+// Returns: The path that "+++ " or "--- " line ``line`` names, None for no file.
+fn named(line: &[u8]) -> Option<Vec<u8>> {
+    let path = path_of(line.get(4..)?, "");
+    let path = path.strip_prefix(b"a/").unwrap_or(&path);
+    let path = path.strip_prefix(b"b/").unwrap_or(path);
+    (path != b"/dev/null" && !path.is_empty()).then(|| path.to_vec())
+}
+
+fn section(text: &[u8]) -> Section<'_> {
+    let (mut binary, mut ids) = (false, (&b""[..], &b""[..]));
+    let (mut first, mut old, mut new) = (None, None, None);
+    for line in text.split(|b| *b == b'\n') {
+        if line.starts_with(b"@@") {
+            break;
+        } else if let Some(rest) = line.strip_prefix(b"diff --git ") {
+            // (One path twice: git was told to find no renames. Of two that differ, the lines below say more.)
+            let (a, b) = both(rest);
+            first = Some((a == b, b.into_owned()));
+        } else if let Some(rest) = line.strip_prefix(b"index ") {
+            let both = rest.split(|b| *b == b' ').next().unwrap_or_default();
+            if let Some(at) = crate::chars::find(both, b"..") {
+                let id = |of: &'_ [u8]| of.iter().any(|b| *b != b'0');
+                let (a, b) = (&both[..at], &both[at + 2..]);
+                ids = (if id(a) { a } else { b"" }, if id(b) { b } else { b"" });
+            }
+        } else if line.starts_with(b"Binary files ") || line.starts_with(b"GIT binary patch") {
+            binary = true;
+        } else if line.starts_with(b"+++ ") {
+            new = new.or_else(|| named(line));
+        } else if line.starts_with(b"--- ") {
+            old = old.or_else(|| named(line));
+        }
+    }
+    let path = match first {
+        Some((true, path)) => path,
+        first => new.or(old).or(first.map(|f| f.1)).unwrap_or_default(),
+    };
+    Section {
+        path,
+        text,
+        binary,
+        ids,
+    }
+}
+
+// Returns: ``patch`` by file, in order: every byte of it is in one of them.
+// (Git ends a line at a line feed alone. What a file holds after a carriage return or the like is no start of another
+// file: a reviewer would not be shown it.)
+fn sections(patch: &[u8]) -> Vec<Section<'_>> {
+    let start = b"\ndiff --git ";
+    let mut cuts: Vec<usize> = memchr::memmem::find_iter(patch, start)
+        .map(|i| i + 1)
+        .collect();
+    cuts.push(patch.len());
+    let mut from = 0;
+    let mut out = Vec::with_capacity(cuts.len());
+    for at in cuts {
+        if at > from {
+            out.push(section(&patch[from..at]));
+        }
+        from = at;
+    }
+    out
+}
+
+// How much of a content is text: its characters that can be read, and all others (one that is there many times in a row,
+// as what fills a file up is, counts once).
+#[derive(Default)]
+struct Measure {
+    read: u64,
+    other: u64,
+    lines: usize,
+    last: Option<u8>,
+    // What is left of a character of several bytes: how many, and how many came.
+    left: u8,
+    came: u8,
+}
+
+impl Measure {
+    fn odd(&mut self, byte: u8) {
+        if self.last != Some(byte) {
+            self.other += 1;
+        }
+        self.last = Some(byte);
+    }
+
+    fn add(&mut self, data: &[u8]) {
+        for &b in data {
+            if self.left > 0 {
+                if b & 0xc0 == 0x80 {
+                    self.left -= 1;
+                    self.came += 1;
+                    if self.left == 0 {
+                        self.read += 1;
+                        self.last = None;
+                    }
+                    continue;
+                }
+                self.other += u64::from(self.came);
+                self.left = 0;
+            }
+            match b {
+                b'\n' | b'\r' | b'\t' | 0x0c | b' '..=b'~' => {
+                    self.read += 1;
+                    self.lines += usize::from(b == b'\n');
+                    self.last = None;
+                }
+                0xc2..=0xf4 => {
+                    self.left = if b < 0xe0 {
+                        1
+                    } else if b < 0xf0 {
+                        2
+                    } else {
+                        3
+                    };
+                    self.came = 1;
+                }
+                _ => self.odd(b),
+            }
+        }
+    }
+
+    // Returns: Whether most of it is text.
+    fn is_text(&self) -> bool {
+        self.read * 10 >= (self.read + self.other) * 7
+    }
+}
+
+fn measured(data: &[u8]) -> Measure {
+    let mut out = Measure::default();
+    out.add(data);
+    out
+}
+
+// Returns: ``data`` read as text of two or four bytes a character, as its first bytes or where its zeros are say; None for
+//   what is none.
+fn wide(data: &[u8]) -> Option<String> {
+    let two = |of: &[u8], big: bool| {
+        let each = of.as_chunks::<2>().0.iter();
+        let each = each.map(|b| {
+            if big {
+                u16::from_be_bytes(*b)
+            } else {
+                u16::from_le_bytes(*b)
+            }
+        });
+        char::decode_utf16(each)
+            .map(|c| c.unwrap_or('\u{fffd}'))
+            .collect()
+    };
+    let four = |of: &[u8], big: bool| {
+        let each = of.as_chunks::<4>().0.iter();
+        let each = each.map(|b| {
+            if big {
+                u32::from_be_bytes(*b)
+            } else {
+                u32::from_le_bytes(*b)
+            }
+        });
+        each.map(|c| char::from_u32(c).unwrap_or('\u{fffd}'))
+            .collect()
+    };
+    let text: String = match data {
+        [0xff, 0xfe, 0, 0, rest @ ..] => four(rest, false),
+        [0, 0, 0xfe, 0xff, rest @ ..] => four(rest, true),
+        [0xff, 0xfe, rest @ ..] => two(rest, false),
+        [0xfe, 0xff, rest @ ..] => two(rest, true),
+        _ => {
+            let pairs = data.as_chunks::<2>().0;
+            let zero = |i: usize| pairs.iter().filter(|p| p[i] == 0).count() * 10;
+            let (first, second, many) = (zero(0), zero(1), pairs.len() * 9);
+            match (first >= many, second >= many) {
+                (false, true) => two(data, false),
+                (true, false) => two(data, true),
+                _ => return None,
+            }
+        }
+    };
+    Some(text)
+}
+
+// Returns: Content ``data``, which git holds for no text, as the text it mostly is, and whether that is another reading of
+//   it than byte by byte; None for what is no text. ``sure``: it is read as text whatever is in it.
+// (It is what its bytes say as long as they say something: a file that calls itself one of two bytes a character and is not
+// would be shown as something else than what a program reads in it.)
+fn as_text(data: &[u8], sure: bool) -> Option<(Vec<u8>, bool)> {
+    if measured(data).is_text() {
+        return Some((data.to_vec(), false));
+    }
+    let read = wide(data).filter(|t| {
+        let odd = t.matches('\u{fffd}').count() * 10;
+        odd <= t.len() && measured(t.as_bytes()).is_text()
+    });
+    match read {
+        Some(text) => Some((text.into_bytes(), true)),
+        None => sure.then(|| (data.to_vec(), false)),
+    }
+}
+
+// Characters in a row that can be read, and the line they are in.
+#[derive(Default)]
+struct Run {
+    text: Vec<u8>,
+    line: usize,
+}
+
+// Looks for keys in a content given piece by piece, of any size: in every run of plain characters in it, of one byte each
+// or of two (as Windows keeps text).
+#[pyclass]
+struct Look {
+    scanner: Py<Scanner>,
+    known: Vec<String>,
+    threshold: f64,
+    seen: Hunt,
+}
+
+#[derive(Default)]
+struct Hunt {
+    measure: Measure,
+    line: usize,
+    narrow: Run,
+    wide: Run,
+    // Whether the last character of ``wide`` still waits for its zero.
+    waits: bool,
+    // The first line of a private key, which is one only when a key follows: its line and text, and how many more
+    // runs may pass.
+    begun: Option<(usize, String, usize)>,
+    // What was found, in order, and each once.
+    found: Vec<(usize, String)>,
+    had: HashSet<String>,
+}
+
+struct For<'a> {
+    scanner: &'a Scanner,
+    known: &'a [String],
+    threshold: f64,
+}
+
+fn is_key_line(text: &str) -> bool {
+    let of = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=');
+    text.len() >= KEY_LINE && text.bytes().take(KEY_LINE).all(of)
+}
+
+impl Hunt {
+    fn keep(&mut self, line: usize, what: &str) {
+        if self.found.len() < MOST_FOUND && self.had.insert(what.into()) {
+            self.found.push((line, what.into()));
+        }
+    }
+
+    // Looks through ``text``, which is in line ``line``.
+    fn look(&mut self, of: &For, text: &[u8], line: usize) {
+        let Ok(text) = std::str::from_utf8(text) else {
+            return;
+        };
+        if let Some((at, first, left)) = self.begun.take() {
+            if is_key_line(text.trim()) {
+                self.keep(at, &first);
+            } else if left > 1 {
+                self.begun = Some((at, first, left - 1));
+            }
+        }
+        for key in of.known.iter().filter(|k| text.contains(k.as_str())) {
+            self.keep(line, key);
+        }
+        if of.scanner.shape(text, of.threshold).is_none() {
+            return;
+        }
+        for (kind, shape) in &of.scanner.shapes {
+            for m in shape.all(text) {
+                let what = m.text(0);
+                if kind == "private_key_block" {
+                    // (Many a program has this line in it, to know a key by.)
+                    let rest = text[m.span().1..].trim_start_matches(['\\', 'n', 'r']);
+                    if is_key_line(rest) {
+                        self.keep(line, what);
+                    } else {
+                        self.begun = Some((line, what.into(), KEY_WITHIN));
+                    }
+                } else if (!LOOSE.contains(&kind.as_str())
+                    || what.bytes().any(|b| b.is_ascii_digit()))
+                    && of.scanner.shape(what, of.threshold).is_some()
+                {
+                    self.keep(line, what);
+                }
+            }
+        }
+    }
+
+    fn end_narrow(&mut self, of: &For) {
+        if self.narrow.text.len() < LEAST {
+            self.narrow.text.clear();
+            return;
+        }
+        let run = std::mem::take(&mut self.narrow);
+        self.look(of, &run.text, run.line);
+        self.narrow.text = run.text;
+        self.narrow.text.clear();
+    }
+
+    fn end_wide(&mut self, of: &For) {
+        if self.wide.text.len() < LEAST {
+            self.wide.text.clear();
+            self.waits = false;
+            return;
+        }
+        let mut run = std::mem::take(&mut self.wide);
+        self.look(of, &run.text, run.line);
+        if self.waits {
+            // (Its last character may be the next text's first.)
+            run.text.pop();
+            self.look(of, &run.text, run.line);
+        }
+        self.waits = false;
+        self.wide.text = run.text;
+        self.wide.text.clear();
+    }
+
+    fn feed(&mut self, of: &For, data: &[u8]) {
+        self.measure.add(data);
+        for &b in data {
+            let plain = matches!(b, b'\t' | b' '..=b'~');
+            if plain {
+                if self.narrow.text.is_empty() {
+                    self.narrow.line = self.line;
+                }
+                self.narrow.text.push(b);
+                if self.narrow.text.len() >= MOST {
+                    let run = std::mem::take(&mut self.narrow);
+                    self.look(of, &run.text, run.line);
+                    self.narrow = Run {
+                        text: run.text[MOST - AGAIN..].to_vec(),
+                        line: run.line,
+                    };
+                }
+            } else if !self.narrow.text.is_empty() {
+                self.end_narrow(of);
+            }
+            if self.waits && b == 0 {
+                self.waits = false;
+                if self.wide.text.len() >= MOST {
+                    let run = std::mem::take(&mut self.wide);
+                    self.look(of, &run.text, run.line);
+                    self.wide = Run {
+                        text: run.text[MOST - AGAIN..].to_vec(),
+                        line: run.line,
+                    };
+                }
+            } else {
+                if (self.waits || !plain) && !self.wide.text.is_empty() {
+                    self.end_wide(of);
+                }
+                if plain {
+                    if self.wide.text.is_empty() {
+                        self.wide.line = self.line;
+                    }
+                    self.wide.text.push(b);
+                    self.waits = true;
+                }
+            }
+            self.line += usize::from(b == b'\n');
+        }
+    }
+}
+
+#[pymethods]
+impl Look {
+    #[new]
+    fn new(scanner: Py<Scanner>, known: Vec<String>, threshold: f64) -> Look {
+        let known = known.into_iter().filter(|k| !k.is_empty()).collect();
+        Look {
+            scanner,
+            known,
+            threshold,
+            seen: Hunt {
+                line: 1,
+                ..Hunt::default()
+            },
+        }
+    }
+
+    fn feed(&mut self, py: Python<'_>, data: &Bound<'_, PyBytes>) {
+        let data = data.as_bytes();
+        let of = For {
+            scanner: self.scanner.get(),
+            known: &self.known,
+            threshold: self.threshold,
+        };
+        let seen = &mut self.seen;
+        py.detach(|| seen.feed(&of, data));
+    }
+
+    // Returns: (what was found, [(line, the key itself)], each once; whether there was more than is kept; how many lines
+    //   the content has; whether most of it is text).
+    fn end(&mut self) -> (Vec<(usize, String)>, bool, usize, bool) {
+        let of = For {
+            scanner: self.scanner.get(),
+            known: &self.known,
+            threshold: self.threshold,
+        };
+        self.seen.end_narrow(&of);
+        self.seen.end_wide(&of);
+        let found = std::mem::take(&mut self.seen.found);
+        let full = found.len() >= MOST_FOUND;
+        let measure = &self.seen.measure;
+        (found, full, measure.lines, measure.is_text())
+    }
+}
+
+#[pymodule(name = "changed")]
+pub mod part {
+    use super::*;
+
+    #[pymodule_export]
+    use super::Look;
+
+    // Returns: Git patch ``patch`` by file, in order and whole: [(path, "" where none can be told; its part of the patch;
+    //   whether git shows none of its lines, as it holds it for no text; the ids of its content before and after as the
+    //   patch has them, "" for none)].
+    #[pyfunction]
+    fn sections(py: Python<'_>, patch: Text) -> Vec<(Text, Text, bool, Text, Text)> {
+        py.detach(|| {
+            let each = super::sections(patch.as_ref()).into_iter();
+            each.map(|s| {
+                let (old, new) = s.ids;
+                let text = |t: &[u8]| Text::part(t);
+                (text(&s.path), text(s.text), s.binary, text(old), text(new))
+            })
+            .collect()
+        })
+    }
+
+    #[pyfunction]
+    fn as_text<'py>(
+        py: Python<'py>,
+        data: &Bound<'py, PyBytes>,
+        sure: bool,
+    ) -> Option<(Bound<'py, PyBytes>, bool)> {
+        let data = data.as_bytes();
+        let (text, other) = py.detach(|| super::as_text(data, sure))?;
+        Some((PyBytes::new(py, &text), other))
+    }
+
+    // Returns: Whether the changed lines of file ``path`` are read for packages.
+    #[pyfunction]
+    fn names_packages(path: &str) -> bool {
+        crate::checks::deps::is_read(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_patch_is_cut_by_file_and_nothing_is_lost() {
+        let patch = "diff --git a/x y b/x y\nindex 0000000..1a2b3c4\nBinary files /dev/null and b/x y differ\n\
+                     diff --git a/e b/e\nnew file mode 100644\nindex 0000000..e69de29\n\
+                     diff --git \"a/q\\\"\" \"b/q\\\"\"\n--- \"a/q\\\"\"\n+++ /dev/null\n@@ -1 +0,0 @@\n-a\rdiff --git a/n b/n\n";
+        let got = sections(patch.as_bytes());
+        let paths: Vec<_> = got.iter().map(|s| s.path.as_slice()).collect();
+        assert_eq!(paths, [&b"x y"[..], b"e", b"q\""]);
+        assert!(got[0].binary && !got[1].binary && !got[2].binary);
+        assert_eq!(got[0].ids, (&b""[..], &b"1a2b3c4"[..]));
+        let all: Vec<u8> = got.iter().flat_map(|s| s.text).copied().collect();
+        assert_eq!(all, patch.as_bytes());
+        let plain = sections(b"--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n");
+        assert_eq!(plain[0].path, b"x.py");
+        assert!(sections(b"").is_empty());
+    }
+
+    #[test]
+    fn a_key_is_found_in_what_is_no_text() {
+        let shapes = [
+            ("id", r"\bAKIA[0-9A-Z]{16}\b"),
+            ("openai_key", r"\bsk-[0-9A-Za-z_\-]{32,}\b"),
+            ("private_key_block", r"-----BEGIN PRIVATE KEY-----"),
+        ];
+        let shapes = shapes.map(|(k, s)| (k.into(), s.into())).to_vec();
+        let scanner = Scanner::new(shapes, "example").unwrap();
+        let known = ["person's own key".to_string()];
+        let found = |data: &[u8], size: usize| {
+            let of = For {
+                scanner: &scanner,
+                known: &known,
+                threshold: 4.0,
+            };
+            let mut hunt = Hunt {
+                line: 1,
+                ..Hunt::default()
+            };
+            data.chunks(size).for_each(|d| hunt.feed(&of, d));
+            hunt.end_narrow(&of);
+            hunt.end_wide(&of);
+            hunt.found
+        };
+        let key = "AKIAABCDEFGHIJKLMNOP";
+        let pem = "-----BEGIN PRIVATE KEY-----";
+        let body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj";
+        let two = |t: &str| t.bytes().flat_map(|b| [b, 0]).collect::<Vec<u8>>();
+        let long = "x".repeat(MOST - 9);
+        for size in [1, 7, 1 << 20] {
+            let one = |data: &[u8]| {
+                let got = found(data, size);
+                got.into_iter().map(|f| f.1).collect::<Vec<_>>()
+            };
+            assert_eq!(
+                found(format!("\0\n\u{1}{key}\0{key}\n").as_bytes(), size),
+                [(2, key.into())]
+            );
+            assert_eq!(one(&[&[1, 0], &two(key)[..], b"q\x01"].concat()), [key]);
+            assert_eq!(one(&[&[0], &two(key)[..], &[1]].concat()), [key]);
+            assert_eq!(one(format!("{long} {key}\0").as_bytes()), [key]);
+            assert_eq!(one(&two(&format!("{long} {key}"))), [key]);
+            assert_eq!(one(b"\0the person's own key\0"), ["person's own key"]);
+            assert_eq!(one(format!("\0{pem}\n{body}\n").as_bytes()), [pem]);
+            assert_eq!(
+                one(format!("\0{pem}\nProc-Type: 4\n{body}\n").as_bytes()),
+                [pem]
+            );
+            assert!(
+                one(format!("\0{pem}\0-----END PRIVATE KEY-----\0some words\0").as_bytes())
+                    .is_empty()
+            );
+            assert!(
+                one(b"\0disk-page-server-no-restart-sk-page-server-no-subreaper--resources\0")
+                    .is_empty()
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_is_text_by_what_most_of_it_is() {
+        let of =
+            |d: &[u8]| as_text(d, false).map(|(t, _)| String::from_utf8_lossy(&t).into_owned());
+        assert_eq!(
+            of(b"// \0\0\0\0\0\0\nrun()"),
+            Some("// \0\0\0\0\0\0\nrun()".into())
+        );
+        assert_eq!(of(b"\xff\xfeh\0i\0\n\0"), Some("hi\n".into()));
+        assert_eq!(of(b"h\0i\0 \0y\0o\0u\0"), Some("hi you".into()));
+        assert_eq!(of(b"\0h\0i\0 \0y\0o\0u"), Some("hi you".into()));
+        // (It says it has two bytes a character, and has not.)
+        let lie = b"\xff\xfe\nimport os\nos.system('x')\n";
+        assert!(as_text(lie, false).is_some_and(|(t, other)| t == lie && !other));
+        let png: Vec<u8> = (0..4000u32)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+            .collect();
+        assert_eq!(as_text(&png, false), None);
+        assert!(as_text(&png, true).is_some());
+    }
+}
