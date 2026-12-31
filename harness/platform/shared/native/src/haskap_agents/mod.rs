@@ -3,6 +3,8 @@
 // Used by: harness/platform/shared/native/src/lib.rs.
 
 pub mod activity;
+pub mod floor;
+pub mod handles;
 pub mod heads;
 pub mod ledger;
 pub mod ledger_text;
