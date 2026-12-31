@@ -14,15 +14,19 @@ mod chars;
 mod checks;
 mod context;
 mod copied;
+mod crews;
+mod custom_entries;
 mod data;
 mod disk;
 mod entries;
 #[allow(dead_code)]
 mod files;
 mod github;
+mod hash;
 mod haskap_agents;
 mod host;
 mod html;
+mod machines;
 mod memory;
 mod model;
 mod paths;
@@ -92,6 +96,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::checks::efficacy::part as efficacy;
     #[pymodule_export]
+    use crate::checks::environment::part as environment;
+    #[pymodule_export]
     use crate::checks::gate::part as gate;
     #[pymodule_export]
     use crate::checks::quotes::part as quotes;
@@ -106,6 +112,10 @@ mod haskap_native {
     #[pymodule_export]
     use crate::copied::part as data_copy;
     #[pymodule_export]
+    use crate::crews::copies::part as crew_copies;
+    #[pymodule_export]
+    use crate::custom_entries::folder::part as custom_entry_folder;
+    #[pymodule_export]
     use crate::entries::areas::part as areas;
     #[pymodule_export]
     use crate::entries::key_nostr::part as key_nostr;
@@ -117,6 +127,10 @@ mod haskap_native {
     use crate::entries::packs::part as packs;
     #[pymodule_export]
     use crate::entries::pins::part as pins;
+    #[pymodule_export]
+    use crate::entries::places::part as places;
+    #[pymodule_export]
+    use crate::entries::reach::part as reach;
     #[pymodule_export]
     use crate::entries::rehost::part as rehost;
     #[pymodule_export]
@@ -130,6 +144,16 @@ mod haskap_native {
     #[pymodule_export]
     use crate::github::publishing::part as publishing;
     #[pymodule_export]
+    use crate::haskap_agents::heads::part as heads;
+    #[pymodule_export]
+    use crate::haskap_agents::plan_asks::part as plan_asks;
+    #[pymodule_export]
+    use crate::haskap_agents::plan_checks::part as plan_checks;
+    #[pymodule_export]
+    use crate::haskap_agents::plan_flow::part as plan_flow;
+    #[pymodule_export]
+    use crate::haskap_agents::plan_said::part as plan_said;
+    #[pymodule_export]
     use crate::haskap_agents::tool_search::part as tool_search;
     #[pymodule_export]
     use crate::haskap_agents::workspace::part as workspace;
@@ -140,15 +164,21 @@ mod haskap_native {
     #[pymodule_export]
     use crate::host::evidence::part as evidence;
     #[pymodule_export]
+    use crate::host::kept_copies::part as kept_copies;
+    #[pymodule_export]
     use crate::host::needs_you::part as needs_you;
     #[pymodule_export]
     use crate::host::publish::part as publish;
+    #[pymodule_export]
+    use crate::host::refusals::part as refusals;
     #[pymodule_export]
     use crate::host::replan::part as replan;
     #[pymodule_export]
     use crate::host::step_time::part as step_time;
     #[pymodule_export]
     use crate::host::workflow::part as workflow;
+    #[pymodule_export]
+    use crate::machines::ssh_config::part as ssh_config;
     #[pymodule_export]
     use crate::memory::meaning::part as meaning;
     #[pymodule_export]
@@ -200,7 +230,11 @@ mod haskap_native {
     #[pymodule_export]
     use crate::runtime::browser_relay::part as browser_relay;
     #[pymodule_export]
+    use crate::runtime::chrome_files::part as chrome_files;
+    #[pymodule_export]
     use crate::runtime::language::part as language;
+    #[pymodule_export]
+    use crate::runtime::licences::part as licences;
     #[pymodule_export]
     use crate::runtime::processes::part as processes;
     #[pymodule_export]
@@ -209,6 +243,8 @@ mod haskap_native {
     use crate::runtime::provider_keys::part as provider_keys;
     #[pymodule_export]
     use crate::runtime::proxy::part as proxy;
+    #[pymodule_export]
+    use crate::runtime::proxy_state::part as proxy_state;
     #[pymodule_export]
     use crate::runtime::recommend::part as recommend;
     #[pymodule_export]
@@ -221,6 +257,8 @@ mod haskap_native {
     use crate::subscription::antigravity_runtime::part as antigravity_runtime;
     #[pymodule_export]
     use crate::subscription::classify::part as classify;
+    #[pymodule_export]
+    use crate::subscription::claude_code::part as claude_code;
     #[pymodule_export]
     use crate::subscription::claude_runtime::part as claude_runtime;
     #[pymodule_export]
@@ -235,6 +273,10 @@ mod haskap_native {
     use crate::subscription::idle_bound::part as idle_bound;
     #[pymodule_export]
     use crate::subscription::kimi_runtime::part as kimi_runtime;
+    #[pymodule_export]
+    use crate::subscription::kimi_server::part as kimi_server;
+    #[pymodule_export]
+    use crate::subscription::request_ledger::part as request_ledger;
     #[pymodule_export]
     use crate::subscription::schema::part as schema;
     #[pymodule_export]

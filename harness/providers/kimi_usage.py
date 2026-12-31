@@ -1,8 +1,7 @@
 # harness/providers/kimi_usage.py
 # Purpose: Kimi Code usage read through Haskap's Kimi Code CLI server, and the Extra Usage setting Kimi gives no way to read.
 # Used by: harness.providers.quota_kimi (``refresh``, ``usage_view``), harness.providers.connections (views,
-#   ``settings_links``), harness.providers.accounts (``disconnect``), harness.subscription.kimi_server
-#   (``_proc_address``, ``_accepted_inode``), harness.ui.server.
+#   ``settings_links``), harness.providers.accounts (``disconnect``), harness.ui.server.
 # What Kimi documents (read 2026-10-07 from its Server API, Membership and Slash
 # commands pages under kimi.com/code/docs/en/; not among models.yaml's sources):
 # ``GET /api/v1/oauth/usage`` is a route of the Kimi Code CLI's local server, for the
@@ -21,7 +20,6 @@
 
 from __future__ import annotations
 
-import ipaddress
 import math
 import threading
 import time
@@ -112,45 +110,6 @@ def disconnect() -> dict:
         state["usage"] = {}
         _save_state(state)
     return usage_view()
-
-
-# ------------------------------------------------------------------ the connection's far end
-
-# An address as /proc/net/tcp or tcp6 writes it (hex, host byte order) as (IP,
-# port); an IPv4-mapped IPv6 address becomes IPv4. None when it cannot be read.
-def _proc_address(field: str) -> tuple[ipaddress.IPv4Address | ipaddress.IPv6Address, int] | None:
-    try:
-        host, port = field.split(":")
-        raw = bytes.fromhex(host)
-        if len(raw) == 4:
-            return ipaddress.IPv4Address(raw[::-1]), int(port, 16)
-        if len(raw) == 16:
-            words = b"".join(raw[i:i + 4][::-1] for i in range(0, 16, 4))
-            v6 = ipaddress.IPv6Address(words)
-            return (v6.ipv4_mapped or v6), int(port, 16)
-    except ValueError:
-        return None
-    return None
-
-
-# The socket inode of the server side of our loopback connection from
-# ``client_port`` to ``server_port``, once the server has accepted it; 0 until then.
-def _accepted_inode(server_port: int, client_port: int) -> int:
-    for name in ("tcp", "tcp6"):
-        try:
-            lines = Path(f"/proc/net/{name}").read_text(encoding="utf-8").splitlines()[1:]
-        except OSError:
-            continue
-        for line in lines:
-            f = line.split()
-            if len(f) < 10:
-                continue
-            local, remote = _proc_address(f[1]), _proc_address(f[2])
-            if (local and remote and local[1] == server_port and remote[1] == client_port
-                    and local[0].is_loopback and remote[0].is_loopback and f[9].isdigit()
-                    and int(f[9])):
-                return int(f[9])
-    return 0
 
 
 # ------------------------------------------------------------------ reading

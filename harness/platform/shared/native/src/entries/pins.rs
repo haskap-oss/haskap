@@ -12,10 +12,11 @@ use std::time::{Duration, SystemTime};
 
 use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyInt, PyList, PyString, PyTuple};
+use pyo3::types::{PyBool, PyDict, PyInt, PyList, PyString, PyTuple};
 
 use crate::data::{Any, Dict, below, items, string};
 use crate::disk::refused_at;
+use crate::hash;
 use crate::py::{Text, error_of};
 
 // How a file was when it was read: which it is, its size and when it last changed. None: it was not there.
@@ -110,10 +111,7 @@ impl Facts {
 
 // Returns: The sha256 (hex) of ``data``.
 fn sha256<'py>(py: Python<'py>, data: &[u8]) -> PyResult<Bound<'py, PyString>> {
-    let made = py
-        .import("hashlib")?
-        .call_method1("sha256", (PyBytes::new(py, data),))?;
-    Ok(made.call_method0("hexdigest")?.cast_into()?)
+    Ok(PyString::new(py, &hash::hex(&hash::sha256(data))))
 }
 
 // Returns: The sha256 (hex) of the file at ``path``. Errors: Python's OSError.
@@ -594,7 +592,8 @@ fn refused(why: &str) -> PyErr {
 type Where = (PathBuf, Option<PathBuf>, Option<PathBuf>);
 
 struct Pin {
-    // The install section it was worked out from, held so that no other takes its place.
+    // The manifest it was worked out from, held so that no other takes its place. (Its install section is no way to
+    // tell: a part of a manifest is a new object each time it is asked for.)
     of: Py<PyAny>,
     facts: Facts,
     pin: Py<PyString>,
@@ -615,6 +614,7 @@ impl Pins {
     // Returns: What pins the installation of ``entry`` beyond its commit (harness.entries.install.lock_sha256).
     fn of(&self, py: Python<'_>, entry: &Bound<'_, PyAny>) -> PyResult<Py<PyString>> {
         let mut reading = Reading::new(entry)?;
+        let manifest = entry.getattr("manifest")?;
         let place: Where = (
             reading.adapter.clone(),
             reading.source.clone(),
@@ -627,7 +627,7 @@ impl Pins {
         // (Taken out while it is judged: asking runs Haskap's own code, which may ask here again.)
         let known = lock().remove(&place);
         if let Some(known) = known
-            && known.of.is(&reading.m)
+            && known.of.is(&manifest)
             && known.facts.still_hold(py)?
         {
             let pin = known.pin.clone_ref(py);
@@ -637,7 +637,7 @@ impl Pins {
         let pin = reading.pin()?.unbind();
         if reading.facts.may_be_kept() {
             let made = Pin {
-                of: reading.m.unbind(),
+                of: manifest.unbind(),
                 facts: reading.facts,
                 pin: pin.clone_ref(py),
             };

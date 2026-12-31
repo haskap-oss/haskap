@@ -71,7 +71,6 @@ import os
 import shlex
 import shutil
 import socket
-import stat
 import subprocess
 import sys
 import tarfile
@@ -82,10 +81,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from adapters._shared.injail import unix_client
-from harness.entries.remote_agent import SKIP, tree_digest
+from harness.entries.remote_agent import SKIP
+from harness.platform import native
 from harness.runtime import file_lock, no_core
 
 AGENT = Path(__file__).resolve().with_name("remote_agent.py")
+# The rules on trees sent and brought back (native/src/entries/places.rs).
+_PLACES = native.part("places")
+_DIGESTS = _PLACES.Digests()
 # The machine's Python the agent runs with (the in-jail forwarder needs /usr/bin/python3).
 REMOTE_PYTHON = "python3"
 # The oldest Python the exec check runs on there (it is Haskap's own code).
@@ -151,6 +154,18 @@ ENV_FD = 63
 COMMAND_TIMEOUT = 120.0
 SHIP_TIMEOUT = 3600.0
 STOP_WAIT = 30.0
+
+
+# Returns: Whether this computer runs Windows, where links and paths are read as it reads them.
+def _on_windows() -> bool:
+    return sys.platform == "win32"
+
+
+# Returns: The digest of the tree at ``path``, as harness.entries.remote_agent.tree_digest makes
+#   it on the machine; a tree none of whose files changed since is not read again.
+# Errors: OSError.
+def tree_digest(path) -> str:
+    return _DIGESTS.of(path)
 
 
 class RemoteRefused(ValueError):
@@ -549,39 +564,13 @@ def drop_covered(into: Path, covered: dict[int, list[str]] | None) -> None:
         root = into / str(i)
         if not os.path.lexists(root):
             continue
-        problem = _covered_way_problem(root, rels)
+        problem = _PLACES.way_problem(root, list(rels), _on_windows())
         if problem:
             raise RemoteRefused("what the entry wrote on the machine was refused when brought "
                                 f"back: {problem}")
     for i, rels in (covered or {}).items():
         for rel in rels:
-            if os.path.lexists(into / str(i) / rel):
-                _remove(into / str(i) / rel)
-
-
-# Returns: "" or why the folders on the way to the ``kept`` places (relative paths) in tree
-#   ``root`` are not the folders they were: ``root`` or one of them is a link, is not a
-#   folder, or is missing.
-def _covered_way_problem(root: Path, kept) -> str:
-    for rel in kept:
-        parts = Path(os.path.normpath(rel)).parts
-        if os.path.isabs(rel) or ".." in parts:
-            return f"{rel} is not a place inside it"
-        for n in range(len(parts)):
-            p = root.joinpath(*parts[:n])
-            shown = "/".join(parts[:n]) or "the place itself"
-            try:
-                mode = os.lstat(p).st_mode
-            except FileNotFoundError:
-                return (f"{shown} (which holds {rel}, a place the entry could not change) "
-                        "did not come back")
-            if stat.S_ISLNK(mode):
-                return (f"{shown} (which holds {rel}, a place the entry could not change) "
-                        "came back as a link")
-            if not stat.S_ISDIR(mode):
-                return (f"{shown} (which holds {rel}, a place the entry could not change) "
-                        "came back as something other than a folder")
-    return ""
+            _PLACES.remove(into / str(i) / rel)
 
 
 # Returns: "" or why an archive Machine.fetch brought back (each path's copy "<index>/...") may
@@ -593,36 +582,8 @@ def _covered_way_problem(root: Path, kept) -> str:
 #   no longer shows them.) A link inside a covered place is left out, as covered_filter does.
 def _archived_link_problem(members: list[tarfile.TarInfo],
                            covered: dict[int, list[str]] | None) -> str:
-    links: dict[str, dict[tuple[str, ...], str]] = {}
-    for m in members:
-        parts = tuple(c for c in m.name.split("/") if c not in ("", "."))
-        if not parts:
-            continue
-        rel = parts[1:]
-        held = (covered or {}).get(int(parts[0]), ()) if parts[0].isdigit() else ()
-        inside = [Path(os.path.normpath(h)).parts for h in held]
-        if m.issym() and any(h and rel[:len(h)] == tuple(h) for h in inside):
-            continue
-        place = links.setdefault(parts[0], {})
-        if m.issym():
-            place[rel] = m.linkname
-        else:
-            place.pop(rel, None)
-    for index, place in links.items():
-        kept = tuple((covered or {}).get(int(index), ())) if index.isdigit() else ()
-        if () in place:
-            return f"the place itself came back as a link (to {place[()]})"
-        for k in kept:
-            ks = Path(os.path.normpath(k)).parts
-            for n in range(1, len(ks)):
-                if tuple(ks[:n]) in place:
-                    return (f"{'/'.join(ks[:n])} (which holds {k}, a place the entry could "
-                            "not change) came back as a link")
-        for rel, target in place.items():
-            if _absolute_link(target) or \
-                    _resolve(Path(), list(rel[:-1]), target, 0, kept, place) is None:
-                return f"{'/'.join(rel)} is a link that leads out of the place ({target})"
-    return ""
+    return _PLACES.archived_problem(
+        members, {i: list(rels) for i, rels in (covered or {}).items()}, _on_windows())
 
 
 # Returns: tarfile's "data" filter, except that a link inside a ``covered`` place (Machine.fetch:
@@ -678,61 +639,12 @@ def build_kit(into: Path) -> Path:
 #   and a link that leads into one of them is refused (_escaping_link): they are not in
 #   ``src``, and here they hold what the jail could not change (a link to /proc/self/cwd).
 def mirror(src: Path, dst: Path, kept: tuple[str, ...] = ()) -> None:
+    windows = _on_windows()
     problem = _escaping_link(src, kept) or (
-        _covered_way_problem(src, kept) if os.path.lexists(src) else "")
+        _PLACES.way_problem(src, list(kept), windows) if os.path.lexists(src) else "")
     if problem:
         raise RemoteRefused(f"what the entry wrote was not put back: {problem}")
-    _mirror(src, dst, frozenset(os.path.normpath(k) for k in kept), "")
-
-
-# Returns: Whether folder ``rel`` (relative to the place; "" for the place) holds one of the
-#   ``kept`` places.
-def _holds_kept(rel: str, kept: frozenset) -> bool:
-    return any(not rel or k.startswith(rel + "/") for k in kept)
-
-
-def _mirror(src: Path, dst: Path, kept: frozenset = frozenset(), rel: str = "") -> None:
-    s = os.lstat(src)
-    if kept and _holds_kept(rel, kept) and os.path.lexists(dst) and \
-            not (stat.S_ISDIR(s.st_mode) and os.path.isdir(dst) and not os.path.islink(dst)):
-        # (Never reached after mirror's checks; a folder here holding a kept place is never
-        # removed or replaced.)
-        raise RemoteRefused(f"what the entry wrote was not put back: {rel or 'the place'} "
-                            "holds a place the entry could not change")
-    if stat.S_ISDIR(s.st_mode):
-        if os.path.lexists(dst) and not (os.path.isdir(dst) and not os.path.islink(dst)):
-            _remove(dst)
-        if not os.path.lexists(dst):
-            os.mkdir(dst, 0o700)
-        names = set(os.listdir(src))
-        for name in os.listdir(dst):
-            if name in names or os.fsencode(name) in SKIP or os.path.join(rel, name) in kept:
-                continue
-            if _holds_kept(os.path.join(rel, name), kept):
-                raise RemoteRefused("what the entry wrote was not put back: "
-                                    f"{os.path.join(rel, name)} holds a place the entry could "
-                                    "not change")
-            mode = os.lstat(dst / name).st_mode
-            if stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode):
-                _remove(dst / name)
-        for name in sorted(names):
-            if os.path.join(rel, name) not in kept:
-                _mirror(src / name, dst / name, kept, os.path.join(rel, name))
-        os.chmod(dst, stat.S_IMODE(s.st_mode) | 0o700)
-        return
-    if stat.S_ISLNK(s.st_mode):
-        target = os.readlink(src)
-        if os.path.islink(dst) and os.readlink(dst) == target:
-            return
-        if os.path.lexists(dst):
-            _remove(dst)
-        os.symlink(target, dst)
-        return
-    if os.path.lexists(dst) and stat.S_ISREG(os.lstat(dst).st_mode) and _same(src, dst):
-        return
-    if os.path.lexists(dst):
-        _remove(dst)
-    shutil.copy2(src, dst, follow_symlinks=False)
+    _PLACES.put_back(src, dst, list(kept), windows)
 
 
 # Returns: "" or why tree ``root`` (an unpacked copy of a place) may not be put back on the
@@ -742,81 +654,7 @@ def _mirror(src: Path, dst: Path, kept: frozenset = frozenset(), rel: str = "") 
 #   or leads into one of the ``kept`` places (relative paths left out of the copy, whose
 #   content here, a link to /proc/self/cwd, was never judged).
 def _escaping_link(root: Path, kept=()) -> str:
-    if os.path.islink(root):
-        return f"the place itself came back as a link (to {os.readlink(root)})"
-    if not os.path.isdir(root):
-        return ""
-    for d, dirs, files in os.walk(root):
-        for name in [*dirs, *files]:
-            p = Path(d) / name
-            if not os.path.islink(p):
-                continue
-            rel = p.relative_to(root)
-            target = os.readlink(p)
-            if _absolute_link(target) or \
-                    _resolve(root, list(rel.parts[:-1]), target, 0, kept) is None:
-                return f"{rel} is a link that leads out of the place ({target})"
-    return ""
-
-
-# Returns: True when link target ``target`` names a place from the top of a file system: "/"
-#   first, or on Windows also a drive or "\\" first (where a "/" first is not "absolute" to
-#   os.path.isabs from Python 3.13 on).
-def _absolute_link(target: str) -> bool:
-    return target.startswith("/") or os.path.isabs(target) or \
-        (sys.platform == "win32" and (target.startswith("\\") or ":" in target))
-
-
-# Returns: The parts (from ``root``) that ``target`` resolves to from folder ``at`` (parts
-#   from ``root``), the links in ``root`` on the way followed; None when it leaves ``root``
-#   on the way, goes through an absolute link, through too many links, or into one of the
-#   ``kept`` places (relative paths from ``root``). With ``links`` ({parts: target}, every
-#   link in the tree: an archive's, _archived_link_problem) the links are looked up there,
-#   not in ``root``. On Windows a target's "\\" separates its parts too (as the system there
-#   follows it).
-def _resolve(root: Path, at: list[str], target: str, depth: int, kept=(),
-             links: dict[tuple[str, ...], str] | None = None) -> list[str] | None:
-    held = [h for h in (Path(os.path.normpath(k)).parts for k in kept) if h]
-    if depth > 40:
-        return None
-    parts = list(at)
-    steps = target.replace("\\", "/") if sys.platform == "win32" else target
-    for c in steps.split("/"):
-        if c in ("", "."):
-            continue
-        if c == "..":
-            if not parts:
-                return None
-            parts.pop()
-            continue
-        parts.append(c)
-        if any(tuple(parts[:len(h)]) == h for h in held):
-            return None
-        if links is None:
-            p = root.joinpath(*parts)
-            t = os.readlink(p) if os.path.islink(p) else None
-        else:
-            t = links.get(tuple(parts))
-        if t is not None:
-            if _absolute_link(t):
-                return None
-            parts = _resolve(root, parts[:-1], t, depth + 1, kept, links)
-            if parts is None:
-                return None
-    return parts
-
-
-def _same(a: Path, b: Path) -> bool:
-    import filecmp
-
-    return filecmp.cmp(a, b, shallow=False)
-
-
-def _remove(p: Path) -> None:
-    if os.path.isdir(p) and not os.path.islink(p):
-        file_lock.rmtree(p)
-    else:
-        os.unlink(p)
+    return _PLACES.link_problem(root, list(kept), _on_windows())
 
 
 # ---------------------------------------------------------------------------------------
@@ -933,6 +771,13 @@ def _env_without_keys(env: dict[str, str], keys) -> dict[str, str]:
 _MIN_WITHHELD = 8
 
 
+# Returns: The keys of ``keys`` (harness.entries.intercept.KeyPlan, or None), each with what
+#   stands for it in what is sent.
+def _swaps(keys) -> list[tuple[bytes, bytes]]:
+    return [(v.encode(), r.encode()) for v, r in (keys.replacing().items() if keys else ())
+            if v]
+
+
 # Puts the person's own files back as they were where the machine did not change them.
 # Inputs: ``got`` (a place as brought back), ``here`` (the person's place), ``keys`` as for
 #   _without_keys. A file whose content is still what shipping made of ``here``'s file is
@@ -942,47 +787,9 @@ _MIN_WITHHELD = 8
 #   place that is no longer a folder here, keeps its placeholders (the machine's jail only
 #   ever saw those, and writing one out must not put the real key in the person's place).
 def _unscrub(got: Path, here: Path, keys) -> None:
-    swaps = [(v.encode(), r.encode()) for v, r in (keys.replacing().items() if keys else ())
-             if v]
-    if not swaps:
-        return
-    if got.is_symlink() or not got.exists():
-        return
-    if got.is_dir():
-        if here.is_dir() and not here.is_symlink():
-            for name in os.listdir(got):
-                _unscrub(got / name, here / name, keys)
-        return
-    if got.is_file():
-        _restore_file(got, here, swaps)
-
-
-def _restore_file(got: Path, here: Path, swaps) -> None:
-    if not here.is_file() or here.is_symlink():
-        return
-    try:
-        orig = here.read_bytes()
-    except OSError:
-        return
-    held = [(v, r) for v, r in swaps if v in orig]
-    if not held:
-        return
-    data = got.read_bytes()
-    shipped = orig
-    for v, r in swaps:
-        shipped = shipped.replace(v, r)
-    if shipped == data:
-        kept = orig
-    else:
-        kept = data
-        for v, r in held:
-            if r:
-                kept = kept.replace(r, v)
-    if kept != data:
-        mode = stat.S_IMODE(got.stat().st_mode)
-        os.chmod(got, mode | stat.S_IWUSR)
-        got.write_bytes(kept)
-        os.chmod(got, mode)
+    swaps = _swaps(keys)
+    if swaps:
+        _PLACES.put_keys_back(got, here, swaps)
 
 
 # Yields: ``src`` (a run's place here) as it is shipped: itself when no file in it holds an
@@ -992,8 +799,7 @@ def _restore_file(got: Path, here: Path, swaps) -> None:
 #   copied as links, never followed.
 @contextlib.contextmanager
 def _without_keys(src: Path, keys):
-    swaps = [(v.encode(), r.encode()) for v, r in (keys.replacing().items() if keys else ())
-             if v]
+    swaps = _swaps(keys)
     if not swaps or not _holds_key(src, swaps):
         yield src
         return
@@ -1008,20 +814,9 @@ def _without_keys(src: Path, keys):
             shutil.copytree(src, copy, symlinks=True,
                             ignore=lambda _d, names: [n for n in names
                                                       if os.fsencode(n) in SKIP])
-            files = [p for p in copy.rglob("*") if p.is_file() and not p.is_symlink()]
         else:
             shutil.copy2(src, copy, follow_symlinks=False)
-            files = [] if copy.is_symlink() else [copy]
-        for f in files:
-            data = f.read_bytes()
-            kept = data
-            for v, r in swaps:
-                kept = kept.replace(v, r)
-            if kept != data:
-                mode = stat.S_IMODE(f.stat().st_mode)
-                os.chmod(f, mode | stat.S_IWUSR)
-                f.write_bytes(kept)
-                os.chmod(f, mode)
+        _PLACES.take_keys_out(copy, swaps)
         yield copy
     finally:
         file_lock.rmtree(d, ignore_errors=True)
@@ -1037,8 +832,7 @@ def _assert_no_keys(src: Path, digest: str, launch: Launch) -> None:
     import hashlib
 
     keys = launch.keys
-    swaps = [(v.encode(), r.encode()) for v, r in (keys.replacing().items() if keys else ())
-             if v]
+    swaps = _swaps(keys)
     if not swaps:
         return
     fp = hashlib.sha256(b"\0".join(sorted(v for v, _ in swaps))).hexdigest()
@@ -1052,21 +846,7 @@ def _assert_no_keys(src: Path, digest: str, launch: Launch) -> None:
 
 # Returns: Whether a file in ``src`` (or ``src`` itself) holds one of ``swaps``' keys.
 def _holds_key(src: Path, swaps) -> bool:
-    if src.is_symlink() or not src.is_dir():
-        files = [] if src.is_symlink() else [src]
-    else:
-        files = (p for p in src.rglob("*")
-                 if not any(os.fsencode(part) in SKIP for part in p.relative_to(src).parts))
-    for f in files:
-        if f.is_symlink() or not f.is_file():
-            continue
-        try:
-            data = f.read_bytes()
-        except OSError:
-            continue
-        if any(v in data for v, _ in swaps):
-            return True
-    return False
+    return _PLACES.holds_key(src, [v for v, _ in swaps])
 
 
 # Returns: ``cmd`` (the jail command built here) with this computer's system places taken

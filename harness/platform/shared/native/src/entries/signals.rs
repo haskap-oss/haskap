@@ -785,6 +785,7 @@ impl Source {
             whole,
             rest,
             more,
+            ..
         } = self.tail.look(&folder.join(SOURCES[which].1))
         else {
             return Ok(None);

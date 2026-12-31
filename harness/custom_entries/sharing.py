@@ -31,7 +31,6 @@ from harness.ui.words import said_error_text
 # The most received entries that wait for an answer, and from one sender.
 MAX_WAITING, MAX_FROM_ONE = 20, 5
 _ID = re.compile(r"^[0-9a-f]{16}$")
-_HOME = re.compile(r"(/home/|/Users/|[A-Za-z]:\\+Users\\+)([^/\\\s\"'<>]+)")
 
 
 # ------------------------------------------------------------------ sending one
@@ -83,16 +82,7 @@ def _sendable(slug: str):
 #   [(file, line)].
 def personal_paths(where: Path) -> list[tuple[str, int]]:
     homes = [h for h in {str(Path.home()), os.path.realpath(Path.home())} if len(h) > 3]
-    out = []
-    for i in folder.files(where):
-        text = folder.read(where, i.rel).decode("utf-8", errors="replace")
-        for n, line in enumerate(text.split("\n"), 1):
-            named = _HOME.search(line)
-            if any(h in line for h in homes) or (named and named[2].lower() not in (
-                    "user", "you", "me", "name", "username", "example", "alice", "bob")):
-                out.append((i.rel, n))
-                break
-    return out
+    return folder.personal_paths(where, homes)
 
 
 # ------------------------------------------------------------------ receiving one

@@ -47,18 +47,18 @@ import urllib.request
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Self
 
 from harness import providers
-from harness.paths import env
 from harness.platform import native
 from harness.providers import limits, wire
 
 _RULES = native.part("proxy")
+_STATE = native.part("proxy_state")
 
 # Where each adapter's requests go, from the provider registry. A dict so a
 # stand-in can point an adapter at a local listener (tests, the demo).
@@ -541,9 +541,42 @@ def truncated(provider: str, doc) -> bool:
 
 # The proxy's shared state: the provider keys it holds, the minted grants, the call
 # log, per-call failures and subscription counts, and the upstream sockets of requests
-# in progress. One per Proxy, shared by every handler thread; _lock guards the mutable
-# maps and the log descriptors.
-class ProxyState:
+# in progress. One per Proxy, shared by every handler thread; _lock guards all of it: what is
+# read and then written is done while it is held. Its rules are Rust
+# (harness/platform/shared/native/src/runtime/proxy_state.rs):
+#   steer, follow, cap         what a step gives its grants: its steering mailbox, the patterns of its own
+#                              steps, its spending cap (max_usd dollars and max_requests requests over all of them
+#                              together; None: no such bound, and None for both takes it away);
+#   cap_refusal, cap_admit,    why a new request would pass its step's cap ("" when it would not); admitted, it counts
+#   cap_release, cap_join      (and holds its call's reserved_usd) until it is recorded or released, the check and the
+#                              count in one step, so requests sent at once cannot pass the cap together; a paid
+#                              search's own grant joins the cap of the step that asked, held at its estimate;
+#   requests_on                how many requests grants carried (those refused are not counted);
+#   mint                       a token for one LLM client: (token "hx-...", for the client; grant_id "grant-...", its
+#                              public name). adapter is the route every request goes to ("" by its path), auth the
+#                              call's dispatch_gate.Authorization, note where the client was made; entry_id names a
+#                              catalog entry, whose grant alone may expire (ttl seconds), be re-hosted or make media,
+#                              and whose hosted_tools are none unless named;
+#   set_model, name_models, name_role_models, set_rehost, set_workdir, set_relay, set_client, extend, hold, revoke,
+#   revoke_grant, refusal_of   what a live grant is given later (Grant says what each is), and its end: whether (or how
+#                              many) live grants took it. name_models raises ValueError for a name that stands for
+#                              another model than the run's, name_role_models for one the connection does not serve.
+#                              A revoked grant is refused from its next request on; one already sent finishes.
+#                              revoke_grant says what it carried ({"grant_id", "role", "entry_id", "requests",
+#                              "expired"}), None for one unknown or already revoked;
+#   note_failure, answered, failure_for, ended_failure
+#                              the last classified failure of a call, and the one its latest request ended on (None
+#                              once a later one was answered);
+#   count_subscription_request, sent_on_plan, subscription_requests
+#                              a call's requests on a plan: those tried (with HASKAP_PLAN_MAX_REQUESTS, None when it
+#                              is no positive number), and those sent;
+#   busy, opened, cut_upstream the requests in progress: a proxy that stops shuts the socket each waits on and waits
+#                              for their records (returning how many are still busy);
+#   record, record_sent, close_logs
+#                              a finished request, kept in calls and appended to proxy.jsonl; one about to be sent,
+#                              appended to requests.jsonl beside it and fsynced, so a request with no answer after a
+#                              killed run is still on the record. A write that fails is ignored.
+class ProxyState(_STATE.State):
 
     # Inputs: secrets_map maps key variable names to keys (copied); log_path is proxy.jsonl
     #   (None: nothing written); ledger is the run's budget ledger (None: requests are only
@@ -575,10 +608,6 @@ class ProxyState:
         # what each one cost (harness.record.budget). None: requests are only
         # recorded.
         self.ledger = ledger
-        # Opened once and kept, like the audit log's: a mode an agent changes
-        # after the first call does not stop the record.
-        self._log_fd: int | None = None
-        self._requests_fd: int | None = None
         # The last error answer each admitted call got, classified: what a
         # subscription role's caller reads to decide pause or fallback.
         self.failures: dict[str, Any] = {}
@@ -586,397 +615,17 @@ class ProxyState:
         # failed: a call whose later request was answered no longer ended on
         # that failure (``ended_failure``).
         self.last_failed: dict[str, Any] = {}
-        # Request attempts and admitted requests per call on a subscription
-        # route; the bound is ``HASKAP_PLAN_MAX_REQUESTS`` (count_subscription_request).
-        self._sub_requests: dict[str, int] = {}
-        self._sub_forwarded: dict[str, int] = {}
-        # The upstream socket of each request still waiting on a provider,
-        # by the thread forwarding it; and whether the proxy is stopping,
-        # which ends those (``cut_upstream``).
-        self._upstream: dict[int, Any] = {}
-        self._busy: set[int] = set()
-        self._settled = threading.Condition(self._lock)
-        self.stopping = False
         # Connections disconnected while this proxy ran, with when: the key it
         # was started with for each is dropped, never used again by it (a
         # connection made again is used from the next run's proxy, or the
         # proxy of the run that resumes this one).
         self.dropped: dict[str, float] = {}
         # A running step's steering mailbox (harness.entries.steering.Mailbox) by each of its
-        # grant ids: its notes go into that grant's requests. And a step's spending cap by
-        # its grant ids ({"max_usd", "max_requests", "grants"}): a request past it is refused
-        # unsent (harness.host.modifiers, spending_cap).
+        # grant ids: its notes go into that grant's requests.
         self.steering: dict[str, Any] = {}
         # Which own step a running entry's request is of, by each of its grants: [(step, the pattern of
         # its instructions)] (harness.entries.signals ``asks``).
         self.step_asks: dict[str, list] = {}
-        self.caps: dict[str, dict] = {}
-        # What each paid search's grant is held at toward its step's cap (cap_join) until its
-        # request is on record.
-        self.search_holds: dict[str, float] = {}
-        # The requests admitted under a spending cap and not on record yet (cap_admit), by the
-        # admission's token: each is (its grant id, its CallRecord, whose reserved_usd is held).
-        self.inflight: dict[str, tuple[str, Any]] = {}
-
-    # Gives the grants ``grant_ids`` the steering mailbox ``mailbox`` (None takes it away).
-    def steer(self, grant_ids, mailbox) -> None:
-        with self._lock:
-            for g in grant_ids:
-                if not g:
-                    continue
-                if mailbox is None:
-                    self.steering.pop(g, None)
-                else:
-                    self.steering[g] = mailbox
-
-    # Has the requests of the grants ``grant_ids`` say which of the entry's own steps they are of, by
-    # ``asks`` ([(step, pattern)]; [] takes it away).
-    def follow(self, grant_ids, asks: list) -> None:
-        with self._lock:
-            for g in filter(None, grant_ids):
-                if asks:
-                    self.step_asks[g] = list(asks)
-                else:
-                    self.step_asks.pop(g, None)
-
-    # Holds the grants ``grant_ids`` together to a spending cap: at most ``max_usd`` dollars
-    # (at the run's pinned prices) and ``max_requests`` requests across them (None: no such
-    # bound); None for both takes it away.
-    def cap(self, grant_ids, *, max_usd: float | None = None,
-            max_requests: int | None = None, what: str = "this step's spending cap",
-            where: str = "") -> None:
-        ids = [g for g in grant_ids if g]
-        with self._lock:
-            for g in ids:
-                if max_usd is None and max_requests is None:
-                    self.caps.pop(g, None)
-                else:
-                    self.caps[g] = {"max_usd": max_usd, "max_requests": max_requests,
-                                    "what": what, "where": where, "grants": frozenset(ids)}
-
-    # Returns: How many model requests the grants ``grant_ids`` carried so far (those refused
-    #   are not counted).
-    def requests_on(self, grant_ids) -> int:
-        ids = frozenset(grant_ids)
-        with self._lock:
-            return sum(1 for c in self.calls if c.grant_id in ids and c.status
-                       and c.status < 400 and c.route != REHOST_TURN_END)
-
-    # Returns: Why a new request on ``grant`` would pass its step's spending cap ("" when it
-    #   would not, or it has none): what its grants carried so far (requests refused unsent
-    #   are not counted) and what is still on its way (cap_admit) against the cap.
-    def cap_refusal(self, grant) -> str:
-        gid = grant if isinstance(grant, str) else grant.grant_id
-        with self._lock:
-            return self._cap_check(gid)
-
-    # Admits a request on ``grant`` to its step's spending cap, the check and the count made
-    # together under the lock, so requests sent at once cannot pass it together: the request
-    # counts (and holds its call's reserved_usd) until it is recorded (record) or released
-    # (cap_release).
-    # Returns: Why it would pass the cap ("" when it was admitted; a grant with no cap is not
-    #   counted).
-    def cap_admit(self, grant, call) -> str:
-        gid = grant if isinstance(grant, str) else grant.grant_id
-        with self._lock:
-            why = self._cap_check(gid)
-            if why or gid not in self.caps:
-                return why
-            token = secrets.token_hex(8)
-            self.inflight[token] = (gid, call)
-            call._admit = token
-        return ""
-
-    # Takes the admission of ``call`` (cap_admit) back, when it is still held. Never raises.
-    def cap_release(self, call) -> None:
-        token = getattr(call, "_admit", None)
-        if token:
-            with self._lock:
-                self.inflight.pop(token, None)
-
-    # Returns: Why a new request on grant ``gid`` would pass its cap, or "". The lock is held.
-    def _cap_check(self, gid: str) -> str:
-        cap = self.caps.get(gid)
-        if cap is None:
-            return ""
-        sent = self._cap_sent(cap)
-        # (A paid search's own hold was admitted by cap_join already.)
-        holds = self._cap_holds(cap, gid)
-        flying = [c for g, c in self.inflight.values() if g in cap["grants"]]
-        n = len(sent) + len(flying)
-        usd = (sum(c.calculated_usd or c.reserved_usd or 0.0 for c in sent) + holds
-               + sum(c.reserved_usd or 0.0 for c in flying))
-        if cap["max_requests"] is not None and n >= cap["max_requests"]:
-            return (f"{cap['what']} of {cap['max_requests']} model requests is "
-                    "reached; not sent" + (f". {cap['where']}" if cap["where"] else ""))
-        if cap["max_usd"] is not None and usd >= cap["max_usd"]:
-            return f"this step's spending cap of ${cap['max_usd']:g} is reached; not sent"
-        return ""
-
-    # Returns: The requests sent under ``cap`` (those refused unsent are not, nor the searches asked
-    #   of Haskap, whose own requests are; a paid search that was not answered is). The lock is held.
-    def _cap_sent(self, cap: dict) -> list:
-        return [c for c in self.calls if c.grant_id in cap["grants"] and c.status
-                and (c.status < 400 or (c.usage_unknown and c.grant_id in self.search_holds))
-                and c.route != REHOST_TURN_END and c.provider != "haskap-search"]
-
-    # Returns: What the paid searches under ``cap`` still on their way are held at (no request of
-    #   theirs is on record yet), but for grant ``but``'s. The lock is held.
-    def _cap_holds(self, cap: dict, but: str = "") -> float:
-        if not self.search_holds:
-            return 0.0
-        done = {c.grant_id for c in self.calls} | {but}
-        return sum(u for g, u in self.search_holds.items() if g in cap["grants"] and g not in done)
-
-    # Counts grant ``gid`` toward the step's spending cap grant ``like`` is held to, when it is (a
-    #   paid search's own grant, toward the cap of the step that asked for it), held at ``usd`` (its
-    #   estimate) until its request is on record.
-    # Returns: Why it would pass the cap (nothing held), or "".
-    def cap_join(self, like: str, gid: str, usd: float = 0.0) -> str:
-        with self._lock:
-            cap = self.caps.get(like)
-            if cap is None:
-                return ""
-            if usd and cap["max_usd"] is not None:
-                used = sum(c.calculated_usd or c.reserved_usd or 0.0
-                           for c in self._cap_sent(cap))
-                if used + self._cap_holds(cap) + usd > cap["max_usd"] + 1e-9:
-                    return (f"this step's spending cap of ${cap['max_usd']:g} leaves no room for "
-                            "this search; not sent")
-            grown = {**cap, "grants": cap["grants"] | {gid}}
-            for g in grown["grants"]:
-                self.caps[g] = grown
-            if usd:
-                self.search_holds[gid] = usd
-        return ""
-
-    # Drops the key held for a disconnected route; it is never used again by this proxy.
-    # Side effects: Notes the first drop time in dropped; removes the key from this
-    #   proxy's secrets; in a sandbox also removes it from this process's credential store
-    #   (switchgate.drop_process_credentials).
-    def drop_route(self, route: str) -> None:
-        from harness.runtime import switchgate
-
-        env_name = KEY_ENV.get(route, "")
-        with self._lock:
-            self.dropped.setdefault(route, time.time())
-            if env_name:
-                self._secrets.pop(env_name, None)
-        switchgate.drop_process_credentials(route)
-
-    # Mints a token for one LLM client.
-    # Inputs: call_id is the admitted call; adapter the provider route every request goes
-    #   to ("" routes by path); auth the call's dispatch_gate.Authorization (None: a
-    #   primary's); note the call's note (role, round and operation).
-    # Returns: (token "hx-...", for the LLM client; grant_id "grant-...", the public name).
-    # Side effects: Stores the grant in memory until the proxy is gone.
-    #   For a catalog entry: entry_id names it, ttl (seconds) makes the grant expire
-    #   unless extended, and hosted_tools are the HOSTED_TOOLS its requests may ask for.
-    def mint(self, *, role: str, builder_id: str | None = None,
-             call_id: str = "", adapter: str = "", auth=None,
-             note: dict | None = None, entry_id: str = "", ttl: float | None = None,
-             hosted_tools: frozenset[str] | None = None, rehost: str = "",
-             images: bool = False, gemini: bool = False,
-             speech: bool = False, embeddings: bool = False, purpose: str = "model",
-             client: str = "", transcription: bool = False) -> tuple[str, str]:
-        token = "hx-" + secrets.token_urlsafe(24)
-        grant_id = "grant-" + secrets.token_hex(6)
-        if entry_id and hosted_tools is None:
-            hosted_tools = frozenset()
-        with self._lock:
-            self._grants[token] = Grant(
-                grant_id=grant_id, role=role, builder_id=builder_id, call_id=call_id,
-                adapter=adapter, auth=auth, note=note, entry_id=entry_id,
-                expires_at=(time.time() + ttl) if ttl is not None else None,
-                hosted_tools=hosted_tools, rehost=rehost if entry_id else "",
-                images=bool(images and entry_id), gemini=bool(gemini and entry_id),
-                speech=bool(speech and entry_id),
-                transcription=bool(transcription and entry_id),
-                embeddings=bool(embeddings and entry_id), purpose=purpose,
-                client=client if entry_id else "",
-            )
-        return token, grant_id
-
-    # Gives the live grant named ``grant_id`` the run's model (Grant.model).
-    # Returns: Whether a live grant was given it.
-    def set_model(self, grant_id: str, model: str) -> bool:
-        with self._lock:
-            for g in self._grants.values():
-                if g.grant_id == grant_id and not g.revoked:
-                    g.model = str(model)
-                    return True
-        return False
-
-    # Gives the live grant named ``grant_id`` the names its entry's client is given for the
-    # run's model (Grant.model_names); each must name ``model`` (the run's, bare).
-    # Returns: Whether a live grant was given them.
-    # Errors: ValueError for a name that stands for another model.
-    def name_models(self, grant_id: str, names: dict[str, str], model: str) -> bool:
-        bad = sorted(n for n, m in names.items() if m != model or not n or n == model)
-        if bad:
-            raise ValueError(f"a name for the run's model must stand for {model!r}: {bad}")
-        with self._lock:
-            for g in self._grants.values():
-                if g.grant_id == grant_id and not g.revoked:
-                    g.model_names = dict(names)
-                    return True
-        return False
-
-    # Gives the live grant named ``grant_id`` the other models its entry uses, each on its own
-    # connection (Grant.role_models: {the name its client asks for: the model it stands for,
-    # bare}): an entry with several model roles, so each role has its own model on the run's
-    # connection. Unlike name_models, a value may be a model other than the run's; each is
-    # checked to be a model the connection serves (capabilities.models_on), so a name can never
-    # reach a model off the connection the person connected.
-    # Returns: Whether a live grant was given them.
-    # Errors: ValueError for an empty name, or a model the registry knows on another connection and
-    #   not on this one (one it does not know at all is allowed, as it is for a run's own model: the
-    #   registry does not list every model, and the connection itself refuses one it has not).
-    def name_role_models(self, grant_id: str, roles: dict[str, str]) -> bool:
-        from harness.catalog import capabilities
-
-        with self._lock:
-            grant = next((g for g in self._grants.values()
-                          if g.grant_id == grant_id and not g.revoked), None)
-            route = (grant.rehost or grant.adapter) if grant is not None else ""
-        try:
-            # (Its references name the connection first, openai/gpt-5.4; a request does not.)
-            served = {str(m).split("/", 1)[-1] for m in capabilities.models_on(route)} \
-                if route else set()
-            known = {str(m).split("/", 1)[-1] for m in capabilities.models()} if served else set()
-        except Exception:  # noqa: BLE001 - an unreadable registry: fall back to the adapter's own check
-            served = known = set()
-        bad = sorted(n for n, m in roles.items() if not n or not m
-                     or (m in known and m not in served))
-        if bad:
-            raise ValueError(f"these are not models the connection serves: {bad}")
-        if grant is None:
-            return False
-        with self._lock:
-            grant.role_models = dict(roles)
-        return True
-
-    # Re-hosts the live grant named ``grant_id`` on plan ``connection`` (Grant.rehost), set
-    #   after it was minted: an orchestrator's, once its agent is known to reach the plan
-    #   re-hosted. Returns: whether a live grant was re-hosted.
-    def set_rehost(self, grant_id: str, connection: str) -> bool:
-        with self._lock:
-            for g in self._grants.values():
-                if g.grant_id == grant_id and not g.revoked and g.entry_id:
-                    g.rehost = connection
-                    return True
-        return False
-
-    # Notes ``path`` as the directory the entry of the live grant named ``grant_id`` works in
-    #   (Grant.workdir; "" when it has no one folder), and ``places`` as those it or its agents may
-    #   work in (Grant.workplaces), known once its launch is planned. Returns: whether a live
-    #   grant took them.
-    def set_workdir(self, grant_id: str, path: str, places: tuple[str, ...] = ()) -> bool:
-        with self._lock:
-            for g in self._grants.values():
-                if g.grant_id == grant_id and not g.revoked and g.entry_id:
-                    g.workdir, g.workplaces = str(path), tuple(str(p) for p in places)
-                    return True
-        return False
-
-    # Marks the live entry grant named ``grant_id`` as relayed to its plan (Grant.relay): the
-    #   pinned Claude Code on a machine on the Claude plan. Returns: whether one was marked.
-    def set_relay(self, grant_id: str) -> bool:
-        with self._lock:
-            for g in self._grants.values():
-                if g.grant_id == grant_id and not g.revoked and g.entry_id \
-                        and g.adapter in MARKED_RELAY and not g.rehost:
-                    g.relay = True
-                    return True
-        return False
-
-    # Gives the live grant named ``grant_id`` its model client's protocol (Grant.client), set
-    #   after it was minted: an orchestrator's, once the agent it hosts is known. Returns:
-    #   whether a live grant was given it.
-    def set_client(self, grant_id: str, client: str) -> bool:
-        with self._lock:
-            for g in self._grants.values():
-                if g.grant_id == grant_id and not g.revoked and g.entry_id:
-                    g.client = client
-                    return True
-        return False
-
-    # Moves the grant named grant_id's expiry to ttl seconds from now (an entry still
-    # running). Returns: Whether a live grant was extended (False when unknown or revoked).
-    def extend(self, grant_id: str, ttl: float) -> bool:
-        with self._lock:
-            for g in self._grants.values():
-                if g.grant_id == grant_id and not g.revoked:
-                    g.expires_at = time.time() + ttl
-                    return True
-        return False
-
-    # Holds (``on``) or releases the grants named ``grant_ids``: while an entry is paused,
-    # a new request on its grants waits unsent (``_wait_while_held``).
-    # Returns: How many live grants were changed.
-    def hold(self, grant_ids, on: bool) -> int:
-        n = 0
-        wanted = {g for g in grant_ids if g}
-        with self._lock:
-            for g in self._grants.values():
-                if g.grant_id in wanted and not g.revoked and g.held != on:
-                    g.held = on
-                    n += 1
-        return n
-
-    # Revokes the grant named grant_id, or every grant of entry_id. A revoked grant is
-    # refused from its next request on; one already sent finishes.
-    # Returns: How many grants were revoked.
-    def revoke(self, *, grant_id: str = "", entry_id: str = "") -> int:
-        n, ended = 0, []
-        with self._lock:
-            for g in self._grants.values():
-                if not g.revoked and ((grant_id and g.grant_id == grant_id)
-                                      or (entry_id and g.entry_id == entry_id)):
-                    g.revoked = True
-                    n += 1
-                    ended += [(g, c) for c in self.rehosted.pop(g.grant_id, {}).values()]
-        for g, conv in ended:
-            # Its plan sessions end with it; a turn still open is cancelled, and the tokens
-            # its runtime reports are recorded on the grant (a client that ended on a tool
-            # call never saw the answer carrying them).
-            usage = conv.close(wait=REHOST_SETTLE_SECONDS)
-            if usage:
-                from harness.entries import rehost
-
-                route = rehost.PLANS.get(conv.connection, ("", ""))[0]
-                a = providers.adapter(route)
-                self.record(CallRecord(
-                    grant_id=g.grant_id, role=g.role, builder_id=g.builder_id,
-                    provider=route, route=REHOST_TURN_END, status=200,
-                    call_id=g.call_id, request_id="req-" + secrets.token_hex(6),
-                    model=f"{a.serves}/{conv.model}" if a is not None and conv.model else "",
-                    usage={"prompt": usage["prompt"], "cache_read": 0, "cache_write": 0,
-                           "output": usage["output"]},
-                    tokens=usage["prompt"] + usage["output"], billing="subscription",
-                    reason="the plan turn's tokens, reported when the entry ended"))
-        return n
-
-    # Revokes the grant named grant_id (as revoke does) and says what it carried.
-    # Returns: {"grant_id", "role", "entry_id", "requests", "expired"}: its public name and
-    #   attribution; how many requests the proxy recorded on it by then (its proxy.jsonl
-    #   rows, leaving out requests refused because it had already ended and the accounting
-    #   row of a re-hosted plan turn, REHOST_TURN_END); and whether it had already expired
-    #   (its keep-alive lapsed) when it was revoked. None for a grant this proxy never minted
-    #   or one already revoked.
-    def revoke_grant(self, grant_id: str) -> dict | None:
-        with self._lock:
-            g = next((g for g in self._grants.values() if g.grant_id == grant_id), None)
-            if g is None or g.revoked:
-                return None
-            expired = self.refusal_of(g) == "grant expired"
-        if not self.revoke(grant_id=grant_id):
-            return None
-        with self._lock:
-            n = sum(1 for c in self.calls if c.grant_id == grant_id
-                    and c.route != REHOST_TURN_END and c.reason not in ENDED_REFUSALS)
-        return {"grant_id": g.grant_id, "role": g.role, "entry_id": g.entry_id,
-                "requests": n, "expired": expired}
 
     # Returns: The re-hosted conversation of ``grant`` for request ``req``'s instructions
     #   (harness.entries.rehost.Request) and the folder its client works in (the one it says,
@@ -999,98 +648,6 @@ class ProxyState:
         if ended is not None:
             ended.close()
         return conv
-
-    # Returns: Why ``grant`` is no longer accepted ("grant revoked", "grant expired"), or
-    #   "" while it is.
-    @staticmethod
-    def refusal_of(grant: Grant, now: float | None = None) -> str:
-        if grant.revoked:
-            return "grant revoked"
-        if grant.expires_at is not None and (now or time.time()) >= grant.expires_at:
-            return "grant expired"
-        return ""
-
-    # Returns: The last classified failure any request of the call got, or None.
-    def failure_for(self, call_id: str):
-        with self._lock:
-            return self.failures.get(call_id)
-
-    # Returns: The failure the call's latest request got, or None when that request was
-    #   answered (or the call made none); never an earlier failure its client retried past.
-    def ended_failure(self, call_id: str):
-        with self._lock:
-            return self.last_failed.get(call_id)
-
-    # Records failure as the call's last failure and as the one its latest request ended
-    # on. Ignored when call_id is empty or failure is None.
-    def note_failure(self, call_id: str, failure) -> None:
-        if not call_id or failure is None:
-            return
-        with self._lock:
-            self.failures[call_id] = failure
-            self.last_failed[call_id] = failure
-
-    # Returns: How many requests were admitted for the call on a subscription route
-    #   (decremented when a lease refuses one before it is sent).
-    def subscription_requests(self, call_id: str) -> int:
-        with self._lock:
-            return self._sub_forwarded.get(call_id, 0)
-
-    # Counts one more request attempt on a subscription route for the call.
-    # Returns: (attempts so far, this one included; HASKAP_PLAN_MAX_REQUESTS as a positive
-    #   int, or None when unset or invalid). The count grows even for an attempt that is
-    #   then refused.
-    def count_subscription_request(self, call_id: str) -> tuple[int, int | None]:
-        raw = env("PLAN_MAX_REQUESTS", "") or ""
-        bound = int(raw) if raw.isdigit() and int(raw) > 0 else None
-        with self._lock:
-            n = self._sub_requests.get(call_id, 0) + 1
-            self._sub_requests[call_id] = n
-        return n, bound
-
-    # ------------------------------------------------ requests waiting upstream
-
-    # Marks this thread as handling a request (on) or done; when done, forgets its upstream
-    # socket and wakes cut_upstream.
-    def busy(self, on: bool) -> None:
-        me = threading.get_ident()
-        with self._lock:
-            if on:
-                self._busy.add(me)
-            else:
-                self._busy.discard(me)
-                self._upstream.pop(me, None)
-                self._settled.notify_all()
-
-    # Registers the upstream socket this thread's request goes out on, and cuts it at once
-    # when the proxy is already stopping.
-    def opened(self, sock) -> None:
-        with self._lock:
-            self._upstream[threading.get_ident()] = sock
-            cut = self.stopping
-        if cut:
-            _cut(sock)
-
-    # Ends every request still waiting on a provider and waits for their handlers.
-    # Returns: How many handler threads are still busy after up to wait seconds.
-    # Side effects: Sets stopping (later upstream sockets are cut as they open); shuts
-    #   down every registered upstream socket (_cut).
-    def cut_upstream(self, wait: float) -> int:
-        with self._lock:
-            self.stopping = True
-            socks = list(self._upstream.values())
-        for sock in socks:
-            _cut(sock)
-        deadline = time.monotonic() + wait
-        with self._lock:
-            while self._busy and time.monotonic() < deadline:
-                self._settled.wait(timeout=max(0.0, deadline - time.monotonic()))
-            return len(self._busy)
-
-    # Returns: The grant minted for token, or None.
-    def grant_for(self, token: str) -> Grant | None:
-        with self._lock:
-            return self._grants.get(token)
 
     # Returns: The key this proxy holds for the provider route (by the adapter's key
     #   variable, else KEY_ENV), or None; for a relayed plan (PLAN_RELAY) its current token.
@@ -1115,64 +672,7 @@ class ProxyState:
     def has_key(self, env_name: str) -> bool:
         return bool(self._secrets.get(env_name))
 
-    # Keeps call in calls and appends it to proxy.jsonl.
-    # Side effects: Creates the log's directory and opens the file once (held open, so a
-    #   mode change after the first call does not stop the record). A write error is
-    #   ignored: the record in memory remains.
-    def record(self, call: CallRecord) -> None:
-        if not call.family:
-            call.family = _family_of(call)
-        t0 = getattr(call, "_t0", None)
-        if t0 is not None and not call.elapsed_ms:
-            call.elapsed_ms = max(0, int((time.monotonic() - t0) * 1000))
-        with self._lock:
-            self.calls.append(call)
-            # Counted as sent from here (cap_admit).
-            self.inflight.pop(getattr(call, "_admit", None) or "", None)
-            if self.log_path is None:
-                return
-            try:
-                if self._log_fd is None:
-                    from harness.record.audit import _open_held
-
-                    self.log_path.parent.mkdir(parents=True, exist_ok=True)
-                    self._log_fd = _open_held(self.log_path, 0o644)
-                os.write(self._log_fd,
-                         (json.dumps(call_line(call, self.run_id)) + "\n").encode("utf-8"))
-            except OSError:
-                return
-
-    # Appends a request about to be forwarded (or refused at admission) to requests.jsonl
-    # beside proxy.jsonl, fsynced, so a request with no answer after a killed run is still
-    # on the record with its size and estimate. Nothing is written without a log_path;
-    # write errors are ignored.
-    def record_sent(self, row: dict[str, Any]) -> None:
-        if self.log_path is None:
-            return
-        with self._lock:
-            try:
-                if self._requests_fd is None:
-                    from harness.record.audit import _open_held
-
-                    self.log_path.parent.mkdir(parents=True, exist_ok=True)
-                    self._requests_fd = _open_held(self.log_path.with_name(REQUESTS_FILE), 0o644)
-                line = {"ts": datetime.now(UTC).isoformat(), "run_id": self.run_id, **row}
-                os.write(self._requests_fd, (json.dumps(line) + "\n").encode("utf-8"))
-                os.fsync(self._requests_fd)
-            except OSError:
-                return
-
-    # Closes the descriptors record and record_sent hold (Proxy.stop): a process that runs
-    # many proxies keeps none of them. A later write opens its file again.
-    def close_logs(self) -> None:
-        with self._lock:
-            fds, self._log_fd, self._requests_fd = (self._log_fd, self._requests_fd), None, None
-        for fd in fds:
-            if fd is not None:
-                with contextlib.suppress(OSError):
-                    os.close(fd)
-
-    # Closes them too when the state is no longer referenced (a proxy never stopped).
+    # Closes its logs too when the state is no longer referenced (a proxy never stopped).
     def __del__(self) -> None:
         if getattr(self, "_lock", None) is not None:
             self.close_logs()
@@ -1181,24 +681,10 @@ class ProxyState:
 REQUESTS_FILE = "requests.jsonl"
 
 
-# Returns: The model family a recorded request went to: providers.family_of its model
-#   when the model names its provider, else its provider's family; "" when unknown.
-def _family_of(call: CallRecord) -> str:
-    try:
-        if call.model and "/" in call.model:
-            return providers.family_of(call.model)
-        a = providers.adapter(call.provider)
-        return a.family if a is not None else ""
-    except (ValueError, KeyError, TypeError):
-        return ""
-
-
 # Returns: The proxy.jsonl row for call: the artifact envelope (ts, run_id), then the
 #   record's fields. One function, so the post-run check reads the file's shape.
 def call_line(call: CallRecord, run_id: str) -> dict[str, Any]:
-    body = asdict(call)
-    ts = body.pop("ts")
-    return {"ts": ts, "run_id": run_id, **body}
+    return _STATE.call_line(call, run_id)
 
 
 # Merges consecutive Responses API function_call_output items with the same call_id
@@ -2600,9 +2086,7 @@ class _Handler(BaseHTTPRequestHandler):
             if self._search_held:
                 key_spend_cap.settle(self._search_held, 0.0)
             if subscription:
-                with self.state._lock:
-                    self.state._sub_forwarded[grant.call_id] = max(
-                        0, self.state._sub_forwarded.get(grant.call_id, 0) - 1)
+                self.state.sent_on_plan(grant.call_id, False)
             if isinstance(exc, switchgate.Unknown):
                 self.state.note_failure(grant.call_id, limits.classify_http(provider, 503, None))
                 return self._reject(503, f"{exc}; not sent", call)
@@ -4004,13 +3488,7 @@ class _Handler(BaseHTTPRequestHandler):
                                        limits.reset_from_headers(headers))
         if failure is not None:
             call.failure = failure.view()
-            with self.state._lock:
-                self.state.failures[grant.call_id] = failure
-        with self.state._lock:
-            if call.failure:
-                self.state.last_failed[grant.call_id] = self.state.failures.get(grant.call_id)
-            else:
-                self.state.last_failed.pop(grant.call_id, None)
+        self.state.answered(grant.call_id, failure, bool(call.failure))
         if answer.subscription:
             self._reconcile_subscription(answer.protocol, out, call)
         else:
@@ -4424,9 +3902,7 @@ class _Handler(BaseHTTPRequestHandler):
                    if bound is not None and n > bound else "")
         refusal = refusal or self._token_check(grant, call, size, size.max_output or 0, plan=True)
         if not refusal:
-            with self.state._lock:
-                self.state._sub_forwarded[grant.call_id] = (
-                    self.state._sub_forwarded.get(grant.call_id, 0) + 1)
+            self.state.sent_on_plan(grant.call_id, True)
         self.state.record_sent({
             "request_id": call.request_id, "call_id": grant.call_id, "grant_id": grant.grant_id,
             "role": grant.role, "provider": a.id, "model": call.model, "billing": "subscription",
@@ -4774,12 +4250,29 @@ class _TrackedHTTP(urllib.request.HTTPHandler):
                                               lease=self._haskap_lease), req)
 
 
+# How long the certificates this computer trusts are taken as they were last read, in seconds. Reading them takes most
+# of a request's time (some hundred certificates, 9 ms on a fast computer) and half a megabyte while it is open.
+TLS_SECONDS = 300.0
+_TLS: list = []
+
+
+# Returns: urllib's own TLS context (its default verification), one for the requests of the next TLS_SECONDS; a new one
+#   at once where the environment names other certificates.
+def tls_context():
+    trusts = (os.environ.get("SSL_CERT_FILE"), os.environ.get("SSL_CERT_DIR"))
+    made = next(iter(_TLS), None)
+    if made is None or made[0] != trusts or time.monotonic() - made[1] > TLS_SECONDS:
+        made = (trusts, time.monotonic(), urllib.request.HTTPSHandler()._context)
+        _TLS[:] = [made]
+    return made[2]
+
+
 # urllib HTTPS handler that opens _TrackedTLSConnection with the given state and lease,
-# using the handler's TLS context (urllib's default verification).
+# using the handler's TLS context (urllib's default verification: tls_context).
 class _TrackedHTTPS(urllib.request.HTTPSHandler):
     # Stores the proxy state (or _Untracked) and the lease factory.
     def __init__(self, state: ProxyState, lease=None) -> None:
-        super().__init__()
+        super().__init__(context=tls_context())
         self._haskap_state = state
         self._haskap_lease = lease
 

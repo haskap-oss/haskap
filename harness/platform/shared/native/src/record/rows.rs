@@ -1,16 +1,18 @@
 // harness/platform/shared/native/src/record/rows.rs
 // Purpose: The rows of a run's own record (audit.jsonl) that say how the run goes on, without the files and
 //   log lines its entries' work gave (adapter_signal), which are most of a long run's record: of those only
-//   the files written are kept, for the page of what the run made. Each line is read once. A row is given as its
-//   line, which Python reads (harness/record/jsonl.py), and whatever is out of the ordinary is Python's to read and to refuse:
+//   the files written are kept, for the page of what the run made. Each line is looked through once, and of a row
+//   it is kept what happened and where its line is in the record, to be read again when it is asked for. A row is given as
+//   its line, which Python reads (harness/record/jsonl.py), and whatever is out of the ordinary is Python's to read and to refuse:
 //   a record that is not there or not a plain file, or that has a line this cannot vouch for.
 // Used by: lib.rs (harness/record/jsonl.py: read_steps), ui/run_steps.rs, host/needs_you.rs, host/deliverables.rs.
 
 use std::fs::{File, OpenOptions};
-use std::io::{self, Error};
+use std::io::{self, BufReader, Error, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use indexmap::IndexSet;
 use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
 use serde::Deserialize;
@@ -24,7 +26,8 @@ use crate::val::{self, Val};
 // The rows left out.
 pub const SIGNAL: &str = "adapter_signal";
 
-static READ: Kept<Rows> = Kept::new(256);
+// The runs, and the bytes, of what is kept.
+static READ: Kept<Rows> = Kept::within(256, 64 << 20);
 static MADE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Default)]
@@ -33,6 +36,10 @@ struct Rows {
     made: u64,
     tail: Tail,
     given: Vec<Given>,
+    // What happened, each once.
+    events: IndexSet<Box<str>>,
+    // How long the lines are that are kept as they are.
+    kept: usize,
     // The files its entries' work wrote or removed, and whether one is said in a way this cannot vouch for.
     files: Vec<Written>,
     odd_files: bool,
@@ -44,10 +51,46 @@ struct Rows {
     mixed: bool,
 }
 
-// A row given: what happened (nothing where its "event" is no text), and its line.
+// A row given: what happened (which of Rows' events; nothing where its "event" is no text), and its line.
 struct Given {
-    event: Box<str>,
-    line: Box<str>,
+    event: u32,
+    line: Line,
+}
+
+enum Line {
+    // Where it is in the record, and how long.
+    At(u64, u32),
+    // As it is, where what is read of the record is not its very bytes.
+    Kept(Box<str>),
+}
+
+// Reads lines of a record again, in their order.
+struct Again<'a> {
+    file: BufReader<&'a File>,
+    at: u64,
+}
+
+impl<'a> Again<'a> {
+    fn new(mut file: &'a File) -> io::Result<Self> {
+        file.seek(SeekFrom::Start(0))?;
+        let file = BufReader::with_capacity(1 << 17, file);
+        Ok(Again { file, at: 0 })
+    }
+
+    // Returns: Line ``line``. Errors: The file's, or one of a record that is no longer what was read.
+    fn text(&mut self, line: &Line) -> io::Result<String> {
+        let (at, len) = match line {
+            Line::At(at, len) => (*at, *len as usize + 1),
+            Line::Kept(text) => return Ok(text.to_string()),
+        };
+        self.file.seek_relative(at as i64 - self.at as i64)?;
+        let mut text = vec![0; len];
+        self.file.read_exact(&mut text)?;
+        self.at = at + len as u64;
+        let whole = text.pop() == Some(b'\n') && !text.contains(&b'\n');
+        let text = String::from_utf8(text).ok().filter(|_| whole);
+        text.ok_or_else(|| Error::other("another record"))
+    }
 }
 
 // A file under outputs/ that a step wrote, or any it removed, as its live signals say.
@@ -131,21 +174,23 @@ fn open(path: &Path) -> io::Result<File> {
 impl Rows {
     // Reads what was added to the record at ``path`` since the last look. Errors: The file's, or one of a
     //   record larger than ``cap``.
-    fn look(&mut self, path: &Path, cap: u64) -> io::Result<()> {
+    // Returns: The record, open.
+    fn look(&mut self, path: &Path, cap: u64) -> io::Result<File> {
         loop {
-            let file = open(path)?;
+            let mut file = open(path)?;
             let about = file.metadata()?;
             if !about.is_file() || about.len() > cap {
                 return Err(Error::other("not a record to read here"));
             }
             let Look::More {
                 anew,
+                from,
                 whole,
                 rest,
                 more,
-            } = self.tail.read(file)?
+            } = self.tail.read(&mut file)?
             else {
-                return Ok(());
+                return Ok(file);
             };
             if anew {
                 *self = Rows {
@@ -156,23 +201,47 @@ impl Rows {
             }
             self.rest = rest;
             self.mixed |= is_mixed(&whole);
+            // (Text that was none may be longer or shorter here than there.)
+            let exact = !whole.contains('\u{fffd}');
             for line in whole.split('\n').filter(|l| !l.chars().all(is_space)) {
                 match event(line) {
                     Some(event) if *event == *SIGNAL => match written(line) {
                         Ok(file) => self.files.extend(file),
                         Err(()) => self.odd_files = true,
                     },
-                    Some(event) => self.given.push(Given {
-                        event,
-                        line: line.into(),
-                    }),
+                    Some(event) => {
+                        let at = from + (line.as_ptr().addr() - whole.as_ptr().addr()) as u64;
+                        let line = match u32::try_from(line.len()) {
+                            Ok(long) if exact => Line::At(at, long),
+                            _ => {
+                                self.kept += line.len();
+                                Line::Kept(line.into())
+                            }
+                        };
+                        let event = self.events.insert_full(event).0 as u32;
+                        self.given.push(Given { event, line });
+                    }
                     None => self.odd = true,
                 }
             }
             if !more {
-                return Ok(());
+                return Ok(file);
             }
         }
+    }
+
+    // Returns: About how many bytes this takes.
+    fn bytes(&self) -> usize {
+        let files = self
+            .files
+            .iter()
+            .map(|f| f.path.as_ref().len() + f.state.as_ref().len() + f.ts.as_ref().len());
+        self.kept
+            + self.rest.len()
+            + self.given.len() * size_of::<Given>()
+            + self.files.len() * size_of::<Written>()
+            + files.sum::<usize>()
+            + self.events.iter().map(|e| e.len()).sum::<usize>()
     }
 }
 
@@ -181,16 +250,18 @@ fn read<T>(
     py: Python<'_>,
     path: &Path,
     cap: u64,
-    answer: impl FnOnce(&Rows) -> Option<T>,
+    answer: impl FnOnce(&Rows, &File) -> Option<T>,
 ) -> Option<T> {
     let rows = READ.of(py, path);
     let mut rows = rows.lock_py_attached(py).unwrap_or_else(|e| e.into_inner());
     let me: &mut Rows = &mut rows;
-    if py.detach(|| me.look(path, cap)).is_err() {
+    let Ok(file) = py.detach(|| me.look(path, cap)) else {
         *me = Rows::default();
+        READ.weighs(py, path, 0);
         return None;
-    }
-    if me.odd { None } else { answer(me) }
+    };
+    READ.weighs(py, path, me.bytes());
+    if me.odd { None } else { answer(me, &file) }
 }
 
 // How far the lines of a record were taken: which reading of it, and how many of its lines.
@@ -200,10 +271,19 @@ pub type Taken = (u64, usize);
 //   is still the record that was read then, else all; and how far they go. None where Python has to read
 //   it itself.
 pub fn past(py: Python<'_>, path: &Path, cap: u64, taken: Taken) -> Option<(Vec<String>, Taken)> {
-    read(py, path, cap, |rows| {
+    read(py, path, cap, |rows, file| {
         let from = if taken.0 == rows.made { taken.1 } else { 0 };
-        let more = rows.given.iter().skip(from).map(|r| r.line.to_string());
-        Some((more.collect(), (rows.made, rows.given.len())))
+        let lines = || -> io::Result<Vec<String>> {
+            let mut again = Again::new(file)?;
+            let more = rows.given.iter().skip(from);
+            more.map(|r| again.text(&r.line)).collect()
+        };
+        let lines = if from < rows.given.len() {
+            py.detach(lines).ok()?
+        } else {
+            Vec::new()
+        };
+        Some((lines, (rows.made, rows.given.len())))
     })
 }
 
@@ -217,12 +297,17 @@ pub fn steps(py: Python<'_>, path: &Path, cap: u64) -> Option<Vec<String>> {
 //   without its newline whatever it is; None where it has to be read some other way: a line of it is not plainly
 //   one row, or no text as UTF-8 has it.
 pub fn of(py: Python<'_>, path: &Path, cap: u64, events: &[&str]) -> Option<Vec<String>> {
-    read(py, path, cap, |rows| {
+    read(py, path, cap, |rows, file| {
         if rows.mixed || is_mixed(&rows.rest) {
             return None;
         }
-        let mine = rows.given.iter().filter(|r| events.contains(&&*r.event));
-        let mut out: Vec<String> = mine.map(|r| r.line.to_string()).collect();
+        let wanted: Vec<bool> = rows.events.iter().map(|e| events.contains(&&**e)).collect();
+        let lines = || -> io::Result<Vec<String>> {
+            let mut again = Again::new(file)?;
+            let mine = rows.given.iter().filter(|r| wanted[r.event as usize]);
+            mine.map(|r| again.text(&r.line)).collect()
+        };
+        let mut out = py.detach(lines).ok()?;
         out.push(rows.rest.clone());
         Some(out)
     })
@@ -231,7 +316,7 @@ pub fn of(py: Python<'_>, path: &Path, cap: u64, events: &[&str]) -> Option<Vec<
 // Hands ``each`` the files the work at the record at ``path`` wrote and removed, in their order.
 // Returns: Whether it could: not where the record has to be read some other way.
 pub fn files(py: Python<'_>, path: &Path, cap: u64, each: impl FnMut(&Written)) -> bool {
-    let all = read(py, path, cap, |rows| {
+    let all = read(py, path, cap, |rows, _| {
         (!rows.odd_files).then(|| rows.files.iter().for_each(each))
     });
     all.is_some()

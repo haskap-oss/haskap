@@ -113,18 +113,18 @@ def _read(path: Path):
 
 
 def _write(path: Path, data) -> None:
-    from harness.host import graph
+    from harness.host import run_files
 
-    graph.write_json(Path(path), data)
+    run_files.write_json(Path(path), data)
 
 
 # Removes a run's scheduled round (SCHEDULED in its folder of this window's files), through
-#   harness.host.graph: the UI writes nothing itself.
+#   harness.host.run_files: the UI writes nothing itself.
 def _unschedule(state, rid: str) -> None:
-    from harness.host import graph
+    from harness.host import run_files
 
     with contextlib.suppress(OSError):
-        graph.discard(_ui(state, rid) / SCHEDULED)
+        run_files.discard(_ui(state, rid) / SCHEDULED)
 
 
 def _now() -> float:
@@ -1301,7 +1301,7 @@ def _on_model(wf: dict, modifiers: list, route: str, model: str) -> tuple[dict, 
 def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = "",
              follow: dict | None = None, start_ref: str = "", goal: str = "",
              fixes: dict | None = None, instead: str = "") -> tuple[int, dict]:
-    from harness.host import graph
+    from harness.host import run_files
     from harness.ui import host_runs
 
     folder = _folder(state, rid)
@@ -1336,7 +1336,7 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
         host_runs._write(ui / "started.json", {**record, "at": _now(), "prepared": False})
         host_runs._write(ui / "workflow.json", with_note(wf, note, node))
         if works == "documents":
-            graph.copy_folder(old / "documents", ui / "documents")
+            run_files.copy_folder(old / "documents", ui / "documents")
             repo = str(ui / "documents")
         elif works in ("project", "empty"):
             repo = str(settings_.get("repo") or "")

@@ -246,9 +246,9 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
     by_id = {str(n.get("id")): n for n in wf.get("nodes") or [] if isinstance(n, dict)}
     settings = {}
     with contextlib.suppress(Exception):
-        from harness.host import graph as hg
+        from harness.host import run_files
 
-        got = hg.read_json(folder / hg.HOST_DIR / "run.json")
+        got = run_files.read_json(folder / run_files.HOST_DIR / "run.json")
         settings = got if isinstance(got, dict) else {}
     mods = [m for m in settings.get("modifiers") or [] if isinstance(m, dict)]
     runs, on = step_time.runs_by_node(audit), refusals.models_now(audit)

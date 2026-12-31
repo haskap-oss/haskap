@@ -18,7 +18,6 @@ macro_rules! patterns {
 }
 
 patterns! {
-    FENCE = r"^\s*(```|~~~).*?^\s*\1\s*$", "ms";
     SPAN = r"`[^`\n]*`", "";
     FRONT = r"\A---[ \t]*\n.*?\n---[ \t]*\n", "s";
     LINK = r#"\[([^\]\n]{0,300})\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)"#, "";
@@ -92,6 +91,51 @@ fn found_in(quote: &str, flat: &str) -> bool {
     !parts.is_empty()
 }
 
+// Returns: Where each code block of ``text`` is: from a line that starts with ``` or ~~~ (the blank lines before it are
+//   its own too) to the next line that is only the same mark, with the blank lines after that. One that is not closed
+//   is none.
+fn code_blocks(text: &str) -> Vec<(usize, usize)> {
+    let past_blanks = |from: usize| text.len() - text[from..].trim_start_matches(is_space).len();
+    // Each line that starts with a mark: where it starts (blank lines before it are it too), its mark, and where a
+    // block it closes ends (None when more is on it).
+    let (mut marks, mut line) = (vec![], Some(0));
+    while let Some(start) = line {
+        let at = past_blanks(start);
+        if let Some(mark) = ["```", "~~~"]
+            .iter()
+            .position(|mark| text[at..].starts_with(mark))
+        {
+            let end = past_blanks(at + 3);
+            let last_line = text[at + 3..end].rfind('\n').map(|n| at + 3 + n);
+            let end = if end == text.len() {
+                Some(end)
+            } else {
+                last_line
+            };
+            marks.push((start, mark, end));
+        }
+        line = text[at..].find('\n').map(|n| at + n + 1);
+    }
+    let (mut out, mut from, mut each) = (vec![], 0, marks.iter().enumerate());
+    // (Nothing closes a later block of a mark that did not close an earlier one.)
+    let mut unclosed = [false; 2];
+    while let Some((i, (start, mark, _))) = each.next() {
+        if unclosed[*mark] {
+            continue;
+        }
+        let closes = |m: &&(usize, usize, Option<usize>)| m.1 == *mark && m.2.is_some();
+        let Some(n) = marks[i + 1..].iter().position(|m| closes(&m)) else {
+            unclosed[*mark] = true;
+            continue;
+        };
+        let end = marks[i + 1 + n].2.unwrap_or_default();
+        out.push((from.max(*start), end));
+        from = end + usize::from(!text[..end].ends_with('\n'));
+        each.nth(n);
+    }
+    out
+}
+
 // Returns: ``report`` with its front matter (a leading "---" block of metadata, as GPT Researcher writes its
 //   query), code blocks and code spans blanked (as many characters, so positions hold).
 fn without_code(report: &str) -> String {
@@ -99,11 +143,15 @@ fn without_code(report: &str) -> String {
         let each = text.chars().map(|c| if c == '\n' { '\n' } else { ' ' });
         each.collect()
     };
-    let mut text: String = report.into();
-    for pattern in [&FRONT, &FENCE, &SPAN] {
-        text = pattern.put(&text, |m| blank(m.text(0)));
+    let report = FRONT.put(report, |m| blank(m.text(0)));
+    let (mut text, mut from) = (String::with_capacity(report.len()), 0);
+    for (start, end) in code_blocks(&report) {
+        text.push_str(&report[from..start]);
+        text.push_str(&blank(&report[start..end]));
+        from = end;
     }
-    text
+    text.push_str(&report[from..]);
+    SPAN.put(&text, |m| blank(m.text(0)))
 }
 
 fn is_quote(c: char) -> bool {
