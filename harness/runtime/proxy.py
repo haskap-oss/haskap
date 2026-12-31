@@ -58,6 +58,7 @@ from typing import Any, Self
 from harness import providers
 from harness.platform import native
 from harness.providers import wire
+from harness.runtime import egress_guard
 
 _RULES = native.part("proxy")
 _STATE = native.part("proxy_state")
@@ -1034,18 +1035,13 @@ class _TrackedTLSConnection(_Leased, http.client.HTTPSConnection):
         self._haskap_state.opened(self.sock)
 
 
-# urllib HTTP handler that opens _TrackedConnection with the given state and lease.
+# urllib HTTP handler that opens _TrackedConnection with the proxy state and the lease factory req carries
+# (_haskap_state, _haskap_lease: proxy_send.rs forward). One serves every request (egress_guard).
 class _TrackedHTTP(urllib.request.HTTPHandler):
-    # Stores the proxy state (or _Untracked) and the lease factory.
-    def __init__(self, state: ProxyState, lease=None) -> None:
-        super().__init__()
-        self._haskap_state = state
-        self._haskap_lease = lease
-
     # Opens req on a _TrackedConnection.
     def http_open(self, req):
-        return self.do_open(functools.partial(_TrackedConnection, state=self._haskap_state,
-                                              lease=self._haskap_lease), req)
+        return self.do_open(functools.partial(_TrackedConnection, state=req._haskap_state,
+                                              lease=req._haskap_lease), req)
 
 
 # How long the certificates this computer trusts are taken as they were last read, in seconds. Reading them takes most
@@ -1065,20 +1061,13 @@ def tls_context():
     return made[2]
 
 
-# urllib HTTPS handler that opens _TrackedTLSConnection with the given state and lease,
-# using the handler's TLS context (urllib's default verification: tls_context).
-class _TrackedHTTPS(urllib.request.HTTPSHandler):
-    # Stores the proxy state (or _Untracked) and the lease factory.
-    def __init__(self, state: ProxyState, lease=None) -> None:
-        super().__init__(context=tls_context())
-        self._haskap_state = state
-        self._haskap_lease = lease
-
+# urllib HTTPS handler that opens _TrackedTLSConnection as _TrackedHTTP does its own, with the TLS context
+# of now (urllib's default verification: tls_context).
+class _TrackedHTTPS(egress_guard.EachHTTPS):
     # Opens req on a _TrackedTLSConnection.
     def https_open(self, req):
-        return self.do_open(functools.partial(_TrackedTLSConnection, state=self._haskap_state,
-                                              lease=self._haskap_lease),
-                            req, context=self._context)
+        return self.do_open(functools.partial(_TrackedTLSConnection, state=req._haskap_state,
+                                              lease=req._haskap_lease), req, context=tls_context())
 
 
 # ThreadingHTTPServer whose request threads are kept so Proxy.stop can wait for them.
