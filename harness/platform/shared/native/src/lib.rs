@@ -37,6 +37,102 @@ mod haskap_native {
     use pyo3::prelude::*;
 
     #[pymodule]
+    mod broker {
+        use std::collections::BTreeSet;
+
+        use pyo3::exceptions::PyFileNotFoundError;
+        use pyo3::prelude::*;
+        use pyo3::types::{PyBool, PyInt, PyString};
+
+        use crate::entries::broker::{self as rules, Kind, Place, Stop};
+        use crate::py::Text;
+
+        // Returns: (why it is refused or None, the rule's answer or None). Errors: Python's own.
+        fn told<T>(answer: Result<T, Stop>) -> PyResult<(Option<Text>, Option<T>)> {
+            match answer {
+                Ok(value) => Ok((None, Some(value))),
+                Err(Stop::Refused(why)) => Ok((Some(why), None)),
+                Err(Stop::Raised(error)) => Err(error),
+            }
+        }
+
+        #[pyfunction]
+        fn within(place: Place, roots: Vec<Place>) -> bool {
+            rules::within(&place, &roots)
+        }
+
+        #[pyfunction]
+        fn places(
+            name: Text,
+            ro: Vec<Place>,
+            readable: Vec<Place>,
+            rw: Vec<Place>,
+            writable: Vec<Place>,
+        ) -> PyResult<Option<Text>> {
+            Ok(told(rules::places(&name, &ro, &readable, &rw, &writable))?.0)
+        }
+
+        // Returns: What Python's os.lstat (``lstat``) finds at ``path``, None when nothing is there.
+        fn look(lstat: &Bound<'_, PyAny>, path: &Text) -> PyResult<Option<Kind>> {
+            let found = match lstat.call1((path,)) {
+                Err(e) if e.is_instance_of::<PyFileNotFoundError>(lstat.py()) => return Ok(None),
+                found => found?,
+            };
+            let mode: u32 = found.getattr("st_mode")?.extract()?;
+            Ok(Some(match mode & 0o170_000 {
+                0o120_000 => Kind::Link,
+                0o040_000 => Kind::Folder,
+                0o100_000 => Kind::File,
+                _ => Kind::Other,
+            }))
+        }
+
+        type Covered = (Vec<Vec<Text>>, Vec<Text>);
+
+        #[pyfunction]
+        fn covers(
+            py: Python<'_>,
+            hidden: Vec<Place>,
+            sealed: Vec<Place>,
+            swapped: Vec<(Place, Place)>,
+            ro: Vec<(Place, Place)>,
+            rw: Vec<(Place, Place)>,
+            emptied: bool,
+        ) -> PyResult<(Option<Text>, Option<Covered>)> {
+            let lstat = py.import("os")?.getattr("lstat")?;
+            let look = |path: &Text| look(&lstat, path).map_err(Stop::Raised);
+            let binds = rules::binds(ro, rw);
+            let made = rules::covers(hidden, &sealed, &swapped, &binds, emptied, &look);
+            told(made.map(|c| (c.args, c.make)))
+        }
+
+        // Whether ``value`` is a whole number that is a port.
+        #[pyfunction]
+        fn is_port(value: &Bound<'_, PyAny>, low: u16, taken: Vec<u16>) -> bool {
+            value.is_instance_of::<PyInt>()
+                && !value.is_instance_of::<PyBool>()
+                && value
+                    .extract()
+                    .is_ok_and(|port| rules::is_port(port, low, &taken))
+        }
+
+        #[pyfunction]
+        fn is_grant_token(value: &Bound<'_, PyString>) -> bool {
+            value.to_str().is_ok_and(rules::is_grant_token)
+        }
+
+        #[pyfunction]
+        fn stood_in_directly(
+            proxies: Vec<(Text, Text)>,
+            hosts: Vec<Text>,
+            own: BTreeSet<Text>,
+            prefix: Text,
+        ) -> Vec<(Text, Text)> {
+            rules::stood_in_directly(proxies, hosts, &own, &prefix)
+        }
+    }
+
+    #[pymodule]
     mod kinds {
         use pyo3::prelude::*;
 

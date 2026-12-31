@@ -2,12 +2,12 @@
 // Purpose: What Python's own conversions give, for the parts that read what Python wrote: str(), int()
 //   of any size, split(), an ISO time's seconds. What is common is done here; the rest is asked of Python itself
 //   (its json, int and datetime), so an odd value is read as it always was.
-// Used by: entries/signals.rs, record/tail.rs.
+// Used by: entries/broker.rs, entries/signals.rs, record/tail.rs.
 
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyOverflowError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyString};
+use pyo3::types::{PyBytes, PyDict, PyList, PyString};
 use serde_json::{Number, Value};
 
 // The digits from which on Python refuses a whole number (sys.int_info.default_max_str_digits).
@@ -47,6 +47,76 @@ pub fn str_of(any: &Bound<'_, PyAny>) -> PyResult<String> {
         .map(|b| u16::from_le_bytes(*b))
         .collect();
     Ok(String::from_utf16_lossy(&units))
+}
+
+// Text exactly as Python holds it: its code points in order, half of a pair (a name that is not text, half an
+// emoji) kept as the half it is, which Rust's own text cannot. Two are equal, and in order, as in Python.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Text(Vec<u8>);
+
+impl Text {
+    pub fn push(&mut self, more: impl AsRef<[u8]>) {
+        self.0.extend_from_slice(more.as_ref());
+    }
+
+    pub fn ends_with(&self, end: &str) -> bool {
+        self.0.ends_with(end.as_bytes())
+    }
+
+    #[cfg(test)]
+    pub fn sound(&self) -> &str {
+        std::str::from_utf8(&self.0).unwrap()
+    }
+}
+
+impl AsRef<[u8]> for Text {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl From<&str> for Text {
+    fn from(text: &str) -> Self {
+        Text(text.into())
+    }
+}
+
+impl<'py> FromPyObject<'_, 'py> for Text {
+    type Error = PyErr;
+
+    fn extract(any: Borrowed<'_, 'py, PyAny>) -> PyResult<Self> {
+        let text = any.cast::<PyString>()?;
+        if let Ok(sound) = text.to_str() {
+            return Ok(sound.into());
+        }
+        let raw = text.call_method1("encode", ("utf-8", "surrogatepass"))?;
+        Ok(Text(raw.extract()?))
+    }
+}
+
+impl<'py> IntoPyObject<'py> for &Text {
+    type Target = PyString;
+    type Output = Bound<'py, PyString>;
+    type Error = PyErr;
+
+    fn into_pyobject(self, py: Python<'py>) -> PyResult<Self::Output> {
+        if let Ok(sound) = std::str::from_utf8(&self.0) {
+            return Ok(PyString::new(py, sound));
+        }
+        let raw = PyBytes::new(py, &self.0);
+        let text = raw.call_method1("decode", ("utf-8", "surrogatepass"))?;
+        Ok(text.cast_into()?)
+    }
+}
+
+impl<'py> IntoPyObject<'py> for Text {
+    type Target = PyString;
+    type Output = Bound<'py, PyString>;
+    type Error = PyErr;
+
+    fn into_pyobject(self, py: Python<'py>) -> PyResult<Self::Output> {
+        (&self).into_pyobject(py)
+    }
 }
 
 // Returns: Whether Python takes ``value`` for true.
