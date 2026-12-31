@@ -855,7 +855,7 @@ class _Runner:
                                     if (ctx.scratch / PACK_HOOKS).is_dir() else ()),
                                   *((own_skills,) if plugged is not None and plugged[3] else ()),
                                   *project_ro, *served),
-                          swapped=given,
+                          swapped=given, own_folders=own_runs.each_own(ctx, home) if kept else (),
                           # The project's own MCP servers, marked by the checked server: every
                           # program they start checked at exec.
                           exec_check_marked=bool(project_ro),

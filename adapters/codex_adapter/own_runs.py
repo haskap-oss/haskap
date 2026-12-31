@@ -245,6 +245,9 @@ KEPT = re.compile(r"^(?:[a-z_]+(?:_\d+)?\.sqlite(?:-wal|-shm|-journal)?|sessions
 GIVEN = ("config.toml", "hooks.json", ".env", "AGENTS.md")
 # Its folders it sees empty: they would add roles, command rules and plugins of its own.
 EMPTY = ("agents", "rules", "plugins")
+# Its folders each run has empty and to itself (each_own): of helper programs, first on its commands' PATH,
+# and the state of the shell each command starts with. Codex makes both anew at each start.
+EACH_OWN = ("tmp", "shell_snapshots")
 # Pictures it made in a session are in the run's results too; the home's copies go after a day.
 PICTURES_KEPT_S = 24 * 3600
 
@@ -265,6 +268,19 @@ def kept_home(entry_id: str) -> Path:
     if (home / "generated_images").is_dir():
         anchored.swept(home, "generated_images", lambda _name, st: st.st_mtime < old)
     return home
+
+
+# Returns: The folders the run has to itself in ``home`` (LaunchPlan.own_folders), made. On a machine, whose copy
+#   of ``home`` is the run's alone, none.
+def each_own(ctx, home: Path) -> tuple[tuple[Path, Path], ...]:
+    if getattr(ctx, "compute", "local") == "machine":
+        return ()
+    out = []
+    for name in EACH_OWN:
+        mine = ctx.scratch / "codex-each-own" / name
+        mine.mkdir(parents=True, exist_ok=True)
+        out.append((mine, anchored.folder(home, name, mode=0o700)))
+    return tuple(out)
 
 
 # Returns: Haskap's copies of the files it gives in ``home`` ((copy, place) pairs), written in

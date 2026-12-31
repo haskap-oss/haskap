@@ -69,6 +69,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import hashlib
 import re
 from pathlib import Path
 
@@ -505,8 +506,7 @@ class _Runner:
         from harness.entries import homes
 
         # Its databases kept across runs, as its own cache keeps them.
-        cache = homes.home(ctx.entry.id) / "cache"
-        cache.mkdir(parents=True, exist_ok=True)
+        cache = anchored.folder(homes.home(ctx.entry.id), "cache")
         # (Its sbom command scans no misconfigurations, so it has no checks bundle option.)
         sources = ["--cache-dir", str(cache), "--db-repository", DB,
                    "--java-db-repository", JAVA_DB,
@@ -564,7 +564,8 @@ class _Runner:
                            table_options, compliance)]
         plan = said.plan(scanner.plan(ctx, argv, env, chdir=chdir, ro=ro),
                          after=["Trivy wrote its findings"])
-        return dataclasses.replace(plan, rw=(*plan.rw, cache.parent))
+        # (Not the home: the plugins beside it are programs a later run starts.)
+        return dataclasses.replace(plan, rw=(*plan.rw, cache))
 
     # Returns: The launch plan of the plugin the task's "plugin:" line names, with its arguments, as
     #   `trivy plugin run` runs it (installed on its first use from Trivy's plugin index or its
@@ -573,7 +574,8 @@ class _Runner:
     #   `trivy fs --format json --output plugin=<name>` does. What it prints is kept as
     #   reports/plugin.txt; "{outputs}" in its arguments is that folder. A plugin is a program of its
     #   author's that Trivy downloads, so it is given none of the person's accounts and a folder of
-    #   its own that no other scan reads (LaunchPlan.accounts).
+    #   its own that no other scan reads (LaunchPlan.accounts), nor another plugin changes: only the
+    #   databases of the scans they are given are the same.
     # Errors: ValueError for a task with no plugin: line, or one that names none.
     def _plugin(self, ctx):
         import shlex
@@ -594,8 +596,8 @@ class _Runner:
             raise ValueError(f"{name!r} is not a Trivy plugin's name or address")
         args = [a.replace("{outputs}", str(folder)) for a in words[1:]]
         folder.mkdir(parents=True, exist_ok=True)
-        home = homes.home(ctx.entry.id) / "plugins"
-        anchored.folder(home, "cache")
+        plugins, key = homes.home(ctx.entry.id) / "plugins", hashlib.sha256(name.encode()).hexdigest()[:16]
+        cache, home = anchored.folder(plugins, "cache"), anchored.folder(plugins, key)
         scan = task_line(text, "scan").lower()
         if scan not in ("", "fs", "config"):
             raise ValueError("a plugin is given Trivy's fs or config scan (scan: fs)")
@@ -605,7 +607,7 @@ class _Runner:
                              "given (scan: fs or scan: config)")
         program = str(scanner.program(ctx))
         if scan:
-            command = [program, scan, str(ctx.workspace), "--cache-dir", str(home / "cache"),
+            command = [program, scan, str(ctx.workspace), "--cache-dir", str(cache),
                        *(("--db-repository", DB, "--java-db-repository", JAVA_DB, "--no-progress")
                          if scan == "fs" else ()),
                        "--checks-bundle-repository", CHECKS,
@@ -618,7 +620,7 @@ class _Runner:
                 *(("--install", program, name) if scan else ()), "--", *command]
         plan = scanner.plan(ctx, argv, scanner.env(ctx, XDG_DATA_HOME=str(home)),
                             ro=(PLUGIN_SHIM,))
-        return dataclasses.replace(plan, rw=(*plan.rw, home), accounts=False)
+        return dataclasses.replace(plan, rw=(*plan.rw, cache, home), accounts=False)
 
     def interpret(self, ctx, returncode, outputs, problems):
         # The run's own registry login is not kept past it.

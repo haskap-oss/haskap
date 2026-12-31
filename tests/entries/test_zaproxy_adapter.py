@@ -461,7 +461,7 @@ def test_its_proxys_root_certificate_is_made_once_and_kept(tmp_path, monkeypatch
     assert "-certload" not in command
     kept.write_bytes(ca(365))
     lp, p = plan()
-    assert p["ca_load"] == str(kept) and "ca_keep" not in p and kept.parent in lp.rw
+    assert p["ca_load"] == str(kept) and "ca_keep" not in p and kept.parent in lp.ro and kept.parent not in lp.rw
     command, env = mod.server_command(p)
     assert command[command.index("-certload") + 1] == "/tmp/haskap-ca/zap-root-ca-key.pem"
     command, env = mod.server_command({**p, "serve": "gui", "port": 8080})
