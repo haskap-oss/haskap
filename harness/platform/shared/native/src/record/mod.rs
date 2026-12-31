@@ -7,6 +7,7 @@ pub mod inputs;
 pub mod jsonl;
 pub mod kept;
 pub mod library;
+pub mod prices;
 pub mod redaction;
 pub mod rows;
 pub mod tail;

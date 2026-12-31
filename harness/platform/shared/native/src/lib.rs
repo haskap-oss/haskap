@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+mod catalog;
 mod chars;
 mod copied;
 mod data;
@@ -21,6 +22,7 @@ mod providers;
 mod py;
 mod record;
 mod runtime;
+mod said;
 mod sre;
 mod subscription;
 mod ui;
@@ -60,6 +62,10 @@ mod haskap_native {
 
     // Parts that say themselves what Python calls: each at the end of its own file.
     #[pymodule_export]
+    use crate::catalog::capabilities::part as capabilities;
+    #[pymodule_export]
+    use crate::catalog::enforcement::part as enforcement;
+    #[pymodule_export]
     use crate::copied::part as data_copy;
     #[pymodule_export]
     use crate::entries::areas::part as areas;
@@ -78,11 +84,19 @@ mod haskap_native {
     #[pymodule_export]
     use crate::paths::part as paths;
     #[pymodule_export]
+    use crate::providers::availability::part as availability;
+    #[pymodule_export]
     use crate::providers::chat_messages::part as chat_messages;
+    #[pymodule_export]
+    use crate::providers::client_models::part as client_models;
     #[pymodule_export]
     use crate::providers::fetch::part as fetch;
     #[pymodule_export]
+    use crate::providers::models_dev::part as models_dev;
+    #[pymodule_export]
     use crate::providers::openrouter::part as openrouter;
+    #[pymodule_export]
+    use crate::providers::plans::part as plans;
     #[pymodule_export]
     use crate::providers::search::part as search;
     #[pymodule_export]
@@ -98,6 +112,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::record::library::part as library;
     #[pymodule_export]
+    use crate::record::prices::part as prices;
+    #[pymodule_export]
     use crate::record::redaction::part as redaction;
     #[pymodule_export]
     use crate::record::trash::part as conversation_trash;
@@ -106,7 +122,11 @@ mod haskap_native {
     #[pymodule_export]
     use crate::runtime::processes::part as processes;
     #[pymodule_export]
+    use crate::runtime::profile_defaults::part as profile_defaults;
+    #[pymodule_export]
     use crate::runtime::proxy::part as proxy;
+    #[pymodule_export]
+    use crate::runtime::recommend::part as recommend;
     #[pymodule_export]
     use crate::runtime::text_words::part as text_words;
     #[pymodule_export]

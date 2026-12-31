@@ -30,11 +30,18 @@
 # figure this file marks ``unknown`` is not filled from models.dev: the provider
 # states none there. capability(), window() and so everything that sizes a
 # request, compacts, shows a model or checks a context need read them this way.
+#
+# The models are held, and each figure found, in Rust
+# (harness/platform/shared/native/src/catalog/capabilities.rs).
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from harness.platform import native
+
+_RULES = native.part("capabilities")
 
 PATH = Path(__file__).with_name("models.yaml")
 
@@ -230,6 +237,8 @@ class Capability:
 # ------------------------------------------------------------------ loading
 
 _RAW: dict = {}
+# [(what the table was made with (client_models.token), the table)], once made.
+_TABLE: list = []
 
 
 # Returns: The registry file as read (once per process; {} for a file that is
@@ -239,7 +248,8 @@ def raw() -> dict:
     if not _RAW:
         import yaml
 
-        data = yaml.safe_load(PATH.read_text(encoding="utf-8")) or {}
+        data = yaml.load(PATH.read_text(encoding="utf-8"),
+                         Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) or {}
         _RAW.update(data if isinstance(data, dict) else {})
     return _RAW
 
@@ -249,6 +259,7 @@ def raw() -> dict:
 def reload() -> None:
     _RAW.clear()
     _ROUTES.clear()
+    _TABLE.clear()
 
 
 # Returns: The registry's sources table, as strings.
@@ -256,46 +267,27 @@ def sources() -> dict[str, str]:
     return {str(k): str(v) for k, v in (raw().get("sources") or {}).items()}
 
 
-# Returns: Every model's own record, by reference: models.yaml's, and each model a
+# Returns: The models held (src/catalog/capabilities.rs Table): models.yaml's, and each model a
 #   connection's own client listed (harness.providers.client_models.additions: a model
 #   models.yaml never heard of, or one it has but not on that connection, is served there).
+#   Made again when what a client lists changes.
 # Errors: Raises ValueError when a record is not a mapping (never read as a
 #   list of capabilities).
-def models() -> dict[str, dict]:
-    # Inside a catalogue pin (harness.catalog.pinned) one answer serves the block, which
-    # only reads it: a pick asks for the table for every model it checks.
-    from harness.catalog import pin_memo
+def _table():
     from harness.providers import client_models
 
-    memo = pin_memo()
     key = client_models.token()
-    if memo is not None:
-        hit = memo.get("models")
-        if hit is not None and hit[0] == key and hit[1] is raw():
-            return hit[2]
-    out = _models()
-    if memo is not None:
-        memo["models"] = (key, raw(), out)
-    return out
+    held = _TABLE[0] if _TABLE else None
+    if held is None or held[0] != key:
+        held = (key, _RULES.Table(raw(), client_models.additions()))
+        _TABLE[:] = [held]
+    return held[1]
 
 
-# Returns: models() worked out afresh.
-def _models() -> dict[str, dict]:
-    out = {}
-    for k, v in (raw().get("models") or {}).items():
-        if not isinstance(v, dict):
-            raise ValueError(  # noqa: TRY004 - a file error, not a type error
-                f"harness/catalog/models.yaml: models.{k} must be a mapping "
-                f"(caps, max_output, ...), not {type(v).__name__}")
-        out[str(k)] = dict(v)
-    from harness.providers import client_models
-
-    for k, v in client_models.additions().items():
-        if k in out:
-            out[k]["served_on"] = {**(out[k].get("served_on") or {}), **v["served_on"]}
-        else:
-            out[k] = {**v, "served_on": dict(v["served_on"])}
-    return out
+# Returns: Every model's own record, by reference (_table), each a copy.
+# Errors: _table's.
+def models() -> dict[str, dict]:
+    return _table().all()
 
 
 _ROUTES: dict[str, Route] = {}
@@ -374,102 +366,20 @@ def family_of(route_id: str) -> str:
 
 # ------------------------------------------------------------------ models
 
-# Returns: The reference of model (a reference or a bare id) as served on
-#   route_id; "" when no model of that id is served there.
-def _ref(route_id: str, model: str) -> str:
-    table = models()
-    if model in table:
-        return model
-    for ref, info in table.items():
-        if ref.split("/", 1)[-1] == model and route_id in (info.get("served_on") or {}):
-            return ref
-    return ""
-
-
 # Returns: The references served on the connection, in the file's order.
 def models_on(route_id: str) -> list[str]:
-    return [ref for ref, info in models().items() if route_id in (info.get("served_on") or {})]
+    return _table().on(route_id)
 
 
-# Returns: What model can do on route_id: its own record with what the
-#   connection's served_on entry overrides; None when the connection does not
-#   serve it.
+# Returns: What model (a reference or a bare id) can do on route_id: its own
+#   record with what the connection's served_on entry overrides, each limit in
+#   its order (the client's report for this account, Haskap's notes, the
+#   models.dev snapshot unless the notes mark the figure unknown); None when
+#   the connection does not serve it.
 def capability(route_id: str, model: str) -> Capability | None:
     facts = route(route_id)
-    ref = _ref(route_id, model)
-    if facts is None or not ref:
-        return None
-    info = models()[ref]
-    on = (info.get("served_on") or {})
-    if route_id not in on:
-        return None
-    over = on.get(route_id) or {}
-
-    # Returns: The connection's value for name when it sets one, else the
-    #   model's.
-    def pick(name):
-        return over[name] if name in over else info.get(name)
-
-    status = {**(info.get("status") or {}), **(over.get("status") or {})}
-    plan_ctx = ((info.get("plan_context") or {}).get(route_id)) or {}
-    # Each limit in its order: the client's report for this account, Haskap's notes, the
-    # models.dev snapshot (not for a figure the notes mark unknown).
-    told = _reported(route_id, ref)
-    snap: dict | None = None
-    got: dict = {}
-    where: dict = {}
-    for figure in ("context", "max_output"):
-        if told.get(figure):
-            got[figure], where[figure] = int(told[figure]), FROM_CLIENT
-            status[figure] = REPORTED
-        elif _int(pick(figure)) is not None:
-            # (A model only a client listed has no notes of Haskap's: its record's figures
-            # are the snapshot's, client_models.additions.)
-            got[figure] = _int(pick(figure))
-            where[figure] = FROM_MODELS_DEV if info.get("listed") else FROM_NOTES
-        elif status.get(figure) != UNKNOWN:
-            snap = _snapshot(ref) if snap is None else snap
-            if _int(snap.get(figure)):
-                got[figure], where[figure] = int(snap[figure]), FROM_MODELS_DEV
-    ctx = got.get("context")
-    sizes = [s for steps in plan_ctx.values() if isinstance(steps, dict)
-             for s in steps.values() if isinstance(s, int)]
-    ctx_max = _int(pick("context_max")) or max([*sizes, *([ctx] if ctx else [])], default=None)
-    src = over.get("sources") or ([info["source"]] if info.get("source") else [])
-    return Capability(
-        route=route_id, ref=ref, name=str(info.get("name") or ref),
-        caps=frozenset(str(c) for c in info.get("caps") or ()),
-        context=ctx, context_max=ctx_max, max_input=_int(pick("max_input")),
-        max_output=got.get("max_output"),
-        reasoning=str(pick("reasoning") or UNKNOWN), large_window=str(over.get("large_window") or ""),
-        plan_context={str(k): dict(v) for k, v in plan_ctx.items() if isinstance(v, dict)},
-        status={str(k): str(v) for k, v in status.items()},
-        sources=tuple(str(s) for s in src), facts=facts, limit_source=where,
-        reported_by=str(told.get("by") or "") if where.get("context") == FROM_CLIENT
-        or where.get("max_output") == FROM_CLIENT else "")
-
-
-# Returns: What route_id's own client or provider reported of ``ref``'s limits for this
-#   account (harness.providers.client_models.reported), or {} when nothing was, or it
-#   cannot be read here.
-def _reported(route_id: str, ref: str) -> dict:
-    try:
-        from harness.providers import client_models
-
-        return client_models.reported(route_id, ref)
-    except Exception:  # noqa: BLE001 - no report readable here (a sandbox): Haskap's notes
-        return {}
-
-
-# Returns: The pinned models.dev snapshot's context and output limit of ``ref`` ({} without).
-def _snapshot(ref: str) -> dict:
-    try:
-        from harness.providers import models_dev
-
-        f = models_dev.facts(ref)
-    except Exception:  # noqa: BLE001 - no snapshot: nothing from it
-        return {}
-    return {k: f[k] for k in ("context", "max_output") if _int(f.get(k))}
+    got = _table().capability(route_id, model) if facts is not None else None
+    return Capability(**got, facts=facts) if got is not None else None
 
 
 # Returns: The window model has on route_id for an account of tier level (None:
@@ -547,7 +457,7 @@ REASONS = ("in_output", "reasons")
 # Returns: True when the model is recorded as reasoning before it answers,
 #   False when recorded as not, None when not recorded.
 def reasons(ref: str) -> bool | None:
-    info = models().get(ref)
+    info = _table().record(ref)
     if info is None:
         return None
     got = str(info.get("reasoning") or UNKNOWN)
@@ -556,7 +466,7 @@ def reasons(ref: str) -> bool | None:
 
 # Returns: The model's own recorded output limit, or None.
 def max_output(ref: str) -> int | None:
-    return _int((models().get(ref) or {}).get("max_output"))
+    return _int((_table().record(ref) or {}).get("max_output"))
 
 
 # Returns: Every subscription connection id, sorted.

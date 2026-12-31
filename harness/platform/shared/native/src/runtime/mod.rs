@@ -4,7 +4,9 @@
 
 pub mod language;
 pub mod processes;
+pub mod profile_defaults;
 pub mod proxy;
+pub mod recommend;
 pub mod text_words;
 
 use std::time::{Duration, Instant};
@@ -19,3 +21,4 @@ const RECENT: Duration = Duration::from_millis(10);
 pub fn recent(py: Python<'_>, at: Instant) -> PyResult<bool> {
     Ok(at.elapsed() < RECENT && !crate::paths::tested(py)?)
 }
+// Used by: src/lib.rs.
