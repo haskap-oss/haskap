@@ -4,7 +4,8 @@
 #   with from another copy of the project; a skill's own "!" lines and a plugin's hooks and tool
 #   servers work, each checked, none seeing the run's grant; its plugins come from a folder of
 #   the project and from a marketplace its settings name; its agents keep their memory and their
-#   own servers; the task's "claude:" lines; and its terminal on the run's page.
+#   own servers; its sub-agents stay on the run's model; the task's "claude:" lines; and its
+#   terminal on the run's page.
 # Used by: pytest (scripts/run_tests.py collects it). Skipped where bubblewrap cannot start a
 #   sandbox here or Claude Code (or, for its terminal, ttyd) is not installed.
 
@@ -278,3 +279,22 @@ def test_another_model_answers_while_its_own_is_overloaded(tmp_path):
                             "claude: --fallback-model anthropic/claude-haiku-5-5\nGo.\n", stand)
     assert out.status == "completed" and "OTHERANSWERS" in out.said, out
     assert {b["model"] for b in stand.seen} == {"claude-haiku-5-5"}
+
+
+# A sub-agent its model asks another model for is on the run's, also when the person's line names
+# that other one's bigger sibling to go on with.
+@jailed
+@pytest.mark.parametrize("line", ["", "claude: --fallback-model anthropic/claude-opus-5-5\n"])
+def test_a_sub_agent_never_picks_another_model(tmp_path, line):
+    def steps(body):
+        said = json.dumps(body["messages"])
+        return None if "HELPERTASK" in said and "MAINTASK" not in said or "tool_result" in said \
+            else ("Agent", {"subagent_type": "general-purpose", "model": "haiku",
+                            "description": "h", "prompt": "HELPERTASK"})
+
+    stand = agent_runs.Stand(steps, done="ALLDONE")
+    out, _ = agent_runs.run("claude-code", "change", tmp_path, line + "MAINTASK\n", stand)
+    assert out.status == "completed", out
+    helper = [b["model"] for b in stand.seen if "HELPERTASK" in json.dumps(b["messages"])
+              and "MAINTASK" not in json.dumps(b["messages"])]
+    assert helper and set(helper) == {"claude-sonnet-5-5"}, [b["model"] for b in stand.seen]

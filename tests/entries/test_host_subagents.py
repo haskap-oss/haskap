@@ -231,6 +231,22 @@ def test_a_claude_code_sub_agents_requests_count_against_the_runs_bound(tmp_path
     assert (ws / "keep" / "file.txt").read_text(encoding="utf-8") == "kept\n"
 
 
+# An orchestrator's session, which has no sub-agents, is not kept to one model by what keeps them
+# there: the orchestrator may give it another. A team's helpers are kept to theirs.
+def test_only_sub_agents_are_kept_to_one_model(tmp_path):
+    from adapters._shared import host_agents
+
+    hooks = {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "c"}]}]}
+    given = ("--allowedTools", "Read,Agent", "--disallowedTools", "WebSearch", "--settings",
+             json.dumps({"hooks": hooks, "availableModels": ["claude-opus-5-5"]}))
+    flags, env = host_agents.without_subagents(
+        "claude-code", given, {"CLAUDE_CODE_SUBAGENT_MODEL": "claude-opus-5-5"})
+    assert json.loads(flags[-1]) == {"hooks": hooks}
+    assert "CLAUDE_CODE_SUBAGENT_MODEL" not in env
+    team = host_agents.with_team(flags, "claude-sonnet-5-5", tmp_path / "record")
+    assert json.loads(team[-1])["availableModels"] == ["claude-sonnet-5-5"]
+
+
 # ------------------------------------------------------------------ Codex
 
 def _codex_ready() -> bool:

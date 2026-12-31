@@ -275,6 +275,8 @@ def test_claude_code_is_given_each_plugin_whole(tmp_path, monkeypatch):
                                                            "AskUserQuestion"]
     assert plan.env["CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"] == plan.env[
         "CLAUDE_CODE_SUBAGENT_MODEL"]
+    assert json.loads(_flag(argv, "--settings"))["availableModels"] == [
+        plan.env["CLAUDE_CODE_SUBAGENT_MODEL"]]
     assert ctx.scratch / "pack-plugins" in plan.sealed
     assert src in plan.ro and (src / "skills" / "fp-check") in plan.ro
     for folder in plan.ro:
