@@ -456,7 +456,6 @@ class _Runner:
     #   of its messaging channels (surfaces.CHANNEL).
     # Errors: ValueError off Linux, and for channels with no account connected.
     def _rest(self, ctx, node: Path, cli: Path, task) -> LaunchPlan:
-        from adapters._shared.injail import project_config
         from adapters.claude_code_adapter import runner as claude
         from harness.runtime import remote_access
 
@@ -480,8 +479,7 @@ class _Runner:
             if had.told.strip():
                 (qwen_dir / "QWEN.md").write_text(had.told, encoding="utf-8")
             got = accounts.env_for(ctx.entry.manifest)
-            mine = project_config.read_json(person.folder(ctx.entry.id) / person.DIR / "settings.json")[0]
-            named = (mine or {}).get("channels")
+            named = person.settings_of(ctx.entry.id).get("channels")
             channels, said = surfaces.channels(got, Path(ctx.workspace).resolve(),
                                                named if isinstance(named, dict) else {})
             system["channels"] = channels

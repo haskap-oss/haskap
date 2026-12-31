@@ -1,6 +1,6 @@
 # harness/runtime/anchored.py
 # Purpose: Reads, writes and deletes files inside a tree that agent code can change, never through a symlink.
-# Used by: harness.checks.efficacy, harness.entries.{broker,packs,rendered_skills,run,run_links,vendor_signins},
+# Used by: harness.checks.efficacy, harness.entries.{broker,homes,packs,rendered_skills,run,run_links,vendor_signins},
 #   harness.host.{deliverables,extracted,graph,run_key_files}, harness.record.reclaim,
 #   harness.runtime.{browser_relay,jail,podman_engine}, harness.subscription.signin_home;
 #   the adapters that write in a home kept between runs, or keep or
@@ -17,7 +17,10 @@
 # not the name, is used. The final open also uses O_NOFOLLOW and accepts only a regular
 # file; unlink removes the entry itself. Paths are relative names inside the anchor, with
 # no ".." component. Only the anchor's last component is checked for a symlink: its parents
-# are the caller's choice. Not covered: a hard link to a file elsewhere is written through
+# are the caller's choice. But an anchor in a home Haskap keeps for an entry (KEPT_HOMES) is itself
+# reached from that home the same way: a run that goes on can swap any folder in it for a link. The home
+# itself may be one: no run can change the folder the homes are in, so the person made it (to keep a big home
+# on another disk). Not covered: a hard link to a file elsewhere is written through
 # (the link count is not checked), and writes other than the put_ ones are not atomic.
 # On Windows, which has no dir_fd, O_NOFOLLOW or O_DIRECTORY, the same walk goes through
 # harness.platform.windows.windows_anchored: each folder held by a handle Windows opens by one name
@@ -34,7 +37,7 @@
 # link elsewhere; on Windows, where an ordinary user may make none, a junction made through the
 # held folder for a folder, and for a file a copy of it).
 # What Haskap itself puts in a folder a finished run could write (its outputs, its scratch, a
-# kept home) goes through folder, put_bytes, put_file, put_tree and move_in: a link the run left
+# kept home) goes through folder, put_bytes, put_file, put_tree, move_in and swept: a link the run left
 # in the way is replaced, never followed, and a file is put whole or not at all. Opens harness.record.reclaim makes itself with dir_fd have
 # no Windows form: it runs only on Linux and macOS.
 
@@ -52,6 +55,9 @@ from typing import BinaryIO
 
 _DIR = (os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
         | getattr(os, "O_CLOEXEC", 0))
+
+# The folder of Haskap's data that holds each entry's home, one folder each (harness.entries.homes).
+KEPT_HOMES = "entry-homes"
 
 if sys.platform == "win32":
     from harness.platform.windows import windows_anchored as _win
@@ -85,9 +91,40 @@ def parts_of(rel: str | PurePosixPath) -> list[str]:
 # Opens root as the anchor directory (O_NOFOLLOW | O_DIRECTORY, close-on-exec; on Windows
 #   windows_anchored.open_dir: a reparse point refused, held so it cannot be renamed).
 # Returns: The directory descriptor; the caller closes it.
-# Errors: UnsafePath when root's last component is a symlink (any reparse point on Windows) or
-#   not a directory; other OSError (for example FileNotFoundError) through os.open.
+# Errors: UnsafePath when root's last component (in an entry's home: any below the home) is a symlink
+#   (any reparse point on Windows) or not a directory; other OSError (for example FileNotFoundError)
+#   through os.open.
 def open_anchor(root: Path | str) -> int:
+    home, below = _of_home(root)
+    fds = [_open_dir(home)]
+    try:
+        for name in below:
+            fds.append(descend(fds[-1], name))
+        return fds.pop()
+    finally:
+        for fd in fds:
+            os.close(fd)
+
+
+# Returns: (the entry's home that ``root`` is in, where it truly is, the names from there to it); (``root``, [])
+#   for one that is in none.
+def _of_home(root: Path | str) -> tuple[Path | str, list[str]]:
+    parts = Path(root).parts
+    at = next((i + 2 for i, name in enumerate(parts) if name == KEPT_HOMES), len(parts) + 1)
+    if at > len(parts):
+        return root, []
+    if ".." in parts[at - 1:]:
+        raise UnsafePath(errno.EINVAL, f"not a plain path in its home: {root}")
+    from harness import paths
+
+    home = Path(*parts[:at])
+    if home.parent == paths.data_dir() / KEPT_HOMES:
+        # (Another folder of that name could be a run's own.)
+        home = Path(os.path.realpath(home))
+    return home, list(parts[at:])
+
+
+def _open_dir(root: Path | str) -> int:
     try:
         if _win is not None:
             return _win.open_dir(root)
@@ -149,9 +186,10 @@ def parent_of(root: Path | str, rel: str, *, create: bool = False) -> Iterator[t
 # Errors: UnsafePath for a link at rel or on the way to it, or an invalid rel; FileNotFoundError when
 #   it is missing; other OSError. Linux only.
 def hold(root: Path | str, rel: str) -> int:
-    fd = os.open(root, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
+    home, below = _of_home(root)
+    fd = os.open(home, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
-        for name in parts_of(rel) if rel else ():
+        for name in (*below, *(parts_of(rel) if rel else ())):
             above, fd = fd, os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
             os.close(above)
         if stat.S_ISLNK(os.fstat(fd).st_mode):
@@ -422,10 +460,12 @@ def symlink_at(fd: int, name: str, text: str) -> None:
 # the folders on the way: a link standing where one of them belongs is removed, as itself, and a
 # folder made in its place (what it led to is not touched).
 # Returns: A context manager yielding (descriptor of the folder, last name).
+#   (In an entry's home the folders from the home to root are on the way too.)
 # Errors: UnsafePath through parts_of or open_anchor, and for a file where a folder belongs.
 @contextlib.contextmanager
 def own_way(root: Path | str, rel: str) -> Iterator[tuple[int, str]]:
-    names = parts_of(rel)
+    root, below = _of_home(root)
+    names = [*below, *parts_of(rel)]
     Path(root).mkdir(parents=True, exist_ok=True)
     fds = [open_anchor(root)]
     try:
@@ -476,6 +516,43 @@ def folder(root: Path | str, rel: str, *, mode: int | None = None, always: bool 
         if mode is not None and _win is None and (always or not there):
             os.fchmod(d, mode)
     return Path(root, rel)
+
+
+# Takes away each entry of the folder at rel inside root (reached and made as ``folder`` does) that
+#   ``goes`` says is to go, a function of its name and lstat; each as remove_at does, in the very folder
+#   that was opened, whatever is put in its place meanwhile. One that cannot be removed stays.
+# Returns: The folder.
+# Errors: UnsafePath when a file is there or on the way; other OSError when it cannot be read.
+def swept(root: Path | str, rel: str, goes, *, mode: int | None = None) -> Path:
+    at = folder(root, rel, mode=mode)
+    with own_way(root, f"{rel}/x") as (d, _):
+        for name in names_at(d):
+            with contextlib.suppress(OSError):
+                if goes(name, lstat_at(d, name)):
+                    remove_at(d, name)
+    return at
+
+
+# Opens the lock file at rel inside root, a folder a run could write in, made when missing: a link there
+#   or anything else that is no file is taken away first, never followed or waited for.
+# Returns: A descriptor; the caller locks and closes it.
+# Errors: UnsafePath for a file on the way, or when something else keeps taking its place; other OSError.
+def lock_file(root: Path | str, rel: str) -> int:
+    with own_way(root, rel) as (d, name):
+        for _ in range(100):
+            with contextlib.suppress(FileExistsError):
+                return create_at(d, name)
+            try:
+                if not stat.S_ISREG(lstat_at(d, name).st_mode):
+                    remove_at(d, name)
+                    continue
+                fd = _open_at(d, name)
+            except (FileNotFoundError, UnsafePath):
+                continue
+            if stat.S_ISREG(os.fstat(fd).st_mode):
+                return fd
+            os.close(fd)
+    raise UnsafePath(errno.ELOOP, f"{rel} cannot be opened: something else puts itself in its place")
 
 
 # Returns: A context manager yielding a new file, open for writing, that takes the place of
@@ -544,25 +621,25 @@ def put_file(source: Path | str, rel: str, root: Path | str, to: str) -> None:
                 set_times(fout.fileno(), st.st_atime_ns, st.st_mtime_ns)
 
 
-# Copies every file under source, a folder a program could change, into the folder at to inside
-# root, each as put_file does: a link to a file or folder inside source gives what it leads to,
-# as shutil.copytree does.
+# Copies every file under source (``at``: under that folder in it, no link on the way there followed), a
+# folder a program could change, into the folder at to inside root, each as put_file does: a link to a
+# file or folder inside source gives what it leads to, as shutil.copytree does.
 # Returns: The relative paths left out, sorted: a link leading out of source or to nothing, one
 #   going round in a circle, and what is neither a file nor a folder; ["."] when source itself
 #   is a link.
 # Errors: OSError when source is not there or a file cannot be copied.
-def put_tree(source: Path | str, root: Path | str, to: str) -> list[str]:
+def put_tree(source: Path | str, root: Path | str, to: str, at: str = "") -> list[str]:
     left: list[str] = []
-    top = Path(source).resolve()
+    top, under = Path(source, at).resolve(), f"{at}/" if at else ""
 
-    # The folder ``at`` (its true place in source, "" for source), shown as ``shown``; ``inside``
+    # The folder ``place`` (its true place in the copied one, "" for that), shown as ``shown``; ``inside``
     # the true places of the folders it is in.
-    def tree(at: str, shown: str, inside: frozenset[str]) -> None:
+    def tree(place: str, shown: str, inside: frozenset[str]) -> None:
         folder(root, f"{to}/{shown}" if shown else to)
-        with parent_of(source, f"{at}/x" if at else "x") as (d, _):
+        with parent_of(source, f"{under}{place}/x" if place else f"{under}x") as (d, _):
             found = sorted((n, lstat_at(d, n).st_mode) for n in names_at(d))
         for name, mode in found:
-            rel, out = f"{at}/{name}" if at else name, f"{shown}/{name}" if shown else name
+            rel, out = f"{place}/{name}" if place else name, f"{shown}/{name}" if shown else name
             if stat.S_ISLNK(mode):
                 try:
                     real = top.joinpath(rel).resolve(strict=True)
@@ -573,11 +650,11 @@ def put_tree(source: Path | str, root: Path | str, to: str) -> list[str]:
             if stat.S_ISDIR(mode) and rel != "." and rel not in inside:
                 tree(rel, out, inside | {rel})
             elif stat.S_ISREG(mode):
-                put_file(source, rel, root, f"{to}/{out}")
+                put_file(source, under + rel, root, f"{to}/{out}")
             else:
                 left.append(out)
 
-    if Path(source).is_symlink():
+    if Path(source, at).is_symlink():
         return ["."]
     tree("", "", frozenset())
     return sorted(left)

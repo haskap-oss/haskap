@@ -26,6 +26,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
 import shlex
@@ -33,6 +34,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import own_sessions
+from harness.runtime import anchored
 
 TERMINAL, WEB = "terminal", "web"
 # The port its web page listens at in the jail (its own default), and the variable it takes the page's
@@ -144,11 +146,9 @@ def kept_home(entry_id: str) -> tuple[Path, Path]:
     out = []
     for kind, keep in KEPT.items():
         folder = own_sessions.kept(entry_id, kind, re.compile("opencode"))
-        inside = folder / "opencode"
-        inside.mkdir(exist_ok=True)
-        for p in list(inside.iterdir()):
-            if p.is_symlink() or not keep.fullmatch(p.name):
-                own_sessions.remove(p)
+        # (Another run may be writing there: in the folder that is open, whatever is put in its place.)
+        own_sessions.folder(folder, "opencode")
+        own_sessions.only(folder, "opencode", keep)
         out.append(folder)
     return out[0], out[1]
 
@@ -166,7 +166,7 @@ def ended(entry_id: str, workspace: Path, sid: str) -> None:
 
 
 # Returns: The session the options ``given`` go on with ("" for a new one), taken out of them.
-# Errors: ValueError when there is none.
+# Errors: ValueError when there is none, or its sessions cannot be read.
 def resumed(entry_id: str, workspace: Path, given: own_sessions.Given) -> str:
     named, last = given.pop("--session"), given.pop("--continue") is not None
     if named and named.lower() != "last":
@@ -185,30 +185,41 @@ def resumed(entry_id: str, workspace: Path, given: own_sessions.Given) -> str:
 
 # Returns: The folder session ``sid`` works in, by the database of its data folder ``data``; "" when
 #   it has none of that name.
+# Errors: ValueError when they cannot be read.
 def place_of(data: Path, sid: str) -> str:
     return str((_row(data, "select directory from session_v2 where id = ?", (sid,)) or ("",))[0])
 
 
 # Returns: The first row ``query`` gives with ``values`` in the databases of its data folder
 #   ``data``, read as they are, or None.
+# Errors: ValueError when it gives none in those that can be read, and there is one that cannot.
 def _row(data: Path, query: str, values: tuple):
     import sqlite3
 
-    for db in sorted((data / "opencode").glob("opencode*.db")):
-        if not own_sessions.database(db):
+    from harness.runtime import run_database
+
+    unread = ""
+    for name in anchored.names_in(data, "opencode"):
+        if not fnmatch.fnmatchcase(name, "opencode*.db"):
             continue
         try:
-            with sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5) as c:
-                row = c.execute(query, values).fetchone()
-        except sqlite3.Error:
+            found = run_database.rows(data / "opencode" / name, query, values)
+        except (FileNotFoundError, sqlite3.OperationalError):
+            # (Gone, or of an OpenCode that did not have what is asked for yet.)
             continue
-        if row:
-            return row
+        except OSError as exc:
+            unread = exc.strerror or str(exc)
+            continue
+        if found:
+            return found[0]
+    if unread:
+        raise ValueError(f"OpenCode's sessions cannot be read now: {unread}")
     return None
 
 
 # Returns: The session changed last since ``since`` (a time in seconds) in the database of its data
 #   folder ``data``, or "": what its terminal left, which prints no events.
+# Errors: ValueError when they cannot be read.
 def newest_session(data: Path, since: float) -> str:
     row = _row(data, "select id from session_v2 where parent_id is null and time_updated >= ? "
                      "order by time_updated desc limit 1", (int(since * 1000),))

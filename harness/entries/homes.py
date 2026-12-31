@@ -19,10 +19,10 @@ import stat
 from pathlib import Path
 
 from harness import paths
-from harness.runtime import file_lock
+from harness.runtime import anchored, file_lock
 
 # The folder under Haskap's data root that holds every entry's home.
-FOLDER = "entry-homes"
+FOLDER = anchored.KEPT_HOMES
 
 
 # Makes folder ``p`` when missing, private to the person; one made before is made private too.

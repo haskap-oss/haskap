@@ -13,7 +13,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 # What a parameter that is such a folder is called: a project's, and a home Haskap keeps for an entry between runs.
-NAMED = {"project": {"workspace", "ws", "worktree"}, "home": {"kept", "home_dir"}}
+#   ("own home" and "plan" go by no name: only what is truly given out by the calls below counts.)
+NAMED = {"project": {"workspace", "ws", "worktree"}, "home": {"kept", "home_dir"}, "own home": set(), "plan": set()}
+# The calls that give such a folder: an entry's home, and the configuration folder a plan's sign-in is in, which the
+#   runs on that plan share.
+_HOME = {"homes.home", "homes.home_of"}
+GIVEN = {"project": set(), "home": _HOME, "own home": _HOME, "plan": {"cc.config_dir", "claude_code.config_dir"}}
 # What opens, lists or copies: a method of a path, a function given one, a module's function given one.
 METHODS = {"read_text", "read_bytes", "open", "glob", "rglob", "iterdir", "walk"}
 FUNCTIONS = {"open", "copytree", "copyfile", "copy2", "copy", "move", "scandir", "listdir", "walk", "fwalk", "connect", "ZipFile",
@@ -82,7 +87,7 @@ def modules() -> dict[str, ast.Module]:
 
 class Finder:
 
-    # ``of``: "project" or "home" (NAMED); ``more``: {a path below adapters/: source} besides what is there.
+    # ``of``: which folders (NAMED, GIVEN); ``more``: {a path below adapters/: source} besides what is there.
     def __init__(self, of: str = "project", more: dict[str, str] | None = None) -> None:
         self.of = of
         self.trees = modules() if more is None else {}
@@ -175,7 +180,7 @@ class Finder:
             return any(self._is(f, x, more) for x in ([e.key, e.value] if isinstance(e, ast.DictComp) else [e.elt]))
         if isinstance(e, ast.Call):
             name = e.func.attr if isinstance(e.func, ast.Attribute) else getattr(e.func, "id", "")
-            if self.of == "home" and ast.unparse(e.func) in ("homes.home", "homes.home_of"):
+            if ast.unparse(e.func) in GIVEN[self.of]:
                 return True
             called = self._called(f, e)
             if called:
