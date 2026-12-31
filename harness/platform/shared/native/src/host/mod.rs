@@ -10,5 +10,6 @@ pub mod needs_you;
 pub mod publish;
 pub mod refusals;
 pub mod replan;
+pub mod runs;
 pub mod step_time;
 pub mod workflow;

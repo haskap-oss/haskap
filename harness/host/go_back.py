@@ -54,7 +54,7 @@ from harness.host.replan import WORK
 from harness.host.run_files import RUN_FILE
 from harness.platform import native
 from harness.record import events
-from harness.record.jsonl import read_jsonl
+from harness.record.jsonl import read_steps
 from harness.runtime import file_lock
 from harness.ui.words import Said
 
@@ -104,7 +104,7 @@ class Back:
         if (runs.describe(self.dir) or {}).get("state") == "running":
             raise GoBackError("This run is still working. Pause or stop it, then go back to a step.",
                               kind="running")
-        self.rows = [r for r in read_jsonl(self.dir / AUDIT) if isinstance(r, dict)]
+        self.rows = read_steps(self.dir / AUDIT)
         self.visits = sorted({int(r.get("visit") or 0) for r in self.rows
                               if r.get("event") == "host_step" and r.get("node") == node})
         if not self.visits:

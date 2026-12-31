@@ -535,12 +535,9 @@ class Runner:
 
 
 def _read_json(path: Path | None):
-    if path is None:
-        return None
-    try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    from harness.host import run_files
+
+    return run_files.read_json(path) if path is not None else None
 
 
 # Returns: Where ``agent``'s run in node folder ``folder`` (its outputs in ``outputs_dir``)

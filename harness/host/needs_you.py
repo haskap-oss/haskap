@@ -22,7 +22,6 @@
 from __future__ import annotations
 
 import contextvars
-import json
 import re
 import time
 from pathlib import Path
@@ -86,10 +85,9 @@ def tr_n(n: int, one: str, other: str, **values) -> str:
 
 
 def _json(path: Path):
-    try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    from harness.host import run_files
+
+    return run_files.read_json(path)
 
 
 # Returns: The rows of record ``path`` that are JSON objects, [] for one that cannot be read; ``events``: only those of

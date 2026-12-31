@@ -91,7 +91,7 @@ from harness.github.publishing import (
     refuse,
 )
 from harness.github.remote import GITHUB_WEB, git_url, repo_of
-from harness.host import change_message
+from harness.host import change_message, run_files
 from harness.platform import native
 from harness.runtime import file_lock, host_git
 
@@ -127,10 +127,7 @@ DONE_WORDS = {"pushed": "pushed", "pr_opened": "pull request opened",
 
 # Returns: The JSON at path, or None.
 def _read(path: Path):
-    try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    return run_files.read_json(path)
 
 
 # Returns: The run's publishing folder (made when missing).

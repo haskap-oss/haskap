@@ -29,6 +29,12 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
+from harness.platform import native
+
+# (What a run is listed from, each file read again only once it is another:
+# harness/platform/shared/native/src/host/runs.rs.)
+_native = native.part("runs")
+
 # A run's state as listed: running (a live process drives it), waiting (for a person's
 # decision), paused (by the owner, or at its allowance: "reason"), ended (with "outcome"),
 # interrupted (no process drives it and it did not stop at a safe point: resume it).
@@ -48,36 +54,8 @@ def _alive(pid) -> bool:
 #   put on, or None), "folder"}; None when the folder is not a host run (it has neither
 #   host/run.json nor host/workflow.json).
 def describe(run_dir: Path) -> dict | None:
-    from harness.host import run_files
-
-    host = Path(run_dir) / run_files.HOST_DIR
-    settings = run_files.read_json(host / run_files.RUN_FILE)
-    if not isinstance(settings, dict):
-        if not (host / run_files.WORKFLOW).is_file():
-            return None
-        settings = {}       # (started by a program, not `harness host run`)
-    status = run_files.read_json(host / run_files.STATUS)
-    status = status if isinstance(status, dict) else {}
-    live = run_files.read_json(host / run_files.LIVE)
-    pid = live.get("pid") if isinstance(live, dict) else None
-    if pid is not None and _alive(pid):
-        state = "running"
-    elif status.get("status") in ("waiting", "paused", "ended"):
-        state = status["status"]
-    else:
-        state = "interrupted"
-    wf = run_files.read_json(host / run_files.WORKFLOW)
-    ledger = run_files.read_json(host / "ledger.json")
-    applied = run_files.read_json(host / run_files.APPLIED)
-    return {"run_id": Path(run_dir).name, "state": state, "status": status,
-            "workflow": str((wf or {}).get("name") or "") if isinstance(wf, dict) else "",
-            "goal": str(settings.get("goal") or ""), "model": str(settings.get("model") or ""),
-            "repo": str(settings.get("repo") or ""), "max_usd": settings.get("max_usd"),
-            "spent_usd": (ledger or {}).get("usd") if isinstance(ledger, dict) else None,
-            "started": str(settings.get("started") or ""),
-            "pid": pid if state == "running" else None,
-            "applied": applied if isinstance(applied, dict) and applied.get("ok") else None,
-            "folder": str(Path(run_dir))}
+    run_dir = Path(run_dir)
+    return _native.describe(run_dir, run_dir.name, _alive)
 
 
 # Returns: The instant run_files._now recorded with its local offset. Runs without a
@@ -95,9 +73,5 @@ def list_runs(root: Path | None = None) -> list[dict]:
     from harness.host import cli
 
     base = Path(root) if root is not None else cli.runs_root()
-    try:
-        dirs = [d for d in base.iterdir() if d.is_dir() and not d.is_symlink()]
-    except OSError:
-        return []
-    out = [r for r in (describe(d) for d in dirs) if r is not None]
+    out = _native.listed(base, _alive)
     return sorted(out, key=lambda r: (_started(r["started"]), r["run_id"]), reverse=True)
