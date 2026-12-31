@@ -3093,6 +3093,19 @@
  "Allow everything on {site} for this run": "इस रन के लिए {site} पर सब कुछ की अनुमति दें",
  "Version {version}, built by a run of jcode on itself from jcode {tag}. Its runs use it in place of that one, because you said yes to it. Forget it to go back to the jcode Haskap pins.": "वर्शन {version}, जिसे jcode के अपने ऊपर किए गए एक रन ने jcode {tag} से बनाया। आपके हाँ कहने के कारण इसके रन उसकी जगह इसे इस्तेमाल करते हैं। Haskap द्वारा पिन किए गए jcode पर लौटने के लिए इसे भुला दें।",
  "Your own build of jcode": "jcode का आपका अपना बिल्ड",
+ "Stored secret {name}": "सहेजा गया सीक्रेट {name}",
+ "stored in its page": "इसके पेज में सहेजा गया",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "यह उस फ़ोल्डर में था, जिससे पिछला संस्करण DuckDB का पेज शुरू करता था: या तो पिछला संस्करण फिर से इस्तेमाल हुआ, या किसी रन ने इसे बनाया, या शुरू में यह पूरा कॉपी नहीं हो सका। इसका इस्तेमाल नहीं होता। यह {folder} में है: इसे भुलाने से पहले वहाँ वे नोटबुक देख लें जो आपको नहीं मिल रहीं।",
+ "What an earlier version left ({number})": "पिछले संस्करण ने जो छोड़ा ({number})",
+ "stored by its server for {project}": "{project} के लिए इसके सर्वर ने सहेजा",
+ "stored by its server in runs without a project": "बिना प्रोजेक्ट वाले रन में इसके सर्वर ने सहेजा",
+ "not used until you say yes": "आपके हाँ कहने तक इस्तेमाल नहीं होता",
+ "put aside, not used": "अलग रखा गया, इस्तेमाल नहीं होता",
+ "Earlier runs could write in the folder DuckDB's page started with, so it is not used any more. Your notebooks, certificate and plain settings were copied from it, and its stored secrets wait in this list. Forget it once you miss nothing.": "पहले के रन उस फ़ोल्डर में लिख सकते थे जिससे DuckDB का पेज शुरू होता था, इसलिए अब उसका इस्तेमाल नहीं होता। आपकी नोटबुक, प्रमाणपत्र और सादी सेटिंग उससे कॉपी कर ली गई हैं, और उसके सहेजे गए सीक्रेट इस सूची में इंतज़ार कर रहे हैं। जब आपको किसी चीज़ की कमी न लगे, तो इसे भुला दें।",
+ "Haskap cannot read all of what this secret says, so it cannot be used again. If you need it, make it again in DuckDB; then forget this one.": "Haskap इस सीक्रेट में लिखी हर बात नहीं पढ़ सकता, इसलिए इसे दोबारा इस्तेमाल नहीं किया जा सकता। अगर आपको इसकी ज़रूरत है, तो इसे DuckDB में फिर से बनाएँ, फिर इसे भुला दें।",
+ "It was stored when any run could store one, so DuckDB does not use it until you say yes. Forget it if you do not know it or its address. Its value is not shown here.": "इसे तब सहेजा गया था जब कोई भी रन सीक्रेट सहेज सकता था, इसलिए आपके हाँ कहने तक DuckDB इसका इस्तेमाल नहीं करता। अगर आप इसे या इसके पते को नहीं पहचानते, तो इसे भुला दें। इसका मान यहाँ नहीं दिखाया जाता।",
+ "DuckDB's page has a stored secret of that name already: forget one of them.": "DuckDB के पेज में इस नाम का सहेजा गया सीक्रेट पहले से है: दोनों में से एक को भुला दें।",
+ "DuckDB uses it by itself when it reaches the addresses it is for. Its value is not shown here. Forget it if you do not know it.": "DuckDB जब उन पतों तक पहुँचता है जिनके लिए यह है, तो इसे अपने आप इस्तेमाल करता है। इसका मान यहाँ नहीं दिखाया जाता। अगर आप इसे नहीं पहचानते, तो इसे भुला दें।",
  "Use the jcode this run built in jcode's later runs? It takes the place of jcode {tag}, in the same sandbox and with the same checks, until you forget it on jcode's Setup.": "इस रन में बना jcode, jcode के आगे के रन में इस्तेमाल करें? यह jcode {tag} की जगह लेता है, उसी सैंडबॉक्स में और उन्हीं जाँचों के साथ, जब तक आप इसे jcode के सेटअप में भुला नहीं देते।",
  "Use it in later runs": "आगे के रन में इस्तेमाल करें",
  "Keep jcode {tag}": "jcode {tag} रखें",
@@ -3217,5 +3230,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "पहले अपने ब्राउज़र में {servers} में साइन इन करें: यहाँ या {name} के सेटअप में \"कनेक्ट करें\" दबाएँ, फिर इसे दोबारा शुरू करें",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "आपके प्रोजेक्ट का {agent} कोडिंग एजेंट {called} माँगता है, जिसके लिए Haskap के पास कोई अडैप्टर नहीं है।",
  "Install {name} first: {agent} in your project works with it.": "पहले {name} इंस्टॉल करें: आपके प्रोजेक्ट का {agent} उसी से काम करता है।",
- "Agents of your project with a coding agent of their own: {agents}.": "आपके प्रोजेक्ट के वे एजेंट जिनका अपना कोडिंग एजेंट है: {agents}।"
+ "Agents of your project with a coding agent of their own: {agents}.": "आपके प्रोजेक्ट के वे एजेंट जिनका अपना कोडिंग एजेंट है: {agents}।",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "{name} जो रखता है वह {folder} में है, जो अभी मौजूद नहीं है: पहले उसकी डिस्क जोड़ें।"
 }

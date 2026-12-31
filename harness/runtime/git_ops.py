@@ -382,7 +382,8 @@ def export_tree(git_dir: Path, sha: str, dest: Path, *, readable: Sequence[Path]
 # Inputs: git(*args) -> CompletedProcess runs git (publish passes its clean room's);
 #   default host_git.run in git_dir.
 # Errors: GitError when any of the three diffs fails, never an empty change in its place.
-# All three use DIFF_FLAGS (no external diff, no textconv, no renames).
+# All three use DIFF_FLAGS (no external diff, no textconv, no renames), and names are as they
+# are: none is written in git's own way for one that holds an é, which no rule about paths knows.
 def diff_between(git_dir: Path, base: str, sha: str, *, git=None) -> Diff:
     run = git or (lambda *args: host_git.run(git_dir, *args))
 
@@ -393,8 +394,8 @@ def diff_between(git_dir: Path, base: str, sha: str, *, git=None) -> Diff:
             raise GitError(f"git {' '.join(args)} failed: {(proc.stderr or '').strip()[:300]}")
         return proc.stdout
     span = ("--end-of-options", base, sha, "--")
-    patch = out("diff", *DIFF_FLAGS, *span)
-    names = out("diff", "--name-only", *DIFF_FLAGS, *span)
+    patch = out("-c", "core.quotePath=false", "diff", *DIFF_FLAGS, *span)
+    names = out("diff", "--name-only", "-z", *DIFF_FLAGS, *span)
     numstat = out("diff", "--numstat", *DIFF_FLAGS, *span)
-    return Diff(patch=patch, files=tuple(f.strip() for f in names.splitlines() if f.strip()),
+    return Diff(patch=patch, files=tuple(f for f in names.split("\0") if f),
                 lines_changed=_lines_changed(numstat))

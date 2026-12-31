@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 # What a runner may define beside prepare, interpret and ended, called by its name.
-HOOKS = ("home_listing", "home_items", "home_item_text", "home_forget", "home_turn_job",
+HOOKS = ("home_listing", "home_items", "home_item_text", "home_forget", "home_use", "home_turn_job",
          "home_jobs", "home_job_started", "check_extra", "accounts_needed")
 
 

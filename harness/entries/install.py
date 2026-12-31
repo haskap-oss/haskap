@@ -1461,7 +1461,13 @@ def _record_source(entry: Entry, venv: Path, more: str = "") -> None:
     try:
         for rel, text in files.items():
             (new / rel).write_text(text, encoding="utf-8")
-        file_lock.replace(new, dist)
+        if more and dist.is_dir():
+            # (Its own, which an older Haskap that uses the same data made name another folder.)
+            for rel in files:
+                file_lock.replace(new / rel, dist / rel)
+            new.rmdir()
+        else:
+            file_lock.replace(new, dist)
     except BaseException:
         shutil.rmtree(new, ignore_errors=True)
         raise
@@ -1478,7 +1484,8 @@ def _source_said(entry: Entry) -> str:
 # Adds to ``entry``'s installation ``root`` a record (_record_source) that names the upstream folder this Haskap runs
 # it from, where none does: another copy of Haskap that uses the same data, or this one before its folder was moved,
 # may have installed it, and the project's own package manager installs nothing for a folder no record names. Each
-# copy has its own, so none changes another's while that runs it. Where it cannot be added, nothing changes.
+# copy has its own, so none changes another's while that runs it; its own is put right where an older Haskap changed
+# it. Where it cannot be added, nothing changes.
 def name_source(entry: Entry, root: Path) -> None:
     if not entry.manifest.install.record_source:
         return

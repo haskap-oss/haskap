@@ -1239,7 +1239,7 @@ class Broker:
         # (And read-only where its run binds part of it so: the project's own dependencies
         # installed there, adapters/_shared/project_deps.py.)
         readable += _homes(entry)
-        # What Haskap put beside that home for it (harness.entries.homes.programs): its runner says what
+        # What Haskap put beside that home for it (harness.entries.homes.given): its runner says what
         # of it a run reads, and what it writes.
         writable += _kept_programs(entry)
         readable += _kept_programs(entry)
@@ -4700,13 +4700,11 @@ def _homes(entry) -> list[Path]:
     return [homes.home(entry.id).resolve()]
 
 
-# Returns: [the folder of its programs beside that home (harness.entries.homes.programs)] when there is one, else [].
+# Returns: The folders beside that home a run of ``entry`` may be given (harness.entries.homes.given).
 def _kept_programs(entry) -> list[Path]:
     from harness.entries import homes
 
-    # (Beside the home as Haskap names it: the person may have moved the home itself, with a link in its place.)
-    beside = homes.programs(homes.home(entry.id)) if _homes(entry) else None
-    return [beside.resolve()] if beside is not None and beside.is_dir() and not beside.is_symlink() else []
+    return [p.resolve() for p in homes.given(entry.id)] if _homes(entry) else []
 
 
 # Returns: The folder holding plan sign-in ``kind`` (manifest Sandbox.signin).

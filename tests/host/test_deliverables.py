@@ -218,6 +218,18 @@ def test_a_long_change_is_cut_and_a_run_without_a_copy_says_so(tmp_path, monkeyp
     assert got["source"] == "" and got["files"] == [] and "no copy" in got["why"]
 
 
+# A name as people read it, whatever git writes for one; a line with a character that ends one for some programs is one line.
+def test_a_patch_is_read_by_gits_own_lines_and_names():
+    got = dv.parse_patch('diff --git "a/\\303\\251 \\"x\\".py" "b/\\303\\251 \\"x\\".py"\nBinary files differ\n'
+                         "diff --git a/a b/c.py b/a b/c.py\nold mode 100644\nnew mode 100755\n"
+                         "diff --git a/w.py b/w.py\n--- a/w.py\n+++ b/w.py\n@@ -1 +1,2 @@\n-one\r\n+two\r\n"
+                         "+a\rdiff --git a/x b/x\u2028+++ b/x\n")
+    assert [f["path"] for f in got] == ['é "x".py', "a b/c.py", "w.py"]
+    assert [x[3] for x in got[2]["hunks"][0]["lines"]] == [
+        "one", "two", "a<U+000D>diff --git a/x b/x<U+2028>+++ b/x"]
+    assert dv.visible("+a\rb\r\n") == "+a<U+000D>b\r\n"
+
+
 # What a step says it made: its agent's own closing message, however long, else its tool's
 # line; nothing for one that says only that it finished, or that failed.
 def test_what_a_step_says_it_made():

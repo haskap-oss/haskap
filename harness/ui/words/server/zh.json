@@ -3090,6 +3090,19 @@
  "Allow everything on {site} for this run": "本次运行中允许在 {site} 上的一切操作",
  "Version {version}, built by a run of jcode on itself from jcode {tag}. Its runs use it in place of that one, because you said yes to it. Forget it to go back to the jcode Haskap pins.": "版本 {version}，由 jcode 针对自身的一次运行从 jcode {tag} 构建。因为你已同意，它的运行会用它代替原来的版本。忘记它即可恢复为 Haskap 固定的 jcode。",
  "Your own build of jcode": "你自己构建的 jcode",
+ "Stored secret {name}": "已存储的密钥 {name}",
+ "stored in its page": "在其页面中存储",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "这些内容原本在早期版本启动 DuckDB 页面所用的文件夹中：可能是再次使用了早期版本，是某次运行创建的，或是最初未能全部复制。它未被使用。它位于 {folder}：忘记之前，请先在那里查找你缺少的笔记本。",
+ "What an earlier version left ({number})": "早期版本留下的内容 ({number})",
+ "stored by its server for {project}": "由其服务器为 {project} 存储",
+ "stored by its server in runs without a project": "由其服务器在无项目的运行中存储",
+ "not used until you say yes": "在你同意之前不会使用",
+ "put aside, not used": "已搁置，未使用",
+ "Earlier runs could write in the folder DuckDB's page started with, so it is not used any more. Your notebooks, certificate and plain settings were copied from it, and its stored secrets wait in this list. Forget it once you miss nothing.": "以前的运行可以写入 DuckDB 页面启动时所用的文件夹，因此不再使用它。你的笔记本、证书和简单设置已从中复制，其中存储的密钥在此列表中等待。确认没有缺少任何内容后，请将其忘记。",
+ "Haskap cannot read all of what this secret says, so it cannot be used again. If you need it, make it again in DuckDB; then forget this one.": "Haskap 无法读取此密钥的全部内容，因此不能再次使用它。如果你需要它，请在 DuckDB 中重新创建，然后忘记这一个。",
+ "It was stored when any run could store one, so DuckDB does not use it until you say yes. Forget it if you do not know it or its address. Its value is not shown here.": "它是在任何运行都能存储密钥时存储的，因此在你同意之前 DuckDB 不会使用它。如果你不认识它或它的地址，请将其忘记。这里不显示它的值。",
+ "DuckDB's page has a stored secret of that name already: forget one of them.": "DuckDB 的页面已有同名的已存储密钥：请忘记其中一个。",
+ "DuckDB uses it by itself when it reaches the addresses it is for. Its value is not shown here. Forget it if you do not know it.": "DuckDB 在访问它所对应的地址时会自动使用它。这里不显示它的值。如果你不认识它，请将其忘记。",
  "Use the jcode this run built in jcode's later runs? It takes the place of jcode {tag}, in the same sandbox and with the same checks, until you forget it on jcode's Setup.": "在 jcode 之后的运行中使用本次运行构建的 jcode 吗？它会取代 jcode {tag}，在同一沙盒中接受同样的检查，直到你在 jcode 的设置中忘记它。",
  "Use it in later runs": "在之后的运行中使用",
  "Keep jcode {tag}": "保留 jcode {tag}",
@@ -3214,5 +3227,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "请先在浏览器中登录 {servers}：在这里或 {name} 的配置中点按“连接”，然后重新开始",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "你项目中的 {agent} 要求使用编程代理 {called}，而 Haskap 没有对应的适配器。",
  "Install {name} first: {agent} in your project works with it.": "请先安装 {name}：你项目中的 {agent} 使用它工作。",
- "Agents of your project with a coding agent of their own: {agents}.": "你项目中拥有自己编程代理的代理：{agents}。"
+ "Agents of your project with a coding agent of their own: {agents}.": "你项目中拥有自己编程代理的代理：{agents}。",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "{name} 保存的内容位于 {folder}，但它现在不存在：请先连接它所在的磁盘。"
 }
