@@ -5,6 +5,7 @@
 pub mod deliverables;
 pub mod estimate;
 pub mod evidence;
+pub mod kept_copies;
 pub mod needs_you;
 pub mod publish;
 pub mod replan;

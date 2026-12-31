@@ -118,6 +118,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::host::evidence::part as evidence;
     #[pymodule_export]
+    use crate::host::kept_copies::part as kept_copies;
+    #[pymodule_export]
     use crate::host::needs_you::part as needs_you;
     #[pymodule_export]
     use crate::host::publish::part as publish;
