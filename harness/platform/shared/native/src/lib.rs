@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 mod entries;
+mod model;
 mod providers;
 mod py;
 mod record;
@@ -38,6 +39,10 @@ mod haskap_native {
     use pyo3::prelude::*;
 
     // Parts that say themselves what Python calls: each at the end of its own file.
+    #[pymodule_export]
+    use crate::entries::areas::part as areas;
+    #[pymodule_export]
+    use crate::entries::manifest_part::part as manifest;
     #[pymodule_export]
     use crate::providers::chat_messages::part as chat_messages;
 

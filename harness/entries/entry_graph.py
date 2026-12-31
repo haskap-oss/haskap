@@ -22,15 +22,16 @@
 from __future__ import annotations
 
 import re
-from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-
+from harness.platform import native
 from harness.ui.words import N_, catalog_text, tr, tr_known, tr_n
 
-_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
+_RULES = native.part("manifest")
+
 # The edge target that leaves the entry's own steps for Haskap's checks.
 END = "end"
+# The longest label of a step that repeats (drawn under its card, in its loop box).
+REPEAT_WORDS: int = _RULES.REPEAT_WORDS
 # What each state is called on the graph (graph.js's own words are used where it has them), in
 #   English; the graph object carries them in the person's language (states()).
 STATES = {"planned": N_("Planned"), "queued": N_("Queued"), "working": N_("Working"),
@@ -40,260 +41,16 @@ STATES = {"planned": N_("Planned"), "queued": N_("Queued"), "working": N_("Worki
           "stopped": N_("Stopped"), "skipped": N_("Skipped"), "not_reached": N_("Not reached"),
           "not_seen": N_("Not seen"),
           "not_applicable": N_("Not applicable")}
-# The longest label of a step that repeats (drawn under its card, in its loop box).
-REPEAT_WORDS = 36
 # Output kinds that are a change to the working copy, which gets Haskap's checks of a change.
 CODE_KINDS = frozenset({"files", "candidate", "acceptance-tests"})
 
 
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
-
-
-def _ident(v: str, what: str) -> str:
-    if not _ID.match(v):
-        raise ValueError(f"{what} {v!r} must be lower-case letters, digits and dashes")
-    return v
-
-
-# One of the entry's own steps.
-class Step(_Strict):
-    id: str
-    # agent: one of the project's agents (or its agent at one stage of its work); tool: a
-    # program step of the project's own (a build, a render, an export); check: the project's
-    # own check of its work.
-    kind: Literal["agent", "tool", "check"]
-    label: str
-    # What it does, in a sentence (the step's details on the graph).
-    does: str = ""
-    # A short line on its card; an agent's default is "<entry name>'s own step".
-    note: str = ""
-    # It runs only on this condition: the rule in a sentence ("When ..."), and its short form
-    # on the card (default: the rule as "If ...").
-    when: str = ""
-    when_tag: str = ""
-
-    @field_validator("id")
-    @classmethod
-    def _id(cls, v: str) -> str:
-        if v == END:
-            raise ValueError(f"a step cannot be called {END!r} (the way out to Haskap's checks)")
-        return _ident(v, "step id")
-
-    @model_validator(mode="after")
-    def _words(self) -> Step:
-        if not self.label.strip():
-            raise ValueError(f"step {self.id!r} needs a label")
-        if self.when_tag and not self.when:
-            raise ValueError(f"step {self.id!r}: when_tag is the short form of its when")
-        return self
-
-
-# One stage: its steps, side by side.
-class Row(_Strict):
-    id: str
-    label: str
-    steps: tuple[Step, ...]
-
-    @field_validator("id")
-    @classmethod
-    def _id(cls, v: str) -> str:
-        return _ident(v, "row id")
-
-    @model_validator(mode="after")
-    def _some(self) -> Row:
-        if not self.steps:
-            raise ValueError(f"row {self.id!r} has no steps")
-        if not self.label.strip():
-            raise ValueError(f"row {self.id!r} needs a label")
-        return self
-
-
-# Rounds over consecutive rows (rows), or one step repeated on its own (repeats: its id, a
-# part at a time, a try again): "Up to N rounds" ("Up to N times") when the project bounds them
-# (rounds), else its own words for when they end (label).
-class Loop(_Strict):
-    id: str
-    rows: tuple[str, ...] = ()
-    repeats: str = ""
-    rounds: int | None = Field(default=None, ge=2, le=100)
-    label: str = ""
-
-    @field_validator("id")
-    @classmethod
-    def _id(cls, v: str) -> str:
-        return _ident(v, "loop id")
-
-    @model_validator(mode="after")
-    def _named(self) -> Loop:
-        if self.rows and self.repeats:
-            raise ValueError(f"loop {self.id!r} is rounds over rows or one step repeated "
-                             "(repeats), not both")
-        if not self.rows and not self.repeats:
-            raise ValueError(f"loop {self.id!r} names no rows (or the step it repeats)")
-        if self.rounds is None and not self.label.strip():
-            what = "times" if self.repeats else "rounds"
-            raise ValueError(f"loop {self.id!r} says how many {what} (rounds) or when they end "
-                             "(label)")
-        if self.repeats and len(self.title) > REPEAT_WORDS:
-            raise ValueError(f"loop {self.id!r}: a repeat's label is drawn round its card, so "
-                             f"keep it to {REPEAT_WORDS} characters (the rest goes in the "
-                             "step's does)")
-        return self
-
-    @property
-    def title(self) -> str:
-        return self.label.strip() or (f"Up to {self.rounds} times" if self.repeats
-                                      else f"Up to {self.rounds} rounds")
-
-
-# A move from one step to the next (to: one step, several, or "end"); back: a move to an
-# earlier step within rounds, with its reason as the label.
-class Edge(_Strict):
-    from_: str = Field(alias="from")
-    to: tuple[str, ...]
-    label: str = ""
-    back: bool = False
-
-    @field_validator("to", mode="before")
-    @classmethod
-    def _to(cls, v):
-        return (v,) if isinstance(v, str) else v
-
-
-# The entry's own steps: rows in order, rounds over some of them, and the moves between steps.
-# A step no move reaches is where the entry starts (after what it uses); a step with no move
-# on leads to Haskap's checks, as does a move to "end". A step whose only moves are back into
-# its round leads nowhere else (an agent's tool, back to the agent each time), so from every
-# step some way must lead on to the end.
-class Flow(_Strict):
-    rows: tuple[Row, ...]
-    loops: tuple[Loop, ...] = ()
-    edges: tuple[Edge, ...] = ()
-
-    @model_validator(mode="after")
-    def _coherent(self) -> Flow:
-        if not self.rows:
-            raise ValueError("a graph has at least one row")
-        rows = [r.id for r in self.rows]
-        if len(rows) != len(set(rows)):
-            raise ValueError("row ids must be unique")
-        row_of: dict[str, int] = {}
-        for i, r in enumerate(self.rows):
-            for s in r.steps:
-                if s.id in row_of:
-                    raise ValueError(f"step id {s.id!r} is used twice")
-                row_of[s.id] = i
-        loop_of: dict[int, str] = {}
-        repeated: set[str] = set()
-        for lp in self.loops:
-            if lp.repeats:
-                # One step repeated on its own: no rows of its own, and no move back (its
-                # repeats are drawn round it).
-                if lp.repeats not in row_of:
-                    raise ValueError(f"loop {lp.id!r} repeats {lp.repeats!r}, which is not a step")
-                if lp.repeats in repeated:
-                    raise ValueError(f"step {lp.repeats!r} is repeated by two loops")
-                repeated.add(lp.repeats)
-                continue
-            missing = [r for r in lp.rows if r not in rows]
-            if missing:
-                raise ValueError(f"loop {lp.id!r} names rows it does not have: {missing}")
-            at = sorted(rows.index(r) for r in lp.rows)
-            if len(set(at)) != len(at) or at != list(range(at[0], at[0] + len(at))):
-                raise ValueError(f"loop {lp.id!r}: its rows must be consecutive, each once")
-            for i in at:
-                if i in loop_of:
-                    raise ValueError(f"row {rows[i]!r} is in two loops")
-                loop_of[i] = lp.id
-        if len({lp.id for lp in self.loops}) != len(self.loops):
-            raise ValueError("loop ids must be unique")
-        seen: set[tuple[str, str]] = set()
-        looped: set[str] = set()
-        forward: dict[str, list[str]] = {s: [] for s in row_of}
-        moves: dict[str, list[str]] = {s: [] for s in row_of}
-        for e in self.edges:
-            if e.from_ not in row_of:
-                raise ValueError(f"an edge starts at {e.from_!r}, which is not a step")
-            if not e.to:
-                raise ValueError(f"the edge from {e.from_!r} goes nowhere")
-            for t in e.to:
-                if t != END and t not in row_of:
-                    raise ValueError(f"the edge from {e.from_!r} goes to {t!r}, which is not "
-                                     f"a step (or {END!r})")
-                if (e.from_, t) in seen:
-                    raise ValueError(f"the edge {e.from_!r} -> {t!r} is given twice")
-                seen.add((e.from_, t))
-                moves[e.from_].append(t)
-                if t == e.from_:
-                    raise ValueError(f"the edge from {e.from_!r} goes to itself")
-                if e.back:
-                    if t == END:
-                        raise ValueError(f"a move back from {e.from_!r} goes to an earlier "
-                                         "step, not to the end")
-                    a, b = row_of[e.from_], row_of[t]
-                    if b > a:
-                        raise ValueError(f"the move back {e.from_!r} -> {t!r} goes forward")
-                    if loop_of.get(a) is None or loop_of.get(a) != loop_of.get(b):
-                        raise ValueError(f"the move back {e.from_!r} -> {t!r} is within one "
-                                         "loop's rows (a round repeated)")
-                    if not e.label.strip():
-                        raise ValueError(f"the move back {e.from_!r} -> {t!r} says why "
-                                         "(label)")
-                    looped.add(loop_of[a])
-                elif t != END:
-                    if row_of[t] < row_of[e.from_]:
-                        raise ValueError(f"the edge {e.from_!r} -> {t!r} goes to an earlier "
-                                         "row: a move back is marked back: true")
-                    forward[e.from_].append(t)
-        for lp in self.loops:
-            if lp.rows and lp.id not in looped:
-                raise ValueError(f"loop {lp.id!r} has no move back within it (back: true)")
-        # Forward moves never come round to where they started.
-        state: dict[str, int] = {}
-
-        def visit(n: str) -> None:
-            state[n] = 1
-            for t in forward[n]:
-                if state.get(t) == 1:
-                    raise ValueError(f"the moves forward come back round to {t!r}: a move "
-                                     "back is marked back: true")
-                if t not in state:
-                    visit(t)
-            state[n] = 2
-
-        for n in forward:
-            if n not in state:
-                visit(n)
-        # From every step, its moves (forward or back) lead on to the end: a round always has
-        # a way out. A step with no move at all leads there itself.
-        ends = {n for n, to in moves.items() if not to or END in to}
-        changed = True
-        while changed:
-            changed = False
-            for n, to in moves.items():
-                if n not in ends and any(t in ends for t in to):
-                    ends.add(n)
-                    changed = True
-        stuck = [n for n in moves if n not in ends]
-        if stuck:
-            raise ValueError(f"no move ever leads on from {stuck} to the end (a round needs a "
-                             f"way out: a move to {END!r}, or a step with no move on)")
-        return self
-
-    # Returns: The ids of its steps in row order.
-    def step_ids(self) -> list[str]:
-        return [s.id for r in self.rows for s in r.steps]
-
-
-# The section: a shared default, and a whole graph of their own for the entry points that
-# work differently (by entry point id).
-class Graph(Flow):
-    entry_points: dict[str, Flow] = {}
-
-    # Returns: The flow drawn for entry point ``point_id``.
-    def flow(self, point_id: str) -> Flow:
-        return self.entry_points.get(point_id, self)
+# The entry's own steps as its manifest has them, each checked (what each field means and what a graph is
+# refused for are Rust: harness/platform/shared/native/src/entries/entry_graph.rs).
+Step, Row, Loop, Edge = _RULES.Step, _RULES.Row, _RULES.Loop, _RULES.Edge
+# Rows in order, rounds over some of them, and the moves between steps; and the section: a shared default,
+# and a whole graph of their own for the entry points that work differently (Graph.flow).
+Flow, Graph = _RULES.Flow, _RULES.Graph
 
 
 # ------------------------------------------------------------------ the graph object
