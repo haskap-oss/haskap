@@ -246,6 +246,8 @@ def untraced() -> contextlib.AbstractContextManager:
 
 
 def main() -> None:
+    import harness.runtime.late_parts  # noqa: F401 - before LangChain, which then loads less
+
     # Its lines go out on a copy of its output: whatever else a library prints is not one.
     lines, out = sys.stdin.buffer, os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)

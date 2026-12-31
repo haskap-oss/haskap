@@ -25,6 +25,9 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+import harness.runtime.late_parts  # noqa: F401 - before LangGraph, which then loads less
+
+# isort: split
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 
