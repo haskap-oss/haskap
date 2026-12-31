@@ -23,8 +23,8 @@ use crate::sum::Sum;
 use crate::val::{self, Val, each_of, text_of, word};
 
 // Hands ``each`` the objects of record ``path`` from byte ``start`` on, each with the byte its line begins at; a line that is no JSON object
-//   is passed over. ``events``: only those whose "event" is one of these, any for none.
-// Returns: Whether the record could be read to its end. Errors: Python's own (a line nested too deep); ``each``'s.
+//   (or is nested too deep to be read) is passed over. ``events``: only those whose "event" is one of these, any for none.
+// Returns: Whether the record could be read to its end. Errors: ``each``'s.
 pub fn lines(
     path: &Path,
     start: i64,

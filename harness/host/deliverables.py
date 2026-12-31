@@ -20,6 +20,11 @@ import fnmatch
 import re
 from pathlib import Path
 
+from harness.platform import native
+
+# (Patches and a running step's files, read in Rust: harness/platform/shared/native/src/host/deliverables.rs.)
+_native = native.part("deliverables")
+
 # How Haskap shows each output kind on the run page; a kind not named is only downloaded.
 VIEW = {
     **dict.fromkeys(("report", "document", "plan", "analysis", "assessment", "milestones",
@@ -53,13 +58,12 @@ def _kind_name(kid: str) -> str:
     return catalog_text(k.name) if k else kid
 
 
-# Returns: The run's records (harness.record.jsonl.read_steps); ``signals``: its files and log lines instead.
-def _records(run_dir: Path, signals: bool = False) -> list[dict]:
-    from harness.record.jsonl import read_jsonl, read_steps
+# Returns: The run's records (harness.record.jsonl.read_steps), [] when they cannot be read.
+def _records(run_dir: Path) -> list[dict]:
+    from harness.record.jsonl import read_steps
 
-    path = Path(run_dir) / "audit.jsonl"
     try:
-        return [r for r in read_jsonl(path) if r.get("event") == "adapter_signal"] if signals else read_steps(path)
+        return read_steps(Path(run_dir) / "audit.jsonl")
     except (OSError, ValueError):
         return []
 
@@ -159,7 +163,7 @@ def of_run(run_dir: Path, expected: dict | None = None) -> dict:
 
     run_dir = Path(run_dir)
     wf = run_files.read_json(run_dir / run_files.HOST_DIR / run_files.WORKFLOW) or {}
-    recs, signals = _records(run_dir), None
+    recs = _records(run_dir)
     steps = [r for r in recs if r.get("event") == "host_step"]
     checks = [r for r in recs if r.get("event") == "host_result_check"]
     expected = expected or run_files.read_json(run_dir / run_files.HOST_DIR / "expected.json") or {}
@@ -200,24 +204,13 @@ def of_run(run_dir: Path, expected: dict | None = None) -> dict:
         # The files written so far while it runs (its live signals), by output.
         live: dict[str, list[dict]] = {}
         if running and started:
-            t0 = str(started[-1].get("ts") or "")
-            seen: dict[str, dict] = {}
-            signals = _records(run_dir, signals=True) if signals is None else signals
-            for r in signals:
-                if r.get("state") in mine \
-                        and r.get("signal") == "file" and str(r.get("ts") or "") >= t0:
-                    path = str(r.get("path") or "")
-                    if r.get("change") == "removed":
-                        seen.pop(path, None)
-                    elif path.startswith("outputs/"):
-                        seen[path] = r
+            seen = _native.written(run_dir / "audit.jsonl", list(mine), str(started[-1].get("ts") or ""))
             for port in ports:
                 pat = port.glob or port.name
-                got = [r for p, r in seen.items() if fnmatch.fnmatch(p.split("/", 1)[1], pat)]
+                got = [(p, size) for p, size in seen if fnmatch.fnmatch(p.split("/", 1)[1], pat)]
                 if got:
-                    live[port.name] = [{"name": Path(str(r["path"])).name,
-                                        "path": str(r["path"]), "sha256": "",
-                                        "size": int(r.get("size") or 0)} for r in got]
+                    live[port.name] = [{"name": Path(p).name, "path": p, "sha256": "",
+                                        "size": int(size or 0)} for p, size in got]
         dels = []
         # Its declared outputs, then any other it recorded (an output its entry point named
         # differently, a run of an earlier version of it).
@@ -294,89 +287,7 @@ SOURCE_WORDS = {"candidate": "The change as Haskap checked it, against the run's
 #   ("add" | "del" | "ctx" | "note"), old line number or None, new line number or None,
 #   text]]}], "cut" (lines past MAX_FILE_LINES left out)}], at most MAX_FILES of them.
 def parse_patch(patch: str) -> list[dict]:
-    files: list[dict] = []
-    f: dict | None = None
-    hunk: dict | None = None
-    old = new = 0
-    shown = 0
-
-    def path_of(text: str, prefix: str) -> str:
-        text = text.strip()
-        if text.startswith('"') and text.endswith('"'):
-            text = text[1:-1]
-        return text.removeprefix(prefix)
-
-    for line in patch.splitlines():
-        if line.startswith("diff --git "):
-            if len(files) >= MAX_FILES:
-                f = None
-                break
-            rest = line[len("diff --git "):]
-            a, _sep, b = rest.partition(" b/")
-            f = {"path": b if _sep else rest, "old_path": path_of(a, "a/"), "status": "changed",
-                 "binary": False, "added": 0, "removed": 0, "hunks": [], "cut": 0}
-            files.append(f)
-            hunk, shown = None, 0
-            continue
-        if f is None:
-            continue
-        if hunk is None or line[:1] not in (" ", "+", "-", "\\"):
-            if line.startswith("new file mode"):
-                f["status"] = "added"
-                continue
-            if line.startswith("deleted file mode"):
-                f["status"] = "removed"
-                continue
-            if line.startswith(("Binary files ", "GIT binary patch")):
-                f["binary"] = True
-                continue
-            if line.startswith("--- "):
-                if line[4:].strip() != "/dev/null":
-                    f["old_path"] = path_of(line[4:], "a/")
-                continue
-            if line.startswith("+++ "):
-                if line[4:].strip() != "/dev/null":
-                    f["path"] = path_of(line[4:], "b/")
-                continue
-            if line.startswith("@@"):
-                head = line.split("@@")
-                nums = head[1].split() if len(head) > 1 else []
-                try:
-                    old = int(nums[0].lstrip("-").split(",")[0])
-                    new = int(nums[1].lstrip("+").split(",")[0])
-                except (IndexError, ValueError):
-                    old = new = 0
-                hunk = {"header": line[:300], "lines": []}
-                f["hunks"].append(hunk)
-                continue
-            continue
-        kind = {" ": "ctx", "+": "add", "-": "del"}.get(line[:1], "note")
-        if kind == "add":
-            f["added"] += 1
-        elif kind == "del":
-            f["removed"] += 1
-        if shown >= MAX_FILE_LINES:
-            f["cut"] += 1
-            if kind == "add":
-                new += 1
-            elif kind == "del":
-                old += 1
-            elif kind == "ctx":
-                old, new = old + 1, new + 1
-            continue
-        shown += 1
-        if kind == "add":
-            hunk["lines"].append(["add", None, new, line[1:]])
-            new += 1
-        elif kind == "del":
-            hunk["lines"].append(["del", old, None, line[1:]])
-            old += 1
-        elif kind == "ctx":
-            hunk["lines"].append(["ctx", old, new, line[1:]])
-            old, new = old + 1, new + 1
-        else:
-            hunk["lines"].append(["note", None, None, line[1:].strip()])
-    return files
+    return _native.parse_patch(patch, MAX_FILES, MAX_FILE_LINES)
 
 
 # Returns: The text of ``path`` (at most ``limit`` bytes; whether it was cut), or None when it

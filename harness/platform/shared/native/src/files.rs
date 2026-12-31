@@ -167,7 +167,7 @@ pub fn sha(py: Python<'_>, path: &Path) -> PyResult<Text> {
     }
 }
 
-// Returns: The JSON file ``path`` holds, None where it cannot be read or is none. (What Python's
+// Returns: The JSON file ``path`` holds, None where it cannot be read, is none or is nested too deep. (What Python's
 //   ``json.loads(path.read_text(encoding="utf-8"))`` gives without its OSError and ValueError.)
 // Errors: Python's own others.
 pub fn json(path: &Path) -> PyResult<Option<Val>> {

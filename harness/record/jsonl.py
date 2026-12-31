@@ -142,7 +142,7 @@ def read_steps(path: Path) -> list[dict]:
     if lines is not None:
         try:
             return [json.loads(line) for line in lines]
-        except ValueError:
+        except (ValueError, RecursionError):
             pass                        # Said by the whole record's reader, with its line.
     return [r for r in read_jsonl(path) if r.get("event") != "adapter_signal"]
 

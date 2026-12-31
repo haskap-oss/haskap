@@ -33,8 +33,10 @@ pub enum Look {
     // What was added since; ``anew``: all of it, as it is not the record read before. ``whole`` is its
     // whole lines, ``rest`` a last one still without its newline (given again at the next look). ``more``: the
     // look stopped before the end it saw.
+    // ``from``: where ``whole`` begins in the record.
     More {
         anew: bool,
+        from: u64,
         whole: String,
         rest: String,
         more: bool,
@@ -76,13 +78,14 @@ impl Tail {
     //   goes on while there is ``more``, not until a look finds the Same: a program that may not write a
     //   record can still change its time, over and over.) One that cannot be read is an empty one.
     pub fn look(&mut self, path: &Path) -> Look {
-        let read = File::open(path).and_then(|file| self.read(file));
+        let read = File::open(path).and_then(|mut file| self.read(&mut file));
         read.unwrap_or_else(|_| {
             let was = self.file.is_some();
             *self = Tail::default();
             if was {
                 Look::More {
                     anew: true,
+                    from: 0,
                     whole: String::new(),
                     rest: String::new(),
                     more: false,
@@ -94,7 +97,7 @@ impl Tail {
     }
 
     // Reads what was added to the record open as ``file``, as look does. Errors: ``file``'s own.
-    pub fn read(&mut self, mut file: File) -> std::io::Result<Look> {
+    pub fn read(&mut self, file: &mut File) -> std::io::Result<Look> {
         let now = file.metadata()?;
         let (id, changed) = (Some(number(&now)), now.modified().ok());
         let grew = self.file == id && now.len() >= self.size;
@@ -106,11 +109,11 @@ impl Tail {
         let mut anew = !grew || now.len() == self.size;
         let mut data = Vec::new();
         if !anew {
-            data = piece(&mut file, from, now.len(), self.end.len())?;
+            data = piece(file, from, now.len(), self.end.len())?;
             anew = !data.starts_with(&self.end);
         }
         if anew {
-            data = piece(&mut file, 0, now.len(), 0)?;
+            data = piece(file, 0, now.len(), 0)?;
             (self.at, self.end) = (0, Vec::new());
         }
         let (from, new) = if anew { (0, 0) } else { (from, self.end.len()) };
@@ -122,6 +125,7 @@ impl Tail {
         let rest = if last { &data[whole..] } else { &[] };
         let look = Look::More {
             anew,
+            from: from + new as u64,
             whole: String::from_utf8_lossy(&data[new..whole]).into_owned(),
             rest: String::from_utf8_lossy(rest).into_owned(),
             more: !last,
