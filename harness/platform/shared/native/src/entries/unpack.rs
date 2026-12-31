@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use pyo3::exceptions::PyOSError;
@@ -18,6 +18,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
 use super::archive::{Kind, Member, Tar};
+use super::packed::{self, Packing, Place};
 use crate::data::below;
 use crate::disk::{
     Name, Pattern, bytes_of, inside, joined, open_new, parts, path_of, real, refused_at,
@@ -547,50 +548,213 @@ pub fn write(tar: &mut Tar, member: &Member, made: &mut File, at: &Path) -> PyRe
         .map_or(Ok(()), |long| made.set_len(long).map_err(failed))
 }
 
-// Unpacks the tar in Python's file object ``file`` into ``dest`` (see Extraction).
-#[pyfunction]
-fn untar(
-    file: &Bound<'_, PyAny>,
-    dest: PathBuf,
+// Unpacks ``tar`` into ``dest``: as tarfile's "data" filter lets it (see Extraction), or, where no link can be made
+//   (``windows``), as folders and plain files alone (see plain).
+fn untar(tar: Tar, dest: &Path, chosen: Chosen, windows: bool) -> PyResult<()> {
+    #[cfg(unix)]
+    if !windows {
+        let root = real(dest).map_err(|e| refused_at(&e, dest))?;
+        let mut all = Extraction {
+            tar,
+            dest: dest.into(),
+            root,
+            chosen,
+        };
+        return all.all();
+    }
+    let _ = windows;
+    let mut tar = tar;
+    plain(&mut tar, dest, &chosen)
+}
+
+// What an archive is unpacked by: its leading folders left out, the members taken and left, what it is called where it
+//   is refused, whether as on Windows, and the most bytes a zstd one may decompress to.
+#[derive(FromPyObject)]
+#[pyo3(from_item_all)]
+struct How {
     strip: usize,
     only: Vec<Text>,
     skip: Vec<String>,
     name: String,
-) -> PyResult<()> {
-    let chosen = Chosen::new(strip, &only, &skip, name);
-    let tar = Tar::new(file)?;
-    file.py().detach(|| {
-        let root = real(&dest).map_err(|e| refused_at(&e, &dest))?;
-        let mut all = Extraction {
-            tar,
-            dest,
-            root,
-            chosen,
-        };
-        #[cfg(unix)]
-        return all.all();
-        #[cfg(not(unix))]
-        {
-            // (Windows, which makes no link: untar_plain.)
-            all.tar.read_all()?;
-            Err(refused(&format!(
-                "refused: {} is unpacked as plain files here ({}, {})",
-                all.chosen.name,
-                all.dest.display(),
-                all.root.display()
-            )))
+    windows: bool,
+    most: u64,
+}
+
+impl How {
+    fn chosen(&self) -> Chosen {
+        Chosen::new(self.strip, &self.only, &self.skip, self.name.clone())
+    }
+
+    // Returns: The archive at ``at``, called ``name`` where it is too large, open.
+    fn open(&self, at: Place, packing: Packing, name: &str) -> PyResult<Tar> {
+        let most = self.most;
+        let why = format!("refused: {name} decompresses to more than {most} bytes");
+        Tar::open(packed::opening(at, packing, (most, why)))
+    }
+
+    fn untar(&self, tar: Tar, dest: &Path) -> PyResult<()> {
+        untar(tar, dest, self.chosen(), self.windows)
+    }
+
+    // Unpacks what the Debian package at ``path`` holds, called ``name`` where it is refused.
+    fn package(&self, path: &Path, dest: &Path, name: &str) -> PyResult<()> {
+        let data = packed::package_data(path).map_err(|e| refused_at(&e, path))?;
+        let (at, packing) = data.map_err(|why| refused(&format!("refused: {name} {why}")))?;
+        self.untar(self.open(at, packing, name)?, dest)
+    }
+
+    // Unpacks what each Debian package in ``tar`` holds, one after the other in a file beside ``dest``.
+    fn packages(&self, mut tar: Tar, dest: &Path) -> PyResult<()> {
+        let beside = dest.parent().unwrap_or(dest);
+        let package = Passing(beside.join(format!(".package-{}.deb", std::process::id())));
+        let mut done = false;
+        while let Some(member) = tar.next()? {
+            if member.kind() != Kind::File || !member.name.ends_with(b".deb") {
+                continue;
+            }
+            let mut made = open_new(&package.0).map_err(|e| refused_at(&e, &package.0))?;
+            write(&mut tar, &member, &mut made, &package.0)?;
+            self.package(&package.0, dest, &String::from_utf8_lossy(&member.name))?;
+            done = true;
         }
+        if done {
+            return Ok(());
+        }
+        let why = "holds no Debian package";
+        Err(refused(&format!("refused: {} {why}", self.name)))
+    }
+
+    // Unpacks the archive that is ``member`` of the zip ``got``, plain file of it.
+    fn member(&self, got: &Path, member: String, dest: &Path) -> PyResult<()> {
+        let name = format!("{}'s {member}", self.name);
+        let packing = match Packing::named(&member) {
+            Packing::Bzip2 => Packing::Gzip,
+            other => other,
+        };
+        let at = || Place::Zipped {
+            path: got.into(),
+            member: member.clone(),
+        };
+        if !self.only.is_empty() {
+            let mut tar = self.open(at(), packing, &name)?;
+            tar.read_all()?;
+            let chosen = Chosen::new(0, &self.only, &[], String::new());
+            if !tar.members.iter().any(|m| chosen.has(&m.name)) {
+                return Err(Chosen::new(0, &self.only, &[], name).found_nothing());
+            }
+        }
+        self.untar(self.open(at(), packing, &name)?, dest)
+    }
+}
+
+// A file made in passing, gone when this is.
+struct Passing(PathBuf);
+
+impl Drop for Passing {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+// Returns: ``done``, whatever is wrong with archive ``name`` (``member`` of it, a zip, when given) told as a refused
+//   installation.
+fn told(name: &str, member: Option<&str>, done: PyResult<()>) -> PyResult<()> {
+    done.map_err(|error| {
+        Python::attach(|py| {
+            let of = |module: &str, class: &str| {
+                let class = py.import(module).and_then(|m| m.getattr(class));
+                class.is_ok_and(|c| error.matches(py, c).unwrap_or(false))
+            };
+            let why = error.value(py);
+            if of("tarfile", "TarError") || of("builtins", "OSError") {
+                let of = member.map_or(String::new(), |m| format!("'s {m}"));
+                refused(&format!("refused: {name}{of} could not be unpacked: {why}"))
+            } else if let Some(member) = member
+                && (of("builtins", "KeyError") || of("zipfile", "BadZipFile"))
+            {
+                let why = format!("holds no {member} that can be read: {why}");
+                refused(&format!("refused: {name} {why}"))
+            } else {
+                error
+            }
+        })
     })
 }
 
-// Returns: Whether any member of the tar in ``file`` is one of ``only``.
+// Unpacks the checked tar at ``got`` into ``dest`` as ``how`` says: compressed as ``packing`` ("tar.gz", "tar.xz",
+//   "tar.bz2", "tar.zst") says, or, with "", as its first bytes do.
+// Errors: InstallError or tarfile.TarError for a member that would land outside ``dest`` or is no plain file, and for a
+//   damaged archive; OSError.
+#[pyfunction(name = "untar")]
+fn untar_at(py: Python<'_>, got: PathBuf, dest: PathBuf, packing: &str, how: How) -> PyResult<()> {
+    py.detach(|| {
+        let packing = match packing {
+            "" => Packing::of(&got).map_err(|e| refused_at(&e, &got))?,
+            named => Packing::named(named),
+        };
+        let tar = how.open(Place::whole(&got), packing, &how.name)?;
+        how.untar(tar, &dest)
+    })
+}
+
+// Places the checked download ``got`` at ``target``, as the pinned download ``d`` names it: a tar, one holding Debian
+//   packages (``debs``), a Debian package's own data, or the archive that is ``member`` of a zip.
+// Errors: InstallError.
 #[pyfunction]
-fn holds_any(file: &Bound<'_, PyAny>, only: Vec<Text>) -> PyResult<bool> {
-    let chosen = Chosen::new(0, &only, &[], String::new());
-    let mut tar = Tar::new(file)?;
-    file.py().detach(|| {
-        tar.read_all()?;
-        Ok(tar.members.iter().any(|m| chosen.has(&m.name)))
+fn place(
+    py: Python<'_>,
+    got: PathBuf,
+    target: PathBuf,
+    unpack: &str,
+    member: Option<String>,
+    debs: bool,
+    how: How,
+) -> PyResult<()> {
+    py.detach(|| {
+        make_folder(&target)?;
+        let name = &how.name;
+        if let Some(member) = member.filter(|m| !m.is_empty()) {
+            let done = how.member(&got, member.clone(), &target);
+            return told(name, Some(&member), done);
+        }
+        let open = || how.open(Place::whole(&got), Packing::named(unpack), name);
+        let done = match unpack {
+            "deb" => how.package(&got, &target, name),
+            _ if debs => open().and_then(|tar| how.packages(tar, &target)),
+            _ => open().and_then(|tar| how.untar(tar, &target)),
+        };
+        told(name, None, done)
+    })
+}
+
+// Writes what the checked gzip file ``got`` (called ``name``) holds to ``target``, at most ``most`` bytes.
+// Errors: InstallError when it is not gzip data or would be longer; Python's OSError.
+#[pyfunction]
+fn gunzip(py: Python<'_>, got: PathBuf, target: PathBuf, name: &str, most: u64) -> PyResult<()> {
+    py.detach(|| {
+        make_parent(&target)?;
+        let mut made = File::create(&target).map_err(|e| refused_at(&e, &target))?;
+        let mut read = packed::gunzip(&got, 0, u64::MAX).map_err(|e| refused_at(&e, &got))?;
+        let (mut piece, mut written) = (vec![0; 256 * 1024], 0u64);
+        loop {
+            let many = match read.read(&mut piece) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    let why = format!("refused: {name} could not be decompressed: {e}");
+                    return Err(refused(&why));
+                }
+                Ok(0) => break,
+                Ok(many) => many,
+            };
+            written += many as u64;
+            if written > most {
+                let why = format!("refused: {name} decompresses to more than {most} bytes");
+                return Err(refused(&why));
+            }
+            let piece = piece.get(..many).unwrap_or_default();
+            made.write_all(piece).map_err(|e| refused_at(&e, &target))?;
+        }
+        set_mode(&made, 0o644).map_err(|e| refused_at(&e, &target))
     })
 }
 
@@ -602,23 +766,9 @@ fn below_of(dest: &Path, parts: &[Vec<u8>]) -> PathBuf {
     at
 }
 
-// Unpacks the tar in ``file`` into ``dest``, writing only folders and plain files: a hard link is a copy of the member it
-//   names, written earlier inside; a symbolic link one of what it leads to inside the archive, once all else is written.
+// Unpacks ``tar`` into ``dest``, writing only folders and plain files: a hard link is a copy of the member it names,
+//   written earlier inside; a symbolic link one of what it leads to inside the archive, once all else is written.
 // Errors: InstallError for a name that is no plain place inside, a link leading out, or any other kind.
-#[pyfunction]
-fn untar_plain(
-    file: &Bound<'_, PyAny>,
-    dest: PathBuf,
-    strip: usize,
-    only: Vec<Text>,
-    skip: Vec<String>,
-    name: String,
-) -> PyResult<()> {
-    let chosen = Chosen::new(strip, &only, &skip, name);
-    let mut tar = Tar::new(file)?;
-    file.py().detach(|| plain(&mut tar, &dest, &chosen))
-}
-
 fn plain(tar: &mut Tar, dest: &Path, chosen: &Chosen) -> PyResult<()> {
     make_folder(dest)?;
     let root = real(dest).map_err(|e| refused_at(&e, dest))?;
@@ -1037,16 +1187,6 @@ fn place_mounted(
     }
 }
 
-#[pyfunction]
-fn wanted(name: Text, only: Vec<Text>, skip: Vec<String>) -> bool {
-    Chosen::new(0, &only, &skip, String::new()).has(name.as_ref())
-}
-
-#[pyfunction(name = "not_windows_plain")]
-fn is_not_windows_plain(name: Text) -> bool {
-    not_windows_plain(name.as_ref())
-}
-
 // Returns: The allocated bytes under ``path`` (on Windows, which gives no allocation, the files' sizes): each file
 //   once, however many names it has there; links not followed, what cannot be read counted as nothing.
 #[pyfunction]
@@ -1098,8 +1238,5 @@ fn weighed(at: &Path) -> Option<((u64, u128), u64, bool)> {
 #[pymodule(name = "unpack")]
 pub mod part {
     #[pymodule_export]
-    use super::{
-        holds_any, is_not_windows_plain, place_mounted, place_unpacked, tree_bytes, untar,
-        untar_plain, unzip, wanted,
-    };
+    use super::{gunzip, place, place_mounted, place_unpacked, tree_bytes, untar_at, unzip};
 }

@@ -6,9 +6,11 @@
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import random
+import sys
 import threading
 import time
 from pathlib import Path
@@ -259,3 +261,131 @@ def test_the_parts_sent_always_make_the_whole_answer():
         assert json.dumps(made) == json.dumps(new)
         was = new
     assert how["nothing"] > 50 and how["parts"] > 200, how
+
+
+# An open conversation whose view asks everything it may: a project with memory, guests, one a saved agent, a
+# plan from a saved workflow, a key's spending. Returns its id.
+def _rich(tmp_path):
+    from harness.catalog import custom
+    from harness.record import saved_workflows
+
+    agent = custom.create({"name": f"Tester {len(custom.listing()['agents'])}", "template": "builder",
+                           "description": "Tests it.", "purpose": "Tests a release.", "instructions": "Test it.",
+                           "capabilities": ["read_files"], "limits": {"requests_per_call": 5, "timeout_minutes": 10}}).id
+    cid = "planner-00000000000000bb"
+    host_records.planner(cid)
+    path = conversation.store() / f"{cid}.json"
+    flow = {"kind": "haskap-host/1", "name": "w", "nodes": []}
+    path.write_text(json.dumps({
+        **json.loads(path.read_text()), "connection": "openrouter/anthropic/claude-opus-5.5",
+        "project": {"path": str(tmp_path), "name": "mine"}, "from_workflow": {"id": "ws-0123456789", "name": "w"},
+        "plan": [{"id": "a", "entry": "researcher"}], "workflow": flow, "task": {"title": "T", "version": 1},
+        "guests": [{"id": g, "name": g, "connection": "claude-code/claude-opus-5-5"} for g in ("critic", agent)],
+        "messages": [{"who": "guest", "guest": agent, "text": "Hello.", "at": 1.0}], "cards": [], "answers": []}))
+    assert saved_workflows.get("ws-0123456789") is None
+    return cid
+
+
+def test_every_file_an_open_conversation_is_made_of_is_looked_at(ui, tmp_path):
+    cid, opened, on = _rich(tmp_path), set(), [False]
+
+    def seen(event, args):
+        if on[0] and event in ("open", "os.listdir", "os.scandir") and isinstance(args[0], str | os.PathLike):
+            opened.add(Path(args[0]))
+
+    sys.addaudithook(seen)
+    assert agents_routes.view(cid)[0] == 200
+    on[0] = True
+    status, v = agents_routes.view(cid)
+    on[0] = False
+    assert status == 200 and agents_routes.settled(v) and len(v["here"]["agents"]) == 2 and "spending" in v
+    files, _mark = agents_routes.view_made_of(cid)
+    looked = [(at, *parts.split("/")) for at, parts in files]
+
+    def told(path):
+        for at, *parts in looked:
+            if path == at or path in [at.joinpath(*parts[:i]) for i in range(1, len(parts))]:
+                return True
+            names = path.relative_to(at).parts if path.is_relative_to(at) else ()
+            if len(names) == len(parts) and all(fnmatch.fnmatchcase(n, p) for n, p in zip(names, parts, strict=True)):
+                return True
+        return False
+
+    # (What Haskap ships does not change while it runs; a lock says nothing.)
+    missed = [p for p in opened if not told(p) and not p.is_relative_to(ROOT) and p.suffix != ".lock"]
+    assert opened and not missed, missed
+
+
+def test_an_open_conversation_is_not_made_again_until_something_of_it_changed(ui, monkeypatch, tmp_path):
+    from harness.haskap_agents import activity, floor
+    from harness.runtime import agent_profiles, request_settings
+
+    cid = _rich(tmp_path)
+    path = f"/api/agents/c/{cid}"
+    made = _made(monkeypatch, agents_routes, "view")
+    etag = _ask(ui, path)[2]
+
+    def same():
+        n = len(made)
+        assert _ask(ui, path, etag)[0] == 304 and len(made) == n
+
+    def other():
+        nonlocal etag
+        n = len(made)
+        status, _got, etag = _ask(ui, path, etag)
+        assert len(made) == n + 1
+        return status == 200
+
+    same()
+    same()
+    write = drafts.Writer(cid, "critic")
+    write("One")
+    assert other()
+    same()
+    write("One risk")
+    assert other()
+    write.close()
+    assert other()
+    with conversation._lock(cid):
+        assert other()
+        turn = activity.begin_turn(cid, None, "haskap", "Haskap")
+        assert other()
+        same()
+        activity.preparing(cid, "haskap", "propose_task")
+        assert other()
+        activity.end_turn(cid, None, turn)
+        assert other()
+    assert other()
+    floor.of(cid).queue.append("critic")
+    assert other()
+    floor.reset()
+    assert other()
+    agent_profiles.set_agent_color("critic", "#123456")
+    assert other()
+    request_settings._path().write_text('{"planning": 77}')
+    assert other()
+    monkeypatch.setitem(agents_routes._ERRORS, cid, "It failed.")
+    assert other()
+    same()
+    # Its record as an open session has it, changed and not saved yet.
+    from harness.haskap_agents.planner import Planner
+
+    live = conversation.load(Planner, cid)
+    monkeypatch.setitem(conversation._LIVE, cid, live)
+    assert _ask(ui, path, etag)[0] == 304
+    same()
+    live.add("planner", "Said, not saved.")
+    assert other()
+    same()
+    live.doc["messages"][-1]["text"] += "!"
+    assert other()
+
+
+def test_an_answer_that_tells_the_time_left_is_made_each_time(ui, monkeypatch, tmp_path):
+    cid = _rich(tmp_path)
+    for more in ({"crew": {"id": "c", "role": "host"}}, {"crew": None, "stop": {"kind": "plan_limit"}}):
+        path = conversation.store() / f"{cid}.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), **more}))
+        made = _made(monkeypatch, agents_routes, "view")
+        etag = _ask(ui, f"/api/agents/c/{cid}")[2]
+        assert _ask(ui, f"/api/agents/c/{cid}", etag)[0] == 304 and len(made) == 2

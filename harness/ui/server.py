@@ -2041,17 +2041,25 @@ class Handler(BaseHTTPRequestHandler):
     # alone. ``settled``: whether an answer is made of these only (a running run's is not).
     def _kept(self, make, places: list[tuple[Path, str]], now: object = None,
               settled=lambda _answer: True) -> None:
+        if self._unchanged(places, now):
+            return None
+        answer = make()
+        if not settled(answer):
+            self._asked = None
+        return self._json(200, answer)
+
+    # Returns: Whether the browser was told that it has the answer still (_kept, which says the
+    #   inputs); if not, an answer that _json sends next is noted as made of these.
+    def _unchanged(self, places: list[tuple[Path, str]], now: object = None) -> bool:
         known = self.headers.get("If-None-Match")
         if known is None:
-            return self._json(200, make())
-        key = self._question()
-        mark = f"{_KEPT.mark(places)} {now!r}"
+            return False
+        key, mark = self._question(), f"{_KEPT.mark(places)} {now!r}"
         if _ANSWERS.stands(key, mark, known, KEPT_SECONDS):
-            return self._send(304, b"", "application/json", etag=known)
-        answer = make()
-        if settled(answer):
-            self._asked = key, mark
-        return self._json(200, answer)
+            self._send(304, b"", "application/json", etag=known)
+            return True
+        self._asked = key, mark
+        return False
 
     # Sends payload as a file the browser saves (Content-Disposition attachment, the name
     # reduced to [A-Za-z0-9._-]), not stored by caches.

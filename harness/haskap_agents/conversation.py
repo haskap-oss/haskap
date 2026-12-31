@@ -242,6 +242,16 @@ def speaking() -> list[str]:
     return sorted(cid for cid, lock in locks if lock.locked())
 
 
+# Returns: Whether someone speaks in conversation ``cid`` now.
+def speaks(cid: str) -> bool:
+    return _lock(cid).locked()
+
+
+# Returns: Conversation ``cid`` as it is open in this process, or None.
+def open_now(cid: str) -> Conversation | None:
+    return _LIVE.get(cid)
+
+
 # Asks the turn of conversation ``cid`` that runs now to stop: the runtime is interrupted and
 #   the turn ends as stopped, its message kept to retry. ``starting`` says the caller has asked
 #   for a turn that has not taken the conversation yet (it then stops before sending anything).

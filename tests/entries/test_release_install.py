@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import io
 import json
@@ -595,8 +596,9 @@ def _packed(how: str, more) -> bytes:
 
 def _unpacked(archive: bytes, dest: Path) -> None:
     dest.mkdir(parents=True)
-    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-        install._extract_tar(tar, dest, 0, (), (), Path("tool.tar"))
+    kept = dest.with_name("tool.tar")
+    kept.write_bytes(archive)
+    install._UNPACK.untar(kept, dest, "", install._how(0, (), (), "tool.tar"))
 
 
 # Links that each go twice through the one before are followed once each: a small archive cannot keep an
@@ -612,6 +614,22 @@ def test_doubled_links_are_unpacked_at_once(tmp_path):
     _unpacked(_packed("gz", links), tmp_path / "out")
     assert (tmp_path / "out" / "l59").readlink() == Path("l58/l58")
     assert time.monotonic() - began < 5
+
+
+# A gzip archive made of several gzip files one after the other, zeros after the last, is one archive (as gzip
+# and Python read it), however it is cut.
+def test_a_gzip_in_several_parts_is_one_archive(tmp_path):
+    def files(tar):
+        for n in range(30):
+            info = tarfile.TarInfo(f"f{n}")
+            info.size = 5000
+            tar.addfile(info, io.BytesIO(bytes([n]) * 5000))
+
+    plain = gzip.decompress(_packed("gz", files))
+    parts = [plain[at:at + 40_000] for at in range(0, len(plain), 40_000)]
+    _unpacked(b"".join(map(gzip.compress, parts)) + bytes(700), tmp_path / "out")
+    assert {p.name: p.read_bytes() for p in (tmp_path / "out").iterdir()} == {
+        f"f{n}": bytes([n]) * 5000 for n in range(30)}
 
 
 # What follows an archive's own end does not matter, as it does not to tar; an archive damaged inside is

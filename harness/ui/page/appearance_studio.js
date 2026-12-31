@@ -346,7 +346,7 @@
   function composerFill(p,composer){return composer==='raised'?mix(p.background,'#FFFFFF',luminance(p.background)<.2?.07:.6):p.background;}
   // Mixes two hex colors (t of b into a).
   function mix(a,b,t){const x=a.slice(1).match(/../g).map(h=>parseInt(h,16)),y=b.slice(1).match(/../g).map(h=>parseInt(h,16));return '#'+x.map((v,i)=>Math.round(v+(y[i]-v)*t).toString(16).padStart(2,'0')).join('').toUpperCase();}
-  const DISPLAY='.empty h2,.brand,.modal.signin .sheet>h3,.settings-body h2,.libpage>h2,.page>h2,.main:has([data-part=welcome])>.hdr .title';
+  const DISPLAY='.empty h2,.brand,.modal.signin .sheet>h3,.settings-body h2,.libpage>h2,.page>h2,.main:has(> :where(.chat) > :where(.thread) > [data-part=welcome])>.hdr .title';
   // The CSS of a whole look: both schemes, corners, fonts, density and the glass's own controls.
   function lookCSS(look){
     const t=look.text,m=look.material,st=look.style;

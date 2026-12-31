@@ -38,7 +38,8 @@ def test_search_and_topics_find_other_languages():
 
 
 def test_mentions_and_input_methods():
-    assert floor._LEAVE_ONE.findall("@José you can go") == ["José"]
+    here = {"guests": [{"id": "gone-1", "name": "José"}]}
+    assert floor.leaves(here, "@José you can go") == (["gone-1"], False)
     js = (PAGE / "page" / "composer.js").read_text(encoding="utf-8")
     assert "@([\\p{L}\\p{M}\\p{N}_-]*)$/u" in js and "/(^|\\s)@([\\w-]*)$/" not in js
     # Every Enter handler on a text field asks whether an input method is composing.

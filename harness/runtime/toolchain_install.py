@@ -145,11 +145,13 @@ def _unpack(archive: Path, into: Path) -> None:
     if archive.suffix == ".zip":
         _unzip(archive, into)
         return
-    with tarfile.open(archive) as tar:
-        if sys.platform == "win32":
+    if sys.platform == "win32":
+        with tarfile.open(archive) as tar:
             tar.extractall(into, filter="data")
-        else:
-            native.part("unpack").untar(tar.fileobj, into, 0, [], [], archive.name)
+        return
+    native.part("unpack").untar(archive, into, "", {
+        "strip": 0, "only": (), "skip": (), "name": archive.name, "windows": False,
+        "most": sys.maxsize})
 
 
 # Puts the complete toolchain folder ``folder`` in place as ``dest``: ``marker`` in its marker file and
@@ -175,26 +177,15 @@ def _require_pin(name: str, decl: dict) -> None:
                 f"computer: {why}; nothing was downloaded")
 
 
-# Unpacks the zip archive ``archive`` (already checked against its pin) into ``into`` as the data
-# filter unpacks a tarball: every member a plain file or folder inside ``into``; one whose name is
-# absolute, has a drive, climbs out with "..", or is a link is refused before anything is written.
+# Unpacks the zip archive ``archive`` (already checked against its pin) into ``into``, by the rules an
+# entry's download is (harness/platform/shared/native/src/entries/unpack.rs): plain files and folders
+# inside it, and links that lead to a place inside it (a macOS app's frameworks); anything else is
+# refused before anything is written, and so is, on ``windows``, a name Windows would read as another
+# (a drive, a backslash, a device).
 # Errors: InstallError naming the member; zipfile and OSError errors propagate.
-def _unzip(archive: Path, into: Path) -> None:
-    import stat as _stat
-
-    root = into.resolve()
+def _unzip(archive: Path, into: Path, windows: bool = sys.platform == "win32") -> None:
     with zipfile.ZipFile(archive) as z:
-        members = z.infolist()
-        for m in members:
-            name = m.filename.replace("\\", "/")
-            parts = [p for p in name.split("/") if p not in ("", ".")]
-            mode = m.external_attr >> 16
-            if (name.startswith("/") or ":" in name or ".." in parts
-                    or _stat.S_ISLNK(mode)
-                    or not (root / Path(*parts)).resolve().is_relative_to(root)):
-                _refuse(f"refused: {archive.name} holds {m.filename!r}, which would land outside "
-                        "its folder or is a link; nothing was installed")
-        z.extractall(root)
+        native.part("unpack").unzip(z, into, 0, (), (), archive.name, windows)
 
 
 # Installs the pinned Node from its declared URL unless node() already reports it installed.
@@ -518,26 +509,7 @@ def install_pinned_tool(name: str) -> Path:
             shutil.copyfile(archive, target)
             os.chmod(target, 0o755)
         elif decl.get("unpack") == "zip":
-            with zipfile.ZipFile(archive) as z:
-                for info in z.infolist():
-                    target = (unpacked / info.filename).resolve()
-                    if unpacked.resolve() not in target.parents and target != unpacked.resolve():
-                        _refuse(f"refused: {name}'s archive names a path outside it")
-                    kind = (info.external_attr >> 16) & 0o170000
-                    if kind == 0o120000:
-                        # A link (a macOS app bundle's frameworks): kept as a link, only one
-                        # that stays inside the archive.
-                        link = z.read(info).decode("utf-8")
-                        if os.path.isabs(link) or (unpacked.resolve() not in (
-                                target.parent / link).resolve().parents):
-                            _refuse(f"refused: {name}'s archive links outside it")
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        os.symlink(link, target)
-                        continue
-                    z.extract(info, unpacked)
-                    mode = (info.external_attr >> 16) & 0o777
-                    if mode and not info.is_dir():
-                        os.chmod(target, mode)
+            _unzip(archive, unpacked)
         else:
             _unpack(archive, unpacked)
         if not (unpacked / decl["binary"]).is_file():
@@ -1450,7 +1422,7 @@ def download_chrome(dest_dir: Path) -> tuple[Path, str]:
     with urllib.request.urlopen(f"{repo}/{found['Filename']}", timeout=300) as resp, \
             open(deb, "wb") as fh:
         shutil.copyfileobj(resp, fh)
-    got = hashlib.sha256(deb.read_bytes()).hexdigest()
+    got = toolchains.file_sha256(deb)
     if got != found["SHA256"] or (size and deb.stat().st_size != size):
         _refuse(f"refused: the Chrome package has sha256 {got}, not the {found['SHA256']} "
                 "Google's signed index gives")

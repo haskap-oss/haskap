@@ -27,7 +27,7 @@ const CHAT_FADE_CSS = `
 @property --cf{syntax:'<number>';inherits:false;initial-value:0}
 @property --cf-b{syntax:'<number>';inherits:false;initial-value:0}
 @media screen and (forced-colors:none) and (not (prefers-contrast:more)){
-#chat[data-fade]:not(:has(.g-host.g-full)){${['', '-webkit-'].map(pre => ['image', 'size', 'position'].map((k, n) => pre + 'mask-' + k + ':' + chatFadeLayers().map(l => l[n]).join(',') + ';').join('') + pre + 'mask-repeat:no-repeat;').join('')}}
+body:not(.g-full-open) #chat[data-fade]{${['', '-webkit-'].map(pre => ['image', 'size', 'position'].map((k, n) => pre + 'mask-' + k + ':' + chatFadeLayers().map(l => l[n]).join(',') + ';').join('') + pre + 'mask-repeat:no-repeat;').join('')}}
 }
 `;
 (() => { const s = document.createElement('style'); s.id = 'chat-fade-css'; s.textContent = CHAT_FADE_CSS; document.head.append(s); })();

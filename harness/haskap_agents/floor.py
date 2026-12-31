@@ -15,7 +15,8 @@
 #   for removal; Remove under In this chat lets it go. On a voice call the same
 #   order holds; agents raise a hand instead of speaking, and the person's voice cuts anyone off.
 #   The person's words that ask for more replies or let agents go, and the small words an area
-#   match leaves out, are read in English and in each language Haskap's page is translated into.
+#   match leaves out, are read in English and in each language Haskap's page is translated into
+#   (in Rust: harness/platform/shared/native/src/haskap_agents/floor.rs).
 # Used by: harness.haskap_agents.groupchat (rounds, areas, leaving), harness.voice.call
 #   (raised hands, barge-in), harness.ui.agents_routes (the view's "here" strip and "floor"),
 #   tests/haskap_agents/test_group_floor.py, tests/voice/test_voice_call.py.
@@ -33,92 +34,23 @@ from __future__ import annotations
 
 import collections
 import hashlib
-import re
 import threading
 import time
 
-from harness.haskap_agents.quoted import own_words
-from harness.runtime import text_words
+from harness.platform import native
+
+_RULES = native.part("floor")
 
 HASKAP = "haskap"
 # "@all": every agent in the chat, asked at once (harness.haskap_agents.groupchat.asked). The word
 #   is the same in every language and is no agent's @ name (harness.haskap_agents.handles).
 EVERYONE = "all"
-_EVERYONE = re.compile(r"(?<![\w@])@" + EVERYONE + r"(?![\w-])", re.IGNORECASE)
 # The most agent replies one message of the person's gets, unless they ask for more.
-REPLY_CAP = 2
+REPLY_CAP = _RULES.REPLY_CAP
 # How long the person's message waits for an agent reply it stopped to end (seconds).
 STOP_WAIT = 12.0
 # The events kept per agent for "at most once per event".
 JOINED_KEEP = 60
-
-# Words that say nothing about a topic.
-_STOP = frozenset(["a", "an", "and", "any", "are", "as", "at", "be", "but", "by", "can", "could", "do", "does", "for", "from", "had", "has", "have", "how", "i", "if", "in", "into", "is", "it", "its", "just", "may", "me", "might", "more", "most", "my", "no", "not", "of", "on", "or", "our", "out", "over", "so", "some", "than", "that", "the", "their", "them", "then", "there", "these", "they", "this", "those", "to", "too", "up", "us", "very", "was", "we", "were", "what", "when", "where", "which", "who", "why", "will", "with", "would", "you", "your", "about", "also", "all", "each", "every", "few", "other", "such", "own", "same", "only", "both", "whether", "while", "should", "shall", "ok", "okay", "please", "thanks", "thank"])
-# Words that say nothing about a topic in the other languages of Haskap's page (accents
-#   dropped; Chinese, Japanese and Korean as pairs of characters). None is an English word.
-_STOP_OTHER = frozenset([
-    "der", "das", "dem", "des", "und", "oder", "aber", "ein", "eine", "einen", "einem", "einer",
-    "ist", "sind", "von", "auf", "aus", "bei", "nach", "unter", "wie", "was",
-    "wer", "wenn", "dass", "nicht", "auch", "noch", "nur", "sehr", "kann", "konnen", "soll",
-    "sollte", "wir", "ihr", "sie", "ich", "mir", "mich", "uns", "euch", "bitte", "danke",
-    "diese", "dieser", "dieses", "jede", "jeder", "alle", "mehr", "les", "une", "sont",
-    "avec", "pour", "sur", "dans", "que", "qui", "quoi", "comment", "mais", "pas", "tres",
-    "aussi", "nous", "vous", "ils", "elles", "leur", "leurs", "cette", "ces", "ses",
-    "tous", "toutes", "merci", "peut", "peuvent", "doit", "etre", "avoir", "los",
-    "las", "una", "uno", "unos", "unas", "del", "por", "como", "pero", "mas", "muy",
-    "tambien", "este", "esta", "estos", "estas", "ese", "esa", "estan", "ser", "sobre",
-    "entre", "todo", "todos", "gracias", "puede", "pueden", "uns", "umas", "das",
-    "muito", "isso", "isto", "sao", "estao", "obrigado", "obrigada", "pode", "podem", "nao",
-    "और", "है", "हैं", "का", "की", "के", "में", "से", "को", "पर", "यह", "वह", "एक", "भी", "तो", "कि",
-    "क्या", "कैसे", "लिए", "साथ", "नहीं", "कृपया", "我们", "你们", "他们", "这个", "那个", "一个", "什么",
-    "怎么", "可以", "没有", "不是", "就是", "还是", "因为", "所以", "如果", "但是", "然后", "请帮", "帮我",
-    "です", "ます", "して", "した", "これ", "それ", "この", "その", "くだ", "ださ", "さい", "から", "まで",
-    "ので", "には", "では", "のは", "그리", "리고", "하지", "지만", "합니", "니다", "있습", "습니", "해주",
-    "주세", "세요", "입니"])
-# The person asking for more than REPLY_CAP replies.
-_MORE = re.compile(r"\b(?:every(?:one|body)|all of you|each of you|you all|all (?:the )?agents|"
-                   r"every agent|all three|all four|anyone else)\b", re.IGNORECASE)
-# The same in the other languages of Haskap's page (on text_words.plain).
-_MORE_OTHER = text_words.phrases((
-    "ihr alle", "euch alle", "jeder von euch", "alle Agenten", "alle drei", "alle vier",
-    "vous tous", "vous toutes", "chacun de vous", "tout le monde", "tous les agents",
-    "todos ustedes", "todos vosotros", "cada uno de ustedes", "todos los agentes",
-    "todo el mundo", "todos vocês", "cada um de vocês", "todos os agentes", "todo mundo",
-    "皆さん", "みなさん", "みんな", "全員", "全てのエージェント", "すべてのエージェント", "여러분", "다들",
-    "모두들", "모든 에이전트", "大家", "你们所有人", "你们每个人", "所有代理", "每个人", "आप सब", "आप सभी",
-    "तुम सब", "सभी एजेंट", "हर कोई"))
-# The person letting agents go: "@critic you can go", "everyone can go" ("you can go ahead" and
-#   "you can go on" ask for more, and let no one go).
-_NOT_ON = r"(?!\s+(?:ahead|on|over|through|deeper|further)\b)"
-_GO = r"(?:you\s+can|you\s+may|can|may)\s+(?:go" + _NOT_ON + r"|leave)(?:\s+now)?"
-_LEAVE_ONE = re.compile(r"(?<![\w@])@([^\W\d_][\w-]*)\s*[,:]?\s*(?:thanks,?\s*|thank you,?\s*)?"
-                        + _GO + r"\b", re.IGNORECASE)
-_LEAVE_ALL = re.compile(r"\b(?:every(?:one|body)|all of you|you all|the agents)\s*,?\s*"
-                        r"(?:can|may)\s+(?:all\s+)?(?:go" + _NOT_ON + r"|leave)\b|"
-                        r"\byou\s+can\s+all\s+(?:go" + _NOT_ON + r"|leave)\b", re.IGNORECASE)
-# The same in the other languages of Haskap's page: "@critic du kannst gehen", "@critic
-#   もう大丈夫です", "大家可以走了" (an @name, then a thanks, then the words that let it go).
-_GO_OTHER = (r"(?:du\s+kannst|Sie\s+können)\s+(?:jetzt\s+)?gehen|tu\s+peux\s+(?:partir|y\s+aller)|"
-             r"vous\s+pouvez\s+(?:partir|y\s+aller)|(?:ya\s+)?puedes\s+irte|(?:ya\s+)?puede\s+irse|"
-             r"(?:você\s+)?(?:já\s+)?pode\s+ir(?:\s+embora)?|(?:もう)?(?:帰って|抜けて|退出して)"
-             r"(?:いい|大丈夫|ください)(?:です(?:よ)?)?|もう大丈夫(?:です(?:よ)?)?|"
-             r"(?:이제\s*)?(?:가도|나가도|가셔도)\s*(?:돼요|돼|됩니다|좋아요|좋아)|"
-             r"(?:你)?(?:现在)?可以(?:走|离开)了|(?:तुम|आप)\s+जा\s+सकते\s+(?:हो|हैं)")
-_THANKS_OTHER = (r"(?:danke|vielen\s+dank|merci|gracias|obrigad[oa]|ありがとう(?:ございます)?|"
-                 r"고마워(?:요)?|감사합니다|谢谢|धन्यवाद|शुक्रिया)\s*[,，、!！]?\s*")
-_LEAVE_ONE_OTHER = re.compile(r"(?<![\w@])@([^\W\d_][\w-]*)\s*[,:，、]?\s*(?:" + _THANKS_OTHER
-                              + r")?(?:" + _GO_OTHER + r")", re.IGNORECASE)
-_LEAVE_ALL_OTHER = re.compile(
-    r"\b(?:ihr\s+(?:alle\s+)?könnt|alle\s+können)\s+(?:jetzt\s+)?gehen\b|"
-    r"\bihr\s+könnt\s+(?:jetzt\s+)?alle\s+gehen\b|"
-    r"\bvous\s+pouvez\s+tous\s+partir\b|\btout\s+le\s+monde\s+peut\s+partir\b|"
-    r"\b(?:todos\s+)?(?:pueden|podéis)\s+(?:irse|iros)(?:\s+todos)?\b|\btodos\s+pueden\s+irse\b|"
-    r"\b(?:vocês|todos)\s+(?:já\s+)?podem\s+ir\b|"
-    r"(?:皆さん|みなさん|みんな|全員)(?:、)?(?:もう)?(?:帰って|抜けて|退出して)(?:いい|大丈夫|ください)"
-    r"(?:です(?:よ)?)?|"
-    r"(?:여러분|모두)\s*(?:이제\s*)?(?:가도|나가도|가셔도)\s*(?:돼요|돼|됩니다|좋아요|좋아)|"
-    r"(?:大家|你们)(?:都)?(?:现在)?可以(?:走|离开)了|"
-    r"(?:आप|तुम)\s+(?:सब|सभी)\s+जा\s+सकते\s+(?:हो|हैं)|सभी\s+जा\s+सकते\s+हैं", re.IGNORECASE)
 
 
 def _now() -> float:
@@ -289,23 +221,14 @@ def reset() -> None:
 # Returns: Whether the person asked for more than REPLY_CAP agent replies ("everyone", "all of
 #   you", or the same in another language of Haskap's page: "ihr alle", "大家"; or naming more
 #   agents than the cap).
-def asks_for_more(text: str, named: int = 0) -> bool:
-    return (bool(_MORE.search(str(text or ""))) or bool(_MORE_OTHER.search(text_words.plain(text)))
-            or named > REPLY_CAP)
-
-
+asks_for_more = _RULES.asks_for_more
 # Returns: Where the person's own words in ``text`` say @all, after those words themselves
 #   (quoted.own_words: a run's output quoted in the message asks no one): (words, [positions]).
 #   As with any @name, "me@all.com", "@all-hands" and a plain "all" are not one.
-def everyone_at(text: str) -> tuple[str, list[int]]:
-    words = own_words(text)
-    return words, [m.start() for m in _EVERYONE.finditer(words)]
-
-
+everyone_at = _RULES.everyone_at
 # Returns: ``text``, words an agent wrote that go into a message of the person's, with the @ taken
 #   off each @all: only the person asks everyone.
-def not_everyone(text: str) -> str:
-    return _EVERYONE.sub(lambda m: m.group(0)[1:], str(text or ""))
+not_everyone = _RULES.not_everyone
 
 
 # Returns: Who speaks after the person, in order: the agents they named (in the order named),
@@ -324,22 +247,10 @@ def order(named: list[str], joining: list[str], *, cap: int = REPLY_CAP,
 # Returns: The words of ``text`` that say something, each cut to its stem (its first five
 #   letters, accents dropped: "failure" and "failures" are one word, "fail" its own; "Fehler" and
 #   "Fehlern" one), without the small words of English or of another language of Haskap's page.
-def _stems(text: str) -> set[str]:
-    words = [text_words.latin_folded(w) for w in text_words.words(text)]
-    # (Chinese, Japanese and Korean come as pairs of characters: each is a word of its own.)
-    return {w if text_words.is_cjk(w) else w[:5] for w in words
-            if (len(w) >= 3 or text_words.is_cjk(w)) and w not in _STOP and w not in _STOP_OTHER}
-
-
+_stems = _RULES.stems
 # Returns: Whether ``text`` is about ``topic`` (one of the topic's words is in it; "the API" is
 #   about "API" and "api").
-def about(topic: str, text: str) -> bool:
-    want = _stems(topic)
-    if not want:
-        return False
-    got = _stems(text)
-    return bool(want & got) or any(len(w) >= 4 and any(g.startswith(w[:4]) for g in got)
-                                   for w in want)
+about = _RULES.about
 
 
 # ----------------------------------------------------------------- areas
@@ -391,36 +302,7 @@ def was_here(conv, aid: str) -> bool:
 #   its last point, its own area, and what it said earlier in this conversation. With many agents
 #   here, each other agent's last point is cut shorter, so the brief stays short.
 def brief_part(conv, aid: str) -> str:
-    doc = conv.doc
-    cards = [c for c in doc.get("cards") or [] if isinstance(c, dict) and not c.get("failed")]
-    last = {}
-    for c in cards:
-        last[str(c.get("guest") or "")] = c
-    have = areas(conv)
-    keep = 300 if len(have) <= 5 else 140
-    lines = []
-    for c in have:
-        if c["id"] == aid:
-            continue
-        said = last.get(c["id"])
-        lines.append(f"- {c['name']} ({c['topic']})"
-                     + (f"; its last point: {str(said.get('summary') or '')[:keep]}"
-                        if said else ""))
-    mine = next((c["topic"] for c in have if c["id"] == aid), "")
-    out = ["Who else is here, each with its area:"]
-    out += lines or ["- No other agent is here."]
-    if mine:
-        out.append(f"Your area: {mine}. Speak from it; leave what is another's area to them.")
-    own = [c for c in cards if c.get("guest") == aid][-3:]
-    if own:
-        out.append("What you said earlier in this conversation:")
-        for c in own:
-            pts = "; ".join(c.get("points") or [])
-            out.append(f"- ({c.get('verdict')}) {str(c.get('summary') or '')[:300]}"
-                       + (f" Points: {pts[:300]}" if pts else ""))
-    out.append("Changes to the run go through Haskap: suggest them; Haskap proposes them and the "
-               "person applies them. You never edit the plan.")
-    return "\n".join(out)
+    return _RULES.brief_part(conv.doc, aid, areas(conv))
 
 
 # ----------------------------------------------------------------- joining in
@@ -612,7 +494,8 @@ def _semantic_area(text: str, cands: list[dict], embed) -> set | None:
 def area(conv, text: str, key: str, but=(), *, embed="model") -> list[str]:
     cands = [c for c in areas(conv)
              if c["id"] not in but and not joined(conv.doc, c["id"], key)]
-    chosen = {c["id"] for c in cands if about(c["topic"], text)}
+    on = _RULES.about_each([c["topic"] for c in cands], text)
+    chosen = {c["id"] for c, yes in zip(cands, on) if yes}
     extra = _semantic_area(text, [c for c in cands if c["id"] not in chosen], embed)
     if extra:
         chosen |= extra
@@ -641,51 +524,10 @@ def ranked(conv, texts: dict, *, embed="model") -> list[str]:
 
 # ----------------------------------------------------------------- leaving
 
-# Returns: ``text`` with each @ name of an agent in the chat of record ``doc`` replaced by a plain
-#   ASCII word of its own ("@agentn0"), so the patterns below read any agent's name (one of several
-#   words, or in any script), and {that word: (the agent's id, what was written)}.
-def _by_number(doc: dict, text: str) -> tuple[str, dict[str, tuple[str, str]]]:
-    from harness.haskap_agents import handles
-
-    text = handles.plain(text)
-    here = {str(g.get("id") or "") for g in doc.get("guests") or []}
-    out, at, who = [], 0, {}
-    for start, end, a in handles.spans(text, handles.people(doc)):
-        if a.id in here and start >= at:
-            word = f"@agentn{len(who)}"
-            who[word] = (a.id, text[start:end])
-            out += [text[at:start], word]
-            at = end
-    return "".join([*out, text[at:]]), who
-
-
 # Returns: (the guest ids ``text`` lets go, whether it lets everyone go): "@critic you can go"
 #   (any of the guests here, as they are @mentioned), "everyone can go", "@all you can go", or the
 #   same in another language of Haskap's page ("@critic du kannst gehen", "大家可以走了").
-def leaves(doc: dict, text: str) -> tuple[list[str], bool]:
-    here = doc.get("guests") or []
-    text, who = _by_number(doc, str(text or ""))
-    said = text_words.plain(text)
-    if _LEAVE_ALL.search(text) or _LEAVE_ALL_OTHER.search(said):
-        return [str(g["id"]) for g in here], True
-    out = []
-    for m in [*_LEAVE_ONE.finditer(text), *_LEAVE_ONE_OTHER.finditer(said)]:
-        n = m.group(1).lower()
-        if n == EVERYONE and everyone_at(text)[1]:
-            return [str(g["id"]) for g in here], True
-        gid = who.get("@" + n, ("", ""))[0]
-        if gid and gid not in out:
-            out.append(gid)
-    return out, False
-
-
+leaves = _RULES.leaves
 # Returns: ``text``, said in the chat of record ``doc``, without the words that let agents go
 #   ("@critic you can go. And X?" -> "And X?"), for what the message asks beyond that.
-def without_leaves(doc: dict, text: str) -> str:
-    text, who = _by_number(doc, str(text or ""))
-    t = _LEAVE_ALL.sub(" ", _LEAVE_ONE.sub(" ", text))
-    if _LEAVE_ALL_OTHER.search(text_words.plain(t)) or _LEAVE_ONE_OTHER.search(text_words.plain(t)):
-        t = _LEAVE_ALL_OTHER.sub(" ", _LEAVE_ONE_OTHER.sub(" ", text_words.plain(t)))
-    for word in reversed(who):
-        t = t.replace(word, who[word][1])
-    return " ".join(t.split()).strip(" .,;:!")
+without_leaves = _RULES.without_leaves

@@ -662,6 +662,38 @@ def test_a_step_sent_back_and_fixed_is_two_quiet_notes(tmp_path):
         "✓ Claude Code fixed it"], notes
 
 
+def test_what_a_run_says_follows_its_record_as_it_grows(tmp_path):
+    wf = {"nodes": [{"id": "approve", "type": "person"}],
+          "edges": [{"from": "review", "to": "code", "when": ["revise"], "max": 2}]}
+    d = _folder(tmp_path, [{"ts": "1", "event": "host_step", "node": "code", "node_type": "agent",
+                            "outcome": "completed", "next": "review"}], wf)
+    record = d / "audit.jsonl"
+    v = {"state": "ended", "outcome": "external_blocker",
+         "flow": _flow(("code", "agent"), ("review", "agent"), ("approve", "person"))}
+    assert run_finish.retries_of(d, v) == [] and run_finish._last_decision(d) == ""
+
+    def add(text: str) -> None:
+        with record.open("a", encoding="utf-8") as f:
+            f.write(text)
+
+    line = json.dumps({"ts": "2", "event": "host_step", "node": "review", "node_type": "agent",
+                       "outcome": "revise", "next": "code", "detail": "no test for an empty name"})
+    add(line[:40])          # (Being written: not a record yet.)
+    assert run_finish.retries_of(d, v) == []
+    add(line[40:] + "\n")
+    assert [n["text"] for n in run_finish.retries_of(d, v)] == [
+        "✗ no test for an empty name · sent back to code (try 1 of 2)"]
+    add(json.dumps({"ts": "3", "event": "host_step", "node": "code", "node_type": "agent",
+                    "outcome": "failed", "detail": "make: libxml2 headers missing"}) + "\n")
+    assert run_finish.failure_of(d, v)["node"] == "code"
+    add(json.dumps({"ts": "4", "event": "host_step", "node": "approve", "node_type": "person",
+                    "outcome": "reject"}) + "\n")
+    assert run_finish._last_decision(d) == "reject" and run_finish.failure_of(d, v) is None
+    # A record that cannot be read says nothing of its run.
+    record.write_text("not a record\n", encoding="utf-8")
+    assert run_finish.retries_of(d, v) == [] and run_finish._last_decision(d) == ""
+
+
 def test_a_failed_step_is_said_plainly(tmp_path):
     d = _folder(tmp_path, [{"event": "host_step", "node": "build", "node_type": "entry",
                             "outcome": "failed", "detail": "make: libxml2 headers missing"}])

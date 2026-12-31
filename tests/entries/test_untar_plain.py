@@ -1,5 +1,5 @@
 # tests/entries/test_untar_plain.py
-# Purpose: Checks harness.entries.install._untar_plain, the tar unpacking Windows uses (its Python
+# Purpose: Checks how a tar is unpacked on Windows (harness/platform/shared/native/src/entries/unpack.rs; its Python
 #   3.12 installers end at 3.12.10, whose tarfile filter has known bypasses): plain files and
 #   folders written with the leading folders left out, links written as copies of what they lead
 #   to inside the archive, and every name that is no plain place inside it refused.
@@ -34,10 +34,10 @@ def _tar(path: Path, members) -> Path:
     return path
 
 
-# Unpacks ``archive`` into ``dest`` by _untar_plain.
+# Unpacks ``archive`` into ``dest`` as on Windows.
 def _unpack(archive: Path, dest: Path, strip: int = 0, only=(), skip=()) -> None:
-    with tarfile.open(archive) as tar:
-        install._untar_plain(tar, dest, strip, only, skip, archive)
+    install._UNPACK.untar(archive, dest, "",
+                          {**install._how(strip, only, skip, archive.name), "windows": True})
 
 
 # Files and folders land with the first folder left out; a hard link and a symbolic link (to a
