@@ -134,7 +134,6 @@ KNOWN = {
             hermes_agent_adapter/sessions.py _locked
             hermes_agent_adapter/sessions.py copy_db
             hermes_agent_adapter/sessions.py forgotten
-            hermes_agent_adapter/sessions.py merge_back
             jcode_adapter/selfdev.py chosen 2
             jcode_adapter/selfdev.py use_build
             mini_swe_agent_adapter/runner.py _Runner._history
