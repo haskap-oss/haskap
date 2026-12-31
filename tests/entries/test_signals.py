@@ -557,6 +557,32 @@ def test_an_event_asked_for_while_its_line_is_half_written_is_not_lost(tmp_path)
     assert [i for i in told if i.startswith("exec")] == ["exec:0", "exec:1"]
 
 
+# A long run is given a part at a time by when each event was, and some lines are written late: one with an earlier time
+# than those before it had the page pass over all of them. Each event comes once, in order, also while more is written.
+@pytest.mark.parametrize("late", [(3, 1400), (700, 20), (1199, 2), (3, 700, 1199)],
+                         ids=["at the start", "in the middle", "at the end", "in each"])
+def test_every_event_of_a_long_run_comes_once_where_a_line_was_written_late(tmp_path, late):
+    r = _Run(tmp_path)
+    r.start("solve", "mini-swe-agent", "solve")
+    at = {"start": (3, 1400), "middle": (700, 20), "end": (1199, 2)}
+    moved = dict([late] if len(late) == 2 else at.values())        # {which one: the second it is of}
+    for n in range(1200):
+        was, r.t = r.t, moved.get(n, r.t)
+        (r.model if n % 3 else lambda n=n: r.command(f"echo {n}", "mini-swe-agent"))()
+        r.t = was + 1
+    first, told, after, more = [e["id"] for e in signals.collect(tmp_path)["events"]], [], "", True
+    added = iter([lambda: r.model(), lambda: r.command("ls", "mini-swe-agent"), lambda: setattr(r, "t", 5) or r.model()])
+    while more:
+        got = signals.stream(tmp_path, after)
+        assert 0 < len(got["events"]) <= 500 and got["next"] != after
+        told, after, more = told + [e["id"] for e in got["events"]], got["next"], got["more"]
+        next(added, lambda: None)()
+    assert told[:len(first)] == first and len(told) == len(set(told)) == len(first) + 3
+    assert set(told) == {e["id"] for e in signals.collect(tmp_path)["events"]}
+    got = signals.stream(tmp_path, after)
+    assert got["events"] == [] and not got["more"] and got["next"] == after
+
+
 # However many programs a run started, the next one is shown.
 def test_a_run_of_very_many_programs_still_shows_the_next(tmp_path):
     line = json.dumps({"event": "exec", "ts": time.time(), "decision": "allow", "via": "x", "argv": ["ls"],
