@@ -15,6 +15,7 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -221,3 +222,24 @@ def test_a_crashed_runs_session_is_still_ended(mine):
     while any(_runs(k) for k in kids) and time.monotonic() < deadline:
         time.sleep(0.02)
     assert not any(_runs(k) for k in kids), "the crashed run's session outlived it"
+
+
+# The kernel keeps 15 bytes of a program's name, so a name in another script can end in the middle
+# of a letter. Such a process is there like any other.
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+def test_a_process_whose_name_is_cut_inside_a_letter_is_seen(tmp_path):
+    from harness.local_llm import server
+    from harness.runtime import run_control
+    from harness.tool_search import worker
+
+    program = tmp_path / "aсервер-моделей"
+    program.write_text("#!/bin/sh\nread line\n", encoding="utf-8")
+    program.chmod(0o700)
+    proc = subprocess.Popen([str(program)], stdin=subprocess.PIPE)
+    try:
+        with pytest.raises(UnicodeDecodeError):
+            Path(f"/proc/{proc.pid}/comm").read_text(encoding="utf-8")
+        assert run_control.proc_stat(proc.pid)["start"] == worker._start_time(proc.pid) != ""
+        assert server._alive(proc.pid)
+    finally:
+        proc.communicate(b"\n", timeout=10)

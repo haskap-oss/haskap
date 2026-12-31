@@ -9,6 +9,7 @@
 
 mod access;
 mod catalog;
+#[allow(dead_code)]
 mod chars;
 mod checks;
 mod context;
@@ -16,6 +17,7 @@ mod copied;
 mod data;
 mod disk;
 mod entries;
+#[allow(dead_code)]
 mod files;
 mod github;
 mod haskap_agents;
@@ -31,12 +33,14 @@ mod raw;
 mod record;
 mod runtime;
 mod said;
+#[allow(dead_code)]
 mod sre;
 mod subscription;
 mod sum;
 mod ui;
 mod url;
 mod urls;
+#[allow(dead_code)]
 mod val;
 mod voice;
 
