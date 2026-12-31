@@ -999,7 +999,8 @@ MCP = {"web": ("haskap_web_mcp.py", [], {}), "web-search": ("haskap_web_mcp.py",
 def test_an_mcp_server_answers_the_same(which):
     name, args, more = MCP[which]
     env = {"PATH": "/usr/bin:/bin", "HASKAP_FETCH_URL": "http://127.0.0.1:9/f", **more}
-    first = ['{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{}}}',
+    first = ['{"jsonrpc":"2.0","id":"probe","method":"server/discover","params":{}}', '{"id":2,"method":"é \\u0007\\"/x"}',
+             '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{}}}',
              '{"jsonrpc":"2.0","method":"notifications/initialized"}', "", "   ",
              '{"id":"a\\u00e9\\ud83d\\ude00","method":"tools/list"}', '{"id":1.50,"method":"ping","x":[1,{"y":null}]}',
              '{"id":[1,"b"],"method":"initialize","params":{"protocolVersion":7}}', '{"id":0,"method":"initialize"}']
@@ -1037,8 +1038,10 @@ def test_an_mcp_server_nobody_calls_holds_no_python():
     p = subprocess.Popen([BINARY, str(SHARED / "haskap_web_mcp.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          env={"PATH": "/usr/bin:/bin", "HASKAP_FETCH_URL": "http://127.0.0.1:9/f"})
     try:
-        p.stdin.write(b'{"id":1,"method":"tools/list"}\n')
+        # (What Claude Code asks first, which no server of Haskap's knows.)
+        p.stdin.write(b'{"id":"p","method":"server/discover","params":{}}\n{"id":1,"method":"tools/list"}\n')
         p.stdin.flush()
+        assert b"no method server/discover" in p.stdout.readline()
         assert b"save_as" in p.stdout.readline()
         held = sum(int(ln.split()[1]) for ln in Path(f"/proc/{p.pid}/smaps_rollup").read_text().splitlines()
                    if ln.startswith("Private_Dirty"))
