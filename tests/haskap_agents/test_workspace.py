@@ -20,6 +20,7 @@ import io
 import json
 import os
 import stat
+import subprocess
 import sys
 import tarfile
 import threading
@@ -509,3 +510,48 @@ def test_a_note_whose_time_is_kept_as_text_keeps_its_place(space):
     names = [line.split(":")[0].split(",")[0] for line in space.summary()["lines"]]
     assert names == ["new/", "folder/1700000020.txt", "folder/", "folder/no time.txt",
                      "folder/1700000000.txt", "old/"]
+
+
+# The end of a confined program is seen as it ends, not at the next look some time later; one that goes on is waited for
+# no longer than asked.
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux' pidfd tells the end")
+def test_the_end_of_a_confined_program_is_seen_at_once(monkeypatch):
+    from harness.runtime import confined_driver, run_control
+
+    proc = subprocess.Popen(["/bin/sh", "-c", "read x"], stdin=subprocess.PIPE)
+    pin = run_control.pin_child(proc)[0]
+    try:
+        monkeypatch.setattr(proc, "wait", lambda *a, **k: pytest.fail("it looks for the end again and again"))
+        confined_driver._wait(proc, pin, 0.01)
+        assert proc.poll() is None
+        proc.stdin.close()
+        confined_driver._wait(proc, pin, 60)
+        assert proc.poll() is not None
+    finally:
+        os.close(pin)
+        proc.kill()
+
+
+# What a program prints right before it ends is there whole, and its exit code is the one it gave, each of a thousand times.
+@pytest.mark.skipif(sys.platform == "win32", reason="a POSIX shell's script")
+def test_nothing_a_program_prints_as_it_ends_is_lost(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from harness.runtime import confine, confine_check, confined_driver
+
+    # (Without the confinement itself, which has no part in this and would take most of the time.)
+    monkeypatch.setattr(confine, "command", lambda argv, *a, **k: argv)
+    monkeypatch.setattr(confine_check, "require_confined", lambda *a, **k: None)
+    script = tmp_path / "says.sh"
+    script.write_text("seq 1 $1\necho err-$1 >&2\nprintf end-$1\nexit $(($1 % 100))\n", encoding="utf-8")
+    driver = confined_driver.Driver(files=((script, "says.sh"),), python=Path("/bin/sh"), flags=(), shown=(), mark="")
+
+    def once(n: int) -> None:
+        # (Now and then more than a pipe holds.)
+        n = n if n % 10 else n + 15000
+        got = confined_driver.run([str(n)], cwd=tmp_path, writable=[], driver=driver)
+        whole = "".join(f"{i}\n" for i in range(1, n + 1)) + f"end-{n}"
+        assert (got.code, got.stopped, got.stderr, got.stdout == whole) == (n % 100, "", f"err-{n}\n", True), n
+
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(once, range(1000)))

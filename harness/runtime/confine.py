@@ -211,13 +211,22 @@ def readable_roots(hidden: Sequence[str], keep: Sequence[str] = ()) -> list[str]
         over = [r for r in rules if real == r or real.startswith(r + "/")]
         return not over or max(over, key=len) in kept
 
+    # The rules, and every folder that leads to one.
+    leads = {p[:i] or "/" for p in rules for i, c in enumerate(p) if c == "/"} | rules
+
+    # Whether entry e of a hidden folder has to be judged: a link (it is judged where it leads), or a way to a rule.
+    # Everything else there is hidden too: a person's /tmp may hold tens of thousands of files.
+    def matters(e: os.DirEntry) -> bool:
+        return e.path in leads or e.is_symlink()
+
     out: list[str] = []
     seen: set[str] = set()
     todo = ["/"]
     while todo:
         d = todo.pop()
         try:
-            names = sorted(os.listdir(d))
+            with os.scandir(d) as entries:
+                names = sorted(e.name for e in (entries if readable(d) else filter(matters, entries)))
         except OSError:
             continue
         for name in names:

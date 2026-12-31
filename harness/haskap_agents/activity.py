@@ -745,27 +745,33 @@ def _end_of(path: Path, limit: int = TAIL_CHARS * 2) -> tuple[str, int]:
 #   its worker's folder ``scratch`` (its stdout.txt and stderr.txt): the last TAIL_LINES lines,
 #   errors marked with "!", secrets removed.
 def _tail_of(scratch) -> dict:
-    lines: list[str] = []
+    lines: list[tuple[str, str]] = []
     more = False
     for name, mark in (("stdout.txt", ""), ("stderr.txt", "!")):
         text, size = _end_of(Path(str(scratch)) / name)
         if size > len(text.encode("utf-8")):
             more = True
-        lines += [mark + safe(x, 400, fold=False) for x in text.splitlines()]
+        lines += [(mark, x) for x in text.splitlines()]
     cut = len(lines) > TAIL_LINES
-    return {"lines": lines[-TAIL_LINES:], "more": more or cut, "running": True}
+    return {"lines": _last(lines), "more": more or cut, "running": True}
+
+
+# Returns: The last TAIL_LINES of ``lines`` ([(its mark, its text)]) as they are shown, secrets removed. (Only what is
+#   shown is gone over for secrets: a command may print a hundred thousand lines.)
+def _last(lines: list[tuple[str, str]]) -> list[str]:
+    return [mark + safe(x, 400, fold=False) for mark, x in lines[-TAIL_LINES:]]
 
 
 # Returns: A finished command's output tail from its answer ``stdout`` and ``stderr`` (each the
 #   start of its output) and, when the whole of it was kept, that file's end (``saved_text``).
 def tail(stdout: str, stderr: str, saved_text: str = "", total_lines: int | None = None) -> dict:
     body = saved_text or stdout
-    lines = [safe(x, 400, fold=False) for x in str(body or "").splitlines()]
-    errs = ["!" + safe(x, 400, fold=False) for x in str(stderr or "").splitlines()]
+    lines = [("", x) for x in str(body or "").splitlines()]
+    errs = [("!", x) for x in str(stderr or "").splitlines()]
     if saved_text and "--- what it printed as errors ---" in saved_text:
         errs = []                                 # the kept file holds them, after a line
     both = lines + errs
-    out = {"lines": both[-TAIL_LINES:]}
+    out = {"lines": _last(both)}
     total = total_lines if total_lines is not None else len(both)
     out["total"] = total
     if total > len(out["lines"]):
@@ -783,20 +789,16 @@ def tail(stdout: str, stderr: str, saved_text: str = "", total_lines: int | None
 #   (None: deleted), in harness.host.deliverables.parse_patch's shape with at most DIFF_LINES
 #   lines ("cut" says how many more), secrets removed; and the whole unified diff as text.
 def diff(path: str, old: str | None, new: str | None) -> tuple[dict, str]:
-    import difflib
-
     from harness.host import deliverables
 
-    a = [] if old is None else str(old).splitlines()
-    b = [] if new is None else str(new).splitlines()
     head = [f"diff --git a/{path} b/{path}"]
     if old is None:
         head.append("new file mode 100600")
     elif new is None:
         head.append("deleted file mode 100600")
-    body = list(difflib.unified_diff(a, b, "/dev/null" if old is None else f"a/{path}",
-                                     "/dev/null" if new is None else f"b/{path}", lineterm="",
-                                     n=3))
+    body = native.part("text_diff").unified(
+        "" if old is None else str(old), "" if new is None else str(new),
+        "/dev/null" if old is None else f"a/{path}", "/dev/null" if new is None else f"b/{path}", 3)
     whole = safe("\n".join(head + body), DIFF_FILE_BYTES, fold=False)
     files = deliverables.parse_patch(whole)
     f = files[0] if files else {"path": path, "old_path": path, "status": "changed",

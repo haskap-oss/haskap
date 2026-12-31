@@ -187,16 +187,22 @@ fn mend(rec: &mut Dict) {
     }
 }
 
-// Returns: The workflow record that a file's bytes ``data`` hold, None where they hold none.
-fn record_of(data: &[u8]) -> PyResult<Option<Arc<Dict>>> {
+// Returns: The workflow record that a file's bytes ``data`` hold, just as they do; None where they hold none.
+fn held_in(data: &[u8]) -> PyResult<Option<Dict>> {
     let text = std::str::from_utf8(data).ok();
     let rec = text.map_or(Ok(None), |text| val::loaded(text.as_bytes()))?;
-    let Some(Val::Dict(mut rec)) = rec else {
+    let Some(Val::Dict(rec)) = rec else {
         return Ok(None);
     };
-    if val::get(&rec, "workflow").and_then(Val::dict).is_none() {
+    let has_workflow = val::get(&rec, "workflow").and_then(Val::dict).is_some();
+    Ok(has_workflow.then_some(rec))
+}
+
+// Returns: held_in's, made whole (set_times, mend).
+fn record_of(data: &[u8]) -> PyResult<Option<Arc<Dict>>> {
+    let Some(mut rec) = held_in(data)? else {
         return Ok(None);
-    }
+    };
     set_times(&mut rec);
     mend(&mut rec);
     Ok(Some(Arc::new(rec)))
@@ -706,6 +712,18 @@ pub mod part {
     ) -> PyResult<Option<Bound<'py, PyDict>>> {
         let read = read(py, &path, &old)?;
         read.map(|rec| val::as_dict(py, &rec)).transpose()
+    }
+
+    // Returns: The workflow record in file ``path`` just as the file holds it, also what is damaged in it or of a newer
+    //   Haskap; None where it cannot be read.
+    #[pyfunction]
+    fn as_kept(py: Python<'_>, path: PathBuf) -> PyResult<Option<Bound<'_, PyDict>>> {
+        let data = match files::whole(py, &path) {
+            Err(e) if e.is_instance_of::<PyOSError>(py) => return Ok(None),
+            data => data?,
+        };
+        let rec = held_in(&data)?;
+        rec.map(|rec| val::as_dict(py, &rec)).transpose()
     }
 
     #[pyfunction]
