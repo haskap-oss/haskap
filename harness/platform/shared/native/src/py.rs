@@ -52,6 +52,16 @@ pub fn str_of(any: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(String::from_utf16_lossy(&units))
 }
 
+// Returns: An error of Haskap's own class ``class`` of Python module ``module``, saying ``why``.
+pub fn error_of(module: &str, class: &str, why: &str) -> PyErr {
+    Python::attach(|py| {
+        let class = py.import(module).and_then(|m| m.getattr(class));
+        class
+            .and_then(|c| c.call1((why,)))
+            .map_or_else(|e| e, PyErr::from_value)
+    })
+}
+
 // Returns: ``held.get(key)``. Errors: Python's own, for what has no keys.
 pub fn get<'py>(held: &Bound<'py, PyAny>, key: &str) -> PyResult<Bound<'py, PyAny>> {
     match held.cast::<PyDict>() {

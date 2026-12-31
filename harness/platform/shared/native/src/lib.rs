@@ -10,6 +10,7 @@
 mod copied;
 mod data;
 mod entries;
+mod files;
 mod haskap_agents;
 mod html;
 mod paths;
@@ -50,6 +51,8 @@ mod haskap_native {
     use crate::copied::part as data_copy;
     #[pymodule_export]
     use crate::entries::rehost::part as rehost;
+    #[pymodule_export]
+    use crate::entries::unpack::part as unpack;
     #[pymodule_export]
     use crate::haskap_agents::tool_search::part as tool_search;
     #[pymodule_export]
