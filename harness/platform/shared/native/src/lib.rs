@@ -48,6 +48,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::catalog::enforcement::part as enforcement;
     #[pymodule_export]
+    use crate::catalog::files::part as files;
+    #[pymodule_export]
     use crate::paths::part as paths;
     #[pymodule_export]
     use crate::providers::availability::part as availability;
@@ -69,6 +71,8 @@ mod haskap_native {
     use crate::runtime::profile_defaults::part as profile_defaults;
     #[pymodule_export]
     use crate::runtime::recommend::part as recommend;
+    #[pymodule_export]
+    use crate::runtime::saved::part as saved;
 
     #[pymodule]
     mod broker {

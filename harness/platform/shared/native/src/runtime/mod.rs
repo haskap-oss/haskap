@@ -4,3 +4,4 @@
 
 pub mod profile_defaults;
 pub mod recommend;
+pub mod saved;

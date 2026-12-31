@@ -35,7 +35,6 @@ import contextlib
 import dataclasses
 import hashlib
 import json
-import os
 import re
 import secrets
 import time
@@ -45,9 +44,11 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from harness.catalog.enforcement import CAPABILITIES_SELECTABLE
+from harness.platform import native
 from harness.runtime import file_lock
 from harness.ui.words import tr
 
+_FILES = native.part("files")
 SCHEMA = 2
 DIR = "custom-agents"
 LOCK = "custom-agents.lock"
@@ -487,18 +488,7 @@ def new_id() -> str:
 
 # Returns: (file name, mtime_ns, size) of every file in the store: the overlay's cache key.
 def stamp() -> tuple:
-    try:
-        entries = sorted(os.scandir(store_dir()), key=lambda e: e.name)
-    except OSError:
-        return ()
-    out = []
-    for e in entries:
-        try:
-            st = e.stat()
-        except OSError:
-            continue
-        out.append((e.name, st.st_mtime_ns, st.st_size))
-    return tuple(out)
+    return tuple(_FILES.listed(store_dir(), ""))
 
 
 # Reads one store file.

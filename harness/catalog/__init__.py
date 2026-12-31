@@ -40,10 +40,14 @@ from pydantic import (
 
 from harness.catalog.enforcement import BASES, CAPABILITIES, TOOLS, Executor
 from harness.paths import env
+from harness.platform import native
 
 BUILTIN = Path(__file__).resolve().parent
 PATH_ENV = "HASKAP_CATALOG_PATH"
 _ID = re.compile(r"^[a-z][a-z0-9-]{1,40}$")
+_FILES = native.part("files")
+# YAML's safe loader, the fast one where PyYAML has it.
+_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
 # A profile that cannot be used; the message names the file.
@@ -164,7 +168,11 @@ def search_path() -> list[Path]:
 #   mapping.
 def _read(path: Path) -> dict:
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        try:
+            data = yaml.load(text, Loader=_LOADER)
+        except yaml.YAMLError:
+            data = yaml.safe_load(text)         # its words say where the mistake is
     except (OSError, yaml.YAMLError) as exc:
         raise CatalogError(f"{path}: cannot be read: {exc}") from exc
     if not isinstance(data, dict):
@@ -215,19 +223,10 @@ def load(paths: list[Path] | None = None) -> Catalog:
 _CACHE: dict[tuple[str, ...], tuple[tuple, Catalog]] = {}
 
 
-# Returns: (path, mtime_ns, size) of every profile file on paths: the cache
-#   key catalog() compares.
+# Returns: Each of paths with (name, mtime_ns, size) of every profile file in it
+#   (src/catalog/files.rs): the cache key library() compares.
 def _stamp(paths: list[Path]) -> tuple:
-    out = []
-    for root in paths:
-        for sub in ("profiles",):
-            for f in sorted((root / sub).glob("*.yaml")):
-                try:
-                    st = f.stat()
-                except OSError:
-                    continue
-                out.append((str(f), st.st_mtime_ns, st.st_size))
-    return tuple(out)
+    return tuple((str(root), *_FILES.listed(f"{root}/profiles", ".yaml")) for root in paths)
 
 
 # Returns: The library on the current search path without custom agents,
