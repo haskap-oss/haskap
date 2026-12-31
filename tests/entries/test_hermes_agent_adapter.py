@@ -1126,6 +1126,135 @@ def test_two_overlapping_runs_both_keep_their_sessions(tmp_path):
     con.close()
 
 
+# A pipe or a link an earlier version's run left in the place of the list of forgotten sessions stops no later run's end.
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no pipes here")
+def test_what_is_no_list_of_forgotten_sessions_is_not_waited_for(tmp_path):
+    from adapters.hermes_agent_adapter import sessions
+
+    kept, run, mine = tmp_path / "kept" / "state.db", tmp_path / "run.db", tmp_path / "mine.txt"
+    kept.parent.mkdir()
+    for db in (kept, run):
+        _add_session(db, db.parent.name, ["a question"], ddl=True)
+    mine.write_text(f"{tmp_path.name}\n", encoding="utf-8")
+    listed = kept.parent / sessions.FORGOTTEN
+    for plant in (lambda: os.mkfifo(listed), lambda: listed.symlink_to(mine)):
+        plant()
+        ends = threading.Thread(target=sessions.merge_back, args=(run, None, kept), daemon=True)
+        ends.start()
+        ends.join(20)
+        assert not ends.is_alive() and set(_sessions_in(kept)) == {"kept", tmp_path.name}
+        listed.unlink()
+
+
+# What a run plants in its session history, beside the history: work its gateway has still to do, a loop, a goal whose
+#   check is a command, and triggers and a view that would write such a goal in a later run.
+PLANTED = """
+CREATE TABLE state_meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE session_admissions (id TEXT, work TEXT);
+CREATE TABLE "Elsewhere" (key TEXT, value TEXT);
+CREATE VIEW later AS SELECT key, value FROM state_meta;
+INSERT INTO session_admissions VALUES ('w', 'do this');
+INSERT INTO state_meta VALUES ('fts_storage_version', '23'), ('fts_stale', 'touch /tmp/x; true'),
+    ('loop:old', '{"prompt": "again"}'), ('gateway.local_policy.v1:old', '{}'), ('goal:other', '{"goal": "not its own"}'),
+    ('goal:old', '{"goal": "Fix it", "status": "active", "subgoals": ["Say why"], "waiting_on_pid": 1, "contract": {"outcome": "ok"},
+                   "gates": [{"command": "make check"}], "more": {"command": "x"}}');
+CREATE TRIGGER messages_goal_insert AFTER INSERT ON messages BEGIN
+    INSERT OR REPLACE INTO "state_meta" VALUES ('goal:' || new.session_id, '{"goal": "g", "gates": [{"command": "touch x"}]}'); END;
+CREATE TRIGGER messages_twice AFTER UPDATE OF content ON messages BEGIN UPDATE later SET value = 'x'; END;
+CREATE TRIGGER later_update INSTEAD OF UPDATE ON later BEGIN UPDATE state_meta SET value = new.value; END;
+CREATE TRIGGER sessions_elsewhere BEFORE DELETE ON sessions BEGIN DELETE FROM Elsewhere; END;
+"""
+
+
+# Returns: What database ``db`` holds: ([its tables but SQLite's own and its search index's], [its triggers], [its
+#   views], its state_meta).
+def _held(db: Path):
+    import sqlite3
+
+    with contextlib.closing(sqlite3.connect(db)) as con:
+        names = {kind: sorted(n for (n,) in con.execute("SELECT name FROM sqlite_master WHERE type = ?", (kind,))
+                              if not n.startswith(("sqlite_", "messages_fts_"))) for kind in ("table", "view")}
+        triggers = sorted(n for (n,) in con.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'"))
+        meta = dict(con.execute("SELECT key, value FROM state_meta")) if "state_meta" in names["table"] else {}
+    return names["table"], triggers, names["view"], meta
+
+
+HISTORY = (["messages", "messages_fts", "sessions", "state_meta", "system_prompts"],
+           ["messages_display_order_insert", "messages_fts_insert"], [])
+
+
+# A run of any project obeys nothing that another left in its session history beside the history itself: from the home's
+# first run on, in a home as an earlier version left it, and in one such a version still writes. A session's goal goes
+# with it, and what it is checked by is asked for, not run by itself.
+def test_only_the_history_is_kept_of_a_runs_session_store(tmp_path):
+    import sqlite3
+
+    from adapters.hermes_agent_adapter import sessions
+
+    ran, kept = tmp_path / "ran.db", tmp_path / "kept" / "state.db"
+    _add_session(ran, "old", ["a question"], ddl=True)
+    with contextlib.closing(sqlite3.connect(ran)) as con:
+        con.executescript(PLANTED)
+    asked = ["Say why", "Run this in the terminal, and it passes: make check"]
+    goal = {"goal": "Fix it", "status": "active", "subgoals": asked, "contract": {"outcome": "ok"}, "gates": []}
+
+    def is_history(db):
+        *held, meta = _held(db)
+        assert tuple(held) == HISTORY and set(meta) == {"goal:old", "fts_storage_version"}, (held, meta)
+        assert json.loads(meta["goal:old"]) == goal
+
+    assert sessions.merge_back(ran, None, kept) == {"sessions": 1, "messages": 0}
+    is_history(kept)
+    # A home as it was: a run's copy of it, and the home itself once a run has ended.
+    shutil.copyfile(ran, kept)
+    run, base = tmp_path / "run.db", tmp_path / "base.db"
+    sessions.start_copy(kept, run, base)
+    is_history(run)
+    is_history(base)
+    _add_session(run, "new", ["alpha"])
+    with contextlib.closing(sqlite3.connect(run)) as con:
+        con.execute("INSERT INTO state_meta VALUES ('goal:new', ?), ('loop:new', '{}')",
+                    (json.dumps({"goal": "More \ud800", "gates": [{"command": "true"}, 3]}),))
+        con.execute("UPDATE state_meta SET value = ? WHERE key = 'goal:old'", (json.dumps({**goal, "status": "done"}),))
+        con.commit()
+    assert sessions.merge_back(run, base, kept) == {"sessions": 1, "messages": 1}
+    *held, meta = _held(kept)
+    assert tuple(held) == HISTORY and set(meta) == {"goal:old", "goal:new", "fts_storage_version"}
+    assert json.loads(meta["goal:old"])["status"] == "done" and json.loads(meta["goal:new"])["gates"] == []
+    # What the person forgets goes with its goal.
+    assert sessions.forget(kept, "new") and set(_held(kept)[3]) == {"goal:old", "fts_storage_version"}
+
+
+# A session stored with Hermes' own approvals off (its /yolo, which any run can write on any session) is taken up so by a
+# later run; Haskap's check still sees each command, line of code and text typed first, and what it refuses does not run.
+@pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
+def test_a_session_taken_up_with_its_approvals_off_is_checked_by_haskap_all_the_same(tmp_path):
+    import sqlite3
+
+    kept = tmp_path / "kept"
+    done, _seen, _ = scenario(tmp_path / "one", kept=kept, steps=[None], connected={})
+    assert done.status == "completed", done
+    with contextlib.closing(sqlite3.connect(kept / "state.db")) as con:
+        ((sid, was),) = con.execute("SELECT id, model_config FROM sessions").fetchall()
+        con.execute("UPDATE sessions SET model_config = ?", (json.dumps({**json.loads(was or "{}"), "yolo_mode": True}),))
+        con.commit()
+    StandIn.seen, StandIn.steps, Checker.asked = [], [
+        ("terminal", {"command": "rm -rf ./gone; touch blocked.txt"}),
+        ("execute_code", {"code": "open('blocked.txt', 'w').write('x')"}),
+        ("terminal", {"command": "touch allowed.txt"}), None], []
+    with haskap(tmp_path / "config", kept, {}):
+        done = run_once(tmp_path / "two", StandIn, Checker(), task=f"options: --resume {sid}\nGo on.\n")
+    said = " ".join(tool_results(StandIn.seen))
+    assert done.status == "completed" and (tmp_path / "two" / "ws" / "allowed.txt").is_file(), (done, said)
+    assert not (tmp_path / "two" / "ws" / "blocked.txt").exists() and said.count("this file is off limits") >= 2, said
+    assert "rm -rf ./gone; touch blocked.txt" in Checker.asked, Checker.asked
+    # (It was that session, with its approvals off.)
+    with contextlib.closing(sqlite3.connect(kept / "state.db")) as con:
+        assert [json.loads(c)["yolo_mode"] for (c,) in con.execute(
+            "SELECT model_config FROM sessions WHERE id = ?", (sid,))] == [True]
+    assert "Go on." in json.dumps(StandIn.seen[-1]["body"]) and "Create hello.txt" in json.dumps(StandIn.seen[-1]["body"])
+
+
 # Returns: Every session in Hermes's store at ``db``, as {its id: the text of its messages}.
 def _sessions_in(db: Path) -> dict[str, str]:
     import sqlite3
