@@ -663,6 +663,30 @@ mod haskap_native {
         }
 
         #[pyfunction]
+        fn did<'py>(
+            py: Python<'py>,
+            folder: PathBuf,
+            nodes: Vec<String>,
+            most: usize,
+            helpers: Helpers,
+            graph: &Bound<'py, PyAny>,
+            said: &Bound<'py, PyAny>,
+        ) -> PyResult<Vec<Bound<'py, PyDict>>> {
+            rules::did(py, &folder, &nodes, most, &helpers, graph, said)
+        }
+
+        #[pyfunction]
+        fn going<'py>(
+            py: Python<'py>,
+            folder: PathBuf,
+            helpers: Helpers,
+            graph: &Bound<'py, PyAny>,
+            said: &Bound<'py, PyAny>,
+        ) -> PyResult<(Bound<'py, PyAny>, HashMap<String, rules::Going>)> {
+            rules::going(py, &folder, &helpers, graph, said)
+        }
+
+        #[pyfunction]
         fn programs<'py>(
             py: Python<'py>,
             data: &[u8],

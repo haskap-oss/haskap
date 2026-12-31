@@ -237,4 +237,15 @@ pub mod part {
         }
         Ok(out)
     }
+
+    // Returns: The runs in folder ``base`` whose host folder has a file ``name``, in the order of their names.
+    #[pyfunction]
+    fn having(py: Python<'_>, base: PathBuf, name: &str) -> Vec<PathBuf> {
+        py.detach(|| {
+            let mut out = folders(&base).unwrap_or_default();
+            out.retain(|run| run.join("host").join(name).exists());
+            out.sort();
+            out
+        })
+    }
 }

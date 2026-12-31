@@ -475,3 +475,29 @@ def test_a_run_of_very_many_programs_still_shows_the_next(tmp_path):
     with record.open("a", encoding="utf-8") as fh:
         fh.write(line)
     assert [e["id"] for e in signals.stream(tmp_path, after)["events"]] == ["exec:60000"]
+
+
+# Haskap's look at a step is told its last commands (what a command itself started only where there is nothing else)
+# and how it goes: how often it began, since when it works, when it last did anything, and how many commands or model
+# requests it made since it began.
+def test_a_step_at_work_is_told_by_its_last_commands_and_how_it_goes(tmp_path):
+    r = _Run(tmp_path)
+    r.start("solve", "mini-swe-agent", "solve")
+    r.command("early", "mini-swe-agent")
+    r.end("solve", "mini-swe-agent", "solve")
+    r.start("solve", "mini-swe-agent", "solve")
+    r.model()
+    for i in range(4):
+        r.command(f"echo {i}", "mini-swe-agent", allowed=i != 3)
+    live = signals.collect(tmp_path)
+    did = signals.did(tmp_path, ["solve"], 3)
+    assert [e["command"] for e in did] == ["echo 1", "echo 2", "echo 3"] and did[-1]["allowed"] is False
+    assert did == [e for e in live["events"] if e["kind"] == "command"][-3:]
+    assert signals.did(tmp_path, ["other"], 3) == []
+    steps, how = signals.going(tmp_path)
+    began = [e["at"] for e in live["events"] if e["kind"] == "step" and e["state"] == "working"]
+    assert steps == live["steps"] and list(how) == ["solve"]
+    assert how["solve"] == {"began": 2, "since": signals._epoch(began[1]), "last": signals._epoch(live["events"][-1]["at"]),
+                            "asked": 4}
+    r.end("solve", "mini-swe-agent", "solve")
+    assert signals.going(tmp_path)[1] == {}

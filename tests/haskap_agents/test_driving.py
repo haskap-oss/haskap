@@ -363,6 +363,19 @@ def test_the_spending_limit(home, monkeypatch, mode, verdict, raised):
     assert len(d.made) == (1 if mode == "full_auto" else 0)
 
 
+# Has the run's own signals say that each step of ``events()`` ({step: [(kind, when)]}) is working and did that.
+def _seen(monkeypatch, events) -> None:
+    from harness.entries import signals
+
+    # Returns: signals.going's answer for them: each step's first event is its beginning.
+    def going(_folder):
+        how = {node: {"began": 1, "since": signals._epoch(did[0][1]), "last": signals._epoch(did[-1][1]),
+                      "asked": len(did) - 1} for node, did in events().items()}
+        return {node: {"state": "working"} for node in how}, how
+
+    monkeypatch.setattr(signals, "going", going)
+
+
 # A step that goes round in circles is never quiet: it is looked in on by how many requests it made,
 # and held where it is in Full auto alone; the person is told in every mode.
 #   (Claude Code on a Claude plan makes its requests itself: its commands are counted.)
@@ -370,16 +383,13 @@ def test_the_spending_limit(home, monkeypatch, mode, verdict, raised):
 def test_a_step_that_goes_on_and_on_is_looked_in_on_and_held(home, monkeypatch, mode, kind):
     from datetime import UTC, datetime
 
-    from harness.entries import signals, steering
+    from harness.entries import steering
 
     d = Drive(home, monkeypatch, [_decide("go_on")],
               [_decide("stop", "It repeats the same checks, so I hold it here.")], mode=mode)
     now = datetime.now(UTC).isoformat()
     made = {"n": driving.BUSY_REQUESTS - 1}
-    monkeypatch.setattr(signals, "collect", lambda folder: {
-        "steps": {"s1": {"state": "working"}},
-        "events": [{"node": "s1", "kind": "step", "state": "working", "at": now},
-                   *({"node": "s1", "kind": kind, "at": now} for _ in range(made["n"]))]})
+    _seen(monkeypatch, lambda: {"s1": [("step", now), *((kind, now) for _ in range(made["n"]))]})
     (d.w.run_dir / "host" / "workflow.json").write_text(__import__("json").dumps(FLOW), encoding="utf-8")
 
     def tick():
@@ -403,14 +413,11 @@ def test_a_step_that_goes_on_and_on_is_looked_in_on_and_held(home, monkeypatch, 
 
 
 def test_a_step_gone_quiet_is_looked_in_on_once(home, monkeypatch):
-    from harness.entries import signals
 
     d = Drive(home, monkeypatch, [_decide("change"), _decide("note", "It waits for input.",
                                                               note="Run the tests without a pager.")])
     old = "2026-01-01T00:00:00+00:00"
-    monkeypatch.setattr(signals, "collect", lambda folder: {
-        "steps": {"s1": {"state": "working"}},
-        "events": [{"node": "s1", "kind": "step", "state": "working", "at": old}]})
+    _seen(monkeypatch, lambda: {"s1": [("step", old)]})
     (d.w.run_dir / "host" / "workflow.json").write_text(__import__("json").dumps(FLOW), encoding="utf-8")
     d.driver.tick(wait=True)
     d.driver._quiet_at.clear()
@@ -425,7 +432,6 @@ def test_a_step_that_takes_far_longer_than_expected_is_looked_in_on_once(home, m
     import json
     from datetime import UTC, datetime, timedelta
 
-    from harness.entries import signals
 
     d = Drive(home, monkeypatch, [_decide("note", "It adds more than it was asked.", note="Finish the fix only.")])
     flow = json.loads(json.dumps(FLOW))
@@ -434,10 +440,7 @@ def test_a_step_that_takes_far_longer_than_expected_is_looked_in_on_once(home, m
 
     # The step has worked since ``at``, its last command just now. Returns: how many looks there were.
     def tick(at):
-        monkeypatch.setattr(signals, "collect", lambda folder: {
-            "steps": {"s1": {"state": "working"}},
-            "events": [{"node": "s1", "kind": "step", "state": "working", "at": at.isoformat()},
-                       {"node": "s1", "kind": "command", "at": datetime.now(UTC).isoformat()}]})
+        _seen(monkeypatch, lambda: {"s1": [("step", at.isoformat()), ("command", datetime.now(UTC).isoformat())]})
         d.driver._quiet_at.clear()
         d.driver.tick(wait=True)
         return len(d.made)
@@ -456,7 +459,6 @@ def test_a_member_of_a_team_that_ended_is_looked_at(home, monkeypatch):
     import json
     from datetime import UTC, datetime
 
-    from harness.entries import signals
 
     d = Drive(home, monkeypatch, [_decide("note", "The page forgot the error.", note="Have Page show the error.")])
     flow = json.loads(json.dumps(FLOW))
@@ -475,10 +477,8 @@ def test_a_member_of_a_team_that_ended_is_looked_at(home, monkeypatch):
     # Returns: how many looks there were once the steps ``working`` were seen, quiet for months.
     def tick(*working):
         old = "2026-01-01T00:00:00+00:00"
-        monkeypatch.setattr(signals, "collect", lambda folder: {
-            "steps": {i: {"state": "working"} for i in working},
-            "events": [{"node": i, "kind": "step", "state": "working", "at": old if i == "s1" else
-                        datetime.now(UTC).isoformat()} for i in working]})
+        _seen(monkeypatch, lambda: {i: [("step", old if i == "s1" else datetime.now(UTC).isoformat())]
+                                    for i in working})
         d.driver._quiet_at.clear()
         d.driver.tick(wait=True)
         return len(d.made)

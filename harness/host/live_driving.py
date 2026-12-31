@@ -33,6 +33,10 @@ import threading
 import time
 from pathlib import Path
 
+from harness.platform import native
+
+# (harness/platform/shared/native/src/host/runs.rs)
+_runs = native.part("runs")
 FOLDER = Path("host") / "driving"
 CLAIM_SECONDS = 20.0
 # (Once nobody came, the steps after it wait only this long.)
@@ -122,17 +126,16 @@ def take_route(run_dir: Path, after: str = "") -> dict | None:
 
 # Returns: The folders in ``root`` (the host runs) of the driven runs a process is running now.
 def running(root: Path) -> list[Path]:
-    return [p.parent.parent for p in sorted(Path(root).glob("*/host/live.json"))
-            if (_read(p.parent / "run.json") or {}).get("live")]
+    return [p for p in _runs.having(root, "live.json") if (_read(p / "host" / "run.json") or {}).get("live")]
 
 
 # Returns: The folders in ``root`` of the runs that stopped for their plan to be changed.
 def stopped_for_a_change(root: Path) -> list[Path]:
     out = []
-    for p in sorted(Path(root).glob("*/host/proposals.json")):
-        st = _read(p.parent / "status.json") or {}
+    for p in _runs.having(root, "proposals.json"):
+        st = _read(p / "host" / "status.json") or {}
         if st.get("status") == "paused" and st.get("reason") == "plan":
-            out.append(p.parent.parent)
+            out.append(p)
     return out
 
 
