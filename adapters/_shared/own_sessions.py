@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -121,13 +122,21 @@ def read(text: str, name: str, valued=(), alone=(), either=(), aliases: dict | N
     return out, "".join(kept).strip("\n") + ("\n" if "".join(kept).strip() else "")
 
 
+# The first commit of each working copy asked for, by its folder and what the disk calls its .git: a step asks for it more
+#   than once, and a confined git costs a weak computer a tenth of a second.
+_FIRST: dict[tuple[str, int], str] = {}
+
+
 # Returns: A project's name in an agent's home: its folder's name and, where it is a git
 #   repository, its first commit, so each working copy of it has the same one; else its path.
 #   (Letters, digits, "-" and "_", at most 60.)
 def project_key(workspace: Path) -> str:
     ws = Path(workspace).resolve()
-    first = ""
-    if (ws / ".git").exists():
+    first, which = "", ("", 0)
+    with contextlib.suppress(OSError):
+        which = (str(ws), (ws / ".git").stat().st_ino)
+        first = _FIRST.get(which, "")
+    if not first and (ws / ".git").exists():
         from harness.runtime import host_git
 
         try:
@@ -138,6 +147,9 @@ def project_key(workspace: Path) -> str:
         except (OSError, RuntimeError, subprocess.TimeoutExpired):
             pass
     if first:
+        if len(_FIRST) >= 200:
+            _FIRST.clear()
+        _FIRST[which] = first
         return f"git-{first[:40]}"
     slug = re.sub(r"[^A-Za-z0-9_]+", "-", ws.name).strip("-")[:30] or "project"
     return f"{slug}-{hashlib.sha256(str(ws).encode()).hexdigest()[:20]}"

@@ -61,6 +61,32 @@ def test_each_copy_of_a_project_has_one_name(tmp_path):
     assert other != key and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", other)
 
 
+# Git is asked once for a working copy's name, however often a step wants it; a copy put in its place is asked again.
+def test_git_is_asked_for_a_projects_name_once(tmp_path, monkeypatch):
+    from harness.runtime import host_git
+
+    git, asked, ws = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"], [], tmp_path / "ws"
+    real = host_git.run_confined
+    monkeypatch.setattr(host_git, "run_confined", lambda *a, **k: (asked.append(1), real(*a, **k))[1])
+
+    def made(at, said):
+        subprocess.run([*git, "init", "-q", str(at)], check=True)
+        # (One with no commit yet has a name of its folder's, and another once it has one.)
+        assert not own_sessions.project_key(at).startswith("git-")
+        subprocess.run([*git, "-C", str(at), "commit", "-q", "--allow-empty", "-m", said], check=True)
+
+    made(ws, "first")
+    asked.clear()
+    keys = {own_sessions.project_key(ws) for _ in range(5)}
+    assert len(asked) == 1
+    subprocess.run([*git, "-C", str(ws), "commit", "-q", "--allow-empty", "-m", "second"], check=True)
+    assert keys == {own_sessions.project_key(ws)} and len(asked) == 1
+    made(tmp_path / "other", "another")
+    ws.rename(tmp_path / "away")
+    (tmp_path / "other").rename(ws)
+    assert own_sessions.project_key(ws) not in keys and len(asked) >= 2
+
+
 # The shell lines by which an agent leaves, in the folder it works in, a repository whose own configuration has git
 # start its program (for a commit that is missing, from the "promisor" it names), which writes ``owned``.
 def _planted(ws: Path, owned: Path) -> str:
