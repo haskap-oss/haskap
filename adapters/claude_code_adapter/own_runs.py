@@ -163,8 +163,10 @@ def each_own(ctx, config: Path) -> tuple[tuple[Path, Path], ...]:
             own_sessions.remove(there)
             there.mkdir(mode=0o700, exist_ok=True)
         if getattr(ctx, "compute", "local") == "machine":
-            for p in there.iterdir():
-                own_sessions.remove(p)
+            # (By what is held open: a run at work could put a link in its place, and what that leads to be deleted.)
+            with anchored.parent_of(config, f"{name}/any") as (held, _):
+                for left in anchored.names_at(held):
+                    anchored.remove_at(held, left)
         else:
             out.append((mine, there))
     return tuple(out)

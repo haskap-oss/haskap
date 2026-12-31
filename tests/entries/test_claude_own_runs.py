@@ -616,3 +616,24 @@ def test_only_a_folder_of_its_own_places_is_given_to_a_run_alone(tmp_path):
     for covered in ("env", "env/in"):
         with pytest.raises(broker.Refused):
             broker._own_folders([(mine / "env", kept / "env")], rw, {"sealed": [str(kept / covered)]})
+
+
+# (A run at work can write in the folder: a link it puts there after it was looked at.)
+@pytest.mark.skipif(sys.platform == "win32", reason="a link needs no right here")
+def test_what_a_link_put_in_place_of_a_shared_folder_leads_to_is_never_emptied(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    config, persons = tmp_path / "config", tmp_path / "persons"
+    for d in (config, persons, config / "shell-snapshots", config / "session-env"):
+        d.mkdir()
+    (persons / "letter.txt").write_text("mine")
+    (config / "session-env" / "old").mkdir()
+    ctx = SimpleNamespace(scratch=tmp_path / "scratch", compute="machine")
+    assert own_runs.each_own(ctx, config) == () and not any((config / "session-env").iterdir())
+    (config / "shell-snapshots").rmdir()
+    (config / "shell-snapshots").symlink_to(persons)
+    real = Path.is_symlink
+    monkeypatch.setattr(Path, "is_symlink", lambda p: p.name != "shell-snapshots" and real(p))
+    with pytest.raises(OSError):
+        own_runs.each_own(ctx, config)
+    assert (persons / "letter.txt").read_text() == "mine"
