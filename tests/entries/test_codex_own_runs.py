@@ -12,6 +12,7 @@ import sys
 
 import pytest
 
+from adapters._shared import own_sessions
 from adapters.codex_adapter import own_runs, runner
 from harness.entries import broker, homes, registry
 from harness.entries.contract import RunContext
@@ -75,7 +76,8 @@ def test_the_tasks_codex_lines():
 @pytest.mark.skipif(sys.platform == "win32", reason="kept on Linux only")
 def test_only_what_is_kept_stays_in_its_home(tmp_path, monkeypatch):
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path)
-    home = tmp_path / "codex"
+    at = own_sessions.Place("codex", tmp_path, "one")
+    home = tmp_path / "by-project" / "one" / "codex"
     for d in ("sessions", "memories_v2", "rules", "plugins", "agents", "hooks", "prompts"):
         (home / d).mkdir(parents=True)
         (home / d / "x").write_text("x")
@@ -83,7 +85,7 @@ def test_only_what_is_kept_stays_in_its_home(tmp_path, monkeypatch):
               "AGENTS.override.md", "requirements.toml", "work.config.toml", "auth.json"):
         (home / f).write_text("x")
     (home / "config.toml").symlink_to(tmp_path / "elsewhere")
-    assert own_runs.kept_home("codex") == home
+    assert own_runs.kept_home(at) == home
     left = {p.name for p in home.iterdir()}
     assert left == {"sessions", "memories_v2", "rules", "plugins", "agents", "state_5.sqlite",
                     "state_5.sqlite-wal", "session_index.jsonl"}
@@ -113,7 +115,7 @@ def _plan(tmp_path, monkeypatch, point="change", task="Do it.\n", hosted=False, 
                    scratch=tmp_path / "scratch",
                    inputs={"task": tmp_path / "task.md", **({"hosted": "x"} if hosted else {})},
                    connection="api_key", model="openai/gpt-6-sol", proxy_port=broker.PROXY_PORT,
-                   proxy_token="hx-" + "a" * 32, **ctx)
+                   proxy_token="hx-" + "a" * 32, project="one", **ctx)
     return c
 
 
@@ -127,7 +129,7 @@ def test_which_runs_are_driven(tmp_path, monkeypatch):
     c = _plan(tmp_path, monkeypatch)
     plan = runner.RUNNER.prepare(c)
     assert str(own_runs.TURNS) in plan.argv and "app-server" in plan.argv
-    assert plan.env["CODEX_HOME"] == str(tmp_path / "home" / "codex")
+    assert plan.env["CODEX_HOME"] == str(tmp_path / "home" / "by-project" / "one" / "codex")
     assert {d.name for _c, d in plan.swapped} == set(own_runs.GIVEN)
     # An orchestrator's, another entry's Codex, the extraction's original and a review: as before,
     # with the features Haskap's own sessions have.

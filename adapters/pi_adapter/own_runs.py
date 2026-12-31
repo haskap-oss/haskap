@@ -95,9 +95,18 @@ def other_models(model: str, given: own_sessions.Given | None) -> dict[str, str]
 
 # ---- Its kept sessions
 
-# Returns: The folder its sessions are kept in.
+# Returns: The folder the project's sessions are kept in, the only one its runs are given.
 def sessions(at: own_sessions.Place) -> Path:
-    return own_sessions.kept(at.home, SESSIONS, _FILE)
+    return own_sessions.kept(own_sessions.own(at, _bring), SESSIONS, _FILE)
+
+
+# Copies to ``folder`` the project's sessions of when every project's were kept together: those whose
+# first line names a working copy of it.
+def _bring(at: own_sessions.Place, folder: Path) -> None:
+    for file in (at.home / SESSIONS).glob("*.jsonl"):
+        head = own_sessions.first_line(file.parent, file.name)
+        if own_sessions.worked_in(at, str(head.get("cwd") or "")):
+            own_sessions.brought(at.home, f"{SESSIONS}/{file.name}", folder)
 
 
 # Returns: The file of the session ``sid`` names (its id, or how it starts).
@@ -107,6 +116,12 @@ def _file_of(at: own_sessions.Place, sid: str) -> Path:
         raise ValueError(f"{sid!r} is no session's id")
     folder = sessions(at)
     exact = list(folder.glob(f"*_{sid}.jsonl"))
+    if not exact:
+        # (Another project's, named by its whole id: a copy of it.)
+        there = next((p.name for p in (at.home).glob(f"{SESSIONS}/*_{sid}.jsonl")), "") or next(
+            (p.name for p in at.home.glob(f"{own_sessions.APART}/*/{SESSIONS}/*_{sid}.jsonl")), "")
+        if there and own_sessions.fetched(at, folder.parent, f"{SESSIONS}/{there}"):
+            exact = [folder / there]
     found = exact or list(folder.glob(f"*_{sid}*.jsonl"))
     if len(found) != 1:
         raise ValueError(f"pi has {'more than one session' if found else 'no session'} {sid} kept")

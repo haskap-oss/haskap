@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import shutil
@@ -124,16 +125,39 @@ def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
 
 # ---- Its kept sessions
 
-# Returns: The folder its sessions are kept in.
+# Returns: The folder the project's sessions are kept in; with its index of them beside it the only one its
+#   runs are given.
 def sessions(at: own_sessions.Place) -> Path:
-    return own_sessions.kept(at.home, SESSIONS, ID)
+    return own_sessions.kept(own_sessions.own(at, _bring), SESSIONS, ID)
+
+
+# Of its index, the column of each table that says whose session a row is.
+_OF = {"sessions": "id", **dict.fromkeys((
+    "turns", "checkpoints", "session_files", "session_refs", "forge_trajectory_events",
+    "assistant_usage_events", "search_index"), "session_id")}
+
+
+# Copies to ``folder`` the project's sessions of when every project's were kept together (those noted as
+# in a working copy of it), with what its index has of them.
+def _bring(at: own_sessions.Place, folder: Path) -> None:
+    mine = []
+    for note in (at.home / SESSIONS).glob("*/haskap-folder.txt"):
+        if ID.fullmatch(note.parent.name) and own_sessions.worked_in(
+                at, own_sessions.text(note.parent, note.name).strip()):
+            own_sessions.brought(at.home, f"{SESSIONS}/{note.parent.name}", folder)
+            mine.append(note.parent.name)
+    if mine:
+        (folder / INDEX).mkdir(mode=0o700)
+        # (An index it cannot read is made anew by Copilot CLI: the sessions are there without it.)
+        with contextlib.suppress(OSError):
+            own_sessions.only_of(at.home / INDEX / STORE, folder / INDEX / STORE, _OF, mine)
 
 
 # Links what is kept into ``home``, its own folder in this run's scratch.
 # Returns: The kept folders, for the run to write in.
 def linked(at: own_sessions.Place, home: Path) -> tuple[Path, ...]:
     state = sessions(at)
-    index = own_sessions.kept(at.home, INDEX, re.compile(re.escape(STORE) + r"(-wal|-shm)?"))
+    index = own_sessions.kept(state.parent, INDEX, re.compile(re.escape(STORE) + r"(-wal|-shm)?"))
     for link, target in ((home / SESSIONS, state), (home / STORE, index / STORE)):
         own_sessions.remove(link)
         link.symlink_to(target)
@@ -175,6 +199,8 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given, terminal: bool
         if not named:
             raise ValueError("there is no earlier session of GitHub Copilot CLI to go on with")
     want = (named or "").lower()
+    if ID.fullmatch(want) and own_sessions.fetched(at, state.parent, f"{SESSIONS}/{want}"):
+        folders = [state / want]
     found = [p for p in folders if p.name == want or len(want) >= 7 and p.name.startswith(want)] \
         or [p for p in folders if want and _name(p).lower() == want]
     if len(found) != 1:

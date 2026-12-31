@@ -1172,6 +1172,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                          "sealed": [str(p) for p in (*plan.sealed, *kept)],
                          **({"swapped": [[str(c), str(d)] for c, d in plan.swapped]}
                             if plan.swapped else {}),
+                         **({"placed": [[str(s), str(p)] for s, p in plan.placed]}
+                            if plan.placed else {}),
                          **({"login_shell": str(plan.login_shell)} if plan.login_shell else {}),
                          **({"exec_check_marked": True} if plan.exec_check_marked else {}),
                          # (The host agents an orchestrator runs in its own jail.)

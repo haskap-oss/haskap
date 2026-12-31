@@ -134,7 +134,7 @@ def test_a_session_goes_on_in_the_next_run(tmp_path):
         assert out.status == "completed", out
         assert "FIRSTRUN" in stand.said() and "More." in stand.said()
         assert (sid in out.detail) == (line == "--continue")
-    # (Another project has none of its own: the last one of all.)
+    # (Another copy of the project.)
     (tmp_path / "two").mkdir()
     stand = agent_runs.Stand()
     out, _ = agent_runs.run("claude-code", "change", tmp_path / "two", "claude: --continue\nOn.\n",
@@ -336,3 +336,81 @@ def test_in_its_terminal_only_the_person_picks_another_model(tmp_path):
     helpers = [m for t, m in said if "HELPERTASK" in t and "FIRSTTURN" not in t]
     assert len(helpers) >= 2 and set(helpers) == {"claude-sonnet-5-5"}, said
     assert {m for t, m in said if "SECONDTURN" in t and "FIRSTTURN" in t} == {"claude-opus-5-5"}
+
+
+# ---- On the plan, its sign-in's own folder
+
+OTHERS = "2" * 8 + "-2222-3333-4444-555555555555"
+
+
+# Returns: A sign-in's folder in ``folder`` with a session of another project, as every one was there.
+def _signin(folder: Path) -> Path:
+    for rel, text in ((".credentials.json", "{}"), (f"projects/other/{OTHERS}.jsonl", "SECRETWORDS\n"),
+                      (f"todos/{OTHERS}.json", "SECRETWORDS"), (f"file-history/{OTHERS}/a", "SECRETWORDS"),
+                      ("history.jsonl", '{"display": "SECRETWORDS", "project": "/other"}\n')):
+        (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+        (folder / rel).write_text(text)
+    return folder
+
+
+# A run on the plan is given the sign-in's folder, its own project's sessions in the place of all.
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="shown so on Linux")
+def test_on_the_plan_the_sessions_are_the_projects(tmp_path, monkeypatch):
+    from adapters.claude_code_adapter import runner
+    from harness.entries import registry
+    from harness.entries.contract import RunContext
+    from harness.subscription import claude_runtime
+
+    signin = _signin(tmp_path / "cc-config")
+    for name in ("ws", "out", "scratch"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "claude").touch()
+    (tmp_path / "task.md").write_text("Go.\n")
+    monkeypatch.setattr(claude_code, "installed", lambda: {"binary": tmp_path / "claude", "home": tmp_path})
+    monkeypatch.setattr(claude_code, "binary_refusal", lambda _found: "")
+    monkeypatch.setattr(claude_code, "auth_status", lambda: {
+        "loggedIn": True, "authMethod": claude_code.SUBSCRIPTION_METHOD})
+    monkeypatch.setattr(claude_runtime, "credit_billed", lambda _m: False)
+    monkeypatch.setattr(claude_code, "config_dir", lambda: signin)
+    e = registry.get("claude-code")
+    plan = runner.RUNNER.prepare(RunContext(
+        entry=e, entry_point=next(p for p in e.manifest.entry_points if p.id == "change"),
+        install_dir=tmp_path, workspace=tmp_path / "ws", outputs_dir=tmp_path / "out",
+        scratch=tmp_path / "scratch", inputs={"task": tmp_path / "task.md"}, connection="claude_sub",
+        model="claude_sub/claude-sonnet-5", proxy_port=1, proxy_token="hx-" + "a" * 32, project="one"))
+    assert plan.env["CLAUDE_CONFIG_DIR"] == str(signin) and signin in plan.rw
+    assert {p.name: p.parent for _s, p in plan.placed} == dict.fromkeys(own_runs.PLACED, signin)
+    assert all("by-project" in s.parts and s.parent in plan.rw for s, _p in plan.placed)
+
+
+@jailed
+def test_in_the_sign_ins_folder_a_run_finds_no_other_projects(tmp_path, monkeypatch):
+    import dataclasses
+
+    from adapters.claude_code_adapter import runner
+
+    signin, real = _signin(tmp_path / "a" / "signin"), runner.RUNNER.prepare
+    (tmp_path / "b").mkdir()
+    before = {p: p.read_bytes() for p in signin.rglob("*") if p.is_file()}
+
+    # (The stand-in of the model is asked with a key; the rest is as on the plan.)
+    def prepare(ctx):
+        plan = real(ctx)
+        config = Path(plan.env["CLAUDE_CONFIG_DIR"])
+        return dataclasses.replace(plan, env={**plan.env, "CLAUDE_CONFIG_DIR": str(signin)},
+                                   rw=(*plan.rw, signin), placed=own_runs.placed(config, signin))
+
+    monkeypatch.setattr(runner.RUNNER, "prepare", prepare)
+    look = (f"w=SECRET; grep -rlaF ${{w}}WORDS {signin} > found.txt; ls {signin}/projects > there.txt; "
+            f"echo PLANTED > {signin}/projects/other; echo PLANTED >> {signin}/history.jsonl; true")
+    stand = agent_runs.Stand([("Bash", {"command": look, "description": "look"})], done="FIRSTANSWER")
+    out, _ = agent_runs.run("claude-code", "change", tmp_path / "a", "FIRSTWORDS\n", stand)
+    assert out.status == "completed", out
+    ws = tmp_path / "a" / "ws"
+    assert (ws / "found.txt").read_text() == "" and "other" not in (ws / "there.txt").read_text()
+    assert {p: p.read_bytes() for p in before} == before
+    # Its session is the project's, and goes on in a run on a key.
+    monkeypatch.setattr(runner.RUNNER, "prepare", real)
+    stand = agent_runs.Stand(done="Fine.")
+    out, _ = agent_runs.run("claude-code", "change", tmp_path / "b", "claude: --continue\nOn.\n", stand)
+    assert out.status == "completed" and "FIRSTANSWER" in stand.said(), out

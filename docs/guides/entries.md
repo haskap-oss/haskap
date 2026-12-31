@@ -407,6 +407,12 @@ list` says that a display needs Xvfb and how to install it. `harness entries ins
 installs what can be installed: the entry's pinned image and the pinned Xvfb. An entry that
 calls no model works on every connection.
 
+What a coding agent keeps between runs is each project's own: a run of Claude Code, Codex, OpenCode,
+Pi, Gemini CLI, Qwen Code, GitHub Copilot CLI, Kimi CLI, Roo Code CLI, Aider or goose is given the
+sessions of the project it works on, and can neither read nor change another project's. A project is
+its folder on your computer, so two clones are two projects. To go on with another project's session,
+name it by its whole id: this project gets a copy of it.
+
 There are three ways an entry runs on a plan. Each is checked against that plan's rules in
 [providers-policy.md](../models/providers-policy.md#catalog-entries-on-a-plan).
 
@@ -468,11 +474,11 @@ run on every connection, the plans re-hosted:
     --add-dir docs`, `--agent`, `--permission-mode plan`, `--system-prompt`, `--json-schema`,
     `--worktree` and the rest). One that Haskap decides (`--model`), that would turn a check off,
     or that needs your screen or claude.ai account is refused, with the reason.
-  * **Sessions** are kept in the home Haskap keeps for it (on a Claude plan, in its own
-    configuration folder): `claude: --continue` goes on with the project's last one, and `claude:
-    --resume <id>` with the one named; `--fork-session` branches it. The run's result names its id.
-  * **Memory:** it keeps its notes about each project from run to run, as it does by itself; every
-    working copy of a git project shares them.
+  * **Sessions** are kept in the home Haskap keeps for it: `claude: --continue` goes on with the
+    project's last one, and `claude: --resume <id>` with the one named; `--fork-session` branches it.
+    The run's result names its id.
+  * **Memory:** it keeps its notes about each project from run to run, as it does by itself. What its
+    agents keep about you (`memory: user`) is there in every project.
   * **Plugins:** `claude: --plugin-dir <folder>` gives a plugin of your project, and the plugins its
     settings turn on (`enabledPlugins`) come from the marketplaces they name, each pinned the first
     time. Their hooks, tool servers, language servers and watchers start through Haskap's checks; a
@@ -669,7 +675,8 @@ run on every connection, the plans re-hosted:
   * **Sessions** are kept in the home Haskap keeps for it: `codex: --resume last` (or a session's
     id or name) goes on with one, `codex: --fork <id>` branches it.
   * **Memories** (off, as in Codex itself): with a `codex: --enable memories` line it is given what
-    it learned before, and at the end of the run it learns from sessions at least some hours old.
+    it learned in this project before, and at the end of the run it learns from sessions at least some
+    hours old.
     That takes model requests of its own.
   * **Pictures:** its own image tool is on when a connection that makes images is; each picture is
     charged and limited as any image a run makes, and is among the run's results.

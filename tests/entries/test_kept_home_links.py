@@ -110,17 +110,18 @@ def test_qwen_sessions(kept):
 def test_kimi_notes(kept):
     from adapters.kimi_cli_adapter import own_runs
 
+    here = own_runs.sessions(_at("kimi-cli", kept))
     for sid in (SID, OTHER):
-        folder = kept.home / own_runs.SESSIONS / sid
+        folder = here / sid
         folder.mkdir(parents=True)
         (folder / own_runs.CONTEXT).write_text('{"role":"user"}\n', encoding="utf-8")
-    (kept.home / own_runs.SESSIONS / SID / own_runs.FOLDER).symlink_to(kept.own)
-    (kept.home / own_runs.SESSIONS / OTHER / own_runs.FOLDER).symlink_to(kept.person / "new")
+    (here / SID / own_runs.FOLDER).symlink_to(kept.own)
+    (here / OTHER / own_runs.FOLDER).symlink_to(kept.person / "new")
     assert own_runs.resumed(_at("kimi-cli", kept), _given(("--session", SID))) == (SID, True)
     assert own_runs.ended(_at("kimi-cli", kept), SID)
     _untouched(kept)
     for sid in (SID, OTHER):
-        assert (kept.home / own_runs.SESSIONS / sid / own_runs.FOLDER).read_text(
+        assert (here / sid / own_runs.FOLDER).read_text(
             encoding="utf-8") == str(kept.work.resolve())
 
 
@@ -128,7 +129,7 @@ def test_roo_tasks(kept):
     from adapters.roo_cli_adapter import own_runs
 
     kept.own.write_text('{"theirs": 1}', encoding="utf-8")
-    folder = kept.home / own_runs.TASKS / SID
+    folder = own_runs.tasks(_at("roo-cli", kept)) / SID
     folder.mkdir(parents=True)
     (folder / own_runs.ITEM).symlink_to(kept.own)
     with pytest.raises(ValueError, match="no session"):

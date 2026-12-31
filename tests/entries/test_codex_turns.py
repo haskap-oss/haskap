@@ -27,7 +27,7 @@ import pytest
 from harness.entries import ask_person, broker, homes, install, registry
 from harness.entries import run as entry_run
 from harness.runtime import images, proxy, risk_checker, toolchains
-from tests.support import grant_probe
+from tests.support import agent_runs, grant_probe
 from tests.support.standin_responses import Responses, call, text
 
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAA"
@@ -72,7 +72,7 @@ class Ran:
 # Runs Codex's ``change`` on ``task`` in ``folder``/ws, its model ``script``, the person's answers
 # ``answers`` in order.
 def run_codex(folder: Path, script, task: str, *, answers=(), model="gpt-5.4", setup=None,
-              other=None) -> Ran:
+              other=None, project=agent_runs.PROJECT) -> Ran:
     (folder / "ws").mkdir(parents=True, exist_ok=True)
     if setup is not None:
         setup(folder / "ws")
@@ -107,7 +107,7 @@ def run_codex(folder: Path, script, task: str, *, answers=(), model="gpt-5.4", s
             outputs_dir=folder / "out", scratch=folder / "scratch",
             inputs={"task": folder / "task.md"}, connection="api_key", model=f"openai/{model}",
             checker=checker, broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp,
-            on_event=events.append)
+            on_event=events.append, project=project)
     finally:
         over.set()
         b.stop()
@@ -143,7 +143,7 @@ def test_its_commands_are_checked_and_never_hold_the_grant(tmp_path):
     assert (tmp_path / "out" / "last_message.md").read_text() == "Done."
     # Its session is kept, and nothing kept holds the run's grant.
     assert "codex: --resume" in got.outcome.detail
-    kept = tmp_path / "homes" / "codex" / "codex"
+    kept = tmp_path / "homes" / "codex" / "by-project" / agent_runs.PROJECT / "codex"
     assert list(kept.glob("sessions/**/*.jsonl"))
     assert not any(b"hx-" in p.read_bytes() for p in kept.rglob("*") if p.is_file())
 
@@ -241,7 +241,7 @@ MEMORY = ("v1\\n## User Profile\\nx\\n## User preferences\\nThe user likes tabs.
 # Its memories, turned on by the task: an earlier session is read, its memories written by its own
 # agent (whose commands are checked as any), and the next run knows them.
 def test_memories_from_an_earlier_session_reach_a_later_one(tmp_path):
-    home = tmp_path / "homes" / "codex" / "codex"
+    home = tmp_path / "homes" / "codex" / "by-project" / agent_runs.PROJECT / "codex"
 
     def script(body, n):
         said = json.dumps(body)

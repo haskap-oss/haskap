@@ -91,6 +91,9 @@ OURS = ("--approval-mode", "--extensions", "--json-schema", "--mcp-config", "--t
 # What of its user folder is kept, under the same names: its sessions with each project's memory,
 # its memory of the person, what it changed (for its rewind), its plans.
 KEPT = ("projects", "memories", "file-history", "plans")
+# Of those, the one that is the person's in every project (what it remembers of them).
+PERSONS = "memories"
+_ANY = re.compile(r"[A-Za-z0-9_.-]+")
 # A session's name (its transcript's file).
 ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
@@ -182,7 +185,7 @@ def all_moved(at: own_sessions.Place) -> None:
 
 # Returns: The folder of Haskap's home for the entry that holds ``name`` (one of KEPT).
 def kept(at: own_sessions.Place, name: str) -> Path:
-    return own_sessions.kept(at.home, name, re.compile(r"[A-Za-z0-9_.-]+"))
+    return own_sessions.kept(at.home, name, _ANY)
 
 
 # Returns: The folder the sessions and memory of the project are kept in.
@@ -190,6 +193,17 @@ def project(at: own_sessions.Place) -> Path:
     folder = own_sessions.project_folder(at, kept(at, "projects"))
     anchored.folder(folder, "chats")
     return folder
+
+
+# Copies to ``folder`` what was kept of the project's sessions when every project's was together: what
+# each changed, its plan (both named by the session's id).
+def _bring(at: own_sessions.Place, folder: Path) -> None:
+    mine = {p.stem for p in (project(at) / "chats").glob("*.jsonl")}
+    for part in KEPT:
+        if part not in ("projects", PERSONS) and (at.home / part).is_dir():
+            for p in list((at.home / part).iterdir()):
+                if any(p.name.startswith(sid) for sid in mine):
+                    own_sessions.brought(at.home, f"{part}/{p.name}", folder)
 
 
 # Returns: The name Qwen Code gives the project in ``workspace`` in its own folder
@@ -204,7 +218,9 @@ def linked(at: own_sessions.Place, qwen_dir: Path) -> tuple[Path, ...]:
     (qwen_dir / "projects").mkdir(parents=True, exist_ok=True)
     here = project(at)
     places = {qwen_dir / "projects" / own_name(at.workspace): here,
-              **{qwen_dir / n: kept(at, n) for n in KEPT[1:]}}
+              qwen_dir / PERSONS: kept(at, PERSONS),
+              **{qwen_dir / n: own_sessions.kept(own_sessions.own(at, _bring), n, _ANY)
+                 for n in KEPT if n not in ("projects", PERSONS)}}
     for link, target in places.items():
         own_sessions.remove(link)
         link.symlink_to(target)

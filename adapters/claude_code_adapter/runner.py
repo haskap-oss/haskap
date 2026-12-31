@@ -484,8 +484,8 @@ class _Runner:
                                              "ANTHROPIC_DEFAULT_OPUS_MODEL"), bare)})
         # The configuration folder of a run with no sign-in of its own in it: kept between its own
         # runs (but a skill pack's), else its scratch's.
-        config = ctx.scratch / "config"
-        if own and not ctx.pack and not (plan and ctx.compute != "machine"):
+        config, placed = ctx.scratch / "config", ()
+        if own and not ctx.pack:
             config = own_runs.kept_config(ctx)
             rw.append(config)
         else:
@@ -503,13 +503,17 @@ class _Runner:
                         RELAY_KEY: ctx.proxy_token,
                         "HASKAP_CLIENT_ONLY": ",".join((OWN_KEY, RELAY_KEY, *held))})
         elif plan:
-            config = cc.config_dir()
-            env["CLAUDE_CONFIG_DIR"] = str(config)
+            # (Its sign-in stays in its own folder, where every program that renews it holds it; the
+            # sessions there are other projects', so it is shown its own in their place.)
+            signin = Path(cc.config_dir())
+            if sys.platform.startswith("linux"):
+                placed = own_runs.placed(config, signin)
+            env["CLAUDE_CONFIG_DIR"] = str(signin)
             out = f"http://127.0.0.1:{ctx.proxy_port}"
             # Loopback stays local: an app the entry starts in its own jail is reached
             # directly, never through the gate.
             env.update(HTTPS_PROXY=out, HTTP_PROXY=out, NO_PROXY="127.0.0.1,localhost")
-            rw.append(config)
+            rw.append(signin)
         else:
             env["CLAUDE_CONFIG_DIR"] = str(config)
             env.update(model_env.for_manifest(ctx))
@@ -575,6 +579,7 @@ class _Runner:
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, shared, *mac_only, *pack_ro,
                               *((own_runs.SHELL.parent,) if own else ())), rw=tuple(rw),
+                          placed=placed,
                           sealed=((ctx.scratch / PACK_PLUGIN,
                                    *((ctx.scratch / PACK_PLUGINS,) if made is not None else ()))
                                   if ctx.skills else ()) + own_project["sealed"]
@@ -592,6 +597,8 @@ class _Runner:
     def interpret(self, ctx, returncode, outputs, problems):
         result = _result(ctx.scratch / STREAM)
         own = own_runs.applies(ctx)
+        if own and not ctx.pack:
+            own_runs.ended(ctx, _config(ctx))
         kept = own_runs.session_said(ctx, _config(ctx), str(result.get("session_id") or "")) \
             if own and not ctx.pack else ""
         if own and ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
@@ -620,12 +627,7 @@ class _Runner:
 
 # Returns: The configuration folder one of its own runs kept its session in (prepare's).
 def _config(ctx) -> Path:
-    from harness.entries import homes
-    from harness.subscription import claude_code as cc
-
-    if ctx.connection == "claude_sub" and ctx.compute != "machine":
-        return Path(cc.config_dir())
-    return homes.home(ctx.entry.id) / "config"
+    return own_sessions.own_folder(own_sessions.place(ctx)) / "config"
 
 
 # Returns: (its command ``inner`` with what the task's "claude:" lines gave (own_runs.options)

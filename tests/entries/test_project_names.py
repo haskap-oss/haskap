@@ -217,9 +217,26 @@ def test_every_clone_finds_what_was_kept_for_them_together(earlier):
         assert own_sessions.project_folder(at, earlier.home / "projects") == mine
         assert got.read_text() == "said here\n"
     assert (chats / f"{SID}.jsonl").read_text() == "said\n"
+    # (A session kept with every project's together is known by the working copy it names, theirs too.)
+    copy = earlier.runs / "r2" / "host" / "workspace"
+    assert own_sessions.worked_in(_place(one), str(copy / "sub"))
     at = _place(late)
-    assert at.before == () and own_sessions.last(at, ID) == ""
+    assert at.before == (project_names.of(earlier.runs / "r3" / "host" / "workspace"),)
+    assert own_sessions.last(at, ID) == "" and not own_sessions.worked_in(at, str(copy))
     assert list(own_sessions.project_folder(at, earlier.home / "projects").iterdir()) == []
+
+
+# A note the first version of these names made says nothing of the runs since: it is made again, and the
+# repository, to which a run's changes may have come since, is not asked again.
+def test_an_earlier_note_is_made_again(earlier):
+    one = _project(earlier.tmp / "one", "first")
+    name, copies = project_names.of(one), [
+        _ran(earlier.runs, "r1", one, "2026-12-01T10:00:00+00:00"),
+        _ran(earlier.runs, "r2", one, "2026-12-31T10:00:00+00:00", project=project_names.of(one))]
+    (earlier.homes / project_names.NOTE).write_text(json.dumps(
+        {"names": {name: ["git-" + "a" * 40]}, "unread": {}}))
+    want = (*map(project_names.of, copies), "git-" + "a" * 40)
+    assert project_names.before(name) == want and project_names.before(name) == want
 
 
 # A project without a repository had a name for each run's working copy: all are found, the memory

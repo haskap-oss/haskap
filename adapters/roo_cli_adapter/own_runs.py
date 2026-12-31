@@ -79,9 +79,22 @@ def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
     return given, rest
 
 
-# Returns: The folder its tasks are kept in.
+# Returns: The folder the project's tasks are kept in, the only one its runs are given.
 def tasks(at: own_sessions.Place) -> Path:
-    return own_sessions.kept(at.home, TASKS, re.compile(_ID.pattern + "|" + re.escape(INDEX)))
+    return own_sessions.kept(own_sessions.own(at, _bring), TASKS,
+                             re.compile(_ID.pattern + "|" + re.escape(INDEX)))
+
+
+# Copies to ``folder`` the project's tasks of when every project's were kept together: those that name a
+# working copy of it. (Roo Code writes the list of them again.)
+def _bring(at: own_sessions.Place, folder: Path) -> None:
+    for item in (at.home / TASKS).glob(f"*/{ITEM}"):
+        try:
+            doc = json.loads(own_sessions.text(item.parent, ITEM))
+        except ValueError:
+            continue
+        if isinstance(doc, dict) and own_sessions.worked_in(at, str(doc.get("workspace") or "")):
+            own_sessions.brought(at.home, f"{TASKS}/{item.parent.name}", folder)
 
 
 # Returns: (its options for the task the options ``given`` go on with, or for a new one with an id
@@ -98,7 +111,8 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given) -> tuple[list[str
     if not sid:
         raise ValueError("there is no earlier session of Roo Code CLI to go on with")
     folder = tasks(at) / sid
-    if not _ID.fullmatch(sid) or not own_sessions.text(folder, ITEM):
+    if not _ID.fullmatch(sid) or not own_sessions.fetched(at, folder.parents[1], f"{TASKS}/{sid}") \
+            or not own_sessions.text(folder, ITEM):
         raise ValueError(f"Roo Code CLI has no session {sid} kept")
     moved(folder, at.workspace)
     return ["--session-id", sid], sid, True

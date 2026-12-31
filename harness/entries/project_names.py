@@ -26,8 +26,11 @@ from harness.runtime import file_lock
 # The name of the runs that work on no project folder: what they keep is one place, as a folder is.
 NONE = "no-project"
 # Haskap's note of the names projects had before ({"names": {name: [earlier names]}, "unread": {name:
-#   the folder whose repository could not be read then}}), and the lock it is made under.
+#   the folder whose repository could not be read then}, "form": FORM}), and the lock it is made under.
 NOTE, LOCK = "earlier-names.json", "earlier-names.lock"
+# The names of a project's runs' working copies are noted since form 2, for every run there was then: a
+# session kept with every project's together is the project's by the working copy it names.
+FORM = 2
 # How long git may take to say a repository's first commit.
 SECONDS = 30
 
@@ -61,7 +64,7 @@ def before(name: str) -> tuple[str, ...]:
             file_lock.flock(held.fileno(), file_lock.LOCK_EX)
             doc = _read(note)
             if doc is None:
-                doc = _found(where)
+                doc = _found(where, _earlier(note))
                 _write(note, doc)
             elif name in doc["unread"]:
                 # (Its repository could not be read then: once more, before anything of this run starts.)
@@ -83,22 +86,36 @@ def _write(note: Path, doc: dict) -> None:
 def _read(note: Path) -> dict | None:
     try:
         doc = json.loads(note.read_text(encoding="utf-8"))
-        return {"names": {str(k): [str(x) for x in v] for k, v in doc["names"].items()},
+        if doc.get("form") != FORM:
+            return None
+        return {"form": FORM, "names": {str(k): [str(x) for x in v] for k, v in doc["names"].items()},
                 "unread": {str(k): str(v) for k, v in doc["unread"].items()}}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
 
-# Returns: What NOTE holds, found now. Nothing is looked for when no entry has kept anything yet.
-def _found(where: Path) -> dict:
+# Returns: The note of an earlier form in ``note``, None for none. (What it says of a project's repository is
+#   kept: the repository is not asked again, as a run's changes may have come to it since.)
+def _earlier(note: Path) -> dict | None:
+    try:
+        doc = json.loads(note.read_text(encoding="utf-8"))
+        return {"names": dict(doc["names"]), "unread": dict(doc["unread"])}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+# Returns: What NOTE holds, found now (with what an earlier note ``known`` says of the repositories).
+#   Nothing is looked for when no entry has kept anything yet.
+def _found(where: Path, known: dict | None = None) -> dict:
     names: dict[str, list[str]] = {}
-    unread: dict[str, str] = {}
+    unread: dict[str, str] = dict(known["unread"]) if known else {}
     if not any(p.is_dir() and any(p.iterdir()) for p in where.iterdir()):
-        return {"names": names, "unread": unread}
+        return {"form": FORM, "names": names, "unread": unread}
     folders: dict[str, str] = {}
-    for _started, repo, copies in sorted(_runs(), key=lambda r: r[0]):
+    for _started, repo, copies, old in sorted(_runs(), key=lambda r: r[0]):
         name = of(repo)
-        folders.setdefault(name, repo)
+        if old and known is None:
+            folders.setdefault(name, repo)
         # (A working copy that was no repository was itself the name: its path.)
         names.setdefault(name, []).extend(of(c) for c in copies)
     for name, folder in folders.items():
@@ -108,23 +125,37 @@ def _found(where: Path) -> dict:
                 unread[name] = folder
             elif first:
                 names.setdefault(name, []).append(f"git-{first}")
-    return {"names": {k: list(dict.fromkeys(v)) for k, v in names.items() if v}, "unread": unread}
+    for name, had in (known["names"] if known else {}).items():
+        names[name] = [*names.get(name, ()), *had]
+    # Clones of one repository were one project by those names: each has what was kept of the others too,
+    # its own over it.
+    shared: dict[str, list[str]] = {}
+    for had in names.values():
+        for n in had:
+            if n.startswith("git-"):
+                shared.setdefault(n, []).extend(x for x in had if not x.startswith("git-"))
+    names = {k: [*(x for n in had if n.startswith("git-") for x in shared[n] if x not in had), *had]
+             for k, had in names.items()}
+    return {"form": FORM, "names": {k: list(dict.fromkeys(v)) for k, v in names.items() if v},
+            "unread": unread}
 
 
-# Returns: Every host run an earlier version started (its record names no "project"): when it started, the project folder it was started on ("" for
-#   none) and the working copies of its steps, by Haskap's own record of it.
-def _runs() -> list[tuple[str, str, list[str]]]:
+# Returns: Every host run there is: when it started, the project folder it was started on ("" for none), the
+#   working copies of its steps, by Haskap's own record of it, and whether an earlier version started it
+#   (its record names no "project").
+def _runs() -> list[tuple[str, str, list[str], bool]]:
     from harness.host import cli, run_files
 
     out = []
     root = cli.runs_root()
     for record in root.glob(f"*/{run_files.HOST_DIR}/{cli.RUN_FILE}") if root.is_dir() else ():
         doc = run_files.read_json(record)
-        if isinstance(doc, dict) and "project" not in doc:
+        if isinstance(doc, dict):
             nodes = record.parent / "nodes"
             out.append((str(doc.get("started") or ""), str(doc.get("repo") or ""),
                         [str(record.parent / "workspace"),
-                         *(str(n / "workspace") for n in (nodes.iterdir() if nodes.is_dir() else ()))]))
+                         *(str(n / "workspace") for n in (nodes.iterdir() if nodes.is_dir() else ()))],
+                        "project" not in doc))
     return out
 
 

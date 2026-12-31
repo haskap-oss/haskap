@@ -129,12 +129,70 @@ def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
 
 # ---- Its kept configuration folder
 
-# Returns: Its configuration folder on a key connection, kept between runs, with the answers to
-#   its first-start questions (its theme, that this folder is trusted) already in it.
+# Of those, the one that is the person's in every project (what its agents with a memory of the user's
+# learn): each project's folder has a copy, given what changed in the others' before a run and
+# giving what changed in it after.
+PERSONS = "agent-memory"
+# Of those, what a run on the plan has of its project's in its sign-in's own folder, where every
+# project's would be together (placed). The other ones hold no project's words.
+PLACED = ("projects", "sessions", "session-env", "todos", "tasks", "teams", "plans", "file-history",
+          "shell-snapshots", "paste-cache", "image-cache", "history.jsonl")
+
+
+# Returns: Its configuration folder of the project, kept between runs, with the answers to its
+#   first-start questions (its theme, that this folder is trusted) already in it.
 def kept_config(ctx) -> Path:
-    config = own_sessions.kept(own_sessions.place(ctx).home, "config", KEPT)
+    at = own_sessions.place(ctx)
+    config = own_sessions.kept(own_sessions.own(at, _bring), "config", KEPT)
+    own_sessions.newer(own_sessions.kept(at.home, "config", KEPT), config, PERSONS)
     first_start(config)
     return config
+
+
+# Copies to ``folder`` what was the project's when every project's was together, in the folder of its
+# runs on a key and in its sign-in's: its sessions and memory, with what is kept by their ids (what
+# each changed, its tasks), their plans and what was typed in it.
+def _bring(at: own_sessions.Place, folder: Path) -> None:
+    from harness.subscription import claude_code
+
+    here = f"projects/{at.name}"
+    for old in (Path(claude_code.config_dir()), at.home / "config"):
+        if old.is_symlink():
+            continue
+        config = folder / "config"
+        for name in (*at.before, at.name):
+            if (old / "projects" / name).is_dir() and not (old / "projects" / name).is_symlink() \
+                    and not (old / "projects").is_symlink():
+                anchored.put_tree(old / "projects" / name, folder, f"config/{here}")
+        files = [p for p in (config / here).glob("*.jsonl") if _ID.fullmatch(p.stem)]
+        mine = {p.stem for p in files}
+        for part in ("sessions", "session-env", "todos", "tasks", "file-history"):
+            for p in list((old / part).iterdir()) if (old / part).is_dir() else []:
+                if p.name[:36] in mine:
+                    own_sessions.brought(old, f"{part}/{p.name}", config)
+        plans = {m for f in files for m in re.findall(r'"slug":"([A-Za-z0-9_-]+)"',
+                                                      own_sessions.text(f.parent, f.name))}
+        for name in plans:
+            own_sessions.brought(old, f"plans/{name}.md", config)
+        if config.is_dir():
+            own_sessions.lines_of(old, "history.jsonl", config, lambda d, mine=mine: d.get("sessionId") in mine
+                                  or own_sessions.worked_in(at, str(d.get("project") or "")))
+
+
+# Returns: What a run on the plan is shown in its sign-in's folder ``config`` in place of every project's
+#   (LaunchPlan.placed): each of PLACED as folder ``kept`` has it, made where it is missing.
+def placed(kept: Path, config: Path) -> tuple[tuple[Path, Path], ...]:
+    out = []
+    for name in PLACED:
+        for p in (kept / name, config / name):
+            if name.endswith(".jsonl"):
+                if p.is_symlink() or not p.is_file():
+                    own_sessions.remove(p)
+                    own_sessions.put(p.parent, p.name, "")
+            else:
+                anchored.folder(p.parent, p.name)
+        out.append((kept / name, config / name))
+    return tuple(out)
 
 
 # Writes ``config``'s .claude.json so its terminal opens without its first-start questions.
@@ -146,6 +204,16 @@ def first_start(config: Path) -> None:
 # Returns: The folder of ``config`` that holds the sessions and memory of the project, made.
 def project_folder(config: Path, at: own_sessions.Place) -> Path:
     return own_sessions.project_folder(at, anchored.folder(config, "projects"))
+
+
+# Returns: The files session ``sid`` has with other projects: in their own folders, and where every
+#   project's were together.
+def _others(at: own_sessions.Place, sid: str) -> list[Path]:
+    from harness.subscription import claude_code
+
+    folders = [p / "config" for p in own_sessions.elsewhere(at, own_sessions.own_folder(at))]
+    return [p for f in (*folders, Path(claude_code.config_dir()))
+            for p in sorted((f / "projects").glob(f"*/{sid}.jsonl"))]
 
 
 # Returns: The arguments that go on with an earlier session (none for a run that starts one):
@@ -173,8 +241,7 @@ def resumed(given: own_sessions.Given, config: Path, at: own_sessions.Place, ter
                              "`claude: --resume` line, lists them)")
         return ["--resume", *([named] if named else []), *fork]
     else:
-        found = next((p for p in (here / f"{named.lower()}.jsonl",
-                                  *(config / "projects").glob(f"*/{named.lower()}.jsonl"))
+        found = next((p for p in (here / f"{named.lower()}.jsonl", *_others(at, named.lower()))
                       if p.is_file() and not p.is_symlink()), None)
         if found is None:
             raise ValueError(f"Claude Code has no session {named} in Haskap")
@@ -182,12 +249,23 @@ def resumed(given: own_sessions.Given, config: Path, at: own_sessions.Place, ter
         # (A run could write there: a session or a folder of one that is a link out is none.)
         to, theirs = here.relative_to(config).as_posix(), found.parent / found.stem
         try:
-            own_sessions.copied(found, config, config, f"{to}/{found.name}")
+            own_sessions.copied(found, found.parents[2], config, f"{to}/{found.name}")
         except OSError:
             raise ValueError(f"Claude Code has no session {found.stem} in Haskap") from None
-        if theirs.is_dir():
+        if theirs.is_dir() and not theirs.is_symlink():
             anchored.put_tree(theirs, config, f"{to}/{found.stem}")
     return ["--resume", found.stem, *fork]
+
+
+# Gives the person's other projects what this run's agents changed in their memory of the user (PERSONS).
+def ended(ctx, config: Path) -> None:
+    at = own_sessions.place(ctx)
+    shared = own_sessions.kept(at.home, "config", KEPT)
+    try:
+        since = (ctx.scratch / STARTED).stat().st_mtime
+    except OSError:
+        return
+    own_sessions.shared_again(config, shared, PERSONS, since)
 
 
 # Returns: What the outcome says of the run's session: its line for a next run; "" when it kept

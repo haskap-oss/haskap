@@ -64,18 +64,24 @@ def taken(options: list[str]) -> tuple[dict[str, str], list[str]]:
     return found, left
 
 
-# Returns: The folder its chats are kept in.
+# Returns: The folder the project's chats are kept in.
 def sessions(at: own_sessions.Place) -> Path:
-    return own_sessions.kept(at.home, SESSIONS, _FILE)
+    return own_sessions.kept(own_sessions.own(at, _bring), SESSIONS, _FILE)
 
 
-# Returns: The file of what the person typed in the terminal for the project (the first time, what
-#   is kept of it under its earlier names).
+# Copies to ``folder`` what was the project's when every project's was kept together: its last chat (a
+# chat says nothing of its project; the others are found by their ids) and what was typed in it.
+def _bring(at: own_sessions.Place, folder: Path) -> None:
+    if sid := own_sessions.last(at, ID):
+        own_sessions.brought(at.home, f"{SESSIONS}/{sid}.md", folder)
+    typed = "".join(own_sessions.text(at.home / INPUTS, n) for n in (*at.before, at.name))
+    own_sessions.put(folder, f"{INPUTS}/{at.name}", typed)
+
+
+# Returns: The file of what the person typed in the terminal for the project, alone in its folder.
 def inputs(at: own_sessions.Place) -> Path:
-    folder = own_sessions.kept(at.home, INPUTS, re.compile(r"[A-Za-z0-9_-]+"))
-    if not (folder / at.name).is_file():
-        own_sessions.put(folder, at.name, "".join(own_sessions.text(folder, n) for n in at.before))
-    return folder / at.name
+    return own_sessions.kept(own_sessions.own(at, _bring), INPUTS, re.compile(re.escape(at.name))) \
+        / at.name
 
 
 # Writes the chat a run goes on with (``found``: taken's) in ``history``, its chat history file, and
@@ -93,7 +99,8 @@ def resumed(at: own_sessions.Place, found: dict[str, str], history: Path, record
     if not sid:
         return []
     file = sessions(at) / f"{sid}.md"
-    if not ID.fullmatch(sid) or not file.is_file():
+    if not ID.fullmatch(sid) or not own_sessions.fetched(at, file.parents[1], f"{SESSIONS}/{sid}.md") \
+            or not file.is_file():
         raise ValueError(f"Aider has no chat {sid} in Haskap")
     history.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(file, history)

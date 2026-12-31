@@ -99,9 +99,17 @@ def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
 
 # ---- Its kept sessions
 
-# Returns: The folder its sessions are kept in.
+# Returns: The folder the project's sessions are kept in, the only one its runs are given.
 def sessions(at: own_sessions.Place) -> Path:
-    return own_sessions.kept(at.home, SESSIONS, ID)
+    return own_sessions.kept(own_sessions.own(at, _bring), SESSIONS, ID)
+
+
+# Copies to ``folder`` the project's sessions of when every project's were kept together: those noted as
+# in a working copy of it.
+def _bring(at: own_sessions.Place, folder: Path) -> None:
+    for note in (at.home / SESSIONS).glob(f"*/{FOLDER}"):
+        if own_sessions.worked_in(at, own_sessions.text(note.parent, FOLDER).strip()):
+            own_sessions.brought(at.home, f"{SESSIONS}/{note.parent.name}", folder)
 
 
 # Shows its kept sessions to Kimi CLI in its folder ``share`` as those of this run's working copy (the
@@ -128,7 +136,8 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given) -> tuple[str, boo
     if not sid:
         raise ValueError("there is no earlier session of Kimi CLI to go on with")
     folder = sessions(at) / sid
-    if not ID.fullmatch(sid) or not (folder / CONTEXT).is_file():
+    if not ID.fullmatch(sid) or not own_sessions.fetched(at, folder.parents[1], f"{SESSIONS}/{sid}") \
+            or not (folder / CONTEXT).is_file():
         raise ValueError(f"Kimi CLI has no session {sid} kept")
     moved(folder, at.workspace)
     return sid, True

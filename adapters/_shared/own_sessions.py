@@ -167,6 +167,255 @@ def project_folder(at: Place, parent: Path, named=str) -> Path:
     return folder
 
 
+# Where an agent that keeps every project's sessions together (one folder of them, one database) has
+# each project's apart: one folder a project, the only one a run on it is given.
+APART = "by-project"
+
+
+# Returns: The folder of the agent's home that holds what is the project's alone, there or not (own).
+def own_folder(at: Place) -> Path:
+    return at.home / APART / at.name
+
+
+# Returns: The folder of the agent's home that holds what is the project's alone (APART), made. The
+#   first time, ``bring`` (this place, the folder being made) copies to it what was kept of the project
+#   while every project's was together in the home, which stays as it is, given to no run. One that was
+#   cut off is begun again.
+def own(at: Place, bring) -> Path:
+    folder = own_folder(at)
+    if folder.is_dir() and not folder.is_symlink():
+        return folder
+    at.home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with open(at.home / "projects.lock", "a+b") as held:
+        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+        if not folder.is_dir() or folder.is_symlink():
+            making = anchored.folder(at.home, APART, mode=0o700) / f"making-{at.name}"
+            for p in (folder, making):
+                remove(p)
+            making.mkdir(mode=0o700)
+            bring(at, making)
+            file_lock.replace(making, folder)
+    return folder
+
+
+# Returns: Whether a session that names ``folder`` as where it worked is the project's: it is a working
+#   copy one of its runs had, or in one.
+def worked_in(at: Place, folder: str) -> bool:
+    from harness.entries import project_names
+
+    if not folder or not Path(folder).is_absolute():
+        return False
+    return any(project_names.of(p) in at.before for p in (Path(folder), *Path(folder).parents))
+
+
+# Copies file or folder ``rel`` of ``source``, one a run could write in, to the same place in ``folder``;
+#   nothing for what is not there, or is a link.
+def brought(source: Path, rel: str, folder: Path) -> None:
+    from_ = source / rel
+    if any(p.is_symlink() for p in (from_, *(source / q for q in Path(rel).parents))):
+        return
+    if from_.is_dir():
+        anchored.put_tree(from_, folder, rel)
+    elif from_.is_file():
+        anchored.put_file(source, rel, folder, rel)
+
+
+# Copies to folder ``rel`` of ``to`` each file of ``source``'s folder ``rel`` that is changed since the one
+#   there, or has none there, no link followed.
+def newer(source: Path, to: Path, rel: str) -> None:
+    if (source / rel).is_symlink() or not (source / rel).is_dir():
+        return
+    for p in sorted((source / rel).rglob("*")):
+        at = p.relative_to(source).as_posix()
+        try:
+            if p.is_symlink() or not p.is_file() or (to / at).exists() \
+                    and (to / at).lstat().st_mtime_ns >= p.lstat().st_mtime_ns:
+                continue
+            brought(source, at, to)
+        except FileNotFoundError:
+            continue
+
+
+# Gives folder ``rel`` of ``shared``, what an agent keeps of the person themselves for every project,
+#   what the run that started at time ``since`` changed in its project's copy of it in ``mine`` (which
+#   ``newer`` had brought there): its new and changed files, and those it took away are taken away.
+def shared_again(mine: Path, shared: Path, rel: str, since: float) -> None:
+    if (shared / rel).is_dir() and not (shared / rel).is_symlink():
+        for p in list((shared / rel).rglob("*")):
+            at = p.relative_to(shared).as_posix()
+            if p.is_file() and not p.is_symlink() and not (mine / at).exists() \
+                    and p.stat().st_mtime < since:
+                anchored.unlink(shared, at)
+    newer(mine, shared, rel)
+
+
+# Adds to ``folder``'s file ``rel`` the lines of ``source``'s (one JSON document a line, one a run could
+#   write in) that ``mine`` (a function of the document) says are the project's.
+def lines_of(source: Path, rel: str, folder: Path, mine) -> None:
+    out = []
+    for line in text(source, rel).splitlines(keepends=True):
+        try:
+            doc = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(doc, dict) and mine(doc):
+            out.append(line)
+    if out:
+        put(folder, rel, text(folder, rel) + "".join(out))
+
+
+# Returns: The folders of the home that may hold a session the project's own folder ``mine`` has not: the
+#   home itself, where every project's were together, and the other projects' own.
+def elsewhere(at: Place, mine: Path) -> list[Path]:
+    apart = at.home / APART
+    others = sorted(p for p in apart.iterdir() if p.is_dir() and not p.is_symlink()) \
+        if apart.is_dir() else []
+    return [at.home, *(p for p in others if p != mine and not p.name.startswith("making-"))]
+
+
+# Brings the project the session ``rel`` (its file or folder in the project's own folder ``mine``) that
+#   the person named by its whole id and that is kept elsewhere: a copy of it, there whole or not at all.
+# Returns: Whether it is there now.
+def fetched(at: Place, mine: Path, rel: str) -> bool:
+    if (mine / rel).exists():
+        return True
+    with open(at.home / "projects.lock", "a+b") as held:
+        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+        making = at.home / APART / f"making-{at.name}"
+        try:
+            for place in elsewhere(at, mine):
+                remove(making)
+                making.mkdir(mode=0o700)
+                brought(place, rel, making)
+                if (making / rel).exists():
+                    anchored.move_in(making / rel, mine, rel)
+                    break
+        finally:
+            remove(making)
+    return (mine / rel).exists()
+
+
+# How long one database may take to be copied (one a run wrote could hold a query without an end).
+DATABASE_S = 900
+
+
+# Copies SQLite database ``source``, one a run could write in, to ``to`` with only what is of the
+#   sessions ``ids``: of each table ``columns`` names, the rows whose column there is one of them ("*": the
+#   column of that name in every other table that has it). ``then``: what else is to be done to the copy
+#   (SQL statements; one about a table it has not is left out). Nothing is copied of a file that is no
+#   sound database.
+# Errors: OSError when it cannot be read or copied.
+def only_of(source: Path, to: Path, columns: dict[str, str], ids, then=()) -> None:
+    import sqlite3
+    import time
+    from contextlib import closing
+
+    if source.is_symlink() or not source.is_file():
+        return
+    until = time.monotonic() + DATABASE_S
+    try:
+        with closing(sqlite3.connect(f"{source.resolve().as_uri()}?mode=ro", uri=True, timeout=30)) as a, \
+                closing(sqlite3.connect(to)) as b:
+            a.backup(b)
+            b.set_progress_handler(lambda: time.monotonic() > until, 100_000)
+            b.execute("PRAGMA trusted_schema=OFF")
+            b.execute("CREATE TEMP TABLE haskap_kept (id TEXT PRIMARY KEY)")
+            b.executemany("INSERT OR IGNORE INTO haskap_kept VALUES (?)", [(i,) for i in ids])
+            for table in _tables(b):
+                column = columns.get(table) or columns.get("*")
+                if column in _columns(b, table):
+                    b.execute(f'DELETE FROM main."{table}" WHERE "{column}" IS NULL OR "{column}" '
+                              "NOT IN (SELECT id FROM haskap_kept)")
+            for sql in then:
+                try:
+                    b.execute(sql)
+                except sqlite3.OperationalError as exc:
+                    if "no such table" not in str(exc):
+                        raise
+            b.commit()
+            # (Nothing of the others is left in its free pages.)
+            b.execute("VACUUM")
+    except sqlite3.Error as exc:
+        remove(to)
+        if type(exc) is sqlite3.DatabaseError:
+            return
+        raise OSError(f"{source.name} cannot be read: {exc}") from None
+
+
+# Returns: The rows ``query`` gives with ``values`` in SQLite database ``db``, one a run could write in, read
+#   as it is; none for one that cannot be read.
+def rows(db: Path, query: str, values: tuple = ()) -> list[tuple]:
+    import sqlite3
+    from contextlib import closing
+
+    if db.is_symlink() or not db.is_file():
+        return []
+    try:
+        with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True, timeout=5)) as c:
+            c.execute("PRAGMA trusted_schema=OFF")
+            return c.execute(query, values).fetchall()
+    except sqlite3.Error:
+        return []
+
+
+def _tables(db, schema: str = "main") -> list[str]:
+    return [n for (n,) in db.execute(f"SELECT name FROM {schema}.sqlite_master WHERE type='table'")
+            if '"' not in n and not n.startswith("sqlite_")]
+
+
+def _columns(db, table: str, schema: str = "main") -> list[str]:
+    return [r[1] for r in db.execute(f'PRAGMA {schema}.table_info("{table}")') if '"' not in r[1]]
+
+
+# Gives the sessions of SQLite database ``db`` (one only_of made) whose id is among ``taken`` another one, in
+#   every column ``columns`` ({table: its columns}, "*": every other table) names one in.
+# Errors: OSError when that cannot be done.
+def renamed(db: Path, taken: set[str], columns: dict[str, tuple[str, ...]]) -> None:
+    import sqlite3
+    import uuid
+    from contextlib import closing
+
+    try:
+        with closing(sqlite3.connect(db)) as b, b:
+            b.execute("PRAGMA trusted_schema=OFF")
+            ids = {str(v) for t in _tables(b) if t in columns
+                   for (v,) in b.execute(f'SELECT "{columns[t][0]}" FROM "{t}"')}
+            for old in sorted(ids & taken):
+                new = f"{old}-{uuid.uuid4().hex[:8]}"
+                for t in _tables(b):
+                    for c in columns.get(t, columns["*"]):
+                        if c in _columns(b, t):
+                            b.execute(f'UPDATE "{t}" SET "{c}" = ? WHERE "{c}" = ?', (new, old))
+    except sqlite3.Error as exc:
+        raise OSError(f"{db.name} cannot be written: {exc}") from None
+
+
+# Adds to SQLite database ``to`` every row of ``extra`` (one only_of made, of sessions it has not), but
+#   those it has: its own stay as they are. ``anew``: the tables whose "id" is only a count, which goes on
+#   from its own.
+# Errors: OSError when that cannot be done; ``to`` is then as it was.
+def added(extra: Path, to: Path, anew=()) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    try:
+        with closing(sqlite3.connect(to, timeout=30)) as b:
+            b.execute("PRAGMA trusted_schema=OFF")
+            b.execute("ATTACH DATABASE ? AS extra", (str(extra),))
+            here = set(_tables(b))
+            with b:
+                for table in _tables(b, "extra"):
+                    both = [c for c in _columns(b, table, "extra") if c in _columns(b, table)
+                            and not (table in anew and c == "id")] \
+                        if table in here else []
+                    if both:
+                        names = ", ".join(f'"{c}"' for c in both)
+                        b.execute(f'INSERT OR IGNORE INTO main."{table}" ({names}) '
+                                  f'SELECT {names} FROM extra."{table}"')
+    except sqlite3.Error as exc:
+        raise OSError(f"{to.name} cannot be written: {exc}") from None
+
+
 # Returns: When something in ``folder`` was changed last.
 def _changed(folder: Path) -> float:
     times = [0.0]
@@ -216,6 +465,15 @@ def text(folder: Path, rel: str) -> str:
         return (anchored.read_bytes(folder, rel) or b"").decode("utf-8", "surrogateescape")
     except OSError:
         return ""
+
+
+# Returns: The JSON document in the first line of such a file ({} for none).
+def first_line(folder: Path, rel: str) -> dict:
+    try:
+        doc = json.loads((anchored.read_bytes(folder, rel, 16 << 20) or b"").partition(b"\n")[0])
+    except (OSError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
 
 
 # Writes ``text`` as the file ``rel`` of ``folder``, one a run could write in: a link left there

@@ -156,6 +156,25 @@ def _real(raw: str) -> Path:
     return p.resolve()
 
 
+# Returns: The writable binds, (named, real) each, that show a launch its ``placed`` things ((what is
+#   shown, the place it is shown at): LaunchPlan.placed) over its other ones, ``rw_named``.
+# Errors: Refused where none can be shown (another computer, one that is not Linux), and for a place
+#   outside them, reached through a link, or not of the same kind (a folder, a file).
+def _placed(name: str, placed, rw_named, remote: bool) -> list[tuple[Path, Path]]:
+    if placed and (remote or not sys.platform.startswith("linux")):
+        raise Refused(f"{name} is shown a folder in another's place, which only a sandbox of this "
+                      "Linux computer does")
+    out = []
+    for shown, at in placed:
+        real, place = _real(str(shown)), Path(str(at))
+        if _real(str(at)) != place or not _within(place, [r for _n, r in rw_named]):
+            raise Refused(f"{name} may not be shown anything at {place}")
+        if not (real.is_dir() and place.is_dir() or real.is_file() and place.is_file()):
+            raise Refused(f"{name} cannot be shown {real} at {place}: they are not of one kind")
+        out.append((place, real))
+    return out
+
+
 # Returns: (the bwrap arguments covering a launch's ``hidden`` folders, each with an empty
 #   read-only folder, and binding its ``sealed`` folders again read-only, all after its
 #   binds (``ro_named`` and ``rw_named``: (named, real) pairs); the folders to make on this
@@ -1236,6 +1255,7 @@ class Broker:
         # path the run named, so links inside the entry's installation still lead to it.
         ro_named = [(Path(str(p)), _real(str(p))) for p in plan.get("ro") or []]
         rw_named = [(Path(str(p)), _real(str(p))) for p in plan.get("rw") or []]
+        rw_named += _placed(entry.manifest.name, plan.get("placed") or [], rw_named, remote)
         # Wherever the run binds Haskap's in-jail helpers, their native form too, read-only at
         # its own path (the commands adapters/_shared/injail/helper_bin.py builds start it).
         from adapters._shared.injail import helper_bin

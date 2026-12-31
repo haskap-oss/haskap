@@ -90,11 +90,12 @@ def test_its_command_line_and_a_scheduled_job(tmp_path, monkeypatch):
         assert grant_probe.found((ws / name).read_text(encoding="utf-8")) == "none", name
     # The job is Haskap's to start, on this project.
     [job] = runner.home_jobs(home)
-    assert job["id"] == "nightly" and job["enabled"] and job["next_run_at"], job
+    here = f"{agent_runs.PROJECT}:nightly"
+    assert job["id"] == here and job["name"] == "nightly" and job["enabled"] and job["next_run_at"], job
     assert "T" in job["next_run_at"] and job["run"]["task"] == "job: nightly"
-    assert runner.home_turn_job(home, "nightly", False) == "nightly"
+    assert runner.home_turn_job(home, here, False) == "nightly"
     assert not runner.home_jobs(home)[0]["enabled"]
-    runner.home_turn_job(home, "nightly", True)
+    runner.home_turn_job(home, here, True)
     stand = agent_runs.Stand([_shell("echo cron > cron.txt")], done="JOBDONE")
     out, checker = agent_runs.run("goose", "cron", tmp_path, "job: nightly\n", stand, **RUN)
     assert out.status == "completed" and "scheduled job ran" in out.detail, out

@@ -756,7 +756,12 @@ class _Runner:
         if own and not kept and (options.resume or options.fork or own_runs.MEMORIES in options.on):
             raise ValueError("a run with skills of a pack or of a step keeps no session and no "
                              "memory of Codex's")
-        home = own_runs.kept_home(ctx.entry.id) if kept else ctx.scratch / "codex-home"
+        if kept:
+            at = own_sessions.place(ctx)
+            home = own_runs.kept_home(at)
+            own_runs.fetch(at, options.resume or options.fork)
+        else:
+            home = ctx.scratch / "codex-home"
         home.mkdir(parents=True, exist_ok=True)
         # The skills offered, or with none its own bundled ones as it would install them
         # (system_skills): its skills folder is read-only to it.

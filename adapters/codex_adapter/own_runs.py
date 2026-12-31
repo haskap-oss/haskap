@@ -21,6 +21,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from adapters._shared import own_sessions
+
 HERE = Path(__file__).resolve().parent
 TURNS = HERE / "shim" / "codex_turns.py"
 # The name of the entry's terminal entry point.
@@ -245,12 +247,84 @@ EMPTY = ("agents", "rules", "plugins")
 PICTURES_KEPT_S = 24 * 3600
 
 
-# Makes Codex's kept home ready: only what is kept (KEPT) stays.
-# Returns: The home ($CODEX_HOME).
-def kept_home(entry_id: str) -> Path:
-    from harness.entries import homes
+# A session's rollout file, its id in it.
+_ROLLOUT = re.compile(r"rollout-.*-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl(?:\.[a-z]+)?")
+# In its databases, the column of each table that says whose session a row is (and in "jobs", which one a
+# job is about), and what goes with the sessions taken out: its projects, and that a memory is in the
+# notes it makes of them all (they are made again, of these alone).
+_OF = {"threads": "id", "thread_spawn_edges": "child_thread_id", "jobs": "job_key",
+       "session_model_ids": "session_id", "*": "thread_id"}
+_THEN = (("DELETE FROM projects WHERE id NOT IN (SELECT project_id FROM threads WHERE project_id "
+         "IS NOT NULL)"), "DELETE FROM project_roots WHERE project_id NOT IN (SELECT id FROM projects)",
+         "DELETE FROM project_idempotency_keys WHERE project_id NOT IN (SELECT id FROM projects)",
+         "DELETE FROM rollout_migration_skipped_rollouts",
+         ("UPDATE stage1_outputs SET selected_for_phase2 = 0, "
+         "selected_for_phase2_source_updated_at = NULL"))
 
-    home = homes.home(entry_id) / "codex"
+
+# Copies to ``folder`` the project's sessions of when every project's were kept together: those whose
+# first line names a working copy of it, with what its databases and lists have of them.
+def _bring(at: own_sessions.Place, folder: Path) -> None:
+    old, new = at.home / "codex", folder / "codex"
+    mine = []
+    # (A packed one's first line cannot be read here: its database says where it worked.)
+    known = {str(i): str(where) for db in old.glob("state_*.sqlite")
+             for i, where in own_sessions.rows(db, "select id, cwd from threads")}
+    for file in rollouts(old):
+        got = _ROLLOUT.fullmatch(file.name)
+        said = own_sessions.first_line(old, file.relative_to(old).as_posix()).get("payload")
+        where = said.get("cwd") if isinstance(said, dict) else ""
+        if got and own_sessions.worked_in(at, str(where or known.get(got[1]) or "")):
+            own_sessions.brought(at.home, file.relative_to(at.home).as_posix(), folder)
+            mine.append(got[1])
+    if not mine:
+        return
+    new.mkdir(mode=0o700, exist_ok=True)
+    here = own_sessions.own_folder(at) / "codex"
+    then = (*_THEN, ("UPDATE threads SET rollout_path = replace(rollout_path, "
+            f"{_sql(str(old) + '/')}, {_sql(str(here) + '/')})"))
+    for db in old.glob("*.sqlite"):
+        if re.fullmatch(r"[a-z0-9_]+\.sqlite", db.name) and not db.name.startswith("logs"):
+            own_sessions.only_of(db, new / db.name, _OF, mine, then)
+    own_sessions.lines_of(old, "history.jsonl", new, lambda d: d.get("session_id") in mine)
+    own_sessions.lines_of(old, "session_index.jsonl", new, lambda d: d.get("id") in mine)
+    for part in ("shell_snapshots", "generated_images"):
+        for p in list((old / part).iterdir()) if (old / part).is_dir() else []:
+            if p.name[:36] in mine:
+                own_sessions.brought(old, f"{part}/{p.name}", new)
+
+
+def _sql(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
+# Returns: Every session's file in Codex's home ``codex``, but a link.
+def rollouts(codex: Path) -> list[Path]:
+    return [p for part in ("sessions", "archived_sessions") if not (codex / part).is_symlink()
+            for p in sorted((codex / part).rglob("rollout-*")) if p.is_file() and not p.is_symlink()]
+
+
+# Brings the project the session ``which``, when that is a session's whole id, from where another
+#   project has it (its file: Codex finds one it does not know by its name).
+def fetch(at: own_sessions.Place, which: str | None) -> None:
+    mine, which = own_sessions.own(at, _bring), (which or "").lower()
+
+    def of(folder: Path) -> list[Path]:
+        return [p for p in rollouts(folder / "codex")
+                if (got := _ROLLOUT.fullmatch(p.name)) and got[1] == which]
+
+    if not re.fullmatch(r"[0-9a-f-]{36}", which) or of(mine):
+        return
+    for place in own_sessions.elsewhere(at, mine):
+        for file in of(place):
+            if own_sessions.fetched(at, mine, file.relative_to(place).as_posix()):
+                return
+
+
+# Makes Codex's kept home of the project ready: only what is kept (KEPT) stays.
+# Returns: The home ($CODEX_HOME).
+def kept_home(at: own_sessions.Place) -> Path:
+    home = own_sessions.own(at, _bring) / "codex"
     home.mkdir(mode=0o700, exist_ok=True)
     for p in list(home.iterdir()):
         if not KEPT.match(p.name) or p.is_symlink():
