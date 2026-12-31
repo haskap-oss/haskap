@@ -34,6 +34,7 @@ import yaml
 
 from adapters._shared import own_sessions
 from adapters._shared.injail import claude_settings, helper_bin, plain_file
+from adapters._shared.project_copy import copy_plugin
 from harness.runtime import anchored
 
 HERE = Path(__file__).resolve().parent
@@ -233,7 +234,7 @@ def options(ctx, inner: list[str], given: own_sessions.Given, env: dict, shell, 
     for name in given.values("--settings"):
         try:
             doc = json.loads(name) if name.lstrip().startswith("{") \
-                else json.loads(in_workspace(ctx, name).read_text(encoding="utf-8"))
+                else json.loads(plain_file.read_text(in_workspace(ctx, name), within=ctx.workspace))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ValueError(f"the settings {name[:80]!r} cannot be read: {exc}") from None
         if not isinstance(doc, dict):
@@ -258,7 +259,7 @@ def options(ctx, inner: list[str], given: own_sessions.Given, env: dict, shell, 
         elif flag == "--fallback-model":
             value = ",".join(fallbacks(ctx.model, given)) or ctx.model.split("/", 1)[-1]
         elif flag == "--json-schema" and not value.lstrip().startswith("{"):
-            value = in_workspace(ctx, value).read_text(encoding="utf-8")
+            value = plain_file.read_text(in_workspace(ctx, value), within=ctx.workspace)
         inner = [*inner, flag if value is None else f"{flag}={value}"]
     if given.value("--permission-mode"):
         inner[inner.index("--permission-mode") + 1] = given.value("--permission-mode")
@@ -335,10 +336,10 @@ def trust(ctx, inner: list[str], programs) -> None:
         encoding="utf-8")
 
 
-# Returns: The JSON object in ``p``, {} when it is none.
-def _json(p: Path) -> dict:
+# Returns: The JSON object in ``p``, {} when it is none (or not truly in the project ``within``, when given).
+def _json(p: Path, within: Path | None = None) -> dict:
     try:
-        got = json.loads(plain_file.read_text(p))
+        got = json.loads(plain_file.read_text(p, within=within))
     except (OSError, ValueError):
         return {}
     return got if isinstance(got, dict) else {}
@@ -407,7 +408,7 @@ def from_marketplaces(workspace: Path, said: list[str]) -> list[tuple[str, Path,
     enabled: dict = {}
     markets: dict = dict(MARKETS)
     for rel in (Path(".claude") / "settings.json", Path(".claude") / "settings.local.json"):
-        doc = _json(Path(workspace) / rel) if not (Path(workspace) / rel).is_symlink() else {}
+        doc = _json(Path(workspace) / rel, workspace) if not (Path(workspace) / rel).is_symlink() else {}
         if isinstance(doc.get("enabledPlugins"), dict):
             enabled.update(doc["enabledPlugins"])
         for m, v in (doc.get("extraKnownMarketplaces") or {}).items() \
@@ -454,24 +455,23 @@ def plugin(ctx, source: Path, entry: dict, shell: Path, server: Path, allowed, o
     from adapters._shared.injail import project_config
     from harness.entries import homes
 
-    source = Path(source).resolve()
-    for dirpath, dirs, files in os.walk(source):
-        for n in (*dirs, *files):
-            p = Path(dirpath) / n
-            if p.is_symlink() and not p.resolve().is_relative_to(source):
-                raise ValueError(f"the plugin {source.name} links to {n}, outside its folder")
+    source, copy = Path(source), ctx.scratch / PLUGINS / ".next"
+    shutil.rmtree(copy, ignore_errors=True)
+    if left := copy_plugin(source, ctx.workspace, copy, follow=True):
+        raise ValueError(f"the plugin {source.name} links to {left[0]}, outside its folder")
     at = Path(".claude-plugin") / "plugin.json"
-    doc = _json(source / at) or {k: v for k, v in entry.items() if k != "source"}
-    if not doc and not any((source / d).is_dir() for d in ("skills", "commands", "agents",
+    doc = _json(copy / at) or {k: v for k, v in entry.items() if k != "source"}
+    if not doc and not any((copy / d).is_dir() for d in ("skills", "commands", "agents",
                                                            "hooks")):
         raise ValueError(f"{source.name!r} is not a Claude Code plugin (it has no {at})")
     name = re.sub(r"[^A-Za-z0-9_-]", "-", str(doc.get("name") or source.name))
     root = ctx.scratch / PLUGINS / name
     if root in out.folders:
+        shutil.rmtree(copy)
         said.append(f"a second plugin named {name}")
         return
     shutil.rmtree(root, ignore_errors=True)
-    shutil.copytree(source, root, symlinks=False, ignore=shutil.ignore_patterns(".git"))
+    copy.rename(root)
     data = homes.home(ctx.entry.id) / "plugin-data" / name
     data.mkdir(parents=True, exist_ok=True)
 

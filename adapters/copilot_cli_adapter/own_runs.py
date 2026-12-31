@@ -28,6 +28,7 @@ import uuid
 from pathlib import Path
 
 from adapters._shared import own_sessions
+from adapters._shared.project_copy import copy_folder
 
 # The name of the entry's terminal entry point.
 TERMINAL = "terminal"
@@ -294,7 +295,7 @@ def own_plugins(given: own_sessions.Given, workspace: Path, folder: Path, shell:
     for i, name in enumerate(given.values("--plugin-dir")):
         source = in_project(workspace, name)
         copy = folder / str(i) / source.name
-        plugins.copied(source, Path(workspace), copy)
+        copy_folder(source, Path(workspace), copy)
         try:
             said += [f"its plugin {name}: {s}" for s in plugins.rewrite(
                 copy, {}, shell, server, risk_socket, grant, Path(workspace))]

@@ -37,6 +37,8 @@ from hashlib import md5
 from pathlib import Path
 
 from adapters._shared import own_sessions
+from adapters._shared.injail import plain_file
+from adapters._shared.project_copy import copy_plugin
 
 TERMINAL = "terminal"
 POINTS = ("change", TERMINAL, "web", "vis")
@@ -216,13 +218,15 @@ def in_project(workspace: Path, value: str, folder: bool) -> Path:
     return path
 
 
-# Returns: The YAML mapping of agent file ``path``'s "agent".
+# Returns: The YAML mapping of agent file ``path``'s "agent", a file of ``package``, Kimi CLI's own, or of the
+#   project in ``root``.
 # Errors: ValueError when it is not one.
-def _agent(path: Path) -> dict:
+def agent_file(path: Path, package: Path, root: Path) -> dict:
     import yaml
 
     try:
-        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc = yaml.safe_load(plain_file.read_text(
+            path, within=package if path.is_relative_to(package) else root))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise ValueError(f"the agent file {path.name} cannot be read: {exc}") from None
     agent = doc.get("agent") if isinstance(doc, dict) else None
@@ -243,7 +247,7 @@ def agent_of(path: Path, package: Path, root: Path) -> dict:
         seen.add(path)
         if not path.is_relative_to(root) and not path.is_relative_to(package):
             raise ValueError(f"the agent file {path} is not in the project")
-        own = _agent(path)
+        own = agent_file(path, package, root)
         for key in ("tools", "allowed_tools", "exclude_tools"):
             if key in own:
                 out.setdefault(key, list(own[key] or ()))
@@ -269,12 +273,15 @@ def agent_of(path: Path, package: Path, root: Path) -> dict:
     return out
 
 
-# Copies the plugin of folder ``source`` into Kimi CLI's plugins folder ``plugins``, as `kimi
-# plugin install` does, each of its tools' commands started by Haskap's checked ``server``.
+# Copies the plugin of folder ``source`` of the project at ``workspace`` into Kimi CLI's plugins folder
+# ``plugins``, as `kimi plugin install` does (without a link that leads out of it), each of its tools' commands started by Haskap's checked ``server``.
 # Errors: ValueError for a folder that is no plugin, or a tool it could not start.
-def plugin(source: Path, plugins: Path, server: Path) -> None:
+def plugin(source: Path, plugins: Path, server: Path, workspace: Path) -> None:
+    copy = plugins / ".haskap-next"
+    shutil.rmtree(copy, ignore_errors=True)
     try:
-        spec = json.loads((source / "plugin.json").read_text(encoding="utf-8"))
+        copy_plugin(source, workspace, copy, leave_out=())
+        spec = json.loads((copy / "plugin.json").read_text(encoding="utf-8"))
         name, tools = str(spec["name"]), spec.get("tools") or []
         lines = [shlex.join([str(a) for a in t["command"]]) for t in tools]
     except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -284,10 +291,7 @@ def plugin(source: Path, plugins: Path, server: Path) -> None:
     to = plugins / name
     if to.exists():
         raise ValueError(f"the task's kimi: lines give the plugin {name} twice")
-    shutil.copytree(source, to, symlinks=True)
-    for link in [p for p in to.rglob("*") if p.is_symlink()]:
-        if not link.resolve().is_relative_to(to.resolve()):
-            link.unlink()       # (What it names outside the plugin is not the plugin's.)
+    copy.rename(to)
     # (Its "inject" asks for the model's address and key: neither is a program's to have.)
     spec = {k: v for k, v in spec.items() if k != "inject"}
     spec["tools"] = [{**t, "command": [str(server), "-c", line]}
@@ -295,15 +299,15 @@ def plugin(source: Path, plugins: Path, server: Path) -> None:
     (to / "plugin.json").write_text(json.dumps(spec, indent=2), encoding="utf-8")
 
 
-# Returns: (the servers of MCP configuration file ``path`` ({name: entry}), each one it starts
+# Returns: (the servers of MCP configuration file ``path`` of the project ({name: entry}), each one it starts
 #   started by Haskap's checked ``server``, behind SERVER, which notes in ``ended`` one that ends
 #   before it answers; why each other one is not given), ``taken`` the names of Haskap's own.
 # Errors: ValueError when it is no MCP configuration.
-def servers(path: Path, server: Path, risk_socket: str, grant: str, ended: Path, taken=()
+def servers(path: Path, workspace: Path, server: Path, risk_socket: str, grant: str, ended: Path, taken=()
             ) -> tuple[dict, list[str]]:
     from adapters._shared.injail import project_config
 
-    doc, why = project_config.read_json(path)
+    doc, why = project_config.read_json(path, workspace)
     theirs = doc.get("mcpServers") if isinstance(doc, dict) else None
     if why or not isinstance(theirs, dict) or not theirs:
         raise ValueError(f"{path.name} is no MCP configuration ({why or 'no mcpServers'})")

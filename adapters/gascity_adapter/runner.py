@@ -99,6 +99,7 @@ from pathlib import Path
 
 from adapters._shared import host_agents, project_home, terminal
 from adapters._shared.injail import confine, helper_bin
+from adapters._shared.project_copy import copy_files
 from adapters.gascity_adapter import own_pack, pack_folders
 from adapters.gascity_adapter.shim.haskap_gascity_collaborate import (
     POLECATS,
@@ -291,15 +292,7 @@ def rig_files(workspace: Path, rels, dest: Path) -> Path:
         listed = subprocess.run(["git", "ls-files", "-z", "--others", "--exclude-standard",
                                  "--", *present], env=env, check=True, capture_output=True,
                                 text=True).stdout.split("\0")
-    for rel in filter(None, listed):
-        steps = Path(rel).parts
-        if any((Path(workspace).joinpath(*steps[:n])).is_symlink()
-               for n in range(1, len(steps) + 1)):
-            continue
-        src = Path(workspace) / rel
-        if src.is_file():
-            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, dest / rel)
+    copy_files(workspace, dest, lambda _rel: True, only=filter(None, listed))
     return dest
 
 
@@ -811,7 +804,7 @@ def own_agents(task: str, project: Path) -> list[tuple[str, str, str]]:
         return []
     entries = {v: k for k, v in PROVIDERS.items()}
     return [(a.name, entries.get(str(a.get("provider")), ""), str(a.get("provider")))
-            for a in pack_folders.agents(Path(project) / named) if a.get("provider")]
+            for a in pack_folders.agents(Path(project) / named, Path(project)) if a.get("provider")]
 
 
 class _Runner:

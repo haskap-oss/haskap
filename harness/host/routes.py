@@ -642,7 +642,7 @@ def _merge(run, node, visit: int, route: hw.Route, own: RouteRun, copies: route_
 def _test_together(run, journal, node, visit: int, folder: Path, copies: route_copies.Copies,
                    held: State, results: dict) -> str:
     from harness.host import checks, graph
-    from harness.runtime import git_ops, host_git, testing
+    from harness.runtime import host_git, testing
 
     changed = [r for r in node.routes if (held["merged"].get(r.id) or {}).get("files")]
     if run.workspace is None or len(changed) < 2 or "tested" in held.doc:
@@ -654,8 +654,7 @@ def _test_together(run, journal, node, visit: int, folder: Path, copies: route_c
     # Returns: What the tests say of commit ``commit``.
     def tests(commit: str):
         try:
-            tree = git_ops.export_tree(copies.folder / f"{route_copies.RUN}.git", commit,
-                                       folder / "tests")
+            tree = copies.export(route_copies.RUN, commit, folder / "tests")
             return testing.run_tests(command=command, cwd=tree, timeout=TEST_SECONDS)
         finally:
             file_lock.rmtree(folder / "tests", ignore_errors=True)
@@ -701,7 +700,7 @@ def _test_together(run, journal, node, visit: int, folder: Path, copies: route_c
                                                 held["merged"][since.id]["files"])),
             visit * 1000 + order * 100 + 99, results)
         got = now()
-    except (git_ops.GitError, host_git.GitError, ValueError) as exc:
+    except (host_git.GitError, route_copies.CopiesError, ValueError) as exc:
         return ends(f"the project's tests could not be run on it: {str(exc)[:300]}")
     if got.passed:
         said(run, node, visit, since, "tests_mended")

@@ -29,6 +29,7 @@ import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 
+from adapters._shared.injail import plain_file
 from adapters.jcode_adapter import asking
 
 # In the home Haskap keeps for it: the person's own build and what is known of it, and the crates.
@@ -54,7 +55,7 @@ CLI_NOTE = (" Build with the selfdev tool's action `build`, and wait for it. The
 #   tells them: is_jcode_repo, desktop_repo_root).
 def checkout(folder: Path) -> str:
     try:
-        doc = tomllib.loads((Path(folder) / "Cargo.toml").read_text(encoding="utf-8"))
+        doc = tomllib.loads(plain_file.read_text(Path(folder) / "Cargo.toml", within=folder))
     except (OSError, ValueError):
         return ""
     name = (doc.get("package") or {}).get("name") if isinstance(doc.get("package"), dict) else ""

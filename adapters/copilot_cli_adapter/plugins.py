@@ -78,7 +78,8 @@ from adapters._shared.injail.copilot_plugins import (
     manifest_path,
     wanted,
 )
-from harness.runtime import file_lock, plain_copy, terminal_net
+from adapters._shared.project_copy import copy_folder
+from harness.runtime import file_lock, terminal_net
 
 __all__ = ["AGENT_DIRS", "BUILT_IN", "CATALOGS", "HOOK_FILES", "LSP_FILES", "MANIFESTS",
            "MCP_FILES", "SETTINGS", "Withheld", "manifest_path", "wanted"]
@@ -428,19 +429,6 @@ def market_root(workspace: Path, market: str, markets: dict, tree_of) -> Path:
     return Path(tree_of(source))
 
 
-# Copies the plugin's ``folder`` to the new folder ``copy``, links as links: one in the project at
-# ``workspace``, which a program may be changing, from there down through no link.
-# Errors: OSError.
-def copied(folder: Path, workspace: Path, copy: Path) -> None:
-    folder, top = Path(folder), Path(workspace)
-    for base in (top, top.resolve()):
-        if folder.is_relative_to(base):
-            rel = folder.relative_to(base).as_posix()
-            plain_copy.copy_tree(top.resolve(), copy, rel="" if rel == "." else rel)
-            return
-    plain_copy.copy_tree(folder, copy)
-
-
 # Returns: (the plugin folders to give by --plugin-dir (copies in ``scratch``), what is not
 #   given, each said) for the project in ``workspace``, as the header says: ``shell`` Haskap's
 #   checked shell, ``server`` its checked server, ``risk_socket`` the run's, ``grant`` the
@@ -464,7 +452,7 @@ def give(workspace: Path, scratch: Path, shell: Path, server: Path, risk_socket:
             copy = Path(scratch) / COPY_DIR / market / name
             file_lock.rmtree(copy, ignore_errors=True)
             copy.parent.mkdir(parents=True, exist_ok=True)
-            copied(folder, Path(workspace), copy)
+            copy_folder(folder, Path(workspace), copy)
             said += [f"{what}: {s}" for s in rewrite(copy, entry, shell, server, risk_socket,
                                                      grant, Path(workspace), python)]
             out.append(copy)

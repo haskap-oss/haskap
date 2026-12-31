@@ -8,8 +8,9 @@
 # naming a command (fsmonitor, external diff, credential helper, filters, merge drivers,
 # signing programs). Pinning keys off is only a denylist, so the boundary is by whose
 # repository it is. run_confined and run_confined_bytes: an agent-writable repository; git
-# runs under confine.py (Landlock: writes only beneath the paths the caller names, no
-# network), so whatever the repository makes git run is limited the same way. run and out:
+# runs under confine.py (Landlock: writes only beneath the paths the caller names, reads only
+# the repository, what the caller names and the system's programs, no network, no key or token
+# in its environment), so whatever the repository makes git run is limited the same way. run and out:
 # a repository whose config the harness wrote; they do not neutralise filters, drivers or
 # signing settings, so they must not be used in an agent-writable repository. A commit
 # leaves an agent-writable repository by a fetch into a harness-owned one (git_ops.freeze,
@@ -230,6 +231,16 @@ def _without_git_vars(env: dict[str, str]) -> dict[str, str]:
 FROZEN_SUFFIX = ".frozen"
 
 
+# Makes frozen candidate ``repo`` (git_ops.freeze) readable again: only the harness writes it, but an agent
+# process can still change the modes of what it can reach, which would make git fail to read it. Any other
+# repository is left alone. Side effects: harness.record.reclaim.restore_tree.
+def within_reach(repo: Path | str) -> None:
+    if str(repo).endswith(FROZEN_SUFFIX):
+        from harness.record.reclaim import restore_tree
+
+        restore_tree(repo, root=Path(repo).parent)
+
+
 # Runs git -C repo with SAFE_CONFIG pinned, for a repository whose config the harness wrote.
 # Inputs: extra_env is added last (it may set GIT_* variables); binary=True returns stdout
 #   and stderr as bytes, for a caller that writes file content back unchanged; input is given
@@ -245,13 +256,7 @@ FROZEN_SUFFIX = ".frozen"
 def run(repo: Path | str, *args: str, extra_env: dict[str, str] | None = None, timeout: int = 600,
         binary: bool = False, input: bytes | str | None = None) -> subprocess.CompletedProcess:
     text = {} if binary else {"text": True, "encoding": "utf-8", "errors": "replace"}
-    if str(repo).endswith(FROZEN_SUFFIX):
-        # A frozen candidate (git_ops.freeze): only the harness writes it, but an agent
-        # process can still change the modes of what it can reach, which would make git
-        # fail to read it. Access is restored first (harness.record.reclaim).
-        from harness.record.reclaim import restore_tree
-
-        restore_tree(repo, root=Path(repo).parent)
+    within_reach(repo)
     return subprocess.run(
         [git_binary(), "-C", str(repo), *SAFE_CONFIG, *args],
         capture_output=True, check=False, timeout=timeout, input=input, **text,
@@ -259,71 +264,185 @@ def run(repo: Path | str, *args: str, extra_env: dict[str, str] | None = None, t
              **_ISOLATED, **_transport_limits(), **(extra_env or {})})
 
 
+# Linux: the folders of "/" that hold the system's own programs and settings, which git and a program a
+# repository names (git-lfs in /usr/bin) need. Every other folder of "/" is kept from them.
+_SYSTEM = frozenset({"bin", "etc", "lib", "lib32", "lib64", "libx32", "nix", "opt", "proc", "sbin",
+                     "snap", "sys", "usr"})
+# Devices confine gives every program, of no use to git: other programs' shared memory, and the terminals.
+_NO_DEVICES = ("/dev/shm", "/dev/pts", "/dev/ptmx", "/dev/tty")
+
+
+# Returns: The folders the git at ``git`` is installed in, where they are not the system's: a git under the
+#   person's home (or Homebrew's) needs its own parts, and only them where its folder holds the home itself.
+def _git_places(git: str) -> list[str]:
+    out = []
+    home = os.path.realpath(Path.home())
+    for at in dict.fromkeys((os.path.abspath(git), os.path.realpath(git))):
+        prefix = os.path.dirname(os.path.dirname(at))
+        if prefix == "/" or prefix.split("/")[1] in _SYSTEM:
+            continue
+        if home == prefix or home.startswith(prefix + "/"):
+            out += [at, *(os.path.join(prefix, *part) for part in (("libexec", "git-core"), ("share", "git-core")))]
+        else:
+            out.append(prefix)
+    return out
+
+
+# What a git in ``repo`` (and whatever that repository makes it start) may not read, and what it may.
+# Inputs: readable and hidden are the caller's own; persons says the repository is the person's own.
+# Returns: (hidden, readable) for confine.command.
+# A repository an agent wrote names programs (filters, textconv, drivers), and what they print is put into
+# files, diffs and commits that agents and the person's reviewers read. So on Linux they read only the
+# repository, what the caller names, the system, the toolchains, and what git and confine need themselves; on
+# macOS and Windows confine denies every other read of its own accord. The person's own list of ignored files
+# (and attributes) counts in every repository, as git has it. A folder the caller names is read where it
+# leads: it must be one no agent can put a link at.
+def _reads(repo: Path | str, git: str, readable: Sequence[Path | str], hidden: Sequence[Path | str],
+           persons: bool) -> tuple[list[str], list[str]]:
+    from harness.runtime import own_git
+
+    may = [str(Path(repo).resolve()), *(str(p) for p in readable), *own_git.read_roots()]
+    if sys.platform != "linux":
+        return [str(p) for p in hidden], may
+    if persons and not hidden:
+        return [], []
+    from harness.runtime import confine, confined_driver, sandbox, toolchains
+
+    try:
+        tops = [f"/{n}" for n in os.listdir("/") if n not in _SYSTEM and not os.path.islink(f"/{n}")]
+    except OSError:
+        tops = ["/home", "/root", "/run", "/tmp", "/var", "/mnt", "/media", "/srv"]
+    kept_out = [*tops, *_NO_DEVICES, *confined_driver.scope(), *map(str, sandbox.secret_paths()),
+                *(str(p) for p in hidden)]
+    settings = Path.home() / ".config" / "git"
+    may += [*_git_places(git), str(toolchains.install_root()), str(confine.CONFINE_PY.parent),
+            sys.prefix, sys.base_prefix, str(settings / "ignore"), str(settings / "attributes")]
+    return list(dict.fromkeys(kept_out)), [p for p in dict.fromkeys(may) if os.path.exists(p)]
+
+
+# Returns: The environment of a confined git: what confine passes on to any untrusted program and nothing else,
+#   so no key, token or socket of the person's is in it, not even in the process that confines it.
+def _confined_env(extra_env: dict[str, str] | None = None) -> dict[str, str]:
+    from harness.runtime import confine
+
+    env = subprocess_env()
+    if sys.platform == "linux":
+        env = confine.untrusted_environment(env)
+    return {**_without_git_vars(env), "GIT_TERMINAL_PROMPT": "0", **_ISOLATED, **_transport_limits(),
+            **(extra_env or {})}
+
+
+# Returns: Words for a git that failed in ``repo`` whose own files send it to a folder it was not given (a .git that
+#   points elsewhere, borrowed objects); "" when they do not. ``may`` is what it was given.
+def _sent_elsewhere(repo: Path | str, may: Sequence[Path | str]) -> str:
+    from harness.runtime import anchored
+
+    root = Path(repo).resolve()
+    given = [os.path.realpath(p) for p in (root, *may)]
+    asked = []
+    if (root / ".git").is_symlink():
+        asked.append(os.path.realpath(root / ".git"))
+    for rel, base in ((".git", ""), (".git/commondir", ".git"), (".git/objects/info/alternates", ".git/objects"),
+                      ("objects/info/alternates", "objects")):
+        try:
+            text = os.fsdecode(anchored.read_bytes(root, rel, 65536) or b"")
+        except (OSError, ValueError):
+            continue
+        asked += [os.path.realpath(root / base / line.removeprefix("gitdir:").strip())
+                  for line in text.splitlines()[:20] if line.strip() and "\0" not in line]
+    for place in asked:
+        if not any(place == g or place.startswith(g.rstrip(os.sep) + os.sep) for g in given):
+            return (f"\nThis repository keeps a part of itself in {place}, outside its own folder, and Haskap lets "
+                    "git read only the working copy itself.\n")
+    return ""
+
+
 # Runs git in a repository an agent can write, under the same Landlock confinement as an agent.
 # Inputs: writable is the only set of paths git (and anything the repository makes it run:
 #   a filter, a driver, a signing program) may change, plus the devices confine.py allows;
 #   the caller names them from its own knowledge of the copy, never by asking git in it.
-#   hidden and readable are confine.command's read scope (an agent's own, for a tool that
-#   reads history for it); by default reads are not restricted. extra_env is added last
-#   (who a commit is by); the repository's programs see it.
+#   readable are further places it may read (what is writable is readable too): the git folder of a
+#   linked worktree, a bundle or patch from elsewhere, named the same way. hidden are places it may
+#   not read. persons=True: the repository is the person's own, which no agent can write: it may be
+#   spread over folders Haskap does not know (a worktree, borrowed objects), so on Linux its git
+#   reads what the person can. extra_env is added last (who a commit is by); the repository's
+#   programs see it.
 # Returns: The CompletedProcess, text decoded as UTF-8 with replacement. Exit 126 is
-#   confine.py refusing: it could not confine the process and ran nothing.
+#   confine.py refusing: it could not confine the process and ran nothing. Where git failed and the
+#   repository points to a folder nobody named, stderr says so.
 # Errors: ConfinementRefused through confine_check.require_confined when this host cannot
 #   confine git (not Linux, Landlock ABI too old, no seccomp network filter or user
 #   notification, or git too old); GitUnsafe or FileNotFoundError through git_binary;
 #   subprocess.TimeoutExpired.
 # Side effects: Starts confine.py with --no-network around git, tied to this process (parent).
-# No network: confine.py refuses non-local sockets with seccomp and TCP with Landlock. Reads
-# are restricted only when hidden is given.
+# No network: confine.py refuses non-local sockets with seccomp and TCP with Landlock. What it may
+# read: _reads; its environment: _confined_env.
 def run_confined(repo: Path | str, *args: str, writable: Sequence[Path | str] = (),
                  timeout: int = 600, hidden: Sequence[Path | str] = (),
-                 readable: Sequence[Path | str] = (),
+                 readable: Sequence[Path | str] = (), persons: bool = False,
                  extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
-    from harness.runtime import confine, confine_check, own_git
+    return _confined(repo, args, writable, timeout, hidden, readable, persons, extra_env,
+                     text=True, encoding="utf-8", errors="replace")
+
+
+# run_confined with stdout and stderr as raw bytes: a blob's exact content (binary, CRLF,
+# any encoding). Same confinement, errors and side effects as run_confined.
+def run_confined_bytes(repo: Path | str, *args: str, writable: Sequence[Path | str] = (),
+                       timeout: int = 600, readable: Sequence[Path | str] = (),
+                       persons: bool = False) -> subprocess.CompletedProcess:
+    return _confined(repo, args, writable, timeout, (), readable, persons, None)
+
+
+# Runs one git command for run_confined and run_confined_bytes; ``how`` is given to subprocess.run.
+def _confined(repo, args, writable, timeout, hidden, readable, persons, extra_env, **how):
+    from harness.runtime import confine, confine_check
 
     confine_check.require_confined("git")
-    native = sys.platform in ("darwin", "win32")   # reads denied by default there
-    read_scope = [*readable, *own_git.read_roots()] if hidden else []
-    if native:
-        # Native policies deny reads by default. The caller chose this
-        # repository and every writable metadata root; do not follow its .git
-        # pointer to invent authority over another folder.
-        read_scope = [str(Path(repo).resolve()), *readable, *own_git.read_roots()]
-    # Haskap's own git stays readable under a read scope that hides the toolchains.
-    argv = confine.command([git_binary(), "-C", str(repo), *SAFE_CONFIG, *args],
-                           [str(p) for p in writable], parent=os.getpid(), hidden=hidden,
-                           readable=read_scope, ways_down=True)
-    return subprocess.run(
-        argv, capture_output=True, check=False, timeout=timeout,
-        text=True, encoding="utf-8", errors="replace",
-        **({"cwd": str(Path(repo).resolve())} if native else {}),
-        env={**_without_git_vars(subprocess_env()), "GIT_TERMINAL_PROMPT": "0",
-             **_ISOLATED, **_transport_limits(), **(extra_env or {})})
+    git = git_binary()
+    kept_out, may = _reads(repo, git, readable, hidden, persons)
+    argv = confine.command([git, "-C", str(repo), *SAFE_CONFIG, *args],
+                           [str(p) for p in writable], parent=os.getpid(), hidden=kept_out,
+                           readable=may, ways_down=True)
+    got = subprocess.run(
+        argv, capture_output=True, check=False, timeout=timeout, **how,
+        **({"cwd": str(Path(repo).resolve())} if sys.platform in ("darwin", "win32") else {}),
+        env=_confined_env(extra_env))
+    return _with_reason(got, repo, [*may, *writable], persons)
+
+
+# Returns: ``got`` with the reason added to its stderr when git failed for a folder it was not given.
+def _with_reason(got: subprocess.CompletedProcess, repo, may, persons: bool) -> subprocess.CompletedProcess:
+    if got.returncode and not persons:
+        why = _sent_elsewhere(repo, may)
+        got.stderr += why if isinstance(got.stderr, str) else why.encode()
+    return got
 
 
 # Runs several git commands that only read (nothing is writable) in one repository an agent can write, one after another
 # in a single confined process on Linux: what confines a command costs far more than such a command itself.
-# Inputs: each of ``commands`` is what run_confined takes as args; ``timeout`` is for all of them together.
+# Inputs: each of ``commands`` is what run_confined takes as args; ``timeout`` is for all of them together; readable as
+#   run_confined's.
 # Returns: Each command's CompletedProcess as run_confined gives one, in order; stderr is of all of them together. The
 #   first that fails is the last that ran: what follows it has its exit code and no output.
 # Errors: As run_confined.
-def run_confined_each(repo: Path | str, *commands: Sequence[str],
-                      timeout: int = 600) -> list[subprocess.CompletedProcess]:
+def run_confined_each(repo: Path | str, *commands: Sequence[str], timeout: int = 600,
+                      readable: Sequence[Path | str] = ()) -> list[subprocess.CompletedProcess]:
     if sys.platform != "linux":
-        return [run_confined(repo, *c, timeout=timeout) for c in commands]
+        return [run_confined(repo, *c, timeout=timeout, readable=readable) for c in commands]
     from harness.runtime import confine, confine_check
 
     confine_check.require_confined("git")
+    git = git_binary()
+    kept_out, may = _reads(repo, git, readable, (), False)
     # (After each command's output, a line only this start knows and how it ended.)
     mark = f"\0haskap-{secrets.token_hex(16)}"
     said = "printf '\\0%s %d\\0' " + shlex.quote(mark[1:])
-    script = "".join(f"{shlex.join([git_binary(), '-C', str(repo), *SAFE_CONFIG, *c])}; code=$?; "
+    script = "".join(f"{shlex.join([git, '-C', str(repo), *SAFE_CONFIG, *c])}; code=$?; "
                      f"{said} $code; [ $code = 0 ] || exit $code\n" for c in commands)
-    argv = confine.command(["/bin/sh", "-c", script], [], parent=os.getpid(), ways_down=True)
-    proc = subprocess.run(argv, capture_output=True, check=False, timeout=timeout,
-                          text=True, encoding="utf-8", errors="replace", env={
-                              **_without_git_vars(subprocess_env()), "GIT_TERMINAL_PROMPT": "0",
-                              **_ISOLATED, **_transport_limits()})
+    argv = confine.command(["/bin/sh", "-c", script], [], parent=os.getpid(), hidden=kept_out,
+                           readable=may, ways_down=True)
+    proc = _with_reason(subprocess.run(argv, capture_output=True, check=False, timeout=timeout, text=True,
+                                       encoding="utf-8", errors="replace", env=_confined_env()), repo, may, False)
     out, rest = [], proc.stdout
     for _ in commands:
         text, found, rest = rest.partition(mark + " ")
@@ -332,25 +451,6 @@ def run_confined_each(repo: Path | str, *commands: Sequence[str],
         ended = int(code) if found and code.isdigit() else proc.returncode or 1
         out.append(subprocess.CompletedProcess(argv, ended, text, proc.stderr))
     return out
-
-
-# run_confined with stdout and stderr as raw bytes: a blob's exact content (binary, CRLF,
-# any encoding). Same confinement, errors and side effects as run_confined.
-def run_confined_bytes(repo: Path | str, *args: str, writable: Sequence[Path | str] = (),
-                       timeout: int = 600) -> subprocess.CompletedProcess:
-    from harness.runtime import confine, confine_check, own_git
-
-    confine_check.require_confined("git")
-    native = sys.platform in ("darwin", "win32")   # reads denied by default there
-    argv = confine.command([git_binary(), "-C", str(repo), *SAFE_CONFIG, *args],
-                           [str(p) for p in writable], parent=os.getpid(),
-                           readable=[str(Path(repo).resolve()), *own_git.read_roots()] if native else (),
-                           ways_down=True)
-    return subprocess.run(
-        argv, capture_output=True, check=False, timeout=timeout,
-        **({"cwd": str(Path(repo).resolve())} if native else {}),
-        env={**_without_git_vars(subprocess_env()), "GIT_TERMINAL_PROMPT": "0",
-             **_ISOLATED, **_transport_limits()})
 
 
 # Runs git through run and returns its stdout (not stripped).

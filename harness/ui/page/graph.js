@@ -2,7 +2,7 @@
 // Purpose: Renders a catalog entry's graph, a Haskap plan's or saved workflow's graph and a host
 //   run's live Workflow graph as interactive SVG (layout, pan and zoom, details panel, what can be done on a
 //   line, PNG export).
-// Used by: inlined into the page by harness.ui.server.page_bytes; window.HaskapGraph's mountGraph
+// Used by: the page, as one of its parts (harness.ui.server.page_script); window.HaskapGraph's mountGraph
 //   and unmount: page/catalog.js (an entry's graph, GET /api/catalog/<id>/graph), page/plan.js,
 //   page/new_planner.js and page/myagents.js (a workflow's graph, harness/ui/plan_graph.py),
 //   page/entry_run.js and page/conversation_run.js (a host run's live Workflow graph,
@@ -17,7 +17,7 @@
 // ("can"), harness/ui/step_details.py a step's details. Pan, zoom, fit, keyboard and touch. Nothing here changes a
 // workflow or reaches a provider: what a line's menu offers is done by the page's own functions (mountGraph's options).
 //
-// Kept in its own file (served inside the page, harness/ui/server.py page_bytes).
+// Kept in its own file (served as one of the page's parts, harness/ui/server.py page_script).
 (function () {
   'use strict';
   const SVG = 'http://www.w3.org/2000/svg';

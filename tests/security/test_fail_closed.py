@@ -448,7 +448,7 @@ import os, sys
 from harness.runtime import confine
 top = sys.argv[1]
 hidden, home, open_, kept, secret = (os.path.join(top, n) for n in ("hidden", "home", "open", "home/way/kept", "home/secret"))
-real_scandir, listed = os.scandir, []
+real_listdir, listed = os.listdir, []
 
 
 def write(path):
@@ -461,34 +461,27 @@ def link(path, to):
     os.symlink(to, path)
 
 
-# Another program's changes, each right after the folder was listed and before a name in it is judged: new names, a plain
+# Another program's changes, right after the folder was listed and before a name in it is judged: new names, a plain
 # file and a place that was readable made links to a hidden folder, a hidden one made a link to a readable folder, and the
-# way to a kept folder made a link to a hidden one.
-class Listing:
-    def __init__(self, d):
-        self.d, self.it = d, real_scandir(d)
-
-    def __enter__(self):
-        return self.it.__enter__()
-
-    def __exit__(self, *a):
-        self.it.__exit__(*a)
-        if self.d in (top, hidden, home):
-            listed.append(os.path.basename(self.d))
-            write(os.path.join(self.d, "new"))
-        if self.d == top:
-            link(os.path.join(top, "plain"), secret)
-            link(os.path.join(top, "place"), secret)
-        if self.d == hidden:
-            link(os.path.join(hidden, "plain"), secret)
-            link(os.path.join(hidden, "to-open"), open_)
-        if self.d == home:
-            link(os.path.join(home, "way2"), secret)
+# way to a kept folder made a link to a hidden one. (The hidden folders themselves are never listed.)
+def listing(d):
+    names = real_listdir(d)
+    if d in (top, hidden, home):
+        listed.append(os.path.basename(d))
+    if d == top:
+        for at in (top, hidden, home):
+            write(os.path.join(at, "new"))
+        for at in (top, hidden):
+            link(os.path.join(at, "plain"), secret)
+        link(os.path.join(top, "place"), secret)
+        link(os.path.join(hidden, "to-open"), open_)
+        link(os.path.join(home, "way2"), secret)
+    return names
 
 
-os.scandir = Listing
+os.listdir = listing
 confine.restrict([], hidden=[hidden, home], readable=[kept, os.path.join(home, "way2", "kept"), os.path.join(hidden, "way")])
-os.scandir = real_scandir
+os.listdir = real_listdir
 print(sorted(listed))
 for rel in ("new", "hidden/new", "home/new", "plain/key", "place/key", "hidden/plain/key", "home/way2/key", "home/secret/key",
             "hidden/to-open/word", "open/word", "home/way/kept/word"):
@@ -515,7 +508,7 @@ def test_what_changes_between_the_listing_and_the_start_opens_nothing(tmp_path):
                           check=False, env={**os.environ, "PYTHONPATH": str(ROOT)})
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.splitlines() == [
-        "['hidden', 'home', '" + top.name + "']",
+        f"['{top.name}']",
         *(f"{n} PermissionError" for n in ("new", "hidden/new", "home/new", "plain/key", "place/key", "hidden/plain/key",
                                            "home/way2/key", "home/secret/key")),
         "hidden/to-open/word open", "open/word open", "home/way/kept/word kept"]

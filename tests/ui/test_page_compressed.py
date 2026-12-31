@@ -1,6 +1,5 @@
 # tests/ui/test_page_compressed.py
-# Purpose: Checks that the page is sent gzip-compressed to a browser that accepts it (a phone
-#   or another computer on a slow link loads about 0.7 MB instead of 2.5 MB), unchanged once
+# Purpose: Checks that the page is sent gzip-compressed to a browser that accepts it, unchanged once
 #   decompressed, and sent plain to a client that does not ask for compression; and that it
 #   is kept by the browser and revalidated (no-cache, an ETag per variant, a bodyless 304
 #   while unchanged), with the built page itself cached until one of its files changes.
@@ -159,7 +158,7 @@ def test_the_built_page_is_cached_until_one_of_its_files_changes(tmp_path, monke
     server._PAGE_CACHE.clear()
 
     first = server.page_bytes()
-    assert b"one" in first and b"window.one" in first
+    assert b"one" in first and b"window.one" in server.page_script("parts")
     assert server.page_bytes() is first          # kept, not rebuilt
 
     index.write_bytes(b'<html lang="en"><body><div class="app">two, longer</div>'
@@ -168,13 +167,15 @@ def test_the_built_page_is_cached_until_one_of_its_files_changes(tmp_path, monke
     assert b"two, longer" in second and second is not first
 
     (parts / "a.js").write_text("window.two = 22;")
-    assert b"window.two" in server.page_bytes()
+    third = server.page_bytes()                  # (it names the script by its version)
+    assert third != second and b"window.two" in server.page_script("parts")
 
     french = server.page_bytes(lang="fr")
-    assert b"un" in french
+    assert b"/page/words-fr.js" in french and b'"un"' in server.page_script("words-fr")
     # Even when a copy preserves the timestamp, both caches must see the size change.
     path = catalogues / "fr.json"
     before = path.stat()
     path.write_text(json.dumps({"one": "une, plus long"}))
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
-    assert b"une, plus long" in server.page_bytes(lang="fr")
+    assert server.page_bytes(lang="fr") != french
+    assert b"une, plus long" in server.page_script("words-fr")

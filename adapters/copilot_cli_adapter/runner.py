@@ -138,6 +138,7 @@ from pathlib import Path
 
 from adapters._shared import grant_env, model_env
 from adapters._shared import terminal as terminal_mod
+from adapters._shared.injail import plain_file
 from adapters.copilot_cli_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
 
@@ -624,7 +625,7 @@ def project_agents(ctx, trusted: bool, server: Path | None
 
         try:
             text = copilot_agents.rewritten(
-                path.read_text(encoding="utf-8"), withheld if server is None else
+                plain_file.read_text(path, within=top), withheld if server is None else
                 plugins.checked_servers(f"its agent {rel}'s", server, project_config.risk_value(
                     ctx.risk_socket or ""), GRANT_ENV, said))
         except (OSError, ValueError) as exc:

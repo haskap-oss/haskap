@@ -4,7 +4,7 @@
 //   a conversation, and the agents and workflows deleted in Agents & workflows), and the
 //   conversation settings in Settings, System, Conversations. With more than one thing in Trash that
 //   can be deleted permanently, Delete all empties it after asking (purgeAllDialog).
-// Used by: inlined into the page by harness.ui.server.page_bytes; index.html rowFor (convMenuFor),
+// Used by: the page, as one of its parts (harness.ui.server.page_script); index.html rowFor (convMenuFor),
 //   paintSidebar (paintTrashLink) and drawAppearance (convSettingsRows, drawTrash); page/myagents.js
 //   (openConvMenu for an agent's or a workflow's card, loadAgentTrash after one is deleted).
 //

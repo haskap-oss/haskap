@@ -581,11 +581,11 @@ class _Runner:
         said += s
         if given is not None and given.value("--trust-folder") is not None:
             path = Path(ctx.workspace) / PROJECT_SETTINGS
-            doc = copies.get(path) or project_config.read_json(path)[0] or {}
+            doc = copies.get(path) or project_config.read_json(path, ctx.workspace)[0] or {}
             if doc.get("disableAllHooks") is True and doc.get("hooks"):
                 copies[path] = {k: v for k, v in doc.items() if k != "hooks"}
             path = Path(ctx.workspace) / ".lsp.json"
-            doc, why = project_config.read_json(path)
+            doc, why = project_config.read_json(path, ctx.workspace)
             said += [f"its .lsp.json ({why})"] if why else []
             if doc is not None or why:
                 copies[path] = family.languages(doc, folder / "languages", server,
@@ -628,7 +628,7 @@ class _Runner:
         for name in extensions:
             got, theirs = family.extension(
                 own_runs.in_project(ctx.workspace, name), qwen_dir / "extensions", EXTENSION,
-                server, ctx.risk_socket or "", GRANT_ENV, said)
+                server, ctx.risk_socket or "", GRANT_ENV, said, ctx.workspace)
             names += [n for n in theirs if n not in own]
             sealed.append(qwen_dir / "extensions" / got)
         withheld.write_text(json.dumps(said) + "\n", encoding="utf-8")

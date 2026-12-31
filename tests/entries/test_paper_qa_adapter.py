@@ -359,6 +359,38 @@ def test_its_preset_details_and_settings_come_from_the_task():
     assert not r.uses("paperqa_docling", "pymupdf", [])
 
 
+# Zotero desktop's PDFs are copies in its home, which its jail may write: what a run writes there
+# never reaches the person's own file, a hard link an older Haskap left there is taken away, and a
+# changed file of theirs is copied again.
+def test_zotero_desktops_pdfs_are_copies(tmp_path):
+    from adapters.paper_qa_adapter import runner
+
+    mine = tmp_path / "Zotero" / "storage" / "ABCD1234" / "My paper.pdf"
+    mine.parent.mkdir(parents=True)
+    mine.write_bytes(b"%PDF my paper")
+    storage, cache = tmp_path / "Zotero" / "storage", tmp_path / "home" / "zotero-desktop"
+    cache.mkdir(parents=True)
+    held = cache / "ABCD1234.pdf"
+    for left in (held, cache / ".ABCD1234.pdf.part", cache / "GONE1234.pdf"):
+        os.link(mine, left)
+    for _ in range(2):
+        runner.zotero_cache(storage, cache)
+        assert [p.name for p in cache.iterdir()] == [held.name]
+        assert held.read_bytes() == mine.read_bytes() and mine.stat().st_nlink == 1
+    held.write_bytes(b"%PDF by a run")
+    assert mine.read_bytes() == b"%PDF my paper"
+    mine.write_bytes(b"%PDF my paper, corrected")
+    runner.zotero_cache(storage, cache)
+    assert held.read_bytes() == mine.read_bytes() and not os.path.samefile(held, mine)
+    # A link a run left under the PDF's name is replaced, never written through.
+    other = tmp_path / "other.txt"
+    other.write_text("theirs")
+    held.unlink()
+    held.symlink_to(other)
+    runner.zotero_cache(storage, cache)
+    assert other.read_text() == "theirs" and held.read_bytes() == mine.read_bytes()
+
+
 # Its local embeddings, Zotero papers and Qdrant vector store, from the task's first lines.
 def test_its_local_embeddings_zotero_papers_and_qdrant_come_from_the_task():
     import importlib.util

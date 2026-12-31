@@ -26,13 +26,13 @@ _native = native.part("plain_copy")
 # Copies folder ``src`` (or folder ``rel`` in it, with no link on the way to it) to ``dest``, its links as links or, without
 #   ``links``, not at all, files and folders with their modes and times. Nothing called as one of ``leave_out`` is
 #   copied, nor what is called as the second of a pair of ``beside`` in a folder that has something called as the first.
-#   What is gone when its turn comes is left out.
+#   What is gone when its turn comes is left out. ``over``: dest may be there, its files of the same names replaced.
 # Returns: Whether its files hold no more than ``most`` bytes in all; dest is there in part when they hold more.
-# Errors: OSError when it cannot be read (or is a link itself), or dest is there or cannot be written; ValueError (on
+# Errors: OSError when it cannot be read (or is a link itself), or dest is there (not with ``over``) or cannot be written; ValueError (on
 #   Windows an OSError) for a rel that is no path inside src.
 def copy_tree(src: Path, dest: Path, *, rel: str = "", links: bool = True, leave_out: Iterable[str] = (),
-              beside: Iterable[tuple[str, str]] = (), most: int | None = None) -> bool:
-    return _copy(Path(src), Path(dest), links, list(leave_out), False, rel, list(beside), most)
+              beside: Iterable[tuple[str, str]] = (), most: int | None = None, over: bool = False) -> bool:
+    return _copy(Path(src), Path(dest), links, list(leave_out), over, rel, list(beside), most)
 
 
 # Copies the plain files and folders of ``src`` into ``dest`` and leaves out every link (dangling or not), so the host

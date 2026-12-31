@@ -860,7 +860,9 @@ ${CALM_CSS}
     const media = query => typeof window.matchMedia === 'function' ? window.matchMedia(query) : {matches: false};
     const reduced = media('(prefers-reduced-motion: reduce)'), transparency = media('(prefers-reduced-transparency: reduce)'), forced = media('(forced-colors: active)');
     let view = null, failed = false, failureReason = '', inView = true, destroyed = false, observer = null, state = rendererState(prefs), shown = '', error = '';
-    let frameMs = 0, heavy = false, samples = null, sampleTimer = 0, toneTimer = 0, colors = themeColors();
+    let frameMs = 0, heavy = false, samples = null, sampleTimer = 0, toneTimer = 0, drawnIn = null;
+    // Returns: the page's theme colours, read once after each refresh, and only where something is drawn in them.
+    const colors = () => drawnIn || (drawnIn = themeColors());
     // The areas' looks now (by the area's class), the lowest contrast text reaches, and what the
     // page's own look would reach; what a sealed frame last reported; the areas given a look.
     let tones = {}, contrastNow = Infinity, plainNow = Infinity, reported = null; const toned = new Set();
@@ -947,12 +949,12 @@ ${CALM_CSS}
       try { for (const t of ['light', 'dark']) out[t] = cssColor(getComputedStyle(probes[t]).getPropertyValue('--ink'), out[t]); } catch (_) {}
       return out;
     }
-    const pageScheme = () => { try { const m = window.HaskapAppearance?.mode?.(); if (m === 'light' || m === 'dark') return m; } catch (_) {} return lumOf(rgbOf(colors.bg)) < 0.2 ? 'dark' : 'light'; };
+    const pageScheme = () => { try { const m = window.HaskapAppearance?.mode?.(); if (m === 'light' || m === 'dark') return m; } catch (_) {} return lumOf(rgbOf(colors().bg)) < 0.2 ? 'dark' : 'light'; };
     // What the areas are looked at against: the samples as shown (a picture dimmed as asked),
     // or what a sealed frame reported.
     function behind(){
       if (state.renderer === 'code') return reported;
-      return state.renderer === 'image' ? dimmed(samples, colors.bg, prefs.dim / 100) : samples;
+      return state.renderer === 'image' ? dimmed(samples, colors().bg, prefs.dim / 100) : samples;
     }
     // The look the page around its areas is given (on the body, so a pop-up, a menu or the phone's
     // sidebar opening has it at once): the one most of the page's areas have, by size, when that
@@ -961,7 +963,7 @@ ${CALM_CSS}
     let pageTone = null;
     function setPageTone(t){
       if (t === pageTone || !document.body) return; pageTone = t;
-      try { if (t) { document.body.setAttribute('data-tone', t); document.body.style.backgroundColor = colors.bg; }
+      try { if (t) { document.body.setAttribute('data-tone', t); document.body.style.backgroundColor = colors().bg; }
         else { document.body.removeAttribute('data-tone'); document.body.style.backgroundColor = ''; } } catch (_) {}
     }
     function mostOf(areas, got, scheme){
@@ -977,7 +979,7 @@ ${CALM_CSS}
       if (destroyed) return;
       if (!state.visible) { clearTones(); calm.hidden = true; return; }
       const w = window.innerWidth || 1, h = window.innerHeight || 1, areas = pageAreas(w, h);
-      const scheme = pageScheme(), args = {samples: behind(), w, h, base: colors.bg, inks: lookInks(), scheme, top: document.body, under: pageTone,
+      const scheme = pageScheme(), args = {samples: behind(), w, h, base: colors().bg, inks: lookInks(), scheme, top: document.body, under: pageTone,
         fallback: state.renderer === 'code' ? 'dark' : '', match: prefs.match, paint: node => toned.add(node)};
       let got = applyTones(areas, args);
       const most = prefs.match === false ? null : mostOf(areas, got, scheme);
@@ -1001,20 +1003,20 @@ ${CALM_CSS}
     }
     function refresh(){
       if (destroyed) return;
-      colors = themeColors(); loadSource(); loadFile();
+      drawnIn = null; loadSource(); loadFile();
       const env = {hidden: document.hidden, inView, reducedMotion: reduced.matches, reducedTransparency: transparency.matches, forcedColors: forced.matches, webgl: !failed,
         source: !!src.rec, media: prefs.effect === 'image' ? !!file.image : !!file.blob};
       state = rendererState(prefs, env);
       layer.hidden = !state.visible; layer.dataset.animate = String(state.animate); layer.dataset.renderer = state.renderer;
       layer.style.setProperty('--ab-dim', prefs.effect === 'image' ? String(prefs.dim / 100) : '0');
       // The dim is the page's own colour, whatever look the page around the areas has been given.
-      layer.style.setProperty('--ab-base', colors.bg); if (pageTone && document.body) document.body.style.backgroundColor = colors.bg;
+      if (state.visible) layer.style.setProperty('--ab-base', colors().bg); if (pageTone && document.body) document.body.style.backgroundColor = colors().bg;
       // Shaders: built once per source, drawn with the latest settings, moving or still.
       const wanted = state.visible && state.renderer === 'shader' ? shaderSource() : '';
       // A lost context keeps its view (it is drawn again when the context comes back).
       if (!wanted && view) { if ((!state.enabled || kindOf(prefs.effect) !== 'shader') && !(failureReason === 'webgl-context-lost' && kindOf(prefs.effect) === 'shader')) release(); else view.stop(); }
       if (wanted) {
-        if (!view) { view = shaderView(canvas, {theme: () => colors, scale: prefs.scale, fps: prefs.fps, maxSide: 1600, onLost: () => { failed = true; failureReason = 'webgl-context-lost'; refresh(); },
+        if (!view) { view = shaderView(canvas, {theme: colors, scale: prefs.scale, fps: prefs.fps, maxSide: 1600, onLost: () => { failed = true; failureReason = 'webgl-context-lost'; refresh(); },
           onRestored: () => { failed = false; failureReason = ''; refresh(); }});
           if (!view) { failed = true; failureReason = 'webgl-unavailable'; return refresh(); } }
         view.setOptions({scale: prefs.scale, fps: prefs.fps}); view.setValues(prefs.values);
@@ -1058,7 +1060,7 @@ ${CALM_CSS}
         tones: {...tones}, contrast: round(contrastNow), plain: round(plainNow), reported: !!reported, calm: !calm.hidden}),
       forget(key){ if (file.key === key) { file = {key: '', blob: null, image: null, loading: false, drawn: ''}; dropVideo(); refresh(); } },
       forgetItem(id){ if (src.key === id) { src = {key: '', rec: null, loading: false}; shown = ''; dropCode(); refresh(); } }};
-    instance = api; refresh(); loadNoise().then(() => { if (!destroyed && kindOf(prefs.effect) === 'shader') { shown = ''; refresh(); } }); return api;
+    instance = api; refresh(); return api;
   }
   // The styles the background needs.
   function ensureCSS(){ if (!document.getElementById('haskap-backdrop-css')) { const style = document.createElement('style'); style.id = 'haskap-backdrop-css'; style.textContent = css; document.head.append(style); } }

@@ -170,7 +170,7 @@ def project_settings(workspace: Path, server: Path, shell: Path, spec: Path, ris
 def project_hooks(workspace: Path) -> list[str]:
     from adapters._shared import agent_project
 
-    doc, _why = agent_project.read_json(Path(workspace) / PROJECT_SETTINGS)
+    doc, _why = agent_project.read_json(Path(workspace) / PROJECT_SETTINGS, workspace)
     names: list[str] = []
     for groups in ((doc.get("hooks") or {}) if isinstance(doc, dict) else {}).values():
         for g in groups if isinstance(groups, list) else []:
@@ -498,7 +498,7 @@ class _Runner:
         for name in named:
             got, theirs = family.extension(
                 own_runs.in_project(ctx.workspace, name), gemini_dir / "extensions", EXTENSION,
-                server, ctx.risk_socket or "", GRANT_ENV, said)
+                server, ctx.risk_socket or "", GRANT_ENV, said, ctx.workspace)
             names += [n for n in theirs if n not in own]
             sealed.append(gemini_dir / "extensions" / got)
         withheld.write_text(json.dumps(said) + "\n", encoding="utf-8")

@@ -296,30 +296,75 @@ def _from_git(path: str) -> str:
     return os.path.normpath(path) if os.name == "nt" else path
 
 
+# Returns: The text of file rel of repository repo ("" when it is no plain file there): no link
+#   and no pipe in its place or on the way is followed, since a run may have written the repository.
+def _own_text(repo: Path, rel: str) -> str:
+    from harness.runtime import anchored
+
+    try:
+        return (anchored.read_bytes(repo, rel, 1_000_000) or b"").decode("utf-8", errors="replace")
+    except (OSError, ValueError):
+        return ""
+
+
+# Returns: {the folder repo's worktree <name> is recorded in: its name}, from .git/worktrees/<name>/gitdir.
+def _recorded(repo: Path) -> dict[str, str]:
+    where = repo / ".git" / "worktrees"
+    try:
+        names = [] if where.is_symlink() else sorted(os.listdir(where))
+    except OSError:
+        return {}
+    found = {n: _from_git(_own_text(repo, f".git/worktrees/{n}/gitdir").strip()) for n in names}
+    return {os.path.dirname(at): n for n, at in found.items() if os.path.isabs(at) and os.path.basename(at) == ".git"}
+
+
+# Whether folder wt is repo's worktree name: it lies in the repository itself, or by its own word too: its
+#   .git file (no link) names repo's .git/worktrees/<name>, now or at an earlier place (pairs maps those). What a repository
+#   says alone is not believed: a run may have written it, and it could name any folder of the person's.
+def _is_worktree(repo: Path, wt: str, name: str, pairs) -> bool:
+    if os.path.realpath(wt).startswith(str(repo.resolve()) + os.sep):
+        return True
+    text = _own_text(Path(wt), ".git").strip()
+    if not text.startswith("gitdir:"):
+        return False
+    says = os.path.join(wt, _from_git(text.removeprefix("gitdir:").strip()))
+    return os.path.realpath(storage.map_path(says, pairs)) == str((repo / ".git" / "worktrees" / name).resolve())
+
+
 # Checks every repository under root after a move, with confined git.
-# Inputs: olds are the earlier paths of the folder.
+# Inputs: olds are the earlier paths of the folder; persons says the repositories are the person's own
+#   (host_git.run_confined); pairs map each earlier path to the new one.
 # Returns: (problems, {"repositories": count, "worktrees": linked worktrees seen}).
 # Errors: through harness.runtime.host_git.run_confined (ConfinementRefused, GitUnsafe).
 # Side effects: Runs git worktree repair (writable: the repository alone) in each
 #   repository, then git worktree list and git status in each repository and worktree
 #   (no writable paths; a worktree may read the repository's .git). Reads .git/config.
-# A problem is a failed git command, a registered worktree in an earlier place or missing,
-# or a remote url/pushurl that still names an earlier place. A repository whose repair or
+# A problem is a failed git command, a registered worktree in an earlier place, missing or not
+# the repository's by its own word (_is_worktree: nothing is run or read there), or a remote url/pushurl that still names an earlier place. A repository whose repair or
 # list fails is not checked further.
-def _git_check(root: Path, olds: list[str]) -> tuple[list[str], dict]:
+def _git_check(root: Path, olds: list[str], persons: bool = False,
+               pairs: list[tuple[str, str]] = ()) -> tuple[list[str], dict]:
     from harness.runtime import host_git
 
     problems: list[str] = []
     summary = {"repositories": 0, "worktrees": 0}
     for repo in _repos(root):
         summary["repositories"] += 1
-        repair = host_git.run_confined(repo, "worktree", "repair", writable=(repo,))
+        names = _recorded(repo)
+        theirs = [wt for wt, name in names.items() if _is_worktree(repo, wt, name, pairs)]
+        # (git worktree repair fails on them, and says it less clearly.)
+        strange = [wt for wt in names if wt not in theirs and not _names_old(wt, olds) and Path(wt).is_dir()]
+        if strange:
+            problems += [f"{repo} registers {wt}, which is not a worktree of it" for wt in strange]
+            continue
+        repair = host_git.run_confined(repo, "worktree", "repair", writable=(repo,), readable=theirs,
+                                       persons=persons)
         if repair.returncode != 0:
             problems.append(f"{repo}: git worktree repair failed: "
                             f"{(repair.stderr or repair.stdout).strip()[:200]}")
             continue
         listed = host_git.run_confined(repo, "--no-optional-locks", "worktree", "list",
-                                       "--porcelain")
+                                       "--porcelain", readable=theirs, persons=persons)
         if listed.returncode != 0:
             problems.append(f"{repo}: git worktree list failed: {listed.stderr.strip()[:200]}")
             continue
@@ -333,27 +378,29 @@ def _git_check(root: Path, olds: list[str]) -> tuple[list[str], dict]:
                 problems.append(f"{repo} registers {wt}, which does not exist")
                 continue
             if Path(wt).resolve() != repo.resolve():
+                if wt not in theirs:
+                    problems.append(f"{repo} registers {wt}, which is not a worktree of it")
+                    continue
                 summary["worktrees"] += 1
             # A linked worktree's history is in the repository's own .git, which a native
             # policy (Windows, macOS) does not let it read unless named: named from the
             # repository being checked, read only, not from the worktree's .git pointer.
             st = host_git.run_confined(Path(wt), "--no-optional-locks", "status", "--porcelain",
-                                       readable=(repo / ".git",))
+                                       readable=(repo,), persons=persons)
             if st.returncode != 0:
                 problems.append(f"git status fails in {wt}: "
                                 f"{(st.stderr or st.stdout).strip()[:200]}")
-        cfg = repo / ".git" / "config"
-        with contextlib.suppress(OSError):
-            problems += [f"{repo}: remote {u} is in the earlier place"
-                         for u in (m.group(1).strip().strip('"')
-                                   for m in _URL_LINE.finditer(cfg.read_text(errors="replace", encoding="utf-8")))
-                         if _names_old(u, olds)]
+        problems += [f"{repo}: remote {u} is in the earlier place"
+                     for u in (m.group(1).strip().strip('"')
+                               for m in _URL_LINE.finditer(_own_text(repo, ".git/config")))
+                     if _names_old(u, olds)]
     return problems, summary
 
 
 # Repairs every repository under root that names an earlier place, then checks them.
 # Inputs: olds are the earlier paths; pairs map each earlier path to the new one; changed,
-#   when given, receives [repository, key, old url, new url] per rewritten remote.
+#   when given, receives [repository, key, old url, new url] per rewritten remote; persons as
+#   _git_check's.
 # Returns: (repositories, worktrees, problems), the counts from _git_check.
 # Errors: through harness.runtime.host_git.run_confined (ConfinementRefused, GitUnsafe).
 # Side effects: Rewrites remote.*.url and remote.*.pushurl values under an earlier path in
@@ -361,7 +408,7 @@ def _git_check(root: Path, olds: list[str]) -> tuple[list[str], dict]:
 #   linked worktrees whose recorded gitdir names an earlier place and whose new parent
 #   exists. All git runs are confined; only the repository is writable.
 def _git_repair(root: Path, olds: list[str], pairs: list[tuple[str, str]],
-                changed: list | None = None) -> tuple[int, int, list[str]]:
+                changed: list | None = None, persons: bool = False) -> tuple[int, int, list[str]]:
     from harness.runtime import host_git
 
     problems: list[str] = []
@@ -369,7 +416,7 @@ def _git_repair(root: Path, olds: list[str], pairs: list[tuple[str, str]],
         # Remotes naming a moved place (a working copy's origin is a managed
         # clone or a project here): named where they are now.
         listed = host_git.run_confined(repo, "config", "--local", "--get-regexp",
-                                       r"^remote\..*\.(url|pushurl)$")
+                                       r"^remote\..*\.(url|pushurl)$", persons=persons)
         for line in listed.stdout.splitlines():
             key, _, url = line.partition(" ")
             now = storage.map_path(url, pairs)
@@ -377,26 +424,22 @@ def _git_repair(root: Path, olds: list[str], pairs: list[tuple[str, str]],
                 if changed is not None:          # what it was, kept in the marker
                     changed.append([str(repo), key, url, now])
                 done = host_git.run_confined(repo, "config", "--local", key, now,
-                                             writable=(repo,))
+                                             writable=(repo,), persons=persons)
                 if done.returncode != 0:
                     problems.append(f"{repo}: {key} could not be set to {now}: "
                                     f"{(done.stderr or done.stdout).strip()[:200]}")
         moved = []
-        for gitdir_file in sorted((repo / ".git" / "worktrees").glob("*/gitdir")):
-            try:
-                target = _from_git(gitdir_file.read_text(encoding="utf-8",
-                                                         errors="replace").strip())
-            except OSError:
-                continue
+        for target, name in _recorded(repo).items():
             now = storage.map_path(target, pairs)
-            if now != target and Path(now).parent.is_dir():
-                moved.append(str(Path(now).parent))
+            if now != target and Path(now).is_dir() and _is_worktree(repo, now, name, pairs):
+                moved.append(now)
         if moved:
-            done = host_git.run_confined(repo, "worktree", "repair", *moved, writable=(repo,))
+            done = host_git.run_confined(repo, "worktree", "repair", *moved, writable=(repo,), readable=moved,
+                                         persons=persons)
             if done.returncode != 0:
                 problems.append(f"{repo}: git worktree repair failed: "
                                 f"{(done.stderr or done.stdout).strip()[:200]}")
-    found, summary = _git_check(root, olds)
+    found, summary = _git_check(root, olds, persons, pairs)
     return summary["repositories"], summary["worktrees"], problems + found
 
 
@@ -418,7 +461,8 @@ def repair_after_relocation(home: Path, old: str) -> dict:
         for kind in GIT_KINDS:
             root = paths.default_location(kind)
             if root.is_dir():
-                r, w, problems = _git_repair(root, olds, pairs, report["remotes"])
+                # (A run writes the copies alone.)
+                r, w, problems = _git_repair(root, olds, pairs, report["remotes"], persons=kind != "copies")
                 report["repositories"] += r
                 report["worktrees"] += w
                 report["problems"] += problems

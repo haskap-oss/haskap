@@ -1,8 +1,8 @@
 <!doctype html>
 <!-- harness/ui/index.html
      Purpose: The whole browser page of Haskap: its styles, markup and main script (sign-in, conversations, runs, settings).
-     Used by: harness.ui.server.page_bytes, which serves it at / and /index.html with each page/*.js part
-     added as an inline script, before the closing body tag when the file has one, else at its end. -->
+     Used by: harness.ui.server.page_bytes, which serves it at / and /index.html with its script, and the page/*.js
+     parts, as files of their own (/page/main.js, /page/parts.js) in the place of its script. -->
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1412,11 +1412,6 @@ textarea,input{caret-color:var(--accent)}
 </div>
 
 <script>
-// The browser's own window.open, kept before the script below declares the
-// page's open() (its router), which takes the name.
-window.nativeOpen = window.open.bind(window);
-</script>
-<script>
 'use strict';
 // The first element matching CSS selector s, or null.
 const $ = s => document.querySelector(s);
@@ -1529,7 +1524,9 @@ addEventListener('popstate', e => { if (lockShown) e.stopImmediatePropagation();
 let lockShown = null;
 // This browser's time zone (an IANA name), sent with every API call so the clock times in the
 // server's sentences are this viewer's local times (harness.ui.clock); '' when unknown.
-const VIEWER_ZONE = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } })();
+// (Asked of Temporal where the browser has it: the other way makes a whole date format, several
+// milliseconds of the page's start.)
+const VIEWER_ZONE = (() => { try { return (window.Temporal ? Temporal.Now.timeZoneId() : Intl.DateTimeFormat().resolvedOptions().timeZone) || ''; } catch (e) { return ''; } })();
 // This browser's language (a BCP 47 tag), sent beside the time zone: Settings, System, Language's
 // Automatic follows it (harness/runtime/language.py).
 const VIEWER_LANG = (() => { try { return String(navigator.language || '').slice(0, 35); } catch (e) { return ''; } })();

@@ -40,6 +40,8 @@ import sys
 from pathlib import Path
 
 from adapters._shared import scanner
+from adapters._shared.injail import plain_file
+from adapters._shared.project_copy import copy_files
 
 # Its pinned Node (install.extra; Windows' build is node.exe at the top of its folder).
 NODE = "node/node.exe" if sys.platform == "win32" else "node/bin/node"
@@ -158,7 +160,7 @@ def versions(workspace: Path) -> dict[str, str]:
     def read(name: str) -> dict:
         p = workspace / name
         try:
-            doc = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+            doc = json.loads(plain_file.read_text(p, within=workspace)) if p.is_file() else {}
         except (OSError, ValueError):
             doc = {}
         return doc if isinstance(doc, dict) else {}
@@ -224,13 +226,13 @@ def with_packages(ctx, argv: list, specs: list[str],
     return ["/bin/sh", "-c", script, "sh", *started], env
 
 
-# Returns: The markdownlint-cli2 options its .jsonc or .yaml options file ``path`` holds, {}
+# Returns: The markdownlint-cli2 options the .jsonc or .yaml options file ``path`` of ``workspace`` holds, {}
 #   when they cannot be read (it says why itself when it runs).
-def read_options(path: Path) -> dict:
+def read_options(path: Path, workspace: Path) -> dict:
     import yaml
 
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = plain_file.read_text(path, errors="replace", within=workspace)
         if path.name.endswith(".yaml"):
             doc = yaml.safe_load(text)
         else:
@@ -254,7 +256,7 @@ def option_files(workspace: Path) -> list[tuple[Path, dict]]:
         path = Path(root) / (name or "")
         if name and not name.endswith((".cjs", ".mjs")) and path.is_file() \
                 and not path.is_symlink():
-            out.append((Path(root), read_options(path)))
+            out.append((Path(root), read_options(path, workspace)))
     return out
 
 
@@ -301,19 +303,9 @@ def glob_literal(path: str) -> str:
 # Returns: How many it copied.
 # Errors: ValueError past MAX_BYTES.
 def copy_markdown(workspace: Path, dest: Path) -> int:
-    n = size = 0
-    for p in sorted(workspace.rglob("*")):
-        rel = p.relative_to(workspace)
-        if (p.suffix.lower() not in SUFFIXES or p.is_symlink() or not p.is_file()
-                or SKIPPED.intersection(rel.parts[:-1])):
-            continue
-        size += p.stat().st_size
-        if size > MAX_BYTES:
-            raise ValueError(f"the working copy's Markdown is over {MAX_BYTES >> 20} MB")
-        (dest / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(p, dest / rel)
-        n += 1
-    return n
+    return len(copy_files(
+        workspace, dest, lambda rel: rel.suffix.lower() in SUFFIXES and not SKIPPED.intersection(rel.parts[:-1]),
+        most=MAX_BYTES, what="the working copy's Markdown"))
 
 
 # The globs it lints: the Markdown of the folder, nothing in SKIPPED (as a check copies it).
@@ -380,12 +372,13 @@ def project_globs(workspace: Path, config_path: Path | None) -> bool:
     if config_path is not None:
         suffix = config_path.suffix.lower()
         if suffix in (".jsonc", ".json"):
-            opts = read_options(config_path)
+            opts = read_options(config_path, workspace)
         elif suffix in (".yaml", ".yml"):
             import yaml
 
             try:
-                doc = yaml.safe_load(config_path.read_text(encoding="utf-8", errors="replace"))
+                doc = yaml.safe_load(plain_file.read_text(config_path, errors="replace",
+                                                              within=workspace))
             except (OSError, yaml.YAMLError):
                 doc = None
             opts = doc if isinstance(doc, dict) else {}

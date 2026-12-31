@@ -239,7 +239,7 @@ def _not_publishable(run_dir: Path, f: dict) -> str:
                 "it is never published")
     repo = Path(str(applied.get("repo") or "/nonexistent"))
     now = host_git.run_confined(repo, "rev-parse", "--verify", "--quiet",
-                                f"refs/heads/{applied['branch']}^{{commit}}").stdout.strip()
+                                f"refs/heads/{applied['branch']}^{{commit}}", persons=True).stdout.strip()
     if now != applied["commit"]:
         return (f"the branch {applied['branch']} in {repo} is no longer at the approved "
                 f"commit {applied['commit'][:12]}")

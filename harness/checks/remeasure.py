@@ -46,7 +46,7 @@ def evaluator(repo: Path | None, base: str, rel: str, want: str) -> bytes:
                            "commit, and this run has none")
     if not rel or rel.startswith(("/", "-")) or ".." in Path(rel).parts:
         raise MeasureError(f"the evaluator's path {rel!r} is not a path in the repository")
-    proc = host_git.run_confined_bytes(repo, "show", f"{base}:{rel}")
+    proc = host_git.run_confined_bytes(repo, "show", f"{base}:{rel}", persons=True)
     if proc.returncode != 0:
         raise MeasureError(f"the evaluator {rel} is not in the repository at {base[:12]}")
     got = hashlib.sha256(proc.stdout).hexdigest()
