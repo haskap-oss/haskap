@@ -22,12 +22,17 @@ from harness.custom_entries import accounts as own_accounts
 from harness.custom_entries import folder
 from harness.custom_entries.refusals import CustomRefused
 from harness.entries import manifest as built_in
+from harness.platform import native
 from harness.runtime.typed import refusals
+
+# (Its text is read in Rust: harness/platform/shared/native/src/custom_entries/manifest.rs.)
+_RUST = native.part("custom_entry_manifest")
 
 PREFIX = "custom-"
 # What stands for a licence nobody gave (never shown as one).
 NO_LICENCE = "LicenseRef-not-stated"
 MAX_MANIFEST = 256 << 10
+_ALIAS = "it has a YAML alias (*name)"
 # The fields Haskap writes itself, each with why the entry does not say it.
 FORBIDDEN = {
     "id": "Haskap makes the id from the folder's name, so no entry can take another's",
@@ -143,22 +148,32 @@ def _plain_texts(v, at: str = "the manifest", depth: int = 0) -> None:
 # Errors: CustomRefused saying what is wrong with it: not there, too long, not YAML, a fact Haskap
 #   writes itself, or a value that is not allowed.
 def authored(where: Path) -> Authored:
-    import yaml
-
     raw = folder.read(where, f"{folder.ADAPTER}/{folder.MANIFEST}")
     if len(raw) > MAX_MANIFEST:
         raise CustomRefused("Its manifest cannot be used: {why}.", why="it is too long")
+    got = _RUST.document(raw)
+    if got is None:
+        return parsed(_rare(raw))
+    data, aliased = got
+    # (An alias repeats what it names: a small file could stand for a huge one.)
+    if aliased:
+        raise CustomRefused("Its manifest cannot be used: {why}.", why=_ALIAS)
+    return parsed(data)
+
+
+# Returns: What manifest ``raw`` holds, by PyYAML: one with what is rare in YAML, or no YAML at all.
+# Errors: CustomRefused, as authored().
+def _rare(raw: bytes):
+    import yaml
+
     try:
         text = raw.decode("utf-8")
-        # (An alias repeats what it names: a small file could stand for a huge one.)
         if any(isinstance(t, yaml.AliasToken) for t in yaml.scan(text)):
-            raise CustomRefused("Its manifest cannot be used: {why}.",
-                                why="it has a YAML alias (*name)")
-        data = yaml.safe_load(text)
+            raise CustomRefused("Its manifest cannot be used: {why}.", why=_ALIAS)
+        return yaml.safe_load(text)
     except (UnicodeDecodeError, yaml.YAMLError, RecursionError) as exc:
         raise CustomRefused("Its manifest cannot be used: {why}.", why="it is not plain YAML"
                             ) from exc
-    return parsed(data)
 
 
 # Returns: ``data`` (a mapping) as an authored manifest.

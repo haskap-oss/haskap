@@ -112,3 +112,47 @@ def test_an_mcp_server_said_to_be_a_skill_pack_is_called_too():
                                            "argv": [], "timeout_s": 60, "outputs": [
                                                {"name": "r", "kind": "document", "glob": "*.md"}]}]})
     assert [p.id for p in a.full.entry_points] == ["work", manifest.CALL]
+
+
+# Returns: What manifest text ``raw`` is refused for, or its data, as Haskap reads it (by ``how``).
+def _read(how, raw: bytes):
+    try:
+        return how(raw)
+    except CustomRefused as exc:
+        return str(exc)
+
+
+# Returns: The same, as manifest.authored reads it before it checks what it says.
+def _document(raw: bytes):
+    got = manifest._RUST.document(raw)
+    if got is None:
+        return manifest._rare(raw)
+    data, aliased = got
+    if aliased:
+        raise CustomRefused("Its manifest cannot be used: {why}.", why=manifest._ALIAS)
+    return data
+
+
+ODD = [b"", b"a: 1", b"a: &x [1, 2]\nb: 3\n", b"a: &x [1, 2]\nb: *x\n", b"a: *nothing\n",
+       b"a: &x {b: 1}\nc: {<<: *x}\n", b"a: '*x'\nb: \"*y\"\nc: a *b* c\n", b"a: b *c\n", b"- *a\n",
+       b"a: [&x 1, *x]\n", b"&x a: *x\n", b"a: | \n  *x\n  text\n", b"# *x\na: 1 # *y\n", b"a: !!python/name:os.system x\n",
+       b"a: 2026-12-31\n", b"a:\tb\n", b"\xef\xbb\xbfa: 1\n", b"\xff\xfe", b"a: \xff\n", b"a: [1\n", b"a: 1\na: 2\n",
+       b"---\na: 1\n", b"a: 1\n---\nb: *x\n", b"a: yes\nb: ~\nc: 0x1f\nd: 1.5e3\n", b"a: *x\nb: [\n", b"[" * 400,
+       "a: \u202etext\nb: é\n".encode(), b"a: >-\n  one\n  two\n\n  three\n", b"*x : 1\n", b"? *x\n: 1\n"]
+
+
+def test_a_manifest_s_text_is_read_as_pyyaml_reads_it():
+    for raw in ODD:
+        assert _read(_document, raw) == _read(manifest._rare, raw), raw
+    texts = [(e.adapter_dir / "manifest.yaml").read_bytes() for e in registry.entries().values()]
+    read = [got and got[0] for got in map(manifest._RUST.document, texts)]
+    assert None not in read, "each is read with no PyYAML"
+    for raw in texts[::9]:          # (PyYAML takes a tenth of a second for one.)
+        assert _read(_document, raw) == _read(manifest._rare, raw)
+
+
+def test_an_alias_is_refused_wherever_it_stands():
+    for raw in (b"a: &x [1, 2]\nb: *x\n", b"a: [&x 1, *x]\n", b"a: &x {b: 1}\nc: {<<: *x}\n", b"a: *nothing\n",
+                b"- &x 1\n- - *x\n", b"a: &x 1\nb: {c: *x}\n"):
+        assert "YAML alias" in _read(_document, raw), raw
+    assert _read(_document, b"a: '*x' # *y\nb: c *d\n") == {"a": "*x", "b": "c *d"}

@@ -3,3 +3,4 @@
 // Used by: harness/platform/shared/native/src/lib.rs.
 
 pub mod folder;
+pub mod manifest;
