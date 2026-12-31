@@ -2,29 +2,37 @@
 # Purpose: Copies a file or folder that confined code could write, or is writing at that very moment, without ever
 #   following a link in it: each folder and file is opened from the one it is in, so one swapped for a link after it was
 #   seen leads nowhere. Pipes, sockets and devices are left out, and never waited for.
-# Used by: harness.host.{given_tools,graph,route_copies,run_files,subcycle}, tests/host/test_plain_copy.py.
+# Used by: harness.host.{given_tools,graph,route_copies,run_files,subcycle}; adapters that copy a project or what is in
+#   it (adapters/_shared/project_copy.py, opengrep, osv_scanner, copilot_cli); tests/host/test_plain_copy.py.
 # (On Windows a folder is copied by its path, a link told by what it is when its turn comes.)
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import stat
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from harness.platform import native
+from harness.runtime import anchored
 
 # (harness/platform/shared/native/src/runtime/plain_copy.rs)
 _native = native.part("plain_copy")
 
 
-# Copies folder ``src`` to ``dest``, its links as links, files and folders with their modes and times; nothing called as
-#   one of ``leave_out`` is copied. What is gone when its turn comes is left out.
-# Errors: OSError when src cannot be read (or is a link itself), or dest is there or cannot be written.
-def copy_tree(src: Path, dest: Path, *, leave_out: Iterable[str] = ()) -> None:
-    _copy(Path(src), Path(dest), True, list(leave_out), False)
+# Copies folder ``src`` (or folder ``rel`` in it, with no link on the way to it) to ``dest``, its links as links or, without
+#   ``links``, not at all, files and folders with their modes and times. Nothing called as one of ``leave_out`` is
+#   copied, nor what is called as the second of a pair of ``beside`` in a folder that has something called as the first.
+#   What is gone when its turn comes is left out.
+# Returns: Whether its files hold no more than ``most`` bytes in all; dest is there in part when they hold more.
+# Errors: OSError when it cannot be read (or is a link itself), or dest is there or cannot be written; ValueError (on
+#   Windows an OSError) for a rel that is no path inside src.
+def copy_tree(src: Path, dest: Path, *, rel: str = "", links: bool = True, leave_out: Iterable[str] = (),
+              beside: Iterable[tuple[str, str]] = (), most: int | None = None) -> bool:
+    return _copy(Path(src), Path(dest), links, list(leave_out), False, rel, list(beside), most)
 
 
 # Copies the plain files and folders of ``src`` into ``dest`` and leaves out every link (dangling or not), so the host
@@ -48,21 +56,39 @@ def move_folder(root: Path, rel: str, to: Path) -> bool:
     return _native.move_folder(Path(root), rel, Path(to))
 
 
-def _copy(src: Path, dest: Path, links: bool, leave_out: list[str], over: bool) -> None:
+class _TooMuch(Exception):
+    pass
+
+
+def _copy(src: Path, dest: Path, links: bool, leave_out: list[str], over: bool, rel: str = "",
+          beside: Sequence[tuple[str, str]] = (), most: int | None = None) -> bool:
     if sys.platform != "win32":
         dest.parent.mkdir(parents=True, exist_ok=True)
-        _native.copy_tree(src, dest, links, leave_out, over)
-        return
+        return _native.copy_tree(src, rel, dest, links, leave_out, beside, most, over)
+    held = 0
 
     def skip(folder: str, names: list[str]) -> list[str]:
-        out = []
+        nonlocal held
+        out = [left for with_, left in beside if with_ in names]
         for name in names:
+            size = 0
             try:
-                mode = os.lstat(os.path.join(folder, name)).st_mode
+                about = os.lstat(os.path.join(folder, name))
+                mode, size = about.st_mode, about.st_size
             except OSError:
                 mode = 0
             if name in leave_out or not (stat.S_ISREG(mode) or stat.S_ISDIR(mode) or links and stat.S_ISLNK(mode)):
                 out.append(name)
+            elif stat.S_ISREG(mode) and name not in out:
+                held += size
+        if most is not None and held > most:
+            raise _TooMuch
         return out
 
-    shutil.copytree(src, dest, symlinks=True, ignore=skip, dirs_exist_ok=over)
+    # (The folders on the way to it are held meanwhile: none is a link, or becomes one.)
+    with anchored.parent_of(src, f"{rel}/x") if rel else contextlib.nullcontext():
+        try:
+            shutil.copytree(src / rel, dest, symlinks=True, ignore=skip, dirs_exist_ok=over)
+        except _TooMuch:
+            return False
+    return True

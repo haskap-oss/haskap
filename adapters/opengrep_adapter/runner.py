@@ -38,6 +38,7 @@ from urllib.parse import urlsplit
 from adapters._shared import said, scanner
 from adapters._shared.jail_path import jail_path
 from adapters.gitleaks_adapter.runner import asked_formats
+from harness.runtime import plain_copy
 
 RULES = Path(__file__).resolve().parent / "rules"
 RULE_SET = RULES / "haskap-security.yaml"
@@ -184,22 +185,10 @@ def _with_hosts(plan, hosts: list[str]):
 #   ``dest`` in the scratch, environments and caches left out.
 # Errors: ValueError past BASELINE_MAX.
 def copy_with_git(ws: Path, dest: Path) -> Path:
-    total = 0
-
-    def ignore(folder, names):
-        nonlocal total
-        skip = {n for n in names if n in BASELINE_SKIP or (Path(folder) / n).is_symlink()}
-        for n in names:
-            p = Path(folder) / n
-            if n not in skip and p.is_file():
-                total += p.stat().st_size
-        if total > BASELINE_MAX:
-            raise ValueError(f"the working copy is over {BASELINE_MAX >> 20} MB")
-        return skip
-
     if dest.exists():
         shutil.rmtree(dest)
-    shutil.copytree(ws, dest, ignore=ignore, symlinks=True)
+    if not plain_copy.copy_tree(Path(ws).resolve(), dest, links=False, leave_out=BASELINE_SKIP, most=BASELINE_MAX):
+        raise ValueError(f"the working copy is over {BASELINE_MAX >> 20} MB")
     return dest
 
 
