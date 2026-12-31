@@ -5774,12 +5774,9 @@
  "How steps run": "Adımlar nasıl çalışır",
  "How a step is going": "Bir adımın durumu",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "Grafikte her rengin anlamı. Bir adımın kutusu ve ona giden çizgiler aynı renktedir.",
-<<<<<<< HEAD
  "Left out, as the project’s .gitignore says: {names}": "Projenin .gitignore dosyasına göre dışarıda bırakıldı: {names}",
  "Left out, as a Git repository of its own inside the copy: {names}": "Kopyanın içinde ayrı bir Git deposu olduğu için dışarıda bırakıldı: {names}",
  "Changed too, but not shown here: {names}": "Bu da değişti, ama burada gösterilmiyor: {names}",
- "Changed in the run’s copy, but not part of this change: {names}": "Çalıştırmanın kopyasında değişti, ama bu değişikliğin parçası değil: {names}"
-=======
+ "Changed in the run’s copy, but not part of this change: {names}": "Çalıştırmanın kopyasında değişti, ama bu değişikliğin parçası değil: {names}",
  "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Bu değer kısa ya da sıradan bir sözcük. Haskap, ajanlara ve inceleyenlere verdiği her şeyde bir anahtarın değerini gizler, bu yüzden kodunuzdaki ve sonuçlarınızdaki aynı metin de onlardan gizlenir. Daha uzun, rastgele bir değer bunu önler."
->>>>>>> digest-keys
 }

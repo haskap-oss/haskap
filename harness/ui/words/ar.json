@@ -5795,12 +5795,9 @@
  "How steps run": "كيف تعمل الخطوات",
  "How a step is going": "كيف تسير الخطوة",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "ما يعنيه كل لون في الرسم البياني. لمربع الخطوة والخطوط المؤدية إليها اللون نفسه.",
-<<<<<<< HEAD
  "Left out, as the project’s .gitignore says: {names}": "مستبعد، كما يحدد ملف ‎.gitignore الخاص بالمشروع: {names}",
  "Left out, as a Git repository of its own inside the copy: {names}": "مستبعد، لأنه مستودع Git مستقل داخل النسخة: {names}",
  "Changed too, but not shown here: {names}": "تغيّر أيضًا، لكنه غير معروض هنا: {names}",
- "Changed in the run’s copy, but not part of this change: {names}": "تغيّر في نسخة التشغيل، لكنه ليس جزءًا من هذا التغيير: {names}"
-=======
+ "Changed in the run’s copy, but not part of this change: {names}": "تغيّر في نسخة التشغيل، لكنه ليس جزءًا من هذا التغيير: {names}",
  "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "هذه القيمة قصيرة أو كلمة عادية. يحجب Haskap قيمة المفتاح في كل ما يعطيه للوكلاء والمراجعين، لذا يُحجب عنهم النص نفسه في الكود والنتائج أيضًا. قيمة أطول وعشوائية تجنّب ذلك."
->>>>>>> digest-keys
 }

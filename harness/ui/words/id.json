@@ -5774,12 +5774,9 @@
  "How steps run": "Cara langkah berjalan",
  "How a step is going": "Keadaan suatu langkah",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "Arti setiap warna dalam grafik. Kotak sebuah langkah dan garis menuju ke sana berwarna sama.",
-<<<<<<< HEAD
  "Left out, as the project’s .gitignore says: {names}": "Dikecualikan, sesuai .gitignore proyek: {names}",
  "Left out, as a Git repository of its own inside the copy: {names}": "Dikecualikan, karena merupakan repositori Git tersendiri di dalam salinan: {names}",
  "Changed too, but not shown here: {names}": "Juga berubah, tetapi tidak ditampilkan di sini: {names}",
- "Changed in the run’s copy, but not part of this change: {names}": "Berubah di salinan eksekusi, tetapi bukan bagian dari perubahan ini: {names}"
-=======
+ "Changed in the run’s copy, but not part of this change: {names}": "Berubah di salinan eksekusi, tetapi bukan bagian dari perubahan ini: {names}",
  "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Nilai ini pendek atau berupa kata biasa. Haskap menyembunyikan nilai kunci dalam semua yang diberikannya kepada agen dan peninjau, jadi teks yang sama di kode dan hasil Anda juga disembunyikan dari mereka. Nilai yang lebih panjang dan acak menghindarinya."
->>>>>>> digest-keys
 }

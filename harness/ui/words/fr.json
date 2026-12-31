@@ -5789,12 +5789,9 @@
  "How steps run": "Comment les étapes s’exécutent",
  "How a step is going": "Où en est une étape",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "Ce que signifie chaque couleur dans un graphe. Le cadre d’une étape et les lignes qui y mènent ont la même.",
-<<<<<<< HEAD
  "Left out, as the project’s .gitignore says: {names}": "Exclu, comme l’indique le .gitignore du projet : {names}",
  "Left out, as a Git repository of its own inside the copy: {names}": "Exclu, car c’est un dépôt Git à part dans la copie : {names}",
  "Changed too, but not shown here: {names}": "Modifié aussi, mais non affiché ici : {names}",
- "Changed in the run’s copy, but not part of this change: {names}": "Modifié dans la copie de l’exécution, mais ne fait pas partie de cette modification : {names}"
-=======
+ "Changed in the run’s copy, but not part of this change: {names}": "Modifié dans la copie de l’exécution, mais ne fait pas partie de cette modification : {names}",
  "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Cette valeur est courte ou est un mot ordinaire. Haskap masque la valeur d’une clé dans tout ce qu’il donne aux agents et aux relecteurs ; le même texte dans votre code et vos résultats est donc masqué aussi pour eux. Une valeur plus longue et aléatoire évite cela."
->>>>>>> digest-keys
 }
