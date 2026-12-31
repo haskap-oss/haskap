@@ -348,6 +348,46 @@ def test_a_preview_is_served_only_to_the_browser_that_opened_it(tmp_path):
         stand.close()
 
 
+# A browser sends the cookies of one port of this computer to all of them, so a page a run shows can ask a
+# preview of another run's anything, and the person's terminal of its own: by the page it says it is from,
+# those are refused. A run's pages ask each other. No page's server is given a preview's cookie.
+def test_a_page_of_one_run_asks_nothing_of_anothers(tmp_path):
+    from harness.entries import terminal_words
+
+    ports = {name: _free_port() for name in ("page", "server", "terminal", "other")}
+    stands, cookies = [], {}
+    scratch = {name: tmp_path / run / "host" / "nodes" / "s-1" / "scratch"
+               for name, run in (("page", "one"), ("server", "one"), ("terminal", "one"), ("other", "two"))}
+    stands.append(_StandinBridge(scratch["page"] / previews.DIR, [ports[n] for n in ("page", "server", "terminal")]))
+    stands.append(_StandinBridge(scratch["other"] / previews.DIR, [ports["other"]]))
+    terminal_words.begin_key(scratch["terminal"], ports["terminal"], "token")
+
+    def ask(name, from_="", host="localhost"):
+        c = http.client.HTTPConnection("127.0.0.1", ports[name], timeout=10)
+        c.request("GET", "/", headers={"Cookie": "; ".join([*cookies.values(), "own=1"]), **(
+            {"Origin": f"http://{host}:{ports[from_]}" if from_ in ports else from_} if from_ else {})})
+        return c.getresponse().status
+
+    try:
+        for name, port in ports.items():
+            url = previews.open_preview(scratch[name].parents[3], "s-1", port)[1]["url"]
+            cookies[name] = f"haskap_preview_{port}=" + url.split(previews.QUERY + "=", 1)[1]
+        assert [ask(n, n) for n in ports] == [200] * 4 and ask("terminal", "terminal", "127.0.0.1") == 200
+        assert ask("server") == ask("server", "page") == ask("server", "http://localhost:1") == 200
+        assert [ask("server", "other"), ask("other", "page"), ask("terminal", "other")] == [403] * 3
+        assert [ask("terminal", x) for x in ("page", "http://localhost:1", "null", "http://[")] == [403] * 4
+        previews.close_preview(ports["other"])
+        assert ask("server", "other") == 403
+        assert previews._without_ours(
+            b"GET / HTTP/1.1\r\nCookie: haskap_preview_1=a; own=1; b=2\r\ncookie: haskap_preview_2=b\r\nX: y\r\n\r\nrest"
+        ) == b"GET / HTTP/1.1\r\nCookie: own=1; b=2\r\nX: y\r\n\r\nrest"
+    finally:
+        for port in ports.values():
+            previews.close_preview(port)
+        for stand in stands:
+            stand.close()
+
+
 def test_a_port_in_use_on_this_computer_is_said_plainly(tmp_path):
     busy = socket.socket()
     busy.bind(("127.0.0.1", 0))
