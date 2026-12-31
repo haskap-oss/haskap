@@ -12,7 +12,7 @@ use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 use pyo3::types::{PyFrozenSet, PyList};
 
-use crate::obj::{
+use crate::data::{
     Any, Dict, as_dict, attr, call, dict, is, items_at, once, some, string, text, text_at,
 };
 use crate::providers::availability::{SUBSCRIPTION, Verdict, Why, World, texts};
@@ -303,7 +303,7 @@ impl<'py> Seat<'py> {
             name: word("name")?,
             side: word("side")?,
             needs: texts(&seat.getattr("needs")?)?,
-            current: crate::obj::items(&seat.getattr("current")?)?,
+            current: crate::data::items(&seat.getattr("current")?)?,
             parent: seat.getattr("parent")?,
             kind: word("kind")?,
         })

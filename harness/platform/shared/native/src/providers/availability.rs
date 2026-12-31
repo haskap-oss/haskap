@@ -14,7 +14,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 
 use crate::catalog::capabilities::{Figures, Table, lists};
-use crate::obj::{
+use crate::data::{
     Any, Dict, as_dict, attr, call, dict, dict_at, is, items_at, once, quiet, some, string, text,
     text_at,
 };
@@ -1306,7 +1306,7 @@ fn agent_status<'py>(
     needs: Option<Any<'py>>,
 ) -> PyResult<Dict<'py>> {
     let mut entries = Vec::new();
-    for entry in crate::obj::items(chain)? {
+    for entry in crate::data::items(chain)? {
         if let Some(entry) = as_dict(&entry)
             && some(&entry, "model")?.is_some()
         {

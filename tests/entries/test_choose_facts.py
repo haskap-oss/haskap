@@ -76,7 +76,7 @@ def test_bad_facts_are_refused(change):
 
 def test_an_entry_is_never_its_own_alternative():
     m = LISTED["marp"]
-    doc = m.model_dump(mode="json", by_alias=True, exclude_unset=True)
+    doc = m.model_dump(mode="json", by_alias=True, exclude_defaults=True)
     doc["choose"]["instead"][0]["entry"] = "marp"
     with pytest.raises(ValidationError, match="names other entries"):
         type(m).model_validate(doc)

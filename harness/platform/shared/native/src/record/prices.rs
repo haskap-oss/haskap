@@ -12,7 +12,7 @@ use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple, PyT
 use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, Visitor};
 use serde_json::{Map, Value};
 
-use crate::obj::{Any, Dict, as_dict, dict, some, text, text_at};
+use crate::data::{Any, Dict, as_dict, dict, some, text, text_at};
 use crate::py::{Text, loads, value_of};
 
 const MTOK: f64 = 1_000_000.0;
@@ -249,7 +249,7 @@ impl Price {
         Ok(Some(Price {
             rates,
             source: match source {
-                Some(named) => crate::obj::string(&named)?,
+                Some(named) => crate::data::string(&named)?,
                 None => Text::default(),
             },
             long_context: if above != 0 {
@@ -587,7 +587,7 @@ impl<'py> Size<'_, 'py> {
             }
             // (Where its JSON has '"ttl": "1h"'.)
             let ttl = name == "ttl" || name.ends_with("\"ttl");
-            self.hour |= ttl && self.ascii <= LOOKED_AT && crate::obj::is(&v, "1h");
+            self.hour |= ttl && self.ascii <= LOOKED_AT && crate::data::is(&v, "1h");
         }
         self.json(if d.is_empty() { 2 } else { 1 });
         Ok(true)
@@ -605,7 +605,7 @@ impl<'py> Size<'_, 'py> {
         let (py, below) = (v.py(), below(depth)?);
         if v.is_instance_of::<PyString>() {
             let (text, chars) = (v.extract::<Text>()?, v.len()?);
-            let under = key.is_some_and(|k| crate::obj::is(k, "data")) && chars > 256;
+            let under = key.is_some_and(|k| crate::data::is(k, "data")) && chars > 256;
             // (Two characters stand for half of a pair here, and none of them is in what is looked for.)
             let shown = String::from_utf8_lossy(text.as_ref());
             if image_in(&shown, under).is_none() {
@@ -629,7 +629,7 @@ impl<'py> Size<'_, 'py> {
         if let Ok(d) = v.cast::<PyDict>() {
             let out = PyDict::new(py);
             for (k, x) in d.iter() {
-                let named = named || (depth == 0 && crate::obj::is(&k, "model"));
+                let named = named || (depth == 0 && crate::data::is(&k, "model"));
                 out.set_item(&k, self.odd(&x, Some(&k), named, below)?)?;
             }
             return Ok(out.into_any());
@@ -757,9 +757,9 @@ fn measure<'py>(
         let low = text(&asked)?.lower(py)?;
         if bad.contains(low)? {
             odd.push(crate::py::joined(&[
-                &crate::obj::string(&name)?,
+                &crate::data::string(&name)?,
                 &"=",
-                &crate::obj::string(&asked)?,
+                &crate::data::string(&asked)?,
             ]));
         }
     }

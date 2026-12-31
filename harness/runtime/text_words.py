@@ -9,6 +9,7 @@
 #   word; a Chinese, Japanese or Korean one anywhere, since those are written without spaces or
 #   with endings joined on), and text made plain for it (``plain``). And how many words a text
 #   has in any script (``word_count``), and a Latin word without its accents (``latin_folded``).
+#   The words themselves are found in Rust (harness/platform/shared/native/src/runtime/text_words.rs).
 # Used by: harness.haskap_agents.tool_search, harness.context.project_index,
 #   harness.context.project_sources,
 #   harness.haskap_agents.floor, harness.github.branches, harness.runtime.greenfield,
@@ -19,42 +20,35 @@ from __future__ import annotations
 import re
 import unicodedata
 
-# Han (with its extensions and compatibility block), Hiragana, Katakana, Hangul.
-_CJK = "぀-ヿㇰ-ㇿ㐀-䶿一-鿿豈-﫿가-힯ᄀ-ᇿ"
+from harness.platform import native
+
 # The marks a word is written with that are not letters to Python's \w: accents written apart,
 #   and the vowel signs and other marks of the Indian scripts (Devanagari to Sinhala, without the
 #   danda that ends a sentence) and Thai.
 _MARKS = "\u0300-\u036f\u0900-\u0963\u0966-\u0dff\u0e00-\u0e7f"
-_RUN = re.compile(rf"[{_CJK}]+|(?:[^\W_{_CJK}]|[{_MARKS}])+")
-_IS_CJK = re.compile(rf"[{_CJK}]")
 # What a word goes on with: letters and digits of any script, and those marks.
 _GLUE = rf"\w{_MARKS}"
 
 
+_RULES = native.part("text_words")
 # Returns: Whether ``word`` is written in a script without spaces between words.
-def is_cjk(word: str) -> bool:
-    return bool(_IS_CJK.search(word))
-
-
+is_cjk = _RULES.is_cjk
 # Returns: The words of ``text``, lower case (Unicode casefold, after NFKC): each run of letters
 #   and digits of one kind, with their marks (Hindi's vowel signs stay in its words); a run of Chinese, Japanese or Korean characters as its overlapping
 #   pairs ("数据分析" -> "数据", "据分", "分析"; one character alone stays itself).
-def words(text) -> list[str]:
-    out: list[str] = []
-    for run in _RUN.findall(unicodedata.normalize("NFKC", str(text or "")).casefold()):
-        if is_cjk(run) and len(run) > 2:
-            out.extend(run[i:i + 2] for i in range(len(run) - 1))
-        else:
-            out.append(run)
-    return out
-
-
+words = _RULES.words
 # Returns: How many words ``text`` has, in any script: a run of letters and digits counts one;
 #   a run of Chinese, Japanese or Korean characters one for every two characters (their words
 #   are mostly of one to three), at least one.
-def word_count(text) -> int:
-    return sum(max(1, len(r) // 2) if is_cjk(r) else 1
-               for r in _RUN.findall(unicodedata.normalize("NFKC", str(text or ""))))
+word_count = _RULES.word_count
+# Returns: The Chinese, Japanese and Korean words of ``text`` (pairs of characters), one space
+#   between; "" for a text with none.
+pairs = _RULES.pairs
+# Returns: ``word`` with its accents dropped when it is written in Latin letters ("configuración"
+#   -> "configuracion", "Straße" stays as words() gave it), so a search meets it typed either
+#   way, as the project index's full-text search does (remove_diacritics); a word of another
+#   script as it is (Devanagari's vowel signs are marks: never dropped).
+latin_folded = _RULES.latin_folded
 
 
 # Returns: ``text`` with its accents and other marks dropped and anything left that is not ASCII
@@ -63,17 +57,6 @@ def ascii_folded(text) -> str:
     decomposed = unicodedata.normalize("NFKD", str(text or ""))
     return "".join(c for c in decomposed if not unicodedata.combining(c)).encode(
         "ascii", "ignore").decode("ascii")
-
-
-# Returns: ``word`` with its accents dropped when it is written in Latin letters ("configuración"
-#   -> "configuracion", "Straße" stays as words() gave it), so a search meets it typed either
-#   way, as the project index's full-text search does (remove_diacritics); a word of another
-#   script as it is (Devanagari's vowel signs are marks: never dropped).
-def latin_folded(word: str) -> str:
-    if word.isascii():
-        return word
-    bare = "".join(c for c in unicodedata.normalize("NFKD", word) if not unicodedata.combining(c))
-    return bare if bare.isascii() else word
 
 
 # Returns: ``text`` as phrases() reads it: NFKC (full-width letters folded) and curly

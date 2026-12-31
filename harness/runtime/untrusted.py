@@ -293,34 +293,9 @@ def _stop(proc: subprocess.Popen, token: str, pin: int | None = None) -> None:
 # A process whose environ cannot be read, or that removed the token from its own
 # environment, is not found. An unreadable /proc ends the sweep with the count so far.
 def _sweep(token: str) -> int:
-    needle = f"{CHECK_ENV}={token}".encode()
-    killed = 0
-    for _ in range(2):
-        try:
-            pids = [int(p) for p in os.listdir("/proc") if p.isdigit()]
-        except OSError:
-            return killed
-        for pid in pids:
-            if pid == os.getpid():
-                continue
-            # Pinned before its environment is read, so the process signalled is the one
-            # that carried the token, not one that took its pid since.
-            try:
-                fd = os.pidfd_open(pid)
-            except OSError:
-                continue
-            try:
-                with open(f"/proc/{pid}/environ", "rb") as f:
-                    found = needle in f.read().split(b"\0")
-                if found:
-                    with _suppress():
-                        signal.pidfd_send_signal(fd, signal.SIGKILL)
-                        killed += 1
-            except OSError:
-                continue
-            finally:
-                os.close(fd)
-    return killed
+    from harness.platform import native
+
+    return native.part("processes").sweep(f"{CHECK_ENV}={token}".encode(), 9)
 
 
 # What one output stream keeps, bounded by keep characters however much is

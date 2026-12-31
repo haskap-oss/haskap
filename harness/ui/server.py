@@ -53,9 +53,12 @@ from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl, urlparse, urlsplit
 
 from harness.config import PipelineConfig
+from harness.platform import native
 from harness.runtime import language
 from harness.runtime.run_env import subprocess_env
 from harness.ui.words import said_error_text, tr
+
+_PAGE = native.part("page")
 
 # The connections whose web search Check again is in progress (one at a time
 # per connection: ``UIState.search_check_again``).
@@ -78,9 +81,9 @@ PAGE_PARTS = HERE / "page"
 # words.catalogue and asset_version.digest use), so editing a page file, a part, the
 # catalogue or an asset while the server runs is picked up on the next load, as
 # before. A few pages are kept (the languages and demo banners in use), each with the
-# ETag of its bytes; the gzip variant's ETag is kept beside it once compressed.
+# ETag of its bytes; the gzip variant and its ETag are kept beside it once compressed.
 _PAGE_CACHE: dict[tuple, tuple[bytes, str]] = {}
-_PAGE_GZIP_ETAGS: dict[str, str] = {}
+_PAGE_GZIPPED: dict[str, tuple[bytes, str]] = {}
 _PAGE_CACHE_LOCK = threading.Lock()
 
 
@@ -113,13 +116,6 @@ def _page_signature(lang: str) -> tuple:
             derived)
 
 
-# Returns: body's ETag, a quoted hash of the bytes actually sent.
-def _etag(body: bytes) -> str:
-    import hashlib
-
-    return '"' + hashlib.blake2b(body, digest_size=16).hexdigest() + '"'
-
-
 # Returns: whether an If-None-Match header names etag (a list, weak tags and *
 # included, as browsers and caches send them).
 def _etag_matches(header: str, etag: str) -> bool:
@@ -141,7 +137,7 @@ def _etag_matches(header: str, etag: str) -> bool:
 def _page_with_etag(demo: str = "", lang: str = "") -> tuple[bytes, str]:
     import html as _html
 
-    from harness.ui import asset_version, words
+    from harness.ui import words
 
     signature = _page_signature(lang)
     key = (demo, lang, signature)
@@ -152,22 +148,10 @@ def _page_with_etag(demo: str = "", lang: str = "") -> tuple[bytes, str]:
             return hit
     # (In the language in force, when the page is translated into it: harness.ui.words.)
     html = words.localise(INDEX.read_bytes(), lang)
-    if demo:
-        at = html.find(b'<div class="app">')
-        banner = ('<body class="demo"><div class="demo-banner">' + _html.escape(demo)
-                  + "</div>\n").encode()
-        html = html[:at] + banner + html[at:] if at >= 0 else html
+    banner = ('<body class="demo"><div class="demo-banner">' + _html.escape(demo)
+              + "</div>\n").encode() if demo else b""
     parts = sorted(PAGE_PARTS.glob("*.js")) if PAGE_PARTS.is_dir() else []
-    if not parts:
-        page = asset_version.versioned(html, ASSET_FILES, _derived_versions())
-    else:
-        extra = b"".join(b"<script>\n" + b"<\\/script".join(p.read_bytes().split(b"</script"))
-                         + b"\n</script>\n" for p in parts)
-        at = html.rfind(b"</body>")
-        page = asset_version.versioned(html[:at] + extra + html[at:] if at >= 0
-                                       else html + extra,
-                                       ASSET_FILES, _derived_versions())
-    got = (page, _etag(page))
+    got = _PAGE.page(html, banner, parts, ASSET_FILES, _derived_versions())
     if _page_signature(lang) == signature:
         with _PAGE_CACHE_LOCK:
             while len(_PAGE_CACHE) >= 8:
@@ -182,33 +166,29 @@ def page_bytes(demo: str = "", lang: str = "") -> bytes:
     return _page_with_etag(demo, lang)[0]
 
 
-# Returns: the ETag of page's gzip variant (the hash of the compressed bytes sent),
-# kept by the plain page's ETag so it is hashed once per page, not per load.
-def _page_gzip_etag(plain_etag: str, compressed: bytes) -> str:
+# Returns: (page compressed with gzip, the ETag of those bytes), kept by the plain page's ETag, so
+# it is compressed once per page, not per load.
+def _page_gzipped(page: bytes, plain_etag: str) -> tuple[bytes, str]:
     with _PAGE_CACHE_LOCK:
-        got = _PAGE_GZIP_ETAGS.get(plain_etag)
+        got = _PAGE_GZIPPED.get(plain_etag)
     if got is None:
-        got = _etag(compressed)
+        got = _PAGE.gzipped(page)
         with _PAGE_CACHE_LOCK:
-            while len(_PAGE_GZIP_ETAGS) >= 8:
-                del _PAGE_GZIP_ETAGS[next(iter(_PAGE_GZIP_ETAGS))]
-            _PAGE_GZIP_ETAGS[plain_etag] = got
+            while len(_PAGE_GZIPPED) >= 8:
+                del _PAGE_GZIPPED[next(iter(_PAGE_GZIPPED))]
+            _PAGE_GZIPPED[plain_etag] = got
     return got
 
 
-
-# A body compressed (gzip), by the body's own bytes: compressing the page takes about
-# 85 ms, so each body (the page per language, demo banner and edit of its files; a frame
-# file such as pdf.js or three.js, Handler._send_frame) is compressed once. The few most
-# recently used are kept (the page and one viewer's files together: a few MB compressed),
-# least recently used dropped first.
+# A frame file compressed (gzip), by the file's own bytes: each (pdf.js, three.js:
+# Handler._send_frame) is compressed once. The few most recently used are kept (one viewer's
+# files together: a few MB compressed), least recently used dropped first.
 _GZIPPED: dict[bytes, bytes] = {}
 _GZIPPED_LOCK = threading.Lock()
 
 
 # Returns: body gzip-compressed, from _GZIPPED when it was compressed before.
 def _gzipped(body: bytes) -> bytes:
-    import gzip
     import hashlib
 
     key = hashlib.blake2b(body, digest_size=16).digest()
@@ -217,7 +197,7 @@ def _gzipped(body: bytes) -> bytes:
         if got is not None:
             _GZIPPED[key] = got          # most recently used, dropped last
     if got is None:
-        got = gzip.compress(body, 6, mtime=0)
+        got, _etag = _PAGE.gzipped(body)
         with _GZIPPED_LOCK:
             while len(_GZIPPED) >= 16:
                 del _GZIPPED[next(iter(_GZIPPED))]
@@ -2459,8 +2439,7 @@ class Handler(BaseHTTPRequestHandler):
             if _accepts_gzip(str(self.headers.get("Accept-Encoding") or "")):
                 # (Compressed: a phone or another computer on a slow link loads 0.7 MB, not
                 # 2.5 MB. The page holds no data, so compressing it reveals nothing.)
-                body, encoding = _gzipped(page), "gzip"
-                etag = _page_gzip_etag(etag, body)
+                (body, etag), encoding = _page_gzipped(page, etag), "gzip"
             else:
                 body, encoding = page, ""
             if _etag_matches(str(self.headers.get("If-None-Match") or ""), etag):

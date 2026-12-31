@@ -8,7 +8,7 @@ use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 use pyo3::types::PyInt;
 
-use crate::obj::{Any, Dict, as_dict, call, dict, dict_at, some, string, text, text_if};
+use crate::data::{Any, Dict, as_dict, call, dict, dict_at, some, string, text, text_if};
 use crate::providers::availability::World;
 use crate::py::{Text, joined};
 

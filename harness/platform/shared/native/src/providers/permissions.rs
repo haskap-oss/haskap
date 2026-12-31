@@ -8,7 +8,7 @@ use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString};
 
-use crate::obj::{Any, Dict, as_dict, dict, string};
+use crate::data::{Any, Dict, as_dict, dict, string};
 use crate::py::Text;
 
 // The file as read, with what asks it knows of the connections.

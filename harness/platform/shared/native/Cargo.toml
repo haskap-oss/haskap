@@ -20,17 +20,28 @@ name = "haskap_native"
 crate-type = ["cdylib"]
 
 [dependencies]
+aho-corasick = "1"
+base64 = "0.22"
+fancy-regex = "0.16"
+# (gzip in Rust alone: nothing in C to build.)
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 indexmap = { version = "2", features = ["serde"] }
 ipnet = "2"
-pyo3 = { version = "0.30", features = ["abi3-py312"] }
+memchr = "2"
+pyo3 = { version = "0.30", features = ["abi3-py312", "indexmap"] }
 pythonize = "0.30"
 regex = "1"
+regex-syntax = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+sha2 = "0.11"
 unicode-normalization = "0.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", default-features = false, features = ["process", "std"] }
 
 [features]
 # The library as Python loads it: Python itself is not linked in (its tests, `cargo test`, link it).

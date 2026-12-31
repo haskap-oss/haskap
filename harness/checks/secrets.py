@@ -3,17 +3,18 @@
 # Used by: harness.checks.candidate, harness.record.redaction.
 # scan_secrets reads a unified diff and scans only added lines: a diff that removes a
 # secret should not be blocked for containing one; a finding makes the secrets_scan check
-# false, which fails the gate when secrets_scan is a required check. scan_lines scans every
-# line of a text.
+# false, which fails the gate when secrets_scan is a required check. The scan itself is in Rust:
+# harness/platform/shared/native/src/checks/secrets.rs.
 # Detection is limited to the patterns below plus an entropy test for generic
 # assignments; a secret in another shape is not found. No model is involved, so no builder
 # or reviewer text can change the result.
 
 from __future__ import annotations
 
-import math
 import re
 from dataclasses import dataclass
+
+from harness.platform import native
 
 _PATTERNS: tuple[tuple[str, str], ...] = (
     ("aws_access_key_id", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
@@ -42,10 +43,13 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
 _COMPILED = tuple((name, re.compile(p)) for name, p in _PATTERNS)
 
 # Values that look secret-shaped but are placeholders, not credentials.
-_ALLOW = re.compile(
+_ALLOW = (
     r"(?i)(example|dummy|placeholder|redacted|changeme|your[_-]?\w*here|"
     r"xxx+|<[^>]+>|\$\{[^}]+\}|os\.getenv|getenv\(|process\.env|fake|sample|test[_-]?key)"
 )
+
+_RULES = native.part("secrets")
+_SCANNER = _RULES.Scanner(list(_PATTERNS), _ALLOW)
 
 
 # One suspected secret: its pattern `kind`, file and line. `excerpt` is the start of the
@@ -60,90 +64,7 @@ class SecretFinding:
 
 
 # Returns: The Shannon entropy of `s` in bits per character (0.0 for "").
-def _shannon_entropy(s: str) -> float:
-    if not s:
-        return 0.0
-    counts: dict[str, int] = {}
-    for ch in s:
-        counts[ch] = counts.get(ch, 0) + 1
-    n = len(s)
-    return -sum((c / n) * math.log2(c / n) for c in counts.values())
-
-
-# Returns: (file, new line number, text) for each added line of a unified diff; the file is
-#   the "+++ " header's path without its a/ or b/ prefix ("<unknown>" before any header).
-# Lines are split at "\n" only, as git writes them. Inside a hunk (the line counts its "@@"
-# header gives) every line is content, so an added line whose text starts with "++ " is
-# scanned like any other; "--- " and "+++ " are file headers only between hunks. A line
-# starting with "+" outside a hunk is scanned too.
-def _added_lines(patch: str) -> list[tuple[str, int, str]]:
-    out: list[tuple[str, int, str]] = []
-    current = "<unknown>"
-    new_lineno = 0
-    old_left = new_left = 0
-    for raw in patch.split("\n"):
-        if old_left > 0 or new_left > 0:
-            if raw.startswith("+"):
-                out.append((current, new_lineno, raw[1:]))
-                new_lineno += 1
-                new_left -= 1
-            elif raw.startswith("-"):
-                old_left -= 1
-            elif not raw.startswith("\\"):
-                new_lineno += 1
-                old_left -= 1
-                new_left -= 1
-            continue
-        if raw.startswith("+++ "):
-            path = raw[4:].strip()
-            current = path[2:] if path.startswith(("a/", "b/")) else path
-            continue
-        if raw.startswith("--- "):
-            continue
-        if raw.startswith("@@"):
-            m = re.match(r"@@+ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", raw)
-            if m:
-                old_left = int(m.group(1)) if m.group(1) is not None else 1
-                new_lineno = int(m.group(2))
-                new_left = int(m.group(3)) if m.group(3) is not None else 1
-            else:
-                m = re.search(r"\+(\d+)", raw)
-                new_lineno = int(m.group(1)) if m else 0
-            continue
-        if raw.startswith("+"):
-            out.append((current, new_lineno, raw[1:]))
-            new_lineno += 1
-        elif not raw.startswith("-"):
-            new_lineno += 1
-    return out
-
-
-# Returns: The finding for the first pattern that matches the line, or None. Only
-#   generic_assignment is subject to the placeholder allowlist and the entropy threshold
-#   (a structural match such as an AWS key id or a private key block is never suppressed).
-def _match_line(
-    text: str, file: str, line_no: int, entropy_threshold: float
-) -> SecretFinding | None:
-    for kind, rx in _COMPILED:
-        if not rx.search(text):
-            continue
-        if kind == "generic_assignment":
-            # The placeholder allowlist only softens this fuzzy heuristic.
-            # It must never suppress a structural match (an AWS key ID, a
-            # private key block), or naming a real credential
-            # "example_key" would walk it straight past the scanner.
-            if _ALLOW.search(text):
-                continue
-            # Only flag high-entropy values, so `password = "not a secret"`
-            # does not drown the signal.
-            value = text.split("=")[-1].split(":")[-1].strip(" '\"")
-            if _shannon_entropy(value) < entropy_threshold:
-                continue
-        return SecretFinding(
-            kind=kind, file=file, line_no=line_no,
-            excerpt=(text.strip()[:60] + "...") if len(text) > 60 else text.strip(),
-        )
-    return None
+_shannon_entropy = _RULES.entropy
 
 
 # Returns: Every suspected secret on the added lines of the unified diff `patch`, at most
@@ -154,17 +75,12 @@ def scan_secrets(patch: str, *, entropy_threshold: float = 4.0,
                  known: dict[str, str] | None = None) -> list[SecretFinding]:
     if known is None:
         known = _run_key_values()
-    findings: list[SecretFinding] = []
-    for file, line_no, text in _added_lines(patch):
-        hit = next((name for value, name in known.items() if value and value in text), None)
-        if hit is not None:
-            findings.append(SecretFinding(kind="run_key", file=file, line_no=line_no,
-                                          excerpt=f"the value of your key {hit}"))
-            continue
-        finding = _match_line(text, file, line_no, entropy_threshold)
-        if finding is not None:
-            findings.append(finding)
-    return findings
+    names = list(known.values())
+    return [SecretFinding(kind=kind, file=file, line_no=line_no,
+                          excerpt=f"the value of your key {names[int(said)]}"
+                          if kind == "run_key" else said)
+            for kind, file, line_no, said
+            in _SCANNER.scan(patch, entropy_threshold, list(known))]
 
 
 # Returns: {value: name} of the person's keys for runs; {} when they cannot be read.

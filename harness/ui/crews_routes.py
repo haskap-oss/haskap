@@ -340,12 +340,11 @@ def save_agent(node, cid: str, guest: str) -> tuple[int, dict]:
                 and g.get("id") == guest), None)
     if row is None or not isinstance(row.get("agent_def"), dict):
         return 404, {"error": tr("That agent cannot be copied.")}
-    import copy
-
     from harness.catalog import custom
+    from harness.runtime.data_copy import deepcopy
 
     # Named after whose it was ("Reviewer from Sam Rivera"), or the next free name.
-    given = copy.deepcopy(row["agent_def"])
+    given = deepcopy(row["agent_def"])
     fields = given.get("agent") if isinstance(given.get("agent"), dict) else {}
     host = next((m["name"] for m in doc.get("members") or [] if m["id"] == doc.get("host")), "")
     if fields.get("name") and host:

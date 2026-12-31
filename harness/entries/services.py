@@ -34,6 +34,7 @@ import time
 from pathlib import Path
 
 from harness.entries.refusals import EntryRefused
+from harness.runtime import once
 from harness.ui.words import catalog_text, saying, saying_text, tr
 
 NAME = "entry-services.json"
@@ -83,7 +84,7 @@ def _settings_doc() -> dict:
 def choice(entry_id: str, point: str) -> dict:
     from harness.runtime import private_json
 
-    got = ((_settings_doc().get("services") or {}).get(_key(entry_id, point)) or {})
+    got = ((once.of(_settings_doc).get("services") or {}).get(_key(entry_id, point)) or {})
     got = got if isinstance(got, dict) else {}
     usd = private_json.number(got.get("max_usd"))
     return {"on": got.get("on") is not False,

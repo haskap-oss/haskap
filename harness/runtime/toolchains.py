@@ -17,12 +17,12 @@ from __future__ import annotations
 import os
 import platform
 import sys
-from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 
 from harness.paths import env, harness_root
 from harness.runtime import file_lock
+from harness.runtime.data_copy import deepcopy
 
 DECLARED = "config/toolchains.yaml"
 
@@ -593,7 +593,7 @@ def running_claude_code() -> list[dict]:
     roots = [r.as_posix() for r in search_roots()]       # (_processes' arguments use "/")
     pattern = re.compile(r"/claude-code-([0-9][0-9A-Za-z.\-]*)-" + re.escape(platform_tag()) + r"(?:/|$)")
     out = []
-    for pid, args in _processes():
+    for pid, args in _processes("/claude-code-"):
         if pid == os.getpid():
             continue
         for text in args:
@@ -649,17 +649,14 @@ def superseded() -> list[dict]:
 # folder ``home`` (the toolchain's own binary or a script of it).
 def running_from(home: Path) -> list[int]:
     prefix = home.as_posix().rstrip("/") + "/"          # (_processes' arguments use "/")
+    if Path("/proc").is_dir():
+        # (Where /proc says which file a process runs, one started by its bare name through PATH
+        # counts too.)
+        from harness.platform import native
 
-    # Whether the process runs a program inside home though its command line names it otherwise
-    # (started by its bare name through PATH): where /proc says which file it runs.
-    def runs_from(pid: int) -> bool:
-        try:
-            return os.readlink(f"/proc/{pid}/exe").startswith(prefix)
-        except OSError:
-            return False
-
-    return [pid for pid, args in _processes()
-            if pid != os.getpid() and (any(prefix in a for a in args) or runs_from(pid))]
+        return native.part("processes").running_from(prefix)
+    return [pid for pid, args in _processes(prefix)
+            if pid != os.getpid() and any(prefix in a for a in args)]
 
 
 # Removes the toolchain folders ``homes`` that no process runs from (running_from); one that
@@ -679,24 +676,18 @@ def remove_idle(homes) -> list[str]:
     return gone
 
 
-# Lists the processes this user can see as (pid, arguments): from /proc on Linux; where there
+# Lists the processes this user can see that have ``part`` in an argument (elsewhere than on Linux:
+# all of them), as (pid, arguments): from /proc on Linux; where there
 # is no /proc (macOS) from `/bin/ps -axww -o pid=,command=`, whose command line is one string
 # (the arguments joined by spaces), given as a one-item list; on Windows from each process's
 # command line (harness.platform.windows.windows_process), its backslashes made "/" as the callers'
 # paths are. [] when none can be read.
-def _processes() -> list[tuple[int, list[str]]]:
-    proc_root = Path("/proc")
+def _processes(part: str) -> list[tuple[int, list[str]]]:
     out: list[tuple[int, list[str]]] = []
-    if proc_root.is_dir():
-        for proc in proc_root.iterdir():
-            if not proc.name.isdigit():
-                continue
-            try:
-                args = (proc / "cmdline").read_bytes().split(b"\0")
-            except OSError:
-                continue
-            out.append((int(proc.name), [a.decode("utf-8", "replace") for a in args]))
-        return out
+    if Path("/proc").is_dir():
+        from harness.platform import native
+
+        return native.part("processes").with_argument(part)
     if sys.platform == "win32":
         from harness.platform.windows import windows_process
 

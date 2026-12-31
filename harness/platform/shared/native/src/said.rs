@@ -6,7 +6,7 @@
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use crate::obj::{Any, Dict, call, dict};
+use crate::data::{Any, Dict, call, dict};
 
 pub struct Said<'py>(Dict<'py>);
 
@@ -42,5 +42,5 @@ pub fn kept<'py>(saying: &Dict<'py>) -> PyResult<Any<'py>> {
 // Returns: The saying a text was kept with, or None for plain text.
 pub fn of_text<'py>(text: &Any<'py>) -> PyResult<Option<Dict<'py>>> {
     let say = text.getattr_opt("say")?;
-    Ok(say.and_then(|s| crate::obj::as_dict(&s)))
+    Ok(say.and_then(|s| crate::data::as_dict(&s)))
 }

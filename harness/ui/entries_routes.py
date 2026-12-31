@@ -57,6 +57,7 @@ from urllib.parse import unquote
 
 from harness.entries import tiers
 from harness.entries.tiers import risk_tier
+from harness.runtime import language, once
 from harness.runtime.language import shown
 from harness.ui.words import N_, catalog_text, tr, tr_known, tr_n, translator
 
@@ -145,6 +146,25 @@ _ENTRY = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 _RUN = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
 
 
+# What was last made of each manifest, by what it is ("card", "support"): the manifest, what the person
+# had then (their language, connections, installations: whatever it is made from beside the manifest), and it.
+_MADE: dict[tuple[str, str], tuple] = {}
+
+
+# Returns: ``make()``, or what it last made for ``m`` while ``m`` and all it is made from, ``had``, are the
+#   same. What is made is not changed by who is given it.
+def _made(what: str, m, had, make):
+    now = (once.of(language.current), had)
+    kept = _MADE.get((what, m.id))
+    if kept is not None and kept[0] is m and kept[1] == now:
+        return kept[2]
+    made = make()
+    if len(_MADE) > 1024:
+        _MADE.clear()
+    _MADE[(what, m.id)] = (m, now, made)
+    return made
+
+
 # Returns: Every listed entry that loads, by id, and {id: why} for each that does not: one
 #   broken manifest does not hide the rest.
 def _entries() -> tuple[dict, dict]:
@@ -182,21 +202,38 @@ SEARCH_ROUTE = {"api_key": "anthropic", "openrouter": "openrouter", "local": "lo
                 "antigravity_sub": "antigravity"}
 
 
+# Returns: What a search for a run on provider route ``route`` goes through (search_service.route_for).
+def _search_route(rts, route: str):
+    from harness.entries import search_service
+
+    return search_service.route_for(route, rts)
+
+
+# Returns: What web search can go through now (search_service.ways).
+def _search_ways() -> dict:
+    from harness.entries import search_service
+    from harness.providers import accounts
+
+    try:
+        rts = once.of(accounts.routes)
+    except Exception:  # noqa: BLE001 - ways says so
+        rts = None
+    return search_service.ways(rts)
+
+
 # Returns: Whether entry m can search the web on connection kind c now, and how, or None for
 #   an entry that does not search: {"works", "how"}. Haskap's search service (network.search:
 #   haskap) works where a search connection can be used for that connection's runs; the
 #   provider's own search (network.hosted_search) only on an API key. Either way every search
 #   is recorded in the run's Activity, with no search limit.
 def search_of(m, c: str, rts=None) -> dict | None:
-    from harness.entries import search_service
-
     net = m.network
     if net.search == "none" and not net.hosted_search:
         return None
     ways, why = [], ""
     if net.search == "haskap":
         try:
-            r, why = search_service.route_for(SEARCH_ROUTE.get(c, "anthropic"), rts)
+            r, why = once.about(_search_route, rts, SEARCH_ROUTE.get(c, "anthropic"))
         except Exception:  # noqa: BLE001 - unreadable connections: no search said
             r, why = None, "Haskap could not read your connections"
         if r is not None:
@@ -219,7 +256,7 @@ def images_of(m) -> dict | None:
     if not getattr(getattr(m, "network", None), "images", False):
         return None
     try:
-        route = images.connected_payer()
+        route = once.of(images.connected_payer)
     except Exception:  # noqa: BLE001 - unreadable connections: what to connect is said
         route = ""
     return {"works": bool(route), "how": tr_known(images.payer_words(route))}
@@ -253,20 +290,25 @@ def support_of(m) -> list[dict]:
         try:
             from harness.providers import accounts
 
-            rts = accounts.routes()
+            rts = once.of(accounts.routes)
         except Exception:  # noqa: BLE001 - read again per connection
             rts = None
-    out = []
-    for c in support.CONNECTIONS:
-        route = m.models.connections.get(c, "unsupported") if m.models is not None else "host"
-        why = support.refusal(m, c, "local")
-        how = "translated" if route == "rehost" and c in support.TRANSLATED else route
-        words = (tr("Through its host agent ({hosts})", hosts=hosts) if route == "host"
-                 else tr_known(ROUTE_WORDS.get(how, "")) if how in ROUTE_WORDS else "")
-        out.append({"id": c, "name": tr_known(CONNECTION_WORDS.get(c, c)), "works": not why,
-                    "why": shown(why),
-                    "how": words, "search": search_of(m, c, rts) if searches else None})
-    return out
+    had = [(c, support.refusal(m, c, "local"), search_of(m, c, rts) if searches else None)
+           for c in support.CONNECTIONS]
+
+    def make() -> list[dict]:
+        out = []
+        connections = m.models.connections if m.models is not None else None
+        for c, why, search in had:
+            route = connections.get(c, "unsupported") if connections is not None else "host"
+            how = "translated" if route == "rehost" and c in support.TRANSLATED else route
+            words = (tr("Through its host agent ({hosts})", hosts=hosts) if route == "host"
+                     else tr_known(ROUTE_WORDS.get(how, "")) if how in ROUTE_WORDS else "")
+            out.append({"id": c, "name": tr_known(CONNECTION_WORDS.get(c, c)), "works": not why,
+                        "why": shown(why), "how": words, "search": search})
+        return out
+
+    return _made("support", m, had, make)
 
 
 # Returns: The catalog card of entry e: name, what it does, its outcome, its shelf and group
@@ -287,14 +329,20 @@ def support_of(m) -> list[dict]:
 #   (confirm), what it can't work without, each met or not (needs:
 #   harness.ui.catalog_needs.needs_of), and what one of its features needs, with where that
 #   feature is (feature_needs: catalog_needs.feature_needs_of).
+#   Everything of the person's and of this computer is asked first, each time; the card itself is made again
+#   only when some of that changed (_made), so nothing below ``make`` may ask for any of it.
 def card(e) -> dict:
+    with once.answer():
+        return _card(e)
+
+
+def _card(e) -> dict:
     from harness.entries import (
         areas,
         install,
         install_queue,
         needs,
         packs,
-        search_service,
         services,
         sizes,
     )
@@ -305,9 +353,6 @@ def card(e) -> dict:
     st = install_queue.state_of(e)
     installed = st["installed"]
     sup = support_of(m)
-    tier = risk_tier(m)
-    lic = areas.facts(m)
-    billed = billed_words(m)
     blocked = install_block(m)
     signin = _signin_of(e)
     licence = _licence_accept_of(e)
@@ -317,7 +362,7 @@ def card(e) -> dict:
     # Whether the person left each of its services on (its Turn off / Turn on in Setup).
     on = {p.id: services.choice(m.id, p.id)["on"] for p in m.entry_points
           if getattr(p, "service", False) and getattr(p, "service_accounts", ())}
-    ways = search_service.ways() if m.network.search == "haskap" else {"plans": ()}
+    ways = once.of(_search_ways) if m.network.search == "haskap" else {"plans": ()}
     # For an entry that runs only on a machine (compute.local false): whether a machine it could
     # run on is added and ready, so its "Needs from you: a machine with Docker" badge turns quiet once there
     # is one. Read only for such an entry, so the catalog does not probe the machines per card.
@@ -326,89 +371,105 @@ def card(e) -> dict:
         try:
             from harness.machines import placement
 
-            machine_ready = not placement.any_ready()
+            machine_ready = not once.of(placement.any_ready)
         except Exception:  # noqa: BLE001 - machines that cannot be read are not ready
             machine_ready = False
-    # (Its summary and outcome in the person's language: the catalog's own words.)
-    return {"id": m.id, "name": m.name, "summary": catalog_text(m.summary),
-            "outcome": catalog_text(m.outcome), "shelf": m.shelf, "group": m.group or "",
-            "kind": m.kind,
-            "area": lic["area"],
-            # How many model requests a run of it may make, for its View workflow.
-            "request_limit": request_limit_of(m),
-            "credit": {"repo": "" if e.custom else m.upstream.repo,
-                       "version": m.upstream.tag or m.upstream.commit[:12],
-                       "commit": m.upstream.commit, "licence": m.upstream.licence,
-                       "licence_line": lic["licence_line"], "allows": lic["allows"],
-                       "area": lic["area"], "authors": m.upstream.authors,
-                       "tag": m.upstream.tag, "licence_short": areas.licence_short(m),
-                       "pinned_url": "" if e.custom else pinned_url(m.upstream)},
-            "risk": {"tier": tier, "name": tiers.risk_name_shown(tier),
-                     "words": tr_known(RISK_WORDS[tier]) if tier in RISK_WORDS else "",
-                     "reasons": [catalog_text(r) for r in m.risk.reasons]
-                     + ([billed] if billed else []),
-                     "about": risk_about(tier, m.risk.reasons) + (" " + billed if billed
-                                                                  else "")},
-            # Why Install is off on this computer before it is pressed ("" when it can be
-            # installed here), short and in full.
-            **blocked,
-            # What runs what, and the vendor's program Haskap gives its agent (packs.run_by), with
-            # that program's own terms (areas.requirement_facts); "" and [] for an entry that
-            # needs none.
-            "run_by": packs.run_by(m), "requires": areas.requirement_facts(m),
-            # Its parts under licences that are not free (manifest nonfree_parts), each with its
-            # own licence beside the entry's (areas.part_facts); [] for none.
-            "nonfree_parts": areas.part_facts(m),
-            # Its skills offered on some platforms only (manifest pack.skills platforms), each
-            # group's platforms in the person's words and whether this computer offers them
-            # (packs.platform_skills); [] when every skill runs wherever it does.
-            "platform_skills": [{**g, "platforms": [PLATFORM_WORDS.get(p, p)
-                                                    for p in g["platforms"]]}
-                                for g in packs.platform_skills(m)],
-            # One "Works best with" line: a GPU it uses when there is one, a companion entry
-            # (linked), the person's own programs it uses where installed.
-            "works_best": works_best(m),
-            "installed": installed, "install_command": f"harness entries install {m.id}",
-            # Installed only on the machine it runs on, at its first run there (ARTEX on
-            # Windows: install.on_its_machine): no Install here, and its card says so.
-            "on_machine": bool(st.get("on_machine")),
-            # Likewise in this computer's Linux VM (jcode on Windows: install.ready_in_linux_vm).
-            "in_vm": bool(st.get("in_vm")),
-            "removable": install.removable(e),
-            "size": sizes.shown(st["size"]), "install": st["job"] if not installed else None,
-            "support": sup, "needs_model": _protocol(m) != "none",
-            # Its images: who pays for them, or what to connect (None: it makes none).
-            "images": images_of(m),
-            # Its own account with its vendor: signed in or not, and the vendor's own sign-in
-            # command for the person's terminal (harness.entries.vendor_signins; None: it has none).
-            "signin": signin,
-            # A licence to accept in its Setup before it is installed (harness.entries
-            # .licence_accept): {"title", "accepted"}, or None when it asks none.
-            "licence_accept": licence,
-            "has_graph": m.graph is not None,
-            # What a person should know before using it (its manifest's notices), plain words, and
-            # on a Mac or Windows PC that its version has not been checked there yet.
-            "notices": [*unchecked_notice(m), *(" ".join(n.split()) for n in m.notices)],
-            # A skill pack's skills an agent can carry (its manifest's pack.skills), by name.
-            "skills": [s.name for s in m.pack.skills] if m.pack is not None else [],
-            # Its own third-party accounts (harness.entries.accounts.uses): each with whether
-            # the person connected it (never a value), whether it needs it for its main work,
-            # and whether its service bills the person outside the spending limit.
-            "accounts": accts,
-            # What it can't work without, each met or not ("Needs from you: a Steam account",
-            # "✓ Steam account connected"), and what one feature of it needs (its gateway's
-            # bots), which is not a need of the whole entry (harness.ui.catalog_needs). On a
-            # computer of another platform only Install's reason says so, not its sandbox needs.
-            "needs": catalog_needs.needs_of(
-                m, signin=signin, licence=licence, accounts=accts,
-                cannot_give=(cannot_give(m) if install.platform_key() in m.platforms else []),
-                gpu_here=needs.gpu_mode(m) == "required" and not _need_blocks("gpu"),
-                machine_ready=machine_ready),
-            "feature_needs": [*catalog_needs.feature_needs_of(m, accts, installed=installed,
-                                                              on=on, search=ways["plans"], paid=ways),
-                              *companion_needs(m)],
-            # What the person confirms before each run of a dual-use entry ("" for none).
-            "confirm": " ".join(m.risk.confirm.split())}
+    images, limit = images_of(m), request_limit_of(m)
+    notices, companions = unchecked_notice(m), companion_needs(m)
+    # On a computer of another platform only Install's reason says so, not its sandbox needs.
+    here = install.platform_key()
+    cannot = cannot_give(m) if here in m.platforms else []
+    gpu_here = needs.gpu_mode(m) == "required" and not _need_blocks("gpu")
+    removable = install.removable(e)
+
+    def make() -> dict:
+        tier = risk_tier(m)
+        lic = areas.facts(m)
+        billed = billed_words(m)
+        # (Its summary and outcome in the person's language: the catalog's own words.)
+        return {"id": m.id, "name": m.name, "summary": catalog_text(m.summary),
+                "outcome": catalog_text(m.outcome), "shelf": m.shelf, "group": m.group or "",
+                "kind": m.kind,
+                "area": lic["area"],
+                # How many model requests a run of it may make, for its View workflow.
+                "request_limit": limit,
+                "credit": {"repo": "" if e.custom else m.upstream.repo,
+                           "version": m.upstream.tag or m.upstream.commit[:12],
+                           "commit": m.upstream.commit, "licence": m.upstream.licence,
+                           "licence_line": lic["licence_line"], "allows": lic["allows"],
+                           "area": lic["area"], "authors": m.upstream.authors,
+                           "tag": m.upstream.tag, "licence_short": areas.licence_short(m),
+                           "pinned_url": "" if e.custom else pinned_url(m.upstream)},
+                "risk": {"tier": tier, "name": tiers.risk_name_shown(tier),
+                         "words": tr_known(RISK_WORDS[tier]) if tier in RISK_WORDS else "",
+                         "reasons": [catalog_text(r) for r in m.risk.reasons]
+                         + ([billed] if billed else []),
+                         "about": risk_about(tier, m.risk.reasons) + (" " + billed if billed
+                                                                      else "")},
+                # Why Install is off on this computer before it is pressed ("" when it can be
+                # installed here), short and in full.
+                **blocked,
+                # What runs what, and the vendor's program Haskap gives its agent (packs.run_by), with
+                # that program's own terms (areas.requirement_facts); "" and [] for an entry that
+                # needs none.
+                "run_by": packs.run_by(m), "requires": areas.requirement_facts(m),
+                # Its parts under licences that are not free (manifest nonfree_parts), each with its
+                # own licence beside the entry's (areas.part_facts); [] for none.
+                "nonfree_parts": areas.part_facts(m),
+                # Its skills offered on some platforms only (manifest pack.skills platforms), each
+                # group's platforms in the person's words and whether this computer offers them
+                # (packs.platform_skills); [] when every skill runs wherever it does.
+                "platform_skills": [{**g, "platforms": [PLATFORM_WORDS.get(p, p)
+                                                        for p in g["platforms"]]}
+                                    for g in packs.platform_skills(m)],
+                # One "Works best with" line: a GPU it uses when there is one, a companion entry
+                # (linked), the person's own programs it uses where installed.
+                "works_best": works_best(m),
+                "installed": installed, "install_command": f"harness entries install {m.id}",
+                # Installed only on the machine it runs on, at its first run there (ARTEX on
+                # Windows: install.on_its_machine): no Install here, and its card says so.
+                "on_machine": bool(st.get("on_machine")),
+                # Likewise in this computer's Linux VM (jcode on Windows: install.ready_in_linux_vm).
+                "in_vm": bool(st.get("in_vm")),
+                "removable": removable,
+                "size": sizes.shown(st["size"]), "install": st["job"] if not installed else None,
+                "support": sup, "needs_model": _protocol(m) != "none",
+                # Its images: who pays for them, or what to connect (None: it makes none).
+                "images": images,
+                # Its own account with its vendor: signed in or not, and the vendor's own sign-in
+                # command for the person's terminal (harness.entries.vendor_signins; None: it has none).
+                "signin": signin,
+                # A licence to accept in its Setup before it is installed (harness.entries
+                # .licence_accept): {"title", "accepted"}, or None when it asks none.
+                "licence_accept": licence,
+                "has_graph": m.graph is not None,
+                # What a person should know before using it (its manifest's notices), plain words, and
+                # on a Mac or Windows PC that its version has not been checked there yet.
+                "notices": [*notices, *(" ".join(n.split()) for n in m.notices)],
+                # A skill pack's skills an agent can carry (its manifest's pack.skills), by name.
+                "skills": [s.name for s in m.pack.skills] if m.pack is not None else [],
+                # Its own third-party accounts (harness.entries.accounts.uses): each with whether
+                # the person connected it (never a value), whether it needs it for its main work,
+                # and whether its service bills the person outside the spending limit.
+                "accounts": accts,
+                # What it can't work without, each met or not ("Needs from you: a Steam account",
+                # "✓ Steam account connected"), and what one feature of it needs (its gateway's
+                # bots), which is not a need of the whole entry (harness.ui.catalog_needs).
+                "needs": catalog_needs.needs_of(
+                    m, signin=signin, licence=licence, accounts=accts,
+                    cannot_give=cannot, gpu_here=gpu_here,
+                    machine_ready=machine_ready),
+                "feature_needs": [*catalog_needs.feature_needs_of(m, accts, installed=installed,
+                                                                  on=on, search=ways["plans"], paid=ways),
+                                  *companions],
+                # What the person confirms before each run of a dual-use entry ("" for none).
+                "confirm": " ".join(m.risk.confirm.split())}
+
+    # (A copy, whose own keys a caller may set.)
+    return dict(_made("card", m, (e.custom, st, sup, blocked, signin, licence, accts, on, ways, machine_ready,
+                                  images, limit, notices, companions, cannot, gpu_here, removable, here),
+                      make))
+
 
 # Each platform in the person's words.
 PLATFORM_WORDS = {"linux-x64": "Linux (x86-64)", "linux-arm64": "Linux (ARM64)",
@@ -573,7 +634,7 @@ def companion_needs(m) -> list[dict]:
         given = install.requirements(other) or (other,)
         held = licence_accept.holder(other)
         asks = held.manifest.install.accept is not None
-        met = (all(install.own_installed(x) is not None for x in given)
+        met = (all(once.about(install.own_installed, x) is not None for x in given)
                and licence_accept.accepted(other))
         name = other.manifest.name
         # (Its terms by their own name: the Steam Subscriber Agreement, Unity's Terms of
@@ -645,6 +706,11 @@ def _accounts_of(m) -> list[dict]:
 #   work without, met or not), each part by GitHub stars, most first (one whose stars were not
 #   read last in its part, in the order adapters/index.yaml lists them).
 def catalog() -> dict:
+    with once.answer():
+        return _catalog()
+
+
+def _catalog() -> dict:
     from harness.entries import leftovers, sizes
     from harness.entries import shelves as shelf_defs
     from harness.ui import catalog_needs
@@ -758,9 +824,7 @@ def compute_of(m) -> list[dict]:
             machines.append({"id": "this-pc", "kind": "machine",
                              "name": tr("This PC, in an Incus instance"),
                              "available": not machine_why, "why": machine_why})
-        for r in resources.list_resources():
-            if r.get("id") == "local":
-                continue
+        for r in resources.list_machines():
             why = machine_why or shown(placement.problem(str(r.get("id"))))
             item = {"id": str(r.get("id")), "kind": "machine",
                     "name": str(r.get("label") or r.get("name") or r.get("id")),
@@ -916,13 +980,18 @@ def _save_plan_steps(handler, body) -> tuple[int, dict]:
 #   None when it follows the one for every entry, "all"), and what Recommended is for it in words;
 #   None for an entry that calls no model.
 def request_limit_of(m) -> dict | None:
-    from harness.entries import registry
     from harness.host import modifiers
     from harness.runtime import request_limit
 
     if not modifiers._calls_model(m):
         return None
-    s = request_limit.current()
+    s = once.of(request_limit.current)
+    return _made("request_limit", m, s, lambda: _request_limit(m, s))
+
+
+def _request_limit(m, s) -> dict:
+    from harness.entries import registry
+    from harness.runtime import request_limit
 
     def words(x) -> str:
         if x.limits is None:

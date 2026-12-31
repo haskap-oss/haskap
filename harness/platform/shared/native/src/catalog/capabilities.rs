@@ -10,7 +10,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyFrozenSet, PyInt, PyTuple};
 
-use crate::obj::{Any, Dict, as_dict, call, dict, dict_at, items_at, quiet, some, string, whole};
+use crate::data::{Any, Dict, as_dict, call, dict, dict_at, items_at, quiet, some, string, whole};
 use crate::providers::client_models::{Lists, reporter};
 use crate::py::Text;
 
@@ -236,7 +236,7 @@ impl<'py> Figures<'py> {
             if self
                 .status
                 .get_item(figure)?
-                .is_some_and(|s| crate::obj::is(&s, UNKNOWN))
+                .is_some_and(|s| crate::data::is(&s, UNKNOWN))
             {
                 continue;
             }
@@ -264,7 +264,7 @@ impl<'py> Figures<'py> {
     pub fn by(&self) -> PyResult<Text> {
         self.by
             .as_ref()
-            .map_or_else(|| Ok(Text::default()), crate::obj::text)
+            .map_or_else(|| Ok(Text::default()), crate::data::text)
     }
 
     // Returns: The largest window any tier or setting of the connection is recorded to reach.
@@ -346,7 +346,7 @@ impl<'py> Figures<'py> {
             "max_input" => whole(self.pick("max_input")?),
             "max_output" => figure(1),
             "reasoning" => reasoning,
-            "large_window" => crate::obj::text_at(&self.over, "large_window")?,
+            "large_window" => crate::data::text_at(&self.over, "large_window")?,
             "plan_context" => tiers,
             "status" => status,
             "sources" => PyTuple::new(py, sources)?,

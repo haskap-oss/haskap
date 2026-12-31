@@ -8,7 +8,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyFloat, PyInt, PyList};
 use serde_json::Value;
 
-use crate::obj::{Any, Dict, as_dict, dict, dict_at, items_at, some};
+use crate::data::{Any, Dict, as_dict, dict, dict_at, items_at, some};
 use crate::py::{Text, object, value_of};
 
 // Haskap's model family (the part before "/" in a model reference) and models.dev's provider.
@@ -89,7 +89,7 @@ fn facts<'py>(record: &Bound<'py, PyDict>, source: Text) -> PyResult<Dict<'py>> 
     }
     if items_at(record, "input")?
         .iter()
-        .any(|i| crate::obj::is(i, "image"))
+        .any(|i| crate::data::is(i, "image"))
     {
         caps.append("vision")?;
     }

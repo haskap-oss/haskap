@@ -7,7 +7,7 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString};
 
-use crate::obj::{Any, Dict, as_dict, dict, dict_at, is, items_at, some, string, text_at};
+use crate::data::{Any, Dict, as_dict, dict, dict_at, is, items_at, some, string, text_at};
 use crate::py::{Text, joined};
 
 // Returns: A selection as {"route", "model"}, or None when ``sel`` is no dict or has no model. One without a route has

@@ -170,9 +170,9 @@ def account_id(slug: str, name: str) -> str:
 # Returns: ``data`` (an authored manifest) with every place that names an account of its own
 #   (``own``) naming it by its id for entry ``slug``. ``data`` is not changed.
 def renamed(data: dict, own: dict[str, Own], slug: str) -> dict:
-    import copy
+    from harness.runtime.data_copy import deepcopy
 
-    out = copy.deepcopy(data)
+    out = deepcopy(data)
     if not own:
         return out
 

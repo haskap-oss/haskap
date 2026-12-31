@@ -4,6 +4,8 @@
 //   (its json, int and datetime), so an odd value is read as it always was.
 // Used by: entries/broker.rs, entries/signals.rs, providers/chat_messages.rs, record/tail.rs.
 
+use std::borrow::Cow;
+
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyOverflowError, PyValueError};
 use pyo3::prelude::*;
@@ -50,6 +52,16 @@ pub fn str_of(any: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(String::from_utf16_lossy(&units))
 }
 
+// Returns: An error of Haskap's own class ``class`` of Python module ``module``, saying ``why``.
+pub fn error_of(module: &str, class: &str, why: &str) -> PyErr {
+    Python::attach(|py| {
+        let class = py.import(module).and_then(|m| m.getattr(class));
+        class
+            .and_then(|c| c.call1((why,)))
+            .map_or_else(|e| e, PyErr::from_value)
+    })
+}
+
 // Returns: ``held.get(key)``. Errors: Python's own, for what has no keys.
 pub fn get<'py>(held: &Bound<'py, PyAny>, key: &str) -> PyResult<Bound<'py, PyAny>> {
     match held.cast::<PyDict>() {
@@ -80,6 +92,14 @@ pub fn dumps<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyString>> {
     static DUMPS: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
     let text = DUMPS.import(value.py(), "json", "dumps")?.call1((value,))?;
     Ok(text.cast_into()?)
+}
+
+// Returns: ``value`` as text, "" where it is not true to Python (str(value or "")).
+pub fn said(value: Option<&Bound<'_, PyAny>>) -> PyResult<Text> {
+    match value {
+        Some(v) if v.is_truthy()? => v.str()?.extract(),
+        _ => Ok(Text::default()),
+    }
 }
 
 // Text exactly as Python holds it: its code points in order, half of a pair (a name that is not text, half an
@@ -235,6 +255,21 @@ impl Text {
 
     pub fn ends_with(&self, end: &str) -> bool {
         self.0.ends_with(end.as_bytes())
+    }
+
+    // Returns: The text with U+FFFD for each half of a pair, every byte of the rest in its place: what is found in it
+    //   is cut from the text itself.
+    pub fn seen(&self) -> Cow<'_, str> {
+        if let Ok(sound) = std::str::from_utf8(&self.0) {
+            return sound.into();
+        }
+        let mut bytes = self.0.clone();
+        for at in 0..bytes.len().saturating_sub(2) {
+            if bytes[at] == 0xED && bytes[at + 1] >= 0xA0 {
+                bytes[at..at + 3].copy_from_slice("\u{FFFD}".as_bytes());
+            }
+        }
+        String::from_utf8_lossy(&bytes).into_owned().into()
     }
 
     #[cfg(test)]

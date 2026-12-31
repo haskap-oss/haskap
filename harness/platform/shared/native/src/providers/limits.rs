@@ -9,7 +9,7 @@ use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt};
 
-use crate::obj::{Any, Dict, as_dict, call, dict, is, items_at, some, text_at};
+use crate::data::{Any, Dict, as_dict, call, dict, is, items_at, some, text_at};
 use crate::providers::availability::World;
 use crate::py::Text;
 use crate::said::Said;
@@ -480,7 +480,7 @@ fn key_record<'py>(routes: Dict<'py>, route: &Any<'py>, fp: &Any<'py>) -> PyResu
             .flatten()
             .filter(|(_, one)| as_dict(one).is_some())
         {
-            models.set_item(crate::obj::string(&id)?, one)?;
+            models.set_item(crate::data::string(&id)?, one)?;
         }
     }
     Ok(dict!(py, {"key_fingerprint" => fp, "limit" => limit, "models" => models}))

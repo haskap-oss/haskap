@@ -78,18 +78,23 @@ MAX_TERMS_PAGE = 16 << 20
 # Errors: OSError when a file cannot be read; ValueError for a special file (a device,
 #   a socket, a FIFO), which no upstream copy may contain.
 def tree_sha256(root: Path) -> str:
+    # (Python, not Rust as the rest of a pack's reading: scripts/upstream_restore.py runs it before
+    # Haskap's native library is built. By plain names, not Paths: each launch of a skill pack hashes
+    # its source, thousands of files.)
     root = Path(root)
-    h = hashlib.sha256()
+    top = os.path.join(root, "")
     rows: list[tuple[str, str, str]] = []
     kinds = _modes(root) if sys.platform == "win32" else None
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+    for here, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames.sort()
-        for name in [*filenames, *(d for d in dirnames if (Path(dirpath) / d).is_symlink())]:
-            p = Path(dirpath) / name
-            rel = p.relative_to(root).as_posix()
+        for name in [*filenames, *(d for d in dirnames if os.path.islink(os.path.join(here, d)))]:
+            p = os.path.join(here, name)
+            rel = p[len(top):]
+            if kinds is not None:
+                rel = rel.replace(os.sep, "/")
             if rel in (RECORD, MODES):
                 continue
-            st = p.lstat()
+            st = os.lstat(p)
             if stat.S_ISLNK(st.st_mode):
                 rows.append((rel, "link", hashlib.sha256(
                     os.fsencode(os.readlink(p))).hexdigest()))
@@ -100,13 +105,15 @@ def tree_sha256(root: Path) -> str:
                     # Windows: the kind git gave it (MODES); a link there is a file holding
                     # its target, which is what a link's row hashes.
                     mode = kinds.get(rel, "file")
-                fh = hashlib.sha256()
-                with p.open("rb") as f:
-                    for chunk in iter(lambda: f.read(1 << 20), b""):
-                        fh.update(chunk)
-                rows.append((rel, mode, fh.hexdigest()))
+                with open(p, "rb", buffering=0) as f:
+                    if st.st_size < 1 << 20:
+                        digest = hashlib.sha256(f.readall()).hexdigest()
+                    else:
+                        digest = hashlib.file_digest(f, "sha256").hexdigest()
+                rows.append((rel, mode, digest))
             else:
                 raise ValueError(f"{p}: not a regular file or a symlink")
+    h = hashlib.sha256()
     for rel, mode, digest in sorted(rows):
         h.update(f"{rel}\0{mode}\0{digest}\n".encode())
     return h.hexdigest()

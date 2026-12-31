@@ -11,7 +11,7 @@ use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
-use crate::obj::{Any, Dict, as_dict, attr, call, dict, is, some, string, text, text_at};
+use crate::data::{Any, Dict, as_dict, attr, call, dict, is, some, string, text, text_at};
 use crate::providers::availability::{SUBSCRIPTION, World, texts};
 use crate::py::{Text, joined};
 use crate::runtime::recommend::{

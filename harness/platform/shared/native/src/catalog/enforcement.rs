@@ -7,7 +7,7 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
 
-use crate::obj::{Dict, as_dict, dict_at, items, some, string, text};
+use crate::data::{Dict, as_dict, dict_at, items, some, string, text};
 
 // Returns: ``raw``'s models with ``added``'s: a model the file has is served on the added connections too.
 fn merged<'py>(raw: &Dict<'py>, added: &Dict<'py>) -> PyResult<Dict<'py>> {

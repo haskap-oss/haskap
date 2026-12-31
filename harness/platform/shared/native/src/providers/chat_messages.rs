@@ -14,8 +14,8 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyInt, PyList, PySlice, PyString};
 use regex::Regex;
 
-use crate::obj::{Any, Dict, as_dict, dict, is, is_bool, items, string, text};
-use crate::py::{Text, dumps, get, joined, loads, or, str_of};
+use crate::data::{Any, Dict, as_dict, dict, int, is, is_bool, items, lines, string, text};
+use crate::py::{Text, dumps, get, loads, or, str_of};
 
 pyo3::create_exception!(
     harness.providers.chat_messages,
@@ -62,20 +62,19 @@ fn refused(why: impl Into<Text>) -> PyErr {
     TranslationError::new_err(why.into())
 }
 
+// Returns: Text of ``parts`` one after the other.
+fn joined(parts: &[&dyn AsRef<[u8]>]) -> Text {
+    let mut out = Text::default();
+    for part in parts {
+        out.push(part);
+    }
+    out
+}
+
 // Returns: What ``table`` has for ``key``.
 fn found(table: &[(&str, &'static str)], key: &Text) -> Option<&'static str> {
     let row = table.iter().find(|(name, _)| key.is(name))?;
     Some(row.1)
-}
-
-// Returns: ``int(value or other)``. Errors: Python's own, for what is no number.
-fn int<'py>(value: &Any<'py>, other: i64) -> PyResult<Any<'py>> {
-    let py = value.py();
-    if value.is_truthy()? {
-        py.get_type::<PyInt>().call1((value,))
-    } else {
-        Ok(other.into_pyobject(py)?.into_any())
-    }
 }
 
 // Returns: The seconds since 1970.
@@ -820,7 +819,12 @@ pub fn too_long<'py>(py: Python<'py>, out: &[u8]) -> PyResult<Option<Counts<'py>
                     let digits = if group == 0 { "0" } else { &found[group] };
                     py.get_type::<PyInt>().call1((digits,))
                 };
-                return Ok(Some((count(*n)?, count(*m)?)));
+                match count(*n).and_then(|n| Ok((n, count(*m)?))) {
+                    Ok(counts) => return Ok(Some(counts)),
+                    // (Digits newer than Python's own list of them are no number to it.)
+                    Err(e) if e.is_instance_of::<PyValueError>(py) => {}
+                    Err(e) => return Err(e),
+                }
             }
         }
     }
@@ -922,18 +926,6 @@ pub fn responses_error<'py>(
 // Returns: ``doc`` as one server-sent event.
 fn event<'py>(json: &Bound<'py, PyBytes>) -> Vec<u8> {
     [b"data: ", json.as_bytes(), b"\n\n"].concat()
-}
-
-// Returns: The lines of ``text``, as str.splitlines() gives them.
-fn lines(text: &str) -> impl Iterator<Item = &str> {
-    let ends = |c: char| {
-        matches!(
-            c,
-            '\n' | '\r' | '\x0b' | '\x0c' | '\x1c'..='\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}'
-        )
-    };
-    // (Of "\r\n" the "\n" ends an empty line of its own, which holds no data either.)
-    text.split(ends)
 }
 
 // A Messages stream read one server-sent event at a time and given as Chat Completions chunks: its text,
