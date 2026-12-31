@@ -73,6 +73,7 @@ SKILLS = Path(".claude") / "skills"
 # Haskap's session-start step in an orchestrator's jail runs too); and its own instructions
 # Claude Code reads only from a local setting source, and how Haskap gives them
 # (injail/claude_project_mcp.py).
+from adapters._shared.injail import plain_file
 from adapters._shared.injail.claude_project_mcp import LOCAL_MD, local_md_stub  # noqa: F401
 from adapters._shared.injail.claude_settings import (  # noqa: F401
     DECIDING,
@@ -139,13 +140,13 @@ def read(folder: Path) -> Project:
     p = Project()
     for rel in SETTINGS:
         path = folder / rel
-        if path.is_symlink():
+        if path.is_symlink() or plain_file.leads_out(path, folder):
             p.withheld.append(f"{rel} (a link, which Haskap does not follow)")
             continue
         if not path.is_file():
             continue
         try:
-            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc = json.loads(plain_file.read_text(path, within=folder))
         except (OSError, ValueError) as exc:
             # (Claude Code skips a settings file it cannot parse, saying so.)
             p.withheld.append(f"{rel} (not JSON Claude Code would read: {exc})")
@@ -192,9 +193,17 @@ def _agent_said(name: str, k: str) -> str:
     return f"its agent {name}'s {k} ({AGENT_NOT_GIVEN[k]})"
 
 
+# Returns: Whether ``root`` of the project ``folder`` is in a folder that is a link out of it, then said in ``p``.
+def _leads_out(root: Path, folder: Path, p: Project) -> bool:
+    out = plain_file.leads_out(root, folder)
+    if out:
+        p.withheld.append(f"its {root.relative_to(folder)} (in a link that leads out of the project)")
+    return out
+
+
 def _read_agents(folder: Path, p: Project) -> None:
     root = folder / AGENTS
-    if root.is_symlink() or not root.is_dir():
+    if root.is_symlink() or not root.is_dir() or _leads_out(root, folder, p):
         return
     for path in sorted(root.rglob("*.md")):
         rel = path.relative_to(folder)
@@ -202,7 +211,7 @@ def _read_agents(folder: Path, p: Project) -> None:
             p.withheld.append(f"its agent {rel} (a link)")
             continue
         try:
-            data, body = front_matter(path.read_text(encoding="utf-8"))
+            data, body = front_matter(plain_file.read_text(path, within=folder))
         except (OSError, ValueError, yaml.YAMLError) as exc:
             p.withheld.append(f"its agent {rel} (Claude Code would not read it: {exc})")
             continue
@@ -228,7 +237,7 @@ def _read_agents(folder: Path, p: Project) -> None:
 def _read_skills(folder: Path, p: Project) -> None:
     def check(path: Path, what: str) -> bool:
         try:
-            data, _body = front_matter(path.read_text(encoding="utf-8"))
+            data, _body = front_matter(plain_file.read_text(path, within=folder))
         except (OSError, ValueError, yaml.YAMLError) as exc:
             p.withheld.append(f"{what} (Claude Code would not read it: {exc})")
             return False
@@ -240,7 +249,7 @@ def _read_skills(folder: Path, p: Project) -> None:
         return True
 
     commands = folder / COMMANDS
-    if commands.is_dir() and not commands.is_symlink():
+    if commands.is_dir() and not commands.is_symlink() and not _leads_out(commands, folder, p):
         files = sorted(commands.rglob("*.md"))
         if any(f.is_symlink() for f in files):
             p.withheld.append("its commands (one is a link, which Haskap does not follow)")
@@ -250,7 +259,7 @@ def _read_skills(folder: Path, p: Project) -> None:
         elif files:
             p.withheld.append("its other commands (they are given together, as one folder)")
     skills = folder / SKILLS
-    if skills.is_dir() and not skills.is_symlink():
+    if skills.is_dir() and not skills.is_symlink() and not _leads_out(skills, folder, p):
         given = []
         for d in sorted(skills.iterdir()):
             md = d / "SKILL.md"

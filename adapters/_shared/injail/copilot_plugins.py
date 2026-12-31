@@ -27,6 +27,11 @@ import re
 import stat
 from pathlib import Path
 
+try:
+    from . import plain_file
+except ImportError:  # (run beside it in a jail, not as a package)
+    import plain_file
+
 # Its built-in marketplace (`copilot plugin marketplace --help`).
 BUILT_IN = {"awesome-copilot": {"source": "github", "repo": "github/awesome-copilot"}}
 # The repository settings files it reads enabledPlugins and extraKnownMarketplaces from, the
@@ -57,13 +62,13 @@ class Withheld(ValueError):
     pass
 
 
-# Returns: The JSON document at ``path``.
+# Returns: The JSON document at ``path``, a file of ``within`` when given.
 # Errors: Withheld for a link, or what Copilot CLI would not read as JSON.
-def read_doc(path: Path):
-    if path.is_symlink():
+def read_doc(path: Path, within=None):
+    if path.is_symlink() or within is not None and plain_file.leads_out(path, within):
         raise Withheld(f"{path.name} is a link, which Haskap does not follow")
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(plain_file.read_text(path, within=within))
     except (OSError, ValueError) as exc:
         raise Withheld(f"{path.name} is not JSON Copilot CLI would read ({exc})") from None
 
@@ -79,7 +84,7 @@ def wanted(workspace) -> tuple[list[tuple[str, str]], dict, list[str]]:
         if not (path.exists() or path.is_symlink()):
             continue
         try:
-            doc = read_doc(path)
+            doc = read_doc(path, workspace)
         except Withheld as exc:
             said.append(f"its {rel}'s plugins ({exc})")
             continue
@@ -167,7 +172,7 @@ def locate(root: Path, name: str, tree_of) -> tuple[Path, dict]:
                    None)
     if catalog is None:
         raise Withheld("its marketplace has no marketplace.json")
-    doc = read_doc(inside(root, str(catalog.relative_to(root))))
+    doc = read_doc(inside(root, str(catalog.relative_to(root))), root)
     entries = doc.get("plugins") if isinstance(doc, dict) else None
     entry = next((e for e in entries or [] if isinstance(e, dict) and e.get("name") == name),
                  None)
@@ -222,7 +227,5 @@ def gather(folder: Path) -> tuple[dict[str, str], list[str]]:
             total += st.st_size
             if len(files) >= MAX_FILES or total > MAX_BYTES:
                 raise Withheld("it is larger than Haskap copies for a session")
-            fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
-            with os.fdopen(fd, "rb") as f:
-                files[rel] = base64.b64encode(f.read()).decode("ascii")
+            files[rel] = base64.b64encode(plain_file.read_bytes(p, folder)).decode("ascii")
     return files, said

@@ -66,6 +66,7 @@ from pathlib import Path
 
 from adapters._shared import grant_env, jail_path, model_env
 from adapters._shared import terminal as terminal_mod
+from adapters._shared.injail import plain_file
 from adapters.pi_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
 
@@ -468,8 +469,6 @@ class _Runner:
     #   ``trusted``: its task says so among other options (approves reads a line of its own).
     def _project(self, ctx, agent: Path, task: Path | None, own: bool = False,
                  trusted: bool = False) -> tuple[list[str], tuple[Path, ...], str, list, list[str]]:
-        import shutil
-
         text = task.read_text(encoding="utf-8") if task is not None else ""
         if ctx.inputs.get("hosted"):
             return [], (), text, [], []
@@ -482,7 +481,11 @@ class _Runner:
 
             copied = []
             for name, src in files.items():
-                shutil.copyfile(src, agent / name)
+                try:
+                    (agent / name).write_bytes(plain_file.read_bytes(src, ctx.workspace))
+                except OSError as exc:
+                    said.append(f"its .pi/{name} ({exc.strerror})")
+                    continue
                 copied.append(agent / name)
             found, s = project_config.pi_extensions(ctx.workspace)
             said += s

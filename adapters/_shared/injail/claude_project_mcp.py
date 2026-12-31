@@ -51,7 +51,8 @@
 #   MARK argument is where the servers go (it is left out when none is given); its first
 #   --allowedTools value gets the servers' tools. It then becomes COMMAND (exec).
 # Used by: the Claude Code wrapper host_agents.wrapper_text writes, inside the orchestrator's
-#   jail. Standard library only, and what is beside it (claude_settings.py).
+#   jail. Standard library only, and what is beside it (claude_settings.py,
+#   plain_file.py).
 
 from __future__ import annotations
 
@@ -65,10 +66,11 @@ import time
 import urllib.parse
 
 try:
-    from . import claude_settings
+    from . import claude_settings, plain_file
 except ImportError:  # (run as a program in a jail, beside it)
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import claude_settings
+    import plain_file
 
 MARK = "--haskap-project-mcp"
 CLIENT_ONLY_ENV = "HASKAP_CLIENT_ONLY"
@@ -129,11 +131,10 @@ def way_out_host(url: str) -> str:
 # Returns: The hosts of the URL servers (http, sse) of the .mcp.json ``path`` that are not on
 #   this computer's loopback, each as the run's way out would open it (way_out_host), and not
 #   disabled (``disabled``); ``env`` gives their ${VAR} references as a session would. A file
-#   that is not one is read as none.
-def url_hosts(path, disabled=(), env=None) -> list[str]:
+#   that is not one, or not truly in ``within`` when given, is read as none.
+def url_hosts(path, disabled=(), env=None, within=None) -> list[str]:
     try:
-        with open(path, encoding="utf-8") as f:
-            doc = json.load(f)
+        doc = json.loads(plain_file.read_text(path, within=within))
     except (OSError, ValueError):
         return []
     got = doc.get("mcpServers") if isinstance(doc, dict) else None

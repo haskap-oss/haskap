@@ -33,7 +33,7 @@ from pathlib import Path
 import yaml
 
 from adapters._shared import own_sessions
-from adapters._shared.injail import claude_settings, helper_bin
+from adapters._shared.injail import claude_settings, helper_bin, plain_file
 from harness.runtime import anchored
 
 HERE = Path(__file__).resolve().parent
@@ -233,7 +233,7 @@ def options(ctx, inner: list[str], given: own_sessions.Given, env: dict, shell, 
     for name in given.values("--settings"):
         try:
             doc = json.loads(name) if name.lstrip().startswith("{") \
-                else json.loads(in_workspace(ctx, name).read_text(encoding="utf-8"))
+                else json.loads(plain_file.read_text(in_workspace(ctx, name), within=ctx.workspace))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ValueError(f"the settings {name[:80]!r} cannot be read: {exc}") from None
         if not isinstance(doc, dict):
@@ -258,7 +258,7 @@ def options(ctx, inner: list[str], given: own_sessions.Given, env: dict, shell, 
         elif flag == "--fallback-model":
             value = ",".join(fallbacks(ctx.model, given)) or ctx.model.split("/", 1)[-1]
         elif flag == "--json-schema" and not value.lstrip().startswith("{"):
-            value = in_workspace(ctx, value).read_text(encoding="utf-8")
+            value = plain_file.read_text(in_workspace(ctx, value), within=ctx.workspace)
         inner = [*inner, flag if value is None else f"{flag}={value}"]
     if given.value("--permission-mode"):
         inner[inner.index("--permission-mode") + 1] = given.value("--permission-mode")
@@ -335,10 +335,10 @@ def trust(ctx, inner: list[str], programs) -> None:
         encoding="utf-8")
 
 
-# Returns: The JSON object in ``p``, {} when it is none.
-def _json(p: Path) -> dict:
+# Returns: The JSON object in ``p``, {} when it is none (or not truly in the project ``within``, when given).
+def _json(p: Path, within: Path | None = None) -> dict:
     try:
-        got = json.loads(p.read_text(encoding="utf-8"))
+        got = json.loads(plain_file.read_text(p, within=within))
     except (OSError, ValueError):
         return {}
     return got if isinstance(got, dict) else {}
@@ -407,7 +407,7 @@ def from_marketplaces(workspace: Path, said: list[str]) -> list[tuple[str, Path,
     enabled: dict = {}
     markets: dict = dict(MARKETS)
     for rel in (Path(".claude") / "settings.json", Path(".claude") / "settings.local.json"):
-        doc = _json(Path(workspace) / rel) if not (Path(workspace) / rel).is_symlink() else {}
+        doc = _json(Path(workspace) / rel, workspace) if not (Path(workspace) / rel).is_symlink() else {}
         if isinstance(doc.get("enabledPlugins"), dict):
             enabled.update(doc["enabledPlugins"])
         for m, v in (doc.get("extraKnownMarketplaces") or {}).items() \
