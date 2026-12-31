@@ -8,6 +8,7 @@ pub mod processes;
 pub mod profile_defaults;
 pub mod provider_keys;
 pub mod proxy;
+pub mod proxy_state;
 pub mod recommend;
 pub mod saved;
 pub mod text_words;
