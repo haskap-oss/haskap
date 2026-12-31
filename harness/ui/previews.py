@@ -10,7 +10,8 @@
 #   when its run's jail is gone or the person closes it. Browsers send a cookie to every port of a
 #   computer, so what a page of another run asks of a preview, and what any other page asks of the
 #   person's own terminal (harness.entries.terminal_words), is refused by the page it says it is
-#   from, and no jail is given a preview's cookie. A run on a machine is served alike:
+#   from (Origin; for a picture, a script or a frame, Referer), or by its saying only that it is from
+#   another port (Sec-Fetch-Site), and no jail is given a preview's cookie. A run on a machine is served alike:
 #   its preview folder here holds a stand-in for the bridge there (harness.entries.inbound
 #   serve_machine_bridge), its socket's connections joined to the ones the bridge there keeps
 #   open home through a tunnel, and its list of ports said from there.
