@@ -26,7 +26,9 @@ from datetime import UTC, datetime
 from email.message import EmailMessage
 from pathlib import Path
 
+from adapters._shared import own_sessions
 from adapters.jcode_adapter import asking, wakes
+from harness.runtime import anchored
 
 POINT = "ambient"
 # Its projects: {key: {"name", "from" (the last Haskap run of it), "on", "since", "next", "last",
@@ -140,7 +142,9 @@ def end(kept: Path, own: Path, key: str) -> tuple[str, str]:
         pass        # (What it was told goes to the next cycle too.)
     was = Path(kept) / wakes.FOLDER / KEPT / key
     before = {p.name for p in (was / "transcripts").glob("*.json")}
-    docs = {p.name: wakes._json(_read(p)) for p in sorted((own / "transcripts").glob("*.json"))}
+    # (The cycle could write in ``own``: what a link there leads to, itself or a folder, is none of its.)
+    docs = {n: wakes._json(own_sessions.text(own, f"transcripts/{n}"))
+            for n in anchored.names_in(own, "transcripts") if n.endswith(".json")}
     docs = {n: d for n, d in docs.items() if d}
     fresh = [d for n, d in docs.items() if n not in before]
     state = wakes._json(_read(own / "state.json"))
