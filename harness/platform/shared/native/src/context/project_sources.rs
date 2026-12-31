@@ -87,7 +87,7 @@ static DONE: Lazy =
 
 // Returns: The JSON object in ``raw`` (a whole file, or a line), None when it is no JSON or no object.
 // Errors: Python's own that is no ValueError (a value nested too deep).
-fn object(raw: &[u8]) -> PyResult<Option<Record>> {
+pub fn object(raw: &[u8]) -> PyResult<Option<Record>> {
     let sound = std::str::from_utf8(raw).ok().filter(|t| {
         // (The name serde_json itself has for a number would make one of an object that has it.)
         !py::long_number(t) && !t.contains("$serde_json::private")
