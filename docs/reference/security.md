@@ -651,12 +651,13 @@ grant and reaches its plan through Haskap's proxy, with one exception: Claude
 Code on the Claude plan, on this computer, uses its own sign-in, so the folder
 holding it (`state/claude-code/signin`) is bound into its jail, where commands
 it runs could read it or change it: a run could end your sign-in there, or put
-another account's in its place. It holds nothing else. Claude Code's
+another account's in its place. The folder also holds the sign-ins you made in a
+run to its remote tool servers and the secrets you gave a plugin, which every run
+on the plan can read and change as well. It holds nothing else. Claude Code's
 configuration, which can name programs to start, is each run's own; the one of
 Haskap's own sessions and the one of the sign-in in your terminal are folders no
 run can write (`harness/subscription/signin_home.py`). Before Claude Code next
-starts, Haskap takes out of the stored sign-in what is no Claude account
-sign-in, such as a gateway that would be sent every prompt. Its jail reaches only
+starts, Haskap takes out of the stored sign-in what is none of these, such as a gateway that would be sent every prompt. Its jail reaches only
 Anthropic. On a machine its sign-in stays on this computer,
 and Haskap's proxy sends its requests with the plan's access token
 (`harness/subscription/claude_relay.py`).

@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import re
 import shlex
@@ -209,16 +210,34 @@ def worked_in(at: Place, folder: str) -> bool:
     return any(project_names.of(p) in at.before for p in (Path(folder), *Path(folder).parents))
 
 
-# Copies file or folder ``rel`` of ``source``, one a run could write in, to the same place in ``folder``;
-#   nothing for what is not there, or is a link.
-def brought(source: Path, rel: str, folder: Path) -> None:
-    from_ = source / rel
+# Copies file or folder ``rel`` of ``source``, one a run could write in, to the same place in ``folder``, or to
+#   ``to`` there; nothing for what is not there, or is a link. What cannot be read, or be put in its place (a
+#   folder where a file belongs), is left out: a run could have left it, and it would fail every start.
+# Errors: OSError when the disk is full or broken.
+def brought(source: Path, rel: str, folder: Path, to: str = "") -> None:
+    from_, to = source / rel, to or rel
     if any(p.is_symlink() for p in (from_, *(source / q for q in Path(rel).parents))):
         return
     if from_.is_dir():
-        anchored.put_tree(from_, folder, rel)
+        try:
+            anchored.put_tree(from_, folder, to)
+        except OSError as exc:
+            _fault_of_ours(exc)
+            for p in sorted(from_.rglob("*")):
+                if not p.is_symlink() and p.is_file():
+                    brought(source, p.relative_to(source).as_posix(), folder,
+                            f"{to}/{p.relative_to(from_).as_posix()}")
     elif from_.is_file():
-        anchored.put_file(source, rel, folder, rel)
+        try:
+            anchored.put_file(source, rel, folder, to)
+        except OSError as exc:
+            _fault_of_ours(exc)
+
+
+# Errors: ``exc`` when it is the disk's, not of what a run left.
+def _fault_of_ours(exc: OSError) -> None:
+    if exc.errno in (errno.ENOSPC, errno.EDQUOT, errno.EIO, errno.EROFS):
+        raise exc
 
 
 # ---- What an agent keeps of the person themselves

@@ -96,9 +96,10 @@ MODES = ("acceptEdits", "auto", "manual", "dontAsk", "plan")
 # What of its configuration folder is kept between runs: its sessions, the
 # memory in them, its plans, tasks and to-do lists, what it changed (for its rewind) and its
 # prompt history. Anything else (settings, plugins, skills, agents, commands, a sign-in) goes, so
-# nothing a command wrote there is read as its own configuration by the next run.
-KEPT = re.compile(r"projects|sessions|session-env|todos|tasks|teams|plans|file-history"
-                  r"|agent-memory|history\.jsonl|shell-snapshots|paste-cache|image-cache|stats-cache\.json")
+# nothing a command wrote there is read as its own configuration by the next run; and session-env and
+# shell-snapshots, which its shell runs before each command, and which it makes anew at each start.
+KEPT = re.compile(r"projects|sessions|todos|tasks|teams|plans|file-history"
+                  r"|agent-memory|history\.jsonl|paste-cache|image-cache|stats-cache\.json")
 # A session's name (its transcript's file).
 _ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
@@ -148,19 +149,24 @@ def kept_config(ctx) -> Path:
 
 
 # Copies to ``shared``, once, what its agents learned of the person on the plan, which was kept in the folder
-#   of the plan's sign-in: each file that is newer there.
+#   of the plan's sign-in: each file that is newer there. What is of another kind here (a folder where a file
+#   belongs) stays.
 def _from_plan(shared: Path) -> None:
     from harness.subscription import claude_code
 
     old, note = Path(claude_code.config_dir()), shared.parent / "plan-sessions-brought"
     if note.exists():
         return
-    for p in (old / PERSONS).rglob("*"):
-        to = shared / p.relative_to(old)
-        if not p.is_symlink() and p.is_file() \
-                and not (to.is_file() and to.stat().st_mtime_ns >= p.stat().st_mtime_ns):
-            own_sessions.brought(old, p.relative_to(old).as_posix(), shared)
-    note.touch(mode=0o600)
+    with open(shared.parent / "plan-sessions.lock", "a+b") as held:
+        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+        if note.exists():
+            return
+        for p in (old / PERSONS).rglob("*"):
+            to = shared / p.relative_to(old)
+            if not p.is_symlink() and p.is_file() \
+                    and not (to.is_file() and to.stat().st_mtime_ns >= p.stat().st_mtime_ns):
+                own_sessions.brought(old, p.relative_to(old).as_posix(), shared)
+        note.touch(mode=0o600)
 
 
 # Copies to ``folder`` what was the project's when every project's was together, in the folder of its
@@ -175,12 +181,10 @@ def _bring(at: own_sessions.Place, folder: Path) -> None:
             continue
         config = folder / "config"
         for name in (*at.before, at.name):
-            if (old / "projects" / name).is_dir() and not (old / "projects" / name).is_symlink() \
-                    and not (old / "projects").is_symlink():
-                anchored.put_tree(old / "projects" / name, folder, f"config/{here}")
+            own_sessions.brought(old, f"projects/{name}", config, here)
         files = [p for p in (config / here).glob("*.jsonl") if _ID.fullmatch(p.stem)]
         mine = {p.stem for p in files}
-        for part in ("sessions", "session-env", "todos", "tasks", "file-history"):
+        for part in ("sessions", "todos", "tasks", "file-history"):
             for p in list((old / part).iterdir()) if (old / part).is_dir() else []:
                 if p.name[:36] in mine:
                     own_sessions.brought(old, f"{part}/{p.name}", config)

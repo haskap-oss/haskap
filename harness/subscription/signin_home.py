@@ -7,7 +7,8 @@
 # A run on the plan is given the stored sign-in to write in, because Claude Code renews it there.
 # Claude Code starts programs its configuration folder names (settings.json's hooks and BROWSER,
 # plugins, tool servers), so the two are never one folder. In Haskap's folder for Claude Code:
-# * STORED: the sign-in and Claude Code's mark of a renewal under way, nothing else
+# * STORED: the sign-in, those a person made in a run to their tool servers and what they gave its
+#   plugins to keep (TOOLS_KEPT), and Claude Code's mark of a renewal under way, nothing else
 #   (CLAUDE_SECURESTORAGE_CONFIG_DIR). The one folder a run on the plan shares with others. No
 #   Claude Code reads a setting there.
 # * OWN: the configuration of Haskap's own Claude Code sessions (CLAUDE_CONFIG_DIR). No run is
@@ -40,9 +41,10 @@ EARLIER = "config"
 CREDENTIALS, STATE = ".credentials.json", ".claude.json"
 LOCK = "folders.lock"
 # What stays of a configuration folder that runs could write: sessions and what goes with them, which
-# start nothing.
-KEPT = re.compile(r"projects|sessions|session-env|todos|tasks|teams|plans|file-history|agent-memory"
-                  r"|history\.jsonl|shell-snapshots|paste-cache|image-cache|stats-cache\.json|statsig")
+# start nothing. (Not session-env and shell-snapshots: Claude Code's shell reads them before each
+# command, and it makes both anew.)
+KEPT = re.compile(r"projects|sessions|todos|tasks|teams|plans|file-history|agent-memory"
+                  r"|history\.jsonl|paste-cache|image-cache|stats-cache\.json|statsig")
 # And of its .claude.json, which also names tool servers, folders to trust and an environment (a
 # BROWSER to start, a proxy to send everything through), beside whose sign-in it is (_account).
 STATE_KEPT = ("userID", "hasCompletedOnboarding", "theme", "lastOnboardingVersion")
@@ -52,11 +54,18 @@ STATE_KEPT = ("userID", "hasCompletedOnboarding", "theme", "lastOnboardingVersio
 # reach Anthropic's hosts alone.)
 CREDENTIALS_KEPT = ("claudeAiOauth", "organizationUuid", "trustedDeviceToken",
                     "trustedDeviceEnrolledAfterRefusalAtMs")
+# And beside it: a person's sign-ins to their tool servers and what they gave plugins, each an object of
+# entries. An entry is used only by a Claude Code whose configuration names that very server or plugin,
+# which Haskap's own starts never do; a name in it starts nothing. Each is kept when it is plain
+# (_fits): three objects deep, where Claude Code's own are two, and at most ENTRY_MOST long; and all of
+# them, TOOLS_MOST.
+TOOLS_KEPT = ("mcpOAuth", "mcpOAuthClientConfig", "pluginSecrets")
+ENTRY_MOST, TOOLS_MOST = 1 << 18, 1 << 22
 DROPPED = "stored-beside-the-sign-in.json"
 # The longest a Claude Code that renews the sign-in is waited for, in seconds.
 MARK_WAIT = 3.0
 # The most of a stored sign-in that is read.
-MOST = 1 << 20
+MOST = 1 << 24
 
 
 # Parts the folders of ``home``, once: an earlier version kept everything in EARLIER, which runs on the
@@ -77,6 +86,9 @@ def arranged(home: Path) -> None:
         file_lock.mkdir_private(part, exist_ok=True)
         if old.is_dir():
             root = old.resolve()
+            with contextlib.suppress(OSError):
+                # (A run may have made it one nobody can list.)
+                anchored.own_mode(root.parent, root.name)
             _stored(home, root)
             if state := _json(root, STATE):
                 _put(part, STATE, {**{k: state[k] for k in STATE_KEPT if k in state and _plain(state[k])},
@@ -134,8 +146,9 @@ def _file(fd: int, root: Path, name: str, to: Path) -> None:
 
 
 # Takes over what a person's sign-in in their terminal stored: the sign-in in place of the one before it,
-#   and whose it is. What is stored is then cut down to a sign-in with a Claude account
-#   (CREDENTIALS_KEPT), as a run can write there. The caller holds the sign-in
+#   and whose it is; the sign-ins to tool servers beside the one before it stay. What is stored is then
+#   cut down to those and a sign-in with a Claude account (CREDENTIALS_KEPT, TOOLS_KEPT), as a run can
+#   write there. The caller holds the sign-in
 #   (claude_code.SignInHold) and has waited for a renewal under way. The stored sign-in is not cut
 #   down while a Claude Code renews it (``mark``, the folder it makes for that): what it stores then is
 #   the only one that works. A next start does it. A new sign-in waits for no mark but MARK_WAIT
@@ -157,16 +170,17 @@ def taken(home: Path, mark: str) -> str:
     # (That of a command copied earlier first: the one of the folder no run ever had stays.)
     new = [d for d in (home / EARLIER, terminal) if _kind(d, CREDENTIALS) == stat.S_IFREG
            and (d == terminal or isinstance(_json(d, CREDENTIALS).get("claudeAiOauth"), dict))]
-    if not new and not _changed(at)[0]:
+    if not new and not _changed(at, {})[0]:
         return ""
     try:
         with _marked(home, mark, force=bool(new)):
+            before = _json(at, CREDENTIALS) if new else {}
             for d in new:
                 _stored(home, d)
             if new == [home / EARLIER]:
                 # (Only a run may have said whose it is: at least not that of the one before it.)
                 _put(home / OWN, STATE, {k: v for k, v in _json(home / OWN, STATE).items() if k != "oauthAccount"})
-            changed, clean, dropped = _changed(at)
+            changed, clean, dropped = _changed(at, before)
             if not changed:
                 return ""
             if dropped and not os.path.lexists(home / ASIDE / DROPPED):
@@ -191,6 +205,8 @@ def swept(home: Path) -> None:
     if _kind(home, EARLIER) != stat.S_IFDIR:
         return
     with contextlib.suppress(OSError):
+        # (A run may have made it one nobody can list, which hides what is in it.)
+        anchored.own_mode(home, EARLIER)
         for name in os.listdir(folder):
             if KEPT.fullmatch(name) or name == CREDENTIALS and _kind(folder, name) == stat.S_IFREG:
                 continue
@@ -204,7 +220,7 @@ def swept(home: Path) -> None:
 def writable(home: Path) -> None:
     with contextlib.suppress(OSError):
         if _kind(home, STORED) == stat.S_IFDIR and stat.S_IMODE(os.lstat(home / STORED).st_mode) != 0o700:
-            os.chmod(home / STORED, 0o700)
+            anchored.own_mode(home, STORED)
 
 
 # Takes ``name`` out of ``folder`` whatever it is; a folder that cannot be emptied goes to ``aside``.
@@ -216,15 +232,35 @@ def away(folder: Path, name: str, aside: Path) -> None:
         _aside(folder, name, aside)
 
 
-# Returns: (whether what is stored in ``at`` is more than a sign-in with a Claude account, or none; that
-#   sign-in alone; what else there is).
-def _changed(at: Path) -> tuple[bool, dict, dict]:
+# Returns: (whether what is to be stored in ``at`` is not what is; a sign-in with a Claude account and
+#   what TOOLS_KEPT names, that of ``before`` (what was stored earlier) among it; what else there is).
+def _changed(at: Path, before: dict) -> tuple[bool, dict, dict]:
     kind = _kind(at, CREDENTIALS)
     if kind == 0:
         return False, {}, {}
     doc = _json(at, CREDENTIALS) if kind == stat.S_IFREG else {}
     clean = {k: v for k, v in doc.items() if k in CREDENTIALS_KEPT and _plain(v, 1)}
-    return kind != stat.S_IFREG or clean != doc, clean, {k: v for k, v in doc.items() if k not in clean}
+    dropped, left = {k: v for k, v in doc.items() if k not in clean}, TOOLS_MOST
+    for k in TOOLS_KEPT:
+        now, was = (d.get(k) if isinstance(d.get(k), dict) else {} for d in (doc, before))
+        kept = {}
+        for name, entry in {**was, **now}.items():
+            size = _fits(entry)
+            if size and size + len(name) <= min(ENTRY_MOST, left):
+                kept[name], left = entry, left - size - len(name)
+        if kept or isinstance(doc.get(k), dict) and not doc[k]:
+            clean[k] = kept
+        dropped.pop(k, None)
+        rest = {n: v for n, v in now.items() if n not in kept} if isinstance(doc.get(k, {}), dict) else doc[k]
+        if rest:
+            dropped[k] = rest
+    return kind != stat.S_IFREG or clean != doc, clean, dropped
+
+
+# Returns: How long the stored entry ``v`` is; 0 when it is no plain object, or a deeper one than any of
+#   Claude Code's own.
+def _fits(v) -> int:
+    return len(json.dumps(v)) if isinstance(v, dict) and _plain(v, 3) else 0
 
 
 # Holds the renewal mark ``mark`` as Claude Code does (a folder made where none is), so none renews
@@ -296,7 +332,8 @@ def _aside(root: Path, name: str, to: Path, called: str = "") -> None:
     file_lock.mkdir_private(to, parents=True, exist_ok=True)
     if _kind(root, name) == stat.S_IFDIR and os.name != "nt":
         # (Only a folder one may write in can be moved.)
-        os.chmod(root / name, 0o700)
+        with contextlib.suppress(OSError):
+            anchored.own_mode(root, name)
     called = called or name
     out, n = to / called, 1
     while os.path.lexists(out):
