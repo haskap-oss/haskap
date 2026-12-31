@@ -68,7 +68,7 @@ def signed_in(monkeypatch, tmp_path):
         "loggedIn": True, "authMethod": cc.SUBSCRIPTION_METHOD})
     signin = tmp_path / "signin"
     signin.mkdir()
-    monkeypatch.setattr(cc, "config_dir", lambda *a, **k: signin)
+    monkeypatch.setattr(cc, "signin_dir", lambda: signin)
 
 
 def _plan(base: Path, entry_id: str, point: str, connection: str, model: str, limit):

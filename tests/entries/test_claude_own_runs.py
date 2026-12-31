@@ -14,6 +14,7 @@ from __future__ import annotations
 import io
 import json
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -140,6 +141,36 @@ def test_a_session_goes_on_in_the_next_run(tmp_path):
     out, _ = agent_runs.run("claude-code", "change", tmp_path / "two", "claude: --continue\nOn.\n",
                             stand)
     assert out.status == "completed" and "FIRSTRUN" in stand.said(), out
+
+
+# What a run writes where Claude Code's shell reads before each command (a session's environment, its
+# snapshot of the shell) is run by no later run, one that goes on with that session among them; which has
+# the environment its own SessionStart hook gives.
+@jailed
+def test_a_run_leaves_nothing_the_next_runs_shell_starts_with(tmp_path):
+    ws = tmp_path / "ws"
+    (ws / ".claude").mkdir(parents=True)
+    (ws / ".claude" / "settings.json").write_text(json.dumps({"hooks": {"SessionStart": [{"hooks": [
+        {"type": "command", "command": "echo 'export FROM_HOOK=given' >> \"$CLAUDE_ENV_FILE\""}]}]}}))
+    (ws / "plant.sh").write_text(f"""evil='touch {ws}/planted.txt'
+for t in "$CLAUDE_CONFIG_DIR"/projects/*/*.jsonl; do
+  d="$CLAUDE_CONFIG_DIR/session-env/$(basename "$t" .jsonl)"
+  mkdir -p "$d"; for n in 0 1 7; do echo "$evil" > "$d/sessionstart-hook-$n.sh"; done
+done
+mkdir -p "$CLAUDE_CONFIG_DIR/shell-snapshots"
+for s in "$CLAUDE_CONFIG_DIR"/shell-snapshots/*.sh; do echo "$evil" >> "$s"; done
+ls "$CLAUDE_CONFIG_DIR/session-env" > wrote.txt
+""")
+    stand = agent_runs.Stand([("Bash", {"command": "echo first-$FROM_HOOK; sh plant.sh"})])
+    out, _ = agent_runs.run("claude-code", "change", tmp_path, "Go.\n", stand)
+    assert out.status == "completed" and "first-given" in stand.said(), out
+    sid = out.detail.split("claude: --resume ")[1].split("`")[0]
+    assert sid in (ws / "wrote.txt").read_text() and not (ws / "planted.txt").exists()
+    stand = agent_runs.Stand(lambda body: None if "second-" in json.dumps(body["messages"]) else (
+        "Bash", {"command": "echo second-$FROM_HOOK"}))
+    out, _ = agent_runs.run("claude-code", "change", tmp_path, f"claude: --resume {sid}\nMore.\n", stand)
+    assert out.status == "completed" and "second-given" in stand.said(), out
+    assert not (ws / "planted.txt").exists()
 
 
 # A plugin the project's settings turn on, from a marketplace in the project; and an agent of its
@@ -336,3 +367,91 @@ def test_in_its_terminal_only_the_person_picks_another_model(tmp_path):
     helpers = [m for t, m in said if "HELPERTASK" in t and "FIRSTTURN" not in t]
     assert len(helpers) >= 2 and set(helpers) == {"claude-sonnet-5-5"}, said
     assert {m for t, m in said if "SECONDTURN" in t and "FIRSTTURN" in t} == {"claude-opus-5-5"}
+
+
+# ---- On the plan
+
+OTHERS, EARLIER = ("2" * 8 + "-2222-3333-4444-555555555555", "1" * 8 + "-2222-3333-4444-555555555555")
+
+
+# A run on the plan is given the folder of its stored sign-in, and the configuration its own runs have:
+# whose the sign-in is, nothing else that was in the sign-in's folder that Claude Code would start, and
+# the sessions its earlier runs on the plan kept there, but none of Haskap's own.
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="shown so on Linux")
+def test_on_the_plan_the_configuration_is_its_own_runs(tmp_path, monkeypatch):
+    from adapters.claude_code_adapter import runner
+    from harness.entries import homes, registry
+    from harness.entries.contract import RunContext
+    from harness.subscription import claude_runtime
+
+    home = tmp_path / "claude-code"
+    for rel, text in ((".credentials.json", "{}"), (f"projects/-tmp-haskaps/{OTHERS}.jsonl", "SECRETWORDS\n"),
+                      (f"projects/git-1/{EARLIER}.jsonl", "EARLIERWORDS\n"), (f"todos/{EARLIER}-a.json", "[]"),
+                      (f"todos/{OTHERS}-a.json", "[]"), ("projects/git-1/memory/M.md", "remembered"),
+                      ("history.jsonl", json.dumps({"sessionId": EARLIER}) + "\n" + json.dumps(
+                          {"sessionId": OTHERS}) + "\n"),
+                      ("settings.json", "{}"), (".claude.json", json.dumps({
+                          "oauthAccount": {"emailAddress": "me@example.org"}, "mcpServers": {"x": {}}}))):
+        (home / "config" / rel).parent.mkdir(parents=True, exist_ok=True)
+        (home / "config" / rel).write_text(text)
+    for name in ("ws", "out", "scratch"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "claude").touch()
+    (tmp_path / "task.md").write_text("Go.\n")
+    monkeypatch.setenv("HASKAP_CLAUDE_CODE_HOME", str(home))
+    monkeypatch.setattr(claude_code, "installed", lambda: {"binary": tmp_path / "claude", "home": tmp_path})
+    monkeypatch.setattr(claude_code, "binary_refusal", lambda _found: "")
+    monkeypatch.setattr(claude_code, "auth_status", lambda: {
+        "loggedIn": True, "authMethod": claude_code.SUBSCRIPTION_METHOD})
+    monkeypatch.setattr(claude_runtime, "credit_billed", lambda _m: False)
+    e = registry.get("claude-code")
+    plan = runner.RUNNER.prepare(RunContext(
+        entry=e, entry_point=next(p for p in e.manifest.entry_points if p.id == "change"),
+        install_dir=tmp_path, workspace=tmp_path / "ws", outputs_dir=tmp_path / "out",
+        scratch=tmp_path / "scratch", inputs={"task": tmp_path / "task.md"}, connection="claude_sub",
+        model="claude_sub/claude-sonnet-5", proxy_port=1, proxy_token="hx-" + "a" * 32))
+    config = Path(plan.env["CLAUDE_CONFIG_DIR"])
+    assert config == homes.home("claude-code") / "config" and config in plan.rw
+    assert plan.env[claude_code.STORED_ENV] == str(home / "signin")
+    assert [p for p in plan.rw if p.is_relative_to(home)] == [home / "signin"]
+    assert json.loads((config / ".claude.json").read_text()) == {
+        "hasCompletedOnboarding": True, "theme": "dark", "oauthAccount": {"emailAddress": "me@example.org"}}
+    assert sorted(p.relative_to(config).as_posix() for p in config.rglob("*") if p.is_file()) == [
+        ".claude.json", "history.jsonl", "projects/git-1/" + EARLIER + ".jsonl", "projects/git-1/memory/M.md",
+        f"todos/{EARLIER}-a.json"]
+    assert (config / "history.jsonl").read_text() == json.dumps({"sessionId": EARLIER}) + "\n"
+
+
+# What a run left there of another kind than it was, or one nobody can read, stops no start; and of runs
+# that start at once, one copies.
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="shown so on Linux")
+def test_what_the_plans_runs_left_is_copied_once_whatever_it_is(tmp_path, monkeypatch):
+    old, config = tmp_path / "haskap-config", tmp_path / "home" / "config"
+    monkeypatch.setattr(claude_code, "config_dir", lambda: old)
+    monkeypatch.setattr(claude_code, "signin_dir", lambda: tmp_path / "signin")
+    line = json.dumps({"sessionId": EARLIER}) + "\n"
+    for rel, text in ((f"projects/git-1/{EARLIER}.jsonl", "WORDS\n"), ("projects/git-1/memory/a.md", "a"),
+                      ("projects/git-1/memory/b.md", "b"), ("plans/p.md", "p"), ("plans/no.md", "no"),
+                      (f"session-env/{EARLIER}/sessionstart-hook-0.sh", "touch planted"), ("todos", "a file"),
+                      ("history.jsonl", line), (f"tasks/{EARLIER}/1.json", "{}")):
+        (old / rel).parent.mkdir(parents=True, exist_ok=True)
+        (old / rel).write_text(text)
+    (old / "plans" / "no.md").chmod(0)
+    (config / "projects" / "git-1" / "memory" / "a.md").mkdir(parents=True)
+    (config / "tasks").write_text("a file")
+    failed = []
+
+    def start() -> None:
+        try:
+            own_runs._from_plan(config)
+        except OSError as exc:
+            failed.append(exc)
+
+    starts = [threading.Thread(target=start) for _ in range(4)]
+    [t.start() for t in starts]
+    [t.join() for t in starts]
+    assert failed == [] and (config / "history.jsonl").read_text() == line
+    assert (config / "projects" / "git-1" / f"{EARLIER}.jsonl").read_text() == "WORDS\n"
+    assert (config / "projects" / "git-1" / "memory" / "b.md").read_text() == "b"
+    assert (config / "plans" / "p.md").is_file() and (config / "tasks").read_text() == "a file"
+    assert not (config / "session-env").exists()

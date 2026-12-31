@@ -77,7 +77,7 @@ def fake_claude_code(config: Path, found=None, refusal="", homes=None):
     cc = types.ModuleType("harness.subscription.claude_code")
     cc.installed = lambda: found
     cc.binary_refusal = lambda f: refusal
-    cc.config_dir = lambda: config
+    cc.terminal_dir = lambda: (config.mkdir(parents=True, exist_ok=True), config)[1]
     runtime, subscription = (types.ModuleType("harness.runtime"),
                              types.ModuleType("harness.subscription"))
     runtime.root_move, subscription.claude_code = root_move, cc
@@ -95,8 +95,9 @@ class WindowsClaudeSignInTests(unittest.TestCase):
     def run_main(self, modules, *, tty=True, start_env=None):
         runs, err = [], io.StringIO()
 
-        def run(argv, env, check):
+        def run(argv, env, cwd, check):
             runs.append((argv, env, check))
+            self.assertEqual(cwd, env["CLAUDE_CONFIG_DIR"])
             return types.SimpleNamespace(returncode=7)
         with patch.dict(sys.modules, modules), patch.dict(os.environ, {}, clear=False), \
                 patch.object(launcher, "_START_ENV", start_env or {"PATH": "C:/Windows"}), \

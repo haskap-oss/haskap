@@ -2,7 +2,8 @@
 # Purpose: Reads, writes and deletes files inside a tree that agent code can change, never through a symlink.
 # Used by: harness.checks.efficacy, harness.entries.{broker,packs,rendered_skills,run,run_links,vendor_signins},
 #   harness.host.{deliverables,extracted,graph,run_key_files}, harness.record.reclaim,
-#   harness.runtime.{browser_relay,jail,podman_engine}; the adapters that write in a home kept between runs, or keep or
+#   harness.runtime.{browser_relay,jail,podman_engine}, harness.subscription.signin_home;
+#   the adapters that write in a home kept between runs, or keep or
 #   write files once a run has ended; tests/runtime/test_anchored.py.
 # File operations inside a directory tree that agent-controlled code can also change: a
 # worktree, the export a candidate's suite ran in, the working copy's git directory. A
@@ -430,6 +431,25 @@ def own_way(root: Path | str, rel: str) -> Iterator[tuple[int, str]]:
     finally:
         for fd in fds:
             os.close(fd)
+
+
+# Gives the directory ``name`` in the folder ``root`` mode 0700, also when its mode lets nobody list it,
+#   and never the target of a link put in its place. Nothing on Windows.
+# Errors: OSError when no directory is there (a link among them), or it is not one's own.
+def own_mode(root: Path | str, name: str) -> None:
+    if _win is not None:
+        return
+    if os.chmod in os.supports_follow_symlinks:
+        if not stat.S_ISDIR(os.lstat(Path(root, name)).st_mode):
+            raise UnsafePath(errno.ENOTDIR, f"{name} is a link or not a directory")
+        os.chmod(Path(root, name), 0o700, follow_symlinks=False)
+        return
+    # (Linux: held without being opened for reading, which its mode may not allow.)
+    fd = os.open(Path(root, name), os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        os.chmod(f"/proc/self/fd/{fd}", 0o700)
+    finally:
+        os.close(fd)
 
 
 # Returns: The folder at rel inside root, made with those on the way to it; a link at it or on the

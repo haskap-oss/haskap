@@ -337,7 +337,7 @@ def test_two_families_review_in_one_loop_and_are_coordinated(tmp_path, monkeypat
         "loggedIn": True, "authMethod": cc.SUBSCRIPTION_METHOD})
     signin = tmp_path / "signin"
     signin.mkdir()
-    monkeypatch.setattr(cc, "config_dir", lambda *a, **k: signin)
+    monkeypatch.setattr(cc, "signin_dir", lambda: signin)
     r = _runner()
     # On Windows the stand-ins, Ralph's hat commands and the wrappers run in the pinned
     # BusyBox's sh, each stand-in a sh script starting the Python one (Windows starts no #!
@@ -433,7 +433,10 @@ def test_two_families_review_in_one_loop_and_are_coordinated(tmp_path, monkeypat
     assert "user,project,local" not in claude_argv
     assert "--dangerously-skip-permissions" not in claude_argv
     assert not any(a.startswith("--disallowedTools=") for a in claude_argv)
-    assert calls[0]["env"]["CLAUDE_CONFIG_DIR"] == str(signin)
+    # (The plan's stored sign-in, and a configuration of the run's own.)
+    assert calls[0]["env"][cc.STORED_ENV] == str(signin)
+    assert Path(calls[0]["env"]["CLAUDE_CONFIG_DIR"]).is_relative_to(
+        tmp_path / "claude-code" / "scratch")
     assert calls[0]["env"]["HASKAP_RISK_SOCKET"] == broker.RISK_INSIDE
     # Codex: `exec`, its adapter's controls, then Ralph's --yolo and the hat's model.
     assert codex_argv[:len(hosted[1][0].flags) + 1] == ["exec", *hosted[1][0].flags]

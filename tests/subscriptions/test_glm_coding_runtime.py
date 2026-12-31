@@ -98,7 +98,7 @@ def test_the_glm_turn_never_touches_the_anthropic_connection(glm, tmp_path, monk
         assert rt.boundary["auth_method"] == "claude.ai"
         before = {"claude": _tree(glm.claude_home), "home": _tree(fake_home),
                   "requests": len(claude_world.requests)}
-        creds = (cc.config_dir() / ".credentials.json").read_bytes()
+        creds = (cc.signin_dir() / ".credentials.json").read_bytes()
         assert glm.home != glm.claude_home and cc.config_dir(cc.GLM_CODING) != cc.config_dir()
         assert not glm.home.is_relative_to(glm.claude_home)
         assert not glm.claude_home.is_relative_to(glm.home)
@@ -145,7 +145,7 @@ def test_the_glm_turn_never_touches_the_anthropic_connection(glm, tmp_path, monk
         # Nothing of the Claude connection was read or written.
         assert _tree(glm.claude_home) == before["claude"]
         assert _tree(fake_home) == before["home"]
-        assert (cc.config_dir() / ".credentials.json").read_bytes() == creds
+        assert (cc.signin_dir() / ".credentials.json").read_bytes() == creds
         assert len(claude_world.requests) == before["requests"]
         assert not (glm.home / "config" / ".credentials.json").exists(), "no sign-in here"
         assert claude_signin.account()["state"] == "connected"

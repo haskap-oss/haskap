@@ -1188,7 +1188,8 @@ class Broker:
                           "leaves this computer: it runs on this computer on that plan")
         if req.get("signin") and entry.manifest.sandbox.signin:
             # Its own plan sign-in, for the plan's own client on that plan (named here,
-            # never by the run): Claude Code's configuration folder.
+            # never by the run): the folder of Claude Code's stored sign-in alone. Never a
+            # configuration folder: what one run wrote there would start in the next.
             writable.append(_signin_dir(entry.manifest.sandbox.signin).resolve())
         # The home it keeps across its runs (manifest sandbox.home: what it learns), named
         # here, never by the run.
@@ -1833,11 +1834,12 @@ class Broker:
 
             if entry.id == "claude-code":
                 # The plan's own client: Claude Code starts as its jail does.
-                signin = signin_hold.StartHold()
+                # (Its transcripts, which tell when it is answered, are in its own folder.)
+                signin = signin_hold.StartHold(env.get("CLAUDE_CONFIG_DIR"))
             else:
                 # An orchestrator: Claude Code starts when it chooses, through Haskap's
                 # wrapper, which asks this service first.
-                signin = signin_hold.Service(self.private_tmp)
+                signin = signin_hold.Service(self.private_tmp, rw)
                 mounts.append(("--bind", str(signin.path), signin_hold.SOCKET_INSIDE))
                 if sys.platform != "linux":
                     # A Mac or Windows jail has no /run: the wrapper and its hook find the
@@ -4650,7 +4652,7 @@ def _signin_dir(kind: str) -> Path:
     if kind == "claude-code":
         from harness.subscription import claude_code
 
-        return claude_code.config_dir()
+        return claude_code.signin_dir()
     raise Refused(f"no plan sign-in {kind!r}")
 
 

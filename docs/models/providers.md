@@ -129,8 +129,8 @@ flags and environment variables Claude Code documents.
    It shows a command for a terminal on the execution computer, with
    **Copy command**.
 3. Run that command in a terminal on the execution computer. It is Claude
-   Code's own `claude auth login --claudeai`, with Haskap's configuration
-   directory.
+   Code's own `claude auth login --claudeai`, in an empty folder of Haskap's
+   that only this sign-in uses.
 4. Sign in on Anthropic's page. If the page shows a code, paste it into Claude
    Code in that terminal.
 5. Choose **Check sign-in**. **Claude** moves to **Connected** and shows
@@ -140,11 +140,15 @@ Haskap's page does not start the sign-in or take the code. Anthropic does not
 permit other apps to offer Claude sign-in or to collect Claude sign-in codes
 ([Provider restrictions](#provider-restrictions)).
 
-Claude Code keeps the sign-in in Haskap's own directory for it
-(`state/claude-code/config` in the data folder), not in your `~/.claude`.
-Haskap never reads that credential, and no agent sandbox can see it. No API key
-reaches Claude Code: with one in sight, Claude Code would bill the API instead
-of the plan. Use the Anthropic API connection for API billing.
+The sign-in is kept in Haskap's own folder for it (`state/claude-code/signin`
+in the data folder), not in your `~/.claude`. Haskap moves it there from the
+folder of the terminal sign-in and keeps only what belongs to a Claude account
+sign-in. The one agent sandbox that can see it is that of Claude Code itself
+when it runs from the Catalog on your Claude plan. A sign-in through a company
+gateway, an Anthropic Console account or a cloud provider is not used on this
+connection. No API key reaches Claude Code: with one in sight, Claude Code would
+bill the API instead of the plan. Use the Anthropic API connection for API
+billing.
 
 **Sign out** runs `claude auth logout`: Claude Code removes its sign-in and
 asks Anthropic to end it.
