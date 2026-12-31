@@ -19,7 +19,7 @@ use pyo3::types::PyBytes;
 
 use super::archive::{Kind, Member, Tar};
 use crate::data::below;
-use crate::files::{
+use crate::disk::{
     Name, Pattern, bytes_of, inside, joined, open_new, parts, path_of, real, refused_at,
     refused_between, repr, set_mode,
 };
@@ -249,7 +249,7 @@ impl Extraction {
     // Returns: ``member`` as tarfile.data_filter gives it (None as mode: the system's own).
     // Errors: tarfile's FilterError for an absolute path, a place or a link outside the folder, or a special file.
     fn data_filter(&self, mut member: Member) -> PyResult<(Member, Option<u32>)> {
-        use crate::files::real_below;
+        use crate::disk::real_below;
         let own = member.name.clone();
         let shown = |path: &Path| repr(&bytes_of(path.as_os_str()));
         let out = |goes: &str, path: &Path| {
@@ -291,7 +291,7 @@ impl Extraction {
             if there == self.root {
                 return Err(out("be extracted to", &there));
             }
-            member.link = crate::files::normal(&member.link);
+            member.link = crate::disk::normal(&member.link);
             let mut from = Vec::new();
             if member.kind() == Kind::Link {
                 let end = member
@@ -467,13 +467,13 @@ impl Extraction {
             }
         }
         self.tar.read_all()?;
-        let named = crate::files::normal(&to);
+        let named = crate::disk::normal(&to);
         let found = self.tar.members.iter().rev().find(|m| {
             if before {
                 before = m.offset != own.offset;
                 return false;
             }
-            crate::files::normal(&m.name) == named
+            crate::disk::normal(&m.name) == named
         });
         let Some(found) = found.cloned() else {
             return Err(if failed {

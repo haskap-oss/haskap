@@ -1,7 +1,7 @@
 // harness/platform/shared/native/src/paths.rs
 // Purpose: Haskap's folders as harness/paths.py worked them out, given again while nothing they follow from
 //   has changed; and where a path really leads, its links followed.
-// Used by: harness/paths.py, files.rs.
+// Used by: harness/paths.py, disk.rs.
 
 use std::collections::HashMap;
 use std::ffi::OsString;

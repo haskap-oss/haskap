@@ -71,6 +71,9 @@ from harness.ui.words import N_, saying
 
 # What unpacks a checked download (harness/platform/shared/native/src/entries/unpack.rs).
 _UNPACK = native.part("unpack")
+# What pins an installation (.../src/entries/pins.rs), and the pins worked out so far.
+_PIN_RULES = native.part("pins")
+_PINS = _PIN_RULES.Pins()
 
 MARKER = ".haskap-entry.json"
 # The folder of an installation holding its other Python environments (install.environments).
@@ -236,179 +239,20 @@ _PHASES = {"pip-venv": N_("Installing its Python packages"),
            "binary": N_("Installing it"), "none": N_("Checking it")}
 
 
-# Returns: ``pinned`` with the address of each file that its content already pins (a "url"
-#   beside its "sha256" or, for a gated Hub file, its git object id) left out, recursively:
-#   a file moved to another address with the same bytes is the same installation.
-def _by_content(pinned):
-    if isinstance(pinned, dict):
-        keyed = "url" in pinned and ("sha256" in pinned or "oid" in pinned)
-        return {k: _by_content(v) for k, v in pinned.items() if not (keyed and k == "url")}
-    if isinstance(pinned, list | tuple):
-        return [_by_content(v) for v in pinned]
-    return pinned
-
-
-# Returns: What pins ``entry``'s web frontends (install.node_builds): what each builds from (the
-#   source commit pins the folder), its lockfile and its scripts.
-def _node_builds_pin(entry: Entry) -> list[dict]:
-    return [{**b.model_dump(), "lockfile_sha256": hashlib.sha256(
-                 (entry.adapter_dir / b.lockfile).read_bytes()).hexdigest(),
-             "package_sha256": hashlib.sha256((entry.adapter_dir / b.lockfile).with_name(
-                 "package.json").read_bytes()).hexdigest()}
-            for b in entry.manifest.install.node_builds]
-
-
 # Returns: The sha256 of what pins the entry's installation beyond its commit: its
 #   lockfile (with its pinned data files, when it has any), or for a release its downloads
 #   and program as the manifest names them (every platform, so the folder is named the same
-#   on every computer), each download by its content, not its address (_by_content); "" for a
-#   binary entry.
+#   on every computer), each download by its content, not its address; "" for a binary entry.
+#   Kept while the entry, the files read for it and the pinned tools are what they were.
 def lock_sha256(entry: Entry) -> str:
-    m = entry.manifest.install
-    if m.method == "release":
-        # Defaults left out, so a field added later with its default moves no pin.
-        pinned = m.model_dump(include={"release", "program", "data", "extra", "builds"},
-                              exclude_defaults=True)
-        if m.builds:
-            # What its builds run with: the pinned tools they name, by their sha256.
-            from harness.entries import source_build
-
-            pinned["build_tools"] = source_build.tools_pin(entry)
-            # And the adapter's own files its builds are given, by content.
-            given = {a for bs in m.builds.values() for b in bs for a in b.adapter_files}
-            if given:
-                pinned["build_adapter_files"] = {
-                    a: hashlib.sha256((entry.adapter_dir / a).read_bytes()).hexdigest()
-                    for a in sorted(given)}
-        if m.lockfile:
-            # A release with a Python environment of its own: its lockfile pins it too.
-            pinned["lockfile_sha256"] = hashlib.sha256(
-                _lockfile(entry, m.lockfile).read_bytes()).hexdigest()
-            pinned["python"] = m.python
-        if m.node_lockfile and entry.source_dir is not None:
-            # Its Node packages: the project's own lock in its pinned source.
-            pinned["node_lockfile_sha256"] = hashlib.sha256(
-                (entry.source_dir / m.node_lockfile).read_bytes()).hexdigest()
-        if m.node_packages:
-            pinned["node_packages_sha256"] = _node_packages_sha256(entry)
-        if m.environments or m.source_builds:
-            pinned["environments"] = _environments_pin(entry)
-        if m.node_builds:
-            pinned["node_builds"] = _node_builds_pin(entry)
-        if m.bun_builds:
-            # Its Bun builds: what each runs (the source commit pins its folder and its
-            # bun.lock, which pins every package).
-            pinned["bun_builds"] = [b.model_dump() for b in m.bun_builds]
-            # And the adapter's own files its steps copy in ("{adapter}/..."), by content.
-            pinned["bun_adapter_files"] = {
-                a: hashlib.sha256((entry.adapter_dir / a.removeprefix("{adapter}/"))
-                                  .read_bytes()).hexdigest()
-                for b in m.bun_builds
-                for st in (*b.steps, *(s for v in b.platform_steps.values() for s in v))
-                for a in st if a.startswith("{adapter}/")}
-        return hashlib.sha256(json.dumps(_by_content(pinned), sort_keys=True).encode()).hexdigest()
-    if not m.lockfile:
-        return ""
-    lock = hashlib.sha256(_lockfile(entry, m.lockfile).read_bytes()).hexdigest()
-    interpreter = _pinned_interpreter(m.python)
-    if not m.data and not m.build and not interpreter and not m.extra and not m.record_source \
-            and not m.node_packages and not m.environments and not m.source_builds \
-            and not m.optional_packages and not m.node_builds:
-        # (Unchanged for an environment without data files, a build or a pinned interpreter,
-        # so no existing pin moves.)
-        return lock
-    pinned: dict = {"lockfile_sha256": lock}
-    if interpreter:
-        # The pinned Python it is built from (config/toolchains.yaml), by version and release,
-        # the same on every computer.
-        pinned["interpreter"] = interpreter
-    if m.data:
-        pinned["data"] = [d.model_dump(exclude_defaults=True) for d in m.data]
-    if m.extra:
-        # Its per-platform data files, every platform's (the folder is named the same on every
-        # computer).
-        pinned["extra"] = {p: [d.model_dump(exclude_defaults=True) for d in ds]
-                           for p, ds in sorted(m.extra.items())}
-    if m.record_source:
-        # Its environment records the upstream folder as its install of the project.
-        pinned["record_source"] = True
-    if m.optional_packages:
-        # Its platform's optional packages are part of it (npm ci without --omit=optional).
-        pinned["optional_packages"] = True
-    if m.node_packages:
-        # Its Node packages: the adapter's lock (and package.json) pin them.
-        pinned["node_packages_sha256"] = _node_packages_sha256(entry)
-    if m.environments or m.source_builds:
-        # Its other Python environments: each one's lockfiles, Python and source builds.
-        pinned["environments"] = _environments_pin(entry)
-    if m.build:
-        # The build scripts selected change what the installation holds, so they pin it too
-        # (the scripts' own code is in the pinned source commit).
-        pinned["build"] = list(m.build)
-    if m.node_builds:
-        # Its web frontends.
-        pinned["node_builds"] = _node_builds_pin(entry)
-    return hashlib.sha256(json.dumps(_by_content(pinned), sort_keys=True).encode()).hexdigest()
+    return _PINS.of(entry)
 
 
 # Returns: What pins ``entry``'s other Python environments (install.environments), by name:
 #   each file's sha256, its Python (and the pinned interpreter it is built from), and for one
 #   with source builds the pinned build tools and the CMake toolchain file they are given.
 def _environments_pin(entry: Entry) -> dict:
-    m = entry.manifest.install
-    out: dict = {}
-    for name, env in sorted(m.environments.items()):
-        version = env.python or m.python
-        one: dict = {"python": version, "interpreter": _pinned_interpreter(version)}
-        if env.layered:
-            one["layered"] = True
-        if env.gpu:
-            one["gpu"] = env.gpu
-        if env.with_data:
-            one["with_data"] = env.with_data
-        if env.preload:
-            one["preload"] = list(env.preload)
-        if env.build_path:
-            # Its folders' contents are the release's downloads, pinned with them.
-            one["build_path"] = list(env.build_path)
-        for what in ("lockfile", "builds", "build_requirements"):
-            rel = getattr(env, what)
-            if rel:
-                one[what] = hashlib.sha256((entry.adapter_dir / rel).read_bytes()).hexdigest()
-        if env.builds:
-            from harness.entries import py_source_build
-
-            one["build_tools"] = {t: toolchains.declared_one(t).get("sha256", "")
-                                  for t in py_source_build.TOOLS}
-            if py_source_build.uses_node(entry.adapter_dir / env.builds):
-                # A web client built with the pinned Node (a builds line's --npm).
-                one["build_tools"]["node"] = toolchains.declared_one("node").get("sha256", "")
-            one["cmake_toolchain"] = hashlib.sha256(
-                py_source_build.CMAKE_TOOLCHAIN.read_bytes()).hexdigest()
-        if env.cuda:
-            # Its CUDA build toolchain's packages (config/cuda-toolchains.yaml), by sha256.
-            from harness.entries import cuda_toolchain
-
-            try:
-                one["cuda_toolchain"] = {env.cuda: cuda_toolchain.pin(env.cuda)}
-            except cuda_toolchain.ToolchainError as exc:
-                _refuse(f"refused: {exc}")
-        out[name] = one
-    if m.source_builds:
-        # Its main environment's own source builds.
-        from harness.entries import py_source_build
-
-        out["(main)"] = {
-            "builds": hashlib.sha256((entry.adapter_dir / m.source_builds).read_bytes()
-                                     ).hexdigest(),
-            "build_requirements": hashlib.sha256(
-                (entry.adapter_dir / m.source_build_requirements).read_bytes()).hexdigest()
-            if m.source_build_requirements else "",
-            "build_tools": {t: toolchains.declared_one(t).get("sha256", "")
-                            for t in py_source_build.TOOLS},
-            "cmake_toolchain": hashlib.sha256(py_source_build.CMAKE_TOOLCHAIN.read_bytes()
-                                              ).hexdigest()}
-    return out
+    return _PIN_RULES.environments_pin(entry)
 
 
 # Returns: Whether ``env`` (another Python environment, install.environments, or an optional
@@ -1410,7 +1254,7 @@ def gpu_environments(entry: Entry) -> list[str]:
 # Returns: What GPU environment ``name`` of ``entry`` is pinned as (its marker's text).
 def _gpu_pin(entry: Entry, name: str) -> str:
     one = _environments_pin(entry)[name]
-    return hashlib.sha256(json.dumps(one, sort_keys=True).encode()).hexdigest() + "\n"
+    return _PIN_RULES.json_sha256(one) + "\n"
 
 
 # Returns: The folder of GPU environment ``name`` in installation ``installed_dir`` when it is
@@ -2577,8 +2421,7 @@ OPTIONAL_MARK = ".haskap-optional"
 #   in: the data store's optional/<entry>-<name>-<digest of its pins>/.
 def optional_dir(entry: Entry, name: str) -> Path:
     d = entry.manifest.install.optional_data[name]
-    digest = hashlib.sha256(json.dumps([f.model_dump() for f in d.files],
-                                       sort_keys=True).encode()).hexdigest()[:12]
+    digest = _PIN_RULES.json_sha256([f.model_dump() for f in d.files])[:12]
     return data_store() / "optional" / f"{entry.id}-{name}-{digest}"
 
 
@@ -3139,16 +2982,6 @@ def _node_packages(entry: Entry, dest: Path, tmp: Path) -> None:
     if proc.returncode != 0:
         _refuse(f"refused: npm ci did not install {entry.manifest.name}'s Node packages: "
                 + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
-
-
-# Returns: The sha256 of ``entry``'s Node packages' pin (install.node_packages): its lock and
-#   the package.json beside it, in the adapter folder.
-def _node_packages_sha256(entry: Entry) -> str:
-    lock = entry.adapter_dir / entry.manifest.install.node_packages
-    h = hashlib.sha256()
-    for f in (lock.with_name("package.json"), lock):
-        h.update(hashlib.sha256(f.read_bytes()).digest())
-    return h.hexdigest()
 
 
 # Where an installation keeps the Node packages of its adapter's lock (install.node_packages),

@@ -9,8 +9,8 @@
 
 mod copied;
 mod data;
+mod disk;
 mod entries;
-mod files;
 mod html;
 mod paths;
 mod providers;
@@ -46,6 +46,8 @@ mod haskap_native {
     // Parts that say themselves what Python calls: each at the end of its own file.
     #[pymodule_export]
     use crate::copied::part as data_copy;
+    #[pymodule_export]
+    use crate::entries::pins::part as pins;
     #[pymodule_export]
     use crate::entries::rehost::part as rehost;
     #[pymodule_export]

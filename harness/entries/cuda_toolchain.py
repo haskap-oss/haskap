@@ -21,7 +21,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -33,7 +32,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from harness.paths import harness_root
+from harness.platform import native
 from harness.runtime import file_lock
+from harness.runtime.data_copy import deepcopy
 
 DECLARED = "config/cuda-toolchains.yaml"
 # The marker written last into a prepared toolchain's folder: its pin.
@@ -54,10 +55,20 @@ class ToolchainError(ValueError):
     pass
 
 
+# config/cuda-toolchains.yaml as last read, kept until the file changes.
+_PINS = native.part("pins")
+_READ = _PINS.OfFile()
+
+
 # Returns: config/cuda-toolchains.yaml's toolchains, {name: {"compiler", "cuda", "packages":
 #   [{"url", "sha256", "size", "only"?}]}}, the compiler's packages first.
 # Errors: ToolchainError when the file is not as described in its header.
 def declared() -> dict[str, dict]:
+    return deepcopy(_READ.get(harness_root() / DECLARED, _declared))
+
+
+# Returns: As declared, read from the file.
+def _declared() -> dict[str, dict]:
     import yaml
 
     try:
@@ -92,8 +103,7 @@ def pin(name: str) -> str:
     t = declared().get(name)
     if t is None:
         raise ToolchainError(f"there is no CUDA build toolchain {name!r} ({DECLARED})")
-    return hashlib.sha256(json.dumps({"layout": LAYOUT, "packages": t["packages"]},
-                                     sort_keys=True).encode()).hexdigest()
+    return _PINS.json_sha256({"layout": LAYOUT, "packages": t["packages"]})
 
 
 # Returns: The folder toolchain ``name`` is laid out in.

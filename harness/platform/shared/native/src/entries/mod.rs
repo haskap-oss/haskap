@@ -7,6 +7,7 @@ pub mod archive;
 pub mod broker;
 pub mod kinds;
 pub mod overlaps;
+pub mod pins;
 pub mod rehost;
 pub mod signals;
 pub mod steps;

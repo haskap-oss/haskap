@@ -1,4 +1,4 @@
-// harness/platform/shared/native/src/files.rs
+// harness/platform/shared/native/src/disk.rs
 // Purpose: Files and their names as Python's os, pathlib and fnmatch treat them, for the parts that read, write or judge
 //   files themselves: the parts of a path, a normal path, where one really leads, a name pattern, and Python's own
 //   OSError for what the system refused.
