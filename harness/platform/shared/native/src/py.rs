@@ -4,6 +4,8 @@
 //   (its json, int and datetime), so an odd value is read as it always was.
 // Used by: entries/broker.rs, entries/signals.rs, providers/chat_messages.rs, record/tail.rs.
 
+use std::borrow::Cow;
+
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyOverflowError, PyValueError};
 use pyo3::prelude::*;
@@ -107,6 +109,21 @@ impl Text {
 
     pub fn ends_with(&self, end: &str) -> bool {
         self.0.ends_with(end.as_bytes())
+    }
+
+    // Returns: The text with U+FFFD for each half of a pair, every byte of the rest in its place: what is found in it
+    //   is cut from the text itself.
+    pub fn seen(&self) -> Cow<'_, str> {
+        if let Ok(sound) = std::str::from_utf8(&self.0) {
+            return sound.into();
+        }
+        let mut bytes = self.0.clone();
+        for at in 0..bytes.len().saturating_sub(2) {
+            if bytes[at] == 0xED && bytes[at + 1] >= 0xA0 {
+                bytes[at..at + 3].copy_from_slice("\u{FFFD}".as_bytes());
+            }
+        }
+        String::from_utf8_lossy(&bytes).into_owned().into()
     }
 
     #[cfg(test)]

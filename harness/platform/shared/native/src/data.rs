@@ -72,8 +72,9 @@ pub fn items<'py>(value: &Any<'py>) -> PyResult<Vec<Any<'py>>> {
     }
 }
 
-// How deep a function that follows data into itself goes: about as deep as Python code does.
-const DEEPEST: usize = 900;
+// How deep a function that follows data into itself goes: far past what a request or a schema holds, and within the
+// smallest stack a thread of Haskap may have.
+const DEEPEST: usize = 400;
 
 // Returns: One level below ``depth``. Errors: Python's RecursionError once that is too deep.
 pub fn below(depth: usize) -> PyResult<usize> {

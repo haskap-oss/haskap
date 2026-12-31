@@ -15,7 +15,7 @@ use pyo3::types::{PyBytes, PyDict, PyInt, PyList, PyString};
 use regex::Regex;
 
 use crate::data::{Any, Dict, as_dict, below, dict, int, is, is_bool, items, string, text};
-use crate::py::{Text, dumps, get, is_space, loads, or, str_of};
+use crate::py::{Text, dumps, get, is_space, loads, or};
 
 // The pictures a user message may carry to the session, and the largest of each.
 const MAX_IMAGES: usize = 8;
@@ -615,7 +615,7 @@ fn read<'py>(protocol: &str, doc: &Any<'py>) -> PyResult<Option<Read<'py>>> {
 // Returns: The folders ``text`` says its client works in, in order, each with whether it is written with HTML's
 //   character references (harness/entries/rehost.py, works_in, says who writes which).
 #[pyfunction]
-fn folders_named(text: &Any<'_>) -> PyResult<Vec<(bool, String)>> {
+fn folders_named(text: &Any<'_>) -> PyResult<Vec<(bool, Text)>> {
     static WORKS_IN: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(concat!(
             r"(?i)<(?:cwd|working-directory)>([^<\n]+)</",
@@ -626,12 +626,16 @@ fn folders_named(text: &Any<'_>) -> PyResult<Vec<(bool, String)>> {
         ))
         .expect("a pattern of this file")
     });
-    let text = str_of(text)?;
+    let text = string(text)?;
     Ok(WORKS_IN
-        .captures_iter(&text)
+        .captures_iter(&text.seen())
         .filter_map(|found| {
             let (n, place) = (1..=4).find_map(|n| Some((n, found.get(n)?)))?;
-            Some((n == 1, place.as_str().trim_matches(is_space).to_owned()))
+            // (Cut from the text itself: a folder's name may be no text Rust can hold.)
+            let named = place.as_str().trim_start_matches(is_space);
+            let from = place.end() - named.len();
+            let to = from + named.trim_end_matches(is_space).len();
+            Some((n == 1, Text::part(&text.as_ref()[from..to])))
         })
         .collect())
 }
