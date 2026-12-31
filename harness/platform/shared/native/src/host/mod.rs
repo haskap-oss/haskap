@@ -11,5 +11,6 @@ pub mod publish;
 pub mod refusals;
 pub mod replan;
 pub mod runs;
+pub mod sites;
 pub mod step_time;
 pub mod workflow;
