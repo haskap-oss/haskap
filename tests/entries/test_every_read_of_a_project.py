@@ -19,10 +19,6 @@ OF_HOME = """It lists names, and a run that goes on may at that moment put a lin
 name that is not the entry's may come out. What is read, copied, written or deleted by one goes through
 harness/runtime/anchored.py, which reaches every folder in a home from the home itself, no link followed; or the
 folder is one a run is given itself, which it can put nothing in the place of, or one that no run is given."""
-OF_PLAN = """It lists names in the configuration folder a run is given itself: that of a plan, which every run on the
-plan shares and which is in no home, or one in its home. No run can put anything in that folder's own place, but it
-can in the place of any further in: a name that is not Claude Code's may come out. What is copied or written by one
-goes through harness/runtime/anchored.py from the configuration folder itself, no link followed."""
 SHARED = "It is the one shared way to read: it asks the open file whether it is a plain one, and in the folder."
 GIT = "Haskap's own git folder, which git reads the names of files by; it has so long, and no longer."
 COPY = "It reads Haskap's own copy, which no run can write."
@@ -146,11 +142,9 @@ KNOWN = {
             mini_swe_agent_adapter/runner.py _Runner._history
             mini_swe_agent_adapter/runner.py keep_trajectories
             ''',
-        OF_PLAN: '''
+        OF_HOME: '''
             claude_code_adapter/own_runs.py resumed 3
             claude_code_adapter/own_runs.py session_said
-            ''',
-        OF_HOME: '''
             _shared/project_copy.py copy_plugin
             _shared/project_deps.py _prune
             _shared/skills.py link
@@ -246,12 +240,18 @@ def test_every_read_is_a_safe_one_or_known(of):
 FROM_HARNESS = {"jcode_adapter/wakes.py jobs"}
 
 
+# What lists names in the configuration folder that every run on a plan shared, and that no run is given any more, to
+# bring its sessions home once: links that were left there are not walked, and what is copied by a name goes through
+# harness/runtime/anchored.py from that folder itself, no link followed.
+OF_PLAN = {"claude_code_adapter/own_runs.py _bring_from_plan": 3, "claude_code_adapter/own_runs.py _in_plan": 1}
+
+
 # That the reasons are true: what is said to be in an entry's home gets its folder from homes.home(), and from
-# nowhere else that runs share; what is in a plan's configuration folder is said to be.
+# nowhere else that runs share; nothing else goes by a path in a plan's configuration folder.
 def test_a_folder_is_where_the_reason_says():
     homes, plan = _found(Finder("own home")), _found(Finder("plan"))
     assert not {k for k in _listed(KNOWN["home"][OF_HOME]) if k not in homes and k not in FROM_HARNESS}
-    assert set(_listed(KNOWN["home"][OF_PLAN])) == set(plan)
+    assert {k: len(v) for k, v in plan.items()} == OF_PLAN
 
 
 # That it finds one: by the project's own name, through another function, a loop, an attribute and a return.

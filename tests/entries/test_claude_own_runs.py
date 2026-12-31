@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 import threading
 from pathlib import Path
@@ -476,6 +477,35 @@ def test_what_the_plans_runs_left_is_copied_once_whatever_it_is(tmp_path, monkey
     assert (config / "projects" / "git-1" / "memory" / "b.md").read_text() == "b"
     assert (config / "plans" / "p.md").is_file() and (config / "tasks").read_text() == "a file"
     assert not (config / "session-env").exists()
+
+
+# A link a run left there to a folder of the person's (their whole disk, say) is not walked, and holds no start up.
+@pytest.mark.skipif(sys.platform == "win32", reason="made of symbolic links")
+@pytest.mark.parametrize("at", ["projects", "projects/git-2", "agent-memory", "plans/x", "todos", f"tasks/{EARLIER}"])
+def test_a_link_the_plans_runs_left_is_not_walked(at, tmp_path, monkeypatch):
+    old, config, person = tmp_path / "old", tmp_path / "home" / "config", tmp_path / "person"
+    monkeypatch.setattr(claude_code, "config_dir", lambda: old)
+    monkeypatch.setattr(claude_code, "signin_dir", lambda: tmp_path / "signin")
+    for rel in (f"old/projects/git-1/{EARLIER}.jsonl", f"person/deep/{EARLIER}.jsonl", f"person/{EARLIER}/f"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("WORDS\n")
+    config.mkdir(parents=True)
+    if at == "projects":
+        (old / at).rename(old / "aside")
+    (old / at).parent.mkdir(exist_ok=True)
+    (old / at).symlink_to(person)
+    walked, scandir = [], os.scandir
+
+    def seen(path="."):
+        if not isinstance(path, int):
+            walked.append(os.path.realpath(path))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", seen)
+    own_runs._from_plan(config)
+    assert (walked or at == "projects") and not [p for p in walked if Path(p).is_relative_to(person)]
+    assert (config / "projects" / "git-1" / f"{EARLIER}.jsonl").is_file() is (at != "projects")
+    assert not [p for p in config.rglob("*") if "deep" in p.parts or p.name == "f"]
 
 
 # A folder a run has to itself is one of its own writable places, over one of them that no link leads to,

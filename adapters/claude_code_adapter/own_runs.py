@@ -188,11 +188,11 @@ def _from_plan(config: Path) -> None:
 
 
 def _bring_from_plan(old: Path, config: Path) -> None:
-    runs = [p for p in (old / "projects").glob("*") if p.is_dir() and not p.name.startswith("-")]
+    runs = [p for p in _in_plan(old, "projects") if p.is_dir() and not p.name.startswith("-")]
     ids = {p.stem for r in runs for p in r.glob("*.jsonl")}
-    files = [f for r in (*runs, old / "agent-memory", old / "plans") for f in r.rglob("*")]
+    files = [f for p in (*runs, *_in_plan(old, "agent-memory"), *_in_plan(old, "plans")) for f in (p, *p.rglob("*"))]
     files += [f for part in ("sessions", "todos", "tasks", "file-history")
-              for p in (old / part).glob("*") if p.name[:36] in ids for f in (p, *p.rglob("*"))]
+              for p in _in_plan(old, part) if p.name[:36] in ids for f in (p, *p.rglob("*"))]
     for f in files:
         to = config / f.relative_to(old)
         with _skipped():
@@ -206,6 +206,12 @@ def _bring_from_plan(old: Path, config: Path) -> None:
     if typed:
         with _skipped():
             own_sessions.put(config, "history.jsonl", here + "".join(typed))
+
+
+# Returns: What is in the folder ``part`` of ``old``, no link: one a run left there could lead to the person's whole
+#   disk, which would then be walked.
+def _in_plan(old: Path, part: str) -> list[Path]:
+    return [] if (old / part).is_symlink() else [p for p in (old / part).glob("*") if not p.is_symlink()]
 
 
 # Leaves out what cannot be read or put in its place (a folder where a file belongs, one that is not
