@@ -223,6 +223,8 @@ def _ended(end: str, around: str, home: Path) -> tuple[int, str, str]:
     # (Where a lambda is in memory is another place each time. And an error told at exit names leaving.py's line too.)
     said = "" if end.startswith("full") else (home / "out").read_text(encoding="utf-8")
     errors = re.sub(r"0x[0-9a-f]+", "", done.stderr)
+    # (Nor is a thread's number the same, where others start at the same moment.)
+    errors = re.sub(r"Thread-\d+", "Thread", errors)
     return done.returncode, said, re.sub(r'Traceback .*\n  File ".*leaving.py", line .*\n    atexit._run_exitfuncs.*\n', "", errors)
 
 

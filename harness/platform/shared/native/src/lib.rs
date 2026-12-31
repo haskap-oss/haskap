@@ -38,6 +38,7 @@ mod said;
 mod sre;
 mod subscription;
 mod sum;
+mod text_diff;
 mod ui;
 mod url;
 mod urls;
@@ -118,6 +119,8 @@ mod haskap_native {
     use crate::entries::areas::part as areas;
     #[pymodule_export]
     use crate::entries::bridge::part as bridge;
+    #[pymodule_export]
+    use crate::entries::file_watch::part as file_watch;
     #[pymodule_export]
     use crate::entries::install::part as install;
     #[pymodule_export]
@@ -326,6 +329,8 @@ mod haskap_native {
     use crate::subscription::schema::part as schema;
     #[pymodule_export]
     use crate::subscription::search_cap::part as search_cap;
+    #[pymodule_export]
+    use crate::text_diff::part as text_diff;
     #[pymodule_export]
     use crate::ui::front::part as front;
     #[pymodule_export]

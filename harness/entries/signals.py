@@ -35,10 +35,8 @@
 
 from __future__ import annotations
 
-import difflib
 import os
 import re
-import stat
 import sys
 from pathlib import Path
 
@@ -302,94 +300,14 @@ def stream(run_dir: Path, after: str = "") -> dict:
 # ------------------------------------------------------------------ files a running entry writes
 
 # The files under some folders, seen again and again: what was added, changed or removed since
-# the last look, with each text file's lines added and removed. Bounded: at most MAX_FILES files
-# looked at, text kept (for the line counts) only for files up to TEXT_BYTES, TEXT_TOTAL in all.
+# the last look, with each text file's lines added and removed (what is looked at, and how much of it is kept, is
+# Rust: harness/platform/shared/native/src/entries/file_watch.rs).
 class FileWatch:
 
-    MAX_FILES = 5000
-    TEXT_BYTES = 512 * 1024
-    TEXT_TOTAL = 32 * 1024 * 1024
-    SKIP = frozenset({".git", "node_modules", "__pycache__", ".venv", ".haskap"})
-
     def __init__(self, roots: dict[str, Path]) -> None:
-        self.roots = {k: Path(v) for k, v in roots.items() if v}
-        self.seen: dict[str, tuple[int, int]] = {}
-        self.text: dict[str, list[str]] = {}
-        self._kept = 0
-        self.scan(record=False)
-
-    def _files(self):
-        n = 0
-        for label, root in self.roots.items():
-            for here, dirs, files in os.walk(root, followlinks=False):
-                dirs[:] = sorted(d for d in dirs if d not in self.SKIP)
-                for name in sorted(files):
-                    p = Path(here) / name
-                    n += 1
-                    if n > self.MAX_FILES:
-                        return
-                    yield f"{label}/{p.relative_to(root).as_posix()}", p
-
-    def _read_text(self, p: Path, size: int) -> list[str] | None:
-        if size > self.TEXT_BYTES or p.is_symlink():
-            return None
-        try:
-            # (Never waits: a file its program replaces with a pipe meanwhile opens as empty.)
-            fd = os.open(p, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
-                         | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
-            with os.fdopen(fd, "rb") as f:
-                raw = f.read() or b""
-        except OSError:
-            return None
-        if b"\0" in raw[:4096]:
-            return None
-        try:
-            return raw.decode("utf-8").splitlines()
-        except UnicodeDecodeError:
-            return None
+        self._look = native.part("file_watch").FileWatch([(k, Path(v)) for k, v in roots.items() if v])
 
     # Returns: What changed since the last look: [{"path", "change", "size", "lines_added",
-    #   "lines_removed"}] (with ``record`` False, only takes the first look).
-    def scan(self, record: bool = True) -> list[dict]:
-        now: dict[str, tuple[int, int]] = {}
-        out: list[dict] = []
-        for rel, p in self._files():
-            try:
-                st = p.lstat()
-            except OSError:
-                continue
-            # A pipe, socket or device a program keeps there is not a file it wrote, and opening a
-            # pipe would wait for its other end forever.
-            if not (stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode)):
-                continue
-            now[rel] = (st.st_size, st.st_mtime_ns)
-            before = self.seen.get(rel)
-            if before == now[rel]:
-                continue
-            lines = self._read_text(p, st.st_size)
-            old = self.text.get(rel)
-            added = removed = 0
-            if lines is not None:
-                if old is None:
-                    added = len(lines) if before is None else 0
-                else:
-                    ops = difflib.SequenceMatcher(None, old, lines).get_opcodes()
-                    for tag, i1, i2, j1, j2 in ops:
-                        if tag in ("replace", "delete"):
-                            removed += i2 - i1
-                        if tag in ("replace", "insert"):
-                            added += j2 - j1
-                if self._kept + st.st_size <= self.TEXT_TOTAL:
-                    self.text[rel] = lines
-                    self._kept += st.st_size
-            if record:
-                out.append({"path": rel, "change": "added" if before is None else "changed",
-                            "size": int(st.st_size), "lines_added": added,
-                            "lines_removed": removed})
-        for rel in sorted(set(self.seen) - set(now)):
-            self.text.pop(rel, None)
-            if record:
-                out.append({"path": rel, "change": "removed", "size": 0, "lines_added": 0,
-                            "lines_removed": 0})
-        self.seen = now
-        return out
+    #   "lines_removed"}].
+    def scan(self) -> list[dict]:
+        return self._look.scan()

@@ -72,8 +72,18 @@ MODULES = (
     "harness.subscription.broker", "harness.subscription.claude_code", "harness.subscription.native_codex",
     "harness.subscription.policy")
 
-# The command line of the process itself.
-ITSELF = [sys.executable, "-m", "harness.host.forker"]
+
+# Returns: Python's command line for module ``name`` of Haskap's started in folder ``cwd``. The folder Haskap was started
+#   in is mostly a project's, where Python would take that project's own json.py or yaml.py, which an agent may have
+#   written, for the module of that name: it does not look there (-P). In Haskap's own folder it finds Haskap by it.
+def command(name: str, cwd: str | Path) -> list[str]:
+    from harness.paths import harness_root
+
+    return [sys.executable, *([] if os.path.realpath(cwd) == str(harness_root()) else ["-P"]), "-m", name]
+
+
+# The command line of the process itself, in the process.
+ITSELF = [sys.executable, *(["-P"] if sys.flags.safe_path else []), "-m", "harness.host.forker"]
 
 _LOCK = threading.Lock()
 # The process runs are forked from now: {"key", "proc", "sock"}, or {}.
@@ -132,12 +142,12 @@ class Forked:
         self.send_signal(signal.SIGKILL)
 
 
-# Starts ``argv`` (python -m harness.cli ...) in folder ``cwd`` with environment ``env``, its output to
+# Starts ``argv`` (``command``'s for harness.cli, then its arguments) in folder ``cwd`` with environment ``env``, its output to
 #   file descriptor ``out``, in a session of its own, forked from the process that has Haskap loaded.
 # Returns: The run (Forked), or None when it cannot be started so: nothing was started then.
 def spawn(argv: list[str], *, cwd: str, env: dict[str, str], out: int) -> Forked | None:
-    if sys.platform != "linux" or argv[:3] != [sys.executable, "-m", "harness.cli"] \
-            or len(_line(argv)) > LINE_BYTES:
+    begins = command("harness.cli", cwd)
+    if sys.platform != "linux" or argv[:len(begins)] != begins or len(_line(argv)) > LINE_BYTES:
         return None
     with _LOCK:
         for _ in range(2):           # (once more when it had ended, or its code had changed)
@@ -193,7 +203,7 @@ def _start(cwd: str, env: dict[str, str]) -> None:
     ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     with theirs:
         proc = subprocess.Popen(
-            [*ITSELF, str(theirs.fileno()), "-" * LINE_BYTES],
+            [*command("harness.host.forker", cwd), str(theirs.fileno()), "-" * LINE_BYTES],
             cwd=cwd, env=subprocess_env(env), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, pass_fds=(theirs.fileno(),), start_new_session=True)
     child_reaper.watch(proc)
@@ -302,7 +312,7 @@ def _serve(sock: socket.socket) -> list[str] | None:
                 sock.close()
                 said.close()
                 _become(req, out)
-                return req["args"][3:]
+                return _arguments(req["args"])
             os.close(out)
             pidfd = os.pidfd_open(pid)
             runs[pidfd] = (pid, said)
@@ -310,6 +320,11 @@ def _serve(sock: socket.socket) -> list[str] | None:
             with contextlib.suppress(OSError):
                 socket.send_fds(said, [json.dumps({"pid": pid}).encode()], [pidfd])
     return None
+
+
+# Returns: The arguments of harness.cli in the command line ``argv``.
+def _arguments(argv: list[str]) -> list[str]:
+    return argv[argv.index("harness.cli") + 1:]
 
 
 # Makes this fork the run ``req`` asks for: its session, folder and arguments, and output to ``out``.
@@ -320,7 +335,7 @@ def _become(req: dict, out: int) -> None:
     os.dup2(out, 1)
     os.dup2(out, 2)
     os.close(out)
-    sys.argv = ["harness.cli", *req["args"][3:]]
+    sys.argv = ["harness.cli", *_arguments(req["args"])]
 
 
 # The process itself (argv: its socket's descriptor, then the room for a run's command line).
