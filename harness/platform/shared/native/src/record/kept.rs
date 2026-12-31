@@ -1,6 +1,6 @@
 // harness/platform/shared/native/src/record/kept.rs
 // Purpose: What was read of the records looked at last, kept for the next look at them.
-// Used by: entries/signals.rs, host/runs.rs, record/conversations.rs, record/library.rs, record/rows.rs.
+// Used by: entries/signals.rs, host/requests.rs, host/runs.rs, record/conversations.rs, record/library.rs, record/rows.rs.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

@@ -1,6 +1,6 @@
 // harness/platform/shared/native/src/sum.rs
 // Purpose: Adds numbers up to the same last digit as Python's sum() does, which carries what each addition loses.
-// Used by: host/estimate.rs, host/replan.rs.
+// Used by: host/estimate.rs, host/replan.rs, host/requests.rs.
 
 // What was added up so far.
 #[derive(Clone, Copy, Debug, Default)]
