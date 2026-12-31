@@ -202,7 +202,7 @@ for _ in range(20):
     threading.Thread(target=given, daemon=True).start()
 
 def last():
-    time.sleep(0.2)
+    threading.main_thread().join()      # (which has told its own error by then, if it ends by one)
     print("a thread that is waited for")
     logging.error("logged")
 
