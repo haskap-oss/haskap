@@ -54,7 +54,6 @@ from pathlib import Path
 from typing import Any, Self
 
 from harness import providers
-from harness.paths import env
 from harness.platform import native
 from harness.providers import limits, wire
 

@@ -51,13 +51,10 @@ impl Resources<'_> {
         // One that goes on beyond the bytes held is read as far as it goes, and half a letter is none.
         let from = (at + 2).min(self.head.len());
         let held = &self.head[from..(at + 2 + 2 * n).min(self.head.len())];
-        if held.len() % 2 != 0 {
+        let (letters, []) = held.as_chunks::<2>() else {
             return None;
-        }
-        let units: Vec<u16> = held
-            .chunks_exact(2)
-            .map(|b| u16::from_le_bytes([b[0], b[1]]))
-            .collect();
+        };
+        let units: Vec<u16> = letters.iter().map(|b| u16::from_le_bytes(*b)).collect();
         Some(String::from_utf16(&units).ok()?.to_uppercase())
     }
 
