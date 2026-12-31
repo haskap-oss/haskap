@@ -279,6 +279,9 @@ mod tree {
             let done = File::open(here).and_then(|made| set(about, &made));
             done.map_err(|e| python(&e, here))?;
         }
+        if !over && rel.as_os_str().is_empty() {
+            crate::runtime::git_index::follow(src, dest);
+        }
         Ok(true)
     }
 }

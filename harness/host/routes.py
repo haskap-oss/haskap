@@ -49,6 +49,7 @@ import contextlib
 import contextvars
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -367,11 +368,16 @@ def _copy_out(run, node, folder: Path, copies: route_copies.Copies, held: State)
     base = ""
     if run.workspace is not None:
         base = copies.snapshot(route_copies.RUN, run.workspace)
-        for r in node.routes:
+
+        def copy(r) -> None:
             dest = folder / r.id / "workspace"
             if dest.exists():
                 file_lock.rmtree(dest)
             route_copies.copy_tree(run.workspace, dest)
+
+        # (At the same time: a big copy waits for the second it was made in to end, and one wait does for all.)
+        with ThreadPoolExecutor(4) as pool:
+            list(pool.map(copy, node.routes))
     held.save(base=base)
 
 
