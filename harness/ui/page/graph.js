@@ -472,11 +472,11 @@ body.g-full-open{overflow:hidden}
   // How wide the words of `time` (wordsOf) are; a clock has a digit's room to grow in, so its card stands still.
   const timeW = time => textW(time.since ? time.text.replace(/\d+/g, d => '8'.repeat(d.length)) + '8' : time.text, 11.5, 600);
   // The quiet lines under a card's name, each at most w wide: [[{text, since, whole, now}]]: the clock of a step at work,
-  // or the word of a state no colour of its own says (t.time.word), after who does it where that tells two cards apart; then what it does this moment (now), on two lines
+  // or the word of a state no colour of its own says (t.time.word), after who does it where that tells two cards apart (on all the lines it needs); then what it does this moment (now), on two lines
   // at most, with the rest on hover.
   function quietLines(F, t, w) {
     const px = 11.5, wt = 600, out = t.time.since ? [[t.time]] : t.time.word ? linesOf(F, t.time.text, px, wt, w).map(text => [{text}]) : [];
-    if (t.twin) out.unshift([{text: fit(t.twin, px, wt, w), whole: t.twin}]);
+    if (t.twin) out.unshift(...linesOf({last: true}, t.twin, px, wt, w).map(text => [{text}]));
     // (A card that took two lines keeps them, so it does not jump as the words change.)
     if (t.now) {
       const all = linesOf({last: true}, t.now, px, wt, w), had = F.st.nowLines || (F.st.nowLines = new Map()), key = t.id + ' ' + Math.round(w);
