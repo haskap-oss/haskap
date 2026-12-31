@@ -42,7 +42,7 @@ unicode-normalization = "0.1"
 libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "1", default-features = false, features = ["process", "std"] }
+rustix = { version = "1", default-features = false, features = ["net", "process", "std"] }
 
 [features]
 # The library as Python loads it: Python itself is not linked in (its tests, `cargo test`, link it).

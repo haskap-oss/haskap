@@ -5,6 +5,7 @@
 
 pub mod archive;
 pub mod areas;
+pub mod bridge;
 pub mod broker;
 pub mod entry_graph;
 mod flow_order;
