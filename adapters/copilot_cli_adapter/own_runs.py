@@ -165,16 +165,16 @@ def linked(at: own_sessions.Place, home: Path) -> tuple[Path, ...]:
     return state, index
 
 
-# Returns: The name the session in ``folder`` was given ("" for none).
-def _name(folder: Path) -> str:
+# Returns: What the session in ``folder`` says of itself (its "name", as the person gave it, its "cwd"), ""
+#   for nothing.
+def _said(folder: Path, key: str) -> str:
     import yaml
 
-    file = folder / "workspace.yaml"
     try:
-        doc = yaml.safe_load(file.read_text(encoding="utf-8")) if not file.is_symlink() else None
-    except (OSError, ValueError, yaml.YAMLError):
+        doc = yaml.safe_load(own_sessions.text(folder, "workspace.yaml"))
+    except (ValueError, yaml.YAMLError):
         return ""
-    return str((doc if isinstance(doc, dict) else {}).get("name") or "")
+    return str((doc if isinstance(doc, dict) else {}).get(key) or "")
 
 
 # Returns: (its options that go on with an earlier session, or that name a new one; the session's
@@ -192,8 +192,11 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given, terminal: bool
         return [f"--session-id={sid}"], sid
     folders = [p for p in state.iterdir() if p.is_dir() and not p.is_symlink()]
     if named == "" and terminal:
+        # (But those another run is working in.)
+        others = own_sessions.others(at)
         for folder in folders:
-            moved(folder, at.workspace)
+            if not own_sessions.used(others, folder.name, _folder(folder), folder / "events.jsonl"):
+                moved(folder, at.workspace)
         return ["--resume"], ""
     if last or (named or "").lower() == "last":
         named = own_sessions.last(at, ID)
@@ -203,7 +206,7 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given, terminal: bool
     if ID.fullmatch(want) and own_sessions.fetched(at, state.parent, f"{SESSIONS}/{want}"):
         folders = [state / want]
     found = [p for p in folders if p.name == want or len(want) >= 7 and p.name.startswith(want)] \
-        or [p for p in folders if want and _name(p).lower() == want]
+        or [p for p in folders if want and _said(p, "name").lower() == want]
     if len(found) != 1:
         raise ValueError(f"GitHub Copilot CLI has {'no' if not found else 'more than one'} "
                          f"session {named!r} in Haskap")
@@ -215,13 +218,18 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given, terminal: bool
 # wherever it names the one it was kept from.
 def moved(folder: Path, workspace: Path) -> None:
     new = str(Path(workspace).resolve())
-    old = own_sessions.text(folder, "haskap-folder.txt").strip()
+    old = _folder(folder)
     if old and old != new:
         for name in _NAMING:
-            if text := own_sessions.text(folder, name):
-                own_sessions.put(folder, name, re.sub(re.escape(old) + r"(?![\w.-])",
-                                                      lambda _m: new, text))
+            own_sessions.rewritten(folder, name, lambda text: re.sub(
+                re.escape(old) + r"(?![\w.-])", lambda _m: new, text))
     noted(folder, workspace)
+
+
+# Returns: The folder the session kept in ``folder`` is in: as noted, or as it says itself (its run did
+#   not come to an end).
+def _folder(folder: Path) -> str:
+    return own_sessions.text(folder, "haskap-folder.txt").strip() or _said(folder, "cwd")
 
 
 # Notes in the session kept in ``folder`` which working copy it is in.
@@ -234,8 +242,8 @@ def started(record: Path, sid: str) -> None:
     record.write_text(json.dumps({"session": sid}), encoding="utf-8")
 
 
-# Notes the session a run left as its project's last: the one ``record`` names, else the one
-#   written last since the run started.
+# Notes the session a run left as its project's last: the one ``record`` names, else the one of its
+#   own (it names this run's folder; any other is a run's that is going on) written last since it started.
 # Returns: The session's id, "" when it left none.
 def ended(at: own_sessions.Place, record: Path) -> str:
     try:
@@ -243,11 +251,12 @@ def ended(at: own_sessions.Place, record: Path) -> str:
         since = record.stat().st_mtime
     except (OSError, ValueError):
         return ""
-    state, new = sessions(at), {}
+    state, new, here = sessions(at), {}, (str(at.workspace.resolve()),)
     for folder in state.iterdir():
         log = folder / "events.jsonl"
         if not folder.is_symlink() and log.is_file() and not log.is_symlink() \
-                and log.stat().st_mtime >= since:
+                and log.stat().st_mtime >= since \
+                and (folder.name == sid or own_sessions.names(_said(folder, "cwd"), here)):
             noted(folder, at.workspace)
             new[folder.name] = log.stat().st_mtime
     if sid not in new:

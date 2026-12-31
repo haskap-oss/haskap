@@ -52,6 +52,8 @@ TASKS = "tasks"
 _ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 ITEM = "history_item.json"
 INDEX = "_index.json"
+# What Roo Code has beside that list while it writes it: its lock, and the list as it is to be and was.
+_WRITING = re.compile(re.escape(INDEX) + r"\.lock|\." + re.escape(INDEX) + r"\.(?:new|bak)_\w+\.tmp")
 # What a run is told of its task (its scratch): its id.
 RECORD = "roo-session.json"
 
@@ -81,8 +83,11 @@ def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
 
 # Returns: The folder the project's tasks are kept in, the only one its runs are given.
 def tasks(at: own_sessions.Place) -> Path:
-    return own_sessions.kept(own_sessions.own(at, _bring), TASKS,
-                             re.compile(_ID.pattern + "|" + re.escape(INDEX)))
+    keep = _ID.pattern + "|" + re.escape(INDEX)
+    # (What another run is writing there now stays; what one left that was cut off does not.)
+    if own_sessions.others(at):
+        keep += "|" + _WRITING.pattern
+    return own_sessions.kept(own_sessions.own(at, _bring), TASKS, re.compile(keep))
 
 
 # Copies to ``folder`` the project's tasks of when every project's were kept together: those that name a

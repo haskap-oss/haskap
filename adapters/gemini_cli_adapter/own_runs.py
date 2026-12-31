@@ -67,6 +67,8 @@ KEPT = ("tmp", "history")
 # the project's notes.
 MEMORY = "memory.md"
 NOTES = "\n<!-- Haskap's notes about this project -->\n"
+# In what is kept of a project: the working copies its sessions may name, one a line.
+COPIES = "haskap-copies.txt"
 # A session's id, and its file's name.
 ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _FILES = ("session-*.jsonl", "session-*.json")
@@ -123,18 +125,24 @@ def _id(file: Path) -> str:
 
 
 # Links what is kept of the project into ``gemini_dir``, its user folder in this
-#   run's scratch; what it keeps names this run's folder instead of the one it was kept from.
+#   run's scratch; what it keeps names this run's folder instead of the ones it was kept from, but not a
+#   session another run is working in.
 # Returns: The kept folders, for the run to write in.
 def linked(at: own_sessions.Place, gemini_dir: Path) -> tuple[Path, ...]:
     name, new = name_of(at.name), str(at.workspace.resolve())
-    out = []
+    out, others = [], own_sessions.others(at)
     for part in KEPT:
         folder = own_sessions.project_folder(at, kept(at, part), name_of)
-        old = own_sessions.text(folder, ".project_root").strip() or new
+        old = own_sessions.text(folder, ".project_root").strip()
         own_sessions.put(folder, ".project_root", new)
-        if part == "tmp" and old != new:
-            for file in _sessions(folder):
-                moved(folder, file, old, new)
+        if part == "tmp":
+            were = {p for p in (*own_sessions.text(folder, COPIES).splitlines(), old, *others) if p} - {new}
+            # (One of those may name an earlier copy too: that is kept in mind until no other run goes on.)
+            for file in _sessions(folder) if were else ():
+                rel = file.relative_to(folder).as_posix()
+                if not others or not own_sessions.used(others, _id(file), own_sessions.text(folder, rel), file, _json):
+                    moved(folder, file, were, new)
+            own_sessions.put(folder, COPIES, "\n".join((*(sorted(were) if others else ()), new)) + "\n")
         link = gemini_dir / part / name
         link.parent.mkdir(parents=True, exist_ok=True)
         own_sessions.remove(link)
@@ -145,12 +153,16 @@ def linked(at: own_sessions.Place, gemini_dir: Path) -> tuple[Path, ...]:
     return tuple(out)
 
 
-# Names folder ``new`` in session ``file``, kept in ``folder``, wherever it names ``old``.
-def moved(folder: Path, file: Path, old: str, new: str) -> None:
-    rel = file.relative_to(folder).as_posix()
-    text = own_sessions.text(folder, rel)
-    old, new = (json.dumps(p, ensure_ascii=False)[1:-1] for p in (old, new))
-    own_sessions.put(folder, rel, re.sub(re.escape(old) + r"(?![\w.-])", lambda _m: new, text))
+# Returns: Folder ``path`` as its sessions write one.
+def _json(path: str) -> str:
+    return json.dumps(path, ensure_ascii=False)[1:-1]
+
+
+# Names folder ``new`` in session ``file``, kept in ``folder``, wherever it names one of ``olds``.
+def moved(folder: Path, file: Path, olds, new: str) -> None:
+    olds = "|".join(re.escape(_json(p)) for p in sorted(olds, key=len, reverse=True))
+    own_sessions.rewritten(folder, file.relative_to(folder).as_posix(), lambda text: re.sub(
+        rf"(?:{olds})(?![\w.-])", lambda _m: _json(new), text))
 
 
 # Returns: (its options that go on with an earlier session, or that name a new one; the session's
@@ -176,12 +188,14 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given) -> tuple[list[str
     found = next((f for p in places for f in _sessions(p) if _id(f) == named), None)
     if found is None:
         raise ValueError(f"Gemini CLI has no session {named} in Haskap")
-    theirs = found.parent.parent
+    theirs, new = found.parent.parent, str(at.workspace.resolve())
     if theirs != here:
-        copy = here / "chats" / found.name
         own_sessions.copied(found, theirs, here, f"chats/{found.name}")
-        if owner := own_sessions.text(theirs, ".project_root").strip():
-            moved(here, copy, owner, str(at.workspace.resolve()))
+    # (Of a run that is going on too: the person named it.)
+    olds = {p for p in (*own_sessions.text(theirs, COPIES).splitlines(),
+                        own_sessions.text(theirs, ".project_root").strip()) if p} - {new}
+    if olds:
+        moved(here, here / "chats" / found.name, olds, new)
     return ["--resume", named], named
 
 

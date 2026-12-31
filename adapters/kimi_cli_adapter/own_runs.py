@@ -153,27 +153,36 @@ def moved(folder: Path, workspace: Path) -> None:
     if not was or was == here:
         return
     for file in (folder / CONTEXT, *folder.glob(f"subagents/*/{CONTEXT}")):
-        rel = file.relative_to(folder).as_posix()
-        lines = own_sessions.text(folder, rel).splitlines(keepends=True)
-        if not lines:
-            continue
-        for i, line in enumerate(lines):
-            try:
-                m = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(m, dict) and m.get("role") == "_system_prompt" \
-                    and isinstance(m.get("content"), str):
-                lines[i] = json.dumps({**m, "content": m["content"].replace(was, here)}) + "\n"
-        own_sessions.put(folder, rel, "".join(lines))
+        own_sessions.rewritten(folder, file.relative_to(folder).as_posix(),
+                               lambda text: "\n".join(_line_in(x, was, here) for x in text.split("\n")))
     own_sessions.put(folder, FOLDER, here)
 
 
-# As ``moved``, every kept session (a page or terminal that lets the person open
-# any of them).
+# Returns: Line ``line`` of a session's context, its folder ``here`` where a system prompt names ``was``.
+def _line_in(line: str, was: str, here: str) -> str:
+    said = _system_prompt(line)
+    if was not in said:
+        return line
+    return json.dumps({**json.loads(line), "content": said.replace(was, here)})
+
+
+# Returns: The system prompt that ``line`` of a session's context is, "" for any other line.
+def _system_prompt(line: str) -> str:
+    try:
+        m = json.loads(line)
+    except ValueError:
+        return ""
+    said = m.get("content") if isinstance(m, dict) and m.get("role") == "_system_prompt" else ""
+    return said if isinstance(said, str) else ""
+
+
+# As ``moved``, every kept session but those another run is working in (a page or terminal that lets the
+# person open any of them).
 def all_moved(at: own_sessions.Place) -> None:
+    others = own_sessions.others(at)
     for folder in sessions(at).iterdir():
-        if folder.is_dir():
+        if folder.is_dir() and not (others and own_sessions.used(
+                others, folder.name, own_sessions.text(folder, FOLDER), folder / CONTEXT)):
             moved(folder, at.workspace)
 
 
@@ -204,11 +213,14 @@ def started(record: Path, sid: str) -> None:
 
 
 # Notes session ``sid`` as the last one of the project in ``workspace``, and for each session of
-# this run's which folder it was in.
+# this run's (it, and those whose system prompt names this folder: its page may start several; any
+# other new one is a run's that is going on) which folder it was in.
 def ended(at: own_sessions.Place, sid: str) -> bool:
     here = str(at.workspace.resolve())
     for folder in sessions(at).iterdir():
-        if folder.is_dir() and not own_sessions.text(folder, FOLDER):
+        if folder.is_dir() and not own_sessions.text(folder, FOLDER) and (folder.name == sid or any(
+                own_sessions.names(_system_prompt(line), (here,))
+                for line in own_sessions.text(folder, CONTEXT).split("\n"))):
             own_sessions.put(folder, FOLDER, here)
     own_sessions.note_last(at, sid, ID)
     return bool(sid)

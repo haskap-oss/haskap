@@ -76,9 +76,8 @@ def _run(entry: str, tmp_path: Path):
     step, done = step or getattr(tests, "_bash", None), getattr(tests, "_done", None) or getattr(tests, "_end", None)
 
     def go(folder: str, project: str, task: str, command: str, said: str) -> tuple[str, str]:
-        # (Roo Code ends with a tool of its own.)
-        stand = agent_runs.Stand([*([step(command)] if command else []),
-                                  *([done(said)] if done else [])], done=said)
+        # (Roo Code ends with a tool of its own, also when it goes on with a session that holds results.)
+        stand = agent_runs.Stand([step(command)] if command else [], done=done(said) if done else said)
         out, _ = agent_runs.run(entry, "solve" if entry == "goose" else "change", tmp_path / folder, task, stand, project=project,
                                 **getattr(tests, "RUN", {}))
         assert out.status == "completed", out

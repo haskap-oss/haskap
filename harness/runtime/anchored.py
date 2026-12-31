@@ -223,6 +223,25 @@ def digest(root: Path | str, rel: str) -> str:
         return hashlib.file_digest(fh, "sha256").hexdigest()
 
 
+# Puts change(its bytes) in place of the file at rel inside root (as put_bytes puts one) when that is
+#   something else, and after it what a program that adds to the end of the file, opening it anew each
+#   time, wrote there meanwhile: nothing of it is lost.
+# Errors: UnsafePath for a link anywhere on the path, or an entry that is not a regular file;
+#   FileNotFoundError when nothing is there; other OSError. Linux and macOS.
+def rewrite(root: Path | str, rel: str, change, *, mode: int = 0o666) -> None:
+    with parent_of(root, rel) as (d, name), os.fdopen(_open_at(d, name), "rb") as old:
+        _regular(old.fileno(), rel)
+        had = old.read()
+        new = change(had)
+        if new == had:
+            return
+        put_bytes(root, rel, new, mode=mode)
+        while more := old.read():
+            fd = os.open(name, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=d)
+            with os.fdopen(fd, "ab") as out:
+                out.write(more)
+
+
 # Replaces a file's content inside root with data, creating missing parents.
 # Inputs: mode applies only to a file created here (less the umask; on Windows only its
 #   owner write bit counts: without it the file is made read-only, as os.open makes it there).

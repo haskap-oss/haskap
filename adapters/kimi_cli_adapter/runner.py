@@ -426,6 +426,7 @@ def served_plan(ctx):
         own_runs.linked(own_sessions.place(ctx), share,
                         own_sessions.last(own_sessions.place(ctx), own_runs.ID))
         own_runs.started(ctx.scratch / own_runs.RECORD, "")
+        own_sessions.going(own_sessions.place(ctx))
     config = share / "config.toml"
     config.write_text(config_text(ctx, hook), encoding="utf-8")
     mcp = share / "mcp.json"
@@ -529,6 +530,10 @@ class _Runner:
         # arguments.
         return _streamed(plan)
 
+    # Prepared but never launched, or launched and ended (harness.entries.run).
+    def ended(self, ctx):
+        own_sessions.over(own_sessions.place(ctx))
+
     # Returns: completed when it exited 0 (its web interface or visualizer: also when it was
     #   closed); failed otherwise, saying what it reported.
     def interpret(self, ctx, returncode, outputs, problems):
@@ -578,6 +583,7 @@ def own_plan(ctx):
         own_runs.all_moved(own_sessions.place(ctx))
     own_runs.linked(own_sessions.place(ctx), share, sid)
     own_runs.started(ctx.scratch / own_runs.RECORD, sid)
+    own_sessions.going(own_sessions.place(ctx), sid)
     config = ctx.scratch / CONFIG
     config.write_text(config_text(ctx, hook_line(shared / "pretooluse_hook.py", shared)),
                       encoding="utf-8")
