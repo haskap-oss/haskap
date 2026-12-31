@@ -271,8 +271,8 @@ checked by `confine_check.jailed` before it starts:
 The plan clients that run Haskap's own agents (`harness/subscription/claude_code.py`,
 `codex_runtime.py` and the others) get a bubblewrap sandbox of the same kind,
 with an empty home and their own folder. A client that calls its provider
-itself (Claude Code on the Claude plan) shares the computer's network; its own
-tools are off, so the model has no shell there.
+itself (Claude Code on the Claude plan) has no network but an allow-list gate to
+that provider's hosts; its own tools are off, so the model has no shell there.
 
 On macOS the same jail is one deny-by-default Seatbelt policy started by
 `sandbox-exec` as you (`harness/platform/macos/macos_jail.py`); on Windows it is an
@@ -626,8 +626,15 @@ inside Claude Code's own sandbox.
 When a plan's client runs as a catalog entry in a run, it holds only the run's
 grant and reaches its plan through Haskap's proxy, with one exception: Claude
 Code on the Claude plan, on this computer, uses its own sign-in, so the folder
-holding it is bound into its jail, where commands it runs could read it. Its
-jail reaches only Anthropic. On a machine its sign-in stays on this computer,
+holding it (`state/claude-code/signin`) is bound into its jail, where commands
+it runs could read it or change it: a run could end your sign-in there, or put
+another account's in its place. It holds nothing else. Claude Code's
+configuration, which can name programs to start, is each run's own; the one of
+Haskap's own sessions and the one of the sign-in in your terminal are folders no
+run can write (`harness/subscription/signin_home.py`). Before Claude Code next
+starts, Haskap takes out of the stored sign-in what is no Claude account
+sign-in, such as a gateway that would be sent every prompt. Its jail reaches only
+Anthropic. On a machine its sign-in stays on this computer,
 and Haskap's proxy sends its requests with the plan's access token
 (`harness/subscription/claude_relay.py`).
 

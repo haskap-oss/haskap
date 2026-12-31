@@ -408,7 +408,7 @@ def test_each_agent_has_its_own_jail_grant_and_way_out(tmp_path, monkeypatch):
     monkeypatch.setattr(install, "installed", lambda entry: inst)
     signin = tmp_path / "signin"
     signin.mkdir()
-    monkeypatch.setattr(cc, "config_dir", lambda *a, **k: signin)
+    monkeypatch.setattr(cc, "signin_dir", lambda: signin)
     monkeypatch.setattr(dispatch_gate, "decide",
                         lambda *a, **k: SimpleNamespace(ok=True, billing="subscription"))
     monkeypatch.setattr(openai_signin, "access_token", lambda **k: "plan-access-token")

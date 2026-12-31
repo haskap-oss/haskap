@@ -336,3 +336,56 @@ def test_in_its_terminal_only_the_person_picks_another_model(tmp_path):
     helpers = [m for t, m in said if "HELPERTASK" in t and "FIRSTTURN" not in t]
     assert len(helpers) >= 2 and set(helpers) == {"claude-sonnet-5-5"}, said
     assert {m for t, m in said if "SECONDTURN" in t and "FIRSTTURN" in t} == {"claude-opus-5-5"}
+
+
+# ---- On the plan
+
+OTHERS, EARLIER = ("2" * 8 + "-2222-3333-4444-555555555555", "1" * 8 + "-2222-3333-4444-555555555555")
+
+
+# A run on the plan is given the folder of its stored sign-in, and the configuration its own runs have:
+# whose the sign-in is, nothing else that was in the sign-in's folder that Claude Code would start, and
+# the sessions its earlier runs on the plan kept there, but none of Haskap's own.
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="shown so on Linux")
+def test_on_the_plan_the_configuration_is_its_own_runs(tmp_path, monkeypatch):
+    from adapters.claude_code_adapter import runner
+    from harness.entries import homes, registry
+    from harness.entries.contract import RunContext
+    from harness.subscription import claude_runtime
+
+    home = tmp_path / "claude-code"
+    for rel, text in ((".credentials.json", "{}"), (f"projects/-tmp-haskaps/{OTHERS}.jsonl", "SECRETWORDS\n"),
+                      (f"projects/git-1/{EARLIER}.jsonl", "EARLIERWORDS\n"), (f"todos/{EARLIER}-a.json", "[]"),
+                      (f"todos/{OTHERS}-a.json", "[]"), ("projects/git-1/memory/M.md", "remembered"),
+                      ("history.jsonl", json.dumps({"sessionId": EARLIER}) + "\n" + json.dumps(
+                          {"sessionId": OTHERS}) + "\n"),
+                      ("settings.json", "{}"), (".claude.json", json.dumps({
+                          "oauthAccount": {"emailAddress": "me@example.org"}, "mcpServers": {"x": {}}}))):
+        (home / "config" / rel).parent.mkdir(parents=True, exist_ok=True)
+        (home / "config" / rel).write_text(text)
+    for name in ("ws", "out", "scratch"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "claude").touch()
+    (tmp_path / "task.md").write_text("Go.\n")
+    monkeypatch.setenv("HASKAP_CLAUDE_CODE_HOME", str(home))
+    monkeypatch.setattr(claude_code, "installed", lambda: {"binary": tmp_path / "claude", "home": tmp_path})
+    monkeypatch.setattr(claude_code, "binary_refusal", lambda _found: "")
+    monkeypatch.setattr(claude_code, "auth_status", lambda: {
+        "loggedIn": True, "authMethod": claude_code.SUBSCRIPTION_METHOD})
+    monkeypatch.setattr(claude_runtime, "credit_billed", lambda _m: False)
+    e = registry.get("claude-code")
+    plan = runner.RUNNER.prepare(RunContext(
+        entry=e, entry_point=next(p for p in e.manifest.entry_points if p.id == "change"),
+        install_dir=tmp_path, workspace=tmp_path / "ws", outputs_dir=tmp_path / "out",
+        scratch=tmp_path / "scratch", inputs={"task": tmp_path / "task.md"}, connection="claude_sub",
+        model="claude_sub/claude-sonnet-5", proxy_port=1, proxy_token="hx-" + "a" * 32))
+    config = Path(plan.env["CLAUDE_CONFIG_DIR"])
+    assert config == homes.home("claude-code") / "config" and config in plan.rw
+    assert plan.env[claude_code.STORED_ENV] == str(home / "signin")
+    assert [p for p in plan.rw if p.is_relative_to(home)] == [home / "signin"]
+    assert json.loads((config / ".claude.json").read_text()) == {
+        "hasCompletedOnboarding": True, "theme": "dark", "oauthAccount": {"emailAddress": "me@example.org"}}
+    assert sorted(p.relative_to(config).as_posix() for p in config.rglob("*") if p.is_file()) == [
+        ".claude.json", "history.jsonl", "projects/git-1/" + EARLIER + ".jsonl", "projects/git-1/memory/M.md",
+        f"todos/{EARLIER}-a.json"]
+    assert (config / "history.jsonl").read_text() == json.dumps({"sessionId": EARLIER}) + "\n"

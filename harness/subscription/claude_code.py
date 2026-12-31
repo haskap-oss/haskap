@@ -11,19 +11,17 @@
 # does. Here: the pinned npm build (``config/toolchains.yaml``) is run as it is, its
 # binary's sha256 checked before each start (``binary_refusal``), with only flags and
 # environment variables Claude Code documents. Claude Code signs in, renews and signs
-# out itself and keeps its credential in Haskap's own directory for it
-# (``CLAUDE_CONFIG_DIR`` under the profile's home, 0700, hidden from run sandboxes);
-# Haskap never copies it, and reads only one part of it in one case: the access token (never
-# the refresh token), which Haskap's model proxy sends with the pinned Claude Code's own requests
-# when that Claude Code runs as a catalog entry on a machine (harness.subscription.claude_relay);
-# it never leaves this computer, and is renewed by Claude Code itself. ``jail_argv`` gives it a
-# sandbox of its own: an empty home, host system files read-only, its binary
-# read-only, read-write only its own directory and its session's tool sockets. On the
-# Claude subscription it shares the network (it calls Anthropic itself; on Windows, whose
-# sandbox has no network, through an allow-list gate to Anthropic's hosts); the GLM
-# Coding Plan's sandbox, and any sandbox of a local-only instance, has a network
-# namespace whose one way out is a forwarder (``claude_forward.py``) to the
-# allow-list gate or the stand-in. No credential variable reaches it (``env``; an
+# out itself and keeps its credential in Haskap's own directory for it (``signin_dir``, 0700,
+# apart from any configuration folder: harness.subscription.signin_home, hidden from run
+# sandboxes but a plan run's own Claude Code). Haskap reads one part of it in one case: the access
+# token (never the refresh token), which Haskap's model proxy sends with the pinned Claude Code's
+# own requests when that Claude Code runs as a catalog entry on a machine
+# (harness.subscription.claude_relay); it never leaves this computer, and is renewed by Claude
+# Code itself. ``jail_argv`` gives it a sandbox of its own: an empty home, host system files
+# read-only, its binary read-only, read-write only its own directory and its session's tool
+# sockets, and a network namespace whose one way out is a forwarder (``claude_forward.py``) to
+# an allow-list gate: Anthropic's hosts for the Claude subscription, the plan's for the GLM
+# Coding Plan, or the stand-in of a local-only instance. No credential variable reaches it (``env``; an
 # ``ANTHROPIC_API_KEY`` it could see would be used instead of the subscription), and
 # updates, telemetry, claude.ai connectors, auto memory and built-in agent types are
 # off through documented variables (``QUIET``).
@@ -34,6 +32,7 @@ import contextlib
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -41,12 +40,16 @@ from pathlib import Path
 
 from harness.paths import claude_code_home, glm_coding_home, local_only
 from harness.platform import native
-from harness.runtime import file_lock, toolchains
+from harness.runtime import anchored, file_lock, toolchains
 from harness.runtime.run_env import subprocess_env
+from harness.subscription import signin_home
 
 _RULES = native.part("claude_code")
 
 PROVIDER = "claude-code"
+# Claude Code's variable for the folder of its stored sign-in, where that is not its
+# configuration folder.
+STORED_ENV = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
 # The stand-in recorder of a local-only instance: its proxy's Unix socket
 # and its certificate authority (tests/support/claude_standin.py).
 STANDIN_ENV = "HASKAP_CLAUDE_STANDIN"
@@ -168,12 +171,39 @@ def home(profile: Profile = CLAUDE) -> Path:
     return profile.home()
 
 
-# Claude Code's configuration directory: its sign-in and its sessions.
+# Claude Code's configuration directory in Haskap's own sessions, with those sessions. On the
+# Claude subscription no catalog entry is ever given it (harness.subscription.signin_home).
 def config_dir(profile: Profile = CLAUDE) -> Path:
     from harness.subscription import native_claude
-    if native_claude.enabled() and profile.route == "claude-code":
+    if profile.route != PROVIDER:
+        return home(profile) / "config"
+    if native_claude.enabled():
         return Path.home() / ".claude"
-    return home(profile) / "config"
+    signin_home.arranged(home(profile))
+    return home(profile) / signin_home.OWN
+
+
+# Where the Claude subscription's sign-in is stored, and nothing else: what a catalog entry's
+# Claude Code on the plan is given to write in, beside a configuration folder of its own.
+def signin_dir() -> Path:
+    from harness.subscription import native_claude
+    if native_claude.enabled():
+        return config_dir()
+    signin_home.arranged(home())
+    return home() / signin_home.STORED
+
+
+# The configuration directory of the sign-in a person makes in their own terminal, made: that
+# sign-in alone writes there, so the program, in no sandbox there, finds nothing planted.
+def terminal_dir() -> Path:
+    from harness.subscription import native_claude
+    if native_claude.enabled():
+        return config_dir()
+    file_lock.mkdir_private(home(), parents=True, exist_ok=True)
+    signin_home.arranged(home())
+    path = home() / signin_home.TERMINAL
+    file_lock.mkdir_private(path, exist_ok=True)
+    return path
 
 
 # The directory a session runs in when it has no placeholder: kept empty, so Claude
@@ -215,9 +245,12 @@ def jail_home(profile: Profile = CLAUDE) -> Path:
 # ``HOME`` directories.
 def prepare(profile: Profile = CLAUDE) -> None:
     from harness.subscription import native_claude
+    home(profile).mkdir(parents=True, exist_ok=True)
     places = (home(profile), work_dir(profile), inputs_dir(profile), jail_home(profile))
     if not native_claude.enabled():
         places += (config_dir(profile),)
+        if renews(profile):
+            places += (signin_dir(),)
     for d in places:
         d.mkdir(parents=True, exist_ok=True)
         os.chmod(d, 0o700)
@@ -260,6 +293,8 @@ def env(profile: Profile = CLAUDE, net: dict | None = None, **extra: str) -> dic
     out = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(jail_home(profile)),
            "CLAUDE_CONFIG_DIR": str(config_dir(profile)), "LANG": os.environ.get("LANG", "C.UTF-8"),
            "TERM": "dumb", "NO_COLOR": "1", **QUIET}
+    if renews(profile):
+        out[STORED_ENV] = str(signin_dir())
     for name in ("SSL_CERT_FILE", "SSL_CERT_DIR", "TZ"):
         if os.environ.get(name):
             out[name] = os.environ[name]
@@ -274,20 +309,18 @@ def env(profile: Profile = CLAUDE, net: dict | None = None, **extra: str) -> dic
     return subprocess_env({**out, **extra}, harness_tools=False)
 
 
-# Returns: The way out of Claude Code's sandbox ({"socket", "ca"}), or None where it shares
-#   the host's network: ``net`` when given (a confined profile's allow-list gate); for the
-#   Claude subscription the stand-in of a local-only instance, or on Windows, whose sandbox
-#   has no network of its own, the allow-list gate to Anthropic (``_anthropic_gate``); a
-#   confined profile gets none without ``net``.
+# Returns: The way out of Claude Code's sandbox ({"socket", "ca"}): ``net`` when given (a
+#   confined profile's allow-list gate); for the Claude subscription the stand-in of a
+#   local-only instance, else the allow-list gate to Anthropic (``_anthropic_gate``). None
+#   for a confined profile without ``net``, a local-only instance without a stand-in, and on a
+#   Mac, whose own form it is not (native_claude).
 def _way_out(profile: Profile, net: dict | None) -> dict | None:
-    import sys
-
     if net is not None:
         return net
     if profile.confined_network:
         return None
     s = standin()
-    if s is not None or sys.platform != "win32" or local_only():
+    if s is not None or sys.platform == "darwin" or local_only():
         return s
     return {"socket": _anthropic_gate().path, "ca": None}
 
@@ -300,8 +333,9 @@ _GATE_LOCK = threading.Lock()
 # Returns: This process's allow-list gate to the Claude subscription's hosts (the hosts a
 #   catalog entry's gate admits for it, harness.entries.support.NATIVE_HOSTS: Anthropic's API
 #   and the sign-in's renewal, on 443), made at its first use and closed when the process
-#   ends; one for every Claude Code started on Windows, turns and sign-in alike. Claude
-#   Code's TLS session passes through it untouched (zai_gate).
+#   ends; one for every Claude Code started, turns and sign-in alike. Claude Code's TLS
+#   session passes through it untouched (zai_gate). So one that was made to send elsewhere
+#   what it holds, or to ask this computer's own services, reaches neither.
 # Errors: OSError when its socket cannot be made.
 def _anthropic_gate():
     with _GATE_LOCK:
@@ -321,8 +355,6 @@ def _anthropic_gate():
 # bridge, the forwarder).
 # Errors: Unavailable when there is none.
 def system_python() -> str:
-    import sys
-
     from harness.subscription import native_claude
     if native_claude.enabled():
         return str(Path(sys.executable).resolve())
@@ -364,6 +396,9 @@ def jail_argv(argv: list[str], *, sockets: list[Path] = (), profile: Profile = C
     if cwd is not None:
         mounts.append(jail.tmpfs(cwd))
     mounts += [jail.ro(found["home"]), jail.rw(home(profile))]
+    if renews(profile) and sys.platform.startswith("linux"):
+        # (The person's sign-in in their terminal is no session's to write in.)
+        mounts.append(jail.tmpfs(terminal_dir()))
     mounts += [jail.rw(sock) for sock in sockets]
     s = _way_out(profile, net)
     if profile.confined_network and s is None:
@@ -406,7 +441,7 @@ SIGNIN_LOCK = "sign-in.lock"
 SIGNIN_HOLD_SECONDS = 120.0
 # The longest a start waits for it before starting anyway (as it would without the lock).
 SIGNIN_WAIT_SECONDS = 150.0
-# Claude Code's own mark of a renewal under way: a folder in its configuration folder, with an
+# Claude Code's own mark of a renewal under way: a folder beside its stored sign-in, with an
 # owner record beside it naming the renewing process (its pid and its pid namespace,
 # "pidDomain"). A Claude Code that ends mid-renewal leaves it: `claude auth status`, Haskap's
 # check before each turn, starts renewing an expired sign-in and exits at once (seen on the
@@ -422,28 +457,34 @@ CLAUDE_MARK_OWNER = CLAUDE_MARK + ".owner"
 # A mark with no owner record this long after it was made: its maker ended between the two.
 CLAUDE_MARK_UNOWNED = 2.0
 CLAUDE_MARK_WAIT = 15.0
+# A renewal is one short request: a mark older than this is no renewal's any more.
+CLAUDE_MARK_OLDEST = 120.0
 
 
 # Returns: Whether Claude Code's renewal mark ``mark`` was left by a process that has ended: its
 #   owner record names a pid namespace no process is in any more (or this one's, and its pid is
 #   gone; on Windows this computer, and its pid is gone), or it has had no owner record for
-#   CLAUDE_MARK_UNOWNED seconds. False while it may still be someone's, or when that cannot be
-#   told (no /proc).
+#   CLAUDE_MARK_UNOWNED seconds; or, whatever it is and names (a run on the plan can write there),
+#   it is not of the last CLAUDE_MARK_OLDEST seconds. False while it may still be someone's, or
+#   when that cannot be told (no /proc).
 def _mark_left(mark: Path) -> bool:
-    owner = mark.parent / CLAUDE_MARK_OWNER
     try:
-        raw = owner.read_text(encoding="utf-8")[:4096]
-    except FileNotFoundError:
-        try:
-            return time.time() - mark.stat().st_mtime > CLAUDE_MARK_UNOWNED
-        except OSError:
-            return False
+        age = time.time() - mark.lstat().st_mtime
     except OSError:
         return False
+    if abs(age) > CLAUDE_MARK_OLDEST:
+        return True
+    try:
+        # (Read without waiting: a pipe there would never answer.)
+        raw = anchored.read_bytes(mark.parent, CLAUDE_MARK_OWNER, 4096)
+    except OSError:
+        return False
+    if raw is None:
+        return age > CLAUDE_MARK_UNOWNED
     try:
         rec = json.loads(raw)
         domain, pid = str(rec.get("pidDomain") or ""), int(rec.get("pid"))
-    except (ValueError, TypeError, AttributeError):
+    except (ValueError, TypeError, AttributeError, OverflowError, RecursionError):
         return False
     if domain.startswith("win32:"):
         return _windows_owner_left(domain, pid)
@@ -465,8 +506,6 @@ def _mark_left(mark: Path) -> bool:
 #   another computer's mark or off Windows.
 def _windows_owner_left(domain: str, pid: int) -> bool:
     import socket
-    import sys
-
     if sys.platform != "win32" or domain[len("win32:"):].lower() != socket.gethostname().lower():
         return False
     from harness.platform.windows import windows_process
@@ -480,14 +519,13 @@ def _windows_owner_left(domain: str, pid: int) -> bool:
 # Waits (at most CLAUDE_MARK_WAIT seconds) until profile's Claude Code has no renewal under way,
 # removing a mark its owner left (``_mark_left``).
 def _settle_mark(profile: Profile) -> None:
-    mark = config_dir(profile) / CLAUDE_MARK
+    mark = signin_dir() / CLAUDE_MARK
     until = time.monotonic() + CLAUDE_MARK_WAIT
-    while time.monotonic() < until and mark.exists():
+    while time.monotonic() < until and os.path.lexists(mark):
         if _mark_left(mark):
-            with contextlib.suppress(OSError):
-                (mark.parent / CLAUDE_MARK_OWNER).unlink()
-            with contextlib.suppress(OSError):
-                mark.rmdir()
+            for name in (CLAUDE_MARK_OWNER, CLAUDE_MARK):
+                with contextlib.suppress(OSError):
+                    signin_home.away(mark.parent, name, home(profile) / signin_home.ASIDE)
             return
         time.sleep(0.1)
 
@@ -501,12 +539,15 @@ def renews(profile: Profile = CLAUDE) -> bool:
 # One process's turn at the account's sign-in: taken (waiting for any other process's) when
 # made, let go by ``release`` (once, any number of calls) or when ``SIGNIN_HOLD_SECONDS`` have
 # passed since it was taken (``due``). A profile whose sign-in is never renewed takes nothing.
+# Once taken, what the person's sign-in in their terminal stored is taken over (signin_home).
 class SignInHold:
     def __init__(self, profile: Profile = CLAUDE, *, wait: float = SIGNIN_WAIT_SECONDS,
                  hold: float = SIGNIN_HOLD_SECONDS) -> None:
         self._fh = None
         self.waited = 0.0
         self._until = 0.0
+        # Why the person's new sign-in from their terminal is not the one in use yet; "" when it is.
+        self.fault = ""
         if not renews(profile):
             return
         path = home(profile) / SIGNIN_LOCK
@@ -532,7 +573,13 @@ class SignInHold:
                 fh.close()
                 return
         self._fh = fh
-        _settle_mark(profile)
+        from harness.subscription import native_claude
+        if native_claude.enabled():
+            _settle_mark(profile)
+        else:
+            signin_home.writable(home(profile))
+            _settle_mark(profile)
+            self.fault = signin_home.taken(home(profile), CLAUDE_MARK)
         self.waited = time.monotonic() - began
         self._until = time.monotonic() + hold
 
@@ -564,12 +611,13 @@ class SignInHold:
 # from outside its sandbox: ``renewed`` when the stored sign-in changed (its file's size, time
 # or inode: the credential itself is never read), ``answered`` when a session of the account
 # begun since then has a model answer in its transcript (Claude Code's own record of each
-# session, CLAUDE_CONFIG_DIR/projects/<folder>/<session>.jsonl, written as it goes). ``done``
-# is either: a process that waits may start then, and reads whatever is stored.
+# session, CLAUDE_CONFIG_DIR/projects/<folder>/<session>.jsonl, written as it goes; ``config``:
+# that folder, the run's own). ``done`` is either: a process that waits may start then, and
+# reads whatever is stored.
 class SignInWatch:
-    def __init__(self, profile: Profile = CLAUDE) -> None:
-        self._cred = config_dir(profile) / ".credentials.json"
-        self._projects = config_dir(profile) / "projects"
+    def __init__(self, config: Path | None = None) -> None:
+        self._cred = signin_dir() / signin_home.CREDENTIALS
+        self._projects = Path(config or config_dir()) / "projects"
         self._was = self._stat(self._cred)
         self._since = time.time()
         self._known = set(self._sessions())
@@ -578,7 +626,7 @@ class SignInWatch:
     @staticmethod
     def _stat(path: Path) -> tuple:
         try:
-            st = path.stat()
+            st = path.lstat()
         except OSError:
             return ()
         return (st.st_ino, st.st_size, st.st_mtime_ns)
@@ -625,13 +673,16 @@ class SignInWatch:
 # logout``) with the Claude profile in its sandbox; its stdin is ``input`` or nothing.
 # It holds the account's sign-in (``SignInHold``) while it runs: it may renew it.
 # Returns: The CompletedProcess (not checked).
-# Errors: Unavailable through ``jail_argv``; subprocess.TimeoutExpired.
+# Errors: Unavailable through ``jail_argv``, and to all but a sign-out while the person's new sign-in
+#   is not the one in use (``SignInHold.fault``); subprocess.TimeoutExpired.
 def run(args: list[str], *, timeout: float = 60, input: str | None = None
         ) -> subprocess.CompletedProcess:
     prepare()
     given = {"input": input} if input is not None else {"stdin": subprocess.DEVNULL}
     argv = jail_argv(args)
-    with SignInHold():
+    with SignInHold() as held:
+        if held.fault and "logout" not in args:
+            raise Unavailable(held.fault[:1].upper() + held.fault[1:])
         return subprocess.run(argv, env=subprocess_env(env(), harness_tools=False),
                               cwd=str(work_dir()), **given,
                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)

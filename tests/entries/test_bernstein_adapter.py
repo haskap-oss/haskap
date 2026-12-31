@@ -590,7 +590,7 @@ def test_a_claude_agent_gets_exactly_claude_codes_own_controls(tmp_path, monkeyp
         "loggedIn": True, "authMethod": cc.SUBSCRIPTION_METHOD})
     signin = tmp_path / "signin"
     signin.mkdir()
-    monkeypatch.setattr(cc, "config_dir", lambda *a, **k: signin)
+    monkeypatch.setattr(cc, "signin_dir", lambda: signin)
     ctx = _fake_ctx(tmp_path, "claude_sub", "claude-code/claude-sonnet-4-6")
     assert host_agents.choose(ctx, e.manifest.agents) == "claude-code"
     h = host_agents.prepare(ctx, "claude-code", tmp_path / "bin")
@@ -611,7 +611,8 @@ def test_a_claude_agent_gets_exactly_claude_codes_own_controls(tmp_path, monkeyp
     assert flags[flags.index("--permission-mode") + 1] == "dontAsk"
     assert "--allowedTools" in flags
     # On the plan: its own sign-in, through the gate, the risk socket named.
-    assert h.env["CLAUDE_CONFIG_DIR"] == str(signin)
+    assert h.env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] == str(signin)
+    assert not Path(h.env["CLAUDE_CONFIG_DIR"]).is_relative_to(signin)
     assert h.env["HTTPS_PROXY"] == f"http://127.0.0.1:{broker.PROXY_PORT}"
     assert h.env["NO_PROXY"] == "127.0.0.1,localhost"
     assert h.env["HASKAP_RISK_SOCKET"] == broker.RISK_INSIDE

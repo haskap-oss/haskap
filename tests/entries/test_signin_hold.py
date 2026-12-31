@@ -65,7 +65,8 @@ def _entry_jail(inner: list[str], socket: Path | None = None) -> list[str]:
     fwd = jail.Forward(socket=Path(s["socket"]), forwarder=cc.FORWARD, port=cc.STANDIN_PORT,
                        python=cc.system_python(), inside="/run/haskap-standin.sock",
                        ca=Path(s["ca"]) if s.get("ca") else None)
-    mounts = [jail.ro(cc.installed()["home"]), jail.ro(CLIENT.parent), jail.rw(cc.config_dir())]
+    mounts = [jail.ro(cc.installed()["home"]), jail.ro(CLIENT.parent), jail.rw(cc.config_dir()),
+              jail.rw(cc.signin_dir())]
     if socket is not None:
         mounts.append(("--bind", str(socket), signin_hold.SOCKET_INSIDE))
     where = Path("/tmp") if sys.platform != "win32" else Path(cc.config_dir())
@@ -187,7 +188,7 @@ def test_the_broker_holds_the_sign_in_for_a_jail_that_gets_it(tmp_path, monkeypa
     from harness.entries import install
 
     home = tmp_path / "claude-code"
-    signin = home / "config"
+    signin = home / "signin"
     inst, ws, ptmp = tmp_path / "inst", tmp_path / "run" / "ws", tmp_path / "ptmp"
     for d in (signin, inst, ws, ptmp):
         d.mkdir(parents=True)

@@ -671,9 +671,10 @@ def host_ready(ctx, host: str, bin_dir: Path, gc: Path, seat: pack_folders.Seat)
                                  # them again as its project's.)
                                  own_settings=(seat.settings,))
     config = hosted.env.get("CLAUDE_CONFIG_DIR")
-    if ctx.connection != "claude_sub" and config:
+    if config:
         # A fresh Claude Code configuration (never the person's): an interactive
-        # session would otherwise stop at its first-run screens.
+        # session would otherwise stop at its first-run screens. (On the Claude plan its
+        # adapter wrote it, with whose the sign-in is.)
         state = Path(config) / ".claude.json"
         if not state.exists():
             state.write_text(json.dumps({"hasCompletedOnboarding": True, "theme": "dark"}),

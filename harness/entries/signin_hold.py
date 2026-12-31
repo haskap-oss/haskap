@@ -5,9 +5,9 @@
 #   adapters/_shared/injail/signin_hold.py is the client inside an orchestrator's jail;
 #   tests/entries/test_signin_hold.py.
 #
-# A jail on the Claude plan gets Claude Code's own configuration folder, read-write
-# (broker._signin_dir): the stored sign-in is the one Haskap's own Claude Code sessions use, and
-# a renewal there spends the shared refresh token. So, as for Haskap's own starts
+# A jail on the Claude plan gets the folder of Claude Code's stored sign-in, read-write
+# (broker._signin_dir): it is the one Haskap's own Claude Code sessions use, and a renewal there
+# spends the shared refresh token. So, as for Haskap's own starts
 # (harness.subscription.claude_code.SignInHold), one Claude Code of the account at a time may be
 # where it can renew: from its start until it is first answered or has stored a renewal
 # (claude_code.SignInWatch, read from outside: the credential is never read), it has ended, or
@@ -136,14 +136,16 @@ def _follow(hold, watch, alive) -> None:
 # before the process starts (waiting for any other holder), ``follow`` once it has (let go
 # when it is answered, has renewed, has ended or has held it longest), ``release`` when it never
 # started.
+# ``config``: that Claude Code's configuration folder.
 class StartHold:
-    def __init__(self) -> None:
+    def __init__(self, config: str | None = None) -> None:
+        self.config = Path(config) if config else None
         self.hold = None
         self.watch = None
 
     def begin(self) -> StartHold:
         self.hold = cc.SignInHold()
-        self.watch = cc.SignInWatch()
+        self.watch = cc.SignInWatch(self.config)
         return self
 
     def follow(self, proc) -> None:
