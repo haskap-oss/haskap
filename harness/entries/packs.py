@@ -43,10 +43,12 @@ import yaml
 from harness.entries import registry
 from harness.entries.manifest import PACK_PERSON, EntryManifest
 from harness.platform import native
-from harness.runtime import file_lock, once
+from harness.runtime import data_copy, file_lock, once
 
 # What reads a pack's Markdown files (harness/platform/shared/native/src/entries/packs.rs).
 _FILES = native.part("packs")
+# What finds a pack's parts in its source and judges them (.../src/entries/pack_parts.rs).
+_PARTS = native.part("pack_parts")
 
 
 # Returns: Skill pack ``entry`` as its host's run has it: without the accounts it declares when they
@@ -293,8 +295,8 @@ def skills(pack: registry.Entry) -> tuple[tuple[str, Path], ...]:
     source = skills_source(pack)
     if source is None:
         return ()
-    out = []
-    roots: dict[Path, Path] = {}
+    rows: list[tuple[str, str, int]] = []
+    roots: dict[Path, int] = {}
     for s in m.pack.skills:
         if not offered_here(m, s):
             # Its packages or programs are published or built for other platforms alone.
@@ -304,15 +306,11 @@ def skills(pack: registry.Entry) -> tuple[tuple[str, Path], ...]:
             continue
         if root not in roots:
             _fetch_if_missing(m.name, root)
-            roots[root] = root.resolve()
-        root = roots[root]
-        folder = (root / s.path).resolve()
-        if folder != root and root not in folder.parents:
-            raise ValueError(f"{m.name}: skill {s.name} leads out of its source ({s.path})")
-        if not (folder / "SKILL.md").is_file():
-            raise ValueError(f"{m.name}: skill {s.name} has no SKILL.md at {s.path}")
-        out.append((s.name, derived_skill(pack, s.name, folder) or folder))
-    return tuple(out)
+            roots[root] = len(roots)
+        rows.append((s.name, s.path, roots[root]))
+    found = _PARTS.placed(m.name, rows, [root.resolve() for root in roots])
+    return tuple((name, folder if told else derived_skill(pack, name, folder) or folder)
+                 for (name, _path, _root), (folder, told) in zip(rows, found, strict=True))
 
 
 # The most characters of a derived description (``derived``).
@@ -345,24 +343,6 @@ DERIVED_DIR = "derived-skills"
 DERIVED_FORM = "l"
 
 
-# Raises ValueError (``what`` first) for a link anywhere in ``folder`` (none followed on the
-# way) that is absolute or, resolved, is not inside ``folder``.
-def _links_inside(folder: Path, what: str) -> None:
-    import os
-
-    top = os.path.realpath(folder)
-    for here, dirs, files in os.walk(top, followlinks=False):
-        for n in (*dirs, *files):
-            p = os.path.join(here, n)
-            if not os.path.islink(p):
-                continue
-            to = os.readlink(p)
-            real = os.path.realpath(p)
-            if os.path.isabs(to) or os.path.commonpath([top, real]) != top:
-                rel = os.path.relpath(p, top)
-                raise ValueError(f"{what}: {rel} is a link out of its folder ({to})")
-
-
 # shutil.copytree ignore: leaves out what is neither a file, a folder nor a link (a pipe, a
 # socket, a device), none followed.
 def _not_plain_or_link(folder: str, names: list[str]) -> list[str]:
@@ -392,34 +372,24 @@ def _not_plain_or_link(folder: str, names: list[str]) -> list[str]:
 # Errors: ValueError for a link in the folder that is absolute or leads out of it (a pinned
 #   tree may hold one, and following it would copy a host file into the jail's skill).
 def derived_skill(pack: registry.Entry, name: str, folder: Path) -> Path | None:
-    import hashlib
     import secrets
     import shutil
 
     from harness.paths import cache_dir
 
-    skill_md = Path(folder) / "SKILL.md"
-    own = frontmatter(skill_md)
-    if own.get("name") and str(own.get("description") or "").strip():
+    made = _PARTS.untold(folder)
+    if made is None:
         return None
-    fm = given_frontmatter(skill_md)
-    if not fm.get("name") or not str(fm.get("description") or "").strip():
-        return None
-    raw = skill_md.read_bytes()
-    text = raw.decode("utf-8", errors="replace")
-    if text.startswith("---"):
-        # Front matter of its own that names or describes nothing: what follows it is kept.
-        _h, sep, rest = text[3:].partition("\n---")
-        text = rest.split("\n", 1)[1] if sep and "\n" in rest else text
-    body = ("---\n" + yaml.safe_dump({"name": fm["name"], "description": fm["description"]},
+    named, described, sha256, text = made
+    body = ("---\n" + yaml.safe_dump({"name": named, "description": described},
                                      sort_keys=False, allow_unicode=True, width=1 << 16)
             + "---\n\n" + text)
-    _links_inside(Path(folder), f"{pack.manifest.name}: skill {name}")
+    _PARTS.links_inside(folder, f"{pack.manifest.name}: skill {name}")
     pin = (pack.manifest.pin or "unpinned")[:12]
     # DERIVED_FORM in the name: a copy made before links were kept as links (which may hold a
     # file a link led to) is never taken for this one.
     where = (cache_dir() / DERIVED_DIR / pack.id / pin
-             / f"{name}-{hashlib.sha256(raw).hexdigest()[:12]}-{DERIVED_FORM}")
+             / f"{name}-{sha256[:12]}-{DERIVED_FORM}")
     target = where / "SKILL.md"
     try:
         if target.is_file() and not target.is_symlink() \
@@ -549,8 +519,6 @@ PROJECT_AGENT_KEYS = PLUGIN_AGENT_KEYS | {"maxTurns", "disallowedTools", "memory
 # What a sub-agent of a plugin of a pack of several plugins (pack.plugins) may have besides: a
 # bound on its turns (Knowledge Work's brand-voice plugin's agents), which only ever gives it less.
 PACK_PLUGIN_AGENT_KEYS = PLUGIN_AGENT_KEYS | {"maxTurns"}
-# How a plugin's hook names a program of its own, as Claude Code fills it in.
-_ROOT_PATH = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT(?::-\.)?\}\"?/([^\"'\s;|&<>]+)")
 
 
 # Returns: What of its Claude Code plugin ``pack`` offers besides its skills (manifest
@@ -564,24 +532,9 @@ def plugin_parts(pack: registry.Entry) -> tuple[tuple[str, Path], ...]:
     p = m.pack.plugin if m.pack is not None else None
     if p is None or pack.source_dir is None:
         return ()
-    root = pack.source_dir.resolve()
-    named = ([("agents", p.agents)] if p.agents else []) + \
-        ([("commands", p.commands)] if p.commands else []) + \
-        ([("hooks", p.hooks)] if p.hooks else []) + [(Path(f).name, f) for f in p.folders]
-    out = []
-    for name, rel in named:
-        folder = (root / rel).resolve()
-        if root not in folder.parents or not folder.is_dir():
-            raise ValueError(f"{m.name}: plugin folder {rel} is not a folder of its source")
-        out.append((name, folder))
-    if p.hooks and not p.hooks_settings and not (dict(out)["hooks"] / "hooks.json").is_file():
-        raise ValueError(f"{m.name}: its hooks folder {p.hooks} has no hooks.json")
-    if p.hooks_settings:
-        settings = (root / p.hooks_settings).resolve()
-        if root not in settings.parents or not settings.is_file():
-            raise ValueError(f"{m.name}: its hooks settings {p.hooks_settings} is not a file "
-                             "of its source")
-    return tuple(out)
+    named = [(name, rel) for name, rel in (("agents", p.agents), ("commands", p.commands),
+                                           ("hooks", p.hooks)) if rel]
+    return tuple(_PARTS.parts(m.name, pack.source_dir, named, p.folders, p.hooks_settings))
 
 
 # Returns: The agent files of ``pack``'s plugin kept outside its agents folder (manifest
@@ -592,12 +545,7 @@ def more_agents(pack: registry.Entry) -> tuple[Path, ...]:
     p = m.pack.plugin if m.pack is not None else None
     if p is None or not p.more_agents or pack.source_dir is None:
         return ()
-    root = pack.source_dir.resolve()
-    out = tuple((root / rel).resolve() for rel in p.more_agents)
-    bad = [f.name for f in out if root not in f.parents or not f.is_file() or f.suffix != ".md"]
-    if bad:
-        raise ValueError(f"{m.name}: plugin agents {bad} are not Markdown files of its source")
-    return out
+    return tuple(_PARTS.agent_files(m.name, pack.source_dir, p.more_agents))
 
 
 # Returns: The tools ``named`` (an agent's front matter ``tools``: a list, or names split by commas)
@@ -648,21 +596,7 @@ def _agent_tool_problems(pack: registry.Entry) -> list[str]:
 #   is given as written, never put in a line a shell reads: the hook has the same in its JSON
 #   on stdin.
 def hook_line(h: dict) -> str:
-    import shlex
-
-    command, args = str(h.get("command") or ""), h.get("args")
-    if not isinstance(args, list):
-        return command
-    root = "${CLAUDE_PLUGIN_ROOT}"
-
-    def word(text: str) -> str:
-        if not text.startswith(root + "/"):
-            return shlex.quote(text)
-        rest = text[len(root):]
-        return f'"{root}{rest}"' if re.fullmatch(r"[A-Za-z0-9_./-]+", rest) \
-            else f'"{root}"{shlex.quote(rest)}'
-
-    return " ".join(word(str(a)) for a in (command, *args))
+    return _PARTS.hook_line(h)
 
 
 # Returns: ``pack``'s plugin hooks document ({"hooks": {event: [groups]}}): its hooks folder's
@@ -679,25 +613,7 @@ def hooks_doc(pack: registry.Entry) -> dict:
     if not p.hooks_settings:
         return json.loads((root / p.hooks / "hooks.json").read_text(encoding="utf-8"))
     doc = json.loads((root / p.hooks_settings).read_text(encoding="utf-8"))
-    folder = p.hooks.strip("/")
-    place = re.compile(r"(?:\$\{CLAUDE_PROJECT_DIR\}|\$CLAUDE_PROJECT_DIR|/ABSOLUTE/PATH(?:/[\w.-]+)?)/"
-                       + re.escape(folder) + "/")
-
-    def plugin_path(text: str) -> str:
-        return place.sub("${CLAUDE_PLUGIN_ROOT}/hooks/", text)
-
-    hooks = doc.get("hooks") if isinstance(doc, dict) else None
-    out: dict = {}
-    for event, groups in (hooks or {}).items():
-        out[event] = [{**g, "hooks": [{**h, "command": plugin_path(str(h.get("command") or ""))}
-                                      if isinstance(h, dict) and "command" in h else h
-                                      for h in g.get("hooks") or []]}
-                      if isinstance(g, dict) else g for g in groups or []]
-    for event, scripts in p.more_hooks.items():
-        out[event] = [*out.get(event, ()), *({"hooks": [{
-            "type": "command", "command": f'bash "${{CLAUDE_PLUGIN_ROOT}}/hooks/{s}"'}]}
-            for s in scripts)]
-    return {"hooks": out}
+    return _PARTS.project_hooks(doc, p.hooks.strip("/"), list(p.more_hooks.items()))
 
 
 # Returns: A line for everything in ``pack``'s plugin agents and hooks that does not hold up
@@ -783,32 +699,9 @@ def _hook_problems(hooks: Path, parts: dict, said: str, prompts: bool = False,
     try:
         if doc is None:
             doc = json.loads((hooks / "hooks.json").read_text(encoding="utf-8"))
-        events = doc["hooks"].items()
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, ValueError):
         return [f"{said} hooks.json cannot be read"]
-    out: list[str] = []
-    for event, groups in events:
-        for group in groups if isinstance(groups, list) else [None]:
-            entries = group.get("hooks") if isinstance(group, dict) else None
-            for h in entries if isinstance(entries, list) else [None]:
-                if prompts and isinstance(h, dict) and h.get("type") == "prompt" \
-                        and event in PROMPT_HOOK_EVENTS and str(h.get("prompt") or "").strip():
-                    continue
-                if not isinstance(h, dict) or h.get("type") != "command":
-                    out.append(f"{said} {event} hook is not a command")
-                    continue
-                found = _ROOT_PATH.findall(hook_line(h))
-                if not found:
-                    out.append(f"{said} {event} hook runs nothing of the plugin's own")
-                for rel in found:
-                    top, _, rest = rel.partition("/")
-                    base = parts.get(top)
-                    target = (base / rest).resolve() if base is not None and rest else None
-                    if top == "agents" or target is None or not target.is_file() \
-                            or base.resolve() not in target.parents:
-                        out.append(f"{said} {event} hook runs {rel}, which is not a file of "
-                                   "its plugin folders")
-    return out
+    return _PARTS.hook_problems(doc, parts, said, tuple(PROMPT_HOOK_EVENTS) if prompts else ())
 
 
 # The hook events a pack plugin's prompt hook may be on (_hook_problems): those that end a
@@ -871,12 +764,6 @@ def command_task(pack: registry.Entry, text: str, source: str = "") -> str:
             f"{filled.strip()}\n")
 
 
-# The entries of a plugin Claude Code reads that Haskap makes itself (pack_plugins): its
-# skills (the pack's offered skills), its manifest (its name) and its hooks (each command
-# checked first).
-_MADE = ("skills", ".claude-plugin", "hooks")
-
-
 # One Claude Code plugin of a pack of several (manifest pack.plugins), as Haskap offers it.
 @dataclass(frozen=True)
 class PackPlugin:
@@ -905,51 +792,15 @@ class PackPlugin:
 #   manifest that cannot be read or names it oddly, two plugins of one name, or an entry
 #   leading out of its plugin.
 def pack_plugins(pack: registry.Entry) -> tuple[PackPlugin, ...]:
-    import json
 
     m = pack.manifest
     if m.pack is None or not m.pack.plugins or pack.source_dir is None:
         return ()
-    src = pack.source_dir.resolve()
-    out: list[PackPlugin] = []
-    for rel in m.pack.plugins:
-        # ("." for a source that is one plugin itself.)
-        root = (src / rel).resolve()
-        if src not in (root, *root.parents) or not root.is_dir():
-            raise ValueError(f"{m.name}: plugin folder {rel} is not a folder of its source")
-        try:
-            name = json.loads((root / ".claude-plugin" / "plugin.json").read_text(
-                encoding="utf-8"))["name"]
-        except (OSError, ValueError, KeyError, TypeError):
-            raise ValueError(f"{m.name}: {rel}/.claude-plugin/plugin.json cannot be read") \
-                from None
-        if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name):
-            raise ValueError(f"{m.name}: plugin {rel} is named {name!r}, not a plain name")
-        parts = []
-        for entry in sorted(root.iterdir()):
-            if entry.name in _MADE:
-                continue
-            real = entry.resolve()
-            if root not in real.parents:
-                raise ValueError(f"{m.name}: {rel}/{entry.name} leads out of its plugin")
-            parts.append((entry.name, real))
-        hooks = (root / "hooks").resolve() if (root / "hooks").is_dir() else None
-        if hooks is not None and (root not in hooks.parents
-                                  or not (hooks / "hooks.json").is_file()):
-            raise ValueError(f"{m.name}: plugin {name}'s hooks folder has no hooks.json")
-        named = dict(parts)
-        out.append(PackPlugin(name=name, root=root, parts=tuple(parts), hooks=hooks,
-                              agents=_folder(named.get("agents")),
-                              commands=_folder(named.get("commands")),
-                              workflows=_folder(named.get("workflows")),
-                              hooks_when=m.pack.hooks_when.get(name, ())))
-    names = [p.name for p in out]
-    if len(set(names)) != len(names):
-        raise ValueError(f"{m.name}: two of its plugins have one name")
-    odd = sorted(set(m.pack.hooks_when) - {p.name for p in out if p.hooks is not None})
-    if odd:
-        raise ValueError(f"{m.name}: pack.hooks_when names {odd}, no plugin of it with hooks")
-    return tuple(out)
+    found = _PARTS.plugins(m.name, pack.source_dir, m.pack.plugins, list(m.pack.hooks_when))
+    return tuple(PackPlugin(name=name, root=root, parts=tuple(parts), hooks=hooks, agents=agents,
+                            commands=commands, workflows=workflows,
+                            hooks_when=m.pack.hooks_when.get(name, ()))
+                 for name, root, parts, hooks, agents, commands, workflows in found)
 
 
 # Returns: The sub-agents (and slash commands) Codex and OpenCode are given for ``pack``: its
@@ -1037,20 +888,15 @@ def skills_name(skills: tuple[tuple[str, Path], ...], key: str, word: str = "") 
     return False
 
 
-def _folder(p: Path | None) -> Path | None:
-    return p if p is not None and p.is_dir() else None
-
-
 # Returns: ({plugin name: its skills of ``skills`` ((name, folder) pairs, RunContext.skills)},
 #   the skills in none of ``plugins``).
 def skills_by_plugin(plugins: tuple[PackPlugin, ...],
                      skills: tuple[tuple[str, Path], ...]) -> tuple[dict, tuple]:
     by: dict[str, list] = {p.name: [] for p in plugins}
     rest = []
-    for name, folder in skills:
-        real = Path(folder).resolve()
-        owner = next((p for p in plugins if p.root in real.parents), None)
-        (by[owner.name] if owner is not None else rest).append((name, folder))
+    owners = _PARTS.owners([p.root for p in plugins], [folder for _name, folder in skills])
+    for one, owner in zip(skills, owners, strict=True):
+        (by[plugins[owner].name] if owner is not None else rest).append(one)
     return {k: tuple(v) for k, v in by.items()}, tuple(rest)
 
 
@@ -1107,42 +953,23 @@ def checked_hooks(p: PackPlugin, shared: Path) -> dict | None:
 def checked_hooks_of(hooks: Path, shared: Path, doc: dict | None = None,
                      plugin: Path | None = None, bash: Path | None = None,
                      when: tuple[str, ...] = ()) -> dict:
-    import copy
-    import json
-    import shlex
-
-    doc = (copy.deepcopy(doc) if doc is not None
+    doc = (data_copy.deepcopy(doc) if doc is not None
            else json.loads((hooks / "hooks.json").read_text(encoding="utf-8")))
-    from adapters._shared.injail import helper_bin
+    if sys.platform != "win32":
+        from adapters._shared.injail import helper_bin
 
-    if sys.platform == "win32":
-        from adapters._shared.injail.claude_settings import windows_hook
-        from harness.runtime import toolchains
-        from harness.subscription import codex_runtime
+        _PARTS.check_hooks(doc, when, helper_bin.command(shared / "hook_check.py", shared, "--"))
+        return doc
+    from adapters._shared.injail.claude_settings import windows_hook
+    from harness.runtime import toolchains
+    from harness.subscription import codex_runtime
 
-        busybox = toolchains.busybox()
-        if busybox is None:
-            raise ValueError("a plugin's hooks run on Windows in BusyBox's sh, which is not "
-                             "installed yet (.\\setup.ps1 install busybox)")
-    else:
-        check = helper_bin.command(shared / "hook_check.py", shared, "--")
-    for groups in doc.get("hooks", {}).values():
-        for group in groups if isinstance(groups, list) else []:
-            for h in group.get("hooks", []) if isinstance(group, dict) else []:
-                if isinstance(h, dict) and h.get("type") == "command":
-                    # (The exec form's arguments are in the line the check is shown and runs.)
-                    line = hook_line(h)
-                    if when:
-                        there = " || ".join(f"[ -e {shlex.quote('./' + f)} ]" for f in when)
-                        line = f"{{ {there}; }} || exit 0; {line}"
-                    h.pop("args", None)
-                    if sys.platform == "win32":
-                        h["command"] = windows_hook(windows_hook_line(
-                            codex_runtime.system_python(), shared, busybox,
-                            plugin or hooks.parent, line, bash=bash))
-                        h["shell"] = "powershell"
-                    else:
-                        h["command"] = f"{check} {shlex.quote(line)}"
+    busybox = toolchains.busybox()
+    if busybox is None:
+        raise ValueError("a plugin's hooks run on Windows in BusyBox's sh, which is not "
+                         "installed yet (.\\setup.ps1 install busybox)")
+    _PARTS.check_hooks(doc, when, "", lambda line: windows_hook(windows_hook_line(
+        codex_runtime.system_python(), shared, busybox, plugin or hooks.parent, line, bash=bash)))
     return doc
 
 

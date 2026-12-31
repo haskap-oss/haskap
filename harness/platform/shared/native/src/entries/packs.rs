@@ -55,7 +55,7 @@ fn pushed(parts: &[&[u8]]) -> Text {
 }
 
 // Returns: ``bytes`` as Python's text files give it: each end of a line one "\n".
-fn text_of(bytes: &[u8]) -> String {
+pub fn text_of(bytes: &[u8]) -> String {
     let text = String::from_utf8_lossy(bytes);
     if text.contains('\r') {
         text.replace("\r\n", "\n").replace('\r', "\n")
@@ -80,7 +80,7 @@ fn read(py: Python<'_>, path: &Path) -> PyResult<Vec<u8>> {
 type Front<'py> = Option<Bound<'py, PyDict>>;
 
 // Returns: The front matter of ``text``; None when it has none, or it does not read as a mapping.
-fn front_of<'py>(py: Python<'py>, text: &str) -> PyResult<Front<'py>> {
+pub fn front_of<'py>(py: Python<'py>, text: &str) -> PyResult<Front<'py>> {
     let Some((head, _)) = text.strip_prefix("---").and_then(|t| t.split_once("\n---")) else {
         return Ok(None);
     };
@@ -103,11 +103,11 @@ pub fn front<'py>(py: Python<'py>, path: &Path) -> PyResult<Front<'py>> {
 }
 
 // Returns: Whether ``fm`` names its skill and says when to use it.
-fn is_told(fm: &Bound<'_, PyDict>) -> PyResult<bool> {
+pub fn is_told(fm: &Bound<'_, PyDict>) -> PyResult<bool> {
     Ok(truthy(fm, "name")? && says(fm)?)
 }
 
-fn truthy(fm: &Bound<'_, PyDict>, key: &str) -> PyResult<bool> {
+pub fn truthy(fm: &Bound<'_, PyDict>, key: &str) -> PyResult<bool> {
     fm.get_item(key)?.map_or(Ok(false), |v| v.is_truthy())
 }
 
@@ -178,7 +178,7 @@ fn extra(fm: &Front<'_>, keys: &HashSet<String>) -> PyResult<Option<Text>> {
     Ok(Some(more.repr()?.extract()?))
 }
 
-fn is_markdown(name: &Text) -> bool {
+pub fn is_markdown(name: &Text) -> bool {
     name.ends_with(".md") && name.as_ref().len() > 3
 }
 

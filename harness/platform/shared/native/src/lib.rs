@@ -128,6 +128,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::entries::manifest_part::part as manifest;
     #[pymodule_export]
+    use crate::entries::pack_parts::part as pack_parts;
+    #[pymodule_export]
     use crate::entries::packs::part as packs;
     #[pymodule_export]
     use crate::entries::pins::part as pins;
