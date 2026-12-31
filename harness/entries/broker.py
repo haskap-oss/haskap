@@ -3927,7 +3927,7 @@ def _account_mounts(entry_id: str, account, home: Path, *,
     except (OSError, ValueError) as exc:
         raise Refused(f"{entry_id}'s own account cannot be given to this run: {exc}") from exc
     for kept, at in binds:
-        if at.relative_to(home).as_posix() in skip:
+        if any(at.relative_to(home).is_relative_to(rel) for rel in skip):
             continue
         if sys.platform == "win32" and home != Path.home():
             try:

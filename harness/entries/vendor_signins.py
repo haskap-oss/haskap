@@ -9,7 +9,8 @@
 #   (a required account's sign-in is a plan's blocker until done: blocker) and the sign-in's
 #   steps in words. Haskap never reads the credential, and the page is never shown a path.
 #   What runs in those jails writes in that folder, and it is kept for the next run, so no link in
-#   it is ever followed on the way to a folder Haskap gives a jail (inside).
+#   it is ever followed on the way to a folder Haskap gives a jail (inside), and the sign-in, which
+#   is typed a password, has a home of its own (signin_home) and none of the programs kept there.
 # Used by: harness.entries.broker (the folder and its settings in the host's jail),
 #   harness.ui.entries_routes (the entry's card), harness.ui.plan_runs and harness.ui.host_runs
 #   (a required sign-in's blocker), harness.entries.vendor_signin_session (launch),
@@ -54,6 +55,45 @@ def homes_of(account) -> tuple[str, ...]:
     from harness.entries import install
 
     return tuple(account.platform_home.get(install.platform_key(), account.home))
+
+
+# Returns: The folders under a home that hold ``account`` itself, what its sign-in and its runs both
+#   write: its homes_of, those its programs are kept in left out but for the account's own folders in
+#   them (manifest pack.account programs: SteamCMD's Steam/config, not Steam).
+def shared(account) -> tuple[str, ...]:
+    return tuple(f"{rel}/{own}" if own else rel for rel in homes_of(account)
+                 for own in account.programs.get(rel, ("",)))
+
+
+# Returns: The home the sign-in and sign-out of entry ``entry_id`` run in, made private (0700) when
+#   missing: beside the account folder, never in it, and given to no run. A program, a start-up file
+#   or a setting a run left in the account folder's own home is not what the vendor's command finds
+#   in its home as the person types a password.
+def signin_home(entry_id: str) -> Path:
+    d = root() / f"{entry_id}.signin"
+    d.mkdir(parents=True, exist_ok=True)
+    os.chmod(d, 0o700)
+    return d
+
+
+# Gives the runs of entry ``entry_id`` the programs its sign-in has in its home (SteamCMD, which
+#   updates itself as it signs in; on Windows its first update is that one alone), where theirs lack a
+#   file or folder those have. Never the other way.
+def give_programs(entry_id: str, account) -> None:
+    where, home = folder(entry_id), signin_home(entry_id)
+    for rel in account.programs:
+        if rel not in homes_of(account) or not (home / rel).is_dir():
+            continue
+        own = {Path(o).parts[0] for o in account.programs[rel]}
+        mine = [p for p in (home / rel).iterdir() if p.name not in own and not p.is_symlink()]
+        if all(os.path.lexists(where / "home" / rel / p.name) for p in mine):
+            continue
+        for p in mine:
+            to = f"home/{rel}/{p.name}"
+            if p.is_dir():
+                anchored.put_tree(p, where, to)
+            elif p.is_file():
+                anchored.put_file(home, f"{rel}/{p.name}", where, to)
 
 
 # Returns: What a run whose home is ``home`` sets so ``account``'s programs find those of its
@@ -101,11 +141,13 @@ def inside(where: Path, rel: str, *, repair: bool = False) -> Path:
 
 # Returns: (each folder of ``account``'s ``home`` in account folder ``where``, made when
 #   missing, the path it is bound at under ``home``) for its host's jail, one inside another
-#   after it.
+#   after it: the account's own folders among its programs too (shared), so no run can put a link in
+#   the place of one for the sign-in.
 # Errors: ValueError (inside).
 def home_binds(account, where: Path, home: Path) -> list[tuple[Path, Path]]:
     return [(inside(where, f"home/{rel}"), home / rel)
-            for rel in sorted(homes_of(account), key=lambda r: len(Path(r).parts))]
+            for rel in sorted({*homes_of(account), *shared(account)},
+                              key=lambda r: (len(Path(r).parts), r))]
 
 
 # Returns: Every folder of ``account``'s ``home`` in account folder ``where`` and those on the way
@@ -115,7 +157,7 @@ def home_binds(account, where: Path, home: Path) -> list[tuple[Path, Path]]:
 #   has no mounts (there only ``inside`` finds such a link, before the next jail starts).
 # Errors: ValueError (inside, ``repair`` given to it).
 def held(account, where: Path, *, repair: bool = False) -> tuple[Path, ...]:
-    rels = {f"home/{rel}" for rel in homes_of(account)}
+    rels = {f"home/{rel}" for rel in (*homes_of(account), *shared(account))}
     for rel in sorted(rels):
         inside(where, rel, repair=repair)
     if not sys.platform.startswith("linux"):
