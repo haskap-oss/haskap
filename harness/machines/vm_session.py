@@ -58,7 +58,7 @@ import uuid
 from pathlib import Path, PurePosixPath
 
 from harness.entries import remote
-from harness.entries.remote_agent import tree_digest
+from harness.entries.remote import tree_digest
 from harness.machines import local_vm, vm_guest
 from harness.machines.registry import MachineError
 from harness.runtime.language import kept

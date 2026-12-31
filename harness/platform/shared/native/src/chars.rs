@@ -2,7 +2,7 @@
 // Purpose: Text by its characters as Python counts and sorts them: which are letters, digits and spaces to
 //   it, its strip, split, splitlines and lower, on text that may hold half of a surrogate pair.
 //   Text is bytes here (py::Text's own: UTF-8 that may have such a half in it).
-// Used by: sre.rs, val.rs, the parts in record/ and host/.
+// Used by: pyre.rs, sre.rs, val.rs, the parts in record/ and host/.
 
 use std::sync::{LazyLock, OnceLock};
 
@@ -42,17 +42,10 @@ pub fn within(ranges: &[(u32, u32)], c: u32) -> bool {
     ranges.get(i).is_some_and(|r| r.0 <= c)
 }
 
-static LETTERS: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{L}"));
-static ALNUM: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{L}\p{N}"));
-static DECIMAL: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{Nd}"));
-
-// Returns: Whether ``c`` is a letter (str.isalpha).
-pub fn is_alpha(c: u32) -> bool {
-    if c < 128 {
-        return (c as u8).is_ascii_alphabetic();
-    }
-    within(&LETTERS, c)
-}
+// What Python calls a letter, a letter or a number, and a decimal digit, each a list of spans in order.
+pub static LETTERS: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{L}"));
+pub static ALNUM: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{L}\p{N}"));
+pub static DECIMAL: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{Nd}"));
 
 // Returns: Whether ``c`` is a letter or a number (str.isalnum).
 pub fn is_alnum(c: u32) -> bool {

@@ -112,15 +112,58 @@ def test_the_proxy_asks_the_cap_at_a_request_s_worst_case():
     assert "cannot be bounded" in proxy._Handler._day_cap(handler, None, size, 0.0, 0.0, 10)
 
 
-# A plan's request is never asked about the cap: only the API path (_admit) asks it.
-def test_only_the_paid_path_asks_the_cap():
-    import inspect
+# A plan's request is never asked about the cap, and one a key pays for is asked before it is sent and counted once it
+# was answered.
+def test_only_the_paid_path_asks_the_cap(tmp_path, monkeypatch):
+    import http.client
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     from harness.runtime import proxy
 
-    assert "_day_cap" in inspect.getsource(proxy._Handler._admit)
-    assert "_day_cap" not in inspect.getsource(proxy._Handler._admit_subscription)
-    assert "key_spend_cap.add" in inspect.getsource(proxy._Handler._reconcile)
+    class Provider(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            sent.append(self.path)
+            out = json.dumps({"model": "gpt-5.6-terra", "usage": {"prompt_tokens": 1000, "completion_tokens": 1000,
+                                                                  "input_tokens": 1000, "output_tokens": 1000}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+        def log_message(self, *_args):
+            pass
+
+    sent, asked, added = [], [], []
+    real_refusal, real_add = cap.refusal, cap.add
+    monkeypatch.setattr(cap, "refusal", lambda *a, **k: asked.append(a) or real_refusal(*a, **k))
+    monkeypatch.setattr(cap, "add", lambda usd: added.append(usd) or real_add(usd))
+    monkeypatch.setattr(proxy, "plan_token", lambda route: "a-plan-token")
+    provider = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+    threading.Thread(target=provider.serve_forever, daemon=True).start()
+    for route in ("openai", "chatgpt"):
+        monkeypatch.setitem(proxy.UPSTREAM, route, f"http://127.0.0.1:{provider.server_address[1]}")
+
+    def ask(p, adapter):
+        token, _ = p.state.mint(role="entry", entry_id="x", adapter=adapter, call_id="c")
+        c = http.client.HTTPConnection(*p.base_url.removeprefix("http://").split(":"), timeout=20)
+        c.request("POST", "/responses", json.dumps({"model": "gpt-5.6-terra", "input": "hi", "max_output_tokens": 9}),
+                  {"Authorization": f"Bearer {token}"})
+        answer = c.getresponse()
+        return answer.status, answer.read().decode()
+
+    try:
+        with proxy.Proxy({"OPENAI_API_KEY": "sk-x"}, log_path=tmp_path / "proxy.jsonl", run_id="r") as p:
+            assert ask(p, "chatgpt")[0] == 200 and sent == ["/responses"] and not asked and not added
+            assert ask(p, "openai")[0] == 200 and len(sent) == 2 and len(asked) == 1 and added[0] > 0
+            assert cap.save(0.0)["ok"]
+            status, why = ask(p, "openai")
+            assert status == 400 and "not sent" in why and len(sent) == 2 and len(added) == 1
+            assert ask(p, "chatgpt")[0] == 200 and len(sent) == 3
+    finally:
+        provider.shutdown()
+        provider.server_close()
 
 
 # Requests admitted at once count against a step's limit before any is answered: a limit of one

@@ -73,6 +73,7 @@ def _tar(path: Path, members: list[tarfile.TarInfo], data: bytes = b"x") -> Path
 @pytest.mark.parametrize("name,kind", [("../escape", tarfile.REGTYPE),
                                        ("/abs/file", tarfile.REGTYPE),
                                        (".git/hooks/pre-commit", tarfile.REGTYPE),
+                                       ("a/.GIT/config", tarfile.REGTYPE),
                                        ("a/../../b", tarfile.REGTYPE),
                                        ("link", tarfile.SYMTYPE),
                                        ("dev", tarfile.CHRTYPE)])
@@ -92,6 +93,8 @@ def test_a_teammates_patch_is_checked_before_it_is_applied():
           b"@@ -1 +1 @@\n-a\n+b\n")
     assert copies.patch_problem(ok) == ""
     assert "path" in copies.patch_problem(ok.replace(b"app.py", b".git/config"))
+    # (A Mac's or a Windows PC's disk has ".Git" and ".git" as one folder.)
+    assert "path" in copies.patch_problem(ok.replace(b"app.py", b".Git/config"))
     assert "path" in copies.patch_problem(ok.replace(b"a/app.py", b"a/../x"))
     link = (b"diff --git a/l b/l\nnew file mode 120000\nindex 0..1\n--- /dev/null\n+++ b/l\n"
             b"@@ -0,0 +1 @@\n+/etc/passwd\n")

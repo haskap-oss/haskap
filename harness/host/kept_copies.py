@@ -32,33 +32,22 @@ import time
 import zlib
 from pathlib import Path
 
+from harness.platform import native
 from harness.runtime import file_lock
 
+# (A working copy is gone over in Rust: harness/platform/shared/native/src/host/kept_copies.rs.)
+_native = native.part("kept_copies")
 # A folder (or file) .gitignore names is kept whole up to this much; a larger one is only listed.
 GROUP_BYTES, GROUP_FILES = 32 * 1024 * 1024, 4000
 # A larger file than this is only listed, whatever it is.
 FILE_BYTES = 256 * 1024 * 1024
 _CHUNK = 1 << 20
-# A file changed this shortly before it was read may have changed again with the same times.
-_RACY_NS = 20_000_000
 GIT_OBJECTS = ".git/objects"
 
 
 # A working copy that cannot be put back; the message says why.
 class KeptError(RuntimeError):
     pass
-
-
-# Returns: (the sha256, the Git blob id with hash ``git`` ("sha1", "sha256" or "" for none)) of file ``p``.
-def _digests(p: Path, size: int, git: str) -> tuple[str, str]:
-    h = hashlib.sha256()
-    g = hashlib.new(git, b"blob %d\0" % size, usedforsecurity=False) if git else None
-    with open(p, "rb") as f:
-        for chunk in iter(lambda: f.read(_CHUNK), b""):
-            h.update(chunk)
-            if g is not None:
-                g.update(chunk)
-    return h.hexdigest(), g.hexdigest() if g is not None else ""
 
 
 # Returns: Whether relative path ``rel`` stays inside the folder it is put in.
@@ -141,25 +130,19 @@ class Kept:
             return default
 
     def _write_gz(self, path: Path, doc) -> None:
+        self._zip(path, json.dumps(doc, separators=(",", ":")).encode())
+
+    # Writes ``data`` compressed as file ``path``, whole or not at all.
+    def _zip(self, path: Path, data: bytes) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".new-", dir=path.parent)
         try:
             with os.fdopen(fd, "wb") as f:
-                f.write(gzip.compress(json.dumps(doc, separators=(",", ":")).encode(), 1))
+                f.write(gzip.compress(data, 1))
             file_lock.replace(tmp, path)
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
-
-    # Returns: The sha256 file ``rel`` (its lstat ``st``) had when it was last read, "" when it may
-    #   have changed since.
-    @staticmethod
-    def _known(index: dict, rel: str, st) -> str:
-        was = (index.get("files") or {}).get(rel)
-        if was and was[:4] == [st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino] \
-                and max(st.st_mtime_ns, st.st_ctime_ns) < int(index.get("at") or 0) - _RACY_NS:
-            return str(was[4])
-        return ""
 
     # ---------------------------------------------------------------- keeping
 
@@ -174,20 +157,19 @@ class Kept:
                                     "--directory", "-z")
         return [p.rstrip("/") for p in got.stdout.split("\0") if p] if got.returncode == 0 else []
 
-    # Returns: {path: (blob id, how it names one: "sha1" or "sha256")} of commit ``base``'s plain
-    #   files, read once and kept.
-    def _tree(self, ws: Path, base: str) -> dict[str, str]:
+    # Returns: Where the plain files of commit ``base`` are listed ({path: blob id}), read once and kept; None when they
+    #   cannot be told.
+    def _tree(self, ws: Path, base: str) -> Path | None:
         from harness.runtime import host_git
 
         if not base or not (ws / ".git").is_dir():
-            return {}
+            return None
         at = self.folder / f"base-{base[:40]}.gz"
-        got = self._read_gz(at, None)
-        if isinstance(got, dict):
-            return got
+        if isinstance(self._read_gz(at, None), dict):
+            return at
         ls = host_git.run_confined(ws, "ls-tree", "-r", "-z", "--full-tree", base)
         if ls.returncode != 0:
-            return {}
+            return None
         out = {}
         for row in ls.stdout.split("\0"):
             head, _, path = row.partition("\t")
@@ -195,19 +177,14 @@ class Kept:
             if len(parts) == 3 and parts[1] == "blob" and parts[0].startswith("100"):
                 out[path] = parts[2]
         self._write_gz(at, out)
-        return out
+        return at
 
-    # Returns: The project's own Git objects in ``ws``, by name: those there when the run began.
-    def _own_objects(self, ws: Path) -> set[str]:
+    # Returns: Where the project's own Git objects in ``ws`` are named: those there when the run began.
+    def _own_objects(self, ws: Path) -> Path:
         at = self.folder / "git-objects.gz"
-        got = self._read_gz(at, None)
-        if isinstance(got, list):
-            return set(got)
-        root, names = ws / GIT_OBJECTS, []
-        for here, _dirs, files in os.walk(root):
-            names += [(Path(here) / f).relative_to(ws).as_posix() for f in files]
-        self._write_gz(at, sorted(names))
-        return set(names)
+        if not isinstance(self._read_gz(at, None), list):
+            self._write_gz(at, _native.names(ws / GIT_OBJECTS, GIT_OBJECTS))
+        return at
 
     # Keeps working copy ``ws`` as it is now; ``base``: the commit it was cloned at ("" for none).
     #   ``instead``: files at its top whose content is not kept as it is there, but as given (None:
@@ -216,82 +193,14 @@ class Kept:
     # Errors: OSError when it cannot be read or kept.
     def keep(self, ws: Path, *, base: str = "", instead: dict[str, bytes | None] | None = None
              ) -> str:
-        ws, instead, began = Path(ws), dict(instead or {}), time.time_ns()
-        index, tree, own = self._read_gz(self._index(ws), {}), self._tree(ws, base), \
-            self._own_objects(ws)
-        files: dict[str, os.stat_result] = {}
-        links: dict[str, str] = {}
-        dirs: dict[str, int] = {}
-        unread: list[str] = []
-
-        def failed(exc: OSError) -> None:
-            unread.append(os.path.relpath(exc.filename or ws, ws))
-
-        for here, inside, names in os.walk(ws, followlinks=False, onerror=failed):
-            at = os.path.relpath(here, ws).replace(os.sep, "/")
-            pre = "" if at == "." else at + "/"
-            for name in list(inside):
-                rel, p = pre + name, os.path.join(here, name)
-                if os.path.islink(p):
-                    inside.remove(name)
-                    links[rel] = os.readlink(p)
-                else:
-                    dirs[rel] = stat.S_IMODE(os.lstat(p).st_mode)
-            for name in names:
-                rel, p = pre + name, os.path.join(here, name)
-                if rel in instead or rel in own:
-                    continue
-                st = os.lstat(p)
-                if stat.S_ISLNK(st.st_mode):
-                    links[rel] = os.readlink(p)
-                elif stat.S_ISREG(st.st_mode):
-                    files[rel] = st
-                # (A pipe, a socket or a device is a running program's, not the project's.)
-        groups = self._large(self._ignored(ws), files)
-        rows: dict[str, list] = {}
-        seen: dict[str, list] = {}
-        for rel, st in files.items():
-            listed = _group_of(rel, groups) != "" or st.st_size > FILE_BYTES
-            sha = self._known(index, rel, st)
-            how = str(((index.get("files") or {}).get(rel) or [""])[-1]) if sha else ""
-            if not how or how == "s" and not self.has(sha) or how == "l" and not listed:
-                try:
-                    oid = tree.get(rel, "")
-                    sha, blob = _digests(ws / rel, st.st_size,
-                                         {40: "sha1", 64: "sha256"}.get(len(oid), ""))
-                    how = "g" if oid and blob == oid else "l" if listed else "s"
-                    if how == "s" and not self.has(sha):
-                        with open(ws / rel, "rb") as f:
-                            sha = self._put(iter(lambda f=f: f.read(_CHUNK), b""))
-                except OSError:
-                    unread.append(rel)
-                    continue
-            rows[rel] = [stat.S_IMODE(st.st_mode), st.st_size, st.st_mtime_ns, sha, how]
-            seen[rel] = [st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino, sha, how]
-        for rel, data in instead.items():
-            if data is not None:
-                rows[rel] = [0o600, len(data), began, self.put(data), "s"]
-        self._write_gz(self._index(ws), {"at": began, "files": seen})
-        # (A folder that is only listed has a list of its own, kept once while it does not change.)
-        parts = {g: self.put_json({"files": _under(rows, g), "links": _under(links, g),
-                                   "dirs": _under(dirs, g)}) for g in groups}
-        whole = [d if not groups else {k: v for k, v in d.items() if not _group_of(k, groups)}
-                 for d in (rows, links, dirs)]
-        return self.put_json({"files": whole[0], "links": whole[1], "dirs": whole[2],
-                              "groups": parts, "base": base, "unread": sorted(set(unread))})
-
-    # Returns: Those of ``ignored`` too large to be kept whole.
-    @staticmethod
-    def _large(ignored: list[str], files: dict[str, os.stat_result]) -> list[str]:
-        size: dict[str, list[int]] = {}
-        names = set(ignored)
-        for rel, st in files.items():
-            g = _group_of(rel, names)
-            if g:
-                s = size.setdefault(g, [0, 0])
-                s[0] += st.st_size
-                s[1] += 1
-        return sorted(g for g, (b, n) in size.items() if b > GROUP_BYTES or n > GROUP_FILES)
+        ws, began = Path(ws), time.time_ns()
+        tree, own, index = self._tree(ws, base), self._own_objects(ws), self._index(ws)
+        sha, read = _native.keep(self.folder / "objects", {
+            "ws": ws, "base": base, "index": index, "tree": tree, "own": own, "ignored": self._ignored(ws),
+            "limits": {"group_bytes": GROUP_BYTES, "group_files": GROUP_FILES, "file_bytes": FILE_BYTES},
+            "began": began}, list((instead or {}).items()))
+        self._zip(index, read)
+        return sha
 
     # ---------------------------------------------------------------- putting back
 
@@ -301,33 +210,16 @@ class Kept:
     def missing(self, sha: str, sources) -> dict:
         doc = self.get_json(sha)
         sources, out = [Path(s) for s in sources], {"files": list(doc["unread"]), "folders": []}
-        indexes = [self._read_gz(self._index(s), {}) for s in sources]
-
-        def there(rel: str, row: list) -> bool:
-            return any(self._same(s / rel, row, i, rel) for s, i in
-                       zip(sources, indexes, strict=True))
-
-        lost = []
-        for rel, row in doc["files"].items():
-            if row[4] == "s" and self.has(row[3]) or there(rel, row):
-                continue
-            (lost if row[4] == "g" else out["files"]).append(rel)
+        copies = [(s, self._index(s)) for s in sources]
+        gone, lost = _native.missing(self.folder / "objects", doc["files"], True, copies), []
+        for rel, how in gone:
+            (lost if how == "g" else out["files"]).append(rel)
         if lost and not self._has_commit(sources, doc["base"]):
             out["files"] += lost
         for g, part in doc["groups"].items():
-            if not all(there(rel, row) for rel, row in self.get_json(part)["files"].items()):
+            if _native.missing(self.folder / "objects", self.get_json(part)["files"], False, copies):
                 out["folders"].append(g)
         return out
-
-    # Returns: Whether the file at ``p`` is the one ``row`` lists.
-    def _same(self, p: Path, row: list, index: dict, rel: str) -> bool:
-        try:
-            st = os.lstat(p)
-            if not stat.S_ISREG(st.st_mode) or st.st_size != row[1]:
-                return False
-            return (self._known(index, rel, st) or _digests(p, st.st_size, "")[0]) == row[3]
-        except OSError:
-            return False
 
     @staticmethod
     def _has_commit(sources: list[Path], base: str) -> bool:
@@ -508,25 +400,6 @@ def _copied(p: Path, to: Path, size: int, sha: str) -> bool:
         return True
     to.unlink(missing_ok=True)
     return False
-
-
-# Returns: The one of ``groups`` path ``rel`` is, or is in; "" for none.
-def _group_of(rel: str, groups) -> str:
-    if not groups:
-        return ""
-    if rel in groups:
-        return rel
-    at = rel.rfind("/")
-    while at > 0:
-        if rel[:at] in groups:
-            return rel[:at]
-        at = rel.rfind("/", 0, at)
-    return ""
-
-
-# Returns: The items of ``d`` whose path is ``folder`` or in it.
-def _under(d: dict, folder: str) -> dict:
-    return {k: v for k, v in d.items() if k == folder or k.startswith(folder + "/")}
 
 
 __all__ = ("Kept", "KeptError")

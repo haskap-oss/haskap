@@ -112,6 +112,9 @@ function nativeProjects(platformDir,platform=process.platform){
   }
   return out;
 }
+// A package is built once for everyone, so its programs are optimised whole (a person's own ./setup.sh builds
+// the library faster instead: harness/platform/shared/native/Cargo.toml).
+const PACKAGED={CARGO_PROFILE_RELEASE_LTO:'true',CARGO_PROFILE_RELEASE_CODEGEN_UNITS:'1'};
 // Builds every native project for this system and stages its programs and libraries into ``staged``. Cargo runs
 // in the project's own folder, so its .cargo/config.toml applies
 // (harness/platform/shared/sandbox-helpers: a static binary, which the helpers need; one built
@@ -120,7 +123,7 @@ function nativeProjects(platformDir,platform=process.platform){
 function buildNative(staged,root=path.resolve(__dirname,'..','..'),platform=process.platform,runner=spawnSync){
   const platformDir=path.join(root,'harness','platform'),bin=path.join(staged,'harness','platform','bin'),done=[];
   for(const project of nativeProjects(platformDir,platform)){
-    const result=runner('cargo',['build','--release','--locked','--manifest-path',project.manifest],{cwd:path.dirname(project.manifest),stdio:'inherit',shell:false});
+    const result=runner('cargo',['build','--release','--locked','--manifest-path',project.manifest],{cwd:path.dirname(project.manifest),stdio:'inherit',shell:false,env:{...process.env,...PACKAGED}});
     if(result.error)throw Error('harness/platform/'+project.folder+' is built with Rust\'s cargo, which did not run ('+result.error.message+'). Install Rust (rustup.rs), then build again.');
     if(result.status!==0)throw Error('cargo build failed for harness/platform/'+project.folder+' (above).');
     fs.mkdirSync(bin,{recursive:true});

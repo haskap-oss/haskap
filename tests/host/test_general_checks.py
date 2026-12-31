@@ -66,6 +66,16 @@ def test_paperqa_keys_block_quotes_ellipses_and_code_are_read(tmp_path):
     assert {f["source"] for f in got["found"]} == {"smith.txt"}
 
 
+# Code between fences is blanked however much there is of it, with a fence that never closes left as text.
+def test_code_blocks_are_never_quotations_however_long_the_report(tmp_path):
+    src = _sources(tmp_path, {"a.md": "The cat sat on the warm mat today."})
+    code = "```py\nsay(\"this is code and never a quote\")\n```\n\n"
+    rep = (code * 20_000 + "\"the cat sat on the warm mat\" (a.md).\n\n~~~\n"
+           + "\"a dog ran into the cold sea\" (a.md).\n```\n" + "x\n" * 200_000)
+    got = quotes.check(rep, src)
+    assert got["quotes"] == 2 and len(got["found"]) == 1, got
+
+
 def test_a_quotation_citing_a_web_page_or_an_unknown_source_or_nothing_fails(tmp_path):
     src = _sources(tmp_path, {"a.md": "The cat sat on the warm mat today."})
     rep = ("\"the cat sat on the warm mat\" ([site](https://example.org/x)).\n\n"

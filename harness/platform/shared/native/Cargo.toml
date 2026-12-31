@@ -34,6 +34,7 @@ regex = "1"
 regex-syntax = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order", "raw_value"] }
+sha1_smol = "1"
 sha2 = "0.11"
 unicode-normalization = "0.1"
 
@@ -48,7 +49,10 @@ rustix = { version = "1", default-features = false, features = ["process", "std"
 default = ["loaded-by-python"]
 loaded-by-python = ["pyo3/extension-module"]
 
+# ./setup.sh builds this on the person's own computer, so it is made to build fast: whole-program optimisation takes twice
+# as long and more memory, for at most a tenth less time in calls that take under a millisecond. The packages, built once
+# for everyone, turn it on (desktop/electron/build.cjs, desktop/windows/backend/Dockerfile).
 [profile.release]
-lto = true
-codegen-units = 1
+lto = "off"
+codegen-units = 16
 strip = true

@@ -90,7 +90,7 @@ def _start_time(pid: int) -> str:
 
         return str((run_control.proc_stat(pid) or {}).get("start") or "")
     try:
-        raw = Path(f"/proc/{pid}/stat").read_text()
+        raw = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
     fields = raw.rsplit(")", 1)[-1].split()

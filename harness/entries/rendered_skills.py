@@ -43,9 +43,9 @@ import tempfile
 import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
-from harness.runtime import file_lock
+from harness.runtime import anchored, file_lock
 
 SOCKET_INSIDE = "/run/haskap-skills.sock"
 SOCKET_ENV = "HASKAP_SKILLS_SOCKET"
@@ -62,7 +62,7 @@ ALLOWED_KEYS = frozenset({"name", "description", "license", "metadata", "version
                           # (Who may invoke it: the person alone, or the model too; spec-kit's
                           # skills set them. Neither changes a control.)
                           "user-invocable", "disable-model-invocation"})
-_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
+_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}")
 # Claude Code's inline shell in a skill's text: `!`command`` (and its fenced form, ```!).
 _INLINE_SHELL = re.compile(r"!`[^`\n]+`|^```!", re.MULTILINE)
 
@@ -91,11 +91,23 @@ def front_matter_keys(text: str) -> tuple[str, ...]:
     return tuple(str(k) for k in doc)
 
 
-# Checks one skill's files ({relative path: bytes}).
+# Refuses the skill ``name`` where file path ``rel`` of it, which a program in the jail may have
+# sent, is not a plain path inside the skill's folder, read as it is written: empty, absolute, with
+# a "", "." or ".." part, a drive (C:), a backslash or a NUL.
+# Errors: Refused.
+def _inside_skill(name: str, rel: str) -> None:
+    if any(c in rel for c in "\\\0") or rel[1:2] == ":" \
+            or any(p in ("", ".", "..") for p in rel.split("/")):
+        raise Refused(f"the skill {name} names a file outside itself: {rel!r}")
+
+
+# Checks one skill's files ({relative path: bytes}): each one's path first.
 # Errors: Refused naming why it may not be offered.
 def check_skill(name: str, files: dict[str, bytes]) -> None:
-    if not _NAME.match(name):
+    if not _NAME.fullmatch(name):
         raise Refused(f"the skill name {name!r} is not a plain name")
+    for rel in files:
+        _inside_skill(name, rel)
     skill = files.get("SKILL.md")
     if skill is None:
         raise Refused(f"the skill {name} has no SKILL.md")
@@ -109,40 +121,88 @@ def check_skill(name: str, files: dict[str, bytes]) -> None:
             raise Refused(f"the skill {name} runs inline shell ({rel})")
 
 
+# Returns: A descriptor (the caller closes it) of folder ``names`` below the folder open as ``top``,
+#   each one on the way opened in the one before it, no link followed.
+# Errors: anchored.UnsafePath for a link or anything but a folder; OSError.
+def _open_below(top: int, names: tuple[str, ...]) -> int:
+    fd = os.dup(top)
+    for name in names:
+        try:
+            deeper = anchored.descend(fd, name)
+        finally:
+            os.close(fd)
+        fd = deeper
+    return fd
+
+
 # Returns: The skills under ``folder`` as {name: {relative path: bytes}}, read without
-#   following any link ({} when there is no such folder).
-# Errors: Refused for a link, a special file, a folder with no SKILL.md, or past the limits.
-def read_skills(folder: Path) -> dict[str, dict[str, bytes]]:
+#   following any link ({} when there is no such folder). With ``roots`` (real folders) its real
+#   path must be inside one of them, and it is read from that root down through descriptors: a
+#   folder or file a program swaps for a link while this reads is refused, never followed.
+# Errors: Refused for a folder outside the roots, a link, a special file, a folder with no
+#   SKILL.md, or past the limits.
+def read_skills(folder: Path, roots: tuple[Path, ...] = ()) -> dict[str, dict[str, bytes]]:
     folder = Path(folder)
+    real = Path(os.path.realpath(folder))
+    # (The outermost one: what is above it is not the jail's to change.)
+    holds = [r for r in roots or (real,) if r == real or r in real.parents]
+    if not holds:
+        raise Refused(f"the skills folder {folder} is outside what the entry may write")
     if os.path.lexists(folder) and (folder.is_symlink() or not folder.is_dir()):
         raise Refused(f"{folder} is not a plain folder")
     if not folder.is_dir():
         return {}
+    root = min(holds, key=lambda r: len(r.parts))
+    try:
+        top = anchored.open_anchor(root)
+        try:
+            at = _open_below(top, real.relative_to(root).parts)
+        finally:
+            os.close(top)
+        try:
+            return _read_below(at)
+        finally:
+            os.close(at)
+    except anchored.UnsafePath as exc:
+        raise Refused(f"the skills folder changed while it was read: {exc}") from exc
+
+
+# Returns: As read_skills, of the skills folder open as ``top``. Errors: As read_skills.
+def _read_below(top: int) -> dict[str, dict[str, bytes]]:
     out: dict[str, dict[str, bytes]] = {}
     count = total = 0
-    for entry in sorted(folder.iterdir()):
-        if entry.is_symlink() or not entry.is_dir():
-            raise Refused(f"{entry.name} in the skills folder is not a plain folder")
+    for skill in sorted(anchored.names_at(top)):
+        if not stat.S_ISDIR(anchored.lstat_at(top, skill).st_mode):
+            raise Refused(f"{skill} in the skills folder is not a plain folder")
         if len(out) >= MAX_SKILLS:
             raise Refused(f"more than {MAX_SKILLS} skills")
         files: dict[str, bytes] = {}
-        for here, dirs, names in os.walk(entry, followlinks=False):
-            for d in dirs:
-                if os.path.islink(os.path.join(here, d)):
-                    raise Refused(f"a link in the skill {entry.name}: {d}")
-            for n in names:
-                p = Path(here) / n
-                st = os.lstat(p)
-                if not stat.S_ISREG(st.st_mode):
-                    raise Refused(f"a link or special file in the skill {entry.name}: "
-                                  f"{p.relative_to(entry)}")
-                count += 1
-                total += st.st_size
-                if count > MAX_FILES or total > MAX_BYTES or st.st_size > MAX_FILE:
-                    raise Refused("the skills are larger than Haskap offers")
-                with open(p, "rb") as f:
-                    files[p.relative_to(entry).as_posix()] = f.read(MAX_FILE + 1)
-        out[entry.name] = files
+        # Each folder is opened from the skills folder down when its turn comes, so that two
+        # descriptors are held at most, however deep a skill goes.
+        left: list[tuple[str, ...]] = [()]
+        while left:
+            below = left.pop()
+            if len(below) > MAX_FILES:
+                raise Refused("the skills are larger than Haskap offers")
+            here = _open_below(top, (skill, *below))
+            try:
+                for name in sorted(anchored.names_at(here)):
+                    mode = anchored.lstat_at(here, name).st_mode
+                    rel = "/".join((*below, name))
+                    if stat.S_ISDIR(mode):
+                        left.append((*below, name))
+                        continue
+                    if not stat.S_ISREG(mode):
+                        raise Refused(f"a link or special file in the skill {skill}: {rel}")
+                    data = anchored.read_at(here, name, MAX_FILE + 1)
+                    count += 1
+                    total += len(data)
+                    if count > MAX_FILES or total > MAX_BYTES or len(data) > MAX_FILE:
+                        raise Refused("the skills are larger than Haskap offers")
+                    files[rel] = data
+            finally:
+                os.close(here)
+        out[skill] = files
     return out
 
 
@@ -152,16 +212,16 @@ def read_skills(folder: Path) -> dict[str, dict[str, bytes]]:
 def write_plugin(dest: Path, skills: dict[str, dict[str, bytes]], *,
                  read_only: bool = False) -> Path:
     dest = Path(dest)
+    for name, files in skills.items():
+        for rel in files:
+            _inside_skill(name, rel)
     (dest / ".claude-plugin").mkdir(parents=True, exist_ok=True)
     (dest / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": PLUGIN}),
                                                        encoding="utf-8")
     (dest / "skills").mkdir(exist_ok=True)
     for name, files in skills.items():
         for rel, data in files.items():
-            parts = PurePosixPath(rel).parts
-            if not parts or any(p in ("", ".", "..") for p in parts):
-                raise Refused(f"the skill {name} names a file outside itself: {rel}")
-            target = dest / "skills" / name / Path(*parts)
+            target = dest / "skills" / name / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
             with os.fdopen(fd, "wb") as f:
@@ -174,7 +234,7 @@ def write_plugin(dest: Path, skills: dict[str, dict[str, bytes]], *,
     home = codex_home(dest)
     for name, files in skills.items():
         for rel, data in files.items():
-            target = home / ".agents" / "skills" / name / Path(*PurePosixPath(rel).parts)
+            target = home / ".agents" / "skills" / name / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
             with os.fdopen(fd, "wb") as f:
@@ -266,7 +326,7 @@ class SkillService:
             cwd = str(req.get("cwd") or "") if isinstance(req, dict) else ""
             folder = str(req.get("folder") or ".claude/skills")
             if self.offered is not None and "skills" not in req:
-                skills = read_skills(self._inside(cwd) / folder)
+                skills = read_skills(self._inside(cwd) / self._relative(folder), self.roots)
             else:
                 # Sent by the client: from a machine, or from a container of the run's own
                 # whose call folder (its /workspace) is not a path here. Checked the same.
@@ -322,6 +382,14 @@ class SkillService:
                 finally:
                     os.close(fd)
         return {"call": n, **out}
+
+    # Returns: ``folder`` (the skills folder below the call's, as the jail names it).
+    # Errors: Refused for one that is not relative, or that climbs.
+    def _relative(self, folder: str) -> Path:
+        p = Path(folder)
+        if p.anchor or p.drive or ".." in p.parts or "\0" in folder:
+            raise Refused(f"the skills folder {folder!r} is not one below the call's folder")
+        return p
 
     # Returns: ``cwd`` (the call's folder, as the jail names it, the same path here) when it
     #   is inside one of the roots and reached through no link.

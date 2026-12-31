@@ -326,3 +326,29 @@ def test_links_are_followed_as_python_follows_them(tmp_path):
         assert realpath(path) == os.path.realpath(path), path
     with pytest.raises(ValueError, match="null character"):
         realpath("/a\0b")
+
+
+# Two threads that meet a character past ASCII at once, just after a start, both get their answer: what the
+# library works out once is never worked out by Python code while a second thread waits for it (Python would
+# then stand still, and Haskap with it).
+def test_two_threads_that_need_a_letters_table_at_once_do_not_stand_still():
+    code = """
+import sys, threading
+from harness.checks import efficacy
+from harness.runtime import text_words
+from harness.voice import speech_filter
+sys.setswitchinterval(1e-5)
+start = threading.Barrier(6)
+def one(work, text):
+    start.wait()
+    work(text)
+all = [threading.Thread(target=one, args=a) for a in (
+    (text_words.words, "configuración del proyecto"), (text_words.words, "où est le café"),
+    (speech_filter.sounds_removed, "(abc é) hello"), (speech_filter.sounds_removed, "(où ça) hello"),
+    (efficacy.is_test_file, "tests/é.py"), (efficacy.is_test_file, "tests/ü.py"))]
+for t in all: t.start()
+for t in all: t.join()
+print("done")
+"""
+    ran = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=False)
+    assert ran.stdout == "done\n", ran.stderr

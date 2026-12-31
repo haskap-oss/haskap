@@ -15,13 +15,13 @@ import os
 import stat
 import sys
 import time
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
 from harness import cli, setup_cli
 from harness.access import setup as access_setup
+from harness.ui import server
 from tests.support import owner_auth_world, testroot
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -101,7 +101,7 @@ def _ui(monkeypatch, capsys, tmp_path, *, terminal: bool, extra: tuple = ()) -> 
     def stop(self, *a, **k):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(ThreadingHTTPServer, "serve_forever", stop)
+    monkeypatch.setattr(server._UIServer, "serve_forever", stop)
     monkeypatch.setattr(sys.stdout, "isatty", lambda: terminal)
     port = testroot.free_port("127.0.0.1")
     assert cli.main(["--config", str(ROOT / "config/pipeline.yaml"), "--tickets-root",

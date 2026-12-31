@@ -17,7 +17,6 @@ use crate::record::kept::{File, Kept};
 use crate::val::{self, Val};
 
 // Returns: The journal's lines in ``data`` in order, a damaged one skipped.
-// Errors: Python's own, for one nested too deep.
 fn lines(data: &[u8]) -> PyResult<Vec<Val>> {
     let text = String::from_utf8_lossy(data);
     let mut out = Vec::new();

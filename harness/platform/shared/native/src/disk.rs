@@ -164,8 +164,9 @@ pub fn real(path: &Path) -> io::Result<PathBuf> {
 // Errors: OSError for what cannot be looked at, and for a link that leads round to itself.
 #[cfg(unix)]
 pub fn real_below(at: &Path, name: &Name) -> PyResult<PathBuf> {
+    use std::collections::HashMap;
     use std::os::unix::ffi::OsStrExt;
-    // What is still to follow, last first; None where a link's own path ends.
+    // What is still to follow, last first; None where the path of the link last opened ends.
     fn rest(name: &Name) -> impl Iterator<Item = Option<Vec<u8>>> {
         let named = name.split(|b| *b == b'/').rev();
         named
@@ -178,10 +179,14 @@ pub fn real_below(at: &Path, name: &Name) -> PyResult<PathBuf> {
         at.to_path_buf()
     };
     let mut left: Vec<Option<Vec<u8>>> = rest(name).collect();
+    // (Where each link led, None while it is followed: links to links, doubled, are else followed for ever.)
     let mut open: Vec<PathBuf> = Vec::new();
+    let mut led: HashMap<PathBuf, Option<PathBuf>> = HashMap::new();
     while let Some(part) = left.pop() {
         let Some(part) = part else {
-            open.pop();
+            if let Some(link) = open.pop() {
+                led.insert(link, Some(at.clone()));
+            }
             continue;
         };
         if part == b".." {
@@ -192,16 +197,22 @@ pub fn real_below(at: &Path, name: &Name) -> PyResult<PathBuf> {
         match std::fs::symlink_metadata(&here) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(refused_at(&e, &here)),
             Ok(found) if found.is_symlink() => {
-                if open.contains(&here) {
-                    return Err(refused_at(
-                        &io::Error::from_raw_os_error(libc::ELOOP),
-                        &here,
-                    ));
+                match led.get(&here) {
+                    Some(Some(there)) => {
+                        at = there.clone();
+                        continue;
+                    }
+                    Some(None) => {
+                        let round = io::Error::from_raw_os_error(libc::ELOOP);
+                        return Err(refused_at(&round, &here));
+                    }
+                    None => {}
                 }
                 let to = std::fs::read_link(&here).map_err(|e| refused_at(&e, &here))?;
                 if to.is_absolute() {
                     at = PathBuf::from("/");
                 }
+                led.insert(here.clone(), None);
                 open.push(here);
                 left.push(None);
                 left.extend(rest(to.as_os_str().as_bytes()));

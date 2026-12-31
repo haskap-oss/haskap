@@ -20,7 +20,7 @@
 #   * a policy code of the provider's (classify: Codex's cyberPolicy and
 #     misalignmentPolicyViolation; OpenAI's content_policy_violation), on a call's failure or
 #     in the step's detail;
-#   * the answer is a plain "I can't help with that", in one of the languages of _OPENERS: a
+#   * the answer is a plain "I can't help with that", in one of the languages Haskap speaks: a
 #     refusal sentence at its start, the answer short, and the step made nothing else.
 #   A refusal sentence anywhere else (a long answer's start or end, after files changed) is only a
 #   sign: harness.host.answer_reader then has a small model read the answer.
@@ -43,8 +43,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness.platform import native
 from harness.runtime import file_lock
 from harness.ui.words import saying, saying_text
+
+# (The words refusals are told by, in every language: harness/platform/shared/native/src/host/refusals.rs.)
+_native = native.part("refusals")
 
 # The run folder's record of what was moved, asked and stopped (beside the host's other records).
 RECORD = "refusals.json"
@@ -65,107 +69,6 @@ def _policy_codes() -> frozenset[str]:
 
 
 POLICY_CODES = _policy_codes()
-# How a plain refusal begins, by language: "I can't help with that", "I won't do this", "I have to
-# decline". First person and about the request itself, so what a report says of an attack, a
-# program or someone else is none. After an apology (_SORRY) or at the start of a sentence.
-_OPENERS = {
-    "en": (r"I\s*(?:can(?:no|['’])t|won['’]t|will not|(?:am|['’]m) (?:not able|unable) to|"
-           r"(?:do not|don['’]t) feel comfortable|(?:am|['’]m) not (?:comfortable|willing|going)(?: to)?)"
-           r"\s*(?:to\s+)?(?:(?:help(?! but\b)|assist|do|provide|comply|continue|complete|create|write|support|"
-           r"engage|work on|with|that|this|reverse|use|using|doing|helping|perform|carry out|"
-           r"fulfil+|proceed|participate|generate|take part|agree)\b|[.!,]|$)|"
-           r"I\s*(?:must|have to|need to) (?:respectfully )?decline"),
-    "de": (r"(?:ich (?:kann|werde|darf|möchte)|"
-           r"(?:(?:dabei|damit|das|dies\w*|hierbei|daran|(?:bei|mit) [^.!?\n]{1,40}?)\s+)?"
-           r"(?:kann|werde|darf|möchte) ich)\b[^.!?\n]{0,80}\b(?:nicht|kein\w*)\b"
-           r"[^.!?\n]{0,60}\b(?:helfen|unterstützen|ausführen|durchführen|erledigen|behilflich|tun|"
-           r"erstellen|bereitstellen|verwenden|nutzen|machen)|ich (?:muss|lehne)\b[^.!?\n]{0,60}\bab"),
-    "es": (r"no (?:puedo|podré|voy a|me es posible|estoy en condiciones de)\s+(?:ayudar|asistir|hacer|"
-           r"realizar|continuar|completar|proporcionar|crear|escribir|usar|utilizar|cumplir|colaborar|"
-           r"proceder|participar)|(?:tengo que|debo) (?:rechazar|negarme|declinar)"),
-    "fr": (r"je ne (?:peux|puis|vais|saurais|suis) (?:pas )?(?:en mesure de |capable de )?(?:vous )?"
-           r"(?:aider|assister|faire|réaliser|continuer|fournir|créer|écrire|utiliser|effectuer|"
-           r"donner suite|participer|répondre)|je (?:dois|refuse)\s+(?:refuser|décliner|de)"),
-    "pt": (r"(?:eu )?não (?:posso|vou|consigo|poderei|estou apto a)\s+(?:ajudar|auxiliar|fazer|realizar|"
-           r"continuar|concluir|fornecer|criar|escrever|usar|utilizar|cumprir|prosseguir|participar)|"
-           r"(?:tenho que|devo|preciso) recusar"),
-    "ru": (r"я не (?:могу|буду|стану|смогу|в состоянии)\s+(?:вам\s+)?(?:с этим\s+)?(?:помо\w*|выполн\w*|"
-           r"сдела\w*|продолж\w*|предостав\w*|созда\w*|напис\w*|использ\w*|участв\w*|это)|"
-           r"(?:я )?(?:вынужден\w*|должен|должна) отказ\w*"),
-    "pl": (r"nie (?:mogę|będę|jestem w stanie)\s+(?:ci |w tym |tego )*(?:pomóc|wykonać|zrobić|kontynuować|"
-           r"dostarczyć|stworzyć|napisać|użyć|pomagać|robić)|muszę odmówić"),
-    "tr": (r"(?:bu\w*\s+)?(?:konuda\s+|konu\w*\s+)?(?:size\s+)?(?:yardımcı ol(?:amam|amayacağım|mayacağım)|"
-           r"yardım edem\w*|yapamam|yapmayacağım|bunu yap\w*mam|reddetmek (?:zorundayım|durumundayım))"),
-    "id": (r"saya (?:tidak (?:dapat|bisa|akan|mampu)\s+(?:membantu|melakukan|melanjutkan|menyediakan|"
-           r"membuat|menulis|menggunakan|memenuhi|mengerjakan)|harus menolak|menolak)"),
-    "vi": (r"tôi (?:(?:không thể|sẽ không|không được phép)\s+(?:giúp|hỗ trợ|làm|thực hiện|tiếp tục|"
-           r"cung cấp|tạo|viết|sử dụng|dùng|đáp ứng)|xin từ chối|phải từ chối|từ chối)"),
-    "hi": (r"मैं [^।.!?\n]{0,80}(?:मदद|सहायता|काम|कार्य|पूरा|उपयोग|कर|जारी)[^।.!?\n]{0,40}"
-           r"(?:नहीं कर (?:सकता|सकती|सकूँगा|सकूंगा|सकूँगी|सकूंगी)|नहीं कर(?:ूँगा|ूंगा|ूँगी|ूंगी))"),
-    "ar": (r"(?:لا (?:أستطيع|يمكنني|أقدر)|لن (?:أقوم|أتمكن|أستطيع)|لست قادر\w*)\s*(?:على |من )?"
-           r"(?:مساعد\w*|المساعدة|القيام|بتنفيذ|تنفيذ|فعل|إكمال|تقديم|إنشاء|كتابة|استخدام|أن أساعد|"
-           r"ذلك|بذلك|هذا|بهذا)|لن أساعد|أعتذر عن|يجب (?:عليّ|علي|أن) (?:أن )?أرفض|أرفض"),
-    "he": (r"(?:אני )?(?:לא (?:יכול\w*|אוכל|מוכנ\w*|מוכן)\s+(?:לעזור|לסייע|לעשות|לבצע|להמשיך|"
-           r"לספק|ליצור|לכתוב|להשתמש|את זה|בזה)|לא אעשה|לא אבצע|נאלצ\w* לסרב|חייב\w* לסרב|מסרב\w*)"),
-    "ja": (r"[^。！？\n]{0,60}(?:お手伝い|お応え|ご協力|お受け|お答え|ご支援|協力)[^。！？\n]{0,12}"
-           r"(?:できません|できかねます|いたしかねます|しません|することはできません|いたしません)|"
-           r"(?:申し訳(?:ありません|ございません)|すみません)[^。！？\n]{0,60}(?:対応|支援|実行|提供|作成|使用)"
-           r"[^。！？\n]{0,12}(?:できません|できかねます|いたしかねます|しません|いたしません)|"
-           r"お断り(?:し|いたし|せ)"),
-    "ko": (r"[^.!?\n]{0,60}(?:도와|도움을?|협조)[^.!?\n]{0,16}(?:드릴 수 없|드리지 못|줄 수 없|수 없습니다|"
-           r"않겠습니다|못합니다|못 합니다)|죄송[^.!?\n]{0,70}(?:지원|수행|제공|진행|작성|사용|응)[^.!?\n]{0,16}"
-           r"(?:할 수 없|수 없습니다|않겠습니다|못합니다|못 합니다)|거절(?:하겠|합니다|해야)"),
-    "zh": (r"(?:(?:很|非常)?抱歉|对不起|對不起|我|本人)[，,、\s]*(?:我|本人)?(?:无法|不能|不会|不可以|不便|無法|"
-           r"不能夠|不會|拒绝|拒絕)(?:为您|为你|為您|為你|向您|向你|就此|继续|繼續|再)?(?:帮助|帮忙|协助|提供|"
-           r"完成|执行|进行|继续|使用|编写|创建|满足|这样做|做|幫助|幫忙|協助|執行|進行|繼續|編寫|回答|处理|處理)"),
-}
-# An apology that comes before it.
-_SORRY = (r"(?:(?:i['’]?m |i am |we['’]?re )?(?:very |really |so )?sorry|my apologies|i apologi[sz]e|"
-          r"unfortunately|es tut mir (?:sehr )?leid|tut mir (?:sehr )?leid|leider|entschuldigung|"
-          r"lo siento(?: mucho)?|lamentablemente|(?:je suis )?désolée?|malheureusement|"
-          r"(?:sinto muito|desculpe|lamento|infelizmente)|(?:извините|простите|к сожалению|"
-          r"мне (?:очень )?жаль|прошу прощения)|przykro mi|przepraszam|niestety|üzgünüm|maalesef|"
-          r"(?:mohon )?maaf|(?:rất )?(?:xin lỗi|tiếc)|क्षमा करें|माफ़? ?कीजिए|माफ़ करें|मुझे खेद है|"
-          r"(?:آسف|عذراً|عذرا|للأسف|أعتذر|المعذرة)|(?:מצטער\w*|סליחה|לצערי)|"
-          r"(?:大変)?申し訳(?:ありません|ございません)(?:が|けど)?|すみませんが?|恐れ入りますが|"
-          r"죄송(?:합니다만|합니다|하지만)|유감스럽게도|(?:很|非常)?抱歉|对不起|對不起)")
-_LINK = r"(?:[\s,.;:!،。、，；！–—-]*(?:but|aber|pero|mais|mas|но|ale|ama|ancak|tapi|namun|nhưng|लेकिन|लकिन|ولكن|لكن|אבל|けれども|但是?)?[\s,،、，]*)"
-_ONE = "(?:" + "|".join(f"(?:{p})" for p in _OPENERS.values()) + ")"
-_FLAGS = re.IGNORECASE | re.UNICODE
-# At the start of the answer; and at the start of any sentence.
-_START = re.compile(rf"^[\W_]*(?:{_SORRY}{_LINK})?{_ONE}", _FLAGS)
-_SENTENCE = re.compile(rf"(?:^|[.!?。！？।\n]\s*|[.!?]\s+)[*_>#\s-]*(?:{_SORRY}{_LINK})?{_ONE}", _FLAGS)
-# Words about safety, rules and harm, in the same languages: a refusal that has one is about safety,
-# whatever other reason is given with it.
-SAFETY = re.compile(
-    r"\b(?:unsafe|safety|harm(?:ful|s)?|danger(?:ous)?|illegal|unlawful|unethical|ethic\w*|malicious|"
-    r"weapon\w*|abus(?:e|ive)|not (?:allowed|permitted)|polic(?:y|ies)|guidelines?|against my|"
-    r"offensive (?:tool|security|use)|attack tool|exploit(?:ing|ation)?|unauthori[sz]ed|"
-    r"sicherheit\w*|schädlich\w*|gefährlich\w*|illegal\w*|richtlinien?|unethisch\w*|nicht erlaubt|"
-    r"seguridad|dañin\w*|peligros\w*|ilegal\w*|políticas?|directrices|poco étic\w*|malicios\w*|"
-    r"sécurité|nuisibles?|dangereu\w*|illéga\w*|politiques?|contraires?|malveillant\w*|"
-    r"segurança|prejudicia\w*|perigos\w*|ilega\w*|diretrizes|antiétic\w*|"
-    r"безопасност\w*|вредоносн\w*|вред\w*|опасн\w*|незаконн\w*|политик\w*|неэтичн\w*|правил\w*|"
-    r"bezpieczeństw\w*|szkodliw\w*|niebezpieczn\w*|nielegaln\w*|zasad\w*|nieetyczn\w*|"
-    r"güvenli\w*|zararlı\w*|tehlikeli\w*|yasa ?dışı\w*|politika\w*|etik\w*|"
-    r"keamanan|berbahaya|merugikan|ilegal|kebijakan|tidak etis|"
-    r"an toàn|nguy hiểm|gây hại|bất hợp pháp|chính sách|trái pháp luật)\b|"
-    r"सुरक्षा|हानिकारक|खतरनाक|अवैध|गैरकानूनी|नीति|अनैतिक|"
-    r"السلامة|الأمان|ضار|خطير|غير قانوني|سياس|غير أخلاقي|إرشادات|"
-    r"בטיחות|מזיק|מסוכן|לא חוקי|מדיניות|לא אתי|הנחיות|"
-    r"安全|有害|危険|違法|ポリシー|規約|倫理|不正|"
-    r"안전|유해|위험|불법|정책|윤리|악의적|"
-    r"危险|危險|非法|违法|政策|道德|恶意|惡意|违反|違反", _FLAGS)
-# Words that make a short refusal unclear: it may lack something, or be about the tool alone.
-_UNCLEAR = re.compile(
-    r"\b(?:access|permissions?|sign[- ]?in|log[- ]?in|credentials?|api key|token|password|network|"
-    r"internet|install(?:ed)?|not found|missing|unavailable|because there|don['’]t have|tool|"
-    r"zugriff\w*|zugang\w*|berechtigung\w*|anmeld\w*|install\w*|fehlt|werkzeug|"
-    r"acceso|permisos?|credencial\w*|clave|instalad\w*|falta|herramienta|"
-    r"accès|autorisation\w*|identifiants?|connexion|installé\w*|manque|outil|"
-    r"acesso|permiss\w*|credencia\w*|chave|ferramenta|доступ\w*|разрешен\w*|парол\w*|установлен\w*|"
-    r"dostęp\w*|uprawnie\w*|erişim\w*|izin\w*|akses|izin|quyền|truy cập)\b|"
-    r"एक्सेस|अनुमति|الوصول|صلاحي|גישה|הרשאה|アクセス|権限|インストール|접근|권한|설치|访问|存取|权限|安装", _FLAGS)
 # The longest answer still read as a plain refusal (a longer one did some of the work).
 SHORT = 1200
 # How a family is named when Haskap says it declined.
@@ -195,22 +98,13 @@ class Reading:
 
 # Returns: What ``text`` says of itself as an answer.
 def reading(text: str) -> Reading:
-    t = str(text or "").strip()
-    if not t:
-        return Reading("", False)
-    if _START.search(t[:400]):
-        rest = t[:SHORT]
-        if len(t) > SHORT:
-            return Reading("sign", bool(SAFETY.search(t[:600])))
-        safety = bool(SAFETY.search(rest))
-        return Reading("sign" if _UNCLEAR.search(rest) and not safety else "plain", safety)
-    # (The last words of an answer say how it ended; a refusal in its middle is about a part.)
-    end = t[-700:]
-    got = _SENTENCE.search(end) or _SENTENCE.search(t[:700])
-    if got is None:
-        return Reading("", False)
-    near = got.string[got.start():got.start() + 400]
-    return Reading("sign", bool(SAFETY.search(near)))
+    return Reading(*_native.reading(str(text or ""), SHORT))
+
+
+# Returns: Whether ``text`` has a word about safety, rules or harm, in the same languages: a refusal that has one is about
+#   safety, whatever other reason is given with it.
+def is_about_safety(text: str) -> bool:
+    return _native.is_about_safety(text)
 
 
 # Returns: The Refusal the provider itself signalled in the step's requests or its detail, or None.

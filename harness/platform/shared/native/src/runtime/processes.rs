@@ -42,9 +42,11 @@ impl Stat {
         })
     }
 
-    // Returns: Process ``pid``'s, or None when there is none (or its name is no text).
+    // Returns: Process ``pid``'s, or None when there is none. (The kernel cuts a program's name at 15 bytes, in
+    //   the middle of a letter too, so the text need not be whole; what is read comes after the name.)
     fn of(pid: i64) -> Option<Self> {
-        Self::parsed(&fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+        let raw = fs::read(format!("/proc/{pid}/stat")).ok()?;
+        Self::parsed(&String::from_utf8_lossy(&raw))
     }
 
     // Whether it has ended (and is only not reaped yet).

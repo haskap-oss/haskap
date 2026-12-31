@@ -1,7 +1,8 @@
 # tests/record/test_read_steps.py
 # Purpose: harness.record.jsonl.read_steps, which a run's pages ask again and again, says of a run's
 #   record what reading all of it says, without its files and log lines (adapter_signal): as the record
-#   grows, when it is written anew, with a line that is no JSON, and where there is no record to read.
+#   grows, when it is written anew, with a line that is no JSON, and where there is no record to read. One line
+#   nested without end takes no other line, no output and no page away.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -14,7 +15,9 @@ import threading
 
 import pytest
 
-from harness.record import jsonl
+from harness.host import estimate, evidence, needs_you
+from harness.record import jsonl, library
+from harness.ui import host_runs
 
 SIGNAL = {"event": "adapter_signal", "signal": "file", "path": "outputs/é.txt"}
 
@@ -115,3 +118,61 @@ def test_a_record_touched_without_end_is_read_and_done(tmp_path):
     stop.set()
     toucher.join()
     assert got == [[{"event": "run_start"}]] * 200
+
+
+# A line nested deeper than any of Haskap's is read, or is one line that cannot be: the rest of the record is there.
+@pytest.mark.parametrize("deep", [600, 901, 1500, 200_000])
+def test_a_line_nested_without_end_takes_nothing_else_away(tmp_path, deep):
+    run, nested = tmp_path / "runs" / "run-1", '"items": ' + "[" * deep + "]" * deep + "}\n"
+    (run / "host").mkdir(parents=True)
+    (run / "outputs").mkdir()
+    (run / "outputs" / "a.md").write_text("a")
+    (run / "host" / "run.json").write_text("{}")
+    (run / "host" / "workflow.json").write_text('{"nodes": [], "edges": []}')
+    done = {"event": "adapter_finished", "state": "s", "outputs": [{"path": "outputs/a.md", "name": "a", "kind": "log"}]}
+    audit = run / "audit.jsonl"
+    audit.write_text('{"event": "host_step", ' + nested + '{"event": "adapter_finished", ' + nested + json.dumps(done) + "\n")
+    (run / "proxy.jsonl").write_text('{"status": 200, "model": "m", ' + nested + '{"status": 200, "model": "m"}\n')
+    (run / "risk-checks.jsonl").write_text('{"command": "x", ' + nested + '{"command": "run SKILL.md"}\n')
+    got = jsonl.read_tolerant(audit)
+    assert [r["event"] for r in got.records][-1] == "adapter_finished"
+    assert got.problems == ([] if deep < 2000 else [{"line": n, "why": "is not JSON"} for n in (1, 2)])
+    if deep < 2000:
+        assert len(jsonl.read(audit).records) == 3
+    else:
+        with pytest.raises(jsonl.CorruptRecord, match="line 1 is not JSON"):
+            jsonl.read(audit)
+    assert [r["name"] for r in library.run_outputs(run)] == ["a.md"]
+    assert len(library.index([run.parent], tmp_path / "none")) == 1
+    assert estimate.usage_of(run)["requests"] >= 1
+    assert evidence._guarded(run, {}, ["SKILL.md"])
+    assert isinstance(needs_you.reasons(run), list) and isinstance(host_runs.events_of(run), list)
+
+
+# A look at a run's record that ends half way leaves nothing of it taken: the next one has each row once.
+def test_a_look_that_fails_half_way_takes_no_row_twice(tmp_path, monkeypatch):
+    (tmp_path / "host").mkdir()
+    (tmp_path / "host" / "workflow.json").write_text('{"nodes": [], "edges": []}')
+    path = tmp_path / "audit.jsonl"
+    for n in range(3):
+        jsonl.append(path, {"event": "host_step", "node": "a", "node_type": "check", "outcome": "failed", "detail": f"d{n}"})
+    real = json._default_decoder
+
+    class Fails:
+        def decode(self, text):
+            if "d2" in text:
+                raise MemoryError
+            return real.decode(text)
+
+    monkeypatch.setattr(json, "_default_decoder", Fails())
+    with pytest.raises(MemoryError):
+        host_runs.events_of(tmp_path)
+    monkeypatch.setattr(json, "_default_decoder", real)
+    assert len(host_runs.events_of(tmp_path)) == 3
+
+
+# A candidate whose folder no file can be in is none.
+def test_a_folder_no_file_can_be_in_holds_no_candidate(tmp_path):
+    (tmp_path / "host").mkdir()
+    (tmp_path / "host" / "candidate.json").write_text('{"folder": "\\ud800"}')
+    assert isinstance(needs_you.reasons(tmp_path), list)

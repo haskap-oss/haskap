@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use pyo3::exceptions::PyUnicodeEncodeError;
 use pyo3::prelude::*;
 
 use crate::files::{self, MAX_ARTIFACT};
@@ -58,10 +59,16 @@ fn candidate(folder: &Path) -> PyResult<Option<Val>> {
     };
     let at = Python::attach(|py| {
         let path = py.import("pathlib")?.getattr("Path")?.call1((at,))?;
-        path.call_method1("joinpath", ("checks.json",))?
-            .extract::<std::path::PathBuf>()
+        let path = path.call_method1("joinpath", ("checks.json",))?;
+        match path.extract::<std::path::PathBuf>() {
+            Ok(path) => Ok(Some(path)),
+            // (A name no file can have names no candidate.)
+            Err(e) if e.is_instance_of::<PyUnicodeEncodeError>(py) => Ok(None),
+            Err(e) => Err(e),
+        }
     })?;
-    Ok(files::json(&at)?.filter(|c| c.dict().is_some()))
+    let read = at.map(|at| files::json(&at)).transpose()?.flatten();
+    Ok(read.filter(|c| c.dict().is_some()))
 }
 
 #[pymodule(name = "needs_you")]

@@ -242,7 +242,12 @@ impl Price {
         let d = as_dict(d).unwrap_or_else(|| PyDict::new(d.py()));
         let long = inner(&d, "long_context")?;
         let above = match some(&long, "above")? {
-            Some(n) => n.py().get_type::<PyInt>().call1((n,))?.extract()?,
+            Some(n) => {
+                // (One past what is counted here is a tier no request reaches, or one every request is in.)
+                let n = n.py().get_type::<PyInt>().call1((n,))?;
+                let past = if n.gt(0)? { i64::MAX } else { i64::MIN };
+                n.extract().unwrap_or(past)
+            }
             None => 0,
         };
         let source = some(&d, "source")?.or(source);
