@@ -4167,7 +4167,10 @@ def _workdir_mounts(pack, workdir: str, rw: list[Path]) -> list[tuple[str, ...]]
 #   with a hub HF_HUB_CACHE and HF_HUB_OFFLINE; nothing when it is not made or its source is
 #   not here now (packs.checkout_source: an optional data set not fetched). The optional data
 #   sets its links lead to are bound read-only at their own paths with the pack's others.
-# Errors: Refused when the pack is not installed as pinned.
+# Errors: Refused when the pack is not installed as pinned, or a program of another of its runs, which
+#   work in the same checkout, has put a link on the way to a part since it was made ready: bubblewrap
+#   would make the part's folder where that leads. (The folders on the way are not bound themselves,
+#   which would hold them in place: a program could then move nothing from one part to another.)
 def _checkout_mounts(pack, env: dict) -> list[tuple[str, ...]]:
     from harness.entries import packs
 
@@ -4194,6 +4197,12 @@ def _checkout_mounts(pack, env: dict) -> list[tuple[str, ...]]:
         if root not in src.parents:
             raise Refused(f"{pack.manifest.name}: {rel} is not in its installation")
         if src.is_dir():
+            if sys.platform.startswith("linux"):
+                try:
+                    os.close(anchored.hold(real, at))
+                except OSError as exc:
+                    raise Refused(f"another run of {pack.manifest.name} changed {at} in the copy of its tools "
+                                  f"they share as this one started: start it again ({exc})") from exc
             out.append(("--ro-bind", str(src), str(real / at)))
     if c.links and len(out) == 1:
         # None of its parts is installed here (each only with an NVIDIA GPU): the host is told
