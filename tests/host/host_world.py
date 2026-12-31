@@ -315,7 +315,7 @@ class World:
     def host(self, data: dict, *, record=None, model: str = MODEL, **kw) -> graph.Host:
         run = graph.HostRun(run_dir=self.run_dir, run_id=self.run_id,
                             workflow=hw.parse(data), route=model.split("/")[0], model=model,
-                            record=record or self.audit.record, proxy=self.proxy,
+                            record=record or self.audit.record, disk=self.audit.disk, proxy=self.proxy,
                             workspace=self.workspace, repo=self.repo, base=self.base, **kw)
         return graph.Host(run)
 

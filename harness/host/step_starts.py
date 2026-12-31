@@ -109,7 +109,7 @@ def keep(run, node, visit: int, state: dict) -> None:
                      for d in HELD if (host / d).is_dir()},
             "loose": _loose(run.run_dir),
             "texts": {n: kept.put((host / n).read_bytes()) for n in TEXTS if (host / n).is_file()},
-            "ledger": ledger.summary() if ledger is not None else {}})
+            "ledger": ledger.summary() if ledger is not None else {}}, disk=run.disk, must=False)
     except (OSError, ValueError, TypeError):
         # (No room, say: this step is not one to go back to, and the run goes on.)
         path.unlink(missing_ok=True)

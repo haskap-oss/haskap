@@ -1,20 +1,25 @@
 # harness/host/checkpoint.py
 # Purpose: LangGraph's checkpointer for a host run, kept as one JSON file in the run folder
-#   (host/checkpoint.json): LangGraph's in-memory saver, written out whole after every
-#   checkpoint and every node's writes (temporary file, fsync, rename, so a crash leaves
-#   the last complete file), and read back when the run is resumed in another process.
+#   (host/checkpoint.json): LangGraph's in-memory saver, its newest checkpoint written out
+#   after every checkpoint and every node's writes (temporary file, fsync, rename, so a crash
+#   leaves the last complete file), and read back when the run is resumed in another process.
 # Used by: harness.host.graph, tests/host.
 #
 # Values are serialized by LangGraph's JsonPlusSerializer in its strict mode: no pickle,
 # and only LangGraph's own safe types are rebuilt from the file, so a changed file cannot
 # make the host construct arbitrary objects. The host's state holds JSON data only.
+#
+# The file holds the newest checkpoint of each thread, which is all a run goes on from: with every
+# earlier one in it, it grew by the whole state at each step and was written again each time. (What a
+# person goes back to is kept beside it: harness.host.step_starts.)
+#
+# The file is written in the run's disk line, after the records written before it. A run waits for that
+# line before a step does anything (harness.host.graph), so LangGraph itself does not.
 
 from __future__ import annotations
 
 import base64
 import json
-import os
-import tempfile
 import threading
 from collections import defaultdict
 from pathlib import Path
@@ -23,7 +28,7 @@ from typing import Any
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 
-from harness.runtime import file_lock
+from harness.platform import native
 
 FILE_FORMAT = "haskap-host-checkpoint/1"
 
@@ -42,14 +47,17 @@ def _untyped(v: list) -> tuple[str, bytes]:
     return (str(v[0]), base64.b64decode(v[1]))
 
 
-# A checkpointer whose every change is persisted to ``path`` before LangGraph goes on.
+# A checkpointer whose every change is asked to be written to ``path``.
 class FileSaver(InMemorySaver):
 
-    # Reads ``path`` when it exists.
+    # Reads ``path`` when it exists. ``disk`` is the disk line of its run (harness.record.audit.AuditLog.disk);
+    #   without one, each change is safe in the file before LangGraph goes on.
     # Errors: ValueError when the file exists but is not a host checkpoint file.
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, disk=None) -> None:
         super().__init__(serde=strict_serde())
         self.path = Path(path)
+        self._own = disk is None
+        self._disk = native.part("disk_line").DiskLine() if disk is None else disk
         self._io = threading.RLock()
         if self.path.exists():
             self._load()
@@ -62,11 +70,12 @@ class FileSaver(InMemorySaver):
         return out
 
     # Saves a node's writes, then the file: a node that finished is not run again by a
-    # resume after a crash in the same step.
+    # resume after a crash in the same step. (LangGraph's next checkpoint comes right after it, and
+    # holds them: the file is written once for both, or with what the run waits for before that.)
     def put_writes(self, config, writes, task_id, task_path=""):
         with self._io:
             super().put_writes(config, writes, task_id, task_path)
-            self._save()
+            self._save(soon=False)
 
     # Deletes a thread, then the file.
     def delete_thread(self, thread_id: str) -> None:
@@ -74,33 +83,38 @@ class FileSaver(InMemorySaver):
             super().delete_thread(thread_id)
             self._save()
 
-    # Writes every checkpoint, write and value to the file (temporary file, fsync, rename).
-    def _save(self) -> None:
+    # Returns: The newest checkpoint of each thread (and namespace) as storage has them, and the keys of
+    #   the values it stands on.
+    def _newest(self) -> tuple[list, set]:
+        rows, values = [], set()
+        for t, by_ns in self.storage.items():
+            for ns, by_id in by_ns.items():
+                if by_id:
+                    cid = max(by_id)
+                    c, m, parent = by_id[cid]
+                    rows.append((t, ns, cid, c, m, parent))
+                    versions = self.serde.loads_typed(c)["channel_versions"]
+                    values.update((t, ns, k, v) for k, v in versions.items())
+        return rows, values
+
+    # Has the newest checkpoints, their writes and values written to the file: at once, or where ``soon`` is
+    #   false with what comes next.
+    def _save(self, *, soon: bool = True) -> None:
+        rows, values = self._newest()
+        now = {r[:3] for r in rows}
         doc = {
             "format": FILE_FORMAT,
             "storage": [[t, ns, cid, _typed(c), _typed(m), parent]
-                        for t, by_ns in self.storage.items()
-                        for ns, by_id in by_ns.items()
-                        for cid, (c, m, parent) in by_id.items()],
+                        for t, ns, cid, c, m, parent in rows],
             "writes": [[list(outer), list(inner), [w[0], w[1], _typed(w[2]), w[3]]]
-                       for outer, by_inner in self.writes.items()
+                       for outer, by_inner in self.writes.items() if outer in now
                        for inner, w in by_inner.items()],
-            "blobs": [[list(k), _typed(v)] for k, v in self.blobs.items()],
+            "blobs": [[list(k), _typed(v)] for k, v in self.blobs.items() if k in values],
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        # A name mkstemp makes up and creates itself: a link planted at a guessed
-        # temporary name is never written through onto its target.
-        fd, tmp = tempfile.mkstemp(prefix=f".{self.path.name}.", dir=self.path.parent)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(doc, f)
-                f.flush()
-                os.fsync(f.fileno())
-            file_lock.replace(tmp, self.path)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
-        file_lock.fsync_dir(self.path.parent)
+        self._disk.replace(self.path, json.dumps(doc).encode(), folder=True, soon=soon)
+        if self._own:
+            self._disk.wait()
 
     # Reads the file into the saver's maps.
     def _load(self) -> None:
