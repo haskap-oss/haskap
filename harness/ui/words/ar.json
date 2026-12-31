@@ -1947,11 +1947,10 @@
  "Already included: {names}.": "مضمّنة بالفعل: {names}.",
  "{name} (for {what})": "{name} (لـ {what})",
  "Added: {names}.": "تمت الإضافة: {names}.",
- "{name} (by its own installer)": "{name} (بواسطة مثبّته الخاص)",
  "Versions and checks": "الإصدارات والفحوصات",
  "built from source": "مبني من المصدر",
  "commit {id}": "الإيداع {id}",
- "Added by its own installer when a tool asked: {names} (every file checked against its lock)": "أضافها مثبّته الخاص عندما طلبتها أداة: {names} (تم فحص كل ملف مقابل ملف القفل)",
+ "Installed before its next run: {names} (every file checked against its lock)": "تُثبَّت قبل تشغيله التالي: {names} (يُتحقَّق من كل ملف وفق ملف القفل الخاص به)",
  "Not added: {request} (asked for while it worked).": "لم تتم الإضافة: {request} (طُلب أثناء عمله).",
  "Not added: {request}.": "لم تتم الإضافة: {request}.",
  "Kept between runs": "محفوظ بين عمليات التشغيل",
@@ -5796,8 +5795,12 @@
  "How steps run": "كيف تعمل الخطوات",
  "How a step is going": "كيف تسير الخطوة",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "ما يعنيه كل لون في الرسم البياني. لمربع الخطوة والخطوط المؤدية إليها اللون نفسه.",
+<<<<<<< HEAD
  "Left out, as the project’s .gitignore says: {names}": "مستبعد، كما يحدد ملف ‎.gitignore الخاص بالمشروع: {names}",
  "Left out, as a Git repository of its own inside the copy: {names}": "مستبعد، لأنه مستودع Git مستقل داخل النسخة: {names}",
  "Changed too, but not shown here: {names}": "تغيّر أيضًا، لكنه غير معروض هنا: {names}",
  "Changed in the run’s copy, but not part of this change: {names}": "تغيّر في نسخة التشغيل، لكنه ليس جزءًا من هذا التغيير: {names}"
+=======
+ "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "هذه القيمة قصيرة أو كلمة عادية. يحجب Haskap قيمة المفتاح في كل ما يعطيه للوكلاء والمراجعين، لذا يُحجب عنهم النص نفسه في الكود والنتائج أيضًا. قيمة أطول وعشوائية تجنّب ذلك."
+>>>>>>> digest-keys
 }

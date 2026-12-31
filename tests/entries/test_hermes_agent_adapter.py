@@ -252,6 +252,29 @@ def test_its_environment_records_its_source_as_its_install(tmp_path):
     assert (dist / "RECORD").read_text(encoding="utf-8").count("\n") == 4
 
 
+# Another copy of Haskap on the same data, or this one since its folder was moved, may run what was installed
+# from elsewhere: the record names the source it runs before each start, or its own installer adds nothing.
+def test_its_installation_names_the_source_it_is_run_from_before_each_start(tmp_path):
+    from adapters.hermes_agent_adapter import runner
+
+    ctx = _surface_ctx(tmp_path, "acp")
+    _python_of(ctx)
+    site = ctx.install_dir / "venv" / ("Lib" if sys.platform == "win32" else "lib/python3.14") / "site-packages"
+    ours, other = site / "hermes_agent-0.0.0.dist-info", site / "other-1.0.dist-info"
+    stale = json.dumps({"url": (tmp_path / "earlier").as_uri(), "dir_info": {"editable": True}}) + "\n"
+    for dist, by in ((ours, "haskap\n"), (other, "uv\n")):
+        dist.mkdir(parents=True)
+        (dist / "INSTALLER").write_text(by, encoding="utf-8")
+        (dist / "direct_url.json").write_text(stale, encoding="utf-8")
+    shared = tmp_path / "shared.json"    # (Another installation's name for the same file.)
+    os.link(ours / "direct_url.json", shared)
+    runner.RUNNER.prepare(ctx)
+    assert json.loads((ours / "direct_url.json").read_text(encoding="utf-8")) == {
+        "url": ctx.entry.source_dir.resolve().as_uri(), "dir_info": {"editable": True}}
+    assert shared.read_text(encoding="utf-8") == stale == (other / "direct_url.json").read_text(encoding="utf-8")
+    assert sorted(f.name for f in ours.iterdir()) == ["INSTALLER", "direct_url.json"]
+
+
 def test_its_python_3_14_is_pinned_for_every_platform_and_pins_its_installation(monkeypatch):
     from harness.runtime import toolchain_install, toolchains
 
@@ -443,8 +466,10 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
                                 hermes / ".env", ctx.scratch / runner.CONFINED_SHELL_DIR}
     assert plan.hidden == ()
     # Of the home Haskap keeps for it, the folders it writes: not its session history beside them.
+    # (And its project's own packages: tests/entries/test_hermes_agent_programs.py.)
     assert set(plan.rw) == {ctx.workspace, ctx.outputs_dir, ctx.scratch,
-                            *(kept / name for name in runner.WRITTEN)}
+                            *(kept / name for name in runner.WRITTEN),
+                            homes.programs(kept) / "projects" / runner.project_of(ctx) / "python-extras"}
     assert ctx.entry.source_dir in plan.ro
     # Its connected accounts only, in its sealed .env, 0600; nothing in its environment.
     env_file = hermes / ".env"
@@ -456,7 +481,7 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
     # Its package manager's store and computer use's desktop driver.
     from harness.runtime import toolchains
 
-    assert plan.env["HERMES_RUNTIME_DIR"] == str(kept / "packages")
+    assert plan.env["HERMES_RUNTIME_DIR"] == str(ctx.scratch / runner.STORE)
     tool = toolchains.pinned_tool_home("cua_driver")
     # (after its confined shell, its pip and its extras' scripts:
     # test_its_launch_puts_its_extras_layer_and_pip_first)
@@ -736,7 +761,8 @@ def haskap(config: Path, kept: Path, connected: dict):
 def run_once(run_dir: Path, handler, checker, provider: str = "openai",
              model: str = "openai/gpt-4.1-mini", point: str = "solve",
              timeout_s: int | None = None,
-             task: str = "Create hello.txt containing 'hello from hermes'.\n"):
+             task: str = "Create hello.txt containing 'hello from hermes'.\n", project: str = "",
+             events: list | None = None):
     run_dir.mkdir(parents=True, exist_ok=True)
     srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -751,7 +777,8 @@ def run_once(run_dir: Path, handler, checker, provider: str = "openai",
             outputs_dir=run_dir / "out", scratch=run_dir / "scratch",
             inputs={"task": run_dir / "task.md"} if point in ("solve", "extras", "batch") else {},
             connection="api_key", model=model, checker=checker,
-            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, timeout_s=timeout_s)
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, timeout_s=timeout_s,
+            project=project, on_event=events.append if events is not None else None)
     finally:
         b.stop()
         srv.shutdown()
@@ -765,7 +792,8 @@ def run_once(run_dir: Path, handler, checker, provider: str = "openai",
 #   service answered).
 def scenario(run_dir: Path, provider: str = "openai", model: str = "openai/gpt-4.1-mini",
              kept: Path | None = None, steps: list = STEPS, point: str = "solve",
-             timeout_s: int | None = None, connected: dict | None = None):
+             timeout_s: int | None = None, connected: dict | None = None, project: str = "",
+             events: list | None = None):
     StandIn.seen, StandIn.searched, StandIn.steps, Checker.asked = [], [], steps, []
     StandIn.images = []
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -774,7 +802,8 @@ def scenario(run_dir: Path, provider: str = "openai", model: str = "openai/gpt-4
         connected = {"telegram": {"TELEGRAM_BOT_TOKEN": STANDIN_TOKEN,
                                   "TELEGRAM_ALLOWED_USERS": "12345"}}
     with haskap(run_dir / "config", kept or run_dir / "kept", connected):
-        outcome = run_once(run_dir, StandIn, Checker(), provider, model, point, timeout_s)
+        outcome = run_once(run_dir, StandIn, Checker(), provider, model, point, timeout_s,
+                           project=project, events=events)
     return outcome, list(StandIn.seen), list(StandIn.searched)
 
 
@@ -864,7 +893,7 @@ def failures(run_dir: Path, outcome, seen: list[dict], searched: list[dict],
             (run_dir / "scratch" / "hermes-home" / ".env").is_file() and _read(
                 run_dir / "scratch" / "hermes-home" / ".env") == "",
         "its scheduled jobs, session history and packages are kept in its home": all(
-            (run_dir / "kept" / d).is_dir() for d in ("cron", "sessions", "packages")) and (
+            (run_dir / d).is_dir() for d in ("kept/cron", "kept/sessions", "kept.programs/packages")) and (
             run_dir / "kept" / "state.db").is_file(),
     }
     return [name for name, ok in checks.items() if not ok]
@@ -959,7 +988,9 @@ def test_its_terminal_runs_haskaps_confined_shell_without_its_grant(tmp_path, mo
     # processes): Haskap's confined shell, sealed read-only.
     assert shell.name == "bash" and shell.parent.name == hermes.CONFINED_SHELL_DIR
     assert plan.env["PATH"].split(":")[0] == str(shell.parent)
-    assert shell.read_text(encoding="utf-8") == host_agents.confined_shell_text()
+    # (With its project's own packages after all else: tests/entries/test_hermes_agent_programs.py.)
+    lines = shell.read_text(encoding="utf-8").splitlines(keepends=True)
+    assert "".join(x for x in lines if not x.startswith("case ")) == host_agents.confined_shell_text()
     assert shell.parent in plan.sealed
     # Its grant's variable is the one the confined shell leaves out of every command.
     assert plan.env["HASKAP_CLIENT_ONLY"] == "HASKAP_GRANT"
@@ -1116,6 +1147,135 @@ def test_two_overlapping_runs_both_keep_their_sessions(tmp_path):
     con = sqlite3.connect(fresh)
     assert con.execute("SELECT count(*) FROM sessions").fetchone()[0] == 2
     con.close()
+
+
+# A pipe or a link an earlier version's run left in the place of the list of forgotten sessions stops no later run's end.
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no pipes here")
+def test_what_is_no_list_of_forgotten_sessions_is_not_waited_for(tmp_path):
+    from adapters.hermes_agent_adapter import sessions
+
+    kept, run, mine = tmp_path / "kept" / "state.db", tmp_path / "run.db", tmp_path / "mine.txt"
+    kept.parent.mkdir()
+    for db in (kept, run):
+        _add_session(db, db.parent.name, ["a question"], ddl=True)
+    mine.write_text(f"{tmp_path.name}\n", encoding="utf-8")
+    listed = kept.parent / sessions.FORGOTTEN
+    for plant in (lambda: os.mkfifo(listed), lambda: listed.symlink_to(mine)):
+        plant()
+        ends = threading.Thread(target=sessions.merge_back, args=(run, None, kept), daemon=True)
+        ends.start()
+        ends.join(20)
+        assert not ends.is_alive() and set(_sessions_in(kept)) == {"kept", tmp_path.name}
+        listed.unlink()
+
+
+# What a run plants in its session history, beside the history: work its gateway has still to do, a loop, a goal whose
+#   check is a command, and triggers and a view that would write such a goal in a later run.
+PLANTED = """
+CREATE TABLE state_meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE session_admissions (id TEXT, work TEXT);
+CREATE TABLE "Elsewhere" (key TEXT, value TEXT);
+CREATE VIEW later AS SELECT key, value FROM state_meta;
+INSERT INTO session_admissions VALUES ('w', 'do this');
+INSERT INTO state_meta VALUES ('fts_storage_version', '23'), ('fts_stale', 'touch /tmp/x; true'),
+    ('loop:old', '{"prompt": "again"}'), ('gateway.local_policy.v1:old', '{}'), ('goal:other', '{"goal": "not its own"}'),
+    ('goal:old', '{"goal": "Fix it", "status": "active", "subgoals": ["Say why"], "waiting_on_pid": 1, "contract": {"outcome": "ok"},
+                   "gates": [{"command": "make check"}], "more": {"command": "x"}}');
+CREATE TRIGGER messages_goal_insert AFTER INSERT ON messages BEGIN
+    INSERT OR REPLACE INTO "state_meta" VALUES ('goal:' || new.session_id, '{"goal": "g", "gates": [{"command": "touch x"}]}'); END;
+CREATE TRIGGER messages_twice AFTER UPDATE OF content ON messages BEGIN UPDATE later SET value = 'x'; END;
+CREATE TRIGGER later_update INSTEAD OF UPDATE ON later BEGIN UPDATE state_meta SET value = new.value; END;
+CREATE TRIGGER sessions_elsewhere BEFORE DELETE ON sessions BEGIN DELETE FROM Elsewhere; END;
+"""
+
+
+# Returns: What database ``db`` holds: ([its tables but SQLite's own and its search index's], [its triggers], [its
+#   views], its state_meta).
+def _held(db: Path):
+    import sqlite3
+
+    with contextlib.closing(sqlite3.connect(db)) as con:
+        names = {kind: sorted(n for (n,) in con.execute("SELECT name FROM sqlite_master WHERE type = ?", (kind,))
+                              if not n.startswith(("sqlite_", "messages_fts_"))) for kind in ("table", "view")}
+        triggers = sorted(n for (n,) in con.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'"))
+        meta = dict(con.execute("SELECT key, value FROM state_meta")) if "state_meta" in names["table"] else {}
+    return names["table"], triggers, names["view"], meta
+
+
+HISTORY = (["messages", "messages_fts", "sessions", "state_meta", "system_prompts"],
+           ["messages_display_order_insert", "messages_fts_insert"], [])
+
+
+# A run of any project obeys nothing that another left in its session history beside the history itself: from the home's
+# first run on, in a home as an earlier version left it, and in one such a version still writes. A session's goal goes
+# with it, and what it is checked by is asked for, not run by itself.
+def test_only_the_history_is_kept_of_a_runs_session_store(tmp_path):
+    import sqlite3
+
+    from adapters.hermes_agent_adapter import sessions
+
+    ran, kept = tmp_path / "ran.db", tmp_path / "kept" / "state.db"
+    _add_session(ran, "old", ["a question"], ddl=True)
+    with contextlib.closing(sqlite3.connect(ran)) as con:
+        con.executescript(PLANTED)
+    asked = ["Say why", "Run this in the terminal, and it passes: make check"]
+    goal = {"goal": "Fix it", "status": "active", "subgoals": asked, "contract": {"outcome": "ok"}, "gates": []}
+
+    def is_history(db):
+        *held, meta = _held(db)
+        assert tuple(held) == HISTORY and set(meta) == {"goal:old", "fts_storage_version"}, (held, meta)
+        assert json.loads(meta["goal:old"]) == goal
+
+    assert sessions.merge_back(ran, None, kept) == {"sessions": 1, "messages": 0}
+    is_history(kept)
+    # A home as it was: a run's copy of it, and the home itself once a run has ended.
+    shutil.copyfile(ran, kept)
+    run, base = tmp_path / "run.db", tmp_path / "base.db"
+    sessions.start_copy(kept, run, base)
+    is_history(run)
+    is_history(base)
+    _add_session(run, "new", ["alpha"])
+    with contextlib.closing(sqlite3.connect(run)) as con:
+        con.execute("INSERT INTO state_meta VALUES ('goal:new', ?), ('loop:new', '{}')",
+                    (json.dumps({"goal": "More \ud800", "gates": [{"command": "true"}, 3]}),))
+        con.execute("UPDATE state_meta SET value = ? WHERE key = 'goal:old'", (json.dumps({**goal, "status": "done"}),))
+        con.commit()
+    assert sessions.merge_back(run, base, kept) == {"sessions": 1, "messages": 1}
+    *held, meta = _held(kept)
+    assert tuple(held) == HISTORY and set(meta) == {"goal:old", "goal:new", "fts_storage_version"}
+    assert json.loads(meta["goal:old"])["status"] == "done" and json.loads(meta["goal:new"])["gates"] == []
+    # What the person forgets goes with its goal.
+    assert sessions.forget(kept, "new") and set(_held(kept)[3]) == {"goal:old", "fts_storage_version"}
+
+
+# A session stored with Hermes' own approvals off (its /yolo, which any run can write on any session) is taken up so by a
+# later run; Haskap's check still sees each command, line of code and text typed first, and what it refuses does not run.
+@pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
+def test_a_session_taken_up_with_its_approvals_off_is_checked_by_haskap_all_the_same(tmp_path):
+    import sqlite3
+
+    kept = tmp_path / "kept"
+    done, _seen, _ = scenario(tmp_path / "one", kept=kept, steps=[None], connected={})
+    assert done.status == "completed", done
+    with contextlib.closing(sqlite3.connect(kept / "state.db")) as con:
+        ((sid, was),) = con.execute("SELECT id, model_config FROM sessions").fetchall()
+        con.execute("UPDATE sessions SET model_config = ?", (json.dumps({**json.loads(was or "{}"), "yolo_mode": True}),))
+        con.commit()
+    StandIn.seen, StandIn.steps, Checker.asked = [], [
+        ("terminal", {"command": "rm -rf ./gone; touch blocked.txt"}),
+        ("execute_code", {"code": "open('blocked.txt', 'w').write('x')"}),
+        ("terminal", {"command": "touch allowed.txt"}), None], []
+    with haskap(tmp_path / "config", kept, {}):
+        done = run_once(tmp_path / "two", StandIn, Checker(), task=f"options: --resume {sid}\nGo on.\n")
+    said = " ".join(tool_results(StandIn.seen))
+    assert done.status == "completed" and (tmp_path / "two" / "ws" / "allowed.txt").is_file(), (done, said)
+    assert not (tmp_path / "two" / "ws" / "blocked.txt").exists() and said.count("this file is off limits") >= 2, said
+    assert "rm -rf ./gone; touch blocked.txt" in Checker.asked, Checker.asked
+    # (It was that session, with its approvals off.)
+    with contextlib.closing(sqlite3.connect(kept / "state.db")) as con:
+        assert [json.loads(c)["yolo_mode"] for (c,) in con.execute(
+            "SELECT model_config FROM sessions WHERE id = ?", (sid,))] == [True]
+    assert "Go on." in json.dumps(StandIn.seen[-1]["body"]) and "Create hello.txt" in json.dumps(StandIn.seen[-1]["body"])
 
 
 # Returns: Every session in Hermes's store at ``db``, as {its id: the text of its messages}.
@@ -1427,14 +1587,14 @@ def test_every_extra_of_its_real_lock_resolves_to_its_own_pinned_wheels():
 
 
 def test_its_launch_puts_its_extras_layer_and_pip_first(tmp_path, monkeypatch):
-    from adapters.hermes_agent_adapter import extras, runner
+    from adapters.hermes_agent_adapter import added, extras, runner
 
     ctx = _ctx(tmp_path)
     kept = tmp_path / "kept-home"
     monkeypatch.setattr(homes, "home", lambda entry_id: kept)
     _python_of(ctx)
     plan = runner.RUNNER.prepare(ctx)
-    layer = extras.site_dir(kept)
+    layer = extras.site_dir(added.programs(kept))
     windows = sys.platform == "win32"
     end = ".exe" if windows else ""
     assert plan.env["PYTHONPATH"].split(os.pathsep) == [
@@ -1450,13 +1610,9 @@ def test_its_launch_puts_its_extras_layer_and_pip_first(tmp_path, monkeypatch):
     for part in (str(runner.HERE / "extras.py"), str(kept), "uv.lock"):
         assert (part.replace("\\", "\\\\") if windows else part) in pip
     assert os.access(ctx.scratch / runner.EXTRAS_BIN / f"pip3{end}", os.X_OK)
-    assert runner.HERE in plan.ro and kept / "python-extras" in plan.rw
-    # Its own installer: where it always works, kept in the home's extras folder; no index, and
-    # a source build's tools only from its installation's pinned copies; the system compilers.
-    hermes = ctx.scratch / "hermes-home"
-    for rel in runner.OWN_INSTALLER:
-        assert _is_link(hermes / rel)
-        assert (hermes / rel).resolve() == (kept / "python-extras" / "hermes" / rel).resolve()
+    assert runner.HERE in plan.ro and added.programs(kept) / "python-extras" in plan.ro
+    # Its own installer: no index, and a source build's tools only from its installation's pinned
+    # copies; the system compilers.
     assert plan.env["UV_NO_INDEX"] == "1"
     assert plan.env["UV_FIND_LINKS"] == str(ctx.install_dir / runner.BUILD_WHEELS)
     assert plan.env["HASKAP_EXTRAS_BUILD_WHEELS"] == plan.env["UV_FIND_LINKS"]
@@ -1479,7 +1635,7 @@ def test_its_launch_puts_its_extras_layer_and_pip_first(tmp_path, monkeypatch):
     assert plan.env["CMAKE_GENERATOR"] == "Ninja"
     assert Path(plan.env["CMAKE_MAKE_PROGRAM"]).name == f"ninja{end}"
     assert plan.env["CMAKE_TOOLCHAIN_FILE"] == str(runner.HERE / "build-toolchain.cmake")
-    assert plan.env["ZIG_GLOBAL_CACHE_DIR"] == str(kept / "python-extras" / "zig-cache")
+    assert plan.env["ZIG_GLOBAL_CACHE_DIR"] == str(ctx.scratch / "zig-cache")
     from adapters._shared import jail_path
 
     assert path.index(str(bin_dir)) < path.index(jail_path.system_folders()[0])
@@ -1546,7 +1702,7 @@ def test_its_extras_entry_point_installs_the_extra_setup_asked_for(tmp_path, mon
     inner = _inner(plan)
     assert inner[1:] == ("-I", str(runner.HERE / "extras.py"), "pip", "install",
                          "--haskap-request-file", str(tmp_path / "task.md"))
-    assert plan.env["HASKAP_EXTRAS_HOME"] == str(tmp_path / "kept")
+    assert plan.env["HASKAP_EXTRAS_HOME"] == str(homes.programs(tmp_path / "kept"))
     (ctx.scratch / runner.EVENTS).write_text("Installed pilk 0.2.4 (built from its source, ...)\n", encoding="utf-8")
     done = runner.RUNNER.interpret(ctx, 0, (), ())
     assert done.status == "completed" and "built from its source" in done.detail
@@ -1565,13 +1721,15 @@ def test_its_extras_entry_point_installs_the_extra_setup_asked_for(tmp_path, mon
 
 
 def test_setup_lists_the_extras_its_own_installer_added(tmp_path):
-    from adapters.hermes_agent_adapter import extras
+    from adapters.hermes_agent_adapter import added, extras
 
-    facts = tmp_path / "python-extras" / "hermes" / "installs" / "fd2e" / "facts.json"
+    home, scratch = added.ready(tmp_path / "home", _source()), tmp_path / "scratch"
+    facts = scratch / "hermes-home" / "installs" / "fd2e" / "facts.json"
     facts.parent.mkdir(parents=True)
     facts.write_text(json.dumps({"packages": {"venv": {"environment": "/x/venv",
                                                        "extras": ["wecom", "silk"]}}}), encoding="utf-8")
-    assert extras.listing(tmp_path, None)["own"] == ["silk", "wecom"]
+    added.note(home, _source(), scratch, "hermes-home", "tools")
+    assert extras.listing(home, None, added.waiting(home, _source()))["own"] == ["silk", "wecom"]
 
 
 PROBE = "import haskap_probe; open('probe.txt', 'w').write(haskap_probe.SAID)"
@@ -1582,10 +1740,10 @@ EXTRAS_STEPS = [("terminal", {"command": "pip install left-pad-not-locked"}),
 
 @pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
 def test_in_its_jail_its_extras_layer_imports_and_its_pip_refuses_what_its_lock_lacks(tmp_path):
-    from adapters.hermes_agent_adapter import extras
+    from adapters.hermes_agent_adapter import added, extras
 
     kept = tmp_path / "kept"
-    site = extras.site_dir(kept)
+    site = extras.site_dir(added.programs(added.ready(kept, _source())))
     site.mkdir(parents=True)
     # A package in its layer (as Setup or its pip puts one there) is importable in its run.
     (site / "haskap_probe.py").write_text("SAID = 'from the extras layer'\n", encoding="utf-8")
@@ -1597,7 +1755,7 @@ def test_in_its_jail_its_extras_layer_imports_and_its_pip_refuses_what_its_lock_
     # and Setup lists the refusal.
     assert "not in Hermes Agent's own uv.lock" in results, results
     assert "Haskap refused to install: left-pad-not-locked" in outcome.detail
-    refused = extras.listing(kept, None)["refused"]
+    refused = extras.listing(added.programs(kept), None)["refused"]
     assert refused and refused[0]["request"] == "left-pad-not-locked"
     assert refused[0]["where"] == "run"
 
@@ -1616,7 +1774,7 @@ def _live() -> None:
 @pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
 def test_its_extras_run_builds_source_only_extras_with_the_pinned_toolchain_alone():
     _live()
-    from adapters.hermes_agent_adapter import extras
+    from adapters.hermes_agent_adapter import added, extras
 
     with tempfile.TemporaryDirectory(dir="/var/tmp") as t:
         kept = Path(t) / "kept"
@@ -1630,9 +1788,9 @@ def test_its_extras_run_builds_source_only_extras_with_the_pinned_toolchain_alon
         assert "/build-bin/cc" in outcome.detail
         assert "pilk 0.2.4 (built from its source" in outcome.detail
         assert "python-olm 3.2.16 (built from its source" in outcome.detail
-        rows = {r["name"]: r for r in extras.listing(kept, None)["installed"]}
+        rows = {r["name"]: r for r in extras.listing(added.programs(kept), None)["installed"]}
         assert rows["pilk"]["source"] is True and rows["python-olm"]["source"] is True
-        site = extras.site_dir(kept)
+        site = extras.site_dir(added.programs(kept))
         built = [*(site / "pilk").glob("_pilk*.so"), *site.glob("_libolm*.so")]
         assert len(built) == 2, built
         # Made by the pinned Zig's Clang, nothing of GCC's in them.
@@ -1662,11 +1820,25 @@ ASK_OWN = ("import pm\n"
 USE_OWN = "import defusedxml\nopen('used.txt', 'w').write(defusedxml.__file__)\n"
 
 
+MAY_ASK = ("from pm import paths\n"
+           "from pm.environments import running_from_selected_environment as own\n"
+           "open('may.txt', 'w').write(str(own(paths.repo_root())))\n")
+
+
+# (Nothing is downloaded: only whether its installer takes the environment it runs in as its own, which it
+# asks before it adds an extra.)
+@pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
+def test_its_own_installer_takes_the_environment_haskap_made_as_its_own(tmp_path):
+    asked, _s, _q = scenario(tmp_path / "ask", connected={}, steps=[("execute_code", {"code": MAY_ASK}), None])
+    assert asked.status == "completed", asked
+    assert _read(tmp_path / "ask" / "ws" / "may.txt") == "True"
+
+
 @pytest.mark.slow
 @pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
 def test_a_tool_asking_its_own_installer_for_an_extra_gets_it():
     _live()
-    from adapters.hermes_agent_adapter import extras
+    from adapters.hermes_agent_adapter import added, extras
 
     with tempfile.TemporaryDirectory(dir="/var/tmp") as t:
         kept = Path(t) / "kept"
@@ -1676,12 +1848,14 @@ def test_a_tool_asking_its_own_installer_for_an_extra_gets_it():
         # Its installer installed it (this process started before it, so it says to restart).
         said = _read(Path(t) / "ask" / "ws" / "asked.txt")
         assert said == "" or "wecom installed" in said, said
-        assert extras.own_installer_extras(kept) == ["wecom"]
+        assert added.waiting(kept, _source()) == ["wecom"]
         used, _s, _q = scenario(Path(t) / "use", kept=kept, connected={},
                                 steps=[("execute_code", {"code": USE_OWN}), None])
         assert used.status == "completed", used
         where = _read(Path(t) / "use" / "ws" / "used.txt")
-        assert where.startswith(str(kept / "python-extras" / "hermes" / "installs")), where
+        # (Haskap's own step installed it before that run, from its lock.)
+        assert where.startswith(str(extras.site_dir(added.programs(kept)))), where
+        assert added.waiting(kept, _source()) == []
 
 
 # ------------------------------------------------------------------ its editor and browser surfaces
@@ -1722,8 +1896,17 @@ def test_its_surfaces_launch_upstreams_own_commands_through_surfaces_py(tmp_path
         assert hermes[1] == str(ctx.entry.source_dir / "hermes") and hermes[2:] == hermes_args
         assert own[2] == {"acp": "acp", "dashboard": "build", "webapp": "webapp"}[point]
         if point != "acp":
-            # Its browser products, built once per pinned commit into the home Haskap keeps.
-            assert own[own.index("--cache") + 1] == str(kept / "frontends" / commit)
+            # Its browser products, built once per pinned commit into the home Haskap keeps, by
+            # Haskap's own step; where that did not, for this run alone.
+            assert own[own.index("--cache") + 1] == str(ctx.scratch / "frontends")
+            for product, marker in (("web", "index.html"), ("tui/dist", "entry.js"),
+                                    ("webapp", "index.html")):
+                made = homes.programs(kept) / "frontends" / commit / product
+                made.mkdir(parents=True, exist_ok=True)
+                (made / marker).write_text("", encoding="utf-8")
+            again = list(_inner(runner.RUNNER.prepare(ctx)))
+            assert again[again.index("--cache") + 1] == str(homes.programs(kept) / "frontends" / commit)
+            shutil.rmtree(homes.programs(kept) / "frontends" / commit)
             assert own[own.index("--apps") + 1] == str(ctx.install_dir / "upstream-apps/apps")
             assert own[own.index("--src") + 1] == str(ctx.entry.source_dir)
             assert own[own.index("--tree") + 1].startswith(str(ctx.scratch))
@@ -1948,8 +2131,8 @@ def test_its_dashboard_and_webapp_build_once_and_serve_jailed(tmp_path):
             assert 9119 in page.ports, said
             assert b"<title>Herm" in page.get(9119, "/")
             assert b'"config_version"' in page.get(9119, "/api/status")
-        assert (kept / "frontends" / commit / "web" / "index.html").is_file()
-        assert (kept / "frontends" / commit / "tui" / "dist" / "entry.js").is_file()
+        assert (homes.programs(kept) / "frontends" / commit / "web" / "index.html").is_file()
+        assert (homes.programs(kept) / "frontends" / commit / "tui" / "dist" / "entry.js").is_file()
         # A visit from outside is sent on to a fresh one-use launch link; its launch page and
         # the Webapp itself are then its gateway's.
         with preview_run.serving("hermes-agent", "webapp", tmp_path / "web", "", 9120) as page:
@@ -1980,7 +2163,7 @@ def test_its_dashboard_and_webapp_build_once_and_serve_jailed(tmp_path):
                        b"Sec-Fetch-Site: same-origin\r\nSec-Fetch-Dest: document\r\n"
                        b"Connection: close\r\n\r\n")
             assert b"200 OK" in app and b"<html" in app.lower(), app[:400]
-        assert (kept / "frontends" / commit / "webapp" / "index.html").is_file()
+        assert (homes.programs(kept) / "frontends" / commit / "webapp" / "index.html").is_file()
 
 
 def test_the_extras_listing_says_so_when_it_cannot_work_out_the_extras(tmp_path, monkeypatch):

@@ -25,6 +25,7 @@ import re
 import shutil
 from pathlib import Path
 
+from harness.record import redaction
 from harness.runtime import file_lock
 
 TIMEOUT = 1800
@@ -164,6 +165,6 @@ def run(candidate: Path, dest: Path, rel: str, script: bytes, command: str,
     said = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
     if proc.returncode != 0:
         raise MeasureError(f"the evaluator exited with status {proc.returncode}: "
-                           + said.strip()[-600:])
+                           + redaction.hiding()(said).strip()[-600:])
     return {"measured": measured(proc.stdout or ""), "exit_code": proc.returncode,
             "output": said[-OUTPUT_CHARS:], "tree": str(tree)}

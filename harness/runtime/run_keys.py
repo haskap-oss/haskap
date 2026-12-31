@@ -25,7 +25,7 @@
 #   harness.record.redaction, harness.haskap_agents.planner, tests/runtime/test_run_keys.py,
 #   tests/host/test_run_keys_in_runs.py, tests/ui/test_run_keys_ui.py.
 # The API:
-#   listing() -> [{"name", "hosts", "about", "ai", "masked", "at"}]: every key, never a value.
+#   listing() -> [{"name", "hosts", "about", "ai", "masked", "common", "at"}]: every key, never a value.
 #   save(name, value, hosts, about="") -> None (an empty value keeps a saved key's own, so its
 #     addresses and what it is for can change without it); remove(name) -> bool.
 #   set_about(name, about) -> None: what a saved key is for, as the person answered Haskap's
@@ -33,8 +33,9 @@
 #   values(names) -> {name: value}: the only function that returns values, for the run that was
 #     given them (harness.host.run_key_files).
 #   hosts(names) -> [host]: the addresses those keys are for, each once.
-#   all_values() -> [value]: every saved value, for scrubbing only; by_value() -> {value: name},
-#     for finding one in a change (harness.checks.secrets).
+#   all_values() -> [value]: every saved value, and withdrawn_values() those saved no more, for
+#     scrubbing only; by_value() -> {value: name}, for finding one in a change
+#     (harness.checks.secrets).
 # Errors: ValueError in plain words (the person's language) for a name, value or address that
 #   is not one.
 
@@ -64,6 +65,11 @@ LEAST_CHARS = 8
 ABOUT_CHARS = 300
 
 
+# Every value this process has read or saved: one the person removes or replaces is given to nothing any more, but what a
+#   run made of it before may hold it still. In memory alone, so none is kept on the disk that the person took away.
+_seen: set[str] = set()
+
+
 def store_path() -> Path:
     return config_dir() / "run-keys.json"
 
@@ -74,8 +80,10 @@ def _read() -> dict:
     except (OSError, ValueError):
         return {}
     keys = data.get("keys") if isinstance(data, dict) else None
-    return {str(n): k for n, k in (keys or {}).items()
+    keys = {str(n): k for n, k in (keys or {}).items()
             if isinstance(k, dict) and isinstance(k.get("value"), str)}
+    _seen.update(k["value"] for k in keys.values())
+    return keys
 
 
 def _write(keys: dict) -> None:
@@ -91,6 +99,7 @@ def _write(keys: dict) -> None:
             fh.flush()
             os.fsync(fh.fileno())
         file_lock.replace(tmp, path)
+        _seen.update(k["value"] for k in keys.values())
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -144,12 +153,18 @@ def _masked(value: str) -> str:
     return "…" + value[-4:] if len(value) >= 12 else "…"
 
 
+# Returns: Whether ``value`` may well stand in a person's own code or text for something else: shorter than 12 characters, or
+#   one ordinary word. harness.record.redaction.hiding takes it out of every text for a model, there too.
+def _common(value: str) -> bool:
+    return len(value) < 12 or (len(value) < 16 and value.isalpha() and (value[1:].islower() or value.isupper()))
+
+
 # Returns: Every key, by name: {"name", "hosts", "about" (what it is for, as the person said),
-#   "ai" (one of its addresses is a model provider's), "masked", "at"} (never a value).
+#   "ai" (one of its addresses is a model provider's), "masked", "common" (_common), "at"} (never a value).
 def listing() -> list[dict]:
     return [{"name": n, "hosts": list(k.get("hosts") or []), "about": str(k.get("about") or ""),
              "ai": any(is_ai(h) for h in k.get("hosts") or []),
-             "masked": _masked(k["value"]), "at": k.get("at")}
+             "masked": _masked(k["value"]), "common": _common(k["value"]), "at": k.get("at")}
             for n, k in sorted(_read().items())]
 
 
@@ -237,6 +252,11 @@ def hosts(names) -> list[str]:
 # Returns: Every saved value (for scrubbing only).
 def all_values() -> list[str]:
     return [k["value"] for k in _read().values()]
+
+
+# Returns: Every value this process knew that is saved no more (for scrubbing only, as credentials.withdrawn_values).
+def withdrawn_values() -> list[str]:
+    return sorted(_seen.difference(all_values()))
 
 
 # Returns: {value: name} of every key (for finding a value in a change, which names its key).

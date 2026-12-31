@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from harness.entries import rehost_tools
 from harness.entries.rehost import Tool
 from harness.haskap_agents import catalog_view
-from harness.record import saved_workflows
+from harness.record import redaction, saved_workflows
 from harness.runtime import socket_path
 
 
@@ -122,6 +122,8 @@ class Server(rehost_tools.Tools):
                     text, error = spec.handler(args)
                 except Exception as exc:  # noqa: BLE001 - a tool's failure is the model's answer
                     text, error = f"The tool failed: {type(exc).__name__}: {exc}", True
+            # (What a run made or a file holds is told without the person's keys.)
+            text = redaction.hiding(ends=True)(str(text))
         finally:
             if action is not None:
                 try:

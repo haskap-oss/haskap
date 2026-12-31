@@ -2,7 +2,8 @@
 # Purpose: Reads, writes and deletes files inside a tree that agent code can change, never through a symlink.
 # Used by: harness.checks.efficacy, harness.entries.{broker,packs,rendered_skills,run,run_links,vendor_signins},
 #   harness.host.{deliverables,extracted,graph,run_key_files}, harness.record.reclaim,
-#   harness.runtime.{browser_relay,jail,podman_engine}; the adapters that write in a home kept between runs, or keep or
+#   harness.runtime.{browser_relay,jail,podman_engine}, harness.subscription.signin_home;
+#   the adapters that write in a home kept between runs, or keep or
 #   write files once a run has ended; tests/runtime/test_anchored.py.
 # File operations inside a directory tree that agent-controlled code can also change: a
 # worktree, the export a candidate's suite ran in, the working copy's git directory. A
@@ -289,6 +290,17 @@ def names_at(fd: int) -> list[str]:
     return os.listdir(fd) if _win is None else _win.listdir(fd)
 
 
+# Returns: The names in the folder at rel inside root, sorted; none where nothing is there, or a link or a
+#   file, or on the way to it.
+# Errors: other OSError when it cannot be listed.
+def names_in(root: Path | str, rel: str) -> list[str]:
+    try:
+        with parent_of(root, f"{rel}/x") as (d, _):
+            return sorted(names_at(d))
+    except (FileNotFoundError, UnsafePath):
+        return []
+
+
 # Returns: A descriptor (the caller closes it) of ``name`` in the folder open as ``fd``, open for
 #   reading; whether it is a regular file is the caller's to check (_regular).
 # Errors: UnsafePath for a link; FileNotFoundError when nothing is there; other OSError.
@@ -432,6 +444,25 @@ def own_way(root: Path | str, rel: str) -> Iterator[tuple[int, str]]:
             os.close(fd)
 
 
+# Gives the directory ``name`` in the folder ``root`` mode 0700, also when its mode lets nobody list it,
+#   and never the target of a link put in its place. Nothing on Windows.
+# Errors: OSError when no directory is there (a link among them), or it is not one's own.
+def own_mode(root: Path | str, name: str) -> None:
+    if _win is not None:
+        return
+    if os.chmod in os.supports_follow_symlinks:
+        if not stat.S_ISDIR(os.lstat(Path(root, name)).st_mode):
+            raise UnsafePath(errno.ENOTDIR, f"{name} is a link or not a directory")
+        os.chmod(Path(root, name), 0o700, follow_symlinks=False)
+        return
+    # (Linux: held without being opened for reading, which its mode may not allow.)
+    fd = os.open(Path(root, name), os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        os.chmod(f"/proc/self/fd/{fd}", 0o700)
+    finally:
+        os.close(fd)
+
+
 # Returns: The folder at rel inside root, made with those on the way to it; a link at it or on the
 #   way is replaced by a folder, as own_way does.
 # Inputs: mode, given to the folder itself when it is made here or ``always`` (not on Windows).
@@ -445,6 +476,28 @@ def folder(root: Path | str, rel: str, *, mode: int | None = None, always: bool 
         if mode is not None and _win is None and (always or not there):
             os.fchmod(d, mode)
     return Path(root, rel)
+
+
+# Opens the lock file at rel inside root, a folder a run could write in, made when missing: a link there
+#   or anything else that is no file is taken away first, never followed or waited for.
+# Returns: A descriptor; the caller locks and closes it.
+# Errors: UnsafePath for a file on the way, or when something else keeps taking its place; other OSError.
+def lock_file(root: Path | str, rel: str) -> int:
+    with own_way(root, rel) as (d, name):
+        for _ in range(100):
+            with contextlib.suppress(FileExistsError):
+                return create_at(d, name)
+            try:
+                if not stat.S_ISREG(lstat_at(d, name).st_mode):
+                    remove_at(d, name)
+                    continue
+                fd = _open_at(d, name)
+            except (FileNotFoundError, UnsafePath):
+                continue
+            if stat.S_ISREG(os.fstat(fd).st_mode):
+                return fd
+            os.close(fd)
+    raise UnsafePath(errno.ELOOP, f"{rel} cannot be opened: something else puts itself in its place")
 
 
 # Returns: A context manager yielding a new file, open for writing, that takes the place of

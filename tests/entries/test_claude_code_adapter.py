@@ -101,7 +101,7 @@ def test_the_broker_binds_the_sign_in_only_for_its_own_client(tmp_path, monkeypa
     monkeypatch.setattr(registry, "get", lambda i, base=None: fake)
     monkeypatch.setattr(install, "installed", lambda e: inst)
     monkeypatch.setattr(install, "interpreter_root", lambda p: None)
-    monkeypatch.setattr(claude_code, "config_dir", lambda profile=None: signin_dir)
+    monkeypatch.setattr(claude_code, "signin_dir", lambda: signin_dir)
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[tmp_path / "run"])
     req = {"op": "launch", "entry": "x", "signin": asked, "proxy_socket": "/tmp/relay.sock",
            "plan": {"argv": ["/bin/true"], "env": {}, "chdir": str(ws), "ro": [],

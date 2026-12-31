@@ -1,7 +1,9 @@
 # adapters/hermes_agent_adapter/extras.py
-# Purpose: Hermes Agent's Python extras on demand: a persistent, writable package layer in the
-#   home Haskap keeps for it (python-extras/site-packages, on its PYTHONPATH over its read-only
-#   environment), filled only from its own uv.lock. A request names one of its declared extras
+# Purpose: Hermes Agent's Python extras on demand: a package layer beside the home Haskap keeps for it
+#   (python-extras/site-packages, on its PYTHONPATH over its read-only environment), written by its
+#   extras entry point alone and read-only in its other runs, and one of the same shape for each
+#   project, which the pip of that project's runs fills for the programs its agent starts
+#   (added.py), each filled only from its own uv.lock. A request names one of its declared extras
 #   (`hermes-agent[voice]`) or a package its lock pins (`faster-whisper`, optionally with a
 #   version the lock's satisfies); its closure is resolved from the lock alone (each dependency's
 #   markers evaluated for its Python 3.14 on this platform), the packages its environment already
@@ -27,13 +29,13 @@
 #
 # It always runs inside its jail, run by its own Python, its downloads leaving through the jail's
 #   one way out (recorded and counted like the rest of its web use): as its "extras" entry point,
-#   which its page's Setup starts for an extra the person adds, and as the pip on its PATH in any
-#   run (`pip install ...`); a refusal is printed and written to the run's refusal log
+#   which its page's Setup starts for an extra the person adds (and harness.entries.run for what a
+#   run needs first: steps), and as the pip on its PATH in any run (`pip install ...`); a refusal is printed and written to the run's refusal log
 #   (HASKAP_EXTRAS_LOG), which the runner reports with its outcome. Haskap's own process only
 #   checks a request against its lock before starting the run (check) and lists the layer.
 # Its own installer (pm) may also add an extra a tool asks for, building a whole environment of
-#   its own (uv --frozen from its uv.lock) in its extras' folder: own_installer_extras reads its
-#   record, so Setup lists those too (runner.py: OWN_INSTALLER, UV_NO_INDEX, UV_FIND_LINKS).
+#   its own (uv --frozen from its uv.lock) in the run's scratch; the next run has it from here
+#   (added.note; runner.py: UV_NO_INDEX, UV_FIND_LINKS).
 # Standard library and `packaging` only (which its environment holds), so it runs in both.
 # Used by: adapters/hermes_agent_adapter/runner.py (prepare: the layer and pip on its PATH, and
 #   the extras entry point; interpret: the run's refusals; add_extra and home_listing for Setup),
@@ -47,6 +49,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -495,9 +498,14 @@ def _unpack(whl: Path, layer: Path, site: Path, python: str) -> None:
 # Holds the layer's lock while the block runs, waiting for another run of it to let go. Its own:
 # this file runs in the jail, where Haskap's modules cannot be imported.
 @contextlib.contextmanager
-def _locked(layer: Path):
+def _locked(layer: Path, name: str = ".lock"):
     layer.mkdir(parents=True, exist_ok=True)
-    with open(layer / ".lock", "a+b") as fh:
+    # (No link is followed there, and no pipe waited for.)
+    fd = os.open(layer / name, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0)
+                 | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0), 0o644)
+    with os.fdopen(fd, "r+b") as fh:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("the lock of its extras is no plain file")
         if sys.platform == "win32":
             import msvcrt
 
@@ -524,8 +532,6 @@ def _locked(layer: Path):
 
 # (A pipe a run left under that name is not waited for, and no link is followed.)
 def _read(path: Path) -> list:
-    import stat
-
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0))
         with os.fdopen(fd, encoding="utf-8") as fh:
@@ -543,24 +549,27 @@ def _write(path: Path, rows: list) -> None:
     os.replace(tmp, path)
 
 
-# Records refusal ``why`` of ``request`` (asked from ``where``: "setup" or "run") in the layer.
+# Records refusal ``why`` of ``request`` (asked from ``where``: "setup" or "run") in the layer, once. Under a lock of
+#   that list alone: a run that ends does not wait for one that installs (which may download and build for an hour).
 def record_refusal(home: Path, request: str, why: str, where: str) -> None:
     layer = Path(home) / LAYER
-    with _locked(layer):
-        rows = _read(layer / REFUSED)
+    with _locked(layer, ".refused.lock"):
+        rows = [r for r in _read(layer / REFUSED) if not isinstance(r, dict)
+                or (r.get("request"), r.get("why"), r.get("where")) != (request, why, where)]
         rows.append({"request": request, "why": why, "where": where,
                      "when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
         _write(layer / REFUSED, rows[-KEEP_REFUSED:])
 
 
 # Installs ``requests`` into the layer of ``home`` from the uv.lock at ``lock_path``, leaving out
-# what ``base`` (its read-only environment's site-packages) has. ``fetch(url, sha256, dest)``
+# what ``bases`` (its read-only environment's site-packages, and in a run Setup's layer's) have.
+# ``fetch(url, sha256, dest)``
 # downloads (Setup: Haskap's installer, which checks the sha256 too).
 # Returns: The packages installed now: [{"name", "version", "sha256", "for", "source"?}].
 # Errors: Refused (recorded, from ``where``) for anything its lock does not pin, a file whose
 #   sha256 is not its lock's, or a build requirement nothing pins; BuildFailed when a source
 #   build fails; nothing is installed then.
-def install(home: Path, lock_path: Path, requests: list[str], base: Path, *,
+def install(home: Path, lock_path: Path, requests: list[str], *bases: Path,
             where: str = "setup", fetch=download, python: str = "") -> list[dict]:
     layer = Path(home) / LAYER
     site = layer / SITE
@@ -573,7 +582,7 @@ def install(home: Path, lock_path: Path, requests: list[str], base: Path, *,
         tags = supported_tags()
         pkgs, _extras = resolve(lock, requests, env)
         with _locked(layer):
-            have = present(base, site)
+            have = present(*bases, site)
             wanted = [(p, wheel_for(p, tags)) for p in pkgs if norm(p["name"]) not in have]
             got = []
             with tempfile.TemporaryDirectory(dir=layer, prefix=".fetch-") as t:
@@ -639,20 +648,6 @@ def check(home: Path, lock_path: Path, request: str) -> list[dict]:
     except Refused as exc:
         record_refusal(home, request, str(exc), "setup")
         raise
-
-
-# Returns: The extras its own installer added for a tool that asked (its own record: facts.json
-#   of its dependency state, kept in its extras' folder: runner.OWN_INSTALLER), sorted.
-def own_installer_extras(home: Path) -> list[str]:
-    out: set[str] = set()
-    for facts in (Path(home) / LAYER / "hermes" / "installs").glob("*/facts.json"):
-        try:
-            venv = json.loads(facts.read_text(encoding="utf-8")).get("packages", {}).get("venv")
-        except (OSError, ValueError, AttributeError):
-            continue
-        if isinstance(venv, dict) and venv.get("environment"):
-            out |= {str(e) for e in venv.get("extras") or () if isinstance(e, str)}
-    return sorted(out)
 
 
 # The packages Haskap installs with it (its requirements.lock, exported from its uv.lock with
@@ -776,11 +771,12 @@ def about(names) -> list[dict]:
 #   extras that would add something], "included": [those already there: every package of
 #   each comes with it or was added], "installed": [{"name", "version", "sha256" (or "commit"),
 #   "for", "source"?}], "refused": [{"request", "why", "where", "when"}] (newest first), "own":
-#   [the extras its own installer added for a tool that asked], "problem": a plain
+#   ``own`` (the extras added before, by its own installer for a tool that asked or in an earlier
+#   version, that its next run's step installs here: added.waiting), "problem": a plain
 #   sentence when the extras on offer could not be worked out (else ""), "help": what an
 #   extra is for, "about": each available one by what it adds (about()), "for_account": {an
 #   account's id: the available extra it needs}}.
-def listing(home: Path, lock_path: Path | None) -> dict:
+def listing(home: Path, lock_path: Path | None, own=()) -> dict:
     layer = Path(home) / LAYER
     available: list[str] = []
     included: list[str] = []
@@ -799,7 +795,7 @@ def listing(home: Path, lock_path: Path | None) -> dict:
             "for_account": {a: x for a, x in FOR_ACCOUNT.items() if x in available},
             "installed": _read(layer / INSTALLED),
             "refused": list(reversed(_read(layer / REFUSED))),
-            "own": own_installer_extras(home)}
+            "own": list(own)}
 
 
 # Returns: A line saying which C compiler a source build here uses and whether the computer's
@@ -818,7 +814,7 @@ def toolchain_said() -> str:
 def pip_main(argv: list[str]) -> int:
     home = Path(os.environ["HASKAP_EXTRAS_HOME"])
     lock = Path(os.environ["HASKAP_EXTRAS_LOCK"])
-    base = Path(os.environ["HASKAP_EXTRAS_BASE"])
+    bases = [Path(p) for p in os.environ["HASKAP_EXTRAS_BASE"].split(os.pathsep)]
     log = os.environ.get("HASKAP_EXTRAS_LOG", "")
     cmd = argv[0] if argv else ""
     if cmd in ("list", "freeze"):
@@ -844,7 +840,7 @@ def pip_main(argv: list[str]) -> int:
     try:
         if flags:
             raise Refused(f"pip option {flags[0]} is not offered here: {WHY_NOT_LOCKED}")
-        got = install(home, lock, names, base, where="run")
+        got = install(home, lock, names, *bases, where="run")
     except Refused as exc:
         if flags:
             record_refusal(home, " ".join(argv[1:]), str(exc), "run")
@@ -873,8 +869,31 @@ def pip_main(argv: list[str]) -> int:
     return 0
 
 
+# Installs each of ``requests`` by itself, one after the other, also after one that failed.
+# Returns: 0, or the status of the last that failed.
+def each_main(requests: list[str]) -> int:
+    failed = 0
+    for r in requests:
+        failed = pip_main(["install", r]) or failed
+    return failed
+
+
+# Runs each command of the list in the file ``plan`` after the one before it, also after one that failed.
+# Returns: 0, or the status of the last that failed.
+def steps_main(plan: str) -> int:
+    print(toolchain_said(), flush=True)
+    failed = 0
+    for argv in json.loads(Path(plan).read_text(encoding="utf-8")):
+        failed = subprocess.run(argv, stdin=subprocess.DEVNULL, check=False).returncode or failed
+    return failed
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "pip":
         sys.exit(pip_main(sys.argv[2:]))
+    if len(sys.argv) > 1 and sys.argv[1] == "each":
+        sys.exit(each_main(sys.argv[2:]))
+    if len(sys.argv) == 3 and sys.argv[1] == "steps":
+        sys.exit(steps_main(sys.argv[2]))
     print("usage: extras.py pip install NAME...", file=sys.stderr)
     sys.exit(2)

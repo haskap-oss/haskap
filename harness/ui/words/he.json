@@ -1947,11 +1947,10 @@
  "Already included: {names}.": "כבר כלולות: {names}.",
  "{name} (for {what})": "{name} (בשביל {what})",
  "Added: {names}.": "נוספו: {names}.",
- "{name} (by its own installer)": "{name} (על ידי תוכנית ההתקנה שלו)",
  "Versions and checks": "גרסאות ובדיקות",
  "built from source": "נבנה מקוד מקור",
  "commit {id}": "קומיט {id}",
- "Added by its own installer when a tool asked: {names} (every file checked against its lock)": "נוספו על ידי תוכנית ההתקנה שלו כשכלי ביקש: {names} (כל קובץ נבדק מול קובץ הנעילה שלו)",
+ "Installed before its next run: {names} (every file checked against its lock)": "יותקנו לפני ההרצה הבאה: {names} (כל קובץ נבדק מול קובץ הנעילה שלו)",
  "Not added: {request} (asked for while it worked).": "לא נוסף: {request} (התבקש בזמן שעבד).",
  "Not added: {request}.": "לא נוסף: {request}.",
  "Kept between runs": "נשמר בין הרצות",
@@ -5796,8 +5795,12 @@
  "How steps run": "איך השלבים רצים",
  "How a step is going": "איך שלב מתקדם",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "מה המשמעות של כל צבע בגרף. לתיבה של שלב ולקווים שמובילים אליו יש אותו צבע.",
+<<<<<<< HEAD
  "Left out, as the project’s .gitignore says: {names}": "הושמט, כפי שקובע קובץ ה‑.gitignore של הפרויקט: {names}",
  "Left out, as a Git repository of its own inside the copy: {names}": "הושמט, כי זהו מאגר Git נפרד בתוך העותק: {names}",
  "Changed too, but not shown here: {names}": "השתנה גם כן, אבל לא מוצג כאן: {names}",
  "Changed in the run’s copy, but not part of this change: {names}": "השתנה בעותק של ההרצה, אבל אינו חלק מהשינוי הזה: {names}"
+=======
+ "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "הערך הזה קצר או מילה רגילה. Haskap מסתיר את ערך המפתח בכל מה שהוא נותן לסוכנים ולבודקים, ולכן גם אותו טקסט בקוד ובתוצאות שלך מוסתר מהם. ערך ארוך ואקראי יותר מונע זאת."
+>>>>>>> digest-keys
 }

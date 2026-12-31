@@ -345,8 +345,9 @@ class BrowserService:
         self.uploads = tuple(Path(u) for u in uploads)
         self.shared = tuple(Path(s) for s in shared)
         # A profile it keeps across launches (its user_data_dir), or None for a fresh one in
-        # its jail's own /tmp; held by this launch alone while it runs (``_profile_lock``).
-        self.profile = Path(os.path.realpath(profile)) if profile is not None else None
+        # its jail's own /tmp; held by this launch alone while it runs (``_profile_lock``). Its real path as the
+        # caller checked it, never looked up again: a run could have put a link there since.
+        self.profile = Path(os.path.abspath(profile)) if profile is not None else None
         self._profile_lock: int = -1
         self.max_pages = max(0, min(int(max_pages), MAX_PAGE_LIMIT))
         self.on_event = on_event or (lambda _e: None)
@@ -559,11 +560,18 @@ class BrowserService:
     def _hold_profile(self) -> None:
         if self.profile is None:
             return
-        from harness.runtime import file_lock
+        from harness.runtime import anchored, file_lock
 
-        self.profile.mkdir(mode=0o700, parents=True, exist_ok=True)
-        fd = os.open(self.profile.parent / f".{self.profile.name}.lock",
-                     os.O_RDWR | os.O_CREAT | file_lock.BINARY, 0o600)
+        try:
+            anchored.folder(self.profile.parent, self.profile.name, mode=0o700)
+            with anchored.parent_of(self.profile.parent, f".{self.profile.name}.lock") as (at, name):
+                # (On Windows the folder is held, so its name leads to it.)
+                where = {"path": name, "dir_fd": at} if os.open in os.supports_dir_fd else {
+                    "path": self.profile.parent / name}
+                fd = os.open(flags=os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+                             | getattr(os, "O_NONBLOCK", 0) | file_lock.BINARY, mode=0o600, **where)
+        except OSError as exc:
+            raise BrowserError(f"its browser profile {self.profile.name!r} cannot be used: {exc}") from None
         try:
             file_lock.flock(fd, file_lock.LOCK_EX | file_lock.LOCK_NB)
         except OSError:

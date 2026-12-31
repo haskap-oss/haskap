@@ -156,6 +156,50 @@ def test_a_turn_right_after_a_status_read_on_an_expired_sign_in_runs(world):  # 
     assert len(_token_requests(world)) > before
 
 
+# Reading the models or the usage on an expired sign-in never signs the person out, however late the answer
+# to the renewal comes: the old sign-in is spent by then, so the Claude Code that reads is left to store the
+# new one.
+@pytest.mark.toolchain
+@needs_claude_code()
+@pytest.mark.parametrize("read", [cc.supported_models, quota_claude.get_usage], ids=["models", "usage"])
+def test_a_read_whose_renewal_is_answered_late_keeps_the_sign_in(world, read):  # noqa: F811
+    before = _expire_signin(world)
+    world.renewal_held = 6
+    read()
+    assert len(_token_requests(world)) == before + 1
+    world.renewal_held = 0
+    world.queue({"text": "still signed in"})
+    out = _turn()[2]
+    assert (out.status, cr.failure_of(out)) == ("completed", None), out.error
+    assert len(_token_requests(world)) == before + 1
+
+
+# A Claude Code that has answered and is in a renewal is waited for, but not for ever, and not once it has gone.
+def test_a_renewal_is_waited_for_while_its_claude_code_runs(tmp_path, monkeypatch):
+    monkeypatch.setenv("HASKAP_CLAUDE_CODE_HOME", str(tmp_path / "claude-code"))
+    mark = cc.signin_dir() / cc.CLAUDE_MARK
+    mark.mkdir(parents=True)
+    monkeypatch.setattr(cc, "RENEWAL_WAIT", 1.0)
+    monkeypatch.setattr(cc, "_mark_left", lambda _mark: False)
+
+    def waited(proc) -> float:
+        began = time.monotonic()
+        cc.renewal_ended(proc)
+        return time.monotonic() - began
+
+    going = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        assert waited(going) >= 1.0
+        threading.Timer(0.3, mark.rmdir).start()
+        assert 0.2 < waited(going) < 0.9
+        assert waited(going) < 0.2
+        mark.mkdir()
+    finally:
+        going.kill()
+        going.wait(10)
+    assert waited(going) < 0.2
+
+
 # A renewal mark whose owner has ended is let go of; one whose owner runs is waited for; one
 # with no owner record is let go of once it has had none for a while.
 def test_a_renewal_mark_left_by_an_ended_process_is_let_go(tmp_path, monkeypatch):
@@ -164,8 +208,8 @@ def test_a_renewal_mark_left_by_an_ended_process_is_let_go(tmp_path, monkeypatch
 
     monkeypatch.setenv("HASKAP_CLAUDE_CODE_HOME", str(tmp_path / "claude-code"))
     monkeypatch.setattr(cc, "CLAUDE_MARK_WAIT", 1.0)
-    config = cc.config_dir()
-    config.mkdir(parents=True)
+    cc.prepare()
+    config = cc.signin_dir()
     mark, owner = config / cc.CLAUDE_MARK, config / cc.CLAUDE_MARK_OWNER
     # Claude Code's name for where its pid is: a pid namespace on Linux, the computer on
     # Windows (one set of pids for every sandbox).

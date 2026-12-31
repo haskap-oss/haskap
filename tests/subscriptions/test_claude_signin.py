@@ -339,7 +339,7 @@ def test_sign_in_is_claude_codes_own_exchange_and_haskap_keeps_no_token_or_code(
     # The tokens are in Claude Code's own directory, private, and nowhere
     # else Haskap writes.
     holders = {f for t in tokens for f in _holding(t, *_state_dirs())}
-    assert holders and all(Path(f).is_relative_to(cc.config_dir()) for f in holders), holders
+    assert holders and all(Path(f).is_relative_to(cc.signin_dir()) for f in holders), holders
     for f in holders:
         if os.name != "nt":  # Windows has no permission bits: its access lists decide
             assert stat.S_IMODE(Path(f).stat().st_mode) == 0o600, f
@@ -551,10 +551,12 @@ def test_status_after_a_sign_in_from_a_terminal_shows_the_account(claude):
     cmd = si.terminal_command()
     binary = claude_fixture.real_claude()["binary"]
     if sys.platform == "win32":     # PowerShell's form
-        assert cmd == (f"$env:CLAUDE_CONFIG_DIR = '{cc.config_dir()}'; & '{binary}' "
-                       "auth login --claudeai")
+        assert cmd == (f"Push-Location '{cc.terminal_dir()}'; $env:CLAUDE_CONFIG_DIR = "
+                       f"'{cc.terminal_dir()}'; & '{binary}' auth login --claudeai; Pop-Location")
     else:
-        assert cmd == f"CLAUDE_CONFIG_DIR={cc.config_dir()} {binary} auth login --claudeai"
+        assert cmd == (f"env -C {cc.terminal_dir()} CLAUDE_CONFIG_DIR={cc.terminal_dir()} {binary} "
+                       "auth login --claudeai")
+    assert cc.terminal_dir().is_dir()
     claude.sign_in()
     si._save_account(None)                 # as if it had been signed in from a terminal
     assert si.status()["email"] == "owner@example.org" and si.account()["state"] == "connected"
@@ -581,12 +583,14 @@ def test_a_claude_code_command_is_never_given_the_terminal(monkeypatch):
         seen.update(kw)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
-    monkeypatch.setattr(cc, "jail_argv", lambda args, sockets=(): ["true"])
+    monkeypatch.setattr(cc, "jail_argv", lambda args, sockets=(): ["cat"])
     monkeypatch.setattr(subprocess, "run", fake_run)
     cc.run(["auth", "status", "--json"])
     assert seen["stdin"] is subprocess.DEVNULL and "input" not in seen
-    cc.run(["auth", "login"], input="x\n")
-    assert seen["input"] == "x\n" and "stdin" not in seen
+    # (What is asked of it comes back from this stand-in, which ends once its stdin does.)
+    asked = '{"type": "control_response"}\n'
+    done = cc.run(["--print"], input=asked)
+    assert (done.returncode, done.stdout) == (0, asked)
 
 
 # --------------------------------------------------------------- through the page's server

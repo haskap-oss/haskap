@@ -57,10 +57,10 @@ DEFAULT_BASES = ("main", "master")
 
 
 def _git(repo: Path, safe: list[str], *args: str) -> tuple[str, int]:
+    # (Read as bytes: as text, a lone carriage return in a file would become a line of the patch without a mark.)
     out = subprocess.run([GIT, "-C", str(repo), *safe, *args], capture_output=True,
-                         text=True, errors="replace", env={**os.environ, **GIT_ENV},
-                         stdin=subprocess.DEVNULL, check=False)
-    return out.stdout, out.returncode
+                         env={**os.environ, **GIT_ENV}, stdin=subprocess.DEVNULL, check=False)
+    return out.stdout.decode("utf-8", "replace"), out.returncode
 
 
 # Returns: The -c settings that keep git from running any program the repository at REPO
@@ -227,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 3
     diff = a.scratch / "change.diff"
-    diff.write_text(change[:MAX_DIFF], encoding="utf-8")
+    diff.write_text(change[:MAX_DIFF], encoding="utf-8", newline="")
     md, js = OUTPUTS[a.tool]
     cmd = [*CLI, "--diff-file", str(diff),
            "--output", str(a.out / md), *(("--json-output", str(a.out / js)) if js else ()),

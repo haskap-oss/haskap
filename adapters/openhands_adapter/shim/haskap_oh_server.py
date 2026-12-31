@@ -157,7 +157,7 @@ def _keep(client, child: dict, folder: Path, n: int) -> None:
     changed = _patch(where) if where != Path.cwd() else ""
     lines = [f"# {title}", "", f"It ended as: {child['execution_status']}."]
     if changed:
-        (folder / f"{name}.patch").write_text(changed, encoding="utf-8")
+        (folder / f"{name}.patch").write_text(changed, encoding="utf-8", newline="")
         lines.append(f"What it changed: {name}.patch.")
     (folder / f"{name}.md").write_text("\n".join([*lines, "", said or "It gave no answer.", ""]),
                                        encoding="utf-8")
@@ -169,8 +169,7 @@ def _keep(client, child: dict, folder: Path, n: int) -> None:
 def _patch(where: Path) -> str:
     def git(*args, cwd=where) -> str:
         return subprocess.run(["git", "--no-pager", "-c", "core.hooksPath=/dev/null", *args],
-                              cwd=cwd, capture_output=True, text=True, errors="replace",
-                              check=True).stdout
+                              cwd=cwd, capture_output=True, check=True).stdout.decode("utf-8", "replace")
 
     try:
         top = Path(git("rev-parse", "--show-toplevel").strip())

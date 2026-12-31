@@ -471,6 +471,11 @@ def repair_after_relocation(home: Path, old: str) -> dict:
         old_state = storage.map_path(str(state), [(str(home), old)])
         for name, (old_slug, new_slug) in _claude_session_moves(old_state, str(state)).items():
             projects = state / name / "config" / "projects"
+            if name == "claude-code":
+                from harness.subscription import signin_home
+
+                if (state / name / signin_home.OWN).is_dir():
+                    projects = state / name / signin_home.OWN / "projects"
             src, dst = projects / old_slug, projects / new_slug
             if src.is_dir() and not os.path.lexists(dst):
                 try:

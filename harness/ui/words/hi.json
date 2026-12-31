@@ -1947,11 +1947,10 @@
  "Already included: {names}.": "पहले से शामिल: {names}।",
  "{name} (for {what})": "{name} ({what} के लिए)",
  "Added: {names}.": "जोड़ा गया: {names}।",
- "{name} (by its own installer)": "{name} (इसके अपने इंस्टॉलर द्वारा)",
  "Versions and checks": "वर्ज़न और जाँच",
  "built from source": "सोर्स से बनाया गया",
  "commit {id}": "कमिट {id}",
- "Added by its own installer when a tool asked: {names} (every file checked against its lock)": "जब किसी टूल ने माँगा, तब इसके अपने इंस्टॉलर ने जोड़ा: {names} (हर फ़ाइल इसकी lock से जाँची गई)",
+ "Installed before its next run: {names} (every file checked against its lock)": "अगले रन से पहले इंस्टॉल होंगे: {names} (हर फ़ाइल उसकी लॉक फ़ाइल से जाँची जाती है)",
  "Not added: {request} (asked for while it worked).": "नहीं जोड़ा गया: {request} (काम करते समय माँगा गया)।",
  "Not added: {request}.": "नहीं जोड़ा गया: {request}।",
  "Kept between runs": "रनों के बीच रखा गया",
@@ -5775,8 +5774,12 @@
  "How steps run": "चरण कैसे चलते हैं",
  "How a step is going": "चरण कैसा चल रहा है",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "ग्राफ़ में हर रंग का मतलब। चरण के बॉक्स और उस तक आने वाली रेखाओं का रंग एक ही होता है।",
+<<<<<<< HEAD
  "Left out, as the project’s .gitignore says: {names}": "छोड़ा गया, जैसा प्रोजेक्ट की .gitignore कहती है: {names}",
  "Left out, as a Git repository of its own inside the copy: {names}": "छोड़ा गया, क्योंकि यह कॉपी के अंदर अपनी अलग Git रिपॉज़िटरी है: {names}",
  "Changed too, but not shown here: {names}": "यह भी बदला, लेकिन यहाँ नहीं दिखाया गया: {names}",
  "Changed in the run’s copy, but not part of this change: {names}": "रन की कॉपी में बदला, लेकिन इस बदलाव का हिस्सा नहीं: {names}"
+=======
+ "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "यह मान छोटा है या एक आम शब्द है। Haskap एजेंटों और समीक्षकों को जो कुछ भी देता है, उसमें कुंजी का मान छिपा देता है, इसलिए आपके कोड और नतीजों में वही टेक्स्ट भी उनसे छिप जाता है। लंबा, रैंडम मान इससे बचाता है।"
+>>>>>>> digest-keys
 }

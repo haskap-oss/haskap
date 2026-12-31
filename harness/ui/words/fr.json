@@ -1947,11 +1947,10 @@
  "Already included: {names}.": "Déjà inclus : {names}.",
  "{name} (for {what})": "{name} (pour {what})",
  "Added: {names}.": "Ajoutés : {names}.",
- "{name} (by its own installer)": "{name} (par son propre installateur)",
  "Versions and checks": "Versions et vérifications",
  "built from source": "compilé depuis les sources",
  "commit {id}": "commit {id}",
- "Added by its own installer when a tool asked: {names} (every file checked against its lock)": "Ajoutés par son propre installateur à la demande d’un outil : {names} (chaque fichier vérifié par rapport à son fichier de verrouillage)",
+ "Installed before its next run: {names} (every file checked against its lock)": "Installés avant sa prochaine exécution : {names} (chaque fichier vérifié par rapport à son fichier de verrouillage)",
  "Not added: {request} (asked for while it worked).": "Non ajouté : {request} (demandé pendant son travail).",
  "Not added: {request}.": "Non ajouté : {request}.",
  "Kept between runs": "Conservé entre les exécutions",
@@ -5790,8 +5789,12 @@
  "How steps run": "Comment les étapes s’exécutent",
  "How a step is going": "Où en est une étape",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "Ce que signifie chaque couleur dans un graphe. Le cadre d’une étape et les lignes qui y mènent ont la même.",
+<<<<<<< HEAD
  "Left out, as the project’s .gitignore says: {names}": "Exclu, comme l’indique le .gitignore du projet : {names}",
  "Left out, as a Git repository of its own inside the copy: {names}": "Exclu, car c’est un dépôt Git à part dans la copie : {names}",
  "Changed too, but not shown here: {names}": "Modifié aussi, mais non affiché ici : {names}",
  "Changed in the run’s copy, but not part of this change: {names}": "Modifié dans la copie de l’exécution, mais ne fait pas partie de cette modification : {names}"
+=======
+ "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Cette valeur est courte ou est un mot ordinaire. Haskap masque la valeur d’une clé dans tout ce qu’il donne aux agents et aux relecteurs ; le même texte dans votre code et vos résultats est donc masqué aussi pour eux. Une valeur plus longue et aléatoire évite cela."
+>>>>>>> digest-keys
 }

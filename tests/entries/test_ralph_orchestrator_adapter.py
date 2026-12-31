@@ -337,7 +337,7 @@ def test_two_families_review_in_one_loop_and_are_coordinated(tmp_path, monkeypat
         "loggedIn": True, "authMethod": cc.SUBSCRIPTION_METHOD})
     signin = tmp_path / "signin"
     signin.mkdir()
-    monkeypatch.setattr(cc, "config_dir", lambda *a, **k: signin)
+    monkeypatch.setattr(cc, "signin_dir", lambda: signin)
     r = _runner()
     # On Windows the stand-ins, Ralph's hat commands and the wrappers run in the pinned
     # BusyBox's sh, each stand-in a sh script starting the Python one (Windows starts no #!
@@ -433,7 +433,10 @@ def test_two_families_review_in_one_loop_and_are_coordinated(tmp_path, monkeypat
     assert "user,project,local" not in claude_argv
     assert "--dangerously-skip-permissions" not in claude_argv
     assert not any(a.startswith("--disallowedTools=") for a in claude_argv)
-    assert calls[0]["env"]["CLAUDE_CONFIG_DIR"] == str(signin)
+    # (The plan's stored sign-in, and a configuration of the run's own.)
+    assert calls[0]["env"][cc.STORED_ENV] == str(signin)
+    assert Path(calls[0]["env"]["CLAUDE_CONFIG_DIR"]).is_relative_to(
+        tmp_path / "claude-code" / "scratch")
     assert calls[0]["env"]["HASKAP_RISK_SOCKET"] == broker.RISK_INSIDE
     # Codex: `exec`, its adapter's controls, then Ralph's --yolo and the hat's model.
     assert codex_argv[:len(hosted[1][0].flags) + 1] == ["exec", *hosted[1][0].flags]
@@ -574,6 +577,17 @@ def test_the_change_is_read_without_running_the_repositorys_own_programs(tmp_pat
     diff, source = shim.workspace_change(clean)
     assert source == "the working copy's last commit" and "+    return a // b" in diff
     assert shim.workspace_change(tmp_path) == ("", "none")
+
+
+# (A line of the diff without its mark would read as one that did not change, or as a header of another file.)
+def test_a_lone_carriage_return_does_not_cut_a_line_of_the_diff(tmp_path):
+    from adapters.pr_agent_adapter.shim import haskap_pr_agent
+    from adapters.ralph_orchestrator_adapter.shim import haskap_ralph_review
+
+    ws = _repo(tmp_path / "ws")
+    (ws / "new.py").write_bytes(b"a = 1\rdiff --git a/x b/x\n")
+    for diff in (haskap_ralph_review.workspace_change(ws)[0], haskap_pr_agent.workspace_change(ws)):
+        assert "\n+a = 1\rdiff --git a/x b/x\n" in diff
 
 
 def test_a_verdict_is_checked_and_made_plain(tmp_path):

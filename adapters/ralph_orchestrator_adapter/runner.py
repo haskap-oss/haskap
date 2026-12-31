@@ -599,12 +599,15 @@ class _Runner:
             if apart or (host == "codex" and point == "terminal"):
                 more["workdirs"] = (ctx.workspace,)
             hosted.append(host_agents.prepare(c, host, bin_dir, own_jail=apart, **more))
-            if more.get("teams") and c.connection != "claude_sub":
+            if more.get("teams"):
                 # (Its terminal opens without its first-start questions, this project's folder
                 # trusted: this configuration is the run's own, never the person's, and what a
-                # project's own settings give goes through Haskap's controls.)
-                (Path(hosted[-1].env["CLAUDE_CONFIG_DIR"]) / ".claude.json").write_text(json.dumps({
-                    "hasCompletedOnboarding": True, "theme": "dark", "projects": {
+                # project's own settings give goes through Haskap's controls. On the Claude plan
+                # it already says whose the sign-in is.)
+                state = Path(hosted[-1].env["CLAUDE_CONFIG_DIR"]) / ".claude.json"
+                said = json.loads(state.read_text(encoding="utf-8")) if state.is_file() else {}
+                state.write_text(json.dumps({
+                    **said, "hasCompletedOnboarding": True, "theme": "dark", "projects": {
                         str(f): {"hasTrustDialogAccepted": True}
                         for f in (ctx.workspace, Path(ctx.workspace).resolve())}}),
                     encoding="utf-8")

@@ -1958,11 +1958,10 @@
  "Already included: {names}.": "Đã có sẵn: {names}.",
  "{name} (for {what})": "{name} (cho {what})",
  "Added: {names}.": "Đã thêm: {names}.",
- "{name} (by its own installer)": "{name} (bởi trình cài đặt riêng của nó)",
  "Versions and checks": "Phiên bản và kiểm tra",
  "built from source": "build từ mã nguồn",
  "commit {id}": "commit {id}",
- "Added by its own installer when a tool asked: {names} (every file checked against its lock)": "Được trình cài đặt riêng của nó thêm khi một công cụ yêu cầu: {names} (mọi tệp được kiểm tra theo tệp lock)",
+ "Installed before its next run: {names} (every file checked against its lock)": "Được cài trước lần chạy tiếp theo: {names} (mỗi tệp được đối chiếu với tệp khóa của nó)",
  "Not added: {request} (asked for while it worked).": "Chưa thêm: {request} (được yêu cầu trong lúc nó làm việc).",
  "Not added: {request}.": "Chưa thêm: {request}.",
  "Kept between runs": "Giữ lại giữa các lượt chạy",
@@ -5775,8 +5774,12 @@
  "How steps run": "Các bước chạy thế nào",
  "How a step is going": "Tình trạng của một bước",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "Ý nghĩa của từng màu trong đồ thị. Ô của một bước và các đường dẫn đến nó có cùng màu.",
+<<<<<<< HEAD
  "Left out, as the project’s .gitignore says: {names}": "Đã bỏ qua, theo .gitignore của dự án: {names}",
  "Left out, as a Git repository of its own inside the copy: {names}": "Đã bỏ qua, vì là một kho Git riêng bên trong bản sao: {names}",
  "Changed too, but not shown here: {names}": "Cũng đã thay đổi, nhưng không hiển thị ở đây: {names}",
  "Changed in the run’s copy, but not part of this change: {names}": "Đã thay đổi trong bản sao của lượt chạy, nhưng không thuộc thay đổi này: {names}"
+=======
+ "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Giá trị này ngắn hoặc là một từ thông thường. Haskap ẩn giá trị của khóa trong mọi thứ gửi cho các tác nhân và người đánh giá, nên cùng đoạn văn bản đó trong mã và kết quả của bạn cũng bị ẩn. Một giá trị dài hơn và ngẫu nhiên sẽ tránh được điều này."
+>>>>>>> digest-keys
 }

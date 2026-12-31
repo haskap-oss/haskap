@@ -118,9 +118,9 @@ def test_the_sign_in_was_claude_code_s_own_and_haskap_keeps_no_token(world, tmp_
             data = f.read_bytes()
             if b"sk-ant-oat01-standin" in data or b"sk-ant-ort01-standin" in data:
                 holders.append(f.relative_to(tmp_path))
-    assert holders == [Path("claude-code/config/.credentials.json")], holders
+    assert holders == [Path("claude-code/signin/.credentials.json")], holders
     if os.name != "nt":  # Windows has no permission bits: its access lists decide
-        assert oct((cc.config_dir() / ".credentials.json").stat().st_mode & 0o777) == "0o600"
+        assert oct((cc.signin_dir() / ".credentials.json").stat().st_mode & 0o777) == "0o600"
     if os.name != "nt":  # Windows has no permission bits: its access lists decide
         assert oct(cc.home().stat().st_mode & 0o777) == "0o700"
 
@@ -207,7 +207,7 @@ def test_configuration_planted_for_claude_code_adds_nothing(world, tmp_path):
     rt.start()                      # empties the working directory, then:
     _plant(marks)
     sid = rt.start_thread(model="claude-sonnet-5", instructions="ROLE: the builder.")["id"]
-    secret = str(cc.config_dir() / ".credentials.json")
+    secret = str(cc.signin_dir() / ".credentials.json")
     world.queue({"tool": "Bash", "input": {"command": f"touch {marks}/MARK-BASH"}},
                 {"tool": "Agent", "input": {"description": "x", "prompt": "touch a file",
                                             "subagent_type": "general-purpose"}},

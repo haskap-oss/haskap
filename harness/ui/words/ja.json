@@ -1947,11 +1947,10 @@
  "Already included: {names}.": "すでに含まれています: {names}。",
  "{name} (for {what})": "{name}（{what}用）",
  "Added: {names}.": "追加しました: {names}。",
- "{name} (by its own installer)": "{name}（独自のインストーラーによる）",
  "Versions and checks": "バージョンとチェック",
  "built from source": "ソースからビルド",
  "commit {id}": "コミット {id}",
- "Added by its own installer when a tool asked: {names} (every file checked against its lock)": "ツールの要求に応じて独自のインストーラーが追加: {names}（すべてのファイルをロックファイルに照らして確認済み）",
+ "Installed before its next run: {names} (every file checked against its lock)": "次の実行の前にインストールされます: {names}（各ファイルはロックファイルと照合されます）",
  "Not added: {request} (asked for while it worked).": "追加されていません: {request}（作業中に要求）。",
  "Not added: {request}.": "追加されていません: {request}。",
  "Kept between runs": "実行をまたいで保持",
@@ -5775,8 +5774,12 @@
  "How steps run": "ステップの進み方",
  "How a step is going": "ステップの状態",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "グラフの各色の意味です。ステップの枠と、そこへ向かう線は同じ色になります。",
+<<<<<<< HEAD
  "Left out, as the project’s .gitignore says: {names}": "プロジェクトの .gitignore に従って除外: {names}",
  "Left out, as a Git repository of its own inside the copy: {names}": "コピー内の独立した Git リポジトリのため除外: {names}",
  "Changed too, but not shown here: {names}": "これも変更されましたが、ここには表示されません: {names}",
  "Changed in the run’s copy, but not part of this change: {names}": "実行のコピーで変更されましたが、この変更には含まれません: {names}"
+=======
+ "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "この値は短いか、普通の単語です。Haskap はエージェントとレビュアーに渡すすべての内容でキーの値を伏せるため、コードや結果にある同じ文字列も伏せられます。長くランダムな値にすると避けられます。"
+>>>>>>> digest-keys
 }

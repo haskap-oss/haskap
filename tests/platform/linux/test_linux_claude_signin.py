@@ -53,11 +53,12 @@ def test_verified_login_preserves_backend_config_and_excludes_api_credentials(tm
     with patch.object(module.sys, 'stdin', Mock(isatty=Mock(return_value=True))), \
             patch.object(claude_code, 'installed', return_value=found), \
             patch.object(claude_code, 'binary_refusal', return_value='') as verify, \
-            patch.object(claude_code, 'config_dir', return_value=config), \
+            patch.object(claude_code, 'terminal_dir', return_value=config), \
             patch.dict(module.os.environ, {'ANTHROPIC_API_KEY': 'secret',
                                           'ANTHROPIC_AUTH_TOKEN': 'secret',
                                           'CLAUDE_CODE_OAUTH_TOKEN': 'secret',
                                           'HASKAP_HOME': str(tmp_path)}), \
+            patch.object(module.os, 'chdir') as moved, \
             patch.object(module.os, 'execve', side_effect=RuntimeError('replaced')) as execute, \
             pytest.raises(RuntimeError, match='replaced'):
         module.main()
@@ -68,4 +69,4 @@ def test_verified_login_preserves_backend_config_and_excludes_api_credentials(tm
     assert env['CLAUDE_CONFIG_DIR'] == str(config)
     assert env['HASKAP_HOME'] == str(tmp_path)
     assert not {'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'} & env.keys()
-    assert config.is_dir()
+    moved.assert_called_once_with(config)

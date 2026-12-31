@@ -35,6 +35,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import hashlib
 import http.client
@@ -1454,12 +1455,42 @@ def _record_source(entry: Entry, venv: Path) -> None:
     dist.mkdir()
     files = {"METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n",
              "INSTALLER": "haskap\n",
-             "direct_url.json": json.dumps({"url": entry.source_dir.resolve().as_uri(),
-                                            "dir_info": {"editable": True}}) + "\n"}
+             SOURCE_RECORD: _source_said(entry)}
     for rel, text in files.items():
         (dist / rel).write_text(text, encoding="utf-8")
     (dist / "RECORD").write_text("".join(f"{dist.name}/{rel},,\n" for rel in
                                          (*files, "RECORD")), encoding="utf-8")
+
+
+# The file of a dist-info that names the folder a project was installed from, and what it says of ``entry``.
+SOURCE_RECORD = "direct_url.json"
+
+
+def _source_said(entry: Entry) -> str:
+    return json.dumps({"url": entry.source_dir.resolve().as_uri(), "dir_info": {"editable": True}}) + "\n"
+
+
+# Makes the record in ``entry``'s installation ``root`` (_record_source) name the upstream folder this Haskap
+# runs it from: another copy of Haskap that uses the same data, or this one before its folder was moved, may
+# have installed it, and the project's own package manager installs nothing for a folder the record does not
+# name. The file is replaced, never written into (it may be shared with other installations: shared_files).
+# Where it cannot be, it stays as it was.
+def name_source(entry: Entry, root: Path) -> None:
+    if not entry.manifest.install.record_source:
+        return
+    said = _source_said(entry)
+    for site in venv_site_packages(Path(root) / "venv"):
+        for dist in site.glob("*.dist-info"):
+            new = dist / f".haskap-{os.getpid()}-{threading.get_ident()}"
+            with contextlib.suppress(OSError):
+                if (dist / "INSTALLER").read_text(encoding="utf-8") != "haskap\n" \
+                        or (dist / SOURCE_RECORD).read_text(encoding="utf-8") == said:
+                    continue
+                try:
+                    new.write_text(said, encoding="utf-8")
+                    file_lock.replace(new, dist / SOURCE_RECORD)
+                finally:
+                    new.unlink(missing_ok=True)
 
 
 # Installs an npm-ci entry: npm ci (scripts never run) from its lockfile, then its pinned

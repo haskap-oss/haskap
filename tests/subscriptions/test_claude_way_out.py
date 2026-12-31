@@ -1,7 +1,6 @@
 # tests/subscriptions/test_claude_way_out.py
 # Purpose: Checks Claude Code's way out of its sandbox (claude_code._way_out): the confined
-#   profile's allow-list gate when given, the stand-in of a local-only instance, the host's
-#   network off Windows, and on Windows, whose sandbox has no network of its own, one
+#   profile's allow-list gate when given, the stand-in of a local-only instance, and one
 #   allow-list gate to the Claude subscription's hosts for the whole process.
 # Used by: pytest (scripts/run_tests.py collects it).
 # Nothing leaves 127.0.0.1: the gate is only asked for hosts it refuses.
@@ -37,18 +36,11 @@ def test_a_local_only_instance_reaches_its_stand_in_and_nothing_else(monkeypatch
     assert cc._way_out(cc.CLAUDE, None) is None
 
 
-# Checks that off Windows the Claude subscription's sandbox shares the host's network.
-@pytest.mark.skipif(sys.platform == "win32", reason="Windows' sandbox has no network")
-def test_off_windows_the_claude_plan_shares_the_hosts_network(monkeypatch):
-    monkeypatch.setattr(cc, "local_only", lambda: False)
-    assert cc._way_out(cc.CLAUDE, None) is None
-    assert "HTTPS_PROXY" not in cc.env(cc.CLAUDE)
-
-
-# Checks that on Windows the Claude subscription goes through one gate for the process, to
-# the subscription's hosts alone, reached as Claude Code's proxy: any other host is refused.
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows' sandbox has no network")
-def test_on_windows_the_claude_plan_goes_through_one_gate_to_anthropic_alone(monkeypatch):
+# Checks that the Claude subscription goes through one gate for the process, to the subscription's hosts
+# alone, reached as Claude Code's proxy: any other host is refused, so nothing planted (a proxy, a
+# gateway in the stored sign-in) takes what it sends elsewhere. (A Mac's own form is native_claude's.)
+@pytest.mark.skipif(sys.platform == "darwin", reason="a Mac's Claude Code is started another way")
+def test_the_claude_plan_goes_through_one_gate_to_anthropic_alone(monkeypatch):
     monkeypatch.setattr(cc, "local_only", lambda: False)
     monkeypatch.setattr(cc, "_GATE", [])
     try:
@@ -65,6 +57,12 @@ def test_on_windows_the_claude_plan_goes_through_one_gate_to_anthropic_alone(mon
             assert s.recv(4096).startswith(b"HTTP/1.1 403")
         finally:
             s.close()
+        # Its sandbox has no other network.
+        if sys.platform.startswith("linux"):
+            monkeypatch.setattr(cc, "installed", lambda: {"binary": "/bin/true", "home": "/usr/share"})
+            monkeypatch.setattr(cc, "binary_refusal", lambda _f: "")
+            cc.prepare()
+            assert "--unshare-net" in cc.jail_argv(["--version"])
         assert gate.reached() == []
     finally:
         for g in cc._GATE:

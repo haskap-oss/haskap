@@ -238,7 +238,9 @@ class RunConnectionCaller:
 
     def _ask_once(self, data: str, effort: str) -> dict:
         from harness.entries import rehost, support
+        from harness.record import redaction
 
+        data = redaction.hiding()(data)
         bare = self.model.split("/", 1)[1] if "/" in self.model else self.model
         connection = support.connection_of(self.route)
         plan = connection if connection in rehost.PLANS else ""
