@@ -370,7 +370,7 @@ def test_a_waiting_secret_is_used_or_forgotten(journey, tmp_path, monkeypatch):
                 return {names}""")
 
         got = act("mine", "memory-file-use", 1)
-        assert any(x.startswith("Stored secret mine stored in its page · http · https://a.example/") for x in got), got
+        assert any(x.startswith("Stored secret mine stored in its page · http · scope: https://a.example/") for x in got), got
         got = act("odd", "memory-file-forget", 2)
         assert not any("odd" in x for x in got) and any("third not used until you say yes" in x for x in got), got
         assert set(page_home._stored(kept.page, page_home.SECRETS)) == {"mine.duckdb_secret"}

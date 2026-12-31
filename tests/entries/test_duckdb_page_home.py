@@ -675,6 +675,6 @@ def test_a_secret_its_server_stores_is_kept_for_its_projects_servers(tmp_path, k
         assert outcome.detail == "DuckDB ran the query: 0 rows.", outcome
     shown = runner.home_items(kept.home)
     assert [x["detail"] for x in shown] == [
-        "stored in its page · http · https://before.example/", "stored in its page · http · https://of_page.example/",
-        "stored by its server for one · http · https://of_server.example/"]
+        "stored in its page · http · scope: https://before.example/", "stored in its page · http · scope: https://of_page.example/",
+        "stored by its server for one · http · scope: https://of_server.example/"]
     assert "value-of" not in str(shown) + "".join(runner.home_item_text(kept.home, x["id"]) for x in shown)
