@@ -187,26 +187,19 @@ def resumed(entry_id: str, workspace: Path, given: own_sessions.Given, terminal:
 # Names ``workspace``, this run's working copy, as the folder of the session kept in ``folder``,
 # wherever it names the one it was kept from.
 def moved(folder: Path, workspace: Path) -> None:
-    note, new = folder / "haskap-folder.txt", str(Path(workspace).resolve())
-    try:
-        old = note.read_text(encoding="utf-8").strip() if not note.is_symlink() else ""
-    except OSError:
-        old = ""
+    new = str(Path(workspace).resolve())
+    old = own_sessions.text(folder, "haskap-folder.txt").strip()
     if old and old != new:
         for name in _NAMING:
-            file = folder / name
-            if file.is_file() and not file.is_symlink():
-                text = file.read_text(encoding="utf-8", errors="surrogateescape")
-                file.write_text(re.sub(re.escape(old) + r"(?![\w.-])", lambda _m: new, text),
-                                encoding="utf-8", errors="surrogateescape")
+            if text := own_sessions.text(folder, name):
+                own_sessions.put(folder, name, re.sub(re.escape(old) + r"(?![\w.-])",
+                                                      lambda _m: new, text))
     noted(folder, workspace)
 
 
 # Notes in the session kept in ``folder`` which working copy it is in.
 def noted(folder: Path, workspace: Path) -> None:
-    note = folder / "haskap-folder.txt"
-    own_sessions.remove(note)
-    note.write_text(str(Path(workspace).resolve()) + "\n", encoding="utf-8")
+    own_sessions.put(folder, "haskap-folder.txt", str(Path(workspace).resolve()) + "\n")
 
 
 # Notes in ``record`` which session a run is, and when it started.
@@ -226,7 +219,8 @@ def ended(entry_id: str, workspace: Path, record: Path) -> str:
     state, new = sessions(entry_id), {}
     for folder in state.iterdir():
         log = folder / "events.jsonl"
-        if log.is_file() and not log.is_symlink() and log.stat().st_mtime >= since:
+        if not folder.is_symlink() and log.is_file() and not log.is_symlink() \
+                and log.stat().st_mtime >= since:
             noted(folder, workspace)
             new[folder.name] = log.stat().st_mtime
     if sid not in new:

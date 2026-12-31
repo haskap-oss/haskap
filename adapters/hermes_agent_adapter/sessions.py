@@ -36,7 +36,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from harness.runtime import file_lock
+from harness.runtime import anchored, file_lock
 
 # Its session history's tables keyed by their own ids, merged by key.
 KEYED = ("system_prompts", "sessions", "session_model_usage")
@@ -68,6 +68,11 @@ def _ro(db: Path) -> str:
 def _locked(db: Path):
 
     lock = db.with_name(db.name + ".merge-lock")
+    # (Runs of an earlier Haskap could write in this folder: a link one left in the place of the
+    # history, of SQLite's own files beside it or of the lock is taken away, never followed.)
+    for at in (db, lock, *(db.with_name(db.name + x) for x in ("-wal", "-shm", "-journal"))):
+        if at.is_symlink():
+            at.unlink(missing_ok=True)
     with open(lock, "a") as fh:
         file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
         try:
@@ -80,7 +85,7 @@ def _locked(db: Path):
 # merge against when it ends (both copies of ``kept_db`` taken under its lock); nothing when the
 # home has none yet. Its earlier sessions work in ``workspace`` there (_as_history).
 def start_copy(kept_db: Path, run_db: Path, base_db: Path, workspace: Path | None = None) -> None:
-    if not kept_db.is_file():
+    if not kept_db.is_file() or kept_db.is_symlink():
         return
     with _locked(kept_db):
         copy_db(kept_db, run_db)
@@ -144,7 +149,7 @@ def forgotten(kept_db: Path) -> set[str]:
 # Returns: Whether the home had it.
 def forget(kept_db: Path, session_id: str) -> bool:
     session_id = str(session_id or "")
-    if not session_id or not Path(kept_db).is_file():
+    if not session_id or not Path(kept_db).is_file() or Path(kept_db).is_symlink():
         return False
     with _locked(kept_db):
         con = sqlite3.connect(Path(kept_db).resolve().as_uri(), uri=True, timeout=120,
@@ -167,9 +172,8 @@ def forget(kept_db: Path, session_id: str) -> bool:
         if had:
             gone = forgotten(kept_db) | {session_id}
             note = Path(kept_db).parent / FORGOTTEN
-            tmp = note.with_name(note.name + ".tmp")
-            tmp.write_text("".join(x + "\n" for x in sorted(gone)), encoding="utf-8")
-            os.replace(tmp, note)
+            anchored.put_bytes(note.parent, note.name,
+                               "".join(x + "\n" for x in sorted(gone)).encode())
     return had
 
 

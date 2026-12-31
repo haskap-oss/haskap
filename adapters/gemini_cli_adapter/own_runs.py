@@ -20,12 +20,12 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import sys
 import uuid
 from pathlib import Path
 
 from adapters._shared import own_sessions
+from harness.runtime import anchored
 
 # The name of the entry's terminal entry point.
 TERMINAL = "terminal"
@@ -109,6 +109,9 @@ def kept(entry_id: str, part: str) -> Path:
 
 # Returns: The session files in ``folder``.
 def _sessions(folder: Path) -> list[Path]:
+    # (Its folder of them a link: one a run left, to files that are not its sessions.)
+    if (folder / "chats").is_symlink():
+        return []
     return [p for f in _FILES for p in folder.glob(f"chats/{f}")
             if p.is_file() and not p.is_symlink()]
 
@@ -128,12 +131,11 @@ def linked(entry_id: str, gemini_dir: Path, workspace: Path) -> tuple[Path, ...]
     for part in KEPT:
         folder = kept(entry_id, part) / name
         folder.mkdir(exist_ok=True)
-        owner = folder / ".project_root"
-        old = owner.read_text(encoding="utf-8").strip() if owner.is_file() else new
-        owner.write_text(new, encoding="utf-8")
+        old = own_sessions.text(folder, ".project_root").strip() or new
+        own_sessions.put(folder, ".project_root", new)
         if part == "tmp" and old != new:
             for file in _sessions(folder):
-                moved(file, old, new)
+                moved(folder, file, old, new)
         link = gemini_dir / part / name
         link.parent.mkdir(parents=True, exist_ok=True)
         own_sessions.remove(link)
@@ -144,12 +146,12 @@ def linked(entry_id: str, gemini_dir: Path, workspace: Path) -> tuple[Path, ...]
     return tuple(out)
 
 
-# Names folder ``new`` in session ``file`` wherever it names ``old``.
-def moved(file: Path, old: str, new: str) -> None:
-    text = file.read_text(encoding="utf-8", errors="surrogateescape")
+# Names folder ``new`` in session ``file``, kept in ``folder``, wherever it names ``old``.
+def moved(folder: Path, file: Path, old: str, new: str) -> None:
+    rel = file.relative_to(folder).as_posix()
+    text = own_sessions.text(folder, rel)
     old, new = (json.dumps(p, ensure_ascii=False)[1:-1] for p in (old, new))
-    file.write_text(re.sub(re.escape(old) + r"(?![\w.-])", lambda _m: new, text),
-                    encoding="utf-8", errors="surrogateescape")
+    own_sessions.put(folder, rel, re.sub(re.escape(old) + r"(?![\w.-])", lambda _m: new, text))
 
 
 # Returns: (its options that go on with an earlier session, or that name a new one; the session's
@@ -177,12 +179,10 @@ def resumed(entry_id: str, workspace: Path, given: own_sessions.Given) -> tuple[
         raise ValueError(f"Gemini CLI has no session {named} in Haskap")
     theirs = found.parent.parent
     if theirs != here:
-        (here / "chats").mkdir(parents=True, exist_ok=True)
         copy = here / "chats" / found.name
-        shutil.copy2(found, copy)
-        owner = theirs / ".project_root"
-        if owner.is_file():
-            moved(copy, owner.read_text(encoding="utf-8").strip(), str(Path(workspace).resolve()))
+        own_sessions.copied(found, theirs, here, f"chats/{found.name}")
+        if owner := own_sessions.text(theirs, ".project_root").strip():
+            moved(here, copy, owner, str(Path(workspace).resolve()))
     return ["--resume", named], named
 
 
@@ -220,11 +220,11 @@ def ended(entry_id: str, workspace: Path, record: Path, gemini_dir: Path) -> str
     except (OSError, ValueError):
         return ""
     here = kept(entry_id, "tmp") / name_of(workspace)
-    (here / "chats").mkdir(parents=True, exist_ok=True)
+    anchored.folder(here, "chats")
     for folder in (gemini_dir / "tmp").iterdir() if (gemini_dir / "tmp").is_dir() else ():
         if folder.is_dir() and not folder.is_symlink():
             for file in _sessions(folder):
-                shutil.copy2(file, here / "chats" / file.name)
+                own_sessions.copied(file, folder, here, f"chats/{file.name}")
     files = _sessions(here)
     if not sid:
         found = own_sessions.newest(files)

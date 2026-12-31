@@ -2,11 +2,13 @@
 # Purpose: Checks that a working copy is kept and put back exactly as it was (harness.host.kept_copies):
 #   its files, their modes and times, links, empty folders and Git's own state; that what did not change
 #   costs no room; that a large folder .gitignore names is only listed, and said to be left out once it
-#   changed; and that a damaged or missing file is never put back as if it were whole.
+#   changed; that a damaged or missing file is never put back as if it were whole; and that no link a run left
+#   is followed.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import subprocess
@@ -121,6 +123,24 @@ def test_a_file_that_is_not_whole_is_never_put_back(ws, tmp_path):
     with pytest.raises(KeptError, match="app.py"):
         k.restore(sha, tmp_path / "back", [ws])
     assert not (tmp_path / "back").exists()
+
+
+# A run that puts a link in the place of its Git objects, or of its whole copy, has nothing of the person's copied into the
+# next one's working copy.
+def test_nothing_is_taken_through_a_link_a_run_left(ws, tmp_path):
+    k, base = Kept(tmp_path / "kept"), _git(ws, "rev-parse", "HEAD").strip()
+    sha, objects = k.keep(ws, base=base), ws / ".git" / "objects"
+    theirs = tmp_path / "theirs" / ".git" / "objects"
+    shutil.copytree(objects, theirs)
+    (theirs / "notes.txt").write_text("private\n")
+    os.symlink(tmp_path / "theirs", ws / "workspace")
+    k.restore(sha, tmp_path / "again", [ws, ws / "workspace"])
+    assert not (tmp_path / "again/.git/objects/notes.txt").exists()
+    shutil.rmtree(objects)
+    os.symlink(theirs, objects)
+    with contextlib.suppress(KeptError):            # (Its history cannot be had any more.)
+        k.restore(sha, tmp_path / "more", [ws])
+    assert not (tmp_path / "more/.git/objects/notes.txt").exists()
 
 
 def test_the_run_keys_are_not_kept(ws, tmp_path):

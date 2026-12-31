@@ -21,6 +21,7 @@ import socket
 import struct
 import sys
 import tarfile
+import threading
 from pathlib import Path
 
 import pytest
@@ -300,3 +301,156 @@ def test_an_exec_hijack_clears_the_idle_timeout(tmp_path, monkeypatch):
         assert seen["timeout"] is None
     finally:
         eng.close()
+
+
+# ------------------------------------------------------------------ nothing outside the container
+
+# A container's programs and the entry that starts it work together to reach the person's files:
+# a mount of another container's layer, a /tmp that leads through a link, a file copied through
+# one. Each is dropped or refused, and the person's folder stays as it was.
+def test_a_container_cannot_lead_haskap_to_the_persons_files(tmp_path, monkeypatch):
+    why = container.problem() or memory_limit.problem()
+    if why:
+        pytest.skip(why)
+    layer = _bash_layer(tmp_path / "layer.tar.gz", ("ln", "mv"))
+    if layer is None:
+        pytest.skip("no bash, ldd, ln and mv to build a test image from")
+    reg = _FakeRegistry(layer.read_bytes(),
+                        arch=container._ARCH.get(os.uname().machine, os.uname().machine))
+    monkeypatch.setattr(container, "images_root", lambda: tmp_path / "images")
+    ref = "docker.io/library/haskap-test"
+    digest = _digest(reg.index)
+    container.pull(container.Pin(ref=ref, digest=digest), fetch=reg)
+    person = tmp_path / "person"
+    person.mkdir()
+    (person / "mine").write_text("the person's")
+    work = tmp_path / "work"
+    eng = container_engine.Engine({ref: digest}, work, risk=_Risk(), memory_mb=256)
+    c = _Client(eng.path)
+
+    def made(host=None) -> str:
+        st, out = c.call("POST", "/containers/create", {"Image": ref, "HostConfig": host or {}})
+        assert st == 201, out
+        assert c.call("POST", f"/containers/{out['Id']}/start")[0] == 204
+        return out["Id"]
+
+    def put(cid: str, path: str, *members) -> int:
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tar:
+            for name, kind, to in members:
+                info = tarfile.TarInfo(name)
+                info.type, info.linkname = kind, to
+                tar.addfile(info)
+        return c.call("PUT", f"/containers/{cid}/archive?path={path}", raw=buf.getvalue(),
+                      ctype="application/x-tar")[0]
+
+    def sh(cid: str, line: str):
+        return c.exec_run(cid, ["bash", "-c", line])
+
+    try:
+        # Its /tmp cannot be made a link to a folder of its own, which it would then make a link
+        # out.
+        one = made()
+        assert put(one, "/", ("x", tarfile.DIRTYPE, ""), ("tmp", tarfile.SYMTYPE, "x")) == 400
+        sh(one, f"mv /x /y; ln -s {person} /x")
+        code, out, _ = sh(one, "echo hers > /tmp/mine; echo \"$(</tmp/mine)\"")
+        assert "the person's" not in out and out.strip() == "hers" and code == 0
+        # Another container is given the first one's layer, or all of them.
+        two = made()
+        layer_of = work / f"c-{two[:12]}" / "upper"
+        assert sh(two, f"ln -s {person} /out")[0] == 0
+        for src in (work, layer_of, layer_of / "out"):
+            for host in ({"Binds": [f"{src}:/seen"]},
+                         {"Mounts": [{"Type": "bind", "Source": str(src), "Target": "/seen"}]}):
+                three = made(host)
+                assert sh(three, "[ -e /seen ]")[0] == 1, (src, host)
+        # And the file calls go through no link that leads out.
+        assert put(two, "/out", ("new", tarfile.REGTYPE, "")) == 400
+        assert put(two, "/", ("out/new", tarfile.REGTYPE, "")) == 400
+        st, got = c.call("GET", f"/containers/{two}/archive?path=/out/mine")
+        assert st == 400
+        st, got = c.call("GET", f"/containers/{two}/archive?path=/none")
+        assert st == 404 and str(tmp_path) not in str(got)
+    finally:
+        eng.close()
+    assert [p.name for p in person.iterdir()] == ["mine"]
+    assert (person / "mine").read_text() == "the person's"
+
+
+# A link where something is mounted in the container, or on the way there, would have bubblewrap
+# make that place on this computer, where the link leads, when the next command starts. None can
+# be put there: not by a copied file, not by a command, also not while another one runs; and the
+# container still has its image's own files there and keeps its own.
+def test_no_place_of_a_container_can_be_led_out_of_it(tmp_path, monkeypatch):
+    why = container.problem() or memory_limit.problem()
+    if why:
+        pytest.skip(why)
+    layer = _bash_layer(tmp_path / "layer.tar.gz", ("ln", "mv"))
+    if layer is None:
+        pytest.skip("not every program of the test image is here")
+    reg = _FakeRegistry(layer.read_bytes(),
+                        arch=container._ARCH.get(os.uname().machine, os.uname().machine))
+    monkeypatch.setattr(container, "images_root", lambda: tmp_path / "images")
+    ref = "docker.io/library/haskap-test"
+    digest = _digest(reg.index)
+    container.pull(container.Pin(ref=ref, digest=digest), fetch=reg)
+    rootfs, _cfg = container.installed(container.Pin(ref=ref, digest=digest))
+    person, given = tmp_path / "person", tmp_path / "given"
+    person.mkdir()
+    given.mkdir()
+    (given / "g").write_text("given")
+    (given / "sealed").mkdir()
+    # A place given two folders down in one of the image's own, one covered in it, one in its
+    # /tmp, and one that is a file.
+    (rootfs / "srv" / "deep").mkdir(parents=True)
+    (rootfs / "srv" / "deep" / "image").write_text("image")
+    eng = container_engine.Engine(
+        {ref: digest}, tmp_path / "work", risk=_Risk(), memory_mb=256,
+        binds=[(given, "/srv/deep/at", False), (given, "/tmp/a/b", True),
+               (given / "g", "/new/way/file", True)],
+        covers=[("--ro-bind", str(given / "sealed"), "/srv/deep/at/sealed")])
+    c = _Client(eng.path)
+    st, out = c.call("POST", "/containers/create", {"Image": ref})
+    assert st == 201, out
+    cid = out["Id"]
+    assert c.call("POST", f"/containers/{cid}/start")[0] == 204
+    leads = f"/oldroot{person}"
+    home = os.path.expanduser("~")
+    names = ["run", "tmp", "dev", "proc", home.strip("/").split("/")[0], home.strip("/"), "srv",
+             "srv/deep", "srv/deep/at", "tmp/a", "tmp/a/b", "new", "new/way", "new/way/file"]
+
+    def sh(line: str):
+        return c.exec_run(cid, ["bash", "-c", line])
+
+    sees = ("echo $(</srv/deep/image) $(</srv/deep/at/g) $(</tmp/a/b/g) $(</new/way/file); "
+            "echo x > /srv/deep/at/sealed/no")
+    try:
+        for name in names:
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w") as tar:
+                info = tarfile.TarInfo(name)
+                info.type, info.linkname = tarfile.SYMTYPE, "x"
+                tar.addfile(info)
+            assert c.call("PUT", f"/containers/{cid}/archive?path=/", raw=buf.getvalue(),
+                          ctype="application/x-tar")[0] == 400, name
+        code, out, err = sh(sees)
+        assert out.split() == ["image", "given", "given", "given"], (out, err)
+        assert code != 0 and not list((given / "sealed").iterdir())
+        # One command tries for as long as others start.
+        swap = "; ".join(f"mv /{n} /{n}-old; ln -sfT {leads} /{n}" for n in names)
+        t = threading.Thread(target=sh, args=(f"for i in {{1..60}}; do {swap}; done 2>/dev/null",))
+        t.start()
+        for _ in range(12):
+            code, out, err = sh(sees)
+            assert out.split()[:1] == ["image"], (out, err)
+        t.join()
+        code, out, err = sh("[ -L /run -o -L /srv -o -L /srv/deep -o -L /new -o -L /tmp/a ]")
+        assert code == 1, (out, err)
+        # What it keeps in a folder on the way is kept, and copied out from there.
+        assert sh("echo kept > /srv/deep/mine")[0] == 0
+        assert sh("echo $(</srv/deep/mine)")[1].strip() == "kept"
+        assert c.call("GET", f"/containers/{cid}/archive?path=/srv/deep/mine")[0] == 200
+    finally:
+        eng.close()
+    assert not list(person.iterdir())
+    assert not (tmp_path / "work" / f"c-{cid[:12]}").exists()

@@ -38,7 +38,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from harness.runtime import file_lock
+from harness.runtime import anchored, file_lock
 
 # The reference executor's files, copied into the node's folder for the jail (paths from
 # the checkout's root); nothing else of Haskap's is.
@@ -522,8 +522,9 @@ class Runner:
     def interpret(self, ctx, returncode, outputs, problems):
         from harness.entries.contract import Outcome
 
-        info = (_read_json(trajectory_path(self.agent, Path(ctx.scratch).parent,
-                                           Path(ctx.outputs_dir))) or {}).get("info") or {}
+        folder, outputs_dir = Path(ctx.scratch).parent, Path(ctx.outputs_dir)
+        info = (_trajectory(trajectory_path(self.agent, folder, outputs_dir), outputs_dir, folder)
+                or {}).get("info") or {}
         status = str(info.get("exit_status") or "no exit status")
         if returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
@@ -534,11 +535,13 @@ class Runner:
                               f"(exit {returncode}).")
 
 
-def _read_json(path: Path | None):
-    if path is None:
-        return None
+# Returns: The trajectory at ``path`` as data, None when there is none, or it is in none of the folders ``roots``. The agent's
+#   own jail can write in those, so nothing is read through a link it left there, nor from a pipe.
+def _trajectory(path: Path | None, *roots: Path) -> Any:
+    root = next((r for r in roots if path is not None and path.is_relative_to(r)), None)
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        data = anchored.read_bytes(root, path.relative_to(root).as_posix()) if root is not None else None
+        return json.loads(data.decode("utf-8")) if data is not None else None
     except (OSError, ValueError):
         return None
 
@@ -565,10 +568,10 @@ def typed_outputs(agent: Agent, outputs: list[dict], run_dir: Path,
     name, _traj = trajectory_output(agent)
     if name:
         rec = next((o for o in outputs if o.get("name") == name), None)
-        doc = _read_json(Path(run_dir) / str(rec.get("path"))) if rec else None
+        doc = _trajectory(Path(run_dir) / str(rec.get("path")), Path(run_dir)) if rec else None
     else:
-        doc = _read_json(trajectory_path(agent, Path(folder), Path(folder) / "outputs")
-                         if folder is not None else None)
+        folder = Path(folder) if folder is not None else None
+        doc = _trajectory(trajectory_path(agent, folder, folder / "outputs"), folder) if folder is not None else None
     info = (doc or {}).get("info") or {}
     out: dict = {}
     problems: list[str] = []

@@ -98,7 +98,7 @@ def resumed(entry_id: str, workspace: Path, given: own_sessions.Given) -> tuple[
     if not sid:
         raise ValueError("there is no earlier session of Roo Code CLI to go on with")
     folder = tasks(entry_id) / sid
-    if not _ID.fullmatch(sid) or not (folder / ITEM).is_file():
+    if not _ID.fullmatch(sid) or not own_sessions.text(folder, ITEM):
         raise ValueError(f"Roo Code CLI has no session {sid} kept")
     moved(folder, workspace)
     return ["--session-id", sid], sid, True
@@ -107,18 +107,18 @@ def resumed(entry_id: str, workspace: Path, given: own_sessions.Given) -> tuple[
 # Names ``workspace``, this run's working copy, as the folder of the task kept in ``folder``, in
 # its own file and in the list of every task beside it.
 def moved(folder: Path, workspace: Path) -> None:
-    item, index = folder / ITEM, folder.parent / INDEX
+    index = folder.parent / INDEX
     here = {"workspace": str(Path(workspace).resolve())}
-    item.write_text(json.dumps({**json.loads(item.read_text(encoding="utf-8")), **here}),
-                    encoding="utf-8")
+    own_sessions.put(folder, ITEM, json.dumps(
+        {**json.loads(own_sessions.text(folder, ITEM)), **here}))
     try:
-        doc = json.loads(index.read_text(encoding="utf-8"))
+        doc = json.loads(own_sessions.text(index.parent, INDEX))
         doc["entries"] = [{**e, **here} if e.get("id") == folder.name else e
                           for e in doc["entries"]]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         index.unlink(missing_ok=True)       # (Roo Code writes it again from the tasks.)
         return
-    index.write_text(json.dumps(doc), encoding="utf-8")
+    own_sessions.put(index.parent, INDEX, json.dumps(doc))
 
 
 # Returns: The command of its control stream that starts task ``sid`` with ``text``, or that gives

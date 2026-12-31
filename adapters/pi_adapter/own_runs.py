@@ -135,14 +135,14 @@ def resumed(entry_id: str, workspace: Path, given: own_sessions.Given) -> list[s
 # Names ``workspace``, this run's working copy, as the folder of the session kept in ``file`` (the
 # header).
 def moved(file: Path, workspace: Path) -> None:
-    first, _, rest = file.read_text(encoding="utf-8").partition("\n")
+    first, _, rest = own_sessions.text(file.parent, file.name).partition("\n")
     try:
         head = json.loads(first)
     except ValueError:
         return
     if isinstance(head, dict) and head.get("type") == "session":
-        file.write_text(json.dumps({**head, "cwd": str(Path(workspace).resolve())},
-                                   separators=(",", ":")) + "\n" + rest, encoding="utf-8")
+        own_sessions.put(file.parent, file.name, json.dumps(
+            {**head, "cwd": str(Path(workspace).resolve())}, separators=(",", ":")) + "\n" + rest)
 
 
 # Returns: The id of the session a run left: the one its events ``seen`` name, or for its

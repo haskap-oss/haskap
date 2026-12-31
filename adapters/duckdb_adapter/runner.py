@@ -51,6 +51,7 @@ from pathlib import Path
 from adapters._shared import said, scanner
 from adapters.duckdb_adapter.shim.duckdb import quack_secret, settings
 from harness.entries.contract import Outcome
+from harness.runtime import anchored
 
 OUTPUT = "result.csv"
 WORK = "work"
@@ -369,7 +370,7 @@ class _Runner:
         opened, _kept, how = database(ctx.entry, text, folder)
         kept = homes.home(ctx.entry.id)
         ui_home = kept / "ui-home"
-        (ui_home / ".duckdb").mkdir(parents=True, exist_ok=True)
+        anchored.folder(kept, "ui-home/.duckdb")
         env = self.environment(ctx, HOME=str(ui_home))
         if len(env.get("QUACK_SERVE_TOKEN", "")) < 4:
             raise ValueError("connect “Your DuckDB, for your other computers (quack)” in "
@@ -444,7 +445,7 @@ class _Runner:
         from harness.entries import homes
 
         ui_home = homes.home(ctx.entry.id) / "ui-home"
-        (ui_home / ".duckdb").mkdir(parents=True, exist_ok=True)
+        anchored.folder(homes.home(ctx.entry.id), "ui-home/.duckdb")
         environment = self.environment(ctx, HOME=str(ui_home))
         plan = scanner.plan(ctx, argv, environment, ro=ro, chdir=work)
         import dataclasses
@@ -528,8 +529,6 @@ class _Runner:
         return scanner.plan(ctx, argv, scanner.env(ctx), ro=(FORMATTER,), chdir=work, writes=True)
 
     def interpret(self, ctx, returncode, outputs, problems):
-        import shutil
-
         from adapters._shared import outputs as collect_outputs
 
         if getattr(getattr(ctx, "entry_point", None), "id", "") == "format":
@@ -544,9 +543,8 @@ class _Runner:
                             if (work / q) != work and (work / q).is_symlink())] \
             if work.is_dir() else []
         for p in made:
-            dest = ctx.outputs_dir / "files" / p.relative_to(work)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(p, dest)
+            rel = p.relative_to(work).as_posix()
+            anchored.put_file(work, rel, ctx.outputs_dir, f"files/{rel}")
         if made:
             outputs, problems = collect_outputs.collect(ctx)
         kept_up = {"ui": "DuckDB's web UI", "serve": "DuckDB's server"}.get(

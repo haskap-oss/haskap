@@ -10,7 +10,7 @@
 #   * it runs as the root of its own bubblewrap jail, an overlay thrown away when it stops;
 #   * it has no network of its own but the run's single way out (the model proxy relay or an
 #     allow-list gate, bound in behind the in-jail forwarder); the entry's own request to add
-#     capabilities, host networking or extra hosts is dropped, not honoured;
+#     capabilities, host networking, extra hosts or bind mounts is dropped, not honoured;
 #   * every command the entry runs in it (docker exec) is checked by Haskap's risk check
 #     before it runs, the same check as every entry's;
 #   * it is held to a memory limit (harness.runtime.memory_limit);
@@ -38,7 +38,6 @@
 from __future__ import annotations
 
 import contextlib
-import io
 import json
 import os
 import re
@@ -51,7 +50,7 @@ from http.client import responses as HTTP_REASONS
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from harness.runtime import container, jail, memory_limit
+from harness.runtime import container, container_files, jail, memory_limit
 
 # The API version Haskap reports; docker-py uses it verbatim as the path prefix. 1.44 is new
 # enough for Mounts (>= 1.30) and exec WorkingDir (>= 1.35) that Strix sends.
@@ -103,6 +102,10 @@ class _Container:
     exec_procs: list = field(default_factory=list)
     binds: list = field(default_factory=list)
     exposed: tuple = ()
+    # Where something is mounted in it, as (path inside, whether a folder), and every folder
+    # on the way there, each mounted over itself (_places).
+    places: tuple = ()
+    ways: tuple = ()
 
 
 # The engine for one entry run. ``images`` maps each allowed image ref to its pinned digest
@@ -359,33 +362,22 @@ class Engine:
         labels = {k: str(v) for k, v in (doc.get("Labels") or {}).items()}
         exposed = tuple(sorted(int(k.split("/")[0]) for k in (doc.get("ExposedPorts") or {})
                                if k.split("/")[0].isdigit()))
-        binds = [*self.binds, *self.image_binds.get(pin.ref, ()),
-                 *self._checked_binds(doc.get("HostConfig") or {}, work)]
+        # A mount the entry asks for (HostConfig's Binds and Mounts) is dropped, not honoured.
+        # There is nothing to allow: the one folder it could name of this engine's holds the
+        # containers' own layers, and a container that can write to another's layer can make
+        # any folder of it a link to the person's files before the next command binds it.
+        binds = [*self.binds, *self.image_binds.get(pin.ref, ())]
         c = _Container(cid=cid, image_ref=pin.ref, rootfs=rootfs, image_env=image_cfg,
                        labels=labels, work=work, binds=binds, exposed=exposed)
+        c.places, c.ways = _places(binds, self.covers)
+        for i in range(len(c.ways)):
+            (work / f"overlay-work-{i}").mkdir()
+        self._hold(c)
         with self._lock:
             self._containers[cid] = c
         self.emit({"event": "adapter_control", "control": "container_created", "id": cid,
                    "image": pin.ref})
         return _send_json(conn, 201, {"Id": cid, "Warnings": []})
-
-    # Returns: The bind mounts the entry asked for that are allowed: only sources inside the
-    #   run's writable work root (a mount outside it is dropped, not honoured).
-    def _checked_binds(self, host_config: dict, work: Path) -> list:
-        out = []
-        root = self.work_root.resolve()
-        for m in host_config.get("Mounts") or []:
-            src = Path(str(m.get("Source") or "")).resolve()
-            tgt = str(m.get("Target") or "")
-            if (src == root or root in src.parents) and tgt.startswith("/"):
-                out.append((src, tgt, bool(m.get("ReadOnly"))))
-        for b in host_config.get("Binds") or []:
-            src_s, _, rest = str(b).partition(":")
-            tgt, _, mode = rest.partition(":")
-            src = Path(src_s).resolve()
-            if (src == root or root in src.parents) and tgt.startswith("/"):
-                out.append((src, tgt, "ro" in mode.split(",")))
-        return out
 
     def _get(self, cid: str) -> _Container:
         with self._lock:
@@ -454,8 +446,41 @@ class Engine:
                     with contextlib.suppress(Exception):
                         p.kill()
 
+    # Makes every place something is mounted at in ``c``, and each folder on the way, a real one
+    #   of its layer before bubblewrap goes there. They stay so while its commands run: each is
+    #   mounted over in every command's jail, and what is mounted on cannot be moved or removed
+    #   there.
+    # Errors: EngineError when something else is there.
+    @staticmethod
+    def _hold(c: _Container) -> None:
+        try:
+            for path, folder in c.places:
+                container_files.hold(c.work / "upper", c.rootfs, path, folder=folder)
+        except OSError as exc:
+            raise EngineError(500, f"{exc.filename} of the container cannot be used: "
+                                   f"{exc.strerror}") from exc
+
+    # Returns: The bwrap arguments mounting each folder of ``c`` on the way to a mounted place
+    #   over itself: those under its /tmp (``tmp``) or the others. One of the image's is its
+    #   folder with the container's layer over it, as the root is.
+    @staticmethod
+    def _over_ways(c: _Container, tmp: bool) -> list[str]:
+        out: list[str] = []
+        for i, way in enumerate(c.ways):
+            if way.startswith("/tmp/") != tmp:
+                continue
+            own = c.work / "upper" / way.lstrip("/")
+            image = container._resolve(Path(c.rootfs), way.split("/"))
+            # (Its /tmp is its layer's alone, whatever the image has there.)
+            if image.is_dir() and not tmp:
+                out += ["--overlay-src", str(image), "--overlay", str(own),
+                        str(c.work / f"overlay-work-{i}"), way]
+            else:
+                out += ["--bind", str(own), way]
+        return out
+
     # Returns: The bwrap command running ``argv`` in container ``c``'s jail: its pinned image
-    #   with the container's persistent writable overlay as the root, its allowed binds, and
+    #   with the container's persistent writable overlay as the root, its binds, and
     #   its one way out (or no network). It is checked as a jail (confine_check.jailed).
     def _exec_argv(self, c: _Container, argv: list[str], cwd: str, env: dict) -> list[str]:
         import shutil
@@ -465,12 +490,14 @@ class Engine:
         bwrap = shutil.which("bwrap")
         if not bwrap:
             raise EngineError(500, "bubblewrap is not installed")
+        self._hold(c)
         root = container.root_for(c.rootfs, "/usr/bin/python3")
         # Its environment is its image's and the exec's alone (as a Docker container's is),
         # never the environment of the Haskap process that serves the engine.
         base = [bwrap, "--clearenv", "--unshare-user", "--uid", "0", "--gid", "0",
                 "--overlay-src", str(c.rootfs),
                 "--overlay", str(c.work / "upper"), str(c.work / "overlay-work"), "/",
+                *self._over_ways(c, tmp=False),
                 *jail.BASE_FLAGS, *root.after(),
                 *jail.tmpfs(Path(os.path.expanduser("~"))), *jail.setenv("HOME", "/root")]
         for k, v in container.image_env(c.image_env).items():
@@ -481,9 +508,12 @@ class Engine:
             base += [*jail.setenv(k, v)]
         # Its /tmp is kept from one exec to the next, as a container's is (Strix puts a program
         # of its own there, then runs it): the overlay's own, where a copied-in file goes too.
-        tmp = c.work / "upper" / "tmp"
-        tmp.mkdir(parents=True, exist_ok=True)
-        base += ["--bind", str(tmp), "/tmp"]
+        try:
+            tmp = container_files.own_tmp(c.work / "upper")
+        except OSError as exc:
+            raise EngineError(500, f"the container's /tmp cannot be used: {exc.strerror}") \
+                from exc
+        base += ["--bind", str(tmp), "/tmp", *self._over_ways(c, tmp=True)]
         for src, tgt, ro in c.binds:
             base += [("--ro-bind" if ro else "--bind"), str(src), tgt]
         for group in self.covers:
@@ -610,30 +640,34 @@ class Engine:
 
     # ---- archive ------------------------------------------------------------------
 
+    # Both work on the container's own layer while its commands may be changing it
+    # (harness.runtime.container_files): no path is used after it was checked, only open
+    # folders are.
+
     def _put_archive(self, conn, cid: str, q, body: bytes) -> bool:
         c = self._get(cid)
-        dest = (q.get("path") or ["/"])[0]
-        target = _under_root(c.work / "upper", dest)
-        target.mkdir(parents=True, exist_ok=True)
         try:
-            with tarfile.open(fileobj=io.BytesIO(body), mode="r:*") as tar:
-                for member in tar:
-                    if ".." in Path(member.name).parts or member.name.startswith("/"):
-                        continue
-                    tar.extract(member, target, filter="data")
-        except (tarfile.TarError, OSError) as exc:
+            container_files.put(c.work / "upper", (q.get("path") or ["/"])[0], body,
+                                held=frozenset(x.strip("/") for x in
+                                               (*c.ways, *(p for p, _folder in c.places))))
+        except container_files.Refused as exc:
+            raise EngineError(400, f"{exc.strerror}: {exc.filename}") from exc
+        except (tarfile.TarError, KeyError, OSError) as exc:
             raise EngineError(400, f"the archive could not be unpacked: {exc}") from exc
         return _send_text(conn, 200, "")
 
     def _get_archive(self, conn, cid: str, q) -> bool:
         c = self._get(cid)
-        src = _under_root(c.work / "upper", (q.get("path") or ["/"])[0])
-        if not src.exists():
-            raise EngineError(404, f"no such path: {src}")
-        buf = io.BytesIO()
-        with tarfile.open(fileobj=buf, mode="w") as tar:
-            tar.add(src, arcname=src.name)
-        return _send_raw(conn, 200, buf.getvalue(), "application/x-tar")
+        path = (q.get("path") or ["/"])[0]
+        try:
+            got = container_files.get(c.work / "upper", path)
+        except FileNotFoundError:
+            raise EngineError(404, f"no such path: {path}") from None
+        except container_files.Refused as exc:
+            raise EngineError(400, f"{exc.strerror}: {exc.filename}") from exc
+        except (tarfile.TarError, OSError) as exc:
+            raise EngineError(400, f"{path} could not be copied out: {exc}") from exc
+        return _send_raw(conn, 200, got, "application/x-tar")
 
 
 # ------------------------------------------------------------------ HTTP, minimally
@@ -800,12 +834,28 @@ def _shell_join(cmd: list[str]) -> str:
     return " ".join(shlex.quote(c) for c in cmd)
 
 
-def _under_root(root: Path, path: str) -> Path:
-    rel = os.path.normpath("/" + path).lstrip("/")
-    dest = (root / rel).resolve()
-    if root.resolve() != dest and root.resolve() not in dest.parents:
-        raise EngineError(400, f"path outside the container: {path}")
-    return dest
+# Returns: (where a container with ``binds`` and ``covers`` has something mounted, as (path,
+#   whether a folder); the folders on the way there, outer ones first). A place inside another
+#   mounted one is left out: its way is in that one, not in the container's layer (in /tmp it
+#   is, which is the layer's).
+def _places(binds, covers) -> tuple[tuple, tuple]:
+    asked = [(d, True) for d in ("/proc", "/dev", "/run", "/tmp", os.path.expanduser("~"))]
+    asked += [(tgt, Path(src).is_dir()) for src, tgt, _ro in binds]
+    for group in covers:
+        if group and group[0] == "--tmpfs" and len(group) > 1:
+            asked.append((group[1], True))
+        elif group and group[0] in ("--bind", "--ro-bind", "--dev-bind") and len(group) > 2:
+            asked.append((group[2], Path(group[1]).is_dir()))
+    places: dict[str, bool] = {}
+    ways: dict[str, None] = {}
+    for raw, folder in asked:
+        path = os.path.normpath("/" + raw.lstrip("/"))
+        above = [str(x) for x in reversed(Path(path).parents)][1:]
+        if path == "/" or any(x in places and x != "/tmp" for x in above):
+            continue
+        places.setdefault(path, folder)
+        ways.update(dict.fromkeys(x for x in above if x != "/tmp"))
+    return tuple(places.items()), tuple(sorted(ways, key=lambda w: w.count("/")))
 
 
 # Gives a new container, its image unpacked at ``rootfs`` and its own layer ``upper`` still empty, the

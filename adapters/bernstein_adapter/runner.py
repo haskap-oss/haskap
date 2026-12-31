@@ -57,6 +57,7 @@ from adapters._shared import grant_env, host_agents, project_home
 from adapters._shared.jail_path import git_folder, jail_path
 from adapters.bernstein_adapter import pull_request
 from harness.entries.contract import LaunchPlan, Outcome
+from harness.runtime import anchored
 
 HERE = Path(__file__).resolve().parent
 # How many agents attempt the task, unless the task's "attempts: N" line asks for more (each is a
@@ -349,8 +350,7 @@ class _Runner:
         bound = host_agents.meter_bound(ctx, [(h, ctx.connection) for h in hosts])
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         kept, bin_dir = project_home.folder(ctx), ctx.scratch / "bin"
-        project = kept / "project"
-        project.mkdir(exist_ok=True)
+        project = anchored.folder(kept, "project")
         hosted = []
         for h in hosts:
             more = dict(host_agents.metered(h, bound))

@@ -442,7 +442,9 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
     assert set(plan.sealed) == {hermes / "config.yaml", hermes / "shell-hooks-allowlist.json",
                                 hermes / ".env", ctx.scratch / runner.CONFINED_SHELL_DIR}
     assert plan.hidden == ()
-    assert set(plan.rw) == {ctx.workspace, ctx.outputs_dir, ctx.scratch, kept}
+    # Of the home Haskap keeps for it, the folders it writes: not its session history beside them.
+    assert set(plan.rw) == {ctx.workspace, ctx.outputs_dir, ctx.scratch,
+                            *(kept / name for name in runner.WRITTEN)}
     assert ctx.entry.source_dir in plan.ro
     # Its connected accounts only, in its sealed .env, 0600; nothing in its environment.
     env_file = hermes / ".env"
@@ -1420,7 +1422,7 @@ def test_its_launch_puts_its_extras_layer_and_pip_first(tmp_path, monkeypatch):
     for part in (str(runner.HERE / "extras.py"), str(kept), "uv.lock"):
         assert (part.replace("\\", "\\\\") if windows else part) in pip
     assert os.access(ctx.scratch / runner.EXTRAS_BIN / f"pip3{end}", os.X_OK)
-    assert runner.HERE in plan.ro and kept in plan.rw
+    assert runner.HERE in plan.ro and kept / "python-extras" in plan.rw
     # Its own installer: where it always works, kept in the home's extras folder; no index, and
     # a source build's tools only from its installation's pinned copies; the system compilers.
     hermes = ctx.scratch / "hermes-home"

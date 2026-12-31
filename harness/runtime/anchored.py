@@ -1,7 +1,8 @@
 # harness/runtime/anchored.py
 # Purpose: Reads, writes and deletes files inside a tree that agent code can change, never through a symlink.
-# Used by: harness.checks.efficacy, harness.entries.packs, harness.entries.rendered_skills,
-#   harness.record.reclaim;
+# Used by: harness.checks.efficacy, harness.entries.{broker,packs,rendered_skills,run,run_links,vendor_signins},
+#   harness.host.{deliverables,extracted,graph,run_key_files}, harness.record.reclaim; the adapters
+#   that write in a home kept between runs, or keep or write files once a run has ended;
 #   tests/runtime/test_anchored.py.
 # File operations inside a directory tree that agent-controlled code can also change: a
 # worktree, the export a candidate's suite ran in, the working copy's git directory. A
@@ -16,7 +17,7 @@
 # file; unlink removes the entry itself. Paths are relative names inside the anchor, with
 # no ".." component. Only the anchor's last component is checked for a symlink: its parents
 # are the caller's choice. Not covered: a hard link to a file elsewhere is written through
-# (the link count is not checked), and writes are not atomic.
+# (the link count is not checked), and writes other than the put_ ones are not atomic.
 # On Windows, which has no dir_fd, O_NOFOLLOW or O_DIRECTORY, the same walk goes through
 # harness.platform.windows.windows_anchored: each folder held by a handle Windows opens by one name
 # inside the one held before it, a reparse point (a symbolic link, a junction, a mount point)
@@ -30,18 +31,23 @@
 # an entry removed whatever it is, a folder with all it holds and a link as itself (remove_at), a
 # new file made only where nothing is (create_at), a file's times set (set_times), and a link made to a folder or file of Haskap's own (link_at: a symbolic
 # link elsewhere; on Windows, where an ordinary user may make none, a junction made through the
-# held folder for a folder, and for a file a copy of it). Opens harness.record.reclaim makes
-# itself with dir_fd have no Windows form: it runs only on Linux and macOS.
+# held folder for a folder, and for a file a copy of it).
+# What Haskap itself puts in a folder a finished run could write (its outputs, its scratch, a
+# kept home) goes through folder, put_bytes, put_file, put_tree and move_in: a link the run left
+# in the way is replaced, never followed, and a file is put whole or not at all. Opens harness.record.reclaim makes itself with dir_fd have
+# no Windows form: it runs only on Linux and macOS.
 
 from __future__ import annotations
 
 import contextlib
 import errno
 import os
+import secrets
 import stat
 import sys
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
+from typing import BinaryIO
 
 _DIR = (os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
         | getattr(os, "O_CLOEXEC", 0))
@@ -141,13 +147,13 @@ def _regular(fd: int, rel: str) -> None:
         raise UnsafePath(errno.EINVAL, f"{rel} is not a regular file")
 
 
-# Reads a file inside root without following a symlink.
+# Reads a file inside root without following a symlink. ``most``: at most that many bytes of it (-1: all).
 # Returns: The file's bytes, or None when the file, a parent or the anchor is missing.
 # Errors: UnsafePath for a symlink anywhere on the path (including the file), an entry that
 #   is not a regular file, or an invalid rel; other OSError through os.open or read.
 # The file is opened with O_NONBLOCK so a planted FIFO does not block the open; it is then
 # refused because it is not a regular file.
-def read_bytes(root: Path | str, rel: str) -> bytes | None:
+def read_bytes(root: Path | str, rel: str, most: int = -1) -> bytes | None:
     try:
         with parent_of(root, rel) as (d, name):
             try:
@@ -161,7 +167,7 @@ def read_bytes(root: Path | str, rel: str) -> bytes | None:
             try:
                 _regular(fd, rel)
                 with os.fdopen(fd, "rb", closefd=False) as fh:
-                    return fh.read()
+                    return fh.read(most)
             finally:
                 os.close(fd)
     except FileNotFoundError:
@@ -234,17 +240,24 @@ def names_at(fd: int) -> list[str]:
     return os.listdir(fd) if _win is None else _win.listdir(fd)
 
 
-# Returns: The first ``most`` bytes of the regular file ``name`` in the folder open as ``fd``.
-# Errors: UnsafePath for a link or anything else that is not a regular file (one that would keep
-#   the open waiting is not waited for); FileNotFoundError when nothing is there; other OSError.
-def read_at(fd: int, name: str, most: int) -> bytes:
+# Returns: A descriptor (the caller closes it) of ``name`` in the folder open as ``fd``, open for
+#   reading; whether it is a regular file is the caller's to check (_regular).
+# Errors: UnsafePath for a link; FileNotFoundError when nothing is there; other OSError.
+def _open_at(fd: int, name: str) -> int:
     try:
-        file = (_win.open_file(name, dir_fd=fd) if _win is not None else os.open(
+        return (_win.open_file(name, dir_fd=fd) if _win is not None else os.open(
             name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=fd))
     except OSError as exc:
         if exc.errno in (errno.ELOOP, errno.ENXIO):
             raise UnsafePath(exc.errno, f"{name} is a link or not a file") from None
         raise
+
+
+# Returns: The first ``most`` bytes of the regular file ``name`` in the folder open as ``fd``.
+# Errors: UnsafePath for a link or anything else that is not a regular file (one that would keep
+#   the open waiting is not waited for); FileNotFoundError when nothing is there; other OSError.
+def read_at(fd: int, name: str, most: int) -> bytes:
+    file = _open_at(fd, name)
     try:
         _regular(file, name)
         with os.fdopen(file, "rb", closefd=False) as f:
@@ -342,3 +355,172 @@ def symlink_at(fd: int, name: str, text: str) -> None:
         raise OSError(errno.ENOTSUP, "a symbolic link cannot be made here: Windows lets an "
                       "ordinary user make none", name)
     os.symlink(text, name, dir_fd=fd)
+
+
+# Reaches the folder that is to hold a file Haskap itself puts at rel inside root, making root and
+# the folders on the way: a link standing where one of them belongs is removed, as itself, and a
+# folder made in its place (what it led to is not touched).
+# Returns: A context manager yielding (descriptor of the folder, last name).
+# Errors: UnsafePath through parts_of or open_anchor, and for a file where a folder belongs.
+@contextlib.contextmanager
+def own_way(root: Path | str, rel: str) -> Iterator[tuple[int, str]]:
+    names = parts_of(rel)
+    Path(root).mkdir(parents=True, exist_ok=True)
+    fds = [open_anchor(root)]
+    try:
+        for name in names[:-1]:
+            try:
+                fd = descend(fds[-1], name, create=True)
+            except UnsafePath:
+                if not stat.S_ISLNK(lstat_at(fds[-1], name).st_mode):
+                    raise
+                remove_at(fds[-1], name)
+                fd = descend(fds[-1], name, create=True)
+            fds.append(fd)
+        yield fds[-1], names[-1]
+    finally:
+        for fd in fds:
+            os.close(fd)
+
+
+# Returns: The folder at rel inside root, made with those on the way to it; a link at it or on the
+#   way is replaced by a folder, as own_way does.
+# Inputs: mode, given to the folder itself when it is made here or ``always`` (not on Windows).
+# Errors: UnsafePath when a file is there or on the way; other OSError.
+def folder(root: Path | str, rel: str, *, mode: int | None = None, always: bool = False) -> Path:
+    try:
+        there = stat.S_ISDIR(os.lstat(Path(root, rel)).st_mode)
+    except OSError:
+        there = False
+    with own_way(root, f"{rel}/x") as (d, _):
+        if mode is not None and _win is None and (always or not there):
+            os.fchmod(d, mode)
+    return Path(root, rel)
+
+
+# Returns: A context manager yielding a new file, open for writing, that takes the place of
+#   ``name`` in the folder open as ``fd`` once its block ends well: in one step, what was there (a
+#   link as itself) replaced (on Windows removed first). A block that fails leaves what was there.
+# Errors: UnsafePath (EISDIR) when a folder is there; other OSError.
+@contextlib.contextmanager
+def _anew(fd: int, name: str, mode: int) -> Iterator[BinaryIO]:
+    def checked() -> bool:
+        try:
+            if stat.S_ISDIR(lstat_at(fd, name).st_mode):
+                raise UnsafePath(errno.EISDIR, f"{name} is a folder")
+        except FileNotFoundError:
+            return False
+        return True
+
+    there = checked()
+    if _win is not None:
+        if there:
+            remove_at(fd, name)
+        with os.fdopen(create_at(fd, name, mode), "wb") as out:
+            yield out
+        return
+    new = f".haskap-{secrets.token_hex(8)}"
+    try:
+        with os.fdopen(create_at(fd, new, mode), "wb") as out:
+            yield out
+        os.rename(new, name, src_dir_fd=fd, dst_dir_fd=fd)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(new, dir_fd=fd)
+        raise
+
+
+# Puts a new file holding data at rel inside root, in the place of what a program with write
+# access to root left there: a link, or a file it shares with another place, is replaced and
+# never written through; a link on the way is replaced by a folder (own_way).
+# Inputs: mode, the file's permission bits less the umask.
+# Errors: UnsafePath when a folder is at rel or a file is on the way to it; other OSError.
+def put_bytes(root: Path | str, rel: str, data: bytes, *, mode: int = 0o666) -> None:
+    with own_way(root, rel) as (d, name), _anew(d, name, mode) as out:
+        out.write(data)
+
+
+# Copies the file at rel inside source, a folder a program could change, to a new file at to
+# inside root (put as put_bytes puts one), with its permission bits and its times. A link in
+# source is followed only to a file inside source.
+# Errors: UnsafePath when rel leads out of source or is no regular file; FileNotFoundError when
+#   nothing is there; other OSError.
+def put_file(source: Path | str, rel: str, root: Path | str, to: str) -> None:
+    import shutil
+
+    top = Path(source).resolve()
+    real = top.joinpath(*parts_of(rel)).resolve()
+    if top not in real.parents:
+        raise UnsafePath(errno.ELOOP, f"{rel} leads out of {source}")
+    with parent_of(source, real.relative_to(top).as_posix()) as (d, name):
+        fd = _open_at(d, name)
+        with os.fdopen(fd, "rb") as fin:
+            _regular(fd, rel)
+            st = os.fstat(fd)
+            with own_way(root, to) as (e, new), \
+                    _anew(e, new, stat.S_IMODE(st.st_mode) & 0o777) as fout:
+                shutil.copyfileobj(fin, fout, 1 << 20)
+                fout.flush()
+                set_times(fout.fileno(), st.st_atime_ns, st.st_mtime_ns)
+
+
+# Copies every file under source, a folder a program could change, into the folder at to inside
+# root, each as put_file does: a link to a file or folder inside source gives what it leads to,
+# as shutil.copytree does.
+# Returns: The relative paths left out, sorted: a link leading out of source or to nothing, one
+#   going round in a circle, and what is neither a file nor a folder; ["."] when source itself
+#   is a link.
+# Errors: OSError when source is not there or a file cannot be copied.
+def put_tree(source: Path | str, root: Path | str, to: str) -> list[str]:
+    left: list[str] = []
+    top = Path(source).resolve()
+
+    # The folder ``at`` (its true place in source, "" for source), shown as ``shown``; ``inside``
+    # the true places of the folders it is in.
+    def tree(at: str, shown: str, inside: frozenset[str]) -> None:
+        folder(root, f"{to}/{shown}" if shown else to)
+        with parent_of(source, f"{at}/x" if at else "x") as (d, _):
+            found = sorted((n, lstat_at(d, n).st_mode) for n in names_at(d))
+        for name, mode in found:
+            rel, out = f"{at}/{name}" if at else name, f"{shown}/{name}" if shown else name
+            if stat.S_ISLNK(mode):
+                try:
+                    real = top.joinpath(rel).resolve(strict=True)
+                    rel, mode = real.relative_to(top).as_posix(), real.stat().st_mode
+                except (OSError, RuntimeError, ValueError):
+                    left.append(out)
+                    continue
+            if stat.S_ISDIR(mode) and rel != "." and rel not in inside:
+                tree(rel, out, inside | {rel})
+            elif stat.S_ISREG(mode):
+                put_file(source, rel, root, f"{to}/{out}")
+            else:
+                left.append(out)
+
+    if Path(source).is_symlink():
+        return ["."]
+    tree("", "", frozenset())
+    return sorted(left)
+
+
+# Moves file, one no jail can change, to rel inside root (reached as put_bytes reaches it), or
+# where something is there already to the first free name beside it: "name (1).ext", and so on.
+# Returns: Its path.
+# Errors: UnsafePath when a file is on the way to it; other OSError.
+def move_in(file: Path, root: Path | str, rel: str) -> Path:
+    with own_way(root, rel) as (d, name):
+        first, n = PurePosixPath(name), 1
+        there = set(names_at(d))
+        while name in there:
+            name, n = f"{first.stem} ({n}){first.suffix}", n + 1
+        at = PurePosixPath(rel).with_name(name).as_posix()
+        try:
+            if _win is None:
+                os.rename(file, name, dst_dir_fd=d)
+                return Path(root, at)
+        except OSError as exc:
+            if exc.errno != errno.EXDEV:
+                raise
+    put_file(file.parent, file.name, root, at)
+    file.unlink()
+    return Path(root, at)

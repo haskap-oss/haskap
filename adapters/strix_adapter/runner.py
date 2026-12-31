@@ -30,7 +30,7 @@
 
 from __future__ import annotations
 
-import glob
+import contextlib
 import re
 import shutil
 from pathlib import Path
@@ -39,6 +39,7 @@ from adapters._shared import model_env, scanner, terminal
 from adapters._shared import outputs as collect_outputs
 from adapters._shared.jail_path import jail_path
 from harness.entries.contract import LaunchPlan
+from harness.runtime import anchored
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim"
@@ -184,10 +185,11 @@ def server_needs(servers: Path) -> tuple[tuple[str, ...], bool]:
 #   (``resumed``), else the one that was not there before it began (``before``), else the
 #   one written last; None when there is none.
 def this_run(runs: Path, before: set[str], resumed: str) -> Path | None:
-    if not runs.is_dir():
+    # (Never a link its jail left: what it leads to is not a run of its.)
+    if runs.is_symlink() or not runs.is_dir():
         return None
-    made = [d for d in runs.iterdir() if d.is_dir()]
-    if resumed and (runs / resumed).is_dir():
+    made = [d for d in runs.iterdir() if d.is_dir() and not d.is_symlink()]
+    if resumed and (runs / resumed).is_dir() and not (runs / resumed).is_symlink():
         return runs / resumed
     new = [d for d in made if d.name not in before]
     pick = new or made
@@ -244,8 +246,7 @@ class _Runner:
         from harness.entries import homes
 
         work = homes.home(ctx.entry.id) / RUNS
-        strix_runs = work / "strix_runs"
-        strix_runs.mkdir(parents=True, exist_ok=True)
+        strix_runs = anchored.folder(work, "strix_runs")
         import json
 
         ctx.scratch.mkdir(parents=True, exist_ok=True)
@@ -397,13 +398,13 @@ class _Runner:
         run = this_run(homes.home(ctx.entry.id) / RUNS / "strix_runs", before, resumed)
         if run is not None:
             # Every file of its run, as it wrote them.
-            shutil.copytree(run, ctx.outputs_dir / "strix" / run.name, dirs_exist_ok=True)
-            sarif_files = sorted(glob.glob(str(run / "findings.sarif")))
-            if sarif_files:
-                shutil.copy2(sarif_files[-1], ctx.outputs_dir / scanner.FINDINGS)
-            md_files = sorted(glob.glob(str(run / "*.md")))
-            if md_files:
-                shutil.copy2(md_files[-1], ctx.outputs_dir / "report.md")
+            # (Its jail could write there and in its outputs: no link out of either is followed.)
+            anchored.put_tree(run, ctx.outputs_dir, f"strix/{run.name}")
+            md_files = sorted(p.name for p in run.glob("*.md"))
+            for name, to in (("findings.sarif", scanner.FINDINGS),
+                             *((n, "report.md") for n in md_files[-1:])):
+                with contextlib.suppress(FileNotFoundError, anchored.UnsafePath):
+                    anchored.put_file(run, name, ctx.outputs_dir, to)
         outputs, problems = collect_outputs.collect(ctx)
         if getattr(getattr(ctx, "entry_point", None), "id", "") == INTERACTIVE:
             return _interactive_outcome(ctx, returncode, outputs, problems, run)
