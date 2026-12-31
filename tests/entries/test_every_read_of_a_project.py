@@ -155,7 +155,7 @@ KNOWN = {
             gemini_cli_adapter/own_runs.py _sessions
             gemini_cli_adapter/own_runs.py resumed
             jcode_adapter/ambient.py begin
-            jcode_adapter/ambient.py end 2
+            jcode_adapter/ambient.py end
             jcode_adapter/replies.py for_cycle
             jcode_adapter/runner.py last_here
             jcode_adapter/runner.py resumed
