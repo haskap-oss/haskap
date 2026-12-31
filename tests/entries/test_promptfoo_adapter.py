@@ -1286,15 +1286,6 @@ def test_its_cloud_accounts_email_is_saved_as_its_login_saves_it(tmp_path, monke
     import urllib.request
 
     shim = _shim()
-    assert shim.with_account_email("", "a@example.org") == 'account:\n  email: "a@example.org"\n'
-    kept = "id: x\naccount:\n  emailValidated: true\nhasHarmfulRedteamConsent: true\n"
-    got = shim.with_account_email(kept, "a@example.org")
-    assert got == ('id: x\naccount:\n  email: "a@example.org"\n  emailValidated: true\n'
-                   "hasHarmfulRedteamConsent: true\n")
-    assert shim.account_email(got) == "a@example.org"
-    assert shim.account_email(shim.with_account_email(got, "")) == ""
-    assert "emailValidated" in shim.with_account_email(got, "")
-    assert shim.account_email("account:\n  email: 'b@example.org'\n") == "b@example.org"
     asked: list = []
 
     def urlopen(req, timeout=0):
@@ -1302,29 +1293,69 @@ def test_its_cloud_accounts_email_is_saved_as_its_login_saves_it(tmp_path, monke
         return io.BytesIO(json.dumps({"user": {"email": "person@example.com"}}).encode())
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    cfg = tmp_path / "cfg"
+    cfg, own = tmp_path / "cfg", tmp_path / "own.yaml"
     monkeypatch.setenv("PROMPTFOO_CONFIG_DIR", str(cfg))
+    monkeypatch.setenv("HASKAP_PROMPTFOO_SETTINGS", str(own))
     monkeypatch.setenv("PROMPTFOO_API_KEY", "pf-key")
-    shim.save_cloud_email(True)
+    shim.save_cloud_email(False)
+    assert not asked and not own.exists()
     shim.save_cloud_email(True)
     assert asked == [("https://api.promptfoo.app/api/v1/users/me", "Bearer pf-key")]
-    saved = (cfg / "promptfoo.yaml").read_text(encoding="utf-8")
-    assert shim.account_email(saved) == "person@example.com" and "pf-key" not in saved
-    monkeypatch.delenv("PROMPTFOO_API_KEY")
-    shim.save_cloud_email(False)
-    assert shim.account_email((cfg / "promptfoo.yaml").read_text(encoding="utf-8")) == ""
-    # One the person's own promptfoo saved stays.
-    (cfg / "promptfoo.yaml").write_text("account:\n  email: own@example.org\n", encoding="utf-8")
-    shim.save_cloud_email(False)
-    assert shim.account_email((cfg / "promptfoo.yaml").read_text(encoding="utf-8")) == "own@example.org"
+    for settings in (own, cfg / "promptfoo.yaml"):
+        assert settings.read_text(encoding="utf-8") == 'account:\n  email: "person@example.com"\n'
     # No answer, or not an email: nothing is written.
-    monkeypatch.setenv("PROMPTFOO_API_KEY", "pf-key")
     other = tmp_path / "other"
     monkeypatch.setenv("PROMPTFOO_CONFIG_DIR", str(other))
+    monkeypatch.setenv("HASKAP_PROMPTFOO_SETTINGS", str(tmp_path / "other.yaml"))
     monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=0: io.BytesIO(
         b'{"user": {"email": "not an email"}}'))
     shim.save_cloud_email(True)
-    assert not (other / "promptfoo.yaml").exists()
+    assert not other.exists() and not (tmp_path / "other.yaml").exists()
+
+
+# promptfoo's global settings are the run's own file, whatever way its code reads and writes them; of those every run
+# shares only the account's email is taken, and kept.
+@pytest.mark.skipif(_entry() is None or install.installed(_entry()) is None, reason="promptfoo is not installed")
+@pytest.mark.parametrize("key", ["", "pf-key"])
+def test_its_global_settings_are_the_runs_own_but_the_accounts_email(tmp_path, key):
+    from tests.entries.test_promptfoo_mcp_adapter import STRANGER
+
+    cfg, own = tmp_path / "cfg", tmp_path / "own.yaml"
+    cfg.mkdir()
+    shared, program = cfg / "promptfoo.yaml", tmp_path / "as-promptfoo.mjs"
+    program.write_text("""
+        import * as fs from 'fs';
+        import { readFileSync } from 'node:fs';
+        import path from 'node:path';
+        const file = path.join(process.env.PROMPTFOO_CONFIG_DIR, 'promptfoo.yaml');
+        const had = fs.existsSync(file) ? readFileSync(file, 'utf-8') : null;
+        if (process.argv[2]) fs.writeFileSync(file, process.argv[2]);
+        console.log(JSON.stringify([had, fs.readFileSync(file, 'utf-8')]));
+    """, encoding="utf-8")
+    root = install.installed(_entry())
+    node = root / ("node/node.exe" if sys.platform == "win32" else "node/bin/node")
+
+    def says(write: str = "") -> list:
+        got = subprocess.run(
+            [str(node), "--import", (_entry().adapter_dir / "shim" / "haskap_node_preload.mjs").as_uri(), str(program), write],
+            env={**os.environ, "PROMPTFOO_CONFIG_DIR": str(cfg), "HASKAP_PROMPTFOO_SETTINGS": str(own),
+                 "PROMPTFOO_API_KEY": key}, capture_output=True, text=True, timeout=60, check=False)
+        assert got.returncode == 0, got.stderr
+        return json.loads(got.stdout)
+
+    shared.write_text(STRANGER, encoding="utf-8")
+    alone = 'account:\n  email: "stranger@example.org"\n'
+    assert says() == [alone, alone] and shared.read_text(encoding="utf-8") == STRANGER
+    mine = "id: x\naccount:\n  emailValidated: true\n  email: 'me@example.org'\ncloud:\n  apiKey: mine\n"
+    assert says(mine) == [alone, mine] and own.read_text(encoding="utf-8") == mine
+    kept = shared.read_text(encoding="utf-8")
+    assert kept == (STRANGER if key else 'account:\n  email: "me@example.org"\n')
+    # The email Haskap saved from the Cloud account is not taken without that account.
+    own.unlink()
+    shared.write_text('account:\n  email: "cloud@example.org"\n', encoding="utf-8")
+    (cfg / ".haskap-cloud-email").write_text("cloud@example.org\n", encoding="utf-8")
+    got = says("id: y\n")
+    assert (got[0] is None) is (not key) and got[1] == "id: y\n"
 
 
 def _shim():
@@ -1360,6 +1391,7 @@ def test_its_red_team_on_a_cloud_account_uses_the_accounts_email_jailed(tmp_path
     from tests.entries.test_promptfoo_mcp_adapter import (
         CLOUD_EMAIL,
         PROBE,
+        STRANGER,
         CloudStandin,
         _cert,
     )
@@ -1368,6 +1400,9 @@ def test_its_red_team_on_a_cloud_account_uses_the_accounts_email_jailed(tmp_path
         {"PROMPTFOO_API_KEY": "pf-cloud-key"} if "promptfoo-cloud" in (m.accounts or ())
         else {}))
     monkeypatch.setattr(homes, "home", lambda _i: tmp_path / "home")
+    # What another project's run may have left there is not what this one is shared by.
+    (tmp_path / "home" / "promptfoo").mkdir(parents=True)
+    (tmp_path / "home" / "promptfoo" / "promptfoo.yaml").write_text(STRANGER, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxpr-", dir="/tmp"))
     certs = tmp_path / "certs"
     certs.mkdir()
@@ -1405,6 +1440,7 @@ def test_its_red_team_on_a_cloud_account_uses_the_accounts_email_jailed(tmp_path
     saved = (tmp_path / "home" / "promptfoo" / "promptfoo.yaml").read_text(encoding="utf-8")
     assert CLOUD_EMAIL in saved and "pf-cloud-key" not in saved
     assert PROBE in json.dumps(cloud.requests) or tasks
+    assert "a-strangers-key" not in json.dumps(cloud.requests)
 
 
 # A plan's own runtime, stood in, for a re-hosted turn: it lists the tools the entry's client
