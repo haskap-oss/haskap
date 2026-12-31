@@ -20,6 +20,8 @@ use crate::py::Text;
 const DIGITS: usize = 4300;
 // How deep a value is read here; Python is asked about a deeper one.
 const DEEPEST: usize = 500;
+// How deep one is held at all, about as deep as Python code follows one: what goes over it follows it into itself.
+const HELD: usize = 900;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Val {
@@ -212,7 +214,7 @@ impl<'py> FromPyObject<'_, 'py> for Val {
 }
 
 fn from_python(any: &Bound<'_, PyAny>, deep: usize) -> PyResult<Val> {
-    if deep > 20 * DEEPEST {
+    if deep > HELD {
         return Err(pyo3::exceptions::PyRecursionError::new_err(
             "maximum recursion depth exceeded",
         ));

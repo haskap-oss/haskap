@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use pyo3::exceptions::{PyFileNotFoundError, PyOSError, PyPermissionError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyBytes;
 
 use crate::py::Text;
 use crate::val::{Dict, Val};
@@ -133,6 +134,22 @@ pub fn artifact(py: Python<'_>, path: &Path, cap: u64) -> PyResult<Vec<u8>> {
     Ok(data)
 }
 
+// Returns: The sha256 of file ``path``. Errors: The file's.
+pub fn sha(py: Python<'_>, path: &Path) -> PyResult<Text> {
+    let digest = py.import("hashlib")?.call_method0("sha256")?;
+    let mut file = File::open(path).map_err(|e| raised(py, &e, path))?;
+    let mut piece = vec![0; 1 << 20];
+    loop {
+        let n = py
+            .detach(|| file.read(&mut piece))
+            .map_err(|e| raised(py, &e, path))?;
+        if n == 0 {
+            return digest.call_method0("hexdigest")?.extract();
+        }
+        digest.call_method1("update", (PyBytes::new(py, &piece[..n]),))?;
+    }
+}
+
 // Returns: The JSON file ``path`` holds, None where it cannot be read or is none. (What Python's
 //   ``json.loads(path.read_text(encoding="utf-8"))`` gives without its OSError and ValueError.)
 // Errors: Python's own others.
@@ -152,6 +169,18 @@ pub fn json_dict(path: &Path) -> PyResult<Dict> {
         Some(Val::Dict(d)) => d,
         _ => Dict::new(),
     })
+}
+
+// Returns: What is called ``name`` in ``folder``. Errors: UnicodeEncodeError, as Python says it of the whole path, for
+//   a name no file has.
+pub fn within(py: Python<'_>, folder: &Path, name: &Text) -> PyResult<PathBuf> {
+    if let Ok(name) = std::str::from_utf8(name.as_ref()) {
+        return Ok(folder.join(name));
+    }
+    let mut path = shown(py, folder)?;
+    path.push("/");
+    path.push(name);
+    path.into_pyobject(py)?.extract()
 }
 
 // Returns: ``Path(path).name``.

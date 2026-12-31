@@ -14,7 +14,7 @@ use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyString};
 
-use crate::py::Text;
+use crate::py::{Text, said};
 use crate::record::kept::{File, Kept};
 use crate::sre::{DOTALL, IGNORECASE, Subject, pattern};
 use crate::val::{self, Dict, Val, same, word};
@@ -490,6 +490,16 @@ fn read(py: Python<'_>, root: &Path) -> PyResult<(Arc<Store>, String)> {
     }
 }
 
+// Returns: The ids of the conversations in Trash.
+pub fn trashed(py: Python<'_>, root: &Path) -> PyResult<HashSet<Text>> {
+    let store = read(py, root)?.0;
+    let gone = store
+        .conversations
+        .values()
+        .filter(|c| !c.trashed_at.is(""));
+    Ok(gone.map(|c| c.id.clone()).collect())
+}
+
 // Runs ``f`` on the store under the lock and writes the result whole, atomically.
 // Returns: ``f``'s result. Errors: ``f``'s (nothing is written); OSError from the write (the earlier file stays as
 //   it was).
@@ -537,14 +547,6 @@ fn change<'py, T>(
 }
 
 // ------------------------------------------------------------------ grouping
-
-// Returns: ``value`` as text, "" where it is not true to Python (str(value or "")).
-fn said(value: Option<&Bound<'_, PyAny>>) -> PyResult<Text> {
-    match value {
-        Some(v) if v.is_truthy()? => v.str()?.extract(),
-        _ => Ok(Text::default()),
-    }
-}
 
 // Returns: The grouping key of a conversation's strong signal: "repo:<owner/name>" (lower case) for a GitHub
 //   repository, else "workspace:<path>" for an explicitly chosen local folder, else "".

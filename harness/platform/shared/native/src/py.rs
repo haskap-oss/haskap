@@ -82,6 +82,14 @@ pub fn dumps<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyString>> {
     Ok(text.cast_into()?)
 }
 
+// Returns: ``value`` as text, "" where it is not true to Python (str(value or "")).
+pub fn said(value: Option<&Bound<'_, PyAny>>) -> PyResult<Text> {
+    match value {
+        Some(v) if v.is_truthy()? => v.str()?.extract(),
+        _ => Ok(Text::default()),
+    }
+}
+
 // Text exactly as Python holds it: its code points in order, half of a pair (a name that is not text, half an
 // emoji) kept as the half it is, which Rust's own text cannot. Two are equal, and in order, as in Python.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]

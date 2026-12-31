@@ -40,22 +40,6 @@ fn regular(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|m| m.is_file())
 }
 
-// Returns: The sha256 of file ``path``. Errors: The file's.
-fn sha(py: Python<'_>, path: &Path) -> PyResult<Text> {
-    let digest = py.import("hashlib")?.call_method0("sha256")?;
-    let mut file = File::open(path).map_err(|e| files::raised(py, &e, path))?;
-    let mut piece = vec![0; 1 << 20];
-    loop {
-        let n = py
-            .detach(|| file.read(&mut piece))
-            .map_err(|e| files::raised(py, &e, path))?;
-        if n == 0 {
-            return digest.call_method0("hexdigest")?.extract();
-        }
-        digest.call_method1("update", (PyBytes::new(py, &piece[..n]),))?;
-    }
-}
-
 // Returns: When file ``path`` last changed, as a time to the second.
 fn changed(py: Python<'_>, path: &Path) -> PyResult<Text> {
     let about = path.metadata().map_err(|e| files::raised(py, &e, path))?;
@@ -92,7 +76,7 @@ fn item(py: Python<'_>, path: &Path, given: Given) -> PyResult<Option<Row>> {
         .and_then(|f| f.take(HEAD).read_to_end(&mut head))
         .map_err(|e| files::raised(py, &e, path))?;
     let id = if given.sha.is("") {
-        sha(py, path)?
+        files::sha(py, path)?
     } else {
         given.sha
     };

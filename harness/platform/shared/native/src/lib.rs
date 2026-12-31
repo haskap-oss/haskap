@@ -58,11 +58,15 @@ mod haskap_native {
     #[pymodule_export]
     use crate::record::conversations::part as conversations;
     #[pymodule_export]
+    use crate::record::inputs::part as library_inputs;
+    #[pymodule_export]
     use crate::record::jsonl::part as jsonl;
     #[pymodule_export]
     use crate::record::library::part as library;
     #[pymodule_export]
     use crate::record::redaction::part as redaction;
+    #[pymodule_export]
+    use crate::record::trash::part as conversation_trash;
 
     #[pymodule]
     mod broker {
