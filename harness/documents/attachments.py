@@ -47,42 +47,25 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from harness.paths import harness_root
+from harness.platform import native
 from harness.record import same_name
 from harness.runtime import file_lock, tool_paths
 
+# What a file is (harness/platform/shared/native/src/documents/file_kinds.rs).
+_kinds = native.part("file_kinds")
 ID = re.compile(r"att-[0-9a-f]{16}")
 NAME_MAX = 120
-# Plain text: prose, data and configuration formats, logs, and source code.
-TEXT_SUFFIXES = (
-    ".txt", ".text", ".md", ".markdown", ".rst", ".adoc", ".log", ".csv", ".tsv", ".tab",
-    ".json", ".jsonl", ".ndjson", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".env.example",
-    ".xml", ".html", ".htm", ".css", ".scss", ".svg", ".sql", ".diff", ".patch", ".tex", ".bib",
-    ".py", ".pyi", ".ipynb", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".vue", ".svelte",
-    ".java", ".kt", ".kts", ".scala", ".groovy", ".gradle", ".c", ".h", ".cc", ".cpp", ".cxx",
-    ".hpp", ".hh", ".cs", ".go", ".rs", ".rb", ".php", ".swift", ".m", ".mm", ".r", ".jl",
-    ".lua", ".pl", ".pm", ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".dart", ".ex",
-    ".exs", ".erl", ".hs", ".ml", ".clj", ".tf", ".proto", ".graphql", ".scad", ".cmake")
-# Plain text files known by their whole name.
-TEXT_NAMES = ("makefile", "dockerfile", "readme", "license", "changelog", "cmakelists.txt")
 # Office files (ZIP containers) by suffix: the format and what the agent is told it is.
 DOCUMENTS = {".docx": ("docx", "Word document"), ".odt": ("odt", "OpenDocument text"),
              ".xlsx": ("xlsx", "Excel workbook"), ".xlsm": ("xlsx", "Excel workbook"),
              ".ods": ("ods", "OpenDocument spreadsheet")}
-SQLITE_MAGIC = b"SQLite format 3\x00"
-ZIP_MAGIC = b"PK\x03\x04"
-# Tar archives that may be attached: each compression's first bytes and the names it goes by
-# (a plain tar is told by "ustar" at byte 257).
-TAR_KINDS = ((b"\x1f\x8b", (".tar.gz", ".tgz")), (b"BZh", (".tar.bz2", ".tbz2")),
-             (b"\xfd7zXZ\x00", (".tar.xz", ".txz")))
+# The names tar archives that may be attached go by.
 TAR_SUFFIXES = (".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2")
 # A PDF or text file longer than this is not pasted into the agent's message: it is read with
 # the document tools, part by part (when they are installed).
 PASTE_CHARS = 20_000
 # The prefix by which agents name the conversation's attached files in their tools.
 VIEW_PREFIX = tool_paths.ATTACHED_PREFIX
-# What a picture's first bytes say it is; the name is only ever a hint.
-IMAGE_MAGIC = ((b"\x89PNG\r\n\x1a\n", "png"), (b"\xff\xd8\xff", "jpeg"), (b"GIF87a", "gif"),
-               (b"GIF89a", "gif"))
 NORMALISED = "normalised.png"
 # A megabyte as the limits are stated (Limits.max_bytes is 20 of them).
 MB = 1024 * 1024
@@ -134,12 +117,6 @@ def _dir(tickets_root: Path, att_id: str) -> Path:
     return root_of(tickets_root) / att_id
 
 
-# Returns: True when the bytes start like a PNG, JPEG, GIF or WebP file.
-def is_image(data: bytes) -> bool:
-    return (any(data.startswith(m) for m, _ in IMAGE_MAGIC)
-            or (data[:4] == b"RIFF" and data[8:12] == b"WEBP"))
-
-
 # Returns: Whether the document readers (harness.documents) are installed here, which the
 #   read_document tool needs; False when that cannot be told.
 def readers_ready() -> bool:
@@ -172,7 +149,7 @@ def kinds_view(limits: Limits) -> dict:
     return {"sentence": supported_sentence(limits, ready=ready), "max_bytes": limits.max_bytes,
             "max_files": limits.max_files_per_message, "readers_ready": ready,
             "accept": [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", *DOCUMENTS, ".db",
-                       ".sqlite", ".sqlite3", ".db3", ".zip", *TAR_SUFFIXES, *TEXT_SUFFIXES],
+                       ".sqlite", ".sqlite3", ".db3", ".zip", *TAR_SUFFIXES, *_kinds.text_suffixes()],
             "needs_readers": [] if ready else list(DOCUMENTS)}
 
 
@@ -182,104 +159,19 @@ def kinds_view(limits: Limits) -> dict:
 # Errors: AttachmentError with the supported_sentence for any other file (audio and video
 #   included), and for a Word, OpenDocument or Excel file while the readers are not installed.
 def kind_of(name: str, data: bytes, limits: Limits | None = None) -> str:
-    low = Path(name or "").name.lower()
-    suffix = Path(low).suffix
-    if data.startswith(b"%PDF-"):
-        return "pdf"
-    if is_image(data):
-        return "image"
-    if data.startswith(SQLITE_MAGIC):
-        return "sqlite"
-    if data.startswith(ZIP_MAGIC) and suffix in DOCUMENTS:
-        if not readers_ready():
-            raise AttachmentError(f"{_clean_name(name)} cannot be attached here yet: "
-                                  + supported_sentence(limits or Limits(), ready=False))
-        return "document"
-    if data.startswith(ZIP_MAGIC) and suffix == ".zip":
-        return "archive"
-    if is_tar(low, data):
-        return "archive"
-    # Keep both can turn README into README (1) and .env.example into .env (1).example.
-    text_name = same_name.unnumbered(low) if " (" in low else low
-    if (text_name.endswith(TEXT_SUFFIXES) or text_name in TEXT_NAMES) and b"\x00" not in data[:65536]:
-        try:
-            data[:65536].decode("utf-8")
-            return "text"
-        except UnicodeDecodeError as exc:
-            # A cut multi-byte character at the 64 KiB boundary is still text.
-            if exc.start >= 65536 - 4:
-                return "text"
+    kind = _kinds.kind_of(name or "", data)
+    if kind == "document" and not readers_ready():
+        raise AttachmentError(f"{_clean_name(name)} cannot be attached here yet: "
+                              + supported_sentence(limits or Limits(), ready=False))
+    if kind:
+        return kind
     raise AttachmentError(f"{_clean_name(name)} cannot be attached: "
                           + supported_sentence(limits or Limits()))
-
-
-# Returns: Whether a file named ``low`` (lower case) with these first bytes is a tar archive
-#   that may be attached: a plain .tar, or a .tar.gz/.tgz, .tar.xz/.txz or .tar.bz2/.tbz2 whose
-#   bytes start as that compression does.
-def is_tar(low: str, data: bytes) -> bool:
-    if low.endswith(".tar") and data[257:262] == b"ustar":
-        return True
-    return any(data.startswith(magic) and low.endswith(names) for magic, names in TAR_KINDS)
 
 
 # Returns: What an archive is called, by its name: "ZIP archive" or "tar archive".
 def archive_words(name: str) -> str:
     return "tar archive" if str(name or "").lower().endswith(TAR_SUFFIXES) else "ZIP archive"
-
-
-# Returns: a display label and broad viewer family from the file's bytes and name. Unlike kind_of,
-# this also describes files that cannot be attached (Library items and unknown binary data).
-def file_type(name: str, data: bytes) -> dict[str, str]:
-    low = Path(name or "").name.lower()
-    suffix = Path(low).suffix
-    label = ""
-    if data.startswith(b"%PDF-"):
-        label = "PDF"
-    elif data.startswith(b"\x89PNG\r\n\x1a\n"):
-        label = "PNG"
-    elif data.startswith(b"\xff\xd8\xff"):
-        label = "JPEG"
-    elif data.startswith((b"GIF87a", b"GIF89a")):
-        label = "GIF"
-    elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        label = "WEBP"
-    elif data.startswith(ZIP_MAGIC):
-        label = {".3mf": "3MF"}.get(suffix, suffix[1:].upper() if suffix in DOCUMENTS else "ZIP")
-    elif data.startswith(b"\x1f\x8b"):
-        label = "TAR.GZ" if low.endswith((".tar.gz", ".tgz")) else "GZ"
-    elif data.startswith(b"BZh"):
-        label = "TAR.BZ2" if low.endswith((".tar.bz2", ".tbz2")) else "BZ2"
-    elif data.startswith(b"\xfd7zXZ\x00"):
-        label = "TAR.XZ" if low.endswith((".tar.xz", ".txz")) else "XZ"
-    elif b"<svg" in data[:1024].lower():
-        label = "SVG"
-    if not label:
-        try:
-            kind = kind_of(name, data)
-        except AttachmentError:
-            kind = ""
-        if kind == "sqlite":
-            label = "SQLITE"
-        elif kind == "archive":
-            label = "ZIP"
-        elif kind in ("text", "document"):
-            label = {".py": "PY", ".js": "JS", ".ts": "TS", ".json": "JSON", ".jsonl": "JSONL",
-                     ".csv": "CSV", ".md": "MD", ".tex": "TEX", ".html": "HTML", ".css": "CSS",
-                     ".yaml": "YAML", ".yml": "YAML"}.get(suffix, suffix[1:].upper() if suffix else "")
-    if not label and low.endswith(".tar"):
-        label = "TAR"
-    if not label and suffix in (".step", ".stp", ".scad", ".fcstd"):
-        label = suffix[1:].upper()
-    if not label:
-        label = suffix[1:].upper()[:8] if suffix else "FILE"
-    family = ("archive" if label in {"ZIP", "TAR", "TAR.GZ", "TAR.BZ2", "TAR.XZ", "GZ", "BZ2", "XZ"} else
-              "image" if label in {"PNG", "JPEG", "GIF", "WEBP", "SVG"} else
-              "cad" if label in {"STEP", "STP", "SCAD", "FCSTD", "3MF"} else
-              "code" if label in {"PY", "JS", "TS", "HTML", "CSS", "YAML"} else
-              "data" if label in {"CSV", "JSON", "JSONL", "SQLITE"} else
-              "document" if label in {"PDF", "MD", "TEX", "TXT", "DOC", "DOCX", "ODT", "XLSX", "XLS"} else
-              "other")
-    return {"label": label or "FILE", "family": family}
 
 
 # Returns: The file's base name without control characters, at most 120 characters ("attachment" when empty).

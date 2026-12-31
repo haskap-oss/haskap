@@ -456,3 +456,26 @@ def test_the_workspace_stays_in_trash_comes_back_on_restore_and_goes_on_purge(ho
     assert code == 200 and body["removed"] == {"conversation": True, "workspace": True}
     assert not space.dir.exists() and not ws_mod.audit_path(cid).exists()
     assert conversations.get(home / "tickets", cid).get("trashed_at") in (None, "")
+
+
+# What a command made is recorded in one write, however many files it is, and each is listed by what it is.
+@NEEDS_SHELL
+def test_what_a_command_made_is_recorded_at_once_and_listed_by_its_kind(space, monkeypatch):
+    from harness.runtime import private_json
+
+    space.ensure()
+    space.write("notes.md", "# Notes", about="what was found")
+    wrote, real = [], private_json.write_json
+    monkeypatch.setattr(private_json, "write_json", lambda path, doc: (wrote.append(path.name), real(path, doc)))
+    r = space.run("mkdir out; for i in 1 2 3 4 5 6; do echo a,b > out/$i.csv; done; printf %s '%PDF-1.4' > out/x.bin; "
+                  "ln -s notes.md link")
+    assert len(r["made"]) == 8 and wrote == ["workspace.json"] * 2          # Its number, then what it made.
+    rows = {x["path"]: x for x in space.listing()["rows"]}
+    assert rows["out"]["folder"] and "type" not in rows["out"]
+    assert {k: rows["out/1.csv"][k] for k in ("type", "family", "kind", "origin", "size")} == {
+        "type": "CSV", "family": "data", "kind": "data", "origin": "made by a command", "size": 4}
+    assert rows["out/x.bin"]["type"] == "PDF" and rows["link"]["link"] and "type" not in rows["link"]
+    assert rows["notes.md"]["about"] == "what was found" and rows["notes.md"]["origin"] == "written by Haskap"
+    assert space.listing(limit=2)["more"] == len(rows) - 2
+    lines = space.summary()["lines"]
+    assert "out/, 7 files (6 data files, 1 file)" in lines and "notes.md: what was found" in lines

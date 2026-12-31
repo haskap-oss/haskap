@@ -167,37 +167,6 @@ def remove(cid: str, root: Path | None = None) -> bool:
     return had
 
 
-# Returns: What a file is, in one word, by its name ("spreadsheet", "PDF", "image", "file").
-def kind_word(name: str) -> str:
-    from harness.record import library_inputs
-
-    k = library_inputs.kind_name({"name": name})
-    return k if k.isupper() else k.lower()
-
-
-def _plural(word: str, n: int) -> str:
-    if word == "data":
-        return f"{n} data file{'s' if n != 1 else ''}"
-    if n == 1:
-        return f"1 {word}"
-    if word.isupper():
-        return f"{n} {word}s"
-    if word.endswith(("s", "x", "sh", "ch")):
-        return f"{n} {word}es"
-    return f"{n} {word}s"
-
-
-# Returns: The kinds of files ``names`` as words, the most common first ("3 spreadsheets,
-#   10 text documents"), at most ``top``.
-def kinds_words(names: list[str], top: int = 3) -> str:
-    counts: dict[str, int] = {}
-    for n in names:
-        w = kind_word(n)
-        counts[w] = counts.get(w, 0) + 1
-    order = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
-    return ", ".join(_plural(w, c) for w, c in order[:top])
-
-
 # The workspace of one conversation.
 class Workspace:
 
@@ -290,14 +259,17 @@ class Workspace:
 
         private_json.write_json(_meta_path(self.cid, self.root), doc)
 
-    # Records what file ``rel`` is (origin: where it came from; about: what it holds, in
-    # Haskap's words, kept when not given).
-    def note(self, rel: str, origin: str, about: str = "") -> None:
+    # Records what each of files ``rels`` is (origin: where it came from; about: what it holds, in
+    # Haskap's words, kept when not given), in one write.
+    def note(self, *rels: str, origin: str, about: str = "") -> None:
+        if not rels:
+            return
         with _lock(self.cid):
             doc = self.meta()
-            old = doc["files"].get(rel) or {}
-            doc["files"][rel] = {"origin": origin, "about": str(about or old.get("about") or "")[:200],
-                                 "at": _now()}
+            for rel in rels:
+                old = doc["files"].get(rel) or {}
+                doc["files"][rel] = {"origin": origin, "about": str(about or old.get("about") or "")[:200],
+                                     "at": _now()}
             self._save_meta(doc)
 
     # Forgets what is kept of ``rel`` and everything under it.
@@ -370,42 +342,7 @@ class Workspace:
             if rel:
                 raise WorkspaceError(f"There is nothing at {rel} in your workspace.")
             return {"rows": [], "files": 0, "bytes": 0, "more": 0}
-        doc = self.meta()
-        groups = {g.get("into"): g for g in doc["groups"]}
-        got, files, total, more = _RUST.listing(self.dir, base, limit)
-        rows = []
-        for r, name, (is_dir, is_link, is_plain), size, modified, head in got:
-            row = {"path": r, "name": name, "folder": is_dir, "size": size,
-                   "modified": round(modified, 3)}
-            if is_link:
-                row["link"] = True
-            if is_plain:
-                row.update(self._type(name, head))
-            meta = doc["files"].get(r) or {}
-            origin = meta.get("origin") or self._origin_from_groups(r, groups)
-            if is_dir and r in groups:
-                origin = f"extracted from {groups[r].get('from')}"
-            if origin:
-                row["origin"] = origin
-            if meta.get("about"):
-                row["about"] = meta["about"]
-            rows.append(row)
-        return {"rows": rows, "files": files, "bytes": total, "more": more}
-
-    @staticmethod
-    def _origin_from_groups(rel: str, groups: dict) -> str:
-        for into, g in groups.items():
-            if into and rel.startswith(str(into) + "/"):
-                return f"extracted from {g.get('from')}"
-        return ""
-
-    # Returns: What a file is, by its name and its first bytes.
-    @staticmethod
-    def _type(name: str, head: bytes) -> dict:
-        from harness.documents.attachments import file_type
-
-        t = file_type(name, head)
-        return {"type": t["label"], "family": t["family"], "kind": kind_word(name)}
+        return _RUST.listing(self.dir, base, limit, self.meta())
 
     # Returns: Text of workspace file ``raw`` from ``offset``, at most ``max_chars``, with a
     #   line saying where it is and how to read on.
@@ -498,8 +435,8 @@ class Workspace:
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
             size = os.lstat(p).st_size
-            self.note(rel, origin if new else (self.meta()["files"].get(rel) or {}).get(
-                "origin") or origin, about)
+            self.note(rel, origin=origin if new else (self.meta()["files"].get(rel) or {}).get(
+                "origin") or origin, about=about)
         return rel, new, size
 
     # Replaces ``find`` with ``replace`` in workspace file ``raw`` (every one with ``every``).
@@ -588,7 +525,7 @@ class Workspace:
                               | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o600)
                 with os.fdopen(out, "wb") as f_out:
                     shutil.copyfileobj(f_in, f_out, 1024 * 1024)
-            self.note(rel, origin, about)
+            self.note(rel, origin=origin, about=about)
         return rel, (base if final != base else "")
 
     # ---- confined work
@@ -673,11 +610,10 @@ class Workspace:
                                   "at": _now()})
             self._save_meta(doc)
         names = list(res.get("names") or [])
-        all_names = [str(x["path"]) for x in self.listing(target_rel, limit=20_000)["rows"]
-                     if not x["folder"]]
+        all_names = _RUST.files_below(self.path(target_rel), 20_000)[0]
         return {"archive": rel, "into": target_rel, "files": int(res.get("files") or 0),
                 "folders": int(res.get("folders") or 0), "bytes": int(res.get("bytes") or 0),
-                "skipped": list(res.get("skipped") or []), "kinds": kinds_words(all_names),
+                "skipped": list(res.get("skipped") or []), "kinds": _RUST.kinds_words(all_names),
                 "names": names, "renamed": name != Path(want).name}
 
     # Runs ``command`` in the workspace with /bin/sh, confined (no network, writes only the
@@ -737,12 +673,11 @@ class Workspace:
                 f"The command did not run to an answer: {why}.")
         after = self._names()
         made = sorted(after - before - {f"{OUTPUTS}/{save_to.name}"})
-        for m in made[:500]:
-            self.note(m, "made by a command")
+        self.note(*made[:500], origin="made by a command")
         saved = ""
         if res.get("saved"):
             saved = f"{OUTPUTS}/{save_to.name}"
-            self.note(saved, "the output of a command", f"what `{command[:80]}` printed")
+            self.note(saved, origin="the output of a command", about=f"what `{command[:80]}` printed")
         return {"code": res.get("code"), "timed_out": bool(res.get("timed_out")),
                 "seconds": res.get("seconds"), "stdout": str(res.get("stdout") or ""),
                 "stderr": str(res.get("stderr") or ""),
@@ -760,52 +695,7 @@ class Workspace:
     def summary(self) -> dict:
         if not self.exists():
             return {"files": 0, "bytes": 0, "lines": []}
-        doc = self.meta()
-        groups = {g.get("into"): g for g in doc["groups"]}
-        lines: list[tuple[float, str]] = []
-        files = total = 0
-        for entry in sorted(self.dir.iterdir(), key=lambda x: x.name):
-            try:
-                st = os.lstat(entry)
-            except OSError:
-                continue
-            name = entry.name
-            if name.startswith(".") and ".extracting-" in name:
-                continue
-            if stat.S_ISDIR(st.st_mode):
-                inner, inside = _RUST.files_below(entry, sys.maxsize)
-                files += len(inner)
-                total += inside
-                g = groups.get(name)
-                count = f"{len(inner)} file{'s' if len(inner) != 1 else ''}"
-                kinds = kinds_words(inner)
-                text = (f"{g.get('from')} extracted to {name}/, {count}" if g else
-                        f"{name}/, {count}") + (f" ({kinds})" if kinds and inner else "")
-                if g and g.get("about"):
-                    text += f"; {g['about']}"
-                lines.append((st.st_mtime, text))
-                # Files inside it that Haskap said something about.
-                for r, meta in doc["files"].items():
-                    if r.startswith(name + "/") and meta.get("about"):
-                        lines.append((float(meta.get("at") or st.st_mtime),
-                                      f"{r}: {meta['about']}"))
-            elif stat.S_ISREG(st.st_mode):
-                files += 1
-                total += st.st_size
-                meta = doc["files"].get(name) or {}
-                text = name + (f": {meta['about']}" if meta.get("about") else
-                               f" ({meta['origin']})" if meta.get("origin") else "")
-                lines.append((st.st_mtime, text))
-        lines.sort(key=lambda x: -x[0])
-        out, used = [], 0
-        for _t, text in lines:
-            if len(out) >= LEDGER_LINES or used + len(text) > LEDGER_CHARS:
-                break
-            out.append(text)
-            used += len(text)
-        if len(out) < len(lines):
-            out.append(f"(and {len(lines) - len(out)} more; workspace_list shows everything)")
-        return {"files": files, "bytes": total, "lines": out}
+        return _RUST.summary(self.dir, self.meta(), LEDGER_LINES, LEDGER_CHARS)
 
 
 # Brings conversation ``cid``'s ledger up to its workspace (its "workspace" section); a ledger
@@ -819,5 +709,5 @@ def sync_ledger(cid: str, root: Path | None = None) -> None:
 
 
 __all__ = ("COMMAND_MAX", "COMMAND_SECONDS", "EXTRACT_BYTES", "EXTRACT_FILES", "INLINE",
-           "PREFIX", "Workspace", "WorkspaceError", "WorkspaceRefused", "audit_path", "folder", "kinds_words",
+           "PREFIX", "Workspace", "WorkspaceError", "WorkspaceRefused", "audit_path", "folder",
            "remove", "size_words", "sync_ledger", "total_bytes", "tree_bytes")
