@@ -17,8 +17,11 @@ use crate::walk::{About, Folder};
 
 // The working copies remembered: a run's own, and those of its routes at work at the same time.
 const MOST: usize = 8;
-// A file written this shortly before it was read may be written again with the same times (some disks tell whole seconds).
+// A file written this shortly before it was read may be written again with the same times: some disks tell whole seconds,
+//   and a network disk's clock is another's.
 const SETTLED_NS: i128 = 2_000_000_000;
+// The same on a disk of this computer's that tells them finer: more than what its times lag behind the clock.
+const LAG_NS: i128 = 50_000_000;
 
 pub type Sha = [u8; 32];
 
@@ -40,6 +43,7 @@ static HELD: Mutex<Vec<(PathBuf, Arc<Before>)>> = Mutex::new(Vec::new());
 
 // One going over of a working copy.
 pub struct Reading {
+    lag: i128,
     was: Arc<Before>,
     now: Before,
 }
@@ -56,12 +60,23 @@ impl Reading {
             at,
             files: HashMap::with_capacity(was.files.len()),
         };
-        Reading { was, now }
+        #[cfg(unix)]
+        let own = crate::runtime::git_index::by_its_clock(root);
+        #[cfg(not(unix))]
+        let own = false;
+        let lag = if own { LAG_NS } else { SETTLED_NS };
+        Reading { lag, was, now }
     }
 
     // Returns: The sha256 of plain file ``name`` in ``at``, of which the system says ``about``. Errors: Folder::file's.
     pub fn sha(&mut self, at: &Folder, name: &OsStr, about: &About) -> io::Result<Sha> {
-        let settled = about.changed.max(about.altered) < self.was.at - SETTLED_NS;
+        // (A time without a part of a second is one the disk may have cut.)
+        let lag = if about.altered % 1_000_000_000 == 0 {
+            SETTLED_NS
+        } else {
+            self.lag
+        };
+        let settled = about.changed.max(about.altered) < self.was.at - lag;
         let was = self.was.files.get(&about.ino).filter(|was| {
             settled
                 && (was.size, was.changed, was.altered)

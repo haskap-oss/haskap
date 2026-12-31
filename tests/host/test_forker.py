@@ -218,7 +218,7 @@ def test_started_ahead_it_ends_when_no_run_comes():
         code = ("import socket, sys; from harness.host import forker; forker.IDLE_SECONDS = 0.2;"
                 "sys.exit(0 if forker._serve(socket.socket(fileno=int(sys.argv[1]))) is None else 3)")
         assert subprocess.run([sys.executable, "-c", code, str(theirs.fileno())], pass_fds=(theirs.fileno(),),
-                              cwd=ROOT, timeout=60).returncode == 0
+                              cwd=ROOT, timeout=60, check=False).returncode == 0
 
 
 # The page's word that a run may start soon starts it with what the run itself will have, one that goes on too; a run

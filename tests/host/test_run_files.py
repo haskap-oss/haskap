@@ -9,6 +9,8 @@ import subprocess
 import sys
 import time
 
+import pytest
+
 from harness.host import run_files, runs
 
 
@@ -80,3 +82,33 @@ def test_a_change_shows_whatever_the_size_and_times_of_the_file(tmp_path):
         change()
         assert (run_files.mark(ws) != was) == (run_files.snapshot(ws) != whole) == shows
         assert run_files.mark(ws) == run_files.mark(ws)
+
+
+def _read() -> int:
+    with open("/proc/self/io", encoding="ascii") as f:
+        return int(next(line for line in f if line.startswith("rchar")).split()[1])
+
+
+# A run begins on a copy made a moment ago. On this computer's own disk its files are read once all the same.
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="only Linux says whose clock a disk's times are")
+def test_a_copy_made_a_moment_ago_is_read_once(tmp_path):
+    (tmp_path / "big").write_bytes(os.urandom(4_000_000))
+    time.sleep(0.2)
+    run_files.mark(tmp_path)
+    before = _read()
+    run_files.mark(tmp_path)
+    assert _read() - before < 1_000_000
+
+
+# Written again at once, at the same length and with its old time put back: each time the change shows.
+def test_a_change_right_after_a_look_shows(tmp_path):
+    f, was = tmp_path / "a", None
+    f.write_text("0" * 6)
+    then = f.stat().st_mtime_ns
+    for i in range(400):
+        f.write_text(f"{i:06}")
+        os.utime(f, ns=(then, then))
+        now = run_files.mark(tmp_path)
+        assert now != was, i
+        assert i % 20 or run_files.mark(tmp_path) == now
+        was = now

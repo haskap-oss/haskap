@@ -176,6 +176,14 @@ fn put(place: &Path, about: &Metadata, data: &[u8]) -> bool {
     done
 }
 
+// Returns: Whether the times of files in ``folder`` are this computer's own clock's (known on Linux alone).
+pub fn by_its_clock(folder: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    return linux::by_its_clock(folder);
+    #[cfg(not(target_os = "linux"))]
+    return folder.as_os_str().is_empty();
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
@@ -196,7 +204,7 @@ mod linux {
         0x794c_7630,
     ];
 
-    fn by_its_clock(folder: &Path) -> bool {
+    pub fn by_its_clock(folder: &Path) -> bool {
         rustix::fs::statfs(folder).is_ok_and(|on| OWN_CLOCK.contains(&(on.f_type as u32)))
     }
 
