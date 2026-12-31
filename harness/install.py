@@ -1080,7 +1080,7 @@ def start(port: int, *, extra_args: list[str] = ()) -> dict:
             raise RuntimeError("Haskap stopped while starting: " + " | ".join(tail)[-600:])
         if healthy(port, timeout=1):
             return rec
-        time.sleep(0.3)
+        time.sleep(0.1)
     raise RuntimeError(f"Haskap did not answer on port {port} within {START_SECONDS} seconds; "
                        f"see {log_path(port)}")
 

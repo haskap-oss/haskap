@@ -202,6 +202,9 @@ def test_getting_voice_ready_until_the_model_is_checked(world, monkeypatch):
     _until(lambda: choices.readiness()["state"] == "ready")
     assert choices.readiness()["model"] == "Whisper base"
     assert route.status()[1]["ready"]["state"] == "ready"
+    # (A page that asks only whether it can listen is told the same, without the filters that Settings shows.)
+    whole, brief = route.status()[1], route.status(brief=True)[1]
+    assert whole.pop("filters")["examples"] and brief == whole
     # A chosen model is checked before it is used too; a changed file falls back to the default.
     monkeypatch.setattr(choices, "check_files", real)
     choices.start_download("whisper-small")
