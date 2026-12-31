@@ -25,7 +25,7 @@
 #   session: proxy.PLAN_RELAY_HEADERS), so Anthropic gets the request as Claude Code made it;
 #   its Authorization (the grant) never is.
 # Used by: harness.runtime.proxy (plan_token, plan_base, _post, _forward);
-#   tests/entries/test_claude_code_machine.py.
+#   tests/entries/test_claude_code_machine.py, tests/subscriptions/test_claude_signin_home.py.
 
 from __future__ import annotations
 
@@ -68,10 +68,11 @@ _why = {"text": ""}
 #   sign-in, or ("", 0.0, ()) when there is none in the shape Claude Code keeps it.
 def _stored() -> tuple[str, float, tuple]:
     from harness.subscription import claude_code as cc
+    from harness.subscription import signin_home
 
     try:
         # (Runs on the plan write there: a link or a pipe is no sign-in.)
-        doc = json.loads(anchored.read_bytes(cc.signin_dir(), ".credentials.json", 1 << 20) or b"")
+        doc = json.loads(anchored.read_bytes(cc.signin_dir(), ".credentials.json", signin_home.MOST) or b"")
     except (OSError, ValueError):
         return "", 0.0, ()
     oauth = doc.get("claudeAiOauth") if isinstance(doc, dict) else None

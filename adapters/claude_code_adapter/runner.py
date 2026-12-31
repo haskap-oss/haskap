@@ -485,10 +485,11 @@ class _Runner:
                                              "ANTHROPIC_DEFAULT_OPUS_MODEL"), bare)})
         # The configuration folder of a run with no sign-in of its own in it: kept between its own
         # runs (but a skill pack's), else its scratch's.
-        config = ctx.scratch / "config"
+        config, own_folders = ctx.scratch / "config", ()
         if own and not ctx.pack:
             config = own_runs.kept_config(ctx)
             rw.append(config)
+            own_folders = own_runs.each_own(ctx, config)
         else:
             config.mkdir(parents=True, exist_ok=True)
             if terminal:
@@ -585,6 +586,7 @@ class _Runner:
                                  + (own_runs.sealed(ctx) if own else ())
                                  + ((ctx.scratch / TOOL_SHELL_DIR,)
                                     if (ctx.scratch / TOOL_SHELL_DIR).is_dir() else ()),
+                          own_folders=own_folders,
                           meter_bound=request_bound(ctx) or request_limit.NO_LIMIT,
                           # (On the Claude plan its own sign-in serves them.)
                           role_models={} if plan or not own

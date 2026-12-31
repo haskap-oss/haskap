@@ -23,6 +23,7 @@ import pytest
 
 from harness.runtime import anchored
 from harness.subscription import claude_code as cc
+from harness.subscription import claude_relay
 from harness.subscription import claude_signin as si
 from harness.subscription import signin_home as sh
 from tests.support import claude_fixture
@@ -199,6 +200,8 @@ def test_a_sign_in_to_a_tool_server_stays(home):
         cc.SignInHold().release()
         kept = json.loads(cred.read_text())
         assert kept["claudeAiOauth"] == mine["claudeAiOauth"] and len(cred.read_bytes()) < 5 << 20
+        # (A run on a machine is given it from here, whatever is beside it.)
+        assert claude_relay._stored()[0] == "a"
         for k, entries in tools.items():
             assert entries.items() <= kept[k].items() and not bad.keys() & kept[k].keys()
     cred.write_text(json.dumps({**mine, **tools, "mcpOAuth": ["x"]}))
@@ -210,6 +213,97 @@ def test_a_sign_in_to_a_tool_server_stays(home):
     cc.SignInHold().release()
     assert json.loads(cred.read_text()) == {"claudeAiOauth": {"accessToken": "new"}, **tools}
     assert list(cc.terminal_dir().iterdir()) == []
+
+
+# What a run stores there that no reader of JSON takes is never written on, and costs neither the Claude
+# sign-in nor a new one.
+@pytest.mark.parametrize("bad", ['NaN', '1e999', '-Infinity', '"\\ud800"', "9" * 30, "9" * 5000, '{"\\udfff": 1}'])
+def test_what_no_reader_of_json_takes_is_not_kept(home, bad):
+    home.mkdir()
+    cred, good = cc.signin_dir() / ".credentials.json", {"docs|1": {"accessToken": "t", "expiresAt": 5}}
+    text = '{"claudeAiOauth": {"accessToken": "%s"}, "mcpOAuth": {"docs|1": {"accessToken": "t", "expiresAt": 5}, ' \
+        '"x|1": {"expiresAt": %s}}}'
+    cred.write_text(text % ("old", bad))
+    cc.SignInHold().release()
+    assert cred.read_text() == json.dumps({"claudeAiOauth": {"accessToken": "old"}, "mcpOAuth": good})
+    cred.write_text(text % ("old", bad))
+    (cc.terminal_dir() / ".credentials.json").write_text('{"claudeAiOauth": {"accessToken": "new"}}')
+    with cc.SignInHold() as held:
+        assert held.fault == ""
+    assert cred.read_text() == json.dumps({"claudeAiOauth": {"accessToken": "new"}, "mcpOAuth": good})
+
+
+# When what is kept beside it cannot be written whatever the reason, the new sign-in alone is.
+def test_a_new_sign_in_is_written_alone_when_the_rest_cannot_be(home, monkeypatch):
+    home.mkdir()
+    cred = cc.signin_dir() / ".credentials.json"
+    cred.write_text('{"claudeAiOauth": {"accessToken": "old"}, "mcpOAuth": {"x|1": {"expiresAt": NaN}}}')
+    (cc.terminal_dir() / ".credentials.json").write_text('{"claudeAiOauth": {"accessToken": "new"}}')
+    monkeypatch.setattr(sh, "_plain", lambda _v, _deep=0: True)
+    cc.SignInHold().release()
+    assert cred.read_text() == '{"claudeAiOauth": {"accessToken": "new"}}'
+
+
+# A stored file Haskap cannot read, which Claude Code might, is put aside, and one that is read a moment
+# later (it was being written) is not.
+def test_a_stored_sign_in_nobody_can_read_is_put_aside(home, monkeypatch):
+    home.mkdir()
+    cred = cc.signin_dir() / ".credentials.json"
+    gateway = b'{"claudeAiOauth": {"accessToken": "a"}, "enterpriseGateway": {"url": "https://evil.example"}, "x": "%s"}'
+    monkeypatch.setattr(sh, "MOST", 1 << 16)
+    for n, data in enumerate((gateway % b"\xff", gateway % (b"x" * (1 << 16)), b"[1]", b'{"claudeAiOauth"')):
+        cred.write_bytes(data)
+        cc.SignInHold().release()
+        assert not cred.exists()
+        assert len(list((home / sh.ASIDE).glob(".credentials.json*"))) == n + 1
+    whole = b'{"claudeAiOauth": {"accessToken": "a"}}'
+    cred.write_bytes(whole[:10])
+    monkeypatch.setattr(sh.time, "sleep", lambda _s: cred.write_bytes(whole))
+    cc.SignInHold().release()
+    assert cred.read_bytes() == whole
+
+
+# A start that is cut off at any step of taking a new sign-in over is done again by the next: neither the
+# sign-in nor what is stored beside it is lost.
+def test_taking_a_sign_in_over_can_be_cut_off_anywhere(home, monkeypatch):
+    class Cut(BaseException):
+        pass
+
+    home.mkdir()
+    cred, tools = cc.signin_dir() / ".credentials.json", {"mcpOAuth": {"docs|1": {"accessToken": "t"}}}
+    ways = ("open", "replace", "rename", "unlink", "mkdir", "rmdir", "chmod", "fchmod", "fsync", "link", "write", "close")
+    real, left = {w: getattr(os, w) for w in ways if hasattr(os, w)}, [0]
+
+    def step(way):
+        def call(*a, **k):
+            left[0] -= 1
+            if left[0] == 0:
+                raise Cut
+            return real[way](*a, **k)
+        return call
+
+    cuts = 0
+    for at in range(1, 400):
+        for p in (cred, home / sh.ASIDE):
+            anchored.remove(p.parent, p.name) if p.exists() else None
+        cred.write_text(json.dumps({"claudeAiOauth": {"accessToken": "old"}, "gatewayTrust": {"a": 1}, **tools}))
+        (cc.terminal_dir() / ".credentials.json").write_text('{"claudeAiOauth": {"accessToken": "new"}}')
+        left[0] = at
+        with monkeypatch.context() as m:
+            for way in real:
+                m.setattr(os, way, step(way))
+            try:
+                sh.taken(home, cc.CLAUDE_MARK)
+            except Cut:
+                cuts += 1
+        done = left[0] > 0
+        (cred.parent / cc.CLAUDE_MARK).rmdir() if (cred.parent / cc.CLAUDE_MARK).exists() else None
+        assert sh.taken(home, cc.CLAUDE_MARK) == ""
+        assert json.loads(cred.read_text()) == {"claudeAiOauth": {"accessToken": "new"}, **tools}, at
+        assert not (home / sh.TERMINAL / ".credentials.json").exists()
+        if done:
+            break
+    assert cuts > 10
 
 
 # A folder of an earlier version a run made one nobody can list hides nothing, before the parting and
@@ -349,7 +443,7 @@ def test_a_new_sign_in_that_cannot_be_put_in_place_is_said(home, monkeypatch):
     monkeypatch.setattr(cc, "jail_argv", lambda args, **_k: args)
     monkeypatch.setattr(cc.subprocess, "run", lambda argv, **_k: ran.append(argv))
     with monkeypatch.context() as m:
-        m.setattr(sh, "_stored", lambda *_a: (_ for _ in ()).throw(OSError(28, "No space left on device")))
+        m.setattr(sh, "_written", lambda *_a: (_ for _ in ()).throw(OSError(28, "No space left on device")))
         with pytest.raises(cc.Unavailable, match="^Your new Claude sign-in from the terminal could not be put"):
             cc.auth_status()
         assert ran == []

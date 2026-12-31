@@ -190,6 +190,37 @@ def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named,
     return [tuple(a) for a in args], [Path(p) for p in make]
 
 
+# Returns: The bwrap arguments binding each of a launch's ``own_folders`` ((the run's own, the folder it has it
+#   as): LaunchPlan.own_folders) over the folder, both folders inside its writable binds (``rw_named``).
+# Errors: Refused for one that is not there, is reached through a link, or is beside one of its covers.
+def _own_folders(pairs, rw_named, plan: dict) -> list[tuple[str, ...]]:
+    covered = [Path(str(p)) for p in (*(plan.get("hidden") or []), *(plan.get("sealed") or []),
+                                      *(d for _c, d in plan.get("swapped") or []))]
+    out: list[tuple[str, ...]] = []
+    for pair in pairs:
+        real = []
+        for p in (Path(str(p)) for p in pair):
+            named, there = max(((n, r) for n, r in rw_named if n in p.parents), key=lambda x: len(x[0].parts),
+                               default=(None, None))
+            way = [p, *p.parents][:len(p.parts) - len(named.parts)] \
+                if named is not None and ".." not in p.parts else []
+            if not way or not all(stat.S_ISDIR(_mode(there / q.relative_to(named))) for q in way):
+                raise Refused(f"{p} is no folder of the run's to have to itself")
+            real.append(there / p.relative_to(named))
+        if any(real[1] == c or real[1] in c.parents or c in Path(str(pair[1])).parents for c in covered):
+            raise Refused(f"{pair[1]} is covered")
+        out.append(("--bind", str(real[0]), str(pair[1])))
+    return out
+
+
+# Returns: The mode of ``path``, a link as itself; 0 when nothing is there.
+def _mode(path: Path) -> int:
+    try:
+        return path.lstat().st_mode
+    except OSError:
+        return 0
+
+
 # The computer's own build tools a plan may have hidden (LaunchPlan.system_build_tools False):
 # programs by name in the system's program folders (and versioned or target-prefixed
 # variants: gcc-15, x86_64-linux-gnu-g++-15), and the folders of its C headers, compilers
@@ -2200,6 +2231,9 @@ class Broker:
             with self._lock:
                 self._scrub += apple_run_dirs(suffix)
         mounts += covers
+        if sys.platform.startswith("linux") and not remote:
+            # (After the covers, which bind a folder on the way to one again.)
+            mounts += _own_folders(plan.get("own_folders") or [], rw_named, plan)
         layout = jail.JailSpec(chdir=chdir, mounts=tuple(mounts), forward=forward, root=root,
                                root_ro=bool(plan.get("hidden")),
                                mac_grants=tuple(dict.fromkeys(mac_grants)),

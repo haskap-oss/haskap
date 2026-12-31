@@ -1,7 +1,7 @@
 # harness/subscription/signin_home.py
 # Purpose: The folders of the Claude plan's sign-in, apart by who may write in them, and what is
 #   taken from one to another.
-# Used by: harness.cli, harness.runtime.root_move, harness.subscription.claude_code;
+# Used by: harness.cli, harness.runtime.root_move, harness.subscription.{claude_code,claude_relay};
 #   tests/subscriptions/test_claude_signin_home.py.
 #
 # A run on the plan is given the stored sign-in to write in, because Claude Code renews it there.
@@ -28,6 +28,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import json
+import math
 import os
 import re
 import stat
@@ -66,6 +67,8 @@ DROPPED = "stored-beside-the-sign-in.json"
 MARK_WAIT = 3.0
 # The most of a stored sign-in that is read.
 MOST = 1 << 24
+# How often one that cannot be read is read before it is taken for something else.
+READS = 5
 
 
 # Parts the folders of ``home``, once: an earlier version kept everything in EARLIER, which runs on the
@@ -146,13 +149,14 @@ def _file(fd: int, root: Path, name: str, to: Path) -> None:
 
 
 # Takes over what a person's sign-in in their terminal stored: the sign-in in place of the one before it,
-#   and whose it is; the sign-ins to tool servers beside the one before it stay. What is stored is then
+#   and whose it is; the sign-ins to tool servers beside the one before it stay. What is stored is
 #   cut down to those and a sign-in with a Claude account (CREDENTIALS_KEPT, TOOLS_KEPT), as a run can
 #   write there. The caller holds the sign-in
 #   (claude_code.SignInHold) and has waited for a renewal under way. The stored sign-in is not cut
 #   down while a Claude Code renews it (``mark``, the folder it makes for that): what it stores then is
 #   the only one that works. A next start does it. A new sign-in waits for no mark but MARK_WAIT
-#   seconds: a run can make one that stays.
+#   seconds: a run can make one that stays. All is in place before the terminal's file goes, so that a start
+#   that is cut off is done again by the next.
 # Returns: "", or why the person's new sign-in is not the one used yet, in plain words.
 def taken(home: Path, mark: str) -> str:
     try:
@@ -167,32 +171,40 @@ def taken(home: Path, mark: str) -> str:
             _put(home / OWN, STATE, {**_json(home / OWN, STATE), **whose})
             anchored.unlink(terminal, STATE)
     swept(home)
-    # (That of a command copied earlier first: the one of the folder no run ever had stays.)
-    new = [d for d in (home / EARLIER, terminal) if _kind(d, CREDENTIALS) == stat.S_IFREG
-           and (d == terminal or isinstance(_json(d, CREDENTIALS).get("claudeAiOauth"), dict))]
+    # (That of a command copied earlier first: the one of the folder no run ever had stays. One that is
+    # being written there, which cannot be read yet, is the next start's.)
+    new = {d: doc for d in (home / EARLIER, terminal) if _kind(d, CREDENTIALS) == stat.S_IFREG
+           and isinstance((doc := _stored_doc(d) or {}).get("claudeAiOauth"), dict)}
     if not new and not _changed(at, {})[0]:
         return ""
+    placed = False
     try:
         with _marked(home, mark, force=bool(new)):
-            before = _json(at, CREDENTIALS) if new else {}
-            for d in new:
-                _stored(home, d)
-            if new == [home / EARLIER]:
+            if list(new) == [home / EARLIER]:
                 # (Only a run may have said whose it is: at least not that of the one before it.)
                 _put(home / OWN, STATE, {k: v for k, v in _json(home / OWN, STATE).items() if k != "oauthAccount"})
-            changed, clean, dropped = _changed(at, before)
+            changed, clean, dropped = _changed(at, new)
             if not changed:
                 return ""
             if dropped and not os.path.lexists(home / ASIDE / DROPPED):
-                # (What a person may have given it themselves, a plugin's key: kept for them.)
+                # (What a person may have given it themselves: kept for them.)
                 file_lock.mkdir_private(home / ASIDE, exist_ok=True)
-                _put(home / ASIDE, DROPPED, dropped)
+                with contextlib.suppress(ValueError, RecursionError):
+                    _put(home / ASIDE, DROPPED, dropped)
+            if _kind(at, CREDENTIALS) == stat.S_IFREG and _stored_doc(at) is None:
+                # (Something is there, and nobody can say what.)
+                _aside(at, CREDENTIALS, home / ASIDE)
             if clean:
-                _put(at, CREDENTIALS, clean)
-            else:
-                away(home / STORED, CREDENTIALS, home / ASIDE)
+                if _kind(at, CREDENTIALS) == stat.S_IFDIR:
+                    away(at, CREDENTIALS, home / ASIDE)
+                anchored.put_bytes(at, CREDENTIALS, _written(clean), mode=0o600)
+            elif _kind(at, CREDENTIALS):
+                away(at, CREDENTIALS, home / ASIDE)
+            placed = True
+            for d in new:
+                anchored.unlink(d, CREDENTIALS)
     except OSError as exc:
-        if any(_kind(d, CREDENTIALS) == stat.S_IFREG for d in new):
+        if new and not placed:
             return ("your new Claude sign-in from the terminal could not be put in place of the earlier "
                     f"one ({exc.strerror or exc})")
     return ""
@@ -232,35 +244,51 @@ def away(folder: Path, name: str, aside: Path) -> None:
         _aside(folder, name, aside)
 
 
-# Returns: (whether what is to be stored in ``at`` is not what is; a sign-in with a Claude account and
-#   what TOOLS_KEPT names, that of ``before`` (what was stored earlier) among it; what else there is).
-def _changed(at: Path, before: dict) -> tuple[bool, dict, dict]:
+# Returns: (whether what is to be stored in ``at`` is not what is: a sign-in with a Claude account and what
+#   TOOLS_KEPT names, of the sign-ins ``new`` ({the folder each is in: it}, the last one's) and of what is
+#   stored now; that; what else there is).
+def _changed(at: Path, new: dict) -> tuple[bool, dict, dict]:
     kind = _kind(at, CREDENTIALS)
-    if kind == 0:
+    if kind == 0 and not new:
         return False, {}, {}
-    doc = _json(at, CREDENTIALS) if kind == stat.S_IFREG else {}
-    clean = {k: v for k, v in doc.items() if k in CREDENTIALS_KEPT and _plain(v, 1)}
-    dropped, left = {k: v for k, v in doc.items() if k not in clean}, TOOLS_MOST
+    now = _stored_doc(at) if kind == stat.S_IFREG else None
+    docs = [d for d in (now, *new.values()) if isinstance(d, dict)]
+    clean = {k: v for k, v in docs[-1].items() if k in CREDENTIALS_KEPT and _plain(v, 1)} if docs else {}
+    dropped = {k: v for d in docs for k, v in d.items() if k not in (*TOOLS_KEPT, *CREDENTIALS_KEPT)
+               or d is docs[-1] and k in CREDENTIALS_KEPT and k not in clean}
+    left = TOOLS_MOST
     for k in TOOLS_KEPT:
-        now, was = (d.get(k) if isinstance(d.get(k), dict) else {} for d in (doc, before))
-        kept = {}
-        for name, entry in {**was, **now}.items():
-            size = _fits(entry)
-            if size and size + len(name) <= min(ENTRY_MOST, left):
-                kept[name], left = entry, left - size - len(name)
-        if kept or isinstance(doc.get(k), dict) and not doc[k]:
+        kept: dict = {}
+        for d in docs:
+            for name, entry in d[k].items() if isinstance(d.get(k), dict) else ():
+                size = _fits(name, entry)
+                if size and size <= left:
+                    kept[name], left = entry, left - size
+                else:
+                    dropped.setdefault(k, {})[name] = entry
+        if kept or any(d.get(k) == {} for d in docs):
             clean[k] = kept
-        dropped.pop(k, None)
-        rest = {n: v for n, v in now.items() if n not in kept} if isinstance(doc.get(k, {}), dict) else doc[k]
-        if rest:
-            dropped[k] = rest
-    return kind != stat.S_IFREG or clean != doc, clean, dropped
+        if odd := [d[k] for d in docs if k in d and not isinstance(d[k], dict)]:
+            dropped[k] = odd[0]
+    return bool(new) or now is None or clean != now, clean, dropped
 
 
-# Returns: How long the stored entry ``v`` is; 0 when it is no plain object, or a deeper one than any of
-#   Claude Code's own.
-def _fits(v) -> int:
-    return len(json.dumps(v)) if isinstance(v, dict) and _plain(v, 3) else 0
+# Returns: How long the stored entry ``name``: ``v`` is; 0 when it is no plain object, a deeper one than any
+#   of Claude Code's own, or longer than ENTRY_MOST.
+def _fits(name: str, v) -> int:
+    size = len(json.dumps({name: v})) if isinstance(v, dict) and _plain({name: v}, 4) else 0
+    return size if size <= ENTRY_MOST else 0
+
+
+# Returns: The bytes of the sign-in ``doc``, which is read back as it is; of its Claude account's part alone
+#   when it would not be.
+def _written(doc: dict) -> bytes:
+    for some in (doc, {k: v for k, v in doc.items() if k in CREDENTIALS_KEPT}):
+        with contextlib.suppress(ValueError, RecursionError):
+            data = json.dumps(some, allow_nan=False).encode()
+            if json.loads(data) == some and len(data) <= MOST:
+                return data
+    raise OSError(errno.EINVAL, "it cannot be written")
 
 
 # Holds the renewal mark ``mark`` as Claude Code does (a folder made where none is), so none renews
@@ -307,13 +335,18 @@ def _account(state: dict) -> dict:
 
 
 # Returns: Whether ``v`` is a word, a number, yes, no or nothing, or a list of them; or, ``deep`` times,
-#   an object of such.
+#   an object of such. Only words and numbers every reader of JSON takes: no half of a character, no number
+#   that is not one or that has more digits than a program keeps.
 def _plain(v, deep: int = 0) -> bool:
     if isinstance(v, dict):
-        return deep > 0 and all(_plain(x, deep - 1) for x in v.values())
+        return deep > 0 and all(_plain(k) and _plain(x, deep - 1) for k, x in v.items())
     if isinstance(v, list):
-        return all(x is None or isinstance(x, (str, int, float)) for x in v)
-    return v is None or isinstance(v, (str, int, float))
+        return all(not isinstance(x, (dict, list)) and _plain(x) for x in v)
+    if isinstance(v, str):
+        return not any("\ud800" <= c <= "\udfff" for c in v)
+    if isinstance(v, float):
+        return math.isfinite(v)
+    return v is None or isinstance(v, int) and abs(v) < 1 << 63
 
 
 # Moves the sign-in in ``source``, when it holds one, to STORED of ``home``, unread.
@@ -349,6 +382,23 @@ def _kind(folder: Path, name: str) -> int:
         return 0
 
 
+# Returns: The JSON object a sign-in is stored as in ``folder``; None when there is none that can be read, also
+#   not a moment later (one could be being written).
+def _stored_doc(folder: Path) -> dict | None:
+    for n in range(READS):
+        if n:
+            time.sleep(0.05)
+        with contextlib.suppress(OSError, ValueError, RecursionError):
+            data = anchored.read_bytes(folder, CREDENTIALS, MOST + 1)
+            if data is None or len(data) > MOST:
+                continue
+            # (A number no program keeps is none here, but no reason to lose the rest.)
+            got = json.loads(data or b"{}", parse_int=lambda n: int(n) if len(n) < 40 else math.inf)
+            if isinstance(got, dict):
+                return got
+    return None
+
+
 # Returns: The JSON object in file ``name`` of ``folder``; {} for a link or anything else.
 def _json(folder: Path, name: str) -> dict:
     try:
@@ -359,7 +409,7 @@ def _json(folder: Path, name: str) -> dict:
 
 
 def _put(folder: Path, name: str, doc: dict) -> None:
-    anchored.put_bytes(folder, name, json.dumps(doc).encode(), mode=0o600)
+    anchored.put_bytes(folder, name, json.dumps(doc, allow_nan=False).encode(), mode=0o600)
 
 
 @contextlib.contextmanager
