@@ -133,9 +133,15 @@ def sessions(at: own_sessions.Place) -> Path:
 
 
 # Of its index, the column of each table that says whose session a row is.
-_OF = {"sessions": "id", **dict.fromkeys((
-    "turns", "checkpoints", "session_files", "session_refs", "forge_trajectory_events",
-    "assistant_usage_events", "search_index"), "session_id")}
+_OF = {"sessions": "id", "*": "session_id"}
+# What it holds beside the sessions, each by what names its project: the skills it proposed, by the folder it
+# worked in, and what it noted of a repository's branch. And its word index has the words of the
+# sessions taken out until it is made anew.
+_THEN = (("DELETE FROM forge_skill_proposals WHERE git_root_path NOT IN "
+          "(SELECT cwd FROM sessions WHERE cwd IS NOT NULL)"),
+         ("DELETE FROM dynamic_context_items WHERE NOT EXISTS (SELECT 1 FROM sessions s WHERE "
+          "s.repository = dynamic_context_items.repository AND s.branch = dynamic_context_items.branch)"),
+         "INSERT INTO search_index(search_index) VALUES('optimize')")
 
 
 # Copies to ``folder`` the project's sessions of when every project's were kept together (those noted as
@@ -151,7 +157,7 @@ def _bring(at: own_sessions.Place, folder: Path) -> None:
         (folder / INDEX).mkdir(mode=0o700)
         # (An index it cannot read is made anew by Copilot CLI: the sessions are there without it.)
         with contextlib.suppress(OSError):
-            own_sessions.only_of(at.home / INDEX / STORE, folder / INDEX / STORE, _OF, mine)
+            own_sessions.only_of(at.home / INDEX / STORE, folder / INDEX / STORE, _OF, mine, _THEN)
 
 
 # Links what is kept into ``home``, its own folder in this run's scratch.

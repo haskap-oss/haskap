@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import subprocess
 import sys
 import urllib.error
 import urllib.request
+from contextlib import closing
 
 import pytest
 
@@ -194,3 +196,29 @@ def test_the_copy_of_its_settings(tmp_path):
     assert kept.ready(copy, kept.named_servers(home, ["https://a.b/mcp"]))[0] == ["https://a.b/mcp"]
     kept.extensions(config, ("developer",), {})
     assert not kept._yaml(config / "goose" / "config.yaml")["extensions"]["developer"]["enabled"]
+
+
+# A project's own copy of its sessions has the chats (of an earlier version of goose, each with a name) of
+# those alone.
+def test_a_projects_copy_names_no_other_projects_chat(tmp_path):
+    old, new = tmp_path / "old", tmp_path / "new"
+    (old / kept.SESSIONS).parent.mkdir(parents=True)
+    with closing(sqlite3.connect(old / kept.SESSIONS)) as db, db:
+        db.executescript("""
+            CREATE TABLE sessions (id TEXT PRIMARY KEY, working_dir TEXT, parent_session_id TEXT, thread_id TEXT);
+            CREATE TABLE threads (id TEXT PRIMARY KEY, name TEXT);
+            CREATE TABLE thread_messages (id INTEGER PRIMARY KEY, thread_id TEXT, session_id TEXT, content_json TEXT);
+            INSERT INTO sessions VALUES ('a', '/one', NULL, 'chat-a'), ('b', '/two', NULL, 'chat-b'), ('c', '/one', 'a', NULL);
+            INSERT INTO threads VALUES ('chat-a', 'MINE'), ('chat-b', 'SECRETNAME'), ('chat-c', 'SECRETOLD');
+            INSERT INTO thread_messages VALUES (1, 'chat-a', 'a', 'my words'), (2, 'chat-b', 'b', 'SECRETWORDS');
+        """)
+    kept._sessions(old, new, ["a"])
+    with closing(sqlite3.connect(new / kept.SESSIONS)) as db:
+        assert db.execute("SELECT name FROM threads").fetchall() == [("MINE",)]
+        assert db.execute("SELECT id FROM sessions ORDER BY id").fetchall() == [("a",), ("c",)]
+    assert b"SECRET" not in (new / kept.SESSIONS).read_bytes()
+    # (goose's database now has no such chats.)
+    with closing(sqlite3.connect(old / kept.SESSIONS)) as db, db:
+        db.executescript("DROP TABLE thread_messages; DROP TABLE threads;")
+    kept._sessions(old, tmp_path / "later", ["a"])
+    assert (tmp_path / "later" / kept.SESSIONS).is_file()
