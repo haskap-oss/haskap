@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import shlex
@@ -220,33 +221,109 @@ def brought(source: Path, rel: str, folder: Path) -> None:
         anchored.put_file(source, rel, folder, rel)
 
 
-# Copies to folder ``rel`` of ``to`` each file of ``source``'s folder ``rel`` that is changed since the one
-#   there, or has none there, no link followed.
-def newer(source: Path, to: Path, rel: str) -> None:
-    if (source / rel).is_symlink() or not (source / rel).is_dir():
-        return
-    for p in sorted((source / rel).rglob("*")):
-        at = p.relative_to(source).as_posix()
+# ---- What an agent keeps of the person themselves
+
+# It is every project's: a folder of the home that no run is given, and in each project's own folder a
+# copy, which its runs change (``newer`` before one, ``shared_again`` after it). What of the two was the
+# same last is noted beside that copy, where no run can write: so what a run changed or took away is
+# told from what another project's run made meanwhile, and what was taken away from what is new.
+COPIED = "haskap-copied.json"
+
+
+# Returns: {path in ``folder``: digest} of the files in its folder ``rel``, no link followed ("" for one
+#   that cannot be read).
+def _files(folder: Path, rel: str) -> dict[str, str]:
+    out = {}
+    if (folder / rel).is_symlink() or not (folder / rel).is_dir():
+        return out
+    for p in sorted((folder / rel).rglob("*")):
+        at = p.relative_to(folder).as_posix()
         try:
-            if p.is_symlink() or not p.is_file() or (to / at).exists() \
-                    and (to / at).lstat().st_mtime_ns >= p.lstat().st_mtime_ns:
-                continue
-            brought(source, at, to)
+            if not p.is_symlink() and p.is_file():
+                out[at] = anchored.digest(folder, at)
         except FileNotFoundError:
             continue
+        except OSError:
+            out[at] = ""
+    return out
 
 
-# Gives folder ``rel`` of ``shared``, what an agent keeps of the person themselves for every project,
-#   what the run that started at time ``since`` changed in its project's copy of it in ``mine`` (which
-#   ``newer`` had brought there): its new and changed files, and those it took away are taken away.
-def shared_again(mine: Path, shared: Path, rel: str, since: float) -> None:
-    if (shared / rel).is_dir() and not (shared / rel).is_symlink():
-        for p in list((shared / rel).rglob("*")):
-            at = p.relative_to(shared).as_posix()
-            if p.is_file() and not p.is_symlink() and not (mine / at).exists() \
-                    and p.stat().st_mtime < since:
-                anchored.unlink(shared, at)
-    newer(mine, shared, rel)
+# Yields {path: digest} of what folder ``rel`` of a project's copy ``mine`` had the same as every
+#   project's; what is changed in it is noted. No other run's end or start changes either meanwhile.
+@contextlib.contextmanager
+def _copied(mine: Path, rel: str):
+    own = next(p for p in (mine, *mine.parents) if p.parent.name == APART)
+    with open(own.parent.parent / "projects.lock", "a+b") as held:
+        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+        try:
+            noted = json.loads((own / COPIED).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            noted = {}
+        key = (mine / rel).relative_to(own).as_posix()
+        was = dict(noted.get(key) or {})
+        yield was
+        if was != noted.get(key):
+            put(own, COPIED, json.dumps({**noted, key: was}, indent=1))
+
+
+# Copies file ``at`` of ``source`` to ``to``, and notes in ``was`` that both have it (``shared``: the one of
+#   the two that no run can write).
+def _copy(source: Path, at: str, to: Path, shared: Path, was: dict[str, str]) -> None:
+    # (Gone meanwhile, or a folder in its way: it stays as it was.)
+    with contextlib.suppress(FileNotFoundError, anchored.UnsafePath):
+        brought(source, at, to)
+        was[at] = anchored.digest(shared, at)
+
+
+# Returns: Whether file ``at`` of ``one`` was changed after that of ``other``.
+def _later(one: Path, other: Path, at: str) -> bool:
+    try:
+        return (one / at).lstat().st_mtime_ns > (other / at).lstat().st_mtime_ns
+    except FileNotFoundError:
+        return False
+
+
+# Gives folder ``rel`` of ``to``, a project's copy of what is every project's in ``source``, what is new or
+#   changed there, and takes away what is gone there. What a run of the project changed stays, for
+#   ``shared_again``; of a file changed in both, the one changed last.
+def newer(source: Path, to: Path, rel: str) -> None:
+    with _copied(to, rel) as was:
+        mine, shared = _files(to, rel), _files(source, rel)
+        for at in sorted({*was, *shared}):
+            here, there, had = mine.get(at), shared.get(at), was.get(at)
+            if "" in (here, there):
+                continue
+            if there is None:
+                if here is not None and here == had:
+                    anchored.unlink(to, at)
+                if here is None or here == had:
+                    was.pop(at)
+            elif here == there:
+                was[at] = there
+            elif there != had and (here in (None, had) or _later(source, to, at)):
+                _copy(source, at, to, source, was)
+
+
+# Gives folder ``rel`` of ``shared``, what is every project's, what a run changed in its project's copy of it
+#   in ``mine`` (as ``newer`` had it): its new and changed files, and what it took away is taken away there.
+#   What another run changed there meanwhile stays; of a file both changed, the one changed last.
+def shared_again(mine: Path, shared: Path, rel: str) -> None:
+    if (mine / rel).is_symlink():
+        return
+    with _copied(mine, rel) as was:
+        now, theirs = _files(mine, rel), _files(shared, rel)
+        for at in sorted({*was, *now}):
+            here, there, had = now.get(at), theirs.get(at), was.get(at)
+            if "" in (here, there):
+                continue
+            if here is None:
+                if there == had:
+                    anchored.unlink(shared, at)
+                was.pop(at)
+            elif here == there:
+                was[at] = here
+            elif here != had and (there in (None, had) or _later(mine, shared, at)):
+                _copy(mine, at, shared, shared, was)
 
 
 # Adds to ``folder``'s file ``rel`` the lines of ``source``'s (one JSON document a line, one a run could

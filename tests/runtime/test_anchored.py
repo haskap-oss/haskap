@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import os
 import sys
 
@@ -69,6 +70,9 @@ def test_files_are_written_read_and_removed_inside_the_tree(tree):
     assert anchored.read_bytes(root, "a/b/c.txt") == b"one\r\ntwo\n\x1a three\n"
     anchored.write_bytes(root, "a/b/c.txt", b"x")
     assert anchored.read_bytes(root, "a/b/c.txt") == b"x"
+    assert anchored.digest(root, "a/b/c.txt") == hashlib.sha256(b"x").hexdigest()
+    with pytest.raises(FileNotFoundError):
+        anchored.digest(root, "a/missing.txt")
     assert anchored.read_bytes(root, "a/missing.txt") is None
     assert anchored.read_bytes(root, "nowhere/missing.txt") is None
     assert anchored.read_bytes(root.parent / "no-root", "a.txt") is None
@@ -95,6 +99,7 @@ def test_a_linked_folder_on_the_way_is_never_followed(tree):
     refused = (errno.ELOOP, errno.ENOTDIR)
     _link_folder(outside, root / "link")
     for act in (lambda: anchored.read_bytes(root, "link/victim.txt"),
+                lambda: anchored.digest(root, "link/victim.txt"),
                 lambda: anchored.write_bytes(root, "link/victim.txt", b"overwritten"),
                 lambda: anchored.write_bytes(root, "link/new/file.txt", b"planted"),
                 lambda: anchored.unlink(root, "link/victim.txt"),
@@ -128,6 +133,7 @@ def test_a_linked_file_is_refused_and_removed_itself(tree):
     root, outside = tree
     _link_file(outside / "victim.txt", root / "link.txt")
     for act in (lambda: anchored.read_bytes(root, "link.txt"),
+                lambda: anchored.digest(root, "link.txt"),
                 lambda: anchored.write_bytes(root, "link.txt", b"overwritten")):
         with pytest.raises(anchored.UnsafePath) as caught:
             act()

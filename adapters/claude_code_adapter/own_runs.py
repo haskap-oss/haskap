@@ -244,12 +244,8 @@ def resumed(given: own_sessions.Given, config: Path, at: own_sessions.Place, ter
 # Gives the person's other projects what this run's agents changed in their memory of the user (PERSONS).
 def ended(ctx, config: Path) -> None:
     at = own_sessions.place(ctx)
-    shared = own_sessions.kept(at.home, "config", KEPT)
-    try:
-        since = (ctx.scratch / STARTED).stat().st_mtime
-    except OSError:
-        return
-    own_sessions.shared_again(config, shared, PERSONS, since)
+    if (ctx.scratch / STARTED).exists():
+        own_sessions.shared_again(config, own_sessions.kept(at.home, "config", KEPT), PERSONS)
 
 
 # Returns: What the outcome says of the run's session: its line for a next run; "" when it kept
