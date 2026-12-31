@@ -145,8 +145,31 @@ fn rename(steps: Option<&mut Val>, old: &HashMap<Text, Text>) {
 }
 
 // Makes each part of ``rec`` that is not what Haskap writes there hold nothing (a list, of objects for the inputs and the
-//   steps; an object for where it is from): a damaged one leaves the other workflows, and the rest of this one, listed.
+//   steps; an object for where it is from), and gives a saved one the parts it lacks, as its name (its document's): a
+//   damaged one leaves the other workflows, and the rest of this one, listed.
 fn mend(rec: &mut Dict) {
+    let is_saved = val::get(rec, "id")
+        .and_then(Val::text)
+        .is_some_and(|id| kind_of(id) == Some(SAVED));
+    if is_saved {
+        let named = |v: Option<&Val>| match v {
+            Some(Val::Str(name)) if !name.is_empty() => Some(name.clone()),
+            _ => None,
+        };
+        let its = || named(val::get(rec, "workflow").and_then(|w| w.get("name")));
+        if named(val::get(rec, "name")).is_none() {
+            let name = its().unwrap_or_else(|| "A workflow".into());
+            rec.insert("name".into(), Val::Str(name));
+        }
+        if val::get(rec, "description").and_then(Val::text).is_none() {
+            rec.insert("description".into(), Val::str(""));
+        }
+        for (field, _) in PARTS {
+            if val::get(rec, field).is_none() {
+                rec.insert(field.into(), Val::List(Vec::new()));
+            }
+        }
+    }
     for (field, of_objects) in PARTS {
         let Some(part) = val::get_mut(rec, field) else {
             continue;
