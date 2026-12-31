@@ -42,6 +42,17 @@ const STACK: usize = 4 << 20;
 // is over.)
 static SHOWED: LazyLock<Mutex<HashMap<u16, PathBuf>>> = LazyLock::new(Mutex::default);
 
+// Notes whose page each port showed before Haskap's last start (``before``: port and preview folder), where it showed
+// none since.
+#[pyfunction]
+fn showed_before(py: Python<'_>, before: Vec<(u16, PathBuf)>) {
+    let showed = SHOWED.lock_py_attached(py);
+    let mut showed = showed.unwrap_or_else(PoisonError::into_inner);
+    for (port, folder) in before {
+        showed.entry(port).or_insert(folder);
+    }
+}
+
 // ---------------------------------------------------------------- what a run lists
 
 // Returns: The seconds since 1970 now.
@@ -1030,7 +1041,7 @@ pub mod part {
     #[pymodule_export]
     const MAX_HEAD: usize = super::LONGEST_HEAD;
     #[pymodule_export]
-    use super::{Served, exposed, of_run, ports, without_ours};
+    use super::{Served, exposed, of_run, ports, showed_before, without_ours};
 }
 
 #[cfg(test)]
