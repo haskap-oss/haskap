@@ -157,7 +157,7 @@ def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_firs
         # menu (the composer's picker); the plan is offered there and can be chosen.
         page.click("#box [data-part=composer-model]")
         page.click("#planner-profile-link")
-        row = (f"[data-part=agent-model-menu] [data-part=composer-model-row][data-route=\"{CHATGPT['route']}\"]"
+        row = (f".aw-model-menu [data-part=composer-model-row][data-route=\"{CHATGPT['route']}\"]"
                f"[data-model=\"{CHATGPT['model']}\"]")
         live = page.js(f"""const o = await until(() => document.querySelector({json.dumps(row)}), 30000);
             return o.getAttribute('aria-disabled') !== 'true'""")
@@ -165,7 +165,7 @@ def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_firs
         phone_layout.at_phone(page, "Haskap picker", (), restore=SIZES[size])
         assert live is True
         page.click(row)
-        page.js("await until(() => !document.querySelector('[data-part=agent-model-menu]'), 30000); return 1")
+        page.js("await until(() => !document.querySelector('.aw-model-menu'), 30000); return 1")
         shot(page, f"planner-plan-3-saved-{size}.png")
         assert ap.get("spec").primary == CHATGPT
         page.js("document.querySelector('.modal.aw-doc [data-part=pop-close]').click(); return 1")
