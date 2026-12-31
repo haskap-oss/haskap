@@ -586,8 +586,30 @@ def swept(root: Path | str, rel: str, goes, *, mode: int | None = None) -> Path:
     return at
 
 
+# Gives the file ``name`` of the folder open as ``fd`` mode 0600 whatever its mode is, and never the target of a link in its
+#   place; one that has another name too is taken away instead. (Nothing on Windows.)
+# Errors: FileNotFoundError; OSError when it is not one's own.
+def _own_file_mode(fd: int, name: str) -> None:
+    if _win is not None:
+        return
+    found = lstat_at(fd, name)
+    if not stat.S_ISREG(found.st_mode) or found.st_nlink != 1:
+        remove_at(fd, name)
+    elif os.chmod in os.supports_follow_symlinks:
+        os.chmod(name, 0o600, dir_fd=fd, follow_symlinks=False)
+    else:
+        # (Linux: held without being opened for reading, as in own_mode.)
+        held = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+        try:
+            if stat.S_ISREG(os.fstat(held).st_mode):
+                os.chmod(f"/proc/self/fd/{held}", 0o600)
+        finally:
+            os.close(held)
+
+
 # Opens the lock file at rel inside root, a folder a run could write in, made when missing: a link there
-#   or anything else that is no file is taken away first, never followed or waited for.
+#   or anything else that is no file is taken away first, never followed or waited for; one whose mode lets nobody
+#   open it is given mode 0600.
 # Returns: A descriptor; the caller locks and closes it.
 # Errors: UnsafePath for a file on the way, or when something else keeps taking its place; other OSError.
 def lock_file(root: Path | str, rel: str) -> int:
@@ -599,7 +621,11 @@ def lock_file(root: Path | str, rel: str) -> int:
                 if not stat.S_ISREG(lstat_at(d, name).st_mode):
                     remove_at(d, name)
                     continue
-                fd = _open_at(d, name)
+                try:
+                    fd = _open_at(d, name)
+                except PermissionError:
+                    _own_file_mode(d, name)
+                    fd = _open_at(d, name)
             except (FileNotFoundError, UnsafePath):
                 continue
             if stat.S_ISREG(os.fstat(fd).st_mode):

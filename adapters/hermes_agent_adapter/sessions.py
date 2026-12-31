@@ -8,27 +8,29 @@
 #   merge holds an exclusive lock on the home's database for its few statements, inside one
 #   transaction, and never waits for another run to finish.
 #
-# The merge, table by table, of the run's database (attached as r) against its baseline (b):
+# What a run left is never the home's history, nor opened to be written in: a run writes in that file as it likes, and it
+#   can be built to keep whoever opens it busy for ever, to refuse what the next one writes, or to have work done by a
+#   later run of any project (a trigger, a gateway's work still to do, a loop). The home's is always a file Haskap made
+#   of Hermes' own tables, indexes, triggers and search index (history_schema.py), with rows alone copied into it: those
+#   of its tables and columns, each value of the kind and length it is for, by a small process that is ended when it
+#   takes too long (harness/runtime/run_database.py). NOTE beside the home says which file that is: any other (an
+#   earlier version's, or one an older Haskap, still open, wrote in) is copied into a new one before it is used (_copy).
+#
+# The merge, table by table, of the rows (attached as r) in which the run's database differs from its baseline:
 #   * sessions, system_prompts, session_model_usage (each keyed by its own id, a session id or a
-#     hash): a row the home lacks is inserted; a row the run changed (it differs from the
-#     baseline's) is updated in the home's to the run's; a new session whose title the home
-#     already gives another takes the next in its lineage ("title #2"), as Hermes names one;
+#     hash): a row the home lacks is inserted; one it has is updated to the run's; a session whose title
+#     the home already gives another takes the next in its lineage ("title #2"), as Hermes names one;
 #   * messages (keyed by an autoincrement id, which two runs started from the same baseline both
 #     use): each message the run added (an id past the baseline's last) is inserted with a new
 #     id the home assigns, in the run's order (its display order recomputed by Hermes's own
 #     trigger, its search index by its own); a message the run changed is updated in place,
 #     found by its message_uid.
 #   Hermes's own triggers run as they do for its own writes. Nothing a run deleted is deleted
-#   from the home (a merge never loses a row). Only the columns both databases have are copied.
+#   from the home (a merge never loses a row).
 #   A session the person forgot (forget: removed from the home's database with its messages
 #   and model usage, under the same lock, and its id kept in FORGOTTEN beside the database) is
 #   never merged back by a run that still holds it.
-#   The rest of state.db (its gateway's runtime state) is the run's own and is not merged, nor kept from
-#   the first run, whose copy is the home's first: a run writes in that file as it likes, and a later one
-#   of any project obeys what is there (work its gateway still had to do, a loop, a trigger that writes
-#   such a row). So the home's database, and each copy a run is given, holds the history's tables alone,
-#   Hermes's own triggers on them that write nowhere else, and the numbers it keeps of its search index
-#   (_only_history: also of a home an earlier version left, or one still open writes).
+#   The rest of state.db (its gateway's runtime state) is the run's own and is not merged.
 #   * A session's goal (/goal) is kept with it, so that a run that takes the session up goes on with it.
 #     The commands it is checked by (/goal gate) are not run by themselves there, as Hermes would, in its
 #     own process: each is one more thing its goal asks for, which its agent runs in its terminal, where
@@ -59,20 +61,19 @@ from pathlib import Path
 from adapters._shared import own_sessions
 from adapters.hermes_agent_adapter import history_schema
 from adapters.hermes_agent_adapter.added import ASIDE
-from harness.entries.homes import programs
-from harness.runtime import anchored, file_lock
+from harness.entries.homes import READY, programs
+from harness.runtime import anchored, file_lock, run_database
 
 # Its session history's tables keyed by their own ids, merged by key.
 KEYED = ("system_prompts", "sessions", "session_model_usage")
 MESSAGES = "messages"
-TABLES = (*KEYED, MESSAGES, "schema_version")
-# Its search index of them, and the views it reads them by.
-INDEX = re.compile(r"messages_fts(_trigram)?(_(data|idx|content|docsize|config))?")
-VIEWS = ("messages_fts_src", "messages_fts_trigram_src")
-# Where it keeps its own numbers, and each session's goal (its hermes_cli/goals.py); the numbers that are of
-# the history: how far its index and its own repair of old rows are.
+# Where it keeps its own numbers, and each session's goal (its hermes_cli/goals.py); the number of the history that is
+# kept beside those a new one has (history_schema.NUMBERS): how far its repair of old rows is.
 META, GOAL = "state_meta", "goal:"
-NUMBER = re.compile(r"(fts|legacy_refusal_repair|message_uid_backfill)[a-z_]*|db_file_generation")
+NUMBER = re.compile(r"legacy_refusal_repair[a-z_]*")
+# How long, in bytes, what Haskap itself looks at may be: far above what Hermes writes there.
+SHORT = {"sessions.id": 1000, "sessions.title": 10_000, "messages.message_uid": 1000, f"{META}.key": 2000,
+         f"{META}.value": 4_000_000}
 # What of a goal is kept. (Not what it waited for in the run that ended: a process, its helpers.)
 GOAL_FIELDS = ("goal", "status", "turns_used", "max_turns", "created_at", "last_turn_at", "last_verdict", "last_reason",
                "paused_reason", "consecutive_parse_failures", "consecutive_transport_failures", "subgoals",
@@ -88,12 +89,13 @@ BESIDE = ("-journal", "-wal", "-shm")
 NAMES = bytes.fromhex("d9d505f920a163d7")
 # What the folder begins with that Haskap works on the home's database in (_taken).
 ROOM = "history-"
+# What the folder begins with that the rows of a run that ended are read into, and after how many seconds one is left
+# behind by a Haskap that was stopped.
+READING, LEFT_BEHIND = "reading-", 7200
 # The lock on that work, in the folder that holds it: a run could take the one beside the database away.
 LOCK = ".history.lock"
 # How it is said that something was taken away.
 LEFT = "Haskap took away what an earlier run left beside its session history: {}."
-# The finished history there, for as long as it takes to put it in the home (_put_back).
-READY = "history.ready"
 # The end of the name it has in a home on another disk until it is there whole.
 COPYING = ".copying"
 # The key in the home's META of each run merged into it (MERGED and its name), whose value is the last of its messages
@@ -102,49 +104,40 @@ MERGED, MOST_MERGED = "haskap.merged:", 500
 # The key there, in what is READY, whose value says which history of the home it was made from: [its _mark, the id of
 # one of its sessions].
 MADE_FROM = "haskap.made-from"
-# Words Hermes gives no table of its history: each would let a run hold up, or refuse, what others write in it.
-NOT_OURS = re.compile(r"\b(CHECK|GENERATED|UNIQUE|COLLATE|AS)\b", re.IGNORECASE)
-QUOTED = re.compile(r"--[^\n]*|/\*.*?(\*/|$)|'[^']*'", re.DOTALL)
-# How long, in seconds, SQLite may be at work on one history before it is given up: a file a run made could keep it
-# busy for ever, and no other run could begin or end.
-PATIENCE = 600
-
-
+# In the folder beside the home: the VERSION of the history Haskap put there last, and its _mark.
+NOTE = "history.note"
 # What is there is no session history of Hermes Agent.
 class NotHistory(ValueError):
     pass
 
 
-# Returns: Database ``db``, opened to work on (the caller begins and ends each transaction), for PATIENCE.
-def _open(db: Path) -> sqlite3.Connection:
-    until = time.monotonic() + PATIENCE
+# Returns: Database ``db`` of Haskap's own, opened to work on (the caller begins and ends each transaction) for as long as
+#   its size and that of ``other`` take a slow computer: other runs wait for it to begin and to end.
+def _open(db: Path, other: Path | None = None) -> sqlite3.Connection:
+    until = time.monotonic() + run_database.allowed_for(sum(f.stat().st_size for f in (db, other) if f and f.exists()))
     con = sqlite3.connect(db, uri=True, isolation_level=None)
     con.set_progress_handler(lambda: time.monotonic() > until, 100_000)
     return con
 
 
-# Copies SQLite database ``src`` to ``dest`` whole (SQLite's backup: its write-ahead log
-# included), replacing ``dest`` only once the copy is complete. What an earlier try of the run left
-# of SQLite's own beside them goes first: a journal can name any file for SQLite to delete as it
-# opens the database it is beside.
-def copy_db(src: Path, dest: Path) -> None:
-    tmp = dest.with_name(dest.name + ".copying")
-    for at in (tmp, *(p.with_name(p.name + x) for p in (tmp, dest) for x in ("-journal", "-wal", "-shm"))):
+# Copies the database ``src``, one of Haskap's own that nothing has open, to ``dest`` in one step. What an earlier try of
+#   the run left of SQLite's own beside it goes first: a journal can name any file for SQLite to delete as it opens the
+#   database it is beside. ``moved``: ``src`` need not stay, and is moved where that can be done.
+def copy_db(src: Path, dest: Path, moved: bool = False) -> None:
+    tmp = dest.with_name(dest.name + COPYING)
+    for at in (tmp, *(p.with_name(p.name + x) for p in (tmp, dest) for x in BESIDE)):
         at.unlink(missing_ok=True)
-    with contextlib.closing(sqlite3.connect(_ro(src), uri=True)) as a, \
-            contextlib.closing(sqlite3.connect(tmp)) as b:
-        a.backup(b)
+    if moved:
+        # (To another disk nothing can be moved: it is copied.)
+        with contextlib.suppress(OSError):
+            os.replace(src, dest)
+            return
+    shutil.copyfile(src, tmp)
     os.replace(tmp, dest)
-
-
-# Returns: ``db``'s URI opening it read-only (its path escaped).
-def _ro(db: Path) -> str:
-    return Path(db).resolve().as_uri() + "?mode=ro"
 
 
 @contextlib.contextmanager
 def _locked(db: Path):
-
     lock = db.with_name(db.name + ".merge-lock")
     # (Runs of an earlier Haskap could write in this folder: a link one left in the place of the
     # history or of SQLite's own files beside it is taken away, never followed.)
@@ -172,7 +165,7 @@ def _held(lock: Path):
 #   write that was cut off left beside it, which SQLite takes in there: nothing of the history is lost. (Called under
 #   its lock.)
 # Returns: A context manager yielding (the copy, which is not there when the home has none; what was left out of what
-#   stood beside it, in words).
+#   stood beside it, in words; whether the copy was made anew, and is to be put back for that alone).
 # Errors: OSError, sqlite3.Error when it cannot be copied or opened.
 @contextlib.contextmanager
 def _taken(kept_db: Path):
@@ -180,9 +173,9 @@ def _taken(kept_db: Path):
     file_lock.mkdir_private(rooms, parents=True, exist_ok=True)
     with _held(rooms / LOCK):
         before = _gone_on(kept_db, rooms) if (rooms / READY).is_file() else []
-        with _copy(kept_db, rooms) as (own, left):
+        with _copy(kept_db, rooms) as (own, left, anew):
             left[:0] = before
-            yield own, left
+            yield own, left, anew
 
 
 # Goes on with putting what is READY in the home of ``kept_db``, at which Haskap was stopped. An older Haskap, which
@@ -191,7 +184,20 @@ def _taken(kept_db: Path):
 # Returns: What is to be said of it (_copy).
 def _gone_on(kept_db: Path, rooms: Path) -> list[str]:
     ready, now = rooms / READY, _mark(kept_db)
-    with contextlib.closing(sqlite3.connect(_ro(ready), uri=True)) as con:
+    if not _is_ours(rooms, _mark(ready)):
+        # (An earlier version made it, of what a run left.)
+        with _room(rooms) as room:
+            shutil.copyfile(ready, room / READY)
+            try:
+                _made_anew(room / READY)
+            except run_database.NoSandbox:
+                raise
+            except (NotHistory, run_database.Unreadable):
+                file_lock.replace(ready, anchored.folder(rooms, ASIDE) / f"{READY} {time.time_ns()}")
+                return []
+            _noted(rooms, room / READY)
+            file_lock.replace(room / READY, ready)
+    with contextlib.closing(_open(ready)) as con:
         found = con.execute(f"SELECT value FROM {META} WHERE key = ?", (MADE_FROM,)).fetchone()
     was, one = json.loads(found[0]) if found else ("", "")
     if now == "" != was:
@@ -199,7 +205,7 @@ def _gone_on(kept_db: Path, rooms: Path) -> list[str]:
     elif now in (was, None):
         _into_place(ready, kept_db)
     else:
-        with _copy(kept_db, rooms) as (own, left):
+        with _copy(kept_db, rooms) as (own, left, _anew):
             if not own.is_file():
                 _into_place(ready, kept_db)
             elif _begun_anew(own, one, kept_db):
@@ -217,8 +223,8 @@ def _gone_on(kept_db: Path, rooms: Path) -> list[str]:
 #   deleted there and it began again. (No Haskap takes a session out but the one the person forgets.)
 def _begun_anew(own: Path, one: str, kept_db: Path) -> bool:
     with contextlib.closing(_open(own)) as con:
-        return bool(one) and one not in forgotten(kept_db) and not (
-            _has(con, "main", "sessions") and con.execute("SELECT 1 FROM sessions WHERE id = ?", (one,)).fetchone())
+        return bool(one) and one not in forgotten(kept_db) and not con.execute(
+            "SELECT 1 FROM sessions WHERE id = ?", (one,)).fetchone()
 
 
 # Returns: What tells the file ``kept_db`` from what it is once something was written in it; "" where none is, None
@@ -233,26 +239,35 @@ def _mark(kept_db: Path) -> str | None:
         return None
 
 
+# Returns: Whether the history whose _mark is ``mark`` is the one Haskap put in the home last, or was about to, made of
+#   Hermes' own tables as this version knows them.
+def _is_ours(rooms: Path, mark: str | None) -> bool:
+    try:
+        return bool(mark) and (rooms / NOTE).read_text(encoding="utf-8") == f"{history_schema.VERSION} {mark}"
+    except (OSError, ValueError):
+        return False
+
+
+# Notes that the history ``own`` is the one that is put in the home next.
+def _noted(rooms: Path, own: Path) -> None:
+    anchored.put_bytes(rooms, NOTE, f"{history_schema.VERSION} {_mark(own)}".encode())
+
+
 # Adds to the history ``both`` each session, message and goal that the history ``other`` of the home of ``kept_db`` has
-#   and it lacks.
+#   and it lacks. (Both are Haskap's own copies.)
 def _join(both: Path, other: Path, kept_db: Path) -> None:
-    with contextlib.closing(_open(both)) as con:
+    with contextlib.closing(_open(both, other)) as con:
         con.execute("PRAGMA foreign_keys=OFF")
-        con.execute("ATTACH DATABASE ? AS r", (_ro(other),))
+        con.execute("ATTACH DATABASE ? AS r", (str(other),))
         con.execute("BEGIN IMMEDIATE")
-        _completed(con)
-        for table in (t for t in KEYED if _has(con, "main", t) and _has(con, "r", t)):
+        for table in KEYED:
             _merge_keyed(con, table, False)
-        if _has(con, "main", MESSAGES) and _has(con, "r", MESSAGES):
-            theirs = set(_columns(con, "r", MESSAGES))
-            cols = [c for c in _columns(con, "main", MESSAGES) if c in theirs and c not in FRESH]
-            known = [c for c in ("session_id", "message_uid") if c in cols]
-            known = ", ".join(known if len(known) == 2 else cols)
-            con.execute(f"INSERT INTO main.{MESSAGES} ({', '.join(cols)}) SELECT {', '.join(cols)} FROM r.{MESSAGES} "
-                        f"WHERE id IN (SELECT min(id) FROM r.{MESSAGES} WHERE ({known}) IN "
-                        f"(SELECT {known} FROM r.{MESSAGES} EXCEPT SELECT {known} FROM main.{MESSAGES}) GROUP BY {known}) "
-                        "ORDER BY id")
-        con.executemany(f"INSERT OR IGNORE INTO main.{META} (key, value) VALUES (?, ?)", _goals(con, "r").items())
+        cols, known = ", ".join(c for c in _columns(con, MESSAGES) if c not in FRESH), "session_id, message_uid"
+        con.execute(f"INSERT INTO main.{MESSAGES} ({cols}) SELECT {cols} FROM r.{MESSAGES} "
+                    f"WHERE id IN (SELECT min(id) FROM r.{MESSAGES} WHERE ({known}) IN "
+                    f"(SELECT {known} FROM r.{MESSAGES} EXCEPT SELECT {known} FROM main.{MESSAGES}) GROUP BY {known}) "
+                    "ORDER BY id")
+        con.executemany(f"INSERT OR IGNORE INTO main.{META} (key, value) VALUES (?, ?)", _goals(con))
         for sid in forgotten(kept_db):
             _without(con, sid)
         con.execute(f"INSERT OR REPLACE INTO main.{META} (key, value) SELECT key, value FROM r.{META} WHERE key = ?",
@@ -260,19 +275,27 @@ def _join(both: Path, other: Path, kept_db: Path) -> None:
         con.execute("COMMIT")
 
 
+# Makes a folder in ``rooms`` to work in, for as long as it is used; those of one that was cut off are taken away. (One at
+#   a time is at work.)
 @contextlib.contextmanager
-def _copy(kept_db: Path, rooms: Path):
-    home, left = kept_db.parent, []
+def _room(rooms: Path):
     with tempfile.TemporaryDirectory(prefix=ROOM, dir=rooms, ignore_cleanup_errors=True) as room:
         for old in (r for r in rooms.glob(f"{ROOM}*") if r != Path(room)):
-            shutil.rmtree(old, ignore_errors=True)    # (Of one that was cut off: one at a time is at work.)
-        own = Path(room) / kept_db.name
+            shutil.rmtree(old, ignore_errors=True)
+        yield Path(room)
+
+
+@contextlib.contextmanager
+def _copy(kept_db: Path, rooms: Path):
+    home, left, anew = kept_db.parent, [], False
+    with _room(rooms) as room:
+        own = room / kept_db.name
         try:
             _fetch(home, kept_db.name, room)
         except FileNotFoundError:
             pass
-        except (anchored.UnsafePath, PermissionError):
-            _put_aside(kept_db, left)
+        except (anchored.UnsafePath, PermissionError) as exc:
+            _put_aside(kept_db, left, exc.strerror)
         for end in ("-journal", "-wal") if own.is_file() else ():
             name = kept_db.name + end
             try:
@@ -282,49 +305,108 @@ def _copy(kept_db: Path, rooms: Path):
             except (anchored.UnsafePath, PermissionError):
                 left.append(LEFT.format(f"{name}, which is no file that can be read"))
                 continue
-            if end == "-journal" and _names_another(Path(room) / name):
-                (Path(room) / name).unlink()
+            if end == "-journal" and _names_another(room / name):
+                (room / name).unlink()
                 left.append(LEFT.format(f"{name}, which names another file for SQLite to delete"))
         if own.is_file():
             mark = _mark(own)
+            anew = not _is_ours(rooms, mark) or any(own.with_name(own.name + end).exists() for end in BESIDE)
             try:
-                _as_history_alone(own)
+                if anew:
+                    _made_anew(own)
                 with contextlib.closing(_open(own)) as con:
-                    one = con.execute("SELECT id FROM sessions LIMIT 1").fetchone() if _has(con, "main", "sessions") else 0
+                    one = con.execute("SELECT id FROM sessions LIMIT 1").fetchone()
                     con.execute(f"INSERT OR REPLACE INTO {META} (key, value) VALUES (?, ?)",
                                 (MADE_FROM, json.dumps([mark, *(one or [""])])))
-            except (NotHistory, sqlite3.DatabaseError) as exc:
+            except run_database.NoSandbox:
+                raise    # (It was not looked at, and stays where it is.)
+            except (NotHistory, run_database.Unreadable) as exc:
                 # (Any other fault, a full disk say, is none of the file's.)
-                if not isinstance(exc, NotHistory) and getattr(exc, "sqlite_errorcode", 0) not in (
-                        sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
-                    raise
-                _put_aside(kept_db, left)
-                for f in own.parent.iterdir():
+                _put_aside(kept_db, left, getattr(exc, "strerror", None) or str(exc))
+                for f in room.iterdir():
                     f.unlink()
-        yield own, left
+        yield own, left, anew
 
 
 # Copies file ``name`` of ``home`` to the folder ``room``.
 # Errors: FileNotFoundError for none; anchored.UnsafePath for what is no file; other OSError.
-def _fetch(home: Path, name: str, room: str) -> None:
+def _fetch(home: Path, name: str, room: Path) -> None:
     with anchored.parent_of(home, name) as (folder, last):
         if not stat.S_ISREG(anchored.lstat_at(folder, last).st_mode):
             raise anchored.UnsafePath(errno.EINVAL, f"{name} is no file")
     anchored.put_file(home, name, room, name)
 
 
-# Makes ``db`` one file, with the history alone in it.
-def _as_history_alone(db: Path) -> None:
-    with contextlib.closing(_open(db)) as con:
-        con.execute("PRAGMA journal_mode=DELETE").fetchall()
-        con.execute("BEGIN IMMEDIATE")
-        _only_history(con)
+# Puts in the place of ``db``, a copy that is Haskap's own of a history that may be built to do anything, a new one with
+#   its rows (see the header), and takes what stands beside it in first.
+# Errors: NotHistory, run_database.Unreadable when it is none or has no end; run_database.NoSandbox when it was not looked
+#   at; other OSError, sqlite3.Error. (``db`` is gone then.)
+def _made_anew(db: Path) -> None:
+    rows, new = (db.with_name(name) for name in ("rows.db", "new.db"))
+    # (In a folder of its own, the only one that what reads it can write in, but for the new file's.)
+    with tempfile.TemporaryDirectory(prefix="was-", dir=db.parent, ignore_cleanup_errors=True) as was:
+        for name in (db.name, *(db.name + end for end in BESIDE)):
+            with contextlib.suppress(FileNotFoundError):
+                os.replace(db.with_name(name), Path(was) / name)
+        _rows_of(Path(was) / db.name, rows, own=True)
+    try:
+        _filled(new, rows, True)
+    except sqlite3.OperationalError as exc:
+        if getattr(exc, "sqlite_errorcode", 0) != sqlite3.SQLITE_INTERRUPT:
+            raise
+        raise NotHistory("it takes too long to copy") from None
+    rows.unlink(missing_ok=True)
+    os.replace(new, db)
+
+
+# Copies the rows of the history ``db`` to the new database ``rows`` (harness.runtime.run_database.copied).
+# Errors: NotHistory when it has no table of sessions.
+def _rows_of(db: Path, rows: Path, was: Path | None = None, own: bool = False) -> None:
+    if "sessions" not in run_database.copied(db, rows, history_schema.TABLES, was, own, short=SHORT):
+        raise NotHistory("its table of sessions is none of Hermes Agent's")
+
+
+# Makes the new history ``new`` of the rows in ``rows``, a file of Haskap's own too. ``home``: they are those of the home's
+#   history, whose notes of the runs merged into it (MERGED) are kept.
+def _filled(new: Path, rows: Path, home: bool) -> None:
+    with contextlib.closing(_open(new, rows)) as con:
+        # (Nobody else sees it before it is whole, and on the disk: _put_back.)
+        con.execute("PRAGMA journal_mode=OFF").fetchall()
+        con.execute("PRAGMA synchronous=OFF")
+        con.executescript(history_schema.TABLES)
+        con.execute("ATTACH DATABASE ? AS r", (str(rows),))
+        search = _has_search(con)
+        con.execute("BEGIN")
+        _titled(con)
+        con.execute("INSERT INTO main.schema_version SELECT min(version) FROM r.schema_version HAVING count(*) > 0")
+        for table in (*KEYED, MESSAGES):
+            con.execute(f"INSERT INTO main.{table} SELECT * FROM r.{table}")
+        # (By its id: made again of the same rows, it is the same.)
+        con.execute(f"UPDATE main.{MESSAGES} SET message_uid = printf('0%031x', id) WHERE message_uid IS NULL")
+        kept = [(k, v) for k, v in con.execute(f"SELECT key, value FROM r.{META} ORDER BY rowid") if k and v and (
+            (NUMBER.fullmatch(k) and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", v)) or (home and k.startswith(MERGED)))]
+        numbers = {k: v for k, v in history_schema.NUMBERS.items() if search or not k.startswith("fts")}
+        con.executemany(f"INSERT OR REPLACE INTO main.{META} (key, value) VALUES (?, ?)",
+                        [*kept, *numbers.items(), *_goals(con)])
         con.execute("COMMIT")
+        con.executescript(f"BEGIN; {history_schema.INDEXES} {history_schema.TRIGGERS} "
+                          f"{history_schema.SEARCH if search else ''} COMMIT;")
+        for index in history_schema.WORDS if search else ():
+            con.execute(f"INSERT INTO main.{index} ({index}) VALUES ('rebuild')")
+
+
+# Returns: Whether SQLite here has what Hermes' search index is made of. (Without, Hermes makes it in each run's copy.)
+def _has_search(con) -> bool:
+    try:
+        con.executescript("CREATE VIRTUAL TABLE temp.words USING fts5(x, tokenize='trigram'); DROP TABLE temp.words;")
+    except sqlite3.Error:
+        return False
+    return True
 
 
 # Moves ``kept_db``, which is no history that can be read, and what stands beside it to where what is put aside is
-#   kept, and says so in ``left``. (Called under its lock.)
-def _put_aside(kept_db: Path, left: list[str]) -> None:
+#   kept, and says so, and ``why``, in ``left``. (Called under its lock.)
+def _put_aside(kept_db: Path, left: list[str], why: str) -> None:
     rooms, n = programs(kept_db.parent), 1
     while os.path.lexists(rooms / ASIDE / f"history {n}"):
         n += 1
@@ -345,7 +427,7 @@ def _put_aside(kept_db: Path, left: list[str]) -> None:
                     other = kept_db.with_name(f"{one}.set-aside-{time.time_ns()}")
                     os.rename(kept_db.with_name(one), other)
                     where = where or str(other)
-    left.append(f"Its earlier session history could not be read, and is kept in {where}.")
+    left.append(f"Its earlier session history could not be read, and is kept in {where} ({why}).")
 
 
 # Returns: Whether SQLite would take the end of ``journal`` for the name of a file. (Haskap's own never has one: it
@@ -361,6 +443,7 @@ def _names_another(journal: Path) -> bool:
 #   by the next to ask (_taken).
 def _put_back(own: Path, kept_db: Path) -> None:
     ready = programs(kept_db.parent) / READY
+    _noted(ready.parent, own)
     with open(own, "rb+") as fh:
         os.fsync(fh.fileno())
     file_lock.replace(own, ready)
@@ -406,168 +489,58 @@ def _into_place(ready: Path, kept_db: Path) -> None:
 # Gives a run its copy of the home's session store: ``run_db`` to work on and ``base_db`` to
 # merge against when it ends (both copies of ``kept_db`` taken under its lock); nothing when the
 # home has none yet. Its earlier sessions work in ``workspace`` there (_as_history).
-# Returns: "", or where the home's history was put because it could not be read: the run begins with none.
+# Returns: "", or, a line each, what was taken away beside the home's history, and where that was put because it could
+#   not be read (the run begins with none).
+# Errors: run_database.NoSandbox when it was not looked at, for want of a sandbox: it stays as it is, and the run is not
+#   to begin without it; other OSError, sqlite3.Error for a fault that is none of its.
 def start_copy(kept_db: Path, run_db: Path, base_db: Path, workspace: Path | None = None) -> str:
     if not _has_one(kept_db):
         return ""
-    with _locked(kept_db), _taken(kept_db) as (own, left):
+    with _locked(kept_db), _taken(kept_db) as (own, left, anew):
         if not own.is_file():
-            return left[-1] if left else ""
-        copy_db(own, run_db)
+            return "\n".join(left)
+        copy_db(own, run_db, moved=not anew)
+        if anew:
+            _put_back(own, kept_db)
     with contextlib.closing(_open(run_db)) as con:
         con.execute("BEGIN IMMEDIATE")
-        if _has(con, "main", META):
-            con.execute(f"DELETE FROM main.{META} WHERE key LIKE 'haskap.%'")
+        con.execute(f"DELETE FROM main.{META} WHERE key LIKE 'haskap.%'")
         if workspace is not None:
             _as_history(con, workspace)
         con.execute("COMMIT")
     copy_db(run_db, base_db)
-    return ""
-
-
-# Takes all but the history out of ``con``'s main database, in the caller's transaction (see the header): of what
-#   stands beside its rows, what Hermes itself makes there stays (history_schema.py).
-# Errors: NotHistory when a table of it is not as Hermes makes one; sqlite3.Error.
-def _only_history(con) -> None:
-    made = con.execute("SELECT type, name, tbl_name, sql FROM main.sqlite_master").fetchall()
-    tables = {name: sql for kind, name, _t, sql in made if kind == "table" and not name.startswith("sqlite_")}
-    for name in (n for n in TABLES if n in tables):
-        if not _has(con, "main", name) or NOT_OURS.search(QUOTED.sub(" ", str(tables[name]))):
-            raise NotHistory(f"its table {name} is none of Hermes Agent's")
-    numbers, goals, merged = _numbers(con), _goals(con, "main"), _merged(con)
-    foreign = {"messages_fts" + (INDEX.fullmatch(n)[1] or "") for n, sql in tables.items()
-               if INDEX.fullmatch(n) and not history_schema.own(n, sql)}
-    keep = {n for n in tables if n in TABLES or (
-        (part := INDEX.fullmatch(n)) and "messages_fts" + (part[1] or "") not in foreign)}
-    triggers = [(n, t, sql) for kind, n, t, sql in made if kind == "trigger" and _of_history(t) and history_schema.own(n, sql)]
-    for kind, name, _t, sql in sorted(made, key=lambda one: one[0] != "trigger"):    # (A view takes its own with it.)
-        if kind == "trigger" or (kind in ("view", "index") and sql and not history_schema.own(name, sql)):
-            con.execute(f"DROP {kind.upper()} main.{_quoted(name)}")
-    # (A virtual table takes its own tables with it: those first.)
-    for name in sorted(set(tables) - keep, key=lambda n: (_has(con, "main", n), n)):
-        con.execute(f"DROP TABLE IF EXISTS main.{_quoted(name)}")
-    con.execute(f"CREATE TABLE main.{META} (key TEXT PRIMARY KEY, value TEXT)")
-    con.executemany(f"INSERT INTO main.{META} (key, value) VALUES (?, ?)",
-                    [*numbers.items(), *goals.items(), *merged])
-    for one in triggers:
-        _with_trigger(con, *one)
-
-
-# Makes Hermes' own trigger ``name`` on ``table`` by its ``sql`` in ``con``'s main database, unless it writes elsewhere than
-#   in the history.
-def _with_trigger(con, name: str, table: str, sql: str) -> None:
-    with contextlib.suppress(sqlite3.Error):
-        con.execute(sql)
-    if _has(con, "main", name, "trigger") and not _stays(con, table):
-        con.execute(f"DROP TRIGGER main.{_quoted(name)}")
-
-
-# Gives ``con``'s main database what Hermes itself makes beside the rows and it lacks, as the run's (r) has it, and
-#   fills a search index that was not kept up. Where that cannot be done, Hermes does it in each run's own copy.
-def _completed(con) -> None:
-    has = {n for (n,) in con.execute("SELECT name FROM main.sqlite_master")}
-    lacks = [(kind, n, t, sql) for kind, n, t, sql in con.execute("SELECT type, name, tbl_name, sql FROM r.sqlite_master")
-             if n not in has and sql and history_schema.own(n, sql) and _of_history(t)]
-    con.execute("SAVEPOINT completed")
-    try:
-        # (A search index makes its own tables; it reads by its view, which goes first.)
-        for sql in (*(sql for kind, _n, _t, sql in lacks if kind == "view"),
-                    *(sql for kind, n, _t, sql in lacks if kind == "table" and not _has(con, "r", n))):
-            con.execute(sql)
-        for name, sql in ((n, sql) for kind, n, _t, sql in lacks if kind == "index"):
-            with contextlib.suppress(sqlite3.Error):    # (Titles that are to be unique, and are not in the home.)
-                con.execute(sql)
-        for _k, name, table, sql in (x for x in lacks if x[0] == "trigger"):
-            _with_trigger(con, name, table, sql)
-        for index in ("messages_fts", "messages_fts_trigram"):
-            if any(n == f"{index}_insert" for _k, n, _t, _s in lacks) and _has(con, "main", f"{index}_insert", "trigger"):
-                con.execute(f"INSERT INTO main.{index} ({index}) VALUES ('rebuild')")
-        con.execute("RELEASE completed")
-    except sqlite3.Error:
-        con.execute("ROLLBACK TO completed")
-        con.execute("RELEASE completed")
-
-
-# Returns: [(key, value)] of the runs noted as merged in ``con``'s main database (MERGED), the last ones.
-def _merged(con) -> list[tuple[str, str]]:
-    if not _has(con, "main", META):
-        return []
-    return [(k, v) for k, v in con.execute(f"SELECT key, value FROM main.{META} ORDER BY rowid")
-            if isinstance(k, str) and k.startswith(MERGED) and isinstance(v, str)][-MOST_MERGED:]
+    return "\n".join(left)
 
 
 # Returns: The id of the last message of run ``run``, in its own database, that was merged before; 0 for none, and when
 #   what it has now is not what was merged (it began again from the home's).
 def _last_merged(con, run: str) -> int:
+    noted = con.execute(f"SELECT value FROM main.{META} WHERE key = ?", (MERGED + run,)).fetchone()
     try:
-        last, uid = json.loads(dict(_merged(con)).get(MERGED + run) or "null")
-        found = con.execute(f"SELECT {_uid(con)} FROM r.{MESSAGES} WHERE id = ?", (last,)).fetchone()
+        last, uid = json.loads(noted[0] if noted else "null")
+        found = con.execute(f"SELECT message_uid FROM r.{MESSAGES} WHERE id = ?", (last,)).fetchone()
         return int(last) if found == (uid,) else 0
     except (TypeError, ValueError, sqlite3.Error):
         return 0
 
 
-# Notes in ``con``'s main database which message of run ``run`` (its database ``schema``) was the last merged.
+# Notes in ``con``'s main database which message of run ``run`` (its database ``schema``) was the last merged, and keeps no
+#   more such notes than MOST_MERGED.
 def _note_merged(con, run: str, schema: str) -> None:
-    found = con.execute(f"SELECT id, {_uid(con, schema)} FROM {schema}.{MESSAGES} ORDER BY id DESC LIMIT 1").fetchone() \
-        if run and _has(con, schema, MESSAGES) else None
+    found = con.execute(f"SELECT id, message_uid FROM {schema}.{MESSAGES} ORDER BY id DESC LIMIT 1").fetchone() \
+        if run else None
     if found:
         con.execute(f"DELETE FROM main.{META} WHERE key = ?", (MERGED + run,))
         con.execute(f"INSERT INTO main.{META} (key, value) VALUES (?, ?)", (MERGED + run, json.dumps(found)))
+        con.execute(f"DELETE FROM main.{META} WHERE key IN (SELECT key FROM main.{META} WHERE key LIKE ? "
+                    "ORDER BY rowid DESC LIMIT -1 OFFSET ?)", (MERGED + "%", MOST_MERGED))
 
 
-def _uid(con, schema: str = "r") -> str:
-    return "message_uid" if "message_uid" in _columns(con, schema, MESSAGES) else "''"
-
-
-def _quoted(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
-
-
-def _of_history(table: str) -> bool:
-    return table in (*TABLES, *VIEWS) or bool(INDEX.fullmatch(table))
-
-
-# Returns: Whether the triggers on ``table`` write in the history's own tables alone, by what SQLite says it would do
-#   (it compiles each statement that starts them, and runs none).
-def _stays(con, table: str) -> bool:
-    beyond = []
-
-    def would(action, on, _column, _schema, trigger):
-        if trigger and action in (sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE) \
-                and not _of_history(str(on).lower()):
-            beyond.append(on)
-        return sqlite3.SQLITE_OK
-
-    into = f"main.{_quoted(table)}"
-    con.set_authorizer(would)
-    try:
-        for statement in (f"INSERT INTO {into} DEFAULT VALUES", f"DELETE FROM {into}",
-                          f"UPDATE {into} SET " + ", ".join(f"{q} = {q}" for q in map(_quoted, _columns(con, "main", table)))):
-            con.execute(f"EXPLAIN {statement}").fetchall()
-    except sqlite3.Error:
-        return False    # (Of a table that is gone: Hermes makes both again as it opens the file.)
-    finally:
-        con.set_authorizer(None)
-    return not beyond
-
-
-# Returns: {name: value} of the numbers of the history (NUMBER) in ``con``'s main database.
-def _numbers(con) -> dict[str, str]:
-    if not _has(con, "main", META):
-        return {}
-    return {k: str(v) for k, v in con.execute(f"SELECT key, value FROM main.{META}")
-            if isinstance(k, str) and NUMBER.fullmatch(k) and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", str(v))}
-
-
-# Returns: {its key: the goal, as it is kept (_goal)} of each session in database ``schema`` of ``con``.
-def _goals(con, schema: str) -> dict[str, str]:
-    if not (_has(con, schema, META) and _has(con, schema, "sessions")):
-        return {}
-    there = {f"{GOAL}{sid}" for (sid,) in con.execute(f"SELECT id FROM {schema}.sessions")}
-    found = {k: _goal(v) for k, v in con.execute(f"SELECT key, value FROM {schema}.{META}")
-             if isinstance(k, str) and k.startswith(GOAL) and k in there}
-    return {k: v for k, v in found.items() if v}
+# Returns: [(its key, the goal as it is kept (_goal))] of the rows in r, of each session the main database has.
+def _goals(con) -> list[tuple[str, str]]:
+    found = con.execute(f"SELECT key, value FROM r.{META} WHERE substr(key, 1, {len(GOAL)}) = '{GOAL}' "
+                        f"AND substr(key, {len(GOAL) + 1}) IN (SELECT id FROM main.sessions)")
+    return [(k, goal) for k, v in found if (goal := _goal(v))]
 
 
 # Returns: Goal ``raw`` (its JSON, as a run left it) as it is kept: without a command that is run by itself, each being
@@ -595,33 +568,19 @@ def _goal(raw) -> str:
 # gateway/session_local_migration.py), in ``workspace``. Sessions of its messaging platforms keep
 # their routes.
 def _as_history(con, workspace: Path) -> None:
-    cols = _columns(con, "main", "sessions") if _has(con, "main", "sessions") else []
-    if not {"source", "cwd"} <= set(cols):
-        return
-    made = "COALESCE(NULLIF(created_source, 'local'), 'cli')" if "created_source" in cols else "'cli'"
-    clear = "".join(f", {c}=NULL" for c in ("session_key", "chat_id", "chat_type", "origin_json",
-                                            "user_id") if c in cols)
-    own = "source='local'" + (" OR session_key GLOB 'agent:*:local:*'" if "session_key" in cols
-                              else "")
-    con.execute(f"UPDATE sessions SET source=CASE source WHEN 'local' THEN {made} ELSE source END"
-                f"{clear} WHERE {own}")
-    con.execute("UPDATE sessions SET cwd=? WHERE cwd IS NOT NULL AND cwd != ''",
-                (str(workspace),))
+    con.execute("UPDATE sessions SET source = CASE source WHEN 'local' THEN COALESCE(NULLIF(created_source, 'local'), 'cli') "
+                "ELSE source END, session_key = NULL, chat_id = NULL, chat_type = NULL, origin_json = NULL, user_id = NULL "
+                "WHERE source = 'local' OR session_key GLOB 'agent:*:local:*'")
+    con.execute("UPDATE sessions SET cwd=? WHERE cwd IS NOT NULL AND cwd != ''", (str(workspace),))
 
 
-def _columns(con, schema: str, table: str) -> list[str]:
-    return [r[1] for r in con.execute(f"PRAGMA {schema}.table_info({table})")]
+def _columns(con, table: str) -> list[str]:
+    return [r[1] for r in con.execute(f"PRAGMA main.table_info({table})")]
 
 
 def _key(con, table: str) -> list[str]:
     rows = sorted((r[5], r[1]) for r in con.execute(f"PRAGMA main.table_info({table})") if r[5])
     return [name for _n, name in rows]
-
-
-# (A virtual table is none: what one shows is worked out by what it names, which may never end. It has no page.)
-def _has(con, schema: str, name: str, kind: str = "table") -> bool:
-    return con.execute(f"SELECT 1 FROM {schema}.sqlite_master WHERE type=? AND name=? AND (type <> 'table' OR rootpage <> 0)",
-                       (kind, name)).fetchone() is not None
 
 
 # Returns: The ids of the sessions the person forgot, kept beside ``kept_db``.
@@ -638,7 +597,7 @@ def forget(kept_db: Path, session_id: str) -> bool:
     session_id = str(session_id or "")
     if not session_id or not _has_one(Path(kept_db)):
         return False
-    with _locked(kept_db), _taken(kept_db) as (own, _left):
+    with _locked(kept_db), _taken(kept_db) as (own, _left, _anew):
         if not own.is_file():
             return False
         con = _open(own)
@@ -668,8 +627,7 @@ def forget(kept_db: Path, session_id: str) -> bool:
 def _without(con, sid: str) -> None:
     for table, column, value in ((MESSAGES, "session_id", sid), ("session_model_usage", "session_id", sid),
                                  (META, "key", f"{GOAL}{sid}"), ("sessions", "id", sid)):
-        if _has(con, "main", table):
-            con.execute(f"DELETE FROM main.{table} WHERE {column} = ?", (value,))
+        con.execute(f"DELETE FROM main.{table} WHERE {column} = ?", (value,))
 
 
 # Merges what the run added and changed in ``run_db`` (against its baseline ``base_db``, absent
@@ -678,153 +636,125 @@ def _without(con, sid: str) -> None:
 # Returns: {"sessions": rows the home gained, "messages": messages it gained}. ``said`` is given, a sentence each, what
 #   was taken away or put aside there (_taken). ``run`` names the run: one that was merged and went on has only what is
 #   new merged again.
-# Errors: ValueError for what the run left that is no history (it can write there): it is not opened.
+# Errors: ValueError for what the run left that is no history (it can write there); run_database.Unreadable, which says
+#   why, for one that cannot be read, or has no end.
 def merge_back(run_db: Path, base_db: Path | None, kept_db: Path, said: list | None = None, run: str = "") -> dict:
     said = [] if said is None else said
-    got = {"sessions": 0, "messages": 0}
     if not run_db.is_file():
-        return got
+        return {"sessions": 0, "messages": 0}
     if not own_sessions.database(run_db):
         raise ValueError("the run left a link or a pipe in its place, or beside it")
     kept_db.parent.mkdir(parents=True, exist_ok=True)
-    with _locked(kept_db), _taken(kept_db) as (own, left):
-        if not own.is_file():
-            # (The home has it only once nothing but the history is in it.)
-            copy_db(run_db, own)
-            _as_history_alone(own)
-            with contextlib.closing(_open(own)) as con:
-                con.execute("BEGIN IMMEDIATE")
-                con.execute(f"DELETE FROM main.{META} WHERE key LIKE ?", (MERGED + "%",))
-                _note_merged(con, run, "main")
-                con.execute("COMMIT")
-                got["sessions"] = con.execute("SELECT count(*) FROM sessions").fetchone()[0] \
-                    if _has(con, "main", "sessions") else 0
+    rooms = programs(kept_db.parent)
+    file_lock.mkdir_private(rooms, parents=True, exist_ok=True)
+    base = base_db if base_db is not None and base_db.is_file() and _has_one(kept_db) else None
+    # (Read before the lock is taken: however long that takes, no other run waits for it.)
+    for old in rooms.glob(f"{READING}*"):
+        with contextlib.suppress(OSError):
+            if time.time() - old.stat().st_mtime > LEFT_BEHIND:
+                shutil.rmtree(old, ignore_errors=True)
+    with tempfile.TemporaryDirectory(prefix=READING, dir=rooms, ignore_cleanup_errors=True) as room:
+        rows = Path(room) / "rows.db"
+        _rows_of(run_db, rows, base)
+        with _locked(kept_db), _taken(kept_db) as (own, left, _anew):
+            if own.is_file():
+                got = _merged(own, rows, base, kept_db, run)
+            else:
+                if base is not None:    # (It went meanwhile: what the run began with is not left out then.)
+                    _rows_of(run_db, rows)
+                _filled(own, rows, False)
+                with contextlib.closing(_open(own)) as con:
+                    _note_merged(con, run, "main")
+                    got = {"sessions": con.execute("SELECT count(*) FROM sessions").fetchone()[0], "messages": 0}
             _put_back(own, kept_db)
             said.extend(left)
-            return got
-        base = base_db if base_db is not None and base_db.is_file() else None
-        con = _open(own)
-        try:
-            con.execute("PRAGMA foreign_keys=OFF")
-            con.execute("ATTACH DATABASE ? AS r", (_ro(run_db),))
-            if base is not None:
-                con.execute("ATTACH DATABASE ? AS b", (_ro(base),))
-            con.execute("BEGIN IMMEDIATE")
-            _completed(con)
-            for table in KEYED:
-                if _has(con, "main", table) and _has(con, "r", table):
-                    n = _merge_keyed(con, table, base is not None)
-                    if table == "sessions":
-                        got["sessions"] = n
-            if _has(con, "main", MESSAGES) and _has(con, "r", MESSAGES):
-                got["messages"] = _merge_messages(con, base is not None, _last_merged(con, run))
-            _note_merged(con, run, "r")
-            before = _goals(con, "b") if base is not None else {}
-            con.executemany(f"INSERT OR REPLACE INTO main.{META} (key, value) VALUES (?, ?)",
-                            [(k, v) for k, v in _goals(con, "r").items() if before.get(k) != v])
-            # What the person forgot stays forgotten, whatever the run still held.
-            for sid in forgotten(kept_db):
-                _without(con, sid)
-            con.execute("COMMIT")
-        except BaseException:
-            with contextlib.suppress(sqlite3.Error):
-                con.execute("ROLLBACK")
-            raise
-        finally:
-            con.close()
-        _put_back(own, kept_db)
-        said.extend(left)
     return got
 
 
-# Merges table ``table`` (keyed by its own id) of the run's database into the home's: the rows
-# the home lacks are inserted, those the run changed since its baseline (``has_base``) updated in
-# place (never deleted and re-inserted, so nothing that refers to them is touched). A session
-# whose title another session in the home already has takes the next in its lineage, as Hermes
-# names one ("my session" -> "my session #2"), since its titles are unique.
+# Merges ``rows``, those of a run, into ``own``, the copy of the home's history. ``base``: what the run began with, whose
+#   unchanged rows are not among them; None when all are.
+# Returns: What merge_back does.
+def _merged(own: Path, rows: Path, base: Path | None, kept_db: Path, run: str) -> dict:
+    con = _open(own, rows)
+    try:
+        con.execute("PRAGMA foreign_keys=OFF")
+        con.execute("ATTACH DATABASE ? AS r", (str(rows),))
+        last = 0
+        if base is not None:
+            with contextlib.closing(sqlite3.connect(base)) as was:
+                last = was.execute(f"SELECT coalesce(max(id), 0) FROM {MESSAGES}").fetchone()[0]
+        con.execute("BEGIN IMMEDIATE")
+        gained = {table: _merge_keyed(con, table, base is not None) for table in KEYED}
+        got = {"sessions": gained["sessions"], "messages": _merge_messages(con, last, _last_merged(con, run))}
+        _note_merged(con, run, "r")
+        con.executemany(f"INSERT OR REPLACE INTO main.{META} (key, value) VALUES (?, ?)", _goals(con))
+        # What the person forgot stays forgotten, whatever the run still held.
+        for sid in forgotten(kept_db):
+            _without(con, sid)
+        con.execute("COMMIT")
+    finally:
+        con.close()    # (What was not committed is taken back.)
+    return got
+
+
+# Merges table ``table`` (keyed by its own id) of the run's rows into the home's: those it lacks are inserted, those it
+# has updated in place when ``changed`` (never deleted and re-inserted, so nothing that refers to them is touched).
 # Returns: How many rows the home gained.
-def _merge_keyed(con, table: str, has_base: bool) -> int:
-    rcols = set(_columns(con, "r", table))
-    cols = [c for c in _columns(con, "main", table) if c in rcols]
-    key = [k for k in _key(con, table) if k in rcols]
-    if not key:
-        return 0
-    names = ", ".join(cols)
-    on = " AND ".join(f"m.{k} = x.{k}" for k in key)
-    new = con.execute(f"SELECT {names} FROM r.{table} AS x WHERE NOT EXISTS "
-                      f"(SELECT 1 FROM main.{table} AS m WHERE {on})").fetchall()
-    changed = []
-    if has_base and _has(con, "b", table) and set(cols) <= set(_columns(con, "b", table)):
-        changed = con.execute(f"SELECT {names} FROM r.{table} "
-                              f"EXCEPT SELECT {names} FROM b.{table}").fetchall()
-    rest = [c for c in cols if c not in key]
-    marks = ", ".join("?" for _ in cols)
-    upsert = (f" ON CONFLICT ({', '.join(key)}) DO UPDATE SET "
-              + ", ".join(f"{c} = excluded.{c}" for c in rest)) if rest else \
-        f" ON CONFLICT ({', '.join(key)}) DO NOTHING"
-    seen = set()
-    for row in [*new, *changed]:
-        ident = tuple(row[cols.index(k)] for k in key)
-        if ident in seen:
-            continue
-        seen.add(ident)
-        row = list(row)
-        if table == "sessions" and "title" in cols and "id" in cols:
-            row = _untaken_title(con, cols, row)
-        con.execute(f"INSERT INTO main.{table} ({names}) VALUES ({marks}){upsert}", row)
-    return len(new)
+def _merge_keyed(con, table: str, changed: bool) -> int:
+    if table == "sessions":
+        _titled(con)
+    cols, key = _columns(con, table), _key(con, table)
+    names, rest = ", ".join(cols), [c for c in cols if c not in key]
+    before = con.execute(f"SELECT count(*) FROM main.{table}").fetchone()[0]
+    then = "UPDATE SET " + ", ".join(f"{c} = excluded.{c}" for c in rest) if changed else "NOTHING"
+    con.execute(f"INSERT INTO main.{table} ({names}) SELECT {names} FROM r.{table} WHERE true "
+                f"ON CONFLICT ({', '.join(key)}) DO {then}")
+    return con.execute(f"SELECT count(*) FROM main.{table}").fetchone()[0] - before
 
 
-_NUMBERED = re.compile(r"^(.*?) #(\d+)$")
+_NUMBERED = re.compile(r"(.*?) #(\d{1,15})", re.DOTALL)
 
 
-# Returns: Session ``row`` with its title, when another session in the home has it already, the
-#   next in its lineage (Hermes's own next_title_in_lineage rule: the bare title counts as #1).
-def _untaken_title(con, cols: list[str], row: list) -> list:
-    t, i = cols.index("title"), cols.index("id")
-    title = row[t]
-    if title is None or con.execute("SELECT 1 FROM main.sessions WHERE title = ? AND id <> ?",
-                                    (title, row[i])).fetchone() is None:
-        return row
-    m = _NUMBERED.match(title)
-    stem = m.group(1) if m else title
-    like = stem.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + " #%"
-    taken = [r[0] for r in con.execute(
-        "SELECT title FROM main.sessions WHERE title = ? OR title LIKE ? ESCAPE '\\'",
-        (stem, like))]
-    numbers = [int(n.group(2)) for n in (_NUMBERED.match(x) for x in taken) if n]
-    row[t] = f"{stem} #{max([1, *numbers]) + 1}"
-    return row
+# Gives each session in r whose title another has already, in the home or before it in r, the next in its lineage
+#   ("my session" -> "my session #2"), since titles are unique (Hermes's own next_title_in_lineage rule: the bare title
+#   counts as #1).
+def _titled(con) -> None:
+    con.execute("CREATE INDEX IF NOT EXISTS r.titles ON sessions (title)")
+    same = con.execute("SELECT id, title FROM r.sessions AS x WHERE title IS NOT NULL AND ("
+                       "EXISTS (SELECT 1 FROM main.sessions AS m WHERE m.title = x.title AND m.id <> x.id) OR "
+                       "EXISTS (SELECT 1 FROM r.sessions AS y WHERE y.title = x.title AND y.rowid < x.rowid))").fetchall()
+    last: dict[str, int] = {}
+    for sid, title in same:
+        numbered = _NUMBERED.fullmatch(title)
+        stem = numbered[1] if numbered else title
+        if stem not in last:
+            # (All that begin with it and " #": "$" is the sign after that one.)
+            alike = [t for schema in ("main", "r") for t, in con.execute(
+                f"SELECT title FROM {schema}.sessions WHERE title >= ? AND title < ?", (f"{stem} #", f"{stem} $"))]
+            last[stem] = max([1, *(int(n[2]) for n in map(_NUMBERED.fullmatch, alike) if n and n[1] == stem)])
+        while True:
+            last[stem] += 1
+            one = f"{stem} #{last[stem]}"
+            if not any(con.execute(f"SELECT 1 FROM {schema}.sessions WHERE title = ?", (one,)).fetchone()
+                       for schema in ("main", "r")):
+                break
+        con.execute("UPDATE r.sessions SET title = ? WHERE id = ?", (one, sid))
 
 
-# Inserts the messages the run added (with ids the home assigns), but for those up to id ``before``, which an earlier
-#   merge of it did, and updates those it changed.
+# Inserts the messages the run added, those after id ``last`` (with ids the home assigns), but for those up to id
+#   ``before``, which an earlier merge of it did, and updates those it changed.
 # Returns: How many it inserted.
-def _merge_messages(con, has_base: bool, before: int = 0) -> int:
-    rcols = set(_columns(con, "r", MESSAGES))
-    cols = [c for c in _columns(con, "main", MESSAGES) if c in rcols]
-    last = 0
-    if has_base and _has(con, "b", MESSAGES):
-        last = con.execute(f"SELECT coalesce(max(id), 0) FROM b.{MESSAGES}").fetchone()[0]
-    last = max(last, before)
-    added = [c for c in cols if c not in FRESH]
-    names = ", ".join(added)
-    rows = con.execute(f"SELECT {names} FROM r.{MESSAGES} WHERE id > ? ORDER BY id",
-                       (last,)).fetchall()
-    marks = ", ".join("?" for _ in added)
-    for row in rows:
-        con.execute(f"INSERT INTO main.{MESSAGES} ({names}) VALUES ({marks})", row)
-    inserted = len(rows)
-    if has_base and "message_uid" in cols and _has(con, "b", MESSAGES):
-        bcols = set(_columns(con, "b", MESSAGES))
-        same = [c for c in cols if c in bcols and c not in FRESH]
-        changed = con.execute(
-            f"SELECT {', '.join(same)} FROM r.{MESSAGES} WHERE id <= ? "
-            f"EXCEPT SELECT {', '.join(same)} FROM b.{MESSAGES}", (last,)).fetchall()
-        setters = ", ".join(f"{c} = ?" for c in same if c != "message_uid")
-        uid_at = same.index("message_uid")
-        for row in changed:
-            values = [v for i, v in enumerate(row) if i != uid_at]
-            con.execute(f"UPDATE main.{MESSAGES} SET {setters} WHERE message_uid = ?",
-                        (*values, row[uid_at]))
+def _merge_messages(con, last: int, before: int) -> int:
+    cols = [c for c in _columns(con, MESSAGES) if c not in FRESH]
+    names = ", ".join(cols)
+    inserted = con.execute(f"INSERT INTO main.{MESSAGES} ({names}) SELECT {names} FROM r.{MESSAGES} WHERE id > ? ORDER BY id",
+                           (max(last, before),)).rowcount
+    # (Which of the home's each is, in one reading of the sessions they are in.)
+    con.execute("CREATE TEMP TABLE same (uid TEXT PRIMARY KEY, id INTEGER)")
+    con.execute(f"INSERT OR IGNORE INTO temp.same SELECT message_uid, id FROM main.{MESSAGES} WHERE session_id IN "
+                f"(SELECT session_id FROM r.{MESSAGES} WHERE id <= ?)", (max(last, before),))
+    rest = [c for c in cols if c != "message_uid"]
+    for home, *values in con.execute(f"SELECT s.id, {', '.join('x.' + c for c in rest)} FROM r.{MESSAGES} AS x JOIN temp.same "
+                                     "AS s ON s.uid = x.message_uid WHERE x.id <= ? ORDER BY x.id", (max(last, before),)):
+        con.execute(f"UPDATE main.{MESSAGES} SET {', '.join(f'{c} = ?' for c in rest)} WHERE id = ?", (*values, home))
     return inserted

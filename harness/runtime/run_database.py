@@ -17,8 +17,12 @@
 #   The table that is read must be a plain one (a view, a virtual table and a column worked out as it is read run what
 #   the run wrote in them), and only as many rows are fetched as are asked for. The bounds are far above what a big
 #   database on a slow disk needs, and which of them it was is said.
+#   Where Haskap goes on with such a database as one of its own (a history it keeps for the next run), only the rows are
+#   taken: copied into a new one whose tables Haskap makes (copied), by the same process, which can write in the folder
+#   that file is made in, in the one of a copy that is Haskap's own to change, and in no other.
 #   On Windows it is opened where it is: the folders on the way are held, and cannot be replaced.
-# Used by: adapters/goose_adapter/runner.py, adapters/opencode_adapter/own_runs.py; tests/runtime/test_run_database.py.
+# Used by: adapters/goose_adapter/runner.py, adapters/hermes_agent_adapter/sessions.py, kept.py,
+#   adapters/opencode_adapter/own_runs.py; tests/runtime/test_run_database.py.
 
 from __future__ import annotations
 
@@ -37,7 +41,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import BinaryIO, NamedTuple
 
@@ -49,6 +53,8 @@ from harness.runtime.run_env import subprocess_env
 WORKER = Path(run_database_read.__file__).resolve()
 # The folder in Haskap's data that holds each reading's own folder for as long as it takes.
 FOLDER = "session-reads"
+# What the folder begins with that a new database is made in, beside the place it gets.
+MAKING = "making-"
 # The name a database has there, and what follows it in the names of the files beside it.
 _NAME = "read.db"
 _BESIDE = ("-wal", "-journal")
@@ -62,6 +68,11 @@ _TRIES = 5
 SECONDS = 60.0
 # How long, in bytes, a value of it may be: what is read here are names, folders and lists of settings.
 LONGEST = 4_000_000
+# How long, in bytes, a value may be that is copied into a new one.
+LONGEST_COPIED = 100_000_000
+# How many bytes of a database are read and written again in a second by a slow computer, at the least, and for how
+# many seconds the longest is copied.
+SLOWEST, MOST_SECONDS = 2_000_000, 1800
 # How much of one that can have no second name is copied, in bytes (and never more than half of what is free).
 COPIED = 4 << 30
 
@@ -71,8 +82,19 @@ class Unreadable(OSError):
     pass
 
 
+# The database was not looked at: Haskap reads it only in a sandbox, and has none here. (That says nothing of the
+#   database: it is not to be taken for one that is damaged.)
+class NoSandbox(Unreadable):
+    pass
+
+
 # It cannot be read, and trying again does not help.
 class _Never(Exception):
+    pass
+
+
+# Nor does it help: the reader's sandbox did not start.
+class _NoSandbox(_Never):
     pass
 
 
@@ -82,22 +104,69 @@ class _CutOff(Exception):
 
 
 # What one reading asks: ``most`` rows of ``query`` with ``values``, which reads the table ``of``; ``end``: when it is
-#   given up (time.monotonic()).
+#   given up (time.monotonic()). With ``into``, what copied is asked in the worker's words, instead.
 class _Question(NamedTuple):
     of: str
     query: str
     values: tuple
     most: int
     end: float
+    into: dict | None = None
+    longest: int = LONGEST
 
 
 # Returns: The first ``most`` rows ``query`` gives with ``values`` in the SQLite database ``db``; it reads the table
-#   ``of``, and no other. ``wait``: for how many seconds it is tried again when it is locked or changes meanwhile.
+#   ``of``, and no other. ``wait``: for how many seconds it is tried again when it is locked or changes meanwhile;
+#   ``longest``: how long, in bytes, a value it reads may be (its answer gives no more than a part of it: substr).
 # Errors: FileNotFoundError when there is none; sqlite3.OperationalError when it does not have what the query names
 #   (a table, a column); Unreadable for all else.
-def rows(db: Path, of: str, query: str, values: tuple = (), most: int = 1, wait: float = 5) -> list[tuple]:
-    start, tries, why = time.monotonic(), 0, ""
-    until, ask = start + wait, _Question(of, query, values, most, start + SECONDS)
+def rows(db: Path, of: str, query: str, values: tuple = (), most: int = 1, wait: float = 5,
+         longest: int = LONGEST) -> list[tuple]:
+    return _tried(db, _Question(of, query, values, most, time.monotonic() + SECONDS, longest=longest), wait)
+
+
+# Makes the new database ``to`` in a folder no run can reach by ``made`` (the SQL of its tables, Haskap's own) and copies
+#   into it what the database ``db`` holds in the plain tables and columns of those names: values of the kind each column
+#   is for, and no longer than LONGEST_COPIED, or than ``short`` ("table.column": bytes) says, and nothing else of it (run_database_read._copied). ``was``: a database of
+#   Haskap's own, whose rows are left out where ``db`` has them unchanged. ``own``: ``db`` is a copy that is Haskap's own
+#   to change, beside which stands what a write that was cut off left: that is taken in, or back, first.
+# Returns: {table: how many rows were copied}, of those ``db`` has.
+# Errors: FileNotFoundError when there is no ``db``; Unreadable when it cannot be read (NoSandbox: it was not looked at);
+#   other OSError for a fault that is none of its (a full disk).
+def copied(db: Path, to: Path, made: str, was: Path | None = None, own: bool = False, wait: float = 5,
+           short: dict[str, int] | None = None) -> dict[str, int]:
+    size = _held(db)
+    given = {"into": str(to), "made": made, "was": str(was) if was else "", "own": own, "longest": LONGEST_COPIED, "short": short or {},
+             "writes": 2 * size + (64 << 20)}
+    ask = _Question("", "", (), 0, time.monotonic() + allowed_for(size), given)
+    try:
+        return dict(_asked(db, ask, wait) if own else _tried(db, ask, wait))
+    except sqlite3.OperationalError as exc:
+        raise Unreadable(errno.EIO, str(exc)) from None
+    except _Never as exc:
+        kind = NoSandbox if isinstance(exc, _NoSandbox) else Unreadable
+        raise kind(errno.EIO, f"{db.name} could not be read: {exc}") from None
+
+
+# Returns: For how many seconds a database of ``size`` bytes is worked on, before it is given up.
+def allowed_for(size: int) -> float:
+    return min(SECONDS + size / SLOWEST, MOST_SECONDS)
+
+
+# Returns: How many bytes the database ``db`` and its log have on the disk (a file can say it is far longer).
+def _held(db: Path) -> int:
+    size = 0
+    for name in (db, db.with_name(db.name + "-wal")):
+        with contextlib.suppress(FileNotFoundError):
+            st = os.lstat(name)
+            size += min(st.st_size, getattr(st, "st_blocks", st.st_size) * 512)
+    return size
+
+
+# Returns: What ``ask`` asks of the database ``db`` (rows, copied).
+def _tried(db: Path, ask: _Question, wait: float) -> list[tuple]:
+    start, tries, why, kind = time.monotonic(), 0, "", Unreadable
+    until = start + wait
     while tries < _TRIES or time.monotonic() < until:
         tries += 1
         try:
@@ -110,6 +179,7 @@ def rows(db: Path, of: str, query: str, values: tuple = (), most: int = 1, wait:
             raise
         except (_Never, anchored.UnsafePath) as exc:
             why = getattr(exc, "strerror", None) or str(exc)
+            kind = NoSandbox if isinstance(exc, _NoSandbox) else Unreadable
             break
         except _CutOff as exc:
             # (Or a copy was made while the agent wrote: that is over in a moment.)
@@ -119,7 +189,7 @@ def rows(db: Path, of: str, query: str, values: tuple = (), most: int = 1, wait:
         except OSError as exc:
             why = exc.strerror or str(exc)
         time.sleep(min(0.02 * tries, 0.2))
-    raise Unreadable(errno.EIO, f"{db.name} could not be read: {why}")
+    raise kind(errno.EIO, f"{db.name} could not be read: {why}")
 
 
 # Has run_database_read.py ask it of the database ``at``. ``wait``: for how long, in seconds, a lock is waited for.
@@ -127,10 +197,23 @@ def rows(db: Path, of: str, query: str, values: tuple = (), most: int = 1, wait:
 # Errors: sqlite3.OperationalError when the database does not have what the query names; _Never; Unreadable.
 def _asked(at: Path, ask: _Question, wait: float) -> list[tuple]:
     left = max(ask.end - time.monotonic(), 0.01)
-    request = {"at": str(at), "of": ask.of, "query": ask.query, "values": ask.values, "most": ask.most,
-               "longest": LONGEST, "wait": wait, "cpu": int(left) + 2}
-    argv = _jailed(at.parent) if sys.platform.startswith("linux") else [
-        sys.executable, *confine.PYTHON_FLAGS, str(WORKER)]
+    # (What it copies into is a file in a folder of its own beside the one that was asked for: it reaches no other.)
+    out_in = tempfile.TemporaryDirectory(prefix=MAKING, dir=Path(ask.into["into"]).parent, ignore_cleanup_errors=True) \
+        if ask.into else contextlib.nullcontext()
+    with out_in as made_in:
+        into = {**ask.into, "into": str(Path(made_in) / _NAME)} if ask.into else {}
+        request = {"at": str(at), "longest": ask.longest, "wait": wait, "cpu": int(left) + 2, **(
+            into or {"of": ask.of, "query": ask.query, "values": ask.values, "most": ask.most})}
+        got = _answer(_command(at, into), request, left)
+        if into and "rows" in got:
+            _taken_over(Path(into["into"]), Path(ask.into["into"]), ask.into["made"])
+        return _rows_in(got, ask, into)
+
+
+# Returns: What the reader, started with ``argv``, answers to ``request``.
+# Errors: _Never when it has not ended after ``seconds``, or says nothing that can be read; _NoSandbox when it did not
+#   start.
+def _answer(argv: list[str], request: dict, seconds: float) -> dict:
     with tempfile.TemporaryFile() as asked, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         asked.write(json.dumps(request).encode())
         asked.seek(0)
@@ -139,18 +222,52 @@ def _asked(at: Path, ask: _Question, wait: float) -> list[tuple]:
         with subprocess.Popen(argv, stdin=asked, stdout=out, stderr=err, env=env, start_new_session=True,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as going:
             try:
-                in_time = _waited(going, left)
+                in_time = _waited(going, seconds)
             finally:
                 _ended(going)
         if not in_time:
-            raise _Never(f"it took longer than {SECONDS:g} seconds")
+            raise _Never("it takes too long" if "into" in request else f"it took longer than {SECONDS:g} seconds")
         err.seek(0)
         if (why := err.read(300).decode("utf-8", "replace").strip()).startswith("bwrap: "):
-            raise _Never(f"Haskap reads it only in a sandbox, which did not start ({why})")
+            raise _NoSandbox(f"Haskap reads it only in a sandbox, which did not start ({why})")
         out.seek(0)
         said = out.read(run_database_read.ANSWER + 1)
     try:
         got = json.loads(said)
+        if "rows" in got or got.get("never") or "why" in got:
+            return got
+    except (ValueError, TypeError, AttributeError):
+        pass
+    raise _Never("its reading ended without an answer")
+
+
+# Gives the new database the reader made at ``made`` its place at ``to``. It is Haskap's own from now on, which opens it
+#   as it is, so what a reader could have made instead is refused: a link to another file, or tables other than those of
+#   the SQL ``sql``, which would have SQLite do more than hold rows. (What stands beside it stays behind.)
+# Errors: _Never for such.
+def _taken_over(made: Path, to: Path, sql: str) -> None:
+    st = os.lstat(made)
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        raise _Never("its reading left no plain file")
+    to.unlink(missing_ok=True)
+    os.replace(made, to)
+    asked = "SELECT type, name, tbl_name, sql FROM sqlite_master"
+    with contextlib.closing(sqlite3.connect(":memory:")) as own:
+        own.executescript(sql)
+        with contextlib.closing(sqlite3.connect(f"{to.absolute().as_uri()}?mode=ro", uri=True)) as con:
+            con.execute("PRAGMA trusted_schema=OFF")
+            try:
+                same = con.execute(asked).fetchall() == own.execute(asked).fetchall()
+            except sqlite3.DatabaseError:
+                same = False
+            if not same:
+                raise _Never("its reading left other tables than were asked for")
+
+
+# Returns: The rows in the reader's answer ``got`` to ``ask``, whose new database is in ``into``.
+# Errors: Those of _asked.
+def _rows_in(got: dict, ask: _Question, into: dict) -> list[tuple]:
+    try:
         if "rows" in got:
             return [tuple(base64.b64decode(v["bytes"]) if isinstance(v, dict) else v for v in row) for row in got["rows"]]
         code, why = got.get("code"), str(got.get("never") or got["why"])
@@ -159,29 +276,49 @@ def _asked(at: Path, ask: _Question, wait: float) -> list[tuple]:
     if code == sqlite3.SQLITE_ERROR:
         raise sqlite3.OperationalError(why)
     if code == sqlite3.SQLITE_TOOBIG:
-        raise _Never(f"a value in it is longer than {LONGEST // 1_000_000} MB")
+        raise _Never(f"a value in it is longer than {(LONGEST_COPIED if ask.into else ask.longest) // 1_000_000} MB")
     if code == sqlite3.SQLITE_READONLY_ROLLBACK:
         raise _CutOff("the agent was cut off while it wrote in it, and repairs it when it next starts")
     if code is None:
         raise _Never(why)
+    if ask.into:
+        # (What it writes is Haskap's own: a fault there says nothing of what is read, but that it has no end.)
+        if ask.into["writes"] - _held(Path(into["into"])) < 1 << 20:
+            raise _Never("what is in it is longer than the file it is in")
+        if code & 0xff in (sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_PERM):
+            raise OSError(errno.ENOSPC if code & 0xff == sqlite3.SQLITE_FULL else errno.EIO, why)
     raise Unreadable(errno.EIO, why)
 
 
+# Returns: What starts the reader for the database ``at`` and, with it, the rest of what it is asked where it copies,
+#   ``into`` ({} where it reads).
+def _command(at: Path, into: dict) -> list[str]:
+    if not sys.platform.startswith("linux"):
+        return [sys.executable, *confine.PYTHON_FLAGS, str(WORKER)]
+    if not into:
+        return _jailed(at.parent, [at.parent])
+    # (One that is Haskap's own to change is worked on where it is: SQLite writes beside it.)
+    own = [at.parent] if into["own"] else []
+    return _jailed(at.parent, [*own, Path(into["into"]).parent], [Path(into["was"])] if into["was"] else [])
+
+
 # Returns: What starts the reader in a jail as an entry's is (harness/runtime/jail.py): a database that finds a fault in
-#   SQLite finds nothing else. It is shown the system's own programs and libraries, Haskap's Python, itself and the
-#   reading's own folder ``room``, the only one it can write in (not in the database there), and has no network. (Not
-#   Landlock, which confines Haskap's checks: a jail is what the entry whose database it is runs in, so it is there on
-#   every Linux that runs one.)
-# Errors: _Never where there can be no jail: the database is not read then.
-def _jailed(room: Path) -> list[str]:
+#   SQLite finds nothing else. It is shown the system's own programs and libraries, Haskap's Python, itself, the files
+#   ``ro`` and the database in the folder ``room``, and has no network. It can write in the folders ``rw`` alone (in a
+#   reading's own not in the database there); where ``room`` is none of them SQLite keeps its index of a log in one of the
+#   jail's own, in memory. (Not Landlock, which confines Haskap's checks: a jail is what the entry whose database it is
+#   runs in, so it is there on every Linux that runs one.)
+# Errors: _NoSandbox where there can be no jail: the database is not read then.
+def _jailed(room: Path, rw: list[Path], ro: Iterable[Path] = ()) -> list[str]:
     from harness.runtime import jail
 
     python, root = os.path.realpath(sys.executable), os.path.realpath(sys.base_prefix)
     # (The database there is the agent's own file by a second name: it can be read, and nothing be written in it.)
     held = [jail.ro(p) for p in (room / (_NAME + more) for more in ("", *_BESIDE)) if p.exists()]
-    mounts = [("--unshare-net",), *([] if root == "/usr" else [jail.ro(root)]), jail.ro(WORKER), jail.rw(room), *held]
+    mounts = [("--unshare-net",), *([] if root == "/usr" else [jail.ro(root)]), jail.ro(WORKER),
+              *([] if room in rw else [jail.tmpfs(room)]), *map(jail.rw, rw), *held, *map(jail.ro, ro)]
     return jail.argv(jail.JailSpec(chdir=room, mounts=tuple(mounts)), [python, *confine.PYTHON_FLAGS, str(WORKER)],
-                     missing=_Never("Haskap reads it only in a sandbox, and bubblewrap, bwrap, is not installed"))
+                     missing=_NoSandbox("Haskap reads it only in a sandbox, and bubblewrap, bwrap, is not installed"))
 
 
 # Returns: Whether the reader ``going`` ended within ``seconds``. (Linux says so at once; Popen.wait looks for it now and

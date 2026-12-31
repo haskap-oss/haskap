@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import contextlib
 import errno
-import hashlib
 import os
 import shutil
 import sqlite3
@@ -154,7 +153,7 @@ def test_a_stop_while_the_history_is_put_back_loses_none_of_it(three, tmp_path, 
     sessions.merge_back(later, None, kept)
     assert hermes._sessions_in(kept) == {**all_of_it, "later": "one more"}
     assert sound(kept) and beside(kept) == ["state.db"]
-    assert [p.name for p in homes.programs(kept.parent).iterdir()] == [sessions.LOCK]
+    assert {p.name for p in homes.programs(kept.parent).iterdir()} == {sessions.LOCK, sessions.NOTE}
 
 
 # The same, of the home's first history: there is none in the home yet.
@@ -181,10 +180,10 @@ def test_what_is_written_there_meanwhile_does_not_reach_the_history(three, tmp_p
     second = tmp_path / "second.db"
     hermes._add_session(second, "third", ["one more"], ddl=True)
     other = threading.Thread(target=sessions.merge_back, args=(second, None, kept), daemon=True)
-    only = sessions._only_history
+    anew = sessions._made_anew
 
-    def meanwhile(con):
-        only(con)
+    def meanwhile(db):
+        anew(db)
         if not other.ident:
             kept.unlink()
             kept.symlink_to(mine)
@@ -194,7 +193,7 @@ def test_what_is_written_there_meanwhile_does_not_reach_the_history(three, tmp_p
                 kept.with_name(name).symlink_to(mine)
             other.start()
 
-    monkeypatch.setattr(sessions, "_only_history", meanwhile)
+    monkeypatch.setattr(sessions, "_made_anew", meanwhile)
     sessions.merge_back(run, None, kept)
     other.join(30)
     assert not other.is_alive() and mine.read_text(encoding="utf-8") == "years of work\n"
@@ -261,7 +260,7 @@ def test_what_an_older_haskap_does_after_a_stop_counts(three, tmp_path, monkeypa
     sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db")
     assert (hermes._sessions_in(tmp_path / "copy.db") if (tmp_path / "copy.db").exists() else {}) == want
     assert (hermes._sessions_in(kept) if kept.exists() else {}) == want
-    assert [p.name for p in homes.programs(kept.parent).iterdir()] == [sessions.LOCK]
+    assert {p.name for p in homes.programs(kept.parent).iterdir()} == {sessions.LOCK, sessions.NOTE}
 
 
 # What the person forgets stays forgotten wherever Haskap is stopped as it does: a run that still has it ends later.
@@ -335,13 +334,14 @@ def test_what_would_never_end_in_a_runs_history_holds_up_no_other_run(three, tmp
             DROP TRIGGER messages_fts_insert;
             CREATE TRIGGER messages_fts_insert AFTER INSERT ON messages WHEN ({ENDLESS}) BEGIN SELECT 1; END;
             CREATE TRIGGER sessions_more BEFORE DELETE ON sessions WHEN ({ENDLESS}) BEGIN SELECT 1; END;
+            DROP VIEW messages_fts_src; DROP TABLE messages_fts; DROP TABLE session_model_usage; DROP TABLE state_meta;
             CREATE VIEW messages_fts_src AS SELECT ({ENDLESS}) AS content, 1 AS id;
             CREATE VIRTUAL TABLE session_model_usage USING fts5(session_id, content='messages_fts_src', content_rowid='id');
             CREATE VIRTUAL TABLE state_meta USING fts5(key, value, content='messages_fts_src', content_rowid='id');""")
     if first:
         kept.unlink()
     raised = ends(lambda: sessions.merge_back(run, None, kept))
-    assert raised[0] and (not raised[1] or (first and "none of Hermes" in str(raised[1][0]))), raised
+    assert raised[0] and "not a plain table" in str(raised[1][0]), raised
     later = tmp_path / "later.db"
     hermes._add_session(later, "later", ["one more"], ddl=True)
     assert ends(lambda: sessions.merge_back(later, None, kept)) == (True, [])
@@ -350,16 +350,112 @@ def test_what_would_never_end_in_a_runs_history_holds_up_no_other_run(three, tmp
     assert ends(lambda: sessions.forget(kept, "later")) == (True, [])
 
 
-# A first history whose tables refuse what other runs write is not taken over.
-def test_tables_that_are_none_of_its_own_are_not_taken_over(three):
+# One call that takes SQLite a very long time, and does not let itself be stopped; and one that makes a text
+# of some MB (no more: a Haskap that works it out for each row must not fill the disk, or the memory).
+LONG, WIDE = "instr(zeroblob(8000000), zeroblob(4000000) || char(1))", "hex(zeroblob(2000000))"
+# What a run can make of a table of its history (its messages, by what is put in the place of the first in the table's
+# text), for others to be refused or held up by.
+MADE = {
+    "a long call": ("tool_call_uid TEXT", f"tool_call_uid TEXT, extra DEFAULT ({LONG})"),
+    "a long text": ("tool_call_uid TEXT", f"tool_call_uid TEXT, extra DEFAULT ({WIDE})"),
+    "a column that must be given": ("tool_call_uid TEXT", "tool_call_uid TEXT, extra TEXT NOT NULL"),
+    "a check": ("content TEXT", "content TEXT CHECK (session_id IN ('old', 'new'))"),
+    "a key elsewhere": ("role TEXT NOT NULL", "role TEXT NOT NULL REFERENCES nowhere (x) ON DELETE CASCADE"),
+    "a column worked out": ("token_count INTEGER", f"token_count INTEGER GENERATED ALWAYS AS ({LONG})"),
+    "one that is always the same": ("content TEXT", "content TEXT UNIQUE ON CONFLICT REPLACE"),
+    "no words in its index": ("", "DELETE FROM messages_fts_data"),
+    "rubbish in its index": ("", "UPDATE messages_fts_data SET block = randomblob(200)"),
+}
+
+
+# Does to the history ``db`` what MADE says of ``what``.
+def made(db: Path, what: str) -> None:
+    old, new = MADE[what]
+    with contextlib.closing(sqlite3.connect(db, isolation_level=None)) as con:
+        if not old:
+            con.execute(new)
+            return
+        sql = con.execute("SELECT sql FROM sqlite_master WHERE name = 'messages'").fetchone()[0]
+        assert old in sql
+        con.execute("PRAGMA writable_schema=ON")
+        con.execute("UPDATE sqlite_master SET sql = ? WHERE name = 'messages'", (sql.replace(old, new, 1),))
+
+
+# What a run made of its history's tables stays in that run: the home's is made of Hermes' own, whether that run's is
+# the home's first or one more, or the home's own is one that an earlier version kept of such a run. Its sessions are
+# kept, and later runs begin, end and find words as they do.
+@pytest.mark.parametrize("what", MADE)
+@pytest.mark.parametrize("where", ["first", "one more", "the home's"])
+def test_what_a_run_made_of_its_tables_holds_up_no_other_run(three, tmp_path, where, what):
     kept, run, _mine = three
-    kept.unlink()
+    if where == "first":
+        kept.unlink()
+    made(kept if where == "the home's" else run, what)
+    raised = ends(lambda: sessions.merge_back(run, None, kept))
+    assert raised == (True, [])
+    later = tmp_path / "later.db"
+    hermes._add_session(later, "later", ["one more"], ddl=True)
+    assert ends(lambda: sessions.merge_back(later, None, kept)) == (True, [])
+    assert ends(lambda: sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db")) == (True, [])
+    want = {"new": "another", "later": "one more"} | ({} if where == "first" else {"old": "a question"})
+    assert hermes._sessions_in(tmp_path / "copy.db") == want == hermes._sessions_in(kept) and sound(kept)
+    assert hermes._found(kept, "another") == 1 == hermes._found(kept, "more")
+    with contextlib.closing(sqlite3.connect(kept)) as con:
+        assert con.execute("SELECT sql FROM sqlite_master WHERE name = 'messages'").fetchone()[0] + ";\n" in history_schema.TABLES
+
+
+# A home as an earlier version left it is copied into a new one as the first run with this version starts, once: what a
+# run then began with is its own.
+def test_a_home_of_an_earlier_version_is_made_anew_once(three, tmp_path, monkeypatch):
+    kept, _run, _mine = three
+    made(kept, "a long call")
+    copied, times = sessions.run_database.copied, []
+    monkeypatch.setattr(sessions.run_database, "copied", lambda *a, **k: times.append(a[0].name) or copied(*a, **k))
+    for n in range(2):
+        assert sessions.start_copy(kept, tmp_path / f"{n}.db", tmp_path / "base.db") == "" and times == ["state.db"]
+        assert hermes._sessions_in(tmp_path / f"{n}.db") == {"old": "a question"} == hermes._sessions_in(kept)
+    # (One an older Haskap, still open, writes in is made anew again.)
+    hermes._add_session(kept, "by-it", ["its own"])
+    sessions.start_copy(kept, tmp_path / "2.db", tmp_path / "base.db")
+    assert set(hermes._sessions_in(tmp_path / "2.db")) == {"old", "by-it"} and times == ["state.db"] * 2
+
+
+# Values no program could go on with, each where Hermes writes another kind: the rows are kept without them. (A message by
+# the greatest number there is, after which no other could be written, is none.)
+def test_a_value_that_is_none_is_left_out(three, tmp_path):
+    kept, run, _mine = three
     with contextlib.closing(sqlite3.connect(run)) as con:
-        con.executescript("ALTER TABLE messages RENAME TO was; "
-                          "CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, CHECK/**/(session_id = 'new'))")
-    with pytest.raises(ValueError, match="none of Hermes Agent's"):
-        sessions.merge_back(run, None, kept)
-    assert not kept.exists()
+        con.execute("INSERT INTO sessions (id, title, source, started_at, ended_at, message_count, model) VALUES "
+                    "('odd', CAST(x'41ff' AS TEXT), 'cli', 9e999, -9e200, 'many', x'00')")
+        con.execute("INSERT INTO sessions (id, title, source, started_at) VALUES (NULL, 'none', 'cli', 1), "
+                    "('long', ?, 'cli', 1), ('n', 'new #999999999999999', 'cli', 1), ('m', 'new #1000000000000000', 'cli', 1)",
+                    ("x" * 20_000,))
+        con.execute("INSERT INTO messages (id, session_id, role, content, timestamp) VALUES (9223372036854775807, 'odd', 'user', "
+                    "'the last', 'now')")
+        con.commit()
+    assert sessions.merge_back(run, None, kept) == {"sessions": 5, "messages": 1}
+    later = tmp_path / "later.db"
+    hermes._add_session(later, "later", ["one more"], ddl=True, title="new")
+    sessions.merge_back(later, None, kept)
+    with contextlib.closing(sqlite3.connect(kept)) as con:
+        assert con.execute("SELECT title, started_at, ended_at, message_count, model FROM sessions WHERE id = 'odd'").fetchall() \
+            == [("A\ufffd", 0, None, 0, None)]
+        assert dict(con.execute("SELECT id, title FROM sessions WHERE id IN ('long', 'later')")) == {
+            "long": None, "later": "new #1000000000000001"}
+        assert con.execute("SELECT content, timestamp FROM messages WHERE session_id = 'odd'").fetchall() == [] and \
+            con.execute("SELECT max(id) FROM messages").fetchone() == (3,)
+
+
+# The lock beside the history whose mode lets nobody open it keeps no run from its history.
+@pytest.mark.skipif(sys.platform == "win32", reason="files have no mode there")
+def test_a_lock_nobody_can_open_is_opened(three, tmp_path):
+    kept, run, _mine = three
+    locks = [kept.with_name("state.db.merge-lock"), homes.programs(kept.parent) / sessions.LOCK]
+    sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db")
+    for lock in locks:
+        lock.chmod(0)
+    sessions.merge_back(run, None, kept)
+    assert set(hermes._sessions_in(kept)) == {"old", "new"} and all(lock.stat().st_mode & 0o777 == 0o600 for lock in locks)
 
 
 # A home whose history cannot be read: the run begins with none, is told so, and its own history is kept; the old file is
@@ -378,7 +474,7 @@ def test_a_history_that_cannot_be_read_is_put_aside_and_said(three, tmp_path, fa
         kept.with_name("state.db-wal").mkdir()
     if fault == "table":
         with contextlib.closing(sqlite3.connect(kept)) as con:
-            con.executescript("DROP TABLE system_prompts; CREATE TABLE system_prompts (hash TEXT CHECK (hash = 'x'))")
+            con.executescript("DROP TABLE system_prompts; CREATE VIEW system_prompts AS SELECT 'x' AS hash")
     if fault == "locked":
         kept.chmod(0)
     said = sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db")
@@ -394,8 +490,9 @@ def test_a_history_that_cannot_be_read_is_put_aside_and_said(three, tmp_path, fa
 def test_a_folder_in_the_place_of_its_log_is_taken_away(three, tmp_path, name):
     kept, run, _mine = three
     (kept.with_name(name) / "in it").mkdir(parents=True)
-    assert sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db") == ""
-    assert hermes._sessions_in(tmp_path / "copy.db") == {"old": "a question"}
+    assert name in sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db")
+    assert hermes._sessions_in(tmp_path / "copy.db") == {"old": "a question"} and beside(kept) == ["state.db"]
+    (kept.with_name(name) / "in it").mkdir(parents=True)
     said: list = []
     sessions.merge_back(run, None, kept, said)
     assert set(hermes._sessions_in(kept)) == {"old", "new"} and beside(kept) == ["state.db"] and name in said[0]
@@ -411,10 +508,41 @@ def test_a_full_disk_puts_no_history_aside(three, tmp_path, monkeypatch):
         raise exc
 
     with monkeypatch.context() as m:
-        m.setattr(sessions, "_as_history_alone", full)
+        m.setattr(sessions, "_made_anew", full)
         with pytest.raises(sqlite3.OperationalError):
             sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db")
     assert hermes._sessions_in(kept) == {"old": "a question"}
+
+
+# Without a sandbox to read it in the history is not looked at: it is neither put aside nor left out of a run unsaid, in
+# none of its forms, and what a run left stays where it is.
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="it is read in a jail on Linux")
+@pytest.mark.parametrize("how", ["none", "not started"])
+def test_no_sandbox_puts_no_history_aside(three, tmp_path, monkeypatch, how):
+    from harness.runtime import run_database
+
+    kept, run, _mine = three
+    was, its, ready = kept.read_bytes(), run.read_bytes(), homes.programs(kept.parent) / homes.READY
+    with monkeypatch.context() as m:
+        if how == "none":
+            m.setattr(shutil, "which", lambda *_a, **_k: None)
+        else:
+            m.setattr(run_database, "_jailed", lambda *_a: ["/bin/sh", "-c", "echo bwrap: no such right >&2; exit 1"])
+        for do in (lambda: sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db"),
+                   lambda: sessions.merge_back(run, None, kept), lambda: sessions.forget(kept, "old")):
+            with pytest.raises(run_database.NoSandbox, match="only in a sandbox"):
+                do()
+            assert kept.read_bytes() == was and beside(kept) == ["state.db"] and run.read_bytes() == its
+        # (One an earlier version was putting there.)
+        shutil.copyfile(kept, ready)
+        with pytest.raises(run_database.NoSandbox):
+            sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db")
+        assert ready.read_bytes() == was
+        ready.unlink()
+    assert not (homes.programs(kept.parent) / "set-aside").exists() and not (tmp_path / "copy.db").exists()
+    assert sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db") == ""
+    assert sessions.merge_back(run, None, kept)["sessions"] == 1
+    assert hermes._sessions_in(kept) == {"old": "a question", "new": "another"}
 
 
 # A run that Haskap merged and was stopped after goes on, and is merged again: only what is new is added. One that begins
@@ -494,13 +622,20 @@ def test_no_run_can_write_beside_the_history_and_one_says_what_was_left_there(tm
     db = kept / runner.STATE_DB
     earlier = set(hermes._sessions_in(db))
     assert first.status == "completed" and earlier and "beside its session history" not in first.detail, first
-    # (Every trigger, index and view Hermes makes for its history is in the list of what is kept.)
-    with contextlib.closing(sqlite3.connect(tmp_path / "one" / "scratch" / "hermes-home" / "state.db")) as con:
-        made = con.execute("SELECT name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL").fetchall()
-    unknown = {name: hashlib.sha256(sql.encode()).hexdigest()[:32] for name, table, sql in made
-               if sessions._of_history(table) and table not in (name, "sqlite_sequence") and not history_schema.own(name, sql)}
-    unknown |= {name: "" for name, _t, sql in made if name.startswith("messages_fts") and not history_schema.own(name, sql)}
-    assert len(made) > 40 and not unknown, unknown
+    ran = tmp_path / "one" / "scratch" / "hermes-home" / "state.db"
+    # (What Haskap makes the home's history of is what Hermes made of its own, and each row it kept is there as it was.)
+    tables = ("schema_version", "system_prompts", "sessions", "messages", "session_model_usage", "state_meta")
+    with contextlib.closing(sqlite3.connect(ran)) as con, contextlib.closing(sqlite3.connect(db)) as home:
+        ours, its = (dict(c.execute("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL")) for c in (home, con))
+        assert len(ours) > 50 and {n: its.get(n) for n in ours} == ours
+        others = {n for n, sql in its.items() if n not in ours}
+        assert others and not {n for n in others if n.startswith(("messages", "idx_messages", "idx_sessions", "idx_session_model"))}
+        for table in tables[:-1]:
+            rows = [c.execute(f"SELECT * FROM {table} ORDER BY 1, 2" if table != "schema_version" else
+                              f"SELECT * FROM {table}").fetchall() for c in (home, con)]
+            assert rows[0] == rows[1] and (rows[0] or table == "session_model_usage"), table
+        numbers = dict(con.execute("SELECT key, value FROM state_meta"))
+        assert {k: numbers.get(k) for k in history_schema.NUMBERS} == history_schema.NUMBERS
     kept.joinpath("state.db-journal").write_bytes(naming(db, mine))
     code = TRIES.replace("KEPT", repr(str(kept)))
     done, _seen, _ = hermes.scenario(tmp_path / "two", kept=kept, connected={},
@@ -512,3 +647,23 @@ def test_no_run_can_write_beside_the_history_and_one_says_what_was_left_there(tm
     assert (kept / "skills").is_dir() and sorted(p.name for p in kept.iterdir() if p.is_file() or p.is_symlink()) == \
         ["state.db", "state.db.merge-lock"]
     assert (kept / "state.db.merge-lock").read_bytes() == b"" and not (homes.programs(kept) / "history-x").exists()
+
+
+# The person moved its home to another folder, with a link in its place: a run starts from what is there, and leaves its own.
+@pytest.mark.skipif(not hermes._ready(), reason="Hermes Agent is not installed here, or no sandbox")
+def test_a_run_of_a_home_that_was_moved(tmp_path):
+    from harness import paths
+
+    disk, kept = tmp_path / "disk" / "hermes", paths.data_dir() / homes.FOLDER / "hermes-agent"
+    disk.mkdir(parents=True)
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.symlink_to(disk)
+    try:
+        for n in range(1, 3):
+            done, _seen, _ = hermes.scenario(tmp_path / str(n), kept=kept, steps=[None], connected={})
+            assert done.status == "completed" and "could not" not in done.detail, done
+            assert kept.is_symlink() and len(hermes._sessions_in(disk / runner.STATE_DB)) == n
+        assert homes.programs(kept).is_dir() and (disk / "skills").is_dir()
+    finally:
+        kept.unlink()
+        shutil.rmtree(homes.programs(kept), ignore_errors=True)

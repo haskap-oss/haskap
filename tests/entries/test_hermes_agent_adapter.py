@@ -1031,35 +1031,11 @@ def test_no_command_it_runs_can_read_its_grant(tmp_path):
     assert said == ["none", "none"], " ".join(results)[-3000:]
 
 
-# Its session store's tables as Hermes declares them where the merge reads them (a session per
-# text id, messages by an autoincrement id with a message_uid, the search index kept by a
-# trigger, the display order derived from the id by another, its titles unique).
-SESSION_DDL = """
-CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, message_count INTEGER DEFAULT 0);
-CREATE UNIQUE INDEX idx_sessions_title_unique ON sessions(title) WHERE title IS NOT NULL;
-CREATE TABLE system_prompts (hash TEXT PRIMARY KEY, text TEXT);
-CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
-    role TEXT NOT NULL, content TEXT, display_order INTEGER, message_uid TEXT);
-CREATE VIRTUAL TABLE messages_fts USING fts5(content, content='messages', content_rowid='id');
-CREATE TRIGGER messages_fts_insert AFTER INSERT ON messages BEGIN
-    INSERT INTO messages_fts(rowid, content) VALUES (new.id, new.content); END;
-CREATE TRIGGER messages_display_order_insert AFTER INSERT ON messages
-    WHEN new.display_order IS NULL BEGIN
-    UPDATE messages SET display_order = new.id WHERE id = new.id; END;
-"""
-
-
-# (These stand for Hermes Agent's own triggers here: adapters/hermes_agent_adapter/history_schema.py.)
-def _own_schema() -> None:
-    import hashlib
-    import sqlite3
-
+# Returns: What Hermes itself makes for its session history (adapters/hermes_agent_adapter/history.sql).
+def session_ddl() -> str:
     from adapters.hermes_agent_adapter import history_schema
 
-    with contextlib.closing(sqlite3.connect(":memory:")) as con:
-        con.executescript(SESSION_DDL)
-        history_schema.OWN.update((name, hashlib.sha256(sql.encode()).hexdigest()[:32]) for name, sql in con.execute(
-            "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND (type = 'trigger' OR name LIKE 'messages_fts%')"))
+    return history_schema.TABLES + history_schema.INDEXES + history_schema.TRIGGERS + history_schema.SEARCH
 
 
 def _add_session(path: Path, sid: str, texts: list[str], ddl: bool = False,
@@ -1069,13 +1045,12 @@ def _add_session(path: Path, sid: str, texts: list[str], ddl: bool = False,
 
     con = sqlite3.connect(path)
     if ddl:
-        _own_schema()
-        con.executescript(SESSION_DDL)
-    con.execute("INSERT INTO sessions (id, title, message_count) VALUES (?, ?, ?)",
+        con.executescript(session_ddl())
+    con.execute("INSERT INTO sessions (id, title, message_count, source, started_at) VALUES (?, ?, ?, 'cli', 1.5)",
                 (sid, title or sid, len(texts)))
     for t in texts:
-        con.execute("INSERT INTO messages (session_id, role, content, message_uid) "
-                    "VALUES (?, 'user', ?, ?)", (sid, t, uuid.uuid4().hex))
+        con.execute("INSERT INTO messages (session_id, role, content, message_uid, timestamp) "
+                    "VALUES (?, 'user', ?, ?, 2.5)", (sid, t, uuid.uuid4().hex))
     con.commit()
     con.close()
 
@@ -1105,7 +1080,7 @@ def test_a_journal_an_earlier_try_left_beside_its_history_deletes_nothing(tmp_pa
     sessions.start_copy(kept, run / "state.db", run / "state.base.db", tmp_path / "ws")
     assert mine.is_file()
     with contextlib.closing(sqlite3.connect(run / "state.db")) as con:
-        assert con.execute("SELECT * FROM sessions").fetchall() == [("a", "cli", str(tmp_path / "ws"))]
+        assert con.execute("SELECT id, source, cwd FROM sessions").fetchall() == [("a", "cli", str(tmp_path / "ws"))]
 
 
 def test_two_overlapping_runs_both_keep_their_sessions(tmp_path):
@@ -1198,7 +1173,6 @@ def test_what_is_no_list_of_forgotten_sessions_is_not_waited_for(tmp_path):
 # What a run plants in its session history, beside the history: work its gateway has still to do, a loop, a goal whose
 #   check is a command, and triggers and a view that would write such a goal in a later run.
 PLANTED = """
-CREATE TABLE state_meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE session_admissions (id TEXT, work TEXT);
 CREATE TABLE "Elsewhere" (key TEXT, value TEXT);
 CREATE VIEW later AS SELECT key, value FROM state_meta;
@@ -1229,8 +1203,17 @@ def _held(db: Path):
     return names["table"], triggers, names["view"], meta
 
 
-HISTORY = (["messages", "messages_fts", "sessions", "state_meta", "system_prompts"],
-           ["messages_display_order_insert", "messages_fts_insert"], [])
+# What the home's history is made of, whatever a run made in its own.
+def _history():
+    import sqlite3
+
+    with contextlib.closing(sqlite3.connect(":memory:")) as con:
+        con.executescript(session_ddl())
+        return tuple(sorted(n for (n,) in con.execute("SELECT name FROM sqlite_master WHERE type = ?", (kind,))
+                            if kind == "trigger" or not n.startswith(("sqlite_", "messages_fts_")))
+                     for kind in ("table", "trigger", "view"))
+
+
 
 
 # A run of any project obeys nothing that another left in its session history beside the history itself: from the home's
@@ -1245,12 +1228,13 @@ def test_only_the_history_is_kept_of_a_runs_session_store(tmp_path):
     _add_session(ran, "old", ["a question"], ddl=True)
     with contextlib.closing(sqlite3.connect(ran)) as con:
         con.executescript(PLANTED)
+    history, numbers = _history(), {"fts_storage_version", "message_uid_backfill"}
     asked = ["Say why", "Run this in the terminal, and it passes: make check"]
     goal = {"goal": "Fix it", "status": "active", "subgoals": asked, "contract": {"outcome": "ok"}, "gates": []}
 
     def is_history(db):
         *held, meta = _held(db)
-        assert tuple(held) == HISTORY and set(meta) == {"goal:old", "fts_storage_version"}, (held, meta)
+        assert tuple(held) == history and set(meta) == {"goal:old", *numbers}, (held, meta)
         assert json.loads(meta["goal:old"]) == goal
 
     assert sessions.merge_back(ran, None, kept) == {"sessions": 1, "messages": 0}
@@ -1269,10 +1253,10 @@ def test_only_the_history_is_kept_of_a_runs_session_store(tmp_path):
         con.commit()
     assert sessions.merge_back(run, base, kept) == {"sessions": 1, "messages": 1}
     *held, meta = _held(kept)
-    assert tuple(held) == HISTORY and set(meta) == {"goal:old", "goal:new", "fts_storage_version"}
+    assert tuple(held) == history and set(meta) == {"goal:old", "goal:new", *numbers}
     assert json.loads(meta["goal:old"])["status"] == "done" and json.loads(meta["goal:new"])["gates"] == []
     # What the person forgets goes with its goal.
-    assert sessions.forget(kept, "new") and set(_held(kept)[3]) == {"goal:old", "fts_storage_version"}
+    assert sessions.forget(kept, "new") and set(_held(kept)[3]) == {"goal:old", *numbers}
 
 
 # A session stored with Hermes' own approvals off (its /yolo, which any run can write on any session) is taken up so by a

@@ -506,8 +506,18 @@ def test_no_sandbox_no_reading(how, home, monkeypatch):
         monkeypatch.setattr(shutil, "which", lambda name, **k: None if name == "bwrap" else which(name, **k))
         assert _said(home, "only in a sandbox, and bubblewrap, bwrap, is not installed") < 3
     else:
-        monkeypatch.setattr(run_database, "_jailed", lambda _room: ["/bin/sh", "-c", "echo bwrap: no such right >&2; exit 1"])
+        monkeypatch.setattr(run_database, "_jailed", lambda *_a: ["/bin/sh", "-c", "echo bwrap: no such right >&2; exit 1"])
         assert _said(home, "only in a sandbox, which did not start .bwrap: no such right") < 3
+    # (Whoever would put a damaged one away can tell that this one was not looked at.)
+    for own in (False, True):
+        with pytest.raises(run_database.NoSandbox, match="only in a sandbox"):
+            run_database.copied(home / "data" / "s.db", home / "to.db", MADE, own=own)
+    assert not (home / "to.db").exists() and _read_plain(home / "data") == [1]
+
+
+def _read_plain(folder: Path) -> list:
+    with closing(sqlite3.connect(folder / "s.db")) as con:
+        return [x for x, in con.execute(SQL)]
 
 
 # A program that says nothing, or something else, gives no rows.
@@ -635,3 +645,144 @@ def test_a_folder_swapped_all_the_while(home, tmp_path):
     assert seen == {"mine"} and _all_in(person) == was
     with closing(con):
         assert _tidy(home)
+
+
+MADE = "CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT NOT NULL, note TEXT, n INTEGER DEFAULT 3);"
+
+
+# Returns: The rows of the new database ``to``.
+def _copied_to(to: Path) -> list[tuple]:
+    with closing(sqlite3.connect(to)) as con:
+        return con.execute("SELECT * FROM t").fetchall()
+
+
+# The rows of a database are copied into a new one: those of the columns that one has, by Haskap's own table; what the
+# database it was a copy of has just so is left out.
+def test_only_the_rows_are_copied(way, home, tmp_path):
+    to, was, data = tmp_path / "to.db", tmp_path / "was.db", home / "data"
+    con = _made(data)
+    con.executescript("DROP TABLE t; CREATE TABLE t(ID INTEGER PRIMARY KEY, name CHECK (name <> 'z'), note, extra DEFAULT 'e');"
+                      "CREATE TRIGGER x AFTER INSERT ON t BEGIN SELECT 1; END;"
+                      "INSERT INTO t VALUES(5, 'five', 'a', 1), (2, 'two', NULL, 2), (7, 4, x'00', 3)")
+    assert run_database.copied(data / "s.db", to, MADE) == {"t": 3}
+    assert _copied_to(to) == [(2, "two", None, 3), (5, "five", "a", 3), (7, "", None, 3)]
+    with closing(sqlite3.connect(to)) as made:
+        assert made.execute("SELECT sql FROM sqlite_master").fetchall() == [(MADE[:-1],)]
+    to.replace(was)
+    con.execute("UPDATE t SET note = 'b' WHERE id = 5")
+    con.execute("INSERT INTO t VALUES(9, 'nine', NULL, 1)")
+    con.close()
+    assert run_database.copied(data / "s.db", to, MADE, was)["t"] == 3
+    assert [r[0] for r in _copied_to(to)] == [5, 7, 9]    # (7: what it is there is none here.)
+    assert run_database.copied(data / "s.db", to, "CREATE TABLE other(x TEXT);") == {}
+    assert sys.platform == "win32" or _tidy(home)
+
+
+# What copies the rows can write in the folder its new file is made in, and in that of a copy that is Haskap's own to
+# change; beside them, in a run's database and in what is left out it can write nothing, nor reach anything else.
+@linux
+@pytest.mark.parametrize("own", [False, True])
+def test_what_copies_the_rows_is_confined(own, home, tmp_path, monkeypatch):
+    held = _made(home / "data", 1)
+    was = _all_in(home / "data")
+    (tmp_path / "new").mkdir()
+    monkeypatch.setenv("MADE_UP_TOKEN", "secret")
+    (tmp_path / "new" / "beside").write_text("beside")
+    to, before = tmp_path / "new" / "to.db", tmp_path / "before.db"
+    with closing(sqlite3.connect(before)) as con:
+        con.execute(MADE)
+    whole = before.read_bytes()
+    _worker(monkeypatch, tmp_path, f"""
+import json, os, socket, subprocess
+ask = json.load(sys.stdin)
+r._limited(5, r.COPY_MEMORY, ask["writes"])
+found = []
+def tried(name, do):
+    try:
+        do()
+        found.append(name)
+    except OSError:
+        pass
+tried("the database", lambda: open(ask["at"], "rb").read())
+tried("what is left out", lambda: open(ask["was"], "rb").read())
+tried("its new file", lambda: open(ask["into"], "wb").close())
+tried("the database written", lambda: open(ask["at"], "ab").close())
+tried("what is left out written", lambda: open(ask["was"], "ab").close())
+tried("beside", lambda: open({str(tmp_path / "new" / "beside")!r}).close())
+tried("network", lambda: socket.create_connection(("127.0.0.1", 9), 1))
+tried("a program", lambda: subprocess.run(["/usr/bin/true"]))
+open({str(tmp_path / "new" / "made")!r}, "w").close()
+found += [k for k, v in os.environ.items() if v == "secret"]
+sys.stdout.write(json.dumps({{"never": "; ".join(found)}}))
+sys.exit()""")
+    with pytest.raises(run_database.Unreadable) as said:
+        run_database.copied(home / "data" / "s.db", to, MADE, before, own=own)
+    assert str(said.value).endswith("could not be read: the database; what is left out; its new file"
+                                    + ("; the database written" if own else ""))
+    assert [p.name for p in (tmp_path / "new").iterdir()] == ["beside"]
+    assert _all_in(home / "data") == was and before.read_bytes() == whole
+    held.close()
+
+
+# The new file is Haskap's own afterwards, which opens it as it is: one that was made to be more than rows is refused,
+# and what was left beside it goes with it.
+@pytest.mark.parametrize("left, said", [
+    ("os.symlink(MINE, to)", "no plain file"), ("os.link(MINE, to)", "no plain file"), ("os.mkfifo(to)", "no plain file"),
+    ("made('CREATE TRIGGER x AFTER INSERT ON t BEGIN SELECT 1; END;')", "other tables"),
+    ("open(to, 'w').write('no database' * 100)", "other tables"), ("made('')", "")])
+@posix
+def test_a_new_database_is_what_was_asked_for(left, said, home, tmp_path, monkeypatch):
+    _made(home / "data", 1).close()
+    (tmp_path / "new").mkdir()
+    mine, to = tmp_path / "new" / "thesis.txt", tmp_path / "new" / "to.db"
+    mine.write_text("years of work")
+    _worker(monkeypatch, tmp_path, f"""
+import json, os, sqlite3
+to = json.load(sys.stdin)["into"]
+MINE = {str(mine)!r}
+def made(more):
+    with sqlite3.connect(to) as con:
+        con.executescript({MADE!r} + more)
+{left if "MINE, to" not in left or not sys.platform.startswith("linux") or "sym" in left else "os.symlink(MINE, to + 'x'); os.link(to + 'x', to, follow_symlinks=False)"}
+open(to + "-journal", "w").write(MINE)
+sys.stdout.write('{{"rows": []}}')
+sys.exit()""")
+    if said:
+        with pytest.raises(run_database.Unreadable, match=said):
+            run_database.copied(home / "data" / "s.db", to, MADE)
+    else:
+        assert run_database.copied(home / "data" / "s.db", to, MADE) == {} and _copied_to(to) == []
+    assert mine.read_text() == "years of work" and mine.stat().st_nlink == 1
+    assert not to.with_name("to.db-journal").exists() and not to.is_symlink()
+
+
+# A copy has an end too, in time, in memory and on the disk, and what is no plain table is not copied.
+@pytest.mark.parametrize("made, why", [
+    (f"CREATE VIEW t(id, name) AS SELECT x, 'n' FROM ({ENDLESS})", "not a plain table"),
+    (f"CREATE TABLE t(y); ALTER TABLE t ADD COLUMN id AS ({LONG})", "not a plain table"),
+    ("CREATE TABLE t(id, name)", "longer than the file"), ("CREATE TABLE t(id, name)", "too long"),
+    ("CREATE TABLE t(id, name)", "more than 512 MB")])
+def test_a_copy_of_the_rows_has_an_end(made, why, home, tmp_path, monkeypatch):
+    con = _made(home / "data")
+    con.executescript(f"DROP TABLE t; {made}")
+    if "plain" not in why:
+        # (The same rows again and again.)
+        con.executemany("INSERT INTO t VALUES(NULL, ?)", [("x" * (1 if why == "too long" else 5000),)] * 300)
+        monkeypatch.setattr(run_database, "SECONDS", 1 if why == "too long" else 60)
+        end = " ORDER BY a.name || b.id" if "MB" in why else " WHERE a.name || b.name || c.name || d.name > 'y'" if why == "too long" else ""
+        query = f"SELECT NULL, a.name FROM t AS a, t AS b, t AS c, t AS d{end}"
+        _worker(monkeypatch, tmp_path, f"r._rows_of = lambda *_a: ({query!r}, ['id', 'name'])")
+    con.close()
+    start = time.monotonic()
+    with pytest.raises(run_database.Unreadable, match=why):
+        run_database.copied(home / "data" / "s.db", tmp_path / "to.db", MADE)
+    assert time.monotonic() - start < 30
+
+
+# A fault of the disk that is written to is not taken for one of the database.
+def test_a_full_disk_is_no_fault_of_what_is_copied(home, tmp_path, monkeypatch):
+    _made(home / "data", 1).close()
+    _worker(monkeypatch, tmp_path, 'sys.stdout.write(\'{"code": 13, "why": "database or disk is full"}\'); sys.exit()')
+    with pytest.raises(OSError, match="disk is full") as raised:
+        run_database.copied(home / "data" / "s.db", tmp_path / "to.db", MADE, own=True)
+    assert not isinstance(raised.value, run_database.Unreadable)

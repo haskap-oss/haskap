@@ -152,7 +152,7 @@ from adapters._shared.injail import plain_file
 from adapters.hermes_agent_adapter import added
 from adapters.hermes_agent_adapter import choices as chosen
 from harness.entries.contract import LaunchPlan, Outcome
-from harness.runtime import anchored
+from harness.runtime import anchored, run_database
 
 HERE = Path(__file__).resolve().parent
 SHARED = HERE.parent / "_shared" / "injail"
@@ -846,8 +846,12 @@ class _Runner:
         if not (hermes / STATE_DB).exists():
             from adapters.hermes_agent_adapter import sessions
 
-            began = sessions.start_copy(kept / STATE_DB, hermes / STATE_DB, s / STATE_BASE,
-                                        ctx.workspace)
+            try:
+                began = sessions.start_copy(kept / STATE_DB, hermes / STATE_DB, s / STATE_BASE,
+                                            ctx.workspace)
+            except run_database.NoSandbox as exc:
+                raise ValueError(f"its session history is kept as it is, but cannot be given to this run: {exc.strerror}") \
+                    from None
             anchored.put_bytes(s, HISTORY_SAID, began.encode())
         conf, allow, dotenv = (hermes / "config.yaml", hermes / "shell-hooks-allowlist.json",
                                hermes / ".env")
@@ -1072,6 +1076,9 @@ class _Runner:
             try:
                 sessions.merge_back(db, ctx.scratch / STATE_BASE, kept_home(ctx) / STATE_DB, left,
                                     hashlib.sha256(str(ctx.scratch).encode()).hexdigest()[:20])
+            except run_database.NoSandbox as exc:
+                problems = (*problems, ("the sessions of this run were not added to the history Haskap keeps "
+                                        f"for it: {exc.strerror}. They are still in {db}"))
             except Exception as exc:
                 problems = (*problems, f"its session history could not be merged back ({exc})")
         point = ctx.entry_point.id
