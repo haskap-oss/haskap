@@ -61,7 +61,7 @@ from pathlib import Path
 from adapters._shared import own_sessions
 from adapters.hermes_agent_adapter import history_schema
 from adapters.hermes_agent_adapter.added import ASIDE
-from harness.entries.homes import WAITS, programs
+from harness.entries.homes import READY, programs
 from harness.runtime import anchored, file_lock, run_database
 
 # Its session history's tables keyed by their own ids, merged by key.
@@ -96,8 +96,6 @@ READING, LEFT_BEHIND = "reading-", 7200
 LOCK = ".history.lock"
 # How it is said that something was taken away.
 LEFT = "Haskap took away what an earlier run left beside its session history: {}."
-# The finished history there, for as long as it takes to put it in the home (_put_back).
-READY = WAITS
 # The end of the name it has in a home on another disk until it is there whole.
 COPYING = ".copying"
 # The key in the home's META of each run merged into it (MERGED and its name), whose value is the last of its messages

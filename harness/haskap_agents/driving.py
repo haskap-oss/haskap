@@ -261,7 +261,7 @@ def digest(folder: Path, ask: dict) -> str:
             lines = [f"{f['path']}\n" + "\n".join(
                 {"add": "+", "del": "-"}.get(x[0], " ") + str(x[3])[:LINE_CHARS]
                 for h in f["hunks"] for x in h["lines"]) for f in files[:12]]
-            shown = "\n".join(lines).splitlines()
+            shown = "\n".join(lines).split("\n")
             more = len(shown) - DIFF_LINES
             out.append("<<<\n" + _cut("\n".join(shown[:DIFF_LINES]), DIFF_CHARS)
                        + (f"\n[... {more:,} more lines]" if more > 0 else "") + "\n>>>")

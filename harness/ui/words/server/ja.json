@@ -3090,6 +3090,19 @@
  "Allow everything on {site} for this run": "この実行では {site} での操作をすべて許可する",
  "Version {version}, built by a run of jcode on itself from jcode {tag}. Its runs use it in place of that one, because you said yes to it. Forget it to go back to the jcode Haskap pins.": "バージョン {version}。jcode が自分自身に対して行った実行で、jcode {tag} からビルドしたものです。あなたが同意したため、今後の実行では元のものの代わりにこれを使います。Haskap が固定している jcode に戻すには、これを消去してください。",
  "Your own build of jcode": "あなた独自の jcode ビルド",
+ "Stored secret {name}": "保存されたシークレット {name}",
+ "stored in its page": "ページで保存",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "これは、以前のバージョンが DuckDB のページの起動に使っていたフォルダーにあったものです。以前のバージョンが再び使われたか、実行が作成したか、最初にすべてをコピーできませんでした。使われていません。場所は {folder} です。忘れさせる前に、足りないノートブックがないかそこを確認してください。",
+ "What an earlier version left ({number})": "以前のバージョンが残したもの ({number})",
+ "stored by its server for {project}": "サーバーが {project} 用に保存",
+ "stored by its server in runs without a project": "プロジェクトなしの実行でサーバーが保存",
+ "not used until you say yes": "承認するまで使われません",
+ "put aside, not used": "取り分け済み、未使用",
+ "Earlier runs could write in the folder DuckDB's page started with, so it is not used any more. Your notebooks, certificate and plain settings were copied from it, and its stored secrets wait in this list. Forget it once you miss nothing.": "以前の実行は DuckDB のページが起動に使うフォルダーに書き込めたため、このフォルダーはもう使われません。ノートブック、証明書、単純な設定はここからコピー済みで、保存されたシークレットはこの一覧で待っています。足りないものがなければ、忘れさせてください。",
+ "Haskap cannot read all of what this secret says, so it cannot be used again. If you need it, make it again in DuckDB; then forget this one.": "Haskap はこのシークレットの内容をすべて読み取れないため、もう一度使うことはできません。必要な場合は DuckDB で作り直してから、これを忘れさせてください。",
+ "It was stored when any run could store one, so DuckDB does not use it until you say yes. Forget it if you do not know it or its address. Its value is not shown here.": "どの実行でもシークレットを保存できたときに保存されたため、承認するまで DuckDB は使いません。これまたはそのアドレスに心当たりがなければ、忘れさせてください。値はここには表示されません。",
+ "DuckDB's page has a stored secret of that name already: forget one of them.": "DuckDB のページには同じ名前の保存されたシークレットがすでにあります。どちらかを忘れさせてください。",
+ "DuckDB uses it by itself when it reaches the addresses it is for. Its value is not shown here. Forget it if you do not know it.": "DuckDB は、対象のアドレスにアクセスするときにこれを自動的に使います。値はここには表示されません。心当たりがなければ、忘れさせてください。",
  "Use the jcode this run built in jcode's later runs? It takes the place of jcode {tag}, in the same sandbox and with the same checks, until you forget it on jcode's Setup.": "この実行でビルドした jcode を、今後の jcode の実行で使いますか？ jcode の設定で消去するまで、同じサンドボックスと同じチェックのもとで、jcode {tag} の代わりに使われます。",
  "Use it in later runs": "今後の実行で使う",
  "Keep jcode {tag}": "jcode {tag} のままにする",
@@ -3214,5 +3227,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "先にブラウザで {servers} にサインインしてください。ここか {name} のセットアップで「接続」を押してから、もう一度開始してください",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "プロジェクトの {agent} はコーディングエージェント {called} を求めていますが、Haskap にはそのアダプターがありません。",
  "Install {name} first: {agent} in your project works with it.": "先に {name} をインストールしてください。プロジェクトの {agent} がそれを使います。",
- "Agents of your project with a coding agent of their own: {agents}.": "独自のコーディングエージェントを持つプロジェクトのエージェント: {agents}。"
+ "Agents of your project with a coding agent of their own: {agents}.": "独自のコーディングエージェントを持つプロジェクトのエージェント: {agents}。",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "{name} が保持しているものは {folder} にありますが、今は見つかりません。先にそのディスクを接続してください。"
 }

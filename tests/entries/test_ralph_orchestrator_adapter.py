@@ -579,6 +579,17 @@ def test_the_change_is_read_without_running_the_repositorys_own_programs(tmp_pat
     assert shim.workspace_change(tmp_path) == ("", "none")
 
 
+# (A line of the diff without its mark would read as one that did not change, or as a header of another file.)
+def test_a_lone_carriage_return_does_not_cut_a_line_of_the_diff(tmp_path):
+    from adapters.pr_agent_adapter.shim import haskap_pr_agent
+    from adapters.ralph_orchestrator_adapter.shim import haskap_ralph_review
+
+    ws = _repo(tmp_path / "ws")
+    (ws / "new.py").write_bytes(b"a = 1\rdiff --git a/x b/x\n")
+    for diff in (haskap_ralph_review.workspace_change(ws)[0], haskap_pr_agent.workspace_change(ws)):
+        assert "\n+a = 1\rdiff --git a/x b/x\n" in diff
+
+
 def test_a_verdict_is_checked_and_made_plain(tmp_path):
     from adapters.ralph_orchestrator_adapter.shim import haskap_ralph_review as shim
 

@@ -132,7 +132,8 @@ def test_leading_settings_are_split_from_the_sql_and_unsafe_ones_left_in():
     # The SELECT, and a SET that is not at the top, stay in the SQL (the lock refuses the late SET).
     assert rest.strip() == "SELECT 1;\nSET threads=2;"
     # An extension setting Haskap keeps fixed is never moved; it stays for the lock to refuse.
-    for unsafe in ("autoinstall_known_extensions=true", "extension_directories=['/x']",
+    for unsafe in ("autoinstall_known_extensions=true", "extension_directories=['/x']", "extension_directory='/x'",
+                   "allowed_configs=['extension_directories']", "GLOBAL \"Allowed_Configs\"=['extension_directories']",
                    "allow_unsigned_extensions=true", "lock_configuration=false"):
         moved, rest = r.split_leading_settings(f"SET {unsafe}; SELECT 1;")
         assert moved == [] and unsafe.split("=")[0] in rest
@@ -142,6 +143,75 @@ def test_leading_settings_are_split_from_the_sql_and_unsafe_ones_left_in():
     # A semicolon inside a string does not end a statement.
     moved, _ = r.split_leading_settings("SET s3_url_style='a;b'; SELECT 1;")
     assert moved == ["SET s3_url_style='a;b';"]
+    # (A remark at its end does not take the one that ends it.)
+    assert r.split_leading_settings("SET threads = 2 -- half\n; SELECT 1;") == (["SET threads = 2 -- half\n;"], " SELECT 1;")
+    # Nor does one in what DuckDB reads as one text or remark, and one whose end is not certain is left in.
+    two = "SET extension_directories = ['/x']"
+    for text, first in ((r"SET VARIABLE a = E'\''", True), (r"SET threads = length(E'\'') + 1", True),
+                        ("SET VARIABLE a = $$'$$", True), ("SET a = $t$;'$$;$t$", True),
+                        ("SET threads = 2 /* ; /* ; */ ; ' */", True), ("SET a = 'x\\'", True),
+                        ("SET threads = 2 /* /* */", False), ("SET a = 'x", False), ("SET a = $q$x$$", False),
+                        ("SET a = E'x'\n'\\'", False)):
+        moved, rest = r.split_leading_settings(f"{text}; {two}; SET b = '2'; SELECT 1;")
+        assert moved == ([f"{text};"] if first else []) and two in rest, text
+
+
+# What Haskap reads as one statement is one to DuckDB too, whatever its texts, names and remarks hold: else a
+# setting it keeps fixed could go before the lock inside one it lets through.
+@pytest.mark.skipif(install.installed(registry.get("duckdb")) is None, reason="DuckDB is not installed here")
+def test_its_statements_end_where_duckdb_ends_them(tmp_path):
+    import json
+    import random
+    import subprocess
+
+    r, rng, asked = _duckdb_runner(), random.Random(7), []
+    parts = ["'", "''", "\\", "E'", "e'", "$$", "$a$", "$", "a", "1", ";", ";", " ", "\n", "--", "/*", "*/", '"', "x", "SELECT 1", ","]
+    while len(asked) < 6000:
+        sql = "SELECT " + "".join(rng.choice(parts) for _ in range(rng.randint(1, 12))) + rng.choice(("", "'", "$$", "*/", '"'))
+        end = r._statement_end(sql, 0)
+        if end > 0:
+            asked.append((sql, end))
+    # (DuckDB says how many statements the first one alone is, when it can read it.)
+    (tmp_path / "q.json").write_text("\n".join(json.dumps({"i": i, "q": sql[:end]}) for i, (sql, end) in enumerate(asked)))
+    got = subprocess.run([install.installed(registry.get("duckdb")) / ("duckdb.exe" if sys.platform == "win32" else "duckdb"),
+                          "-no-agent", "-json", "-c",
+                          "SELECT i, json_serialize_sql(q)::VARCHAR AS s FROM read_json('q.json', columns={i:'BIGINT',q:'VARCHAR'}) ORDER BY i"],
+                         cwd=tmp_path, env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}, stdin=subprocess.DEVNULL,
+                         capture_output=True, text=True, timeout=120, check=True)
+    read = [(asked[x["i"]][0], json.loads(x["s"])) for x in json.loads(got.stdout)]
+    fine = [(sql, len(x["statements"])) for sql, x in read if not x["error"]]
+    assert len(read) == len(asked) and len(fine) > 200
+    assert [x for x in fine if x[1] > 1] == []
+
+
+# Every name the installed DuckDB itself has for a setting Haskap keeps fixed is in its list, the ones it
+# reports (duckdb_settings) and the ones it only obeys: each word in the program that it takes as a setting
+# and that speaks of extensions, of what they are loaded from or of the lock.
+@pytest.mark.parametrize("entry", ["duckdb", "motherduck"])
+def test_no_setting_kept_fixed_has_another_name(tmp_path, entry):
+    import json
+    import os
+    import re
+    import subprocess
+
+    folder = install.installed(registry.get(entry))
+    if folder is None:
+        pytest.skip(f"{entry} is not installed here")
+    program, unsafe = folder / ("duckdb.exe" if sys.platform == "win32" else "duckdb"), _duckdb_runner().UNSAFE_SETTINGS
+
+    def said(sql: str) -> subprocess.CompletedProcess:
+        return subprocess.run([program, "-init", os.devnull, "-json"], input=sql, cwd=tmp_path, capture_output=True,
+                              text=True, env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}, timeout=120, check=False)
+
+    rows = json.loads(said("SELECT name, to_json(aliases)::VARCHAR AS more FROM duckdb_settings();").stdout)
+    names = [{x["name"], *json.loads(x["more"] or "[]")} for x in rows]
+    assert len(names) > 100 and [n for n in names if n & unsafe and not n <= unsafe] == []
+    words = {w.decode() for w in re.findall(rb"(?<!\w)[a-z]\w{2,60}(?=\0)", program.read_bytes())} | set().union(*names) | unsafe
+    words = sorted(w for w in words if re.search(r"extension|config|(?<![bc])lock_|repositor|sign|trust|install", w))
+    unknown = set(re.findall(r'unrecognized configuration parameter "(\w+)"', said("".join(f'RESET "{w}";\n' for w in words)).stderr))
+    known = set(words) - unknown
+    # (Whether an extension that is there is loaded by itself, and whether S3 is reached by AWS' own settings.)
+    assert known - unsafe - {"autoload_known_extensions", "enable_global_s3_configuration"} == set() and {"allowed_configs", "extension_directory"} <= known
 
 
 def _prepare_script(runner_mod, entry, tmp_path, monkeypatch, sql):

@@ -82,6 +82,17 @@ def test_a_projects_code_reads_no_sign_in_and_no_history(home, tmp_path, kind):
         str(home / "notes.txt")}
 
 
+# DuckDB's start file may make secrets, and its history may hold them.
+@jailed
+def test_the_files_duckdb_keeps_in_the_home_are_closed(home, tmp_path, monkeypatch):
+    files = [home / ".duckdbrc", home / ".duckdb_history", home / ".duckdb/stored_secrets/s3.duckdb_secret", home / "moved"]
+    for f in files:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("CREATE SECRET", encoding="utf-8")
+    monkeypatch.setenv("DUCKDB_HISTORY", str(home / "moved"))
+    assert _read(tmp_path, [str(f) for f in files]) == set()
+
+
 @jailed
 def test_a_place_the_person_moved_is_closed_too_and_so_is_the_usual_one(home, tmp_path, monkeypatch):
     _places, moved = person_places.named()
