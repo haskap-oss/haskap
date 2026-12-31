@@ -14,12 +14,12 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import os
 import re
 import tarfile
 from pathlib import Path
 
 from harness.crews import wire
+from harness.platform import native
 from harness.runtime import file_lock
 
 # The most files a working copy or a result may hold.
@@ -47,10 +47,15 @@ def sha256_of(path: Path) -> str:
 
 # Returns: Whether relative path ``rel`` (POSIX) stays inside its folder and outside .git.
 def safe_path(rel: str) -> bool:
-    if not rel or rel.startswith("/") or "\\" in rel or "\x00" in rel or re.match(r"^[A-Za-z]:", rel):
-        return False
-    parts = rel.split("/")
-    return all(p not in ("", ".", "..") for p in parts) and ".git" not in parts
+    return native.part("crew_copies").safe_path(rel)
+
+
+# Why a copy was refused, by the reason harness.platform.native's part gives.
+_REFUSED = {"path": "the copy holds a path Haskap refuses: {name}",
+            "outside": "the copy holds a path outside it: {name}",
+            "kind": "the copy holds something other than a file: {name}",
+            "twice": "the copy names a path twice: {name}",
+            "larger": "the copy is larger than Haskap takes"}
 
 
 # Packs folder ``src`` into the tar ``dest``: its regular files and folders (never .git, a link,
@@ -58,36 +63,11 @@ def safe_path(rel: str) -> bool:
 # Returns: (files packed, bytes packed).
 # Errors: CopyError past MAX_FILES files or wire.MAX_BODY bytes.
 def pack(src: Path, dest: Path) -> tuple[int, int]:
-    src = Path(src)
-    files = size = 0
     dest.parent.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(dest, "w", format=tarfile.PAX_FORMAT) as tar:
-        if not src.is_dir():
-            return 0, 0
-        for here, dirs, names in os.walk(src, followlinks=False):
-            dirs[:] = sorted(d for d in dirs if d != ".git"
-                             and not os.path.islink(os.path.join(here, d)))
-            for d in dirs:
-                p = Path(here) / d
-                info = tarfile.TarInfo(p.relative_to(src).as_posix())
-                info.type, info.mode = tarfile.DIRTYPE, 0o755
-                tar.addfile(info)
-            for name in sorted(names):
-                p = Path(here) / name
-                if p.is_symlink() or not p.is_file():
-                    continue
-                files += 1
-                st = p.stat()
-                size += st.st_size
-                if files > MAX_FILES or size > wire.MAX_BODY:
-                    raise CopyError("the working copy is too large to send to a teammate "
-                                    f"(more than {MAX_FILES} files or "
-                                    f"{wire.MAX_BODY // (1024 * 1024)} MB)")
-                info = tarfile.TarInfo(p.relative_to(src).as_posix())
-                info.size, info.mode = st.st_size, 0o755 if st.st_mode & 0o111 else 0o644
-                info.mtime = int(st.st_mtime)
-                with open(p, "rb") as f:
-                    tar.addfile(info, f)
+    files, size, why, _about = native.part("crew_copies").pack(src, dest, (MAX_FILES, wire.MAX_BODY))
+    if why:
+        raise CopyError(f"the working copy is too large to send to a teammate (more than {MAX_FILES} files or "
+                        f"{wire.MAX_BODY // (1024 * 1024)} MB)")
     return files, size
 
 
@@ -97,67 +77,23 @@ def pack(src: Path, dest: Path) -> tuple[int, int]:
 # Returns: The files written.
 # Errors: CopyError for a tar that is not one, or holds a member Haskap refuses.
 def unpack(src: Path, dest: Path) -> int:
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    root = dest.resolve()
-    files = size = 0
     try:
-        with tarfile.open(src, "r:") as tar:
-            for info in tar:
-                name = info.name.rstrip("/")
-                if not safe_path(name):
-                    raise CopyError(f"the copy holds a path Haskap refuses: {name[:200]!r}")
-                target = (root / name)
-                if root not in target.resolve().parents:
-                    raise CopyError(f"the copy holds a path outside it: {name[:200]!r}")
-                if info.isdir():
-                    target.mkdir(parents=True, exist_ok=True)
-                    continue
-                if not info.isreg():
-                    raise CopyError(f"the copy holds something other than a file: {name[:200]!r}")
-                files += 1
-                size += info.size
-                if files > MAX_FILES or size > wire.MAX_BODY:
-                    raise CopyError("the copy is larger than Haskap takes")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                if target.is_symlink() or target.exists() and not target.is_file():
-                    raise CopyError(f"the copy names a path twice: {name[:200]!r}")
-                f = tar.extractfile(info)
-                if f is None:
-                    raise CopyError(f"{name[:200]!r} could not be read")
-                with f, open(target, "wb") as out:
-                    while chunk := f.read(1 << 20):
-                        out.write(chunk)
-                os.chmod(target, 0o755 if info.mode & 0o111 else 0o644)
+        with open(src, "rb") as tar:
+            files, _size, why, name = native.part("crew_copies").unpack(tar, dest, (MAX_FILES, wire.MAX_BODY))
     except tarfile.TarError as exc:
         raise CopyError(f"the copy could not be read: {exc}") from None
+    if why:
+        raise CopyError(_REFUSED[why].format(name=repr(name.decode("utf-8", "surrogateescape")[:200])))
     return files
 
 
 # Returns: Why the Git patch ``patch`` (bytes) may not be applied to a working copy, or "": a
 #   path outside it or inside .git, or a link it would make (mode 120000).
 def patch_problem(patch: bytes) -> str:
-    for raw in patch.split(b"\n"):
-        line = raw.decode("utf-8", "replace").rstrip("\r")
-        if line.startswith("diff --git "):
-            m = re.fullmatch(r'diff --git "?a/(.+?)"? "?b/(.+?)"?', line)
-            paths = [m.group(1), m.group(2)] if m else [""]
-        elif line.startswith(("--- ", "+++ ")):
-            p = line[4:].strip().strip('"')
-            if p == "/dev/null":
-                continue
-            paths = [p[2:] if p[:2] in ("a/", "b/") else ""]
-        elif line.startswith(("rename from ", "rename to ", "copy from ", "copy to ")):
-            paths = [line.split(" ", 2)[2].strip('"')]
-        elif re.match(r"^(new file mode|new mode|old mode|deleted file mode) 120000", line) \
-                or re.match(r"^index [0-9a-f]+\.\.[0-9a-f]+ 120000", line):
-            return "the change makes a link, which Haskap does not take from a teammate"
-        else:
-            continue
-        for p in paths:
-            if not safe_path(p):
-                return f"the change touches a path Haskap does not take: {p[:200]!r}"
-    return ""
+    why, path = native.part("crew_copies").patch_problem(patch) or ("", "")
+    if why == "link":
+        return "the change makes a link, which Haskap does not take from a teammate"
+    return f"the change touches a path Haskap does not take: {path[:200]!r}" if why else ""
 
 
 # Packs a step's result into the tar ``dest``: result.json (``meta`` and the outputs named),

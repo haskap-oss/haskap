@@ -29,7 +29,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 
 from harness.haskap_agents.conversation import (
@@ -356,20 +355,11 @@ def _workflows_using(aid: str) -> list[str]:
         return []
 
 
-# Returns: The conversation records with Haskap, each as read from the store (unreadable ones
-#   left out).
+# Returns: The heads of the conversations with Haskap (harness.haskap_agents.conversation.heads).
 def _records() -> list[dict]:
     from harness.haskap_agents import conversation
 
-    out = []
-    for f in conversation.record_files("planner"):
-        try:
-            doc = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if isinstance(doc, dict):
-            out.append(doc)
-    return out
+    return [head for _f, head in conversation.heads("planner")]
 
 
 # Returns: How many conversations with Haskap agent ``aid`` has been in (joined, now or before);

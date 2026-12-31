@@ -7,7 +7,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use pyo3::exceptions::{PyFileNotFoundError, PyOSError, PyPermissionError, PyValueError};
+use pyo3::exceptions::{PyOSError, PyPermissionError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
@@ -62,8 +62,25 @@ pub fn shown(py: Python<'_>, path: &Path) -> PyResult<Text> {
     }
 }
 
+// Returns: The name ``name`` as Python has it: on Linux and macOS a byte that is no text as the half of a pair.
+pub fn named(name: &std::ffi::OsStr) -> Text {
+    let raw = name.as_encoded_bytes();
+    if cfg!(windows) || std::str::from_utf8(raw).is_ok() {
+        return Text::part(raw);
+    }
+    let mut out = Text::default();
+    for chunk in raw.utf8_chunks() {
+        out.push(chunk.valid());
+        for b in chunk.invalid() {
+            // (U+DC00 and the byte, in UTF-8's own way.)
+            out.push([0xED, 0xB0 | (b >> 6), 0x80 | (b & 0x3F)]);
+        }
+    }
+    out
+}
+
 // Returns: File ``path`` open to be read: never through a link, never one that waits.
-fn open(path: &Path) -> io::Result<File> {
+pub fn open(path: &Path) -> io::Result<File> {
     let mut how = OpenOptions::new();
     how.read(true);
     #[cfg(unix)]
@@ -234,9 +251,4 @@ fn order(py: Python<'_>, name: &std::ffi::OsStr) -> Text {
         return Text::part(&crate::chars::lowered(text.as_ref()));
     }
     text
-}
-
-// Returns: Whether ``error`` is one of a file that is not there.
-pub fn is_missing(py: Python<'_>, error: &PyErr) -> bool {
-    error.is_instance_of::<PyFileNotFoundError>(py)
 }

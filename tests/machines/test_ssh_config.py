@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 
@@ -177,19 +178,17 @@ def test_a_file_that_is_not_right_offers_nothing(offered, text):
     assert offered(text) == []
 
 
-def test_a_missing_file_a_folder_and_one_that_cannot_be_read(offered, monkeypatch):
+def test_a_missing_file_a_folder_and_one_that_cannot_be_read(offered):
     assert ssh_config.found() == []
     ssh_config.file().mkdir()
     assert ssh_config.found() == []
 
-    # A file that refuses to be read.
-    def refuse(path, *a, **kw):
-        raise PermissionError(path)
-
     ssh_config.file().rmdir()
     ssh_config.file().write_text("Host a\n")
-    monkeypatch.setattr("pathlib.Path.read_text", refuse)
-    assert ssh_config.found() == []
+    assert [m["name"] for m in ssh_config.found()] == ["a"]
+    if os.name == "posix" and os.geteuid():
+        ssh_config.file().chmod(0)
+        assert ssh_config.found() == []
 
 
 def test_only_the_persons_own_page_is_told(ui, offered, monkeypatch):

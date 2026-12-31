@@ -70,7 +70,7 @@ test('every project is built in release mode and its binaries staged',()=>{
     fs.writeFileSync(path.join(platformDir,'README'),'(a file beside the system folders)');
     const calls=[];
     const staged=path.join(root,'staged','Haskap');
-    const done=buildNative(staged,root,'linux',(cmd,args,opts)=>{calls.push([cmd,...args,opts.cwd]);return{status:0};});
+    const done=buildNative(staged,root,'linux',(cmd,args,opts)=>{calls.push([cmd,...args,opts.cwd]);assert.equal(opts.env.CARGO_PROFILE_RELEASE_LTO,'true');return{status:0};});
     // (In the project's own folder, so its .cargo/config.toml applies: the helpers' static build.)
     assert.deepEqual(calls,[['cargo','build','--release','--locked','--manifest-path',path.join(platformDir,'linux','one','Cargo.toml'),path.join(platformDir,'linux','one')]]);
     assert.deepEqual(done,[path.join(staged,'harness','platform','bin','one')]);

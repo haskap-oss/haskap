@@ -47,7 +47,7 @@ def descendants(world: Path | None = None) -> set[int]:
             continue
         try:
             cmd = (p / "cmdline").read_bytes()
-            stat = (p / "stat").read_text(encoding="utf-8")
+            stat = (p / "stat").read_text(encoding="utf-8", errors="replace")
             if b"copilot_standin.py" not in cmd or ") Z " in stat:
                 continue
             if mark is not None and mark not in (p / "environ").read_bytes().split(b"\0"):

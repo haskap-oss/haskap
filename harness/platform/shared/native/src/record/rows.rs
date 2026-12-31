@@ -232,7 +232,10 @@ impl Rows {
 
     // Returns: About how many bytes this takes.
     fn bytes(&self) -> usize {
-        let files = self.files.iter().map(|f| f.path.as_ref().len() + f.state.as_ref().len() + f.ts.as_ref().len());
+        let files = self
+            .files
+            .iter()
+            .map(|f| f.path.as_ref().len() + f.state.as_ref().len() + f.ts.as_ref().len());
         self.kept
             + self.rest.len()
             + self.given.len() * size_of::<Given>()

@@ -42,9 +42,13 @@ import time
 from pathlib import Path
 
 from harness.paths import copilot_home, local_only
+from harness.platform import native
 from harness.runtime import file_lock, run_control
 from harness.runtime.language import kept
 from harness.ui.words import saying
+
+# What the CLI answers of its account (src/subscription/copilot_cli.rs of the native library).
+_RULES = native.part("copilot_cli")
 
 ROUTE = "copilot"
 # The plan session's provider (harness.subscription.broker.PROVIDERS).
@@ -69,8 +73,7 @@ OWN_FILES_REMOVED = ("mcp-config.json", "copilot-instructions.md", "instructions
                      "providers.json")
 # The fields of the account's Copilot record Haskap keeps: the plan in GitHub's own words, its
 # billing kind and reset date. Nothing else of it is read.
-USER_FIELDS = ("copilot_plan", "access_type_sku", "token_based_billing", "quota_reset_date_utc",
-               "chat_enabled")
+USER_FIELDS = tuple(_RULES.USER_FIELDS)
 
 
 class Unavailable(RuntimeError):
@@ -504,23 +507,7 @@ def unauthenticated(exc: Exception) -> bool:
 #   account that is not an OAuth user of the CLI's own sign-in (an environment token, gh's) is
 #   {"signed_in": True, "kind": "other"} and nothing of it is read.
 def account_facts(answer) -> dict:
-    info = (answer or {}).get("authInfo") if isinstance(answer, dict) else None
-    if not isinstance(info, dict):
-        return {"signed_in": False}
-    kind = info.get("type")
-    if kind != "user":
-        return {"signed_in": True, "kind": "other"}
-    out: dict = {"signed_in": True, "kind": "user",
-                 "login": str(info.get("login") or "")[:80],
-                 "host": str(info.get("host") or "")[:120]}
-    user = info.get("copilotUser") if isinstance(info.get("copilotUser"), dict) else {}
-    for k in USER_FIELDS:
-        v = user.get(k)
-        if isinstance(v, bool):
-            out[k] = v
-        elif isinstance(v, str) and v:
-            out[k] = v[:80]
-    return out
+    return _RULES.account_facts(answer)
 
 
 # Returns: The models of a ``models.list`` answer as rows, in the client's order, without
@@ -528,66 +515,14 @@ def account_facts(answer) -> dict:
 #   "context", "max_output", "max_prompt", "efforts", "default_effort", "multiplier",
 #   "category"} (absent facts left out).
 def model_rows(answer) -> list[dict]:
-    items = (answer or {}).get("models") if isinstance(answer, dict) else None
-    rows = []
-    for m in items if isinstance(items, list) else []:
-        if not isinstance(m, dict) or not isinstance(m.get("id"), str) or not m["id"]:
-            continue
-        state = ((m.get("policy") or {}).get("state") if isinstance(m.get("policy"), dict)
-                 else None)
-        if state == "disabled":
-            continue
-        caps = m.get("capabilities") if isinstance(m.get("capabilities"), dict) else {}
-        sup = caps.get("supports") if isinstance(caps.get("supports"), dict) else {}
-        lim = caps.get("limits") if isinstance(caps.get("limits"), dict) else {}
-        row: dict = {"id": m["id"][:120], "name": str(m.get("name") or m["id"])[:120]}
-        if isinstance(m.get("vendor"), str):
-            row["vendor"] = m["vendor"][:60]
-        for key, name in (("vision", "vision"), ("toolCalls", "tools")):
-            if isinstance(sup.get(key), bool):
-                row[name] = sup[key]
-        for key, name in (("max_context_window_tokens", "context"),
-                          ("max_output_tokens", "max_output"), ("max_prompt_tokens", "max_prompt")):
-            v = lim.get(key)
-            if isinstance(v, int) and not isinstance(v, bool) and v > 0:
-                row[name] = v
-        efforts = [str(e) for e in m.get("supportedReasoningEfforts") or [] if isinstance(e, str)]
-        if efforts:
-            row["efforts"] = efforts
-            row["default_effort"] = str(m.get("defaultReasoningEffort") or "")
-        bill = m.get("billing") if isinstance(m.get("billing"), dict) else {}
-        if isinstance(bill.get("multiplier"), (int, float)) and not isinstance(bill.get("multiplier"), bool):
-            row["multiplier"] = bill["multiplier"]
-        if isinstance(m.get("modelPickerCategory"), str):
-            row["category"] = m["modelPickerCategory"][:40]
-        if state == "unconfigured":
-            row["needs_enabling"] = True
-        rows.append(row)
-    return rows
+    return _RULES.model_rows(answer)
 
 
 # Returns: The quota snapshots of an ``account.getQuota`` answer, by type ("premium_interactions",
 #   "chat", "completions", ...): {"entitlement", "used", "remaining_percent", "unlimited",
 #   "overage", "overage_allowed", "reset"} each, as the client reported them.
 def quota_rows(answer) -> dict:
-    snaps = (answer or {}).get("quotaSnapshots") if isinstance(answer, dict) else None
-    out = {}
-    for k, v in (snaps or {}).items() if isinstance(snaps, dict) else ():
-        if not isinstance(v, dict):
-            continue
-        out[str(k)[:60]] = {
-            "entitlement": _num(v.get("entitlementRequests")),
-            "used": _num(v.get("usedRequests")),
-            "remaining_percent": _num(v.get("remainingPercentage")),
-            "unlimited": bool(v.get("isUnlimitedEntitlement")),
-            "overage": _num(v.get("overage")),
-            "overage_allowed": bool(v.get("overageAllowedWithExhaustedQuota")),
-            "reset": str(v.get("resetDate") or "")[:40]}
-    return out
-
-
-def _num(v):
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    return _RULES.quota_rows(answer)
 
 
 # Reads what the signed-in account is now, from the CLI's own SDK server: the account

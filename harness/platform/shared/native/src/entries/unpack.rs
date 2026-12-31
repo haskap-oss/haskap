@@ -3,7 +3,7 @@
 //   written outside the folder it is unpacked into, whatever an archive's own names and links say. A tar as Python's
 //   tarfile does with its "data" filter (applied again once the first folders are left out), or as plain files alone
 //   (Windows); a zip; and the files a sandboxed unpacker or an opened disk image gives.
-// Used by: harness/platform/shared/native/src/lib.rs, for harness/entries/install.py.
+// Used by: harness/platform/shared/native/src/lib.rs, for harness/entries/install.py, and crews/copies.rs (write).
 
 // (Windows makes no link, so what follows them is not used there.)
 #![cfg_attr(not(unix), allow(dead_code))]
@@ -130,6 +130,23 @@ fn make_parent(path: &Path) -> PyResult<()> {
     path.parent().map_or(Ok(()), make_folder)
 }
 
+// Errors: Python's shutil.SpecialFileError for a named pipe, which would be waited for without end.
+fn no_pipe(path: &Path) -> PyResult<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        if fs::metadata(path).is_ok_and(|m| m.file_type().is_fifo()) {
+            return Python::attach(|py| {
+                let class = py.import("shutil")?.getattr("SpecialFileError")?;
+                let why = format!("`{}` is a named pipe", path.display());
+                Err(PyErr::from_value(class.call1((why,))?))
+            });
+        }
+    }
+    let _ = path;
+    Ok(())
+}
+
 // Copies what file ``from`` holds into ``to``, made or emptied.
 fn copy_file(from: &Path, to: &Path) -> PyResult<()> {
     if real(from).ok() == real(to).ok() {
@@ -138,6 +155,8 @@ fn copy_file(from: &Path, to: &Path) -> PyResult<()> {
             "{from} and {to} are the same file"
         )));
     }
+    no_pipe(from)?;
+    no_pipe(to)?;
     let mut source = File::open(from).map_err(|e| refused_at(&e, from))?;
     let mut made = File::create(to).map_err(|e| refused_at(&e, to))?;
     io::copy(&mut source, &mut made).map_err(|e| refused_between(&e, from, Some(to)))?;
@@ -156,6 +175,7 @@ fn copy_folder(from: &Path, to: &Path, depth: usize) -> PyResult<()> {
         if one.is_dir() {
             copy_folder(&one, &to, depth)?;
         } else {
+            no_pipe(&one)?;
             fs::copy(&one, &to).map_err(|e| refused_between(&e, &one, Some(&to)))?;
         }
     }
@@ -511,7 +531,7 @@ fn set_time(at: &Path, member: &Member) -> PyResult<io::Result<()>> {
 }
 
 // Writes the data of ``member`` into ``made``, the file at ``at``.
-fn write(tar: &mut Tar, member: &Member, made: &mut File, at: &Path) -> PyResult<()> {
+pub fn write(tar: &mut Tar, member: &Member, made: &mut File, at: &Path) -> PyResult<()> {
     use std::io::{Seek, SeekFrom};
     let failed = |e: io::Error| refused_at(&e, at);
     let mut there = 0;

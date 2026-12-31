@@ -49,7 +49,12 @@ from harness.paths import (
     kimi_code_runtime_path,
 )
 from harness.paths import local_only as _local_only
+from harness.platform import native
 from harness.runtime import file_lock, run_control, toolchains
+
+# The CLI's configuration kept to what Haskap allows, and whose the server's sockets are (src/subscription/kimi_server.rs
+# of the native library, which names what is taken out of the configuration and why).
+_RULES = native.part("kimi_server")
 
 CONTRACT_FILE = "config/kimi-code/server-contract.json"
 PROVIDER = "managed:kimi-code"
@@ -177,16 +182,9 @@ def tools_enabled(search: bool = False) -> tuple[str, ...]:
 # its home at every start (Haskap's directory; nobody else edits it).
 OWN_FILES_REMOVED = ("agents", "skills", "plugins", "hooks", "mcp.json", "AGENTS.md",
                      "SYSTEM.md", "CLAUDE.md", ".agents", ".mcp.json", ".kimi-code")
-# ``identity`` too: its ``slug`` changes the CLI's User-Agent product token,
-# and Kimi counts an altered client identity as a violation
-# (docs/models/providers-policy.md); the CLI always sends its own.
-CONFIG_TABLES_REMOVED = ("tools", "mcp", "hooks", "plugins", "permission", "agents", "skills",
-                         "identity", "services")
-CONFIG_KEYS_REMOVED = ("extra_agent_dirs", "extra_skill_dirs", "telemetry",
-                       "default_permission_mode")
 # The CLI's loop settings (2.1.1 ``LoopControlSchema``): written by Haskap
 # for its compaction (``_config_text``), whatever was there before.
-LOOP_CONTROL = "loop_control"
+LOOP_CONTROL = _RULES.LOOP_CONTROL
 # The one loop setting Haskap writes, documented by Kimi
 # (harness.runtime.context_strategy.KIMI_RESERVE).
 LOOP_SETTINGS = ("reserved_context_size",)
@@ -197,29 +195,12 @@ LOOP_SETTINGS = ("reserved_context_size",)
 # documented setting from ``compaction`` (absent: the CLI's own default). The CLI's
 # own sections (providers, models, default model) are kept.
 def _config_text(text: str, search: bool = False, compaction: dict | None = None) -> str:
-    blocks: list[tuple[str, list[str]]] = [("", [])]
-    for line in text.splitlines():
-        s = line.strip()
-        if s.startswith("[") and not s.startswith("[ "):
-            blocks.append((s.strip("[] ").split(".", 1)[0].strip('"'), [line]))
-        else:
-            blocks[-1][1].append(line)
-    head = [ln for ln in blocks[0][1]
-            if ln.split("=", 1)[0].strip() not in CONFIG_KEYS_REMOVED]
-    kept = [ln for name, lines in blocks[1:]
-            if name not in CONFIG_TABLES_REMOVED and name != LOOP_CONTROL for ln in lines]
-    while kept and not kept[-1].strip():
-        kept.pop()
-    out = ["telemetry = false", *[ln for ln in head if ln.strip()], ""] + kept
-    out += ["", "[tools]", "enabled = " + json.dumps(list(tools_enabled(search))), ""]
-    out += _gate_hook()
     # Where the CLI compacts: the documented setting of the session's context
     # strategy, when it sets one (harness.runtime.context_strategy); none, and
     # the CLI keeps its own default (a 50,000-token reserve, 2.1.1).
     loop = {k: int(v) for k, v in (compaction or {}).items() if k in LOOP_SETTINGS}
-    if loop:
-        out += [f"[{LOOP_CONTROL}]", *(f"{k} = {v}" for k, v in sorted(loop.items())), ""]
-    return "\n".join(out)
+    return _RULES.config_text(text, json.dumps(list(tools_enabled(search))), _gate_hook(),
+                              [f"{k} = {v}" for k, v in sorted(loop.items())])
 
 
 # Puts the CLI's home in the state Haskap allows before any process of it starts:
@@ -413,22 +394,13 @@ def cli_argv(found: dict, *args: str) -> tuple[list[str], list[Path]]:
             [Path(found["node_home"]), Path(found["home"])])
 
 
-# A process's start time (/proc/<pid>/stat field 22; on macOS libproc's and on Windows its
-# creation time, through run_control.proc_stat), so a reused pid is not taken for ours; ""
-# when gone.
+# A process's start time (run_control.proc_stat), so a reused pid is not taken for ours; "" when gone.
 def _start_time(pid: int) -> str:
-    if sys.platform in ("darwin", "win32"):
-        return str((run_control.proc_stat(pid) or {}).get("start") or "")
-    try:
-        raw = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
-    except OSError:
-        return ""
-    return raw.rsplit(")", 1)[-1].split()[19] if ")" in raw else ""
+    return str((run_control.proc_stat(pid) or {}).get("start") or "")
 
 
-# Every process's children by parent pid, read from ``/proc`` (on macOS from libproc's
-# process table, macos_process.table; on Windows from its process snapshot,
-# windows_process.parents).
+# Every process's children by parent pid (macOS and Windows: Linux's are read in the native library), read from libproc's
+# process table (macos_process.table) or from Windows' process snapshot (windows_process.parents).
 def _children() -> dict[int, list[int]]:
     out: dict[int, list[int]] = {}
     if sys.platform == "win32":
@@ -437,26 +409,17 @@ def _children() -> dict[int, list[int]]:
         for pid, ppid in windows_process.parents().items():
             out.setdefault(int(ppid), []).append(int(pid))
         return out
-    if sys.platform == "darwin":
-        from harness.platform.macos import macos_process
+    from harness.platform.macos import macos_process
 
-        for pid, row in macos_process.table().items():
-            out.setdefault(int(row["ppid"]), []).append(pid)
-        return out
-    for d in os.listdir("/proc"):
-        if not d.isdigit():
-            continue
-        try:
-            raw = Path(f"/proc/{d}/stat").read_text(encoding="utf-8")
-            ppid = int(raw.rsplit(")", 1)[-1].split()[1])
-        except (OSError, ValueError, IndexError):
-            continue
-        out.setdefault(ppid, []).append(int(d))
+    for pid, row in macos_process.table().items():
+        out.setdefault(int(row["ppid"]), []).append(pid)
     return out
 
 
 # ``pid`` and every process below it.
 def tree(pid: int) -> set[int]:
+    if sys.platform not in ("darwin", "win32"):
+        return _RULES.tree(int(pid))
     kids = _children()
     seen, todo = set(), [pid]
     while todo:
@@ -481,45 +444,13 @@ def _socket_tables():
     return macos_sockets
 
 
-# The socket inodes the processes ``pids`` hold open.
-def _inodes(pids: set[int]) -> set[int]:
-    found = set()
-    for pid in pids:
-        try:
-            fds = os.listdir(f"/proc/{pid}/fd")
-        except OSError:
-            continue
-        for fd in fds:
-            with contextlib.suppress(OSError):
-                link = os.readlink(f"/proc/{pid}/fd/{fd}")
-                if link.startswith("socket:["):
-                    found.add(int(link[8:-1]))
-    return found
-
-
 # Loopback ports a process of ``pid``'s tree listens on (on macOS and Windows from their
 # socket tables, ``_socket_tables``, in place of /proc/net).
 def listening_ports(pid: int) -> list[int]:
     if sys.platform in ("darwin", "win32"):
         sockets = _socket_tables()
         return sockets.listening_ports(tree(pid))
-    from harness.providers.kimi_usage import _proc_address
-
-    mine = _inodes(tree(pid))
-    ports = []
-    for name in ("tcp", "tcp6"):
-        try:
-            lines = Path(f"/proc/net/{name}").read_text(encoding="utf-8").splitlines()[1:]
-        except OSError:
-            continue
-        for line in lines:
-            f = line.split()
-            if len(f) < 10 or f[3] != "0A" or not f[9].isdigit() or int(f[9]) not in mine:
-                continue
-            local = _proc_address(f[1])
-            if local and local[0].is_loopback:
-                ports.append(local[1])
-    return sorted(set(ports))
+    return _RULES.listening_ports(int(pid))
 
 
 # Whether the server side of this loopback connection belongs to the process Haskap
@@ -537,16 +468,10 @@ def _owned_by(sock, pid: int) -> str:
             return (f"Another program answered on port {port}, not the Kimi Code CLI Haskap "
                     "started, so nothing was sent.")
         return ""
-    from harness.providers.kimi_usage import _accepted_inode
-
-    deadline = time.monotonic() + 2.0
-    inode = _accepted_inode(port, sock.getsockname()[1])
-    while not inode and time.monotonic() < deadline:
-        time.sleep(0.01)
-        inode = _accepted_inode(port, sock.getsockname()[1])
-    if not inode:
+    ours = _RULES.owned(port, sock.getsockname()[1], int(pid), 2.0)
+    if ours is None:
         return f"Haskap could not tell which program answered on port {port}, so nothing was sent."
-    if inode not in _inodes(tree(pid)):
+    if not ours:
         return (f"Another program answered on port {port}, not the Kimi Code CLI Haskap "
                 "started, so nothing was sent.")
     return ""
@@ -590,16 +515,9 @@ def _save_record(rec: dict) -> None:
     _write_private(kimi_code_runtime_path(), rec)
 
 
-# A process's state letter from ``/proc/<pid>/stat`` (on macOS and Windows run_control.proc_stat's),
-# or "" when gone.
+# A process's state letter (run_control.proc_stat), or "" when gone.
 def _state_of(pid: int) -> str:
-    if sys.platform in ("darwin", "win32"):
-        return str((run_control.proc_stat(pid) or {}).get("state") or "")
-    try:
-        raw = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
-    except OSError:
-        return ""
-    return raw.rsplit(")", 1)[-1].split()[0] if ")" in raw else ""
+    return str((run_control.proc_stat(pid) or {}).get("state") or "")
 
 
 # Whether the recorded process still runs: same pid and start time, not a zombie (a

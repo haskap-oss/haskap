@@ -29,7 +29,7 @@ import json
 import time
 from dataclasses import dataclass, field
 
-from harness.runtime import private_json
+from harness.runtime import once, private_json
 from harness.ui.words import tr
 
 NAME = "web-search.json"
@@ -185,14 +185,14 @@ def current() -> Settings:
             doc = None
         if isinstance(doc, dict):
             return _of(doc, "env")
-    return _of(_read())
+    return _of(once.of(_read))
 
 
 # Returns the settings from the file only, ignoring ENV. Used where a request is decided
 # outside every run's sandbox (harness.runtime.dispatch_gate, the paid search checks), so a
 # run's environment cannot change the result.
 def saved() -> Settings:
-    return _of(_read())
+    return _of(once.of(_read))
 
 
 # Writes doc to the settings file with version 1 and saved_at set to now.

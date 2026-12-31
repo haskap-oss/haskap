@@ -35,12 +35,13 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
+
+from harness.platform import native
 
 ADAPTER = "local"
 KEY_ENV = "LOCAL_MODEL_API_KEY"
@@ -49,24 +50,9 @@ FILE = "local_models.json"
 # hidden from every sandbox): the same JSON, no key in it.
 ENV = "HASKAP_LOCAL_MODEL"
 MAX_MODELS = 32
-_MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$")
+# The rules of names, families and generation settings (src/providers/local_models.rs).
+_RULES = native.part("local_models")
 CHECK_TIMEOUT = 10.0
-
-# The families of open-weights models, by the leading letters of a model name's first word
-# (its organisation's, when the name has one: "Qwen/Qwen3-Coder" is read by "qwen").
-_FAMILIES = {
-    "gpt-oss": "openai", "openai": "openai",
-    "glm": "zai", "zai": "zai", "zhipuai": "zai", "chatglm": "zai",
-    "kimi": "moonshot", "moonshot": "moonshot", "moonshotai": "moonshot",
-    "qwen": "alibaba", "qwq": "alibaba",
-    "llama": "meta", "codellama": "meta", "meta": "meta",
-    "mistral": "mistral", "mixtral": "mistral", "devstral": "mistral", "codestral": "mistral",
-    "magistral": "mistral", "ministral": "mistral", "mistralai": "mistral",
-    "gemma": "google", "codegemma": "google", "google": "google",
-    "deepseek": "deepseek", "phi": "microsoft", "microsoft": "microsoft",
-    "granite": "ibm", "ibm": "ibm", "olmo": "ai2", "allenai": "ai2",
-    "command": "cohere", "cohere": "cohere", "nemotron": "nvidia", "nvidia": "nvidia",
-}
 
 
 class LocalModelError(ValueError):
@@ -113,15 +99,7 @@ def clean_address(address: str) -> str:
 # Returns: The model names, each once, in their order.
 # Errors: LocalModelError for none, too many, or a name that is not a model name.
 def clean_models(models) -> tuple[str, ...]:
-    names = [str(m).strip() for m in (models or ()) if str(m).strip()]
-    if not names:
-        raise LocalModelError("name at least one model the server serves")
-    if len(names) > MAX_MODELS:
-        raise LocalModelError(f"name at most {MAX_MODELS} models")
-    bad = [n for n in names if not _MODEL.match(n)]
-    if bad:
-        raise LocalModelError(f"not a model name: {bad[0]!r}")
-    return tuple(dict.fromkeys(names))
+    return tuple(_RULES.clean_models(models, MAX_MODELS))
 
 
 def _path() -> Path:
@@ -265,18 +243,7 @@ def family(name: str) -> str:
     if pinned is not None:
         # A model Haskap pins: the family its pin names (who trained its weights).
         return pinned.family
-    text = raw.lower()
-    for part in [p for p in re.split(r"[/]", text) if p]:
-        words = re.split(r"[^a-z0-9]+", part)
-        joined = "-".join(w for w in words if w)
-        for n in (2, 1):
-            head = "-".join(joined.split("-")[:n])
-            if head in _FAMILIES:
-                return _FAMILIES[head]
-            letters = re.match(r"[a-z]+", head)
-            if n == 1 and letters and letters.group(0) in _FAMILIES:
-                return _FAMILIES[letters.group(0)]
-    return UNKNOWN_FAMILY
+    return _RULES.family(raw) or UNKNOWN_FAMILY
 
 
 # Asks the server which models it serves (GET <address>/models, the OpenAI-compatible list
@@ -563,35 +530,7 @@ def thinking_supported() -> bool:
 # Returns: The clean settings, each field in range, as they are stored (only fields that are set).
 # Errors: LocalModelError naming the first field out of range or of the wrong kind.
 def clean_params(values) -> dict:
-    if not isinstance(values, dict):
-        raise LocalModelError("the generation settings are not a set of fields")
-    out: dict = {}
-    for fid, (_wire, kind, low, high, _eff) in PARAM_FIELDS.items():
-        if fid not in values or values[fid] in (None, "", "auto"):
-            continue
-        raw = values[fid]
-        try:
-            num = float(raw) if kind == "float" else int(raw)
-        except (TypeError, ValueError):
-            raise LocalModelError(f"{fid.replace('_', ' ')} must be a number") from None
-        if isinstance(num, bool) or not (low <= num <= high):
-            lo = low if kind == "float" else int(low)
-            hi = high if kind == "float" else int(high)
-            raise LocalModelError(f"{fid.replace('_', ' ')} must be between {lo} and {hi}")
-        out[fid] = num
-    t = values.get("thinking")
-    if t not in (None, "", "auto"):
-        if isinstance(t, str) and t.lower() == "off":
-            out["thinking"] = "off"
-        else:
-            try:
-                n = int(t)
-            except (TypeError, ValueError):
-                raise LocalModelError("thinking budget must be a number of tokens, or Off") from None
-            if isinstance(t, bool) or not (0 <= n <= THINKING_MAX):
-                raise LocalModelError(f"thinking budget must be between 0 and {THINKING_MAX} tokens")
-            out["thinking"] = "off" if n == 0 else n
-    return out
+    return _RULES.clean_params(values, PARAM_FIELDS, THINKING_MAX)
 
 
 def _params_path() -> Path:
@@ -638,7 +577,7 @@ def save_params(name: str, values) -> dict:
     from harness.runtime.provider_keys import _write_private
 
     raw = str(name or "").strip()
-    if not raw or not _MODEL.match(raw):
+    if not _RULES.is_name(raw):
         raise LocalModelError(f"not a model name: {name!r}")
     clean = clean_params(values)
     doc = load_params()

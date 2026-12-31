@@ -34,7 +34,7 @@ from harness.runtime import toolchains
 from harness.runtime.run_env import subprocess_env
 
 SYSTEM = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
-BUILD_SECONDS = 1800
+BUILD_SECONDS = 7200
 # The declarations of config/toolchains.yaml that make one Rust.
 PARTS = ("rust", "rust_std", "rust_cargo")
 
@@ -185,6 +185,8 @@ def build(only_needed: bool = False) -> None:
         if project not in wanted:
             print(f"Native part {name}: staged")
             continue
+        if project.needed:
+            print(f"Native part {name}: building; the first time takes a few minutes, longer on a slow computer", flush=True)
         # (In the project's own folder, so its .cargo/config.toml applies: the sandbox helpers are static.)
         done = subprocess.run([cargo, "build", "--quiet", "--release", "--locked"], cwd=project.folder, env=env, text=True,
                               capture_output=True, encoding="utf-8", errors="replace", timeout=BUILD_SECONDS, check=False)

@@ -16,7 +16,9 @@ use super::injection::Injection;
 use super::manifest_checks as checks;
 use super::signal_rules::Signals;
 use crate::model::kinds::{Limits as Bounds, asked};
-use crate::model::{Cx, Fields, How, Keyed, Kind, List, Loc, Map, OneOf, Range, Start, Str, Value};
+use crate::model::{
+    Cx, Fields, How, Keyed, Kind, List, Loc, Map, OneOf, Range, Start, Str, Texts, Value,
+};
 use crate::{models, words};
 
 words! {
@@ -1930,6 +1932,13 @@ impl Start<&str> for PinOrPins {
 }
 
 impl Kind for PinOrPins {
+    fn anew(&self, texts: &mut Texts) -> Self {
+        match self {
+            PinOrPins::One(pin) => PinOrPins::One(pin.anew(texts)),
+            PinOrPins::Each(pins) => PinOrPins::Each(pins.anew(texts)),
+        }
+    }
+
     fn read(cx: &mut Cx, given: &Value, limits: Bounds) -> PyResult<Option<Self>> {
         if matches!(given, Value::Map(_)) {
             let mut own = Cx::default();
@@ -1992,6 +2001,13 @@ impl DataFile {
 }
 
 impl Kind for DataFile {
+    fn anew(&self, texts: &mut Texts) -> Self {
+        match self {
+            DataFile::Plain(d) => DataFile::Plain(d.anew(texts)),
+            DataFile::Hub(h) => DataFile::Hub(h.anew(texts)),
+        }
+    }
+
     fn read(cx: &mut Cx, given: &Value, limits: Bounds) -> PyResult<Option<Self>> {
         let before = cx.problems.len();
         let plain = key("function-after[_where(), Download]");

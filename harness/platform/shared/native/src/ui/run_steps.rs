@@ -16,8 +16,10 @@ use pyo3::sync::MutexExt;
 use pyo3::types::{PyDict, PyList, PyModule, PyString, PyTuple};
 
 use super::data::{
-    Any, Dict, at, cut, dict, dicts, is, is_text, listed, named, raw, read, some, string, text,
+    Any, Dict, at, cut, dict, dicts, is, is_text, listed, named, raw, read, same, some, string,
+    text,
 };
+use super::plan_graph::routes;
 use super::run_events::Events;
 use crate::copied::copied;
 use crate::py::{self, Text};
@@ -47,7 +49,7 @@ fn stands(outcome: &Text) -> &'static str {
 // agent whose team it is.
 struct Part {
     node: Text,
-    label: Py<PyAny>,
+    label: Text,
     lead: bool,
 }
 
@@ -72,15 +74,13 @@ impl Flow {
             Err(_) => PyDict::new(py),
         };
         let workflow = py.import("harness.host.workflow")?;
-        let drawn = py.import("harness.ui.plan_graph")?;
         let mut parts: HashMap<Text, Vec<Part>> = HashMap::new();
-        for r in drawn.call_method1("routes_of", (&data,))?.try_iter()? {
-            let r = r?;
-            for step in r.get_item("nodes")?.try_iter()? {
-                parts.entry(step?.extract()?).or_default().push(Part {
-                    node: r.get_item("node")?.extract()?,
-                    label: r.get_item("label")?.unbind(),
-                    lead: r.get_item("lead")?.is_truthy()?,
+        for r in routes(&data)?.iter() {
+            for step in &r.nodes {
+                parts.entry(step.clone()).or_default().push(Part {
+                    node: r.node.clone(),
+                    label: r.label.clone(),
+                    lead: r.lead,
                 });
             }
         }
@@ -181,7 +181,7 @@ pub fn run_rows<'py>(py: Python<'py>, folder: &Path, cap: u64) -> PyResult<Vec<D
 }
 
 // One look at the steps of a run (or of a workflow alone), and what was asked of the catalog for it.
-struct Look<'py> {
+pub struct Look<'py> {
     py: Python<'py>,
     host_runs: Bound<'py, PyModule>,
     flow: Arc<Flow>,
@@ -191,6 +191,17 @@ struct Look<'py> {
 }
 
 impl<'py> Look<'py> {
+    // Returns: A look at no workflow, for what is asked of a step alone.
+    pub fn empty(py: Python<'py>) -> PyResult<Look<'py>> {
+        Ok(Look {
+            py,
+            host_runs: py.import("harness.ui.host_runs")?,
+            flow: Arc::new(Flow::read(&PyDict::new(py).into_any())?),
+            entries: HashMap::new(),
+            calls: HashMap::new(),
+        })
+    }
+
     // Returns: What the page shows of entry ``id`` ({"id", "name", "credit"}; None for one with no id).
     fn entry(&mut self, id: &Any<'py>) -> PyResult<Any<'py>> {
         let key = string(id)?;
@@ -204,7 +215,7 @@ impl<'py> Look<'py> {
     }
 
     // Returns: The name of the entry that does step ``n``, a host agent's included; "" for a step none does.
-    fn does(&mut self, n: &Dict<'py>) -> PyResult<Any<'py>> {
+    pub fn does(&mut self, n: &Dict<'py>) -> PyResult<Any<'py>> {
         let id = match some(n, "entry")? {
             Some(id) => Some(id),
             None => some(n, "agent")?,
@@ -222,7 +233,7 @@ impl<'py> Look<'py> {
 
     // Returns: What agent step ``n`` is called as a team's leader: the person's agent by its name, else its host
     //   agent.
-    fn leader(&mut self, n: &Dict<'py>) -> PyResult<Any<'py>> {
+    pub fn leader(&mut self, n: &Dict<'py>) -> PyResult<Any<'py>> {
         if let Some(mine) = some(n, "saved_agent")? {
             let name = py::get(&mine, "name")?;
             if name.is_truthy()? {
@@ -279,7 +290,7 @@ impl<'py> Look<'py> {
             Some(n) => self.leader(&n)?,
             None => none,
         };
-        Ok((part.label.bind(self.py).clone(), lead))
+        Ok(((&part.label).into_pyobject(self.py)?.into_any(), lead))
     }
 
     // Returns: The routes and teams step ``id`` runs in, outermost first: [{"node", "label", "lead"}].
@@ -451,11 +462,6 @@ impl Steps {
         })
     }
 
-    // Returns: A look at no workflow.
-    fn plain<'py>(&self, py: Python<'py>) -> PyResult<Look<'py>> {
-        self.look(&PyDict::new(py).into_any())
-    }
-
     // Returns: What happened in the run with records ``rows``, in words, oldest first (host_runs.events_of).
     //   ``tries``: its attempts, each of which ends as its race says.
     fn told<'py>(
@@ -557,7 +563,7 @@ impl Steps {
                         // (By the person, asked about it.)
                         s.state = "skipped";
                     }
-                    if !finished && is_text(&raw(r, "node")?, sound(&joining)) {
+                    if !finished && same(&raw(r, "node")?, &joining) {
                         joining = Text::default();
                     }
                 }
@@ -662,10 +668,6 @@ impl Steps {
     }
 }
 
-fn sound(text: &Text) -> &str {
-    std::str::from_utf8(text.as_ref()).unwrap_or_default()
-}
-
 // Returns: The step record ``r`` is about ("" for the run's own).
 fn node_of(r: &Dict<'_>) -> PyResult<Text> {
     match some(r, "state")? {
@@ -743,15 +745,15 @@ impl Steps {
     }
 
     fn steps_of<'py>(&self, wf: &Any<'py>) -> PyResult<Bound<'py, PyList>> {
-        catalog_steps(&mut self.plain(wf.py())?, wf)
+        catalog_steps(&mut Look::empty(wf.py())?, wf)
     }
 
     fn does<'py>(&self, n: &Dict<'py>) -> PyResult<Any<'py>> {
-        self.plain(n.py())?.does(n)
+        Look::empty(n.py())?.does(n)
     }
 
     fn leader<'py>(&self, n: &Dict<'py>) -> PyResult<Any<'py>> {
-        self.plain(n.py())?.leader(n)
+        Look::empty(n.py())?.leader(n)
     }
 
     #[pyo3(signature = (folder, wf, state, outcome=""))]

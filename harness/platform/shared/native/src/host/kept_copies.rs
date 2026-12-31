@@ -75,7 +75,9 @@ fn about(path: &Path) -> io::Result<About> {
 fn about(path: &Path) -> io::Result<About> {
     let told = |py: Python<'_>| -> PyResult<About> {
         let m = py.import("os")?.call_method1("lstat", (path,))?;
-        let (mode, of) = (m.getattr("st_mode")?.extract::<u32>()?, |k: &str| m.getattr(k));
+        let (mode, of) = (m.getattr("st_mode")?.extract::<u32>()?, |k: &str| {
+            m.getattr(k)
+        });
         Ok(About {
             mode: mode & 0o7777,
             size: of("st_size")?.extract()?,
@@ -97,7 +99,10 @@ fn about(path: &Path) -> io::Result<About> {
 fn target(path: &Path) -> PyResult<Text> {
     Python::attach(|py| {
         if cfg!(windows) {
-            return py.import("os")?.call_method1("readlink", (path,))?.extract();
+            return py
+                .import("os")?
+                .call_method1("readlink", (path,))?
+                .extract();
         }
         let to = path.read_link().map_err(|e| raised(py, &e, path))?;
         shown(py, &to)
@@ -260,7 +265,8 @@ impl Index {
         let mut files = IndexMap::new();
         if let Some(Val::Dict(all)) = doc.get("files") {
             for (rel, row) in all {
-                let Some([size, changed, altered, ino, Val::Str(sha), rest @ ..]) = row.list() else {
+                let Some([size, changed, altered, ino, Val::Str(sha), rest @ ..]) = row.list()
+                else {
                     continue;
                 };
                 let whole = |v: &Val| v.whole();
@@ -276,7 +282,14 @@ impl Index {
                     _ => String::new(),
                 };
                 let sha = sha.plain().unwrap_or_default().to_owned();
-                let seen = Seen { size, changed, altered, ino, sha, how };
+                let seen = Seen {
+                    size,
+                    changed,
+                    altered,
+                    ino,
+                    sha,
+                    how,
+                };
                 files.insert(rel.clone(), seen);
             }
         }
@@ -286,7 +299,10 @@ impl Index {
     // Returns: What file ``rel`` was when it was last read, None when it may have changed since.
     fn known(&self, rel: &Text, now: &About) -> Option<&Seen> {
         let was = self.files.get(rel)?;
-        let same = was.size == now.size && was.changed == now.changed && was.altered == now.altered && was.ino == now.ino;
+        let same = was.size == now.size
+            && was.changed == now.changed
+            && was.altered == now.altered
+            && was.ino == now.ino;
         (same && now.changed.max(now.altered) < self.at - RACY_NS).then_some(was)
     }
 }
@@ -296,7 +312,10 @@ fn unzipped(path: &Path) -> Option<Val> {
     let data = std::fs::read(path).ok()?;
     let text: Vec<u8> = Python::attach(|py| {
         let gzip = py.import("gzip")?;
-        gzip.call_method1("decompress", (PyBytes::new(py, &data),))?.extract::<&[u8]>().map(Vec::from).map_err(PyErr::from)
+        gzip.call_method1("decompress", (PyBytes::new(py, &data),))?
+            .extract::<&[u8]>()
+            .map(Vec::from)
+            .map_err(PyErr::from)
     })
     .ok()?;
     val::loaded_bytes(&text).ok()?
@@ -540,7 +559,11 @@ struct Asked {
 // Keeps working copy ``ws`` as it is now; ``instead``: files at its top whose content is not kept as it is there, but as
 //   given (None: left out).
 // Returns: The sha256 of its list, and the index of what was read. Errors: Python's own OSError.
-fn keep(store: &Store, asked: &Asked, instead: &[(Text, Option<Vec<u8>>)]) -> PyResult<(String, Vec<u8>)> {
+fn keep(
+    store: &Store,
+    asked: &Asked,
+    instead: &[(Text, Option<Vec<u8>>)],
+) -> PyResult<(String, Vec<u8>)> {
     let index = Index::read(&asked.index);
     let own: HashSet<Text> = match unzipped(&asked.own) {
         Some(Val::List(all)) => { all.into_iter() }
@@ -565,7 +588,10 @@ fn keep(store: &Store, asked: &Asked, instead: &[(Text, Option<Vec<u8>>)]) -> Py
         own.contains(rel) || instead.iter().any(|(name, _)| name == rel)
     })?;
     let groups = large(&asked.ignored, &files, asked.limits);
-    let (mut rows, mut seen) = (Dict::with_capacity(files.len()), Dict::with_capacity(files.len()));
+    let (mut rows, mut seen) = (
+        Dict::with_capacity(files.len()),
+        Dict::with_capacity(files.len()),
+    );
     for (rel, now) in &files {
         let listed = group_of(rel, &groups).is_some() || now.size > asked.limits.file_bytes;
         let was = index.known(rel, now).filter(|w| match &*w.how {
@@ -692,7 +718,12 @@ fn place(ws: &Path, rel: &Text) -> PyResult<PathBuf> {
 
 // Returns: The paths of ``rows`` (a list's files) that are not to be had: neither kept in ``store`` (one that is to be, for
 //   ``kept``) nor as they were in one of the working copies ``sources``, each with the index of it; with how each was kept.
-fn missing(store: &Store, rows: &Dict, kept: bool, sources: &[(PathBuf, Index)]) -> PyResult<Vec<(Text, Text)>> {
+fn missing(
+    store: &Store,
+    rows: &Dict,
+    kept: bool,
+    sources: &[(PathBuf, Index)],
+) -> PyResult<Vec<(Text, Text)>> {
     let mut out = Vec::new();
     for (rel, row) in rows {
         let Some([_, size, _, Val::Str(sha), Val::Str(how)]) = row.list() else {

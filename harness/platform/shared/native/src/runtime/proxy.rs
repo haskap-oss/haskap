@@ -236,7 +236,7 @@ fn apps_listing<'py>(out: &Body<'py>, kind: &str) -> PyResult<Body<'py>> {
 }
 
 // Returns: ``text`` with each %XX in it as the byte it stands for.
-fn unquoted(text: &str) -> Vec<u8> {
+pub fn unquoted(text: &str) -> Vec<u8> {
     let raw = text.as_bytes();
     let digit = |at: usize| raw.get(at).and_then(|b| char::from(*b).to_digit(16));
     let mut out = Vec::with_capacity(raw.len());

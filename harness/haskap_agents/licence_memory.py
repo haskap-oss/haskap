@@ -25,7 +25,7 @@ from harness.runtime import private_json
 
 NAME = "licence-answers.json"
 LOCK = "licence-answers.lock"
-# The answers kept: the yes answers of a licence question (planner._ALLOWED).
+# The answers kept: the yes answers of a licence question (plan_asks.rs, ALLOWED).
 KEPT = ("non-commercial", "allowed")
 
 
