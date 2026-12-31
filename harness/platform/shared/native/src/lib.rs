@@ -154,6 +154,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::haskap_agents::workspace::part as workspace;
     #[pymodule_export]
+    use crate::host::change_message::part as change_message;
+    #[pymodule_export]
     use crate::host::deliverables::part as deliverables;
     #[pymodule_export]
     use crate::host::estimate::part as estimate;

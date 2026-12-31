@@ -2,6 +2,7 @@
 // Purpose: What Haskap's host works out of a workflow and of a run's folder in Rust.
 // Used by: harness/platform/shared/native/src/lib.rs.
 
+pub mod change_message;
 pub mod deliverables;
 pub mod estimate;
 pub mod evidence;
