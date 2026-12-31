@@ -15,6 +15,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, suppress
 from pathlib import Path
 
@@ -56,18 +57,43 @@ def _tidy(home: Path) -> bool:
     return not list((home.parents[1] / run_database.FOLDER).glob("*"))
 
 
-# Does ``do`` right before the first query of the next connection.
-def _at_first_query(monkeypatch, do) -> list:
+# A program that asks SQLite as run_database_read.py does, with what ``change`` does to that module (``r``) first.
+def _worker(monkeypatch, tmp_path: Path, change: str) -> None:
+    at = tmp_path / "worker.py"
+    at.write_text(f"import sys\nsys.path.insert(0, {str(run_database.WORKER.parent)!r})\n"
+                  f"import run_database_read as r\n{change}\nsys.stdout.write(r.answered(sys.stdin.read()))\n")
+    monkeypatch.setattr(run_database, "WORKER", at)
+
+
+# Does ``do`` once SQLite has opened the next database, right before the first query of it.
+def _at_first_query(monkeypatch, tmp_path: Path, do) -> list:
     done: list = []
+    there, go, asked = tmp_path / "there", tmp_path / "go", run_database._asked
+    _worker(monkeypatch, tmp_path, f"""
+import os, sqlite3, time
+class Connection(sqlite3.Connection):
+    def execute(self, sql, *given):
+        if "table_list" in sql and not os.path.exists({str(there)!r}):
+            os.mkdir({str(there)!r})
+            while not os.path.exists({str(go)!r}):
+                time.sleep(0.005)
+        return super().execute(sql, *given)
+connect = sqlite3.connect
+sqlite3.connect = lambda *a, **k: connect(*a, **k, factory=Connection)""")
 
-    class Connection(sqlite3.Connection):
-        def execute(self, sql, *given):
-            if "sqlite_master" in sql and not done:
-                done.append(do())
-            return super().execute(sql, *given)
+    def meanwhile(*given):
+        with ThreadPoolExecutor(1) as pool:
+            got = pool.submit(asked, *given)
+            while not done and not got.done():
+                if there.exists():
+                    try:
+                        done.append(do())
+                    finally:
+                        go.mkdir()
+                time.sleep(0.005)
+            return got.result()
 
-    connect = sqlite3.connect
-    monkeypatch.setattr(sqlite3, "connect", lambda *a, **k: connect(*a, **{**k, "factory": Connection}))
+    monkeypatch.setattr(run_database, "_asked", meanwhile)
     return done
 
 
@@ -91,7 +117,7 @@ def test_a_folder_swapped_at_the_first_query(theirs_is, home, tmp_path, monkeypa
         mine.unlink()
         (home / "aside").rename(mine)
 
-    done = _at_first_query(monkeypatch, swap)
+    done = _at_first_query(monkeypatch, tmp_path, swap)
     assert _read(mine) == ["mine"] and done
     assert _all_in(person) == was
     # And it stays so.
@@ -164,7 +190,7 @@ def test_a_writer_at_work_is_seen(way, home):
 # not count, and the next one is whole. Its log and database stay as the writer left them.
 @posix
 @pytest.mark.parametrize("ends", [True, False])
-def test_a_writer_that_closes_meanwhile(ends, way, home, monkeypatch):
+def test_a_writer_that_closes_meanwhile(ends, way, home, tmp_path, monkeypatch):
     data = home / "data"
     con = _made(data, 1)
 
@@ -175,7 +201,7 @@ def test_a_writer_that_closes_meanwhile(ends, way, home, monkeypatch):
         if ends:
             con.close()
 
-    done = _at_first_query(monkeypatch, meanwhile)
+    done = _at_first_query(monkeypatch, tmp_path, meanwhile)
     assert _read(data) == [1, 2, 3] and done
     if not ends:
         con.execute("INSERT INTO t VALUES(4)")
@@ -186,10 +212,10 @@ def test_a_writer_that_closes_meanwhile(ends, way, home, monkeypatch):
 
 # A log that is made once Haskap has begun is no trouble, for either of them.
 @posix
-def test_a_log_made_meanwhile(way, home, monkeypatch):
+def test_a_log_made_meanwhile(way, home, tmp_path, monkeypatch):
     data, cons = home / "data", []
     _made(data, 1).close()
-    _at_first_query(monkeypatch, lambda: cons.append(_made(data, 2)))
+    _at_first_query(monkeypatch, tmp_path, lambda: cons.append(_made(data, 2)))
     assert _read(data) in ([1], [1, 2])
     assert (data / "s.db-wal").stat().st_size
     assert _read(data) == [1, 2]
@@ -220,19 +246,12 @@ def test_an_agent_that_was_cut_off(shm, way, home):
         assert _all_in(data) == was
 
 
-# A run that cuts the shared memory short while Haskap reads does not end Haskap.
+# A run that cuts the shared memory short while Haskap reads ends neither Haskap nor the reading.
 @posix
-def test_shared_memory_cut_short(home):
+def test_shared_memory_cut_short(home, tmp_path, monkeypatch):
     data = _cut_off(home / "data")
-    code = ("import sqlite3, sys, os\nfrom pathlib import Path\nfrom harness.runtime import run_database\n"
-            "class C(sqlite3.Connection):\n    def execute(self, sql, *a):\n        got = super().execute(sql, *a)\n"
-            "        os.truncate(sys.argv[1] + '-shm', 0)\n        return got\n"
-            "do = sqlite3.connect\nsqlite3.connect = lambda *a, **k: do(*a, **{**k, 'factory': C})\n"
-            "print(run_database.rows(Path(sys.argv[1]), 't', 'SELECT x FROM t'))")
-    got = subprocess.run([sys.executable, "-c", code, str(data / "s.db")], capture_output=True, text=True, check=False,
-                         env={**os.environ, "PYTHONPATH": str(Path(run_database.__file__).parents[2]),
-                              "HASKAP_HOME": str(home.parents[1] / "h")})
-    assert (got.returncode, got.stdout) == (0, "[(1,)]\n"), got.stderr
+    done = _at_first_query(monkeypatch, tmp_path, lambda: os.truncate(data / "s.db-shm", 0) or "cut")
+    assert _read(data) == [1] and done == ["cut"]
 
 
 # A database that is never the same twice is said to be unreadable; so is a damaged one. One that is not there is not.
@@ -278,19 +297,27 @@ def _said(home: Path, why: str, wait: float = 5, sql: str = SQL) -> float:
 
 
 ENDLESS = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT x FROM n"
+LONG = "instr(zeroblob(3900000), zeroblob(1900000) || x'01')"
 
 
 # Where the table belongs there is something that runs what the run wrote in it: rows without an end, none at all
-# without an end, one long call.
+# without an end, one long call. However its kind and name are spelled in the schema: SQLite takes them all.
+@pytest.mark.parametrize("spelled", ["", "type='VIEW'", "type=CAST(type AS BLOB)", "name=CAST(name AS BLOB)",
+                                     "name=name||char(0)||'x'"])
 @pytest.mark.parametrize("made", [
     f"CREATE VIEW t(x) AS {ENDLESS}", f"CREATE VIEW T(x) AS {ENDLESS} WHERE x < 0",
+    f"CREATE VIEW t(x) AS {ENDLESS} ORDER BY hex(randomblob(500))", f"CREATE VIEW t(x) AS SELECT {LONG}",
     "CREATE VIRTUAL TABLE t USING fts5(x)",
-    ("CREATE TABLE t(y); INSERT INTO t VALUES(1); "
-     "ALTER TABLE t ADD COLUMN X AS (instr(zeroblob(40000000), zeroblob(20000000) || x'01'))")])
-def test_a_table_that_is_none_is_refused(made, home):
+    f"CREATE TABLE t(y); INSERT INTO t VALUES(1); ALTER TABLE t ADD COLUMN X AS ({LONG})"])
+def test_a_table_that_is_none_is_refused(made, spelled, home):
+    if spelled.startswith("type='") and "TABLE" in made:
+        spelled = "type='TABLE'"
     con = _made(home / "data")
     con.execute("DROP TABLE t")
     con.executescript(made)
+    if spelled:
+        con.execute("PRAGMA writable_schema=ON")
+        con.execute(f"UPDATE sqlite_master SET {spelled} WHERE name='t' COLLATE NOCASE")
     con.close()
     assert _said(home, "t in it is not a plain table") < 3
 
@@ -306,20 +333,97 @@ def test_what_is_beside_the_table_does_not_matter(home):
     assert _read(home / "data") == ["abc"] and _read(home / "data", "SELECT len FROM t") == [3]
 
 
-# Only as many rows as are asked for are fetched, and a reading has an end, whatever it is at.
-def test_a_reading_has_an_end(home, monkeypatch):
-    _made(home / "data", 1, 2, 3).close()
-    assert run_database.rows(home / "data" / "s.db", "t", ENDLESS) == [(1,)]
-    monkeypatch.setattr(run_database, "SECONDS", 0.5)
-    assert _said(home, "longer than 0.5 seconds", sql=ENDLESS + " WHERE x < 0") < 3
+# Another table than the one that is named is not read, nor anything called, whatever is asked.
+@pytest.mark.parametrize("sql", ["SELECT y FROM other", "SELECT x FROM t WHERE x IN (SELECT y FROM other)",
+                                 "SELECT hex(x) FROM t", ENDLESS])
+def test_nothing_else_is_read(sql, home):
+    con = _made(home / "data", 1)
+    con.execute("CREATE TABLE other(y)")
+    con.close()
+    assert _said(home, "t in it is not a plain table", sql=sql) < 3
 
 
-# A value as long as a big session is read, one longer than the bound is not.
-def test_a_long_value(home, monkeypatch):
-    _made(home / "data", b"x" * 20_000_000).close()
-    assert len(_read(home / "data")[0]) == 20_000_000
-    monkeypatch.setattr(run_database, "LONGEST", 10_000_000)
-    assert _said(home, "longer than 10 MB") < 3
+# So it is where Haskap reads the sessions of OpenCode and goose: said, soon, and with nothing written.
+@pytest.mark.parametrize("spelled", ["type='VIEW'", "type=CAST(type AS BLOB)", "name=CAST(name AS BLOB)",
+                                     "name=name||char(0)||'x'"])
+@pytest.mark.parametrize("does", [f"SELECT 's', {LONG}", f"SELECT * FROM ({ENDLESS}), (SELECT 1) ORDER BY hex(randomblob(500))"])
+@pytest.mark.parametrize("agent", ["OpenCode", "goose"])
+def test_the_sessions_of_an_agent(agent, does, spelled, home, monkeypatch):
+    from adapters.goose_adapter import runner
+    from adapters.opencode_adapter import own_runs
+
+    table, column = {"OpenCode": ("session_v2", "directory"), "goose": ("sessions", "name")}[agent]
+    at = home / "opencode" / "opencode.db"
+    at.parent.mkdir()
+    with closing(sqlite3.connect(at, isolation_level=None)) as con:
+        con.execute(f"CREATE VIEW {table}(id, {column}) AS {does}")
+        con.execute("PRAGMA writable_schema=ON")
+        con.execute(f"UPDATE sqlite_master SET {spelled}")
+    monkeypatch.setattr(runner, "sessions_db", lambda _ctx: at)
+    monkeypatch.setattr(run_database, "SECONDS", 3)
+    start = time.monotonic()
+    with pytest.raises(ValueError, match=f"{agent}'s sessions cannot be read.*{table} in it is not a plain table"):
+        own_runs.place_of(home, "s") if agent == "OpenCode" else runner._sessions(None, "SELECT id, name FROM sessions")
+    assert time.monotonic() - start < 3
+    assert sys.platform == "win32" or _tidy(home)
+
+
+# What goose noted of a session's extensions is not taken when it is nested without an end, or far longer than such
+# notes are.
+@pytest.mark.parametrize("noted", ["[" * 200_000, "[" + "[]," * 2_000_000 + "[]]"])
+def test_what_goose_noted_of_a_session(noted, home, monkeypatch):
+    from adapters.goose_adapter import runner
+
+    con = _made(home / "data")
+    con.execute("CREATE TABLE sessions(id, name, extension_data, session_type, updated_at)")
+    con.execute("INSERT INTO sessions VALUES('s', 'n', ?, 'user', 1)", (noted,))
+    con.close()
+    monkeypatch.setattr(runner, "sessions_db", lambda _ctx: home / "data" / "s.db")
+    with pytest.raises(ValueError, match="cannot be read"):
+        runner.resumed_session(None, "last")
+
+
+# Were a database to pass for a plain one all the same, its reading has an end: in time, even within one call that
+# SQLite cannot be stopped in, and in memory; and it writes nothing. So does one that only takes long.
+@pytest.mark.parametrize("made, why", [
+    (f"CREATE VIEW t(x) AS SELECT {LONG}", "longer than 1 seconds"),
+    (f"CREATE VIEW t(x) AS {ENDLESS} WHERE x < 0", "longer than 1 seconds"),
+    (f"CREATE VIEW t(x) AS {ENDLESS} ORDER BY hex(randomblob(500))", "more than 256 MB of memory|longer than 1 seconds")])
+def test_a_reading_has_an_end_whatever_it_is_at(made, why, home, tmp_path, monkeypatch):
+    con = _made(home / "data")
+    con.execute("DROP TABLE t")
+    con.execute(made)
+    con.close()
+    monkeypatch.setattr(run_database, "SECONDS", 1)
+    _worker(monkeypatch, tmp_path, "r._guarded = lambda *_a: True")
+    assert _said(home, why, sql="SELECT x FROM t") < 4
+
+
+def test_a_long_reading_has_an_end(home, monkeypatch):
+    _made(home / "data", *range(300)).close()
+    assert run_database.rows(home / "data" / "s.db", "t", SQL) == [(0,)]
+    monkeypatch.setattr(run_database, "SECONDS", 1)
+    assert _said(home, "longer than 1 seconds", sql="SELECT a.x FROM t a, t b, t c, t d, t e WHERE a.x + b.x + c.x + d.x + e.x < 0") < 4
+
+
+# A program that says nothing, or something else, gives no rows.
+@pytest.mark.parametrize("says", ["", "[]", "{}", '{"rows": [1]}', "x" * 100, '{"rows": [[{"b": 1}]]}'])
+def test_an_answer_that_is_none(says, home, tmp_path, monkeypatch):
+    _made(home / "data", 1).close()
+    _worker(monkeypatch, tmp_path, f"sys.stdout.write({says!r}); sys.exit()")
+    assert _said(home, "without an answer") < 3
+
+
+# What is kept comes as it is; a value longer than the names, folders and settings that are read here is refused, and
+# is no trouble in a column that is not read.
+def test_values_of_every_kind(home):
+    con = _made(home / "data", None, 1, 2.5, "a\n\u00e9\U0001f600", b"\x00\xff", "x" * 3_000_000)
+    con.execute("CREATE TABLE s AS SELECT x, zeroblob(20000000) AS y FROM t WHERE x = 1")
+    con.close()
+    assert _read(home / "data") == [None, 1, 2.5, "a\n\u00e9\U0001f600", "x" * 3_000_000, b"\x00\xff"]
+    assert run_database.rows(home / "data" / "s.db", "s", "SELECT x FROM s") == [(1,)]
+    with pytest.raises(run_database.Unreadable, match="longer than 4 MB"):
+        run_database.rows(home / "data" / "s.db", "s", "SELECT y FROM s")
 
 
 # A run gives the database so many names that it can have no more: it is not copied for it.
@@ -339,7 +443,7 @@ def test_too_many_names(home, monkeypatch):
 @posix
 def test_a_copy_has_an_end(home, tmp_path, monkeypatch):
     data, to = home / "data" / "s.db", tmp_path / "copy"
-    _made(data.parent, b"x" * 3_000_000).close()
+    _made(data.parent, "x" * 3_000_000).close()
     monkeypatch.setattr(os, "link", lambda *_a, **_k: (_ for _ in ()).throw(OSError(errno.EXDEV, "another disk")))
 
     def copied(end: float = 60) -> None:

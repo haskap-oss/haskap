@@ -150,7 +150,7 @@ def _sessions(ctx, sql: str, args: tuple = ()) -> list[tuple]:
     except FileNotFoundError:
         return []
     except (OSError, sqlite3.Error) as exc:
-        raise ValueError(f"goose's sessions cannot be read: {exc}") from None
+        raise ValueError(f"goose's sessions cannot be read: {getattr(exc, 'strerror', None) or exc}") from None
 
 
 # Returns: (its id, its saved extensions) of the session a "resume:" line names: "last" (its
@@ -173,7 +173,7 @@ def resumed_session(ctx, which: str) -> tuple[str, list[dict]]:
     try:
         saved = (json.loads(data or "{}").get("enabled_extensions.v0") or {}).get(
             "extensions") or []
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
         raise ValueError(f"goose's session {sid} cannot be read") from None
     return str(sid), [x for x in saved if isinstance(x, dict)]
 
@@ -742,7 +742,7 @@ class _Runner:
 def _list(path: Path) -> list:
     try:
         got = json.loads(anchored.read_bytes(path.parent, path.name) or b"[]")
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return []
     return got if isinstance(got, list) else []
 

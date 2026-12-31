@@ -11,32 +11,40 @@
 #   writing agent holds are not seen either, and what was read counts only when the database did not change
 #   meanwhile and its log was not begun anew; else it is read again. (What is added to the log meanwhile is no
 #   change: it comes after the point the reading goes by.)
-#   What a run made can also be built to never end, or to use up the memory or the disk. So the table that is read
-#   must be a plain one (a view, a virtual table and a column that is worked out as it is read run what the run wrote
-#   in them), only as many rows are fetched as are asked for, and a value's length, what is copied and the time it all
-#   takes have an end, far above what a big database on a slow disk needs. Which of them it was is said.
+#   What a run made can also be built to never end, to use up the memory or the disk, or to end whoever reads it. So a
+#   process of its own reads it (harness/runtime/run_database_read.py), which has a little memory, can write next to
+#   nothing, and is ended when its time is over; it takes some hundredths of a second. The table that is read must be
+#   a plain one (a view, a virtual table and a column worked out as it is read run what the run wrote in them), and
+#   only as many rows are fetched as are asked for. The bounds are far above what a big database on a slow disk needs,
+#   and which of them it was is said.
 #   On Windows it is opened where it is: the folders on the way are held, and cannot be replaced.
 # Used by: adapters/goose_adapter/runner.py, adapters/opencode_adapter/own_runs.py; tests/runtime/test_run_database.py.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import errno
+import json
 import os
-import re
 import secrets
 import shutil
 import sqlite3
 import stat
+import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import BinaryIO, NamedTuple
 
 from harness import paths
-from harness.runtime import anchored, file_lock
+from harness.runtime import anchored, file_lock, run_database_read
+from harness.runtime.run_env import subprocess_env
 
+# The program that asks SQLite.
+WORKER = Path(run_database_read.__file__).resolve()
 # The folder in Haskap's data that holds each reading's own folder for as long as it takes.
 FOLDER = "session-reads"
 # The name a database has there, and what follows it in the names of the files beside it.
@@ -49,9 +57,9 @@ _TICK = 0.02
 # The least number of times a database that changes meanwhile is read.
 _TRIES = 5
 # For how many seconds one is read, all told.
-SECONDS = 120.0
-# How long, in bytes, a value or row of it may be.
-LONGEST = 100_000_000
+SECONDS = 60.0
+# How long, in bytes, a value of it may be: what is read here are names, folders and lists of settings.
+LONGEST = 4_000_000
 # How much of one that can have no second name is copied, in bytes (and never more than half of what is free).
 COPIED = 4 << 30
 
@@ -63,6 +71,11 @@ class Unreadable(OSError):
 
 # It cannot be read, and trying again does not help.
 class _Never(Exception):
+    pass
+
+
+# A change to it was cut off, and is still to be taken back.
+class _CutOff(Exception):
     pass
 
 
@@ -96,52 +109,49 @@ def rows(db: Path, of: str, query: str, values: tuple = (), most: int = 1, wait:
         except (_Never, anchored.UnsafePath) as exc:
             why = getattr(exc, "strerror", None) or str(exc)
             break
-        except sqlite3.Error as exc:
-            why, code = str(exc), getattr(exc, "sqlite_errorcode", 0)
-            if code == sqlite3.SQLITE_ERROR:
-                raise
-            if code == sqlite3.SQLITE_INTERRUPT:
-                why = _late()
+        except _CutOff as exc:
+            # (Or a copy was made while the agent wrote: that is over in a moment.)
+            why = str(exc)
+            if tries >= _TRIES:
                 break
-            if code == sqlite3.SQLITE_TOOBIG:
-                why = f"a value in it is longer than {LONGEST // 1_000_000} MB"
-                break
-            if code == sqlite3.SQLITE_READONLY_ROLLBACK:
-                # (Or a copy was made while the agent wrote: that is over in a moment.)
-                why = "the agent was cut off while it wrote in it, and repairs it when it next starts"
-                if tries >= _TRIES:
-                    break
         except OSError as exc:
             why = exc.strerror or str(exc)
         time.sleep(min(0.02 * tries, 0.2))
     raise Unreadable(errno.EIO, f"{db.name} could not be read: {why}")
 
 
-def _late() -> str:
-    return f"it took longer than {SECONDS:g} seconds"
-
-
+# Has run_database_read.py ask it of the database ``at``. ``wait``: for how long, in seconds, a lock is waited for.
+# Returns: The rows.
+# Errors: sqlite3.OperationalError when the database does not have what the query names; _Never; Unreadable.
 def _asked(at: Path, ask: _Question, wait: float) -> list[tuple]:
-    with contextlib.closing(sqlite3.connect(f"{at.absolute().as_uri()}?mode=ro", uri=True, timeout=wait)) as con:
-        con.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, LONGEST)
-        con.set_progress_handler(lambda: time.monotonic() > ask.end, 2000)
-        con.execute("PRAGMA trusted_schema=OFF")
-        _plain_table(con, ask)
-        return con.execute(ask.query, ask.values).fetchmany(ask.most)
-
-
-# Errors: _Never when what the question reads is no table that only holds what was written in it.
-def _plain_table(con: sqlite3.Connection, ask: _Question) -> None:
-    found = con.execute("SELECT type, substr(sql, 1, 13) FROM sqlite_master WHERE name = ? COLLATE NOCASE AND type IN "
-                        "('table', 'view')", (ask.of,)).fetchone()
-    if found is None:
-        return
-    # (SQLite writes these words so itself, whatever the statement was.)
-    plain = found == ("table", "CREATE TABLE ")
-    # (2: a column worked out as it is read.)
-    if not plain or any(c[6] == 2 and re.search(rf"\b{re.escape(str(c[1]))}\b", ask.query, re.IGNORECASE)
-                        for c in con.execute(f"PRAGMA table_xinfo({ask.of})")):
-        raise _Never(f"{ask.of} in it is not a plain table")
+    left = max(ask.end - time.monotonic(), 0.01)
+    request = {"at": str(at), "of": ask.of, "query": ask.query, "values": ask.values, "most": ask.most,
+               "longest": LONGEST, "wait": wait, "cpu": int(left) + 2}
+    with tempfile.TemporaryFile() as out:
+        try:
+            subprocess.run([sys.executable, "-I", "-S", str(WORKER)], input=json.dumps(request).encode(), stdout=out,
+                           stderr=subprocess.DEVNULL, timeout=left, check=False, env=subprocess_env(),
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except subprocess.TimeoutExpired:
+            raise _Never(f"it took longer than {SECONDS:g} seconds") from None
+        out.seek(0)
+        said = out.read(run_database_read.ANSWER + 1)
+    try:
+        got = json.loads(said)
+        if "rows" in got:
+            return [tuple(base64.b64decode(v["bytes"]) if isinstance(v, dict) else v for v in row) for row in got["rows"]]
+        code, why = got.get("code"), str(got.get("never") or got["why"])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise _Never("its reading ended without an answer") from None
+    if code == sqlite3.SQLITE_ERROR:
+        raise sqlite3.OperationalError(why)
+    if code == sqlite3.SQLITE_TOOBIG:
+        raise _Never(f"a value in it is longer than {LONGEST // 1_000_000} MB")
+    if code == sqlite3.SQLITE_READONLY_ROLLBACK:
+        raise _CutOff("the agent was cut off while it wrote in it, and repairs it when it next starts")
+    if code is None:
+        raise _Never(why)
+    raise Unreadable(errno.EIO, why)
 
 
 def _in_place(db: Path, ask: _Question, wait: float) -> list[tuple]:
@@ -163,11 +173,11 @@ def _once(db: Path, ask: _Question, wait: float) -> list[tuple] | None:
             if not (room / _NAME).exists():
                 return None
             head = _head(room)
-            failed: sqlite3.Error | None = None
+            failed: Exception | None = None
             got: list[tuple] = []
             try:
                 got = _asked(room / _NAME, ask, wait)
-            except sqlite3.Error as exc:
+            except (sqlite3.Error, Unreadable, _CutOff) as exc:
                 failed = exc
             same = _head(room) == head
         try:
@@ -241,7 +251,7 @@ def _copied(src: BinaryIO, dst: BinaryIO, name: str, end: float) -> None:
         if read > most:
             raise _Never(f"{name} is larger than the {most // 1_000_000} MB that can be copied")
         if time.monotonic() > end:
-            raise _Never(_late())
+            raise _Never(f"it took longer than {SECONDS:g} seconds")
     anchored.copy_open(src, dst, told)
 
 
