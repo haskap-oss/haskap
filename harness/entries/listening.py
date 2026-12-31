@@ -38,7 +38,7 @@ def tick() -> bool:
         return False
     from harness.entries import setup
 
-    for e in setup.every_entry():
+    for e in setup.every_entry(naming=("scheduled",)):
         if not any(getattr(p, "scheduled", False) for p in e.manifest.entry_points):
             continue
         home, going = setup.home_path(e), _LOOKS.get(e.id)

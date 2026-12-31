@@ -490,7 +490,7 @@ def test_what_cannot_be_gone_back_to_says_why(world, monkeypatch):
         assert exc.value.kind == kind
     # A file of the project that is there no more: refused, and nothing half made is left.
     kept = step_starts.contents(world.run_dir)
-    sha = kept.get_json(step_starts.read(world.run_dir, "three", 1)["files"])["files"]["two.txt"][3]
+    sha = kept.list_of(step_starts.read(world.run_dir, "three", 1)["files"])["files"]["two.txt"][3]
     kept._path(sha).unlink()
     (world.workspace / "two.txt").unlink()
     with pytest.raises(go_back.GoBackError, match="two.txt"):

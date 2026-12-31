@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from harness.runtime import gemini, images
 from harness.ui import host_runs, run_connect
 from tests.ui.test_catalog_and_results import call, ui  # noqa: F401 - the fixture
@@ -49,6 +51,9 @@ def test_what_a_run_needs_connected_is_found_and_goes_once_connected(tmp_path, m
     assert run_connect.needed(tmp_path, "ppt-master", why) == []
     # An account its failure does not name is not offered.
     monkeypatch.setattr(accounts, "status", lambda ids=None: [_account(False)])
+    assert run_connect.needed(tmp_path, "ppt-master", ["it failed"]) == []
+    # (Nor is how any stands asked, which reads the whole catalog, each time a run is opened.)
+    monkeypatch.setattr(accounts, "status", lambda ids=None: pytest.fail("asked"))
     assert run_connect.needed(tmp_path, "ppt-master", ["it failed"]) == []
 
 

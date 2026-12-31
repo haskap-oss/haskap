@@ -82,16 +82,13 @@ def due(now: float | None = None) -> list[tuple]:
 
     now = time.time() if now is None else now
     out = []
-    for e in setup.every_entry():
+    for e in setup.every_entry(naming=("scheduled",)):
         point = next((p.id for p in e.manifest.entry_points if getattr(p, "scheduled", False)),
                      None)
-        if point is None or not e.manifest.sandbox.home:
-            continue
-        s = setup.setup_of(e)
-        if s is None or not s.get("installed"):
+        if point is None or not e.manifest.sandbox.home or not setup._installed(e):
             continue
         jobs = []
-        for j in s["schedules"]:
+        for j in setup.listing(e, setup.home_path(e))["schedules"]:
             next_at = _when(j.get("next"))
             if j.get("enabled") and next_at is not None and next_at <= now:
                 jobs.append(j)

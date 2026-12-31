@@ -356,8 +356,9 @@ def test_a_licence_is_read_and_accepted_before_install(journey, tmp_path, monkey
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#catalog/android-skills'; return 1")
-        page.js(POP + " await until(() => document.querySelector('[data-part=entry-setup-licence]'),"
-                " 15000); return 1")
+        # (The text to accept may be there a moment after the group is.)
+        page.js(POP + " await until(() => document.querySelector('[data-part=entry-setup-licence]"
+                " [data-part=entry-licence-text]'), 15000); return 1")
         got = page.js("""const g = document.querySelector('[data-part=entry-setup-licence]');
             return {accepted: g.dataset.accepted, text: g.querySelector('[data-part=entry-licence-text]').textContent,
                     button: !!g.querySelector('[data-part=entry-licence-accept]'), words: g.innerText}""")
