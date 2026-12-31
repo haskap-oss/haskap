@@ -89,13 +89,14 @@ class Unavailable(RuntimeError):
     pass
 
 
-# Returns: The temporary folders a driver run may not read: /tmp and this process's own.
+# Returns: The temporary folders a driver run may not read, where programs of the person's put their
+#   files: /tmp, /var/tmp (the one that is kept when the computer starts again) and this process's own.
 def temp_places() -> list[Path]:
-    return [Path("/tmp"), Path(tempfile.gettempdir())]
+    return [Path("/tmp"), Path("/var/tmp"), Path(tempfile.gettempdir())]
 
 
-# Returns: The places a driver run may not read: Haskap's own folders, the home folder and /tmp,
-#   each in both spellings.
+# Returns: The places a driver run may not read: Haskap's own folders, the home folder and the temporary
+#   folders (temp_places), each in both spellings.
 def scope() -> list[str]:
     from harness import paths
 
