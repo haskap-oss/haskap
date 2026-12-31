@@ -32,7 +32,7 @@ from typing import ClassVar
 import pytest
 import yaml
 
-from harness.entries import broker, install, upstream
+from harness.entries import broker, install, run_links, upstream
 from harness.entries import run as entry_run
 from harness.runtime import proxy, risk_checker
 from tests.entries.test_manifest_and_registry import COMMIT, _m
@@ -391,3 +391,183 @@ def test_on_a_mac_the_native_claude_codes_own_folder_may_be_read(world, tmp_path
     req["plan"]["ro"] = [str(folder.parent)]
     with pytest.raises(broker.Refused, match="may not read"):
         world["broker"].command(req)
+
+
+# What the program of the first run leaves in its own folders: links that lead out of them, one that does not, and a
+# pipe nobody writes to.
+LEAVES = """
+import os
+home, out, away = os.environ["HOME"], os.environ["OUT"], os.environ["TASK_AWAY"]
+os.symlink(os.path.join(away, "notes.txt"), os.path.join(home, "settings.json"))
+os.symlink(away, os.path.join(home, "config"))
+os.symlink(os.path.join(away, "new.txt"), os.path.join(home, "later.json"))
+os.symlink(os.path.join(away, "notes.txt"), os.path.join(home, "said.json"))
+os.makedirs(os.path.join(home, "deep"))
+os.symlink("../kept.txt", os.path.join(home, "deep", "own"))
+os.mkfifo(os.path.join(home, "pipe"))
+open(os.path.join(home, "kept.txt"), "w").write("the run's own")
+open(os.path.join(out, "report.md"), "w").write("# Done\\n")
+"""
+
+
+# A step cut off runs again in the same folders: what Haskap and the adapter write and read there never goes through a
+# link the program left, and what it made there itself stays.
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows' jail makes no links")
+def test_a_link_a_run_leaves_in_its_folders_is_not_followed(world, tmp_path):
+    away = tmp_path / "home of the person"
+    away.mkdir()
+    (away / "notes.txt").write_text("private", encoding="utf-8")
+    src = world["co"] / "catalog_upstream" / "echo-agent"
+    (src / "echo_agent.py").write_text(LEAVES, encoding="utf-8")
+    upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1", licence="MIT",
+                          imported="2026-11-13")
+    runner = world["co"] / "adapters" / "echo_agent_adapter" / "runner.py"
+    runner.write_text(RUNNER.replace('        return LaunchPlan(', f"""        env["TASK_AWAY"] = {str(away)!r}
+        (ctx.scratch / "config").mkdir(exist_ok=True)
+        for name in ("settings.json", "later.json", "config/tool.json"):
+            (ctx.scratch / name).write_text("written by Haskap", encoding="utf-8")
+        for name in ("settings.json", "later.json", "config/tool.json", "config"):
+            at = ctx.scratch / name
+            at.rmdir() if at.is_dir() else at.unlink()
+        return LaunchPlan(""").replace('        if returncode == 0', """        said = ctx.scratch / "said.json"
+        if said.exists():
+            return Outcome(status="failed", detail="read " + said.read_text(encoding="utf-8"))
+        if returncode == 0"""), encoding="utf-8")
+    scratch = world["run"] / "scratch"
+    outcome = _run(world)
+    assert outcome.status == "completed", outcome
+    assert (scratch / "deep" / "own").read_text(encoding="utf-8") == "the run's own"
+    # (Cut off before Haskap looked at what it left.)
+    for name, to in (("settings.json", away / "notes.txt"), ("config", away), ("later.json", away / "new.txt")):
+        (scratch / name).unlink(missing_ok=True)
+        (scratch / name).symlink_to(to)
+    (scratch / "deep" / "own").unlink()
+    _run(world)
+    assert {p.name: p.read_text(encoding="utf-8") for p in away.iterdir()} == {"notes.txt": "private"}
+
+
+# Which links go: those out of its folders, through another link, into a folder it closed, or to this process's own
+# files. Those inside and those that were there before (as they were) stay.
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="folders closed to their owner")
+def test_which_links_of_a_run_are_taken_away(tmp_path):
+    top, away = tmp_path / "top", tmp_path / "away"
+    (top / "shut").mkdir(parents=True)
+    away.mkdir()
+    (top / "in.txt").write_text("in", encoding="utf-8")
+    had = {"in": "in.txt", "round": f"../{top.name}/in.txt", "before": str(away), "itself": "itself"}
+    gone = {"out": "../away", "chain": "out/x", "me": "/proc/self/fd/0", "changed": str(away), "system": "/bin/sh",
+            "none": str(tmp_path / "none"), "secret": str(tmp_path), "shut/out": str(away)}
+    (top / "before").symlink_to(away)
+    (top / "changed").symlink_to("in.txt")
+    known = run_links.now(top)
+    (top / "changed").unlink()
+    for name, to in {**had, **gone}.items():
+        if name != "before":
+            (top / name).symlink_to(to)
+    os.mkfifo(top / "pipe")
+    (top / "shut").chmod(0o300)
+    deep = os.open(top, os.O_RDONLY)
+    for _ in range(30):                         # (longer than any path)
+        os.mkdir("d" * 200, dir_fd=deep)
+        deep, was = os.open("d" * 200, os.O_RDONLY, dir_fd=deep), deep
+        os.close(was)
+    os.close(deep)
+    run_links.take(top, tmp_path / "out", [top], known)
+    assert run_links._kept(top) == {f"scratch/{k}": v for k, v in gone.items()}
+    assert {p.name for p in top.iterdir() if p.is_symlink()} == set(had) and not (top / "pipe").exists()
+    run_links.take(top, tmp_path / "out", [top, tmp_path / "out"], known)
+    assert len(run_links._kept(top)) == len(gone) and not list(away.iterdir())
+    subprocess.run(["rm", "-rf", str(top)], check=True)
+
+
+# Which links come back: those into what the step is given, also through one another. Not one out of it (through a
+# link in the working copy neither), to the sandbox's own /tmp, where something is now, or below a link or outside of
+# its folders, whatever the record says.
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows' jail makes no links")
+def test_which_links_of_a_run_are_given_back(tmp_path):
+    top, out, ws, away = (tmp_path / n for n in ("top", "out", "ws", "away"))
+    for d in (top / "env", out, ws / "src", away):
+        d.mkdir(parents=True)
+    (ws / "a.txt").write_text("a", encoding="utf-8")
+    (ws / "leads").symlink_to(away)
+    (top / "had").symlink_to(away)
+    back = {"scratch/env/ws": str(ws), "scratch/env/through": "ws/src", "outputs/a": str(ws / "a.txt"),
+            "scratch/env/sh": "/bin/sh"}
+    kept = {**back, "scratch/away": str(away), "scratch/by": str(ws / "leads"), "scratch/late": "by/x",
+            "scratch/tmp": "/tmp/x", "scratch/env": str(ws), "scratch/had/x": str(ws), "scratch/../up": str(ws),
+            "scratch//abs": str(ws), "scratch/no/way": str(ws), "elsewhere/x": str(ws), "scratch/null": "a\0b"}
+    run_links.record(top).write_text(json.dumps(kept), encoding="utf-8")
+    run_links.give_back(top, out, [top, out, ws])
+    there = {f"{n}/{p.relative_to(d)}": os.readlink(p) for n, d in (("scratch", top), ("outputs", out))
+             for p in d.rglob("*") if p.is_symlink()}
+    assert there == {**back, "scratch/had": str(away)}
+    assert not run_links.record(top).exists() and not list(away.iterdir()) and not (tmp_path / "up").is_symlink()
+    run_links.record(top).write_text("[1", encoding="utf-8")
+    run_links.give_back(top, out, [top])
+
+
+# A step that goes on has the links its program made: its environment's interpreter, and into the working copy. While
+# Haskap and the adapter write, before its program starts, none of them is there; nor after it, while they read.
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows' jail makes no links")
+def test_a_step_that_goes_on_has_its_own_links_again(world, tmp_path):
+    (world["run"] / "ws").joinpath("a.txt").write_text("the project's", encoding="utf-8")
+    src = world["co"] / "catalog_upstream" / "echo-agent"
+    (src / "echo_agent.py").write_text("""
+import os, subprocess, sys
+home, out, ws = os.environ["HOME"], os.environ["OUT"], os.getcwd()
+env = os.path.join(home, "env")
+if not os.path.lexists(env):
+    os.makedirs(env)
+    os.symlink(os.path.realpath(sys.executable), os.path.join(env, "python"))
+    os.symlink(os.path.realpath(__file__), os.path.join(env, "tool"))
+    os.symlink(ws, os.path.join(home, "work"))
+    os.symlink(os.path.join(ws, "a.txt"), os.path.join(home, "settings.json"))
+    os.symlink("/tmp/own", os.path.join(home, "own"))
+    said = "made"
+else:
+    said = subprocess.run([os.path.join(env, "python"), "-c", "print('it runs')"], capture_output=True, text=True).stdout
+    said += open(os.path.join(home, "work", "a.txt")).read() + str(os.path.lexists(os.path.join(home, "own")))
+open(os.path.join(out, "report.md"), "w").write(said)
+""", encoding="utf-8")
+    upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1", licence="MIT",
+                          imported="2026-11-13")
+    runner = world["co"] / "adapters" / "echo_agent_adapter" / "runner.py"
+    runner.write_text(RUNNER.replace('        return LaunchPlan(', """        (ctx.scratch / "settings.json").write_text(
+            "written by Haskap", encoding="utf-8")
+        assert not (ctx.scratch / "work").is_symlink() and not (ctx.scratch / "env" / "python").is_symlink()
+        if not (ctx.scratch / "env").exists():
+            (ctx.scratch / "settings.json").unlink()
+        return LaunchPlan(""").replace('        if returncode == 0', """        assert not (ctx.scratch / "work").is_symlink()
+        if returncode == 0"""), encoding="utf-8")
+    scratch, report = world["run"] / "scratch", world["run"] / "out" / "report.md"
+    assert _run(world).status == "completed" and report.read_text(encoding="utf-8") == "made"
+    assert set(run_links._kept(scratch)) == {f"scratch/{n}" for n in (
+        "env/python", "env/tool", "work", "settings.json", "own")}
+    outcome = _run(world)
+    assert outcome.status == "completed", outcome
+    assert report.read_text(encoding="utf-8") == "it runs\nthe project'sFalse"
+    assert (scratch / "settings.json").read_text(encoding="utf-8") == "written by Haskap"
+    assert (world["run"] / "ws" / "a.txt").read_text(encoding="utf-8") == "the project's"
+    assert set(run_links._kept(scratch)) == {"scratch/env/python", "scratch/env/tool", "scratch/work"}
+
+
+# What a run's browser downloaded goes into the run's own outputs, never through a link its program put there.
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows' jail makes no links")
+def test_downloads_are_not_handed_on_through_a_link(tmp_path):
+    from harness.runtime import browser_relay
+
+    away, out, src = tmp_path / "away", tmp_path / "out", tmp_path / "got"
+    for d in (away, out, src):
+        d.mkdir()
+    record = tmp_path / "browser.jsonl"
+    record.write_text("".join(json.dumps({"kind": "download", "status": "completed", "guid": g, "name": n}) + "\n"
+                              for g, n in (("g1", ".profile"), ("g2", "b.txt"))), encoding="utf-8")
+    for g in ("g1", "g2"):
+        (src / g).write_text(g, encoding="utf-8")
+    (out / "downloads").symlink_to(away, target_is_directory=True)
+    run = object.__new__(entry_run._BrowserRun)
+    run.request, run.folder, run.entry_id = {"downloads": str(src), "record": str(record)}, tmp_path, "x"
+    run.hand_on(out)
+    assert not list(away.iterdir())
+    assert {p.name: p.read_text(encoding="utf-8") for p in (out / "downloads").iterdir()} == {".profile": "g1", "b.txt": "g2"}
+    assert browser_relay.rows(record)[-1]["status"] == "handed_on"
