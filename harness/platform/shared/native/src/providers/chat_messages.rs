@@ -14,8 +14,8 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyInt, PyList, PySlice, PyString};
 use regex::Regex;
 
-use crate::obj::{Any, Dict, as_dict, dict, is, is_bool, items, joined, string, text};
-use crate::py::{Text, dumps, get, loads, or, str_of};
+use crate::obj::{Any, Dict, as_dict, dict, is, is_bool, items, string, text};
+use crate::py::{Text, dumps, get, joined, loads, or, str_of};
 
 pyo3::create_exception!(
     harness.providers.chat_messages,

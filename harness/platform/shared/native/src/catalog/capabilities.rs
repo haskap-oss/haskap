@@ -11,6 +11,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyFrozenSet, PyInt, PyTuple};
 
 use crate::obj::{Any, Dict, as_dict, call, dict, dict_at, items_at, quiet, some, string, whole};
+use crate::providers::client_models::{Lists, reporter};
 use crate::py::Text;
 
 // The figures of a model that a client may report, Haskap may have noted, and models.dev may have.
@@ -112,11 +113,21 @@ impl Table {
         model: Text,
         py: Python<'py>,
     ) -> PyResult<Option<Dict<'py>>> {
-        let Some(got) = self.figures(py, &route, &model)? else {
+        let Some(got) = self.figures(py, &route, &model, lists(py)?.as_ref())? else {
             return Ok(None);
         };
         Ok(Some(got.values(&route)?))
     }
+}
+
+// Returns: What the connections' clients listed (harness/providers/client_models.py _lists), None where
+//   that cannot be read (a sandbox).
+pub fn lists(py: Python<'_>) -> PyResult<Option<Bound<'_, Lists>>> {
+    let held = quiet(
+        py,
+        call(py, "harness.providers.client_models", "_lists", ()),
+    )?;
+    Ok(held.map(|l| l.cast_into()).transpose()?)
 }
 
 // What one model can do on one connection.
@@ -147,12 +158,13 @@ impl Table {
     }
 
     // Returns: What ``model`` can do on ``route`` (its own record with what the connection's says
-    //   otherwise), or None when it is not served there.
+    //   otherwise), or None when it is not served there. ``lists``: what the connections' clients listed.
     pub fn figures<'py>(
         &self,
         py: Python<'py>,
         route: &Text,
         model: &Text,
+        lists: Option<&Bound<'py, Lists>>,
     ) -> PyResult<Option<Figures<'py>>> {
         let Some(name) = self.reference(py, route, model)? else {
             return Ok(None);
@@ -177,7 +189,7 @@ impl Table {
             figures: [None, None],
             by: None,
         };
-        out.fill(py, route)?;
+        out.fill(py, route, lists)?;
         Ok(Some(out))
     }
 }
@@ -194,24 +206,26 @@ impl<'py> Figures<'py> {
     // Finds each figure in its order: the client's report for this account, Haskap's notes, the models.dev
     // snapshot (not for one the notes mark unknown). A model only a client listed has no notes of Haskap's:
     // its record's figures are the snapshot's.
-    fn fill(&mut self, py: Python<'py>, route: &Text) -> PyResult<()> {
-        let told = call(
-            py,
-            "harness.providers.client_models",
-            "reported",
-            (route, &self.name),
-        );
-        // (No report readable here, a sandbox: Haskap's notes.)
-        let told = quiet(py, told)?
-            .and_then(|d| as_dict(&d))
-            .unwrap_or_else(|| PyDict::new(py));
+    fn fill(
+        &mut self,
+        py: Python<'py>,
+        route: &Text,
+        lists: Option<&Bound<'py, Lists>>,
+    ) -> PyResult<()> {
+        let told = lists.map(|l| l.get().limits(py, route.clone(), self.name.clone()));
+        let told = match told {
+            Some(told) => quiet(py, told)?,
+            None => None,
+        };
+        let told = told.unwrap_or_else(|| PyDict::new(py));
         let mut snapshot: Option<Dict<'py>> = None;
         for (i, figure) in FIGURES.into_iter().enumerate() {
             if let Some(n) = some(&told, figure)? {
                 let n = py.get_type::<PyInt>().call1((n,))?;
                 self.figures[i] = Some((n, CLIENT));
                 self.status.set_item(figure, REPORTED)?;
-                self.by = told.get_item("by")?;
+                let name = route.into_bound_py_any(py)?;
+                self.by = Some(reporter(py, route.clone(), name)?);
                 continue;
             }
             if let Some(n) = whole(self.pick(figure)?) {

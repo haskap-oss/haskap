@@ -3,6 +3,10 @@
 //   as it is.
 // Used by: catalog, providers and runtime (the parts beside this file).
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::hash::Hash;
+
 use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PyString};
@@ -21,15 +25,6 @@ macro_rules! dict {
     }};
 }
 pub(crate) use dict;
-
-// Returns: Text of ``parts`` one after the other.
-pub fn joined(parts: &[&dyn AsRef<[u8]>]) -> Text {
-    let mut out = Text::default();
-    for part in parts {
-        out.push(part);
-    }
-    out
-}
 
 // Returns: ``value`` when it is a dict.
 pub fn as_dict<'py>(value: &Any<'py>) -> Option<Dict<'py>> {
@@ -67,6 +62,11 @@ pub fn text(value: &Any<'_>) -> PyResult<Text> {
     }
 }
 
+// Returns: ``str(value)``, "" for none.
+pub fn text_if(value: Option<Any<'_>>) -> PyResult<Text> {
+    value.map_or_else(|| Ok(Text::default()), |v| string(&v))
+}
+
 // Returns: ``str(held.get(key) or "")``.
 pub fn text_at(held: &Dict<'_>, key: &str) -> PyResult<Text> {
     held.get_item(key)?
@@ -102,6 +102,26 @@ pub fn dict_at<'py>(held: &Dict<'py>, key: impl IntoPyObject<'py>) -> PyResult<D
         None => Ok(PyDict::new(held.py())),
         Some(v) => Ok(v.cast_into()?),
     }
+}
+
+// Returns: What ``held`` keeps for ``key``: made by ``make`` when it has nothing.
+pub fn once<K: Hash + Eq + Clone, V: Clone>(
+    held: &RefCell<HashMap<K, V>>,
+    key: &K,
+    make: impl FnOnce() -> PyResult<V>,
+) -> PyResult<V> {
+    if let Some(had) = held.borrow().get(key) {
+        return Ok(had.clone());
+    }
+    let made = make()?;
+    held.borrow_mut().insert(key.clone(), made.clone());
+    Ok(made)
+}
+
+// Returns: ``value.name``, None where that is nothing to Python.
+pub fn attr<'py>(value: &Any<'py>, name: &str) -> PyResult<Option<Any<'py>>> {
+    let got = value.getattr(name)?;
+    Ok(if got.is_truthy()? { Some(got) } else { None })
 }
 
 // Returns: What the function ``name`` of the Python module ``module`` answers: the one that has the name

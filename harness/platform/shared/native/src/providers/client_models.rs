@@ -12,10 +12,10 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyInt, PyList, PyString};
 
 use crate::obj::{
-    Any, Dict, as_dict, call, dict, dict_at, is, items, items_at, joined, quiet, some, string,
-    text_at, whole,
+    Any, Dict, as_dict, call, dict, dict_at, is, items, items_at, quiet, some, string, text_at,
+    whole,
 };
-use crate::py::Text;
+use crate::py::{Text, joined};
 
 // The figures of a model a client may report.
 const FIGURES: [&str; 2] = ["context", "max_output"];
@@ -58,7 +58,7 @@ fn route_name<'py>(py: Python<'py>, route: &Text) -> PyResult<Option<Any<'py>>> 
 
 // Returns: Who reports ``route``'s limits, else its name, else ``other``.
 #[pyfunction]
-fn reporter<'py>(py: Python<'py>, route: Text, other: Any<'py>) -> PyResult<Any<'py>> {
+pub fn reporter<'py>(py: Python<'py>, route: Text, other: Any<'py>) -> PyResult<Any<'py>> {
     if let Some(who) = named(REPORTER, &route) {
         return who.into_bound_py_any(py);
     }
