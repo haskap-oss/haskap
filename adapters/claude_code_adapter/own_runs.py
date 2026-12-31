@@ -99,10 +99,13 @@ MODES = ("acceptEdits", "auto", "manual", "dontAsk", "plan")
 # What of its configuration folder is kept between runs: its sessions, the
 # memory in them, its plans, tasks and to-do lists, what it changed (for its rewind) and its
 # prompt history. Anything else (settings, plugins, skills, agents, commands, a sign-in) goes, so
-# nothing a command wrote there is read as its own configuration by the next run; and session-env and
-# shell-snapshots, which its shell runs before each command, and which it makes anew at each start.
+# nothing a command wrote there is read as its own configuration by the next run.
 KEPT = re.compile(r"projects|sessions|todos|tasks|teams|plans|file-history"
                   r"|agent-memory|history\.jsonl|paste-cache|image-cache|stats-cache\.json")
+# What its shell runs before each command (what the session's hooks set, how the shell was at its start):
+# each run has these empty and to itself (``each_own``), and Claude Code makes them anew at each start. The
+# two in the folder itself stay, empty: a run at work has its own over them.
+EACH_OWN = ("session-env", "shell-snapshots")
 # A session's name (its transcript's file).
 _ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
@@ -136,10 +139,28 @@ def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
 # Returns: Its configuration folder, kept between runs, with the answers to its first-start
 #   questions (its theme, that this folder is trusted) already in it.
 def kept_config(ctx) -> Path:
-    config = own_sessions.kept(ctx.entry.id, "config", KEPT)
+    config = own_sessions.kept(ctx.entry.id, "config", re.compile("|".join((KEPT.pattern, *EACH_OWN))))
     _from_plan(config)
     first_start(config)
     return config
+
+
+# Returns: The folders the run has to itself in ``config`` (LaunchPlan.own_folders), made. On a machine, whose
+#   copy of ``config`` is the run's alone, none: the two are emptied before they are sent there.
+def each_own(ctx, config: Path) -> tuple[tuple[Path, Path], ...]:
+    out = []
+    for name in EACH_OWN:
+        mine, there = ctx.scratch / "claude-own" / name, config / name
+        mine.mkdir(parents=True, exist_ok=True)
+        if there.is_symlink() or not there.is_dir():
+            own_sessions.remove(there)
+            there.mkdir(mode=0o700, exist_ok=True)
+        if getattr(ctx, "compute", "local") == "machine":
+            for p in there.iterdir():
+                own_sessions.remove(p)
+        else:
+            out.append((mine, there))
+    return tuple(out)
 
 
 # Copies to ``config``, once, what its runs on the plan kept while they had the folder of the plan's
@@ -153,11 +174,15 @@ def _from_plan(config: Path) -> None:
     old, note = Path(claude_code.config_dir()), config.parent / "plan-sessions-brought"
     if note.exists() or claude_code.signin_dir() == old:
         return
-    with open(config.parent / "plan-sessions.lock", "a+b") as held:
-        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+    # (No run is given the folder it is in, only ``config``: nothing there is a run's.)
+    held = os.open(config.parent / "plan-sessions.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        file_lock.flock(held, file_lock.LOCK_EX)
         if not note.exists():
             _bring_from_plan(old, config)
             note.touch(mode=0o600)
+    finally:
+        os.close(held)
 
 
 def _bring_from_plan(old: Path, config: Path) -> None:
