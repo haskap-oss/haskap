@@ -55,6 +55,7 @@ import time
 import uuid
 from pathlib import Path
 
+from harness.platform import native
 from harness.runtime import file_lock, run_control, winsock_unix
 from harness.subscription import classify
 from harness.subscription import copilot_cli as cli
@@ -64,6 +65,9 @@ from harness.subscription.codex_runtime import (
     RuntimeUnavailable,
     TurnResult,
 )
+
+# What the CLI prints read, and the turn followed (src/subscription/copilot_runtime.rs of the native library).
+_RULES = native.part("copilot_runtime")
 
 PROVIDER = "copilot"
 MCP_SERVER = "haskap"
@@ -80,7 +84,7 @@ SESSION_FOLDER_NOTE = ("\n\nThe session folder named above is private to the pro
                        "this conversation: your tools do not have it, so make no file there.")
 # The custom agent prompt GitHub documents a limit for ("up to 30,000 characters"): longer
 # instructions are given at the start of the session's first message instead.
-AGENT_PROMPT_MAX = 30_000
+AGENT_PROMPT_MAX = _RULES.AGENT_PROMPT_MAX
 # A prompt longer than this is piped on standard input (one argument is limited by the kernel).
 ARG_MAX_TEXT = 100_000
 # How long the gate waits for the CLI's own report of a Haskap tool call (its
@@ -100,15 +104,7 @@ def schema_note(schema: dict | None) -> str:
 # Returns: The session's agent file: its name, Haskap's tools only (none without a tool server),
 #   GitHub's web search when granted (``search``), and the instructions as its body when they fit GitHub's limit.
 def agent_file(name: str, instructions: str, tools: bool, search: bool = False) -> str:
-    body = instructions.strip()
-    if len(body) > AGENT_PROMPT_MAX:
-        body = "Follow the instructions given at the start of the first message."
-    allowed = ([f"{MCP_SERVER}/*"] if tools else []) \
-        + ([f"{SEARCH_SERVER}/{SEARCH_TOOL}"] if search else [])
-    return ("---\n" f"name: {name}\n"
-            "description: A Haskap role, with Haskap's tools only\n"
-            f"tools: {json.dumps(allowed)}\n---\n"
-            f"{body or 'Follow the instructions in the message.'}\n")
+    return _RULES.agent_file(name, instructions, tools, search)
 
 
 # The key a Haskap tool call is matched by: its tool and its arguments.
@@ -274,13 +270,8 @@ class ToolGate:
 
     # Whether one line from the CLI goes on: everything but a held ``tools/call``.
     def _passes(self, line: bytes) -> bool:
-        try:
-            msg = json.loads(line)
-        except ValueError:
-            return True
-        if not isinstance(msg, dict) or msg.get("method") != "tools/call":
-            return True
-        return self.admit(msg.get("params") if isinstance(msg.get("params"), dict) else {})
+        call = _RULES.tool_call(line)
+        return call is None or self.admit(call)
 
 
 # One role session on the GitHub Copilot CLI: ``start``, ``start_thread``/``resume_thread``,
@@ -508,7 +499,6 @@ class CopilotRuntime:
                usage_file: Path, on_text=None) -> TurnResult:
         from harness.subscription import draft_text
 
-        draft = draft_text.Draft(on_text)
         lines: queue.Queue = queue.Queue()
         err_tail: list[str] = []
 
@@ -523,227 +513,9 @@ class CopilotRuntime:
 
         threading.Thread(target=read, daemon=True).start()
         threading.Thread(target=read_err, daemon=True).start()
-        deadline = time.monotonic() + float(timeout)
-        calls: dict[str, dict] = {}
-        texts: list[str] = []
-        stop: dict = {}
-        # Why the account's policy keeps GitHub's server, and its search, off ("" when it does not).
-        policy = ""
-        bound = {"code": "haskapRequestBound",
-                 "message": f"stopped at the request bound of {max_requests}"}
-
-        # Whether the turn's requests reached its grant (the next would be past it).
-        def at_grant() -> bool:
-            return max_requests is not None and out.requests >= max(1, int(max_requests))
-
-        result: dict | None = None
-        session_error: dict | None = None
-        while True:
-            if not stop:
-                if self._cut:
-                    stop = {"code": "haskapTurnedOff", "message": "the connection was turned off"}
-                elif cancelled():
-                    stop = {"code": "haskapCancelled", "message": "the turn was cancelled"}
-                elif time.monotonic() > deadline:
-                    stop = {"code": "haskapTimeout",
-                            "message": f"the turn did not end within {int(timeout)}s"}
-                elif self.gate is not None and self.gate.held.is_set():
-                    # A tool result would have gone back past the grant: held, the turn ends.
-                    stop = bound
-                if stop:
-                    _end(proc)
-            # The last delta of a burst, passed on once its quarter second is up.
-            draft.tick()
-            try:
-                raw = lines.get(timeout=0.25)
-            except queue.Empty:
-                continue
-            if raw is None:
-                break
-            try:
-                ev = json.loads(raw)
-            except ValueError:
-                continue
-            if not isinstance(ev, dict):
-                continue
-            kind, data = ev.get("type"), ev.get("data") if isinstance(ev.get("data"), dict) else {}
-            if kind == "assistant.turn_start":
-                out.requests += 1
-                if self.gate is not None:
-                    self.gate.request()
-                if stop and proc.poll() is None:
-                    # A request after Haskap's stop: counted, and the process killed at once.
-                    _end(proc, hard=True)
-            elif kind == "assistant.usage":
-                u = {"model": str(data.get("model") or ""),
-                     "inputTokens": int(data.get("inputTokens") or 0),
-                     "outputTokens": int(data.get("outputTokens") or 0),
-                     "cachedInputTokens": int(data.get("cacheReadTokens") or 0)}
-                out.request_usage.append(u)
-            elif kind == "assistant.message_delta":
-                # The reply so far, for the page only: never the turn's answer.
-                if not stop and not ev.get("agentId") and not data.get("parentToolCallId"):
-                    draft.add(data.get("deltaContent"), data.get("messageId"))
-            elif kind == "assistant.message" and not data.get("parentToolCallId") and not stop:
-                # (What it says after Haskap stopped it is not the turn's answer.)
-                content = str(data.get("content") or "").strip()
-                if content:
-                    texts.append(content)
-            elif kind == "tool.execution_start":
-                cid = str(data.get("toolCallId") or "")
-                server = str(data.get("mcpServerName") or data.get("mcpConfigServerName") or "")
-                tool = str(data.get("mcpToolName") or data.get("toolName") or "")
-                calls[cid] = {"tool": tool, "server": server,
-                              "arguments": data.get("arguments") or {}}
-                if self._is_search(server, tool):
-                    if not self.allowance.start(cid):
-                        self._over_allowance(cid, data.get("arguments") or {}, out)
-                        calls.pop(cid, None)
-                        if not stop:
-                            from harness.subscription import search_cap
-
-                            stop = {"code": search_cap.CODE,
-                                    "message": search_cap.message(int(self.allowance.cap or 0))}
-                            _end(proc)
-                        continue
-                    if self.on_started is not None:
-                        self.on_started({"type": "webSearch", "id": cid, "status": "inProgress",
-                                         "query": str((data.get("arguments") or {}).get("query")
-                                                      or "")})
-                if server == MCP_SERVER and self.gate is not None:
-                    self.gate.started(tool, data.get("arguments") or {})
-                if server != MCP_SERVER and at_grant() and not stop:
-                    # A call the CLI answers itself, at the grant: its answer would go back in
-                    # a request past it, with no hop of Haskap's to hold. Ended now (the route's
-                    # reserve covers a request already on its way).
-                    stop = bound
-                    _end(proc)
-                if server == MCP_SERVER and self.on_started is not None:
-                    self.on_started({"type": "mcpToolCall", "id": cid, "tool": tool,
-                                     "arguments": data.get("arguments") or {},
-                                     "status": "inProgress"})
-            elif kind == "tool.execution_complete":
-                cid = str(data.get("toolCallId") or "")
-                c = calls.pop(cid, {"tool": "", "server": "", "arguments": {}})
-                ok = bool(data.get("success"))
-                res = data.get("result") if isinstance(data.get("result"), dict) else {}
-                body = str(res.get("content") or "")
-                if self._is_search(c["server"], c["tool"]):
-                    item = self._search_item(cid, c["arguments"], ok, res, data.get("error"))
-                    out.items.append(item)
-                    if self.on_item is not None:
-                        self.on_item(item)
-                    continue
-                if c["server"] != MCP_SERVER:
-                    if ok and not stop:
-                        # A tool of the CLI's own ran: outside what Haskap allows.
-                        stop = {"code": "haskap_boundary",
-                                "message": f"the GitHub Copilot CLI ran its own tool "
-                                           f"{c['tool'] or '(unnamed)'!r}, which Haskap does not "
-                                           "allow"}
-                        self.boundary["broken"] = stop["message"]
-                        _end(proc)
-                    continue
-                failed = not ok
-                why = ((data.get("error") or {}).get("message") if isinstance(
-                    data.get("error"), dict) else "") or body
-                item = {"type": "mcpToolCall", "server": MCP_SERVER, "id": cid,
-                        "tool": c["tool"], "arguments": c["arguments"],
-                        "status": "failed" if failed else "completed",
-                        "error": {"message": str(why)[:400]} if failed else None,
-                        "result": {"content": [{"type": "text", "text": body[:4000]}]}}
-                out.items.append(item)
-                if self.on_item is not None:
-                    self.on_item(item)
-                if at_grant() and not stop:
-                    # The grant is used: the next request would be past it (a call the gate
-                    # passed only within the grant; this holds a turn without one).
-                    stop = bound
-                    _end(proc)
-            elif kind == "session.warning" and data.get("warningType") == "policy":
-                policy = str(data.get("message") or "")[:400]
-            elif kind == "session.error":
-                session_error = {
-                    "code": "copilot_" + str(data.get("errorType") or "error"),
-                    "message": str(data.get("message") or "")[:400],
-                    "errorType": str(data.get("errorType") or ""),
-                    "errorCode": str(data.get("errorCode") or ""),
-                    "statusCode": data.get("statusCode")}
-            elif kind == "result":
-                result = ev
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            proc.wait(timeout=10)
-        if proc.poll() is None:
-            _end(proc, hard=True)
-        if self.search and policy and not any(i.get("type") == "webSearch" for i in out.items):
-            # The account may not use GitHub's server: said as the search it could not run.
-            item = self._search_item("policy", {}, False, {}, {"message": policy})
-            out.items.append(item)
-            if self.on_item is not None:
-                self.on_item(item)
-        usage = _usage_file(usage_file)
-        out.usage = {"inputTokens": sum(u["inputTokens"] for u in out.request_usage),
-                     "outputTokens": sum(u["outputTokens"] for u in out.request_usage),
-                     "cachedInputTokens": sum(u["cachedInputTokens"] for u in out.request_usage)}
-        premium = ((result or {}).get("usage") or {}).get("premiumRequests")
-        if premium is None:
-            premium = usage.get("totalPremiumRequestCost")
-        if isinstance(premium, (int, float)):
-            out.usage["premiumRequests"] = premium
-        if isinstance(usage.get("totalNanoAiu"), (int, float)) and usage["totalNanoAiu"]:
-            out.usage["aiCredits"] = usage["totalNanoAiu"] / 1e9
-        out.text = texts[-1] if texts else ""
-        if texts:
-            item = {"type": "agentMessage", "text": out.text}
-            if self.on_item is not None:
-                self.on_item(item)
-        out.collection = {"source": "copilot-jsonl", "answered": bool(texts),
-                          "messages": len(texts)}
-        if stop:
-            out.status, out.error = "failed", stop
-        elif session_error is not None:
-            out.status, out.error = "failed", session_error
-        elif result is not None and int(result.get("exitCode") or 0) == 0:
-            out.status = "completed"
-        else:
-            code = (result or {}).get("exitCode", proc.returncode)
-            out.status, out.error = "failed", {
-                "code": "haskapRuntimeExited",
-                "message": (f"the GitHub Copilot CLI ended with code {code}"
-                            + (f": {' '.join(err_tail)[:300]}" if err_tail else ""))}
+        _RULES.follow(self, proc, out, lines, err_tail, timeout, cancelled, max_requests,
+                      usage_file, draft_text.Draft(on_text), _end)
         return out
-
-    # ---- web search
-
-    # Whether a call of ``server``'s ``tool`` is the web search this session was granted.
-    def _is_search(self, server: str, tool: str) -> bool:
-        return self.search and server == SEARCH_SERVER and tool == SEARCH_TOOL
-
-    # Returns: The record of search ``cid``: its query and, when it ran, the pages the CLI reports it
-    #   found (``citableSources``), never a link only the answer beside them names; else why not.
-    def _search_item(self, cid: str, arguments: dict, ok: bool, result: dict, error) -> dict:
-        found = [{"title": str(s.get("title") or ""), "url": str(s.get("url") or ""),
-                  "snippet": str(s.get("content") or "")}
-                 for s in result.get("citableSources") or [] if isinstance(s, dict)]
-        why = (error.get("message") if isinstance(error, dict) else "") or result.get("content")
-        return self.allowance.stamp({
-            "type": "webSearch", "id": cid, "query": str(arguments.get("query") or ""),
-            "action": {"type": "search"}, "tool": f"{SEARCH_SERVER}/{SEARCH_TOOL}",
-            "results": found if ok else None, "status": "completed" if ok else "failed",
-            **({} if ok else {"error": {"message": str(
-                why or "the search failed and the Copilot CLI gave no reason")[:400]}})})
-
-    # Records search ``cid``, started past the session's allowance: no results are taken from it.
-    def _over_allowance(self, cid: str, arguments: dict, out: TurnResult) -> None:
-        from harness.subscription import search_cap
-
-        item = search_cap.limit_item({"id": cid, "query": str(arguments.get("query") or "")},
-                                     int(self.allowance.cap or 0),
-                                     tool=f"{SEARCH_SERVER}/{SEARCH_TOOL}",
-                                     run=self.allowance.why == "run")
-        out.items.append(item)
-        if self.on_item is not None:
-            self.on_item(item)
 
     # ---- ending
 
@@ -792,52 +564,10 @@ def _end(proc: subprocess.Popen, hard: bool = False) -> None:
                 run_control.signal_popen_group(proc, run_control.KILL)
 
 
-# Returns: The CLI's final usage file (``--usage-output-file``), or {}.
-def _usage_file(path: Path) -> dict:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
 # Returns: What a failed turn was: a Haskap stop by its code; the CLI's ``session.error`` by its
 #   ``errorType`` (authentication: the sign-in; quota: the plan's allowance; rate_limit: a rate
 #   limit without a reset time; authorization or policy: the model is not enabled for the
 #   account); else ambiguous. None for a completed turn.
 def failure_of(result: TurnResult) -> classify.Failure | None:
-    if result.status == "completed":
-        return None
-    e = result.error or {}
-    code = str(e.get("code") or "")
-    msg = str(e.get("message") or "the turn failed")
-    if code == "haskapRequestBound":
-        return classify.Failure(classify.BOUND, msg, None, "haskapRequestBound")
-    if code == "haskap_boundary":
-        return classify.Failure(classify.REFUSED, msg, None, code)
-    if code in ("haskapTimeout", "haskapCancelled"):
-        return classify.Failure(classify.ROLE, msg, None, code)
-    if code == "haskapTurnedOff":
-        return classify.Failure(classify.REFUSED, msg, None, code)
-    if code in ("haskapRuntimeExited", "haskapRuntimeUnavailable"):
-        return classify.Failure(classify.AMBIGUOUS, msg, None, code)
-    kind = str(e.get("errorType") or "")
-    status = e.get("statusCode") if isinstance(e.get("statusCode"), int) else None
-    sub = str(e.get("errorCode") or "")
-    if kind == "authentication":
-        return classify.Failure(classify.AUTH, "GitHub refused the Copilot sign-in; sign in "
-                                "again in Settings, Models.", status or 401,
-                                "copilot_signin_refused")
-    if kind == "quota":
-        return classify.Failure(classify.EXHAUSTED, msg, status or 402,
-                                "copilot_" + (sub or "quota"))
-    if kind == "rate_limit":
-        return classify.Failure(classify.RATE_UNKNOWN, msg, status or 429,
-                                "copilot_" + (sub or "rate_limited"))
-    if kind in ("authorization", "policy"):
-        return classify.Failure(classify.UNSUPPORTED, msg, status or 403, "copilot_model_policy")
-    if kind == "context_limit":
-        return classify.Failure(classify.ROLE, msg, status, "haskapContextLimit")
-    if isinstance(status, int) and status >= 500:
-        return classify.Failure(classify.OUTAGE, msg, status, "copilot_service")
-    return classify.Failure(classify.AMBIGUOUS, msg[:400], status, code or "copilot_error")
+    found = _RULES.failure_of(result)
+    return None if found is None else classify.Failure(*found)

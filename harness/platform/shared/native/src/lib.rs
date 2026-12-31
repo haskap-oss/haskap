@@ -58,11 +58,17 @@ mod haskap_native {
     #[pymodule_export]
     use crate::subscription::answer_text::part as answer_text;
     #[pymodule_export]
+    use crate::subscription::antigravity_runtime::part as antigravity_runtime;
+    #[pymodule_export]
     use crate::subscription::classify::part as classify;
     #[pymodule_export]
     use crate::subscription::claude_runtime::part as claude_runtime;
     #[pymodule_export]
     use crate::subscription::codex_runtime::part as codex_runtime;
+    #[pymodule_export]
+    use crate::subscription::copilot_cli::part as copilot_cli;
+    #[pymodule_export]
+    use crate::subscription::copilot_runtime::part as copilot_runtime;
     #[pymodule_export]
     use crate::subscription::draft_text::part as draft_text;
     #[pymodule_export]
