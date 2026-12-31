@@ -60,6 +60,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::providers::plans::part as plans;
     #[pymodule_export]
+    use crate::record::prices::part as prices;
+    #[pymodule_export]
     use crate::runtime::profile_defaults::part as profile_defaults;
     #[pymodule_export]
     use crate::runtime::recommend::part as recommend;

@@ -3,5 +3,6 @@
 // Used by: harness/platform/shared/native/src/lib.rs.
 
 pub mod kept;
+pub mod prices;
 pub mod rows;
 pub mod tail;
