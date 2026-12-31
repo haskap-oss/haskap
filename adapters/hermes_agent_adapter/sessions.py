@@ -49,10 +49,13 @@ FRESH = ("id", "display_order")
 
 
 # Copies SQLite database ``src`` to ``dest`` whole (SQLite's backup: its write-ahead log
-# included), replacing ``dest`` only once the copy is complete.
+# included), replacing ``dest`` only once the copy is complete. What an earlier try of the run left
+# of SQLite's own beside them goes first: a journal can name any file for SQLite to delete as it
+# opens the database it is beside.
 def copy_db(src: Path, dest: Path) -> None:
     tmp = dest.with_name(dest.name + ".copying")
-    tmp.unlink(missing_ok=True)
+    for at in (tmp, *(p.with_name(p.name + x) for p in (tmp, dest) for x in ("-journal", "-wal", "-shm"))):
+        at.unlink(missing_ok=True)
     with contextlib.closing(sqlite3.connect(_ro(src), uri=True)) as a, \
             contextlib.closing(sqlite3.connect(tmp)) as b:
         a.backup(b)
