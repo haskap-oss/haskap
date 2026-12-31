@@ -15,6 +15,7 @@ use regex::bytes::Regex as Bytes;
 
 use crate::data::{Any, is};
 use crate::disk::normal;
+use crate::hash::{self, hex, hmac};
 use crate::py::{loads, words};
 use crate::pyre::{Re, lower, strip};
 use crate::urls::{last, pairs, quote, unquote, unquote_plus};
@@ -50,20 +51,9 @@ const MINTING_SIGV4: [&str; 7] = [
 ];
 const MINTING_TC3: [&str; 2] = ["sts", "cam"];
 
-fn sha256(py: Python<'_>, data: &[u8]) -> PyResult<String> {
-    let made = py
-        .import("hashlib")?
-        .call_method1("sha256", (PyBytes::new(py, data),))?;
-    made.call_method0("hexdigest")?.extract()
-}
-
-fn hmac<'py>(py: Python<'py>, key: &[u8], text: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
-    let of = (PyBytes::new(py, key), PyBytes::new(py, text), "sha256");
-    Ok(py.import("hmac")?.call_method1("digest", of)?.cast_into()?)
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+// Returns: The SHA-256 of ``data`` in hex.
+fn sha256(data: &[u8]) -> String {
+    hex(&hash::sha256(data))
 }
 
 // Returns: Whether ``a`` and ``b`` are the same, in a time that does not tell where they differ.
@@ -145,13 +135,13 @@ fn sigv4_key<'py>(
     secret: &str,
     scope: Vec<String>,
 ) -> PyResult<Bound<'py, PyBytes>> {
-    let mut key = hmac(
-        py,
-        format!("AWS4{secret}").as_bytes(),
-        at(&scope, 1)?.as_bytes(),
-    )?;
-    for part in [at(&scope, 2)?, at(&scope, 3)?, "aws4_request"] {
-        key = hmac(py, key.as_bytes(), part.as_bytes())?;
+    Ok(PyBytes::new(py, &signing_key(secret, &scope)?))
+}
+
+fn signing_key(secret: &str, scope: &[String]) -> PyResult<[u8; 32]> {
+    let mut key = hmac(format!("AWS4{secret}").as_bytes(), at(scope, 1)?.as_bytes());
+    for part in [at(scope, 2)?, at(scope, 3)?, "aws4_request"] {
+        key = hmac(&key, part.as_bytes());
     }
     Ok(key)
 }
@@ -177,7 +167,6 @@ struct Sigv4<'a> {
 // Returns: The SigV4 signature of ``request`` with secret ``secret`` (the canonical request as AWS documents it: its path
 //   encoded again for every service but S3, its query sorted, its signed headers as listed, its payload hash).
 fn sigv4_of(
-    py: Python<'_>,
     secret: &str,
     scope: &[String],
     signed: &[&str],
@@ -211,7 +200,7 @@ fn sigv4_of(
     };
     let mut payload = or(how.payload, "x-amz-content-sha256");
     if payload.is_empty() {
-        payload = sha256(py, request.body)?;
+        payload = sha256(request.body);
     }
     let canonical = [
         request.method,
@@ -226,18 +215,17 @@ fn sigv4_of(
         "AWS4-HMAC-SHA256",
         &or(how.when, "x-amz-date"),
         &scope[1..].join("/"),
-        &sha256(py, canonical.as_bytes())?,
+        &sha256(canonical.as_bytes()),
     ]
     .join("\n");
-    let key = sigv4_key(py, secret, scope.to_vec())?;
-    Ok(hex(hmac(py, key.as_bytes(), to_sign.as_bytes())?.as_bytes()))
+    let key = signing_key(secret, scope)?;
+    Ok(hex(&hmac(&key, to_sign.as_bytes())))
 }
 
 #[pyfunction]
 #[pyo3(signature = (secret, scope, signed, method, target, headers, body, *, when="", payload="", presigned=false))]
 #[allow(clippy::too_many_arguments)]
 fn sigv4_signature(
-    py: Python<'_>,
     secret: &str,
     scope: Vec<String>,
     signed: Vec<String>,
@@ -261,12 +249,11 @@ fn sigv4_signature(
         payload,
         presigned,
     };
-    sigv4_of(py, secret, &scope, &signed, request, how)
+    sigv4_of(secret, &scope, &signed, request, how)
 }
 
 // Returns: The TC3 signature of ``request`` with secret ``secret``; ``digest``: its body's hash, when that is known.
 fn tc3_of(
-    py: Python<'_>,
     secret: &str,
     scope: &[String],
     signed: &[&str],
@@ -279,7 +266,7 @@ fn tc3_of(
         .unwrap_or((request.target, ""));
     let service = at(scope, 2)?;
     let digest = match digest {
-        "" => sha256(py, request.body)?,
+        "" => sha256(request.body),
         _ => digest.to_owned(),
     };
     let canonical = [
@@ -295,25 +282,20 @@ fn tc3_of(
         "TC3-HMAC-SHA256",
         field(request.headers, "x-tc-timestamp"),
         &scope[1..].join("/"),
-        &sha256(py, canonical.as_bytes())?,
+        &sha256(canonical.as_bytes()),
     ]
     .join("\n");
-    let mut key = hmac(
-        py,
-        format!("TC3{secret}").as_bytes(),
-        at(scope, 1)?.as_bytes(),
-    )?;
+    let mut key = hmac(format!("TC3{secret}").as_bytes(), at(scope, 1)?.as_bytes());
     for part in [service, "tc3_request"] {
-        key = hmac(py, key.as_bytes(), part.as_bytes())?;
+        key = hmac(&key, part.as_bytes());
     }
-    Ok(hex(hmac(py, key.as_bytes(), to_sign.as_bytes())?.as_bytes()))
+    Ok(hex(&hmac(&key, to_sign.as_bytes())))
 }
 
 #[pyfunction]
 #[pyo3(signature = (secret, scope, signed, method, target, headers, body, digest=""))]
 #[allow(clippy::too_many_arguments)]
 fn tc3_signature(
-    py: Python<'_>,
     secret: &str,
     scope: Vec<String>,
     signed: Vec<String>,
@@ -330,7 +312,7 @@ fn tc3_signature(
         body,
     };
     let signed: Vec<&str> = signed.iter().map(String::as_str).collect();
-    tc3_of(py, secret, &scope, &signed, request, digest)
+    tc3_of(secret, &scope, &signed, request, digest)
 }
 
 // Returns: ``headers`` (a list of names and values). Errors: Python's own, for what is none.
@@ -342,7 +324,6 @@ fn fields(headers: &Any<'_>) -> PyResult<Fields> {
 //   trailing headers that do.
 #[pyfunction]
 fn chunk_signature(
-    py: Python<'_>,
     kind: &str,
     key: &[u8],
     place: (String, String),
@@ -356,7 +337,7 @@ fn chunk_signature(
         String::new()
     };
     let text = format!("AWS4-HMAC-SHA256-{kind}\n{when}\n{scope}\n{before}\n{empty}{digest}");
-    Ok(hex(hmac(py, key, text.as_bytes())?.as_bytes()))
+    Ok(hex(&hmac(key, text.as_bytes())))
 }
 
 // Returns: (its size's hex digits, where its data starts) of the chunk head at the start of ``body``; None when none is
@@ -383,7 +364,7 @@ fn aws_chunked<'py>(
     when: &str,
     seed: &str,
 ) -> PyResult<Option<Bound<'py, PyBytes>>> {
-    let key = sigv4_key(py, secret, scope.clone())?;
+    let key = signing_key(secret, &scope)?;
     let place = (when.to_owned(), scope[1..].join("/"));
     let (mut out, mut rest, mut before) = (Vec::new(), body, seed.to_owned());
     loop {
@@ -398,15 +379,8 @@ fn aws_chunked<'py>(
         let Some((data, after)) = rest[start..].split_at_checked(size) else {
             return Ok(None);
         };
-        let digest = sha256(py, data)?;
-        before = chunk_signature(
-            py,
-            "PAYLOAD",
-            key.as_bytes(),
-            place.clone(),
-            &before,
-            &digest,
-        )?;
+        let digest = sha256(data);
+        before = chunk_signature("PAYLOAD", &key, place.clone(), &before, &digest)?;
         out.extend(
             [
                 digits,
@@ -427,7 +401,7 @@ fn aws_chunked<'py>(
         out.extend(b"\r\n");
         rest = after;
     }
-    out.extend(trailed(py, rest, key.as_bytes(), place, &before)?);
+    out.extend(trailed(rest, &key, place, &before)?);
     Ok(Some(PyBytes::new(py, &out)))
 }
 
@@ -457,13 +431,7 @@ fn crlf_lines(text: &[u8]) -> Vec<&[u8]> {
 
 // Returns: What follows an aws-chunked body's last chunk (``rest``: its trailing headers, a checksum, and their signature,
 //   or the closing CRLF alone) with the trailer's signature made again, chained from the last chunk's ``before``.
-fn trailed(
-    py: Python<'_>,
-    rest: &[u8],
-    key: &[u8],
-    place: (String, String),
-    before: &str,
-) -> PyResult<Vec<u8>> {
+fn trailed(rest: &[u8], key: &[u8], place: (String, String), before: &str) -> PyResult<Vec<u8>> {
     const NAME: &[u8] = b"x-amz-trailer-signature:";
     if rest.starts_with(b"\r\n") && memchr::memmem::find(rest, NAME).is_none() {
         return Ok(rest.into());
@@ -484,8 +452,8 @@ fn trailed(
             canonical.push(b'\n');
         }
     }
-    let digest = sha256(py, &canonical)?;
-    let signature = chunk_signature(py, "TRAILER", key, place, before, &digest)?;
+    let digest = sha256(&canonical);
+    let signature = chunk_signature("TRAILER", key, place, before, &digest)?;
     let signature = [NAME, signature.as_bytes()].concat();
     let signed = lines
         .into_iter()
@@ -501,7 +469,7 @@ fn trailer<'py>(
     place: (String, String),
     before: &str,
 ) -> PyResult<Bound<'py, PyBytes>> {
-    Ok(PyBytes::new(py, &trailed(py, rest, key, place, before)?))
+    Ok(PyBytes::new(py, &trailed(rest, key, place, before)?))
 }
 
 // A key whose requests are signed again (harness.entries.intercept.Swap): its account, the placeholder the jail has and
@@ -585,9 +553,9 @@ fn authorization(
                 payload,
                 ..Sigv4::default()
             };
-            sigv4_of(py, secret, &scope, &signed, request, how)
+            sigv4_of(secret, &scope, &signed, request, how)
         } else {
-            tc3_of(py, secret, &scope, &signed, request, payload)
+            tc3_of(secret, &scope, &signed, request, payload)
         }
     };
     if !same(
@@ -894,12 +862,12 @@ fn sharedkey(
     for (n, text) in strings(&passed.before).iter().enumerate() {
         if same(
             py,
-            hmac(py, &mine, text.as_bytes())?,
+            PyBytes::new(py, &hmac(&mine, text.as_bytes())),
             PyBytes::new(py, &given),
         )? {
             // (The same form of string-to-sign, over the request as it goes on.)
             let again = &strings(&passed.after)[n];
-            let made = hmac(py, &real, again.as_bytes())?;
+            let made = PyBytes::new(py, &hmac(&real, again.as_bytes()));
             let made = base64.call_method1("b64encode", (made,))?;
             let made: String = made.call_method1("decode", ("ascii",))?.extract()?;
             return Ok(Some(format!("SharedKey {account}:{made}")));
@@ -939,11 +907,11 @@ fn token_again<'py>(
     let signing: String = signing.extract()?;
     for swap in swaps {
         let real = if form.is("HS256") && swap.is_kind("text")? && swap.signs("jwt")? {
-            let made = |key: String| hmac(py, key.as_bytes(), bytes.as_bytes());
-            if !same(py, made(swap.text("placeholder")?)?, &signature)? {
+            let made = |key: String| PyBytes::new(py, &hmac(key.as_bytes(), bytes.as_bytes()));
+            if !same(py, made(swap.text("placeholder")?), &signature)? {
                 continue;
             }
-            made(swap.text("value")?)?.into_any()
+            made(swap.text("value")?).into_any()
         } else if ["RS256", "PS256", "ES256"].iter().any(|f| form.is(f)) && swap.is_kind("pem")? {
             let keys = py.import("harness.entries.key_sign")?;
             let of = (swap.it.getattr("placeholder")?, &form, &bytes, &signature);
@@ -1065,7 +1033,7 @@ fn presigned<'py>(
         return as_it_was;
     }
     let of_body = match digest {
-        "" => sha256(py, body)?,
+        "" => sha256(body),
         _ => digest.to_owned(),
     };
     for swap in Swap::all(swaps)? {
@@ -1084,14 +1052,7 @@ fn presigned<'py>(
                 headers: &was,
                 body,
             };
-            let mine = sigv4_of(
-                py,
-                &swap.text("placeholder")?,
-                &scope,
-                &signed,
-                request,
-                how,
-            )?;
+            let mine = sigv4_of(&swap.text("placeholder")?, &scope, &signed, request, how)?;
             if !same(py, mine, signature)? {
                 continue;
             }
@@ -1101,7 +1062,7 @@ fn presigned<'py>(
                 headers: &now,
                 body,
             };
-            let real = sigv4_of(py, &swap.text("value")?, &scope, &signed, request, how)?;
+            let real = sigv4_of(&swap.text("value")?, &scope, &signed, request, how)?;
             swap.note(used)?;
             return Ok(with_signature(target_after, &real));
         }
@@ -1397,7 +1358,7 @@ fn url_again<'py>(
                         payload,
                         presigned: true,
                     };
-                    let sign = |key: &str| sigv4_of(py, key, &url.scope, &signed, request, how);
+                    let sign = |key: &str| sigv4_of(key, &url.scope, &signed, request, how);
                     if !same(py, sign(&mine)?, signature)? {
                         continue;
                     }

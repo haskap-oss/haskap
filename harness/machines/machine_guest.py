@@ -47,7 +47,7 @@ import urllib.request
 from pathlib import Path
 
 from harness.entries import remote
-from harness.entries.remote_agent import tree_digest
+from harness.entries.remote import tree_digest
 from harness.machines import local_vm, ssh_machine, tunnel, windows_vm
 from harness.machines.vm_session import VmRefused
 

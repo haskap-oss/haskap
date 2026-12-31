@@ -16,6 +16,7 @@ use pyo3::types::{PyBytes, PyString};
 
 use crate::data::{Any, Dict, string};
 use crate::disk::{bytes_of, path_of, refused_at};
+use crate::hash;
 use crate::py::Text;
 
 const CHUNK: usize = 1 << 20;
@@ -37,15 +38,9 @@ fn fill(file: &mut fs::File, into: &mut Vec<u8>) -> io::Result<usize> {
 
 // Returns: The sha256 of the regular file at ``path`` (hex), read without following a link. Errors: OSError.
 #[pyfunction]
-fn sha256<'py>(py: Python<'py>, path: PathBuf) -> PyResult<Bound<'py, PyString>> {
-    let refused = |e: io::Error| refused_at(&e, &path);
-    let mut file = py.detach(|| open(&path)).map_err(refused)?;
-    let hasher = py.import("hashlib")?.call_method0("sha256")?;
-    let mut held = Vec::new();
-    while py.detach(|| fill(&mut file, &mut held)).map_err(refused)? > 0 {
-        hasher.call_method1("update", (PyBytes::new(py, &held),))?;
-    }
-    Ok(hasher.call_method0("hexdigest")?.cast_into()?)
+fn sha256(py: Python<'_>, path: PathBuf) -> PyResult<String> {
+    let read = || hash::of_open(&mut open(&path)?);
+    py.detach(read).map_err(|e| refused_at(&e, &path))
 }
 
 // Returns: Whether the files at ``a`` and ``b`` hold the same bytes (neither followed as a link). Errors: OSError.
@@ -445,7 +440,7 @@ mod pass {
                 return self.leave(why);
             }
             let digest = match sha256(self.py(), path.into()) {
-                Ok(digest) => digest.extract::<String>()?,
+                Ok(digest) => digest,
                 Err(e) if e.is_instance_of::<PyOSError>(self.py()) => {
                     return self.leave("unreadable");
                 }
