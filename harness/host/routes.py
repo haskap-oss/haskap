@@ -52,10 +52,6 @@ import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from langgraph.errors import GraphRecursionError
-from langgraph.graph import END as GRAPH_END
-from langgraph.types import Command, interrupt
-
 from harness.host import live_driving, route_copies, step_starts
 from harness.host import workflow as hw
 from harness.record import events
@@ -146,6 +142,8 @@ class RouteRun:
         # (A step more, and one after a check, may run in it.)
         self.max_steps += 2
         self._renewed()
+        from langgraph.graph import END as GRAPH_END
+
         end = {hw.JOIN, hw.END}
         self.graph.update_state(self.config, {"route": GRAPH_END if to["to"] in end else to["to"]},
                                 as_node=trail[-1])
@@ -216,6 +214,9 @@ class RouteRun:
         if now is not None and (now.status == "ended"
                                 or now.status == "asking" and answer is None):
             return now
+
+        from langgraph.errors import GraphRecursionError
+        from langgraph.types import Command
 
         def paused() -> bool:
             return self.stopping.is_set() or self.run.stopped() \
@@ -528,6 +529,8 @@ def _withdraw(run, steps: set[str]) -> None:
 #   for the run to be resumed for all that wait on an allowance or a machine.
 # Returns: {route id: its answer}, once the run is resumed with it.
 def _ask(asking: dict[str, Stand], held: State) -> dict[str, dict]:
+    from langgraph.types import interrupt
+
     waits = {k: s for k, s in asking.items() if (s.ask or {}).get("kind") in WAITS}
     person = {k: s for k, s in asking.items() if k not in waits}
     chosen = dict(list(person.items())[:1]) or waits
@@ -719,6 +722,8 @@ def _mend_task(name: str, command: str, output: str, files: list[str]) -> str:
 # Returns: "" when it is settled, else why not.
 def _settle(run, journal, node, visit: int, route: hw.Route, conflicts: list[str],
             held: State, results: dict) -> str:
+    from langgraph.types import interrupt
+
     from harness.host import graph
 
     name, key = route.title or route.id, f"merge:{route.id}"

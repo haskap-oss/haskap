@@ -40,7 +40,15 @@ import shutil
 import time
 from pathlib import Path
 
-from harness.host import graph, lead, race, route_copies, routes, step_starts, subcycle
+from harness.host import (
+    lead,
+    race,
+    route_copies,
+    routes,
+    run_files,
+    step_starts,
+    subcycle,
+)
 from harness.host import workflow as hw
 from harness.host.kept_copies import KeptError
 from harness.host.replan import WORK
@@ -86,11 +94,11 @@ class Back:
         from harness.host import runs
 
         self.dir, self.take, self.taken = Path(run_dir), take, ("", "")
-        self.host = self.dir / graph.HOST_DIR
+        self.host = self.dir / run_files.HOST_DIR
         # (An attempt at a step is no place of its own: its step is.)
-        self.tries = hw.attempts(graph.read_json(self.host / graph.WORKFLOW) or {})
+        self.tries = hw.attempts(run_files.read_json(self.host / run_files.WORKFLOW) or {})
         self.node = node = hw.step_of(self.tries, node)
-        self.settings = graph.read_json(self.host / RUN_FILE)
+        self.settings = run_files.read_json(self.host / RUN_FILE)
         if not isinstance(self.settings, dict):
             raise GoBackError("This run’s own records cannot be read, so it cannot go back to a step.")
         if (runs.describe(self.dir) or {}).get("state") == "running":
@@ -118,7 +126,7 @@ class Back:
     # Has the attempts at the step kept, whole, for the one the person takes instead.
     # Errors: GoBackError when it cannot be taken.
     def _taking(self) -> None:
-        held = graph.read_json(self.host / race.FOLDER / f"{self.node}-{self.visit}" / routes.STATE)
+        held = run_files.read_json(self.host / race.FOLDER / f"{self.node}-{self.visit}" / routes.STATE)
         rows = held.get("attempts") if isinstance(held, dict) else None
         row = rows.get(self.take) if isinstance(rows, dict) and len(rows) == len(hw.TRIES) else None
         if row is None:
@@ -228,7 +236,7 @@ class Back:
     # The members started before the one the step is of; what was started after it is not taken.
     def _team(self, k: int, w: dict, start: dict, node) -> None:
         folder = self.host / lead.FOLDER / f"{w['node']}-{w['visit']}"
-        starts = (graph.read_json(folder / routes.STATE) or {}).get("starts") or []
+        starts = (run_files.read_json(folder / routes.STATE) or {}).get("starts") or []
         n = next((i for i, s in enumerate(starts) if s.get("name") == w["id"]), None)
         first = next((r for r in self._starts() if r["within"] and len(r["within"]) == k + 1
                       and r["within"][-1]["id"] == w["id"] and r["within"][-1]["node"] == w["node"]
@@ -457,15 +465,19 @@ def _rows(path: Path):
 # Returns: Where the route kept in ``folder`` stands ({"status": ended | live, "done", "failed" (the step
 #   it failed at), "values"}), read from its checkpoint alone; None when it has not started.
 def _stand(folder: Path, thread: str) -> dict | None:
-    path = Path(folder) / graph.CHECKPOINT
+    path = Path(folder) / run_files.CHECKPOINT
     if not path.is_file():
         return None
-    saver = graph.FileSaver(path)
+    from langgraph.graph import END as GRAPH_END
+
+    from harness.host.checkpoint import FileSaver
+
+    saver = FileSaver(path)
     got = saver.get_tuple({"configurable": {"thread_id": thread}})
     if got is None:
         return None
     values = dict(got.checkpoint.get("channel_values") or {})
-    if values.get("route") != graph.GRAPH_END or got.pending_writes and any(
+    if values.get("route") != GRAPH_END or got.pending_writes and any(
             w[1] == "__interrupt__" for w in got.pending_writes):
         return {"status": "live", "done": False, "failed": "", "values": values}
     halt = values.get("halt") or {"kind": "completed"}
@@ -542,7 +554,7 @@ class _Copy:
 
     def __init__(self, back: Back, dest: Path, note: str, model: str) -> None:
         self.back, self.dest, self.note, self.model = back, dest, note, model
-        self.host = dest / graph.HOST_DIR
+        self.host = dest / run_files.HOST_DIR
         self.kept = step_starts.contents(dest)
         # {record: (where each line kept was, where it is now and the end)}.
         self.offsets: dict[str, tuple[list[int], list[int]]] = {}
@@ -569,13 +581,13 @@ class _Copy:
         self._folders()
         self._records()
         self._step_starts()
-        for n in (graph.BASELINE,):
+        for n in (run_files.BASELINE,):
             if (back.host / n).is_file():
                 shutil.copyfile(back.host / n, self.host / n)
         ws = self.host / "workspace" if back.at["files"] or old.get("workspace") else None
-        settings = {**self.moved(old), "run_id": self.dest.name, "started": graph._now(),
+        settings = {**self.moved(old), "run_id": self.dest.name, "started": run_files._now(),
                     "workspace": str(ws) if ws else "", "modifiers": self._modifiers(old),
-                    "allowance": [{"usd": old.get("max_usd"), "at": graph._now()}],
+                    "allowance": [{"usd": old.get("max_usd"), "at": run_files._now()}],
                     "went_back": {"run_id": back.dir.name, "step": back.node, "visit": back.visit,
                                   "note": self.note, "model": self.model, "take": back.taken[0], "left_out": left,
                                   "spent_usd": back.spent().get("usd"), "at": time.time(),
@@ -586,11 +598,11 @@ class _Copy:
             from harness.host import run_key_files
 
             run_key_files.write(ws, self.host, old["run_keys"])
-            base = graph.read_json(self.host / graph.BASELINE) or {}
+            base = run_files.read_json(self.host / run_files.BASELINE) or {}
             if (ws / run_key_files.ENV).is_file():
-                base[run_key_files.ENV] = graph._sha256(ws / run_key_files.ENV)
-                graph.write_json(self.host / graph.BASELINE, base)
-        graph.write_json(self.host / "ledger.json", back.spent())
+                base[run_key_files.ENV] = run_files._sha256(ws / run_key_files.ENV)
+                run_files.write_json(self.host / run_files.BASELINE, base)
+        run_files.write_json(self.host / "ledger.json", back.spent())
         self._checkpoints(settings, plan)
         kept, again = back.steps()
         with open(self.dest / AUDIT, "a", encoding="utf-8") as f:
@@ -599,11 +611,11 @@ class _Copy:
                 take=back.take, kept=[f"{n}-{v}" for n, v in kept], again=again, left_out=left,
                 spent_usd=float(back.spent().get("usd") or 0)).to_record(self.dest.name),
                 ensure_ascii=False) + "\n")
-        graph.write_json(self.host / graph.WORKFLOW, plan.dump())
-        graph.write_json(self.host / graph.STATUS, {
+        run_files.write_json(self.host / run_files.WORKFLOW, plan.dump())
+        run_files.write_json(self.host / run_files.STATUS, {
             "status": "paused", "run_id": self.dest.name, "thread_id": "main", "node": self._next(),
             "trail": self._state(self._main()).get("trail") or [], "detail": "gone back to a step"})
-        graph.write_json(self.host / RUN_FILE, settings)
+        run_files.write_json(self.host / RUN_FILE, settings)
         return settings, left
 
     # Returns: The start of the run's own flow it goes on from.
@@ -644,7 +656,7 @@ class _Copy:
             if self.model and x.get("kind") == "model" and x.get("step") == self.back.node:
                 continue
             s = x.get("settings") or {}
-            status = graph.read_json(self.back.host / graph.STATUS) or {}
+            status = run_files.read_json(self.back.host / run_files.STATUS) or {}
             if x.get("kind") == "deliverables_to" and s.get("branch") and (
                     (self.back.host / "applied.json").is_file() or status.get("status") != "ended"):
                 x = {**x, "settings": {**s, "branch": f"{s['branch'][:90]}-{self.dest.name[-6:]}"}}
@@ -679,7 +691,7 @@ class _Copy:
                     put(b["files"], to)
                 if b["how"] in ("live", "done"):
                     to.parent.mkdir(parents=True, exist_ok=True)
-                    self._checkpoint_file(b["folder"] / graph.CHECKPOINT, to.parent / graph.CHECKPOINT)
+                    self._checkpoint_file(b["folder"] / run_files.CHECKPOINT, to.parent / run_files.CHECKPOINT)
         return sorted(set(left))
 
     # Returns: Where the new run keeps the routes or the team ``w`` names.
@@ -694,7 +706,9 @@ class _Copy:
     def _checkpoint_file(self, src: Path, dest: Path) -> None:
         if src != dest:
             shutil.copyfile(src, dest)
-        saver = graph.FileSaver(dest)
+        from harness.host.checkpoint import FileSaver
+
+        saver = FileSaver(dest)
         saver.blobs = {k: self._blob(saver, v) for k, v in saver.blobs.items()}
         saver.writes = type(saver.writes)(dict, {o: {i: (w[0], w[1], self._blob(saver, w[2]), w[3])
                                                      for i, w in by.items()} for o, by in saver.writes.items()})
@@ -745,7 +759,7 @@ class _Copy:
             if b["how"] == "team":
                 self._team(b)
         for name, sha in back.at["texts"].items():
-            graph.write_json(self.host / name, self.moved(back._json(sha)))
+            run_files.write_json(self.host / name, self.moved(back._json(sha)))
         # (What the run was given from the Library, and the documents it works on.)
         for d in OURS:
             given = back.dir.parent / ".ui" / back.dir.name / d
@@ -758,10 +772,10 @@ class _Copy:
     def _attempts(self, name: str) -> None:
         there = self.host / race.FOLDER / name
         self._bring(self.back.host / race.FOLDER / name, there)
-        held = self.moved(graph.read_json(there / routes.STATE) or {})
+        held = self.moved(run_files.read_json(there / routes.STATE) or {})
         for k in ("decided", "merged", "pending", "told", "asks"):
             held.pop(k, None)
-        graph.write_json(there / routes.STATE, {**held, "take": self.back.take})
+        run_files.write_json(there / routes.STATE, {**held, "take": self.back.take})
 
     # Copies ``src`` (a folder, or a file) to ``dest``, links as links; a repository of Haskap's own that reads
     #   another's objects reads the new run's.
@@ -775,7 +789,7 @@ class _Copy:
             if not p.is_symlink():
                 p.write_text(re.sub(self._from.pattern.replace(r"(?=[/\\\"])", r"(?=/)"),
                                     lambda _m: str(self.dest), p.read_text(encoding="utf-8")), encoding="utf-8")
-        for p in dest.rglob(graph.CHECKPOINT):
+        for p in dest.rglob(run_files.CHECKPOINT):
             if not p.is_symlink() and dest.parent.name in ("routes", "teams", "races"):
                 self._checkpoint_file(p, p)
 
@@ -789,7 +803,7 @@ class _Copy:
         for p in sorted(b["folder"].iterdir()):
             if p.name == "run.git" or p.name.removesuffix(".git") in names and p.is_dir():
                 self._bring(p, folder / p.name)
-        graph.write_json(folder / routes.STATE, {"starts": starts, "tip": b["tip"], "pending": {}})
+        run_files.write_json(folder / routes.STATE, {"starts": starts, "tip": b["tip"], "pending": {}})
 
     # Writes the records of what is kept: every one with its lines up to the step, and of the steps beside it.
     def _records(self) -> None:
@@ -832,27 +846,27 @@ class _Copy:
                    "logs": self._then(rec["logs"])}
             back.kept.link(self.kept, rec["plan"])
             lists.append(rec["files"])
-            graph.write_json(folder / f"{rec['node']}-{rec['visit']}.json", rec)
+            run_files.write_json(folder / f"{rec['node']}-{rec['visit']}.json", rec)
         for p in ends:
             head, _, rid = p.stem.partition(".")
             node, _, visit = head.rpartition("-")
-            got = graph.read_json(p) or {}
+            got = run_files.read_json(p) or {}
             owner = f"route:{node}:{rid}"
             beside = any(b["how"] == "done" and b["id"] == rid and self.back.levels[b["level"]][0]["node"] == node
                          and str(self.back.levels[b["level"]][0]["visit"]) == visit for b in back.beside)
             if got and (beside or got.get("at", 0) < back.at["at"] and owner not in back.upto):
                 back.kept.link(self.kept, got["plan"])
                 lists.append(got["files"])
-                graph.write_json(folder / p.name, {**got, "logs": self._then(got["logs"])})
+                run_files.write_json(folder / p.name, {**got, "logs": self._then(got["logs"])})
         back.kept.share(self.kept, lists)
 
     # Writes the checkpoint of the run, and of the route or member the step is in, standing before it.
     def _checkpoints(self, settings: dict, plan) -> None:
-        from harness.host import cli
+        from harness.host import cli, graph
 
         back = self.back
         run = cli._host(self.dest, settings, plan, None, _Silent()).run
-        g = graph.build(run, graph.FileSaver(self.host / graph.CHECKPOINT))
+        g = graph.build(run, graph.FileSaver(self.host / run_files.CHECKPOINT))
         main = self._main()
         _stand_before(g, {"configurable": {"thread_id": run.thread_id}}, self._state(main), main["node"])
         for k, (w, _start) in enumerate(back.levels):
@@ -862,7 +876,7 @@ class _Copy:
                 if run.workspace is not None:
                     copies = route_copies.Copies(folder, leave_out=(".env",) if run.run_keys else ())
                     base = copies.snapshot(route_copies.RUN, run.workspace)
-                graph.write_json(folder / routes.STATE, {"base": base})
+                run_files.write_json(folder / routes.STATE, {"base": base})
                 for b in back.beside:
                     if b["level"] == k and b["how"] == "redo":
                         r = routes.RouteRun(run, node, w["visit"], b["route"], folder, {}, plan.max_steps)
@@ -883,8 +897,10 @@ class _Copy:
 
 # Writes a checkpoint of graph ``g`` holding ``state``, whose next step is ``node``.
 def _stand_before(g, config: dict, state: dict, node: str) -> None:
+    from langgraph.graph import START
+
     trail = state.get("trail") or []
-    g.update_state(config, {**state, "route": node}, as_node=trail[-1] if trail else graph.START)
+    g.update_state(config, {**state, "route": node}, as_node=trail[-1] if trail else START)
 
 
 # An audit log that keeps nothing: making a run ready is no part of its records.
@@ -904,7 +920,7 @@ def look(run_dir: Path, node: str, visit: int = 0, take: str = "") -> dict:
     back = Back(run_dir, node, visit, take)
     kept, again = back.steps()
     takes_note, takes_model = back.takes()
-    now = graph.read_json(back.host / graph.WORKFLOW)
+    now = run_files.read_json(back.host / run_files.WORKFLOW)
     return {"node": back.node, "visit": back.visit, "visits": back.visits, "kept": [list(x) for x in kept],
             "again": again, "left_out": back.left_out(), "spent_usd": back.spent().get("usd"),
             "max_usd": back.settings.get("max_usd"), "note": takes_note, "model": takes_model,

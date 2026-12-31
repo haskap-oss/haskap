@@ -1044,7 +1044,7 @@ def _entries_named(data) -> set[str]:
 #   (every catalog and plan run, harness.ui.host_runs) a live process drives whose workflow has
 #   a step of it. Uninstall is refused while there is one. Never raises.
 def runs_using(state, entry_id: str) -> list[dict]:
-    from harness.host import graph
+    from harness.host import run_files
     from harness.host import runs as host_list
     from harness.ui import host_runs
 
@@ -1056,7 +1056,7 @@ def runs_using(state, entry_id: str) -> list[dict]:
             d = host_runs._describe(Path(r["folder"])) or {}
             if d.get("state") != "running":
                 continue
-            wf = graph.read_json(Path(r["folder"]) / graph.HOST_DIR / graph.WORKFLOW)
+            wf = run_files.read_json(Path(r["folder"]) / run_files.HOST_DIR / run_files.WORKFLOW)
             if entry_id in _entries_named(wf):
                 out.append({"run_id": r["run_id"],
                             "title": r.get("goal") or r.get("workflow") or r["run_id"]})
