@@ -440,8 +440,8 @@ fn digest(py: Python<'_>, root: PathBuf) -> PyResult<String> {
 }
 
 // The last hash of each folder by what the system says of its files.
-static HASHED: LazyLock<Mutex<HashMap<PathBuf, (Vec<Mark>, String)>>> =
-    LazyLock::new(Mutex::default);
+type Hashed = HashMap<PathBuf, (Vec<Mark>, String)>;
+static HASHED: LazyLock<Mutex<Hashed>> = LazyLock::new(Mutex::default);
 
 // Returns: The hash of the entry in ``root``, read again only when a file changed since the last time.
 #[pyfunction]
