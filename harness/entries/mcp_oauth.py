@@ -32,11 +32,9 @@ import secrets
 import threading
 import time
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass
 
 from harness.runtime import file_lock
-from harness.runtime.egress_guard import urlopen
 
 TIMEOUT_S = 20
 # The name Haskap goes by, as it registers itself (start): some services' firewalls (HeyGen's) turn
@@ -88,7 +86,17 @@ class OAuthError(ValueError):
         self.needs = needs
 
 
+# (Python's HTTP modules are loaded only for a sign-in: every program of Haskap's that knows the
+#   accounts loads this file.)
+def urlopen(request, timeout: float):
+    from harness.runtime import egress_guard
+
+    return egress_guard.urlopen(request, timeout=timeout)
+
+
 def _get_json(url: str, headers: dict | None = None) -> dict:
+    import urllib.request
+
     req = urllib.request.Request(url, headers={"Accept": "application/json", **AGENT,
                                                **(headers or {})})
     with urlopen(req, timeout=TIMEOUT_S) as r:
@@ -96,6 +104,8 @@ def _get_json(url: str, headers: dict | None = None) -> dict:
 
 
 def _post(url: str, data: dict, *, as_json: bool = False) -> dict:
+    import urllib.request
+
     body = (json.dumps(data) if as_json else urllib.parse.urlencode(data)).encode()
     req = urllib.request.Request(url, data=body, method="POST", headers={
         "Accept": "application/json", **AGENT,
@@ -121,6 +131,8 @@ def _https(url: str, what: str) -> str:
 
 # Returns: The resource's protected resource metadata (RFC 9728).
 def _resource_metadata(resource: str) -> dict:
+    import urllib.request
+
     where = ""
     try:
         with urlopen(urllib.request.Request(resource, method="GET", headers=AGENT),

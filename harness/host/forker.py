@@ -266,6 +266,10 @@ def _serve(sock: socket.socket) -> list[str] | None:
         importlib.import_module(name)
     # (Making it loads each command's own module.)
     importlib.import_module("harness.cli").build_parser()
+    # (And the accounts entries know, which are read when they are first asked for.)
+    from harness.entries import accounts, intercept
+
+    _known = (accounts.ACCOUNTS, intercept.SERVICES)
     files = _files()
     code = _stamp(files)
     # (What is loaded is kept out of the garbage collector's rounds, which would write to all of it,

@@ -23,9 +23,9 @@ import contextlib
 import re
 from contextvars import ContextVar
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from harness.custom_entries.refusals import CustomRefused
-from harness.entries.intercept import Service
 from harness.runtime.typed import (
     BaseModel,
     ConfigDict,
@@ -33,6 +33,9 @@ from harness.runtime.typed import (
     model_validator,
     refusals,
 )
+
+if TYPE_CHECKING:
+    from harness.entries.intercept import Service
 
 _ID = re.compile(r"^[a-z][a-z0-9-]{0,40}$")
 _ENV = r"^[A-Z][A-Z0-9_]{0,63}$"
@@ -123,7 +126,10 @@ class Own:
 # Returns: (the names the manifest declares, in its order; {short name: Own} of its own ones).
 # Errors: CustomRefused for one that is neither a kind Haskap knows nor a sound one of its own.
 def declared(rows) -> tuple[list[str], dict[str, Own]]:
+    if not rows:
+        return [], {}
     from harness.entries import accounts as known
+    from harness.entries.intercept import Service
     from harness.entries.mcp_oauth import OAuth
 
     def refuse(why: str):

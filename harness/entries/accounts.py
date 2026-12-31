@@ -63,6 +63,7 @@ import contextlib
 import json
 import os
 import re
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -171,7 +172,17 @@ class _Kinds(dict):
         return own.account(key)
 
 
-ACCOUNTS: dict[str, Account] = _Kinds(adapter_accounts.read()[0])
+# Returns: ACCOUNTS: {id: Account}, read when it is first asked for. (Most programs of Haskap's load this
+#   file and ask for none.)
+def __getattr__(name: str):
+    if name != "ACCOUNTS":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return globals().setdefault("ACCOUNTS", _Kinds(adapter_accounts.read()[0]))
+
+
+# Returns: The same, for this file.
+def _kinds() -> _Kinds:
+    return sys.modules[__name__].ACCOUNTS
 
 
 # Returns: The file the accounts are kept in (hidden from every sandbox).
@@ -239,7 +250,7 @@ def _locked():
 
 
 def _account(account_id: str) -> Account:
-    a = ACCOUNTS.get(account_id)
+    a = _kinds().get(account_id)
     if a is None:
         raise ValueError(f"no such account: {account_id!r}")
     return a
@@ -409,12 +420,12 @@ def forget_certificate(account_id: str) -> bool:
 # Returns: The accounts Haskap knows of ``ids``, each once, in ACCOUNTS' order.
 def _known(ids) -> list[Account]:
     at = once.of(_places)
-    return [ACCOUNTS[i] for i in sorted({i for i in ids if i in at}, key=at.__getitem__)]
+    return [_kinds()[i] for i in sorted({i for i in ids if i in at}, key=at.__getitem__)]
 
 
 # Returns: {account id: its place in ACCOUNTS}.
 def _places() -> dict[str, int]:
-    return {i: n for n, i in enumerate(ACCOUNTS)}
+    return {i: n for n, i in enumerate(_kinds())}
 
 
 # Returns: Each account's status (never a value): its kind, connected (every required field of it
@@ -428,8 +439,8 @@ def status(ids=None) -> list[dict]:
     users = once.of(_users)
     # (The custom entries' own accounts, and the tool servers named, after the kinds Haskap knows.)
     own = [i for i in (users if ids is None else ids) if i.startswith(("custom-", "mcp-"))]
-    known = ACCOUNTS.values() if ids is None else _known(ids)
-    return _RULES.rows([*known, *(x for x in map(ACCOUNTS.get, own) if x is not None)], saved, users,
+    known = _kinds().values() if ids is None else _known(ids)
+    return _RULES.rows([*known, *(x for x in map(_kinds().get, own) if x is not None)], saved, users,
                        _certificate)
 
 
@@ -470,7 +481,7 @@ def fingerprint(ids) -> str:
     saved = _read()
     doc = {}
     for i in sorted(ids or ()):
-        a = ACCOUNTS.get(i)
+        a = _kinds().get(i)
         mine = saved.get(i, {})
         if a is not None and all(mine.get(f.env) for f in a.fields if f.required):
             doc[i] = {f.env: mine[f.env] for f in a.fields if mine.get(f.env)}
@@ -481,7 +492,7 @@ def fingerprint(ids) -> str:
 #   computer (Account.outside), its sign-in refreshed when little of it is left; {} when it is not
 #   connected. Never for what goes into a run.
 def held(account_id: str) -> dict[str, str]:
-    a = ACCOUNTS.get(account_id)
+    a = _kinds().get(account_id)
     if a is not None and a.oauth is not None:
         mcp_oauth.fresh(account_id)
     mine = _read().get(account_id, {})
@@ -496,7 +507,7 @@ def env_for(manifest) -> dict[str, str]:
     saved = _read()
     out: dict[str, str] = {}
     for i in getattr(manifest, "accounts", ()) or ():
-        a = ACCOUNTS.get(i)
+        a = _kinds().get(i)
         # A signed-in account's access token refreshed first when little of it is left.
         if a is not None and a.oauth is not None and mcp_oauth.fresh(i):
             saved = _read()
@@ -526,7 +537,7 @@ def files_for(manifest) -> dict[str, str]:
     saved = _read()
     out: dict[str, str] = {}
     for i in getattr(manifest, "accounts", ()) or ():
-        a = ACCOUNTS.get(i)
+        a = _kinds().get(i)
         mine = saved.get(i, {})
         if a is None or a.outside or not all(mine.get(f.env) for f in a.fields if f.required):
             continue
@@ -574,7 +585,7 @@ def person_texts() -> list[str]:
     from harness.entries import named_servers
 
     out: dict[str, None] = dict.fromkeys(named_servers.TEXTS)
-    for a in ACCOUNTS.values():
+    for a in _kinds().values():
         texts = [a.name if _name_is_words(a.name) else "", a.what,
                  *(f.label for f in a.fields if _label_is_words(f)), *a.steps]
         for t in texts:
@@ -595,7 +606,7 @@ def shown(rows) -> list[dict]:
     out = []
     for row in rows or ():
         r = dict(row)
-        known = ACCOUNTS.get(str(r.get("id") or ""))
+        known = _kinds().get(str(r.get("id") or ""))
         if r.get("name") and _name_is_words(r["name"]):
             r["name"] = catalog_text(r["name"])
         for k in ("what", "why"):

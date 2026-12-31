@@ -122,11 +122,13 @@ def context_data(ctx) -> dict:
 #   ``entry`` as installed in ``installed``: a custom entry's, in its adapter's sandbox).
 # Errors: SystemExit when the entry is not listed or not installed here.
 def context_from(data: dict, entry=None, installed: Path | None = None):
-    from harness.entries import install
     from harness.entries.contract import Connection, RunContext
 
     entry = entry if entry is not None else _entry(str(data["entry"]))
-    installed = installed or install.installed(entry)
+    if installed is None:
+        from harness.entries import install
+
+        installed = install.installed(entry)
     if installed is None:
         raise SystemExit(f"{entry.manifest.name} is not installed in the Linux VM")
     point = next((p for p in entry.manifest.entry_points if p.id == data["entry_point"]), None)

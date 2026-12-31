@@ -427,14 +427,14 @@ def _models(got: dict) -> dict:
 #   with a service stack, whose programs its host drives; High when it cannot do its work
 #   without a secret account of the person's, which it acts with.
 def tier_floor(m) -> str:
-    from harness.entries.accounts import ACCOUNTS
-
     floor = "R0"
     if m.pack is not None:
         floor = max(floor, m.pack.tier)
     if m.sandbox.stack is not None:
         floor = max(floor, "R1")
     for i, use in m.account_use.items():
+        from harness.entries.accounts import ACCOUNTS
+
         a = ACCOUNTS.get(i)
         if use.required and a is not None and any(f.secret for f in a.fields):
             floor = max(floor, "R2")
