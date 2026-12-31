@@ -1,6 +1,7 @@
 # harness/runtime/anchored.py
 # Purpose: Reads, writes and deletes files inside a tree that agent code can change, never through a symlink.
-# Used by: harness.checks.efficacy, harness.entries.packs, harness.record.reclaim;
+# Used by: harness.checks.efficacy, harness.entries.packs, harness.record.reclaim,
+#   harness.host.{extracted,run_key_files};
 #   tests/runtime/test_anchored.py.
 # File operations inside a directory tree that agent-controlled code can also change: a
 # worktree, the export a candidate's suite ran in, the working copy's git directory. A

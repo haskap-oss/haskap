@@ -274,6 +274,25 @@ def test_a_budget_refusal_pauses_before_the_extracted_agent_starts(tmp_path, mon
     assert status["node"] == "fix" and w.calls == []
 
 
+# Its own jail writes its trajectory: a link there, or in the place of its folder, says nothing of the file it names.
+def test_a_trajectory_behind_a_link_is_not_read(tmp_path):
+    agent, theirs, run = hx.find("mini-swe-agent", AGENT), tmp_path / "theirs", tmp_path / "run"
+    theirs.mkdir()
+    run.mkdir()
+    name = hx.trajectory_path(agent, run, theirs)
+    name.write_text(_traj(submission="private"))
+    (run / "outputs").symlink_to(theirs)
+    made = [{"name": "trajectory", "kind": "data", "path": f"outputs/{name.name}"}]
+    assert hx.typed_outputs(agent, made, run) == ({}, [])
+    (run / "outputs").unlink()
+    (run / "outputs").mkdir()
+    (run / "outputs" / name.name).symlink_to(name)
+    assert hx.typed_outputs(agent, made, run) == ({}, [])
+    (run / "outputs" / name.name).unlink()
+    name.rename(run / "outputs" / name.name)
+    assert hx.typed_outputs(agent, made, run)[0]["submission"] == "private"
+
+
 def test_a_failed_or_mistyped_run_and_an_agent_it_cannot_run_end_failed(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch)
     _catalog(monkeypatch)

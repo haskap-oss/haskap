@@ -423,7 +423,8 @@ class Back:
         out = [self.host / "workspace"]
         for d in (routes.FOLDER, lead.FOLDER, race.FOLDER):
             out += [p for p in (self.host / d).glob("*/**/workspace") if p.is_dir()]
-        return [p for p in out if p.is_dir()]
+        # (A link a run left under that name is no copy of the project.)
+        return [p for p in out if p.is_dir() and not p.is_symlink()]
 
     # Returns: Every list of files a new run needs, each once.
     def _lists(self) -> list[str]:
@@ -744,8 +745,9 @@ class _Copy:
         for rel in back.at["loose"]:
             src = back.dir / rel
             parts = Path(rel).parts
-            if src.is_file() and not src.is_symlink() and not {"pending", "pending.json", "answers",
-                                                               "answer.json"} & set(parts):
+            way = [back.dir.joinpath(*parts[:n]) for n in range(1, len(parts) + 1)]
+            if src.is_file() and not any(p.is_symlink() for p in way) and not {
+                    "pending", "pending.json", "answers", "answer.json"} & set(parts):
                 (self.dest / rel).parent.mkdir(parents=True, exist_ok=True)
                 self._bring(src, self.dest / rel)
         for b in back.beside:
@@ -771,7 +773,7 @@ class _Copy:
         run_files.write_json(there / routes.STATE, {**held, "take": self.back.take})
 
     # Copies ``src`` (a folder, or a file) to ``dest``, links as links; a repository of Haskap's own that reads
-    #   another's objects reads the new run's.
+    #   another's objects reads the new run's. Nothing is read or written through a link the run left in it.
     def _bring(self, src: Path, dest: Path) -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         if src.is_file():
@@ -779,11 +781,11 @@ class _Copy:
             return
         route_copies.copy_tree(src, dest)
         for p in dest.rglob("objects/info/alternates"):
-            if not p.is_symlink():
+            if p.is_file() and not any(x.is_symlink() for x in (p, p.parent, p.parent.parent)):
                 p.write_text(re.sub(self._from.pattern.replace(r"(?=[/\\\"])", r"(?=/)"),
                                     lambda _m: str(self.dest), p.read_text(encoding="utf-8")), encoding="utf-8")
         for p in dest.rglob(run_files.CHECKPOINT):
-            if not p.is_symlink() and dest.parent.name in ("routes", "teams", "races"):
+            if p.is_file() and not p.is_symlink() and dest.parent.name in ("routes", "teams", "races"):
                 self._checkpoint_file(p, p)
 
     # The team as it stood: Haskap's snapshots of it, the checkpoints and copies of members still at work, and
