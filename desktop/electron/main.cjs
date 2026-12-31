@@ -113,6 +113,8 @@ function setTray(on){keepInTray=on===true;if(!keepInTray&&tray){tray.destroy();t
 // Turns the start at login on or off (null: neither) and says on the page what the system has now.
 function setLogin(on){let failed=null;if(on!==null){try{login.set(on);}catch(error){failed=error;}}pushLoginState();if(failed)throw failed;return login.state().on;}
 function pushLoginState(){if(login.state().can&&workspace&&!workspace.isDestroyed()&&allowedOrigin&&policy.backendNavigation(workspace.webContents.getURL(),allowedOrigin))workspace.webContents.executeJavaScript(loginStart.pageScript(login.state()),false).catch(()=>{});}
+// Says on the page whether a screen reader is in use (policy.readerScript).
+function pushReader(){if(!workspace||workspace.isDestroyed()||!allowedOrigin||!policy.backendNavigation(workspace.webContents.getURL(),allowedOrigin))return;let features=null;try{features=app.getAccessibilitySupportFeatures();}catch(_){/* as if one were in use */}workspace.webContents.executeJavaScript(policy.readerScript(app.accessibilitySupportEnabled,features),false).catch(()=>{});}
 // A start at login: the backend starts and no window opens. With the tray on, Haskap waits in it, its page
 // loaded so that notifications come. Without: on Linux the backend goes on by itself, so the app ends here;
 // on a Mac and Windows the backend ends with the app, so its window waits minimised. What goes wrong is
@@ -284,7 +286,7 @@ function createWorkspace(url){const parsed=policy.backendURL(url);if(!parsed)thr
   // Kept in the tray when the person chose it: closing hides the window to its tray icon (Open, Quit) instead of quitting.
   // (A start at login shows none: ready, it waits in the tray, or minimised where there is no tray.)
   workspace.on('close',event=>{if(keepInTray&&!quitting&&Tray){event.preventDefault();ensureTray();workspace.hide();}});workspace.on('focus',()=>{if(workspace&&!workspace.isDestroyed())workspace.flashFrame(false);});
-  guardWindow(workspace,workspace.webContents.session,allowedOrigin);workspace.once('ready-to-show',()=>{if(quietStart){quietStart=false;if(!keepInTray)workspace.minimize();return;}workspace.show();if(startup&&!startup.isDestroyed())startup.close();});workspace.on('closed',()=>{workspace=null;updateApplicationMenu();});workspace.webContents.on('did-finish-load',()=>{updateApplicationMenu();pushUpdateState();pushLoginState();});workspace.on('focus',pushLoginState);workspace.webContents.on('did-fail-load',(_event,code,_description,_url,isMainFrame)=>{if(isMainFrame&&code!==-3){createStartup();status('Haskap OSS stopped responding. Use Start Haskap to reconnect; your saved data is preserved.');}});void workspace.loadURL(url);
+  guardWindow(workspace,workspace.webContents.session,allowedOrigin);workspace.once('ready-to-show',()=>{if(quietStart){quietStart=false;if(!keepInTray)workspace.minimize();return;}workspace.show();if(startup&&!startup.isDestroyed())startup.close();});workspace.on('closed',()=>{workspace=null;updateApplicationMenu();});workspace.webContents.on('did-finish-load',()=>{updateApplicationMenu();pushUpdateState();pushLoginState();pushReader();});workspace.on('focus',pushLoginState);workspace.on('focus',pushReader);workspace.webContents.on('did-fail-load',(_event,code,_description,_url,isMainFrame)=>{if(isMainFrame&&code!==-3){createStartup();status('Haskap OSS stopped responding. Use Start Haskap to reconnect; your saved data is preserved.');}});void workspace.loadURL(url);
 }
 async function startBackend(action='run',{size=null,experiments=false}={}){
   if(busy)return;
@@ -322,6 +324,7 @@ async function confirmedRebuild(){
 }
 if(!app.requestSingleInstanceLock())app.quit();else{
   // (A start at login while Haskap runs already opens nothing.)
+  app.on('accessibility-support-changed',pushReader);
   app.on('second-instance',(_event,argv)=>{if([].concat(argv||[]).includes(loginStart.FLAG))return;const window=workspace||startup;if(window){quietStart=false;window.show();window.focus();}else showMain();});
   app.whenReady().then(()=>{
     protocol.handle('haskap',request=>{const type=policy.startupContentType(request.url);if(!type)return new Response('Not found',{status:404});const filename=new URL(request.url).pathname.slice(1);const body=fs.readFileSync(path.join(__dirname,'startup',filename));return new Response(body,{headers:{'Content-Type':type}});});

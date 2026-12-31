@@ -136,4 +136,8 @@ function spellLanguages(code,available){
   const english=list.find(a=>a==='en-US')||list.find(a=>a.toLowerCase().startsWith('en'));
   return english&&english!==own&&key!=='en'?[own,english]:[own];
 }
-module.exports={spellLanguages,workspacePermission,STARTUP,REMOVE,backendURL,startupURL,startupContentType,backendNavigation,sitePage,backendResource,externalURL,appAction,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript,notificationPayload,notificationClickScript};
+// Tells the page whether nothing reads it out (a screen reader or another assistive program): only then may it leave
+// messages far from the screen undrawn, since those are missing for such a program (page/new_planner.js npLong).
+// features: Electron's app.getAccessibilitySupportFeatures(). Anything but a clear no counts as one in use.
+function readerScript(supported,features){const none=supported===false&&Array.isArray(features)&&features.length===0;return "document.documentElement.toggleAttribute('data-no-reader',"+none+')';}
+module.exports={readerScript,spellLanguages,workspacePermission,STARTUP,REMOVE,backendURL,startupURL,startupContentType,backendNavigation,sitePage,backendResource,externalURL,appAction,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript,notificationPayload,notificationClickScript};

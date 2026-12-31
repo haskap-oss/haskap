@@ -132,9 +132,10 @@ button.np-work-line{cursor:pointer}button.np-work-line:hover{background:var(--ac
 .np-msgs > .np-msg[data-avatar]::before{content:'';background:var(--agent-avatar) center/cover no-repeat,var(--panel);border-width:2px}
 /* A long conversation (npLong): the messages far from what is on the screen are neither laid out nor
    painted until they come near it, each keeping the height it had (or about has) meanwhile. Their
-   marks stand outside their boxes. */
-.np-msgs[data-long] > .np-msg:nth-last-child(n+31){content-visibility:auto;contain-intrinsic-size:auto 640px auto var(--np-high,120px);overflow-clip-margin:48px}
-@media print{.np-msgs[data-long] > .np-msg{content-visibility:visible!important}}
+   marks stand outside their boxes. Such a message is missing for a screen reader, so only where the
+   desktop app says that none is in use (policy.cjs readerScript); a browser does not tell. */
+[data-no-reader] .np-msgs[data-long] > .np-msg:nth-last-child(n+31){content-visibility:auto;contain-intrinsic-size:auto 640px auto var(--np-high,120px);overflow-clip-margin:48px}
+@media print{[data-no-reader] .np-msgs[data-long] > .np-msg{content-visibility:visible!important}}
 .np-notice{display:flex;align-items:center;gap:12px;margin:6px 0;color:var(--dim);font-size:12.5px;text-align:center}
 .np-notice::before,.np-notice::after{content:'';flex:1;height:1px;background:var(--line)}
 .np-quiet{margin:0;text-align:center;color:var(--dim);font-size:12.5px;line-height:1.5}

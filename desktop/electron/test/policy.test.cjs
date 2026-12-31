@@ -87,3 +87,9 @@ test('the page a run built is shown only from its own address, on the backend\'s
   assert(!p.workspacePermission('clipboard-sanitized-write',page,origin));assert(!p.workspacePermission('media',page,origin,['audio']));
 });
 test('the start at login is on, off or asked for, and nothing else',()=>{assert.deepEqual(p.appAction('haskap://app/login?on=1'),{name:'login',on:true});assert.deepEqual(p.appAction('haskap://app/login?on=0'),{name:'login',on:false});assert.deepEqual(p.appAction('haskap://app/login'),{name:'login',on:null});for(const url of ['haskap://app/login?on=yes','haskap://app/login?on=1&on=0','haskap://app/login?on=1&path=/x','haskap://app/login?file=x','haskap://app/login#x','haskap://app/login/','haskap://evil/login?on=1'])assert.equal(p.appAction(url),null,url);});
+
+test('the page may leave far messages undrawn only when surely no screen reader is in use',()=>{
+  const told=(on,features)=>p.readerScript(on,features).endsWith("'data-no-reader',true)");
+  assert.equal(told(false,[]),true);
+  for(const [on,features] of [[true,[]],[false,['nativeAPIs']],[true,['screenReader']],[undefined,[]],[false,null],[false,undefined]])assert.equal(told(on,features),false,JSON.stringify([on,features]));
+});

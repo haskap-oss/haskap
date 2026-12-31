@@ -4,7 +4,8 @@
 #   the same to the pixel as when every message is drawn, at desktop and phone width; what is read
 #   stays where it is when the chat is drawn again and moves by just the wheel's step while
 #   scrolling up through messages never drawn; its words are all there to be found, selected and
-#   printed; a short chat has none of it.
+#   printed; a short chat has none of it, and neither has a page that was not told that no screen
+#   reader is in use, whose every message Chrome gives to one.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Haskap's turns are the stand-in planner's; nothing reaches a provider.
@@ -24,6 +25,8 @@ from tests.ui.test_plan_versions_ui import media, open_at, pw, start  # noqa: F4
 pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
 MSGS = "const chat = document.getElementById('chat'), all = [...document.querySelectorAll('[data-part=np-messages] > .np-msg')];"
+# What the desktop app does when no screen reader is in use (policy.cjs readerScript).
+NO_READER = "document.documentElement.toggleAttribute('data-no-reader', true); return 1"
 # How many messages are drawn, of how many.
 DRAWN = MSGS + "return [all.filter(m => [...m.children].some(x => x.checkVisibility({contentVisibilityAuto: true}))).length, all.length]"
 # The message in the middle of the chat, and where its top is.
@@ -80,10 +83,11 @@ def test_a_long_chat_draws_what_is_near_the_screen_and_looks_the_same(pw, tmp_pa
     try:
         media(page)
         open_at(page, pw, cid, 1)
+        page.js(NO_READER)
         drawn, count = page.js(DRAWN)
         places = (3, 40, 77, 110, 131, count - 1)
         few = {k: (seen(page, k), page.js(BOXES % k)) for k in places}
-        page.js("const s = document.createElement('style'); s.id = 'whole'; s.textContent = '.np-msgs[data-long] > .np-msg{content-visibility:visible!important}'; document.head.append(s); return 1")
+        page.js("const s = document.createElement('style'); s.id = 'whole'; s.textContent = '[data-no-reader] .np-msgs[data-long] > .np-msg{content-visibility:visible!important}'; document.head.append(s); return 1")
         whole_drawn = page.js(FRAMES + DRAWN)[0]
         same = {k: (apart(few[k][0], seen(page, k)), max(abs(x - y) for x, y in zip(few[k][1], page.js(BOXES % k), strict=True))) for k in places}
         page.js("document.getElementById('whole').remove(); return 1")
@@ -110,6 +114,7 @@ def test_what_is_read_in_a_long_chat_stays_where_it_is(pw, tmp_path):  # noqa: F
     try:
         media(page)
         open_at(page, pw, cid, 1)
+        page.js(NO_READER)
         # Up by the wheel, through messages that were never drawn: each step moves what is read by just that.
         page.js(f"const c = document.getElementById('chat'); c.scrollTop = c.scrollHeight; {FRAMES} return 1")
         page.call("Input.dispatchMouseEvent", type="mouseMoved", x=700, y=400)
@@ -140,7 +145,32 @@ def test_a_short_chat_is_drawn_whole(pw, tmp_path):  # noqa: F811
     page = Page(tmp_path / "chrome", width=1280, height=860)
     try:
         open_at(page, pw, cid, 1)
+        page.js(NO_READER)
         drawn, count = page.js(DRAWN)
     finally:
         page.close()
     assert drawn == count > 30
+
+
+# Every message, also one far from the screen, is there for a screen reader, unless the app says there is none.
+def test_a_screen_reader_is_given_every_message_of_a_long_chat(pw, tmp_path):  # noqa: F811
+    cid = start(pw)
+    fill(cid, 160)
+    page = Page(tmp_path / "chrome", width=1280, height=860)
+
+    # Returns: How many of the messages' numbers Chrome's accessibility tree holds.
+    def said() -> int:
+        page.js(FRAMES + " return 1")
+        nodes = page.call("Accessibility.getFullAXTree")["result"]["nodes"]
+        words = " ".join(str((n.get("name") or {}).get("value")) for n in nodes if not n.get("ignored"))
+        return sum(f"Nr{k} " in words + " " for k in range(160))
+
+    try:
+        media(page)
+        open_at(page, pw, cid, 1)
+        page.call("Accessibility.enable")
+        drawn, count = page.js(DRAWN)
+        every = said()
+    finally:
+        page.close()
+    assert drawn == count > 160 and every == 160
