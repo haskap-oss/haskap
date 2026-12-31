@@ -34,6 +34,11 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+from harness.platform import native
+
+# Reads YAML as PyYAML does, much faster (harness/platform/shared/native/src/model/yaml.rs).
+_RULES = native.part("manifest")
+
 ROOT = Path(__file__).resolve().parents[2]
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _PLAIN = frozenset({"id", "name", "what", "fields", "url", "steps", "billed", "sign_in",
@@ -47,12 +52,18 @@ def files(root: Path = ROOT) -> list[Path]:
             if f.is_file()]
 
 
+# Returns: What a ``kind`` (a dataclass) has.
+@lru_cache(maxsize=8)
+def _names(kind) -> frozenset[str]:
+    return frozenset(f.name for f in dataclasses.fields(kind))
+
+
 # Returns: ``row`` made into ``kind`` (a dataclass), its lists as tuples.
 # Errors: ValueError naming what is unknown or missing.
 def _made(kind, row, where: str):
     if not isinstance(row, dict):
         raise ValueError(f"{where} is not a set of names and values")  # noqa: TRY004
-    names = {f.name for f in dataclasses.fields(kind)}
+    names = _names(kind)
     if set(row) - names:
         raise ValueError(f"{where} says {', '.join(sorted(set(row) - names))}, which means nothing "
                          f"here (known: {', '.join(sorted(names))})")
@@ -98,13 +109,10 @@ def _one(row, where: str) -> tuple:
 # Errors: ValueError naming the file and what is wrong, or an id two files give.
 @lru_cache(maxsize=4)
 def read(root: Path = ROOT) -> tuple[dict, dict]:
-    import yaml
-
-    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     accounts, services, given = {}, {}, {}
     for f in files(root):
         where = str(f.relative_to(root))
-        doc = yaml.load(f.read_text(encoding="utf-8"), Loader=loader)
+        doc = _RULES.yaml(f.read_text(encoding="utf-8"))
         if not isinstance(doc, dict) or set(doc) != {"accounts"}:
             raise ValueError(f"{where}: it holds one list, accounts")
         for row in doc["accounts"] or []:

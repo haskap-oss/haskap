@@ -112,13 +112,19 @@ mod haskap_native {
     #[pymodule_export]
     use crate::custom_entries::folder::part as custom_entry_folder;
     #[pymodule_export]
+    use crate::entries::accounts::part as accounts;
+    #[pymodule_export]
     use crate::entries::areas::part as areas;
+    #[pymodule_export]
+    use crate::entries::install::part as install;
     #[pymodule_export]
     use crate::entries::key_nostr::part as key_nostr;
     #[pymodule_export]
     use crate::entries::key_sign::part as key_sign;
     #[pymodule_export]
     use crate::entries::manifest_part::part as manifest;
+    #[pymodule_export]
+    use crate::entries::pack_parts::part as pack_parts;
     #[pymodule_export]
     use crate::entries::packs::part as packs;
     #[pymodule_export]
@@ -134,7 +140,11 @@ mod haskap_native {
     #[pymodule_export]
     use crate::entries::sizes::part as sizes;
     #[pymodule_export]
+    use crate::entries::support::part as support;
+    #[pymodule_export]
     use crate::entries::unpack::part as unpack;
+    #[pymodule_export]
+    use crate::entries::upstream::part as upstream;
     #[pymodule_export]
     use crate::github::feedback::part as github_feedback;
     #[pymodule_export]

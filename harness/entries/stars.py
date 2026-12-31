@@ -24,6 +24,7 @@ import json
 from pathlib import Path
 
 from harness.paths import harness_root
+from harness.runtime import once
 
 # The star counts, written by scripts/entry_stars.py.
 DATA = harness_root() / "config" / "entry-stars.json"
@@ -56,7 +57,7 @@ def data(path: Path | None = None) -> dict:
 # Returns: Entry ``entry_id``'s star count, or None when it was not read, or when it has no
 #   repository to read (a vendor-terms entry, recorded with forge null).
 def count(entry_id: str) -> int | None:
-    row = (data().get("entries") or {}).get(entry_id) or {}
+    row = (once.of(data).get("entries") or {}).get(entry_id) or {}
     if not row.get("forge"):
         return None
     n = row.get("stars")
