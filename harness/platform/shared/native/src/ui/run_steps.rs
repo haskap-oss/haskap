@@ -4,7 +4,7 @@
 //   and what Haskap's checks said. A page asks every few seconds while a run is watched, so what a
 //   workflow is made of (the order of its steps, its routes and teams) is kept for the workflows asked
 //   about last, and a record's rows for the runs asked about last: a look reads what was added.
-// Used by: harness/ui/host_runs.py.
+// Used by: harness/ui/host_runs.py, harness/record/jsonl.py (run_steps), ui/run_finish.rs.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -837,11 +837,19 @@ impl Steps {
     }
 }
 
-// What harness/ui/host_runs.py calls.
+// Returns: The rows of the record of run ``folder`` (run_rows), which nobody changes.
+#[pyfunction]
+fn rows_of<'py>(py: Python<'py>, folder: PathBuf, cap: u64) -> PyResult<Vec<Dict<'py>>> {
+    run_rows(py, &folder, cap)
+}
+
+// What harness/ui/host_runs.py and harness/record/jsonl.py call.
 #[pymodule(name = "run_steps")]
 pub mod part {
     #[pymodule_export]
     use super::super::run_events::Events;
     #[pymodule_export]
     use super::Steps;
+    #[pymodule_export]
+    use super::rows_of;
 }

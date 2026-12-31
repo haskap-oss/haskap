@@ -1,10 +1,13 @@
 // harness/platform/shared/native/src/entries/archive.rs
 // Purpose: Reads a tar archive as Python's tarfile does (ustar, GNU's long names and sparse files, pax headers), member
-//   by member, from a file object Python opened: a gzip, xz or bzip2 one decompresses itself.
+//   by member, from a file object Python opened (a gzip, xz or bzip2 one decompresses itself) or a file entries/packed.rs
+//   opens, read as it comes.
 // Used by: entries/unpack.rs.
 
 // (Windows makes no link, so what follows them is not used there.)
 #![cfg_attr(not(unix), allow(dead_code))]
+
+use std::io::{ErrorKind, Read};
 
 use indexmap::IndexMap;
 use pyo3::exceptions::{PyEOFError, PyOverflowError};
@@ -12,6 +15,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
 use crate::data::below;
+use crate::py::error_of;
 
 const BLOCK: usize = 512;
 // How much is read at once.
@@ -36,6 +40,11 @@ fn told(py: Python<'_>, error: PyErr) -> PyErr {
     let of = |n: &str| class.module().is_ok_and(|m| m == n);
     if named("error") && of("zlib") {
         damaged(&format!("zlib error: {}", error.value(py)))
+    } else if named("ZstdError") {
+        damaged(&format!(
+            "it could not be decompressed: {}",
+            error.value(py)
+        ))
     } else if named("LZMAError") || error.is_instance_of::<PyEOFError>(py) {
         damaged(&error.value(py).to_string())
     } else {
@@ -43,27 +52,144 @@ fn told(py: Python<'_>, error: PyErr) -> PyErr {
     }
 }
 
-// A file object of Python's, read in large pieces. ``at`` is where the next byte read is in it.
+// An open archive and the piece of it last read: a file object of Python's, or what Rust reads by itself.
+pub struct Held {
+    way: Way,
+    // How much more may be read of it, and what is raised when there is more.
+    most: Option<(u64, String)>,
+}
+
+enum Way {
+    Python {
+        file: Py<PyAny>,
+        piece: Py<PyBytes>,
+    },
+    Own {
+        read: Box<dyn Read + Send + Sync>,
+        piece: Vec<u8>,
+    },
+}
+
+// Opens an archive again from its start.
+pub type Opening = Box<dyn Fn() -> PyResult<Held> + Send + Sync>;
+
+impl Held {
+    pub fn python(file: &Bound<'_, PyAny>) -> Self {
+        let (file, piece) = (file.clone().unbind(), PyBytes::new(file.py(), b"").unbind());
+        Held {
+            way: Way::Python { file, piece },
+            most: None,
+        }
+    }
+
+    pub fn own(read: Box<dyn Read + Send + Sync>) -> Self {
+        let piece = Vec::new();
+        Held {
+            way: Way::Own { read, piece },
+            most: None,
+        }
+    }
+
+    // Returns: It, refused with ``why`` once more than ``most`` bytes are read of it.
+    pub fn at_most(mut self, most: u64, why: String) -> Self {
+        self.most = Some((most, why));
+        self
+    }
+
+    // Reads the next piece. Returns: How long it is, 0 at the end.
+    fn more(&mut self) -> PyResult<usize> {
+        let got = self.piece()?;
+        if let Some((left, why)) = &mut self.most {
+            *left = left.checked_sub(got as u64).ok_or_else(|| {
+                error_of("harness.runtime.toolchain_install", "InstallError", why)
+            })?;
+        }
+        Ok(got)
+    }
+
+    fn piece(&mut self) -> PyResult<usize> {
+        match &mut self.way {
+            Way::Python { file, piece } => Python::attach(|py| {
+                // (read1: what could be read is handed over first, and an error only met when more is asked for, so
+                // that what follows the archive's own end does not matter.)
+                let read = file.bind(py).call_method1("read1", (AT_ONCE,));
+                let read = read.map_err(|e| told(py, e))?;
+                *piece = read.cast_into::<PyBytes>()?.unbind();
+                Ok(piece.as_bytes(py).len())
+            }),
+            Way::Own { read, piece } => {
+                piece.resize(AT_ONCE, 0);
+                let got = loop {
+                    match read.read(piece) {
+                        Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                        Err(e) => {
+                            piece.clear();
+                            return Err(match e.raw_os_error() {
+                                Some(_) => Python::attach(|py| crate::files::unnamed(py, &e)),
+                                None => damaged(&e.to_string()),
+                            });
+                        }
+                        Ok(got) => break got,
+                    }
+                };
+                piece.truncate(got);
+                Ok(got)
+            }
+        }
+    }
+
+    // Hands ``to`` bytes ``from`` up to ``end`` of the piece last read.
+    fn give(
+        &self,
+        from: usize,
+        end: usize,
+        to: &mut (impl FnMut(&[u8]) -> PyResult<()> + Send),
+    ) -> PyResult<()> {
+        match &self.way {
+            Way::Own { piece, .. } => to(piece.get(from..end).unwrap_or_default()),
+            Way::Python { piece, .. } => Python::attach(|py| {
+                let held = piece.bind(py).as_bytes();
+                let held = held.get(from..end).unwrap_or_default();
+                // (Small pieces are taken where they are; a large one is written while others run.)
+                if held.len() < 16 * 1024 {
+                    to(held)
+                } else {
+                    py.detach(|| to(held))
+                }
+            }),
+        }
+    }
+}
+
+// The archive as it is read, from ``from`` in the piece ``long`` bytes long. ``at`` is where the next byte read is in it.
 struct Source {
-    file: Py<PyAny>,
-    held: Py<PyBytes>,
+    held: Held,
     from: usize,
+    long: usize,
     at: u64,
+    // None: Python's own file object, which goes to any place itself.
+    again: Option<Opening>,
 }
 
 impl Source {
-    // Fills ``held`` when all of it is read. Returns: Whether there is more.
-    fn more(&mut self, py: Python<'_>) -> PyResult<bool> {
-        if self.from < self.held.as_bytes(py).len() {
+    fn new(held: Held, again: Option<Opening>) -> Self {
+        Source {
+            held,
+            from: 0,
+            long: 0,
+            at: 0,
+            again,
+        }
+    }
+
+    // Returns: Whether there is more to read, the next piece of it read when the last one is.
+    fn more(&mut self) -> PyResult<bool> {
+        if self.from < self.long {
             return Ok(true);
         }
-        // (read1: what could be read is handed over first, and an error only met when more is asked for, so that what
-        // follows the archive's own end does not matter.)
-        let read = self.file.bind(py).call_method1("read1", (AT_ONCE,));
-        let read = read.map_err(|e| told(py, e))?;
-        self.held = read.cast_into::<PyBytes>()?.unbind();
-        self.from = 0;
-        Ok(!self.held.as_bytes(py).is_empty())
+        (self.from, self.long) = (0, 0);
+        self.long = self.held.more()?;
+        Ok(self.long > 0)
     }
 
     // Returns: Up to ``n`` bytes; fewer only at the end.
@@ -79,50 +205,49 @@ impl Source {
     // Hands ``to`` the next ``n`` bytes in pieces. Returns: How many there were.
     fn each(&mut self, n: u64, mut to: impl FnMut(&[u8]) -> PyResult<()> + Send) -> PyResult<u64> {
         let mut left = n;
-        while left > 0 {
-            let go = Python::attach(|py| -> PyResult<bool> {
-                if !self.more(py)? {
-                    return Ok(false);
-                }
-                let held = self.held.bind(py).clone();
-                let rest = &held.as_bytes()[self.from..];
-                let piece = &rest[..rest.len().min(usize::try_from(left).unwrap_or(usize::MAX))];
-                // (Small pieces are taken where they are; a large one is written while others run.)
-                if piece.len() < 16 * 1024 {
-                    to(piece)?;
-                } else {
-                    py.detach(|| to(piece))?;
-                }
-                self.from += piece.len();
-                self.at += piece.len() as u64;
-                left -= piece.len() as u64;
-                Ok(true)
-            })?;
-            if !go {
-                break;
-            }
+        while left > 0 && self.more()? {
+            let many = whole(left).min(self.long - self.from);
+            self.held.give(self.from, self.from + many, &mut to)?;
+            self.from += many;
+            self.at += many as u64;
+            left -= many as u64;
         }
         Ok(n - left)
     }
 
     fn seek(&mut self, to: u64) -> PyResult<()> {
-        if to == self.at {
+        let back = self.at - self.from as u64;
+        if to >= back && to <= back + self.long as u64 {
+            self.from = whole(to - back);
+            self.at = to;
             return Ok(());
         }
+        let Way::Python { file, .. } = &self.held.way else {
+            return self.go_to(to);
+        };
+        if self.again.is_some() {
+            return self.go_to(to);
+        }
+        // (What a file object can go to; a compressed one reads on, or again from its start.)
         Python::attach(|py| {
-            let (held, back) = (self.held.as_bytes(py).len(), self.at - self.from as u64);
-            if to >= back && to <= back + held as u64 {
-                self.from = usize::try_from(to - back).unwrap_or(0);
-            } else {
-                // (What a file object can go to; a compressed one reads on, or again from its start.)
-                let gone = self.file.bind(py).call_method1("seek", (to,));
-                gone.map_err(|e| told(py, e))?;
-                self.held = PyBytes::new(py, b"").unbind();
-                self.from = 0;
-            }
-            self.at = to;
-            Ok(())
-        })
+            let gone = file.bind(py).call_method1("seek", (to,));
+            gone.map(|_| ()).map_err(|e| told(py, e))
+        })?;
+        (self.from, self.long, self.at) = (0, 0, to);
+        Ok(())
+    }
+
+    // Reads on to ``to``, from the start again for what is behind (the end when it ends before that).
+    fn go_to(&mut self, to: u64) -> PyResult<()> {
+        if to < self.at
+            && let Some(again) = &self.again
+        {
+            self.held = again()?;
+            (self.from, self.long, self.at) = (0, 0, 0);
+        }
+        let on = to.saturating_sub(self.at);
+        self.each(on, |_| Ok(()))?;
+        Ok(())
     }
 }
 
@@ -365,18 +490,23 @@ impl Tar {
     // Returns: The archive in Python's file object ``file``, read from its start.
     pub fn new(file: &Bound<'_, PyAny>) -> PyResult<Self> {
         file.call_method1("seek", (0,))?;
-        Ok(Tar {
-            source: Source {
-                file: file.clone().unbind(),
-                held: PyBytes::new(file.py(), b"").unbind(),
-                from: 0,
-                at: 0,
-            },
+        Ok(Tar::read_from(Source::new(Held::python(file), None)))
+    }
+
+    // Returns: The archive that ``opening`` opens, read as it comes.
+    pub fn open(opening: Opening) -> PyResult<Self> {
+        let held = opening()?;
+        Ok(Tar::read_from(Source::new(held, Some(opening))))
+    }
+
+    fn read_from(source: Source) -> Self {
+        Tar {
+            source,
             offset: 0,
             globals: Headers::new(),
             members: Vec::new(),
             ended: false,
-        })
+        }
     }
 
     // Returns: The next member, None after the last. Errors: Python's tarfile.ReadError; what reading raised.

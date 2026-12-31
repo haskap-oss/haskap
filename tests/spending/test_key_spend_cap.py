@@ -86,9 +86,9 @@ def test_a_damaged_day_record_is_never_written_over_from_nothing(bad):
     assert cap.save(10)["ok"]
     day = cap._day_dir() / f"{cap._today()}.json"
     day.parent.mkdir(parents=True, exist_ok=True)
+    held, _why = cap.hold(0.25)     # (one whose request was sent before the damage)
     day.write_text(bad, encoding="utf-8")
     cap.add(0.5)
-    held = cap._hold({}, 0.25)      # (one whose request was sent before the damage)
     cap.settle(held, 0.5)
     assert day.read_text(encoding="utf-8") == bad
     assert "could not be read" in cap.refusal(1.0)

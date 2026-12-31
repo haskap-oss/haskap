@@ -4,7 +4,7 @@
 
 pub mod browser_relay;
 pub mod chrome_files;
-pub mod json_text;
+pub mod flushed;
 pub mod language;
 pub mod licences;
 pub mod plain_copy;
@@ -20,7 +20,9 @@ pub mod proxy_request;
 pub mod proxy_send;
 pub mod proxy_state;
 pub mod recommend;
+pub mod rounds;
 pub mod saved;
+pub mod saved_json;
 pub mod text_words;
 
 use std::time::{Duration, Instant};

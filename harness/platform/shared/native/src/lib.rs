@@ -272,8 +272,6 @@ mod haskap_native {
     #[pymodule_export]
     use crate::runtime::chrome_files::part as chrome_files;
     #[pymodule_export]
-    use crate::runtime::json_text::part as json_text;
-    #[pymodule_export]
     use crate::runtime::language::part as language;
     #[pymodule_export]
     use crate::runtime::licences::part as licences;
@@ -294,7 +292,11 @@ mod haskap_native {
     #[pymodule_export]
     use crate::runtime::recommend::part as recommend;
     #[pymodule_export]
+    use crate::runtime::rounds::part as rounds;
+    #[pymodule_export]
     use crate::runtime::saved::part as saved;
+    #[pymodule_export]
+    use crate::runtime::saved_json::part as saved_json;
     #[pymodule_export]
     use crate::runtime::text_words::part as text_words;
     #[pymodule_export]
@@ -335,6 +337,10 @@ mod haskap_native {
     use crate::ui::page::part as page;
     #[pymodule_export]
     use crate::ui::plan_graph::part as plan_graph;
+    #[pymodule_export]
+    use crate::ui::previews::part as previews;
+    #[pymodule_export]
+    use crate::ui::run_finish::part as run_finish;
     #[pymodule_export]
     use crate::ui::run_steps::part as run_steps;
     #[pymodule_export]
@@ -534,7 +540,7 @@ mod haskap_native {
         use pyo3::prelude::*;
         use pyo3::types::PyDict;
 
-        use crate::entries::signals::{self as rules, Helpers};
+        use crate::entries::signals::{self as rules, Helpers, Want};
         use crate::entries::steps::{Asked, Place, Rule, Seen};
         use crate::py;
 
@@ -657,12 +663,17 @@ mod haskap_native {
             py: Python<'py>,
             folder: PathBuf,
             seen: Option<HashMap<String, usize>>,
-            events: bool,
+            what: &str,
             helpers: Helpers,
             graph: &Bound<'py, PyAny>,
             said: &Bound<'py, PyAny>,
         ) -> PyResult<Bound<'py, PyDict>> {
-            rules::read(py, &folder, seen.as_ref(), events, &helpers, graph, said)
+            let want = match what {
+                "events" => Want::Events(seen.as_ref()),
+                "now" => Want::Now,
+                _ => Want::Steps,
+            };
+            rules::read(py, &folder, &want, &helpers, graph, said)
         }
 
         #[pyfunction]

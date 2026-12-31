@@ -532,7 +532,8 @@ def truncated(provider: str, doc) -> bool:
 #   record, record_sent, close_logs
 #                              a finished request, kept in calls and appended to proxy.jsonl; one about to be sent,
 #                              appended to requests.jsonl beside it and fsynced, so a request with no answer after a
-#                              killed run is still on the record. A write that fails is ignored.
+#                              killed run is still on the record (those that wait for the disk at once share one flush,
+#                              and the proxy goes on meanwhile). A write that fails is ignored.
 class ProxyState(_STATE.State):
 
     # Inputs: secrets_map maps key variable names to keys (copied); log_path is proxy.jsonl

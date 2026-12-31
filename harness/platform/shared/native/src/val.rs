@@ -815,42 +815,31 @@ pub fn quoted(out: &mut Vec<u8>, text: &[u8], ascii: bool) {
 
 // Returns: ``repr(f)`` of a number that is finite.
 pub fn repr(f: f64) -> String {
-    let short = format!("{f:e}");
-    let (mut digits, power) = short.split_once('e').unwrap_or((&short, "0"));
-    let even;
-    if digits.len() > 15 {
-        // (Of two that are as short and as near, Python takes the even one, as rounding to that length does.)
-        let places = digits.split_once('.').map_or(0, |(_, after)| after.len());
-        even = format!("{f:.places$e}");
-        if even.parse() == Ok(f)
-            && let Some((d, p)) = even.split_once('e')
-            && p == power
-        {
-            digits = d;
+    let mut short = format!("{:e}", f.abs());
+    let end = short.find('e').unwrap_or(short.len());
+    if end > 15 {
+        // (Such a number can lie just between two of the shortest texts that stand for it. Rust takes the higher here,
+        // Python the even one, as Rust does when told how many digits to write.)
+        let even = format!("{:.*e}", end - 2, f.abs());
+        if even.parse() == Ok(f.abs()) {
+            short = even;
         }
     }
+    let (digits, power) = short.split_once('e').unwrap_or((&short, "0"));
     let power: i32 = power.parse().unwrap_or(0);
+    let minus = if f.is_sign_negative() { "-" } else { "" };
     if !(-4..16).contains(&power) {
         let sign = if power < 0 { '-' } else { '+' };
-        return format!("{digits}e{sign}{:02}", power.abs());
+        return format!("{minus}{digits}e{sign}{:02}", power.abs());
     }
-    let (sign, digits) = digits
-        .strip_prefix('-')
-        .map_or(("", digits), |digits| ("-", digits));
-    let all = digits.replace('.', "");
-    let Ok(before) = usize::try_from(power + 1) else {
-        return format!(
-            "{sign}0.{all:0>0$}",
-            all.len() + power.unsigned_abs() as usize - 1
-        );
-    };
-    if before == 0 {
-        return format!("{sign}0.{all}");
+    // Written out: the point put where it belongs among the digits, zeros on either side of them.
+    let mut all = "0".repeat((-power).max(0) as usize) + &digits.replace('.', "");
+    let point = power.max(0) as usize + 1;
+    while all.len() <= point {
+        all.push('0');
     }
-    if all.len() <= before {
-        return format!("{sign}{all:0<before$}.0");
-    }
-    format!("{sign}{}.{}", &all[..before], &all[before..])
+    let (whole, part) = all.split_at(point);
+    format!("{minus}{whole}.{part}")
 }
 
 #[cfg(test)]
@@ -858,27 +847,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_number_is_written_as_python_writes_it() {
+    fn a_number_between_two_texts_is_written_as_python_writes_it() {
         for text in [
-            "1798724494.0820312",
-            "-1798724494.0820312",
-            "0.1",
+            "2091563286769736.2",
+            "-2091563286769736.2",
+            "2251799813685249.5",
             "-0.0",
-            "0.0",
             "0.0001",
-            "0.00012345678901234567",
             "1e-05",
+            "0.012345678901234567",
+            "120.0",
+            "1125899906842624.2",
             "1e+16",
-            "1234567890123456.0",
-            "9007199254740.992",
-            "5e-324",
+            "9999999999999998.0",
+            "1000000000000000.0",
             "1.7976931348623157e+308",
-            "1.0",
-            "-12.5",
-            "100.0",
+            "9.5367431640625e+22",
         ] {
-            let f: f64 = text.parse().unwrap();
-            assert_eq!(repr(f), text);
+            assert_eq!(repr(text.parse().unwrap()), text);
         }
     }
 
