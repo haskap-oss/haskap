@@ -22,6 +22,7 @@ pytestmark = pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")
 def _supported_git(monkeypatch):
     needs_supported_git()
     monkeypatch.setattr(host_git, "LOOK_AFTER_S", 0.5)
+    monkeypatch.setattr(host_git, "STILL_S", 0.3)
 
 
 # A working copy with one commit and a change.
@@ -102,6 +103,48 @@ def test_a_commit_of_such_a_copy_says_why(ws):
         git_ops._agent_git(ws, *STATUS)
     os.unlink(at)
     assert git_ops._agent_git(ws, *STATUS) == " M a.txt\n"
+
+
+# git had made its lock when it came to the pipe: ended so that it takes that away, the same command works once the pipe is
+# gone.
+def test_the_next_try_works_when_the_pipe_is_gone(ws):
+    who = {k: "t" for k in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")}
+    tree = git_ops.Worktree(ws, "", git_ops.head(ws), ws / ".git")
+    at = _pipe(ws, "sub/.gitattributes")
+    with pytest.raises(host_git.GitError, match="named pipe"):
+        git_ops.commit_all(worktree=tree, message="mine", env=who)
+    assert not list((ws / ".git").rglob("*.lock"))
+    os.unlink(at)
+    assert git_ops.commit_all(worktree=tree, message="mine", env=who) == git_ops.head(ws) != tree.base_ref
+
+
+# What the repository's settings send git to.
+@pytest.mark.parametrize("key", ["include.path", "includeIf.gitdir:/**.path", "core.excludesFile", "core.attributesFile"])
+@pytest.mark.parametrize("way", ["whole", "relative", "included"])
+def test_a_pipe_a_config_names_is_named(ws, key, way):
+    at = _pipe(ws, "sub/pipe")
+    config = ws / ".git" / "config"
+    if way == "included":
+        config = ws / ".git" / "more"
+        subprocess.run(["git", "-C", str(ws), "config", "include.path", "more"], check=True)
+    value = at if way != "relative" else "../sub/pipe" if "nclude" in key else "sub/pipe"
+    subprocess.run(["git", "config", "--file", str(config), key, value], check=True)
+    began = time.monotonic()
+    got = host_git.run_confined(ws, *STATUS)
+    assert got.returncode == 128 and "pipe is a named pipe" in got.stderr and time.monotonic() - began < 30
+
+
+# A git at work is let be, whatever pipes there are: one that it will read later or never, and one it does not know.
+@pytest.mark.parametrize("rel", [".git/logs/mine", ".git/my.pipe", "sub/.gitlab.fifo"])
+def test_a_git_at_work_is_not_ended(ws, monkeypatch, rel):
+    monkeypatch.setattr(host_git, "LOOK_AFTER_S", 0.05)
+    _pipe(ws, rel)
+    (ws / ".gitattributes").write_text("*.txt filter=slow\n", encoding="utf-8")
+    work = "i=0; while [ $i -lt 1000000 ]; do i=$((i+1)); done; cat" if "logs" in rel else "sleep 2; cat"
+    subprocess.run(["git", "-C", str(ws), "config", "filter.slow.clean", f"sh -c '{work}'"], check=True)
+    began = time.monotonic()
+    got = host_git.run_confined(ws, *STATUS)
+    assert got.returncode == 0 and " M a.txt" in got.stdout and time.monotonic() - began > 0.5
 
 
 # A pipe git does not read (a program's own, among the files) stops nothing, however long git takes.

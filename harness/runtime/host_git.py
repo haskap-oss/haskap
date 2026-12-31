@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import secrets
 import shlex
 import shutil
@@ -109,8 +110,6 @@ class GitUnsafe(RuntimeError):
 # Side effects: Runs path --version in /, with a minimal environment and no global or
 #   system config; caches the answer per (path, device, inode, mtime, size) in _versions.
 def _version_of(path: str) -> tuple[int, ...] | None:
-    import re
-
     try:
         st = os.stat(path)
     except OSError:
@@ -382,9 +381,24 @@ def _sent_elsewhere(repo: Path | str, may: Sequence[Path | str]) -> str:
     return ""
 
 
+# What git reads by itself in every folder of a working copy; what it reads at the top of a git folder (HEAD, FETCH_HEAD and
+# the like are in capitals), and the folders in one that it reads files of.
+_IN_FOLDERS = frozenset({".git", ".gitignore", ".gitattributes", ".gitmodules", ".mailmap"})
+_GIT_FILES = re.compile(r"[A-Z_]+|index|config|config\.worktree|packed-refs|commondir|gitdir|shallow")
+_GIT_PARTS = frozenset({"branches", "info", "logs", "modules", "objects", "rebase-apply", "rebase-merge", "refs", "reftable",
+                        "remotes", "sequencer", "worktrees"})
+
+
+# Returns: Whether what stands at ``place`` (a link followed only with ``links``) is a named pipe.
+def _is_pipe(place: str, links: bool = True) -> bool:
+    with contextlib.suppress(OSError, ValueError):
+        return stat.S_ISFIFO(os.stat(place, follow_symlinks=links).st_mode)
+    return False
+
+
 # Returns: Where a named pipe stands that git opens in ``repo`` or in a folder ``repo`` sends it to (of ``may``), or "":
-#   anything in a git folder, and .gitignore, .gitattributes and the like in every folder. git waits at one for as long
-#   as nobody writes to it. Nothing is opened here, and no link leads out of those folders.
+#   what it reads in a git folder, .gitignore, .gitattributes and the like in every folder, and what a config names. git
+#   waits at one for as long as nobody writes to it. None is opened here, and no link leads out of those folders.
 def _pipe_at(repo: Path | str, may: Sequence[Path | str]) -> str:
     root = Path(repo).resolve()
     given = [os.path.realpath(p) for p in (root, *may)]
@@ -398,30 +412,82 @@ def _pipe_at(repo: Path | str, may: Sequence[Path | str]) -> str:
         if its:
             tops += [(place, True) for place in _named(Path(top), _GIT_FOLDERS) if _within(place, given)]
         for at, folders, files in os.walk(top):
-            gits = its or ".git" in at[len(top):].split(os.sep)
+            parts = [p for p in at[len(top):].split(os.sep) if p]
+            gits = its or ".git" in parts
+            inner = parts if its else parts[parts.index(".git") + 1:] if gits else []
             for name in folders if gits else ():
                 if os.path.islink(os.path.join(at, name)):
                     place = os.path.realpath(os.path.join(at, name))
                     tops += [(place, True)] if _within(place, given) else []
             for name in files:
-                if gits or name.startswith(".git") or name == ".mailmap":
-                    # (In a git folder git goes where a link leads; it reads no .gitignore that is one.)
-                    with contextlib.suppress(OSError):
-                        if stat.S_ISFIFO(os.stat(os.path.join(at, name), follow_symlinks=gits).st_mode):
-                            return os.path.join(at, name)
+                # (A folder a link leads to may be any part of a git folder: all in it counts.)
+                read = (its or not _GIT_PARTS.isdisjoint(inner) or not inner and _GIT_FILES.fullmatch(name)
+                        ) if gits else name in _IN_FOLDERS
+                # (In a git folder git goes where a link leads; it reads no .gitignore that is one.)
+                if read and _is_pipe(os.path.join(at, name), links=gits):
+                    return os.path.join(at, name)
+    gits = [Path(top) if its else Path(top) / ".git" for top, its in sorted(seen)]
+    return _pipe_in_config([g for g in gits if g.is_dir()], root, given)
+
+
+# Returns: The named pipe that a config of the git folders ``gits``, or one it includes, names (a list of ignored files or
+#   attributes, another config), or "". ``given``: the folders git was given. Git itself reads the configs out, from what
+#   was read of them here, so nothing is waited for.
+def _pipe_in_config(gits: Sequence[Path], root: Path, given: Sequence[str]) -> str:
+    from harness.runtime import anchored
+
+    files = [str(g / name) for g in gits for name in ("config", "config.worktree")]
+    for n, file in enumerate(files):    # (Grows by what they include.)
+        if n >= 30:
+            break
+        at = os.path.realpath(file)
+        try:
+            text = anchored.read_bytes(os.path.dirname(at), os.path.basename(at), 1 << 20) if _within(at, given) else None
+        except (OSError, ValueError):
+            continue
+        listed = run("/", "config", "--file", "-", "--no-includes", "--list", "-z", binary=True, input=text).stdout if text else b""
+        for key, _, value in (os.fsdecode(x).partition("\n") for x in listed.split(b"\0")):
+            for folder in (os.path.dirname(at), str(root)):
+                place = os.path.join(folder, value)
+                if value and _is_pipe(place) and _within(os.path.realpath(place), given):
+                    return place
+            if value and key.startswith(("include.", "includeif.")):
+                files.append(os.path.join(os.path.dirname(at), value))
     return ""
 
 
-# Ends ``git`` with everything it started.
+# Ends ``git`` with everything it started: asked first, so that a git takes its lock files (.git/index.lock) away with it
+# and the next one can run, then whatever is left at once.
 def _ended(git: subprocess.Popen) -> None:
     from harness.runtime import switchgate
 
+    left = switchgate.ask_to_end(git)
     switchgate.kill_tree(git)
+    for pid, start in left.items():     # (One whose parent was gone before it.)
+        switchgate._kill_same(pid, start)
+
+
+# Returns: What tells whether anything ``git`` started did something between two looks: each of its threads with the time
+#   it had a processor and all else the system says of it. None where the system does not say (any but Linux).
+def _did(git: subprocess.Popen) -> dict[str, bytes] | None:
+    from harness.runtime import switchgate
+
+    if sys.platform != "linux":
+        return None
+    out = {}
+    # (Not what confines it, which looks around now and then.)
+    for pid in switchgate.below(git.pid) or [git.pid]:
+        for said in (*Path(f"/proc/{pid}/task").glob("*/stat"), *Path(f"/proc/{pid}/task").glob("*/schedstat")):
+            with contextlib.suppress(OSError):
+                out[str(said)] = said.read_bytes()
+    return out
 
 
 # How long a git may run before Haskap looks whether a pipe holds it up; each look waits twice as long as the last.
 # (Looking first would cost every git in a big project a walk of all its folders, and miss a pipe made meanwhile.)
 LOOK_AFTER_S = 2.0
+# How long a git beside a pipe must have done nothing at all to be one that waits at it.
+STILL_S = 1.0
 
 
 # Runs ``argv``, a confined git in ``repo`` that may read ``may``, in _confined_env as subprocess.run does, but ends one
@@ -429,24 +495,31 @@ LOOK_AFTER_S = 2.0
 # Returns: Its CompletedProcess; for one ended so, git's own code for a failure, and stderr says where the pipe is.
 # Errors: subprocess.TimeoutExpired after ``timeout`` seconds.
 def _run_past_pipes(argv, repo, may, extra_env=None, *, timeout: float, **how) -> subprocess.CompletedProcess:
-    ends, look = time.monotonic() + timeout, LOOK_AFTER_S
+    ends, wait, look, at, was = time.monotonic() + timeout, LOOK_AFTER_S, LOOK_AFTER_S, "", None
     with subprocess.Popen(argv, env=_confined_env(extra_env), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, **how) as git:
         while True:
             try:
-                out, err = git.communicate(timeout=min(look, max(ends - time.monotonic(), 0)))
+                out, err = git.communicate(timeout=min(wait, max(ends - time.monotonic(), 0)))
                 return subprocess.CompletedProcess(argv, git.returncode, out, err)
             except subprocess.TimeoutExpired as exc:
-                at = _pipe_at(repo, may)
-                if at or time.monotonic() >= ends:
-                    # (With what it started: a git under a shell would wait at the pipe after its shell is gone.)
+                late = time.monotonic() >= ends
+                if at and (late or _did(git) == was):
                     _ended(git)
-                    if not at:
-                        raise subprocess.TimeoutExpired(argv, timeout, exc.output, exc.stderr) from None
                     why = f"\n{at} is a named pipe, and git would wait at it without an end. Delete it, then try again.\n"
                     text = bool(how.get("text"))
                     return subprocess.CompletedProcess(argv, 128, "" if text else b"", why if text else why.encode())
-                look *= 2
+                if late:
+                    # (With what it started: a git under a shell would go on after its shell is gone.)
+                    _ended(git)
+                    raise subprocess.TimeoutExpired(argv, timeout, exc.output, exc.stderr) from None
+                # (A pipe alone says little: git may never come to it, or be at work elsewhere for long.)
+                at = "" if at else _pipe_at(repo, may)
+                if at:
+                    was, wait = _did(git), STILL_S
+                else:
+                    look *= 2
+                    wait = look
             except BaseException:
                 _ended(git)
                 raise
