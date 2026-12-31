@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import http.client
+import http.server
 import json
 import os
 import socket
@@ -28,6 +29,7 @@ import pytest
 
 from harness.entries import broker, install
 from harness.ui import previews
+from tests.support.browser import CHROME, Page
 
 BRIDGE = Path(__file__).resolve().parents[2] / "adapters" / "_shared" / "injail" / \
     "preview_bridge.py"
@@ -387,6 +389,206 @@ def test_a_page_of_one_run_asks_nothing_of_anothers(tmp_path):
             previews.close_preview(port)
         for stand in stands:
             stand.close()
+
+
+# What a browser says when it says no Origin: the page it is from (Referer), or, when that page keeps it back, only that
+# it is on another port of this computer (Sec-Fetch-Site).
+def test_a_page_that_says_no_origin_is_told_by_its_address(tmp_path):
+    from harness.entries import terminal_words
+
+    page, own, terminal, other = (_free_port() for _ in range(4))
+    at = {run: tmp_path / run / "host" / "nodes" / "s-1" / "scratch" for run in ("one", "two")}
+    stands = [_StandinBridge(at["one"] / previews.DIR, [page, own, terminal]),
+              _StandinBridge(at["two"] / previews.DIR, [other])]
+    terminal_words.begin_key(at["one"], terminal, "key")
+    tokens = {}
+
+    def ask(port: int, *fields: str, path="/", cookie="", method="GET") -> int:
+        cookie = cookie or f"haskap_preview_{port}={tokens[port]}"
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as c:
+            c.sendall("\r\n".join([f"{method} {path} HTTP/1.1", f"Cookie: {cookie}", *fields, "", ""]).encode("latin-1"))
+            # (Answered at once, whatever it says: a browser waits for ever.)
+            return int(c.recv(4096).split(b" ")[1])
+
+    def of(port: int) -> str:
+        return f"Referer: http://localhost:{port}/a/page?q=1"
+
+    near, nobody = "Sec-Fetch-Site: same-site", "Origin: null"
+    opened = (near, "Sec-Fetch-Mode: navigate", "Sec-Fetch-Dest: document")
+    try:
+        for port in (page, own, terminal, other):
+            run = tmp_path / ("two" if port == other else "one")
+            tokens[port] = previews.open_preview(run, "s-1", port)[1]["url"].split(previews.QUERY + "=", 1)[1]
+        for port in (page, terminal):
+            # Its own page; Haskap's window, and a link from elsewhere; a page opened by itself.
+            for fields in ([of(port)], [of(port), "Sec-Fetch-Site: same-origin"], [of(1), near], opened, [],
+                           ["Referer: https://example.org/", "Sec-Fetch-Site: cross-site"], ["Sec-Fetch-Site: none"],
+                           ["Sec-Fetch-Site: cross-site", *opened[1:]], ["Referer: ", *opened],
+                           [nobody, "Sec-Fetch-Site: same-origin"], [nobody, of(port), near]):
+                assert ask(port, *fields) == 200, (port, fields)
+            assert ask(port, nobody, "Sec-Fetch-Site: same-origin", *opened[1:], method="POST") == 200
+            # Another run's page, also of one that is closed; one that keeps back which it is; one that cannot be read.
+            for fields in ([of(other)], [of(other), *opened], [of(port), of(other)], [nobody, of(other)],
+                           [f"Referer: http://127.0.0.1:{other}/"], [of(other), "Sec-Fetch-Site: same-origin"],
+                           [near], ["Sec-Fetch-Site: cross-site"], [nobody], [nobody, *opened], ["Origin: ", *opened],
+                           [nobody, of(1), near], [nobody, "Referer: https://example.org/"],
+                           [near, "Sec-Fetch-Mode: navigate", "Sec-Fetch-Dest: iframe"],
+                           [near, "Sec-Fetch-Mode: no-cors", "Sec-Fetch-Dest: image"],
+                           ["Referer: http://["], ["Referer: http://localhost:x/"], ["Origin: http://["]):
+                assert ask(port, *fields) == 403, (port, fields)
+            # The hidden form of a page that keeps back which it is.
+            for dest in ("document", "iframe"):
+                for by in ([nobody], []):
+                    assert ask(port, *by, *opened[:2], f"Sec-Fetch-Dest: {dest}", method="POST") == 403
+        # The run's other page: also with an Origin that says nothing. A terminal is not for it.
+        assert ask(page, of(own), near) == ask(page, nobody, of(own), near, method="POST") == 200
+        assert ask(terminal, of(own), near) == ask(terminal, nobody, of(own), near, method="POST") == 403
+        previews.close_preview(other)
+        assert ask(page, of(other)) == 403
+        # A cookie or an address that cannot be read.
+        assert ask(page, cookie=f"haskap_preview_{page}=\u00e9") == ask(page, path="http://[") == 403
+        assert ask(page, path=f"/?{previews.QUERY}=%C3%A9") == ask(page, path="//[x/a") == 403
+    finally:
+        for port in (page, own, terminal, other):
+            previews.close_preview(port)
+        for stand in stands:
+            stand.close()
+
+
+# The page's servers of a run's ports, for a browser: a script, a picture, a style or a page by what is asked for, each
+# noted with who asked ([(port, address, head)]).
+class _Pages(_StandinBridge):
+    def __init__(self, where: Path, ports):
+        self.asked: list[tuple[int, str, str]] = []
+        self.kinds = {".js": ("text/javascript", b"window.ran = (window.ran || 0) + 1;"),
+                      ".css": ("text/css", b"b { color: red }"),
+                      ".svg": ("image/svg+xml", b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>')}
+        super().__init__(where, ports)
+        self.srv.listen(64)
+
+    def _run(self):
+        while True:
+            try:
+                conn, _ = self.srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._one, args=(conn,), daemon=True).start()
+
+    def _one(self, conn):
+        data = b""
+        with conn, contextlib.suppress(OSError):
+            while b"\r\n\r\n" not in data:
+                got = conn.recv(4096)
+                if not got:
+                    return
+                data += got
+            port, _, head = data.decode().partition("\n")
+            path = head.split(" ")[1]
+            self.asked.append((int(port), path, head))
+            kind, body = self.kinds.get(Path(path).suffix, ("text/html", b"<title>a run's page</title><b>x</b>"))
+            conn.sendall(f"HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {len(body)}\r\n"
+                         "Connection: close\r\n\r\n".encode() + body)
+
+
+# Loads what a page can from the page on port arguments[0] without its Origin said: with the page it is from said, and
+# with that kept back.
+_LOADS = """
+const [port, kept] = ASK, at = n => `http://localhost:${port}/${kept ? 'kept' : 'said'}-${n}`;
+const add = (tag, set) => new Promise(done => { const e = document.createElement(tag);
+  if (kept) e.setAttribute('referrerpolicy', 'no-referrer'), e.referrerPolicy = 'no-referrer';
+  Object.assign(e, set); e.onload = () => done(true); e.onerror = () => done(false); setTimeout(() => done(false), 3000);
+  document.body.append(e); });
+const inner = `<meta name="referrer" content="${kept ? 'no-referrer' : 'unsafe-url'}"><script src="${at('inner.js')}"></`
+  + `script><img src="${at('inner.svg')}">`;
+const got = await Promise.all([add('img', {src: at('i.svg')}), add('script', {src: at('s.js')}),
+  add('link', {rel: 'stylesheet', href: at('c.css')}), add('iframe', {src: at('frame')}),
+  add('object', {data: at('object')}), add('iframe', {srcdoc: inner}),
+  add('iframe', {srcdoc: inner.replaceAll('inner', 'sealed'), sandbox: 'allow-scripts'}),
+  fetch(at('post'), {method: 'POST', body: 'x', mode: 'no-cors', credentials: 'include',
+                     referrerPolicy: kept ? 'no-referrer' : 'unsafe-url'}).catch(() => 0)]);
+const hidden = Object.assign(document.createElement('iframe'), {name: 'hidden'});
+const form = Object.assign(document.createElement('form'), {method: 'POST', target: 'hidden', action: at('form')});
+const meta = Object.assign(document.createElement('meta'), {name: 'referrer', content: kept ? 'no-referrer' : 'unsafe-url'});
+document.head.append(meta); document.body.append(hidden, form); form.submit();
+await new Promise(done => setTimeout(done, 300));
+form.target = 'tab-' + at('form').replace(/\\W/g, ''); form.action = at('form-tab'); form.submit(); meta.remove();
+await new Promise(done => setTimeout(done, 300));
+return got.slice(0, 3);
+"""
+
+
+# A real browser says no Origin with a picture, a script, a style or a frame that a page loads, and it sends the cookie:
+# so a page of another run ran a preview's scripts as its own, and asked it anything a plain address does.
+@pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")
+def test_in_a_browser_a_page_of_one_run_loads_nothing_of_anothers(tmp_path):
+    from harness.entries import terminal_words
+
+    class Haskap(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            self.wfile.write(b"<title>Haskap</title>")
+
+    haskap = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Haskap)
+    threading.Thread(target=haskap.serve_forever, daemon=True).start()
+    page, own, terminal, other = (_free_port() for _ in range(4))
+    at = {run: tmp_path / run / "host" / "nodes" / "s-1" / "scratch" for run in ("one", "two")}
+    one = _Pages(at["one"] / previews.DIR, [page, own, terminal])
+    two = _Pages(at["two"] / previews.DIR, [other])
+    terminal_words.begin_key(at["one"], terminal, "key")
+    urls = {port: previews.open_preview(tmp_path / ("two" if port == other else "one"), "s-1", port)[1]["url"]
+            for port in (page, own, terminal, other)}
+    chrome = Page(tmp_path / "chrome", extra_args=("--disable-popup-blocking",))
+
+    def loads(port: int, kept: bool) -> list[bool]:
+        return chrome.js(_LOADS.replace("ASK", json.dumps([port, kept])))
+
+    def seen(port: int) -> list[str]:
+        return [path for asked, path, _ in one.asked + two.asked if asked == port]
+
+    try:
+        # Haskap's own window opens each in a new tab, as page/conversation_run.js does: also a terminal's.
+        chrome.goto(f"http://localhost:{haskap.server_port}/")
+        for port, url in urls.items():
+            chrome.js("const tab = window.open('', '_blank'); await new Promise(r => setTimeout(r, 50));"
+                      f"tab.location = {json.dumps(url)};")
+            assert _until(lambda p=port: seen(p)), port
+            assert seen(port)[0].startswith("/?key=" if port == terminal else "/")
+        said = next(head for port, _, head in one.asked if port == page).lower()
+        assert "sec-fetch-site: same-site" in said and "referer:" not in said
+        # The run's other page, on another port, loads what it has.
+        chrome.goto(f"http://localhost:{own}/")
+        assert chrome.js("await until(() => document.title); return location.port") == str(own)
+        assert loads(page, False) == [True] * 3 and chrome.js("return window.ran") == 1
+        assert _until(lambda: {"/said-i.svg", "/said-s.js", "/said-c.css", "/said-frame", "/said-post", "/said-form",
+                               "/said-form-tab"} <= set(seen(page)))
+        # Not the terminal's, which is the person's alone; and another run's page nothing at all.
+        before = [seen(port) for port in (page, own, terminal)]
+        assert loads(terminal, False) == loads(terminal, True) == [False] * 3
+        chrome.goto(f"http://localhost:{other}/")
+        assert chrome.js("await until(() => document.title); return location.port") == str(other)
+        for port in (page, own, terminal):
+            for kept in (False, True):
+                assert loads(port, kept) == [False] * 3
+        assert not chrome.js("return window.ran")
+        now = [[p for p in seen(port) if "favicon" not in p] for port in (page, own, terminal)]
+        assert now == [[p for p in paths if "favicon" not in p] for paths in before]
+        # (What it has of its own it loads.)
+        assert loads(other, True) == [True] * 3
+        assert _until(lambda: {"/kept-form", "/kept-form-tab", "/kept-frame"} <= set(seen(other)))
+    finally:
+        chrome.quit()
+        for port in (page, own, terminal, other):
+            previews.close_preview(port)
+        one.close()
+        two.close()
+        haskap.shutdown()
+        haskap.server_close()
 
 
 # A run's page server that keeps every connection open, whatever it is told, and notes all it is sent on each. What it
