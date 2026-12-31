@@ -13,5 +13,6 @@ pub mod refusals;
 pub mod replan;
 pub mod runs;
 pub mod sites;
+pub mod stands_on;
 pub mod step_time;
 pub mod workflow;

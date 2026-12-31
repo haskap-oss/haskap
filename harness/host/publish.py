@@ -62,15 +62,18 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import hashlib
 import json
 import os
 import re
 import stat
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import NamedTuple
 
 from harness.github import branches
 from harness.github import identity as git_identity
@@ -97,6 +100,8 @@ from harness.runtime import file_lock, host_git
 
 # (What the run's records say, read in Rust: harness/platform/shared/native/src/host/publish.rs.)
 _native = native.part("publish")
+# (harness/platform/shared/native/src/host/stands_on.rs)
+_stands_on = native.part("stands_on")
 
 HOST_DIR = "host"
 PUBLISH = "publish"
@@ -304,18 +309,20 @@ def _fenced(text: str) -> str:
 #   {"id", "name", "repo", "version", "commit", "licence", "connection", "model", "host"}:
 #   from the run's adapter_started events and the entries' pinned manifests.
 def credits(run_dir: Path) -> list[dict]:
+    return [{"id": eid, **_entry(eid), "commit": commit, "connection": connection, "model": model, "host": host}
+            for eid, commit, connection, model, host in _native.starts(Path(run_dir) / "audit.jsonl")]
+
+
+# Returns: What credits says of catalog entry ``eid`` itself, whatever run it is in.
+def _entry(eid: str) -> dict:
     from harness.entries import registry
 
-    out = []
-    for eid, commit, connection, model, host in _native.starts(Path(run_dir) / "audit.jsonl"):
-        try:
-            m = registry.ran(eid).manifest
-            row = {"name": m.name, "repo": m.upstream.repo, "licence": m.upstream.licence,
-                   "version": m.upstream.tag or (m.upstream.commit or "")[:12]}
-        except (ValueError, AttributeError):
-            row = {"name": eid, "repo": "", "licence": "", "version": ""}
-        out.append({"id": eid, **row, "commit": commit, "connection": connection, "model": model, "host": host})
-    return out
+    try:
+        m = registry.ran(eid).manifest
+        return {"name": m.name, "repo": m.upstream.repo, "licence": m.upstream.licence,
+                "version": m.upstream.tag or (m.upstream.commit or "")[:12]}
+    except (ValueError, AttributeError):
+        return {"name": eid, "repo": "", "licence": "", "version": ""}
 
 
 # Returns: What the run cost: {"usd" (spent against its allowance), "max_usd", "requests"
@@ -491,11 +498,92 @@ def _last(records: list[dict], event: str, **where) -> dict | None:
 #   "methods" (the merge methods, in GitHub's words), "done" (the steps done, in words),
 #   "last_failure" ({"action", "error", "kind", "recovery"} or None), "can" ({"push",
 #   "open_pr", "mark_ready", "merge"})}.
+#   The run page asks every few seconds: while nothing the answer stands on is another, it is given again and
+#   Git is not started.
 def view(run_dir: Path, *, git_base: str = GITHUB_WEB) -> dict:
+    run_dir = Path(run_dir)
+    key = (str(run_dir), git_base)
+    with _VIEWS_LOCK:
+        kept = _VIEWS.get(key)
+    if kept and _stands_on.looks(kept.files)[0] == kept.looks and _besides(kept.pid, kept.entries) == kept.besides:
+        return copy.deepcopy(kept.view)
+    # (How they look is taken before they are read: one written after that is seen the next time.)
+    first, _at = _stands_on.looks(_records(run_dir))
     try:
         f = facts(run_dir)
     except PublishRefused as exc:
         return {"github": False, "why": str(exc), "can": dict.fromkeys(ACTIONS, False)}
+    files = _files(run_dir, f)
+    looks, written = _stands_on.looks(files or [])
+    live = _read(run_dir / HOST_DIR / "live.json")
+    pid = live.get("pid") if isinstance(live, dict) else None
+    entries = [row[0] for row in _native.starts(run_dir / "audit.jsonl")]
+    besides = _besides(pid, entries)
+    out = _view(run_dir, f, git_base)
+    if files and looks.startswith(first) and time.time_ns() - written > SETTLED_NS and _files(run_dir, f) == files:
+        with _VIEWS_LOCK:
+            _VIEWS.pop(key, None)
+            if len(_VIEWS) >= VIEWS:
+                del _VIEWS[next(iter(_VIEWS))]
+            _VIEWS[key] = _Kept(files, looks, pid, entries, besides, copy.deepcopy(out))
+    return out
+
+
+# A view that was given, with what it stands on: the ``files`` and how they looked, whether process ``pid`` lives, and
+# what else is no file of the run's (_besides).
+class _Kept(NamedTuple):
+    files: list
+    looks: bytes
+    pid: object
+    entries: list
+    besides: tuple
+    view: dict
+
+
+# As many views as are kept (each a few kB), and how long ago the newest file one stands on must have been written: two
+# writes within a tick of the disk's clock look the same.
+VIEWS, SETTLED_NS = 32, 2_000_000_000
+_VIEWS: dict[tuple[str, str], _Kept] = {}
+_VIEWS_LOCK = threading.Lock()
+
+
+# Returns: The records of the run that view reads.
+def _records(run_dir: Path) -> list[Path]:
+    host = run_dir / HOST_DIR
+    return [*(host / f"{n}.json" for n in ("applied", "candidate", "run", "status", "live", "workflow", "ledger")),
+            host / PUBLISH / JOURNAL, change_message.path(run_dir),
+            *(run_dir / f"{n}.jsonl" for n in ("audit", "proxy", "searches"))]
+
+
+# Returns: Every file view reads of a run whose facts are ``f``, itself or through Git; None when they cannot all be told.
+def _files(run_dir: Path, f: dict) -> list[Path] | None:
+    cand, applied, nodes = f["candidate"], f["applied"], run_dir / HOST_DIR / "nodes"
+    commit, at = str(applied.get("commit") or ""), f"refs/heads/{applied.get('branch')}"
+    repos = [_stands_on.repository(Path(str(cand.get("frozen") or "/nonexistent")), "refs/frozen/candidate", commit),
+             *(_stands_on.repository(Path(str(r or "/nonexistent")), at, commit)
+               for r in dict.fromkeys((applied.get("repo"), f["settings"].get("repo"))))]
+    if None in repos:
+        return None
+    try:
+        steps = [nodes / n for n in sorted(os.listdir(nodes))] if nodes.is_dir() else []
+    except OSError:
+        return None
+    return [*_records(run_dir), Path(str(cand.get("folder") or "/nonexistent")) / "checks.json", nodes,
+            *(p for s in steps for p in (s / "outputs", s / "outputs" / PR_TEXT)), *(p for r in repos for p in r)]
+
+
+# Returns: What view stands on that is no file of the run's: whether the process ``pid`` of the run lives, the keys for
+#   runs (as a sha256: their values are kept nowhere else) and what the catalog says of ``entries``.
+def _besides(pid, entries: list[str]) -> tuple:
+    from harness.checks.secrets import _run_key_values
+    from harness.runtime import run_control
+
+    keys = json.dumps(sorted(_run_key_values().items())).encode()
+    return (bool(pid) and run_control.pid_alive(pid), hashlib.sha256(keys).digest(), [_entry(e) for e in entries])
+
+
+# Returns: view's, read anew, for a run whose facts are ``f``.
+def _view(run_dir: Path, f: dict, git_base: str) -> dict:
     full = destination(f, git_base)
     records = journal(run_dir)
     pushed = _last(records, "pushed")

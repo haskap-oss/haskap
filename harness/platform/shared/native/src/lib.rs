@@ -177,6 +177,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::host::sites::part as sites;
     #[pymodule_export]
+    use crate::host::stands_on::part as stands_on;
+    #[pymodule_export]
     use crate::host::step_time::part as step_time;
     #[pymodule_export]
     use crate::host::workflow::part as workflow;
