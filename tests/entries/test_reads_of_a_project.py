@@ -475,3 +475,25 @@ def test_a_link_in_a_kept_home_gives_nothing(what, tmp_path):
     (tmp_path / "yours").write_text(f"---\nname: {SECRET}\n---\n")
     at.symlink_to(tmp_path / "yours")
     assert SECRET not in str(call(tmp_path / "home"))
+
+
+# What a run of Hermes Agent left beside its history is not waited for when the run ends.
+@pytest.mark.parametrize("beside", ["-wal", "-journal"])
+def test_a_pipe_beside_a_runs_history_holds_nothing_up(beside, tmp_path):
+    import sqlite3
+
+    from adapters.hermes_agent_adapter import sessions
+
+    run = tmp_path / "run" / "state.db"
+    run.parent.mkdir()
+    with sqlite3.connect(run) as con:
+        con.execute("create table sessions (id text primary key)")
+    os.mkfifo(run.with_name(run.name + beside))
+
+    def ended(home):
+        try:
+            return sessions.merge_back(run, None, home / "state.db")
+        except ValueError as exc:
+            return str(exc)
+
+    assert "link or a pipe" in _within_time(ended, tmp_path / "home")

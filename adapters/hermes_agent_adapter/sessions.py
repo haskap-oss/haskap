@@ -36,6 +36,7 @@ import re
 import sqlite3
 from pathlib import Path
 
+from adapters._shared import own_sessions
 from harness.runtime import anchored, file_lock
 
 # Its session history's tables keyed by their own ids, merged by key.
@@ -184,10 +185,13 @@ def forget(kept_db: Path, session_id: str) -> bool:
 # for a run that started with no store) into the home's ``kept_db``; the run's store becomes the
 # home's when the home has none.
 # Returns: {"sessions": rows the home gained, "messages": messages it gained}.
+# Errors: ValueError for what the run left that is no history (it can write there): it is not opened.
 def merge_back(run_db: Path, base_db: Path | None, kept_db: Path) -> dict:
     got = {"sessions": 0, "messages": 0}
     if not run_db.is_file():
         return got
+    if not own_sessions.database(run_db):
+        raise ValueError("the run left a link or a pipe in its place, or beside it")
     kept_db.parent.mkdir(parents=True, exist_ok=True)
     with _locked(kept_db):
         if not kept_db.is_file():
