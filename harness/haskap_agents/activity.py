@@ -879,12 +879,18 @@ def _append(cid: str, root: Path | None, rec: dict) -> None:
 #   something, and the running one), "working" (a turn runs now), "now" (this computer's time,
 #   so the page's timers agree with it)}.
 def view(cid: str, root: Path | None = None, *, turns: int = VIEW_TURNS) -> dict:
+    live, waiting = running_now(cid)
+    # (One that never ended here is stopped: Haskap was. A wait for a yes nobody can give any more is not answered.)
+    out = _native.turns(record_path(cid, root), READ_BYTES, turns, {t["id"] for t in live}, set(waiting))
+    return {"turns": out + live, "working": bool(live), "now": _now()}
+
+
+# Returns: What view shows that the record does not have: conversation ``cid``'s running turns, and the
+#   calls that wait for the person's yes.
+def running_now(cid: str) -> tuple[list[dict], list[str]]:
     live = running_all(cid)
     with _MU:
-        waiting = set(_WAITING)
-    # (One that never ended here is stopped: Haskap was. A wait for a yes nobody can give any more is not answered.)
-    out = _native.turns(record_path(cid, root), READ_BYTES, turns, {t["id"] for t in live}, waiting)
-    return {"turns": out + live, "working": bool(live), "now": _now()}
+        return live, sorted(_WAITING)
 
 
 # Returns: Conversation ``cid``'s running turn as view gives it ({"id", "who", "name", "t0",

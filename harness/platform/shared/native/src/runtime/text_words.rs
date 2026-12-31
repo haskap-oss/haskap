@@ -134,6 +134,20 @@ pub fn pairs(text: &str) -> String {
     words.collect::<Vec<_>>().join(" ")
 }
 
+// Returns: One pattern (for pyre, case ignored) that finds any of ``items``, fixed phrases of letters and spaces, each
+//   as harness.runtime.text_words.phrases has it: only as whole words where words are written apart.
+pub fn phrases(items: &[&str]) -> String {
+    let glue = r"\w\u0300-\u036f\u0900-\u0963\u0966-\u0dff\u0e00-\u0e7f";
+    let one = |p: &&str| {
+        let apart = |c: Option<char>| c.is_some_and(|c| !cjk(c) && (is_word(c) || is_mark(c)));
+        let body = crate::py::words(p).collect::<Vec<_>>().join(r"\s+");
+        let left = apart(p.chars().next()).then(|| format!("(?<![{glue}])"));
+        let right = apart(p.chars().next_back()).then(|| format!("(?![{glue}])"));
+        left.unwrap_or_default() + &body + &right.unwrap_or_default()
+    };
+    items.iter().map(one).collect::<Vec<_>>().join("|")
+}
+
 // Returns: ``str(text or "")``, half of a pair (no word, and in none) as the replacement character.
 pub fn said(text: &Bound<'_, PyAny>) -> PyResult<String> {
     if text.is_truthy()? {

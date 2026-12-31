@@ -157,6 +157,14 @@ mod haskap_native {
     #[pymodule_export]
     use crate::haskap_agents::activity::part as activity;
     #[pymodule_export]
+    use crate::haskap_agents::floor::part as floor;
+    #[pymodule_export]
+    use crate::haskap_agents::group_round::part as group_round;
+    #[pymodule_export]
+    use crate::haskap_agents::group_said::part as group_said;
+    #[pymodule_export]
+    use crate::haskap_agents::handles::part as handles;
+    #[pymodule_export]
     use crate::haskap_agents::heads::part as heads;
     #[pymodule_export]
     use crate::haskap_agents::ledger::part as ledger;

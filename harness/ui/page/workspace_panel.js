@@ -46,7 +46,7 @@ const WS_CSS = `
 .cr-side .add,.cr-side .del{direction:ltr;unicode-bidi:isolate}
 /* The bar is a row of its own above the conversation there (title_gutter.js lets a page without it
    run to the top), so the button covers nothing of what scrolls; beside an open panel, not under it. */
-@media (min-width:861px){.main.gutter-title:has(> .hdr .ws-open) > .hdr{position:relative}}
+@media (min-width:861px){.main.gutter-title:has(> .hdr > :where(#hdrright) > .ws-open) > .hdr{position:relative}}
 .main.cr-open{padding-inline-end:var(--cr-w)}
 /* (The chat beside it is narrow: its margins are a phone's, so its words and its box keep the room.) */
 @media (min-width:861px){.main.cr-open .thread,.main.cr-open .composer{padding-inline:20px}.main.cr-open .er-page > .composer{padding-inline:0}}
