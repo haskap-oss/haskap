@@ -443,8 +443,10 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
                                 hermes / ".env", ctx.scratch / runner.CONFINED_SHELL_DIR}
     assert plan.hidden == ()
     # Of the home Haskap keeps for it, the folders it writes: not its session history beside them.
+    # (And its project's own packages: tests/entries/test_hermes_agent_programs.py.)
     assert set(plan.rw) == {ctx.workspace, ctx.outputs_dir, ctx.scratch,
-                            *(kept / name for name in runner.WRITTEN)}
+                            *(kept / name for name in runner.WRITTEN),
+                            kept / "projects" / runner.project_of(ctx) / "python-extras"}
     assert ctx.entry.source_dir in plan.ro
     # Its connected accounts only, in its sealed .env, 0600; nothing in its environment.
     env_file = hermes / ".env"
@@ -456,7 +458,7 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
     # Its package manager's store and computer use's desktop driver.
     from harness.runtime import toolchains
 
-    assert plan.env["HERMES_RUNTIME_DIR"] == str(kept / "packages")
+    assert plan.env["HERMES_RUNTIME_DIR"] == str(ctx.scratch / runner.STORE)
     tool = toolchains.pinned_tool_home("cua_driver")
     # (after its confined shell, its pip and its extras' scripts:
     # test_its_launch_puts_its_extras_layer_and_pip_first)
@@ -736,7 +738,8 @@ def haskap(config: Path, kept: Path, connected: dict):
 def run_once(run_dir: Path, handler, checker, provider: str = "openai",
              model: str = "openai/gpt-4.1-mini", point: str = "solve",
              timeout_s: int | None = None,
-             task: str = "Create hello.txt containing 'hello from hermes'.\n"):
+             task: str = "Create hello.txt containing 'hello from hermes'.\n", project: str = "",
+             events: list | None = None):
     run_dir.mkdir(parents=True, exist_ok=True)
     srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -751,7 +754,8 @@ def run_once(run_dir: Path, handler, checker, provider: str = "openai",
             outputs_dir=run_dir / "out", scratch=run_dir / "scratch",
             inputs={"task": run_dir / "task.md"} if point in ("solve", "extras", "batch") else {},
             connection="api_key", model=model, checker=checker,
-            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, timeout_s=timeout_s)
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, timeout_s=timeout_s,
+            project=project, on_event=events.append if events is not None else None)
     finally:
         b.stop()
         srv.shutdown()
@@ -765,7 +769,8 @@ def run_once(run_dir: Path, handler, checker, provider: str = "openai",
 #   service answered).
 def scenario(run_dir: Path, provider: str = "openai", model: str = "openai/gpt-4.1-mini",
              kept: Path | None = None, steps: list = STEPS, point: str = "solve",
-             timeout_s: int | None = None, connected: dict | None = None):
+             timeout_s: int | None = None, connected: dict | None = None, project: str = "",
+             events: list | None = None):
     StandIn.seen, StandIn.searched, StandIn.steps, Checker.asked = [], [], steps, []
     StandIn.images = []
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -774,7 +779,8 @@ def scenario(run_dir: Path, provider: str = "openai", model: str = "openai/gpt-4
         connected = {"telegram": {"TELEGRAM_BOT_TOKEN": STANDIN_TOKEN,
                                   "TELEGRAM_ALLOWED_USERS": "12345"}}
     with haskap(run_dir / "config", kept or run_dir / "kept", connected):
-        outcome = run_once(run_dir, StandIn, Checker(), provider, model, point, timeout_s)
+        outcome = run_once(run_dir, StandIn, Checker(), provider, model, point, timeout_s,
+                           project=project, events=events)
     return outcome, list(StandIn.seen), list(StandIn.searched)
 
 
@@ -959,7 +965,9 @@ def test_its_terminal_runs_haskaps_confined_shell_without_its_grant(tmp_path, mo
     # processes): Haskap's confined shell, sealed read-only.
     assert shell.name == "bash" and shell.parent.name == hermes.CONFINED_SHELL_DIR
     assert plan.env["PATH"].split(":")[0] == str(shell.parent)
-    assert shell.read_text(encoding="utf-8") == host_agents.confined_shell_text()
+    # (With its project's own packages after all else: tests/entries/test_hermes_agent_programs.py.)
+    lines = shell.read_text(encoding="utf-8").splitlines(keepends=True)
+    assert "".join(x for x in lines if not x.startswith("case ")) == host_agents.confined_shell_text()
     assert shell.parent in plan.sealed
     # Its grant's variable is the one the confined shell leaves out of every command.
     assert plan.env["HASKAP_CLIENT_ONLY"] == "HASKAP_GRANT"
@@ -1450,13 +1458,9 @@ def test_its_launch_puts_its_extras_layer_and_pip_first(tmp_path, monkeypatch):
     for part in (str(runner.HERE / "extras.py"), str(kept), "uv.lock"):
         assert (part.replace("\\", "\\\\") if windows else part) in pip
     assert os.access(ctx.scratch / runner.EXTRAS_BIN / f"pip3{end}", os.X_OK)
-    assert runner.HERE in plan.ro and kept / "python-extras" in plan.rw
-    # Its own installer: where it always works, kept in the home's extras folder; no index, and
-    # a source build's tools only from its installation's pinned copies; the system compilers.
-    hermes = ctx.scratch / "hermes-home"
-    for rel in runner.OWN_INSTALLER:
-        assert _is_link(hermes / rel)
-        assert (hermes / rel).resolve() == (kept / "python-extras" / "hermes" / rel).resolve()
+    assert runner.HERE in plan.ro and kept / "python-extras" in plan.ro
+    # Its own installer: no index, and a source build's tools only from its installation's pinned
+    # copies; the system compilers.
     assert plan.env["UV_NO_INDEX"] == "1"
     assert plan.env["UV_FIND_LINKS"] == str(ctx.install_dir / runner.BUILD_WHEELS)
     assert plan.env["HASKAP_EXTRAS_BUILD_WHEELS"] == plan.env["UV_FIND_LINKS"]
@@ -1479,7 +1483,7 @@ def test_its_launch_puts_its_extras_layer_and_pip_first(tmp_path, monkeypatch):
     assert plan.env["CMAKE_GENERATOR"] == "Ninja"
     assert Path(plan.env["CMAKE_MAKE_PROGRAM"]).name == f"ninja{end}"
     assert plan.env["CMAKE_TOOLCHAIN_FILE"] == str(runner.HERE / "build-toolchain.cmake")
-    assert plan.env["ZIG_GLOBAL_CACHE_DIR"] == str(kept / "python-extras" / "zig-cache")
+    assert plan.env["ZIG_GLOBAL_CACHE_DIR"] == str(ctx.scratch / "zig-cache")
     from adapters._shared import jail_path
 
     assert path.index(str(bin_dir)) < path.index(jail_path.system_folders()[0])
@@ -1565,13 +1569,15 @@ def test_its_extras_entry_point_installs_the_extra_setup_asked_for(tmp_path, mon
 
 
 def test_setup_lists_the_extras_its_own_installer_added(tmp_path):
-    from adapters.hermes_agent_adapter import extras
+    from adapters.hermes_agent_adapter import added, extras
 
-    facts = tmp_path / "python-extras" / "hermes" / "installs" / "fd2e" / "facts.json"
+    home, scratch = added.ready(tmp_path / "home"), tmp_path / "scratch"
+    facts = scratch / "hermes-home" / "installs" / "fd2e" / "facts.json"
     facts.parent.mkdir(parents=True)
     facts.write_text(json.dumps({"packages": {"venv": {"environment": "/x/venv",
                                                        "extras": ["wecom", "silk"]}}}), encoding="utf-8")
-    assert extras.listing(tmp_path, None)["own"] == ["silk", "wecom"]
+    added.note(home, scratch, scratch / "hermes-home", scratch / "tools")
+    assert extras.listing(home, None)["own"] == ["silk", "wecom"]
 
 
 PROBE = "import haskap_probe; open('probe.txt', 'w').write(haskap_probe.SAID)"
@@ -1582,10 +1588,10 @@ EXTRAS_STEPS = [("terminal", {"command": "pip install left-pad-not-locked"}),
 
 @pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
 def test_in_its_jail_its_extras_layer_imports_and_its_pip_refuses_what_its_lock_lacks(tmp_path):
-    from adapters.hermes_agent_adapter import extras
+    from adapters.hermes_agent_adapter import added, extras
 
     kept = tmp_path / "kept"
-    site = extras.site_dir(kept)
+    site = extras.site_dir(added.ready(kept))
     site.mkdir(parents=True)
     # A package in its layer (as Setup or its pip puts one there) is importable in its run.
     (site / "haskap_probe.py").write_text("SAID = 'from the extras layer'\n", encoding="utf-8")
@@ -1666,7 +1672,7 @@ USE_OWN = "import defusedxml\nopen('used.txt', 'w').write(defusedxml.__file__)\n
 @pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
 def test_a_tool_asking_its_own_installer_for_an_extra_gets_it():
     _live()
-    from adapters.hermes_agent_adapter import extras
+    from adapters.hermes_agent_adapter import added, extras
 
     with tempfile.TemporaryDirectory(dir="/var/tmp") as t:
         kept = Path(t) / "kept"
@@ -1676,12 +1682,14 @@ def test_a_tool_asking_its_own_installer_for_an_extra_gets_it():
         # Its installer installed it (this process started before it, so it says to restart).
         said = _read(Path(t) / "ask" / "ws" / "asked.txt")
         assert said == "" or "wecom installed" in said, said
-        assert extras.own_installer_extras(kept) == ["wecom"]
+        assert added.waiting(kept) == ["wecom"]
         used, _s, _q = scenario(Path(t) / "use", kept=kept, connected={},
                                 steps=[("execute_code", {"code": USE_OWN}), None])
         assert used.status == "completed", used
         where = _read(Path(t) / "use" / "ws" / "used.txt")
-        assert where.startswith(str(kept / "python-extras" / "hermes" / "installs")), where
+        # (Haskap's own step installed it before that run, from its lock.)
+        assert where.startswith(str(extras.site_dir(kept))), where
+        assert added.waiting(kept) == []
 
 
 # ------------------------------------------------------------------ its editor and browser surfaces
@@ -1722,8 +1730,17 @@ def test_its_surfaces_launch_upstreams_own_commands_through_surfaces_py(tmp_path
         assert hermes[1] == str(ctx.entry.source_dir / "hermes") and hermes[2:] == hermes_args
         assert own[2] == {"acp": "acp", "dashboard": "build", "webapp": "webapp"}[point]
         if point != "acp":
-            # Its browser products, built once per pinned commit into the home Haskap keeps.
-            assert own[own.index("--cache") + 1] == str(kept / "frontends" / commit)
+            # Its browser products, built once per pinned commit into the home Haskap keeps, by
+            # Haskap's own step; where that did not, for this run alone.
+            assert own[own.index("--cache") + 1] == str(ctx.scratch / "frontends")
+            for product, marker in (("web", "index.html"), ("tui/dist", "entry.js"),
+                                    ("webapp", "index.html")):
+                made = kept / "frontends" / commit / product
+                made.mkdir(parents=True, exist_ok=True)
+                (made / marker).write_text("", encoding="utf-8")
+            again = list(_inner(runner.RUNNER.prepare(ctx)))
+            assert again[again.index("--cache") + 1] == str(kept / "frontends" / commit)
+            shutil.rmtree(kept / "frontends" / commit)
             assert own[own.index("--apps") + 1] == str(ctx.install_dir / "upstream-apps/apps")
             assert own[own.index("--src") + 1] == str(ctx.entry.source_dir)
             assert own[own.index("--tree") + 1].startswith(str(ctx.scratch))

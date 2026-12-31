@@ -9,8 +9,8 @@
 #   never adds back a skill the person deleted), a memory file, a session from its session store
 #   (under the store's merge lock, and named as forgotten so no run's merge brings it back:
 #   sessions.py), a job from its jobs file under its own lock (cron/.jobs.lock, as its cron
-#   takes it), its packages or Python extras (only while none of its runs is running: setup
-#   asks).
+#   takes it), its packages or Python extras, one project's packages, or what an earlier version left
+#   (added.py; only while none of its runs is running: setup asks).
 # Used by: adapters/hermes_agent_adapter/runner.py (home_items, home_item_text, home_forget),
 #   tests/entries/test_entry_kept.py.
 
@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 from adapters._shared.injail import plain_file
+from adapters.hermes_agent_adapter import added
 from harness.runtime import anchored, file_lock
 
 KINDS = {"skills": "Skills", "memory": "Memory", "sessions": "Sessions",
@@ -34,6 +35,8 @@ MEMORY_NAMES = {"MEMORY.md": "Its notes", "USER.md": "What it knows about you"}
 # What its memory tool puts between two entries of one file.
 ENTRY_SEP = "\n§\n"
 MAX_SESSIONS = 500
+# A project's name in what it keeps (harness.entries.project_names).
+PROJECT = re.compile(r"[A-Za-z0-9_-]{1,60}")
 MAX_TEXT = 512 * 1024
 # How long Forget waits for its cron's lock on its jobs file.
 JOBS_LOCK_WAIT = 10.0
@@ -239,6 +242,19 @@ def jobs(home: Path) -> list[dict]:
     return out
 
 
+# Returns: The folders of what its agent installed with pip, one for each project (added.project_home).
+def _projects(home: Path) -> list[Path]:
+    top = home / added.PROJECTS
+    return sorted(p for p in top.iterdir() if PROJECT.fullmatch(p.name)) if top.is_dir() else []
+
+
+# Returns: The project of the name ``name`` (harness.entries.project_names), as a person knows it.
+def _project(name: str) -> str:
+    from harness.entries import project_names
+
+    return "runs without a project" if name == project_names.NONE else name.rpartition("-")[0] or name
+
+
 # Returns: The rest it keeps: its packages and its Python extras (Forget only while idle).
 def others(home: Path) -> list[dict]:
     out = []
@@ -246,7 +262,13 @@ def others(home: Path) -> list[dict]:
                                 ("What it installed on first use, each checked against its "
                                 "sha256")),
                                ("python-extras", "Python extras",
-                                "Python packages added from its own lock")):
+                                "Python packages added from its own lock"),
+                               *((f"{added.PROJECTS}/{p.name}", f"Python packages of {_project(p.name)}",
+                                  ("What its agent installed with pip in this project's runs, for the "
+                                   "commands and code it runs there")) for p in _projects(home)),
+                               (added.ASIDE, "Programs of an earlier version",
+                                ("Put aside when each run's programs became its own: not used any more, "
+                                 "what was installed there is installed again"))):
         p = home / folder
         size = _size(p)
         if size:
@@ -325,18 +347,29 @@ def _other_text(home: Path, folder: str) -> str:
         head = "# Packages it installed"
         body = [f"- {r['name']} {r['version']}" + (f" · sha256 `{r['sha256'][:16]}…`"
                                                    if r["sha256"] else "") for r in rows]
-    elif folder == "python-extras":
+    elif folder == "python-extras" or _is_projects(folder):
+        at = home / folder if folder == "python-extras" else home / folder / "python-extras"
         try:
-            rows = json.loads(plain_file.read_text(home / folder / "installed.json", within=home))
+            rows = json.loads(plain_file.read_text(at / "installed.json", within=home))
         except (OSError, ValueError):
             rows = []
+        rows = rows if isinstance(rows, list) else []
         head = "# Python extras"
         body = [f"- {r.get('name')} {r.get('version')}" + (f" · for {r['for']}" if r.get("for")
                                                            else "")
                 for r in rows if isinstance(r, dict)]
+    elif folder == added.ASIDE:
+        head = "# Programs of an earlier version"
+        body = [f"- {p.name}" for p in sorted((home / folder).iterdir())] if (home / folder).is_dir() else []
     else:
         raise ValueError("no such thing")
     return "\n".join([head, "", *(body or ["Nothing listed."])])
+
+
+# Returns: Whether ``ref`` names the packages of one project (added.PROJECTS/<its name>).
+def _is_projects(ref: str) -> bool:
+    top, _, name = ref.partition("/")
+    return top == added.PROJECTS and bool(PROJECT.fullmatch(name))
 
 
 # Returns: Item ``item``'s text as Markdown, for the page's viewer.
@@ -449,7 +482,7 @@ def forget(home: Path, item: str) -> None:
                 _delete(home, f"sessions/{name}")
     elif kind == "job":
         _forget_job(home, ref)
-    elif kind == "other" and ref in ("packages", "python-extras"):
+    elif kind == "other" and (ref in ("packages", "python-extras", added.ASIDE) or _is_projects(ref)):
         _delete(home, ref)
     else:
         raise ValueError("no such thing")
