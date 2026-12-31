@@ -12,9 +12,11 @@
 #   same grant, with the same allowed and refused tools, the same PreToolUse hook (Claude Code
 #   runs a session's hooks for its sub-agents' tool calls too) and the same model
 #   (CLAUDE_CODE_SUBAGENT_MODEL, and its availableModels setting, which holds the run's model
-#   alone, with the person's own --fallback-model: a sub-agent never picks another). Their
-#   requests count against the same bound: a meter hook (adapters/_shared/injail/meter_hook.py, on every
-#   PostToolUse, Stop and SubagentStop) reports every request of the session and of each
+#   alone, with the person's own --fallback-model: a sub-agent never picks another; in its
+#   terminal, where the person may pick the session's own with /model, a hook instead,
+#   adapters/_shared/injail/agent_model.py). Their requests count against the same bound: a
+#   meter hook (adapters/_shared/injail/meter_hook.py, on every PostToolUse, Stop and
+#   SubagentStop) reports every request of the session and of each
 #   sub-agent to Haskap's meter outside the jail (harness.entries.meter_service), which stops
 #   the run past its request limit in all (LaunchPlan.meter_bound); --max-turns still bounds
 #   its own loop.
@@ -320,12 +322,19 @@ class _Runner:
             **_meter_hooks(shared)},
             # (In its own runs each "!" line of a skill is checked as it starts: own_runs.)
             **({} if own else {"disableSkillShellExecution": True}), **_library_settings(ctx),
-            # The only models its sub-agents may take, whatever the Agent tool, an agent's file or
+            # But in its terminal, where the person may pick the session's model too (/model),
+            # the only models its sub-agents may take, whatever the Agent tool, an agent's file or
             # a script asks for (CLAUDE_CODE_SUBAGENT_MODEL alone gives way to a model asked for
             # by name: 2.1.332): the run's, and those the person's own --fallback-model names,
             # which it would otherwise not go on with. (An entry also allows a longer name that
             # starts with it: "claude-opus-5" allows "claude-opus-5-5".)
-            "availableModels": [bare, *own_runs.fallbacks(ctx.model, given)]}
+            **({} if terminal else
+               {"availableModels": [bare, *own_runs.fallbacks(ctx.model, given)]})}
+        if terminal:
+            # (There a hook takes the model out of each start of a sub-agent instead.)
+            settings["hooks"]["PreToolUse"].append({"matcher": "Agent|Task", "hooks": [
+                {"type": "command", "command": hook_line(shared / "agent_model.py"),
+                 "timeout": HOOK_TIMEOUT}]})
         stream = ctx.scratch / STREAM
         tools, pack_args, pack_ro, denied, made = TOOLS, [], (), DENIED, None
         if ctx.skills:
@@ -426,8 +435,8 @@ class _Runner:
                **({"TERM": "xterm-256color", "COLORTERM": "truecolor"} if terminal
                   else {"TERM": "dumb", "NO_COLOR": "1"}), "HASKAP_STREAM": str(stream),
                "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1",
-               # Its sub-agents on the run's model when nothing names one (availableModels, above,
-               # keeps them there when something does).
+               # Its sub-agents on the run's model when nothing names one (availableModels or the
+               # terminal's hook, above, keeps them there when something does).
                "CLAUDE_CODE_SUBAGENT_MODEL": bare,
                # And the agents a pack plugin's Workflow script starts, whatever it asks for.
                **({"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": bare}
