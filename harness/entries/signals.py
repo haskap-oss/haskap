@@ -27,7 +27,8 @@
 # risk-checks.jsonl (command checks), execve-audit.jsonl (programs started, checked at the
 # kernel), searches.jsonl (searches and pages), browser.jsonl (a browser's pages). Each event
 # has a stable id (<source>:<line>), so a page polling with ``after`` (the cursor it was given)
-# gets only what is new.
+# gets only what is new. A page that opens is given the last of them first (newest), then all before
+# them (older).
 #
 # What the records say, whose each event is and where a run is among its steps is worked out in Rust
 # (harness/platform/shared/native/src/entries/signals.rs and steps.rs), which reads each line of a
@@ -248,7 +249,8 @@ def _graph_of(entry: str, point: str):
 
 
 # Returns: What the records of run folder ``run_dir`` say: its "events" ``since`` (read_cursor; None: all of it, however
-#   much), or only its "steps", or those and what each is doing "now".
+#   much), or the "newest" of them, or only what "notes" are made of, or only its "steps", or those and what each is
+#   doing "now".
 def _read(run_dir: Path, since: dict | None = None, what: str = "events") -> dict:
     from harness.ui.words import saying_text
 
@@ -285,18 +287,53 @@ def now(run_dir: Path) -> dict:
 #   steps' states), "notes" (steering notes still waiting for their request), "held" (the
 #   steps held now)}.
 def stream(run_dir: Path, after: str = "") -> dict:
-    from harness.entries import steering
-
     since = read_cursor(after)
     got = _read(run_dir, since)
     # (Where there are more of them, the cursor says which they are and how many were given.)
     upto = _cursor(got["counts"])
     after = "~".join([_cursor(since["from"]), upto, str(got["given"])]) if got["given"] else upto
-    return {"events": got["events"], "next": after, "more": got["more"], "steps": got["steps"],
+    return {"events": got["events"], "next": after, "more": got["more"], **_standing(run_dir, got)}
+
+
+# Returns: Where a run stands, of ``got`` (_read): stream's "steps", "notes" and "held".
+def _standing(run_dir: Path, got: dict) -> dict:
+    from harness.entries import steering
+
+    return {"steps": got["steps"],
             "notes": [{k: n.get(k) for k in ("id", "text", "by", "step", "posted")}
                       for n in steering.notes(run_dir, steering.PENDING)
                       + steering.notes(run_dir, steering.TAKEN)],
             "held": steering.holds(run_dir)}
+
+
+# What a page asks first of a run: stream's answer with the last events of it, at most 500, so that how it stands now is
+#   seen at once however long it is. "next" goes on after all there are.
+# Returns: stream's, and "early" (of the events before those the few a conversation's notes and the steps' times are made
+#   of) and "earlier" (what older() takes for them all; "" when there are none).
+def newest(run_dir: Path) -> dict:
+    got = _read(run_dir, what="newest")
+    upto = _cursor(got["counts"])
+    return {"events": got["events"], "early": got["early"], "earlier": f"{upto}~{got['given']}" if got["given"] else "",
+            "next": upto, "more": False, **_standing(run_dir, got)}
+
+
+# Returns: The events before those a page has, ``before`` ("earlier" of newest or of this) says which, as the JSON text
+#   sent to it: {"events" (the last of them, at most 2,000, oldest first), "earlier" ("" when none are left)}. They
+#   are the same however much is written meanwhile. ``clean``: the Redactor that takes the secrets out of their texts.
+def older(run_dir: Path, before: str, clean=None) -> bytes:
+    from harness.ui.words import saying_text
+
+    upto, _, given = before.partition("~")
+    since = read_cursor(f"~{upto}~{given}")
+    events, given = _RULES.older(os.fspath(run_dir), (since["to"], since["given"]), _helpers(), _graph_of, saying_text,
+                                 clean)
+    return b'{"events":%b,"earlier":"%b"}' % (events, f"{_cursor(since['to'])}~{given}".encode() if given else b"")
+
+
+# Returns: The events of run folder ``run_dir`` a conversation's notes about it are made of (its steps, Haskap's checks,
+#   what was decided, steering notes), every one, oldest first.
+def noted(run_dir: Path) -> list[dict]:
+    return _read(run_dir, what="notes")["events"]
 
 
 # ------------------------------------------------------------------ files a running entry writes

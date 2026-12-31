@@ -133,13 +133,15 @@ function chCommands(box, on, lines, o){
   groups.forEach((g, i) => { const hit = !!on.pick && g.rows.some(r => r.id === on.pick); if (hit && !box.chHit) wsSetOpen(gkey(g), true); if (hit) box.chHit = on.pick; keys.push(gkey(g)); wsIsOpen(gkey(g), !long || i === groups.length - 1 || g.state === 'running'); });
   if (box.chHit && box.chHit !== on.pick) box.chHit = '';
   for (const g of groups) if (g.turn) g.rows.forEach((a, i) => { if (a.state !== 'refused') { const o = a.out || {}; keys.push('a:' + a.id); wsIsOpen('a:' + a.id, g.rows.length <= CH_OUTPUTS || i === g.rows.length - 1 || a.state !== 'done' || !!o.timed_out || (o.code != null && o.code !== 0)); } });
-  const said = (rv && !node && rv.output) || '', out = !text || said.toLowerCase().includes(text) ? said : '', sig = JSON.stringify([text, node, on.run && on.run.rid, groups.map(g => [g.key, g.state, g.turn ? g.rows : g.rows.length]), out, on.pick, [...chAll], keys.map(k => wsFolds.get(k))]);
+  const loading = !!on.run && on.run.act.loading, said = (rv && !node && rv.output) || '', out = !text || said.toLowerCase().includes(text) ? said : '', sig = JSON.stringify([text, node, loading, on.run && on.run.rid, groups.map(g => [g.key, g.state, g.turn ? g.rows : g.rows.length]), out, on.pick, [...chAll], keys.map(k => wsFolds.get(k))]);
   if (box.chSig === sig) return;
   box.chSig = sig;
   const top = bar || box, had = document.activeElement, focus = had && (box.contains(had) || top.contains(had)) ? had.dataset.key || '' : '', again = () => { box.chSig = ''; chCommands(box, on, lines, o); };
   box.textContent = ''; const was = top.querySelector('.ws-fold-all'); if (was) was.remove();
   const every = wsFoldAll(top, keys, again); if (every) { every.dataset.key = 'fold-all'; top.append(every); }
-  box.append(el('p', 'ws-facts', !groups.length && !out ? text || node ? T('Nothing here matches.') : T('No command yet.') : groups.some(g => g.node) ? T('Every command runs in a sandbox, after Haskap’s safety check. A run’s commands are listed without what they printed.')
+  // (What it ran before that is on its way.)
+  if (loading) { const w = uiWorkingLine('p', T('Loading…')); w.dataset.part = 'activity-loading'; box.append(w); }
+  if (groups.length || out || !loading) box.append(el('p', 'ws-facts', !groups.length && !out ? text || node ? T('Nothing here matches.') : T('No command yet.') : groups.some(g => g.node) ? T('Every command runs in a sandbox, after Haskap’s safety check. A run’s commands are listed without what they printed.')
     : groups.length ? T('Every command Haskap ran here: confined, no network, writing only the workspace, after the safety check.') : T('What the run printed before it ended.')));
   for (const g of groups) {
     const sec = el('section', 'ch-group'), h = el('h3', 'ws-h ch-head'), t = el('time', null, paTime(g.at)); sec.dataset.part = 'command-group'; sec.dataset.group = g.key;

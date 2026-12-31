@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use indexmap::IndexMap;
 use pyo3::IntoPyObjectExt;
-use pyo3::exceptions::{PyAttributeError, PyTypeError};
+use pyo3::exceptions::{PyAttributeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
 use pyo3::types::{PyDict, PyList};
@@ -22,6 +22,7 @@ use serde_json::{Map, Number, Value};
 use super::steps::{Asked, Graph, Place, Seen};
 use crate::py::{self, Moment, cut, int, string, text, truthy, words};
 use crate::record::kept::Kept;
+use crate::record::redaction::Redactor;
 use crate::record::tail::{Look, Tail, lines};
 
 // The sources a stream reads, by their name in an event's id and the cursor, in the order they are read.
@@ -33,8 +34,11 @@ pub const SOURCES: [(&str, &str); 6] = [
     ("search", "searches.jsonl"),
     ("browser", "browser.jsonl"),
 ];
-// The most events one answer gives.
+// The most events one answer gives, and one that gives nothing but older ones, as text.
 const MAX_EVENTS: usize = 500;
+const MAX_OLDER: usize = 2000;
+// The kinds of event a conversation's notes about a run are made of: few, however long it is.
+const NOTED: [&str; 4] = ["step", "check", "control", "note"];
 // The runs whose records are kept read.
 const KEPT_RUNS: usize = 8;
 
@@ -61,6 +65,84 @@ impl Field {
             Field::Texts(all) => all.into_bound_py_any(py),
             Field::Data(v) => py::object(py, v),
         }
+    }
+}
+
+// One detail of an event as it is given: its own, or one worked out.
+enum Part<'a> {
+    Own(&'a Field),
+    // Haskap's own word (an id, a kind).
+    Word(Cow<'a, str>),
+    Text(Cow<'a, str>),
+    Bool(bool),
+}
+
+impl Part<'_> {
+    fn object<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        match self {
+            Part::Own(field) => field.object(py),
+            Part::Word(s) | Part::Text(s) => s.into_bound_py_any(py),
+            Part::Bool(b) => b.into_bound_py_any(py),
+        }
+    }
+
+    // Adds it to ``out`` as JSON, its texts cleaned of secrets by ``clean``.
+    fn json(&self, out: &mut Vec<u8>, clean: Option<&Redactor>) -> serde_json::Result<()> {
+        match self {
+            Part::Word(s) => serde_json::to_writer(out, s),
+            Part::Text(s) => put_text(out, s, clean),
+            Part::Bool(b) => serde_json::to_writer(out, b),
+            Part::Own(field) => match field {
+                Field::Text(s) => put_text(out, s, clean),
+                Field::Int(n) => serde_json::to_writer(out, n),
+                Field::Float(n) => serde_json::to_writer(out, n),
+                Field::Bool(b) => serde_json::to_writer(out, b),
+                Field::Texts(all) => put_list(out, all, |out, s| put_text(out, s, clean)),
+                Field::Data(v) => put_value(out, v, clean),
+            },
+        }
+    }
+}
+
+fn put_text(out: &mut Vec<u8>, s: &str, clean: Option<&Redactor>) -> serde_json::Result<()> {
+    serde_json::to_writer(out, &clean.map_or(Cow::Borrowed(s), |c| c.cleaned(s)))
+}
+
+fn put_list<T>(
+    out: &mut Vec<u8>,
+    all: impl IntoIterator<Item = T>,
+    mut put: impl FnMut(&mut Vec<u8>, T) -> serde_json::Result<()>,
+) -> serde_json::Result<()> {
+    out.push(b'[');
+    for (i, x) in all.into_iter().enumerate() {
+        if i > 0 {
+            out.push(b',');
+        }
+        put(out, x)?;
+    }
+    out.push(b']');
+    Ok(())
+}
+
+// Adds ``v`` to ``out`` as JSON, every text of it and every name in it cleaned by ``clean``.
+fn put_value(out: &mut Vec<u8>, v: &Value, clean: Option<&Redactor>) -> serde_json::Result<()> {
+    match v {
+        Value::String(s) => put_text(out, s, clean),
+        Value::Array(all) => put_list(out, all, |out, x| put_value(out, x, clean)),
+        Value::Object(all) => {
+            out.push(b'{');
+            for (i, (k, x)) in all.iter().enumerate() {
+                if i > 0 {
+                    out.push(b',');
+                }
+                put_text(out, k, clean)?;
+                out.push(b':');
+                put_value(out, x, clean)?;
+            }
+            out.push(b'}');
+            Ok(())
+        }
+        plain => serde_json::to_writer(out, plain),
     }
 }
 
@@ -1027,6 +1109,75 @@ impl Event {
         matches!((&self.whose, run), (Whose::Grant { id, .. }, Some(run)) if run.second.contains(id))
     }
 
+    // Returns: What a step given to another model says, in the reader's language where ``said`` can; "" for any other
+    //   event.
+    fn told(&self, said: &Bound<'_, PyAny>) -> PyResult<String> {
+        let Body::Moved { say, words, .. } = &self.body else {
+            return Ok(String::new());
+        };
+        let told: String = match say {
+            Some(s) => py::str_of(&said.call1((py::object(said.py(), s)?,))?)?,
+            None => String::new(),
+        };
+        Ok(cut(if told.is_empty() { words } else { &told }, 900).to_string())
+    }
+
+    // Gives ``put`` each detail of it as it is told, its name first; one that comes again stands in for the one
+    //   before. ``told`` is what told() gives.
+    fn each<'a, E>(
+        &'a self,
+        src: &str,
+        run: Option<&'a Run>,
+        own: &'a str,
+        told: &'a str,
+        mut put: impl FnMut(&'static str, Part<'a>) -> Result<(), E>,
+    ) -> Result<(), E> {
+        put("id", Part::Word(format!("{src}:{}", self.line).into()))?;
+        put("at", Part::Text(self.at.iso().into()))?;
+        put("kind", Part::Word(self.kind.into()))?;
+        let mut placed = false;
+        match &self.body {
+            Body::Told(fields) | Body::Moved { fields, .. } => {
+                for (k, v) in fields {
+                    placed |= *k == "node";
+                    put(k, Part::Own(v))?;
+                }
+                if matches!(self.body, Body::Moved { .. }) {
+                    put("text", Part::Text(told.into()))?;
+                }
+            }
+            Body::Program {
+                allowed,
+                tool,
+                command,
+                reason,
+            } => {
+                let line = one_line(command);
+                if !allowed {
+                    put("allowed", Part::Bool(false))?;
+                    put("reason", Part::Text((&**reason).into()))?;
+                }
+                put("tool", Part::Text((&**tool).into()))?;
+                put("command", Part::Text((&**command).into()))?;
+                let text = if *allowed {
+                    format!("Started {line}")
+                } else {
+                    format!("Refused at the kernel: {line} ({})", cut(reason, 200))
+                };
+                put("text", Part::Text(text.into()))?;
+            }
+        }
+        if self.kind == "model" {
+            put("second", Part::Bool(self.second(run)))?;
+        }
+        if !placed {
+            let (step, entry) = run.map_or(("", ""), |r| (&r.step, &r.entry));
+            put("node", Part::Text(step.into()))?;
+            put("entry", Part::Text(entry.into()))?;
+        }
+        put("own_step", Part::Text(own.into()))
+    }
+
     // Returns: It as Python gives it.
     fn object<'py>(
         &self,
@@ -1037,58 +1188,8 @@ impl Event {
         said: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyDict>> {
         let out = PyDict::new(py);
-        out.set_item("id", format!("{src}:{}", self.line))?;
-        out.set_item("at", self.at.iso())?;
-        out.set_item("kind", self.kind)?;
-        let put = |fields: &Fields| {
-            fields
-                .iter()
-                .try_for_each(|(k, v)| out.set_item(k, v.object(py)?))
-        };
-        match &self.body {
-            Body::Told(fields) => put(fields)?,
-            Body::Program {
-                allowed,
-                tool,
-                command,
-                reason,
-            } => {
-                let line = one_line(command);
-                if !allowed {
-                    out.set_item("allowed", false)?;
-                    out.set_item("reason", &**reason)?;
-                }
-                out.set_item("tool", &**tool)?;
-                out.set_item("command", &**command)?;
-                out.set_item(
-                    "text",
-                    if *allowed {
-                        format!("Started {line}")
-                    } else {
-                        format!("Refused at the kernel: {line} ({})", cut(reason, 200))
-                    },
-                )?;
-            }
-            Body::Moved { fields, say, words } => {
-                put(fields)?;
-                let told: String = match say {
-                    Some(s) => py::str_of(&said.call1((py::object(py, s)?,))?)?,
-                    None => String::new(),
-                };
-                out.set_item(
-                    "text",
-                    cut(if told.is_empty() { words } else { &told }, 900),
-                )?;
-            }
-        }
-        if self.kind == "model" {
-            out.set_item("second", self.second(run))?;
-        }
-        if !out.contains("node")? {
-            out.set_item("node", run.map_or("", |r| &r.step))?;
-            out.set_item("entry", run.map_or("", |r| &r.entry))?;
-        }
-        out.set_item("own_step", own)?;
+        let told = self.told(said)?;
+        self.each(src, run, own, &told, |k, v| out.set_item(k, v.object(py)?))?;
         Ok(out)
     }
 }
@@ -1326,54 +1427,80 @@ impl Records {
         found
     }
 
-    // Returns: {"events" (those of ``since``, at most MAX_EVENTS; every one without it), "steps", "counts" (the lines
-    //   read of each source, or as far as ``since`` goes), "given" (how many of that are given now, where there are
-    //   more of them; else 0), "more" (whether there is anything left)}.
+    // Returns: How many lines of each source ``of`` names.
+    fn lines(of: &HashMap<String, usize>) -> [usize; 6] {
+        std::array::from_fn(|s| of.get(SOURCES[s].0).copied().unwrap_or(0))
+    }
+
+    // Returns: Event ``n`` in order: its source, itself, its entry run and the step of that one's own graph.
+    fn nth(&self, n: usize) -> (&'static str, &Event, Option<&Run>, &str) {
+        let f = self.followed.as_ref().expect("the records were followed");
+        let (s, i) = f.order[n];
+        let run = f.run[n].map(|r| r as usize);
+        let place = run.and_then(|r| f.places[r].as_ref());
+        let own = f.own[n]
+            .zip(place)
+            .map_or("", |(step, p)| &p.graph.get().steps[step as usize]);
+        let s = usize::from(s);
+        let ev = &self.sources[s].events[i as usize];
+        (SOURCES[s].0, ev, run.map(|r| &f.runs[r]), own)
+    }
+
+    // Returns: Which events are of the lines ``from`` to ``to`` of the sources, in order.
+    fn within(&self, from: [usize; 6], to: [usize; 6]) -> impl DoubleEndedIterator<Item = usize> {
+        let f = self.followed.as_ref().expect("the records were followed");
+        let all = f.order.iter().enumerate();
+        all.filter_map(move |(n, (s, i))| {
+            let s = usize::from(*s);
+            let line = self.sources[s].events[*i as usize].line;
+            (from[s]..to[s]).contains(&line).then_some(n)
+        })
+    }
+
+    // Returns: {"events" (those ``want`` names, in order), "early" (for Newest: the noted ones before them), "steps",
+    //   "counts" (the lines read of each source, or as far as these are given a part at a time), "given" (how many of
+    //   that are given now, where there are more of them; else 0), "more" (whether there is anything left)}.
     fn answer<'py>(
         &self,
         py: Python<'py>,
-        since: Option<&Since>,
-        events: bool,
+        want: &Want<'_>,
         said: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let (out, given, steps, counts) = (
-            PyDict::new(py),
-            PyList::empty(py),
-            PyDict::new(py),
-            PyDict::new(py),
-        );
-        let of = |what: Option<&HashMap<String, usize>>, s: usize| what?.get(SOURCES[s].0).copied();
-        let from: [usize; 6] = std::array::from_fn(|s| of(since.map(|x| &x.from), s).unwrap_or(0));
-        // (What came meanwhile is not among those being given: it can be of an earlier time than the last of them.)
-        let to = since.and_then(|x| x.to.as_ref());
-        let to: [usize; 6] = std::array::from_fn(|s| {
-            to.map_or(self.sources[s].lines, |to| of(Some(to), s).unwrap_or(0))
-        });
-        let (before, mut seen, mut left) = (since.map_or(0, |x| x.given), 0, false);
+        let (out, steps, counts) = (PyDict::new(py), PyDict::new(py), PyDict::new(py));
         let f = self.followed.as_ref().expect("the records were followed");
-        for (n, (s, i)) in f.order.iter().enumerate().filter(|_| events) {
-            let (s, ev) = (
-                usize::from(*s),
-                &self.sources[usize::from(*s)].events[*i as usize],
-            );
-            if ev.line < from[s] || ev.line >= to[s] {
-                continue;
+        let noted = |n: &usize| NOTED.contains(&self.nth(*n).1.kind);
+        let all = std::array::from_fn(|s| self.sources[s].lines);
+        let (mut early, mut to, mut before) = (Vec::new(), all, 0);
+        let (events, left): (Vec<_>, _) = match want {
+            Want::Steps | Want::Now => (Vec::new(), false),
+            Want::Events(None) => (self.within([0; 6], all).collect(), false),
+            Want::Notes => (self.within([0; 6], all).filter(noted).collect(), false),
+            Want::Events(Some(since)) => {
+                // (What came meanwhile is not among those being given: it can be of an earlier time than the last of
+                // them.)
+                (to, before) = (since.to.as_ref().map_or(all, Self::lines), since.given);
+                let new = self.within(Self::lines(&since.from), to).skip(before);
+                let mut some: Vec<_> = new.take(MAX_EVENTS + 1).collect();
+                let left = some.len() > MAX_EVENTS;
+                some.truncate(MAX_EVENTS);
+                (some, left)
             }
-            seen += 1;
-            if seen <= before {
-                continue;
+            Want::Newest => {
+                let mut some: Vec<_> = self.within([0; 6], all).collect();
+                let last = some.split_off(some.len().saturating_sub(MAX_EVENTS));
+                let left = !some.is_empty();
+                early = some.into_iter().filter(noted).collect();
+                (last, left)
             }
-            if since.is_some() && given.len() == MAX_EVENTS {
-                left = true;
-                break;
+        };
+        let objects = |which: &[usize]| -> PyResult<Bound<'py, PyList>> {
+            let all = PyList::empty(py);
+            for n in which {
+                let (src, ev, run, own) = self.nth(*n);
+                all.append(ev.object(py, src, run, own, said)?)?;
             }
-            let run = f.run[n].map(|r| r as usize);
-            let place = run.and_then(|r| f.places[r].as_ref());
-            let own = f.own[n]
-                .zip(place)
-                .map_or("", |(step, p)| &p.graph.get().steps[step as usize]);
-            given.append(ev.object(py, SOURCES[s].0, run.map(|r| &f.runs[r]), own, said)?)?;
-        }
+            Ok(all)
+        };
         for (s, (name, _)) in SOURCES.iter().enumerate() {
             counts.set_item(name, to[s])?;
         }
@@ -1403,13 +1530,55 @@ impl Records {
             step.set_item("rounds", rounds)?;
             steps.set_item(&run.step, step)?;
         }
-        out.set_item("events", &given)?;
+        out.set_item("events", objects(&events)?)?;
+        out.set_item("early", objects(&early)?)?;
         out.set_item("steps", steps)?;
         out.set_item("counts", counts)?;
-        out.set_item("given", if left { before + given.len() } else { 0 })?;
+        out.set_item("given", if left { before + events.len() } else { 0 })?;
         let new = { self.sources.iter().zip(to) }.any(|(source, to)| source.lines > to);
         out.set_item("more", left || new)?;
         Ok(out)
+    }
+
+    // Returns: The events before the last ``given`` of the lines ``upto`` of the sources, MAX_OLDER of them at most, as
+    //   a JSON list in order, their texts cleaned of secrets by ``clean``; and how many are given now (0: all are).
+    fn older(
+        &mut self,
+        py: Python<'_>,
+        upto: &HashMap<String, usize>,
+        given: usize,
+        said: &Bound<'_, PyAny>,
+        clean: Option<&Redactor>,
+    ) -> PyResult<(Vec<u8>, usize)> {
+        let back = self.within([0; 6], Self::lines(upto)).rev().skip(given);
+        let mut some: Vec<_> = back.take(MAX_OLDER + 1).collect();
+        let left = some.len() > MAX_OLDER;
+        some.truncate(MAX_OLDER);
+        some.reverse();
+        let told = some.iter().map(|n| Ok((*n, self.nth(*n).1.told(said)?)));
+        let told = told.collect::<PyResult<Vec<_>>>()?;
+        let given = if left { given + told.len() } else { 0 };
+        // (Other work of Haskap's goes on while they are written.)
+        let me = &mut *self;
+        let text = py.detach(|| -> serde_json::Result<_> {
+            let mut out = Vec::with_capacity(told.len() * 512);
+            put_list(&mut out, &told, |out, (n, told)| {
+                let (src, ev, run, own) = me.nth(*n);
+                let mut next = b'{';
+                ev.each(src, run, own, told, |k, v| {
+                    out.push(next);
+                    next = b',';
+                    serde_json::to_writer(&mut *out, k)?;
+                    out.push(b':');
+                    v.json(out, clean)
+                })?;
+                out.push(b'}');
+                Ok(())
+            })?;
+            Ok(out)
+        });
+        let text = text.map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok((text, given))
     }
 }
 
@@ -1459,6 +1628,10 @@ pub struct Since {
 pub enum Want<'a> {
     // Every event, or the next of these, MAX_EVENTS at most.
     Events(Option<&'a Since>),
+    // The last MAX_EVENTS of them, and of those before only the noted ones.
+    Newest,
+    // Every noted one.
+    Notes,
     // Where each entry run is alone.
     Steps,
     // That, and what each step is doing now.
@@ -1468,16 +1641,15 @@ pub enum Want<'a> {
 // The records read, of the runs looked at last (the latest last), each with a lock of its own.
 static READ: Kept<Records> = Kept::new(KEPT_RUNS);
 
-// Returns: What Records.answer gives of run folder ``folder``, or for ``want`` Now also what Records.doing puts there.
-//   ``graph`` and ``said`` are Python's: an entry point's graph, and a saying in words.
-pub fn read<'py>(
-    py: Python<'py>,
+// Returns: What ``go`` gives of run folder ``folder``'s records, read and followed as far as they go now. ``graph`` is
+//   Python's: an entry point's graph.
+fn with_records<T>(
     folder: &Path,
-    want: &Want<'_>,
     helpers: &Helpers,
-    graph: &Bound<'py, PyAny>,
-    said: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyDict>> {
+    graph: &Bound<'_, PyAny>,
+    go: impl FnOnce(&mut Records) -> PyResult<T>,
+) -> PyResult<T> {
+    let py = graph.py();
     let records = READ.of(py, folder);
     let mut records = records
         .lock_py_attached(py)
@@ -1487,15 +1659,39 @@ pub fn read<'py>(
     let grew = py.detach(|| me.look(folder, helpers));
     let grew = grew.inspect_err(|_| me.followed = None)?;
     me.follow(py, grew, graph)?;
-    let (since, events) = match want {
-        Want::Events(since) => (*since, true),
-        Want::Steps | Want::Now => (None, false),
-    };
-    let out = me.answer(py, since, events, said)?;
-    if matches!(want, Want::Now) {
-        me.doing(&out, said)?;
-    }
-    Ok(out)
+    go(me)
+}
+
+// Returns: What Records.answer gives of run folder ``folder``, or for ``want`` Now also what Records.doing puts there.
+//   ``said`` is Python's: a saying in words.
+pub fn read<'py>(
+    folder: &Path,
+    want: &Want<'_>,
+    helpers: &Helpers,
+    graph: &Bound<'py, PyAny>,
+    said: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyDict>> {
+    with_records(folder, helpers, graph, |me| {
+        let out = me.answer(said.py(), want, said)?;
+        if matches!(want, Want::Now) {
+            me.doing(&out, said)?;
+        }
+        Ok(out)
+    })
+}
+
+// Returns: What Records.older gives of run folder ``folder``.
+pub fn older(
+    folder: &Path,
+    (upto, given): (&HashMap<String, usize>, usize),
+    helpers: &Helpers,
+    graph: &Bound<'_, PyAny>,
+    said: &Bound<'_, PyAny>,
+    clean: Option<&Redactor>,
+) -> PyResult<(Vec<u8>, usize)> {
+    with_records(folder, helpers, graph, |me| {
+        me.older(said.py(), upto, given, said, clean)
+    })
 }
 
 // Returns: What plan step ``step`` started, of the whole lines ``data`` of a record of programs: (when, the event

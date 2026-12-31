@@ -48,7 +48,9 @@
 #                                           stands, with the pull request as GitHub
 #                                           reports it now (?method= for a merge's checks)
 # GET  /api/entry-runs/<id>/live?after=  its live signals since the cursor given
-#                                           (harness.entries.signals.stream)
+#                                           (harness.entries.signals.stream); ?want=newest: the
+#                                           last of them first; ?before=: those before them;
+#                                           ?want=notes: what a conversation's notes are made of
 # POST /api/entry-runs/<id>/site {node}  the address the page a step built is shown at (harness.ui.site_view)
 # GET  /api/entry-runs/<id>/deliverables  its deliverables by entry (harness.host.deliverables)
 # GET  /api/entry-runs/<id>/change        its code change as a diff, from what the run recorded
@@ -2564,14 +2566,17 @@ def plan_of(state, run_id: str) -> dict | None:
 
 
 # Returns: (status, GET /api/entry-runs/<id>/live): the run's live signals since cursor
-#   ``after`` (harness.entries.signals.stream), with its state.
-def live(state, run_id: str, after: str = "") -> tuple[int, dict]:
+#   ``after`` (harness.entries.signals.stream), with its state; or for ``want`` "newest" the last of them first
+#   (signals.newest), for "notes" only {"events"} a conversation's notes are made of.
+def live(state, run_id: str, after: str = "", want: str = "") -> tuple[int, dict]:
     from harness.entries import signals
 
     folder = run_dir(state, run_id)
     if folder is None:
         return 404, {"error": tr("There is no such run.")}
-    out = signals.stream(folder, after)
+    if want == "notes":
+        return 200, {"events": signals.noted(folder)}
+    out = signals.newest(folder) if want == "newest" else signals.stream(folder, after)
     out["state"] = (_describe(folder) or {}).get("state", "")
     return 200, out
 
@@ -2722,6 +2727,20 @@ def _cleaned(handler, status: int, payload) -> tuple[int, object]:
     return status, clean(payload, session=session)
 
 
+# Answers GET /api/entry-runs/<id>/live?before=: the signals before those the page has (signals.older), secrets removed
+#   as in _cleaned; written as text at once, since nearly all a long run did is given so.
+def _live_before(handler, run_id: str, before: str) -> None:
+    from harness.entries import signals
+
+    folder = run_dir(handler.state, run_id)
+    if folder is None:
+        return handler._json(404, {"error": tr("There is no such run.")})
+    clean = None
+    if getattr(handler.state, "page_cleaned", None) is not None:
+        clean = handler.state.page_cleaner(getattr(handler, "_session_header", lambda: "")() or "")
+    return handler._send(200, signals.older(folder, before, clean), "application/json")
+
+
 # Answers the GETs this module owns. Returns: True when it answered.
 def get(handler, path: str, query: dict) -> bool:
     if path == "/api/entry-runs":
@@ -2737,9 +2756,13 @@ def get(handler, path: str, query: dict) -> bool:
         handler._json(*_cleaned(handler, *view(handler.state, m.group(1))))
         return True
     if m and m.group(2) == "live":
-        got = query.get("after") if isinstance(query, dict) else ""
-        after = (got[0] if isinstance(got, list) and got else got) or ""
-        handler._json(*_cleaned(handler, *live(handler.state, m.group(1), str(after)[:400])))
+        q = query if isinstance(query, dict) else {}
+        after, before, want = (str((x[0] if isinstance(x, list) and x else x) or "")[:400]
+                               for x in (q.get("after"), q.get("before"), q.get("want")))
+        if before:
+            _live_before(handler, m.group(1), before)
+        else:
+            handler._json(*_cleaned(handler, *live(handler.state, m.group(1), after, want)))
         return True
     if m and m.group(2) == "deliverables":
         handler._json(*_cleaned(handler, *deliverables(handler.state, m.group(1))))

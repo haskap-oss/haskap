@@ -583,6 +583,75 @@ def test_every_event_of_a_long_run_comes_once_where_a_line_was_written_late(tmp_
     assert got["events"] == [] and not got["more"] and got["next"] == after
 
 
+# A page is given the last of a long run first, and what a conversation's notes are made of; then all before it, a part at a
+# time from the end back: together each event once, in order, and the same whatever is written meanwhile.
+@pytest.mark.parametrize("many", [499, 500, 501, 2500, 5203])
+def test_the_last_of_a_long_run_comes_first_and_then_all_before_it(tmp_path, many):
+    r = _Run(tmp_path)
+    r.start("solve", "mini-swe-agent", "solve")
+    for n in range(many - 3):
+        was, r.t = r.t, 3 if n % 700 == 10 else r.t                 # (some lines are written late)
+        (r.model if n % 3 else lambda n=n: r.command(f"echo {n}", "mini-swe-agent"))()
+        r.t = was + 1
+        if n == many // 2:
+            r.audit("host_result_check", node="check", visit=1, check="checks", status="passed", detail="", items=[])
+    r.end("solve", "mini-swe-agent", "solve")
+    whole = signals.collect(tmp_path)
+    first = whole["events"]
+    got = signals.newest(tmp_path)
+    assert len(first) == many and got["events"] == first[-500:] and got["steps"] == whole["steps"]
+    assert got["early"] == [e for e in first[:-500] if e["kind"] in ("step", "check")] and not got["more"]
+    assert [e["kind"] for e in signals.noted(tmp_path)] == ["step", "check", "step"]
+    told, before = got["events"], got["earlier"]
+    while before:
+        r.model()
+        r.t, was = 5, r.t
+        r.command("late", "mini-swe-agent")
+        r.t = was
+        part = json.loads(signals.older(tmp_path, before))
+        assert 0 < len(part["events"]) <= 2000 and part["earlier"] != before
+        told, before = part["events"] + told, part["earlier"]
+    assert told == first
+    # What was written meanwhile is what comes next.
+    new = signals.stream(tmp_path, got["next"])["events"]
+    assert {e["id"] for e in new} == {e["id"] for e in signals.collect(tmp_path)["events"]} - {e["id"] for e in first}
+    # What is asked for with words nobody wrote gives nothing.
+    for odd in ("~", "x", "audit.x~-1", f"audit.{10**30}~{10**30}", "audit.5"):
+        assert not json.loads(signals.older(tmp_path, odd))["earlier"]
+
+
+# The older part is written as text at once: it says what it would as an answer of Python's, its secrets taken out alike,
+# wherever in an event they stand.
+def test_the_older_part_says_the_same_and_no_secret(tmp_path, monkeypatch):
+    from harness.record import redaction
+    from harness.ui import words
+
+    known = "kettle-harbor-meadow-4417"
+    monkeypatch.setattr(words, "saying_text", lambda say: f"moved “{say['to']}”")
+    r = _Run(tmp_path)
+    r.start(f"step {known}", "mini-swe-agent", "solve")
+    r.command(f"curl -H 'Authorization: Bearer {known}' \n\t\"é\" \u2028", "mini-swe-agent")
+    r.command(f"x {known}", "mini-swe-agent", allowed=False)
+    r.file(f"step {known}", "mini-swe-agent", f"outputs/{known}.txt", size=10**25)
+    r.log(f"step {known}", "mini-swe-agent", "AWS_SECRET_ACCESS_KEY=" + "abcdEFGH1234" * 3 + "abcd")
+    r._add("execve-audit.jsonl", {"ts": 1795000000.25, "agent": "mini-swe-agent", "decision": "deny", "argv": ["ls", known],
+                                  "reason": f"no {known}"})
+    r._add("proxy.jsonl", {"ts": f"{r.ts()} {known}", "grant_id": "g1", "model": known, "elapsed_ms": 1.5, "own_steps": [known, "b"],
+                           "steering": [{known: [known, None, 1.25, True, {}]}], "status": 429, "error": known})
+    r._add("searches.jsonl", {"ts": r.ts(), "kind": "fetch", "url": f"https://x/{known}", "status": 200})
+    r._add("browser.jsonl", {"ts": r.ts(), "kind": "page", "url": f"https://x/{known}", "status": "opened"})
+    for say in ({"to": known}, None):
+        r.audit("host_step_moved", node=f"step {known}", entry="mini-swe-agent", from_model="a", to_model=known, kind="k", act="moved",
+                say=say, words=f"it moved to {known}")
+    events, upto = signals.collect(tmp_path)["events"], ",".join(f"{s}.99" for s in signals.SOURCES)
+    assert {e["kind"] for e in events} >= {"step", "model", "tool", "command", "file", "control"} and known in repr(events)
+    cleaner = redaction.Redactor((known,))
+    got = signals.older(tmp_path, f"{upto}~0", cleaner)
+    assert known.encode() not in got and b"abcdEFGH1234" not in got
+    assert json.loads(got) == {"events": cleaner.free_text(events), "earlier": ""}
+    assert json.loads(signals.older(tmp_path, f"{upto}~0"))["events"] == events
+
+
 # However many programs a run started, the next one is shown.
 def test_a_run_of_very_many_programs_still_shows_the_next(tmp_path):
     line = json.dumps({"event": "exec", "ts": time.time(), "decision": "allow", "via": "x", "argv": ["ls"],

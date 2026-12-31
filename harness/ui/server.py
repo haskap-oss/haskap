@@ -1592,12 +1592,17 @@ class UIState:
     # only strings change, so counts, ids and the shape stay as read. fields limits it, for
     # a list of rows, to those keys of each row.
     def page_cleaned(self, payload, *, session: str = "", fields: tuple[str, ...] = ()):
-        from harness.record import redaction
-
-        cleaner = redaction.Redactor(redaction.known_secrets([session]))
+        cleaner = UIState.page_cleaner(session)
         if not fields:
             return cleaner.free_text(payload)
         return [{**row, **{k: cleaner.free_text(row[k]) for k in fields if k in row}} for row in payload]
+
+    # Returns: What page_cleaned cleans with, for an answer that is written as text at once.
+    @staticmethod
+    def page_cleaner(session: str = ""):
+        from harness.record import redaction
+
+        return redaction.Redactor(redaction.known_secrets([session]))
 
     # Says what a path is and whether a run could be pointed at it, with the same git checks
     # preflight runs (repo_target.check without probing the runner: probing executes the
