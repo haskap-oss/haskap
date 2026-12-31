@@ -7,6 +7,8 @@
 // Used by: harness/runtime/proxy.py (class ProxyState), through harness/platform/shared/native/src/lib.rs.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
@@ -15,10 +17,12 @@ use std::time::{Duration, Instant};
 use indexmap::IndexMap;
 use pyo3::exceptions::{PyKeyError, PyOSError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple};
+use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 
 use crate::data::{Any, Dict, call, dict, int, is, items, quiet, some, string, text};
+use crate::files;
 use crate::py::{Text, dumps, get};
+use crate::record::added::Added;
 use crate::runtime::flushed::Flushed;
 use crate::sum::Sum;
 
@@ -72,7 +76,7 @@ pub struct State {
     settled: Condvar,
     // Told when a hold of ``caps`` is let go of.
     freed: Condvar,
-    logs: Mutex<[Option<i64>; 2]>,
+    logs: Mutex<[Option<Arc<Added>>; 2]>,
     // How far requests.jsonl is flushed. (Its turn is never waited for while the proxy's lock is held.)
     sent: Flushed,
 }
@@ -366,48 +370,67 @@ impl State {
         Ok(())
     }
 
-    // Appends ``row`` as one JSON line to a log, its file opened once and held open: a mode changed after the first
-    // line does not stop the record. A write that fails is let pass. (The proxy's lock is held.)
-    // Returns: Whether it was written.
+    // Returns: Log ``log``, its file opened once and held open: a mode changed after the first line does not stop the
+    //   record. Errors: Python's own OSError.
+    fn log(state: &Bound<'_, Self>, log: Log) -> PyResult<Arc<Added>> {
+        let py = state.py();
+        let which = log as usize;
+        if let Some(open) = &locked(&state.get().logs)[which] {
+            return Ok(open.clone());
+        }
+        let path = state.getattr("log_path")?;
+        let folders = dict!(py, {"parents" => true, "exist_ok" => true});
+        path.getattr("parent")?
+            .call_method("mkdir", (), Some(&folders))?;
+        let file = match log {
+            Log::Calls => path,
+            Log::Requests => {
+                let name = py.import(PROXY)?.getattr("REQUESTS_FILE")?;
+                path.call_method1("with_name", (name,))?
+            }
+        };
+        let place: PathBuf = file.extract()?;
+        let open = || py.detach(|| Added::open(&place, 0o644));
+        let refused = |e: &io::Error| e.kind() == io::ErrorKind::PermissionDenied;
+        let mut record = open();
+        if record.as_ref().is_err_and(refused)
+            && call(py, "harness.record.reclaim", "after_denied", (&file,))?.is_truthy()?
+        {
+            record = open();
+        }
+        let record = Arc::new(record.map_err(|e| files::raised(py, &e, &place))?);
+        locked(&state.get().logs)[which] = Some(record.clone());
+        Ok(record)
+    }
+
+    // Appends ``row`` as one JSON line to a log: all of it or nothing. A write that fails is let pass. (The proxy's
+    // lock is held.) Returns: Whether it was written.
     fn append(state: &Bound<'_, Self>, log: Log, row: &Dict<'_>) -> PyResult<bool> {
         let py = state.py();
-        let path = state.getattr("log_path")?;
-        let which = log as usize;
         let write = || {
-            let open = locked(&state.get().logs)[which];
-            let fd = match open {
-                Some(fd) => fd,
-                None => {
-                    let folders = dict!(py, {"parents" => true, "exist_ok" => true});
-                    path.getattr("parent")?
-                        .call_method("mkdir", (), Some(&folders))?;
-                    let file = match log {
-                        Log::Calls => path.clone(),
-                        Log::Requests => {
-                            let name = py.import(PROXY)?.getattr("REQUESTS_FILE")?;
-                            path.call_method1("with_name", (name,))?
-                        }
-                    };
-                    let fd = call(py, "harness.record.audit", "_open_held", (file, 0o644))?;
-                    let fd: i64 = fd.extract()?;
-                    locked(&state.get().logs)[which] = Some(fd);
-                    fd
-                }
-            };
+            let record = Self::log(state, log)?;
             let mut line = dumps(row)?.to_str()?.to_owned();
             line.push('\n');
-            call(py, "os", "write", (fd, PyBytes::new(py, line.as_bytes())))?;
-            Ok(())
+            py.detach(|| record.add(line.as_bytes()))
+                .map_err(|e| files::unnamed(py, &e))
         };
         Ok(unless_refused(py, write())?.is_some())
     }
 
     // Flushes requests.jsonl to the disk, if it is open.
     fn flush(&self, py: Python<'_>) -> PyResult<()> {
-        let open = locked(&self.logs)[Log::Requests as usize];
-        if let Some(fd) = open {
-            call(py, "os", "fsync", (fd,))?;
+        let open = locked(&self.logs)[Log::Requests as usize].clone();
+        let Some(record) = open else {
+            return Ok(());
+        };
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsRawFd;
+            call(py, "os", "fsync", (record.file.as_raw_fd(),))?;
         }
+        #[cfg(not(unix))]
+        py.detach(|| record.file.sync_all())
+            .map_err(|e| files::unnamed(py, &e))?;
         Ok(())
     }
 
@@ -1239,10 +1262,7 @@ impl State {
         if let Some(turn) = &turn {
             turn.all_safe();
         }
-        let open = std::mem::take(&mut *locked(&state.logs));
-        for fd in open.into_iter().flatten() {
-            unless_refused(py, call(py, "os", "close", (fd,)))?;
-        }
+        *locked(&state.logs) = Default::default();
         Ok(())
     }
 }

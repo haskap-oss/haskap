@@ -17,7 +17,7 @@
 use std::collections::hash_map::RandomState;
 use std::fs::{File, OpenOptions};
 use std::hash::BuildHasher;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -27,6 +27,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
 use crate::files;
+use crate::record::added::{Added, flush};
 
 // How long a file another program holds is tried again on Windows, and how often (harness.runtime.file_lock).
 const RETRY: Duration = Duration::from_secs(5);
@@ -98,14 +99,6 @@ struct Now {
 struct Line {
     now: Mutex<Now>,
     ended: Condvar,
-}
-
-// Flushes ``file`` to the disk.
-fn flush(file: &File) -> io::Result<()> {
-    #[cfg(unix)]
-    return rustix::fs::fsync(file).map_err(Into::into);
-    #[cfg(not(unix))]
-    file.sync_all()
 }
 
 // Returns: Whether ``a`` and ``b`` are one file (a record that was opened twice is flushed once).
@@ -403,20 +396,6 @@ impl Line {
     }
 }
 
-// Opens ``path`` to be read and added to, made for ``mode`` where there is none; never through a link.
-fn opened(path: &Path, mode: u32) -> io::Result<File> {
-    let mut how = OpenOptions::new();
-    how.read(true).append(true).create(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        how.mode(mode).custom_flags(libc::O_NOFOLLOW);
-    }
-    #[cfg(not(unix))]
-    let _ = mode;
-    how.open(path)
-}
-
 // A run's disk line. All that is written through it is there for every reader at once (a file written over once its
 // new content is safe); wait() returns once it is safe from a power cut as well.
 #[pyclass(frozen)]
@@ -435,14 +414,13 @@ impl DiskLine {
     // Returns: Record ``path``, open to be added to (made for ``mode`` where there is none).
     // Errors: Python's own OSError, also where a link is there.
     fn open(&self, py: Python<'_>, path: PathBuf, mode: u32) -> PyResult<Record> {
-        let file = py
-            .detach(|| opened(&path, mode))
+        let record = py
+            .detach(|| Added::open(&path, mode))
             .map_err(|e| files::raised(py, &e, &path))?;
         Ok(Record {
             line: self.line.clone(),
-            file: Arc::new(file),
+            record,
             path,
-            turn: Mutex::default(),
         })
     }
 
@@ -450,19 +428,10 @@ impl DiskLine {
     // of its own where the last line there was cut off. Returns once it is safe, or at once where ``wait`` is false.
     // Errors: Python's own OSError, also where a link is there.
     fn append(&self, py: Python<'_>, path: PathBuf, data: &[u8], wait: bool) -> PyResult<()> {
-        let add = || -> io::Result<File> {
-            let mut file = opened(&path, 0o600)?;
-            let mut last = *b"\n";
-            if file.metadata()?.len() > 0 {
-                file.seek(SeekFrom::End(-1))?;
-                file.read_exact(&mut last)?;
-            }
-            let all = [if last == *b"\n" { b"" } else { &b"\n"[..] }, data].concat();
-            file.write_all(&all)?;
-            Ok(file)
-        };
         let added = py.detach(|| {
-            let n = self.line.wrote(&path, &Arc::new(add()?));
+            let record = Added::open(&path, 0o600)?;
+            record.add_apart(data)?;
+            let n = self.line.wrote(&path, &record.file);
             if !wait {
                 self.line.start();
             }
@@ -510,22 +479,19 @@ impl DiskLine {
 #[pyclass(frozen)]
 struct Record {
     line: Arc<Line>,
-    file: Arc<File>,
+    record: Added,
     path: PathBuf,
-    // Its place in the file is one for all who read and write it.
-    turn: Mutex<()>,
 }
 
 #[pymethods]
 impl Record {
-    // Adds ``data``, whole lines. They get safe beside the caller where ``beside``, else once it waits (DiskLine.wait).
-    // Errors: Python's own OSError.
+    // Adds ``data``, whole lines: all of it or nothing. They get safe beside the caller where ``beside``, else once it
+    // waits (DiskLine.wait).
+    // Errors: Python's own OSError, also for as long as half a line that was cut off cannot be taken back (added.rs).
     fn append(&self, py: Python<'_>, data: &[u8], beside: bool) -> PyResult<()> {
         py.detach(|| {
-            let turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
-            (&*self.file).write_all(data)?;
-            drop(turn);
-            self.line.wrote(&self.path, &self.file);
+            self.record.add(data)?;
+            self.line.wrote(&self.path, &self.record.file);
             if beside {
                 self.line.start();
             }
@@ -536,19 +502,7 @@ impl Record {
 
     // Returns: All that is in it. Errors: ValueError where that is more than ``cap``; Python's own OSError.
     fn read<'py>(&self, py: Python<'py>, cap: u64) -> PyResult<Bound<'py, PyBytes>> {
-        let read = || -> io::Result<Result<Vec<u8>, u64>> {
-            let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
-            let mut file = &*self.file;
-            let size = file.metadata()?.len();
-            if size > cap {
-                return Ok(Err(size));
-            }
-            let mut out = Vec::with_capacity(size as usize);
-            file.seek(SeekFrom::Start(0))?;
-            file.take(size).read_to_end(&mut out)?;
-            Ok(Ok(out))
-        };
-        match py.detach(read) {
+        match py.detach(|| self.record.read(cap)) {
             Ok(Ok(data)) => Ok(PyBytes::new(py, &data)),
             Ok(Err(size)) => Err(PyValueError::new_err(format!(
                 "record is {size} bytes, more than {cap}"
@@ -665,8 +619,8 @@ mod tests {
     #[test]
     fn lost_lines_stay_lost_for_all() {
         let (at, line) = (folder("lost"), Arc::new(Line::default()));
-        let null = Arc::new(opened(Path::new("/dev/null"), 0o600).unwrap());
-        let good = Arc::new(opened(&at.join("good"), 0o600).unwrap());
+        let null = Added::open(Path::new("/dev/null"), 0o600).unwrap().file;
+        let good = Added::open(&at.join("good"), 0o600).unwrap().file;
         let n = line.wrote(Path::new("/dev/null"), &null);
         std::thread::scope(|s| {
             for _ in 0..16 {

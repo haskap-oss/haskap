@@ -45,6 +45,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness.record import jsonl
 from harness.runtime import anchored, file_lock
 
 SOCKET_INSIDE = "/run/haskap-skills.sock"
@@ -375,12 +376,7 @@ class SkillService:
             rows = [{"ts": ts, "entry_id": self.entry_id, "status": "sealed", "call": n,
                      "cwd": cwd, **r} for r in copilot_sessions.record_rows(req)]
             with contextlib.suppress(OSError):
-                fd = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT
-                             | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o644)
-                try:
-                    os.write(fd, "".join(json.dumps(r) + "\n" for r in rows).encode("utf-8"))
-                finally:
-                    os.close(fd)
+                jsonl.append_text(self.record, "\n".join(map(json.dumps, rows)), mode=0o644, flush=False)
         return {"call": n, **out}
 
     # Returns: ``folder`` (the skills folder below the call's, as the jail names it).
@@ -415,12 +411,7 @@ class SkillService:
                 or [{"ts": ts, "entry_id": self.entry_id, "status": "none", "call": n,
                      "cwd": cwd}])
         with contextlib.suppress(OSError):
-            fd = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-                         | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o644)
-            try:
-                os.write(fd, "".join(json.dumps(r) + "\n" for r in rows).encode("utf-8"))
-            finally:
-                os.close(fd)
+            jsonl.append_text(self.record, "\n".join(map(json.dumps, rows)), mode=0o644, flush=False)
 
 
 # Returns: The rows of a run's offered-skills record (oldest first).
