@@ -17,6 +17,7 @@ mod py;
 mod pyre;
 mod record;
 mod runtime;
+mod voice;
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -70,6 +71,14 @@ mod haskap_native {
     use crate::pyre::part as pyre;
     #[pymodule_export]
     use crate::runtime::text_words::part as text_words;
+    #[pymodule_export]
+    use crate::voice::audio::part as voice_audio;
+    #[pymodule_export]
+    use crate::voice::call_words::part as call_words;
+    #[pymodule_export]
+    use crate::voice::speech_filter::part as speech_filter;
+    #[pymodule_export]
+    use crate::voice::stage::part as voice_stage;
 
     #[pymodule]
     mod broker {

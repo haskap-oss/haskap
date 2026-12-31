@@ -30,24 +30,14 @@ import tempfile
 import threading
 from pathlib import Path, PurePosixPath
 
+from harness.platform import native
 from harness.runtime import file_lock, toolchains
 from harness.voice import runtime
 
 PREFIX = "voice-stage-"
 LAYOUT = 1
-SHAPES = ("circle", "box", "underline", "arrow", "point", "label")
-REGIONS = ("top", "bottom", "left", "right", "center", "top-left", "top-right", "bottom-left",
-           "bottom-right", "title")
-EMBEDS = ("plan", "change", "run")
-# How an embed shows its item: "" a simple diagram (the gist); "card" a picture of the real chat
-#   card, made once when the deck is shown (the detail); "graph" the plan's real graph, as vector.
-EMBED_FORMS = {"": EMBEDS, "card": EMBEDS, "graph": ("plan",)}
-EMBED = re.compile(r"\[\[\s*embed\s+(\w+)(?:\s+(\w+))?\s*\]\]", re.IGNORECASE)
-_ANCHOR = re.compile(r"^(?:node:[\w.-]{1,60}|lines:(?:[\w./-]{1,200}:)?\d{1,6}-\d{1,6}"
-                     r"|line:(?:[\w./-]{1,200}:)?\d{1,6}|file:[\w./-]{1,200}|source:\d{1,2}"
-                     r"|block:\d{1,3}"
-                     r"|region:(?:" + "|".join(REGIONS) + r")|slide:\d{1,2})$")
-CUE = re.compile(r"\[\[\s*([^\[\]]{1,300}?)\s*\]\]")
+# What an anchor, an ink action, a cue and a deck are: harness/platform/shared/native/src/voice/stage.rs.
+_RULES = native.part("voice_stage")
 
 
 # Haskap gave something the stage does not take; the message says what, for Haskap to fix.
@@ -70,31 +60,19 @@ def caps() -> tuple[int, int]:
 
 # Returns: anchor, checked. Errors: StageError when it is not one the stage lays out.
 def anchor(text: str) -> str:
-    a = str(text or "").strip()
-    if not _ANCHOR.match(a):
-        raise StageError(f"{a!r} is not an anchor: name a plan node (node:gitleaks or node:2), "
-                         "lines of the change (lines:12-18 or lines:<file>:12-18), a file of "
-                         "the change (file:<path>), a source of the Sources card (source:3), a "
-                         "block of the deliverable shown (block:3), "
-                         "a region (region:" + "|".join(REGIONS)
-                         + ") or a slide (slide:3); never coordinates")
-    return a
+    try:
+        return _RULES.anchor(str(text or ""))
+    except ValueError as exc:
+        raise StageError(str(exc)) from None
 
 
 # Returns: An ink action, checked: {"shape", "at", "to" (arrow), "label"}.
 # Errors: StageError for a shape it does not draw, a bad anchor, an arrow with no "to".
 def ink(shape: str, at: str, to: str = "", label: str = "") -> dict:
-    shape = str(shape or "").strip().lower()
-    if shape not in SHAPES:
-        raise StageError(f"draw one of: {', '.join(SHAPES)}")
-    out = {"shape": shape, "at": anchor(at), "label": str(label or "").strip()[:80]}
-    if shape == "arrow":
-        if not to:
-            raise StageError("an arrow goes from an anchor to another (to)")
-        out["to"] = anchor(to)
-    if shape == "label" and not out["label"]:
-        raise StageError("a label needs its words")
-    return out
+    try:
+        return _RULES.ink(str(shape or ""), str(at or ""), str(to or ""), str(label or ""))
+    except ValueError as exc:
+        raise StageError(str(exc)) from None
 
 
 # Returns: The cue a mark's words give (the words inside [[ ]]), or None for words that are
@@ -102,50 +80,23 @@ def ink(shape: str, at: str, to: str = "", label: str = "") -> dict:
 #   "slide 3", "clear", "point node:x", "circle node:x", "box lines:3-9", "underline lines:12-18",
 #   "label node:x 'words'", "arrow [from] node:a to node:b ['words']", each also after "draw".
 def cue(words: str) -> dict | None:
-    w = str(words or "").strip()
-    w = re.sub(r"^draw\s+", "", w, flags=re.IGNORECASE)
-    m = re.fullmatch(r"slide\s+(\d{1,2})", w, re.IGNORECASE)
-    if m:
-        return {"do": "slide", "slide": int(m.group(1))}
-    if re.fullmatch(r"clear", w, re.IGNORECASE):
-        return {"do": "clear"}
-    m = re.fullmatch(r"(\w+)\s+(?:from\s+)?(\S+)(?:\s+to\s+(\S+))?"
-                     r"(?:\s+(?:labell?ed\s+|saying\s+)?[\"'“‘](.{1,80}?)[\"'”’])?", w,
-                     re.IGNORECASE)
-    if not m:
-        return None
-    try:
-        return {"do": "ink", **ink(m.group(1), m.group(2), m.group(3) or "", m.group(4) or "")}
-    except StageError:
-        return None
+    return _RULES.cue(str(words or ""))
+
+
+# Returns: Whether text has a mark "[[ ]]", a cue or not.
+def has_mark(text: str) -> bool:
+    return _RULES.has_mark(text)
 
 
 # Returns: text without its cue marks (what is said and what the chat keeps).
 def strip_cues(text: str) -> str:
-    out = CUE.sub(" ", str(text or ""))
-    out = re.sub(r"[ \t]{2,}", " ", out)
-    return re.sub(r" +([.,!?;:])", r"\1", out).strip()
+    return _RULES.strip_cues(str(text or ""))
 
 
 # Returns: [(cues, words)]: text cut at its cue marks; each part's cues fire when its words
 #   start to be said. Marks that are not cues are dropped.
 def split_cues(text: str) -> list[tuple[list[dict], str]]:
-    out: list[tuple[list[dict], str]] = []
-    pending: list[dict] = []
-    pos = 0
-    for m in CUE.finditer(str(text or "")):
-        words = text[pos:m.start()]
-        if words.strip():
-            out.append((pending, words))
-            pending = []
-        got = cue(m.group(1))
-        if got is not None:
-            pending.append(got)
-        pos = m.end()
-    tail = str(text or "")[pos:]
-    if tail.strip() or pending:
-        out.append((pending, tail))
-    return out
+    return _RULES.split_cues(str(text or ""))
 
 
 # ---------------------------------------------------------------- decks
@@ -155,59 +106,14 @@ def split_cues(text: str) -> list[tuple[list[dict], str]]:
 #   a slide's lines starting "Note:" are its speaker notes; "[[embed plan]]" (or change, run)
 #   puts that item of the chat in the slide as a simple diagram, "[[embed plan card]]" (or
 #   change card, run card) as a picture of its real card, "[[embed plan graph]]" as the plan's
-#   graph (EMBED_FORMS).
+#   graph.
 # Errors: StageError with no title or slide, over the cap of slides, or a slide too long.
 def deck(markdown: str) -> dict:
     _ink, most = caps()
-    lines = str(markdown or "").replace("\r\n", "\n").split("\n")
-    title, slides, cur = "", [], None
-    for ln in lines:
-        if not title and re.match(r"^#\s+\S", ln):
-            title = ln.lstrip("#").strip()[:120]
-            continue
-        if re.match(r"^\s*---\s*$", ln):
-            if cur is not None and any(x.strip() for x in cur):
-                slides.append(cur)
-            cur = []
-            continue
-        if re.match(r"^##\s+\S", ln) and cur is not None and any(x.strip() for x in cur):
-            slides.append(cur)
-            cur = []
-        if cur is None:
-            if not ln.strip():
-                continue
-            cur = []
-        cur.append(ln)
-    if cur is not None and any(x.strip() for x in cur):
-        slides.append(cur)
-    if not title:
-        raise StageError("a deck starts with its title: a line '# Title'")
-    if not slides:
-        raise StageError("a deck has at least one slide ('## heading' and its lines)")
-    if len(slides) > most:
-        raise StageError(f"a deck has at most {most} slides (this one has {len(slides)}): "
-                         "keep it short")
-    out = []
-    for s in slides:
-        body = [x for x in s if not x.lstrip().lower().startswith("note:")]
-        notes = [x.split(":", 1)[1].strip() for x in s if x.lstrip().lower().startswith("note:")]
-        text = "\n".join(body).strip()
-        if len(text) > 900:
-            raise StageError("each slide holds at most about 900 characters: a slide is a few "
-                             "short lines")
-        for m in EMBED.finditer(text):
-            kind, form = m.group(1).lower(), (m.group(2) or "").lower()
-            if kind not in EMBEDS:
-                raise StageError(f"a slide embeds one of: {', '.join(EMBEDS)}")
-            if form not in EMBED_FORMS:
-                raise StageError(f"[[embed {kind}]] is the simple diagram, [[embed {kind} card]] "
-                                 "the real card; [[embed plan graph]] the plan's graph")
-            if kind not in EMBED_FORMS[form]:
-                raise StageError("only the plan has a graph: [[embed plan graph]]")
-        out.append({"markdown": text, "notes": " ".join(notes)[:600]})
-    md = (f"# {title}\n\n" + "\n\n---\n\n".join(
-        s["markdown"] + (f"\n\nNote: {s['notes']}" if s["notes"] else "") for s in out))
-    return {"title": title, "slides": out, "markdown": md}
+    try:
+        return _RULES.deck(str(markdown or ""), most)
+    except ValueError as exc:
+        raise StageError(str(exc)) from None
 
 
 # ---------------------------------------------------------------- installing the tools

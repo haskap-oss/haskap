@@ -2,7 +2,7 @@
 # Purpose: Approvals and run changes said on a voice call ("approve it", "go on", "raise the limit to 7 dollars", "fix it", "merge it", "move tests to PC 2", "stop the run", "pause the run"): what the person said read as one of them (strictly: a whole short command, never a guess; in English all of them, in the call's other languages the most common ones), what it means for the conversation's run now said back in one sentence that ends "Shall I?" (in the person's language, harness.ui.words), their answer read as yes, no or unclear (in English or any of the call's other languages: de, es, fr, pt, hi, ja, ko, zh), and, only on a yes, the action taken through exactly the server path the card's button takes.
 # Used by: harness.voice.call (Call.route, Call.confirm and the job that answers a pending
 #   action), harness.voice.call_tools (Haskap's ask_to_do tool, for words the strict reading
-#   does not catch: a command in another language that is not one of _COMMANDS_X, a limit or a
+#   does not catch: a command in another language that is not one of the strict reading's, a limit or a
 #   step said in another language), tests/voice/test_voice_call_run.py,
 #   tests/voice/test_voice_call_words.py.
 #
@@ -26,8 +26,8 @@ from __future__ import annotations
 import re
 import secrets
 import time
-import unicodedata
 
+from harness.platform import native
 from harness.ui.words import N_, known_saying, saying, saying_text, tr
 
 # How long a sentence that waits for a yes stays open (seconds); after that it is dropped.
@@ -38,318 +38,31 @@ UNCLEAR_WORDS = 8
 ACTIONS = ("approve", "go_on", "raise_limit", "fix", "merge", "move_step", "stop_run",
            "pause_run")
 
-_NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
-            "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13,
-            "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
-            "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
-            "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100}
-# Words before and after a command that change nothing ("okay Haskap, approve it please").
-_HEAD = re.compile(r"^(?:(?:ok(?:ay)?|so|right|alright|all right|well|hey|yes|yeah|now|then|"
-                   r"haskap|please|and|great|good|perfect|cool|nice|(?:that |it )?looks good|"
-                   r"sounds good)[\s,.!]+)*"
-                   r"(?:(?:can|could|would|will) you\s+|go ahead and\s+|let'?s\s+|"
-                   r"i want you to\s+|i'?d like you to\s+|please\s+)*")
-_TAIL = re.compile(r"(?:[\s,]+(?:please|now|then|for me|thanks|thank you|haskap|right now))*"
-                   r"[\s.!?]*$")
-_COMMANDS = [
-    ("raise_limit", re.compile(
-        r"(?:raise|increase|up|bump|lift|set|make|put)(?: up)? (?:the |its |it'?s |my |your )?"
-        r"(?:spending |run'?s? |money )?(?:limit|cap|budget|maximum)(?: (?:up )?(?:to|at))? "
-        r"(?P<amt>.+)|(?:raise|increase|bump) it(?: up)? to (?P<amt2>.+)")),
-    ("move_step", re.compile(
-        r"(?:move|put|send|shift|run) (?:the )?(?P<step>[\w .'’-]+?)(?: step)? "
-        r"(?:to|on|onto|over to) (?:the )?(?P<machine>[\w .'’-]+)")),
-    ("stop_run", re.compile(r"(?:stop|end|cancel|kill|halt|abort) (?:the |this |that )?run")),
-    ("pause_run", re.compile(r"pause(?: (?:it|the run|this run|that run))?")),
-    ("merge", re.compile(r"merge(?: (?:it|that|this|the (?:pull request|pr|change|branch)|"
-                         r"(?:pull request |pr )?(?:number )?#?\d+))?")),
-    ("fix", re.compile(r"(?:fix|repair) (?:it|that|this|the (?:check|checks|test|tests|failure|"
-                       r"conflict|problem|pull request|pr))(?: and try again)?|"
-                       r"try (?:it )?again")),
-    ("approve", re.compile(r"(?:approve|accept)(?: (?:it|this|that|them|the "
-                           r"(?:run|change|changes|step|plan|pull request|pr|result|work)))?")),
-    ("go_on", re.compile(r"go on|carry on|continue|keep going|move on|resume(?: (?:it|the run))?|"
-                         r"let it (?:go on|continue|carry on|run|keep going)|"
-                         r"go on (?:with it|to the next step)")),
-]
-_YES = (r"(?:yes|yeah|yep|yup|yes please|sure|sure thing|of course|ok|okay|do it|go ahead|"
-        r"go for it|please do|correct|that'?s right|right|absolutely|definitely|confirm|"
-        r"confirmed|i do|you may|please)")
-_NO = (r"(?:no|nope|nah|no thanks|no thank you|don'?t|do not|don'?t do it|cancel|cancel it|"
-       r"stop|not now|not yet|wait|hold on|never mind|nevermind|forget it|leave it)")
-# A clear yes and a clear no in each other language the call speaks (harness.ui.words: de, es,
-#   fr, pt, hi, ja, ko, zh), each a whole answer or a part of one ("ja, bitte", "はい、お願いします").
-#   Only words that mean yes (or no) on their own: none that can also mean "no thanks" or "maybe"
-#   (ja いいです, 大丈夫; ko 괜찮아요; fr c'est bon; pt pode ser; hi जी alone, also "pardon?"),
-#   and a no that holds a yes word ("जी नहीं", "बिलकुल नहीं", "不可以") is a no phrase of its own.
-#   Written with accents: read as _fold reads what was said.
-_YES_X = (
-    # German
-    "ja", "jawohl", "jap", "jep", "ja bitte", "ja gerne", "genau", "klar", "na klar", "sicher",
-    "gerne", "gern", "bitte", "mach das", "mach es", "mach's", "machs", "mach das bitte",
-    "mach mal", "machen sie das", "los", "leg los", "in ordnung", "einverstanden", "richtig",
-    "stimmt", "auf jeden fall", "natürlich", "selbstverständlich", "bestätigt", "ich bestätige",
-    # French
-    "oui", "ouais", "ouaip", "oui merci", "s'il vous plaît", "s'il te plaît",
-    "bien sûr", "d'accord", "vas-y", "allez-y", "fais-le", "faites-le", "exactement",
-    "volontiers", "absolument", "tout à fait", "entendu", "je confirme", "confirmé", "si",
-    # Spanish
-    "sí", "claro", "claro que sí", "por supuesto", "vale", "dale", "adelante", "hazlo",
-    "de acuerdo", "está bien", "correcto", "exacto", "venga", "por favor", "sí por favor",
-    "confirmo", "desde luego",
-    # Portuguese
-    "sim", "pode", "pode sim", "pode fazer", "pode ir", "com certeza", "isso", "isso mesmo",
-    "certo", "faça", "faça isso", "faz isso", "vai em frente", "tá bom", "está bem",
-    "beleza", "claro que sim", "confirmo",
-    # Hindi (and as Whisper writes it in Latin letters)
-    "हाँ", "हां", "हाँ जी", "हां जी", "जी हाँ", "जी हां", "ठीक है", "बिलकुल", "बिल्कुल",
-    "ज़रूर", "जरूर", "करो", "कर दो", "कीजिए", "कर दीजिए", "हाँ करो", "हां करो", "सही है",
-    "haan", "haan ji", "ji haan", "theek hai", "thik hai", "bilkul", "zaroor", "kar do",
-    # Japanese
-    "はい", "ええ", "うん", "お願いします", "お願い", "どうぞ", "やって", "やってください",
-    "そうして", "そうしてください", "了解", "了解です", "オッケー", "もちろん", "進めて",
-    "進めてください", "承知しました",
-    # Korean
-    "네", "예", "응", "그래", "그래요", "좋아", "좋아요", "좋습니다", "해", "해 줘", "해줘",
-    "해 주세요", "해주세요", "그렇게 해", "그렇게 해 줘", "그렇게 해 주세요", "물론", "물론이죠",
-    "부탁해요", "진행해", "진행해 주세요", "맞아요", "맞아",
-    # Chinese
-    "是", "是的", "好", "好的", "好啊", "行", "可以", "对", "对的", "没问题", "当然", "确定",
-    "请", "做吧", "去做吧", "同意", "嗯好",
-)
-_NO_X = (
-    # German
-    "nein", "nee", "nö", "ne", "nein danke", "nicht", "nicht jetzt", "noch nicht", "lieber nicht",
-    "bitte nicht", "stopp", "halt", "warte", "moment", "abbrechen", "lass es", "lass das",
-    "vergiss es", "mach das nicht", "auf keinen fall",
-    # French
-    "non", "non merci", "pas maintenant", "pas encore", "attends", "attendez", "arrête",
-    "arrêtez", "annule", "annulez", "laisse tomber", "laissez tomber", "ne le fais pas",
-    "ne le faites pas", "surtout pas",
-    # Spanish
-    "no gracias", "no lo hagas", "espera", "para", "detente", "cancela", "cancelar",
-    "todavía no", "aún no", "ahora no", "déjalo", "olvídalo", "mejor no",
-    # Portuguese
-    "não", "não obrigado", "não obrigada", "agora não", "ainda não", "espere", "espera aí",
-    "pare", "cancele", "cancela", "deixa", "deixa pra lá", "esquece", "não faça isso",
-    "melhor não",
-    # Hindi
-    "नहीं", "नही", "ना", "जी नहीं", "नहीं जी", "मत करो", "मत कीजिए", "रुको", "रुकिए",
-    "रुक जाओ", "अभी नहीं", "रहने दो", "रद्द करो", "बिलकुल नहीं", "बिल्कुल नहीं", "ठहरो",
-    "nahi", "nahin", "ji nahi", "mat karo", "ruko", "abhi nahi", "rehne do",
-    # Japanese
-    "いいえ", "いや", "いえ", "やめて", "やめてください", "だめ", "ダメ", "待って",
-    "待ってください", "ちょっと待って", "ううん", "いいや", "キャンセル", "しないで", "やらないで", "まだ",
-    "結構です",
-    # Korean
-    "아니", "아니요", "아니오", "아뇨", "아니야", "싫어", "싫어요", "하지 마", "하지마",
-    "하지 마세요", "그만", "그만해", "그만하세요", "멈춰", "취소", "잠깐", "잠깐만", "잠깐만요",
-    "아니에요", "아닙니다", "기다려", "기다려 주세요", "나중에",
-    "안 돼", "안돼", "안 해", "됐어요", "됐어",
-    # Chinese
-    "不", "不是", "不要", "请不要", "不用", "不行", "不可以", "不好", "别", "算了", "取消", "等等",
-    "等一下", "停", "先别", "还不要",
-)
-# Scripts written with no spaces between words (Han, kana): one of their answers may follow
-#   another with nothing between ("はいお願いします", "好的好的").
-_CJK = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f"
-# What may stand between the parts of one answer: a pause (a space, or a comma or full stop of
-#   any of the languages) or, between two Han or kana characters, nothing.
-_SEP = rf"(?:[\s,.!、，。！…¡।]+|(?<=[{_CJK}])(?=[{_CJK}]))"
-# The ends of a sentence stripped before reading it.
-_ENDS = " .!?,。！？、，…¡¿।"
-
-
-# Returns: text with the accents of Latin letters taken off ("sí" -> "si", "não" -> "nao"),
-#   every other script as it is (Devanagari's marks, kana's voicing kept), in NFC.
-def _fold(text: str) -> str:
-    t = unicodedata.normalize("NFD", text)
-    t = re.sub(r"(?<=[A-Za-z])[\u0300-\u036f]+", "", t)
-    return unicodedata.normalize("NFC", t)
-
-
-def _norm(text: str) -> str:
-    t = str(text or "").lower().replace("’", "'").replace("“", '"').replace("”", '"')
-    return _fold(" ".join(t.split()).strip(_ENDS))
-
-
-# Returns: A regex alternative for each phrase (folded; between its words any run of spaces or
-#   commas: "nein, danke"; longest first, so a longer phrase is tried before a word in it).
-def _alts(phrases) -> str:
-    folded = sorted({_fold(p.lower()) for p in phrases}, key=len, reverse=True)
-    return "|".join(r"[\s,]+".join(map(re.escape, p.split())) for p in folded)
-
-
-_YES_ANY = rf"(?:{_YES[3:-1]}|{_alts(_YES_X)})"
-_NO_ANY = rf"(?:{_NO[3:-1]}|{_alts(_NO_X)})"
-_YES_ALL = re.compile(rf"^{_YES_ANY}(?:{_SEP}{_YES_ANY})*$")
-_NO_ALL = re.compile(rf"^{_NO_ANY}(?:{_SEP}{_NO_ANY})*$")
-# Haskap's name as the speech-to-text writes it in each script, left out of an answer.
-_NAME = re.compile(r"\bhaskap\b|ハスカップ|하스캅|हैस्कैप|哈斯卡普")
-
-# The commands the strict reading knows in each other language the call speaks: the most common
-#   ones only (approve, go on, fix, merge, stop or pause the run), each a whole short phrase as
-#   it is said (with the ones the call's own sentences quote: "Say “genehmige es” first"). A
-#   limit, a step to move, or anything longer goes to Haskap's turn (its ask_to_do tool).
-_COMMANDS_X = {
-    "approve": (
-        "genehmigen", "genehmige", "genehmige es", "genehmige das", "genehmigen sie es",
-        "freigeben", "gib es frei",
-        "approuver", "approuve", "approuvez", "approuve-le", "approuvez-le", "approuve ça",
-        "valider", "valide", "validez", "valide-le", "validez-le",
-        "aprobar", "aprueba", "apruébalo", "apruébala", "aprueba eso",
-        "aprovar", "aprova", "aprove", "aprova isso", "aprove isso", "pode aprovar",
-        "स्वीकृत करो", "स्वीकृत करें", "स्वीकृत कर दो", "मंज़ूर करो", "मंजूर करो", "अप्रूव करो",
-        "approve karo",
-        "承認", "承認して", "承認してください", "承認お願いします",
-        "승인", "승인해", "승인해 줘", "승인해 주세요", "승인하세요",
-        "批准", "批准它", "批准吧", "请批准", "通过", "通过吧"),
-    "go_on": (
-        "weiter", "mach weiter", "weitermachen", "fortsetzen", "setz fort", "setze fort",
-        "continue", "continuez", "continuer", "reprends", "reprenez",
-        "continúa", "continuar", "sigue", "seguir", "reanuda", "reanudar",
-        "continue", "continua", "continuar", "siga", "segue", "retome", "retoma",
-        "जारी रखो", "जारी रखें", "आगे बढ़ो", "आगे बढ़ें", "continue karo",
-        "続けて", "続けてください", "続行", "続行して", "再開", "再開して",
-        "계속", "계속해", "계속해 줘", "계속해 주세요", "계속하세요", "재개", "재개해",
-        "继续", "继续吧", "继续运行"),
-    "fix": (
-        "beheben", "behebe es", "behebe das", "reparier es", "repariere es",
-        "corriger", "corrige", "corrigez", "corrige-le", "corrigez-le", "corrige ça",
-        "corregir", "corrige", "corrígelo", "arréglalo",
-        "corrigir", "corrija", "corrige", "corrija isso", "conserte", "conserta",
-        "ठीक करो", "ठीक करें", "इसे ठीक करो", "इसे ठीक करें", "ठीक कर दो", "fix karo",
-        "修正して", "修正してください", "直して", "直してください",
-        "고쳐", "고쳐 줘", "고쳐 주세요", "수정해", "수정해 줘", "수정해 주세요",
-        "修复", "修复它", "修复吧", "修一下"),
-    "merge": (
-        "mergen", "merge es", "merge den pull-request", "zusammenführen", "führ ihn zusammen",
-        "fusionner", "fusionne", "fusionnez", "fusionne-la", "fusionnez-la",
-        "fusionnez la pull request", "fusionne la pull request",
-        "fusionar", "fusiona", "fusiónala", "fusiona la pull request",
-        "mesclar", "mescla", "mescle", "mescle o pull request", "faz o merge", "faça o merge",
-        "मर्ज करो", "मर्ज करें", "मर्ज कर दो", "merge karo",
-        "マージ", "マージして", "マージしてください", "プルリクエストをマージして",
-        "병합", "병합해", "병합해 줘", "병합해 주세요", "머지해", "머지해 줘",
-        "合并", "合并吧", "合并它", "合并拉取请求"),
-    "stop_run": (
-        "stopp den lauf", "stoppe den lauf", "lauf stoppen", "brich den lauf ab",
-        "lauf abbrechen", "beende den lauf",
-        "arrête l'exécution", "arrêtez l'exécution", "arrêter l'exécution",
-        "detén la ejecución", "deten la ejecucion", "para la ejecución", "detener la ejecución",
-        "cancela la ejecución",
-        "pare a execução", "para a execução", "parar a execução", "cancele a execução",
-        "रन रोको", "रन रोकें", "रन रोक दो", "रन बंद करो", "रन बंद करें",
-        "実行を停止", "実行を停止して", "実行を停止してください", "実行を止めて",
-        "実行を止めてください",
-        "실행 중지", "실행 중지해", "실행 중지해 줘", "실행을 중지해", "실행을 중지해 줘",
-        "실행을 중지해 주세요", "실행 멈춰", "실행을 멈춰",
-        "停止运行", "停止这次运行", "终止运行"),
-    "pause_run": (
-        "pausieren", "pausiere", "pausiere den lauf", "lauf pausieren", "pausiere es",
-        "pause", "mets en pause", "mettez en pause", "mets l'exécution en pause",
-        "mettez l'exécution en pause",
-        "pausa", "pausar", "pausa la ejecución", "pausar la ejecución",
-        "pausa a execução", "pause a execução", "pausar a execução",
-        "रन पॉज़ करो", "रन पॉज़ करें", "पॉज़ करो", "पॉज़ करें", "रन रोककर रखो",
-        "一時停止", "一時停止して", "一時停止してください", "実行を一時停止",
-        "実行を一時停止して", "実行を一時停止してください",
-        "일시 중지", "일시 중지해", "일시 중지해 줘", "일시 중지해 주세요", "실행 일시 중지",
-        "실행을 일시 중지해", "실행을 일시 중지해 줘", "실행을 일시 중지해 주세요",
-        "暂停", "暂停吧", "暂停运行"),
-}
-
-
-# Returns: phrase as the strict reading compares it: folded, lower case, without spaces when
-#   it has a letter of a script that is not Latin ("실행 중지" and "실행중지" are one).
-def _key(phrase: str) -> str:
-    t = _fold(phrase.lower().replace("’", "'"))
-    t = " ".join(t.split())
-    return t.replace(" ", "") if re.search(r"[^\x00-ɏ\s]", t) else t
-
-
-_BY_PHRASE = {_key(p): a for a, phrases in _COMMANDS_X.items() for p in phrases}
-# Words before and after a command in the other languages that change nothing ("bitte",
-#   "por favor", "s'il vous plaît", "请", "吧").
-_HEAD_X = re.compile(r"^(?:(?:okay|ok|bitte|por favor|s'il (?:te|vous) plait|kripya)[\s,]+|"
-                     r"(?:请|कृपया|ハスカップ|하스캅)[\s,、，]*)*")
-_TAIL_X = re.compile(r"(?:[\s,]+(?:bitte|por favor|s'il (?:te|vous) plait|jetzt|maintenant|"
-                     r"ahora|agora|kripya)|[\s,、，]*(?:कृपया|प्लीज़|プリーズ|吧))*$")
+# What is said, read as a command or as an answer: harness/platform/shared/native/src/voice/call_words.rs.
+_RULES = native.part("call_words")
 
 
 # Returns: The words of text, lower case: each run of letters, digits and apostrophes (a
 #   Devanagari word with its marks), and each Han or kana character on its own (they are
 #   written with no spaces).
 def words(text: str) -> list[str]:
-    return _WORD.findall(str(text or "").lower())
-
-
-_WORD = re.compile(rf"[{_CJK}]|(?:[^\W_{_CJK}]|['\u0900-\u097f])+")
+    return _RULES.words(str(text or ""))
 
 
 # Returns: About how many words text says (two Han or kana characters count as one), for
 #   UNCLEAR_WORDS.
 def word_count(text: str) -> int:
-    ws = words(text)
-    cjk = sum(1 for w in ws if re.fullmatch(rf"[{_CJK}]", w))
-    return len(ws) - cjk + (cjk + 1) // 2
-
-
-# Returns: Dollars said as words or digits ("7", "$7.50", "seven dollars", "twenty five"), or
-#   None when it is not an amount.
-def amount(text: str) -> float | None:
-    t = _norm(text).replace("$", " ")
-    t = re.sub(r"\b(?:us |u\.s\. )?(?:dollars?|bucks|usd)\b", " ", t).strip()
-    m = re.fullmatch(r"(\d{1,4}(?:\.\d{1,2})?)", t)
-    if m:
-        return float(m.group(1))
-    words = [w for w in re.split(r"[\s-]+", t) if w and w != "and"]
-    if not words or any(w not in _NUMBERS for w in words):
-        return None
-    total, part = 0, 0
-    for w in words:
-        n = _NUMBERS[w]
-        if n == 100:
-            part = max(1, part) * 100
-        else:
-            part += n
-    total += part
-    return float(total) if total else None
+    return _RULES.word_count(str(text or ""))
 
 
 # Returns: The action ``text`` says, read strictly as one whole short command, or None:
 #   {"action", "usd"?, "step"?, "machine"?, "soft"? (words that are also everyday talk: "go on",
 #   "try again"; when nothing can be done they are talk)}. Anything else (a question about
 #   merging, a longer sentence) is None: it goes to Haskap's turn as words. In English, all of
-#   ACTIONS; in the other languages the call speaks, the commands of _COMMANDS_X, each a whole
+#   ACTIONS; in the other languages the call speaks, the most common ones, each a whole
 #   phrase (a limit or a step to move said in them goes to Haskap's turn, its ask_to_do tool).
 def parse(text: str) -> dict | None:
-    t = _norm(text)
-    if not t or len(t.split()) > 14:
-        return None
-    x = _TAIL_X.sub("", _HEAD_X.sub("", t)).strip(_ENDS)
-    t = _TAIL.sub("", _HEAD.sub("", t)).strip(" ,.")
-    for action, rx in _COMMANDS:
-        m = rx.fullmatch(t)
-        if not m:
-            continue
-        out: dict = {"action": action}
-        if action == "go_on" or t.startswith("try"):
-            # Also how a person asks someone to keep talking: an action only when the run has
-            #   something to go on with (else it is talk, for Haskap's turn).
-            out["soft"] = True
-        if action == "raise_limit":
-            out["usd"] = amount(m.group("amt") or m.group("amt2") or "")
-        elif action == "move_step":
-            step = m.group("step").strip(" '’")
-            if step in ("it", "that", "this", "the run", "run"):
-                return None
-            out.update(step=step, machine=m.group("machine").strip(" '’"))
-        return out
-    action = _BY_PHRASE.get(_key(x))
-    if action is None:
-        return None
-    return {"action": action, **({"soft": True} if action == "go_on" else {})}
+    return _RULES.parse(str(text or ""))
 
 
 # Returns: "yes", "no", or "" (unclear) for the person's answer to a sentence ending
@@ -357,14 +70,7 @@ def parse(text: str) -> dict | None:
 #   ("yes but wait", "ja, aber warte", "はい、でも" are unclear), never a guess: a yes asked back
 #   ("Yes?", "はい？", "जी?": "pardon?") is unclear too.
 def answer(text: str) -> str:
-    asked = str(text or "").rstrip(" .!。！").endswith(("?", "？"))
-    t = _NAME.sub(" ", _norm(text))
-    t = " ".join(t.split()).strip(_ENDS)
-    if _YES_ALL.match(t):
-        return "" if asked else "yes"
-    if _NO_ALL.match(t):
-        return "no"
-    return ""
+    return _RULES.answer(str(text or ""))
 
 
 def _money(usd: float) -> str:
@@ -787,5 +493,5 @@ def _done_words(route: str, do: dict, body: dict, out: dict) -> str:
     return tr("Done. {words}", words=str(out.get("words") or ""))
 
 
-__all__ = ("ACTIONS", "PENDING_SECONDS", "UNCLEAR_WORDS", "amount", "answer", "execute",
+__all__ = ("ACTIONS", "PENDING_SECONDS", "UNCLEAR_WORDS", "answer", "execute",
            "join", "parse", "pending", "plan", "word_count", "words")

@@ -9,7 +9,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
-use crate::pyre::{Halves, Re, casefold, strip};
+use crate::pyre::{Halves, Re, casefold, escaped, strip};
 
 // Returns: The pattern (Python's re) of the gitignore-style glob ``glob``: `**` crosses directory separators, `*`
 //   and `?` do not, a pattern without "/" matches at any depth, and a trailing "/**" also matches the directory
@@ -32,10 +32,7 @@ fn pattern(glob: &str) -> String {
         match c {
             '*' => out.push_str("[^/]*"),
             '?' => out.push_str("[^/]"),
-            c if c.is_ascii() && !c.is_ascii_alphanumeric() && !"_/".contains(c) => {
-                out.extend(['\\', c])
-            }
-            c => out.push(c),
+            c => out.push_str(&escaped(c.encode_utf8(&mut [0; 4]))),
         }
         rest = &rest[c.len_utf8()..];
     }

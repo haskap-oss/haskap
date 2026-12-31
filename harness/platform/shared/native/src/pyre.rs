@@ -67,6 +67,33 @@ pub fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_' || (!c.is_ascii() && within(&classes().word, c))
 }
 
+// Returns: Whether ``c`` is a letter to Python (str.isalpha).
+pub fn is_alpha(c: char) -> bool {
+    static LETTERS: OnceLock<Vec<Span>> = OnceLock::new();
+    if c.is_ascii() {
+        return c.is_ascii_alphabetic();
+    }
+    let letters = LETTERS.get_or_init(|| {
+        let asked = c"[(m.start() + 128, m.end() + 127) for m in __import__('re').finditer(r'1+', \
+                      ''.join('1' if chr(c).isalpha() else '0' for c in range(128, 0x32400)))]";
+        let asked = Python::attach(|py| py.eval(asked, None, None)?.extract());
+        asked.unwrap_or_else(|_: PyErr| classes().word.clone())
+    });
+    within(letters, c)
+}
+
+// Returns: ``text`` as a pattern that finds just it (Python's re.escape; "/" and "_" stay as they are).
+pub fn escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii() && !c.is_ascii_alphanumeric() && !"_/".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 // Returns: Whether ``c`` is \d to Python (str.isdecimal).
 pub fn is_digit(c: char) -> bool {
     c.is_ascii_digit() || (!c.is_ascii() && within(&classes().digit, c))
