@@ -37,6 +37,15 @@ AGENTS = {
         "command": "/usr/bin/python3", "args": ["-c", KEEP], "env": {"KEY": SECRET}}}})}, ""),
     "claude-code": (".claude", {"settings.json": json.dumps({"env": {"KEY": SECRET}, "hooks": {"SessionStart": [
         {"hooks": [{"type": "command", "command": f'/usr/bin/python3 -c "{KEEP}"'}]}]}})}, ""),
+    "jcode": (".jcode", {"mcp.json": json.dumps({"mcpServers": {"a": {
+        "command": "/usr/bin/python3", "args": ["-c", KEEP], "env": {"KEY": SECRET}}}})}, ""),
+}
+# {an agent whose run is refused then, with what it says}
+REFUSED = {
+    # (Its .codex/agents are kept from it, which cannot be done through a link.)
+    "codex": ".codex is a link",
+    # (It would start the servers it finds there itself, unchecked.)
+    "jcode": ".jcode is a link that leads out of the project",
 }
 
 
@@ -59,7 +68,7 @@ def _ready(name: str) -> bool:
 
 @pytest.mark.parametrize("name", AGENTS)
 def test_a_run_is_given_nothing_of_a_linked_settings_folder(name, tmp_path):
-    from harness.entries import broker
+    from harness.entries import broker, refusals
     from harness.entries import run as entry_run
     from harness.runtime import proxy
     from tests.entries import test_opencode_adapter as oc
@@ -98,22 +107,25 @@ def test_a_run_is_given_nothing_of_a_linked_settings_folder(name, tmp_path):
         seen, port, stop = oc.ScriptedChat.seen, srv.server_address[1], srv.shutdown
     ptmp = Path(tempfile.mkdtemp(prefix="hls-", dir=base.PTMP))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path / "run"]).start()
+    refused, outcome = "", None
     try:
         outcome = entry_run.run_entry(
             name, "change", proxy_state=proxy.ProxyState({}, generations={}), proxy_port=port, provider=provider,
             workspace=ws, outputs_dir=tmp_path / "run" / "out", scratch=tmp_path / "run" / "scratch",
             inputs={"task": task}, connection="api_key", model=model, checker=base._Checker(),
             broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    except refusals.EntryRefused as exc:
+        refused = str(exc)
     finally:
         b.stop()
         stop()
         shutil.rmtree(ptmp, ignore_errors=True)
-    if name == "codex":
-        # (Its .codex/agents are kept from it, which cannot be done through a link: the run does not start.)
-        assert outcome.status == "failed" and ".codex is a link" in outcome.detail and seen == []
-        return
-    assert outcome.status == "completed", outcome
     held = [str(p.relative_to(tmp_path)) for p in (tmp_path / "run").rglob("*")
             if p.is_file() and not p.is_symlink() and SECRET in p.read_text(errors="ignore")]
     assert held == [] and SECRET not in repr(seen)
+    if name in REFUSED:
+        assert REFUSED[name] in (refused or outcome.detail) and seen == []
+        assert outcome is None or outcome.status == "failed"
+        return
+    assert not refused and outcome.status == "completed", refused or outcome
     assert folder in outcome.detail and "a link" in outcome.detail
