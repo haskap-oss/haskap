@@ -473,17 +473,40 @@ struct Limits {
     file_bytes: u64,
 }
 
-// Returns: The one of ``groups`` path ``rel`` is, or is in; None for none.
-fn group_of<'a>(rel: &'a Text, groups: &HashSet<Text>) -> Option<&'a [u8]> {
-    if groups.is_empty() {
-        return None;
+// Tells which of some folders and files a path is, or is in; those in one folder, asked for one after another, at once.
+struct Among<'a> {
+    groups: &'a HashSet<Text>,
+    // The folder last asked for, and which one it is in.
+    folder: Vec<u8>,
+    within: Option<&'a Text>,
+}
+
+impl<'a> Among<'a> {
+    fn new(groups: &'a HashSet<Text>) -> Among<'a> {
+        Among {
+            groups,
+            folder: Vec::new(),
+            within: None,
+        }
     }
-    let rel: &[u8] = rel.as_ref();
-    let ends = memchr::memrchr_iter(b'/', rel).filter(|i| *i > 0);
-    std::iter::once(rel.len())
-        .chain(ends)
-        .map(|end| &rel[..end])
-        .find(|at| groups.contains(&Text::part(at)))
+
+    // Returns: The one path ``rel`` is, or is in, the nearest of several; None for none.
+    fn of(&mut self, rel: &Text) -> Option<&'a Text> {
+        if self.groups.is_empty() {
+            return None;
+        }
+        let rel: &[u8] = rel.as_ref();
+        let last = memchr::memrchr(b'/', rel).filter(|i| *i > 0);
+        let folder = last.map_or(&[][..], |i| &rel[..i]);
+        if self.folder != folder {
+            let ends = memchr::memrchr_iter(b'/', folder).filter(|i| *i > 0);
+            self.within = std::iter::once(folder.len())
+                .chain(ends)
+                .find_map(|end| self.groups.get(&folder[..end]));
+            self.folder = folder.to_vec();
+        }
+        self.groups.get(rel).or(self.within)
+    }
 }
 
 // Returns: (its sha256, whether it is Git's blob ``oid``) of ``file``, ``size`` bytes long.
@@ -787,9 +810,10 @@ fn keep(
         ends: Vec::with_capacity(files.len()),
         files: Vec::with_capacity(files.len()),
     };
+    let mut among = Among::new(&groups);
     // Does ``what`` to each list path ``rel`` is in.
     let mut each = |rel: &Text, what: &mut dyn FnMut(&mut Part)| {
-        if group_of(rel, &groups).is_none() {
+        if among.of(rel).is_none() {
             return what(&mut whole);
         }
         // (One in a folder in another is in both.)
@@ -798,8 +822,9 @@ fn keep(
     };
     let mut is_there = vec![false; old.files.len()];
     let mut rows = Vec::new();
+    let mut listed_in = Among::new(&groups);
     for ((rel, now), was) in files.iter().zip(was) {
-        let listed = group_of(rel, &groups).is_some() || now.size > asked.limits.file_bytes;
+        let listed = listed_in.of(rel).is_some() || now.size > asked.limits.file_bytes;
         let known = was.filter(|w| old.is_known(*w, now));
         let known = known.map(|w| old.files[w]).filter(|w| match w.how {
             How::Here => store.has(&hex(w.sha)),
@@ -884,9 +909,10 @@ fn keep(
     held.given = given.iter().map(|(rel, _)| rel.clone()).collect();
     // The rows of every file in the list of ``group``, or of the whole.
     let rows_of = |group: Option<&Text>| -> Dict {
-        let is_in = |rel: &Text| match group {
+        let mut among = Among::new(&groups);
+        let mut is_in = |rel: &Text| match group {
             Some(group) => is_under(rel, group),
-            None => group_of(rel, &groups).is_none(),
+            None => among.of(rel).is_none(),
         };
         let all = (0..read.files.len()).map(|n| (Text::part(read.name(n)), &read.files[n]));
         let mut rows: Dict = { all.filter(|(rel, _)| is_in(rel)) }
@@ -900,9 +926,10 @@ fn keep(
         .map(|g| (g.clone(), Default::default()))
         .collect();
     let mut mine: [Dict; 2] = Default::default();
+    let mut among = Among::new(&groups);
     for (n, all) in [links, folders].into_iter().enumerate() {
         for (rel, one) in all {
-            if group_of(&rel, &groups).is_none() {
+            if among.of(&rel).is_none() {
                 mine[n].insert(rel, one);
                 continue;
             }
@@ -975,17 +1002,18 @@ fn is_under(rel: &Text, group: &Text) -> bool {
 // Returns: Those of ``ignored`` too large to be kept whole.
 fn large(ignored: &[Text], files: &IndexMap<Text, About>, limits: Limits) -> HashSet<Text> {
     let names: HashSet<Text> = ignored.iter().cloned().collect();
-    let mut sizes: HashMap<Text, (u64, usize)> = HashMap::new();
+    let mut sizes: HashMap<&Text, (u64, usize)> = HashMap::new();
+    let mut among = Among::new(&names);
     for (rel, now) in files {
-        if let Some(group) = group_of(rel, &names) {
-            let size = sizes.entry(Text::part(group)).or_default();
+        if let Some(group) = among.of(rel) {
+            let size = sizes.entry(group).or_default();
             size.0 += now.size;
             size.1 += 1;
         }
     }
     let over = |(b, n): (u64, usize)| b > limits.group_bytes || n > limits.group_files;
     let over = sizes.into_iter().filter(|(_, s)| over(*s));
-    over.map(|(group, _)| group).collect()
+    over.map(|(group, _)| group.clone()).collect()
 }
 
 // Returns: The paths of ``rows`` (a list's files) that are not to be had: neither kept in ``store`` (one that is to be, for
