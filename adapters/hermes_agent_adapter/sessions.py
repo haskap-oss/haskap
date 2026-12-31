@@ -252,10 +252,8 @@ def _has(con, schema: str, name: str, kind: str = "table") -> bool:
 
 # Returns: The ids of the sessions the person forgot, kept beside ``kept_db``.
 def forgotten(kept_db: Path) -> set[str]:
-    try:
-        text = (Path(kept_db).parent / FORGOTTEN).read_text(encoding="utf-8")
-    except OSError:
-        return set()
+    # (Some versions gave a run the whole home to write: a link or a pipe there is no list, and waits for nothing.)
+    text = own_sessions.text(Path(kept_db).parent, FORGOTTEN)
     return {x.strip() for x in text.splitlines() if x.strip()}
 
 

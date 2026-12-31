@@ -1126,6 +1126,26 @@ def test_two_overlapping_runs_both_keep_their_sessions(tmp_path):
     con.close()
 
 
+# A pipe or a link an earlier version's run left in the place of the list of forgotten sessions stops no later run's end.
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no pipes here")
+def test_what_is_no_list_of_forgotten_sessions_is_not_waited_for(tmp_path):
+    from adapters.hermes_agent_adapter import sessions
+
+    kept, run, mine = tmp_path / "kept" / "state.db", tmp_path / "run.db", tmp_path / "mine.txt"
+    kept.parent.mkdir()
+    for db in (kept, run):
+        _add_session(db, db.parent.name, ["a question"], ddl=True)
+    mine.write_text(f"{tmp_path.name}\n", encoding="utf-8")
+    listed = kept.parent / sessions.FORGOTTEN
+    for plant in (lambda: os.mkfifo(listed), lambda: listed.symlink_to(mine)):
+        plant()
+        ends = threading.Thread(target=sessions.merge_back, args=(run, None, kept), daemon=True)
+        ends.start()
+        ends.join(20)
+        assert not ends.is_alive() and set(_sessions_in(kept)) == {"kept", tmp_path.name}
+        listed.unlink()
+
+
 # What a run plants in its session history, beside the history: work its gateway has still to do, a loop, a goal whose
 #   check is a command, and triggers and a view that would write such a goal in a later run.
 PLANTED = """
