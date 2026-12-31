@@ -1,11 +1,15 @@
 # tests/host/test_run_files.py
 # Purpose: Checks that looking at a run needs no LangGraph: loading it takes most of a second and tens of megabytes on a
-#   weak computer, and only running a workflow uses it.
+#   weak computer, and only running a workflow uses it; and that what is held of a run is never older than its files.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 import json
+import os
 import subprocess
 import sys
+import time
+
+from harness.host import run_files, runs
 
 
 def test_describing_a_run_loads_no_langgraph(tmp_path):
@@ -19,3 +23,60 @@ def test_describing_a_run_loads_no_langgraph(tmp_path):
     out = subprocess.run([sys.executable, "-c", code, str(host.parent)], capture_output=True, text=True, timeout=60,
                          check=False)
     assert out.stdout.strip() == "ended Mend it []", out.stderr
+
+
+def test_a_run_is_listed_as_its_files_are_now_however_they_were_written(tmp_path):
+    host = tmp_path / "host-1" / "host"
+    host.mkdir(parents=True)
+    status = host / "status.json"
+    (host / "run.json").write_text('{"goal": "Mend it", "started": "2026-12-01T10:00:00+00:00"}', encoding="utf-8")
+    # Text of one length each time, written over the last and put in its place, at once and a while after.
+    for wait in (0, 0.1):
+        for said, state in (("ended ", "interrupted"), ("paused", "paused"), ("ended", "ended"), ("waitin", "interrupted")):
+            for put in (status, host / "new"):
+                put.write_text(json.dumps({"status": said, "reason": ""}).ljust(40), encoding="utf-8")
+                put.replace(status)
+                time.sleep(wait)
+                assert [r["state"] for r in runs.list_runs(tmp_path)] == [state]
+                assert runs.describe(host.parent)["status"]["status"] == said
+    status.unlink()
+    assert runs.describe(host.parent)["status"] == {}
+    (host / "run.json").unlink()
+    assert runs.describe(host.parent) is None and runs.list_runs(tmp_path) == []
+
+
+# The project is looked at before and after each step: what was read before is not read again, and no change is missed.
+def test_a_change_shows_whatever_the_size_and_times_of_the_file(tmp_path):
+    ws, out = tmp_path / "ws", tmp_path / "out"
+    (ws / "sub").mkdir(parents=True)
+    for name in ("a", "b", "c", "sub/d"):
+        (ws / name).write_text(f"{name:>9}")
+    run_files.mark(ws)
+    time.sleep(2.1)                             # (Written a while ago: from now on by their size and times.)
+    then = (ws / "a").stat()
+
+    def same_times(path):
+        os.utime(path, ns=(then.st_atime_ns, then.st_mtime_ns))
+
+    def over():
+        (ws / "a").write_text("x" * 9)
+        same_times(ws / "a")
+
+    def replaced():
+        out.write_text("y" * 9)
+        same_times(out)
+        out.replace(ws / "a")
+
+    def exchanged():
+        (ws / "b").replace(out)
+        (ws / "c").replace(ws / "b")
+        out.replace(ws / "c")
+
+    changes = [(over, True), (replaced, True), (exchanged, True), (lambda: (ws / "a").chmod(0o600), False),
+               (lambda: (ws / "a").touch(), False), (lambda: (ws / "sub").rename(ws / "sup"), True),
+               (lambda: (ws / "c").unlink(), True), (lambda: (ws / "new").write_text(""), True)]
+    for change, shows in changes:
+        was, whole = run_files.mark(ws), run_files.snapshot(ws)
+        change()
+        assert (run_files.mark(ws) != was) == (run_files.snapshot(ws) != whole) == shows
+        assert run_files.mark(ws) == run_files.mark(ws)

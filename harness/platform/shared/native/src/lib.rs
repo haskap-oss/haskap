@@ -9,7 +9,6 @@
 
 mod access;
 mod catalog;
-#[allow(dead_code)]
 mod chars;
 mod checks;
 mod context;
@@ -19,7 +18,6 @@ mod custom_entries;
 mod data;
 mod disk;
 mod entries;
-#[allow(dead_code)]
 mod files;
 mod github;
 mod hash;
@@ -37,14 +35,12 @@ mod raw;
 mod record;
 mod runtime;
 mod said;
-#[allow(dead_code)]
 mod sre;
 mod subscription;
 mod sum;
 mod ui;
 mod url;
 mod urls;
-#[allow(dead_code)]
 mod val;
 mod voice;
 mod walk;
@@ -117,15 +113,21 @@ mod haskap_native {
     #[pymodule_export]
     use crate::custom_entries::folder::part as custom_entry_folder;
     #[pymodule_export]
+    use crate::entries::accounts::part as accounts;
+    #[pymodule_export]
     use crate::entries::areas::part as areas;
     #[pymodule_export]
     use crate::entries::bridge::part as bridge;
+    #[pymodule_export]
+    use crate::entries::install::part as install;
     #[pymodule_export]
     use crate::entries::key_nostr::part as key_nostr;
     #[pymodule_export]
     use crate::entries::key_sign::part as key_sign;
     #[pymodule_export]
     use crate::entries::manifest_part::part as manifest;
+    #[pymodule_export]
+    use crate::entries::pack_parts::part as pack_parts;
     #[pymodule_export]
     use crate::entries::packs::part as packs;
     #[pymodule_export]
@@ -143,13 +145,29 @@ mod haskap_native {
     #[pymodule_export]
     use crate::entries::sizes::part as sizes;
     #[pymodule_export]
+    use crate::entries::support::part as support;
+    #[pymodule_export]
     use crate::entries::unpack::part as unpack;
+    #[pymodule_export]
+    use crate::entries::upstream::part as upstream;
     #[pymodule_export]
     use crate::github::feedback::part as github_feedback;
     #[pymodule_export]
     use crate::github::publishing::part as publishing;
     #[pymodule_export]
+    use crate::haskap_agents::activity::part as activity;
+    #[pymodule_export]
+    use crate::haskap_agents::floor::part as floor;
+    #[pymodule_export]
+    use crate::haskap_agents::group_round::part as group_round;
+    #[pymodule_export]
+    use crate::haskap_agents::group_said::part as group_said;
+    #[pymodule_export]
+    use crate::haskap_agents::handles::part as handles;
+    #[pymodule_export]
     use crate::haskap_agents::heads::part as heads;
+    #[pymodule_export]
+    use crate::haskap_agents::ledger::part as ledger;
     #[pymodule_export]
     use crate::haskap_agents::plan_asks::part as plan_asks;
     #[pymodule_export]
@@ -162,6 +180,8 @@ mod haskap_native {
     use crate::haskap_agents::tool_search::part as tool_search;
     #[pymodule_export]
     use crate::haskap_agents::workspace::part as workspace;
+    #[pymodule_export]
+    use crate::host::change_message::part as change_message;
     #[pymodule_export]
     use crate::host::deliverables::part as deliverables;
     #[pymodule_export]
@@ -179,7 +199,11 @@ mod haskap_native {
     #[pymodule_export]
     use crate::host::replan::part as replan;
     #[pymodule_export]
+    use crate::host::runs::part as runs;
+    #[pymodule_export]
     use crate::host::sites::part as sites;
+    #[pymodule_export]
+    use crate::host::stands_on::part as stands_on;
     #[pymodule_export]
     use crate::host::step_time::part as step_time;
     #[pymodule_export]
@@ -190,6 +214,8 @@ mod haskap_native {
     use crate::memory::meaning::part as meaning;
     #[pymodule_export]
     use crate::memory::runs::part as memory_runs;
+    #[pymodule_export]
+    use crate::model::typed::part as typed;
     #[pymodule_export]
     use crate::paths::part as paths;
     #[pymodule_export]
@@ -233,6 +259,10 @@ mod haskap_native {
     #[pymodule_export]
     use crate::record::redaction::part as redaction;
     #[pymodule_export]
+    use crate::record::saved_workflows::part as saved_workflows;
+    #[pymodule_export]
+    use crate::record::schedule_times::part as schedule_times;
+    #[pymodule_export]
     use crate::record::trash::part as conversation_trash;
     #[pymodule_export]
     use crate::runtime::browser_relay::part as browser_relay;
@@ -253,11 +283,17 @@ mod haskap_native {
     #[pymodule_export]
     use crate::runtime::proxy::part as proxy;
     #[pymodule_export]
+    use crate::runtime::proxy_request::part as proxy_request;
+    #[pymodule_export]
     use crate::runtime::proxy_state::part as proxy_state;
     #[pymodule_export]
     use crate::runtime::recommend::part as recommend;
     #[pymodule_export]
+    use crate::runtime::rounds::part as rounds;
+    #[pymodule_export]
     use crate::runtime::saved::part as saved;
+    #[pymodule_export]
+    use crate::runtime::saved_json::part as saved_json;
     #[pymodule_export]
     use crate::runtime::text_words::part as text_words;
     #[pymodule_export]
@@ -291,9 +327,17 @@ mod haskap_native {
     #[pymodule_export]
     use crate::subscription::search_cap::part as search_cap;
     #[pymodule_export]
+    use crate::ui::front::part as front;
+    #[pymodule_export]
+    use crate::ui::kept::part as kept;
+    #[pymodule_export]
     use crate::ui::page::part as page;
     #[pymodule_export]
     use crate::ui::plan_graph::part as plan_graph;
+    #[pymodule_export]
+    use crate::ui::previews::part as previews;
+    #[pymodule_export]
+    use crate::ui::run_finish::part as run_finish;
     #[pymodule_export]
     use crate::ui::run_steps::part as run_steps;
     #[pymodule_export]
@@ -493,7 +537,7 @@ mod haskap_native {
         use pyo3::prelude::*;
         use pyo3::types::PyDict;
 
-        use crate::entries::signals::{self as rules, Helpers};
+        use crate::entries::signals::{self as rules, Helpers, Want};
         use crate::entries::steps::{Asked, Place, Rule, Seen};
         use crate::py;
 
@@ -616,12 +660,17 @@ mod haskap_native {
             py: Python<'py>,
             folder: PathBuf,
             seen: Option<HashMap<String, usize>>,
-            events: bool,
+            what: &str,
             helpers: Helpers,
             graph: &Bound<'py, PyAny>,
             said: &Bound<'py, PyAny>,
         ) -> PyResult<Bound<'py, PyDict>> {
-            rules::read(py, &folder, seen.as_ref(), events, &helpers, graph, said)
+            let want = match what {
+                "events" => Want::Events(seen.as_ref()),
+                "now" => Want::Now,
+                _ => Want::Steps,
+            };
+            rules::read(py, &folder, &want, &helpers, graph, said)
         }
 
         #[pyfunction]

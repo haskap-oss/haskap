@@ -41,7 +41,7 @@ def plan(monkeypatch, tmp_path):
     monkeypatch.setattr(host_runs, "connections_for", lambda m: [])
     monkeypatch.setattr(accounts, "config_dir", lambda: tmp_path / "config")
     holder = {}
-    monkeypatch.setattr(planner, "get", lambda cid: holder["v"])
+    monkeypatch.setattr(planner, "get", lambda cid, **_kw: holder["v"])
 
     def form(*steps):
         holder["v"] = _view(steps)

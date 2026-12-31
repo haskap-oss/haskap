@@ -147,6 +147,13 @@ def read_steps(path: Path) -> list[dict]:
     return [r for r in read_jsonl(path) if r.get("event") != "adapter_signal"]
 
 
+# Returns: The records of run ``folder``'s audit.jsonl as read_steps gives them, [] when they cannot be
+#   read. They are kept for the runs asked about last, so that a look reads what was added since: whoever
+#   asks changes none of them.
+def run_steps(folder: Path) -> list[dict]:
+    return native.part("run_steps").rows_of(Path(folder), MAX_ARTIFACT)
+
+
 # A file read to be shown, not trusted: every completed record that parses and each line
 # that does not, named. `problems` is [{"line": n, "why": ...}] for completed lines that
 # are not JSON objects; `lines` is the line number of each returned record;

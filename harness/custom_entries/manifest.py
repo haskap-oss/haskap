@@ -19,12 +19,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
-from pydantic import ValidationError
 
 from harness.custom_entries import accounts as own_accounts
 from harness.custom_entries import folder
 from harness.custom_entries.refusals import CustomRefused
 from harness.entries import manifest as built_in
+from harness.runtime.typed import refusals
 
 PREFIX = "custom-"
 # What stands for a licence nobody gave (never shown as one).
@@ -270,7 +270,7 @@ def _quick_patterns(v) -> None:
 
 # Returns: The first problems of a manifest that did not validate, each with where it is.
 def _said(exc) -> str:
-    if not isinstance(exc, ValidationError):
+    if not isinstance(exc, refusals()):
         return str(exc)[:300] or "it is not a usable mapping"
     rows = []
     for e in exc.errors(include_input=False, include_url=False, include_context=False)[:3]:

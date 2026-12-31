@@ -43,22 +43,35 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+import signal
+import socket
+import socketserver
 import subprocess
 import sys
 import threading
 import time
 from collections.abc import Sequence
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl, urlparse, urlsplit
 
 from harness.config import PipelineConfig
 from harness.platform import native
-from harness.runtime import language
+from harness.runtime import language, once
 from harness.runtime.run_env import subprocess_env
 from harness.ui.words import said_error_text, tr
 
+# (The connections, the reading of requests and the sending of answers, and the page as it is
+# kept, are the native library's: src/ui/front.rs and src/ui/page.rs.)
+_FRONT = native.part("front")
 _PAGE = native.part("page")
+_KEPT = native.part("kept")
+# The page's lists as last answered (Handler._kept), each by the mark of what it was made of.
+_ANSWERS = _KEPT.Kept()
+# Seconds after which a list is made again whatever its files say: what else it tells (that a
+# project's folder is there, say) is then never older than this.
+KEPT_SECONDS = 30.0
 
 # The connections whose web search Check again is in progress (one at a time
 # per connection: ``UIState.search_check_again``).
@@ -74,168 +87,35 @@ INDEX = HERE / "index.html"
 PAGE_PARTS = HERE / "page"
 
 
-# The page as served, kept by (demo banner, language, signature of its files): building
-# it re-reads index.html and page/*.js (about 2.6 MB), re-serialises the language's
-# catalogue into it and re-versions every asset reference, which took 60-200 ms on
-# every load. The signature is each input file's path, size and mtime (the pattern
-# words.catalogue and asset_version.digest use), so editing a page file, a part, the
-# catalogue or an asset while the server runs is picked up on the next load, as
-# before. A few pages are kept (the languages and demo banners in use), each with the
-# ETag of its bytes; the gzip variant and its ETag are kept beside it once compressed.
-_PAGE_CACHE: dict[tuple, tuple[bytes, str]] = {}
-_PAGE_GZIPPED: dict[str, tuple[bytes, str]] = {}
-_PAGE_CACHE_LOCK = threading.Lock()
+# The page as served, kept while its files stay as they are (index.html, page/*.js, the
+# language's catalogue and the assets it names, by size and time): making it reads about
+# 2.6 MB. Editing one of them while the server runs shows on the next load.
+_PAGE_CACHE = _PAGE.Pages()
 
 
-# Returns: (path, size, mtime_ns) for signature purposes, size -1 when it cannot be
-# stat'ed (a missing catalogue is the English page; a missing page file still raises
-# when the page is built, as before).
-def _stamp(path: Path) -> tuple[str, int, int]:
-    try:
-        st = path.stat()
-    except OSError:
-        return (str(path), -1, -1)
-    return (str(path), st.st_size, st.st_mtime_ns)
-
-
-# Returns: the signature of everything page_bytes reads for lang: index.html, the
-# page/*.js parts, lang's catalogue file, every asset file whose digest versions a
-# reference, and the derived assets' version (the logo SVG's digest).
-def _page_signature(lang: str) -> tuple:
+# Returns: What Pages needs to make the page for a demo's sentence and a language: the files it
+# is made of, the two, and what reads the main file in that language (harness.ui.words).
+def _page_of(demo: str, lang: str) -> tuple:
     from harness.ui import words
 
-    parts = sorted(PAGE_PARTS.glob("*.js")) if PAGE_PARTS.is_dir() else []
-    catalogue = words.WORDS / f"{lang}.json" if lang and lang != "en" else None
-    try:
-        derived = tuple(sorted(_derived_versions().items()))
-    except OSError:
-        derived = ()
-    return (_stamp(INDEX), tuple(_stamp(p) for p in parts),
-            _stamp(catalogue) if catalogue is not None else None,
-            tuple((name, _stamp(path)) for name, path in sorted(ASSET_FILES.items())),
-            derived)
+    files = {"index": INDEX, "parts": PAGE_PARTS, "files": ASSET_FILES,
+             "words": words.WORDS / f"{lang}.json" if lang and lang != "en" else None,
+             "versions": _derived_versions()}
+    return files, demo, lang, lambda: words.localise(INDEX.read_bytes(), lang)
 
 
-# Returns: whether an If-None-Match header names etag (a list, weak tags and *
-# included, as browsers and caches send them).
-def _etag_matches(header: str, etag: str) -> bool:
-    for candidate in header.split(","):
-        candidate = candidate.strip()
-        if candidate == "*" or candidate.removeprefix("W/") == etag:
-            return True
-    return False
-
-
-# Returns: (the page as served, its ETag): index.html with each page/*.js part (in
-# name order) added as an inline script before </body> ("</script" inside a part
-# escaped), and every asset reference versioned by digest
-# (asset_version.versioned). A demo's sentence (`demo`, escaped) is its banner, in
-# the page before the first paint: nothing moves when the page's own script runs.
-# Kept in _PAGE_CACHE while its files' signature stands (see above); a page whose
-# files changed while it was being built is served but not kept.
-# Errors: OSError through read_bytes when a page file cannot be read.
-def _page_with_etag(demo: str = "", lang: str = "") -> tuple[bytes, str]:
-    import html as _html
-
-    from harness.ui import words
-
-    signature = _page_signature(lang)
-    key = (demo, lang, signature)
-    with _PAGE_CACHE_LOCK:
-        hit = _PAGE_CACHE.pop(key, None)
-        if hit is not None:
-            _PAGE_CACHE[key] = hit            # most recently used, kept longest
-            return hit
-    # (In the language in force, when the page is translated into it: harness.ui.words.)
-    html = words.localise(INDEX.read_bytes(), lang)
-    banner = ('<body class="demo"><div class="demo-banner">' + _html.escape(demo)
-              + "</div>\n").encode() if demo else b""
-    parts = sorted(PAGE_PARTS.glob("*.js")) if PAGE_PARTS.is_dir() else []
-    got = _PAGE.page(html, banner, parts, ASSET_FILES, _derived_versions())
-    if _page_signature(lang) == signature:
-        with _PAGE_CACHE_LOCK:
-            while len(_PAGE_CACHE) >= 8:
-                del _PAGE_CACHE[next(iter(_PAGE_CACHE))]
-            _PAGE_CACHE[key] = got
-    return got
-
-
-# Returns the page as served (see _page_with_etag).
-# Errors: OSError through read_bytes when a page file cannot be read.
+# Returns the page as served: index.html with each page/*.js part (in name order) added as an
+# inline script before </body>, every asset named by its version, and a demo's sentence as its
+# banner, there before the first paint so that nothing moves when the page's own script runs.
+# Errors: OSError when a page file cannot be read.
 def page_bytes(demo: str = "", lang: str = "") -> bytes:
-    return _page_with_etag(demo, lang)[0]
+    return _PAGE_CACHE.get(*_page_of(demo, lang))[0]
 
 
-# Returns: (page compressed with gzip, the ETag of those bytes), kept by the plain page's ETag, so
-# it is compressed once per page, not per load.
-def _page_gzipped(page: bytes, plain_etag: str) -> tuple[bytes, str]:
-    with _PAGE_CACHE_LOCK:
-        got = _PAGE_GZIPPED.get(plain_etag)
-    if got is None:
-        got = _PAGE.gzipped(page)
-        with _PAGE_CACHE_LOCK:
-            while len(_PAGE_GZIPPED) >= 8:
-                del _PAGE_GZIPPED[next(iter(_PAGE_GZIPPED))]
-            _PAGE_GZIPPED[plain_etag] = got
-    return got
-
-
-# A frame file compressed (gzip), by the file's own bytes: each (pdf.js, three.js:
-# Handler._send_frame) is compressed once. The few most recently used are kept (one viewer's
-# files together: a few MB compressed), least recently used dropped first.
-_GZIPPED: dict[bytes, bytes] = {}
-_GZIPPED_LOCK = threading.Lock()
-
-
-# Returns: body gzip-compressed, from _GZIPPED when it was compressed before.
-def _gzipped(body: bytes) -> bytes:
-    import hashlib
-
-    key = hashlib.blake2b(body, digest_size=16).digest()
-    with _GZIPPED_LOCK:
-        got = _GZIPPED.pop(key, None)
-        if got is not None:
-            _GZIPPED[key] = got          # most recently used, dropped last
-    if got is None:
-        got, _etag = _PAGE.gzipped(body)
-        with _GZIPPED_LOCK:
-            while len(_GZIPPED) >= 16:
-                del _GZIPPED[next(iter(_GZIPPED))]
-            _GZIPPED[key] = got
-    return got
-
-
-# The frame files worth compressing: text (the page's frames are HTML, scripts, styles,
-# shaders and licences), JSON and SVG. A font, picture or sound is already compressed;
-# gzipping it again would spend time and can make it larger.
-_COMPRESSIBLE = {"application/json", "application/manifest+json", "image/svg+xml"}
-
-
-# Returns: whether a frame file of this content type is compressed for a browser that
-# accepts gzip (Handler._send_frame).
-def _compressible(ctype: str) -> bool:
-    base = ctype.split(";")[0].strip().lower()
-    return base.startswith("text/") or base in _COMPRESSIBLE
-
-
-# Returns: whether an Accept-Encoding header value accepts gzip: a "gzip" (or "*")
-# entry whose q value is not 0, so "gzip;q=0" is a refusal, not an acceptance.
-def _accepts_gzip(header: str) -> bool:
-    accepted = {}
-    for entry in header.lower().split(","):
-        name, _, params = entry.partition(";")
-        name = name.strip()
-        quality = 1.0
-        for param in params.split(";"):
-            key, _, value = param.strip().partition("=")
-            if key == "q":
-                try:
-                    quality = float(value)
-                except ValueError:
-                    quality = 0.0
-        if name:
-            accepted[name] = quality
-    return accepted.get("gzip", accepted.get("*", 0.0)) > 0
+# Returns: whether a file of a content type is worth compressing.
+_compressible = _PAGE.compressible
+# Returns: whether an Accept-Encoding header value accepts gzip.
+_accepts_gzip = _PAGE.accepts_gzip
 
 
 # The brand assets, the bundled font and the notification sounds (assets/sounds/), served by
@@ -273,11 +153,10 @@ PAGE_POLICY = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsaf
                "frame-src 'self' http://*.localhost:*; media-src blob:; "
                "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
-# Only these hosts are served. A request arriving with any other Host header is
-# refused: it did not come from a browser that typed this address.
-_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
-
 MAX_BODY = 64 * 1024
+
+# What each status is called in an answer's first line.
+_REASONS = {int(s): s.phrase for s in HTTPStatus}
 
 
 # A request body over its limit (_body); do_POST answers it with 413.
@@ -1069,6 +948,7 @@ class UIState:
     # variable name, key location, runtime version or claim that a model was tested. Keys
     # are saved, deleted and checked by harness.runtime.provider_keys; this process never
     # returns, logs or passes one to a child.
+    @once.answer()
     def providers(self, local: bool = True) -> dict:
         from harness.providers import accounts, connections
 
@@ -1578,6 +1458,7 @@ class UIState:
     # connection's last model-list refresh ("catalog") and the listed models Haskap does not
     # support yet (profile_defaults.summary). Finished runs not yet in the local model evidence
     # are counted first, within a short time budget (model_evidence.scan).
+    @once.answer()
     def profile_defaults(self, include=(), skip=()) -> dict:
         from harness.runtime import profile_defaults
 
@@ -1889,28 +1770,49 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args) -> None:
         return  # the harness has an audit log; this does not need a second one
 
-    # Reads the request line and headers (BaseHTTPRequestHandler); then the viewer's time zone
-    # the page sent (harness.ui.clock.HEADER) holds for the clock times in sentences written
-    # while this request is answered, none when it sent none.
+    # Answers the one request of a connection. ``request`` is the native library's (Exchange in
+    # src/ui/front.rs): it has read the head of a request written as browsers write them, and
+    # stands for the connection and its two files; any other head http.server reads from it here.
+    def __init__(self, request, client_address, server) -> None:
+        self.request = self.connection = self.rfile = self.wfile = request
+        self.client_address, self.server = client_address, server
+        self.close_connection = True
+        head = request.head()
+        if head is None:
+            self.handle_one_request()
+            return
+        self.requestline, self.command, self.path, self.request_version, self.headers = head
+        self._note_viewer()
+        method = getattr(self, "do_" + self.command, None)
+        # (A client that stalls past the timeout is dropped.)
+        with contextlib.suppress(TimeoutError):
+            if method is None:
+                self.send_error(501, f"Unsupported method ({self.command!r})")
+            else:
+                method()
+
+    # Reads the request line and headers (BaseHTTPRequestHandler), then _note_viewer.
     def parse_request(self) -> bool:
         ok = super().parse_request()
+        self._note_viewer(ok)
+        return ok
+
+    # Notes what the page says of its viewer: the time zone (harness.ui.clock.HEADER) for the
+    # clock times in sentences written while this request is answered, none when it sent none;
+    # and the browser's language, for Settings, Language's Automatic (harness.runtime.language).
+    def _note_viewer(self, ok: bool = True) -> None:
         from harness.ui import clock
 
         clock.use_zone(self.headers.get(clock.HEADER) if ok else None)
-        # (And the browser's language, for Settings, Language's Automatic: harness.runtime.language.)
-        if ok and self.headers.get("X-Haskap-Language"):
-            from harness.runtime import language
-
+        if ok and self.headers.get(language.HEADER):
             language.note_browser(self.headers.get(language.HEADER))
-        return ok
 
     # Tells whether the request's Host header names a loopback host, or the remote-access
     # address while remote access is on and the request came through the gateway
     # (_via_gateway). Anything else is refused by the callers, so a page elsewhere cannot
     # rebind its own name onto this server.
     def _host_is_loopback(self) -> bool:
-        host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
-        return host in _LOOPBACK_HOSTS or self._via_gateway()
+        return _FRONT.is_loopback(self.headers.get("Host")) or self._via_gateway()
 
     # Tells whether the request is for the remote-access address, with remote access on, an
     # X-Forwarded-For header, a Host equal to the saved address, the gateway's header naming
@@ -1949,8 +1851,7 @@ class Handler(BaseHTTPRequestHandler):
     # setup (enrolling or recovering the owner), remote access (enable, disable, check),
     # execution host changes (all but test), and starting the ChatGPT sign-in.
     def _is_local(self) -> bool:
-        host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
-        return host in _LOOPBACK_HOSTS and not self._forwarded()
+        return _FRONT.is_loopback(self.headers.get("Host")) and not self._forwarded()
 
     # Returns why a write from another site is refused, or "" if it is not one. The loopback
     # bind and the Host check stop a remote address but not a page the user is visiting
@@ -1964,21 +1865,8 @@ class Handler(BaseHTTPRequestHandler):
         r = self.state.remote
         if origin and r.enabled and origin in r.origins and self.headers.get("X-Forwarded-For"):
             origin = None       # a remote-access address, through the gateway
-        if origin and origin != "null":
-            parsed = urlparse(origin)
-            host = parsed.hostname or ""
-            if host not in _LOOPBACK_HOSTS:
-                return f"cross-site request from {host or origin!r}"
-            # Loopback on another port is another site: a dev server an
-            # agent started, say. Only this server's own pages may write.
-            if parsed.port != self.server.server_address[1]:
-                return f"cross-site request from port {parsed.port}"
-        elif origin == "null":
-            return "opaque origin"
-        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-        if json_body and ctype != "application/json":
-            return f"a write must be application/json, not {ctype or 'nothing'!r}"
-        return ""
+        return _FRONT.write_refusal(origin, self.headers.get("Content-Type"),
+                                    self.server.server_address[1], json_body)
 
     # Turn on (POST /api/access/start {origin?, anywhere?}): browser access with the address given
     # (else the saved one, else this computer's IP address) and, with anywhere, this computer's
@@ -2083,31 +1971,13 @@ class Handler(BaseHTTPRequestHandler):
               cache: str = "no-store", encoding: str = "", etag: str = "",
               vary: str = "") -> None:
         self._sent_status = status
-        self.send_response(status)
-        self.send_header("Content-Type", ctype)
-        if encoding:
-            self.send_header("Content-Encoding", encoding)
-        if vary or encoding:
-            self.send_header("Vary", vary or "Accept-Encoding")
-        if etag:
-            self.send_header("ETag", etag)
-        self.send_header("Content-Length", str(len(payload)))
-        # Nothing here is meant to be embedded anywhere else, sniffed as
-        # another type, or to leak its URL onward.
-        self.send_header("X-Frame-Options", "DENY")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Cache-Control", cache)
-        if policy:
-            self.send_header("Content-Security-Policy", policy)
+        more = None
         if ctype.startswith("application/json"):
             # (The language in force, for the desktop app's spellchecker.)
-            from harness.runtime import language
-
             with contextlib.suppress(Exception):
-                self.send_header(language.IN_FORCE, language.current())
-        self.end_headers()
-        self.wfile.write(payload)
+                more = (language.IN_FORCE, language.current())
+        self.wfile.send(status, _REASONS.get(status, ""), payload, ctype, policy=policy,
+                        cache=cache, encoding=encoding, etag=etag, vary=vary, more=more)
 
     # Sends one frame file (found is (bytes, content type), or None for a name not
     # served, answered 404 as before): the 3D viewer's, the background's, the stage's
@@ -2124,48 +1994,9 @@ class Handler(BaseHTTPRequestHandler):
     # nothing; a font or picture is sent as it is (_compressible).
     def _send_frame(self, found: tuple[bytes, str] | None, policy: str, *,
                     cors: bool) -> None:
-        import hashlib
-
         if found is None:
             return self._json(404, {"error": "no such file"})
-        body, ctype = found
-        encoding = ""
-        if _compressible(ctype) and len(body) >= 512 \
-                and _accepts_gzip(str(self.headers.get("Accept-Encoding") or "")):
-            compressed = _gzipped(body)
-            if len(compressed) < len(body):
-                body, encoding = compressed, "gzip"
-        etag = '"' + hashlib.blake2b(body, digest_size=16).hexdigest() + '"'
-        # The security and framing headers every answer for this frame carries, the
-        # 304 included: they describe the frame, not the bytes of this answer.
-        def frame_headers() -> None:
-            self.send_header("X-Frame-Options", "SAMEORIGIN")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Cache-Control", "no-cache")
-            self.send_header("ETag", etag)
-            self.send_header("Vary", "Accept-Encoding")
-            if cors:
-                # Its opaque origin loads these module scripts as cross-origin requests.
-                self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Content-Security-Policy", policy)
-
-        asked = str(self.headers.get("If-None-Match") or "")
-        if any(tag.strip().removeprefix("W/") in (etag, "*")
-               for tag in asked.split(",")):
-            self.send_response(304)
-            frame_headers()
-            self.end_headers()
-            return None
-        self.send_response(200)
-        self.send_header("Content-Type", ctype)
-        if encoding:
-            self.send_header("Content-Encoding", encoding)
-        self.send_header("Content-Length", str(len(body)))
-        frame_headers()
-        self.end_headers()
-        self.wfile.write(body)
-        return None
+        return self.wfile.frame(self.headers, *found, policy, cors)
 
     # Answers 413 for a body over its limit, after reading and dropping what the browser is
     # still sending (up to 8 MiB; the connection is closed either way), so the answer arrives
@@ -2183,23 +2014,57 @@ class Handler(BaseHTTPRequestHandler):
                                      "{n} KB). Attach it as a file or shorten it.",
                                      n=limit // 1024)})
 
-    # Sends obj as a JSON answer with status.
-    def _json(self, status: int, obj) -> None:
-        self._send(status, json.dumps(obj, default=str).encode(), "application/json")
+    # Sends obj as a JSON answer with status. A read that names the answer it has (If-None-Match)
+    # is told the ETag of this one with it, or only that it has it (304), or only what of it is new
+    # (src/ui/kept.rs, answer; index.html withParts puts it together). ``clock``: where in obj the
+    # time it was made is, a name a level: it alone makes no answer another one.
+    def _json(self, status: int, obj, clock: tuple[str, ...] = ()) -> None:
+        known = self.headers.get("If-None-Match") if status == 200 and self.command == "GET" else None
+        if known is not None:
+            key, mark = self._asked or (self._question(), None)
+            # (One of an odd shape, as with a name that is no text, is sent whole.)
+            with contextlib.suppress(ValueError, RecursionError):
+                payload, etag = _ANSWERS.answer(key, mark, obj, known, clock)
+                return self._send(status if payload else 304, payload, "application/json", etag=etag)
+        return self._send(status, json.dumps(obj, default=str).encode(), "application/json")
+
+    # What _kept was asked, for _json's note of the answer: (the question, the mark).
+    _asked: tuple[str, str] | None = None
+
+    # Returns: What is asked, and by whom, for a browser's answers to be told from each other's.
+    def _question(self) -> str:
+        return f"{self.path} {language.current()} {self._session_header()}"
+
+    # Answers one of the lists the page asks for every few seconds with ``make()``, or without
+    # making it (304) while what it is made of stands as it was when this browser last had it:
+    # ``places`` are its files (src/ui/kept.rs, mark) and ``now`` what of it is in this process
+    # alone. ``settled``: whether an answer is made of these only (a running run's is not).
+    def _kept(self, make, places: list[tuple[Path, str]], now: object = None,
+              settled=lambda _answer: True) -> None:
+        if self._unchanged(places, now):
+            return None
+        answer = make()
+        if not settled(answer):
+            self._asked = None
+        return self._json(200, answer)
+
+    # Returns: Whether the browser was told that it has the answer still (_kept, which says the
+    #   inputs); if not, an answer that _json sends next is noted as made of these.
+    def _unchanged(self, places: list[tuple[Path, str]], now: object = None) -> bool:
+        known = self.headers.get("If-None-Match")
+        if known is None:
+            return False
+        key, mark = self._question(), f"{_KEPT.mark(places)} {now!r}"
+        if _ANSWERS.stands(key, mark, known, KEPT_SECONDS):
+            self._send(304, b"", "application/json", etag=known)
+            return True
+        self._asked = key, mark
+        return False
 
     # Sends payload as a file the browser saves (Content-Disposition attachment, the name
     # reduced to [A-Za-z0-9._-]), not stored by caches.
     def _download(self, payload: bytes, name: str, ctype: str) -> None:
-        safe = re.sub(r"[^A-Za-z0-9._-]", "_", name)
-        self.send_response(200)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(payload)))
-        self.send_header("Content-Disposition", f'attachment; filename="{safe}"')
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(payload)
+        self.wfile.download(payload, name, ctype)
 
     # Returns the request's JSON object, or {} when there is none or it is not a JSON object.
     # Errors: BodyTooLarge when it is over ``limit`` bytes (MAX_BODY unless a route reads
@@ -2429,37 +2294,14 @@ class Handler(BaseHTTPRequestHandler):
             if not self.headers.get(language.HEADER):
                 first = str(self.headers.get("Accept-Language") or "").split(",")[0]
                 language.note_browser(first.split(";")[0].strip())
-            page, etag = _page_with_etag(self.state.demo, language.current())
-            # The page holds no per-user data (its only inputs are the demo banner
-            # and the language in force, both in its ETag), so a browser may keep
-            # it and revalidate: no-cache with an ETag of the bytes sent, the gzip
-            # variant's ETag its own, and a bodyless 304 while nothing changed
-            # instead of the whole page again on every reload.
-            vary = f"Accept-Encoding, Accept-Language, {language.HEADER}"
-            if _accepts_gzip(str(self.headers.get("Accept-Encoding") or "")):
-                # (Compressed: a phone or another computer on a slow link loads 0.7 MB, not
-                # 2.5 MB. The page holds no data, so compressing it reveals nothing.)
-                (body, etag), encoding = _page_gzipped(page, etag), "gzip"
-            else:
-                body, encoding = page, ""
-            if _etag_matches(str(self.headers.get("If-None-Match") or ""), etag):
-                self._sent_status = 304
-                self.send_response(304)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                if encoding:
-                    self.send_header("Content-Encoding", encoding)
-                self.send_header("Vary", vary)
-                self.send_header("ETag", etag)
-                self.send_header("X-Frame-Options", "DENY")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.send_header("Referrer-Policy", "no-referrer")
-                self.send_header("Cache-Control", "no-cache")
-                self.send_header("Content-Security-Policy", PAGE_POLICY)
-                self.end_headers()
-                return None
-            return self._send(200, body, "text/html; charset=utf-8",
-                              policy=PAGE_POLICY, cache="no-cache", encoding=encoding,
-                              etag=etag, vary=vary)
+            # The page holds no per-user data (its only inputs are the demo banner and the
+            # language in force, both in its ETag), so a browser may keep it and ask again:
+            # nothing is sent while nothing changed. Compressed, a phone or another computer on
+            # a slow link loads 0.7 MB, not 2.5 MB; with no data in it that reveals nothing.
+            self._sent_status = self.wfile.page(
+                self.headers, _PAGE_CACHE, *_page_of(self.state.demo, language.current()), PAGE_POLICY,
+                f"Accept-Encoding, Accept-Language, {language.HEADER}")
+            return None
 
         if path == "/favicon.ico" or path.startswith("/assets/"):
             name = "favicon.ico" if path == "/favicon.ico" else path[len("/assets/"):]
@@ -2873,8 +2715,9 @@ class Handler(BaseHTTPRequestHandler):
             # The sidebar's light list: titles, Projects and relations, from conversation
             # records and run audit heads only (harness.ui.conversation_list).
             from harness.ui import conversation_list
-            return self._json(200, self.state.page_cleaned(
-                conversation_list.listing(self.state), session=self._session_header() or ""))
+            return self._kept(lambda: self.state.page_cleaned(
+                conversation_list.listing(self.state), session=self._session_header() or ""),
+                conversation_list.places(self.state))
 
         if path.startswith("/api/project/") and path.endswith("/context"):
             # A project's shared context: its switch, the index's readiness and its knowledge
@@ -3480,15 +3323,92 @@ class Handler(BaseHTTPRequestHandler):
         return out.stdout.strip() if out.returncode == 0 else ""
 
 
-# The UI's threaded HTTP server. Shut down or closed, it stops the continuation scheduler
-# (which reads whatever environment is current at each scan, so outliving its server in
-# one process it would act on another's places), then UIState.stop_control.
-class _UIServer(ThreadingHTTPServer):
+# The UI's HTTP server: its connections are taken and its requests read by the native library
+# (src/ui/front.rs), each answered in a thread of its own through ``attend``. Shut down or closed,
+# it stops the continuation scheduler (which reads whatever environment is current at each scan,
+# so outliving its server in one process it would act on another's places), then
+# UIState.stop_control.
+class _UIServer(socketserver.BaseServer):
+    # Takes ``address``'s port at once; ``serve_forever`` answers there.
+    # Errors: OSError when the port is taken.
+    def __init__(self, address: tuple[str, int], handler: type[Handler]) -> None:
+        super().__init__(address, handler)
+        assets = {name: (path, _ASSET_TYPES[path.suffix]) for name, path in ASSET_FILES.items()}
+        self._front = _FRONT.Front(*address, assets,
+                                   f"{handler.server_version} {handler.sys_version}")
+        self.server_address = self._front.address
+        self.server_name, self.server_port = self.server_address
+        self._stopping, self._stopped = threading.Event(), threading.Event()
+        self._stopped.set()
+        # What wakes serve_forever, while it sleeps (_sleep_until_stopped).
+        self._waker: socket.socket | None = None
+
+    # Seconds a client may stall, as the handler has it now.
+    @property
+    def timeout(self) -> float | None:
+        return self.RequestHandlerClass.timeout
+
+    # Answers requests until ``shutdown``. (``poll_interval`` is socketserver's: nothing is
+    # polled on Linux; elsewhere a wait without an end would hold Ctrl+C back.)
+    def serve_forever(self, poll_interval: float = 0.5) -> None:
+        self._stopped.clear()
+        try:
+            self._front.serve(self)
+            if sys.platform == "linux":
+                self._sleep_until_stopped()
+            else:
+                while not self._stopping.wait(poll_interval):
+                    pass
+        finally:
+            self._front.stop()
+            self._stopping.clear()
+            self._stopped.set()
+
+    # Sleeps until ``_stop``, waking for nothing else but a signal. Linux gives Ctrl+C to any of a
+    # process's threads (about one in thirty while requests are answered), and Python acts on it in
+    # the main one alone, which would sleep on: so whichever thread is given one writes to the socket
+    # that the main thread waits on.
+    def _sleep_until_stopped(self) -> None:
+        in_main = threading.current_thread() is threading.main_thread()
+        woken, waker = socket.socketpair()
+        with woken, waker:
+            waker.setblocking(False)
+            self._waker = waker
+            before = signal.set_wakeup_fd(waker.fileno(), warn_on_full_buffer=False) if in_main else -1
+            try:
+                while not self._stopping.is_set():
+                    woken.recv(4096)
+            finally:
+                if in_main:
+                    signal.set_wakeup_fd(before)
+
+    # Has serve_forever end.
+    def _stop(self) -> None:
+        self._stopping.set()
+        waker = self._waker
+        if waker is not None:
+            # (Full: it wakes anyway. Closed: it has ended.)
+            with contextlib.suppress(OSError):
+                waker.send(b"\0")
+
+    # Answers one request, in the native library's thread of it.
+    def attend(self, exchange) -> None:
+        peer = exchange.getpeername()
+        try:
+            self.RequestHandlerClass(exchange, peer, self)
+        except Exception:  # noqa: BLE001 - one request's; the next is answered
+            self.handle_error(exchange, peer)
+        finally:
+            # (threading keeps what it made up of a thread that is not its own for ever.)
+            threading._active.pop(threading.get_ident(), None)
+
+    # Waits up to ``seconds`` for the requests being answered. Returns: Whether all ended.
+    def finish(self, seconds: float) -> bool:
+        return self._front.finish(seconds)
+
     # A browser that closed its connection before the answer was sent (a reload, a
     # closed tab) is routine: nothing is logged. Any other error is logged as before.
     def handle_error(self, request, client_address) -> None:
-        import sys
-
         if isinstance(sys.exc_info()[1], ConnectionError):
             return
         super().handle_error(request, client_address)
@@ -3509,14 +3429,16 @@ class _UIServer(ThreadingHTTPServer):
     # Stops serving, then the continuations.
     def shutdown(self) -> None:
         try:
-            super().shutdown()
+            self._stop()
+            self._stopped.wait()
         finally:
             self._stop_continuations()
 
     # Closes the socket, then stops the continuations.
     def server_close(self) -> None:
         try:
-            super().server_close()
+            self._stop()
+            self._front.stop()
         finally:
             self._stop_continuations()
 
@@ -3540,7 +3462,7 @@ def _linux_vm():
 # Returns: the server (call serve_forever on it).
 # Errors: OSError through the socket bind (a port in use).
 def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
-          port: int = 8765, target_args: Sequence[str] = ()) -> ThreadingHTTPServer:
+          port: int = 8765, target_args: Sequence[str] = ()) -> _UIServer:
     state = UIState(config, config_path, tickets_root, target_args)
     # The repository chosen last on the page, chosen again (``restore_target``).
     try:
@@ -3555,7 +3477,6 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
     # 127.0.0.1, never 0.0.0.0: only this computer, and a gateway or a tunnel
     # on it, can connect; signing in is still required of each of them.
     httpd = _UIServer(("127.0.0.1", port), handler)
-    httpd.daemon_threads = True
     state.port = httpd.server_address[1]
     # Catalog entries' services, notifications and scheduled jobs, ticked every few seconds.
     state.start_control()

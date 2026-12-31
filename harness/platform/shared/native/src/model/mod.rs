@@ -4,9 +4,11 @@
 //   Python's objects are made only of what is looked at, each time it is. What a document is refused for is
 //   said as pydantic says it (its own ValidationError, made of the problems found here), since people who
 //   write entries read it, and a value of another type than the field's is asked of pydantic's own rules.
-// Used by: entries/manifest.rs, entries/entry_graph.rs, entries/injection.rs, entries/signal_rules.rs.
+// Used by: entries/manifest.rs, entries/entry_graph.rs, entries/injection.rs, entries/signal_rules.rs, model/typed.rs
+//   (the records declared in Python).
 
 pub mod kinds;
+pub mod typed;
 pub mod value;
 pub mod yaml;
 
@@ -62,6 +64,8 @@ pub const fn plain_name(name: &'static str) -> &'static str {
 pub enum More {
     None,
     Error(String),
+    // Its words themselves, of a problem pydantic_core has no name for.
+    Words(String),
     Numbers(Vec<(&'static str, i64)>),
     Python(Py<PyAny>),
 }
@@ -115,6 +119,15 @@ impl Cx {
         self.at.push(loc);
         let made = read(self);
         self.at.pop();
+        made
+    }
+
+    // Returns: What ``read`` makes of what is ``steps`` below where the reader is.
+    pub fn under<T>(&mut self, steps: Vec<Loc>, read: impl FnOnce(&mut Cx) -> T) -> T {
+        let here = self.at.len();
+        self.at.extend(steps);
+        let made = read(self);
+        self.at.truncate(here);
         made
     }
 
@@ -204,6 +217,10 @@ impl Cx {
             let ctx = PyDict::new(py);
             match p.more {
                 More::None => {}
+                More::Words(why) => {
+                    let own = py.import("pydantic_core")?.getattr("PydanticCustomError")?;
+                    row.set_item("type", own.call1((&p.kind, why))?)?;
+                }
                 More::Error(why) => {
                     ctx.set_item("error", PyValueError::new_err(why).into_value(py))?
                 }

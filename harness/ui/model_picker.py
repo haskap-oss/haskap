@@ -290,7 +290,7 @@ def _current(cid: str, profile: str = PROFILE) -> dict:
         from harness.haskap_agents import hosting, planner
 
         with contextlib.suppress(Exception):
-            v = planner.get(cid)
+            v = planner.get(cid, did=False)
             route, model = hosting.split(str(v.get("connection") or ""))
             a = providers.adapter(route)
             ref = model if "/" in model or a is None else f"{a.serves}/{model}"

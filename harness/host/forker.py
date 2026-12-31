@@ -336,4 +336,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from harness.platform import leaving
+
+    with leaving.process():
+        sys.exit(main())

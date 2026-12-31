@@ -4,7 +4,7 @@
 #   so far is the message it will be (its mark, name and colour, what it did on one line) in place of
 #   its working line; when the reply is finished, the message takes the draft's place, where it was, and no
 #   draft is left. An agent whose connection gives no partial text keeps its one-line working
-#   status, then its message, as before. At 1280 wide; a screenshot of the agent's draft (HASKAP_TEST_SHOTS, group-chat).
+#   status, then its message, as before. Meanwhile the rest of the chat is not drawn again. At 1280 wide; a screenshot of the agent's draft (HASKAP_TEST_SHOTS, group-chat).
 # Used by: pytest browser runs, one file at a time; no model or provider is contacted (Haskap's and
 #   the agents' sessions are the planner stand-in, tests/support/planner_standin.py, whose
 #   ("write", text) step hands its turn's ``on_text`` the text so far).
@@ -113,4 +113,78 @@ def test_a_reply_is_shown_as_it_is_written_then_replaced_by_the_message(chat, tm
         assert not page.errors, page.errors
     finally:
         ctl.holding.clear()
+        page.close()
+
+
+# While Haskap works and writes, only that is drawn: the messages above stay the very same nodes, the
+# turn's timer moves, and what the page has of the conversation is what the server says it is.
+def test_what_is_said_already_is_not_drawn_again_while_a_reply_is_written(chat, tmp_path):  # noqa: F811
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    ctl = chat["ctl"]
+    try:
+        cid = _open(page, chat)
+        ctl.queue.append([("tool", "mcp__haskap__list_entries"), ("wait", "started"), ("write", "It is"),
+                          ("wait", "wrote"), ("write", "It is the disk, "), ("tool", "mcp__haskap__list_entries"),
+                          ("write", "It is the disk, I think"), ("wait", "haskap"),
+                          ("text", "It is the disk, I think. Move it.")])
+        page.js(SAY % (cid, "Why does it stop?"))
+        page.js("""await until(() => document.querySelector('[data-part=np-agent-working]'), 20000);
+          await until(() => [...document.querySelectorAll('.np-msg[data-who=person]')].some(m => /Why does it stop/.test(m.innerText)), 9000);
+          await new Promise(r => setTimeout(r, 2500));
+          window.kept = [...document.querySelectorAll('[data-part=np-messages] > .np-msg')];
+          window.timer = document.querySelector('[data-part=np-agent-working] [data-part=np-tl-timer]').textContent; return 1""")
+        # Nothing but the time changes: the line is the same one, its timer moves. (The server makes its answer anew every
+        # half minute at the latest, whatever changed: looked at again when that fell in between.)
+        for _ in range(3):
+            still = page.js("""const line = document.querySelector('[data-part=np-agent-working]'), path = '/api/agents/c/%s';
+          const a = await api(path); await new Promise(r => setTimeout(r, 4500)); const b = await api(path);
+          return {line: line.isConnected, same: a === b, timer: line.querySelector('[data-part=np-tl-timer]').textContent !== window.timer}""".replace("%s", cid))
+            if still["same"]:
+                break
+        assert still == {"line": True, "same": True, "timer": True}, still
+        for gate, words in (("started", "It is"), ("wrote", "It is the disk, I think")):
+            ctl.gate(gate).set()
+            got = page.js("""const words = %r; await until(() => { const d = document.querySelector('[data-part=np-draft] > .md'); return d && d.innerText.trim() === words; }, 20000);
+              const plain = await (await fetch('/api/agents/c/%s', {headers: {'X-Haskap-Session': localStorage.getItem('haskap_session')}})).json(), mine = await api('/api/agents/c/%s');
+              const said = v => JSON.stringify(v, (k, x) => k === 'now' ? undefined : x);
+              return {kept: window.kept.length > 1 && window.kept.every(n => n.isConnected), agree: said(plain) === said(mine),
+                drafts: document.querySelectorAll('[data-part=np-draft]').length, lines: document.querySelectorAll('[data-part=np-agent-working]').length}""".replace("%r", repr(words)).replace("%s", cid))
+            assert got == {"kept": True, "agree": True, "drafts": 1, "lines": 0}, got
+        ctl.gate("haskap").set()
+        done = page.js("""await until(() => [...document.querySelectorAll('.np-msg[data-who=planner]')].some(m => /Move it[.]/.test(m.innerText)), 20000);
+          return {drafts: document.querySelectorAll('[data-part=np-draft]').length, lines: document.querySelectorAll('[data-part=np-agent-working]').length,
+            asked: document.querySelectorAll('.np-msg[data-who=person]').length}""")
+        assert done == {"drafts": 0, "lines": 0, "asked": 2}, done
+        assert not page.errors, page.errors
+    finally:
+        ctl.holding.clear()
+        page.close()
+
+
+# Holds the words of a bubble as they come (npDraftHold) and compares where everything in it is with a
+# bubble of the same words that is not held; and that the page's words are laid out alone while they are.
+HOLD = r"""const text = '## A heading\n\nThe export stops on **big files** because `the disk` is slow, so this line goes on until it is longer than one line of the bubble can be.\n\n- one\n- two that is long enough to need a second line in this bubble, as a list item of a real answer often is\n\n```\npython run.py --all --with-a-very-long-line-that-does-not-fit-in-the-bubble-and-so-scrolls-inside-its-own-box-as-code-does\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n> quoted\n\n1. last\n';
+  const msgs = document.querySelector('[data-part=np-messages]'), off = [];
+  const make = () => { const d = npMessage({who: 'planner', name: '', text: 'x'}); d.dataset.part = 'np-draft'; msgs.append(d); return d; };
+  const at = d => { const o = d.getBoundingClientRect(), out = [o.width, o.height]; const say = r => out.push(r.left - o.left, r.top - o.top, r.width, r.height);
+    for (const e of d.querySelectorAll('.md *')) say(e.getBoundingClientRect()); const r = document.createRange(); r.selectNodeContents(d.querySelector('.md')); for (const q of r.getClientRects()) say(q); return out; };
+  let kept = 0, n = 0;
+  for (const wide of ['', '320px']) { msgs.style.width = wide;
+    for (const from of [0, 14, 160, 270, 430]) { const a = make(), b = make(), held = a.querySelector('.md'), free = b.querySelector('.md');
+      for (let i = from + 1; i <= text.length; i += 3) { for (const m of [held, free]) m.replaceChildren(...md(text.slice(from, i)).childNodes);
+        const was = held.style.height; npDraftHold(held, true); n++; if (was && was === held.style.height) kept++;
+        const x = at(a), y = at(b); if (x.length !== y.length || x.some((v, k) => Math.abs(v - y[k]) > 0.6)) off.push([wide, from, i, x.slice(0, 2), y.slice(0, 2), x.findIndex((v, k) => Math.abs(v - y[k]) > 0.6)]); }
+      npDraftHold(held, false); if (held.style.height || held.classList.contains('np-draft-held') || Math.abs(a.offsetHeight - b.offsetHeight) > 0.6) off.push('let go');
+      a.remove(); b.remove(); } }
+  msgs.style.width = ''; return {off: off.slice(0, 5), many: off.length, n, kept}"""
+
+
+def test_words_held_while_they_flow_look_as_they_would(chat, tmp_path):  # noqa: F811
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    try:
+        _open(page, chat)
+        got = page.js(HOLD)
+        assert not got["off"] and got["kept"] > got["n"] / 2, got
+        assert not page.errors, page.errors
+    finally:
         page.close()

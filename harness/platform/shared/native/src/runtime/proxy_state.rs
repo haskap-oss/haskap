@@ -19,6 +19,7 @@ use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple};
 
 use crate::data::{Any, Dict, call, dict, int, is, items, quiet, some, string, text};
 use crate::py::{Text, dumps, get};
+use crate::runtime::flushed::Flushed;
 use crate::sum::Sum;
 
 const PROXY: &str = "harness.runtime.proxy";
@@ -41,8 +42,9 @@ struct Caps {
     of: HashMap<Text, Arc<Cap>>,
     // What a paid search's grant is held at until its request is on record.
     searches: IndexMap<Text, f64>,
-    // The requests admitted and not on record yet, by the number of their admission: the grant, and the call.
-    flying: BTreeMap<u64, (Text, Py<PyAny>)>,
+    // The requests admitted and not on record yet, by the number of their admission: the grant, and the most it can
+    // cost, once that is known (cap_hold).
+    flying: BTreeMap<u64, (Text, f64)>,
 }
 
 // The requests in progress, by the thread that handles each, and the connection each waits on.
@@ -68,7 +70,11 @@ pub struct State {
     on_plan: Mutex<HashMap<Text, (i64, i64)>>,
     waiting: Mutex<Waiting>,
     settled: Condvar,
+    // Told when a hold of ``caps`` is let go of.
+    freed: Condvar,
     logs: Mutex<[Option<i64>; 2]>,
+    // How far requests.jsonl is flushed. (Its turn is never waited for while the proxy's lock is held.)
+    sent: Flushed,
 }
 
 fn locked<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -205,8 +211,21 @@ fn cost(row: &Any<'_>) -> PyResult<f64> {
     }
 }
 
+fn costs(rows: &[Any<'_>]) -> PyResult<f64> {
+    let costs = rows.iter().map(cost).collect::<PyResult<Sum>>()?;
+    Ok(costs.total())
+}
+
 fn calls<'py>(state: &Bound<'py, State>) -> PyResult<Vec<Any<'py>>> {
     state.getattr("calls")?.try_iter()?.collect()
+}
+
+// Returns: Why nothing more is sent under a step's cap of ``most`` dollars.
+fn usd_reached(py: Python<'_>, most: f64) -> PyResult<Text> {
+    let mut why = Text::from("this step's spending cap of $");
+    why.push(in_dollars(py, most)?);
+    why.push(" is reached; not sent");
+    Ok(why)
 }
 
 fn in_dollars(py: Python<'_>, usd: f64) -> PyResult<Text> {
@@ -261,30 +280,44 @@ impl State {
         locked(&self.caps).of.get(id).cloned()
     }
 
-    // Returns: Why a new request on grant ``id`` would pass its cap, or "". (The proxy's lock is held.)
+    // Returns: What the requests under ``cap`` that are not on record are held at, but for grant ``but``'s search and
+    //   admission ``own``. (A paid search's request is held at its search's estimate alone.)
+    fn held(
+        state: &Bound<'_, Self>,
+        cap: &Cap,
+        but: Option<&Text>,
+        own: Option<u64>,
+    ) -> PyResult<f64> {
+        let mut held: Sum = {
+            let caps = locked(&state.get().caps);
+            let others = caps.flying.iter().filter(|(n, (id, _))| {
+                Some(**n) != own && cap.grants.contains(id) && !caps.searches.contains_key(id)
+            });
+            others.map(|(_, (_, usd))| *usd).collect()
+        };
+        held.add(Self::searches_held(state, cap, but)?);
+        Ok(held.total())
+    }
+
+    // Returns: What the requests on record under ``cap`` cost.
+    fn spent(state: &Bound<'_, Self>, cap: &Cap) -> PyResult<f64> {
+        costs(&Self::sent(state, cap)?)
+    }
+
+    // Returns: Why a new request on grant ``id`` would pass its cap, or "": what requests on their way are held at is
+    //   not spent, and a request waits for them where its cost is known (cap_hold). (The proxy's lock is held.)
     fn past_cap(state: &Bound<'_, Self>, id: &Text) -> PyResult<Text> {
         let py = state.py();
         let Some(cap) = state.get().cap_of(id) else {
             return Ok(Text::default());
         };
-        let sent = Self::sent(state, &cap)?;
-        // (A paid search's own hold was admitted with it: cap_join.)
-        let holds = Self::searches_held(state, &cap, Some(id))?;
-        let flying: Vec<Py<PyAny>> = locked(&state.get().caps)
+        let flying = locked(&state.get().caps)
             .flying
             .values()
             .filter(|(of, _)| cap.grants.contains(of))
-            .map(|(_, call)| call.clone_ref(py))
-            .collect();
-        let count = (sent.len() + flying.len()) as i64;
-        let (mut spent, mut held) = (Sum::default(), Sum::default());
-        for row in &sent {
-            spent.add(cost(row)?);
-        }
-        for call in &flying {
-            held.add(usd(&call.bind(py).getattr("reserved_usd")?)?);
-        }
-        let used = spent.total() + holds + held.total();
+            .count();
+        let sent = Self::sent(state, &cap)?;
+        let count = (sent.len() + flying) as i64;
         if let Some(most) = cap.max_requests.filter(|most| count >= *most) {
             let mut why = cap.what.clone();
             why.push(format!(" of {most} model requests is reached; not sent"));
@@ -294,28 +327,49 @@ impl State {
             }
             return Ok(why);
         }
-        if let Some(most) = cap.max_usd.filter(|most| used >= *most) {
-            let mut why = Text::from("this step's spending cap of $");
-            why.push(in_dollars(py, most)?);
-            why.push(" is reached; not sent");
-            return Ok(why);
+        match cap.max_usd {
+            Some(most) if costs(&sent)? >= most => usd_reached(py, most),
+            _ => Ok(Text::default()),
         }
-        Ok(Text::default())
     }
 
+    // Lets go of what a paid search on grant ``id`` was held at when it ended with no request on its way or on record.
+    // (The proxy's lock is held.)
+    fn search_ended(state: &Bound<'_, Self>, id: &Text) -> PyResult<()> {
+        let held = {
+            let caps = locked(&state.get().caps);
+            caps.searches.contains_key(id) && !caps.flying.values().any(|(of, _)| of == id)
+        };
+        if !held {
+            return Ok(());
+        }
+        for row in calls(state)? {
+            if row.getattr("grant_id")?.extract::<Text>()? == *id {
+                return Ok(());
+            }
+        }
+        locked(&state.get().caps).searches.shift_remove(id);
+        state.get().freed.notify_all();
+        Ok(())
+    }
+
+    // Lets go of what a request was held at: it is on record, or was not sent.
     fn landed(&self, call: &Any<'_>) -> PyResult<()> {
         let Some(admission) = call.getattr_opt("_admit")? else {
             return Ok(());
         };
-        let admission: Option<u64> = admission.extract()?;
-        // (What was held is let go of once the lock is: Python may run then.)
-        let _gone = admission.and_then(|n| locked(&self.caps).flying.remove(&n));
+        let Some(admission) = admission.extract::<Option<u64>>()? else {
+            return Ok(());
+        };
+        locked(&self.caps).flying.remove(&admission);
+        self.freed.notify_all();
         Ok(())
     }
 
     // Appends ``row`` as one JSON line to a log, its file opened once and held open: a mode changed after the first
     // line does not stop the record. A write that fails is let pass. (The proxy's lock is held.)
-    fn append(state: &Bound<'_, Self>, log: Log, row: &Dict<'_>) -> PyResult<()> {
+    // Returns: Whether it was written.
+    fn append(state: &Bound<'_, Self>, log: Log, row: &Dict<'_>) -> PyResult<bool> {
         let py = state.py();
         let path = state.getattr("log_path")?;
         let which = log as usize;
@@ -343,15 +397,18 @@ impl State {
             let mut line = dumps(row)?.to_str()?.to_owned();
             line.push('\n');
             call(py, "os", "write", (fd, PyBytes::new(py, line.as_bytes())))?;
-            if matches!(log, Log::Requests) {
-                call(py, "os", "fsync", (fd,))?;
-            }
             Ok(())
         };
-        match write() {
-            Err(e) if PyErr::is_instance_of::<PyOSError>(&e, py) => Ok(()),
-            done => done,
+        Ok(unless_refused(py, write())?.is_some())
+    }
+
+    // Flushes requests.jsonl to the disk, if it is open.
+    fn flush(&self, py: Python<'_>) -> PyResult<()> {
+        let open = locked(&self.logs)[Log::Requests as usize];
+        if let Some(fd) = open {
+            call(py, "os", "fsync", (fd,))?;
         }
+        Ok(())
     }
 
     // Records the tokens a re-hosted conversation reports as it ends: its client never saw the answer with them.
@@ -457,7 +514,9 @@ impl State {
             on_plan: Mutex::default(),
             waiting: Mutex::default(),
             settled: Condvar::new(),
+            freed: Condvar::new(),
             logs: Mutex::default(),
+            sent: Flushed::default(),
         }
     }
 
@@ -557,9 +616,52 @@ impl State {
         }
         let admission = state.admissions.fetch_add(1, Ordering::Relaxed) + 1;
         call.setattr("_admit", admission)?;
-        let flying = (id, call.clone().unbind());
-        locked(&state.caps).flying.insert(admission, flying);
+        locked(&state.caps).flying.insert(admission, (id, 0.0));
         Ok(why)
+    }
+
+    // Holds an admitted request at ``usd``, the most it can cost, under its step's cap until it is recorded or released:
+    // the check and the hold are made together. It may itself end past the cap, as a request alone may.
+    // Returns: "" when it may be sent, why it may not, or None: only what others are held at is in the way
+    //   (cap_wait).
+    fn cap_hold(slf: &Bound<'_, Self>, call: &Any<'_>, usd: f64) -> PyResult<Option<Text>> {
+        let _held = Held::new(slf)?;
+        let state = slf.get();
+        let own: Option<u64> = match call.getattr_opt("_admit")? {
+            Some(own) => own.extract()?,
+            None => None,
+        };
+        let id = own.and_then(|n| locked(&state.caps).flying.get(&n).map(|(id, _)| id.clone()));
+        let Some((own, id)) = own.zip(id) else {
+            return Ok(Some(Text::default()));
+        };
+        // (A paid search was held as it joined: cap_join.)
+        let cap = state
+            .cap_of(&id)
+            .filter(|_| !locked(&state.caps).searches.contains_key(&id));
+        if let Some((cap, most)) = cap.and_then(|cap| cap.max_usd.map(|most| (cap, most))) {
+            // (One asked again holds nothing until it has room.)
+            if let Some(flying) = locked(&state.caps).flying.get_mut(&own) {
+                flying.1 = 0.0;
+            }
+            let spent = Self::spent(slf, &cap)?;
+            if spent >= most {
+                return Ok(Some(usd_reached(slf.py(), most)?));
+            }
+            if spent + Self::held(slf, &cap, None, Some(own))? >= most {
+                return Ok(None);
+            }
+            if let Some(flying) = locked(&state.caps).flying.get_mut(&own) {
+                flying.1 = usd;
+            }
+        }
+        Ok(Some(Text::default()))
+    }
+
+    // Waits until a request under a cap is on record or was not sent, at most ``seconds``.
+    fn cap_wait(&self, py: Python<'_>, seconds: f64) {
+        let limit = Duration::try_from_secs_f64(seconds).unwrap_or_default();
+        py.detach(|| drop(self.freed.wait_timeout(locked(&self.caps), limit)));
     }
 
     fn cap_release(slf: &Bound<'_, Self>, call: &Any<'_>) -> PyResult<()> {
@@ -567,25 +669,26 @@ impl State {
         slf.get().landed(call)
     }
 
+    // (None: as cap_hold's.)
     #[pyo3(signature = (like, gid, usd=0.0))]
-    fn cap_join(slf: &Bound<'_, Self>, like: Text, gid: Text, usd: f64) -> PyResult<Text> {
+    fn cap_join(slf: &Bound<'_, Self>, like: Text, gid: Text, usd: f64) -> PyResult<Option<Text>> {
         let _held = Held::new(slf)?;
         let state = slf.get();
         let Some(cap) = state.cap_of(&like) else {
-            return Ok(Text::default());
+            return Ok(Some(Text::default()));
         };
         if usd != 0.0
             && let Some(most) = cap.max_usd
         {
-            let mut used = Sum::default();
-            for row in Self::sent(slf, &cap)? {
-                used.add(cost(&row)?);
-            }
-            if used.total() + Self::searches_held(slf, &cap, None)? + usd > most + 1e-9 {
+            let used = Self::spent(slf, &cap)? + usd;
+            if used > most + 1e-9 {
                 let mut why = Text::from("this step's spending cap of $");
                 why.push(in_dollars(slf.py(), most)?);
                 why.push(" leaves no room for this search; not sent");
-                return Ok(why);
+                return Ok(Some(why));
+            }
+            if used + Self::held(slf, &cap, None, None)? > most + 1e-9 {
+                return Ok(None);
             }
         }
         let mut grown = Cap::clone(&cap);
@@ -598,7 +701,7 @@ impl State {
         if usd != 0.0 {
             caps.searches.insert(gid, usd);
         }
-        Ok(Text::default())
+        Ok(Some(Text::default()))
     }
 
     // ---- the grants
@@ -906,6 +1009,7 @@ impl State {
         let mut n = 0;
         {
             let _held = Held::new(slf)?;
+            Self::search_ended(slf, &grant_id.extract()?)?;
             for row in calls(slf)? {
                 if row.getattr("grant_id")?.eq(&grant_id)?
                     && !is(&row.getattr("route")?, TURN_END)
@@ -1100,7 +1204,8 @@ impl State {
         if slf.getattr("log_path")?.is_none() {
             return Ok(());
         }
-        Self::append(slf, Log::Calls, &call_line(call, &slf.getattr("run_id")?)?)
+        Self::append(slf, Log::Calls, &call_line(call, &slf.getattr("run_id")?)?)?;
+        Ok(())
     }
 
     fn record_sent(slf: &Bound<'_, Self>, row: &Dict<'_>) -> PyResult<()> {
@@ -1108,26 +1213,46 @@ impl State {
             return Ok(());
         }
         let py = slf.py();
-        let _held = Held::new(slf)?;
-        let line = dict!(py, {
-            "ts" => utc_now(py)?, "run_id" => slf.getattr("run_id")?,
-        });
-        line.update(row.as_mapping())?;
-        Self::append(slf, Log::Requests, &line)
+        let state = slf.get();
+        let line = {
+            let _held = Held::new(slf)?;
+            let line = dict!(py, {
+                "ts" => utc_now(py)?, "run_id" => slf.getattr("run_id")?,
+            });
+            line.update(row.as_mapping())?;
+            if !Self::append(slf, Log::Requests, &line)? {
+                return Ok(());
+            }
+            state.sent.wrote()
+        };
+        // It is not sent before its line is safe; meanwhile the others go on.
+        unless_refused(py, state.sent.wait(py, line, || state.flush(py)))?;
+        Ok(())
     }
 
     fn close_logs(slf: &Bound<'_, Self>) -> PyResult<()> {
-        let open = {
-            let _held = Held::new(slf)?;
-            std::mem::take(&mut *locked(&slf.get().logs))
-        };
+        let (py, state) = (slf.py(), slf.get());
+        let turn = state.sent.alone(py);
+        let _held = Held::new(slf)?;
+        // (For the lines whose threads wait for the turn this has.)
+        unless_refused(py, state.flush(py))?;
+        if let Some(turn) = &turn {
+            turn.all_safe();
+        }
+        let open = std::mem::take(&mut *locked(&state.logs));
         for fd in open.into_iter().flatten() {
-            match call(slf.py(), "os", "close", (fd,)) {
-                Err(e) if !e.is_instance_of::<PyOSError>(slf.py()) => return Err(e),
-                _ => {}
-            }
+            unless_refused(py, call(py, "os", "close", (fd,)))?;
         }
         Ok(())
+    }
+}
+
+// Returns: What ``got`` holds; None where the system refused it (an OSError). Errors: ``got``'s others.
+fn unless_refused<T>(py: Python<'_>, got: PyResult<T>) -> PyResult<Option<T>> {
+    match got {
+        Ok(got) => Ok(Some(got)),
+        Err(e) if e.is_instance_of::<PyOSError>(py) => Ok(None),
+        Err(e) => Err(e),
     }
 }
 

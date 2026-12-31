@@ -133,7 +133,10 @@ import re
 import secrets
 import threading
 import time
+from pathlib import Path
 
+from harness.platform import native
+from harness.runtime import once
 from harness.ui.words import tr, tr_known
 
 _log = logging.getLogger(__name__)
@@ -253,6 +256,7 @@ def _job(fn, cid: str = "") -> tuple[int, dict]:
 
 # Returns: GET /api/agents: {"planner": [...] (the conversations with Haskap, newest first),
 #   "connections" (model references usable now), "guests" ([{id, name, does}])}.
+@once.answer()
 def overview() -> dict:
     from harness.catalog import agent_trash
     from harness.haskap_agents import hosting, planner
@@ -269,11 +273,13 @@ def view(cid: str) -> tuple[int, dict]:
     from harness.haskap_agents import groupchat, planner
 
     try:
-        from harness.haskap_agents import research
-
-        # A report whose run ended is put on its card (harness.haskap_agents.research).
-        research.settle(cid)
         out = planner.get(cid)
+        # A report whose run ended is put on its card (harness.haskap_agents.research).
+        if waits_for_report(out):
+            from harness.haskap_agents import research
+
+            research.settle(cid)
+            out = planner.get(cid)
         # A crew's lines in this person's language, and teammates' messages translated for them.
         with contextlib.suppress(Exception):
             from harness.crews import translate
@@ -284,7 +290,7 @@ def view(cid: str) -> tuple[int, dict]:
 
         # A guest the person deleted (in Trash) cannot be invited: it is not on the roster.
         gone = agent_trash.removed_guests()
-        out["roster"] = [g for g in groupchat.roster(cid) if g["id"] not in gone]
+        out["roster"] = [g for g in groupchat.roster_of(out) if g["id"] not in gone]
         # Who's here (the In this chat button, who's on what, the agents to ask about in the corner
         # notification) and the floor (who speaks now, who waits: harness.haskap_agents.floor).
         from harness.haskap_agents import floor
@@ -316,6 +322,45 @@ def view(cid: str) -> tuple[int, dict]:
             out["speaking"] = True
     out["crew_info"] = crew_info(cid, out)
     return 200, out
+
+
+# What view(cid) is made of, to tell without making it that it is the same (Handler._unchanged).
+# Returns: (the files: the conversation's own, and those that say how what it names is called, looks
+#   and is set; a mark of what of it is in this process alone: who speaks and what they do and write,
+#   and its record as its open session has it), or None when that cannot be told.
+def view_made_of(cid: str) -> tuple[list[tuple[Path, str]], str] | None:
+    from harness import paths
+    from harness.entries import local_pins
+    from harness.haskap_agents import activity, conversation, drafts, floor, workspace
+
+    store, config = conversation.store(), paths.config_dir()
+    files = [(store, f"{cid}*"), (store, f"{cid}.memory/activity.jsonl"), (store, f"{cid}.gateway/*.json"),
+             (config, "*.json"), (paths.state_dir(), "*.json"), (paths.data_dir(), "custom-entries/records.json"),
+             (local_pins.root(), "*.json"),
+             *((config, f"{folder}/*") for folder in
+               ("custom-agents", "agent-trash", "agent-avatars", "saved-workflows", "imported-workflows"))]
+    with _MU:
+        now = [_ERRORS.get(cid, ""), cid in _STARTING]
+    live, space = conversation.open_now(cid), workspace.Workspace(cid)
+    try:
+        now += [conversation.speaks(cid), live is not None and live.session is not None, live and live.doc,
+                drafts.of(cid), activity.running_now(cid), floor.of(cid).view(),
+                space.listing("", limit=0)["files"] if space.exists() else None]
+        return files, native.part("kept").stamp(now)
+    except Exception:  # noqa: BLE001 - what is odd here is told by the view itself, made each time
+        return None
+
+
+# Returns: Whether conversation view ``v`` has a cited report that is being made.
+def waits_for_report(v: dict) -> bool:
+    return any(a.get("status") == "researching" for a in v.get("answers") or [])
+
+
+# Returns: Whether conversation view ``v`` is made of these alone: not a crew's, which is on others'
+#   computers too, and none that says how a plan's limit stands at this time, or waits for a report.
+def settled(v: dict) -> bool:
+    return not (v.get("crew") or "limit_now" in v or any("limit_now" in c for c in v.get("cards") or [])
+                or waits_for_report(v))
 
 
 # Returns: The crew of conversation ``cid`` as the page draws it (harness.crews.node
@@ -420,6 +465,16 @@ def sidebar() -> dict:
     return {"planner": rows}
 
 
+# Returns: What sidebar's answer is made of beside the conversations' records: the conversations
+#   someone speaks in now, and those whose first turn is being started.
+def sidebar_now() -> tuple[list[str], list[str]]:
+    from harness.haskap_agents import conversation
+
+    with _MU:
+        starting = sorted(_STARTING)
+    return conversation.speaking(), starting
+
+
 # Returns: (409, busy) when a turn of cid is running now, else None.
 def _busy(cid: str):
     status, v = view(cid)
@@ -482,7 +537,9 @@ def get(handler, path: str, query: dict) -> bool:
         handler._json(200, overview())
         return True
     if path == "/api/agents/conversations":
-        handler._json(200, sidebar())
+        from harness.haskap_agents import conversation
+
+        handler._kept(sidebar, [(conversation.store(), "planner-*")], sidebar_now())
         return True
     if path == "/api/agents/opening":
         handler._json(*opening_of(handler.state, (query.get("for") or [""])[0],
@@ -511,9 +568,15 @@ def get(handler, path: str, query: dict) -> bool:
         if not _ID.match(cid):
             handler._json(404, {"error": tr("no such conversation")})
             return True
+        if not m.group(2):
+            made_of = view_made_of(cid)
+            if made_of is not None and handler._unchanged(*made_of):
+                return True
         status, v = view(cid)
         if not m.group(2) or status != 200:
-            handler._json(status, v)
+            if not settled(v):
+                handler._asked = None
+            handler._json(status, v, clock=("activity", "now"))
             return True
         if not v.get("workflow"):
             handler._json(404, {"error": tr("This conversation has no workflow yet.")})

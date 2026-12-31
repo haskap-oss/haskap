@@ -321,7 +321,7 @@ class PodmanEngine:
     def _argv(self, cfg: Path, **more) -> list[str]:
         from harness.runtime import host_view, podman_sandbox
 
-        spec = sandbox_spec(
+        plan = sandbox_spec(
             self.home, self.work, self.storage, self.path, way_out=self.way_out,
             readable_at=[(p, p) for p in self.readable],
             writable_at=[(p, p) for p in self.writable],
@@ -329,9 +329,9 @@ class PodmanEngine:
             system=_system(host_view.runtime_args()), uid=os.getuid(), gid=os.getgid(),
             cgroups=True)
         # It ends with this Haskap, also one that is killed (self.proc's standard input).
-        spec.update(more, lifeline=True)
+        plan.update(more, lifeline=True)
         path = self.work / "sandbox.json"
-        path.write_text(json.dumps(spec, indent=1), encoding="utf-8")
+        path.write_text(json.dumps(plan, indent=1), encoding="utf-8")
         return [_python(), "-I", str(Path(podman_sandbox.__file__)), str(path)]
 
     # Waits until the daemon answers on its socket. Errors: DaemonError with its log's end.

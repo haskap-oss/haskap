@@ -9,50 +9,144 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-use memchr::memmem;
 use pyo3::exceptions::{PyRecursionError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyInt, PyList, PyString};
+use pyo3::types::{PyBool, PyBytes, PyDict, PyInt, PyList, PySet, PyString};
 use regex::Regex;
 
 use crate::data::{Any, Dict, as_dict, below, dict, is, text};
 use crate::providers::wire::{self, Protocol};
 use crate::py::{Text, dumps, get, loads};
 
-type Body<'py> = Bound<'py, PyBytes>;
+pub type Raw<'py> = Bound<'py, PyBytes>;
 
 // Returns: What the JSON ``body`` holds, or None when it is no JSON.
-fn read<'py>(body: &Body<'py>) -> PyResult<Option<Any<'py>>> {
+pub fn read<'py>(body: &Raw<'py>) -> PyResult<Option<Any<'py>>> {
     let py = body.py();
     match loads(body) {
         Ok(doc) => Ok(Some(doc)),
-        Err(e)
-            if e.is_instance_of::<PyValueError>(py)
-                || e.is_instance_of::<PyTypeError>(py)
-                || e.is_instance_of::<PyRecursionError>(py) =>
-        {
-            Ok(None)
-        }
+        Err(e) if unreadable(&e, py) || e.is_instance_of::<PyRecursionError>(py) => Ok(None),
         Err(e) => Err(e),
     }
 }
 
+// Returns: Whether ``e`` says that a text is no JSON.
+pub fn unreadable(e: &PyErr, py: Python<'_>) -> bool {
+    e.is_instance_of::<PyValueError>(py) || e.is_instance_of::<PyTypeError>(py)
+}
+
 // Returns: The JSON object ``body`` is, or None when it is none.
-fn object<'py>(body: &Body<'py>) -> PyResult<Option<Dict<'py>>> {
+fn object<'py>(body: &Raw<'py>) -> PyResult<Option<Dict<'py>>> {
     Ok(read(body)?.as_ref().and_then(as_dict))
 }
 
-fn written<'py>(doc: &Any<'py>) -> PyResult<Body<'py>> {
+pub fn written<'py>(doc: &Any<'py>) -> PyResult<Raw<'py>> {
     Ok(PyBytes::new(doc.py(), dumps(doc)?.to_str()?.as_bytes()))
 }
 
-// Returns: Whether ``body`` has one of ``names`` in it as a JSON text. (Most requests have none, and are then
-//   not read at all.)
-fn has_word<T: AsRef<str>>(body: &Body<'_>, names: &[T]) -> bool {
-    names.iter().any(|name| {
-        let quoted = format!("\"{}\"", name.as_ref());
-        memmem::find(body.as_bytes(), quoted.as_bytes()).is_some()
-    })
+// Returns: ``body`` as ``edit`` changes the object it is: its own bytes when that changes nothing, or it is no
+//   object.
+fn edited<'py>(
+    body: &Raw<'py>,
+    edit: impl FnOnce(&Dict<'py>) -> PyResult<bool>,
+) -> PyResult<Raw<'py>> {
+    match object(body)? {
+        Some(doc) if edit(&doc)? => written(&doc),
+        _ => Ok(body.clone()),
+    }
+}
+
+// A request's body on its way through the proxy: read once, changed in place, and written again only when something
+// in it was changed.
+pub struct Body<'py> {
+    raw: Raw<'py>,
+    // What it holds once it was read (None for what is no JSON), and whether that is ahead of ``raw``.
+    doc: Option<Option<Any<'py>>>,
+    changed: bool,
+}
+
+impl<'py> Body<'py> {
+    pub fn new(raw: Raw<'py>) -> Self {
+        Body {
+            raw,
+            doc: None,
+            changed: false,
+        }
+    }
+
+    // Returns: The body that says ``doc``.
+    pub fn of(doc: Any<'py>) -> Self {
+        let raw = PyBytes::new(doc.py(), b"");
+        Body {
+            raw,
+            doc: Some(Some(doc)),
+            changed: true,
+        }
+    }
+
+    // Returns: What it holds, {} for an empty one. Errors: Python's own, for what is no JSON.
+    pub fn loaded(&mut self) -> PyResult<Any<'py>> {
+        if let Some(Some(doc)) = &self.doc {
+            return Ok(doc.clone());
+        }
+        if self.is_empty() {
+            return Ok(PyDict::new(self.raw.py()).into_any());
+        }
+        let doc = loads(&self.raw)?;
+        self.doc = Some(Some(doc.clone()));
+        Ok(doc)
+    }
+
+    // Returns: What it holds, None when that is nothing or no JSON.
+    pub fn read(&mut self) -> PyResult<Option<Any<'py>>> {
+        if self.doc.is_none() {
+            self.doc = Some(read(&self.raw)?);
+        }
+        Ok(self.doc.clone().flatten())
+    }
+
+    // Returns: The object it is, or None when it is none.
+    pub fn object(&mut self) -> PyResult<Option<Dict<'py>>> {
+        Ok(self.read()?.as_ref().and_then(as_dict))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        !self.changed && self.raw.as_bytes().is_empty()
+    }
+
+    // Changes the object it is with ``edit``, which says whether it did.
+    pub fn edit(&mut self, edit: impl FnOnce(&Dict<'py>) -> PyResult<bool>) -> PyResult<()> {
+        if let Some(doc) = self.object()?
+            && edit(&doc)?
+        {
+            self.changed = true;
+        }
+        Ok(())
+    }
+
+    // Returns: It as it is sent.
+    pub fn bytes(&mut self) -> PyResult<Raw<'py>> {
+        if self.changed
+            && let Some(Some(doc)) = &self.doc
+        {
+            self.raw = written(doc)?;
+            self.changed = false;
+        }
+        Ok(self.raw.clone())
+    }
+
+    // Returns: The hosted tools it asks for (hosted_tools_in).
+    pub fn hosted_tools(&mut self, protocol: &str) -> PyResult<Option<Vec<&'static str>>> {
+        if self.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        // (One that was written here names each key once.)
+        let once = self.changed || names_keys_once(self.raw.as_bytes());
+        match self.read()? {
+            Some(doc) => asked_tools(protocol, &doc, once),
+            None => Ok(None),
+        }
+    }
 }
 
 // Returns: ``value`` when it is a whole number (True and False are none).
@@ -122,7 +216,7 @@ fn one_of(value: &Any<'_>, names: &[&str]) -> bool {
 }
 
 #[pyfunction]
-fn apps_refusal(doc: &Any<'_>) -> PyResult<Text> {
+pub fn apps_refusal(doc: &Any<'_>) -> PyResult<Text> {
     let doc = as_dict(doc);
     let Some(doc) = doc.filter(|doc| get(doc, "jsonrpc").is_ok_and(|v| is(&v, "2.0"))) else {
         return Ok("not one JSON-RPC message".into());
@@ -189,7 +283,7 @@ fn apps_filtered<'py>(doc: &Any<'py>) -> PyResult<Any<'py>> {
 }
 
 #[pyfunction]
-fn apps_listing<'py>(out: &Body<'py>, kind: &str) -> PyResult<Body<'py>> {
+pub fn apps_listing<'py>(out: &Raw<'py>, kind: &str) -> PyResult<Raw<'py>> {
     let py = out.py();
     let unread = || {
         let error = dict!(py, {
@@ -256,7 +350,7 @@ pub fn unquoted(text: &str) -> Vec<u8> {
 }
 
 #[pyfunction]
-fn aardvark_allowed(method: &str, sub: &str) -> bool {
+pub fn aardvark_allowed(method: &str, sub: &str) -> bool {
     let plain = sub.split('/').skip(1).all(|segment| {
         let segment = unquoted(segment);
         segment != b"." && segment != b".." && !segment.iter().any(|b| matches!(b, b'/' | b'\\'))
@@ -330,15 +424,17 @@ fn names_keys_once(body: &[u8]) -> bool {
 // Returns: The hosted tools ``body`` asks for, or None when it cannot be read, or could be read otherwise than here:
 //   what it asks for is then not known.
 #[pyfunction]
-fn hosted_tools_in(protocol: &str, body: &Body<'_>) -> PyResult<Option<Vec<&'static str>>> {
+fn hosted_tools_in(protocol: &str, body: &Raw<'_>) -> PyResult<Option<Vec<&'static str>>> {
+    Body::new(body.clone()).hosted_tools(protocol)
+}
+
+// Returns: The hosted tools request ``doc`` asks for, None when it does not name each key ``once``.
+fn asked_tools(protocol: &str, doc: &Any<'_>, once: bool) -> PyResult<Option<Vec<&'static str>>> {
     let mut found = Vec::new();
-    let Some(doc) = read(body)? else {
-        return Ok(None);
-    };
-    let Some(doc) = as_dict(&doc) else {
+    let Some(doc) = as_dict(doc) else {
         return Ok(Some(found));
     };
-    if !names_keys_once(body.as_bytes()) {
+    if !once {
         return Ok(None);
     }
     let mut add = |name| {
@@ -384,11 +480,16 @@ fn hosted_tools_in(protocol: &str, body: &Body<'_>) -> PyResult<Option<Vec<&'sta
 }
 
 #[pyfunction]
-fn model_named(body: &Body<'_>, serves: &str) -> PyResult<Text> {
-    let Some(doc) = object(body)? else {
+fn model_named(body: &Raw<'_>, serves: &str) -> PyResult<Text> {
+    named_in(object(body)?.as_ref(), serves)
+}
+
+// Returns: The model request ``doc`` names, as "<serves>/<model>", "" when it names none.
+pub fn named_in(doc: Option<&Dict<'_>>, serves: &str) -> PyResult<Text> {
+    let Some(doc) = doc else {
         return Ok(Text::default());
     };
-    let model = get(&doc, "model")?;
+    let model = get(doc, "model")?;
     if !model.is_instance_of::<PyString>() || !model.is_truthy()? {
         return Ok(Text::default());
     }
@@ -399,27 +500,6 @@ fn model_named(body: &Body<'_>, serves: &str) -> PyResult<Text> {
     let mut whole = Text::from(format!("{serves}/"));
     whole.push(&model);
     Ok(whole)
-}
-
-// Returns: The model a request names, as text ("" for none), or None when it is no JSON object.
-#[pyfunction]
-fn model_of(body: &Body<'_>) -> PyResult<Option<Text>> {
-    match object(body)? {
-        Some(doc) => Ok(Some(text(&get(&doc, "model")?)?)),
-        None => Ok(None),
-    }
-}
-
-#[pyfunction]
-fn extract_usage<'py>(body: &Any<'py>) -> PyResult<Any<'py>> {
-    let py = body.py();
-    match loads(body) {
-        Ok(doc) => wire::total_tokens(&doc),
-        Err(e) if e.is_instance_of::<PyValueError>(py) || e.is_instance_of::<PyTypeError>(py) => {
-            Ok(PyInt::new(py, 0).into_any())
-        }
-        Err(e) => Err(e),
-    }
 }
 
 // ---- what is changed in a request
@@ -437,7 +517,7 @@ fn parts<'py>(value: &Any<'py>) -> PyResult<Vec<Any<'py>>> {
 }
 
 #[pyfunction]
-fn one_output_per_call(doc: &Any<'_>) -> PyResult<bool> {
+pub fn one_output_per_call(doc: &Any<'_>) -> PyResult<bool> {
     let Some(doc) = as_dict(doc) else {
         return Ok(false);
     };
@@ -477,23 +557,22 @@ fn one_output_per_call(doc: &Any<'_>) -> PyResult<bool> {
 }
 
 #[pyfunction]
-fn documented_tool_outputs<'py>(body: &Body<'py>) -> PyResult<Body<'py>> {
-    match read(body)? {
-        Some(doc) if one_output_per_call(&doc)? => written(&doc),
-        _ => Ok(body.clone()),
-    }
+fn documented_tool_outputs<'py>(body: &Raw<'py>) -> PyResult<Raw<'py>> {
+    edited(body, |doc| one_output_per_call(doc))
 }
 
-// Returns: ``body`` with its model read as the one ``names`` has for it.
 #[pyfunction]
-fn named_model<'py>(body: &Body<'py>, names: &Dict<'py>) -> PyResult<Body<'py>> {
-    if let Some(doc) = object(body)?
-        && let Some(model) = names.get_item(get(&doc, "model")?)?
-    {
-        doc.set_item("model", model)?;
-        return written(&doc);
-    }
-    Ok(body.clone())
+fn named_model<'py>(body: &Raw<'py>, names: &Dict<'py>) -> PyResult<Raw<'py>> {
+    edited(body, |doc| rename_model(doc, names))
+}
+
+// Reads the model of ``doc`` as the one ``names`` has for it.
+pub fn rename_model(doc: &Dict<'_>, names: &Dict<'_>) -> PyResult<bool> {
+    let Some(model) = names.get_item(get(doc, "model")?)? else {
+        return Ok(false);
+    };
+    doc.set_item("model", model)?;
+    Ok(true)
 }
 
 // Returns: A tool's JSON Schema without the keywords ``names``, at every depth. Errors: ``below``'s.
@@ -532,18 +611,13 @@ fn plain_schema<'py>(schema: &Any<'py>, names: &[String], depth: usize) -> PyRes
     Ok(out.into_any())
 }
 
-#[pyfunction]
-fn without_schema_keywords<'py>(body: &Body<'py>, names: Vec<String>) -> PyResult<Body<'py>> {
-    if !has_word(body, &names) {
-        return Ok(body.clone());
-    }
-    let Some(doc) = object(body)? else {
-        return Ok(body.clone());
-    };
-    let tools = get(&doc, "tools")?;
+// Removes the JSON Schema keywords ``names`` from the parameters of the tools of ``doc``, at every depth.
+pub fn drop_schema_keywords(doc: &Dict<'_>, names: &[String]) -> PyResult<bool> {
+    let tools = get(doc, "tools")?;
     let Ok(tools) = tools.cast::<PyList>() else {
-        return Ok(body.clone());
+        return Ok(false);
     };
+    let mut made = Vec::new();
     for tool in tools {
         let Some(function) = as_dict(&tool)
             .map(|tool| get(&tool, "function"))
@@ -555,17 +629,21 @@ fn without_schema_keywords<'py>(body: &Body<'py>, names: Vec<String>) -> PyResul
         };
         let schema = get(&function, "parameters")?;
         if schema.is_instance_of::<PyDict>() {
-            let plain = match plain_schema(&schema, &names, 0) {
+            match plain_schema(&schema, names, 0) {
                 // (Too deep to follow: sent as it is, for the provider to judge.)
-                Err(e) if e.is_instance_of::<PyRecursionError>(body.py()) => {
-                    return Ok(body.clone());
-                }
-                plain => plain?,
-            };
-            function.set_item("parameters", plain)?;
+                Err(e) if e.is_instance_of::<PyRecursionError>(doc.py()) => return Ok(false),
+                plain => made.push((function, schema, plain?)),
+            }
         }
     }
-    written(&doc)
+    let mut changed = false;
+    for (function, schema, plain) in made {
+        if plain.ne(&schema)? {
+            function.set_item("parameters", plain)?;
+            changed = true;
+        }
+    }
+    Ok(changed)
 }
 
 // Returns: ``parts`` with a blank line between them. Errors: Python's own, for what is no text.
@@ -595,17 +673,16 @@ fn said<'py>(content: &Any<'py>) -> PyResult<Any<'py>> {
 }
 
 #[pyfunction]
-fn one_system_message<'py>(body: &Body<'py>) -> PyResult<Body<'py>> {
-    let py = body.py();
-    if !has_word(body, &["system", "developer"]) {
-        return Ok(body.clone());
-    }
-    let Some(doc) = object(body)? else {
-        return Ok(body.clone());
-    };
-    let messages = get(&doc, "messages")?;
+fn one_system_message<'py>(body: &Raw<'py>) -> PyResult<Raw<'py>> {
+    edited(body, join_system_messages)
+}
+
+// Gives ``doc`` one system message, first.
+pub fn join_system_messages(doc: &Dict<'_>) -> PyResult<bool> {
+    let py = doc.py();
+    let messages = get(doc, "messages")?;
     let Ok(messages) = messages.cast::<PyList>() else {
-        return Ok(body.clone());
+        return Ok(false);
     };
     // Each message, with whether it is a system or a developer one.
     let messages: Vec<(Any<'_>, Option<Dict<'_>>)> = messages
@@ -624,7 +701,7 @@ fn one_system_message<'py>(body: &Body<'py>) -> PyResult<Body<'py>> {
         _ => true,
     };
     if lead <= 1 && first && messages[lead..].iter().all(|(_, s)| s.is_none()) {
-        return Ok(body.clone());
+        return Ok(false);
     }
     let out = PyList::empty(py);
     if lead > 0 {
@@ -648,29 +725,23 @@ fn one_system_message<'py>(body: &Body<'py>) -> PyResult<Body<'py>> {
         }
     }
     doc.set_item("messages", out)?;
-    written(&doc)
+    Ok(true)
 }
 
-#[pyfunction]
-fn own_limit_field<'py>(body: &Body<'py>) -> PyResult<Body<'py>> {
-    if !has_word(body, &["max_tokens"]) {
-        return Ok(body.clone());
-    }
-    let Some(doc) = object(body)? else {
-        return Ok(body.clone());
-    };
+// Writes the output limit a client wrote as ``max_tokens`` in the field its provider takes.
+pub fn move_limit(doc: &Dict<'_>) -> PyResult<bool> {
     let Some(limit) = doc.get_item("max_tokens")? else {
-        return Ok(body.clone());
+        return Ok(false);
     };
-    if limit.is_none() || !get(&doc, "max_completion_tokens")?.is_none() {
+    if limit.is_none() || !get(doc, "max_completion_tokens")?.is_none() {
         doc.del_item("max_tokens")?;
     } else if whole(&limit).is_some() {
-        let chat = PyString::new(body.py(), "openai_chat").into_any();
-        wire::set_output_limit(&chat, &doc, &limit)?;
+        let chat = PyString::new(doc.py(), "openai_chat").into_any();
+        wire::set_output_limit(&chat, doc, &limit)?;
     } else {
-        return Ok(body.clone());
+        return Ok(false);
     }
-    written(&doc)
+    Ok(true)
 }
 
 // A request's own reasoning controls: one that sets any is sent as it came.
@@ -685,49 +756,91 @@ const REASONING_FIELDS: &[&str] = &[
 ];
 
 #[pyfunction]
-fn thinking_capped<'py>(body: &Body<'py>, field: &str, window: i64) -> PyResult<Body<'py>> {
-    let py = body.py();
+fn thinking_capped<'py>(body: &Raw<'py>, field: &str, window: i64) -> PyResult<Raw<'py>> {
+    edited(body, |doc| cap_thinking(doc, field, window))
+}
+
+// Caps the thinking of ``doc`` in ``field``.
+pub fn cap_thinking(doc: &Dict<'_>, field: &str, window: i64) -> PyResult<bool> {
     if field.is_empty() {
-        return Ok(body.clone());
+        return Ok(false);
     }
-    let Some(doc) = object(body)? else {
-        return Ok(body.clone());
-    };
     for own in REASONING_FIELDS {
         if doc.contains(own)? {
-            return Ok(body.clone());
+            return Ok(false);
         }
     }
-    let mut limit = get(&doc, "max_tokens")?;
+    let mut limit = get(doc, "max_tokens")?;
     if !limit.is_truthy()? {
-        limit = get(&doc, "max_completion_tokens")?;
+        limit = get(doc, "max_completion_tokens")?;
     }
     if limit.is_none() && window >= 8 {
-        limit = PyInt::new(py, window / 4).into_any();
+        limit = PyInt::new(doc.py(), window / 4).into_any();
     }
     match whole(&limit) {
         Some(limit) if limit.ge(2)? => {
             doc.set_item(field, limit.floor_div(2)?)?;
-            written(&doc)
+            Ok(true)
         }
-        _ => Ok(body.clone()),
+        _ => Ok(false),
     }
 }
 
-// Returns: ``body`` with ``fields`` set in it, and with ``off`` its model's thinking switched off.
 #[pyfunction]
-fn with_settings<'py>(body: &Body<'py>, fields: &Dict<'py>, off: bool) -> PyResult<Body<'py>> {
-    let Some(doc) = object(body)? else {
-        return Ok(body.clone());
-    };
-    doc.update(fields.as_mapping())?;
-    if off {
-        let switches =
-            as_dict(&get(&doc, "chat_template_kwargs")?).unwrap_or_else(|| PyDict::new(body.py()));
-        switches.set_item("enable_thinking", false)?;
-        doc.set_item("chat_template_kwargs", switches)?;
+fn local_sampling<'py>(body: &Raw<'py>) -> PyResult<(Raw<'py>, Bound<'py, PySet>)> {
+    let mut applied = Vec::new();
+    let out = edited(body, |doc| {
+        applied = set_local_sampling(doc)?;
+        Ok(!applied.is_empty())
+    })?;
+    Ok((out, PySet::new(body.py(), applied)?))
+}
+
+// Writes the person's own settings for the Local model ``doc`` names into it, each in the field its runtime reads.
+// Returns: The names of those that were set.
+pub fn set_local_sampling<'py>(doc: &Dict<'py>) -> PyResult<Vec<Any<'py>>> {
+    let py = doc.py();
+    let local = py.import("harness.providers.local_models")?;
+    let model = text(&get(doc, "model")?)?;
+    let vals = local.getattr("params_for")?.call1((model,))?;
+    let mut applied = Vec::new();
+    if !vals.is_truthy()? {
+        return Ok(applied);
     }
-    written(&doc)
+    let vals = vals.cast_into::<PyDict>()?;
+    let runtimes = local.getattr("_PARAM_SUPPORT")?.cast_into::<PyDict>()?;
+    let kind = local.getattr("runtime_kind")?.call0()?;
+    let supported = match runtimes.get_item(kind)? {
+        Some(supported) => supported,
+        None => runtimes.as_any().get_item("server")?,
+    };
+    let known = local.getattr("PARAM_FIELDS")?.cast_into::<PyDict>()?;
+    for (name, field) in known {
+        if let Some(value) = vals.get_item(&name)?
+            && supported.contains(&name)?
+        {
+            doc.set_item(field.get_item(0)?, value)?;
+            applied.push(name);
+        }
+    }
+    let thinking = get(&vals, "thinking")?;
+    if !thinking.is_none() && local.getattr("thinking_supported")?.call0()?.is_truthy()? {
+        let named = || PyString::new(py, "thinking").into_any();
+        if is(&thinking, "off") {
+            let switches =
+                as_dict(&get(doc, "chat_template_kwargs")?).unwrap_or_else(|| PyDict::new(py));
+            switches.set_item("enable_thinking", false)?;
+            doc.set_item("chat_template_kwargs", switches)?;
+            applied.push(named());
+        } else if whole(&thinking).is_some() {
+            let budget = local.getattr("thinking_budget_field")?.call0()?;
+            if budget.is_truthy()? {
+                doc.set_item(budget, thinking)?;
+                applied.push(named());
+            }
+        }
+    }
+    Ok(applied)
 }
 
 // The sampling and thinking fields read back from a forwarded Local request to record what it was sent with.
@@ -742,19 +855,24 @@ const SAMPLING_KEYS: &[&str] = &[
 ];
 
 #[pyfunction]
-fn sampling_record<'py>(body: &Body<'py>, set_by_panel: Vec<String>) -> PyResult<Dict<'py>> {
-    let py = body.py();
+fn sampling_record<'py>(body: &Raw<'py>, set_by_panel: Vec<Any<'py>>) -> PyResult<Dict<'py>> {
+    match object(body)? {
+        Some(doc) => sampling_of(&doc, set_by_panel),
+        None => Ok(PyDict::new(body.py())),
+    }
+}
+
+// Returns: The sampling and thinking fields of ``doc``, with which of them the person's settings set.
+pub fn sampling_of<'py>(doc: &Dict<'py>, set_by_panel: Vec<Any<'py>>) -> PyResult<Dict<'py>> {
+    let py = doc.py();
     let out = PyDict::new(py);
-    let Some(doc) = object(body)? else {
-        return Ok(out);
-    };
     let sent = PyDict::new(py);
     for key in SAMPLING_KEYS {
         if let Some(value) = doc.get_item(key)? {
             sent.set_item(key, value)?;
         }
     }
-    if let Some(switches) = as_dict(&get(&doc, "chat_template_kwargs")?)
+    if let Some(switches) = as_dict(&get(doc, "chat_template_kwargs")?)
         && let Some(thinking) = switches.get_item("enable_thinking")?
     {
         sent.set_item("enable_thinking", thinking)?;
@@ -764,70 +882,71 @@ fn sampling_record<'py>(body: &Body<'py>, set_by_panel: Vec<String>) -> PyResult
     }
     out.set_item("effective", sent)?;
     if !set_by_panel.is_empty() {
-        out.set_item("set_by_panel", set_by_panel)?;
+        let named = PyList::new(py, set_by_panel)?;
+        named.sort()?;
+        out.set_item("set_by_panel", named)?;
     }
     Ok(out)
 }
 
 #[pyfunction]
-fn without_fields<'py>(body: &Body<'py>, names: Vec<String>) -> PyResult<Body<'py>> {
-    if !has_word(body, &names) {
-        return Ok(body.clone());
-    }
-    let Some(doc) = object(body)? else {
-        return Ok(body.clone());
-    };
+fn without_fields<'py>(body: &Raw<'py>, names: Vec<String>) -> PyResult<Raw<'py>> {
+    edited(body, |doc| drop_fields(doc, &names))
+}
+
+// Removes the fields ``names`` from ``doc``.
+pub fn drop_fields(doc: &Dict<'_>, names: &[String]) -> PyResult<bool> {
     let mut changed = false;
-    for name in &names {
+    for name in names {
         if doc.contains(name)? {
             doc.del_item(name)?;
             changed = true;
         }
     }
-    if changed {
-        written(&doc)
-    } else {
-        Ok(body.clone())
-    }
+    Ok(changed)
 }
 
 #[pyfunction]
 fn stream_request<'py>(
     protocol: &Any<'py>,
-    body: &Body<'py>,
+    body: &Raw<'py>,
     ask_usage: bool,
     tool_stream: bool,
-) -> PyResult<(bool, Body<'py>)> {
-    if !has_word(body, &["stream"]) {
-        return Ok((false, body.clone()));
+) -> PyResult<(bool, Raw<'py>)> {
+    let mut streams = false;
+    let out = edited(body, |doc| {
+        let (asked, changed) = ask_stream(protocol, doc, ask_usage, tool_stream)?;
+        streams = asked;
+        Ok(changed)
+    })?;
+    Ok((streams, out))
+}
+
+// Has a streamed request report its usage, as its provider takes it.
+// Returns: Whether ``doc`` asks for a stream, and whether it was changed.
+pub fn ask_stream(
+    protocol: &Any<'_>,
+    doc: &Dict<'_>,
+    ask_usage: bool,
+    tool_stream: bool,
+) -> PyResult<(bool, bool)> {
+    if !wire::asks_for_stream(protocol, doc)? {
+        return Ok((false, false));
     }
-    let Some(doc) = object(body)? else {
-        return Ok((false, body.clone()));
-    };
-    if !wire::asks_for_stream(protocol, &doc)? {
-        return Ok((false, body.clone()));
-    }
-    let mut changed = false;
+    let tools = tool_stream && get(doc, "tools")?.is_truthy()? && !doc.contains("tool_stream")?;
+    let mut changed = tools;
     if ask_usage {
-        changed = wire::ask_for_stream_usage(protocol, &doc)?;
-    } else if let Some(options) = doc.get_item("stream_options")? {
+        changed |= wire::ask_for_stream_usage(protocol, doc)?;
+    } else if doc.contains("stream_options")? && (tools || !get(doc, "stream_options")?.is_none()) {
         // A provider that reports the usage unasked documents no such option (Z.ai): the client library's own is
         // not forwarded.
         doc.del_item("stream_options")?;
-        changed = !options.is_none();
-    }
-    if tool_stream && get(&doc, "tools")?.is_truthy()? && !doc.contains("tool_stream")? {
-        doc.set_item("tool_stream", true)?;
         changed = true;
     }
-    Ok((
-        true,
-        if changed {
-            written(&doc)?
-        } else {
-            body.clone()
-        },
-    ))
+    if tools {
+        doc.set_item("tool_stream", true)?;
+    }
+    Ok((true, changed))
 }
 
 // What harness/runtime/proxy.py calls.
@@ -836,9 +955,8 @@ pub mod part {
     #[pymodule_export]
     use super::{
         aardvark_allowed, apps_filtered, apps_listing, apps_refusal, documented_tool_outputs,
-        extract_usage, hosted_tools_in, model_named, model_of, named_model, one_output_per_call,
-        one_system_message, own_limit_field, sampling_record, stream_request, thinking_capped,
-        with_settings, without_fields, without_schema_keywords,
+        hosted_tools_in, local_sampling, model_named, named_model, one_output_per_call,
+        one_system_message, sampling_record, stream_request, thinking_capped, without_fields,
     };
 }
 

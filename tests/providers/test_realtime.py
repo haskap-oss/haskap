@@ -6,7 +6,8 @@
 #   recorded; a response the spending limit cannot cover not started, the client told why; the
 #   session refused unsent without the key or for a model with no pinned price; and the in-jail
 #   interception's request for a websocket kept open for it.
-# Used by: pytest (scripts/run_tests.py collects it).
+# Used by: pytest (scripts/run_tests.py collects it), tests/providers/test_realtime_waits.py (its
+#   client).
 #
 # Nothing is called or billed: OpenAI is a stand-in websocket on loopback.
 

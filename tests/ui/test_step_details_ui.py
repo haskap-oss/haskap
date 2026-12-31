@@ -221,7 +221,7 @@ def test_the_plan_cards_steps_say_their_reasons(journey, tmp_path, monkeypatch):
     from tests.ui.test_ui_conversation import _signed_in
 
     said = datetime.now(UTC).astimezone().date() - timedelta(days=20)
-    monkeypatch.setattr(planner, "get", lambda cid: {"id": cid, "task": TASK, "plan": plan_of(said.isoformat())})
+    monkeypatch.setattr(planner, "get", lambda cid, **_kw: {"id": cid, "task": TASK, "plan": plan_of(said.isoformat())})
     page = Page(tmp_path / "chrome")
     try:
         _signed_in(page, journey)
@@ -241,7 +241,7 @@ def test_the_plan_cards_steps_say_their_reasons(journey, tmp_path, monkeypatch):
         # A model the plan itself gave the step is named the same way, without "spread".
         pinned = plan_of(said.isoformat())
         pinned[0].update(spread=False, model_why="")
-        monkeypatch.setattr(planner, "get", lambda cid: {"id": cid, "task": TASK, "plan": pinned})
+        monkeypatch.setattr(planner, "get", lambda cid, **_kw: {"id": cid, "task": TASK, "plan": pinned})
         own = page.js(f"""wfChoose('text'); const node = document.createElement('div'), loading = document.createElement('div');
           node.append(loading); document.getElementById('thread').append(node);
           await hostPlanFill({{id: {json.dumps(CID)}, task: {json.dumps(TASK)}}}, node, loading, {{say: () => {{}}}});

@@ -201,8 +201,8 @@ def test_start_checks_the_agent_again_and_the_graph_says_it_is_missing(tmp_path,
                          ("text", "Plan.")]])
     v = planner.start("Have my Secret Spotter review the repo", CLAUDE, root=tmp_path, opener=op)
     assert v["plan"], v.get("error")
-    monkeypatch.setattr(planner, "get", lambda cid: planner._load(planner.Planner, v["id"],
-                                                                  tmp_path).view())
+    monkeypatch.setattr(planner, "get", lambda cid, **_kw: planner._load(planner.Planner, v["id"],
+                                                                         tmp_path).view())
 
     def card(f):
         g = next(w for w in f["workflows"] if w["id"] == "plan")["graph"]

@@ -286,8 +286,11 @@ def _self_check(home: Path, decl: dict, transcribe) -> str:
 
 
 if __name__ == "__main__":
-    try:
-        print(install_voice())
-    except InstallError as exc:
-        print(exc, file=sys.stderr)
-        sys.exit(1)
+    from harness.platform import leaving
+
+    with leaving.process():
+        try:
+            print(install_voice())
+        except InstallError as exc:
+            print(exc, file=sys.stderr)
+            sys.exit(1)

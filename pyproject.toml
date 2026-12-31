@@ -81,7 +81,7 @@ dev = ["ruff==0.17.6",
 build = ["editables==0.6", "hatchling==1.33.0"]
 
 [project.scripts]
-harness = "harness.cli:main"
+harness = "harness.cli:command"
 
 [build-system]
 requires = ["hatchling"]

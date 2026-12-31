@@ -309,7 +309,7 @@ fn kind(any: &Bound<'_, PyAny>) -> String {
 }
 
 // Returns: The digits of whole number ``any``, of whatever class it is. Errors: Python's own.
-fn int_text(any: &Bound<'_, PyAny>) -> PyResult<String> {
+pub fn int_text(any: &Bound<'_, PyAny>) -> PyResult<String> {
     any.py()
         .get_type::<PyInt>()
         .call_method1("__repr__", (any,))?
@@ -698,6 +698,8 @@ pub const TIGHT: Form = Form {
     ..PLAIN
 };
 
+// (The records other parts are still to write are indented, and as they are.)
+#[allow(dead_code)]
 impl Form {
     // json.dumps(value, indent=n)
     pub const fn indent(n: usize) -> Self {
@@ -813,24 +815,58 @@ pub fn quoted(out: &mut Vec<u8>, text: &[u8], ascii: bool) {
 
 // Returns: ``repr(f)`` of a number that is finite.
 pub fn repr(f: f64) -> String {
-    let short = format!("{f:e}");
+    let mut short = format!("{:e}", f.abs());
+    let end = short.find('e').unwrap_or(short.len());
+    if end > 15 {
+        // (Such a number can lie just between two of the shortest texts that stand for it. Rust takes the higher here,
+        // Python the even one, as Rust does when told how many digits to write.)
+        let even = format!("{:.*e}", end - 2, f.abs());
+        if even.parse() == Ok(f.abs()) {
+            short = even;
+        }
+    }
     let (digits, power) = short.split_once('e').unwrap_or((&short, "0"));
     let power: i32 = power.parse().unwrap_or(0);
-    if (-4..16).contains(&power) {
-        let plain = f.to_string();
-        return if plain.contains('.') {
-            plain
-        } else {
-            plain + ".0"
-        };
+    let minus = if f.is_sign_negative() { "-" } else { "" };
+    if !(-4..16).contains(&power) {
+        let sign = if power < 0 { '-' } else { '+' };
+        return format!("{minus}{digits}e{sign}{:02}", power.abs());
     }
-    let sign = if power < 0 { '-' } else { '+' };
-    format!("{digits}e{sign}{:02}", power.abs())
+    // Written out: the point put where it belongs among the digits, zeros on either side of them.
+    let mut all = "0".repeat((-power).max(0) as usize) + &digits.replace('.', "");
+    let point = power.max(0) as usize + 1;
+    while all.len() <= point {
+        all.push('0');
+    }
+    let (whole, part) = all.split_at(point);
+    format!("{minus}{whole}.{part}")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_number_between_two_texts_is_written_as_python_writes_it() {
+        for text in [
+            "2091563286769736.2",
+            "-2091563286769736.2",
+            "2251799813685249.5",
+            "-0.0",
+            "0.0001",
+            "1e-05",
+            "0.012345678901234567",
+            "120.0",
+            "1125899906842624.2",
+            "1e+16",
+            "9999999999999998.0",
+            "1000000000000000.0",
+            "1.7976931348623157e+308",
+            "9.5367431640625e+22",
+        ] {
+            assert_eq!(repr(text.parse().unwrap()), text);
+        }
+    }
 
     #[test]
     fn json_is_written_as_python_writes_it() {

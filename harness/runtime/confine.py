@@ -2,7 +2,7 @@
 # Purpose: Confines agent-controlled processes with Landlock and seccomp: writes only beneath given paths, a named network.
 # Used by: harness.install, harness.local_llm (install, server), harness.runtime.untrusted,
 #   harness.runtime.sandbox, harness.runtime.host_git, harness.runtime.confine_check and other
-#   modules; run as a program by every argv that command() builds.
+#   modules; run as a program (through confine_start.py) by every argv that command() builds.
 # Confines what Haskap starts that an agent's work controls (the target's tests and
 # Haskap's checks, project package installs, git in an agent-written tree, the archive
 # reader, a local model server). bubblewrap is not used (Ubuntu's AppArmor profile denies
@@ -291,6 +291,7 @@ def _no_sockets() -> None:
 # --------------------------------------------------------------------------
 
 CONFINE_PY = Path(__file__).resolve()
+START_PY = CONFINE_PY.with_name("confine_start.py")
 
 
 # How this module is started: isolated (no PYTHONPATH, no user site, not the
@@ -381,7 +382,21 @@ def _no_index_credentials(name: str, value: str) -> bool:
 NONE, REGISTRIES, OPEN, LOOPBACK = "none", "registries", "open", "loopback"
 
 
-# Builds the argv that runs argv through this module (sys.executable -I -S confine.py).
+# Has Python's own compiled copy of confine_net.py kept, once in this process: only the confined program loads that
+# file, when it can no longer write one, so each start would compile it anew. (confine.py's is kept as it is imported.)
+# Side effects: Writes it when there is none or the file is newer; where Haskap's folder cannot be written, nothing.
+_compiled: list[bool] = []
+
+
+def _keep_compiled() -> None:
+    if not _compiled:
+        from importlib.machinery import SourceFileLoader
+
+        _compiled.append(True)
+        SourceFileLoader("_haskap_confine_net", str(CONFINE_PY.with_name("confine_net.py"))).get_code("_haskap_confine_net")
+
+
+# Builds the argv that runs argv through this module (sys.executable -I -S confine_start.py).
 # Inputs: writable are the only places it may change; hidden are places it may not read
 #   (readable_roots), except writable and readable beneath them; net is NONE (default),
 #   REGISTRIES (needs proxy, the allow-listing proxy's URL), OPEN or LOOPBACK; indexes
@@ -451,7 +466,8 @@ def command(argv: list[str], writable: list[Path | str], *, net: str = NONE,
                                          hidden=[str(p) for p in hidden], readable=readable,
                                          proxy=proxy, indexes=indexes, listable=listable,
                                          ways_down=ways_down, pipes=bool(chrome), msys=msys)
-    out = [sys.executable, *PYTHON_FLAGS, str(CONFINE_PY)]
+    _keep_compiled()
+    out = [sys.executable, *PYTHON_FLAGS, str(START_PY)]
     if parent:
         out += ["--parent", str(int(parent))]
     for p in writable:

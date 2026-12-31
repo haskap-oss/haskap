@@ -46,13 +46,17 @@ pub fn within(ranges: &[(u32, u32)], c: u32) -> bool {
 pub static LETTERS: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{L}"));
 pub static ALNUM: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{L}\p{N}"));
 pub static DECIMAL: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{Nd}"));
+static MARKS: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{M}"));
 
-// Returns: Whether ``c`` is a letter (str.isalpha).
-pub fn is_alpha(c: u32) -> bool {
-    if c < 128 {
-        return (c as u8).is_ascii_alphabetic();
-    }
-    within(&LETTERS, c)
+// Returns: Whether ``c`` is a mark written with a letter (an accent apart, a vowel sign: unicodedata's M).
+pub fn is_mark(c: u32) -> bool {
+    c >= 0x300 && within(&MARKS, c)
+}
+
+// Returns: The runs of marks from ``from`` to ``to``.
+pub fn marks(from: u32, to: u32) -> Vec<(u32, u32)> {
+    let all = MARKS.iter().filter(|r| r.1 >= from && r.0 <= to);
+    all.map(|r| (r.0.max(from), r.1.min(to))).collect()
 }
 
 // Returns: Whether ``c`` is a letter or a number (str.isalnum).

@@ -58,14 +58,12 @@ def _kind_name(kid: str) -> str:
     return catalog_text(k.name) if k else kid
 
 
-# Returns: The run's records (harness.record.jsonl.read_steps), [] when they cannot be read.
+# Returns: The run's records (harness.record.jsonl.run_steps: nobody changes them), [] when they
+#   cannot be read.
 def _records(run_dir: Path) -> list[dict]:
-    from harness.record.jsonl import read_steps
+    from harness.record.jsonl import run_steps
 
-    try:
-        return read_steps(Path(run_dir) / "audit.jsonl")
-    except (OSError, ValueError):
-        return []
+    return run_steps(run_dir)
 
 
 # Returns: The ids of the workflow's steps that make things (entry, agent, extracted), in the
@@ -311,18 +309,17 @@ def _read_inside(root: Path, path: Path, limit: int) -> tuple[str, bool] | None:
 
 # Returns: The run's working copy ``ws`` against commit ``base`` as a git patch: what git says
 #   changed in its tracked files, then each new file not in its history, as git shows one.
-#   git runs confined there (host_git.run_confined, nothing writable): the copy is the
+#   git runs confined there (host_git.run_confined_each, nothing writable): the copy is the
 #   agents'. Errors: ValueError when git cannot read it.
 def _working_patch(ws: Path, base: str) -> str:
     from harness.runtime import host_git
 
-    proc = host_git.run_confined(ws, "--no-optional-locks", "diff", *host_git.DIFF_FLAGS,
-                                 "--end-of-options", base, "--", timeout=60)
+    proc, listed = host_git.run_confined_each(
+        ws, ("--no-optional-locks", "diff", *host_git.DIFF_FLAGS, "--end-of-options", base, "--"),
+        ("--no-optional-locks", "ls-files", "--others", "--exclude-standard", "-z"), timeout=120)
     if proc.returncode != 0:
         raise ValueError("git could not read the run's working copy")
     parts = [proc.stdout[:MAX_PATCH_BYTES]]
-    listed = host_git.run_confined(ws, "--no-optional-locks", "ls-files", "--others",
-                                   "--exclude-standard", "-z", timeout=60)
     if listed.returncode != 0:
         raise ValueError("git could not list the run's working copy")
     size = len(parts[0])

@@ -132,7 +132,12 @@ impl Text {
 
     // Returns: What stands before its first "/" and after it, or None without one.
     pub fn halves(&self) -> Option<(Text, Text)> {
-        let at = self.0.iter().position(|b| *b == b'/')?;
+        self.cut_at(b'/')
+    }
+
+    // Returns: What stands before its first ``mark`` and after it, or None without one.
+    pub fn cut_at(&self, mark: u8) -> Option<(Text, Text)> {
+        let at = self.0.iter().position(|b| *b == mark)?;
         Some((Text::part(&self.0[..at]), Text::part(&self.0[at + 1..])))
     }
 
@@ -471,7 +476,7 @@ fn days(y: i64, m: i64, d: i64) -> i64 {
 }
 
 // Returns: (year, month, day) of the day ``z`` days after 1970-01-01.
-fn civil(z: i64) -> (i64, i64, i64) {
+pub fn civil(z: i64) -> (i64, i64, i64) {
     let z = z + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -483,6 +488,24 @@ fn civil(z: i64) -> (i64, i64, i64) {
         yoe + era * 400 + i64::from(m <= 2),
         m,
         doy - (153 * mp + 2) / 5 + 1,
+    )
+}
+
+// Returns: The second ``at`` since 1970 as an HTTP header writes it ("Thu, 01 Jan 1970 00:00:00 GMT").
+pub fn http_date(at: i64) -> String {
+    const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let (day, s) = (at.div_euclid(86_400), at.rem_euclid(86_400));
+    let (y, m, d) = civil(day);
+    format!(
+        "{}, {d:02} {} {y:04} {:02}:{:02}:{:02} GMT",
+        DAYS[day.rem_euclid(7) as usize],
+        MONTHS[(m - 1) as usize],
+        s / 3600,
+        s / 60 % 60,
+        s % 60
     )
 }
 
@@ -703,6 +726,7 @@ mod tests {
         assert_eq!(utc_micros("2026-02-29T00:00:00+00:00"), None);
         assert_eq!(utc_micros("1970-01-02T00:00:01.500Z"), Some(86_401_500_000));
         assert_eq!(utc_micros("1970-01-02 00:00:01Z"), None);
+        assert_eq!(http_date(951_827_696), "Tue, 29 Feb 2000 12:34:56 GMT");
     }
 
     #[test]

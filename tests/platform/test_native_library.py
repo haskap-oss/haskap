@@ -298,7 +298,7 @@ from harness.platform import native
 main, kept = sys.modules["__main__"], native.part("paths").Folders(("HASKAP_HOME", "XDG_DATA_HOME"))
 assert kept.get("config") is None
 def told_after(change):
-    kept.keep("config", "/a/config")
+    kept.keep("config", "/a/config", kept.now())
     assert kept.get("config") == "/a/config" and kept.get("state") is None
     change()
     return kept.get("config")

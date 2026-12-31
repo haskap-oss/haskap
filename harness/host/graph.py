@@ -91,6 +91,7 @@ from harness.host.run_files import (  # noqa: F401 - names others know here
     claim,
     copy_folder,
     discard,
+    mark,
     read_json,
     snapshot,
     write_json,
@@ -594,7 +595,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
     # requests, its guards' of its commands, and whether it changed the working copy it shares.
     guarded = evidence.mark(Path(run.run_dir))
     calls_before = len(getattr(getattr(run.proxy, "state", None), "calls", None) or ())
-    copy_before = snapshot(workspace) if shared else None
+    copy_before = mark(workspace) if shared else None
     page_before = _page_digest(workspace) if shared else ""
     rec = after.rec if after is not None else None
     while rec is None:
@@ -673,7 +674,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         after = cycle.after(
             rec, model=model, calls=_requests_of(run, rec, calls_before), folder=folder, since=guarded,
             host=str(rec.get("host") or entry_id), moved=_moved,
-            changed=copy_before is not None and snapshot(workspace) != copy_before)
+            changed=copy_before is not None and mark(workspace) != copy_before)
         if after is not None and after.again is not None:
             # The same step, the same task, word for word, on the next model.
             return _run_entry(run, journal, node, visit, results, _moved=after.again, team=team,

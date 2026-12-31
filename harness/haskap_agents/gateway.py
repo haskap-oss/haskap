@@ -38,6 +38,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import re
 import secrets
@@ -73,15 +74,23 @@ SPEND_CODE = "haskapPlanningSpend"
 # Returns: The planning stage's spending ceiling (config/pipeline.yaml budget.stage_usd.spec),
 #   the limit a conversation on an API key starts with; DEFAULT_USD when it cannot be read.
 def planning_usd() -> float:
+    path = Path(__file__).resolve().parents[2] / "config" / "pipeline.yaml"
     try:
-        import yaml
-
-        doc = yaml.safe_load((Path(__file__).resolve().parents[2] / "config"
-                              / "pipeline.yaml").read_text(encoding="utf-8"))
-        usd = float(((doc.get("budget") or {}).get("stage_usd") or {}).get("spec") or 0)
-        return usd if usd > 0 else DEFAULT_USD
+        about = path.stat()
+        return _planning_usd(path, about.st_mtime_ns, about.st_size)
     except Exception:  # noqa: BLE001 - an unreadable configuration gives the default
         return DEFAULT_USD
+
+
+# Returns: planning_usd of the configuration ``path`` as it was written at ``_at`` with ``_size``
+#   bytes: read once (an open chat on a key asks every few seconds).
+@functools.lru_cache(maxsize=2)
+def _planning_usd(path: Path, _at: int, _size: int) -> float:
+    import yaml
+
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    usd = float(((doc.get("budget") or {}).get("stage_usd") or {}).get("spec") or 0)
+    return usd if usd > 0 else DEFAULT_USD
 
 
 # Returns: The catalog entry whose program hosts Haskap's agents on ``route``: Codex, or

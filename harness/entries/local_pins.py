@@ -359,4 +359,7 @@ def view(entry) -> dict:
 
 
 if __name__ == "__main__":
-    print(json.dumps({k: v for k, v in install_upgrade(sys.argv[1]).items() if k != "patches"}))
+    from harness.platform import leaving
+
+    with leaving.process():
+        print(json.dumps({k: v for k, v in install_upgrade(sys.argv[1]).items() if k != "patches"}))

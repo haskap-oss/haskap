@@ -4,18 +4,19 @@
 //   A record is read once: what a look finds is kept, small, for the runs looked at last, and the next
 //   look reads only what was added since. What depends on other records (whose event it is, its step) is
 //   worked out anew when any grew, as a record may tell late of what came before.
-// Used by: lib.rs (harness/entries/signals.py: collect, steps, stream).
+// Used by: lib.rs (harness/entries/signals.py: collect, steps, now, stream).
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::Arc;
 
+use indexmap::IndexMap;
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::{IntoPyDict, PyDict, PyList};
 use serde_json::{Map, Number, Value};
 
 use super::steps::{Asked, Graph, Place, Seen};
@@ -273,7 +274,7 @@ fn started_by(r: &Record) -> PyResult<(String, String)> {
 }
 
 // Returns: ``n`` with a comma between its thousands.
-fn thousands(n: &Number) -> String {
+pub fn thousands(n: &Number) -> String {
     let all = n.to_string();
     let digits = all.trim_start_matches('-');
     let mut out = String::from(if digits.len() < all.len() { "-" } else { "" });
@@ -905,6 +906,30 @@ impl Event {
             .unwrap_or("")
     }
 
+    // Returns: Its detail ``name`` as a whole number, or 0.
+    fn number(&self, name: &str) -> Number {
+        let Body::Told(fields) = &self.body else {
+            return 0.into();
+        };
+        let found = fields.iter().find_map(|(k, v)| match v {
+            Field::Int(n) if *k == name => Some(n.clone()),
+            _ => None,
+        });
+        found.unwrap_or_else(|| 0.into())
+    }
+
+    // Returns: The workflow step it is of, "" for none: its own word for it, else the step of ``run``, its entry run.
+    fn node<'a>(&'a self, run: Option<&'a Run>) -> &'a str {
+        let (Body::Told(fields) | Body::Moved { fields, .. }) = &self.body else {
+            return run.map_or("", |r| &r.step);
+        };
+        let own = fields.iter().find_map(|(k, v)| match v {
+            Field::Text(s) if *k == "node" => Some(&**s),
+            _ => None,
+        });
+        own.unwrap_or_else(|| run.map_or("", |r| &r.step))
+    }
+
     fn is(&self, name: &str) -> bool {
         matches!(&self.body, Body::Told(f) if f.iter().any(|(k, v)| *k == name && matches!(v, Field::Bool(true))))
     }
@@ -1025,6 +1050,51 @@ impl Event {
             out.set_item("entry", run.map_or("", |r| &r.entry))?;
         }
         out.set_item("own_step", own)?;
+        Ok(out)
+    }
+}
+
+// One line of what a step is doing now: a model asked, however many times in a row, or another event as it is.
+enum Doing<'a> {
+    Asked {
+        model: &'a str,
+        times: usize,
+        tokens_in: Number,
+        tokens_out: Number,
+        refused: bool,
+    },
+    Told(&'a Event, Option<&'a Run>),
+}
+
+// How many of those lines are given of a step.
+const DOING: usize = 5;
+
+impl Doing<'_> {
+    fn object<'py>(
+        &self,
+        py: Python<'py>,
+        said: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let out = PyDict::new(py);
+        match self {
+            Doing::Asked {
+                model,
+                times,
+                tokens_in,
+                tokens_out,
+                refused,
+            } => {
+                out.set_item("model", model)?;
+                out.set_item("n", times)?;
+                out.set_item("tin", py::object(py, &Value::Number(tokens_in.clone()))?)?;
+                out.set_item("tout", py::object(py, &Value::Number(tokens_out.clone()))?)?;
+                out.set_item("refused", refused)?;
+            }
+            Doing::Told(ev, run) => {
+                let whole = ev.object(py, "", *run, "", said)?;
+                out.set_item("text", whole.get_item("text")?)?;
+            }
+        }
         Ok(out)
     }
 }
@@ -1199,16 +1269,94 @@ impl Records {
     }
 }
 
+impl Records {
+    // Puts in ``out`` what each workflow step is doing: "doing" ({step: its last lines, DOING at most: {"text"}, or for
+    //   requests to one model in a row {"model", "n", "tin", "tout", "refused" (the last one was)}}) and "used" ({step:
+    //   the tool it used last}).
+    fn doing<'py>(&self, out: &Bound<'py, PyDict>, said: &Bound<'py, PyAny>) -> PyResult<()> {
+        let py = out.py();
+        let f = self.followed.as_ref().expect("the records were followed");
+        let mut doing: IndexMap<&str, VecDeque<Doing<'_>>> = IndexMap::new();
+        let mut used: IndexMap<&str, &str> = IndexMap::new();
+        for ((s, i), run) in f.order.iter().zip(&f.run) {
+            let ev = &self.sources[usize::from(*s)].events[*i as usize];
+            let run = run.map(|r| &f.runs[r as usize]);
+            let node = ev.node(run);
+            let moved = matches!(ev.body, Body::Moved { .. });
+            let shown = ["model", "tool", "command", "file", "note", "check"].contains(&ev.kind);
+            if node.is_empty() || !(shown || moved) {
+                continue;
+            }
+            let tool = match &ev.body {
+                Body::Program { tool, .. } => tool,
+                _ => ev.text("tool"),
+            };
+            if ev.kind == "tool" && !tool.is_empty() {
+                used.insert(node, tool);
+            }
+            let lines = doing.entry(node).or_default();
+            if ev.kind != "model" || ev.is("safety") {
+                lines.push_back(Doing::Told(ev, run));
+            } else {
+                let model = ev.text("model");
+                let name = model.split_once('/').map_or(model, |(_, name)| name);
+                let (more_in, more_out) = (ev.number("tokens_in"), ev.number("tokens_out"));
+                let bad = ev.number("status").as_f64().is_some_and(|s| s >= 400.0);
+                match lines.back_mut() {
+                    Some(Doing::Asked {
+                        model,
+                        times,
+                        tokens_in,
+                        tokens_out,
+                        refused,
+                    }) if *model == name => {
+                        *times += 1;
+                        *tokens_in = py::sum(&[tokens_in.clone(), more_in])?;
+                        *tokens_out = py::sum(&[tokens_out.clone(), more_out])?;
+                        *refused = bad;
+                    }
+                    _ => lines.push_back(Doing::Asked {
+                        model: name,
+                        times: 1,
+                        tokens_in: more_in,
+                        tokens_out: more_out,
+                        refused: bad,
+                    }),
+                }
+            }
+            if lines.len() > DOING {
+                lines.pop_front();
+            }
+        }
+        let all = PyDict::new(py);
+        for (node, lines) in &doing {
+            let lines = lines.iter().map(|x| x.object(py, said));
+            all.set_item(node, lines.collect::<PyResult<Vec<_>>>()?)?;
+        }
+        out.set_item("doing", all)?;
+        out.set_item("used", used.into_py_dict(py)?)
+    }
+}
+
+// What is asked of a run's records.
+pub enum Want<'a> {
+    // Every event, or those from these lines of each source on, MAX_EVENTS at most.
+    Events(Option<&'a HashMap<String, usize>>),
+    // Where each entry run is alone.
+    Steps,
+    // That, and what each step is doing now.
+    Now,
+}
+
 // The records read, of the runs looked at last (the latest last), each with a lock of its own.
 static READ: Kept<Records> = Kept::new(KEPT_RUNS);
 
-// Returns: What Records.answer gives of run folder ``folder``: ``seen`` as it takes it; without ``events``, only
-//   the steps and counts. ``graph`` and ``said`` are Python's: an entry point's graph, and a saying in words.
+// Returns: What Records.answer gives of run folder ``folder``, or for ``want`` Now also what Records.doing puts there.
+//   ``graph`` and ``said`` are Python's: an entry point's graph, and a saying in words.
 pub fn read<'py>(
     py: Python<'py>,
     folder: &Path,
-    seen: Option<&HashMap<String, usize>>,
-    events: bool,
+    want: &Want<'_>,
     helpers: &Helpers,
     graph: &Bound<'py, PyAny>,
     said: &Bound<'py, PyAny>,
@@ -1222,7 +1370,15 @@ pub fn read<'py>(
     let grew = py.detach(|| me.look(folder, helpers));
     let grew = grew.inspect_err(|_| me.followed = None)?;
     me.follow(py, grew, graph)?;
-    me.answer(py, seen, events, said)
+    let (seen, events) = match want {
+        Want::Events(seen) => (*seen, true),
+        Want::Steps | Want::Now => (None, false),
+    };
+    let out = me.answer(py, seen, events, said)?;
+    if matches!(want, Want::Now) {
+        me.doing(&out, said)?;
+    }
+    Ok(out)
 }
 
 // Returns: What plan step ``step`` started, of the whole lines ``data`` of a record of programs: (when, the event
