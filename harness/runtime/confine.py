@@ -201,22 +201,33 @@ def readable_roots(hidden: Sequence[str], keep: Sequence[str] = ()) -> list[str]
         return ["/"]
     kept = {os.path.realpath(k) for k in keep if k and os.path.isabs(k)} - hide
     rules = hide | kept
+
+    # The nearest rule path at or above the resolved path real ("" for none).
+    def nearest(real: str) -> str:
+        while real not in rules and len(real) > 1:
+            real = os.path.dirname(real)
+        return real if real in rules else ""
+
     # A place whose nearest one above has the same answer says nothing new, and would only keep the folder
     # above it from being listed (a working copy named together with its own .git).
     for one in sorted(rules, key=len, reverse=True):
-        over = max((r for r in rules if one.startswith(r + "/")), key=len, default="")
+        over = nearest(os.path.dirname(one))
         if (over in kept) == (one in kept) if over else one in kept:
             rules.discard(one)
+    # Every folder with a rule path strictly beneath it.
+    above: set[str] = set()
+    for one in rules:
+        while len(one) > 1 and (one := os.path.dirname(one)) not in above:
+            above.add(one)
 
     # Whether a rule path lies strictly beneath the resolved path real.
     def below(real: str) -> bool:
-        pre = real.rstrip("/") + "/"
-        return any(r.startswith(pre) for r in rules)
+        return real in above
 
     # Whether the deepest rule at or above the resolved path real keeps it readable.
     def readable(real: str) -> bool:
-        over = [r for r in rules if real == r or real.startswith(r + "/")]
-        return not over or max(over, key=len) in kept
+        over = nearest(real)
+        return not over or over in kept
 
     out: list[str] = []
     seen: set[str] = set()

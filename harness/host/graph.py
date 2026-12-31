@@ -189,6 +189,13 @@ class HostRun:
     # (harness.host.step_starts, which may still be waiting to be written there).
     starts: dict[Path, str] = field(default_factory=dict)
 
+    # Side effects: Keeps that agents write in its working copy and in the person's project, so that what they leave there
+    #   opens nothing of the person's to its tests (harness.runtime.person_places).
+    def __post_init__(self) -> None:
+        from harness.runtime import person_places
+
+        person_places.agents_write(self.workspace, self.repo)
+
     @property
     def host_dir(self) -> Path:
         return Path(self.run_dir) / HOST_DIR
