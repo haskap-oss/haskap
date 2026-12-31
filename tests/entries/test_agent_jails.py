@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -159,6 +160,49 @@ def test_a_codex_call_gets_a_home_of_its_own_with_its_checked_skills(tmp_path):
     bound = dataclasses.replace(spec, rw=(tmp_path,))
     with pytest.raises(OSError, match="inside a folder its jail binds"):
         agent_jails.codex_call_home(bound, argv)
+
+
+# The agent's jail can write in that home: a link it leaves there gives another call's jail nothing of the person's.
+@pytest.mark.skipif(sys.platform == "win32", reason="links need rights there")
+def test_a_call_home_holds_nothing_a_link_leads_to_outside(tmp_path):
+    base, home, out = tmp_path / "codex", tmp_path / "home", tmp_path / "person"
+    for d in (base / "agents", home, out):
+        d.mkdir(parents=True)
+    (out / "key").write_text("secret", encoding="utf-8")
+    (base / "AGENTS.md").write_text("notes", encoding="utf-8")
+    (base / "agents" / "role.toml").write_text("role", encoding="utf-8")
+    (base / "in").symlink_to("AGENTS.md")
+    for link, to in ((base / "file", out / "key"), (base / "folder", out), (base / "agents" / "deep", out / "key")):
+        link.symlink_to(to)
+    assert agent_jails._copy_home(base, home) == ["AGENTS.md", "agents", "in"]
+    assert sorted(p.relative_to(home).as_posix() for p in home.rglob("*")) == ["AGENTS.md", "agents", "agents/role.toml", "in"]
+
+
+# On Windows a junction, which is a folder to it, is copied where it leads to a folder of the same project alone.
+def test_a_junction_out_of_the_project_is_left_out(tmp_path, monkeypatch):
+    from harness.runtime import plain_copy
+
+    src, out = tmp_path / "src", tmp_path / "person"
+    for d in (src / "real", out):
+        d.mkdir(parents=True)
+        (d / "a").write_text("a", encoding="utf-8")
+    (src / "in").symlink_to(src / "real")
+    (src / "out").symlink_to(out)
+    # (A junction as Windows tells of it: a folder, with its own tag.)
+    def lstat(path, **kw):
+        about = os.lstat(path, **kw)
+        if not os.path.islink(path):
+            return about
+        about = os.stat(path)
+        return SimpleNamespace(st_mode=about.st_mode, st_size=about.st_size, st_reparse_tag=plain_copy._JUNCTION)
+
+    monkeypatch.setattr(plain_copy, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(plain_copy, "os", SimpleNamespace(lstat=lstat, path=os.path))
+    left = []
+    monkeypatch.setattr(plain_copy.shutil, "copytree",
+                        lambda src, dest, ignore, **_kw: left.extend(ignore(str(src), sorted(os.listdir(src)))))
+    plain_copy.copy_tree(src, tmp_path / "copy")
+    assert left == ["out"]
 
 
 def test_the_codex_tui_is_refused_even_inside_an_orchestrator_session(tmp_path):

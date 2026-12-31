@@ -57,6 +57,15 @@ def move_folder(root: Path, rel: str, to: Path) -> bool:
     return _native.move_folder(Path(root), rel, Path(to))
 
 
+_JUNCTION = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
+
+
+# Returns: Whether ``path`` leads to something in folder ``src``.
+def _in(src: Path, path: str) -> bool:
+    top, real = (os.path.normcase(os.path.realpath(p)) for p in (src, path))
+    return real.startswith(os.path.join(top, ""))
+
+
 class _TooMuch(Exception):
     pass
 
@@ -76,6 +85,9 @@ def _copy(src: Path, dest: Path, links: bool, leave_out: list[str], over: bool, 
             try:
                 about = os.lstat(os.path.join(folder, name))
                 mode, size = about.st_mode, about.st_size
+                # (A junction, which is no link to Windows, is copied as the folder it leads to: one of src alone.)
+                if getattr(about, "st_reparse_tag", 0) == _JUNCTION and not _in(src, os.path.join(folder, name)):
+                    mode = 0
             except OSError:
                 mode = 0
             if name in leave_out or not (stat.S_ISREG(mode) or stat.S_ISDIR(mode) or links and stat.S_ISLNK(mode)):
