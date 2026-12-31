@@ -222,12 +222,13 @@ def configs(home: Path, work: Path, storage: Path, port: int = PROXY_PORT, *,
 # ``devices``: this computer's GPU device nodes (harness.runtime.gpu) for an entry that takes
 # the GPU, bound into its sandbox with the computer's CDI device specs (/etc/cdi, /var/run/cdi,
 # read-only), so its containers get the GPU by Podman's own --gpus / --device where the
-# computer has its GPU's container toolkit set up.
+# computer has its GPU's container toolkit set up; ``begin``: False for one that ``begin`` starts
+# later, once what covers the run's places is known (its sockets' paths are known before).
 class PodmanEngine:
 
     def __init__(self, work_root: Path, storage: Path, *, way_out: Path | None,
                  writable=(), readable=(), sockets=(), also_ports=(), memory_mb: int = 4096,
-                 emit=None, socket_dir: Path | None = None, devices=()) -> None:
+                 emit=None, socket_dir: Path | None = None, devices=(), begin: bool = True) -> None:
         why = problem()
         if why:
             raise DaemonError(why)
@@ -274,23 +275,55 @@ class PodmanEngine:
         self.devices = [str(d) for d in devices]
         self.unit = memory_limit.unit_name("podman")
         self.log = self.work / "daemon.log"
-        argv = self._argv(cfg)
-        self.proc = subprocess.Popen(
-            [*_delegated(memory_limit.argv(self.memory_mb, self.unit)), *argv],
-            env={"PATH": "/usr/bin:/bin", **memory_limit.bus_env()},
-            stdin=subprocess.PIPE, stdout=self.log.open("ab"), stderr=subprocess.STDOUT)
+        self.proc = None
+        if begin:
+            self.begin()
+
+    # Starts the daemon. ``covers``: what the run's own jail has over parts of its places, in turn, as
+    #   bubblewrap's argument groups with real paths: its containers have the same there. ``shared``: the
+    #   folders a program of another jail may be writing in meanwhile (jail.hold).
+    # Errors: DaemonError when it does not start, or a place is not what was checked any more.
+    def begin(self, covers=(), shared=()) -> None:
+        from harness.runtime import jail
+
+        rows = []
+        for g in covers:
+            tops = [str(p) for p in (*self.writable, *self.readable) if g[-1].startswith(f"{p}/")]
+            if tops:
+                top = min(tops, key=len)
+                rows.append([g[0].lstrip("-"), g[1], top, g[-1][len(top) + 1:]])
+        binds = [*(("--ro-bind", str(p), str(p)) for p in self.readable),
+                 *(("--bind", str(p), str(p)) for p in self.writable),
+                 *(("--ro-bind", r[1], f"{r[2]}/{r[3]}") for r in rows if r[0] in ("bind", "ro-bind"))]
         try:
+            held = jail.hold(jail.JailSpec(chdir=self.work, mounts=tuple(
+                b for b in binds if os.path.lexists(b[1]))), shared)
+        except OSError as exc:
+            self.close()
+            raise DaemonError(f"a folder it was given was changed meanwhile ({exc})") from exc
+        # (Not one that something else is put over.)
+        over = [f"{top}/{rel}" for _op, src, top, rel in rows if src != f"{top}/{rel}"]
+        argv = self._argv(self.work / "config", covers=rows, same={
+            h.source: h.ident for h in held.held
+            if not any(h.source == o or h.source.startswith(f"{o}/") for o in over)})
+        try:
+            self.proc = subprocess.Popen(
+                [*_delegated(memory_limit.argv(self.memory_mb, self.unit)), *argv],
+                env={"PATH": "/usr/bin:/bin", **memory_limit.bus_env()},
+                stdin=subprocess.PIPE, stdout=self.log.open("ab"), stderr=subprocess.STDOUT)
             self._wait()
         except DaemonError:
             self.close()
             raise
+        finally:
+            jail.release(held)
         self.emit({"event": "adapter_control", "control": "container_daemon_started",
                    "podman": toolchains.declared().get("podman", {}).get("version", ""),
-                   "memory_mb": self.memory_mb, "way_out": way_out is not None})
+                   "memory_mb": self.memory_mb, "way_out": self.way_out is not None})
 
     # Returns: The command running the daemon in its own sandbox (harness.runtime.podman_sandbox,
-    #   see the header), its spec (sandbox_spec) written in the work folder.
-    def _argv(self, cfg: Path) -> list[str]:
+    #   see the header), its spec (sandbox_spec, with ``more`` in it) written in the work folder.
+    def _argv(self, cfg: Path, **more) -> list[str]:
         from harness.runtime import host_view, podman_sandbox
 
         spec = sandbox_spec(
@@ -301,7 +334,7 @@ class PodmanEngine:
             system=_system(host_view.runtime_args()), uid=os.getuid(), gid=os.getgid(),
             cgroups=True)
         # It ends with this Haskap, also one that is killed (self.proc's standard input).
-        spec["lifeline"] = True
+        spec.update(more, lifeline=True)
         path = self.work / "sandbox.json"
         path.write_text(json.dumps(spec, indent=1), encoding="utf-8")
         return [_python(), "-I", str(Path(podman_sandbox.__file__)), str(path)]
@@ -340,16 +373,17 @@ class PodmanEngine:
     # Stops the daemon and every container it started, and removes its work folder (its
     # containers' writable layers); the entry's image store is kept.
     def close(self) -> None:
-        if self.proc.poll() is None:
+        if self.proc is not None and self.proc.poll() is None:
             with contextlib.suppress(Exception):
                 self.proc.terminate()
                 self.proc.wait(timeout=20)
-        if self.proc.poll() is None:
+        if self.proc is not None and self.proc.poll() is None:
             with contextlib.suppress(Exception):
                 self.proc.kill()
                 self.proc.wait(timeout=5)
-        with contextlib.suppress(OSError):
-            self.proc.stdin.close()
+        if self.proc is not None:
+            with contextlib.suppress(OSError):
+                self.proc.stdin.close()
         with contextlib.suppress(Exception):
             subprocess.run(["systemctl", "--user", "stop", self.unit], capture_output=True,
                            timeout=20, check=False,

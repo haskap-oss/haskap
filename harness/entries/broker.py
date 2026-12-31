@@ -1908,9 +1908,8 @@ class Broker:
                 mounts.insert(0, ("--bind", str(engine.tmp), "/tmp"))
                 mounts.append(("--bind", str(engine.path), DOCKER_INSIDE))
                 # Its containers' published ports (kind's API server), for the jail's kubectl.
-                if engine.ports.exists():
-                    mounts.append(("--bind", str(engine.ports), DAEMON_PORTS_INSIDE))
-                    env.setdefault("HASKAP_DAEMON_PORTS", DAEMON_PORTS_INSIDE)
+                mounts.append(("--bind", str(engine.ports), DAEMON_PORTS_INSIDE))
+                env.setdefault("HASKAP_DAEMON_PORTS", DAEMON_PORTS_INSIDE)
             for k, v in _daemon_env().items():
                 env.setdefault(k, v)
             more = _daemon_tools()
@@ -2112,7 +2111,7 @@ class Broker:
                                    for c, d in plan.get("swapped") or []])
         # What the containers of an entry that starts its own may ask to be given: its jail's own
         # places, no more writable than there and behind the same covers. (A container daemon,
-        # podman_engine, was started with those places as its own.)
+        # podman_engine, has those places as its own, and is started below with what covers them.)
         from harness.runtime import container_engine
 
         given = [(str(n), str(r), ro) for of, ro in ((ro_named, True), (rw_named, False))
@@ -2290,6 +2289,14 @@ class Broker:
                     signin=signin, cache=cache, closers=tuple(closers)).unmake()
             raise Refused(f"the empty folder {d} it must see could not be made: "
                           f"{exc.strerror}") from exc
+        if engine is not None and not isinstance(engine, container_engine.Engine):
+            try:
+                engine.begin(_daemon_covers(mounts, rw_named), self._shared_roots())
+            except (RuntimeError, OSError) as exc:
+                _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens, risk=None,
+                        gpu=gpu, made=tuple(made), engine=engine, stack=stack, gate=gate,
+                        signin=signin, cache=cache, closers=tuple(closers)).unmake()
+                raise Refused(f"{entry.manifest.name}'s container daemon could not start: {exc}") from exc
         memory_mb = 0
         tasks_max = int(getattr(getattr(entry.manifest, "compute", None), "max_tasks", 0) or 0)
         if (root is not None or tasks_max) and remote:
@@ -2666,7 +2673,7 @@ class Broker:
                 writable=list(dict.fromkeys(
                     [*(p for p in rw if _within(p, self.writable)), *own])),
                 readable=readable, sockets=given, also_ports=(PROXY_PORT,),
-                memory_mb=int(m.compute.memory_mb or 4096), socket_dir=self.private_tmp,
+                memory_mb=int(m.compute.memory_mb or 4096), socket_dir=self.private_tmp, begin=False,
                 # The GPU for its containers when it takes one and this computer has one.
                 devices=[g[1] for g in _gpu_mounts(m) if g[0] == "--dev-bind"])
         except podman_engine.DaemonError as exc:
@@ -4144,6 +4151,25 @@ def _codex_client_mounts(pack, base: Path | None, env: dict,
             ("--ro-bind", str(shared), str(shared)),
             ("--ro-bind", str(home.resolve()), packs.NESTED_CODEX_HOME), *served,
             ("--symlink", str(wrapper.resolve()), f"{packs.TOOLS_INSIDE}/codex")], out
+
+
+# Returns: What of a jail's ``mounts`` a container daemon given the jail's writable places (``rw_named``: (named,
+#   real) pairs) must have over them too, in turn, at its real path: folders it sees empty, those it may only
+#   read, and what is bound inside them. (PodmanEngine.begin leaves out what is in none of them.)
+def _daemon_covers(mounts, rw_named) -> list[tuple[str, ...]]:
+    out = []
+    for g in mounts:
+        if g[0] not in ("--bind", "--ro-bind", "--tmpfs", "--remount-ro"):
+            continue
+        at = str(g[-1])
+        n, r = max(((str(n), str(r)) for n, r in rw_named if at.startswith(f"{n}/")),
+                   key=lambda x: len(x[0]), default=("", ""))
+        at = r + at[len(n):]
+        if g[0] != "--remount-ro":
+            # (What was put there before is under this one.)
+            out = [x for x in out if x[-1] != at and not x[-1].startswith(f"{at}/")]
+        out.append((g[0], *(str(p) for p in g[1:-1]), at))
+    return out
 
 
 # Returns: The jail arguments binding each of pack ``pack``'s working-copy packages
