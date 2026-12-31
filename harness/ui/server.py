@@ -952,12 +952,13 @@ class UIState:
 
         return library_view.delete(self, body)
 
-    def library_storage(self, body: dict | None = None) -> dict:
+    # Inputs: ``counted`` False leaves out what takes long to count (library_view.summary).
+    def library_storage(self, body: dict | None = None, *, counted: bool = True) -> dict:
         from harness.ui import library_view
 
         if body is not None:
             return library_view.save_limit(body)
-        return library_view.summary(self)
+        return library_view.summary(self, counted=counted)
 
     # ---- Machines (harness.machines; Settings, Machines) ----------------------
 
@@ -2666,7 +2667,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, self.state.library_answer(
                 {key: values[0] for key, values in query.items() if values}))
         if path == "/api/library/storage":
-            return self._json(200, self.state.library_storage())
+            # ?counted=0: without what takes long to count.
+            counted = (query.get("counted") or [""])[0] != "0"
+            return self._json(200, self.state.library_storage(counted=counted))
         if path == "/api/uploads/settings":
             from harness.ui import uploads
 

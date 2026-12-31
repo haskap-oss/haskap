@@ -16,6 +16,7 @@ from unittest.mock import Mock
 import pytest
 
 from harness.documents import attachments
+from harness.paths import data_dir
 from harness.record import library, storage
 from harness.ui import library_view
 
@@ -103,6 +104,23 @@ def test_library_answer_filters_and_sorts(tmp_path, monkeypatch):
     assert library_view.answer(state, search="nothing")["items"] == []
     with pytest.raises(ValueError, match="Recent or Biggest"):
         library_view.answer(state, sort="oldest")
+
+
+# Showing files never waits for the count of all Haskap keeps, which looks at every file of every run.
+def test_library_files_are_shown_without_counting_every_run(tmp_path, monkeypatch):
+    run_dir, _attachment = _world(tmp_path, monkeypatch)
+    state = SimpleNamespace(host_runs_root=run_dir.parent, tickets_root=tmp_path / "tickets")
+    (data_dir() / "kept").mkdir(parents=True)
+    (data_dir() / "kept" / "a.bin").write_bytes(b"x" * 5000)
+    whole = library_view.summary(state)
+    assert whole["used"] == 10 and whole["other_haskap_data"] >= 4990 and whole["haskap_workspaces"] == 0
+
+    counted = Mock(side_effect=AssertionError("counted"))
+    monkeypatch.setattr(library, "bytes_below", counted)
+    answer = library_view.answer(state)
+    assert len(answer["items"]) == 1
+    assert answer["storage"] == library_view.summary(state, counted=False) == {"used": 10, "limit_gb": 0}
+    assert not counted.called
 
 
 # Filtering the Library must not rebuild the index for the total or read the deletion

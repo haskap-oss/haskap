@@ -3,9 +3,13 @@
 #   its controls save: the spending cap for pay-per-use keys on Models, the Safety
 #   checks on Machines, the storage limit and the installation checks on System, the signed-in
 #   browsers on Access & devices; the usage limits and "Before and after a run" are gone.
+#   What takes long to count (Haskap's other data) is waited for by its own line alone, on System
+#   and in the Library.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
+
+import threading
 
 import pytest
 
@@ -68,4 +72,46 @@ def test_every_card_has_its_place_and_its_controls_save(journey, tmp_path, width
         assert overflow["width"] <= overflow["viewport"]
         assert not page.errors, page.errors
     finally:
+        page.close()
+
+
+# Counting what Haskap keeps takes seconds where many runs are kept: the pages are there meanwhile, its line
+# shows the loader, a search in the Library does not count again, and the figure comes when it is counted.
+def test_the_pages_do_not_wait_for_the_count_of_all_haskap_keeps(journey, tmp_path, monkeypatch):
+    from harness.record import library
+
+    go, counts = threading.Event(), []
+
+    def counted(folder):
+        counts.append(folder)
+        assert go.wait(60)
+        return 7 * 1024 * 1024
+
+    monkeypatch.setattr(library, "bytes_below", counted)
+    page = _page(journey, tmp_path)
+    try:
+        got = page.js("""location.hash = '#library';
+          const o = await until(() => document.querySelector('[data-part=library-other]'), 15000);
+          const first = [o.innerText, !!o.querySelector('.ui-arcs, svg, .ui-in'), !!document.querySelector('.lib-empty, [data-part=library-items]')];
+          const s = document.querySelector('.lib-tools input[type=search]'); s.value = 'nothing'; s.onchange();
+          await until(() => document.querySelector('.lib-empty h3') && document.querySelector('.lib-empty h3').textContent === 'No matching files', 15000);
+          return first""")
+        assert got[0].strip().startswith("Other Haskap data") and got[1] and got[2], got
+        assert len(counts) == 1
+        got = page.js("""location.hash = '#settings/system';
+          await until(() => document.getElementById('same-name-switch') && document.getElementById('system-removal'), 15000);
+          const o = document.getElementById('storage-other');
+          return [document.getElementById('storage-summary').textContent, o.innerText, !!o.querySelector('.ui-in')]""")
+        assert "no limit" in got[0] and got[1].strip().startswith("Haskap’s other data") and got[2], got
+        assert len(counts) == 1
+        go.set()
+        assert page.js("""await until(() => !document.querySelector('#storage-other .ui-in'), 15000);
+          return document.getElementById('storage-other').textContent""") == "Haskap’s other data 7.0 MB"
+        # (Counted a moment ago: shown again at once.)
+        assert page.js("""location.hash = '#library';
+          const o = await until(() => document.querySelector('[data-part=library-other]'), 15000);
+          return o.textContent""") == "Other Haskap data 7.0 MB"
+        assert len(counts) == 1 and not page.errors, page.errors
+    finally:
+        go.set()
         page.close()

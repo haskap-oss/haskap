@@ -2,7 +2,7 @@
 // Purpose: The unified Library of run outputs, uploads and downloads, with storage management
 //   (Haskap's workspaces on a line of their own), and each item's Use in a conversation
 //   (page/library_picker.js).
-// Used by: index.html navigation and renderLibrary.
+// Used by: index.html navigation and renderLibrary, page/storage_settings.js (libraryRest).
 const LIBRARY_CSS = `
 .lib-page{width:100%}.lib-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:nowrap}.lib-head h2{margin:0}.lib-tools{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:nowrap;flex-shrink:0}.lib-tools input[type=search]{width:220px;min-width:0}.lib-segment{display:inline-flex;border:1px solid var(--line);border-radius:var(--r-ctl);overflow:hidden;background:var(--raised)}.lib-segment button{border:0;border-radius:0;min-height:34px;padding:5px 10px;background:transparent}.lib-segment button[aria-pressed=true]{background:var(--panel);color:var(--link)}.lib-segment button+button{border-inline-start:1px solid var(--line)}
 .lib-selection{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 12px;border:1px solid var(--line);border-radius:var(--r-box);background:var(--panel)}.lib-selection span{font-size:13px}.lib-selection .lib-clear{margin-inline-start:auto}
@@ -105,9 +105,27 @@ function libraryStorage(storage){
     fill.style.width = Math.min(100, used / (limit * 1024 ** 3) * 100) + '%'; bar.append(fill); box.append(bar);
   }
   // Haskap's own workspaces (one per conversation) have their own line.
-  if (storage.haskap_workspaces) box.append(el('span', 'lib-other', T('Haskap’s workspaces {size}', {size: libraryBytes(storage.haskap_workspaces)})));
-  box.append(el('span', 'lib-other', T('Other Haskap data {size}', {size: libraryBytes(storage.other_haskap_data)})));
+  const spaces = el('span', 'lib-other'), other = el('span', 'lib-other'); other.dataset.part = 'library-other'; box.append(other);
+  libraryRest(d => {
+    if (d.haskap_workspaces) { spaces.textContent = T('Haskap’s workspaces {size}', {size: libraryBytes(d.haskap_workspaces)}); other.before(spaces); } else spaces.remove();
+    other.textContent = T('Other Haskap data {size}', {size: libraryBytes(d.other_haskap_data)});
+  }, () => uiSay(other, T('Other Haskap data {size}', {size: '…'}), true),
+  e => { other.textContent = T('Could not load storage use: {error}', {error: e}); });
   return box;
+}
+
+// How large Haskap's workspaces and its other data are: every file of every run is looked at for it, which
+// takes seconds where many are kept. So the page is there first, one count goes on at a time, and what was
+// counted is shown again at once; it is counted anew when it is older than LIBRARY_REST_MS.
+// Inputs: got(data) shows a count, waits() that the first one goes on, failed(error) that there is none.
+const LIBRARY_REST_MS = 60000;
+let libraryCounted = null, libraryCounting = null;
+function libraryRest(got, waits, failed){
+  if (libraryCounted) got(libraryCounted.data); else waits();
+  if (libraryCounted && Date.now() - libraryCounted.at < LIBRARY_REST_MS) return;
+  libraryCounting = libraryCounting || api('/api/library/storage').then(data => { libraryCounted = {at: Date.now(), data}; return data; })
+    .finally(() => { libraryCounting = null; });
+  libraryCounting.then(got, e => { if (!libraryCounted) failed(e); });
 }
 
 // Count, confirm and delete the same visible files.
