@@ -26,7 +26,7 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 indexmap = { version = "2", features = ["serde"] }
 ipnet = "2"
 memchr = "2"
-pyo3 = { version = "0.30", features = ["abi3-py312"] }
+pyo3 = { version = "0.30", features = ["abi3-py312", "indexmap"] }
 pythonize = "0.30"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
@@ -36,6 +36,9 @@ unicode-normalization = "0.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", default-features = false, features = ["process", "std"] }
 
 [features]
 # The library as Python loads it: Python itself is not linked in (its tests, `cargo test`, link it).
