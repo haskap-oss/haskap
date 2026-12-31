@@ -131,6 +131,18 @@ def test_a_working_copy_is_copied_as_it_is(tmp_path):
             os.chmod(d / "sub", 0o755)
 
 
+# A file with two names in the project is two files in a copy without links, a tool's: a change of one there is none of
+# the other. (A whole working copy is as the one it is of: test_a_working_copy_is_copied_as_it_is.)
+def test_two_names_of_a_file_are_two_files_in_a_tools_copy(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "a.txt").write_text("a", encoding="utf-8")
+    os.link(src / "a.txt", src / "b.txt")
+    plain_copy.copy_tree(src, tmp_path / "copy", links=False)
+    (tmp_path / "copy" / "a.txt").write_text("changed", encoding="utf-8")
+    assert (tmp_path / "copy" / "b.txt").read_text(encoding="utf-8") == "a"
+
+
 def test_one_file_or_folder_is_taken_only_where_no_link_leads(tmp_path):
     src = _made_by_confined_code(tmp_path / "ws")
     person = _made_by_confined_code(tmp_path / "person")

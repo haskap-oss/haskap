@@ -24,7 +24,8 @@ _native = native.part("plain_copy")
 
 
 # Copies folder ``src`` (or folder ``rel`` in it, with no link on the way to it) to ``dest``, its links as links or, without
-#   ``links``, not at all, files and folders with their modes and times. Nothing called as one of ``leave_out`` is
+#   ``links``, not at all (then each file is one of its own, also where several are names of one), files and folders with
+#   their modes and times. Nothing called as one of ``leave_out`` is
 #   copied, nor what is called as the second of a pair of ``beside`` in a folder that has something called as the first.
 #   What is gone when its turn comes is left out. ``over``: dest may be there, its files of the same names replaced.
 # Returns: Whether its files hold no more than ``most`` bytes in all; dest is there in part when they hold more.
