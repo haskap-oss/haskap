@@ -667,17 +667,6 @@ impl Re {
         found(&self.engine, text, &seen, &places, 0)
     }
 
-    // Returns: Python's pattern.search(text, at), ``at`` a place between two characters.
-    pub fn search_from<'t>(&self, text: &'t str, at: usize) -> Option<Found<'t>> {
-        let (seen, places) = self.seen(text);
-        let mut from = at;
-        let past = places.partition_point(|p| p.1 <= at);
-        if let Some((there, here)) = past.checked_sub(1).map(|i| places[i]) {
-            from = there + (at - here);
-        }
-        found(&self.engine, text, &seen, &places, from)
-    }
-
     // Returns: Python's pattern.match(text).
     pub fn starts<'t>(&self, text: &'t str) -> Option<Found<'t>> {
         let (seen, places) = self.seen(text);
@@ -1035,7 +1024,7 @@ pub fn lines_and_ends(text: &str) -> Vec<(&str, &str)> {
 pub mod part {
     use super::*;
 
-    type Found = Option<Vec<Option<(usize, usize)>>>;
+    type Found = Option<Spans>;
 
     // Returns: The groups' places of (search, match, fullmatch), and of finditer's matches.
     #[pyfunction]
@@ -1043,7 +1032,7 @@ pub mod part {
         pattern: &str,
         flags: &str,
         text: &str,
-    ) -> PyResult<(Found, Found, Found, Vec<Vec<Option<(usize, usize)>>>)> {
+    ) -> PyResult<(Found, Found, Found, Vec<Spans>)> {
         let re = Re::read(pattern, flags).map_err(pyo3::exceptions::PyValueError::new_err)?;
         let of = |f: Option<super::Found<'_>>| f.map(|f| f.spans);
         Ok((
