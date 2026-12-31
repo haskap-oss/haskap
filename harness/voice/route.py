@@ -48,8 +48,10 @@ _BUSY = threading.Lock()
 # Returns: (200, whether voice input is ready here, the limits the page records within, the
 #   speech models with their states (choices.overview(): "ready" says whether the microphone
 #   can listen now), the noise filter (denoise.overview(): its switch and its models) and the
-#   voice filters (speech_filter.overview(): the two switches and their examples)).
-def status() -> tuple[int, dict]:
+#   voice filters (speech_filter.overview(): the two switches and their examples)). ``brief``:
+#   without the voice filters, which only Settings shows and which take a third of the time (each page
+#   asks whether the microphone is ready).
+def status(brief: bool = False) -> tuple[int, dict]:
     pre = runtime.preflight()
     own = None
     try:
@@ -61,8 +63,8 @@ def status() -> tuple[int, dict]:
                  "model": pre["model"], "engine": pre["engine"], "own_model": own,
                  "local": True, "provider": "not built", "privacy": PRIVACY,
                  "max_seconds": transcribe.MAX_SECONDS, "rate": 16000, **choices.overview(),
-                 "denoise": denoise.overview(), "filters": speech_filter.overview(),
-                 "turn": turn_view()}
+                 "denoise": denoise.overview(), "turn": turn_view(),
+                 **({} if brief else {"filters": speech_filter.overview()})}
 
 
 # Returns: What the voice card says of Smart Turn (when a call takes a pause for the end of what

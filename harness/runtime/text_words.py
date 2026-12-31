@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import functools
 import re
 import unicodedata
 
@@ -65,12 +66,32 @@ def plain(text) -> str:
     return unicodedata.normalize("NFKC", str(text or "")).replace("’", "'").replace("‘", "'")
 
 
+# One pattern of phrases(), made when it is first looked for: making one of a few hundred phrases takes longer than
+#   loading the module that names them, and a window that opens looks for none.
+class Phrases:
+    def __init__(self, items) -> None:
+        self._items = tuple(items)
+
+    @functools.cached_property
+    def _made(self) -> re.Pattern:
+        return _pattern(self._items)
+
+    # Returns: The first of them in ``text``, a re.Match, or None.
+    def search(self, text: str):
+        return self._made.search(text)
+
+
 # Returns: One pattern (case ignored) that finds any of ``items``, fixed phrases each matched as
 #   written, with any white space between its words; a phrase written in Latin, Cyrillic,
 #   Devanagari or another spaced script only as whole words ("nie" is not found in "Linie"); one
 #   in Chinese, Japanese or Korean anywhere (no spaces mark their words; Korean endings are
 #   joined on: "기억해" is in "기억해줘"). Read the text through plain() first.
-def phrases(items) -> re.Pattern:
+def phrases(items) -> Phrases:
+    return Phrases(items)
+
+
+# Returns: phrases()'s pattern.
+def _pattern(items) -> re.Pattern:
     alts = []
     for p in sorted({" ".join(str(x).split()) for x in items if str(x).strip()}, key=len,
                     reverse=True):

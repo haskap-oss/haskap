@@ -24,8 +24,6 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-import yaml
-
 from harness.machines import tunnel
 from harness.machines.registry import MachineError
 from harness.paths import harness_root
@@ -198,6 +196,8 @@ def agent_keys() -> list[str]:
 #   written there and run on first boot, and nothing else is changed.
 # Errors: MachineError when no key is given (the person would have no way in).
 def cloud_init(join: dict, code: str, keys: list[str]) -> str:
+    import yaml
+
     if not keys:
         raise MachineError("Your SSH agent holds no key, so the new machine would let no one in. "
                            "Add your key to it (ssh-add), then make the snippet again.")

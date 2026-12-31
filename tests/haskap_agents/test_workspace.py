@@ -456,3 +456,56 @@ def test_the_workspace_stays_in_trash_comes_back_on_restore_and_goes_on_purge(ho
     assert code == 200 and body["removed"] == {"conversation": True, "workspace": True}
     assert not space.dir.exists() and not ws_mod.audit_path(cid).exists()
     assert conversations.get(home / "tickets", cid).get("trashed_at") in (None, "")
+
+
+# What a command made is recorded in one write, however many files it is, and each is listed by what it is.
+@NEEDS_SHELL
+def test_what_a_command_made_is_recorded_at_once_and_listed_by_its_kind(space, monkeypatch):
+    from harness.runtime import private_json
+
+    space.ensure()
+    space.write("notes.md", "# Notes", about="what was found")
+    wrote, real = [], private_json.write_json
+    monkeypatch.setattr(private_json, "write_json", lambda path, doc: (wrote.append(path.name), real(path, doc)))
+    r = space.run("mkdir out; for i in 1 2 3 4 5 6; do echo a,b > out/$i.csv; done; printf %s '%PDF-1.4' > out/x.bin; "
+                  "ln -s notes.md link")
+    assert len(r["made"]) == 8 and wrote == ["workspace.json"] * 2          # Its number, then what it made.
+    rows = {x["path"]: x for x in space.listing()["rows"]}
+    assert rows["out"]["folder"] and "type" not in rows["out"]
+    assert {k: rows["out/1.csv"][k] for k in ("type", "family", "kind", "origin", "size")} == {
+        "type": "CSV", "family": "data", "kind": "data", "origin": "made by a command", "size": 4}
+    assert rows["out/x.bin"]["type"] == "PDF" and rows["link"]["link"] and "type" not in rows["link"]
+    assert rows["notes.md"]["about"] == "what was found" and rows["notes.md"]["origin"] == "written by Haskap"
+    assert space.listing(limit=2)["more"] == len(rows) - 2
+    lines = space.summary()["lines"]
+    assert "out/, 7 files (6 data files, 1 file)" in lines and "notes.md: what was found" in lines
+
+
+# A tar archive that is not compressed is listed as one, whatever the first file in it is.
+def test_a_plain_tar_is_listed_as_a_tar(space):
+    from harness.platform import native
+
+    label = native.part("file_kinds").file_type
+    for entries in ({"a.txt": b"text"}, {"logo.svg": b"<svg></svg>"}):
+        whole = _tar("w", entries)
+        assert label("things.tar", whole) == ("TAR", "archive")
+        assert label("things.tar.gz", _tar("w:gz", entries)) == ("TAR.GZ", "archive")
+    assert label("things.zip", _zip({"a.txt": b"text"})) == ("ZIP", "archive")
+    space.dir.mkdir(parents=True, exist_ok=True)
+    (space.dir / "things.tar").write_bytes(whole)
+    assert [r["type"] for r in space.listing()["rows"]] == ["TAR"]
+
+
+# What Haskap said about a file stands by when it was said, also where that time is kept as text.
+def test_a_note_whose_time_is_kept_as_text_keeps_its_place(space):
+    space.ensure()
+    for name, said in (("old", 1_600_000_000), ("folder", 1_700_000_010), ("new", 1_700_000_030)):
+        (space.dir / name).mkdir()
+        (space.dir / name / "a.txt").write_text("a")
+        os.utime(space.dir / name, (said, said))
+    kept = {f"folder/{when}.txt": {"about": f"said at {when}", "at": when}
+            for when in ("1700000020", 1_700_000_000, "no time")}
+    space._save_meta({"files": kept, "groups": []})
+    names = [line.split(":")[0].split(",")[0] for line in space.summary()["lines"]]
+    assert names == ["new/", "folder/1700000020.txt", "folder/", "folder/no time.txt",
+                     "folder/1700000000.txt", "old/"]

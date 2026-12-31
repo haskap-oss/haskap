@@ -24,8 +24,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from harness.platform import native
 
 # The prices, litellm's table and a request's size are in Rust: src/record/prices.rs in
@@ -131,9 +129,8 @@ class Table:
 @lru_cache(maxsize=4)
 def _configured_at(path: str, mtime: float) -> Table:
     try:
-        raw = yaml.load(Path(path).read_text(encoding="utf-8"),
-                        Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) or {}
-    except (OSError, yaml.YAMLError):
+        raw = native.yaml(Path(path).read_text(encoding="utf-8")) or {}
+    except (OSError, native.yaml_error()):
         raw = {}
     version = str(raw.get("version") or "")
     label = f"config/prices.yaml {version}".strip()

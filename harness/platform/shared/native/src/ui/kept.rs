@@ -6,8 +6,9 @@
 
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
@@ -21,12 +22,21 @@ use crate::hash::{self, Marks};
 // The most answers known (a few lists for each browser signed in).
 const MOST: usize = 64;
 
-// Adds a file's name, size, times and number to ``out``: a file written again, or replaced, differs in one of them.
+// How long after a file was written it may be written again and have the same time: more than a tick of the clock that
+// files are given their times from (at most 16 ms).
+const TICK: Duration = Duration::from_millis(40);
+
+// Returns: ``time`` in nanoseconds since 1970, 0 for none.
+fn nanos(time: std::io::Result<SystemTime>) -> u128 {
+    let since = time.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+    since.map_or(0, |d| d.as_nanos())
+}
+
+// Adds a file's name, size, times and number to ``out``: a file written again, or replaced, differs in one of them,
+// but for one written just now, whose time a later change may have too: that one is another each time it is looked at.
 fn seen(out: &mut Sha256, path: &Path, about: &Metadata) {
-    let time = |t: std::io::Result<std::time::SystemTime>| {
-        let since = t.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
-        since.map_or(0, |d| d.as_nanos()).to_le_bytes()
-    };
+    static LOOKS: AtomicU64 = AtomicU64::new(1);
+    let time = |t| nanos(t).to_le_bytes();
     out.update(path.as_os_str().as_encoded_bytes());
     out.update([0]);
     out.update(about.len().to_le_bytes());
@@ -37,6 +47,21 @@ fn seen(out: &mut Sha256, path: &Path, about: &Metadata) {
         out.update(about.ino().to_le_bytes());
         out.update(about.ctime().to_le_bytes());
         out.update(about.ctime_nsec().to_le_bytes());
+    }
+    // (When it changed, which on Unix nobody can set back.)
+    #[cfg(unix)]
+    let changed = {
+        use std::os::unix::fs::MetadataExt;
+        let (s, ns) = (about.ctime(), about.ctime_nsec());
+        u128::try_from(i128::from(s) * 1_000_000_000 + i128::from(ns)).unwrap_or(0)
+    };
+    #[cfg(not(unix))]
+    let changed = {
+        out.update(time(about.created()));
+        nanos(about.modified())
+    };
+    if nanos(Ok(SystemTime::now())).abs_diff(changed) < TICK.as_nanos() {
+        out.update(LOOKS.fetch_add(1, Ordering::Relaxed).to_le_bytes());
     }
 }
 
@@ -66,7 +91,8 @@ fn walk(out: &mut Sha256, at: &Path, parts: &[&str]) {
     }
 }
 
-// Returns: A mark of how the files look now, another one once any was written, made, replaced or removed. Each of
+// Returns: A mark of how the files look now, another one once any was written, made, replaced or removed
+//   (and while one was just written: see seen). Each of
 //   ``places`` is a folder and which files under it, their names apart by "/" ("*/audit.jsonl": of each folder in it).
 #[pyfunction]
 fn mark(py: Python<'_>, places: Vec<(PathBuf, String)>) -> String {

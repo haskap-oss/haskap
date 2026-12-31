@@ -16,6 +16,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import io
+import struct
 from pathlib import Path
 
 SVG = Path(__file__).resolve().parent / "assets" / "haskap-oss.svg"
@@ -60,14 +61,17 @@ def _image(size: int):
 
 
 # Returns: an ICO holding the SVG at ICO_SIZES (by default 16, 32 and 48), each rendered at
-#   its own size (not scaled down from a larger one).
+#   its own size (not scaled down from a larger one) and held as the PNG it is. (Written here:
+#   loading Pillow for it was a tenth of what Haskap does until its first page shows.)
 @functools.cache
 def ico(sizes: tuple[int, ...] = ICO_SIZES) -> bytes:
-    big = max(sizes)
-    out = io.BytesIO()
-    _image(big).save(out, format="ICO", sizes=[(s, s) for s in sizes],
-                     append_images=[_image(s) for s in sizes if s != big])
-    return out.getvalue()
+    pngs = [(s, png(s)) for s in sorted(sizes)]
+    # (Each image's row: its sides, 0 for 256, no palette, one plane of 32 bits, its length and place.)
+    at, rows = 6 + 16 * len(pngs), b""
+    for s, data in pngs:
+        rows += struct.pack("<BBBBHHII", s % 256, s % 256, 0, 0, 1, 32, len(data), at)
+        at += len(data)
+    return struct.pack("<HHH", 0, 1, len(pngs)) + rows + b"".join(data for _, data in pngs)
 
 
 # Returns: an ICNS of the SVG (macOS app icon), with its 16 to 1024 px images.

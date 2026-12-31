@@ -280,8 +280,11 @@ class UIState:
     # ---- The control loop -------------------------------------------------
 
     TICK_SECONDS = 5.0
+    # How long after the start the first of them is: it reads the whole catalog, which a slow computer
+    # would do at the same time as the first page.
+    FIRST_SECONDS = 4.0
 
-    # Ticks catalog entries' long-lived services and the notifications now, then every
+    # Ticks catalog entries' long-lived services and the notifications FIRST_SECONDS from now, then every
     # TICK_SECONDS until stop_control, the saved workflows whose time has come, and the entries'
     # scheduled jobs when due.
     # Side effects: Starts a daemon thread (once).
@@ -292,6 +295,8 @@ class UIState:
         # Ticks every TICK_SECONDS until stopped; an error is printed to stderr and the next
         # tick tries again.
         def loop() -> None:
+            if self._control_stop.wait(self.FIRST_SECONDS):
+                return
             from harness.entries import listening, schedules, services
             from harness.ui import workflow_schedules
 
@@ -2468,7 +2473,7 @@ class Handler(BaseHTTPRequestHandler):
             # being drawn sends nothing but GETs.
             from harness.voice import route as voice_route
 
-            return self._json(*voice_route.status())
+            return self._json(*voice_route.status(brief="brief" in query))
 
         if path == "/api/local-models/status":
             # Settings, Models, Local model: local models Haskap runs (harness.local_llm.route):

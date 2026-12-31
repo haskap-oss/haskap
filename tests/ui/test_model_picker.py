@@ -819,6 +819,35 @@ def test_no_sideways_scroll_and_the_phone_sheet(full, tmp_path, width, height, s
         page.close()
 
 
+# On a small phone the menu is a sheet from its first frame when its list is known already, and stays one: the
+# fresh list that comes a moment later does not move it under a finger.
+def test_a_menu_whose_list_is_known_is_a_sheet_at_once_and_stays_one(full, tmp_path):
+    page = Page(tmp_path / "chrome", width=390, height=480)
+    try:
+        _start(page, full)
+        first = page.js("""
+await until(() => document.querySelector('#box [data-part=composer-model]:not([hidden])'), 30000);
+await HaskapModelPicker.load('');
+const real = window.fetch;
+window.fetch = async (url, how) => {
+  if (String(url).includes('/api/composer/models') && !String(url).includes('cached=1')) await new Promise(r => { window.letItCome = r; });
+  return real(url, how); };
+document.querySelector('#box [data-part=composer-model]').click();
+await new Promise(requestAnimationFrame);
+const m = document.querySelector('[data-part=composer-model-menu]');
+window.sheets = [m.dataset.sheet];
+new MutationObserver(() => sheets.push(m.dataset.sheet)).observe(m, {attributeFilter: ['data-sheet']});
+return {sheet: m.dataset.sheet, rows: m.querySelectorAll('[data-part=composer-model-row]').length, held: !!window.letItCome};""")
+        assert first["held"] and first["rows"] and first["sheet"] == "true", first
+        got = page.js("const old = document.querySelector('[data-part=composer-model-row]'); letItCome();"
+                      " await until(() => !old.isConnected, 20000); return sheets.concat("
+                      "document.querySelector('[data-part=composer-model-menu]').dataset.sheet)")
+        assert set(got) == {"true"}, got
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
 # In a conversation, choosing a model moves this conversation to it (and its effort), and
 # Haskap's model for new ones with it.
 def test_choosing_in_a_conversation_moves_it(plan, tmp_path, monkeypatch):

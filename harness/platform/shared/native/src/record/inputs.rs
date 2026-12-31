@@ -149,7 +149,12 @@ impl What {
         if let Some(kind) = KEPT.iter().find(|k| recorded.is(k)) {
             return Ok(What::Kind(kind));
         }
-        let ext = extension(&field(row, "name")?)?;
+        What::by_name(&field(row, "name")?)
+    }
+
+    // Returns: What a file named ``name`` is.
+    pub fn by_name(name: &Text) -> PyResult<What> {
+        let ext = extension(name)?;
         Ok(match by_ext(KINDS, &ext) {
             Some(kind) => What::Kind(kind),
             None => What::Plain(by_ext(PLAIN, &ext).unwrap_or("file")),

@@ -894,16 +894,24 @@ impl Event {
 
     // Returns: Its detail ``name`` as text, or "".
     fn text(&self, name: &str) -> &str {
-        let Body::Told(fields) = &self.body else {
-            return "";
-        };
-        fields
-            .iter()
-            .find_map(|(k, v)| match v {
-                Field::Text(s) if *k == name => Some(&**s),
-                _ => None,
-            })
-            .unwrap_or("")
+        match &self.body {
+            Body::Told(fields) => fields
+                .iter()
+                .find_map(|(k, v)| match v {
+                    Field::Text(s) if *k == name => Some(&**s),
+                    _ => None,
+                })
+                .unwrap_or(""),
+            _ => "",
+        }
+    }
+
+    // Returns: Whether it is a program that a command started, told beside that command.
+    fn is_a_start(&self) -> bool {
+        match &self.body {
+            Body::Program { allowed, .. } => *allowed,
+            _ => self.text("text").starts_with("Started "),
+        }
     }
 
     // Returns: Its detail ``name`` as a whole number, or 0.
@@ -1054,6 +1062,14 @@ impl Event {
     }
 }
 
+// An event of a run: the place of its source in SOURCES, the entry run it is of, and that one's own step.
+struct Found<'a> {
+    source: usize,
+    ev: &'a Event,
+    run: Option<&'a Run>,
+    own: &'a str,
+}
+
 // One line of what a step is doing now: a model asked, however many times in a row, or another event as it is.
 enum Doing<'a> {
     Asked {
@@ -1188,6 +1204,23 @@ impl Records {
         Ok(())
     }
 
+    // Returns: Every event, oldest first.
+    fn found(&self) -> impl DoubleEndedIterator<Item = Found<'_>> {
+        let f = self.followed.as_ref().expect("the records were followed");
+        f.order.iter().enumerate().map(move |(n, (s, i))| {
+            let source = usize::from(*s);
+            let run = f.run[n].map(|r| r as usize);
+            let place = run.and_then(|r| f.places[r].as_ref());
+            let own = f.own[n].zip(place);
+            Found {
+                source,
+                ev: &self.sources[source].events[*i as usize],
+                run: run.map(|r| &f.runs[r]),
+                own: own.map_or("", |(step, p)| &p.graph.get().steps[step as usize]),
+            }
+        })
+    }
+
     // Returns: {"events" (those of ``since``, at most MAX_EVENTS; every one without it), "steps", "counts" (the lines
     //   read of each source, or as far as ``since`` goes), "given" (how many of that are given now, where there are
     //   more of them; else 0), "more" (whether there is anything left)}.
@@ -1212,12 +1245,8 @@ impl Records {
             to.map_or(self.sources[s].lines, |to| of(Some(to), s).unwrap_or(0))
         });
         let (before, mut seen, mut left) = (since.map_or(0, |x| x.given), 0, false);
-        let f = self.followed.as_ref().expect("the records were followed");
-        for (n, (s, i)) in f.order.iter().enumerate().filter(|_| events) {
-            let (s, ev) = (
-                usize::from(*s),
-                &self.sources[usize::from(*s)].events[*i as usize],
-            );
+        for x in self.found().filter(|_| events) {
+            let (s, ev) = (x.source, x.ev);
             if ev.line < from[s] || ev.line >= to[s] {
                 continue;
             }
@@ -1229,16 +1258,12 @@ impl Records {
                 left = true;
                 break;
             }
-            let run = f.run[n].map(|r| r as usize);
-            let place = run.and_then(|r| f.places[r].as_ref());
-            let own = f.own[n]
-                .zip(place)
-                .map_or("", |(step, p)| &p.graph.get().steps[step as usize]);
-            given.append(ev.object(py, SOURCES[s].0, run.map(|r| &f.runs[r]), own, said)?)?;
+            given.append(ev.object(py, SOURCES[s].0, x.run, x.own, said)?)?;
         }
         for (s, (name, _)) in SOURCES.iter().enumerate() {
             counts.set_item(name, to[s])?;
         }
+        let f = self.followed.as_ref().expect("the records were followed");
         for (run, place) in f.runs.iter().zip(&f.places) {
             let (own, rounds, step) = (PyDict::new(py), PyDict::new(py), PyDict::new(py));
             let mut current = "";
@@ -1281,12 +1306,9 @@ impl Records {
     //   the tool it used last}).
     fn doing<'py>(&self, out: &Bound<'py, PyDict>, said: &Bound<'py, PyAny>) -> PyResult<()> {
         let py = out.py();
-        let f = self.followed.as_ref().expect("the records were followed");
         let mut doing: IndexMap<&str, VecDeque<Doing<'_>>> = IndexMap::new();
         let mut used: IndexMap<&str, &str> = IndexMap::new();
-        for ((s, i), run) in f.order.iter().zip(&f.run) {
-            let ev = &self.sources[usize::from(*s)].events[*i as usize];
-            let run = run.map(|r| &f.runs[r as usize]);
+        for Found { ev, run, .. } in self.found() {
             let node = ev.node(run);
             let moved = matches!(ev.body, Body::Moved { .. });
             let shown = ["model", "tool", "command", "file", "note", "check"].contains(&ev.kind);
@@ -1368,16 +1390,15 @@ pub enum Want<'a> {
 // The records read, of the runs looked at last (the latest last), each with a lock of its own.
 static READ: Kept<Records> = Kept::new(KEPT_RUNS);
 
-// Returns: What Records.answer gives of run folder ``folder``, or for ``want`` Now also what Records.doing puts there.
-//   ``graph`` and ``said`` are Python's: an entry point's graph, and a saying in words.
-pub fn read<'py>(
+// Gives ``then`` run folder ``folder``'s records, read as far as they go now, each event with whose it is and its
+//   step. ``graph`` is Python's: an entry point's graph.
+fn looked<'py, T>(
     py: Python<'py>,
     folder: &Path,
-    want: &Want<'_>,
     helpers: &Helpers,
     graph: &Bound<'py, PyAny>,
-    said: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyDict>> {
+    then: impl FnOnce(&Records) -> PyResult<T>,
+) -> PyResult<T> {
     let records = READ.of(py, folder);
     let mut records = records
         .lock_py_attached(py)
@@ -1387,15 +1408,112 @@ pub fn read<'py>(
     let grew = py.detach(|| me.look(folder, helpers));
     let grew = grew.inspect_err(|_| me.followed = None)?;
     me.follow(py, grew, graph)?;
-    let (since, events) = match want {
-        Want::Events(since) => (*since, true),
-        Want::Steps | Want::Now => (None, false),
-    };
-    let out = me.answer(py, since, events, said)?;
-    if matches!(want, Want::Now) {
-        me.doing(&out, said)?;
-    }
-    Ok(out)
+    then(me)
+}
+
+// Returns: What Records.answer gives of run folder ``folder``, or for ``want`` Now also what Records.doing puts there.
+//   ``said`` is Python's: a saying in words.
+pub fn read<'py>(
+    py: Python<'py>,
+    folder: &Path,
+    want: &Want<'_>,
+    helpers: &Helpers,
+    graph: &Bound<'py, PyAny>,
+    said: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyDict>> {
+    looked(py, folder, helpers, graph, |me| {
+        let (since, events) = match want {
+            Want::Events(since) => (*since, true),
+            Want::Steps | Want::Now => (None, false),
+        };
+        let out = me.answer(py, since, events, said)?;
+        if matches!(want, Want::Now) {
+            me.doing(&out, said)?;
+        }
+        Ok(out)
+    })
+}
+
+// Returns: The last ``most`` commands and tool calls of the workflow steps ``nodes`` in run folder ``folder``, oldest
+//   first: what a command itself started is left out, unless there is nothing else.
+pub fn did<'py>(
+    py: Python<'py>,
+    folder: &Path,
+    nodes: &[String],
+    most: usize,
+    helpers: &Helpers,
+    graph: &Bound<'py, PyAny>,
+    said: &Bound<'py, PyAny>,
+) -> PyResult<Vec<Bound<'py, PyDict>>> {
+    looked(py, folder, helpers, graph, |me| {
+        let mine = || {
+            me.found().rev().filter(|x| {
+                matches!(x.ev.kind, "command" | "tool")
+                    && nodes.iter().any(|n| n == x.ev.node(x.run))
+            })
+        };
+        let mut last: Vec<_> = mine().filter(|x| !x.ev.is_a_start()).take(most).collect();
+        if last.is_empty() {
+            last = mine().take(most).collect();
+        }
+        let each = last.into_iter().rev();
+        each.map(|x| x.ev.object(py, SOURCES[x.source].0, x.run, x.own, said))
+            .collect()
+    })
+}
+
+// How a workflow step at work goes: how often it began, when it last began and when it last did anything (in seconds),
+// and the more of its model requests and its commands since it began.
+#[derive(IntoPyObject, Default)]
+pub struct Going {
+    began: usize,
+    since: f64,
+    last: f64,
+    asked: usize,
+}
+
+// Returns: (the steps of run folder ``folder``, as Records.answer gives them; how each of them goes that is at work and
+//   has done something).
+pub fn going<'py>(
+    py: Python<'py>,
+    folder: &Path,
+    helpers: &Helpers,
+    graph: &Bound<'py, PyAny>,
+    said: &Bound<'py, PyAny>,
+) -> PyResult<(Bound<'py, PyAny>, HashMap<String, Going>)> {
+    looked(py, folder, helpers, graph, |me| {
+        let steps = me
+            .answer(py, None, false, said)?
+            .as_any()
+            .get_item("steps")?;
+        let mut how: HashMap<&str, (Going, [usize; 2])> = HashMap::new();
+        for x in me.found() {
+            let (at, node) = (x.ev.at.iso(), x.ev.node(x.run));
+            let step = steps.cast::<PyDict>()?.get_item(node)?;
+            let state = step.map(|s| s.get_item("state")).transpose()?;
+            if at.is_empty() || !state.is_some_and(|s| s.eq("working").unwrap_or(false)) {
+                continue;
+            }
+            let at = py::epoch(&at)?;
+            let new = !how.contains_key(node);
+            let (go, counts) = how.entry(node).or_default();
+            if x.ev.kind == "step" && x.ev.text("state") == "working" {
+                go.began += 1;
+                (go.since, *counts) = (at, [0, 0]);
+            } else if new {
+                go.since = at;
+            }
+            go.last = at;
+            match x.ev.kind {
+                "model" => counts[0] += 1,
+                "command" => counts[1] += 1,
+                _ => {}
+            }
+            go.asked = counts[0].max(counts[1]);
+        }
+        let how = how.into_iter().map(|(k, (go, _))| (k.into(), go));
+        Ok((steps, how.collect()))
+    })
 }
 
 // Returns: What plan step ``step`` started, of the whole lines ``data`` of a record of programs: (when, the event

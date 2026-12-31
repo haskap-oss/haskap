@@ -39,7 +39,7 @@ import threading
 import time
 from pathlib import Path
 
-import yaml
+from harness.platform import native
 
 ROUTES = ("/realtime", "/v1/realtime")
 PRICES_FILE = Path(__file__).resolve().parents[2] / "config" / "realtime-prices.yaml"
@@ -56,7 +56,7 @@ class FrameError(ValueError):
 
 @functools.lru_cache(maxsize=1)
 def table() -> dict:
-    return yaml.safe_load(PRICES_FILE.read_text(encoding="utf-8")) or {}
+    return native.yaml(PRICES_FILE.read_text(encoding="utf-8")) or {}
 
 
 # Returns: The pinned price of Realtime model ``model`` (a dated snapshot as its model), or None.

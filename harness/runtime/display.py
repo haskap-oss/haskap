@@ -38,8 +38,6 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-import yaml
-
 from harness.platform import native
 from harness.runtime import file_lock, no_core
 from harness.runtime.data_copy import deepcopy
@@ -76,8 +74,8 @@ def declared(name: str = "xvfb") -> dict:
 
     path = harness_root() / "config" / "sandbox_tools.yaml"
     try:
-        data = _READ.get(path, lambda: yaml.safe_load(path.read_text(encoding="utf-8")) or {})
-    except (OSError, yaml.YAMLError):
+        data = _READ.get(path, lambda: native.yaml(path.read_text(encoding="utf-8")) or {})
+    except (OSError, native.yaml_error()):
         return {}
     return deepcopy(dict(data.get(name) or {}))
 

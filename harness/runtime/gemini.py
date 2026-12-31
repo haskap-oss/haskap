@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import yaml
+from harness.platform import native
 
 PROTOCOL = "gemini"
 PAYER = "gemini"
@@ -47,7 +47,7 @@ class GeminiUnbounded(GeminiError):
 
 @functools.lru_cache(maxsize=1)
 def extras() -> dict:
-    return yaml.safe_load(EXTRAS_FILE.read_text(encoding="utf-8")) or {}
+    return native.yaml(EXTRAS_FILE.read_text(encoding="utf-8")) or {}
 
 
 # Returns: The pinned text price of ``model`` (config/prices.yaml's gemini/<model>, else

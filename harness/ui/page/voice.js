@@ -69,8 +69,8 @@
     if (!statusOnce || fresh) {
       statusOnce = (async () => {
         try {
-          if (typeof api === 'function') return await api('/api/voice/status');
-          return await (await fetch('/api/voice/status', {headers: {'X-Haskap-Session': (typeof SESSION === 'string') ? SESSION : ''}})).json();
+          if (typeof api === 'function') return await api('/api/voice/status?brief=1');
+          return await (await fetch('/api/voice/status?brief=1', {headers: {'X-Haskap-Session': (typeof SESSION === 'string') ? SESSION : ''}})).json();
         } catch (e) { if (e && e.message === 'locked') throw e; return {state: 'unknown'}; }
       })().catch(() => ({state: 'unknown'}));
       if (fresh) statusOnce.then(tellReady);

@@ -54,8 +54,6 @@ import time
 import urllib.request
 from pathlib import Path
 
-import yaml
-
 from harness.machines import local_vm, registry, ssh_machine, tunnel, vm_hold
 from harness.machines.registry import MachineError
 from harness.runtime import file_lock, run_control
@@ -466,6 +464,8 @@ WantedBy=timers.target
 #   systemd manager kept running (a step's scope), the SSH server's drop-in and the idle
 #   power-off; READY_FILE last.
 def cloud_init(k: dict) -> tuple[str, str]:
+    import yaml
+
     files = [(f"/etc/ssh/haskap/{USER}", k["login_pub"] + "\n", "0644"),
              ("/etc/ssh/sshd_config.d/40-haskap.conf", _SSHD_DROP_IN, "0644"),
              ("/usr/local/sbin/haskap-idle", _IDLE_SCRIPT, "0755"),

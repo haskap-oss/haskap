@@ -425,6 +425,16 @@ def test_documents_are_read_as_pyyaml_reads_them():
     for text in texts:
         ours, theirs = manifest._RULES.yaml(text), yaml.load(text, yaml.CSafeLoader)
         assert repr(ours) == repr(theirs)
+    # A date whose time or zone is on the next line is a date.
+    for text in ("b: 2026-12-31\n  10:00:00\n", "b: 2026-12-31 10:00:00\n  +02:00\n", "- 2026-12-31\n  10:00:00\n  Z\n",
+                 "[2026-12-31\n 10:00:00]", "b: 2026-12-31\n  is a day\n", "b: 1\n  2\nc: ~\n  yes\n"):
+        ours, theirs = manifest._RULES.yaml(text), yaml.load(text, yaml.CSafeLoader)
+        assert repr(ours) == repr(theirs)
+    # Of a key that is there twice in what a mapping takes over, the same row stands.
+    for text in ("<<: {1: a, 1: b}\n", "a: &x {1: a, 1: b}\nb:\n  <<: *x\n  2: c\n", "<<: {11: a, 11: b}\n",
+                 "<<: {x: a, x: b}\n", "<<: {xy: a, z1: c, xy: b}\nz1: d\n"):
+        ours, theirs = manifest._RULES.yaml(text), yaml.load(text, yaml.CSafeLoader)
+        assert repr(ours) == repr(theirs)
     twice = manifest._RULES.yaml("a: &x [1]\nb: *x\n")
     assert twice["a"] is twice["b"]
 

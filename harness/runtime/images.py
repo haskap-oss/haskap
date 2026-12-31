@@ -22,8 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import yaml
-
+from harness.platform import native
 from harness.ui.words import N_
 
 ROUTES = ("/images/generations", "/images/edits")
@@ -51,7 +50,7 @@ class ImageError(ValueError):
 
 @functools.lru_cache(maxsize=1)
 def table() -> dict:
-    return yaml.safe_load(PRICES_FILE.read_text(encoding="utf-8")) or {}
+    return native.yaml(PRICES_FILE.read_text(encoding="utf-8")) or {}
 
 
 @dataclass(frozen=True)

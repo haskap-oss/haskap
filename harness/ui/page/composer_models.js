@@ -319,17 +319,25 @@
 
     // The pop-up's height: never past the window. Over the composer it takes the room above it;
     // on a narrow screen where what it holds does not fit there, it becomes a sheet along the
-    // bottom (decided when it opens and when the window changes size, not while it is used).
+    // bottom (decided when its list is first drawn on the page and when the window changes size,
+    // not while it is used). Returns: whether it was placed.
     function place(decide) {
-      if (o.place === false || !holder.isConnected || holder.classList.contains('aw-model-menu')) return;
+      if (o.place === false || !holder.isConnected || holder.classList.contains('aw-model-menu')) return false;
       // (Its parent, not its offsetParent: a sheet is fixed and has none.)
       const box = holder.parentElement;
-      if (!box) return;
+      if (!box) return false;
       const need = top.offsetHeight + scroll.scrollHeight + foot.offsetHeight + 2;
       const above = box.getBoundingClientRect().top - 16;
       if (decide) holder.dataset.sheet = String(innerWidth <= 620 && above < Math.min(need, 0.7 * innerHeight, 560));
       const room = holder.dataset.sheet === 'true' ? Math.min(0.85 * innerHeight, 640) : Math.max(160, Math.min(560, 0.7 * innerHeight, above));
       holder.style.maxHeight = Math.floor(room) + 'px';
+      return true;
+    }
+    // Places it for the list drawn in it; the first one says whether it is a sheet.
+    function placeList() {
+      if (place(!placed)) placed = true;
+      // (The height can move the list.)
+      if (active) active.scrollIntoView({block: 'nearest'});
     }
     const onResize = () => { if (!holder.isConnected) { removeEventListener('resize', onResize); return; } place(true); };
     addEventListener('resize', onResize);
@@ -660,10 +668,8 @@
       // Focus in the search on open, and kept there (or where it was) when drawn again.
       if (o.focus !== false && (!had || had === search || !holder.contains(had))) search.focus({preventScroll: true});
       if (v && Array.isArray(v.plans)) {
-        place(!placed); placed = true;
+        placeList();
         holder.dataset.ready = 'true';
-        // (Placed again: the sheet's height can move the list.)
-        if (active) active.scrollIntoView({block: 'nearest'});
       } else place(false);
     }
 
@@ -693,6 +699,8 @@
     });
 
     draw(seen.get(cid) || null);
+    // (Its opener puts it on the page once this returns: a list known already is placed then, before it is seen.)
+    if (view) queueMicrotask(placeList);
     read(false);
   }
 
