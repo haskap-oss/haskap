@@ -105,12 +105,14 @@ def test_the_managers_variables_reach_systemd_run_alone_not_the_entry(monkeypatc
         env_python: str = ""
         env_helper: str | None = None
         root: str | None = None
+        held: tuple = ()
 
     got = SimpleNamespace(layout=Layout(), cmd=lambda: ["/bin/true"], env={"A": "1"},
                           tokens={"T": "hx-t"}, memory_mb=64, tasks_max=0,
                           entry=SimpleNamespace(id="e"), signin=None, stack=None, mac=None,
-                          program_env=lambda env: env)
+                          program_env=lambda env: env, hold=lambda _roots: None)
     b = object.__new__(broker.Broker)
+    b._shared_roots = list
     b.display_for = lambda _r: None
     b.browser_for = lambda _r, _e: None
     b._exec_guard = lambda _g, _r: None
