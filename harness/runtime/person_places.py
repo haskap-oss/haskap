@@ -21,6 +21,7 @@ from __future__ import annotations
 import fnmatch
 import functools
 import os
+import re
 import stat
 import sys
 from pathlib import Path
@@ -40,12 +41,31 @@ ACCOUNTS = (
     ".pgpass", ".my.cnf", ".mylogin.cnf", ".ansible/galaxy_token", ".subversion/auth", ".ssh", ".gnupg", ".pki",
     ".Xauthority", ".ICEauthority", ".openclaw", ".cursor", ".continue", ".codeium", ".windsurf", ".ollama/id_ed25519", ".ollama/history",
     ".config/Haskap*", ".haskap-vm-*",
+    ".env", ".modal.toml", ".supabase", ".railway", ".config/neonctl", ".sentryclirc", ".config/openstack", ".aliyun", ".runpod",
+    ".config/argocd", ".config/helm", ".continuum", ".anaconda/keyring", ".gitcookies", ".local/share/python_keyring",
+    ".streamlit/secrets.toml", ".mc", ".smbcredentials", ".config/filezilla", ".config/remmina", ".local/share/remmina",
+    ".local/share/DBeaverData", ".config/Postman", ".msmtprc", ".config/msmtp", ".mbsyncrc", ".config/isyncrc", ".authinfo*",
+    ".purple", ".config/weechat", ".weechat", ".electrum", ".bitcoin", ".ethereum", ".config/solana", ".step", ".aws-vault",
+    # Of these the sign-in alone: builds and tests need what is beside it.
+    ".dbt/profiles.yml", ".dbt/dbt_cloud.yml", ".minikube/ca.key", ".minikube/proxy-client-ca.key", ".minikube/certs",
+    ".minikube/profiles", ".minikube/machines", ".foundry/keystores", ".local/share/mkcert/rootCA-key.pem",
+    ".nuget/NuGet/NuGet.Config", ".config/NuGet/NuGet.Config", ".sbt/.credentials", ".sbt/credentials", ".ivy2/.credentials",
+    ".ivy2/credentials", ".config/pnpm/rc", ".config/pnpm/auth.ini", ".bunfig.toml",
+)
+# Agents and assistants no adapter of Haskap stands for.
+AGENTS = (
+    ".config/crush", ".local/share/crush", ".config/amp", ".local/share/amp", ".factory", ".augment", ".kiro",
+    ".local/share/kiro-cli", ".local/share/amazon-q", ".grok", ".vibe", ".config/manicode", ".local/share/zed", ".warp",
+    ".local/state/warp-terminal", ".config/io.datasette.llm", ".config/shell_gpt", ".config/aichat", ".config/fabric",
+    ".aider.chat.history.md", ".aider.input.history",
+    # (Not ~/.local/share/JetBrains, where the Toolbox keeps its programs, nor the servers of VS Code and Cursor.)
+    ".config/JetBrains", ".cache/JetBrains", ".vscode-server/data", ".cursor-server/data",
 )
 # Password managers and keyrings.
 PASSWORDS = (
     ".local/share/keyrings", ".local/share/kwalletd", ".password-store", ".config/op", ".op", ".config/1Password", ".1password",
     ".config/Bitwarden", ".config/Bitwarden CLI", ".config/keepassxc", ".cache/keepassxc", ".config/KeePass", ".config/sops",
-    ".config/age", ".config/Enpass", ".config/Proton Pass", ".config/lastpass", ".local/share/lpass", ".lpass",
+    ".config/age", ".config/rbw", ".config/gopass", ".local/share/gopass", ".config/Enpass", ".config/Proton Pass", ".config/lastpass", ".local/share/lpass", ".lpass",
     "Library/Keychains", "Library/Group Containers/2BUA8C4S2C.com.1password",
     "Library/Application Support/1Password", "Library/Application Support/Bitwarden", "Library/Application Support/KeePassXC",
 )
@@ -55,6 +75,8 @@ HISTORIES = (
     ".bash_history", ".zsh_history", ".zsh_sessions", ".bash_sessions", ".python_history", ".node_repl_history",
     ".psql_history", ".mysql_history", ".sqlite_history", ".rediscli_history", ".irb_history", ".duckdb_history",
     ".local/share/fish/fish_history", ".local/share/fish/fish_history*", ".ipython", ".local/share/recently-used.xbel",
+    ".local/share/atuin", ".local/share/mcfly", ".local/share/nushell", ".config/nushell", ".local/state/bash", ".local/state/zsh",
+    ".local/state/python", ".local/state/less", ".cache/zsh",
 )
 # Desktop programs with an account or conversations of the person's: editors with agents in them (their own history of the
 # files edited too), Claude, mail and messages. Under ~/.config and, for a Mac, ~/Library/Application Support.
@@ -90,7 +112,7 @@ MOVED = ("KUBECONFIG", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE", "CLOUDS
          "MYSQL_HISTFILE", "SQLITE_HISTORY", "REDISCLI_HISTFILE", "LESSHISTFILE", "IPYTHONDIR", "IPYTHON_DIR")
 # Those that name a folder in which only some files are an account's.
 MOVED_IN = {"CARGO_HOME": ("credentials", "credentials.toml"), "DOCKER_CONFIG": ("config.json",),
-            "HF_HOME": ("token", "stored_tokens")}
+            "HF_HOME": ("token", "stored_tokens"), "XDG_RUNTIME_DIR": ("containers/auth.json",)}
 # The folders a person may have moved, with where they are under a home.
 XDG = {"XDG_CONFIG_HOME": ".config/", "XDG_DATA_HOME": ".local/share/", "XDG_STATE_HOME": ".local/state/",
        "XDG_CACHE_HOME": ".cache/"}
@@ -112,7 +134,7 @@ def named() -> tuple[tuple[str, ...], dict[str, str]]:
     from adapters.gstack_adapter.browser_signins import BROWSERS as THEIRS
     from harness.entries import registry
 
-    out = [*ACCOUNTS, *PASSWORDS, *HISTORIES, *OTHER_BROWSERS]
+    out = [*ACCOUNTS, *AGENTS, *PASSWORDS, *HISTORIES, *OTHER_BROWSERS]
     out += [top + b for b in (*BROWSERS, *(b[3] for b in THEIRS if b[3])) for top in (".config/", ".cache/")]
     out += [".config/" + a for a in APPS]
     out += ["Library/Application Support/" + b for b in (*APPS, *MAC_BROWSERS, *(b[1] for b in THEIRS if b[1]))]
@@ -144,6 +166,11 @@ def _under(top: Path, pattern: str) -> list[str]:
     return there + ([str(path.parent / plain)] if "*" not in plain and plain.strip(".-_") else [])
 
 
+# Returns: ``path`` with a "~" at its start as the home it stands for, as the programs that read such a variable have it.
+def _at_home(path: str, home: str | None) -> str:
+    return (home or os.path.expanduser("~")) + path[1:] if path == "~" or path.startswith("~/") else path
+
+
 # Returns: Whether closing ``path``, which a variable names, would close more than an account's own: the home itself or a
 #   folder above it, a folder at the top of the disk, a device ($HISTFILE may be /dev/null), or a path that is not a full one.
 def _too_wide(path: str, homes: list[str]) -> bool:
@@ -158,6 +185,7 @@ def closed(environ=None) -> list[str]:
     from harness.runtime import sandbox
 
     env = os.environ if environ is None else environ
+    env = {k: _at_home(v, env.get("HOME")) for k, v in env.items()}
     homes = [Path(h) for h in sandbox.homes()]
     if env.get("HOME") and Path(env["HOME"]) not in homes:
         homes.append(Path(env["HOME"]))
@@ -174,17 +202,82 @@ def closed(environ=None) -> list[str]:
         if name in tops:
             out += [os.path.join(tops[name], f) for f in files]
     lead = [os.path.join(tops[name], under) if under else tops[name] for name, under in moved.items() if name in tops]
-    lead += [p for name in MOVED for p in (env.get(name) or "").split(os.pathsep if name == "KUBECONFIG" else "\0") if p]
+    lead += [_at_home(p, env.get("HOME")) for name in MOVED for p in (env.get(name) or "").split(os.pathsep if name == "KUBECONFIG" else "\0") if p]
     out += [p for p in lead if not _too_wide(p, real_homes)]
     return list(dict.fromkeys(out))
+
+
+# At how many names of a closed place links are looked for, those at its top first and then folder by folder down: an agent's
+# old conversations are thousands of files, and this is done before every start.
+_LINKS_AT_MOST = 600
+# Where a link of a closed place leads to nothing of the person's alone.
+_SYSTEM = ("/usr/", "/bin/", "/sbin/", "/lib", "/etc/", "/opt/", "/nix/", "/snap/", "/dev/", "/proc/", "/sys/")
+
+
+# Returns: The files that links in ``closed`` places lead to (a sign-in kept in a folder of dotfiles): closed too, since they
+#   can be read where they are.
+# Left out: programs, what is the system's or in ``cwd``, and texts (*.md), which are an agent's instructions and often a
+#   file of another project: closing a file keeps its folder from being listed. A link to a folder is not followed.
+def linked(closed: list[str], cwd: Path) -> list[str]:
+    here, out = os.path.realpath(cwd) + os.sep, []
+    for top in dict.fromkeys(map(os.path.realpath, closed)):
+        folders, seen = [top], 0
+        while folders and seen < _LINKS_AT_MOST:
+            folder = folders.pop(0)
+            try:
+                entries = list(os.scandir(folder))
+            except OSError:
+                continue
+            seen += len(entries)
+            for e in entries:
+                if e.is_symlink():
+                    real = os.path.realpath(e.path)
+                    if not real.startswith((*_SYSTEM, here, top + os.sep)) and not real.endswith(".md") \
+                            and os.path.isfile(real) and not _is_program(real):
+                        out.append(real)
+                elif e.is_dir(follow_symlinks=False):
+                    folders.append(e.path)
+    return list(dict.fromkeys(out))
+
+
+# Returns: Whether the file ``path`` can be started and is a program by its first bytes (a file of settings may have the
+#   mode of one).
+def _is_program(path: str) -> bool:
+    try:
+        if not os.access(path, os.X_OK):
+            return False
+        with open(path, "rb") as f:
+            return f.read(4).startswith((b"#!", b"\x7fELF"))
+    except OSError:
+        return False
+
+
+# What makes a folder a project's: with one of these in it.
+_PROJECT = (".git", "pyproject.toml", "package.json", "Cargo.toml", "go.mod", "Makefile", "setup.py", "requirements.txt")
+
+
+# Returns: The topmost project ``folder`` is in or is, below every home ("" for none): agents write in projects and in their
+#   copies, so what a folder of PATH there holds counts for nothing.
+def _project_of(folder: str, homes: set[str]) -> str:
+    found = ""
+    while len(folder) > 1 and folder not in homes:
+        if "node_modules" in os.path.basename(folder) or any(os.path.lexists(os.path.join(folder, m)) for m in _PROJECT):
+            found = folder
+        folder = os.path.dirname(folder)
+    return found
 
 
 # Returns: What of ``closed`` places stays readable, so that the programs in them go on working: for each program on
 #   ``path`` (a PATH), what a link or a "#!" line there leads to, and the Python of the environment in ``cwd``. Paths with
 #   their links resolved, none of them a closed place itself.
-# ``cwd`` is a folder an agent may write: a folder of PATH in it counts for nothing, and a link of its environment only when
-#   it leads to a Python that is installed.
+# An agent may write in ``cwd``, in every project and its copies, and in the temporary folders, so a folder of PATH there
+#   counts for nothing: not in a project, an environment (pyvenv.cfg) or Haskap's own folders. One in a closed place, where
+#   a tool is a project itself (~/.hermes/hermes-agent), opens that tool and nothing its links lead to. A link of the
+#   environment in ``cwd`` counts only when it leads to a Python that is installed.
 def programs(closed: list[str], path: str, cwd: Path) -> list[str]:
+    from harness import paths
+    from harness.runtime import confined_driver, sandbox
+
     hide = {r for r in map(os.path.realpath, closed) if os.path.isdir(r)}
     if not hide:
         return []
@@ -193,13 +286,21 @@ def programs(closed: list[str], path: str, cwd: Path) -> list[str]:
     def place(real: str) -> str:
         return max((h for h in hide if real.startswith(h + os.sep)), key=len, default="")
 
-    here, out = os.path.realpath(cwd), []
+    homes = {os.path.realpath(h) for h in sandbox.homes()}
+    here = os.path.realpath(cwd)
+    theirs = [here, _project_of(here, homes) or here, *map(os.path.realpath, (
+        paths.data_dir(), paths.state_dir(), paths.cache_dir(), *confined_driver.temp_places()))]
+    out: list[str] = []
     for d in dict.fromkeys(path.split(os.pathsep)):
         folder = os.path.realpath(d) if os.path.isabs(d) else ""
-        if not folder or folder in _SYSTEM_BINS or folder == here or folder.startswith(here + os.sep):
+        if not folder or folder in _SYSTEM_BINS or any(folder == t or folder.startswith(t + os.sep) for t in theirs):
             continue
-        inside = place(folder)
-        if inside:
+        inside, project = place(folder) or (folder if folder in hide else ""), _project_of(folder, homes | hide)
+        if not project and os.path.exists(os.path.join(os.path.dirname(folder), "pyvenv.cfg")):
+            project = os.path.dirname(folder)
+        if project and not inside:
+            continue
+        if inside and folder not in hide:
             out.append(folder)
         try:
             entries = list(os.scandir(folder))
@@ -208,16 +309,15 @@ def programs(closed: list[str], path: str, cwd: Path) -> list[str]:
         for e in entries:
             for real in _led_to(e):
                 at = place(real)
-                if at and os.path.isfile(real) and os.access(real, os.X_OK):
+                if at and _is_program(real) and (not project or real.startswith(project + os.sep)):
                     out += _folder_of(real, at)
-                elif real == e.path and folder in hide and _runs(e):
-                    out.append(real)
     for name in (".venv", "venv"):
         real = os.path.realpath(os.path.join(here, name, "bin", "python"))
         at, top = place(real), os.path.dirname(os.path.dirname(real))
-        if at and os.path.basename(os.path.dirname(real)) == "bin" and top != at and os.path.isfile(real) \
+        if at and os.path.dirname(real) == os.path.join(top, "bin") and top != at and _is_program(real) \
+                and re.fullmatch(r"python(3(\.\d+)?)?", os.path.basename(real)) \
                 and any(fnmatch.fnmatchcase(n, "python3*") for n in _names(os.path.join(top, "lib"))):
-            out.append(top)
+            out += [p for p in (os.path.join(top, n) for n in ("bin", "lib", "pyvenv.cfg")) if os.path.exists(p)]
     return [p for p in dict.fromkeys(out) if p not in hide]
 
 
@@ -273,6 +373,10 @@ def _folder_of(real: str, at: str) -> list[str]:
 # Returns: (what is closed to a project's code with the working folder ``cwd``, what of that stays readable), for a program
 #   that is started with the PATH ``path``.
 def scope(cwd: Path, path: str) -> tuple[list[str], list[str]]:
-    shut = closed()
-    # (Windows and macOS: a sandbox there reads only what it is given, and none of these is.)
-    return shut, [] if sys.platform in ("win32", "darwin") else programs(shut, path, cwd)
+    here = os.path.realpath(cwd)
+    # (The project itself may be such a place, ~/.claude as a repository: its own code reads it.)
+    shut = [p for p in closed() if os.path.realpath(p) != here]
+    if sys.platform in ("win32", "darwin"):
+        # (A sandbox there reads only what it is given, and none of these is.)
+        return shut, []
+    return [*shut, *linked(shut, cwd)], programs(shut, path, cwd)
