@@ -3090,6 +3090,19 @@
  "Allow everything on {site} for this run": "Izinkan semuanya di {site} untuk eksekusi ini",
  "Version {version}, built by a run of jcode on itself from jcode {tag}. Its runs use it in place of that one, because you said yes to it. Forget it to go back to the jcode Haskap pins.": "Versi {version}, dibangun oleh eksekusi jcode atas dirinya sendiri dari jcode {tag}. Eksekusinya memakai versi ini sebagai pengganti yang itu, karena Anda menyetujuinya. Lupakan untuk kembali ke jcode yang dipatok Haskap.",
  "Your own build of jcode": "Build jcode Anda sendiri",
+ "Stored secret {name}": "Rahasia tersimpan {name}",
+ "stored in its page": "disimpan di halamannya",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "Ini berada di folder yang dipakai versi sebelumnya untuk memulai halaman DuckDB: versi sebelumnya dipakai lagi, sebuah eksekusi membuatnya, atau pada awalnya tidak semuanya bisa disalin. Ini tidak dipakai. Letaknya di {folder}: cari notebook yang hilang di sana sebelum melupakannya.",
+ "What an earlier version left ({number})": "Yang ditinggalkan versi sebelumnya ({number})",
+ "stored by its server for {project}": "disimpan oleh servernya untuk {project}",
+ "stored by its server in runs without a project": "disimpan oleh servernya di eksekusi tanpa proyek",
+ "not used until you say yes": "tidak dipakai sampai Anda setuju",
+ "put aside, not used": "disisihkan, tidak dipakai",
+ "Earlier runs could write in the folder DuckDB's page started with, so it is not used any more. Your notebooks, certificate and plain settings were copied from it, and its stored secrets wait in this list. Forget it once you miss nothing.": "Eksekusi sebelumnya bisa menulis di folder yang dipakai halaman DuckDB saat mulai, jadi folder itu tidak dipakai lagi. Notebook, sertifikat, dan pengaturan sederhana Anda sudah disalin darinya, dan rahasia tersimpannya menunggu di daftar ini. Lupakan jika tidak ada yang kurang.",
+ "Haskap cannot read all of what this secret says, so it cannot be used again. If you need it, make it again in DuckDB; then forget this one.": "Haskap tidak dapat membaca semua isi rahasia ini, jadi rahasia ini tidak dapat dipakai lagi. Jika Anda membutuhkannya, buat lagi di DuckDB, lalu lupakan yang ini.",
+ "It was stored when any run could store one, so DuckDB does not use it until you say yes. Forget it if you do not know it or its address. Its value is not shown here.": "Rahasia ini disimpan ketika eksekusi mana pun bisa menyimpannya, jadi DuckDB tidak memakainya sampai Anda setuju. Lupakan jika Anda tidak mengenalnya atau alamatnya. Nilainya tidak ditampilkan di sini.",
+ "DuckDB's page has a stored secret of that name already: forget one of them.": "Halaman DuckDB sudah punya rahasia tersimpan dengan nama itu: lupakan salah satunya.",
+ "DuckDB uses it by itself when it reaches the addresses it is for. Its value is not shown here. Forget it if you do not know it.": "DuckDB memakainya sendiri saat menjangkau alamat yang menjadi tujuannya. Nilainya tidak ditampilkan di sini. Lupakan jika Anda tidak mengenalnya.",
  "Use the jcode this run built in jcode's later runs? It takes the place of jcode {tag}, in the same sandbox and with the same checks, until you forget it on jcode's Setup.": "Pakai jcode yang dibangun eksekusi ini dalam eksekusi jcode berikutnya? Ia menggantikan jcode {tag}, di sandbox yang sama dan dengan pemeriksaan yang sama, sampai Anda melupakannya di Penyiapan jcode.",
  "Use it in later runs": "Pakai di eksekusi berikutnya",
  "Keep jcode {tag}": "Tetap jcode {tag}",
@@ -3214,5 +3227,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Masuk dulu ke {servers} di browser Anda: tekan Hubungkan di sini atau di Penyiapan {name}, lalu mulai lagi",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} di proyek Anda meminta agen koding {called}, yang adaptornya tidak dimiliki Haskap.",
  "Install {name} first: {agent} in your project works with it.": "Instal {name} dulu: {agent} di proyek Anda bekerja dengannya.",
- "Agents of your project with a coding agent of their own: {agents}.": "Agen proyek Anda yang punya agen koding sendiri: {agents}."
+ "Agents of your project with a coding agent of their own: {agents}.": "Agen proyek Anda yang punya agen koding sendiri: {agents}.",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "Yang disimpan {name} ada di {folder}, yang sekarang tidak tersedia: hubungkan dulu disknya."
 }

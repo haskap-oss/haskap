@@ -5788,5 +5788,6 @@
  "{name} copy": "Copia de {name}",
  "How steps run": "Cómo se ejecutan los pasos",
  "How a step is going": "Cómo va un paso",
- "What each color means in a graph. A step’s box and the lines to it have the same one.": "Qué significa cada color en un gráfico. El recuadro de un paso y las líneas que llegan a él tienen el mismo."
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "Qué significa cada color en un gráfico. El recuadro de un paso y las líneas que llegan a él tienen el mismo.",
+ "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "Se guarda en {folder}, adonde lo moviste: se elimina todo lo que hay en esa carpeta."
 }

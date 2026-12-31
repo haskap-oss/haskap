@@ -3090,6 +3090,19 @@
  "Allow everything on {site} for this run": "이 실행에서 {site}의 모든 작업 허용",
  "Version {version}, built by a run of jcode on itself from jcode {tag}. Its runs use it in place of that one, because you said yes to it. Forget it to go back to the jcode Haskap pins.": "버전 {version}: jcode가 자신을 대상으로 한 실행에서 jcode {tag}로부터 빌드했습니다. 동의했으므로 이후 실행은 원래 버전 대신 이것을 사용합니다. Haskap이 고정한 jcode로 돌아가려면 이 빌드를 지우세요.",
  "Your own build of jcode": "내 jcode 빌드",
+ "Stored secret {name}": "저장된 비밀 {name}",
+ "stored in its page": "페이지에서 저장됨",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "이것은 이전 버전이 DuckDB 페이지를 시작할 때 쓰던 폴더에 있던 것입니다. 이전 버전을 다시 사용했거나, 실행이 만들었거나, 처음에 모두 복사하지 못했습니다. 사용하지 않습니다. 위치는 {folder}입니다. 잊게 하기 전에 빠진 노트북이 있는지 그곳에서 찾아보세요.",
+ "What an earlier version left ({number})": "이전 버전이 남긴 것 ({number})",
+ "stored by its server for {project}": "서버가 {project}용으로 저장함",
+ "stored by its server in runs without a project": "프로젝트 없는 실행에서 서버가 저장함",
+ "not used until you say yes": "동의할 때까지 사용하지 않음",
+ "put aside, not used": "따로 보관됨, 사용하지 않음",
+ "Earlier runs could write in the folder DuckDB's page started with, so it is not used any more. Your notebooks, certificate and plain settings were copied from it, and its stored secrets wait in this list. Forget it once you miss nothing.": "이전 실행은 DuckDB 페이지가 시작할 때 쓰는 폴더에 쓸 수 있었으므로 이제 이 폴더는 사용하지 않습니다. 노트북, 인증서, 단순한 설정은 여기서 복사했고, 저장된 비밀은 이 목록에서 기다립니다. 빠진 것이 없으면 잊게 하세요.",
+ "Haskap cannot read all of what this secret says, so it cannot be used again. If you need it, make it again in DuckDB; then forget this one.": "Haskap이 이 비밀의 내용을 모두 읽을 수 없어 다시 사용할 수 없습니다. 필요하면 DuckDB에서 다시 만든 다음 이 비밀을 잊게 하세요.",
+ "It was stored when any run could store one, so DuckDB does not use it until you say yes. Forget it if you do not know it or its address. Its value is not shown here.": "어떤 실행이든 비밀을 저장할 수 있던 때에 저장되었으므로 동의할 때까지 DuckDB가 사용하지 않습니다. 이 비밀이나 그 주소를 모르면 잊게 하세요. 값은 여기에 표시되지 않습니다.",
+ "DuckDB's page has a stored secret of that name already: forget one of them.": "DuckDB 페이지에 같은 이름의 저장된 비밀이 이미 있습니다. 둘 중 하나를 잊게 하세요.",
+ "DuckDB uses it by itself when it reaches the addresses it is for. Its value is not shown here. Forget it if you do not know it.": "DuckDB는 이 비밀이 대상으로 하는 주소에 접속할 때 이를 스스로 사용합니다. 값은 여기에 표시되지 않습니다. 모르는 것이라면 잊게 하세요.",
  "Use the jcode this run built in jcode's later runs? It takes the place of jcode {tag}, in the same sandbox and with the same checks, until you forget it on jcode's Setup.": "이 실행에서 빌드한 jcode를 이후 jcode 실행에서 사용할까요? jcode 설정에서 지울 때까지 같은 샌드박스와 같은 검사 아래에서 jcode {tag}를 대신합니다.",
  "Use it in later runs": "이후 실행에서 사용",
  "Keep jcode {tag}": "jcode {tag} 유지",
@@ -3214,5 +3227,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "먼저 브라우저에서 {servers}에 로그인하세요. 여기 또는 {name}의 셋업에서 \"연결\"을 누른 다음 다시 시작하세요",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "프로젝트의 {agent}이(가) 코딩 에이전트 {called}을(를) 요구하지만, Haskap에는 해당 어댑터가 없습니다.",
  "Install {name} first: {agent} in your project works with it.": "먼저 {name}을(를) 설치하세요. 프로젝트의 {agent}이(가) 이것으로 작동합니다.",
- "Agents of your project with a coding agent of their own: {agents}.": "자체 코딩 에이전트가 있는 프로젝트의 에이전트: {agents}."
+ "Agents of your project with a coding agent of their own: {agents}.": "자체 코딩 에이전트가 있는 프로젝트의 에이전트: {agents}.",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "{name}이(가) 보관하는 것은 {folder}에 있는데 지금은 그 폴더가 없습니다. 먼저 디스크를 연결하세요."
 }

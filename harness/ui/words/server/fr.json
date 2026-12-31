@@ -3096,6 +3096,19 @@
  "Allow everything on {site} for this run": "Tout autoriser sur {site} pour cette exécution",
  "Version {version}, built by a run of jcode on itself from jcode {tag}. Its runs use it in place of that one, because you said yes to it. Forget it to go back to the jcode Haskap pins.": "Version {version}, compilée par une exécution de jcode sur lui-même à partir de jcode {tag}. Ses exécutions l’utilisent à la place de celui-ci, parce que vous avez dit oui. Oubliez-la pour revenir au jcode épinglé par Haskap.",
  "Your own build of jcode": "Votre propre version compilée de jcode",
+ "Stored secret {name}": "Secret enregistré {name}",
+ "stored in its page": "enregistré dans sa page",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "Ceci se trouvait dans le dossier avec lequel une version précédente démarrait la page de DuckDB : une version précédente a été réutilisée, une exécution l’a créé, ou tout n’a pas pu être copié au départ. Ce n’est pas utilisé. C’est dans {folder} : cherchez-y les notebooks qui vous manquent avant de l’oublier.",
+ "What an earlier version left ({number})": "Ce qu’une version précédente a laissé ({number})",
+ "stored by its server for {project}": "enregistré par son serveur pour {project}",
+ "stored by its server in runs without a project": "enregistré par son serveur dans des exécutions sans projet",
+ "not used until you say yes": "pas utilisé tant que vous n’avez pas dit oui",
+ "put aside, not used": "mis de côté, pas utilisé",
+ "Earlier runs could write in the folder DuckDB's page started with, so it is not used any more. Your notebooks, certificate and plain settings were copied from it, and its stored secrets wait in this list. Forget it once you miss nothing.": "Les exécutions précédentes pouvaient écrire dans le dossier avec lequel la page de DuckDB démarrait, il n’est donc plus utilisé. Vos notebooks, votre certificat et vos réglages simples en ont été copiés, et ses secrets enregistrés attendent dans cette liste. Oubliez-le quand rien ne vous manque.",
+ "Haskap cannot read all of what this secret says, so it cannot be used again. If you need it, make it again in DuckDB; then forget this one.": "Haskap ne peut pas lire tout ce que dit ce secret, il ne peut donc pas être réutilisé. Si vous en avez besoin, recréez-le dans DuckDB, puis oubliez celui-ci.",
+ "It was stored when any run could store one, so DuckDB does not use it until you say yes. Forget it if you do not know it or its address. Its value is not shown here.": "Il a été enregistré quand n’importe quelle exécution pouvait en enregistrer un, donc DuckDB ne l’utilise pas tant que vous n’avez pas dit oui. Oubliez-le si vous ne le connaissez pas, lui ou son adresse. Sa valeur n’est pas affichée ici.",
+ "DuckDB's page has a stored secret of that name already: forget one of them.": "La page de DuckDB a déjà un secret enregistré de ce nom : oubliez l’un des deux.",
+ "DuckDB uses it by itself when it reaches the addresses it is for. Its value is not shown here. Forget it if you do not know it.": "DuckDB l'utilise de lui-même quand il joint les adresses auxquelles il est destiné. Sa valeur n'est pas affichée ici. Oubliez-le si vous ne le connaissez pas.",
  "Use the jcode this run built in jcode's later runs? It takes the place of jcode {tag}, in the same sandbox and with the same checks, until you forget it on jcode's Setup.": "Utiliser le jcode compilé par cette exécution dans les prochaines exécutions de jcode ? Il prend la place de jcode {tag}, dans le même sandbox et avec les mêmes vérifications, jusqu’à ce que vous l’oubliiez dans la configuration de jcode.",
  "Use it in later runs": "L’utiliser dans les prochaines exécutions",
  "Keep jcode {tag}": "Garder jcode {tag}",
@@ -3220,5 +3233,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Connectez-vous d’abord à {servers} dans votre navigateur : appuyez sur Connecter ici ou dans la Configuration de {name}, puis relancez ceci",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} dans votre projet demande l'agent de code {called}, pour lequel Haskap n'a pas d'adaptateur.",
  "Install {name} first: {agent} in your project works with it.": "Installez d'abord {name} : {agent} dans votre projet travaille avec.",
- "Agents of your project with a coding agent of their own: {agents}.": "Agents de votre projet ayant leur propre agent de code : {agents}."
+ "Agents of your project with a coding agent of their own: {agents}.": "Agents de votre projet ayant leur propre agent de code : {agents}.",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "Ce que {name} conserve est dans {folder}, qui n’est pas là en ce moment : branchez d’abord son disque."
 }

@@ -5794,5 +5794,6 @@
  "{name} copy": "نسخة من {name}",
  "How steps run": "كيف تعمل الخطوات",
  "How a step is going": "كيف تسير الخطوة",
- "What each color means in a graph. A step’s box and the lines to it have the same one.": "ما يعنيه كل لون في الرسم البياني. لمربع الخطوة والخطوط المؤدية إليها اللون نفسه."
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "ما يعنيه كل لون في الرسم البياني. لمربع الخطوة والخطوط المؤدية إليها اللون نفسه.",
+ "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "محفوظ في {folder} حيث نقلته: سيُحذف كل ما في ذلك المجلد."
 }

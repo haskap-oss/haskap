@@ -3102,6 +3102,19 @@
  "Allow everything on {site} for this run": "السماح بكل شيء على {site} في هذا التشغيل",
  "Version {version}, built by a run of jcode on itself from jcode {tag}. Its runs use it in place of that one, because you said yes to it. Forget it to go back to the jcode Haskap pins.": "الإصدار {version}، بناه تشغيل لـ jcode على نفسه من jcode {tag}. تستخدمه عمليات تشغيله بدلًا من ذاك لأنك وافقت عليه. انسَه للعودة إلى jcode الذي يثبّته Haskap.",
  "Your own build of jcode": "نسختك الخاصة المبنية من jcode",
+ "Stored secret {name}": "سر مخزَّن {name}",
+ "stored in its page": "مخزَّن في صفحته",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "كان هذا في المجلد الذي كان إصدار سابق يبدأ به صفحة DuckDB: استُخدم إصدار سابق من جديد، أو أنشأته عملية تشغيل، أو تعذّر نسخه كله في البداية. لا يُستخدم. مكانه {folder}: ابحث هناك عن الدفاتر التي تنقصك قبل أن تنساه.",
+ "What an earlier version left ({number})": "ما تركه إصدار سابق ({number})",
+ "stored by its server for {project}": "خزَّنه خادمه لأجل {project}",
+ "stored by its server in runs without a project": "خزَّنه خادمه في عمليات تشغيل بلا مشروع",
+ "not used until you say yes": "لا يُستخدم حتى توافق",
+ "put aside, not used": "موضوع جانبًا ولا يُستخدم",
+ "Earlier runs could write in the folder DuckDB's page started with, so it is not used any more. Your notebooks, certificate and plain settings were copied from it, and its stored secrets wait in this list. Forget it once you miss nothing.": "كان بإمكان عمليات التشغيل السابقة الكتابة في المجلد الذي تبدأ به صفحة DuckDB، لذلك لم يعد يُستخدم. نُسخت منه دفاترك وشهادتك وإعداداتك البسيطة، وأسراره المخزَّنة تنتظر في هذه القائمة. انسَه عندما لا ينقصك شيء.",
+ "Haskap cannot read all of what this secret says, so it cannot be used again. If you need it, make it again in DuckDB; then forget this one.": "لا يستطيع Haskap قراءة كل ما في هذا السر، لذلك لا يمكن استخدامه مرة أخرى. إذا كنت تحتاج إليه فأنشئه من جديد في DuckDB، ثم انسَ هذا.",
+ "It was stored when any run could store one, so DuckDB does not use it until you say yes. Forget it if you do not know it or its address. Its value is not shown here.": "خُزِّن عندما كان بإمكان أي عملية تشغيل تخزين سر، لذلك لا يستخدمه DuckDB حتى توافق. انسَه إذا كنت لا تعرفه أو لا تعرف عنوانه. لا تُعرض قيمته هنا.",
+ "DuckDB's page has a stored secret of that name already: forget one of them.": "في صفحة DuckDB سر مخزَّن بهذا الاسم بالفعل: انسَ أحدهما.",
+ "DuckDB uses it by itself when it reaches the addresses it is for. Its value is not shown here. Forget it if you do not know it.": "يستخدمه DuckDB من تلقاء نفسه عندما يصل إلى العناوين المخصص لها. لا تُعرض قيمته هنا. انسَه إذا كنت لا تعرفه.",
  "Use the jcode this run built in jcode's later runs? It takes the place of jcode {tag}, in the same sandbox and with the same checks, until you forget it on jcode's Setup.": "هل تريد استخدام jcode الذي بناه هذا التشغيل في عمليات تشغيل jcode التالية؟ سيحل محل jcode {tag}، في البيئة المعزولة نفسها وبالفحوص نفسها، حتى تنساه في إعداد jcode.",
  "Use it in later runs": "استخدامه في عمليات التشغيل التالية",
  "Keep jcode {tag}": "الإبقاء على jcode {tag}",
@@ -3226,5 +3239,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "سجّل الدخول أولًا إلى {servers} في متصفحك: اضغط على «اتصال» هنا أو في إعداد {name}، ثم ابدأ هذا من جديد",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} في مشروعك يطلب وكيل البرمجة {called}، وليس لدى Haskap محوّل له.",
  "Install {name} first: {agent} in your project works with it.": "ثبّت {name} أولاً: يعمل به {agent} في مشروعك.",
- "Agents of your project with a coding agent of their own: {agents}.": "وكلاء مشروعك الذين لديهم وكيل برمجة خاص بهم: {agents}."
+ "Agents of your project with a coding agent of their own: {agents}.": "وكلاء مشروعك الذين لديهم وكيل برمجة خاص بهم: {agents}.",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "ما يحتفظ به {name} موجود في {folder}، وهو غير متاح الآن: صِل قرصه أولًا."
 }

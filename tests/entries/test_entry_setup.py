@@ -18,7 +18,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-from pathlib import Path
 
 import pytest
 
@@ -113,12 +112,25 @@ def test_a_home_file_is_shown_only_from_its_memory_and_skills(home):
     assert setup.delete_home(e) and not home.exists() and not homes.programs(home).exists() and not setup.delete_home(e)
 
 
-# Cut off as it deletes all: what waits beside the home to be put in it goes first, so nothing deleted comes back.
+# Cut off as it deletes all, wherever: what waits beside the home to be put in it goes first, so nothing deleted comes
+# back; the rest beside it goes last, so nothing a run left in the home is trusted.
 def test_deleting_a_home_begins_with_what_waits_beside_it(home, monkeypatch):
-    beside, gone = homes.programs(home), []
-    beside.mkdir(exist_ok=True)
-    monkeypatch.setattr(setup.file_lock, "rmtree", lambda p, *a, **k: gone.append(Path(p)))
-    assert setup.delete_home(registry.get("hermes-agent")) and gone == [beside, home]
+    beside, gone = homes.closed(home), []
+    (beside / homes.READY).write_text("the history")
+    delete = setup.anchored.delete_tree
+
+    def cut(path, **more):
+        assert not (beside / homes.READY).exists() and beside.is_dir()
+        gone.append(path)
+        if len(gone) == 1:
+            raise OSError(5, "Input/output error")
+        delete(path, **more)
+
+    monkeypatch.setattr(setup.anchored, "delete_tree", cut)
+    with pytest.raises(OSError, match="Input"):
+        setup.delete_home(registry.get("hermes-agent"))
+    assert setup.delete_home(registry.get("hermes-agent")) and gone == [home, home, beside]
+    assert not home.exists() and not beside.exists()
 
 
 class _State:

@@ -6858,5 +6858,6 @@
  "{name} copy": "{name} — копия",
  "How steps run": "Как идут шаги",
  "How a step is going": "Что с шагом",
- "What each color means in a graph. A step’s box and the lines to it have the same one.": "Что означает каждый цвет в графе. Рамка шага и линии к нему одного цвета."
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "Что означает каждый цвет в графе. Рамка шага и линии к нему одного цвета.",
+ "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "Это хранится в {folder}, куда вы это перенесли: всё в этой папке будет удалено."
 }
