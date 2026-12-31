@@ -250,6 +250,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::subscription::classify::part as classify;
     #[pymodule_export]
+    use crate::subscription::claude_code::part as claude_code;
+    #[pymodule_export]
     use crate::subscription::claude_runtime::part as claude_runtime;
     #[pymodule_export]
     use crate::subscription::codex_runtime::part as codex_runtime;
