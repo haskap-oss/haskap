@@ -23,6 +23,7 @@ import pytest
 
 from harness.runtime import anchored
 from harness.subscription import claude_code as cc
+from harness.subscription import claude_relay
 from harness.subscription import claude_signin as si
 from harness.subscription import signin_home as sh
 from tests.support import claude_fixture
@@ -199,6 +200,8 @@ def test_a_sign_in_to_a_tool_server_stays(home):
         cc.SignInHold().release()
         kept = json.loads(cred.read_text())
         assert kept["claudeAiOauth"] == mine["claudeAiOauth"] and len(cred.read_bytes()) < 5 << 20
+        # (A run on a machine is given it from here, whatever is beside it.)
+        assert claude_relay._stored()[0] == "a"
         for k, entries in tools.items():
             assert entries.items() <= kept[k].items() and not bad.keys() & kept[k].keys()
     cred.write_text(json.dumps({**mine, **tools, "mcpOAuth": ["x"]}))

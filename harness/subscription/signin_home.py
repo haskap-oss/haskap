@@ -1,7 +1,7 @@
 # harness/subscription/signin_home.py
 # Purpose: The folders of the Claude plan's sign-in, apart by who may write in them, and what is
 #   taken from one to another.
-# Used by: harness.cli, harness.runtime.root_move, harness.subscription.claude_code;
+# Used by: harness.cli, harness.runtime.root_move, harness.subscription.{claude_code,claude_relay};
 #   tests/subscriptions/test_claude_signin_home.py.
 #
 # A run on the plan is given the stored sign-in to write in, because Claude Code renews it there.
