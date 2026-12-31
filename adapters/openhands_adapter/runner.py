@@ -193,15 +193,17 @@ class _Runner:
             # run's conversation among them.
             from harness.entries import homes
 
+            # (Only those two: OpenHands starts the plugins of that folder, their hooks and
+            # servers too, and takes its instructions from its SOUL.md, so a run that could
+            # write there would decide what every later one, on any project, does.)
             user = homes.home(ctx.entry.id) / "openhands"
-            anchored.folder(user, "conversations")
+            rw += [anchored.folder(user, d) for d in ("usermodeling", "conversations")]
             env.update({"LITELLM_API_KEY": ctx.proxy_token,
                         "LITELLM_BASE_URL": env["HASKAP_OH_BASE_URL"],
                         "DEFAULT_LLM_MODEL": env["HASKAP_OH_MODEL"],
                         "OH_PERSISTENCE_DIR": str(user),
                         "HASKAP_OH_STATE": str(user / "conversations"),
                         "HASKAP_CLIENT_ONLY": env["HASKAP_CLIENT_ONLY"] + ",LITELLM_API_KEY"})
-            rw.append(user)
         servers = {name: {"command": x["command"], "args": list(x["args"]),
                           "env": {**dict(x["env"]), "HASKAP_OH_TOKEN": "",
                                   **{n: "" for n in ("LITELLM_API_KEY", SERVER_KEY)

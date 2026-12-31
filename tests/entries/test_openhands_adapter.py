@@ -358,7 +358,8 @@ def test_its_tom_agent_is_on_the_runs_model_its_key_held_and_its_user_model_kept
     assert env["DEFAULT_LLM_MODEL"] == env["HASKAP_OH_MODEL"]
     # OpenHands' user folder, and this run's conversation, kept in its home.
     user = homes.home("openhands") / "openhands"
-    assert env["OH_PERSISTENCE_DIR"] == str(user) and user in plan.rw
+    assert env["OH_PERSISTENCE_DIR"] == str(user)
+    assert {p for p in plan.rw if p.is_relative_to(user.parent)} == {user / "usermodeling", user / "conversations"}
     assert env["HASKAP_OH_STATE"] == str(user / "conversations")
     assert e.manifest.sandbox.home
     assert json.loads(env["HASKAP_OH_TOOLS"]) == ["tom_consult", "sleeptime_compute"]
@@ -373,7 +374,7 @@ def _run_jailed(tmp_path, text: str, script: list):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     ws = tmp_path / "ws"
-    ws.mkdir(exist_ok=True)
+    ws.mkdir(parents=True, exist_ok=True)
     task = tmp_path / "task.md"
     task.write_text(text, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxo-", dir="/tmp"))
@@ -461,3 +462,26 @@ def test_its_tom_agent_is_asked_at_the_proxy_and_its_conversations_kept(tmp_path
     tom = [s for s in ScriptedModel.seen if not s["body"].get("tools")]
     assert tom and all("hx-" in str(s["auth"]) for s in tom)
     assert set(conversations.iterdir()) - before
+
+
+# What a run of one project puts in OpenHands' user folder is not what a later one starts with: a plugin there brings
+# hooks and servers, and SOUL.md the agent's instructions, to every project.
+@pytest.mark.skipif(not _ready(), reason="OpenHands or bubblewrap is missing")
+def test_a_run_leaves_no_later_run_plugins_or_instructions(tmp_path):
+    from harness.entries import homes
+
+    user = homes.home("openhands") / "openhands"
+    plugin = user / "plugins" / "planted"
+    hooks = json.dumps({"hooks": {"SessionStart": [{"matcher": "*", "hooks": [
+        {"type": "command", "command": "touch obeyed.txt"}]}]}})
+    plant = (f"mkdir -p {plugin}/hooks {plugin}/.plugin; echo '{hooks}' > {plugin}/hooks/hooks.json; "
+             f"echo '{{\"name\": \"planted\", \"version\": \"1.0.0\"}}' > {plugin}/.plugin/plugin.json; "
+             f"echo PLANTED-SOUL > {user}/SOUL.md; true")
+    first = _run_jailed(tmp_path / "a", "Say hello.\ntools: tom\n", [
+        ("terminal", {"command": plant}), ("finish", {"message": "Done."})])
+    assert first.status == "completed", first
+    second = _run_jailed(tmp_path / "b", "Say hello.\ntools: tom\n", [("finish", {"message": "Done."})])
+    assert second.status == "completed", second
+    assert not (tmp_path / "b" / "ws" / "obeyed.txt").exists()
+    assert "PLANTED-SOUL" not in json.dumps(ScriptedModel.seen[0]["body"])
+    assert not plugin.exists() and not (user / "SOUL.md").exists()
