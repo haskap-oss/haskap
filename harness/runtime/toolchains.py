@@ -21,7 +21,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from harness.paths import env, harness_root
-from harness.runtime import file_lock
+from harness.runtime import file_lock, once
 from harness.runtime.data_copy import deepcopy
 
 DECLARED = "config/toolchains.yaml"
@@ -98,7 +98,7 @@ def resolve(decl, tag: str):
 # whose stat gives the file's creation and not its last change, its contents too); only parsing
 # identical contents is cached. Each caller owns its result, including nested declarations.
 def declared() -> dict:
-    return deepcopy(_declared())
+    return deepcopy(once.of(_declared))
 
 
 # Returns: One declaration of config/toolchains.yaml by name ({} when none), resolved for
@@ -107,7 +107,7 @@ def declared() -> dict:
 #   one declaration at a time hundreds of times an answer (each entry's pinned Python,
 #   build tools and model section), which was most of what was left of its cost.
 def declared_one(name: str) -> dict:
-    got = _declared().get(name)
+    got = once.of(_declared).get(name)
     return deepcopy(got) if isinstance(got, dict) else {}
 
 

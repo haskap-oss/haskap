@@ -121,20 +121,9 @@ def _inside(run_dir: Path, rel: str) -> Path | None:
 
 
 # Returns: Every file under root (not following links, leaving out .git) by its relative
-#   path: its sha256, or "link:<target>" for a symbolic link.
+#   path: its sha256, or "link:<target>" for a symbolic link ("special" for what is no file,
+#   "unreadable" for one that cannot be read), at most SNAPSHOT_FILES of them.
 def snapshot(root: Path) -> dict[str, str]:
-    out: dict[str, str] = {}
-    root = Path(root)
-    for here, dirs, files in os.walk(root, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if d != ".git")
-        for name in sorted(files):
-            p = Path(here) / name
-            rel = p.relative_to(root).as_posix()
-            try:
-                out[rel] = (f"link:{os.readlink(p)}" if p.is_symlink()
-                            else _sha256(p) if p.is_file() else "special")
-            except OSError:
-                out[rel] = "unreadable"
-            if len(out) >= SNAPSHOT_FILES:
-                return out
-    return out
+    from harness.platform import native
+
+    return native.part("kept_copies").snapshot(Path(root), SNAPSHOT_FILES)

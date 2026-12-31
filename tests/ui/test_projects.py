@@ -320,6 +320,9 @@ def test_titles_come_from_the_task_and_are_never_ids(state, tmp_path):
     cut = conv.request_title(long)
     assert len(cut) <= conv.REQUEST_TITLE_MAX and cut.endswith("…") and long.startswith(cut[:-1])
     assert long[len(cut) - 1] == " "
+    quoted = conv.request_title('Rename the "Old reports [draft]" page, then check that every link in the project still leads to it')
+    assert quoted == 'Rename the "Old reports [draft]" page' or quoted.endswith("…")
+    assert conv.request_title('Write "' + "very long words " * 6).endswith('…"')
     rid = _run(state, "run-long01", long, "")
     bare = _run(state, "run-noname", "", "")
     rows, _ = _listing(state)
@@ -395,6 +398,17 @@ def test_damaged_conversation_store_is_preserved_on_the_next_edit(tmp_path, data
     pid = conv.create_project(tmp_path, "Fresh")["id"]
     assert conv.read_all(tmp_path)["projects"][pid]["name"] == "Fresh"
     assert [p.read_bytes() for p in tmp_path.glob("conversations.json.damaged-*")] == [data]
+
+
+# A store nested deeper than Haskap follows is not damaged: it is neither read nor written, and stays where it is.
+def test_a_store_nested_too_deep_is_left_where_it_is(tmp_path):
+    path = conv.store_path(tmp_path)
+    data = '{"v": 1, "settings": {"x": ' + "[" * 200_000 + "]" * 200_000 + "}}"
+    path.write_text(data)
+    assert "too deeply" in conv.read_all(tmp_path)["problem"]
+    with pytest.raises(conv.ConversationError, match="too deeply"):
+        conv.create_project(tmp_path, "Fresh")
+    assert path.read_text() == data and not list(tmp_path.glob("*damaged*"))
 
 
 # A broken list of related runs affects only that field, even across a later edit.

@@ -10,18 +10,25 @@ use std::time::{Duration, SystemTime};
 use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
 
-type Entry<T> = (PathBuf, Arc<Mutex<T>>);
+// (The last is how many bytes it is said to take.)
+type Entry<T> = (PathBuf, Arc<Mutex<T>>, usize);
 
-// What is kept of the last ``most`` records, each with a lock of its own.
+// What is kept of the last ``most`` records, and of no more than take ``bytes`` in all, each with a lock of its own.
 pub struct Kept<T> {
     most: usize,
+    bytes: usize,
     all: Mutex<Vec<Entry<T>>>,
 }
 
 impl<T: Default> Kept<T> {
     pub const fn new(most: usize) -> Self {
+        Self::within(most, usize::MAX)
+    }
+
+    pub const fn within(most: usize, bytes: usize) -> Self {
         Kept {
             most,
+            bytes,
             all: Mutex::new(Vec::new()),
         }
     }
@@ -32,13 +39,37 @@ impl<T: Default> Kept<T> {
             .all
             .lock_py_attached(py)
             .unwrap_or_else(|e| e.into_inner());
-        let had = all.iter().position(|(p, _)| p == path);
-        let one = had.map_or_else(|| (path.into(), Arc::default()), |i| all.remove(i));
+        let had = all.iter().position(|(p, ..)| p == path);
+        let one = had.map_or_else(|| (path.into(), Arc::default(), 0), |i| all.remove(i));
         let got = one.1.clone();
         all.push(one);
         let over = all.len().saturating_sub(self.most);
-        all.drain(..over);
+        let gone: Vec<_> = all.drain(..over).collect();
+        // (What goes may be Python's: not while others wait here.)
+        drop(all);
+        drop(gone);
         got
+    }
+
+    // Takes note that what is kept of the record at ``path`` takes ``bytes``, and lets go of those looked at longest ago
+    //   while all take too much; the one looked at last always stays.
+    pub fn weighs(&self, py: Python<'_>, path: &Path, bytes: usize) {
+        let mut all = self
+            .all
+            .lock_py_attached(py)
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(one) = all.iter_mut().find(|(p, ..)| p == path) {
+            one.2 = bytes;
+        }
+        let mut left: usize = all.iter().map(|one| one.2).sum();
+        let mut over = 0;
+        while left > self.bytes && over + 1 < all.len() {
+            left -= all[over].2;
+            over += 1;
+        }
+        let gone: Vec<_> = all.drain(..over).collect();
+        drop(all);
+        drop(gone);
     }
 }
 
@@ -111,5 +142,38 @@ impl<T: Send + Sync> Kept<File<T>> {
             };
         }
         Ok(made)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn those_looked_at_longest_ago_go_first_and_the_last_one_stays() {
+        Python::initialize();
+        Python::attach(|py| {
+            let all: Kept<u8> = Kept::within(3, 10);
+            let look = |name: &str, bytes| {
+                let path = Path::new(name);
+                *all.of(py, path).lock().unwrap() = 1;
+                all.weighs(py, path, bytes);
+            };
+            let left = || -> Vec<String> {
+                let all = all.all.lock().unwrap();
+                all.iter().map(|one| one.0.display().to_string()).collect()
+            };
+            look("a", 4);
+            look("b", 4);
+            look("a", 4);
+            look("c", 4);
+            assert_eq!(left(), ["a", "c"]);
+            look("d", 1000);
+            assert_eq!(left(), ["d"]);
+            for name in ["e", "f", "g", "h"] {
+                look(name, 0);
+            }
+            assert_eq!(left(), ["f", "g", "h"]);
+        });
     }
 }

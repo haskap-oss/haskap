@@ -33,6 +33,8 @@ import json
 import threading
 import time
 
+from harness.platform import native
+
 ROUTE = "claude-code"
 BASE = "https://api.anthropic.com"
 PATHS = ("/v1/messages", "/v1/messages/count_tokens")
@@ -50,6 +52,11 @@ SYSTEM_OPENINGS = ("x-anthropic-billing-header: cc_version=", "You are Claude Co
 # The scope a token must carry to make model requests.
 INFERENCE_SCOPE = "user:inference"
 QUERY = ("", "beta=true")
+# What the refusal says of each thing a request's body may lack.
+FAULTS = {"json": "the request is not JSON",
+          "names": "the request does not name a model and its messages",
+          "system": "the request's system prompt is not Claude Code's own"}
+_RULES = native.part("claude_code")
 
 _renewing = threading.Lock()
 # Why the last access_token() gave none, in the person's words.
@@ -156,24 +163,5 @@ def refusal(method: str, path: str, headers, body: bytes) -> str:
     missing = [b for b in BETAS if b not in betas]
     if missing:
         return "the request does not name Claude Code's own betas: " + ", ".join(missing)
-    try:
-        doc = json.loads(body or b"{}")
-    except (ValueError, RecursionError):
-        return "the request is not JSON"
-    if not isinstance(doc, dict) or not isinstance(doc.get("model"), str) \
-            or not isinstance(doc.get("messages"), list):
-        return "the request does not name a model and its messages"
-    if route == "/v1/messages" and not _opens_as_claude_code(doc.get("system")):
-        return "the request's system prompt is not Claude Code's own"
-    return ""
-
-
-# Returns: Whether system prompt ``system`` opens with Claude Code's own first block.
-def _opens_as_claude_code(system) -> bool:
-    if isinstance(system, str):
-        first = system
-    elif isinstance(system, list) and system and isinstance(system[0], dict):
-        first = str(system[0].get("text") or "")
-    else:
-        return False
-    return first.startswith(SYSTEM_OPENINGS)
+    fault = _RULES.request_fault(body, SYSTEM_OPENINGS if route == "/v1/messages" else None)
+    return FAULTS[fault] if fault else ""

@@ -3,7 +3,9 @@
 // Used by: harness/platform/shared/native/src/lib.rs.
 
 pub mod browser_relay;
+pub mod chrome_files;
 pub mod language;
+pub mod licences;
 pub mod processes;
 pub mod profile_defaults;
 pub mod provider_keys;

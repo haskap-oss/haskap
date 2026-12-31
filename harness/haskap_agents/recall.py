@@ -7,7 +7,7 @@
 #     RunningSummary, langmem.short_term). A new session is given it after the ledger, then the
 #     recent messages: it replaces cutting the transcript off.
 #   - The archive: every message, every run record and every deliverable summary, in a LangGraph
-#     store kept in SQLite beside the conversations (``ArchiveStore``: search by meaning, with
+#     store kept in SQLite beside the conversations (archive.Archive: search by meaning, with
 #     the search model Haskap runs on this computer (harness.memory.meaning), and by words, FTS5
 #     with BM25 ranking, in any language), searched with LangMem's memory search tool
 #     (create_search_memory_tool) through Haskap's search_memory tool ("what did we decide about
@@ -46,27 +46,18 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import sqlite3
 import threading
 import time
-from collections.abc import Iterable
-from datetime import UTC, datetime
 from pathlib import Path
-
-from langgraph.store.base import (
-    BaseStore,
-    GetOp,
-    Item,
-    ListNamespacesOp,
-    PutOp,
-    SearchItem,
-    SearchOp,
-)
+from typing import TYPE_CHECKING
 
 from harness.haskap_agents import ledger, tools
-from harness.memory import meaning
-from harness.runtime import file_lock, text_words
+from harness.haskap_agents.archive import Archive
+from harness.runtime import file_lock
+
+if TYPE_CHECKING:
+    from harness.haskap_agents.archive_store import ArchiveStore
 
 # Fold once this many messages wait beyond the recent window (a new session folds them all).
 FOLD_EVERY = 40
@@ -80,183 +71,13 @@ SUMMARY_CHARS = 6000
 FOLD_SECONDS = 300.0
 # What a found record shows at most.
 HIT_CHARS = 600
-# The most items one search looks at (the newest), and the most words of a query it uses.
-MOST = 2000
-MAX_TERMS = 24
 SUMMARIZER = "summarizer.md"
 _WHO = {"person": "Person", "planner": "Haskap", "haskap": "Haskap (system)",
         "system": "System", "card": "Guest verdict", "sources": "Research report"}
 
 _MU = threading.Lock()
-_STORES: dict[str, ArchiveStore] = {}
+_ARCHIVES: dict[str, Archive] = {}
 _FOLDING: dict[str, threading.Lock] = {}
-
-
-# ----------------------------------------------------------------- the archive store
-
-# A LangGraph store (BaseStore) in one SQLite file: items by namespace and key, their text
-#   (the value's "content") indexed for a search by words (FTS5, porter stemming, ranked by
-#   BM25; Chinese, Japanese and Korean as pairs of characters) and one by meaning
-#   (harness.memory.meaning), the two rankings put together. Search takes a namespace prefix, a
-#   filter (equal top-level values) and a query; with no query, the newest first. No server.
-class ArchiveStore(BaseStore):
-    def __init__(self, path: Path):
-        self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._mu = threading.Lock()
-        with self._db() as db:
-            db.executescript(
-                "PRAGMA journal_mode=WAL;"
-                "CREATE TABLE IF NOT EXISTS items (ns TEXT NOT NULL, key TEXT NOT NULL, "
-                " value TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL, "
-                " PRIMARY KEY (ns, key));"
-                "CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(content, ns UNINDEXED,"
-                " key UNINDEXED, tokenize='porter unicode61');" + meaning.schema("items"))
-        with contextlib.suppress(OSError):
-            os.chmod(self.path, 0o600)
-
-    @contextlib.contextmanager
-    def _db(self):
-        db = sqlite3.connect(self.path, timeout=30)
-        try:
-            db.execute("PRAGMA secure_delete=ON")     # what is forgotten is overwritten
-            with db:
-                yield db
-        finally:
-            db.close()
-
-    @staticmethod
-    def _ns(namespace: Iterable[str]) -> str:
-        return "".join(str(p) + "\x1f" for p in namespace)
-
-    @staticmethod
-    def _tuple(ns: str) -> tuple[str, ...]:
-        return tuple(ns.split("\x1f")[:-1])
-
-    @staticmethod
-    def _dt(t: float) -> datetime:
-        return datetime.fromtimestamp(t, tz=UTC)
-
-    def batch(self, ops: Iterable) -> list:
-        ops = list(ops)
-        # Read by the model before the store is locked: a new message is kept meanwhile.
-        near = {i: self._near(op) for i, op in enumerate(ops)
-                if isinstance(op, SearchOp) and op.query}
-        with self._mu, self._db() as db:
-            return [self._op(db, op, near.get(i)) for i, op in enumerate(ops)]
-
-    async def abatch(self, ops: Iterable) -> list:
-        return self.batch(list(ops))
-
-    # Returns: The items under ``op``'s namespace nearest in meaning to its query, by rowid, best
-    #   first (the newest MOST looked at), or None when only words are searched.
-    def _near(self, op: SearchOp) -> list[int] | None:
-        prefix = self._ns(op.namespace_prefix)
-        with self._db() as db:
-            rows = [(item, str(json.loads(value).get("content") or "")) for item, value in
-                    db.execute("SELECT rowid, value FROM items WHERE substr(ns, 1, ?) = ? "
-                               "ORDER BY updated DESC, rowid DESC LIMIT ?",
-                               (len(prefix), prefix, MOST))]
-        return meaning.order(self._db, "items", str(self.path), [r for r in rows if r[1]],
-                             op.query)
-
-    def _op(self, db, op, near: list[int] | None = None):
-        if isinstance(op, GetOp):
-            row = db.execute("SELECT value, created, updated FROM items WHERE ns=? AND key=?",
-                             (self._ns(op.namespace), op.key)).fetchone()
-            return None if row is None else Item(
-                value=json.loads(row[0]), key=op.key, namespace=tuple(op.namespace),
-                created_at=self._dt(row[1]), updated_at=self._dt(row[2]))
-        if isinstance(op, PutOp):
-            ns = self._ns(op.namespace)
-            # Only for an item kept before: the index is read whole to find it.
-            if db.execute("SELECT 1 FROM items WHERE ns=? AND key=?", (ns, op.key)).fetchone():
-                db.execute("DELETE FROM items_fts WHERE ns=? AND key=?", (ns, op.key))
-            if op.value is None:
-                db.execute("DELETE FROM items WHERE ns=? AND key=?", (ns, op.key))
-                return None
-            now = time.time()
-            db.execute("INSERT INTO items (ns, key, value, created, updated) VALUES (?,?,?,?,?) "
-                       "ON CONFLICT(ns, key) DO UPDATE SET value=excluded.value, "
-                       "updated=excluded.updated", (ns, op.key, json.dumps(op.value), now, now))
-            if op.index is not False:
-                text = str(op.value.get("content") or "")
-                pairs = " ".join(w for w in text_words.words(text) if text_words.is_cjk(w))
-                db.execute("INSERT INTO items_fts (content, ns, key) VALUES (?,?,?)",
-                           (f"{text}\n{pairs}" if pairs else text, ns, op.key))
-            return None
-        if isinstance(op, SearchOp):
-            return self._search(db, op, near)
-        if isinstance(op, ListNamespacesOp):
-            seen = []
-            for (ns,) in db.execute("SELECT DISTINCT ns FROM items ORDER BY ns"):
-                t = self._tuple(ns)
-                if op.max_depth is not None:
-                    t = t[:op.max_depth]
-                if t not in seen:
-                    seen.append(t)
-            return seen[op.offset:op.offset + op.limit]
-        raise ValueError(f"unknown store operation {type(op).__name__}")
-
-    def _search(self, db, op: SearchOp, near: list[int] | None) -> list[SearchItem]:
-        prefix = self._ns(op.namespace_prefix)
-        terms = _terms(op.query or "")
-        rows = {}
-        if terms:
-            rows = {r[0]: r for r in db.execute(
-                "SELECT i.rowid, i.ns, i.key, i.value, i.created, i.updated "
-                "FROM items_fts JOIN items i ON i.ns = items_fts.ns AND i.key = items_fts.key "
-                "WHERE items_fts MATCH ? AND substr(i.ns, 1, ?) = ? ORDER BY bm25(items_fts) "
-                "LIMIT ?", (" OR ".join(terms), len(prefix), prefix, MOST))}
-        if near is not None or not op.query:
-            found = list(rows)
-            rows.update({r[0]: r for r in db.execute(
-                "SELECT rowid, ns, key, value, created, updated FROM items "
-                "WHERE substr(ns, 1, ?) = ? ORDER BY updated DESC LIMIT ?",
-                (len(prefix), prefix, MOST))})
-            order = [i for i in meaning.together(near, found) if i in rows] if op.query else rows
-        else:
-            order = rows
-        out = []
-        for item in order:
-            _, ns, key, value, created, updated = rows[item]
-            v = json.loads(value)
-            if op.filter and any(v.get(k) != want for k, want in op.filter.items()):
-                continue
-            # The score is the item's place among those found: 1 for the best, then 1/2, 1/3.
-            out.append(SearchItem(namespace=self._tuple(ns), key=key, value=v,
-                                  created_at=self._dt(created), updated_at=self._dt(updated),
-                                  score=1 / (len(out) + 1) if op.query else None))
-        return out[op.offset:op.offset + op.limit]
-
-    # Deletes every item under ``namespace``, with its words and its vector, and leaves none of
-    #   their text in the file or its journal.
-    def forget(self, namespace: Iterable[str]) -> None:
-        ns = self._ns(namespace)
-        with self._mu:
-            with self._db() as db:
-                db.execute("INSERT INTO items_fts(items_fts, rank) VALUES ('secure-delete', 1)")
-                for table in ("items_fts", "items"):
-                    db.execute(f"DELETE FROM {table} WHERE substr(ns, 1, ?) = ?", (len(ns), ns))
-            with self._db() as db:
-                db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-
-
-# Words of a search that say nothing about what is sought.
-_QUIET = frozenset(("what", "did", "we", "do", "does", "the", "a", "an", "about", "of", "to",
-                    "for", "on", "in", "is", "was", "were", "it", "that", "this", "and", "or",
-                    "how", "why", "when", "who", "which", "i", "you", "me", "my", "our", "us",
-                    "be", "with", "at", "last", "week", "day", "month", "ago", "yesterday",
-                    "earlier", "there", "any", "have", "has", "had", "say", "said"))
-
-
-# Returns: The search words of ``query``, of any script, as FTS5 terms (quoted: letters and
-#   digits only), in order (harness.runtime.text_words: Chinese, Japanese and Korean as pairs of
-#   characters).
-def _terms(query: str) -> list[str]:
-    words = [w for w in text_words.words(query)
-             if w not in _QUIET and (len(w) > 1 or text_words.is_cjk(w))]
-    return [f'"{w}"' for w in dict.fromkeys(words)][:MAX_TERMS]
 
 
 # Returns: The langmem package, imported once (without the deprecation notice its dependency
@@ -271,15 +92,32 @@ def _langmem():
     return langmem
 
 
-# Returns: The archive store of the conversations in ``root``.
-def store(root: Path | None = None) -> ArchiveStore:
+# Returns: ArchiveStore, imported when it is first asked for: it loads LangGraph, which no page waits for.
+def __getattr__(name: str):
+    if name == "ArchiveStore":
+        from harness.haskap_agents.archive_store import ArchiveStore
+
+        return ArchiveStore
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+# Returns: The archive of the conversations in ``root``.
+def _archive(root: Path | None = None) -> Archive:
     from harness.haskap_agents import conversation
 
     path = conversation.store(root) / "archive.sqlite3"
     with _MU:
-        if str(path) not in _STORES:
-            _STORES[str(path)] = ArchiveStore(path)
-        return _STORES[str(path)]
+        if str(path) not in _ARCHIVES:
+            _ARCHIVES[str(path)] = Archive(path)
+        return _ARCHIVES[str(path)]
+
+
+# Returns: The same as a LangGraph store.
+def store(root: Path | None = None) -> ArchiveStore:
+    from harness.haskap_agents.archive_store import ArchiveStore
+
+    kept = _archive(root)
+    return ArchiveStore(kept.path, kept)
 
 
 # Archives one record of conversation ``cid``: ``kind`` (message, run, deliverable, summary),
@@ -287,14 +125,24 @@ def store(root: Path | None = None) -> ArchiveStore:
 #   key again replaces it.
 def archive(cid: str, kind: str, key: str, text: str, meta: dict | None = None, *,
             root: Path | None = None) -> None:
-    at = float((meta or {}).get("at") or time.time())
-    value = {"content": str(text or ""), "kind": kind, "cid": cid, "at": at,
-             "said": ledger.said(at), **{k: v for k, v in (meta or {}).items() if k != "at"}}
-    store(root).put(("haskap", cid, kind), str(key), value)
+    _archive_all(cid, [(kind, key, text)], meta, root)
+
+
+# Archives ``records`` [(kind, key, text)] of conversation ``cid`` (see archive), in one write of the file.
+def _archive_all(cid: str, records: list[tuple[str, str, str]], meta: dict | None, root: Path | None) -> None:
+    kept = _archive(root)
+    with kept.held() as db:
+        for kind, key, text in records:
+            at = float((meta or {}).get("at") or time.time())
+            kept.put(db, ("haskap", cid, kind), str(key), {
+                "content": str(text or ""), "kind": kind, "cid": cid, "at": at,
+                "said": ledger.said(at), **{k: v for k, v in (meta or {}).items() if k != "at"}})
 
 
 def _meta_get(cid: str, root: Path | None) -> dict:
-    got = store(root).get(("haskap-meta", cid), "archived")
+    kept = _archive(root)
+    with kept.held() as db:
+        got = kept.get(db, ("haskap-meta", cid), "archived")
     return dict(got.value) if got is not None else {}
 
 
@@ -305,21 +153,23 @@ def archive_new(conv) -> int:
     with conv.mu:
         msgs = list(conv.doc.get("messages") or [])
     done = int(_meta_get(conv.id, conv.root).get("through", -1))
-    ops = []
+    new = []
     for i in range(done + 1, len(msgs)):
         m = msgs[i]
         if m.get("stop") or not str(m.get("text") or "").strip():
             continue
         who = str(m.get("name") or _WHO.get(m.get("who"), m.get("who")))
         at = float(m.get("at") or time.time())
-        ops.append(PutOp(("haskap", conv.id, "message"), str(i), {
+        new.append((str(i), {
             "content": f"[{who}] {m['text']}", "kind": "message", "cid": conv.id, "at": at,
             "said": ledger.said(at), "who": who}))
     if len(msgs) - 1 > done:
-        ops.append(PutOp(("haskap-meta", conv.id), "archived", {"through": len(msgs) - 1},
-                         index=False))
-        store(conv.root).batch(ops)
-    return sum(1 for op in ops if op.index is not False)
+        kept = _archive(conv.root)
+        with kept.held() as db:
+            for key, value in new:
+                kept.put(db, ("haskap", conv.id, "message"), key, value)
+            kept.put(db, ("haskap-meta", conv.id), "archived", {"through": len(msgs) - 1}, index=False)
+    return len(new)
 
 
 # Archives a run of conversation ``cid`` (a ledger run event, harness.haskap_agents.ledger.
@@ -337,12 +187,12 @@ def archive_run(cid: str, ev: dict, *, root: Path | None = None) -> None:
                       for d in ev.get("decisions") or [])
             + (f". Pull request #{ev['pull_request'].get('number')} "
                f"{ev['pull_request'].get('state')}" if ev.get("pull_request") else "") + ".")
-    archive(cid, "run", rid, text, {"who": "Haskap", "run_id": rid}, root=root)
-    for d in ev.get("deliverables") or []:
-        archive(cid, "deliverable", f"{rid}:{d.get('id')}:{d.get('version')}",
-                f"Deliverable {d.get('name')} ({d.get('kind')}), version {d.get('version')} of "
-                f"run {rid}, made by {d.get('entry')}: {d.get('check') or 'not checked'}; "
-                f"{d.get('where')}", {"who": "Haskap", "run_id": rid}, root=root)
+    _archive_all(cid, [("run", rid, text), *(
+        ("deliverable", f"{rid}:{d.get('id')}:{d.get('version')}",
+         (f"Deliverable {d.get('name')} ({d.get('kind')}), version {d.get('version')} of "
+         f"run {rid}, made by {d.get('entry')}: {d.get('check') or 'not checked'}; "
+         f"{d.get('where')}")) for d in ev.get("deliverables") or [])],
+        {"who": "Haskap", "run_id": rid}, root)
 
 
 # Deletes what is kept of conversation ``cid`` here, for good: its messages, run records and
@@ -350,7 +200,7 @@ def archive_run(cid: str, ev: dict, *, root: Path | None = None) -> None:
 def forget(cid: str, *, root: Path | None = None) -> None:
     there = ledger.folder(cid, root)
     for namespace in (("haskap", cid), ("haskap-meta", cid)):
-        store(root).forget(namespace)
+        _archive(root).forget(namespace)
     if there.is_dir() and not there.is_symlink():
         file_lock.rmtree(there, ignore_errors=True)
 

@@ -202,3 +202,10 @@ def test_what_a_step_says_it_made():
     assert said("Claude Code finished its task in 12 model requests.") == ""
     assert said("Codex finished its turn.") == "" and said("done") == "" and said("") == ""
     assert said("It broke.", "failed", own="Sorry") == ""
+
+
+# A step without an id (a damaged workflow file) is passed over: the others keep their order.
+def test_a_step_without_an_id_is_passed_over():
+    wf = {"start": "b", "nodes": [{"type": "entry"}, {"id": 5, "type": "entry"}, {"id": "a", "type": "entry"},
+                                  {"id": "b", "type": "agent"}], "edges": []}
+    assert dv.order(wf) == ["b", "a"]

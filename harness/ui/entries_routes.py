@@ -381,6 +381,8 @@ def _card(e) -> dict:
     cannot = cannot_give(m) if here in m.platforms else []
     gpu_here = needs.gpu_mode(m) == "required" and not _need_blocks("gpu")
     removable = install.removable(e)
+    # (Whether this computer offers them goes by its Linux VM too, off Linux.)
+    skills_here = packs.platform_skills(m)
 
     def make() -> dict:
         tier = risk_tier(m)
@@ -421,7 +423,7 @@ def _card(e) -> dict:
                 # (packs.platform_skills); [] when every skill runs wherever it does.
                 "platform_skills": [{**g, "platforms": [PLATFORM_WORDS.get(p, p)
                                                         for p in g["platforms"]]}
-                                    for g in packs.platform_skills(m)],
+                                    for g in skills_here],
                 # One "Works best with" line: a GPU it uses when there is one, a companion entry
                 # (linked), the person's own programs it uses where installed.
                 "works_best": works_best(m),
@@ -467,7 +469,7 @@ def _card(e) -> dict:
 
     # (A copy, whose own keys a caller may set.)
     return dict(_made("card", m, (e.custom, st, sup, blocked, signin, licence, accts, on, ways, machine_ready,
-                                  images, limit, notices, companions, cannot, gpu_here, removable, here),
+                                  images, limit, notices, companions, cannot, gpu_here, removable, here, skills_here),
                       make))
 
 
@@ -1044,7 +1046,7 @@ def _entries_named(data) -> set[str]:
 #   (every catalog and plan run, harness.ui.host_runs) a live process drives whose workflow has
 #   a step of it. Uninstall is refused while there is one. Never raises.
 def runs_using(state, entry_id: str) -> list[dict]:
-    from harness.host import graph
+    from harness.host import run_files
     from harness.host import runs as host_list
     from harness.ui import host_runs
 
@@ -1056,7 +1058,7 @@ def runs_using(state, entry_id: str) -> list[dict]:
             d = host_runs._describe(Path(r["folder"])) or {}
             if d.get("state") != "running":
                 continue
-            wf = graph.read_json(Path(r["folder"]) / graph.HOST_DIR / graph.WORKFLOW)
+            wf = run_files.read_json(Path(r["folder"]) / run_files.HOST_DIR / run_files.WORKFLOW)
             if entry_id in _entries_named(wf):
                 out.append({"run_id": r["run_id"],
                             "title": r.get("goal") or r.get("workflow") or r["run_id"]})

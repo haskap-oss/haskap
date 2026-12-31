@@ -73,7 +73,7 @@ def folded(rows: list[dict], wf) -> list[dict]:
 def of_run(folder: Path, wf: dict, rows: list[dict], on: bool, model: str = "") -> dict[str, dict]:
     from harness.entries import ask_person
     from harness.host import race, refusals, routes
-    from harness.host.graph import read_json
+    from harness.host.run_files import read_json
     from harness.ui import step_details
 
     out: dict[str, dict] = {}

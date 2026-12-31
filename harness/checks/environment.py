@@ -9,8 +9,9 @@
 from __future__ import annotations
 
 import os
-from collections import Counter
 from pathlib import Path
+
+from harness.platform import native
 
 # Never the repository's own: version control, environments, dependencies,
 # build output, and Haskap's data folder in its own checkout.
@@ -26,30 +27,7 @@ _MAX_FILES = 3000
 #   repository: at most _MAX_FILES files walked, skipped folders never entered, symlinks not
 #   followed, a stable order.
 def _shape(repo: Path) -> tuple[int, list[str]]:
-    langs: Counter[str] = Counter()
-    files = tests = 0
-    # Skipped folders are never entered (a virtualenv or node_modules can hold
-    # tens of thousands of files that the cap, which counts only the files
-    # read, would not bound), symbolic links are not followed, and the order
-    # is the same every time.
-    for here, dirs, names in os.walk(repo):
-        dirs[:] = sorted(d for d in dirs if d not in _SKIP)
-        for n in sorted(names):
-            if not os.path.isfile(os.path.join(here, n)):
-                continue
-            files += 1
-            langs[_LANG.get(os.path.splitext(n)[1].lower(), "")] += 1
-            name = n.lower()
-            if name.startswith("test_") or name.endswith(("_test.py", ".test.js", ".spec.js",
-                                                         ".test.ts", ".test.mjs",
-                                                         ".test.cjs")):
-                tests += 1
-            if files >= _MAX_FILES:
-                break
-        if files >= _MAX_FILES:
-            break
-    langs.pop("", None)
-    return tests, [name for name, _ in langs.most_common(4)]
+    return native.part("environment").shape(repo, list(_SKIP), list(_LANG.items()), _MAX_FILES)
 
 
 # ---------------------------------------------------------------------------
@@ -62,10 +40,11 @@ _JS_MANAGERS = (("pnpm-lock.yaml", "pnpm", "pnpm test"), ("yarn.lock", "yarn", "
                 ("bun.lockb", "bun", "bun test"), ("bun.lock", "bun", "bun test"))
 
 
-# Returns: A file's text (invalid bytes replaced), at most `cap` characters; "" when unreadable.
+# Returns: A file's text (invalid bytes replaced), at most `cap` characters; "" when unreadable or no file.
 def _read(p: Path, cap: int = 200_000) -> str:
     try:
-        return p.read_text(errors="replace", encoding="utf-8")[:cap]
+        # (A regular file only: opening a named pipe waits for a writer, for ever.)
+        return p.read_text(errors="replace", encoding="utf-8")[:cap] if p.is_file() else ""
     except OSError:
         return ""
 

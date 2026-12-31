@@ -32,6 +32,8 @@ COPY harness/runtime/env_exec.py /src/harness/runtime/
 COPY harness/subscription/claude_forward.py /src/harness/subscription/
 # Built into /build, so a target/ folder in the context is never reused; each in its own
 # folder, so harness/platform/shared/sandbox-helpers/.cargo/config.toml applies (a static helper).
+# The image is built once for everyone, so all of it is optimised whole.
+ENV CARGO_PROFILE_RELEASE_LTO=true CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
 RUN cd /src/harness/platform/linux/command-check && cargo build --release --locked --target-dir /build/exec_guard \
     && cd /src/harness/platform/shared/sandbox-helpers && cargo build --release --locked --target-dir /build/helpers \
     && cd /src/harness/platform/shared/native && cargo build --release --locked --target-dir /build/native \

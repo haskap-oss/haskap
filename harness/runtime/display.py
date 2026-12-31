@@ -40,7 +40,12 @@ from pathlib import Path
 
 import yaml
 
+from harness.platform import native
 from harness.runtime import file_lock, no_core
+from harness.runtime.data_copy import deepcopy
+
+# config/sandbox_tools.yaml as last read, kept until the file changes.
+_READ = native.part("pins").OfFile()
 
 # The display number inside the entry's jail (the server's own jail has its own /tmp and
 # network, so every run can use the same one), and the screen it has.
@@ -69,12 +74,12 @@ class Server:
 def declared(name: str = "xvfb") -> dict:
     from harness.paths import harness_root
 
+    path = harness_root() / "config" / "sandbox_tools.yaml"
     try:
-        data = yaml.safe_load((harness_root() / "config" / "sandbox_tools.yaml")
-                              .read_text(encoding="utf-8")) or {}
+        data = _READ.get(path, lambda: yaml.safe_load(path.read_text(encoding="utf-8")) or {})
     except (OSError, yaml.YAMLError):
         return {}
-    return dict(data.get(name) or {})
+    return deepcopy(dict(data.get(name) or {}))
 
 
 # Returns: This machine's pin of ``decl`` (url, sha256, size), or {} when it has none.

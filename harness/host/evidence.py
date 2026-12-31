@@ -18,10 +18,13 @@
 from __future__ import annotations
 
 import contextlib
-import json
-import re
 from dataclasses import dataclass
 from pathlib import Path
+
+from harness.platform import native
+
+# (The records are read in Rust: harness/platform/shared/native/src/host/evidence.rs.)
+_native = native.part("evidence")
 
 YES, NO, UNKNOWN = "yes", "no", "not known"
 # The host agents whose stream of events, kept in the step's scratch, has each tool call whole.
@@ -29,13 +32,6 @@ AGENTS = {"claude-code": "claude-stream.jsonl", "opencode": "opencode-events.jso
           "gemini-cli": "gemini-events.jsonl", "qwen-code": "qwen-events.jsonl",
           "kimi-cli": "kimi-events.jsonl", "copilot-cli": "copilot-events.jsonl",
           "roo-cli": "roo-events.jsonl", "pi": "pi-events.jsonl"}
-# What an event of a tool being called is named, in the streams above.
-_CALL = re.compile(r"tool[_\-. ]?(?:use|call|execution)|function[_-]?call|command[_-]?execution",
-                   re.IGNORECASE)
-_RESULT = re.compile(r"result|output|response|complete|end$|finish", re.IGNORECASE)
-# The keys of a tool call that hold what came back, not what was asked.
-_BACK = frozenset({"output", "result", "results", "response", "content", "aggregated_output",
-                   "stdout", "stderr", "error", "metadata"})
 MAX_BYTES = 32 * 1024 * 1024
 
 
@@ -45,68 +41,17 @@ class Ran:
     why: str        # in plain words, for the run's record
 
 
-# Returns: Every string in ``v``, but for what a tool gave back.
-def _strings(v, depth: int = 0) -> list[str]:
-    if isinstance(v, str):
-        return [v]
-    if depth > 8:
-        return []
-    if isinstance(v, dict):
-        return [s for k, x in v.items() if k not in _BACK for s in _strings(x, depth + 1)]
-    if isinstance(v, list):
-        return [s for x in v for s in _strings(x, depth + 1)]
-    return []
+# Returns: (how many tool calls the agent's record at ``path`` has, whether it holds turns of the agent's, whether one of
+#   the calls names one of ``names`` as a word of its own).
+def tool_calls(path: Path, names: list[str]) -> tuple[int, bool, bool]:
+    return _native.tool_calls(path, names, MAX_BYTES)
 
 
-# Returns: What each tool call in event ``e`` asked (its name and arguments, as one text).
-def _calls(e, depth: int = 0) -> list[str]:
-    if depth > 8:
-        return []
-    if isinstance(e, list):
-        return [c for x in e for c in _calls(x, depth + 1)]
-    if not isinstance(e, dict):
-        return []
-    kind = str(e.get("type") or e.get("event") or e.get("kind") or "")
-    if _CALL.search(kind) and not _RESULT.search(kind) \
-            or isinstance(e.get("function"), dict) and "arguments" in e["function"]:
-        return ["\n".join(_strings(e))]
-    return [c for k, v in e.items() if k not in ("output", "result", "tools", "mcp_servers", "skills")
-            for c in _calls(v, depth + 1)]
-
-
-# Returns: (the tool calls of the agent's record at ``path``, whether it holds turns of the agent's).
-def tool_calls(path: Path) -> tuple[list[str], bool]:
-    calls, turns = [], False
-    try:
-        if path.is_symlink() or path.stat().st_size > MAX_BYTES:
-            return [], False
-        with open(path, encoding="utf-8", errors="replace") as f:
-            for line in f:
-                with contextlib.suppress(ValueError, RecursionError):
-                    e = json.loads(line)
-                    if not isinstance(e, dict) or str(e.get("type")) in ("system", "init", "session"):
-                        continue
-                    got = _calls(e)
-                    calls += got
-                    turns = turns or bool(got) or "assistant" in line[:4000] \
-                        or str(e.get("type")) in ("text", "result", "message")
-    except OSError:
-        return [], False
-    return calls, turns
-
-
-# Returns: The commands Haskap's own guards saw run ``run_dir`` run since each record was
-#   ``since[record]`` bytes long.
-def _guarded(run_dir: Path, since: dict[str, int]) -> list[str]:
-    out = []
-    for name in ("risk-checks.jsonl", "execve-audit.jsonl"):
-        path = Path(run_dir) / name
-        with contextlib.suppress(OSError, ValueError), open(path, "rb") as f:
-            f.seek(int(since.get(name) or 0))
-            for line in f.read(MAX_BYTES).decode("utf-8", "replace").splitlines():
-                with contextlib.suppress(ValueError):
-                    out.append("\n".join(_strings(json.loads(line))))
-    return out
+# Returns: Whether a command Haskap's own guards saw run ``run_dir`` run, since each record was ``since[record]`` bytes
+#   long, names one of ``names``.
+def _guarded(run_dir: Path, since: dict[str, int], names: list[str]) -> bool:
+    return any(_native.guarded(Path(run_dir) / name, names, int(since.get(name) or 0), MAX_BYTES)
+               for name in ("risk-checks.jsonl", "execve-audit.jsonl"))
 
 
 # Returns: How long Haskap's guards' records of run ``run_dir`` are now, before a step begins.
@@ -142,15 +87,6 @@ def _marks_of(entry) -> tuple[list[str], bool]:
     return [n for n in dict.fromkeys(names) if len(n) > 1], unasked
 
 
-# Returns: Whether one of ``names`` is named, as a word of its own, in ``texts``.
-def _named(names, texts) -> bool:
-    if not names:
-        return False
-    find = re.compile(r"(?<![\w-])(?:" + "|".join(re.escape(n) for n in names) + r")(?![\w-])",
-                      re.IGNORECASE)
-    return any(find.search(t) for t in texts)
-
-
 # Returns: Whether the project step ``rec`` was told to use ran.
 # Inputs: entry, its catalog entry; kind, "extracted" for an extracted agent, else the entry's kind;
 #   host, the host agent that ran it ("" when it is its own); folder, the step's folder; run_dir, the
@@ -165,17 +101,18 @@ def project_ran(entry, kind: str, *, host: str, folder: Path, run_dir: Path, sin
     names, unasked = _marks_of(entry)
     if not names:
         return Ran(UNKNOWN, "nothing it does could be told from the agent's own work")
-    if _named([*names, "SKILL.md"], _guarded(run_dir, since)):
+    names = [*names, "SKILL.md"]
+    if _guarded(run_dir, since, names):
         return Ran(YES, "a command Haskap saw names it")
     at = AGENTS.get(host)
-    calls, turns = tool_calls(Path(folder) / "scratch" / at) if at else ([], False)
-    if _named([*names, "SKILL.md"], calls):
+    calls, turns, named = tool_calls(Path(folder) / "scratch" / at, names) if at else (0, False, False)
+    if named:
         return Ran(YES, "a tool call of the agent's names it")
     if not turns:
         return Ran(UNKNOWN, "the agent leaves no record of its tool calls that Haskap reads")
     if unasked:
         return Ran(UNKNOWN, "the agent may use it without a tool call that names it")
-    return Ran(NO, f"none of the agent's {len(calls)} tool calls names it")
+    return Ran(NO, f"none of the agent's {calls} tool calls names it")
 
 
 # Returns: What the step promised and did not make, in plain words ("" when it made all of it, or

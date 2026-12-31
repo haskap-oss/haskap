@@ -23,6 +23,7 @@ use serde::Deserialize;
 
 use crate::data::{Any, Dict, as_dict, dict, int, is, items, string, text};
 use crate::py::{Text, dumps, get, loads};
+use crate::subscription::acp::{MESSAGE, THOUGHT, piece};
 use crate::subscription::classify::{
     AMBIGUOUS, AUTH, BOUND, Failure, REFUSED, ROLE, idle_failure, near, number,
 };
@@ -30,8 +31,9 @@ use crate::subscription::idle_bound::{self, Watch};
 use crate::subscription::search_cap::{self, Allowance, Stopped, stopped_item, whole_cap};
 use crate::subscription::search_gate::{self, Search, locked};
 use crate::subscription::{
-    Keyed, among, answer_text, ask, byte_lines, dict_at, first, haskaps, is_number, length,
-    or_else, or_empty, pattern, say, schema, seconds, soft, strip, there, wait,
+    Keyed, Known, add_item, among, answer_text, ask, byte_lines, dict_at, first, hand_over,
+    haskaps, is_number, length, line_of, next_of, or_else, or_empty, pattern, say, schema, seconds,
+    soft, strip, wait,
 };
 
 const MCP_SERVER: &str = "haskap";
@@ -161,72 +163,12 @@ impl Prompts {
     }
 }
 
-// A piece of the model's text or thought, as far as the turn reads it.
-#[derive(Deserialize)]
-struct Piece<'a> {
-    #[serde(borrow)]
-    method: Cow<'a, str>,
-    #[serde(borrow)]
-    params: Keyed<Params<'a>>,
-    #[serde(default, deserialize_with = "there")]
-    id: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Params<'a> {
-    #[serde(borrow)]
-    session_id: Cow<'a, str>,
-    #[serde(borrow)]
-    update: Keyed<Update<'a>>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Update<'a> {
-    #[serde(borrow)]
-    session_update: Cow<'a, str>,
-    #[serde(borrow)]
-    content: Keyed<Content<'a>>,
-}
-
-#[derive(Deserialize)]
-struct Content<'a> {
-    #[serde(borrow, rename = "type")]
-    kind: Cow<'a, str>,
-    #[serde(borrow, default)]
-    text: Option<Cow<'a, str>>,
-}
-
-// Such a piece as it waits in the session's ``_events`` for the turn to take it.
+// A piece of the model's text or thought as it waits in the session's ``_events`` for the turn to take it.
 #[pyclass(frozen)]
 struct Chunk {
     prompt: Option<i64>,
     // The model's text; None for a thought, which only says that the CLI is alive.
     text: Option<String>,
-}
-
-const MESSAGE: &str = "agent_message_chunk";
-const THOUGHT: &str = "agent_thought_chunk";
-
-// Returns: The session and the text of the piece ``line`` holds; None when it is anything else or an odd one, for Python's
-//   json to read. Most lines of a turn are these: no Python object is made of them.
-fn piece(line: &str) -> Option<(Text, Option<String>)> {
-    memmem::find(line.as_bytes(), b"_chunk\"")?;
-    let Keyed(read) = serde_json::from_str::<Keyed<Piece<'_>>>(line).ok()?;
-    let Keyed(params) = read.params;
-    let Keyed(update) = params.update;
-    if read.id || read.method != "session/update" {
-        return None;
-    }
-    let text = match &*update.session_update {
-        MESSAGE if update.content.0.kind == "text" => {
-            Some(update.content.0.text.unwrap_or_default().into_owned())
-        }
-        THOUGHT => None,
-        _ => return None,
-    };
-    Some((Text::from(&*params.session_id), text))
 }
 
 // Returns: ``value`` as a prompt's number, when it is one (1.0 is 1 to Python).
@@ -250,17 +192,13 @@ fn take(server: &Any<'_>, prompts: &Bound<'_, Prompts>, line: &Any<'_>) -> PyRes
     };
     if let Ok(line) = line.cast::<PyString>()
         && let Ok(line) = line.to_str()
-        && let Some((session, text)) = piece(line)
+        && let Some(piece) = piece(line)
     {
-        let (prompt, _) = prompts.borrow().mark(&session);
+        let (prompt, _) = prompts.borrow().mark(&piece.session.into());
+        let text = piece.text;
         return put(Bound::new(py, Chunk { prompt, text })?.into_any());
     }
-    let msg = match loads(line) {
-        Ok(msg) => msg,
-        Err(e) if e.is_instance_of::<PyValueError>(py) => return Ok(()),
-        Err(e) => return Err(e),
-    };
-    let Some(msg) = as_dict(&msg) else {
+    let Some(msg) = line_of(line)? else {
         return Ok(());
     };
     if let Some(id) = msg.get_item("id")? {
@@ -278,13 +216,7 @@ fn take(server: &Any<'_>, prompts: &Bound<'_, Prompts>, line: &Any<'_>) -> PyRes
                 return put(event.into_any());
             }
         }
-        let waiting = server
-            .getattr("_pending")?
-            .call_method1("pop", (id, py.None()))?;
-        if !waiting.is_none() {
-            waiting.get_item(1)?.call_method1("append", (&msg,))?;
-            waiting.get_item(0)?.call_method0("set")?;
-        }
+        hand_over(server, &id, &msg)?;
         return Ok(());
     }
     if is(&get(&msg, "method")?, "session/update") {
@@ -838,16 +770,6 @@ fn context_report(out: &Any<'_>, update: &Any<'_>) -> PyResult<()> {
     Ok(())
 }
 
-// Adds ``item`` to the turn's items and passes it on.
-fn add<'py>(server: &Any<'py>, out: &Any<'py>, item: &Any<'py>) -> PyResult<()> {
-    out.getattr("items")?.call_method1("append", (item,))?;
-    let on_item = server.getattr("on_item")?;
-    if !on_item.is_none() {
-        on_item.call1((item,))?;
-    }
-    Ok(())
-}
-
 // How the CLI's prompt ended.
 #[derive(Clone, Copy, PartialEq)]
 enum Answered {
@@ -1056,7 +978,7 @@ impl<'py> Turn<'_, 'py> {
                 "arguments" => or_empty(call.1.clone())?, "status" => status, "error" => error,
                 "result" => dict!(py, {"content" => [said]}),
             });
-            add(server, self.out, &item)?;
+            add_item(server, self.out, &item)?;
         } else if is(&kind, MESSAGE) {
             let content = or_empty(get(&update, "content")?)?;
             if is(&get(&content, "type")?, "text") {
@@ -1083,8 +1005,6 @@ impl<'py> Turn<'_, 'py> {
         cancelled: &Any<'py>,
     ) -> PyResult<(Answered, Any<'py>)> {
         let (py, server) = (self.py(), self.server);
-        let empty = haskaps(py, "queue", "Empty")?;
-        let soon = dict!(py, {"timeout" => 0.2});
         let grace = seconds(&server.getattr("STOP_GRACE")?)?;
         loop {
             let now = Instant::now();
@@ -1134,15 +1054,11 @@ impl<'py> Turn<'_, 'py> {
             if let Some(draft) = self.draft {
                 draft.call_method0("tick")?;
             }
-            let mut msg =
-                match server
-                    .getattr(intern!(py, "_events"))?
-                    .call_method("get", (), Some(&soon))
-                {
-                    Ok(msg) => msg,
-                    Err(e) if e.matches(py, &empty)? => continue,
-                    Err(e) => return Err(e),
-                };
+            let events = server.getattr(intern!(py, "_events"))?;
+            let mut msg = match next_of(&events, Some(0.2))? {
+                Some(msg) => msg,
+                None => continue,
+            };
             loop {
                 if let Ok(chunk) = msg.cast::<Chunk>() {
                     self.chunk(chunk.get())?;
@@ -1165,11 +1081,9 @@ impl<'py> Turn<'_, 'py> {
                     }
                     // (Else an earlier prompt's answer, after its turn gave up on it.)
                 }
-                let events = server.getattr(intern!(py, "_events"))?;
-                msg = match events.call_method0(intern!(py, "get_nowait")) {
-                    Ok(msg) => msg,
-                    Err(e) if e.matches(py, &empty)? => break,
-                    Err(e) => return Err(e),
+                msg = match next_of(&events, None)? {
+                    Some(msg) => msg,
+                    None => break,
                 };
             }
         }
@@ -1179,16 +1093,9 @@ impl<'py> Turn<'_, 'py> {
     //   after an answer belongs to a turn. The ``_exit`` marker is put back for later turns.
     // Returns: Whether the report was there.
     fn after_answer(&self) -> PyResult<bool> {
-        let py = self.py();
-        let empty = haskaps(py, "queue", "Empty")?;
+        let events = self.server.getattr("_events")?;
         let mut reported = false;
-        loop {
-            let events = self.server.getattr("_events")?;
-            let msg = match events.call_method0("get_nowait") {
-                Ok(msg) => msg,
-                Err(e) if e.matches(py, &empty)? => return Ok(reported),
-                Err(e) => return Err(e),
-            };
+        while let Some(msg) = next_of(&events, None)? {
             if msg.is_instance_of::<Chunk>() {
                 continue;
             }
@@ -1208,6 +1115,7 @@ impl<'py> Turn<'_, 'py> {
                 reported = true;
             }
         }
+        Ok(reported)
     }
 }
 
@@ -1397,7 +1305,7 @@ fn finish<'py>(
     for said in [narration, &answer] {
         if !said.is("") {
             let item = dict!(py, {"type" => "agentMessage", "text" => said});
-            add(server, out, &item)?;
+            add_item(server, out, &item)?;
         }
     }
     let begun: Vec<_> = records
@@ -1518,12 +1426,12 @@ fn finish<'py>(
         } else {
             Allowance::stamp(&allowance, item, Text::default())?
         };
-        add(server, out, &item)?;
+        add_item(server, out, &item)?;
     }
     for started in refused.values() {
         // Refused when the CLI asked, and not in its record of the turn.
         let item = stopped_item(&started, &cap, &tool, asked(&started)?)?;
-        add(server, out, &item)?;
+        add_item(server, out, &item)?;
     }
     if allowance.getattr("stopped")?.is_truthy()? {
         let view = Allowance::view(&allowance)?;
@@ -1664,22 +1572,14 @@ fn result<'py>(
 
 // ---- what a failed turn was
 
-// A failure this file knows, or the one harness/providers/limits.py read of the plan's HTTP status.
-#[derive(IntoPyObject)]
-enum Known<'py> {
-    Here(Failure<'py>),
-    Plan(Any<'py>),
-}
-
-impl<'py> Known<'py> {
-    fn here(
-        kind: &'static str,
-        detail: impl Into<Text>,
-        status: Option<Any<'py>>,
-        code: &'static str,
-    ) -> Self {
-        Known::Here(Failure::new(kind, detail, status, code))
-    }
+// Returns: A failure read here.
+fn here<'py>(
+    kind: &'static str,
+    detail: impl Into<Text>,
+    status: Option<Any<'py>>,
+    code: &'static str,
+) -> Known<'py> {
+    Known::Here(Failure::new(kind, detail, status, code))
 }
 
 // Returns: What a turn that failed with the CLI's own ``error`` (its record's) or ``rpc`` error (its answer's) was: a refused
@@ -1712,7 +1612,7 @@ fn classify_turn<'py>(error: &Any<'py>, rpc: Option<&Any<'py>>) -> PyResult<Know
     if is(&name, "OAuthUnauthorizedError")
         || (status.is_none() && soft(&code_says).to_lowercase().contains("auth"))
     {
-        return Ok(Known::here(
+        return Ok(here(
             AUTH,
             "The Kimi sign-in was refused; sign in again with Continue with Kimi.",
             Some(number(py, 401)),
@@ -1720,7 +1620,7 @@ fn classify_turn<'py>(error: &Any<'py>, rpc: Option<&Any<'py>>) -> PyResult<Know
         ));
     }
     if is(&code, "haskap_request_bound") {
-        return Ok(Known::here(BOUND, message, None, "haskapRequestBound"));
+        return Ok(here(BOUND, message, None, "haskapRequestBound"));
     }
     if status.is_instance_of::<PyInt>() {
         let words = match STATUS.captures(&soft(&message)) {
@@ -1742,7 +1642,7 @@ fn classify_turn<'py>(error: &Any<'py>, rpc: Option<&Any<'py>>) -> PyResult<Know
     }
     if among(&code, &["max_steps", "loop.max_steps_exceeded"]) || is(&name, "MaxStepsReached") {
         let detail = say!("stopped at the request bound: ", message);
-        return Ok(Known::here(BOUND, detail, None, "haskapRequestBound"));
+        return Ok(here(BOUND, detail, None, "haskapRequestBound"));
     }
     let mut detail = message;
     if detail.is("") {
@@ -1753,7 +1653,7 @@ fn classify_turn<'py>(error: &Any<'py>, rpc: Option<&Any<'py>>) -> PyResult<Know
             "the turn failed without a reason".into()
         };
     }
-    Ok(Known::here(AMBIGUOUS, first(&detail, 400), None, ""))
+    Ok(here(AMBIGUOUS, first(&detail, 400), None, ""))
 }
 
 // Returns: What failed turn ``result`` was: Haskap's own stop codes first (request bound, time limit, idle bound, runtime

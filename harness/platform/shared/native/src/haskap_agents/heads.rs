@@ -1,0 +1,216 @@
+// harness/platform/shared/native/src/haskap_agents/heads.rs
+// Purpose: What the lists of conversations need of each conversation's record, and no more: a record holds every
+//   message, and the lists are asked for again and again. Each is read once and then only when its file
+//   changed; its messages are passed over, not built.
+// Used by: harness/haskap_agents/conversation.py (heads).
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use pyo3::sync::MutexExt;
+use pyo3::types::{PyDict, PyString};
+use serde::de::{DeserializeSeed, Deserializer, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde_json::{Map, Value};
+
+use crate::py;
+use crate::record::tail::{Id, number};
+
+// What is read of a value: all of it, some keys of an object, or a part of each item of a list.
+enum Part {
+    Whole,
+    Keys(&'static [(&'static str, Part)]),
+    Each(&'static Part),
+}
+
+use Part::{Each, Keys, Whole};
+
+// A conversation's head (harness/haskap_agents/conversation.py says what each is for).
+const HEAD: Part = Keys(&[
+    ("id", Whole),
+    ("kind", Whole),
+    ("state", Whole),
+    ("connection", Whole),
+    ("created", Whole),
+    ("updated", Whole),
+    ("request", Whole),
+    ("started_on_call", Whole),
+    ("stop", Whole),
+    ("pending", Keys(&[])),
+    ("task", Keys(&[("title", Whole)])),
+    ("workflow", Keys(&[("name", Whole)])),
+    ("project", Keys(&[("path", Whole)])),
+    ("runs", Each(&Keys(&[("run_id", Whole), ("at", Whole)]))),
+    ("guests", Each(&Keys(&[("id", Whole)]))),
+    ("messages", Each(&Keys(&[("guest", Whole)]))),
+]);
+
+impl<'de> DeserializeSeed<'de> for &'static Part {
+    type Value = Value;
+
+    fn deserialize<D: Deserializer<'de>>(self, from: D) -> Result<Value, D::Error> {
+        match self {
+            Whole => serde::Deserialize::deserialize(from),
+            _ => from.deserialize_any(self),
+        }
+    }
+}
+
+impl<'de> Visitor<'de> for &'static Part {
+    type Value = Value;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("JSON")
+    }
+
+    fn visit_unit<E: Error>(self) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+
+    fn visit_bool<E: Error>(self, v: bool) -> Result<Value, E> {
+        Ok(v.into())
+    }
+
+    fn visit_str<E: Error>(self, v: &str) -> Result<Value, E> {
+        Ok(v.into())
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut all: A) -> Result<Value, A::Error> {
+        let part = if let Each(part) = self { part } else { &Whole };
+        let mut out = Vec::new();
+        while let Some(one) = all.next_element_seed(part)? {
+            out.push(one);
+        }
+        Ok(out.into())
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut all: A) -> Result<Value, A::Error> {
+        let keys = if let Keys(keys) = self { keys } else { &[][..] };
+        let mut out = Map::new();
+        while let Some(key) = all.next_key::<String>()? {
+            // (How serde_json gives a number; head() has seen that no object has this name.)
+            if key == "$serde_json::private::Number" {
+                let number: String = all.next_value()?;
+                return serde_json::from_str(&number).map_err(Error::custom);
+            }
+            match keys.iter().find(|(k, _)| *k == key) {
+                Some((_, part)) => {
+                    let value = all.next_value_seed(part)?;
+                    out.insert(key, value);
+                }
+                None => {
+                    all.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(out.into())
+    }
+}
+
+// Returns: The head of the record ``text`` is; None for one Python has to read (a NaN, half of an emoji, a very
+//   deep one, or no JSON at all).
+fn head(text: &str) -> Option<Value> {
+    if py::long_number(text) || text.contains("$serde_json::private") {
+        return None;
+    }
+    let mut from = serde_json::Deserializer::from_str(text);
+    let head = (&HEAD).deserialize(&mut from).ok()?;
+    from.end().is_ok().then_some(head)
+}
+
+type Stamp = (Id, u64, Option<std::time::SystemTime>);
+
+// What was read of the records asked about: when each was written, and its head (None: no record).
+type Heads = HashMap<PathBuf, (Stamp, Option<Py<PyDict>>)>;
+static HEADS: Mutex<Option<Heads>> = Mutex::new(None);
+
+fn lock(py: Python<'_>) -> MutexGuard<'static, Option<Heads>> {
+    HEADS
+        .lock_py_attached(py)
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+// What was found of one record.
+enum Found {
+    // Not there, or not text.
+    Gone,
+    Kept(Option<Py<PyDict>>),
+    // (Its text, for one Python has to read.)
+    Read(Stamp, Result<Value, String>),
+}
+
+fn stamp(path: &PathBuf) -> Option<Stamp> {
+    let m = fs::metadata(path).ok()?;
+    Some((number(&m), m.len(), m.modified().ok()))
+}
+
+// Returns: The head of the record of a conversation in each of ``paths``, None for one that cannot be read. Nobody
+//   changes them: they are the ones kept.
+#[pyfunction]
+fn heads<'py>(py: Python<'py>, paths: Vec<PathBuf>) -> PyResult<Vec<Option<Bound<'py, PyDict>>>> {
+    let mut had: Heads = {
+        let mut all = HEADS
+            .lock_py_attached(py)
+            .unwrap_or_else(|e| e.into_inner());
+        let all = all.get_or_insert_default();
+        let kept = paths.iter().filter_map(|p| Some((p.clone(), all.get(p)?)));
+        kept.map(|(p, (s, h))| (p, (*s, h.as_ref().map(|h| h.clone_ref(py)))))
+            .collect()
+    };
+    let found: Vec<(PathBuf, Found)> = py.detach(|| {
+        let look = |path: PathBuf| {
+            let found = match (stamp(&path), had.remove(&path)) {
+                (None, _) => Found::Gone,
+                (Some(now), Some((was, head))) if now == was => Found::Kept(head),
+                (Some(now), _) => match fs::read(&path).map(String::from_utf8) {
+                    Ok(Ok(text)) => Found::Read(now, head(&text).ok_or(text)),
+                    _ => Found::Gone,
+                },
+            };
+            (path, found)
+        };
+        paths.into_iter().map(look).collect()
+    });
+    let mut out = Vec::new();
+    for (path, found) in found {
+        let head = match found {
+            Found::Gone => {
+                if let Some(all) = lock(py).as_mut() {
+                    all.remove(&path);
+                }
+                None
+            }
+            Found::Kept(head) => head,
+            Found::Read(stamp, head) => {
+                let head = match head {
+                    Ok(head) => Some(py::object(py, &head)?),
+                    Err(text) => match py::loads(PyString::new(py, &text).as_any()) {
+                        Err(e) if e.is_instance_of::<PyValueError>(py) => None,
+                        read => Some(read?),
+                    },
+                };
+                let head = head
+                    .and_then(|h| h.cast_into::<PyDict>().ok())
+                    .map(Bound::unbind);
+                let mut all = HEADS
+                    .lock_py_attached(py)
+                    .unwrap_or_else(|e| e.into_inner());
+                let kept = head.as_ref().map(|h| h.clone_ref(py));
+                all.get_or_insert_default().insert(path, (stamp, kept));
+                head
+            }
+        };
+        out.push(head.map(|h| h.into_bound(py)));
+    }
+    Ok(out)
+}
+
+// What harness/haskap_agents/conversation.py calls.
+#[pymodule(name = "heads")]
+pub mod part {
+    #[pymodule_export]
+    use super::heads;
+}

@@ -201,4 +201,4 @@ def test_delete_forever_leaves_nothing_of_a_conversation(tmp_path, model):
     assert all(b"Marzipan" not in p.read_bytes() for p in tmp_path.rglob("*") if p.is_file())
     assert [h["text"] for h in recall.search(OTHER, "conversation", root=tmp_path)] == [
         "[Person] The other conversation stays"]
-    assert _vectors(recall.store(tmp_path)) == 1
+    assert _vectors(recall.store(tmp_path).archive) == 1

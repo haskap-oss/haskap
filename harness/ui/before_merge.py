@@ -685,9 +685,9 @@ def _kept(state) -> dict[str, dict]:
 
 # Keeps ``kept`` (as _kept gives it).
 def _keep(state, kept: dict[str, dict]) -> None:
-    from harness.host import graph
+    from harness.host import run_files
 
-    graph.write_json(_pushes_file(state), kept)
+    run_files.write_json(_pushes_file(state), kept)
 
 
 # Returns: The key pull request ``n`` of repository ``full`` is kept under.

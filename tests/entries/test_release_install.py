@@ -15,10 +15,14 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import shutil
 import sys
+import tarfile
+import time
+from pathlib import Path
 
 import pytest
 import yaml
@@ -579,3 +583,53 @@ def test_a_restore_refusal_quotes_git():
                                    stderr="warning: x\nfatal: cannot create directory: Filename too long\n")
     assert install._git_said(failed) == " (git: fatal: cannot create directory: Filename too long)"
     assert install._git_said(ValueError("fetched another commit")) == ""
+
+
+# Returns: A tar of the members ``more`` adds, compressed as ``how`` ("gz", "xz", "bz2").
+def _packed(how: str, more) -> bytes:
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode=f"w:{how}") as tar:
+        more(tar)
+    return out.getvalue()
+
+
+def _unpacked(archive: bytes, dest: Path) -> None:
+    dest.mkdir(parents=True)
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        install._extract_tar(tar, dest, 0, (), (), Path("tool.tar"))
+
+
+# Links that each go twice through the one before are followed once each: a small archive cannot keep an
+# installation busy without end.
+def test_doubled_links_are_unpacked_at_once(tmp_path):
+    def links(tar):
+        for n in range(60):
+            link = tarfile.TarInfo(f"l{n}")
+            link.type, link.linkname = tarfile.SYMTYPE, f"l{n - 1}/l{n - 1}" if n else "."
+            tar.addfile(link)
+
+    began = time.monotonic()
+    _unpacked(_packed("gz", links), tmp_path / "out")
+    assert (tmp_path / "out" / "l59").readlink() == Path("l58/l58")
+    assert time.monotonic() - began < 5
+
+
+# What follows an archive's own end does not matter, as it does not to tar; an archive damaged inside is
+# refused in words Haskap shows, whatever compressed it.
+@pytest.mark.parametrize("how", ["gz", "xz", "bz2"])
+def test_an_archive_with_a_bad_end_is_unpacked_and_a_damaged_one_refused(tmp_path, how):
+    def files(tar):
+        for n in range(40):
+            info = tarfile.TarInfo(f"f{n}")
+            data = hashlib.sha512(str(n).encode()).digest() * 100
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+    sound = _packed(how, files)
+    _unpacked(sound[:-4] if how != "gz" else sound + b"something else", tmp_path / "out")
+    assert len(list((tmp_path / "out").iterdir())) == 40
+    with pytest.raises((tarfile.TarError, OSError)):
+        _unpacked(sound[:len(sound) // 2], tmp_path / "cut")
+    if how != "gz":   # (gzip notices only at its end, which is not read; a download is checked by its sha256)
+        with pytest.raises((tarfile.TarError, OSError)):
+            _unpacked(sound[:1000] + bytes(200) + sound[1200:], tmp_path / "damaged")
