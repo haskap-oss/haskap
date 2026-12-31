@@ -105,7 +105,11 @@ mod haskap_native {
     #[pymodule_export]
     use crate::entries::packs::part as packs;
     #[pymodule_export]
+    use crate::entries::pins::part as pins;
+    #[pymodule_export]
     use crate::entries::rehost::part as rehost;
+    #[pymodule_export]
+    use crate::entries::shared::part as shared;
     #[pymodule_export]
     use crate::entries::sizes::part as sizes;
     #[pymodule_export]
