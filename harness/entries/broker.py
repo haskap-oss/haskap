@@ -1059,12 +1059,16 @@ class Broker:
                 ("--ro-bind", str(files["passwd"]), "/etc/passwd")]
 
     # Returns: The folders on this computer a program of some jail may be writing in now: the
-    #   run's writable places, the /tmp it sees, and the homes Haskap keeps for entries.
+    #   run's writable places, the /tmp it sees, and the homes Haskap keeps for entries (one the person moved
+    #   elsewhere, with a link in its place, where it really is).
     def _shared_roots(self) -> list[Path]:
         from harness.entries import homes
         from harness.paths import data_dir
 
-        return [*self.writable, self.private_tmp, (data_dir() / homes.FOLDER).resolve()]
+        kept, moved = (data_dir() / homes.FOLDER).resolve(), []
+        with contextlib.suppress(OSError), os.scandir(kept) as found:
+            moved = [Path(e.path).resolve() for e in found if e.is_symlink()]
+        return [*self.writable, self.private_tmp, kept, *moved]
 
     # Makes the empty folder ``d`` a cover needs in one of the shared folders or of the places ``rw``
     #   its jail writes: a program of another jail may be writing there, so no link is followed.

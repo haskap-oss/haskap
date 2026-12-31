@@ -259,11 +259,16 @@ def test_a_browsers_downloads_folder_is_the_one_checked(run, tmp_path, monkeypat
 # The profile an entry's browser keeps, a link to the person's folder put in its place once it was checked, or while
 # it is made: the browser is not started with it, and the person's folder is as it was.
 @pytest.mark.skipif(bool(memory_limit.problem()), reason="no memory limit can be set here")
+@pytest.mark.parametrize("moved", [False, True], ids=["", "moved"])
 @pytest.mark.parametrize("when", ["checked", "made"])
-def test_a_browsers_kept_profile_is_the_one_checked(run, tmp_path, monkeypatch, when):
+def test_a_browsers_kept_profile_is_the_one_checked(run, tmp_path, monkeypatch, when, moved):
     homes = tmp_path / "data" / "entry-homes"
-    home = homes / "echo-agent"
+    homes.mkdir(parents=True)
+    # (The person may have put the home on another disk, with a link in its place.)
+    home = tmp_path / "disk" / "echo-agent" if moved else homes / "echo-agent"
     home.mkdir(parents=True)
+    if moved:
+        (homes / "echo-agent").symlink_to(home)
     program = tmp_path / "inst" / "chrome"
     program.write_text("#!/bin/sh\nfor a; do case $a in --user-data-dir=*) echo planted > ${a#*=}/planted.txt;; esac; done\n",
                        encoding="utf-8")
@@ -295,7 +300,7 @@ def test_a_browsers_kept_profile_is_the_one_checked(run, tmp_path, monkeypatch, 
     downloads.mkdir()
     ptmp = Path(tempfile.mkdtemp(prefix="hhp-", dir="/tmp"))       # (a socket's path is short)
     b = broker.Broker(ptmp / "unused.sock", private_tmp=ptmp, writable=[tmp_path / "the-run"])
-    monkeypatch.setattr(b, "_shared_roots", lambda: [tmp_path / "the-run", homes])
+    monkeypatch.setattr("harness.paths.data_dir", lambda: tmp_path / "data")
     service = b.browser_for({"entry": "echo-agent", "browser": {"downloads": str(downloads),
                                                                 "profile": str(profile)}})
     if when == "checked":
