@@ -562,18 +562,24 @@ def _print(doc: dict) -> None:
 def _merge_base_in(workspace, root: Path, follow: dict) -> bool:
     from harness.runtime import host_git
 
+    # Git in the working copy, confined to it and that commit store. Returns: its finished process.
+    def git(*args: str):
+        return host_git.run_confined(workspace, *args, writable=[workspace], readable=[store])
+
     merge, old = str(follow.get("merge_base") or ""), str(follow.get("run_id") or "")
     store = Path(root) / old / "host" / "publish" / "commits.git"
     if workspace is None or not re.fullmatch(r"[0-9a-f]{40}", merge) or not old \
             or "/" in old or old in (".", "..") or not (store / "HEAD").is_file():
         return False
-    if host_git.run(workspace, "fetch", "-q", "--no-tags", "--end-of-options", str(store),
-                    f"refs/haskap/base/{merge}").returncode:
+    fetch = ("fetch", "-q", "--no-tags", "--end-of-options", str(store.resolve()), f"refs/haskap/base/{merge}")
+    # (On Windows Git starts upload-pack by its sh, which cannot start in Windows' sandbox. No step has run in
+    # the copy yet.)
+    if (host_git.run(workspace, *fetch) if sys.platform == "win32" else git(*fetch)).returncode:
         return False
-    tree = host_git.run(workspace, "merge-tree", "--write-tree", "HEAD", merge)
+    tree = git("merge-tree", "--write-tree", "HEAD", merge)
     oid = (tree.stdout.split() or [""])[0] if tree.returncode in (0, 1) else ""
-    return bool(re.fullmatch(r"[0-9a-f]{40}", oid)) and host_git.run(
-        workspace, "read-tree", "-u", "--reset", oid).returncode == 0
+    return bool(re.fullmatch(r"[0-9a-f]{40}", oid)) and git(
+        "read-tree", "-u", "--reset", oid).returncode == 0
 
 
 # `harness host run`: makes the run folder, its working copy and records, then drives the
@@ -654,7 +660,8 @@ def _run(args) -> int:
 
         if workspace is None or not (workspace / ".git").is_dir() \
                 or not re.fullmatch(r"[0-9a-f]{40}", start_ref) \
-                or host_git.run(workspace, "checkout", "-q", "--detach", start_ref).returncode:
+                or host_git.run_confined(workspace, "checkout", "-q", "--detach", start_ref,
+                                         writable=[workspace]).returncode:
             print(f"not running: the working copy cannot start from {start_ref[:12]}",
                   file=sys.stderr)
             return 2
@@ -693,10 +700,10 @@ def _run(args) -> int:
                   file=sys.stderr)
             return 2
     if workspace is not None and (workspace / ".git").is_dir():
-        from harness.runtime import host_git
+        from harness.runtime import git_ops
 
         # Read before any step runs in the copy: the commit every change is judged against.
-        base = host_git.out(workspace, "rev-parse", "HEAD", check=False).strip()
+        base = git_ops.head(workspace)
     settings = {"run_id": run_id, "model": args.model, "max_usd": args.max_usd,
                 "max_searches": int(getattr(args, "max_searches", 0) or 0),
                 "max_fetches": int(getattr(args, "max_fetches", 0) or 0),

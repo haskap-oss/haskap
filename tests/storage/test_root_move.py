@@ -209,6 +209,53 @@ def test_a_moved_root_is_found_and_its_git_and_sessions_repaired(tmp_path, monke
     assert root_move.note_location()["relocations"] == m["relocations"], "found once"
 
 
+# Checks that what a run wrote in its working copy's own Git settings names no folder of the
+#   person's: a worktree that is not one is told and nothing is run or read there, no link or pipe
+#   in the place of its files is followed, and the worktrees of the copy itself are still checked.
+def test_a_copys_own_git_files_lead_the_check_nowhere(tmp_path, monkeypatch):
+    from harness.runtime import host_git
+
+    root = tmp_path / "root"
+    copy = _installation(root)["copy"]
+    person = tmp_path / "person"
+    person.mkdir()
+    _git(person, "init", "-q")
+    (person / "secret-name.txt").write_text("x", encoding="utf-8")
+    fake = copy / ".git" / "worktrees" / "fake"
+    fake.mkdir()
+    (fake / "gitdir").write_text(f"{person}/.git\n", encoding="utf-8")
+    (fake / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (fake / "commondir").write_text("../..\n", encoding="utf-8")
+    ran, real = [], host_git.run_confined
+    monkeypatch.setattr(host_git, "run_confined", lambda repo, *a, **k: ran.append((str(repo), k)) or real(repo, *a, **k))
+    problems, summary = root_move._git_check(root / "copies", [])
+    assert [p for p in problems if f"registers {person}, which is not a worktree of it" in p]
+    assert not [r for r in ran if str(person) in (r[0], *map(str, r[1].get("readable") or ()))]
+    # Without it, the copy's own worktree is checked as before; and so is one outside it that names it back.
+    for p in fake.iterdir():
+        p.unlink()
+    fake.rmdir()
+    outside = tmp_path / "beside"
+    _git(copy, "worktree", "add", "-q", "-b", "b2", str(outside))
+    problems, summary = root_move._git_check(root / "copies", [])
+    assert problems == [] and summary == {"repositories": 1, "worktrees": 2}
+
+
+def test_a_link_or_a_pipe_in_a_copys_git_folder_is_not_read(tmp_path):
+    root = tmp_path / "root"
+    copy = _installation(root)["copy"]
+    theirs = tmp_path / "theirs"
+    theirs.write_text(f'[remote "o"]\n\turl = {tmp_path}/old/the-persons-project\n', encoding="utf-8")
+    (copy / ".git" / "config").unlink()
+    (copy / ".git" / "config").symlink_to(theirs)
+    assert not [p for p in root_move._git_check(root / "copies", [f"{tmp_path}/old"])[0] if "the-persons-project" in p]
+    if hasattr(os, "mkfifo"):
+        os.mkfifo(copy / ".git" / "worktrees" / "builder-a" / "x")
+        (copy / ".git" / "worktrees" / "pipe").mkdir()
+        os.mkfifo(copy / ".git" / "worktrees" / "pipe" / "gitdir")
+        assert set(root_move._recorded(copy)) == {str(copy / ".haskap-worktrees" / "builder-a")}
+
+
 # Checks that a path git wrote is compared in the system's own form: on Windows git's
 #   "C:/..." becomes "C:\\..." (so it names an earlier place recorded with backslashes),
 #   elsewhere it is left as it is.
