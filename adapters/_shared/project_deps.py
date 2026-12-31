@@ -80,7 +80,7 @@ def _digest(project: Path, manifests: list[str], python: Path) -> str:
 # Side effects: Runs uv confined (see the header); removes sets beyond KEEP.
 def install(ctx, python: Path, project: Path) -> Deps:
     from harness.entries import homes
-    from harness.runtime import python_index, run_python, untrusted
+    from harness.runtime import anchored, python_index, run_python, untrusted
 
     project = Path(project)
     args, manifests, names = declared(project)
@@ -118,7 +118,8 @@ def install(ctx, python: Path, project: Path) -> Deps:
         shutil.rmtree(folder, ignore_errors=True)
         return Deps(None, tuple(names), "its project's dependencies were not installed: "
                                         + text.strip()[-400:])
-    (folder / DONE).write_text(",".join(manifests) + "\n", encoding="utf-8")
+    # (What it installed could write there: a link left in its place is not followed.)
+    anchored.put_bytes(folder, DONE, (",".join(manifests) + "\n").encode())
     _prune(root, keep=folder)
     return Deps(folder, tuple(names), f"its project's dependencies ({len(names)}: "
                                       + ", ".join(names[:12]) + (", ..." if len(names) > 12

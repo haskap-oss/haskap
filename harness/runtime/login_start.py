@@ -222,4 +222,7 @@ def main() -> int:
 __all__ = ("entry", "folder", "main", "repair", "state", "turn")
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from harness.platform import leaving
+
+    with leaving.process():
+        sys.exit(main())

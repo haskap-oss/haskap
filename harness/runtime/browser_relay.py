@@ -330,13 +330,15 @@ class _Client:
 #   (bound read-only at the same paths); ``max_pages`` the pages it may still visit;
 #   ``on_event`` is called with {"event": "browser_approval", ...} and {"event":
 #   "browser_limit", ...}; ``local`` the local-only rule (default harness.paths.local_only);
-#   ``parent`` where its private folder is made (default /tmp).
+#   ``parent`` where its private folder is made (default /tmp); ``shared`` the folders a program of
+#   some jail may be writing in meanwhile, whose places it is given are held (harness.runtime.jail.hold).
 class BrowserService:
 
     def __init__(self, browser: Path, *, record: Path | None, downloads: Path,
                  uploads: tuple[Path, ...] = (), max_pages: int = PAGE_LIMIT,
                  on_event=None, entry_id: str = "", local: bool | None = None,
-                 parent: Path | None = None, profile: Path | None = None) -> None:
+                 parent: Path | None = None, profile: Path | None = None,
+                 shared: tuple[Path, ...] = ()) -> None:
         if local is None:
             from harness.paths import local_only
 
@@ -345,6 +347,7 @@ class BrowserService:
         self.local = bool(local)
         self.downloads = Path(downloads)
         self.uploads = tuple(Path(u) for u in uploads)
+        self.shared = tuple(Path(s) for s in shared)
         # A profile it keeps across launches (its user_data_dir), or None for a fresh one in
         # its jail's own /tmp; held by this launch alone while it runs (``_profile_lock``).
         self.profile = Path(os.path.realpath(profile)) if profile is not None else None
@@ -500,12 +503,18 @@ class BrowserService:
     # loads intercepted, downloads to the run's folder).
     # Errors: BrowserError (everything stopped) when the browser does not start or answer.
     def start(self) -> BrowserService:
+        from harness.runtime import anchored, jail
         from harness.runtime.browser_gate import BrowserGate
 
         try:
             if not (self.browser.is_file() and os.access(self.browser, os.X_OK)):
                 raise BrowserError(f"the pinned browser is not at {self.browser}")
-            self.downloads.mkdir(parents=True, exist_ok=True)
+            top = next((s for s in self.shared if s in self.downloads.parents), None)
+            if top is None:
+                self.downloads.mkdir(parents=True, exist_ok=True)
+            else:
+                # (A program of another jail may write there: no link on the way followed.)
+                anchored.folder(top, self.downloads.relative_to(top).as_posix())
             self._hold_profile()
             if MAC:
                 self._start_mac(BrowserGate)
@@ -521,14 +530,17 @@ class BrowserService:
                 raise BrowserError(f"the browser runs with a memory limit, and {why}")
             held = memory_limit.argv(MEMORY_MB, memory_limit.unit_name(
                 f"browser-{self.record.entry_id or 'entry'}"), TASKS_MAX)
+            layout = self.layout()
             to_r, self._to = os.pipe()
             self._from, from_w = os.pipe()
             try:
                 self.proc = subprocess.Popen(
-                    [*held, *self.argv()], stdin=to_r, stdout=from_w, stderr=subprocess.PIPE,
+                    [*held, *self.argv(layout)], stdin=to_r, stdout=from_w, stderr=subprocess.PIPE,
                     env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", **memory_limit.bus_env()},
-                    start_new_session=True, preexec_fn=no_core.off)  # noqa: PLW1509 - see no_core
+                    start_new_session=True, preexec_fn=no_core.off,  # noqa: PLW1509 - see no_core
+                    pass_fds=jail.held_fds(layout))
             finally:
+                jail.release(layout)
                 os.close(to_r)
                 os.close(from_w)
             threading.Thread(target=self._read, daemon=True, name="browser-relay").start()
@@ -743,11 +755,13 @@ class BrowserService:
             proxy=self.gate_url, parent=os.getpid(), denied=sandbox.secret_paths(),
             chrome=True, mark=self.mark)
 
-    # Returns: The browser's jail command: no network but its way out (the gate, behind the
+    # Returns: The browser's jail: no network but its way out (the gate, behind the
     #   forwarder), its folder read-only, the downloads folder writable and the upload folders
     #   read-only at their own paths, the control channel on its stdin and stdout as Chrome's
-    #   pipe (descriptors 3 and 4).
-    def argv(self) -> list[str]:
+    #   pipe (descriptors 3 and 4: ``argv``); those places held, so none is changed for another
+    #   while it starts (jail.hold: the caller releases them).
+    # Errors: BrowserError for one that is a link out of the folders it may be in.
+    def layout(self):
         from harness.entries.broker import FORWARDER, PROXY_INSIDE, _system_python
         from harness.runtime import jail
 
@@ -760,15 +774,25 @@ class BrowserService:
         forward = jail.Forward(socket=self.gate.path, forwarder=FORWARDER, port=GATE_PORT,
                                python=_system_python(), inside=PROXY_INSIDE,
                                helper=helper_bin.binary(FORWARDER))
+        try:
+            return jail.hold(jail.JailSpec(chdir=Path("/"), mounts=tuple(mounts), forward=forward),
+                             self.shared)
+        except OSError as exc:
+            raise BrowserError(f"a folder its browser was given was changed meanwhile ({exc})"
+                               ) from exc
+
+    # Returns: The command that starts the browser in its jail ``layout``.
+    def argv(self, layout) -> list[str]:
+        from harness.runtime import jail
+
         flags = CHROME_FLAGS if self.profile is None else tuple(
             f"--user-data-dir={self.profile}" if f.startswith("--user-data-dir=") else f
             for f in CHROME_FLAGS)
         inner = ["/bin/sh", "-c", 'exec "$0" "$@" 3<&0 4>&1 </dev/null >/dev/null',
                  str(self.browser), *flags]
-        return jail.argv(jail.JailSpec(chdir=Path("/"), mounts=tuple(mounts), forward=forward),
-                         inner, missing=BrowserError(
-                             "bubblewrap (bwrap) is not installed, so the browser cannot be "
-                             "kept in a sandbox of its own"))
+        return jail.argv(layout, inner, missing=BrowserError(
+            "bubblewrap (bwrap) is not installed, so the browser cannot be kept in a sandbox of "
+            "its own"))
 
     # Returns: The last of what the browser printed.
     def tail(self) -> str:

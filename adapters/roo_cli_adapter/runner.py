@@ -830,7 +830,7 @@ class _Runner:
     # Prepared but never launched, or launched and ended (harness.entries.run): on Windows the
     # empty folders prepare made in the working copy to cover them are taken away again.
     def ended(self, ctx):
-        unmade(ctx.scratch / MADE_RECORD)
+        unmade(ctx.scratch / MADE_RECORD, ctx.workspace)
 
     # Returns: completed when its result says it succeeded; failed otherwise, saying what it
     #   reported.
@@ -865,15 +865,17 @@ class _Runner:
 
 # Takes away the places ``record`` (MADE_RECORD) lists that are still empty folders, the deepest
 # first, then the record: what Haskap made in the working copy to cover it, and nothing the run
-# put there. Nothing when there is no record.
-def unmade(record: Path) -> None:
+# put there. Its jail could write the record: a place it names outside ``workspace``, or reached
+# through a link out of it, stays. Nothing when there is no record.
+def unmade(record: Path, workspace: Path) -> None:
     try:
         made = json.loads(Path(record).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return
     for p in sorted(map(Path, made), key=lambda x: len(x.parts), reverse=True):
         try:
-            if p.is_dir() and not p.is_symlink() and not any(p.iterdir()):
+            if p.parent.resolve().is_relative_to(Path(workspace).resolve()) \
+                    and p.is_dir() and not p.is_symlink() and not any(p.iterdir()):
                 p.rmdir()
         except OSError:
             pass

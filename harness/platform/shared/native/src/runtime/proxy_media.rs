@@ -16,9 +16,9 @@ use crate::py::{Text, get, or};
 use crate::runtime::proxy::{Body, Raw, unreadable, written};
 use crate::runtime::proxy_answer::document;
 use crate::runtime::proxy_ask::{
-    Ask, DAY, Flow, Hold, LIMIT, Lost, PROXY, SEARCHES, answer, content_length, dollars, flag,
-    get_from, head, json_kind, kind_in, lost, none, number, refuse, rounded, say, text_of, tokens,
-    unless, unless_raised, unprocessed, whole, without_key, words_of,
+    Ask, Flow, Hold, LIMIT, Lost, PROXY, SEARCHES, answer, content_length, dollars, flag, get_from,
+    head, json_kind, kind_in, lost, none, number, refuse, rounded, say, text_of, tokens, unless,
+    unless_raised, unprocessed, whole, without_key, words_of,
 };
 use crate::runtime::proxy_state::{counted, token_hex};
 
@@ -145,14 +145,8 @@ fn pay<'py>(
     let held = ask.hold(priced.hold, |_| Ok(what), || ask.uncount())?;
     priced.sending.set_item("stream", false)?;
     let path = priced.path.as_ref();
-    let (status, out, headers) = ask.send(
-        &held,
-        &held.worst,
-        path,
-        &priced.provider,
-        body,
-        &priced.sending,
-    )?;
+    let (status, out, headers) =
+        ask.send(&held.worst, path, &priced.provider, body, &priced.sending)?;
     let spent = cost(status.extract()?, &out)?;
     ask.charge(&held, &status, &spent)?;
     let kind = if priced.own_kind {
@@ -462,7 +456,7 @@ fn paid_pictures<'py>(
             }
             Lost::Unanswered => {
                 ask.tell_ledger(&none(py))?;
-                call(py, DAY, "add", (worst,))?;
+                ask.settle_day(Some(worst))?;
                 give_back(1, all)?;
                 return refuse(502, say!["upstream unreachable: ", words_of(py, &e)?]);
             }
@@ -906,7 +900,7 @@ pub fn gemini<'py>(ask: &mut Ask<'py>, model: &Any<'py>, streamed: bool) -> Flow
         output_rate: rate_out,
         requested,
         minimum: py.import("harness.record.prices")?.getattr("MIN_OUTPUT")?,
-        counts: false,
+        estimate: false,
         reserved_only: true,
         places: 6,
     };
@@ -944,7 +938,7 @@ pub fn gemini<'py>(ask: &mut Ask<'py>, model: &Any<'py>, streamed: bool) -> Flow
     {
         searches.set_item("sent", false)?;
     }
-    let (status, out, _headers) = ask.sent(&held, &most, got)?;
+    let (status, out, _headers) = ask.sent(&most, got)?;
     ask.set("status", &status)?;
     let (mut doc, out) = match out.cast_into::<PyBytes>() {
         Ok(out) => (document(&out)?, Some(out)),
@@ -1065,15 +1059,7 @@ pub fn gemini_resource<'py>(ask: &mut Ask<'py>, made: &Any<'py>) -> Flow<()> {
             if let Some(paid) = &paid {
                 // (What may have been sent is charged at its worst.)
                 let spent = matches!(how, Lost::Unanswered).then_some(&paid.worst);
-                call(
-                    py,
-                    DAY,
-                    "settle",
-                    (
-                        &paid.day,
-                        spent.map_or_else(|| dollars(py, 0.0), |w| Ok(w.clone()))?,
-                    ),
-                )?;
+                ask.settle_day(spent)?;
                 ask.uncount()?;
                 ask.tell_ledger(&dollars(py, 0.0)?)?;
             }
@@ -1102,7 +1088,7 @@ pub fn gemini_resource<'py>(ask: &mut Ask<'py>, made: &Any<'py>) -> Flow<()> {
         };
         ask.set("calculated_usd", rounded(&spent, 6)?)?;
         ask.charge_ledger(&spent)?;
-        call(py, DAY, "settle", (&paid.day, spent))?;
+        ask.settle_day(Some(&spent))?;
     }
     ask.record()?;
     Ok(ask.answer(&status, json_kind(py), &out)?)
@@ -1114,7 +1100,6 @@ struct MadeHold<'py> {
     rate_out: Any<'py>,
     worst: Any<'py>,
     reserved: Any<'py>,
-    day: Any<'py>,
 }
 
 fn hold_made<'py>(
@@ -1160,8 +1145,7 @@ fn hold_made<'py>(
     let input_usd = chars.add(1000)?.mul(&rate_in)?;
     let worst = input_usd.add(most.mul(&rate_out)?)?;
     ask.take_one()?;
-    let got = call(py, DAY, "hold", (&worst,))?;
-    let (day, mut why) = got.extract::<(Any<'py>, Text)>()?;
+    let (mut why, _) = ask.hold_caps(&worst, true)?;
     let mut reserved = none(py);
     let ledger = ask.ledger()?;
     if let Some(ledger) = ledger.as_ref().filter(|_| why.is_empty()) {
@@ -1175,7 +1159,7 @@ fn hold_made<'py>(
     }
     ask.set("reserved_usd", rounded(&reserved, 6)?)?;
     if !why.is_empty() {
-        call(py, DAY, "settle", (day, 0.0))?;
+        ask.settle_day(None)?;
         ask.uncount()?;
         if let Some(ledger) = ledger {
             ledger.call_method1("refuse", (ask.grant().getattr("call_id")?, &why))?;
@@ -1187,6 +1171,5 @@ fn hold_made<'py>(
         rate_out,
         worst,
         reserved,
-        day,
     })
 }

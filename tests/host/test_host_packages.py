@@ -162,6 +162,24 @@ def test_a_refusal_a_step_can_fix_is_not_asked_about_but_what_could_not_be_told_
     assert packages.allowed(run, "check", [GIT], fixed_first=True) == [GIT]
 
 
+# A scan that runs again after it was cut off is given its files anew, never through a link the first one left.
+def test_a_link_a_scan_leaves_is_not_followed(tmp_path, monkeypatch):
+    theirs, ran = tmp_path / "theirs.txt", []
+    theirs.write_text("private", encoding="utf-8")
+
+    def entry(run, journal, node, visit, results):
+        ws = tmp_path / "nodes" / f"{node.id}-{visit}" / "workspace"
+        ran.append((ws / "lock").read_text(encoding="utf-8"))
+        (ws / "lock").unlink()
+        (ws / "lock").symlink_to(theirs)
+
+    monkeypatch.setattr(graph, "_run_entry", entry)
+    for _ in range(2):
+        graph._scan(SimpleNamespace(host_dir=tmp_path), None, SimpleNamespace(id="check"), 1, {}, "guarddog", "Scan.",
+                    {"lock": "packages"})
+    assert ran == ["packages"] * 2 and theirs.read_text(encoding="utf-8") == "private"
+
+
 def test_no_answer_is_not_a_yes(tmp_path, monkeypatch):
     monkeypatch.setattr(packages, "_POLL", 0.02)
     monkeypatch.setenv("HASKAP_ENTRY_QUESTION_MAX_S", "1")

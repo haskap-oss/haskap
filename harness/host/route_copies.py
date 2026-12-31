@@ -57,21 +57,19 @@ class Merged:
 #   room or time.
 # Errors: CopiesError when it cannot be copied (what was copied is removed).
 def copy_tree(src: Path, dest: Path) -> None:
+    from harness.runtime import plain_copy
     from harness.runtime.run_env import subprocess_env
 
     src, dest = Path(src), Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    how = {"linux": ["cp", "-a", "--reflink=auto"], "darwin": ["cp", "-cRp"]}.get(sys.platform)
-    if how and shutil.which(how[0]):
-        got = subprocess.run([*how, "--", str(src), str(dest)] if sys.platform == "linux"
-                             else [*how, str(src), str(dest)],
-                             check=False, env=subprocess_env(), capture_output=True, text=True,
-                             errors="replace")
+    if sys.platform == "darwin" and shutil.which("cp"):
+        got = subprocess.run(["cp", "-cRp", str(src), str(dest)], check=False, env=subprocess_env(),
+                             capture_output=True, text=True, errors="replace")
         if got.returncode == 0:
             return
         file_lock.rmtree(dest, ignore_errors=True)
     try:
-        shutil.copytree(src, dest, symlinks=True)
+        plain_copy.copy_tree(src, dest)
     except OSError as exc:
         file_lock.rmtree(dest, ignore_errors=True)
         raise CopiesError(f"the working copy could not be copied: {exc}") from exc

@@ -25,7 +25,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from harness.runtime import file_lock
+from harness.runtime import anchored, file_lock
 
 KINDS = {"skills": "Skills", "memory": "Memory", "sessions": "Sessions",
          "jobs": "Scheduled jobs", "other": "Other"}
@@ -202,7 +202,7 @@ def sessions(home: Path) -> list[dict]:
 
 def _jobs_doc(home: Path) -> tuple[dict | list | None, list]:
     try:
-        data = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8"))
+        data = json.loads(anchored.read_bytes(home, "cron/jobs.json") or b"")
     except (OSError, ValueError):
         return None, []
     jobs = data.get("jobs") if isinstance(data, dict) else data
@@ -362,9 +362,12 @@ def text(home: Path, item: str) -> str:
 
 @contextlib.contextmanager
 def _jobs_lock(home: Path):
-    lock = home / "cron" / ".jobs.lock"
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock, "a") as fh:
+    # (Its runs write in that folder: no link one left there is followed.)
+    lock = anchored.folder(home, "cron") / ".jobs.lock"
+    if lock.is_symlink():
+        lock.unlink(missing_ok=True)
+    with os.fdopen(os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_APPEND
+                           | getattr(os, "O_NOFOLLOW", 0), 0o600), "a") as fh:
         deadline = time.monotonic() + JOBS_LOCK_WAIT
         while True:
             try:
@@ -382,16 +385,13 @@ def _jobs_lock(home: Path):
 
 
 def _forget_job(home: Path, jid: str) -> None:
-    path = home / "cron" / "jobs.json"
     with _jobs_lock(home):
         data, rows = _jobs_doc(home)
         if not any(str(j.get("id") or "") == jid for j in rows):
             raise ValueError("no such job")
         kept = [j for j in rows if str(j.get("id") or "") != jid]
         doc = {**data, "jobs": kept} if isinstance(data, dict) else kept
-        tmp = path.with_name(".jobs.json.forget")
-        tmp.write_text(json.dumps(doc, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
+        anchored.put_bytes(home, "cron/jobs.json", json.dumps(doc, indent=2).encode())
     out = home / "cron" / "output" / jid
     if out.is_dir() and not out.is_symlink():
         shutil.rmtree(out, ignore_errors=True)
@@ -402,7 +402,6 @@ def _forget_job(home: Path, jid: str) -> None:
 # "scheduled" again (a time already past fires once, as its own resume's late run does).
 # Returns: The job's name.  Errors: ValueError for a job it does not have.
 def turn_job(home: Path, jid: str, on: bool) -> str:
-    path = home / "cron" / "jobs.json"
     with _jobs_lock(home):
         data, rows = _jobs_doc(home)
         job = next((j for j in rows if str(j.get("id") or "") == jid), None)
@@ -412,9 +411,7 @@ def turn_job(home: Path, jid: str, on: bool) -> str:
         job["state"] = "scheduled" if on else "paused"
         job["paused_at"] = None if on else time.strftime("%Y-%m-%dT%H:%M:%S%z")
         job["paused_reason"] = None if on else "Turned off in Haskap."
-        tmp = path.with_name(".jobs.json.turn")
-        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
+        anchored.put_bytes(home, "cron/jobs.json", json.dumps(data, indent=2).encode())
     return str(job.get("name") or jid)
 
 

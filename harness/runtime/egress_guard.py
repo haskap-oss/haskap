@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import http.client
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
@@ -57,27 +58,59 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
+# The HTTPS handler of urlopen's own openers: urllib's, whose certificates are read (its default verification)
+# when a request needs them, for each one anew, not when the handler is made.
+class EachHTTPS(urllib.request.HTTPSHandler):
+
+    # Leaves out the certificates urllib's handler reads here.
+    def __init__(self) -> None:
+        super().__init__(context=_LATER)
+
+    # Opens req with the certificates this computer trusts now.
+    def https_open(self, req):
+        return self.do_open(http.client.HTTPSConnection, req,
+                            context=urllib.request.HTTPSHandler()._context)
+
+
+# In place of a context where one is made for each request; never used to connect.
+_LATER = object()
+# The openers made so far, by the classes of their handlers: (the proxy settings it was made for, the opener).
+_OPENERS: dict[tuple, tuple[dict, urllib.request.OpenerDirector]] = {}
+
+
+# Returns: An opener with ``classes`` in place of urllib's own handlers of the same kind, which goes through
+#   ``proxies``: the one made before, while the proxy settings are what they were. (Making one takes longer than all
+#   else urllib does for a request. Many threads use it at once: neither it nor a handler keeps anything of a request.)
+def _opener(proxies: dict, *classes: type) -> urllib.request.OpenerDirector:
+    made = _OPENERS.get(classes)
+    if made is None or made[0] != proxies:
+        made = (proxies, urllib.request.build_opener(urllib.request.ProxyHandler(proxies), *classes))
+        _OPENERS[classes] = made
+    return made[1]
+
+
 # Opens a URL under the local-only rule and the chosen redirect policy.
-# Inputs: req is a Request or URL string; handlers replace urllib's own handlers of the
-#   same kind (the proxy passes ones that track each request's connection);
-#   redirects=False returns a redirect as HTTPError with its 3xx status, never followed.
+# Inputs: req is a Request or URL string; handlers are classes that replace urllib's own
+#   handlers of the same kind, made once for all requests (the proxy's track each request's
+#   connection by what the Request carries); redirects=False returns a redirect as HTTPError
+#   with its 3xx status, never followed.
 # Returns: The urllib response object.
 # Errors: Raises LocalOnlyRefused in a local-only process when the URL host is not
 #   loopback (nothing sent); through urllib: URLError, HTTPError, timeouts, and
 #   LocalOnlyRefused from _Redirects.
 # Side effects: Network request.
-def urlopen(req: urllib.request.Request | str, timeout: float, handlers=(),
+def urlopen(req: urllib.request.Request | str, timeout: float, handlers: tuple[type, ...] = (EachHTTPS,),
             redirects: bool = True):
     url = req.full_url if isinstance(req, urllib.request.Request) else req
-    follow = _Redirects if redirects else _NoRedirects
-    if not local_only():
-        return urllib.request.build_opener(follow, *handlers).open(req, timeout=timeout)
-    if not is_loopback(url):
-        raise LocalOnlyRefused(url)
-    # An empty ProxyHandler ignores HTTP(S)_PROXY, so a loopback request is not
+    # The proxy settings of now. In a local-only process none, so a loopback request is not
     # handed to a proxy elsewhere.
-    return urllib.request.build_opener(urllib.request.ProxyHandler({}), follow,
-                                       *handlers).open(req, timeout=timeout)
+    proxies: dict = {}
+    if not local_only():
+        proxies = urllib.request.getproxies()
+    elif not is_loopback(url):
+        raise LocalOnlyRefused(url)
+    opener = _opener(proxies, _Redirects if redirects else _NoRedirects, *handlers)
+    return opener.open(req, timeout=timeout)
 
 
 # ------------------------------------------------------------------ sockets

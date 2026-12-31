@@ -805,21 +805,14 @@ impl<'py> Model<'py> {
         }
         let grant = ask.grant().clone();
         let purpose = grant.getattr("purpose")?;
-        let mut day = None;
-        if is(&purpose, "search") {
-            // A paid search counts in the day's spending at its estimate from here on, so searches at once cannot run
-            // past the cap together.
-            let held = call(py, DAY, "hold", (ask.call().getattr("reserved_usd")?,))?;
-            let (held, why) = held.extract::<(Any<'py>, Text)>()?;
-            if !why.is_empty() {
-                ask.uncount()?;
-                ask.tell_ledger(&dollars(py, 0.0)?)?;
-                if let Some(ledger) = ask.ledger()? {
-                    ledger.call_method1("refuse", (grant.getattr("call_id")?, &why))?;
-                }
-                return refuse(400, why);
-            }
-            day = Some(held).filter(|h| h.is_truthy().unwrap_or(false));
+        let search = is(&purpose, "search");
+        if search && ask.call().getattr("reserved_usd")?.is_none() {
+            // (Outside a run's spending limit nothing says what it is expected to cost.)
+            let why: Text = call(py, DAY, "hold", (py.None(),))?
+                .get_item(1)?
+                .extract()?;
+            ask.uncount()?;
+            return refuse(400, why);
         }
         let written_at = py.import(PROXY)?.getattr("_dispatched")?;
         written_at.setattr("at", py.None())?;
@@ -851,9 +844,7 @@ impl<'py> Model<'py> {
                     } else {
                         ask.tell_ledger(&dollars(py, 0.0)?)?;
                     }
-                    if let Some(day) = day {
-                        call(py, DAY, "settle", (day, 0.0))?;
-                    }
+                    ask.settle_day(None)?;
                     if unknown {
                         unreached(ask, &self.provider, 503)?;
                         return refuse(503, say![words_of(py, &e)?, "; not sent"]);
@@ -868,7 +859,10 @@ impl<'py> Model<'py> {
                     if !plan {
                         ask.tell_ledger(&none(py))?;
                     }
-                    ask.set("usage_unknown", is(&purpose, "search"))?;
+                    ask.set("usage_unknown", search)?;
+                    if search {
+                        ask.settle_day(Some(&ask.call().getattr("reserved_usd")?))?;
+                    }
                     if flag(&ask.state, "stopping")? {
                         return refuse(502, "the run ended before the provider answered");
                     }
@@ -884,7 +878,6 @@ impl<'py> Model<'py> {
             plan,
             bridge: self.bridge.clone(),
             input,
-            day,
             pictures: self.pictures.clone(),
             charges,
         };
@@ -1123,8 +1116,6 @@ fn refused<'py>(
 pub mod part {
     #[pymodule_export]
     use super::{delete, get, post, refused};
-    #[pymodule_export]
-    use crate::runtime::proxy_admit::day_cap;
     #[pymodule_export]
     use crate::runtime::proxy_ask::{
         content_length, follow, presented_token, reject, wait_while_held,

@@ -43,6 +43,7 @@ mod url;
 mod urls;
 mod val;
 mod voice;
+mod walk;
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -116,6 +117,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::entries::areas::part as areas;
     #[pymodule_export]
+    use crate::entries::bridge::part as bridge;
+    #[pymodule_export]
     use crate::entries::install::part as install;
     #[pymodule_export]
     use crate::entries::key_nostr::part as key_nostr;
@@ -135,6 +138,8 @@ mod haskap_native {
     use crate::entries::reach::part as reach;
     #[pymodule_export]
     use crate::entries::rehost::part as rehost;
+    #[pymodule_export]
+    use crate::entries::run_links::part as run_links;
     #[pymodule_export]
     use crate::entries::shared::part as shared;
     #[pymodule_export]
@@ -176,6 +181,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::haskap_agents::workspace::part as workspace;
     #[pymodule_export]
+    use crate::host::change_message::part as change_message;
+    #[pymodule_export]
     use crate::host::deliverables::part as deliverables;
     #[pymodule_export]
     use crate::host::estimate::part as estimate;
@@ -192,6 +199,12 @@ mod haskap_native {
     #[pymodule_export]
     use crate::host::replan::part as replan;
     #[pymodule_export]
+    use crate::host::runs::part as runs;
+    #[pymodule_export]
+    use crate::host::sites::part as sites;
+    #[pymodule_export]
+    use crate::host::stands_on::part as stands_on;
+    #[pymodule_export]
     use crate::host::step_time::part as step_time;
     #[pymodule_export]
     use crate::host::workflow::part as workflow;
@@ -201,6 +214,8 @@ mod haskap_native {
     use crate::memory::meaning::part as meaning;
     #[pymodule_export]
     use crate::memory::runs::part as memory_runs;
+    #[pymodule_export]
+    use crate::model::typed::part as typed;
     #[pymodule_export]
     use crate::paths::part as paths;
     #[pymodule_export]
@@ -244,6 +259,10 @@ mod haskap_native {
     #[pymodule_export]
     use crate::record::redaction::part as redaction;
     #[pymodule_export]
+    use crate::record::saved_workflows::part as saved_workflows;
+    #[pymodule_export]
+    use crate::record::schedule_times::part as schedule_times;
+    #[pymodule_export]
     use crate::record::trash::part as conversation_trash;
     #[pymodule_export]
     use crate::runtime::browser_relay::part as browser_relay;
@@ -253,6 +272,8 @@ mod haskap_native {
     use crate::runtime::language::part as language;
     #[pymodule_export]
     use crate::runtime::licences::part as licences;
+    #[pymodule_export]
+    use crate::runtime::plain_copy::part as plain_copy;
     #[pymodule_export]
     use crate::runtime::processes::part as processes;
     #[pymodule_export]

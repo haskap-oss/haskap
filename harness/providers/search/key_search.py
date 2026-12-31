@@ -463,6 +463,12 @@ def is_fixed(grant, route: str) -> bool:
 # it goes, charged when the vendor says it bills it (its price when that is not known), recorded
 # and answered. Never sent twice.
 def handle_fixed(handler, grant, route: str) -> None:
+    with contextlib.ExitStack() as after:
+        _handle_fixed(handler, grant, route, after)
+
+
+# handle_fixed's. ``after`` is given what is to be done when it ends, whichever way.
+def _handle_fixed(handler, grant, route: str, after: contextlib.ExitStack) -> None:
     import http.client
 
     from harness import providers
@@ -477,7 +483,8 @@ def handle_fixed(handler, grant, route: str) -> None:
                       provider=conn, route=route, status=0)
     call._t0 = time.monotonic()  # type: ignore[attr-defined]
     call.model = f"{conn}/web-search"
-    refusal = state.refusal_of(grant) or state.cap_refusal(grant)
+    after.callback(state.cap_release, call)
+    refusal = state.refusal_of(grant) or state.cap_admit(grant, call)
     if refusal:
         return handler._reject(403, refusal, call)
     a = providers.adapter(conn)
@@ -509,13 +516,14 @@ def handle_fixed(handler, grant, route: str) -> None:
     if not refusal and ledger is None:
         refusal = "no spending limit is set here, so a paid search is not sent"
     if not refusal:
+        # (In the order of every request, the day's cap and then the run's limit: two that waited
+        # for each other would wait for ever.)
+        held, refusal = key_spend_cap.hold(each, stop=lambda: handler._given_up(grant))
+        after.callback(key_spend_cap.settle, held, 0.0)
+    if not refusal:
         _n, reserved, refusal, _w = ledger.reserve_request(
             call_id=grant.call_id, request_id=call.request_id, input_usd=each, output_rate=0.0,
             requested=1, minimum=1)
-    if not refusal:
-        held, refusal = key_spend_cap.hold(each)
-        if refusal:
-            ledger.request_done(grant.call_id, call.request_id, 0.0)
     state.record_sent({"request_id": call.request_id, "call_id": grant.call_id,
                        "grant_id": grant.grant_id, "role": grant.role, "provider": conn,
                        "model": call.model, "kind": "search",
@@ -536,7 +544,6 @@ def handle_fixed(handler, grant, route: str) -> None:
         counter.count(-1)
         request_limit.untake(call.request_id)
         ledger.request_done(grant.call_id, call.request_id, 0.0)
-        key_spend_cap.settle(held, 0.0)
         return handler._reject(503 if isinstance(exc, switchgate.Unknown) else 403,
                                f"{exc}; not sent", call)
     except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
@@ -695,7 +702,12 @@ class KeySearch:
                 where=via.where, in_run=via.where != "planner"))
         if via.for_grant:
             # Toward its step's spending cap, at its estimate until its cost is known.
-            why = via.state.cap_join(via.for_grant, gid, self.max_cost_usd)
+            # (None: only what others may still cost is in the way.)
+            while (why := via.state.cap_join(via.for_grant, gid, self.max_cost_usd)) is None:
+                if getattr(via.state, "stopping", False) or (callable(via.stopped) and via.stopped()):
+                    via.state.revoke_grant(gid)
+                    raise SearchCancelled("the search was stopped before it was sent")
+                via.state.cap_wait(0.25)
             if why:
                 via.state.revoke_grant(gid)
                 raise SearchUnavailable(why)

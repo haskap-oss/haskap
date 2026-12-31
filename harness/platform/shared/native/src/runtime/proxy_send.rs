@@ -270,9 +270,11 @@ pub fn forward<'py>(
         .import("functools")?
         .getattr("partial")?
         .call((lease, provider), Some(&by))?;
+    req.setattr("_haskap_state", &state)?;
+    req.setattr("_haskap_lease", lease)?;
     let ways = (
-        proxy.getattr("_TrackedHTTP")?.call1((&state, &lease))?,
-        proxy.getattr("_TrackedHTTPS")?.call1((&state, &lease))?,
+        proxy.getattr("_TrackedHTTP")?,
+        proxy.getattr("_TrackedHTTPS")?,
     );
     let timeout = match &adapter {
         Some(a) => a.getattr("answer_timeout")?,

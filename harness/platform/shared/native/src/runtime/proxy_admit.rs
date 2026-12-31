@@ -3,7 +3,7 @@
 //   against its call's request bound; on a key, at its worst case within the run's spending limit and the day's cap on
 //   keys, with the output limit that reservation covers written into it. Either is held to its model's context window,
 //   and written to requests.jsonl first.
-// Used by: runtime/proxy_request.rs, harness/runtime/proxy.py (_Handler._day_cap).
+// Used by: runtime/proxy_request.rs.
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -14,7 +14,7 @@ use crate::py::{self, Text};
 use crate::runtime::proxy::Body;
 use crate::runtime::proxy_answer::grouped;
 use crate::runtime::proxy_ask::{
-    Ask, DAY, Hold, LIMIT, PROXY, dollars, flag, none, rounded, say, text_of, words_of,
+    Ask, Hold, LIMIT, PROXY, dollars, flag, none, rounded, say, text_of, words_of,
 };
 use crate::runtime::proxy_request::{Model, OPENROUTER};
 
@@ -144,39 +144,24 @@ fn times<'py>(count: &Any<'py>, rate: &Any<'py>) -> PyResult<f64> {
     Ok(count.extract::<f64>()? * rate.extract::<f64>()?)
 }
 
-// Asks the day's cap on keys (harness.runtime.key_spend_cap) for a request at ``price`` (None: not known) at its worst
-// case: its input bound at ``rate_in``, the ``requested`` output at ``rate_out``, and what else it may start.
-// Returns: The refusal, or "" (also when no cap is set).
-#[pyfunction]
-#[pyo3(signature = (price, size, rates, requested, searches=None, pictures=None, charges=None))]
-pub fn day_cap<'py>(
+// Returns: The most a request at ``price`` can cost: its input bound at the first of ``rates``, the ``requested`` output
+//   at the second, and what else it may start. None where no price is known.
+fn worst_case<'py>(
     price: &Any<'py>,
     size: &Any<'py>,
-    rates: (Any<'py>, Any<'py>),
+    rates: (&Any<'py>, &Any<'py>),
     requested: &Any<'py>,
-    searches: Option<&Any<'py>>,
-    pictures: Option<&Any<'py>>,
-    charges: Option<&Any<'py>>,
-) -> PyResult<Text> {
-    let py = price.py();
-    let refusal = py.import(DAY)?.getattr("refusal")?;
+    more: [f64; 4],
+) -> PyResult<Any<'py>> {
     if price.is_none() {
-        return refusal.call1((price,))?.extract();
+        return Ok(price.clone());
     }
     let mut worst =
-        times(&size.getattr("bound_tokens")?, &rates.0)? + times(&int(requested, 0)?, &rates.1)?;
-    for more in extras(searches, pictures, charges.unwrap_or(&none(py)))? {
+        times(&size.getattr("bound_tokens")?, rates.0)? + times(&int(requested, 0)?, rates.1)?;
+    for more in more {
         worst += more;
     }
-    let own = searches
-        .map(|s| py::get(s, "own_row")?.is_truthy())
-        .transpose()?;
-    refusal
-        .call(
-            (worst,),
-            Some(&dict!(py, {"estimate" => own.unwrap_or(false)})),
-        )?
-        .extract()
+    dollars(price.py(), worst)
 }
 
 impl<'py> Model<'py> {
@@ -418,19 +403,18 @@ impl<'py> Model<'py> {
             let end = ", which the run's price table does not model, so its cost cannot be bounded; not sent";
             refusal = say!["this request asks for ", names, end];
         } else {
-            let rates = (rate_in.clone(), rate_out.clone());
-            refusal = day_cap(
-                &price,
-                &size,
-                rates,
-                &requested,
-                searches,
-                pictures,
-                Some(&charges),
-            )?;
+            let more = extras(searches, pictures, &charges)?;
+            let worst = worst_case(&price, &size, (&rate_in, &rate_out), &requested, more)?;
+            let own = match searches {
+                Some(s) => py::get(s, "own_row")?.is_truthy()?,
+                None => false,
+            };
+            let took;
+            (refusal, took) = ask.hold_caps(&worst, own)?;
+            waited = dollars(py, took)?;
             if let Some(ledger) = ledger.as_ref().filter(|_| refusal.is_empty()) {
                 let mut input_usd = times(&bound, &rate_in)?;
-                for more in extras(searches, pictures, &charges)? {
+                for more in more {
                     input_usd += more;
                 }
                 let hold = Hold {
@@ -439,7 +423,9 @@ impl<'py> Model<'py> {
                     minimum,
                     ..Hold::at(dollars(py, input_usd)?)?
                 };
-                (limit, reserved, refusal, waited) = ask.reserve(ledger, &hold)?;
+                let more;
+                (limit, reserved, refusal, more) = ask.reserve(ledger, &hold)?;
+                waited = waited.add(more)?;
             }
         }
         let forwarded = if refusal.is_empty() {

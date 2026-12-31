@@ -211,18 +211,18 @@ def refusal(m: EntryManifest, connection: str, compute: str = "local",
 # Returns: refusal(m, connection, compute) for every connection: {connection: why or ""}.
 def refusals(m: EntryManifest, compute: str = "local") -> dict[str, str]:
     cells = _RULES.cells(m, CONNECTIONS, compute, AVAILABLE_CONNECTIONS, True)
-    elsewhere = compute_refusal(m, compute)
     # (On Linux what this computer lacks is the same on every connection; for a pack, on each that the
     # same of its hosts can take.)
     alike = sys.platform == "linux" and compute == "local"
     out, here = {}, {}
     for c, (why, hosts) in zip(CONNECTIONS, cells, strict=True):
-        if not why and not elsewhere:
+        why = why or compute_refusal(m, compute)
+        if not why:
             at = tuple(hosts) if alike else c
             if at not in here:
                 here[at] = here_refusal(m, c, compute)
             why = here[at]
-        out[c] = why or elsewhere
+        out[c] = why
     return out
 
 
@@ -639,6 +639,13 @@ def _exec_check_here() -> bool:
         return bool(confine_check.notify_available())
     except Exception:  # noqa: BLE001 - a check that cannot be made is a no
         return False
+
+
+# Returns: What Haskap does not give ``m`` on a machine on ``connection`` ("" when it does): a sandbox
+#   need given only on this computer, or the plan's own sign-in. Whether a machine can be used now is
+#   here_refusal's.
+def _machine_gap(m: EntryManifest, connection: str) -> str:
+    return _RULES.machine_gap(m, connection, AVAILABLE_CONNECTIONS) or ""
 
 
 # Returns: The providers of ``connection`` (an API key's: Anthropic, OpenAI, the GLM API...)

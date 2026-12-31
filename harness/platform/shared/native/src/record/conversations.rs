@@ -885,7 +885,7 @@ fn plain_words(text: &[u8]) -> Vec<Vec<u8>> {
 //   is more than background, its opening request words left out, shortened when longer than
 //   REQUEST_TITLE_MAX, without trailing punctuation; "" for text with no words or only background.
 // Errors: shortened's.
-fn request_title(text: &[u8]) -> PyResult<Text> {
+pub fn request_title(text: &[u8]) -> PyResult<Text> {
     let lines = plain_words(text);
     let told = lines.iter().find_map(|line| {
         let line = TICKET.put(line, "");

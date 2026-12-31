@@ -34,6 +34,7 @@ import yaml
 
 from adapters._shared import own_sessions
 from adapters._shared.injail import claude_settings, helper_bin
+from harness.runtime import anchored
 
 HERE = Path(__file__).resolve().parent
 SHELL = HERE / "shim" / "claude_shell.py"
@@ -138,8 +139,8 @@ def kept_config(ctx) -> Path:
 
 # Writes ``config``'s .claude.json so its terminal opens without its first-start questions.
 def first_start(config: Path) -> None:
-    (config / ".claude.json").write_text(json.dumps(
-        {"hasCompletedOnboarding": True, "theme": "dark"}), encoding="utf-8")
+    own_sessions.put(config, ".claude.json", json.dumps(
+        {"hasCompletedOnboarding": True, "theme": "dark"}))
 
 
 # Returns: The folder of ``config`` that holds the sessions and memory of the project in
@@ -180,10 +181,14 @@ def resumed(given: own_sessions.Given, config: Path, workspace: Path, terminal: 
         if found is None:
             raise ValueError(f"Claude Code has no session {named} in Haskap")
     if found.parent != here:
-        here.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(found, here / found.name)
-        if (found.parent / found.stem).is_dir():
-            shutil.copytree(found.parent / found.stem, here / found.stem, dirs_exist_ok=True)
+        # (A run could write there: a session or a folder of one that is a link out is none.)
+        to, theirs = here.relative_to(config).as_posix(), found.parent / found.stem
+        try:
+            own_sessions.copied(found, config, config, f"{to}/{found.name}")
+        except OSError:
+            raise ValueError(f"Claude Code has no session {found.stem} in Haskap") from None
+        if theirs.is_dir():
+            anchored.put_tree(theirs, config, f"{to}/{found.stem}")
     return ["--resume", found.stem, *fork]
 
 

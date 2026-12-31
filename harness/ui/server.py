@@ -43,6 +43,8 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+import signal
+import socket
 import socketserver
 import subprocess
 import sys
@@ -3338,6 +3340,8 @@ class _UIServer(socketserver.BaseServer):
         self.server_name, self.server_port = self.server_address
         self._stopping, self._stopped = threading.Event(), threading.Event()
         self._stopped.set()
+        # What wakes serve_forever, while it sleeps (_sleep_until_stopped).
+        self._waker: socket.socket | None = None
 
     # Seconds a client may stall, as the handler has it now.
     @property
@@ -3350,12 +3354,42 @@ class _UIServer(socketserver.BaseServer):
         self._stopped.clear()
         try:
             self._front.serve(self)
-            while not self._stopping.wait(None if sys.platform == "linux" else poll_interval):
-                pass
+            if sys.platform == "linux":
+                self._sleep_until_stopped()
+            else:
+                while not self._stopping.wait(poll_interval):
+                    pass
         finally:
             self._front.stop()
             self._stopping.clear()
             self._stopped.set()
+
+    # Sleeps until ``_stop``, waking for nothing else but a signal. Linux gives Ctrl+C to any of a
+    # process's threads (about one in thirty while requests are answered), and Python acts on it in
+    # the main one alone, which would sleep on: so whichever thread is given one writes to the socket
+    # that the main thread waits on.
+    def _sleep_until_stopped(self) -> None:
+        in_main = threading.current_thread() is threading.main_thread()
+        woken, waker = socket.socketpair()
+        with woken, waker:
+            waker.setblocking(False)
+            self._waker = waker
+            before = signal.set_wakeup_fd(waker.fileno(), warn_on_full_buffer=False) if in_main else -1
+            try:
+                while not self._stopping.is_set():
+                    woken.recv(4096)
+            finally:
+                if in_main:
+                    signal.set_wakeup_fd(before)
+
+    # Has serve_forever end.
+    def _stop(self) -> None:
+        self._stopping.set()
+        waker = self._waker
+        if waker is not None:
+            # (Full: it wakes anyway. Closed: it has ended.)
+            with contextlib.suppress(OSError):
+                waker.send(b"\0")
 
     # Answers one request, in the native library's thread of it.
     def attend(self, exchange) -> None:
@@ -3395,7 +3429,7 @@ class _UIServer(socketserver.BaseServer):
     # Stops serving, then the continuations.
     def shutdown(self) -> None:
         try:
-            self._stopping.set()
+            self._stop()
             self._stopped.wait()
         finally:
             self._stop_continuations()
@@ -3403,8 +3437,8 @@ class _UIServer(socketserver.BaseServer):
     # Closes the socket, then stops the continuations.
     def server_close(self) -> None:
         try:
-            self._stopping.set()
-            self._front.close()
+            self._stop()
+            self._front.stop()
         finally:
             self._stop_continuations()
 

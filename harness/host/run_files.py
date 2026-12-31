@@ -13,7 +13,11 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from harness.platform import native
 from harness.runtime import file_lock
+
+# (harness/platform/shared/native/src/host/runs.rs)
+_native = native.part("runs")
 
 # The host's folder in the run folder, and the files in it.
 HOST_DIR = "host"
@@ -91,10 +95,7 @@ def copy_folder(src: Path, dest: Path) -> None:
 
 # Returns: The JSON at path, or None when it is missing or unreadable.
 def read_json(path: Path) -> Any:
-    try:
-        return json.loads(file_lock.read_text(Path(path), encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    return _native.read_json(path)
 
 
 # Returns: The time now, as the run's records write it (ISO 8601 with its zone).
@@ -124,6 +125,10 @@ def _inside(run_dir: Path, rel: str) -> Path | None:
 #   path: its sha256, or "link:<target>" for a symbolic link ("special" for what is no file,
 #   "unreadable" for one that cannot be read), at most SNAPSHOT_FILES of them.
 def snapshot(root: Path) -> dict[str, str]:
-    from harness.platform import native
-
     return native.part("kept_copies").snapshot(Path(root), SNAPSHOT_FILES)
+
+
+# Returns: What tells the files under root as they are now from themselves changed (as snapshot sees them). Of a folder
+#   gone over before in this program only the files written since are read, by their size and times.
+def mark(root: Path) -> str:
+    return native.part("kept_copies").mark(Path(root), SNAPSHOT_FILES)

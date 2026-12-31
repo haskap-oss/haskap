@@ -39,7 +39,6 @@ import functools
 import http.client
 import json
 import os
-import secrets
 import socket
 import sys
 import threading
@@ -59,6 +58,7 @@ from typing import Any, Self
 from harness import providers
 from harness.platform import native
 from harness.providers import wire
+from harness.runtime import egress_guard
 
 _RULES = native.part("proxy")
 _STATE = native.part("proxy_state")
@@ -108,7 +108,7 @@ PLAN_RELAY_HEADERS = {"claude-code": ("anthropic-beta", "anthropic-version",
 # publication reaches with the person's ChatGPT sign-in: re-hosted here for that entry alone
 # (AARDVARK_ENTRIES), its jail holding only its grant (its CODEX_SECURITY_CLOUD_BASE_URL is
 # AARDVARK_ROUTE on this proxy: adapters/codex_security_adapter). Each request is checked
-# against the requests its pinned CLI makes (aardvark_allowed: cloud-publish.ts,
+# against the requests its pinned CLI makes (proxy.rs, aardvark_allowed: cloud-publish.ts,
 # external-findings-publish.ts, private-finding-import.ts), sent with the person's ChatGPT
 # access token (plan_token, renewed when due) and account id in place of the grant, and
 # recorded. AARDVARK_UPSTREAM is a dict entry so a stand-in can take its place.
@@ -123,7 +123,7 @@ AARDVARK_CONNECT = ("Codex Security's Cloud uses your ChatGPT plan: connect it (
 # connector_openai_defense_factory's defense_factory_* tools): re-hosted here for that entry
 # alone, the pinned Codex given APPS_ROUTE as its chatgpt_base_url and the run's grant as its
 # connectors token (adapters/codex_security_adapter). Only the JSON-RPC of an MCP session
-# passes, and of the connectors' tools only the reads that skill uses (apps_refusal,
+# passes, and of the connectors' tools only the reads that skill uses (proxy.rs, apps_refusal and
 # apps_filtered): a tools/list answer keeps those alone, a call of any other is refused unsent.
 # Sent with the person's ChatGPT token and account id, each recorded.
 APPS_ROUTE = _REQUEST.APPS_ROUTE
@@ -503,9 +503,11 @@ def truncated(provider: str, doc) -> bool:
 #                              steps, its spending cap (max_usd dollars and max_requests requests over all of them
 #                              together; None: no such bound, and None for both takes it away);
 #   cap_refusal, cap_admit,    why a new request would pass its step's cap ("" when it would not); admitted, it counts
-#   cap_release, cap_join      (and holds its call's reserved_usd) until it is recorded or released, the check and the
-#                              count in one step, so requests sent at once cannot pass the cap together; a paid
-#                              search's own grant joins the cap of the step that asked, held at its estimate;
+#   cap_release                until it is recorded or released, the check and the count in one step, so requests sent
+#                              at once cannot pass the cap together;
+#   cap_hold, cap_wait         the same for its dollars once the most it can cost is known (Ask::hold_caps): it is held
+#                              at that, and waits while only what others are held at is in its way;
+#   cap_join                   a paid search's own grant joins the cap of the step that asked, held at its estimate;
 #   requests_on                how many requests grants carried (those refused are not counted);
 #   mint                       a token for one LLM client: (token "hx-...", for the client; grant_id "grant-...", its
 #                              public name). adapter is the route every request goes to ("" by its path), auth the
@@ -786,12 +788,19 @@ class _Handler(BaseHTTPRequestHandler):
     def _follow(self, grant: Grant, call: CallRecord, protocol: str, said) -> None:
         _REQUEST.follow(self.state, grant, call, protocol, said)
 
-    # The spending cap for pay-per-use keys (harness.runtime.key_spend_cap) for a request at
-    # ``price`` (None: not known) that may cost up to its input bound at ``rate_in`` and
-    # ``requested`` output tokens at ``rate_out``.
-    # Returns: The refusal, or "" (also when no cap is set).
-    def _day_cap(self, price, size, rate_in: float, rate_out: float, requested: int) -> str:
-        return _REQUEST.day_cap(price, size, (rate_in, rate_out), requested)
+    # Returns: Why a request on ``grant`` that waits for room under a spending cap (its step's, or the
+    #   day's on keys) is not to be sent any more: its run ended, its grant did, or its client left. "" when
+    #   it may go on; not before its entry does, where that is paused.
+    def _given_up(self, grant: Grant) -> str:
+        while True:
+            if self.state.stopping:
+                return "the run ended; not sent"
+            why = self.state.refusal_of(grant)
+            if why:
+                return why
+            if not grant.held:
+                return "its client left before it was sent" if _left(self.connection) else ""
+            time.sleep(HOLD_POLL_S)
 
     # Returns: The hx- token from Authorization: Bearer, x-api-key, x-goog-api-key or a key= query, or None.
     def _presented_token(self) -> str | None:
@@ -824,9 +833,8 @@ class _Handler(BaseHTTPRequestHandler):
         import ssl
 
         from harness.paths import is_loopback, local_only
-        from harness.runtime import dispatch_gate, key_spend_cap, switchgate
+        from harness.runtime import dispatch_gate, switchgate
         from harness.runtime import realtime as rt
-        from harness.subscription import request_limit
 
         route = self.path.split("?", 1)[0]
         token = self._presented_token()
@@ -917,155 +925,29 @@ class _Handler(BaseHTTPRequestHandler):
                           + "\r\n").encode("latin-1"))
         self.wfile.flush()
         self.close_connection = True
-        meter = rt.Meter(model, price)
-        lock = threading.Lock()
-        ledger = self.state.ledger
-        pending: list[dict] = []        # responses reserved, in order, until each is done
-        by_id: dict[str, dict] = {}
-        closed = threading.Event()
+        # (From here on each of its responses is a request of its own.)
+        self.state.cap_release(call)
+        rt.Session(self, grant, call.model, route, rt.Meter(model, price), up, uf).run()
 
-        def to_client(op: int, data: bytes) -> None:
-            with lock, contextlib.suppress(OSError):
-                self.connection.sendall(rt.frame(op, data, mask=False))
 
-        def to_up(op: int, data: bytes) -> None:
-            with contextlib.suppress(OSError):
-                up.sendall(rt.frame(op, data, mask=True))
+# Returns: Whether the client on ``conn`` has closed its side (away from Linux, only once nothing of it
+#   is left to read).
+def _left(conn) -> bool:
+    import select
+    import socket
 
-        def tell(words: str) -> None:
-            to_client(rt.TEXT, json.dumps({"type": "error", "error": {
-                "type": "haskap_refused", "message": words}}).encode())
-
-        def reserve(out: int) -> tuple[dict | None, str]:
-            rid = "req-" + secrets.token_hex(6)
-            why = request_limit.take_one(rid, note=grant.note)
-            if why:
-                return None, why
-            worst = meter.worst(out)
-            why = key_spend_cap.refusal(worst)
-            reserved = worst
-            if not why and ledger is not None:
-                _l, reserved, why, _w = ledger.reserve_request(
-                    call_id=grant.call_id, request_id=rid, input_usd=worst, output_rate=0.0,
-                    requested=1, minimum=1)
-            if why:
-                request_limit.untake(rid)
-                if ledger is not None:
-                    ledger.refuse(grant.call_id, why)
-                return None, why
-            self.state.record_sent({
-                "request_id": rid, "call_id": grant.call_id, "grant_id": grant.grant_id,
-                "role": grant.role, "provider": "openai", "model": call.model,
-                "kind": "realtime", "forwarded_output": out,
-                "bound_usd": round(reserved, 6), "refused": ""})
-            return {"rid": rid, "reserved": reserved, "t0": time.monotonic()}, ""
-
-        def settle(r: dict, usage: dict | None, status: int = 200, why: str = "") -> None:
-            spent = meter.done(usage) if usage is not None else None
-            rec = CallRecord(grant_id=grant.grant_id, role=grant.role,
-                             builder_id=grant.builder_id, provider="openai", route=route,
-                             status=status, model=call.model, call_id=grant.call_id,
-                             request_id=r["rid"], billing="api", reason=why)
-            rec._t0 = r["t0"]  # type: ignore[attr-defined]
-            rec.reserved_usd = round(r["reserved"], 6)
-            if usage is not None:
-                rec.usage = {"prompt": int(usage.get("input_tokens") or 0), "cache_read": 0,
-                             "cache_write": 0, "output": int(usage.get("output_tokens") or 0)}
-                rec.calculated_usd = round(spent, 6)
-                rec.exceeded = spent > r["reserved"] + 1e-9
-            else:
-                rec.usage_unknown = True
-            if ledger is not None:
-                ledger.request_done(grant.call_id, r["rid"], spent, grant.role, call.model)
-            key_spend_cap.add(spent if spent is not None else r["reserved"])
-            self.state.record(rec)
-
-        def from_client() -> None:
-            try:
-                while not closed.is_set():
-                    op, data = rt.read_message(self.rfile)
-                    if op == rt.CLOSE:
-                        to_up(rt.CLOSE, data)
-                        break
-                    if op == rt.PING:
-                        to_client(rt.PONG, data)
-                        continue
-                    if op == rt.TEXT:
-                        try:
-                            doc = json.loads(data)
-                        except (ValueError, RecursionError):
-                            doc = None
-                        if isinstance(doc, dict):
-                            out = meter.client(doc)
-                            if doc.get("type") == "response.create":
-                                r, why = reserve(out)
-                                if r is None:
-                                    tell(f"{why}; the response was not started")
-                                    continue
-                                with lock:
-                                    pending.append(r)
-                            data = json.dumps(doc).encode()
-                    to_up(op, data)
-            except (EOFError, OSError, rt.FrameError, ValueError):
-                pass
-            finally:
-                closed.set()
-                with contextlib.suppress(OSError):
-                    up.shutdown(socket.SHUT_RDWR)
-
-        reader = threading.Thread(target=from_client, daemon=True)
-        reader.start()
-        try:
-            while not closed.is_set():
-                op, data = rt.read_message(uf)
-                if op == rt.PING:
-                    to_up(rt.PONG, data)
-                    continue
-                if op == rt.TEXT:
-                    try:
-                        doc = json.loads(data)
-                    except ValueError:
-                        doc = None
-                    kind = doc.get("type") if isinstance(doc, dict) else None
-                    resp = doc.get("response") if isinstance(doc, dict) and isinstance(
-                        doc.get("response"), dict) else {}
-                    rid = str(resp.get("id") or "")
-                    if kind == "response.created":
-                        with lock:
-                            r = pending.pop(0) if pending else None
-                        if r is None:
-                            # Started by the server itself (its turn detection): reserved now,
-                            # or cancelled.
-                            r, why = reserve(meter.max_out)
-                            if r is None:
-                                to_up(rt.TEXT, json.dumps({"type": "response.cancel",
-                                                           "response_id": rid}).encode())
-                                tell(f"{why}; the response was cancelled")
-                        if r is not None:
-                            by_id[rid] = r
-                    elif kind == "response.done" and rid in by_id:
-                        usage = resp.get("usage") if isinstance(resp.get("usage"), dict) \
-                            else None
-                        settle(by_id.pop(rid), usage)
-                to_client(op, data)
-                if op == rt.CLOSE:
-                    break
-        except (EOFError, OSError, rt.FrameError, ValueError):
-            pass
-        finally:
-            closed.set()
-            for s in (up, self.connection):
-                with contextlib.suppress(OSError):
-                    s.shutdown(socket.SHUT_RDWR)
-            reader.join(timeout=5)
-            with contextlib.suppress(OSError):
-                up.close()
-            # Responses reserved and not done: what OpenAI billed is unknown, so each keeps its
-            # reservation.
-            with lock:
-                left = list(by_id.values()) + pending
-            for r in left:
-                settle(r, None, status=499, why="the session ended before the response was done")
+    try:
+        if hasattr(select, "poll"):
+            poll, gone = select.poll(), getattr(select, "POLLRDHUP", 0)
+            poll.register(conn, select.POLLIN | gone)
+            said = poll.poll(0)
+            if said and said[0][1] & (gone | select.POLLHUP | select.POLLERR):
+                return True
+        else:
+            said = select.select([conn], [], [], 0)[0]
+        return bool(said) and not conn.recv(1, socket.MSG_PEEK)
+    except (OSError, ValueError):
+        return True
 
 
 # Ends a request waiting on a provider: shuts its socket down, so the thread reading it
@@ -1153,18 +1035,13 @@ class _TrackedTLSConnection(_Leased, http.client.HTTPSConnection):
         self._haskap_state.opened(self.sock)
 
 
-# urllib HTTP handler that opens _TrackedConnection with the given state and lease.
+# urllib HTTP handler that opens _TrackedConnection with the proxy state and the lease factory req carries
+# (_haskap_state, _haskap_lease: proxy_send.rs forward). One serves every request (egress_guard).
 class _TrackedHTTP(urllib.request.HTTPHandler):
-    # Stores the proxy state (or _Untracked) and the lease factory.
-    def __init__(self, state: ProxyState, lease=None) -> None:
-        super().__init__()
-        self._haskap_state = state
-        self._haskap_lease = lease
-
     # Opens req on a _TrackedConnection.
     def http_open(self, req):
-        return self.do_open(functools.partial(_TrackedConnection, state=self._haskap_state,
-                                              lease=self._haskap_lease), req)
+        return self.do_open(functools.partial(_TrackedConnection, state=req._haskap_state,
+                                              lease=req._haskap_lease), req)
 
 
 # How long the certificates this computer trusts are taken as they were last read, in seconds. Reading them takes most
@@ -1184,20 +1061,13 @@ def tls_context():
     return made[2]
 
 
-# urllib HTTPS handler that opens _TrackedTLSConnection with the given state and lease,
-# using the handler's TLS context (urllib's default verification: tls_context).
-class _TrackedHTTPS(urllib.request.HTTPSHandler):
-    # Stores the proxy state (or _Untracked) and the lease factory.
-    def __init__(self, state: ProxyState, lease=None) -> None:
-        super().__init__(context=tls_context())
-        self._haskap_state = state
-        self._haskap_lease = lease
-
+# urllib HTTPS handler that opens _TrackedTLSConnection as _TrackedHTTP does its own, with the TLS context
+# of now (urllib's default verification: tls_context).
+class _TrackedHTTPS(egress_guard.EachHTTPS):
     # Opens req on a _TrackedTLSConnection.
     def https_open(self, req):
-        return self.do_open(functools.partial(_TrackedTLSConnection, state=self._haskap_state,
-                                              lease=self._haskap_lease),
-                            req, context=self._context)
+        return self.do_open(functools.partial(_TrackedTLSConnection, state=req._haskap_state,
+                                              lease=req._haskap_lease), req, context=tls_context())
 
 
 # ThreadingHTTPServer whose request threads are kept so Proxy.stop can wait for them.

@@ -168,10 +168,14 @@ pub fn sha(py: Python<'_>, path: &Path) -> PyResult<Text> {
 }
 
 // Returns: The JSON file ``path`` holds, None where it cannot be read, is none or is nested too deep. (What Python's
-//   ``json.loads(path.read_text(encoding="utf-8"))`` gives without its OSError and ValueError.)
+//   ``json.loads(file_lock.read_text(path, encoding="utf-8"))`` gives without its OSError and ValueError.)
 // Errors: Python's own others.
 pub fn json(path: &Path) -> PyResult<Option<Val>> {
-    let Ok(data) = std::fs::read(path) else {
+    let read = match cfg!(windows) {
+        true => Python::attach(|py| whole(py, path)).ok(),
+        false => std::fs::read(path).ok(),
+    };
+    let Some(data) = read else {
         return Ok(None);
     };
     match std::str::from_utf8(&data) {
@@ -245,7 +249,7 @@ pub fn listed(
 }
 
 // Returns: What file name ``name`` is sorted by: its characters (Windows: whatever their case).
-fn order(py: Python<'_>, name: &std::ffi::OsStr) -> Text {
+pub fn order(py: Python<'_>, name: &std::ffi::OsStr) -> Text {
     let text = shown(py, Path::new(name)).unwrap_or_default();
     if cfg!(windows) {
         return Text::part(&crate::chars::lowered(text.as_ref()));

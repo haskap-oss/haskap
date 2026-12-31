@@ -338,6 +338,20 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
 
+# Around the whole program: where Haskap's own code was loaded, it ends as Haskap's programs do, whatever it
+# still answers (harness.platform.leaving).
+class _Program:
+    def __enter__(self) -> None:
+        pass
+
+    def __exit__(self, _kind, error, _trace) -> None:
+        if "harness.platform.native" in sys.modules:
+            from harness.platform import leaving
+
+            leaving.ended(error)
+
+
 _START_ENV = dict(os.environ)
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with _Program():
+        raise SystemExit(main())

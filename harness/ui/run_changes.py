@@ -24,7 +24,6 @@
 
 from __future__ import annotations
 
-import json
 import secrets
 import threading
 import time
@@ -67,10 +66,9 @@ def proposals_shown(folder: Path) -> list[dict]:
 
 
 def _read(path: Path):
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    from harness.host import run_files
+
+    return run_files.read_json(path)
 
 
 def _write(path: Path, data) -> None:

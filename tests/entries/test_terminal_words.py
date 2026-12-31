@@ -101,7 +101,7 @@ def test_no_command_types_in_the_persons_terminal(opened, tmp_path, monkeypatch)
         again = terminal_session(page, terminal.PORT, 9.0, ((2.0, b"and again"), (2.7, b"\r")))
         assert b"SECONDANSWER" in again, again[-3000:]
         assert MARK.encode() not in drawn + again and MARK not in asked()
-    assert not terminal_words._file(tmp_path / "scratch").exists()
+    assert not terminal_words.kept_file(tmp_path / "scratch").exists()
 
 
 # Returns: A folder below ``at`` as long as a real run's, whose ``scratch`` is longer than the 107 bytes
