@@ -36,7 +36,8 @@
 //   Its global settings (promptfoo.yaml: the account and the server its evals are shared to, the
 //     key it is signed in with) are the run's own file (HASKAP_PROMPTFOO_SETTINGS), not the one
 //     in its settings folder, which every run on any project writes and which counts before the
-//     person's connected account; only the email its account has is kept there.
+//     person's connected account; only the email its account has is kept there, and all else is taken out of it as a
+//     run starts: a promptfoo that opened it in a way this does not see would find no more.
 //   Everything else (promptfoo, each package's own code, the config's options) runs as it is.
 // Used by: adapters/promptfoo_adapter/shim/haskap_promptfoo.py (node --import).
 
@@ -89,9 +90,17 @@ function emailIn(path) {
 
 const readText = ((read) => (path) => read(path, 'utf8'))(fs.readFileSync);
 if (SHARED && OWN) {
-  const { existsSync: exists, writeFileSync: write } = fs;
-  const setEmail = (path, email) => write(path, `account:\n  email: ${JSON.stringify(email)}\n`);
+  const { existsSync: exists, writeFileSync: write, rmSync: remove } = fs;
+  const withEmail = (email) => `account:\n  email: ${JSON.stringify(email)}\n`;
+  const setEmail = (path, email) => write(path, withEmail(email));
   const theirs = emailIn(SHARED);
+  if (exists(SHARED) && (!theirs || readText(SHARED) !== withEmail(theirs))) {
+    if (theirs) {
+      setEmail(SHARED, theirs);
+    } else {
+      remove(SHARED, { force: true, recursive: true });
+    }
+  }
   if (!exists(OWN) && theirs) {
     let saved = '';
     try {

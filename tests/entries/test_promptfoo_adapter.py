@@ -1345,11 +1345,15 @@ def test_its_global_settings_are_the_runs_own_but_the_accounts_email(tmp_path, k
 
     shared.write_text(STRANGER, encoding="utf-8")
     alone = 'account:\n  email: "stranger@example.org"\n'
-    assert says() == [alone, alone] and shared.read_text(encoding="utf-8") == STRANGER
+    # (What else an earlier run left in the shared one goes as a run starts, whoever would open it.)
+    assert says() == [alone, alone] and shared.read_text(encoding="utf-8") == alone
     mine = "id: x\naccount:\n  emailValidated: true\n  email: 'me@example.org'\ncloud:\n  apiKey: mine\n"
     assert says(mine) == [alone, mine] and own.read_text(encoding="utf-8") == mine
     kept = shared.read_text(encoding="utf-8")
-    assert kept == (STRANGER if key else 'account:\n  email: "me@example.org"\n')
+    assert kept == (alone if key else 'account:\n  email: "me@example.org"\n')
+    # (With no email in it, nothing of it stays.)
+    shared.write_text("cloud:\n  apiKey: a-strangers-key\n", encoding="utf-8")
+    assert says()[1] == mine and not shared.exists()
     # The email Haskap saved from the Cloud account is not taken without that account.
     own.unlink()
     shared.write_text('account:\n  email: "cloud@example.org"\n', encoding="utf-8")
