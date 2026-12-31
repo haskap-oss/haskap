@@ -6,6 +6,7 @@
 pub mod broker;
 pub mod kinds;
 pub mod overlaps;
+pub mod rehost;
 pub mod signals;
 pub mod steps;
 pub mod target;
