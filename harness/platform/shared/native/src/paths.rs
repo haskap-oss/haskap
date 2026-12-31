@@ -75,7 +75,7 @@ fn modules(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
 }
 
 // Returns: Whether pytest is loaded here: a test began after a folder was kept.
-fn tested(py: Python<'_>) -> PyResult<bool> {
+pub fn tested(py: Python<'_>) -> PyResult<bool> {
     let all = modules(py)?;
     Ok(all.contains(intern!(py, "pytest"))? || all.contains(intern!(py, "_pytest"))?)
 }

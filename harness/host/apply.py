@@ -27,7 +27,8 @@ import sys
 import time
 from pathlib import Path
 
-APPLIED = "applied.json"
+from harness.host.run_files import APPLIED
+
 # The branch an approved change of run <id> is put on in the person's repository.
 BRANCH_PREFIX = "haskap/"
 
@@ -50,7 +51,7 @@ def risk_of(run) -> tuple[str, list[str]]:
 # Returns: Why the latest checked candidate cannot be applied now, or "": none was checked,
 #   its checks did not pass, its frozen commit moved, or the run's copy changed since.
 def not_appliable(run, cand: dict | None) -> str:
-    from harness.host import graph
+    from harness.host import run_files
     from harness.runtime import host_git
 
     if not isinstance(cand, dict) or not cand.get("commit"):
@@ -62,7 +63,7 @@ def not_appliable(run, cand: dict | None) -> str:
                        "--quiet", "refs/frozen/candidate^{commit}")
     if tip.returncode != 0 or tip.stdout.strip() != cand["commit"]:
         return "the checked candidate's commit cannot be read as it was checked"
-    now = hashlib.sha256(json.dumps(graph.snapshot(run.workspace), sort_keys=True)
+    now = hashlib.sha256(json.dumps(run_files.snapshot(run.workspace), sort_keys=True)
                          .encode()).hexdigest() if run.workspace is not None else ""
     if now != cand.get("workspace_sha256"):
         return "the change was changed after Haskap checked it; check it again"
@@ -75,7 +76,7 @@ def not_appliable(run, cand: dict | None) -> str:
 #   is not every check passing: it is said, and never approved as checked), and for a code
 #   change the checked candidate can be applied (not_appliable).
 def checks_of(run, node, results: dict, *, change: bool) -> tuple[bool, str]:
-    from harness.host import checks, graph
+    from harness.host import checks, run_files
 
     shown = list(node.of) or [n for n in results if (results.get(n) or {}).get("shared")]
     for n in shown:
@@ -94,7 +95,7 @@ def checks_of(run, node, results: dict, *, change: bool) -> tuple[bool, str]:
         return False, ("the result was not reviewed by a model of another family: "
                        + str(results[unreviewed[0]]["not_reviewed"]))
     if change:
-        why = not_appliable(run, graph.read_json(Path(run.host_dir) / checks.LATEST))
+        why = not_appliable(run, run_files.read_json(Path(run.host_dir) / checks.LATEST))
         if why:
             return False, why
     return True, ""
@@ -123,12 +124,12 @@ def _github_origin(run) -> bool:
 # Returns: {"mode", "mode_name", "decision": "approved" | "asked", "risk_tier",
 #   "checks_passed", "why", "candidate_commit", "recorded"}.
 def mode_decision(run, node, visit: int, results: dict, *, change: bool) -> dict:
-    from harness.host import checks, graph
+    from harness.host import checks, run_files
     from harness.record import events
     from harness.runtime import approval_settings
 
-    path = Path(run.host_dir) / graph.APPROVALS / f"{node.id}-{visit}.json"
-    done = graph.read_json(path)
+    path = Path(run.host_dir) / run_files.APPROVALS / f"{node.id}-{visit}.json"
+    done = run_files.read_json(path)
     if isinstance(done, dict) and done.get("decision") in ("approved", "asked"):
         return done
     try:
@@ -145,7 +146,7 @@ def mode_decision(run, node, visit: int, results: dict, *, change: bool) -> dict
     d = approval_settings.decide(mode, checks_passed=passed, risk=risk)
     why = d["why"] if passed or not failing else f"{d['why']} ({failing})"
     decision = "approved" if d["approve"] else "asked"
-    cand = graph.read_json(Path(run.host_dir) / checks.LATEST) if change else None
+    cand = run_files.read_json(Path(run.host_dir) / checks.LATEST) if change else None
     if decision == "approved" and change:
         refused = not_appliable(run, cand)
         if refused:
@@ -172,7 +173,7 @@ def mode_decision(run, node, visit: int, results: dict, *, change: bool) -> dict
         run.record(events.ApprovalModeApplied(
             mode=mode, decision=decision, risk_tier=risk, checks_passed=passed,
             reason=why[:1000], candidate_commit=rec["candidate_commit"]))
-    graph.write_json(path, rec)
+    run_files.write_json(path, rec)
     return rec
 
 
@@ -204,13 +205,13 @@ def apply_change(run, node_id: str, *, by: str) -> dict:
 def deliver_to_folder(run, of: list[str], results: dict, folder: str) -> list[str]:
     import shutil
 
-    from harness.host import checks, graph
+    from harness.host import checks, run_files
 
     dest = Path(folder).expanduser()
     out = []
     for n in of or list(results):
         for o in (results.get(n) or {}).get("outputs") or ():
-            src = graph._inside(run.run_dir, str(o.get("path") or ""))
+            src = run_files._inside(run.run_dir, str(o.get("path") or ""))
             if src is None or not src.is_file() or src.is_symlink():
                 continue
             target, k = dest / n / src.name, 1
@@ -220,7 +221,7 @@ def deliver_to_folder(run, of: list[str], results: dict, folder: str) -> list[st
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, target)
             out.append(str(target))
-    cand = graph.read_json(Path(run.host_dir) / checks.LATEST)
+    cand = run_files.read_json(Path(run.host_dir) / checks.LATEST)
     patch = Path(cand["folder"]) / "change.patch" if isinstance(cand, dict) \
         and cand.get("folder") else None
     if patch is not None and patch.is_file():
@@ -252,11 +253,11 @@ def _fetch_source(folder: Path, frozen: str) -> str:
 
 
 def _apply_branch(run, node_id: str, *, by: str, branch_name: str = "") -> dict:
-    from harness.host import checks, graph
+    from harness.host import checks, run_files
     from harness.record import events
     from harness.runtime import git_ops, host_git
 
-    cand = graph.read_json(Path(run.host_dir) / checks.LATEST)
+    cand = run_files.read_json(Path(run.host_dir) / checks.LATEST)
     patch = str(Path(cand["folder"]) / "change.patch") if isinstance(cand, dict) \
         and cand.get("folder") else ""
     why = not_appliable(run, cand)
@@ -318,5 +319,5 @@ def _apply_branch(run, node_id: str, *, by: str, branch_name: str = "") -> dict:
     run.record(events.HostApplied(node=node_id, repo=str(repo), branch=branch, commit=tip,
                                   tree=tree, base=out["base"], by=by[:80],
                                   repeated=bool(have), checked=str(cand.get("checked_commit") or "")))
-    graph.write_json(Path(run.host_dir) / APPLIED, out)
+    run_files.write_json(Path(run.host_dir) / APPLIED, out)
     return out

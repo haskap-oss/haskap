@@ -63,7 +63,7 @@ from harness.entries import file_lock as entry_lock
 from harness.entries.registry import Entry
 from harness.entries.upstream import move_dir
 from harness.platform import native
-from harness.runtime import file_lock, mirror, toolchains
+from harness.runtime import file_lock, mirror, once, toolchains
 from harness.runtime.language import kept as said_kept
 from harness.runtime.run_env import subprocess_env
 from harness.runtime.toolchain_install import INSTALLERS, InstallError, npm_ci, npm_run
@@ -293,7 +293,7 @@ def install_dir(entry: Entry) -> Path:
     up = entry.manifest.upstream
     name = (_pin_commit(entry)[:12] or f"terms{up.tag.replace('-', '')}") + (
         f"-{lock[:12]}" if lock else "")
-    return toolchains.install_root() / "entries" / entry.id / name
+    return once.of(toolchains.install_root) / "entries" / entry.id / name
 
 
 # Returns: What the marker of an installation of ``entry`` must say.
@@ -456,7 +456,7 @@ def _staging(entry: Entry, parent: Path):
 #   installed or what is there was installed for another pin.
 #   Not installed either while a vendor program it needs (pack.requires) is not.
 def installed(entry: Entry) -> Path | None:
-    found = own_installed(entry)
+    found = once.about(own_installed, entry)
     return found if found is None or not missing_requirements(entry) else None
 
 
@@ -499,7 +499,7 @@ def requirements(entry: Entry) -> tuple[Entry, ...]:
 
 # Returns: Those of ``requirements(entry)`` not installed as pinned.
 def missing_requirements(entry: Entry) -> tuple[Entry, ...]:
-    return tuple(r for r in requirements(entry) if own_installed(r) is None)
+    return tuple(r for r in requirements(entry) if once.about(own_installed, r) is None)
 
 
 # Returns: As ``installed``, of ``entry`` itself, whatever vendor program it needs.

@@ -49,13 +49,13 @@ def _repos(tmp_path: Path):
 
 # The fetch that makes the branch names the frozen candidate as readable.
 def test_the_branch_fetch_may_read_the_frozen_candidate(tmp_path, monkeypatch):
-    from harness.host import checks, graph
+    from harness.host import checks, run_files
     from harness.runtime import git_ops, host_git
 
     calls = []
     cand = {"folder": str(tmp_path), "frozen": str(tmp_path / "repo.frozen"),
             "commit": "c" * 40, "tree": "t" * 40, "base": "b" * 40, "author": "Ada <ada@example.org>"}
-    monkeypatch.setattr(graph, "read_json", lambda p: cand)
+    monkeypatch.setattr(run_files, "read_json", lambda p: cand)
     monkeypatch.setattr(apply, "not_appliable", lambda run, c: "")
     monkeypatch.setattr(git_ops, "copy_git_dir", lambda repo: Path(repo) / ".git")
 

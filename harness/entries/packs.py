@@ -42,7 +42,11 @@ import yaml
 
 from harness.entries import registry
 from harness.entries.manifest import PACK_PERSON, EntryManifest
-from harness.runtime import file_lock
+from harness.platform import native
+from harness.runtime import file_lock, once
+
+# What reads a pack's Markdown files (harness/platform/shared/native/src/entries/packs.rs).
+_FILES = native.part("packs")
 
 
 # Returns: Skill pack ``entry`` as its host's run has it: without the accounts it declares when they
@@ -100,8 +104,8 @@ def refusal(m: EntryManifest, connection: str, compute: str = "local",
 #   any computer ("" when one of them does): each host's support.adapter_refusal.
 def gap(m: EntryManifest, connection: str, compute: str = "local",
         base: Path | None = None) -> str:
-    return _joined(m, connection, compute, base, lambda h: _support().adapter_refusal(
-        h.manifest, connection, compute))
+    return _joined(m, connection, compute, base, lambda h: once.about(
+        _support().adapter_refusal, h.manifest, connection, compute))
 
 
 # Returns: What this computer (or the machines added to it) lacks for every host of ``m`` that
@@ -109,15 +113,15 @@ def gap(m: EntryManifest, connection: str, compute: str = "local",
 def here_refusal(m: EntryManifest, connection: str, compute: str = "local",
                  base: Path | None = None) -> str:
     try:
-        found = [h for h in hosts(m, base)
-                 if not _support().adapter_refusal(h.manifest, connection, compute)]
+        found = [h for h in once.about(hosts, m, base)
+                 if not once.about(_support().adapter_refusal, h.manifest, connection, compute)]
     except ValueError as exc:
         return str(exc)
     if not found:
         return ""
     reasons = []
     for h in found:
-        why = _support().here_refusal(h.manifest, connection, compute)
+        why = once.about(_support().here_refusal, h.manifest, connection, compute)
         if not why:
             return ""
         reasons.append(why)
@@ -133,7 +137,7 @@ def _support():
 # Returns: "" when ``why`` of one of ``m``'s hosts is "", else every host's reason joined.
 def _joined(m: EntryManifest, connection: str, compute: str, base: Path | None, why) -> str:
     try:
-        found = hosts(m, base)
+        found = once.about(hosts, m, base)
     except ValueError as exc:
         return str(exc)
     reasons = []
@@ -293,6 +297,7 @@ def skills(pack: registry.Entry) -> tuple[tuple[str, Path], ...]:
     if source is None:
         return ()
     out = []
+    roots: dict[Path, Path] = {}
     for s in m.pack.skills:
         if not offered_here(m, s):
             # Its packages or programs are published or built for other platforms alone.
@@ -300,8 +305,10 @@ def skills(pack: registry.Entry) -> tuple[tuple[str, Path], ...]:
         root = skill_root(pack, s, source)
         if root is None:
             continue
-        _fetch_if_missing(m.name, root)
-        root = root.resolve()
+        if root not in roots:
+            _fetch_if_missing(m.name, root)
+            roots[root] = root.resolve()
+        root = roots[root]
         folder = (root / s.path).resolve()
         if folder != root and root not in folder.parents:
             raise ValueError(f"{m.name}: skill {s.name} leads out of its source ({s.path})")
@@ -311,27 +318,17 @@ def skills(pack: registry.Entry) -> tuple[tuple[str, Path], ...]:
     return tuple(out)
 
 
-# Returns: The name and description a SKILL.md with no front matter is given (``derived``):
+# The most characters of a derived description (``derived``).
+DERIVED_DESCRIPTION = _FILES.DESCRIPTION
+
+
+# Returns: The name and description a SKILL.md with no front matter is given:
 #   the name its first heading makes (lower-case words joined by dashes: "# Scholar
 #   Evaluation" is "scholar-evaluation") and the first paragraph after it that is not a
 #   heading, at most DERIVED_DESCRIPTION characters; {} when it has no heading or no such
 #   paragraph.
-DERIVED_DESCRIPTION = 1024
-
-
 def derived(text: str) -> dict:
-    lines = text.splitlines()
-    head = next((i for i, ln in enumerate(lines) if re.match(r"^#\s+\S", ln)), None)
-    if head is None:
-        return {}
-    name = re.sub(r"[^a-z0-9]+", "-", lines[head].lstrip("#").strip().lower()).strip("-")
-    paras = "\n".join(lines[head + 1:]).split("\n\n")
-    para = next((p for p in paras if p.strip() and not p.lstrip().startswith(("#", "```",
-                                                                            "<!--"))), "")
-    description = " ".join(para.split())[:DERIVED_DESCRIPTION]
-    if not name or not description:
-        return {}
-    return {"name": name[:64], "description": description}
+    return _FILES.derived(text)
 
 
 # Returns: The front matter a host is given for the SKILL.md at ``path``: its own when it names
@@ -464,17 +461,7 @@ def frontmatter(path: Path) -> dict:
 #   agent, an HTML comment before its block) or whose YAML does not parse (its senpai agent,
 #   a description with ": " in it unquoted).
 def frontmatter_read(path: Path) -> tuple[dict, bool]:
-    text = Path(path).read_text(encoding="utf-8", errors="replace")
-    if not text.startswith("---"):
-        return {}, False
-    head, sep, _rest = text[3:].partition("\n---")
-    if not sep:
-        return {}, False
-    try:
-        data = yaml.safe_load(head)
-    except yaml.YAMLError:
-        return {}, False
-    return (data, True) if isinstance(data, dict) else ({}, False)
+    return _FILES.front(path)
 
 
 # Returns: A line for everything in ``pack`` that does not hold up ([] when sound): its
@@ -528,7 +515,7 @@ def problems(pack: registry.Entry, base: Path | None = None) -> list[str]:
 # hyphens. A SKILL.md whose name is anything else (Zoom's ui-toolkit, "ui-toolkit/web") is
 # loaded all the same, under its folder's name (`claude plugin validate` lists it as
 # zoom-plugin:ui-toolkit); Codex and OpenCode list it under its own name as written.
-PLAIN_SKILL_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+PLAIN_SKILL_NAME = re.compile(_FILES.PLAIN)
 
 
 # Returns: Whether skill ``name`` of a manifest is offered under its folder's name as Claude
@@ -761,7 +748,7 @@ def plugin_problems(pack: registry.Entry) -> list[str]:
 
 # A note about a folder of agents or commands, which is neither (it is left out of what a host is
 # given).
-READ_ME = "README.md"
+READ_ME = _FILES.READ_ME
 
 
 # Returns: A line for each agent file in ``folder`` (or of those files) that does not hold up (``said`` names
@@ -775,24 +762,8 @@ READ_ME = "README.md"
 #   it has its host's tools and the run's model, and nothing more.
 def _agent_problems(folder: Path | tuple[Path, ...], said: str, any_model: bool = False,
                     keys: frozenset = PLUGIN_AGENT_KEYS) -> list[str]:
-    out: list[str] = []
-    for f in sorted(folder.iterdir() if isinstance(folder, Path) else folder):
-        if f.name == READ_ME:
-            continue
-        if f.suffix != ".md" or not f.is_file() or f.is_symlink():
-            out.append(f"{said} {f.name}: not a Markdown file")
-            continue
-        fm, reads = frontmatter_read(f)
-        if not reads:
-            continue
-        extra = sorted(set(fm) - keys)
-        if extra:
-            out.append(f"{said} {f.name}: its front matter sets {extra}")
-        if not fm.get("name") or not str(fm.get("description") or "").strip():
-            out.append(f"{said} {f.name}: it has no name or description")
-        if not any_model and fm.get("model", "inherit") != "inherit":
-            out.append(f"{said} {f.name}: it picks its own model ({fm.get('model')!r})")
-    return out
+    files = sorted(folder.iterdir() if isinstance(folder, Path) else folder)
+    return _FILES.agent_problems(files, said, any_model, keys)
 
 
 # Returns: A line for each slash command in ``folder`` that does not hold up (``said`` names its
@@ -800,20 +771,7 @@ def _agent_problems(folder: Path | tuple[Path, ...], said: str, any_model: bool 
 #   only PLUGIN_COMMAND_KEYS, no two of one name; a link anywhere in the folder is refused,
 #   never followed.
 def _command_problems(folder: Path, said: str) -> list[str]:
-    links = sorted(os.path.relpath(os.path.join(here, n), folder)
-                   for here, dirs, files in os.walk(folder, followlinks=False)
-                   for n in (*dirs, *files) if os.path.islink(os.path.join(here, n)))
-    out = [f"{said} {rel}: a link, not a file" for rel in links]
-    names: dict[str, str] = {}
-    for name, f in plugin_commands(folder):
-        rel = str(f.relative_to(folder))
-        if name in names:
-            out.append(f"{said}s {names[name]} and {rel} are both {name}")
-        names[name] = rel
-        extra = sorted(set(frontmatter(f)) - PLUGIN_COMMAND_KEYS)
-        if extra:
-            out.append(f"{said} {rel}: its front matter sets {extra}")
-    return out
+    return _FILES.command_problems(folder, said, PLUGIN_COMMAND_KEYS)
 
 
 # Returns: A line for each hook in ``hooks``/hooks.json that does not hold up (``said`` names
@@ -879,22 +837,7 @@ PLUGIN_COMMAND_KEYS = frozenset({"name", "description", "argument-hint", "allowe
 #   folder is not a command and is not read (Claude Skills' YAML companion files beside its
 #   commands, which its own docs tooling reads). Links are not followed. In name order.
 def plugin_commands(folder: Path) -> list[tuple[str, Path]]:
-    out: list[tuple[str, Path]] = []
-
-    def walk(here: Path, parts: tuple[str, ...]) -> None:
-        for f in sorted(here.iterdir()):
-            if f.is_symlink() or f.name == READ_ME:
-                continue
-            if f.is_dir():
-                walk(f, (*parts, f.name))
-            elif f.is_file() and f.suffix == ".md":
-                given = frontmatter(f).get("name")
-                last = given if isinstance(given, str) and PLAIN_SKILL_NAME.fullmatch(given) \
-                    else f.stem
-                out.append((":".join((*parts, last)), f))
-
-    walk(Path(folder), ())
-    return sorted(out)
+    return _FILES.commands(folder)
 
 
 # A task that starts one of a pack's slash commands: "/<plugin>:<command>" or "/<command>", first.
@@ -1224,15 +1167,7 @@ def windows_hook_line(python, shared: Path, busybox, plugin: Path, command: str,
 
 # Returns: The Markdown body of ``path`` after its front matter ("" when unreadable).
 def body(path: Path) -> str:
-    try:
-        text = Path(path).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return ""
-    if text.startswith("---"):
-        end = text.find("\n---", 3)
-        if end != -1:
-            return text[end + 4:].lstrip("\n")
-    return text
+    return _FILES.body(path)
 
 
 # The folder inside a host's jail holding one link per tool a pack gives it (each named by

@@ -426,12 +426,13 @@ HOSTED_TOOLS = ("web_search", "web_fetch", "code_execution", "file_search",
 
 
 # Why a request is refused whose JSON cannot be read, where only some hosted tools are allowed.
-UNREADABLE = ("the request is not JSON that can be read, so the tools it asks the provider for are "
+UNREADABLE = ("the request is not JSON that can be read in one way only, so the tools it asks the provider for are "
               "not known; not sent")
 
 
 # Returns: The HOSTED_TOOLS names a request body asks for under ``protocol``, in order and
-#   without repeats; None for a body that cannot be read, so what it asks for is not known
+#   without repeats; None for a body that cannot be read, or that names something twice (a
+#   provider may read the other one), so what it asks for is not known
 #   (refused where only some are allowed), [] for one that asks for none. Anthropic server
 #   tools (web_search_*, web_fetch_*, code_execution_*) and its remote MCP servers;
 #   OpenAI Responses hosted tools (web_search*, file_search, code_interpreter,
@@ -1463,6 +1464,8 @@ class _Handler(BaseHTTPRequestHandler):
             req = rehost.parse(protocol, doc, self.path)
         except rehost.RehostError as exc:
             return self._reject(exc.status, str(exc), call)
+        except (ValueError, RecursionError) as exc:
+            return self._reject(400, f"the request could not be read: {exc}", call)
         # A Gemini client names its model in its path: the name it was given stands for the
         # run's model (Grant.model_names), as a model field's does.
         req.model = _client_model(grant, req.model)

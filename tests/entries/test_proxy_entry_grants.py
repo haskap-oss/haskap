@@ -94,6 +94,11 @@ def test_hosted_tools_in_says_when_a_body_cannot_be_read():
     assert proxy.hosted_tools_in(wire.ANTHROPIC, b"not json") is None
     for unread in (b"[" * 20_000 + b"]" * 20_000, b"9" * 5_000):
         assert proxy.hosted_tools_in(wire.ANTHROPIC, b'{"x": ' + unread + b", " + asks) is None
+    # (Named twice, a provider may read the one Haskap did not.)
+    for twice in (b'{"tools": [], ' + asks, b'{"tools": [{"type": "web_search_20250305", "type": "x"}]}',
+                  b'{"model": "a", "model": "b"}', b'{"tools": [], "\\u0074ools": []}'):
+        assert proxy.hosted_tools_in(wire.ANTHROPIC, twice) is None
+    assert proxy.hosted_tools_in(wire.ANTHROPIC, b'{"x": {"y": 1, "y": 2.5e3}, "tools": [{"n": "\\ud83d: \\"n\\""}]}') == []
     assert proxy.hosted_tools_in(wire.ANTHROPIC, b"[1, 2]") == []
 
 

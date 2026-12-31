@@ -65,10 +65,10 @@ def _read(path: Path) -> dict | None:
 
 
 def _write(path: Path, doc: dict) -> None:
-    from harness.host import graph
+    from harness.host import run_files
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    graph.write_json(path, doc)
+    run_files.write_json(path, doc)
 
 
 # ---------------------------------------------------------------- the run's half

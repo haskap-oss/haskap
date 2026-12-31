@@ -15,14 +15,12 @@
 
 from __future__ import annotations
 
-import contextlib
 import statistics
-import threading
 import time
-from datetime import datetime
 from pathlib import Path
 
-from harness.host import estimate, replan
+from harness.host import estimate, replan  # noqa: F401 - the callers read a run's lines through it
+from harness.platform import native
 
 # A step expected to take this long or longer is split into routes, unless it cannot be.
 LONG_MINUTES = 30
@@ -41,102 +39,46 @@ PACE_BOUNDS = (0.2, 5.0)
 PAST_TTL_S = 30.0
 MAX_PAST = 300
 
-_LOCK = threading.Lock()
-# Past run folder -> (its audit's size and time, its completed steps' times).
-_TIMES: dict[str, tuple[tuple, list[dict]]] = {}
-# Host runs folder -> (when read, every completed step's time under it, by run, newest first).
-_PAST: dict[str, tuple[float, list[tuple[str, list[dict]]]]] = {}
+_native = native.part("step_time")
+# The records runs_by_node goes by.
+RUNS = ("adapter_started", "adapter_finished")
+
+
+# What was read of the past runs, held in Rust (harness/platform/shared/native/src/host/step_time.rs).
+class _Past:
+    # Has them read anew the next time.
+    def clear(self) -> None:
+        _native.forget()
+
+
+_PAST = _Past()
 
 
 # Returns: Epoch seconds of ISO time ``iso``, or None.
 def epoch(iso) -> float | None:
-    try:
-        return datetime.fromisoformat(str(iso)).timestamp()
-    except ValueError:
-        return None
+    return _native.epoch(str(iso))
 
 
 # Returns: Each step's entry runs in run records ``audit``, by its node, oldest first: [{"start",
 #   "end", "status", "entry", "entry_point", "model", "machine", "grants"}].
 def runs_by_node(audit: list[dict]) -> dict[str, list[dict]]:
-    out: dict[str, list[dict]] = {}
-    for r in audit:
-        ev, node = r.get("event"), str(r.get("state") or "")
-        if ev == "adapter_started":
-            grants = [str(r.get("grant_id") or "")] + [
-                str(c.get("grant_id") or "") for c in r.get("connections") or ()
-                if isinstance(c, dict)]
-            out.setdefault(node, []).append({
-                "start": str(r.get("ts") or ""), "end": "", "status": "",
-                "entry": str(r.get("entry_id") or ""),
-                "entry_point": str(r.get("entry_point") or ""),
-                "model": str(r.get("model") or ""), "machine": str(r.get("machine") or ""),
-                "grants": [g for g in grants if g]})
-        elif ev == "adapter_finished":
-            run = next((x for x in reversed(out.get(node, [])) if not x["end"]), None)
-            if run is not None:
-                run["end"], run["status"] = str(r.get("ts") or ""), str(r.get("status") or "")
-    return out
+    return _native.runs_by_node(audit)
 
 
 # ------------------------------------------------------------------ what past runs took
 
 # Returns: The entry runs past run ``folder`` completed itself (estimate.carried): [{"entry", "entry_point", "model",
 #   "seconds", "guess" (what its step was expected to take, in seconds; None without an estimate, and
-#   for a step's second time)}], cached by its audit's size and time.
+#   for a step's second time)}].
 def _times_of(folder: Path) -> list[dict]:
-    from harness.host import graph
-
-    path = Path(folder) / "audit.jsonl"
-    try:
-        st = path.stat()
-    except OSError:
-        return []
-    sig = (st.st_size, st.st_mtime_ns)
-    with _LOCK:
-        hit = _TIMES.get(str(folder))
-    if hit is not None and hit[0] == sig:
-        return hit[1]
-    wf = graph.read_json(Path(folder) / graph.HOST_DIR / graph.WORKFLOW)
-    guesses = {str(n.get("id")): n.get("minutes") for n in
-               (wf.get("nodes") if isinstance(wf, dict) else None) or [] if isinstance(n, dict)}
-    out = []
-    for node, runs in runs_by_node(estimate._jsonl(
-            path, estimate.carried(folder).get("audit.jsonl", 0))).items():
-        for k, r in enumerate(runs):
-            a, b = epoch(r["start"]), epoch(r["end"])
-            if r["status"] == "completed" and a is not None and b is not None and b >= a:
-                minutes = guesses.get(node) if k == 0 else None
-                out.append({"entry": r["entry"], "entry_point": r["entry_point"],
-                            "model": r["model"], "seconds": b - a,
-                            "guess": float(minutes) * 60 if minutes else None})
-    with _LOCK:
-        _TIMES[str(folder)] = (sig, out)
-    return out
+    return [dict(zip(("entry", "entry_point", "model", "seconds", "guess"), t, strict=True))
+            for t in _native.times(folder)]
 
 
-# Returns: [(run id, its completed entry runs)] of the newest MAX_PAST runs under ``root``
-#   (read again at most every PAST_TTL_S).
-def _past(root: Path) -> list[tuple[str, list[dict]]]:
-    key = str(root)
-    with _LOCK:
-        hit = _PAST.get(key)
-    if hit is not None and time.monotonic() - hit[0] < PAST_TTL_S:
-        return hit[1]
-    found = []
-    try:
-        for d in Path(root).iterdir():
-            if d.name.startswith(".") or d.is_symlink() or not d.is_dir():
-                continue
-            with contextlib.suppress(OSError):
-                found.append(((d / "audit.jsonl").stat().st_mtime, d))
-    except OSError:
-        found = []
-    found.sort(key=lambda x: x[0], reverse=True)
-    out = [(d.name, _times_of(d)) for _t, d in found[:MAX_PAST]]
-    with _LOCK:
-        _PAST[key] = (time.monotonic(), out)
-    return out
+# Returns: ``entry``'s ``entry_point`` in the past runs under ``root``, but for run ``skip``, as the Rust takes it.
+def _of(root: Path, skip: str, entry: str, entry_point: str) -> dict:
+    return {"root": root, "skip": skip, "entry": entry, "entry_point": entry_point, "every": PAST_TTL_S,
+            "most": MAX_PAST}
 
 
 def _family(model: str) -> str:
@@ -151,13 +93,9 @@ def _family(model: str) -> str:
 #   (the same model, then family, then any); None when neither knows.
 def usual(root: Path | None, skip: str, entry: str, entry_point: str, model: str,
           manifest=None) -> dict | None:
-    if root is not None:
-        mine = [t for rid, ts in _past(root) if rid != skip for t in ts
-                if t["entry"] == entry and t["entry_point"] == entry_point]
-        pick = [t for t in mine if t["model"] == model] or mine
-        if pick:
-            return {"seconds": round(statistics.median(t["seconds"] for t in pick), 1),
-                    "basis": "your runs", "runs": len(pick)}
+    took = None if root is None else _native.usual(_of(root, skip, entry, entry_point), model)
+    if took is not None:
+        return {"seconds": round(took[0], 1), "basis": "your runs", "runs": took[1]}
     if manifest is not None:
         timed = [u for u in manifest.usage if u.entry_point == entry_point and u.minutes]
         fam = _family(model) if model else ""
@@ -178,15 +116,11 @@ def usual(root: Path | None, skip: str, entry: str, entry_point: str, model: str
 def pace(root: Path | None, skip: str, entry: str, entry_point: str) -> tuple[float, int]:
     if root is None:
         return 1.0, 0
-    done = [t for rid, ts in _past(root) if rid != skip for t in ts if t["guess"]]
-    same = [t for t in done if t["entry"] == entry and t["entry_point"] == entry_point]
-    pick = same if len(same) >= PACE_SAME else done if len(done) >= PACE_ANY else []
-    if not pick:
+    off = _native.pace(_of(root, skip, entry, entry_point), PACE_SAME, PACE_ANY, PACE_MOST)
+    if off is None:
         return 1.0, 0
-    pick = pick[:PACE_MOST]
     low, high = PACE_BOUNDS
-    return (min(high, max(low, statistics.median(t["seconds"] / t["guess"] for t in pick))),
-            len(pick))
+    return min(high, max(low, off[0])), off[1]
 
 
 # Returns: How long a step should take: {"seconds", "basis", "runs"}: Haskap's own estimate
@@ -223,21 +157,7 @@ def of_node(n: dict, root: Path | None, skip: str = "", model: str = "") -> dict
 #   same time, so the longest of them (``beside``: or all of them, sum). An agent that leads a team
 #   works for as long as its members do, at least. Each step is counted once (a loop's first round).
 def total(wf: dict, seconds: dict[str, float], beside=max) -> float:
-    nodes = {str(n.get("id")): n for n in wf.get("nodes") or [] if isinstance(n, dict)}
-    seen: set[str] = set()
-
-    def walk(at: str) -> float:
-        out = 0.0
-        while at in nodes and at not in seen:
-            seen.add(at)
-            own, n = seconds.get(at, 0.0), nodes[at]
-            inner = beside([0.0, *(walk(str(r["start"]))
-                                   for r in n.get("routes") or n.get("team") or ())])
-            out += max(own, inner) if n.get("team") else own + inner
-            at = replan.onward(wf, at)
-        return out
-
-    return walk(str(wf.get("start") or ""))
+    return replan.total(wf, seconds, in_a_row=beside is sum)
 
 
 # Returns: What workflow ``wf`` should take: {"seconds" (with its routes at the same time),

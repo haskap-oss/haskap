@@ -25,6 +25,8 @@ from harness.entries import manifest as built_in
 
 HOW, FIELDS, REFERENCE = "HOW.md", "FIELDS.md", "reference"
 EXAMPLE = Path(__file__).parent / "example" / "word-count"
+# What a manifest's part that has fields of its own is: a built-in one's, or an own account's.
+_MODELS = (built_in.Model, BaseModel)
 # What is taken of a program that an entry is made from.
 MAX_FILES, MAX_BYTES = folder.MAX_FILES, folder.MAX_BYTES
 # The catalog's own adapters shown as examples, by the way they are installed or used.
@@ -96,7 +98,7 @@ def _type(t) -> str:
         return "list of " + _type(args[0])
     if type(None) in args:
         return _type(next(a for a in args if a is not type(None)))
-    if isinstance(t, type) and issubclass(t, BaseModel):
+    if isinstance(t, type) and issubclass(t, _MODELS):
         return "mapping"
     if typing.get_origin(t) is dict:
         return f"mapping of {_type(args[0])} to {_type(args[1])}"
@@ -117,7 +119,7 @@ def _limits(f) -> str:
 
 
 # Returns: The fields of ``model`` as lines "- path: type; limits; default".
-def fields(model: type[BaseModel] = built_in.EntryManifest, at: str = "") -> list[str]:
+def fields(model: type = built_in.EntryManifest, at: str = "") -> list[str]:
     out = []
     for name, f in model.model_fields.items():
         path = at + (f.alias or name)
@@ -125,13 +127,13 @@ def fields(model: type[BaseModel] = built_in.EntryManifest, at: str = "") -> lis
             continue
         limits = _limits(f)
         need = "required" if f.is_required() else "optional" if f.default_factory is not None \
-            or f.default in (None, "", ()) or isinstance(f.default, BaseModel) \
+            or f.default in (None, "", ()) or isinstance(f.default, _MODELS) \
             else f"default {f.default!r}"
         out.append(f"- {path}: {_type(f.annotation)}{'; ' + limits if limits else ''}; {need}")
         inner = f.annotation
         many = {tuple: "[]", dict: ".<name>"}.get(typing.get_origin(inner), "")
         for t in (inner, *typing.get_args(inner)):
-            if isinstance(t, type) and issubclass(t, BaseModel):
+            if isinstance(t, type) and issubclass(t, _MODELS):
                 out += fields(t, f"{path}{many}.")
     return out
 
@@ -146,7 +148,7 @@ def all_fields() -> str:
     refused = "\n".join(f"- {k}: {v}" for k, v in manifest.FORBIDDEN.items())
     return f"""# Every field of entry/adapter/manifest.yaml
 
-What each one means is in the comments of {REFERENCE}/manifest.py, which is the schema itself. Any
+What each one means is in the comments of {REFERENCE}/manifest.rs, which is the schema itself. Any
 other field is refused.
 
 {chr(10).join(fields())}
@@ -178,8 +180,8 @@ def _reference(dest: Path) -> None:
     from harness.entries import contract, registry
 
     dest.mkdir()
-    for module in (built_in, contract):
-        shutil.copyfile(module.__file__, dest / Path(module.__file__).name)
+    (dest / "manifest.rs").write_text(built_in.SOURCE, encoding="utf-8")
+    shutil.copyfile(contract.__file__, dest / "contract.py")
     for i in SHOWN:
         e = registry.get(i)
         for p in sorted(e.adapter_dir.rglob("*")) if e is not None else ():

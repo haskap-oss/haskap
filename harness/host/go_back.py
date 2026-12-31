@@ -44,12 +44,12 @@ from harness.host import graph, lead, race, route_copies, routes, step_starts, s
 from harness.host import workflow as hw
 from harness.host.kept_copies import KeptError
 from harness.host.replan import WORK
+from harness.host.run_files import RUN_FILE
 from harness.record import events
 from harness.record.jsonl import read_jsonl
 from harness.runtime import file_lock
 from harness.ui.words import Said
 
-RUN_FILE = "run.json"
 MAX_NOTE = 2000
 _LAST = float("inf")
 # What brings routes' work together, or a member's into its agent's: said again when it is done again.
@@ -343,7 +343,7 @@ class Back:
         first = self.levels[0][1] if self.levels else self.at
         out, base = dict(first.get("ledger") or {}), self._offsets(first)
         rows = [r for r in self.lines(PROXY) if r.get("_at", 0) >= base]
-        more = estimate._usd([r for r in rows if estimate._sent(r.get("status"))]) or 0.0
+        more = estimate.spent(rows) or 0.0
         stages = dict(out.get("usd_by_stage") or {})
         stages["build"] = round(float(stages.get("build") or 0) + more, 6)
         out.update(usd=round(float(out.get("usd") or 0) + more, 6), usd_by_stage=stages,

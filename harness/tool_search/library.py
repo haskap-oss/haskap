@@ -34,6 +34,7 @@ PACK = "skill-pack"
 import hashlib
 import json
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 import yaml
@@ -72,6 +73,11 @@ class Skill:
 
     # Returns: The sha256 of document() and the pinned version: what an index row was built from.
     def digest(self) -> str:
+        return self._digest
+
+    # (Worked out once: a search compares every skill's.)
+    @cached_property
+    def _digest(self) -> str:
         return hashlib.sha256(f"{self.pinned}\n{self.document()}".encode()).hexdigest()
 
 

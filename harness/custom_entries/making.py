@@ -149,7 +149,7 @@ def _kept(state, rid: str) -> Path | None:
 #   fitted; None when there is none, or the person said Not now to it.
 def offer(state, v: dict) -> dict | None:
     from harness.haskap_agents import planner
-    from harness.host import graph
+    from harness.host import run_files
 
     for run in reversed((v.get("runs") or [])[-5:]):
         rid = str(run.get("run_id") or "")
@@ -165,8 +165,8 @@ def offer(state, v: dict) -> dict | None:
         key = f"run:{rid}"
         if store.declined(key):
             return None
-        host = where / graph.HOST_DIR
-        got = program_in(host / "workspace", graph.read_json(host / graph.CHANGES) or {})
+        host = where / run_files.HOST_DIR
+        got = program_in(host / "workspace", run_files.read_json(host / run_files.CHANGES) or {})
         if got is not None:
             return {"key": key, "from": {"kind": "run", "run_id": rid},
                     "name": name_for(got["main"], str(task.get("title") or "")),
@@ -202,14 +202,14 @@ def gather(state, src: dict, dest: Path) -> str:
 
 
 def _from_run(state, rid: str, dest: Path) -> str:
-    from harness.host import graph
+    from harness.host import run_files
 
     where = _kept(state, rid)
     if where is None:
         raise CustomRefused("That run did not end with a result you kept.")
-    host = where / graph.HOST_DIR
+    host = where / run_files.HOST_DIR
     if (host / "workspace").is_dir():
-        change = graph.read_json(host / graph.CHANGES) or {}
+        change = run_files.read_json(host / run_files.CHANGES) or {}
         got = program_in(host / "workspace", change)
         only = got["files"] if got else [*(change.get("added") or []),
                                          *(change.get("changed") or [])]
@@ -285,11 +285,12 @@ def _fetch(full: str, dest: Path) -> None:
 def agents() -> list[dict]:
     from harness.catalog import custom
     from harness.entries import registry as built_in
-    from harness.host import graph, saved_agents
+    from harness.host import saved_agents
+    from harness.host.workflow import HOST_AGENTS
     from harness.ui import entries_routes
 
     out = []
-    for eid in graph.HOST_AGENTS:
+    for eid in HOST_AGENTS:
         e = built_in.get(eid)
         if e is not None:
             out.append({"id": eid, "name": e.manifest.name, "saved": False,
@@ -320,9 +321,9 @@ def models_for(agent: str) -> list[dict]:
 # Returns: Who makes it and on which model when nothing else is asked: the model ``wanted`` (the
 #   conversation's), with the coding agent that is its own client.
 def usual(wanted: str) -> dict:
-    from harness.host import graph
+    from harness.host.workflow import HOST_AGENTS, host_agent_for
 
-    agent = graph.host_agent_for(wanted.partition("/")[0]) if wanted else graph.HOST_AGENTS[0]
+    agent = host_agent_for(wanted.partition("/")[0]) if wanted else HOST_AGENTS[0]
     refs = [c["ref"] for c in models_for(agent)]
     return {"agent": agent, "model": wanted if wanted in refs else refs[0] if refs else ""}
 
@@ -607,7 +608,7 @@ def live_run(state, slug: str) -> str:
 #   "running" | "passed" | "failed" | "stopped", "problems": [what its checks said, in the
 #   person's language]}, or None when it had none.
 def standing(state, slug: str) -> dict | None:
-    from harness.host import graph, runs
+    from harness.host import run_files, runs
     from harness.ui import host_runs
     from harness.ui.words import saying_text
 
@@ -623,6 +624,6 @@ def standing(state, slug: str) -> dict | None:
         return {"run_id": rid, "state": "stopped", "problems": []}
     if (got["status"] or {}).get("outcome") == "completed":
         return {"run_id": rid, "state": "passed", "problems": []}
-    said = graph.read_json(where / graph.HOST_DIR / "custom-entry" / checking.LAST) or {}
+    said = run_files.read_json(where / run_files.HOST_DIR / "custom-entry" / checking.LAST) or {}
     return {"run_id": rid, "state": "failed" if said.get("problems") else "stopped",
             "problems": [saying_text(p) for p in said.get("problems") or [] if p]}

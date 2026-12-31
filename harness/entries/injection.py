@@ -26,99 +26,17 @@
 from __future__ import annotations
 
 import copy
-import re
-from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from harness.platform import native
 
-_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
-
-
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-# A point between two of the entry's own steps: after step ``after`` of its graph.
-class BetweenPoint(_Strict):
-    after: str
-    label: str = ""
-
-
-# A point inside the project: one of its hooks (``at`` hook, its ``event``: PreToolUse), its
-# tool calls (tool) or an MCP server's calls (mcp), before the ``tools`` it names; in step
-# ``step`` of its graph (the mark is drawn there); what Haskap can give there (``carries``: a
-# note, added to what the model sees next).
-class InsidePoint(_Strict):
-    id: str
-    at: Literal["hook", "tool", "mcp", "session"]
-    event: str = ""
-    tools: tuple[str, ...] = ()
-    step: str = ""
-    label: str
-    carries: tuple[Literal["note"], ...] = ("note",)
-
-    @model_validator(mode="after")
-    def _sound(self) -> InsidePoint:
-        if not _ID.match(self.id):
-            raise ValueError(f"inside point {self.id!r} must be lower-case letters, digits "
-                             "and dashes")
-        if self.at == "hook" and self.event not in HOOK_EVENTS:
-            raise ValueError(f"inside point {self.id}: a hook point names its event "
-                             f"({', '.join(HOOK_EVENTS)})")
-        if not self.label.strip():
-            raise ValueError(f"inside point {self.id} needs a label")
-        return self
-
-
-# A connection on which a note cannot reach the entry while it runs, on purpose, with the plain
-# reason its page shows.
-class RunningException(_Strict):
-    connection: str
-    reason: str
-
-    @model_validator(mode="after")
-    def _sound(self) -> RunningException:
-        from harness.entries.manifest import CONNECTIONS
-
-        if self.connection not in CONNECTIONS:
-            raise ValueError(f"injection exception names connection {self.connection!r}")
-        if len(self.reason.split()) < 4:
-            raise ValueError("an injection exception gives its reason in plain words")
-        return self
-
-
+_RULES = native.part("manifest")
+# What a manifest's `injection:` section holds, each part checked (what each field means and what is refused
+# are Rust: harness/platform/shared/native/src/entries/injection.rs).
+Injection = _RULES.Injection
+BetweenPoint, InsidePoint = _RULES.BetweenPoint, _RULES.InsidePoint
+RunningException = _RULES.RunningException
 # The hook events an inside point can be delivered at (where an adapter already has a hook).
-HOOK_EVENTS = ("PreToolUse",)
-
-
-class Injection(_Strict):
-    between: tuple[BetweenPoint, ...] = ()
-    inside: tuple[InsidePoint, ...] = ()
-    exceptions: tuple[RunningException, ...] = ()
-
-    @model_validator(mode="after")
-    def _once(self) -> Injection:
-        ids = [p.id for p in self.inside]
-        if len(set(ids)) != len(ids):
-            raise ValueError("injection.inside names a point twice")
-        after = [b.after for b in self.between]
-        if len(set(after)) != len(after):
-            raise ValueError("injection.between names a step twice")
-        conns = [x.connection for x in self.exceptions]
-        if len(set(conns)) != len(conns):
-            raise ValueError("injection.exceptions names a connection twice")
-        return self
-
-    # Returns: The inside point that carries notes at a hook, or None.
-    def note_hook(self) -> InsidePoint | None:
-        return next((p for p in self.inside if p.at == "hook" and "note" in p.carries), None)
-
-    # Returns: The inside point a note is given by where requests do not pass the proxy: its
-    #   own session's input (a user turn), else a hook that carries notes; None for none.
-    def note_point(self) -> InsidePoint | None:
-        return next((p for p in self.inside if p.at == "session" and "note" in p.carries),
-                    None) or self.note_hook()
-
+HOOK_EVENTS: tuple[str, ...] = tuple(_RULES.HOOK_EVENTS)
 
 NONE = Injection()
 
@@ -130,19 +48,7 @@ def of(m) -> Injection:
 # Returns: The problems of manifest ``m``'s injection points against its graph: a between
 #   point after a step every entry point's graph has, an inside point's step a step it has.
 def problems(m) -> list[str]:
-    inj = of(m)
-    out = []
-    if (inj.between or any(p.step for p in inj.inside)) and m.graph is None:
-        return ["its injection points name steps of its graph, and it has none"]
-    steps = {s for p in m.entry_points for s in m.graph.flow(p.id).step_ids()} \
-        if m.graph is not None else set()
-    for b in inj.between:
-        if b.after not in steps:
-            out.append(f"injection.between names {b.after!r}, which is not a step of its graph")
-    for p in inj.inside:
-        if p.step and p.step not in steps:
-            out.append(f"inside point {p.id} is in {p.step!r}, which is not a step of its graph")
-    return out
+    return _RULES.injection_problems(m)
 
 
 # Returns: How a note written while ``m`` runs on ``connection`` reaches it: ("proxy", "")

@@ -47,6 +47,7 @@ from pathlib import Path
 
 from harness import paths as _paths
 from harness.paths import config_dir, harness_root
+from harness.platform import native
 from harness.runtime import file_lock
 from harness.runtime.run_env import subprocess_env
 
@@ -826,23 +827,6 @@ def listener(port: int) -> int | None:
     return None
 
 
-# Returns: The inodes of the TCP sockets listening on port, from /proc/net/tcp
-#   and /proc/net/tcp6 (this network namespace).
-def _listening_inodes(port: int) -> set[str]:
-    out = set()
-    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
-        try:
-            lines = Path(table).read_text(encoding="utf-8").splitlines()[1:]
-        except OSError:
-            continue
-        for line in lines:
-            f = line.split()
-            if len(f) > 9 and f[3] == "0A" and f[9] != "0" \
-                    and int(f[1].rpartition(":")[2], 16) == int(port):
-                out.add(f[9])
-    return out
-
-
 # Returns: True when process pid itself holds a socket listening on port (one of
 #   its open descriptors is that socket); False when it holds none or cannot be read.
 def _holds_port(pid: int, port: int) -> bool:
@@ -850,18 +834,7 @@ def _holds_port(pid: int, port: int) -> bool:
         from harness.platform.windows import windows_process
 
         return windows_process.listener(int(port)) == int(pid)
-    want = {f"socket:[{i}]" for i in _listening_inodes(port)}
-    try:
-        names = os.listdir(f"/proc/{pid}/fd")
-    except OSError:
-        return False
-    for fd in names:
-        try:
-            if os.readlink(f"/proc/{pid}/fd/{fd}") in want:
-                return True
-        except OSError:
-            continue
-    return False
+    return native.part("processes").holds_port(int(pid), int(port))
 
 
 # Returns: The HASKAP_HOME in process pid's environment (resolved), or "" when it has none or it
@@ -1007,34 +980,19 @@ def _children(pid: int) -> list[int] | None:
             return [c for c, parent in windows_process.parents().items() if parent == int(pid)]
         except OSError:
             return None
-    rows: list[tuple[str, str, str]] = []
     if os.path.isdir("/proc/self"):
         try:
-            names = [n for n in os.listdir("/proc") if n.isdigit()]
+            return native.part("processes").children_of(int(pid))
         except OSError:
             return None
-        for name in names:
-            try:
-                with open(f"/proc/{name}/stat", encoding="utf-8", errors="replace") as f:
-                    stat = f.read()
-            except OSError:
-                continue   # ended while listing
-            # "pid (comm) state ppid ...": comm may hold spaces or parentheses.
-            fields = stat.rpartition(")")[2].split()
-            if len(fields) >= 2:
-                rows.append((name, fields[1], fields[0]))
-    else:
-        try:
-            proc = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,stat="], capture_output=True,
-                                  text=True, encoding="utf-8", errors="replace", timeout=5, check=False, env=subprocess_env())
-        except (OSError, subprocess.SubprocessError):
-            return None
-        if proc.returncode != 0:
-            return None
-        for line in proc.stdout.splitlines():
-            parts = line.split()
-            if len(parts) >= 3:
-                rows.append((parts[0], parts[1], parts[2]))
+    try:
+        proc = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,stat="], capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=5, check=False, env=subprocess_env())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    rows = [parts[:3] for line in proc.stdout.splitlines() if len(parts := line.split()) >= 3]
     return [int(p) for p, ppid, state in rows
             if ppid == str(pid) and not state.startswith(("Z", "X")) and p.isdigit()]
 

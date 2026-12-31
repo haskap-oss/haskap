@@ -136,9 +136,9 @@ class MemoryStore(Protocol):
     #   that cannot be told now (harness.memory.meaning.order; ``wait`` as there).
     def nearest(self, facts: list[Fact], query: str, *, wait: bool = True) -> list[int] | None: ...
 
-    # Whether a run's records were read already at ``mark`` (its status's time), and marking
-    # them read.
-    def seen(self, run_id: str, mark: str) -> bool: ...
+    # Returns: The runs whose records were read already, each with the mark (its status's time)
+    #   they were read at; and marking a run's read.
+    def seen(self) -> dict[str, str]: ...
 
     def mark_seen(self, run_id: str, mark: str, project: str) -> None: ...
 
@@ -302,10 +302,9 @@ class SqliteStore:
         return meaning.order(self._db, "facts", str(self.path), [(f.id, f.text) for f in facts],
                              query, wait=wait)
 
-    def seen(self, run_id: str, mark: str) -> bool:
+    def seen(self) -> dict[str, str]:
         with self._db() as db:
-            row = db.execute("SELECT mark FROM seen WHERE run_id=?", (run_id,)).fetchone()
-        return row is not None and row["mark"] == mark
+            return dict(map(tuple, db.execute("SELECT run_id, mark FROM seen")))
 
     def mark_seen(self, run_id: str, mark: str, project: str) -> None:
         with self._db() as db:

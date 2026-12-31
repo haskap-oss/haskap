@@ -16,26 +16,15 @@
 # quick start says plan keys and standard API keys "are now managed separately"
 # (``zai-devpack`` in harness/catalog/models.yaml), so Haskap keeps one key per
 # connection and sends each only to its own endpoint. A leaf module: no harness
-# imports beyond the failure kinds.
+# imports beyond the failure kinds. The codes and what they mean are Rust
+# (harness/platform/shared/native/src/providers/zai.rs).
 
 from __future__ import annotations
 
-import json
-import re
-import time
-from datetime import UTC, datetime
+from harness.platform import native
+from harness.subscription.classify import Failure
 
-from harness.subscription.classify import (
-    AMBIGUOUS,
-    AUTH,
-    EXHAUSTED,
-    LIMITED,
-    OUTAGE,
-    REFUSED,
-    ROLE,
-    UNSUPPORTED,
-    Failure,
-)
+_RULES = native.part("zai")
 
 HOST = "api.z.ai"
 # Z.ai documents three endpoints (2026-10-22, docs.z.ai Claude Code guide and the
@@ -70,63 +59,13 @@ DOCS = {
 # is). Anything else is classified by its HTTP status alone (``classify``: a
 # rate limit of unknown kind, an outage or a refusal), never as a usage limit.
 # ``None`` for the kind means "decided by the route" (see ``classify``).
-CODES: dict[str, tuple[str | None, str, str]] = {
-    "1000": (AUTH, "zai_auth_failed", "Z.ai rejected the API key"),
-    "1001": (AUTH, "zai_auth_missing", "Z.ai received no credential"),
-    "1003": (AUTH, "zai_auth_expired", "Z.ai says the token expired"),
-    "1005": (REFUSED, "zai_two_factor", "Z.ai asks for a second verification step"),
-    "1220": (REFUSED, "zai_no_permission", "the account may not use this API"),
-    "1113": (None, "zai_no_balance", "no balance or resource package"),
-    "1309": (AUTH, "zai_plan_expired", "the GLM Coding Plan package has expired"),
-    "1314": (AUTH, "zai_enterprise_expired", "the enterprise package has expired"),
-    "1315": (REFUSED, "zai_key_scope", "this key is limited to enterprise coding scenarios"),
-    "1302": (LIMITED, "zai_rate_limit", "Z.ai rate limit"),
-    "1305": (OUTAGE, "zai_overloaded", "Z.ai says its service is overloaded"),
-    "1313": (REFUSED, "zai_fair_usage", "the account's usage pattern breaks the Fair Usage Policy"),
-    "1308": (EXHAUSTED, "zai_usage_limit", "a usage limit was reached"),
-    "1310": (EXHAUSTED, "zai_weekly_limit", "the weekly or monthly limit is used up"),
-    "1316": (EXHAUSTED, "zai_5h_limit", "the 5-hour limit is used up"),
-    "1317": (EXHAUSTED, "zai_7d_limit", "the 7-day limit is used up"),
-    "1318": (EXHAUSTED, "zai_5h_limit", "the 5-hour limit is used up"),
-    "1319": (EXHAUSTED, "zai_7d_limit", "the 7-day limit is used up"),
-    "1320": (EXHAUSTED, "zai_5h_limit", "the 5-hour limit is used up"),
-    "1321": (EXHAUSTED, "zai_7d_limit", "the 7-day limit is used up"),
-    "1211": (UNSUPPORTED, "zai_unknown_model", "Z.ai does not know this model code"),
-    "1212": (UNSUPPORTED, "zai_call_method", "the model does not support this call method"),
-    "1221": (UNSUPPORTED, "zai_api_offline", "the API has been taken offline"),
-    "1222": (UNSUPPORTED, "zai_api_missing", "the API does not exist"),
-    "1311": (UNSUPPORTED, "zai_plan_model", "the current plan does not include this model"),
-    "1301": (REFUSED, "zai_content_filter", "Z.ai's content filter flagged the input or output"),
-    "1261": (ROLE, "zai_prompt_too_long", "the prompt is too long for the model"),
-    "1210": (REFUSED, "zai_bad_parameter", "an API parameter is invalid"),
-    "1213": (REFUSED, "zai_missing_parameter", "a required parameter was not received"),
-    "1214": (REFUSED, "zai_invalid_parameter", "a parameter value is invalid"),
-    "1215": (REFUSED, "zai_parameter_conflict", "two parameters cannot be set together"),
-    "1200": (OUTAGE, "zai_server_error", "Z.ai's API call failed on its side"),
-    "1230": (OUTAGE, "zai_process_error", "Z.ai's call processing failed"),
-    "1234": (OUTAGE, "zai_network_error", "Z.ai reported a transient network error"),
-}
-# The ones that mean a usage cap of the Coding Plan, which resets on a clock
-# Z.ai gives in the refusal.
-LIMIT_CODES = frozenset(c for c, (k, _, _) in CODES.items() if k == EXHAUSTED)
+CODES: dict[str, tuple[str | None, str, str]] = dict(_RULES.codes())
 
 # How a streamed answer ends abnormally: ``finish_reason`` values the Chat
 # Completions reference lists beside stop, tool_calls and length. A client
 # library may read any of them as a normal stop, so the egress proxy ends such
 # a stream with an error instead (harness.runtime.proxy).
-ABNORMAL_FINISH = {
-    "network_error": (OUTAGE, "zai_stream_network_error",
-                      "Z.ai ended the stream with a network error before the answer was complete"),
-    "model_context_window_exceeded": (ROLE, "zai_context_exceeded",
-                                      "the model's context window was exceeded"),
-    "sensitive": (REFUSED, "zai_content_filter",
-                  "Z.ai's content filter ended the answer"),
-}
-
-_JSON_BODY = re.compile(r"\{.*\}", re.DOTALL)
-_CODE = re.compile(r'"code"\s*:\s*"?(\d{4})"?')
-_STATUS = re.compile(r"\b(?:API Error|HTTP|status)[: ]+(\d{3})\b", re.IGNORECASE)
-_ISO = re.compile(r"(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s*(Z|[+-]\d{2}:?\d{2})")
+ABNORMAL_FINISH = dict(_RULES.abnormal_finish())
 
 
 # ``(business code, message)`` from an error body: a decoded JSON object, or text
@@ -135,34 +74,12 @@ _ISO = re.compile(r"(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s*(Z|[+-]
 # message is the first 400 characters. Nothing is inferred from wording.
 # Returns: ("", "") when no code or message is found.
 def error_of(body) -> tuple[str, str]:
-    doc = body
-    if isinstance(body, str | bytes):
-        text = body.decode("utf-8", "replace") if isinstance(body, bytes) else body
-        doc = None
-        m = _JSON_BODY.search(text)
-        if m:
-            try:
-                doc = json.loads(m.group(0))
-            except ValueError:
-                doc = None
-        if doc is None:
-            c = _CODE.search(text)
-            return (c.group(1) if c else ""), text[:400]
-    if isinstance(doc, dict):
-        err = doc.get("error")
-        if isinstance(err, dict):
-            return str(err.get("code") or ""), str(err.get("message") or "")
-        if isinstance(err, str):
-            return "", err
-        if "code" in doc:
-            return str(doc.get("code") or ""), str(doc.get("message") or doc.get("msg") or "")
-    return "", ""
+    return _RULES.error_of(body)
 
 
 # The HTTP status Claude Code printed with a refusal, or None.
 def status_of(text: str) -> int | None:
-    m = _STATUS.search(text or "")
-    return int(m.group(1)) if m else None
+    return _RULES.status_of(text)
 
 
 # The reset time a limit refusal states, as a Unix time, only when unambiguous: an
@@ -171,22 +88,7 @@ def status_of(text: str) -> int | None:
 # guessed at.
 # Returns: The time, or None when absent, invalid or not in the future.
 def reset_in(message: str, now: float | None = None) -> float | None:
-    now = time.time() if now is None else now
-    m = _ISO.search(message or "")
-    if m:
-        stamp, zone = m.groups()
-        zone = "+00:00" if zone == "Z" else (zone if ":" in zone else zone[:3] + ":" + zone[3:])
-        try:
-            at = datetime.fromisoformat(stamp.replace(" ", "T") + zone).astimezone(UTC).timestamp()
-        except ValueError:
-            return None
-        return at if at > now else None
-    m2 = re.search(r"reset at\s+(\d{10}|\d{13})\b", message or "")
-    if m2:
-        v = float(m2.group(1))
-        v = v / 1000 if v > 1e11 else v
-        return v if v > now else None
-    return None
+    return _RULES.reset_in(message, now)
 
 
 # The failure a Z.ai answer is, or None for a status below 400.
@@ -201,35 +103,8 @@ def reset_in(message: str, now: float | None = None) -> float | None:
 #   UNSUPPORTED; 400, 403, 413, 422 REFUSED; otherwise AMBIGUOUS).
 def classify(status: int | None, body, *, route: str, retry_after: float | None = None,
              now: float | None = None) -> Failure | None:
-    if status is not None and status < 400:
-        return None
-    code, message = error_of(body)
-    detail = message or (f"HTTP {status}" if status else "the request failed")
-    if code in CODES:
-        kind, recorded, _ = CODES[code]
-        if code == "1113":
-            kind = EXHAUSTED
-            recorded = "zai_no_balance_api" if route == "glm" else "zai_no_balance_plan"
-        reset = reset_in(message, now) if kind == EXHAUSTED else None
-        if kind == LIMITED and retry_after:
-            reset = retry_after
-        if kind == EXHAUSTED and route == "glm" and code in LIMIT_CODES:
-            # A usage window is the Coding Plan's; on the API the same code
-            # is not a subscription limit and nothing may fall back from it.
-            kind = REFUSED
-        return Failure(kind, detail, status or 429, recorded, reset)
-    if status == 401:
-        return Failure(AUTH, detail, 401, "zai_401")
-    if status == 429:
-        return Failure("rate_limit_unknown", detail, 429, "zai_429_unknown", retry_after)
-    if status is not None and status >= 500:
-        return Failure(OUTAGE, detail, status, "zai_5xx")
-    if status in (400, 403, 404, 413, 422):
-        return Failure(UNSUPPORTED if status == 404 else REFUSED, detail, status,
-                       f"zai_{status}")
-    if status is None:
-        return Failure(AMBIGUOUS, detail, None, "zai_unknown")
-    return Failure(AMBIGUOUS, detail, status, "zai_unknown")
+    found = _RULES.classify(status, body, route, retry_after, now)
+    return None if found is None else Failure(*found)
 
 
 # The failure a streamed answer's abnormal ``finish_reason`` is, or None for a

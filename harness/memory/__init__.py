@@ -35,6 +35,7 @@ from pathlib import Path
 from harness.haskap_agents.quoted import own_words
 from harness.memory import settings
 from harness.memory.store import FACT_KINDS, KINDS, Fact, SqliteStore
+from harness.platform import native
 from harness.runtime import text_words
 
 # How much one reader is given at most.
@@ -70,6 +71,11 @@ MAX_FILE_BYTES = 64 * 1024 * 1024
 # asks Haskap to remember, given with the facts of every project that is not left out while
 # memory is on.
 EVERYWHERE = "*"
+
+# What the records of runs and the conversations' files say, read again only once a file changed:
+# harness/platform/shared/native/src/memory/runs.rs.
+_RUNS = native.part("memory_runs").Runs()
+_CONVERSATIONS = native.part("memory_runs").Conversations()
 
 _STORES: dict[str, SqliteStore] = {}
 _MU = threading.Lock()
@@ -180,20 +186,16 @@ def sync(project: str, runs_root: Path | None = None, *, db: SqliteStore | None 
             return 0
     db = db or store()
     kept = 0
-    try:
-        folders = sorted(p for p in Path(runs_root).iterdir()
-                         if p.is_dir() and not p.name.startswith("."))
-    except OSError:
-        return 0
-    for run_dir in folders:
-        mark = harvest.mark_of(run_dir)
-        if not mark or db.seen(run_dir.name, mark):
+    same: dict[str, bool] = {}
+    for name, mark, repo in _RUNS.unread(runs_root, db.seen()) or ():
+        if repo not in same:
+            same[repo] = bool(repo) and harvest.project_of(repo) == project
+        if not same[repo]:
             continue
-        if harvest.project_of(run_dir) != project:
-            continue
+        run_dir = Path(runs_root) / name
         if harvest.started_of(run_dir).get("memory") is not False:
             kept += len(harvest.harvest(db, run_dir, project, settings.kinds_on(now)))
-        db.mark_seen(run_dir.name, mark, project)
+        db.mark_seen(name, mark, project)
     return kept
 
 
@@ -237,10 +239,10 @@ def current(project: str, kinds: tuple[str, ...] | None = None, *,
 #   model is not loaded for it (an agent about to speak on a call).
 def ranked(facts: list[Fact], query: str, limit: int, chars: int, *,
            db: SqliteStore | None = None, wait: bool = True) -> list[Fact]:
-    from harness.haskap_agents.tool_search import BM25, tokens
+    from harness.haskap_agents.tool_search import fit_by_words
     from harness.memory import meaning
 
-    scores = BM25([tokens(f.text) for f in facts]).scores(tokens(query))
+    scores = fit_by_words([f.text for f in facts], query)
     order = sorted(range(len(facts)), key=lambda k: -scores[k])
     if len(facts) > limit or sum(len(f.text) + 80 for f in facts) > chars:
         by_meaning = (db or store()).nearest(facts, query, wait=wait)
@@ -504,7 +506,6 @@ def _when(value) -> float:
 #   left out of the latter. Reads no settings.
 def known_projects() -> dict[str, dict]:
     import contextlib
-    import json
 
     out: dict[str, dict] = {}
 
@@ -522,15 +523,8 @@ def known_projects() -> dict[str, dict]:
         from harness.haskap_agents import conversation
 
         folder = conversation.store()
-        for f in folder.glob("planner-*.json") if folder.is_dir() else ():
-            try:
-                doc = json.loads(f.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            p = doc.get("project") if isinstance(doc, dict) else None
-            if isinstance(p, dict) and p.get("path"):
-                add(project_key(p["path"]), str(p.get("name") or ""),
-                    doc.get("updated") or doc.get("created"), must_exist=True)
+        for path, name, at in _CONVERSATIONS.projects(folder):
+            add(project_key(path), str(name or ""), at, must_exist=True)
     return out
 
 
