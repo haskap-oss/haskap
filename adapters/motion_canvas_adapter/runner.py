@@ -23,6 +23,7 @@ import re
 from pathlib import Path
 
 from adapters._shared import page
+from adapters._shared.injail import plain_file
 from harness.runtime import anchored
 
 # Motion Canvas's editor's usual port.
@@ -98,13 +99,13 @@ def begin(starter: Path, ws: Path, at: Path) -> None:
             anchored.put_file(starter, rel.as_posix(), ws, (to / rel).as_posix())
 
 
-# Returns: The project's own Vite configuration in folder ``at``, when it is to be kept: None when it
+# Returns: The project's own Vite configuration in folder ``at`` of ``workspace``, when it is to be kept: None when it
 #   has none, or one that writes to a folder outside the project (an earlier run's outputs).
-def own_config(at: Path) -> Path | None:
+def own_config(at: Path, workspace: Path) -> Path | None:
     for name in CONFIGS:
         p = at / name
         if p.is_file():
-            text = p.read_text(encoding="utf-8", errors="replace")
+            text = plain_file.read_text(p, errors="replace", within=workspace)
             return None if re.search(r"output\s*:\s*['\"`](/|[A-Za-z]:)", text) else p
     return None
 
@@ -132,7 +133,7 @@ class _Runner:
             # (A link an earlier run of it left, to an installation that is gone.)
             installed.unlink()
         page.make(ctx, installed, to=modules)
-        own = own_config(at)
+        own = own_config(at, ctx.workspace)
         config = ctx.scratch / "vite.config.mjs"
         config.write_text(CONFIG % {"modules": modules.as_posix(), "at": json.dumps({
             "own": str(own) if own else "", "root": str(at), "projects": projects,

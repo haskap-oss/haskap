@@ -52,6 +52,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import model_env, scanner
+from adapters._shared.injail import plain_file
 from adapters._shared.jail_path import jail_path
 from harness.entries.contract import LaunchPlan
 from harness.entries.install import platform_key
@@ -384,14 +385,15 @@ TEST_FILES = (".yaml", ".yml", ".json")
 REMOTE_ASKED = r"^\s*remote[ _-]tests?:\s*(on|yes|true)\s*$"
 
 
-# Returns: The parsed document of a config (or a test file of it) at ``path``, or None.
-def _load(path: Path):
+# Returns: The parsed document of a config (or a test file of it) at ``path``, or None; also for one that is not
+#   truly in ``folder``, the config's own.
+def _load(path: Path, folder: Path):
     import json
 
     import yaml
 
     try:
-        text = path.read_text(encoding="utf-8")
+        text = plain_file.read_text(path, within=folder)
         return json.loads(text) if path.suffix == ".json" else yaml.safe_load(text)
     except (OSError, ValueError, yaml.YAMLError):
         return None
@@ -420,9 +422,9 @@ def remote_tests(config: Path) -> list[str]:
                 yield from strings(v)
 
     found: list[str] = []
-    root = config.resolve().parent
+    root = config.parent.resolve()
     seen = {config.resolve()}
-    doc = _load(config)
+    doc = _load(config, root)
     # (Its outputPath is where it writes, not what it reads: output_sheets.)
     queue = [{k: v for k, v in doc.items() if k != "outputPath"} if isinstance(doc, dict)
              else doc]
@@ -435,14 +437,14 @@ def remote_tests(config: Path) -> list[str]:
                 f = (root / v[len("file://"):]).resolve()
                 if root in f.parents and f not in seen and f.is_file():
                     seen.add(f)
-                    queue.append(_load(f))
+                    queue.append(_load(f, root))
     return list(dict.fromkeys(found))
 
 
 # Returns: The Google Sheets the config at ``config`` writes its results to (its outputPath, a
 #   sheet's address or a list with some), each once.
 def output_sheets(config: Path) -> list[str]:
-    doc = _load(config)
+    doc = _load(config, config.parent)
     out = doc.get("outputPath") if isinstance(doc, dict) else None
     given = [out] if isinstance(out, str) else (out if isinstance(out, list) else [])
     return list(dict.fromkeys(v.strip() for v in given

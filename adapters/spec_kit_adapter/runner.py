@@ -334,16 +334,17 @@ def workflow_source(workspace: Path, source: str) -> tuple[str, Path | None]:
     return source, None
 
 
-# Returns: The workflow definition at ``path`` ({} when there is none or it cannot be read:
-#   spec-kit itself then says why).
-def _definition(path: Path | None) -> dict:
+# Returns: The workflow definition at ``path``, of the project in ``workspace`` or Spec Kit's own ({} when there is
+#   none or it cannot be read: spec-kit itself then says why).
+def _definition(path: Path | None, workspace: Path) -> dict:
     import yaml
 
     if path is None:
         return {}
     try:
-        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError):
+        doc = yaml.safe_load(plain_file.read_text(
+            path, within=BUNDLED if path.is_relative_to(BUNDLED) else workspace))
+    except (OSError, ValueError, yaml.YAMLError):
         return {}
     return doc if isinstance(doc, dict) else {}
 
@@ -483,7 +484,7 @@ class _Runner:
         options, further = task_options(task)
         ws = Path(ctx.workspace)
         source, definition = workflow_source(ws, settings["workflow"])
-        doc = _definition(definition)
+        doc = _definition(definition, ws)
         named = ""
         if task is not None and Path(task).is_file() and _LINE.search(
                 Path(task).read_text(encoding="utf-8", errors="replace")):

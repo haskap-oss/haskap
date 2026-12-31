@@ -43,6 +43,7 @@ import shlex
 from pathlib import Path
 
 from adapters._shared import model_env
+from adapters._shared.injail import plain_file
 from adapters.goose_adapter import container, kept
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
 from harness.runtime import request_limit
@@ -273,7 +274,7 @@ def recipe_file(workspace: Path, name: str, relayed: bool = False) -> Path:
     if relayed:
         return path
     try:
-        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc = yaml.safe_load(plain_file.read_text(path, within=root))
     except (OSError, yaml.YAMLError) as exc:
         raise ValueError(f"its recipe {name} cannot be read: {exc}") from None
     for ext in (doc or {}).get("extensions") or () if isinstance(doc, dict) else ():

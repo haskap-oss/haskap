@@ -16,6 +16,7 @@ import re
 from pathlib import Path
 
 from adapters._shared import page, scanner
+from adapters._shared.injail import plain_file
 
 # The Studio's usual port.
 PORT = 3002
@@ -31,6 +32,13 @@ BLANK = '"$1" init "$2" --non-interactive --example blank --skip-skills && shift
 #   holds an index.html (the working copy itself first); "" when there is none.
 # Errors: ValueError when the task names one that is not there, or several could be meant.
 def project(ws: Path, text: str) -> str:
+    # Returns: Whether file ``p`` is a composition.
+    def composed(p: Path) -> bool:
+        try:
+            return "data-composition-id" in plain_file.read_text(p, errors="replace", within=ws)
+        except OSError:
+            return False
+
     named = re.search(r"^\s*project\s*:\s*(\S.*?)\s*$", text, re.MULTILINE | re.IGNORECASE)
     if named:
         at = (ws / named.group(1)).resolve()
@@ -40,8 +48,7 @@ def project(ws: Path, text: str) -> str:
     if (ws / "index.html").is_file():
         return "."
     found = sorted(p.parent.relative_to(ws).as_posix() for d in ("*", "*/*")
-                   for p in ws.glob(f"{d}/index.html") if "node_modules" not in p.parts
-                   and "data-composition-id" in p.read_text(encoding="utf-8", errors="replace"))
+                   for p in ws.glob(f"{d}/index.html") if "node_modules" not in p.parts and composed(p))
     if len(found) > 1:
         raise ValueError("the working copy has several compositions: name one on a line of its "
                          f"own, such as project: {found[0]} (there are {', '.join(found)})")

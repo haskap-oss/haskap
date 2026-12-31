@@ -22,6 +22,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from adapters._shared.injail import plain_file
+
 # What a pack's work_dir may name (internal/workdir PathContext). A default branch is not known
 # before the city starts.
 _NAMES = ("Agent", "AgentBase", "Rig", "RigRoot", "CityRoot", "CityName", "WorktreesRoot")
@@ -67,27 +69,28 @@ class PackAgent:
                     or self.get("max_active_sessions") is not None)
 
 
-# Returns: The TOML file at ``path``, or {} when there is none.
-def _toml(path: Path) -> dict:
+# Returns: The TOML file at ``path``, a file of ``within``, or {} when there is none.
+def _toml(path: Path, within: Path) -> dict:
     try:
-        return tomllib.loads(path.read_text(encoding="utf-8"))
+        return tomllib.loads(plain_file.read_text(path, within=within))
     except FileNotFoundError:
         return {}
 
 
-# Returns: The names in the pool file at ``path`` (internal/config/namepool.go).
-def _pool(path: Path) -> tuple[str, ...]:
+# Returns: The names in the pool file at ``path`` (internal/config/namepool.go), a file of ``within``.
+def _pool(path: Path, within: Path) -> tuple[str, ...]:
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = plain_file.read_text(path, within=within).splitlines()
     except OSError:
         return ()
     return tuple(s for s in (ln.strip() for ln in lines) if s and not s.startswith("#"))
 
 
-# Returns: Every agent of the pack at ``pack`` (as own_pack.take copied it) and of the packs it
-#   imports, each once by name, its pack's patches applied.
-def agents(pack: Path) -> list[PackAgent]:
+# Returns: Every agent of the pack at ``pack`` (as own_pack.take copied it, or a project's own in the folder
+#   ``project``) and of the packs it imports, each once by name, its pack's patches applied.
+def agents(pack: Path, project: Path | None = None) -> list[PackAgent]:
     seen: set[Path] = set()
+    within = project or pack
 
     # Reads one pack and those it imports. Returns: its agents and theirs, by name.
     def read(at: Path) -> dict[str, PackAgent]:
@@ -95,7 +98,7 @@ def agents(pack: Path) -> list[PackAgent]:
         if real in seen:
             return {}
         seen.add(real)
-        doc = _toml(at / "pack.toml")
+        doc = _toml(at / "pack.toml", within)
         mine: dict[str, PackAgent] = {}
         for one in (doc.get("imports") or {}).values():
             source = one.get("source") if isinstance(one, dict) else one
@@ -105,17 +108,17 @@ def agents(pack: Path) -> list[PackAgent]:
         for folder in sorted(p for p in (at / "agents").glob("*") if p.is_dir()):
             if folder.name.startswith((".", "_")):
                 continue
-            own = _toml(folder / "agent.toml")
+            own = _toml(folder / "agent.toml", within)
             pool = at / str(own["namepool"]) if own.get("namepool") else folder / "namepool.txt"
             mine[folder.name] = PackAgent(
-                folder.name, {k: own[k] for k in _KEYS if k in own}, _pool(pool), pack=at)
+                folder.name, {k: own[k] for k in _KEYS if k in own}, _pool(pool, within), pack=at)
         for one in (doc.get("patches") or {}).get("agent") or []:
             agent = mine.get(str(one.get("name") or "").rsplit(".", 1)[-1])
             if agent is None:
                 continue
             agent.settings.update({k: one[k] for k in _KEYS if k in one})
             if one.get("namepool"):
-                agent.pool = _pool(at / str(one["namepool"]))
+                agent.pool = _pool(at / str(one["namepool"]), within)
             if one.get("pre_start_append"):
                 agent.settings["pre_start"] = [*(agent.get("pre_start") or []),
                                                *one["pre_start_append"]]

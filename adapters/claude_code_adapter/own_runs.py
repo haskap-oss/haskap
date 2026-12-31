@@ -34,6 +34,7 @@ import yaml
 
 from adapters._shared import own_sessions
 from adapters._shared.injail import claude_settings, helper_bin, plain_file
+from adapters._shared.project_copy import copy_plugin
 from harness.runtime import anchored
 
 HERE = Path(__file__).resolve().parent
@@ -454,24 +455,23 @@ def plugin(ctx, source: Path, entry: dict, shell: Path, server: Path, allowed, o
     from adapters._shared.injail import project_config
     from harness.entries import homes
 
-    source = Path(source).resolve()
-    for dirpath, dirs, files in os.walk(source):
-        for n in (*dirs, *files):
-            p = Path(dirpath) / n
-            if p.is_symlink() and not p.resolve().is_relative_to(source):
-                raise ValueError(f"the plugin {source.name} links to {n}, outside its folder")
+    source, copy = Path(source), ctx.scratch / PLUGINS / ".next"
+    shutil.rmtree(copy, ignore_errors=True)
+    if left := copy_plugin(source, ctx.workspace, copy, follow=True):
+        raise ValueError(f"the plugin {source.name} links to {left[0]}, outside its folder")
     at = Path(".claude-plugin") / "plugin.json"
-    doc = _json(source / at) or {k: v for k, v in entry.items() if k != "source"}
-    if not doc and not any((source / d).is_dir() for d in ("skills", "commands", "agents",
+    doc = _json(copy / at) or {k: v for k, v in entry.items() if k != "source"}
+    if not doc and not any((copy / d).is_dir() for d in ("skills", "commands", "agents",
                                                            "hooks")):
         raise ValueError(f"{source.name!r} is not a Claude Code plugin (it has no {at})")
     name = re.sub(r"[^A-Za-z0-9_-]", "-", str(doc.get("name") or source.name))
     root = ctx.scratch / PLUGINS / name
     if root in out.folders:
+        shutil.rmtree(copy)
         said.append(f"a second plugin named {name}")
         return
     shutil.rmtree(root, ignore_errors=True)
-    shutil.copytree(source, root, symlinks=False, ignore=shutil.ignore_patterns(".git"))
+    copy.rename(root)
     data = homes.home(ctx.entry.id) / "plugin-data" / name
     data.mkdir(parents=True, exist_ok=True)
 
