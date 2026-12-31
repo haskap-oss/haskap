@@ -531,3 +531,66 @@ def test_a_folder_swapped_all_the_while(home, tmp_path):
     assert seen == {"mine"} and _all_in(person) == was
     with closing(con):
         assert _tidy(home)
+
+
+MADE = "CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT NOT NULL, note TEXT, n INTEGER DEFAULT 3);"
+
+
+# Returns: The rows of the new database ``to``.
+def _copied_to(to: Path) -> list[tuple]:
+    with closing(sqlite3.connect(to)) as con:
+        return con.execute("SELECT * FROM t").fetchall()
+
+
+# The rows of a database are copied into a new one: those of the columns that one has, by Haskap's own table; what the
+# database it was a copy of has just so is left out.
+def test_only_the_rows_are_copied(way, home, tmp_path):
+    to, was, data = tmp_path / "to.db", tmp_path / "was.db", home / "data"
+    con = _made(data)
+    con.executescript("DROP TABLE t; CREATE TABLE t(ID INTEGER PRIMARY KEY, name CHECK (name <> 'z'), note, extra DEFAULT 'e');"
+                      "CREATE TRIGGER x AFTER INSERT ON t BEGIN SELECT 1; END;"
+                      "INSERT INTO t VALUES(5, 'five', 'a', 1), (2, 'two', NULL, 2), (7, 4, x'00', 3)")
+    assert run_database.copied(data / "s.db", to, MADE) == {"t": 3}
+    assert _copied_to(to) == [(2, "two", None, 3), (5, "five", "a", 3), (7, "", None, 3)]
+    with closing(sqlite3.connect(to)) as made:
+        assert made.execute("SELECT sql FROM sqlite_master").fetchall() == [(MADE[:-1],)]
+    to.replace(was)
+    con.execute("UPDATE t SET note = 'b' WHERE id = 5")
+    con.execute("INSERT INTO t VALUES(9, 'nine', NULL, 1)")
+    con.close()
+    assert run_database.copied(data / "s.db", to, MADE, was)["t"] == 3
+    assert [r[0] for r in _copied_to(to)] == [5, 7, 9]    # (7: what it is there is none here.)
+    assert run_database.copied(data / "s.db", to, "CREATE TABLE other(x TEXT);") == {}
+    assert sys.platform == "win32" or _tidy(home)
+
+
+# A copy has an end too, in time, in memory and on the disk, and what is no plain table is not copied.
+@pytest.mark.parametrize("made, why", [
+    (f"CREATE VIEW t(id, name) AS SELECT x, 'n' FROM ({ENDLESS})", "not a plain table"),
+    (f"CREATE TABLE t(y); ALTER TABLE t ADD COLUMN id AS ({LONG})", "not a plain table"),
+    ("CREATE TABLE t(id, name)", "longer than the file"), ("CREATE TABLE t(id, name)", "too long"),
+    ("CREATE TABLE t(id, name)", "more than 512 MB")])
+def test_a_copy_of_the_rows_has_an_end(made, why, home, tmp_path, monkeypatch):
+    con = _made(home / "data")
+    con.executescript(f"DROP TABLE t; {made}")
+    if "plain" not in why:
+        # (The same rows again and again.)
+        con.executemany("INSERT INTO t VALUES(NULL, ?)", [("x" * (1 if why == "too long" else 5000),)] * 300)
+        monkeypatch.setattr(run_database, "SECONDS", 1 if why == "too long" else 60)
+        end = " ORDER BY a.name || b.id" if "MB" in why else " WHERE a.name || b.name || c.name || d.name > 'y'" if why == "too long" else ""
+        query = f"SELECT NULL, a.name FROM t AS a, t AS b, t AS c, t AS d{end}"
+        _worker(monkeypatch, tmp_path, f"r._rows_of = lambda *_a: ({query!r}, ['id', 'name'])")
+    con.close()
+    start = time.monotonic()
+    with pytest.raises(run_database.Unreadable, match=why):
+        run_database.copied(home / "data" / "s.db", tmp_path / "to.db", MADE)
+    assert time.monotonic() - start < 30
+
+
+# A fault of the disk that is written to is not taken for one of the database.
+def test_a_full_disk_is_no_fault_of_what_is_copied(home, tmp_path, monkeypatch):
+    _made(home / "data", 1).close()
+    _worker(monkeypatch, tmp_path, 'sys.stdout.write(\'{"code": 13, "why": "database or disk is full"}\'); sys.exit()')
+    with pytest.raises(OSError, match="disk is full") as raised:
+        run_database.copied(home / "data" / "s.db", tmp_path / "to.db", MADE, own=True)
+    assert not isinstance(raised.value, run_database.Unreadable)

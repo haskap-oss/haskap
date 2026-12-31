@@ -17,8 +17,11 @@
 #   a plain one (a view, a virtual table and a column worked out as it is read run what the run wrote in them), and
 #   only as many rows are fetched as are asked for. The bounds are far above what a big database on a slow disk needs,
 #   and which of them it was is said.
+#   Where Haskap goes on with such a database as one of its own (a history it keeps for the next run), only the rows are
+#   taken: copied into a new one whose tables Haskap makes (copied).
 #   On Windows it is opened where it is: the folders on the way are held, and cannot be replaced.
-# Used by: adapters/goose_adapter/runner.py, adapters/opencode_adapter/own_runs.py; tests/runtime/test_run_database.py.
+# Used by: adapters/goose_adapter/runner.py, adapters/hermes_agent_adapter/sessions.py, kept.py,
+#   adapters/opencode_adapter/own_runs.py; tests/runtime/test_run_database.py.
 
 from __future__ import annotations
 
@@ -60,6 +63,11 @@ _TRIES = 5
 SECONDS = 60.0
 # How long, in bytes, a value of it may be: what is read here are names, folders and lists of settings.
 LONGEST = 4_000_000
+# How long, in bytes, a value may be that is copied into a new one.
+LONGEST_COPIED = 100_000_000
+# How many bytes of a database are read and written again in a second by a slow computer, at the least, and for how
+# many seconds the longest is copied.
+SLOWEST, MOST_SECONDS = 2_000_000, 1800
 # How much of one that can have no second name is copied, in bytes (and never more than half of what is free).
 COPIED = 4 << 30
 
@@ -80,22 +88,68 @@ class _CutOff(Exception):
 
 
 # What one reading asks: ``most`` rows of ``query`` with ``values``, which reads the table ``of``; ``end``: when it is
-#   given up (time.monotonic()).
+#   given up (time.monotonic()). With ``into``, what copied is asked in the worker's words, instead.
 class _Question(NamedTuple):
     of: str
     query: str
     values: tuple
     most: int
     end: float
+    into: dict | None = None
+    longest: int = LONGEST
 
 
 # Returns: The first ``most`` rows ``query`` gives with ``values`` in the SQLite database ``db``; it reads the table
-#   ``of``, and no other. ``wait``: for how many seconds it is tried again when it is locked or changes meanwhile.
+#   ``of``, and no other. ``wait``: for how many seconds it is tried again when it is locked or changes meanwhile;
+#   ``longest``: how long, in bytes, a value it reads may be (its answer gives no more than a part of it: substr).
 # Errors: FileNotFoundError when there is none; sqlite3.OperationalError when it does not have what the query names
 #   (a table, a column); Unreadable for all else.
-def rows(db: Path, of: str, query: str, values: tuple = (), most: int = 1, wait: float = 5) -> list[tuple]:
+def rows(db: Path, of: str, query: str, values: tuple = (), most: int = 1, wait: float = 5,
+         longest: int = LONGEST) -> list[tuple]:
+    return _tried(db, _Question(of, query, values, most, time.monotonic() + SECONDS, longest=longest), wait)
+
+
+# Makes the new database ``to`` in a folder no run can reach by ``made`` (the SQL of its tables, Haskap's own) and copies
+#   into it what the database ``db`` holds in the plain tables and columns of those names: values of the kind each column
+#   is for, and no longer than LONGEST_COPIED, or than ``short`` ("table.column": bytes) says, and nothing else of it (run_database_read._copied). ``was``: a database of
+#   Haskap's own, whose rows are left out where ``db`` has them unchanged. ``own``: ``db`` is a copy that is Haskap's own
+#   to change, beside which stands what a write that was cut off left: that is taken in, or back, first.
+# Returns: {table: how many rows were copied}, of those ``db`` has.
+# Errors: FileNotFoundError when there is no ``db``; Unreadable when it cannot be read; other OSError for a fault that is
+#   none of its (a full disk).
+def copied(db: Path, to: Path, made: str, was: Path | None = None, own: bool = False, wait: float = 5,
+           short: dict[str, int] | None = None) -> dict[str, int]:
+    size = _held(db)
+    given = {"into": str(to), "made": made, "was": str(was) if was else "", "own": own, "longest": LONGEST_COPIED, "short": short or {},
+             "writes": 2 * size + (64 << 20)}
+    ask = _Question("", "", (), 0, time.monotonic() + allowed_for(size), given)
+    try:
+        return dict(_asked(db, ask, wait) if own else _tried(db, ask, wait))
+    except sqlite3.OperationalError as exc:
+        raise Unreadable(errno.EIO, str(exc)) from None
+    except _Never as exc:
+        raise Unreadable(errno.EIO, f"{db.name} could not be read: {exc}") from None
+
+
+# Returns: For how many seconds a database of ``size`` bytes is worked on, before it is given up.
+def allowed_for(size: int) -> float:
+    return min(SECONDS + size / SLOWEST, MOST_SECONDS)
+
+
+# Returns: How many bytes the database ``db`` and its log have on the disk (a file can say it is far longer).
+def _held(db: Path) -> int:
+    size = 0
+    for name in (db, db.with_name(db.name + "-wal")):
+        with contextlib.suppress(FileNotFoundError):
+            st = os.lstat(name)
+            size += min(st.st_size, getattr(st, "st_blocks", st.st_size) * 512)
+    return size
+
+
+# Returns: What ``ask`` asks of the database ``db`` (rows, copied).
+def _tried(db: Path, ask: _Question, wait: float) -> list[tuple]:
     start, tries, why = time.monotonic(), 0, ""
-    until, ask = start + wait, _Question(of, query, values, most, start + SECONDS)
+    until = start + wait
     while tries < _TRIES or time.monotonic() < until:
         tries += 1
         try:
@@ -125,15 +179,17 @@ def rows(db: Path, of: str, query: str, values: tuple = (), most: int = 1, wait:
 # Errors: sqlite3.OperationalError when the database does not have what the query names; _Never; Unreadable.
 def _asked(at: Path, ask: _Question, wait: float) -> list[tuple]:
     left = max(ask.end - time.monotonic(), 0.01)
-    request = {"at": str(at), "of": ask.of, "query": ask.query, "values": ask.values, "most": ask.most,
-               "longest": LONGEST, "wait": wait, "cpu": int(left) + 2}
+    request = {"at": str(at), "longest": ask.longest, "wait": wait, "cpu": int(left) + 2, **(
+        ask.into or {"of": ask.of, "query": ask.query, "values": ask.values, "most": ask.most})}
+    if ask.into:
+        Path(ask.into["into"]).unlink(missing_ok=True)
     with tempfile.TemporaryFile() as out:
         try:
             subprocess.run([sys.executable, "-I", "-S", str(WORKER)], input=json.dumps(request).encode(), stdout=out,
                            stderr=subprocess.DEVNULL, timeout=left, check=False, env=subprocess_env(),
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except subprocess.TimeoutExpired:
-            raise _Never(f"it took longer than {SECONDS:g} seconds") from None
+            raise _Never("it takes too long" if ask.into else f"it took longer than {SECONDS:g} seconds") from None
         out.seek(0)
         said = out.read(run_database_read.ANSWER + 1)
     try:
@@ -146,11 +202,17 @@ def _asked(at: Path, ask: _Question, wait: float) -> list[tuple]:
     if code == sqlite3.SQLITE_ERROR:
         raise sqlite3.OperationalError(why)
     if code == sqlite3.SQLITE_TOOBIG:
-        raise _Never(f"a value in it is longer than {LONGEST // 1_000_000} MB")
+        raise _Never(f"a value in it is longer than {(LONGEST_COPIED if ask.into else ask.longest) // 1_000_000} MB")
     if code == sqlite3.SQLITE_READONLY_ROLLBACK:
         raise _CutOff("the agent was cut off while it wrote in it, and repairs it when it next starts")
     if code is None:
         raise _Never(why)
+    if ask.into:
+        # (What it writes is Haskap's own: a fault there says nothing of what is read, but that it has no end.)
+        if ask.into["writes"] - _held(Path(ask.into["into"])) < 1 << 20:
+            raise _Never("what is in it is longer than the file it is in")
+        if code & 0xff in (sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_PERM):
+            raise OSError(errno.ENOSPC if code & 0xff == sqlite3.SQLITE_FULL else errno.EIO, why)
     raise Unreadable(errno.EIO, why)
 
 

@@ -25,6 +25,8 @@ from harness.runtime import anchored, file_lock
 FOLDER = anchored.KEPT_HOMES
 # What the name of the folder of a home's programs ends with (programs).
 PROGRAMS = ".programs"
+# The name there of a file that is whole, and only waits to be put in the home (Hermes Agent's session history).
+WAITS = "history.ready"
 
 
 # Makes folder ``p`` when missing, private to the person; one made before is made private too.

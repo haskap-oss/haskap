@@ -117,8 +117,9 @@ def test_a_home_file_is_shown_only_from_its_memory_and_skills(home):
 def test_deleting_a_home_begins_with_what_waits_beside_it(home, monkeypatch):
     beside, gone = homes.programs(home), []
     beside.mkdir(exist_ok=True)
-    monkeypatch.setattr(setup.file_lock, "rmtree", lambda p, *a, **k: gone.append(Path(p)))
-    assert setup.delete_home(registry.get("hermes-agent")) and gone == [beside, home]
+    (beside / homes.WAITS).write_bytes(b"a history")
+    monkeypatch.setattr(setup.file_lock, "rmtree", lambda p, *a, **k: gone.append(((beside / homes.WAITS).exists(), Path(p))))
+    assert setup.delete_home(registry.get("hermes-agent")) and gone == [(False, home), (False, beside)]
 
 
 class _State:

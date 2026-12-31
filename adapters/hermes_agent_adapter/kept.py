@@ -24,10 +24,9 @@ import sqlite3
 import time
 from pathlib import Path
 
-from adapters._shared import own_sessions
 from adapters._shared.injail import plain_file
 from adapters.hermes_agent_adapter import added
-from harness.runtime import anchored, file_lock
+from harness.runtime import anchored, file_lock, run_database
 
 KINDS = {"skills": "Skills", "memory": "Memory", "sessions": "Sessions",
          "jobs": "Scheduled jobs", "other": "Other"}
@@ -173,33 +172,32 @@ def _db(home: Path) -> Path:
     return home / "state.db"
 
 
-def _ro(db: Path) -> sqlite3.Connection:
-    return sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+# (A run of an earlier version could write in this file: it is read by a small process that has an end.)
+def _rows(db: Path, of: str, query: str, values: tuple, most: int) -> list[tuple]:
+    return run_database.rows(db, of, query, values, most, longest=run_database.LONGEST_COPIED)
+
+
+# Returns: Number ``value`` of a row; 0 for what is none.
+def _number(value) -> float:
+    return float(value) if isinstance(value, int | float) and abs(value) < 1e11 else 0.0
 
 
 # Returns: Its sessions (its session store, newest first), each with where it came from and its
 #   message count.
 def sessions(home: Path) -> list[dict]:
-    db = _db(home)
-    if not own_sessions.database(db):
-        return []
     try:
-        with contextlib.closing(_ro(db)) as con:
-            cols = {r[1] for r in con.execute("PRAGMA table_info(sessions)")}
-            title = "title" if "title" in cols else "NULL"
-            rows = con.execute(
-                f"SELECT id, {title}, source, started_at, ended_at, message_count FROM sessions "
-                "ORDER BY started_at DESC LIMIT ?", (MAX_SESSIONS,)).fetchall()
-    except sqlite3.Error:
+        rows = _rows(_db(home), "sessions", "SELECT id, substr(title, 1, 500), substr(source, 1, 100), started_at, ended_at, "
+                     "message_count FROM sessions ORDER BY started_at DESC", (), MAX_SESSIONS)
+    except (OSError, sqlite3.Error):
         return []
     out = []
     for sid, t, source, started, ended, n in rows:
         where = _words(str(source or "")) or "Haskap"
-        n = int(n or 0)
+        n = int(_number(n))
         out.append({"kind": "sessions", "id": f"session:{sid}",
                     "name": str(t or "").strip() or f"Session from {where}",
                     "detail": f"{where} · {n} {'message' if n == 1 else 'messages'}",
-                    "size": 0, "changed": float(ended or started or 0)})
+                    "size": 0, "changed": _number(ended) or _number(started)})
     return out
 
 
@@ -294,19 +292,24 @@ def _inside(home: Path, rel: str) -> Path:
 
 
 def _session_text(home: Path, sid: str) -> str:
-    db = _db(home)
-    if not own_sessions.database(db):
+    db, most = _db(home), 40
+    try:
+        found = _rows(db, "sessions", "SELECT substr(title, 1, 500), substr(source, 1, 100), started_at FROM sessions "
+                      "WHERE id = ?", (sid,), 1)
+        msgs, last = [], None if found else 0
+        # (As many as are shown, a part at a time; what its tools answered is not shown.)
+        while last != 0 and len(msgs) < 2000 and sum(len(str(m[1])) for m in msgs) < MAX_TEXT:
+            part = _rows(db, "messages", "SELECT id, role, CASE WHEN role <> 'tool' THEN substr(content, 1, ?) END, "
+                         "substr(tool_name, 1, 200) FROM messages WHERE session_id = ? AND id > ? ORDER BY id",
+                         (MAX_TEXT, sid, last or -1), most)
+            msgs += [tuple(m[1:]) for m in part]
+            last = part[-1][0] if len(part) == most else 0
+    except (OSError, sqlite3.Error) as exc:
+        raise ValueError(f"its session history could not be read: {exc}") from None
+    if not found:
         raise ValueError("no such session")
-    with contextlib.closing(_ro(db)) as con:
-        cols = {r[1] for r in con.execute("PRAGMA table_info(sessions)")}
-        title = "title" if "title" in cols else "NULL"
-        s = con.execute(f"SELECT {title}, source, started_at FROM sessions WHERE id = ?",
-                        (sid,)).fetchone()
-        if s is None:
-            raise ValueError("no such session")
-        msgs = con.execute("SELECT role, content, tool_name FROM messages WHERE session_id = ? "
-                           "ORDER BY id LIMIT 2000", (sid,)).fetchall()
-    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(float(s[2] or 0)))
+    s = found[0]
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(_number(s[2])))
     lines = [f"# {s[0] or 'Session'}", "", (f"From {_words(str(s[1] or '')) or 'Haskap'}, "
              f"started {when}."), ""]
     who = {"user": "You", "assistant": "Hermes", "system": "Instructions"}
