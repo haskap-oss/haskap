@@ -142,6 +142,12 @@ def _read(p: Path) -> dict | None:
     return _native.record(p, _replaced())
 
 
+# Returns: The record as its file holds it, to be written again with one thing changed: what is damaged in it, or was
+#   written by a newer Haskap, is not _read's to lose. None if unreadable.
+def _kept(p: Path) -> dict | None:
+    return _native.as_kept(p)
+
+
 def _write(path: Path, rec: dict) -> None:
     from harness.runtime import private_json
 
@@ -248,7 +254,7 @@ def users_of(aid: str) -> list[str]:
 
 # Records that conversation ``cid`` used workflow ``wid`` for a plan (each conversation once), or that
 #   run ``cid`` of one of its schedules (harness.ui.workflow_schedules) did; a workflow that is no longer
-#   kept is left alone.
+#   kept is left alone, and so is a list of uses this Haskap cannot read.
 def mark_used(wid: str, cid: str) -> None:
     from harness.runtime import private_json
 
@@ -256,10 +262,11 @@ def mark_used(wid: str, cid: str) -> None:
     if path is None:
         return
     with private_json.locked(LOCK_NAME):
-        rec = _read(path / f"{wid}.json")
-        if rec is None or cid in (rec.get("used_in") or []):
+        rec = _kept(path / f"{wid}.json")
+        used = [] if rec is None or rec.get("used_in") is None else rec["used_in"]
+        if rec is None or not isinstance(used, list) or cid in used:
             return
-        rec["used_in"] = [*(rec.get("used_in") or []), str(cid)][-200:]
+        rec["used_in"] = [*used, str(cid)][-200:]
         _write(path / f"{wid}.json", rec)
 
 
@@ -305,10 +312,14 @@ def rename(wid: str, name: str) -> dict:
             raise SavedWorkflowError(["there is no such workflow"])
         if _native.named(_store(), name, wid):
             raise SavedWorkflowError([f"another workflow is named {name}: choose another name"])
-        rec["workflow"] = {**rec["workflow"], "name": name}
-        if ID_RE.fullmatch(wid):
-            rec["name"] = name
-        _write(home / f"{wid}.json", rec)
+        kept = _kept(home / f"{wid}.json")
+        if kept is None:
+            raise SavedWorkflowError(["there is no such workflow"])
+        for one in (rec, kept):
+            one["workflow"] = {**one["workflow"], "name": name}
+            if ID_RE.fullmatch(wid):
+                one["name"] = name
+        _write(home / f"{wid}.json", kept)
     return rec
 
 
@@ -323,7 +334,7 @@ def trash(wid: str) -> dict:
         if rec is None:
             raise SavedWorkflowError(["there is no such workflow"])
         rec["trashed_at"] = time.time()
-        _write(trash_dir() / f"{wid}.json", rec)
+        _write(trash_dir() / f"{wid}.json", {**(_kept(home / f"{wid}.json") or rec), "trashed_at": rec["trashed_at"]})
         (home / f"{wid}.json").unlink(missing_ok=True)
     return _native.item(rec)
 
@@ -344,8 +355,9 @@ def restore(wid: str) -> dict:
             raise SavedWorkflowError([(f"another workflow is named {name} now: rename "
                                        "that one first, then restore this one")])
         item = _native.item(rec)
-        rec.pop("trashed_at", None)
-        _write(home / f"{wid}.json", rec)
+        kept = _kept(trash_dir() / f"{wid}.json") or rec
+        kept.pop("trashed_at", None)
+        _write(home / f"{wid}.json", kept)
         (trash_dir() / f"{wid}.json").unlink(missing_ok=True)
     return item
 
