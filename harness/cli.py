@@ -484,5 +484,13 @@ def main(argv: list[str] | None = None) -> int:
     return args.func(args)
 
 
+# The whole program, as the ``harness`` command and ``python -m harness.cli`` run it.
+def command() -> None:
+    from harness.platform import leaving
+
+    with leaving.process():
+        raise SystemExit(main())
+
+
 if __name__ == "__main__":  # pragma: no cover
-    raise SystemExit(main())
+    command()

@@ -170,7 +170,10 @@ def main(entry: str, model: str) -> int:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        print(__doc__ or "usage: live_steering.py ENTRY ROUTE/MODEL", file=sys.stderr)
-        sys.exit(2)
-    sys.exit(main(sys.argv[1], sys.argv[2]))
+    from harness.platform import leaving
+
+    with leaving.process():
+        if len(sys.argv) != 3:
+            print(__doc__ or "usage: live_steering.py ENTRY ROUTE/MODEL", file=sys.stderr)
+            sys.exit(2)
+        sys.exit(main(sys.argv[1], sys.argv[2]))
