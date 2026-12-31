@@ -21,7 +21,6 @@
 from __future__ import annotations
 
 import json
-import os
 import threading
 from pathlib import Path
 
@@ -30,7 +29,6 @@ from harness.platform import native
 from harness.record import events
 from harness.record.events import AuditEvent
 from harness.record.jsonl import MAX_ARTIFACT, parse, read_jsonl
-from harness.runtime import file_lock
 
 # The events the run does not wait for to be safe on the disk: they tell what has happened, and
 # what follows on them waits by itself.
@@ -55,14 +53,6 @@ def _reclaimed(path: Path, open_it):
         if not after_denied(path):
             raise
         return open_it()
-
-
-# Opens a log once for appending and reading (O_APPEND, O_NOFOLLOW, created with `mode`), for the
-#   proxy's own logs (harness/platform/shared/native/src/runtime/proxy_state.rs).
-# Returns: The file descriptor. Errors: _reclaimed's.
-def _open_held(path: Path, mode: int) -> int:
-    flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | file_lock.CLOEXEC | file_lock.NOFOLLOW
-    return _reclaimed(path, lambda: os.open(path, flags | file_lock.BINARY, mode))
 
 
 # Returns: Whether the run may go on before `event` is safe on the disk.
@@ -102,7 +92,8 @@ class AuditLog:
         except FileNotFoundError:
             return 0
 
-    # Appends one event as a JSON line; it is safe on the disk before this returns, or soon after for
+    # Appends one event as a JSON line, all of it or nothing (a full disk never leaves half a line that
+    #   the next one would be joined to); it is safe on the disk before this returns, or soon after for
     #   one of LATER (all of it once `disk` was waited for).
     # Inputs: event must be an AuditEvent; it is serialized with event.to_record(run_id).
     # Errors: TypeError for anything that is not an AuditEvent; OSError from the write or a flush,
@@ -154,3 +145,4 @@ class AuditLog:
     def close(self) -> None:
         with self._lock:
             self._held = None
+            self._tail_checked = False      # (What it had still to take back is cut when it is opened again.)

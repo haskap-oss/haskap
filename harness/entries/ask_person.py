@@ -109,13 +109,15 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-# Writes ``doc`` as JSON at ``path`` (temporary file, then rename), never through a link.
+# Writes ``doc`` as JSON at ``path`` (temporary file, then rename), never through a link. (What is no text
+#   in it, a file's name in a question for one, is written as JSON's \\udcXX, which _read has back as it was.)
 def _write(path: Path, doc: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_symlink():
         path.unlink()
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(3)}.tmp")
-    tmp.write_text(json.dumps(doc, indent=1, ensure_ascii=False), encoding="utf-8")
+    tmp.write_text(json.dumps(doc, indent=1, ensure_ascii=False), encoding="utf-8",
+                   errors="backslashreplace")
     file_lock.replace(tmp, path)
 
 
@@ -240,7 +242,7 @@ def answer(run_dir: Path, qid: str, text: str = "", choice: int | None = None,
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | file_lock.NOFOLLOW, 0o600)
     except FileExistsError:
         raise ValueError("that question was answered already") from None
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+    with os.fdopen(fd, "w", encoding="utf-8", errors="backslashreplace") as fh:
         json.dump(doc, fh, indent=1, ensure_ascii=False)
     return doc
 
@@ -380,7 +382,8 @@ class AskService:
                     data += chunk
                 reply = self.handle(data.split(b"\n", 1)[0], conn)
                 conn.settimeout(30)
-                conn.sendall(json.dumps(reply, ensure_ascii=False).encode() + b"\n")
+                conn.sendall(json.dumps(reply, ensure_ascii=False).encode(
+                    "utf-8", "backslashreplace") + b"\n")
             except OSError:
                 return
 

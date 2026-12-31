@@ -55,7 +55,6 @@ from __future__ import annotations
 import contextlib
 import ipaddress
 import json
-import os
 import re
 import socket
 import threading
@@ -63,7 +62,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from harness.platform import native
-from harness.runtime import file_lock
+from harness.record import jsonl
 from harness.subscription import zai_gate
 from harness.subscription.zai_gate import CONNECT_TIMEOUT, MAX_HEADER
 
@@ -313,12 +312,7 @@ class HostsGate(zai_gate.Gate):
                **({"app_target": True} if app_target else {}),
                **({"why": why} if why else {})}
         with contextlib.suppress(OSError):
-            fd = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT | file_lock.NOFOLLOW
-                         | file_lock.CLOEXEC, 0o644)
-            try:
-                os.write(fd, (json.dumps(row) + "\n").encode("utf-8"))
-            finally:
-                os.close(fd)
+            jsonl.append_text(self.record, json.dumps(row), mode=0o644, flush=False)
 
     # Serves one client: reads its request head, then tunnels an allowed CONNECT, relays
     # any other request to the model proxy (the whole connection from then on), or refuses

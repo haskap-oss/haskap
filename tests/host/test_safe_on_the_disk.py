@@ -34,6 +34,7 @@ from harness.host.journal import Journal
 from harness.platform import native
 from harness.record import events, jsonl
 from harness.record.audit import AuditLog
+from harness.runtime import file_lock
 from tests.host.host_world import World, act
 
 DiskLine = native.part("disk_line").DiskLine
@@ -131,14 +132,13 @@ CREW = {**_entry("fix"), "crew": {"crew": "crew-0123456789abcdef", "owner": "a" 
 # Has the teammate a crew's step is offered to answer at once. Returns: What was not safe at each offer.
 @pytest.fixture
 def offers(world, monkeypatch):
-    seen, write = [], graph.write_json
+    seen, offer = [], crew_step._offer
 
-    def written(path, data, **how):
-        if Path(path).name == crew_step.REQUEST:
-            seen.append(list(world.audit.disk.open_things))
-        write(path, data, **how)
+    def offered(folder):
+        seen.append(list(world.audit.disk.open_things))
+        offer(folder)
 
-    monkeypatch.setattr(graph, "write_json", written)
+    monkeypatch.setattr(crew_step, "_offer", offered)
     monkeypatch.setattr(crew_step, "_wait", lambda _folder: {"status": "completed"})
     return seen
 
@@ -161,6 +161,30 @@ def test_a_step_is_not_offered_when_what_came_before_cannot_be_kept(world, offer
         world.host(_wf(_entry("s0"), CREW)).start()
     assert not offers and not list(world.run_dir.rglob(crew_step.REQUEST))
     assert not (world.run_dir / "host" / "status.json").exists()
+
+
+# What a power cut leaves is what was flushed, and a name put in a folder only with its folder's flush.
+def test_a_power_cut_never_has_a_step_offered_as_another_one(world, monkeypatch):
+    done, replace, flush, names = [], file_lock.replace, file_lock.fsync_dir, (crew_step.PREPARED, crew_step.REQUEST)
+    monkeypatch.setattr(crew_step, "_wait", lambda _folder: {"status": "completed"})
+    monkeypatch.setattr(file_lock, "replace", lambda a, b: (
+        replace(a, b), Path(b).name in names and done.append(Path(b).name)))
+    monkeypatch.setattr(file_lock, "fsync_dir", lambda d: (flush(d), done.append(Path(d).name)))
+    host = world.host(_wf(CREW))
+    # (Cut off as it is about to be offered.)
+    with monkeypatch.context() as cut:
+        def off(_folder):
+            raise KeyboardInterrupt
+
+        cut.setattr(crew_step, "_offer", off)
+        with pytest.raises(KeyboardInterrupt):
+            host.start()
+    assert done == [crew_step.PREPARED, "fix-1", "crew", "host"] and not crew_step.waiting(world.run_dir)
+    prepared = json.loads((world.run_dir / "host" / "crew" / "fix-1" / crew_step.PREPARED).read_text("utf-8"))
+    done.clear()
+    assert world.host(_wf(CREW)).resume()["outcome"] == "completed"
+    assert done == [crew_step.REQUEST, "fix-1"]
+    assert [req for _, req in crew_step.waiting(world.run_dir)] == [prepared]
 
 
 # (Of a step no model did, of one of several routes, of packages a change brings in.)

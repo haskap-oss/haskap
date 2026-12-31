@@ -127,7 +127,8 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
         d.mkdir(parents=True, exist_ok=True)
     task = inputs_dir / "task.md"
     notes_input, task_text = _notes(entry, notes, inputs_dir, task_text)
-    task.write_text(task_text, encoding="utf-8")
+    # (What is no text in it, handed on by a step before, a file's name for one, is told as \udcXX.)
+    task.write_text(task_text, encoding="utf-8", errors="backslashreplace")
     named = {**named, **_target(entry, entry_point, target, task_text, inputs_dir)}
     proxy = proxy_mod._PROXY.get()
     if proxy is None:
@@ -233,7 +234,7 @@ def _notes(entry: str, notes: str, inputs_dir: Path, task_text: str) -> tuple[di
     kind = getattr(getattr(found, "manifest", None), "kind", "")
     if kind in ("host-agent", "skill-pack"):
         path = inputs_dir / "notes.md"
-        path.write_text(notes + "\n", encoding="utf-8")
+        path.write_text(notes + "\n", encoding="utf-8", errors="backslashreplace")
         return {"notes": path}, task_text
     return {}, f"{notes}\n\n---\n\n{task_text}"
 

@@ -31,6 +31,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import os
 import threading
@@ -111,14 +112,28 @@ class _Tx:
     def __init__(self, book: Book, fd: int | None):
         self.book, self.fd = book, fd
 
-    # Writes ``rec`` with time and pid as one line, fsyncs it, and applies it to the book.
+    # Writes ``rec`` with time and pid as one line, all of it or nothing (a full disk leaves no half line that
+    # the next request's would be joined to, and not be counted), fsyncs it, and applies it to the book.
     def append(self, rec: dict) -> None:
         rec = {**rec, "at": round(time.time(), 3), "pid": os.getpid()}
         if self.fd is not None:
             line = (json.dumps(rec, sort_keys=True, default=str) + "\n").encode("utf-8")
-            os.write(self.fd, line)
+            size = os.fstat(self.fd).st_size
+            if size > self.book._off:       # (A line a crash cut off keeps a line of its own.)
+                line = b"\n" + line
+            left = memoryview(line)
+            try:
+                while left:
+                    n = os.write(self.fd, left)
+                    if n <= 0:
+                        raise OSError(errno.ENOSPC, "a write took no bytes")
+                    left = left[n:]
+            except OSError:
+                with contextlib.suppress(OSError):
+                    os.ftruncate(self.fd, size)
+                raise
             os.fsync(self.fd)
-            self.book._off += len(line)
+            self.book._off = size + len(line)
         self.book._apply(rec)
 
 

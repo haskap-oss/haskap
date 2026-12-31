@@ -8,21 +8,21 @@
 # Every *.jsonl the harness writes (audit, spans, proxy, hooks) is appended one
 # whole line at a time, newline last, so the newline is the commit point. A final line with no newline is an incomplete write
 # (being appended now, or cut off by a crash): it is never returned as a record and is
-# reported as `incomplete`. `append` is the one writer: it never follows a symlink, writes a
+# reported as `incomplete`. `append_text` is the one writer: it never follows a symlink, writes a
 # leading newline first when the file does not already end in one (so a torn final line can
-# never absorb the next record), and fsyncs. A newline-terminated line that is not a JSON object is a
+# never absorb the next record), takes back what it could not write whole, and fsyncs. A newline-terminated line that is not a JSON object is a
 # corrupt record: the strict readers stop with CorruptRecord naming the line, so every
 # strict reader of a file agrees on it (read_tolerant is for display only). Blank lines
 # are skipped. Symlinks, FIFOs and size limits are read_text_safely's job.
 
 from __future__ import annotations
 
-import errno
 import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from harness.paths import guard_write
 from harness.platform import native
 from harness.runtime import file_lock
 
@@ -48,43 +48,40 @@ def read_text_safely(path: Path, *, cap: int = MAX_ARTIFACT) -> str:
     return _native.read_text(path, cap)
 
 
-# Writes all of data to fd, going on after a short write.
-# Errors: OSError from the write; OSError (ENOSPC) when a write takes no bytes.
-def write_all(fd: int, data: bytes) -> None:
-    view = memoryview(data)
-    while view:
-        n = os.write(fd, view)
-        if n <= 0:
-            raise OSError(errno.ENOSPC, "a write took no bytes")
-        view = view[n:]
-
-
-# Appends one record to a JSONL artifact as a single whole line, newline last (the newline
-#   is the commit point every reader agrees on). The file (and its directory) is created if
-#   absent. When the file does not already end in a newline (a torn write cut off by a
-#   crash), a leading newline is written first, so the torn final line keeps its own line and
-#   cannot swallow this record. The write is fsynced before returning. With lock=True,
-#   an exclusive file lock covers the last-byte check through the final sync.
+# Appends one record to a JSONL artifact as a single whole line (see `append_text`).
+# With lock=True, an exclusive file lock covers the last-byte check through the final sync.
 # Errors: OSError when the path is a symlink (O_NOFOLLOW), a FIFO or device, or otherwise
 #   not writable.
 # Side effects: creates the parent directory; one fsynced append.
 def append(path: Path, rec: dict, *, lock: bool = False) -> None:
+    body = json.dumps(rec, sort_keys=True, default=str)
+    if not lock:
+        append_text(path, body)
+        return
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    body = json.dumps(rec, sort_keys=True, default=str)
-    # O_RDWR (not O_WRONLY) so the last byte can be read back; O_APPEND still forces every
-    # write to the end, so a concurrent append cannot be overwritten.
-    flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0)
-    fd = os.open(p, flags | getattr(os, "O_BINARY", 0), 0o600)
+    fd = os.open(p, os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW | file_lock.CLOEXEC, 0o600)
     try:
-        if lock:
-            file_lock.flock(fd, file_lock.LOCK_EX)
-        size = os.fstat(fd).st_size
-        prefix = "\n" if size and file_lock.pread(fd, 1, size - 1) != b"\n" else ""
-        write_all(fd, (prefix + body + "\n").encode("utf-8"))
-        os.fsync(fd)
+        file_lock.flock(fd, file_lock.LOCK_EX)
+        append_text(p, body)
     finally:
         os.close(fd)
+
+
+# Appends `text`, one record's JSON (or several, a line each), to a JSONL artifact as whole
+#   lines, newline last (the newline is the commit point every reader agrees on). The file
+#   (for `mode`) and its directory are created if absent. When the file does not already end in
+#   a newline (a torn write cut off by a crash), a leading newline is written first, so the
+#   torn final line keeps its own line and cannot swallow this record. All of it is written or
+#   nothing: what a full disk cuts off half way is taken back
+#   (harness/platform/shared/native/src/record/added.rs). With `flush` it is fsynced before
+#   returning. What is no text in it (a file's name for one) is written as JSON's \udcXX.
+# Errors: OSError, also when the path is a symlink, a FIFO or device.
+def append_text(path: Path, text: str, *, mode: int = 0o600, flush: bool = True) -> None:
+    p = Path(path)
+    guard_write(p)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    _native.add(p, f"{text}\n".encode("utf-8", "backslashreplace"), mode, flush)
 
 
 # A completed line that is not a JSON object; `where` names the file and `line` its

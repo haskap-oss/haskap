@@ -100,6 +100,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from harness.platform import native
+from harness.record import jsonl
 from harness.runtime import file_lock, no_core
 
 # What passes between the entry and the browser is read and judged in Rust.
@@ -266,14 +267,9 @@ class Record:
             return
         line = json.dumps({"ts": datetime.now(UTC).isoformat(timespec="seconds"),
                            "entry_id": self.entry_id, "launch": self.launch, **row},
-                          ensure_ascii=False) + "\n"
+                          ensure_ascii=False)
         with self._lock, contextlib.suppress(OSError):
-            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | file_lock.NOFOLLOW
-                         | file_lock.CLOEXEC, 0o644)
-            try:
-                os.write(fd, line.encode("utf-8"))
-            finally:
-                os.close(fd)
+            jsonl.append_text(self.path, line, mode=0o644, flush=False)
 
 
 # Returns: The rows of the browser record at ``path`` (oldest first; [] when none).

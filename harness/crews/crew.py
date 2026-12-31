@@ -155,7 +155,7 @@ def remove_member(doc: dict, pid: str) -> bool:
 
 # Returns: The sha256 of ``value`` as JSON (sorted keys).
 def fingerprint(value) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode("utf-8", "backslashreplace")).hexdigest()
 
 
 # Returns: ``msg`` as a member's mirror gets it: a person's message names who said it (the
@@ -257,7 +257,7 @@ _MESSAGE_KEYS = ("who", "text", "at", "from", "name", "guest", "stop", "floor", 
 # Returns: How many bytes ``value`` takes as JSON on the wire.
 def size_of(value) -> int:
     return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False,
-                          default=str).encode())
+                          default=str).encode("utf-8", "backslashreplace"))
 
 
 # Returns: Event ``ev`` made to fit ``budget`` bytes (``ev`` itself when it does): a snapshot
