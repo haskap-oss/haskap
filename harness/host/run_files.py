@@ -126,3 +126,9 @@ def _inside(run_dir: Path, rel: str) -> Path | None:
 #   "unreadable" for one that cannot be read), at most SNAPSHOT_FILES of them.
 def snapshot(root: Path) -> dict[str, str]:
     return native.part("kept_copies").snapshot(Path(root), SNAPSHOT_FILES)
+
+
+# Returns: What tells the files under root as they are now from themselves changed (as snapshot sees them). Of a folder
+#   gone over before in this program only the files written since are read, by their size and times.
+def mark(root: Path) -> str:
+    return native.part("kept_copies").mark(Path(root), SNAPSHOT_FILES)

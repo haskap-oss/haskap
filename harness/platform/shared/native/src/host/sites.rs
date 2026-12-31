@@ -14,6 +14,7 @@ use pyo3::exceptions::{PyTypeError, PyUnicodeEncodeError};
 use pyo3::prelude::*;
 use sha2::{Digest, Sha256};
 
+use super::read_before::Reading;
 use crate::files;
 use crate::py::Text;
 use crate::pyre::{Lazy, Re};
@@ -264,6 +265,7 @@ fn now(workspace: &Path, rules: &Rules) -> PyResult<Option<Now>> {
     if said.is_empty() {
         said.push(".");
     }
+    let mut reading = Reading::of(workspace, false);
     let mut whole = Sha256::new();
     whole.update(encoded(&said)?);
     for file in &files {
@@ -271,18 +273,12 @@ fn now(workspace: &Path, rules: &Rules) -> PyResult<Option<Now>> {
         let path = walk::path_of(&file.rel)?;
         whole.update(encoded(&file.rel)?);
         whole.update(b"\0");
-        let mut one = Sha256::new();
-        let read = site.file(&path).and_then(|mut f| {
-            let mut piece = vec![0; 1 << 16];
-            loop {
-                match f.read(&mut piece)? {
-                    0 => return Ok(()),
-                    n => one.update(&piece[..n]),
-                }
-            }
+        let read = site.way(&path).and_then(|(at, name)| {
+            let about = at.about(name)?;
+            reading.sha(at, name, &about)
         });
-        read.map_err(|e| python(&e, &workspace.join(&from).join(&path)))?;
-        whole.update(one.finalize());
+        let sha = read.map_err(|e| python(&e, &workspace.join(&from).join(&path)))?;
+        whole.update(sha);
     }
     let digest = whole.finalize();
     let digest = digest.iter().map(|b| format!("{b:02x}")).collect();
