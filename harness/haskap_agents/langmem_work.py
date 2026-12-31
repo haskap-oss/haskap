@@ -46,19 +46,27 @@ class _Process:
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
-    def _send(self, what) -> None:
-        self.proc.stdin.write(json.dumps(what).encode() + b"\n")
-        self.proc.stdin.flush()
-
-    # Returns: The next line it writes; one that takes too long is stopped.
-    def _next(self) -> dict:
+    # Stops the process when what is done with it meanwhile takes too long.
+    @contextlib.contextmanager
+    def _in_time(self):
         late = threading.Timer(STEP_SECONDS, self.proc.kill)
         late.daemon = True
         late.start()
         try:
-            line = self.proc.stdout.readline()
+            yield
         finally:
             late.cancel()
+
+    # (One that reads nothing any more would hold a long conversation's words back for good.)
+    def _send(self, what) -> None:
+        with self._in_time():
+            self.proc.stdin.write(json.dumps(what).encode() + b"\n")
+            self.proc.stdin.flush()
+
+    # Returns: The next line it writes; one that takes too long is stopped.
+    def _next(self) -> dict:
+        with self._in_time():
+            line = self.proc.stdout.readline()
         if not line.endswith(b"\n"):
             raise RuntimeError("the process that works with LangMem ended")
         return json.loads(line)
