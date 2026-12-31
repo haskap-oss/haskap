@@ -411,8 +411,38 @@ def test_an_old_list_of_ports_is_a_run_that_is_gone(tmp_path):
     assert previews.ports_in(where) == []
 
 
-# The ports a run exposes to this computer (harness.entries.inbound serve_exposed's exposed.json
-# in a step's preview folder, said again every few seconds while it serves) are the run's while
+# A program of the jail puts something else in the place of its bridge's list: the run's page is not held by it,
+# nor kept from being shown.
+@pytest.mark.skipif(sys.platform == "win32", reason="links and pipes as a Linux or Mac jail leaves them")
+def test_what_a_jail_puts_in_the_place_of_its_list_does_not_hold_the_page(tmp_path):
+    where = tmp_path / "scratch" / previews.DIR
+    where.mkdir(parents=True)
+    (where / "bridge.sock").write_text("", encoding="utf-8")
+    listed = where / "ports.json"
+    good = json.dumps({"ports": [5173, 5173, True, "x"], "at": time.time()})
+    (tmp_path / "ports.json").write_text(good, encoding="utf-8")
+
+    def read():
+        got = []
+        t = threading.Thread(target=lambda: got.append(previews.ports_in(where)), daemon=True)
+        t.start()
+        t.join(5)
+        listed.unlink()
+        return got
+
+    os.mkfifo(listed)
+    assert read() == [[]]
+    listed.symlink_to(tmp_path / "ports.json")
+    assert read() == [[]]
+    for text in ("[" * 200_000, "[]", '{"ports": 1, "at": 1}', '{"ports": [], "at": []}', '{"ports": [5173]}'):
+        listed.write_text(text, encoding="utf-8")
+        assert read() == [[]]
+    listed.write_text(good, encoding="utf-8")
+    assert read() == [[5173]]
+
+
+# The ports a run exposes to this computer (harness.entries.inbound serve_exposed's file
+# beside the step's scratch, said again every few seconds while it serves) are the run's while
 # it is said, an address on this computer's loopback only; an old one, or another address, is
 # none.
 def test_a_runs_exposed_ports_are_read_while_they_are_served(tmp_path):
@@ -423,30 +453,35 @@ def test_a_runs_exposed_ports_are_read_while_they_are_served(tmp_path):
     d.mkdir(parents=True)
     doc = {"host": "127.0.0.1", "port": 8091, "inside": 8090, "what": "OWASP ZAP's proxy",
            "at": time.time()}
-    (d / inbound.EXPOSED).write_text(json.dumps(doc), encoding="utf-8")
+    inbound.exposed_file(d).write_text(json.dumps(doc), encoding="utf-8")
     assert previews.exposed_of(run) == [{"step": "zap-1", "what": "OWASP ZAP's proxy",
                                          "address": "127.0.0.1:8091", "port": 8091,
                                          "inside": 8090}]
     assert previews.exposed_of(run, now=time.time() + 60) == []
-    (d / inbound.EXPOSED).write_text(json.dumps({**doc, "host": "0.0.0.0"}), encoding="utf-8")
+    inbound.exposed_file(d).write_text(json.dumps({**doc, "host": "0.0.0.0"}), encoding="utf-8")
+    assert previews.exposed_of(run) == []
+    # What a program of its jail writes there itself names none of the person's own ports.
+    inbound.exposed_file(d).unlink()
+    (d / "exposed.json").write_text(json.dumps({**doc, "port": 631}), encoding="utf-8")
     assert previews.exposed_of(run) == []
 
 
-# serve_exposed names its address in its preview folder while it serves (said again every few
+# serve_exposed names its address beside its scratch while it serves (said again every few
 # seconds), and takes it away when it ends.
-def test_an_exposed_port_is_named_in_its_preview_folder_while_served(tmp_path, monkeypatch):
+def test_an_exposed_port_is_named_beside_its_scratch_while_served(tmp_path, monkeypatch):
     from harness.entries import inbound
 
     monkeypatch.setattr(inbound, "SAID_EVERY", 0.2)
     srv = inbound.exposed(_free_port())
     host, port = srv.getsockname()[:2]
-    with inbound.serve_exposed(srv, 8090, tmp_path, lambda e: None, "OWASP ZAP's proxy"):
-        _until(lambda: (tmp_path / inbound.EXPOSED).exists())
-        doc = json.loads((tmp_path / inbound.EXPOSED).read_text(encoding="utf-8"))
+    where = tmp_path / "scratch" / previews.DIR
+    with inbound.serve_exposed(srv, 8090, where, lambda e: None, "OWASP ZAP's proxy"):
+        _until(lambda: inbound.exposed_file(where).exists())
+        doc = json.loads(inbound.exposed_file(where).read_text(encoding="utf-8"))
         first = doc.pop("at")
         assert doc == {"host": host, "port": port, "inside": 8090, "what": "OWASP ZAP's proxy"}
-        _until(lambda: json.loads((tmp_path / inbound.EXPOSED).read_text(encoding="utf-8"))["at"] > first)
-    assert not (tmp_path / inbound.EXPOSED).exists()
+        _until(lambda: json.loads(inbound.exposed_file(where).read_text(encoding="utf-8"))["at"] > first)
+    assert not inbound.exposed_file(where).exists()
 
 
 # The jail can write in its preview folder and put another in its place: a link there, to a socket or a
@@ -470,10 +505,6 @@ def test_a_link_left_in_the_preview_folder_is_not_followed(tmp_path, monkeypatch
         (where / "bridge.sock").symlink_to(agent.where / "bridge.sock")
         with pytest.raises(OSError):
             previews.connect(where)
-        for name in (inbound.EXPOSED, inbound.EXPOSED + ".part", inbound.EXPOSED + ".new"):
-            (where / name).symlink_to(mine / "notes")
-        with inbound.serve_exposed(inbound.exposed(_free_port()), 8090, where, lambda e: None, "x"):
-            _until(lambda: not (where / inbound.EXPOSED).is_symlink())
         assert (mine / "notes").read_text(encoding="utf-8") == "the person's\n"
         # The folder itself, with one of the person's in its place.
         where.rename(tmp_path / "moved")

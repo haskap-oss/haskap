@@ -30,6 +30,7 @@ import urllib.parse
 from pathlib import Path
 
 from harness.entries import terminal_words
+from harness.runtime import anchored
 from harness.ui.words import tr
 
 DIR = "haskap-preview"
@@ -37,6 +38,8 @@ QUERY = "__haskap_preview"
 # How long a bridge's list of ports may be old before its run is taken to be gone.
 FRESH_S = 10.0
 MAX_HEAD = 65536
+# The longest list of ports a bridge writes (every port there is), in bytes.
+MAX_LIST = 1 << 19
 _PREVIEWS: dict[int, Preview] = {}
 # Whose page each port of this computer showed last: its preview folder. (A page stays open in the
 # browser when its run is over.)
@@ -64,17 +67,17 @@ def _dirs(folder: Path) -> list[tuple[str, Path]]:
     return out
 
 
-# Returns: The ports its bridge lists now in ``d`` (none when its list is old or missing).
+# Returns: The ports its bridge lists now in ``d`` (none when its list is old or missing). The jail can write there:
+#   a pipe in the list's place, or a link to what has no end, would hold the run's page.
 def ports_in(d: Path, now: float | None = None) -> list[int]:
     try:
-        doc = json.loads((d / "ports.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        doc = json.loads(anchored.read_bytes(d.parent, f"{d.name}/ports.json", MAX_LIST) or b"{}")
+        ports, at = list(doc["ports"]), float(doc["at"])
+    except (OSError, ValueError, TypeError, LookupError, RecursionError):
         return []
-    if not isinstance(doc, dict) or (now or time.time()) - float(doc.get("at") or 0) > FRESH_S:
+    if (now or time.time()) - at > FRESH_S or not (d / "bridge.sock").exists():
         return []
-    if not (d / "bridge.sock").exists():
-        return []
-    return [int(p) for p in doc.get("ports") or [] if isinstance(p, int) and 1024 <= p <= 65535]
+    return sorted({int(p) for p in ports if isinstance(p, int) and 1024 <= p <= 65535})
 
 
 # Returns: The run's live previews now, as its page shows them: [{"step", "port", "open"
@@ -97,12 +100,12 @@ def of_run(folder: Path) -> list[dict]:
 #   (what listens), "address" (host:port on this computer), "port" (that port), "inside" (its
 #   port in the jail)}].
 def exposed_of(folder: Path, now: float | None = None) -> list[dict]:
-    from harness.entries.inbound import EXPOSED
+    from harness.entries.inbound import exposed_file
 
     out = []
     for step, d in _dirs(folder):
         try:
-            doc = json.loads((d / EXPOSED).read_text(encoding="utf-8"))
+            doc = json.loads(exposed_file(d).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         # (Said again every few seconds while it is served: an old one is a run gone.)
