@@ -16,7 +16,8 @@ use regex_syntax::hir::{ClassUnicode, ClassUnicodeRange};
 
 type Span = (u32, u32);
 
-// How far a pattern with a look-around may go back over one text before it is taken to find nothing.
+// How far a pattern with a look-around may go back over one text before it is taken to find nothing (may_be_in
+// tells that apart).
 const STEPS: usize = 200_000_000;
 
 // The characters past ASCII that Python has as \w, as \d and as \s, as spans in order.
@@ -664,10 +665,16 @@ impl Re {
 
     // Returns: Whether the pattern is anywhere in ``text``.
     pub fn is_in(&self, text: &str) -> bool {
+        self.may_be_in(text).unwrap_or(false)
+    }
+
+    // Returns: Whether the pattern is anywhere in ``text``, None when that took too much to tell: what a safety
+    //   check must not take for "no".
+    pub fn may_be_in(&self, text: &str) -> Option<bool> {
         let (seen, _) = self.seen(text);
         match &self.engine {
-            Engine::Plain(re) => re.is_match(&seen),
-            Engine::Around(re) => re.is_match(&seen).unwrap_or(false),
+            Engine::Plain(re) => Some(re.is_match(&seen)),
+            Engine::Around(re) => re.is_match(&seen).ok(),
         }
     }
 
@@ -823,15 +830,43 @@ impl Halves {
     // Returns: What stands for the halves in ``texts``, and ``texts``.
     pub fn of<const N: usize>(texts: [&Bound<'_, PyAny>; N]) -> PyResult<(Halves, [String; N])> {
         let mut out = std::array::from_fn(|_| String::new());
+        let halves = Self::read(&texts, &mut out)?;
+        Ok((halves, out))
+    }
+
+    // Returns: What stands for the halves in ``texts``, and ``texts``.
+    pub fn many(texts: &[Bound<'_, PyAny>]) -> PyResult<(Halves, Vec<String>)> {
+        let mut out = vec![String::new(); texts.len()];
+        let halves = Self::read(&texts.iter().collect::<Vec<_>>(), &mut out)?;
+        Ok((halves, out))
+    }
+
+    // Returns: ``text`` with its halves as this, and what stands for them in both.
+    pub fn take(self, text: &Bound<'_, PyAny>) -> PyResult<(Halves, String)> {
+        let (halves, [read]) = Halves::of([text])?;
+        let Halves(Some(at)) = self else {
+            return Ok((halves, read));
+        };
+        let Halves(Some(there)) = halves else {
+            return Ok((self, read));
+        };
+        let moved = read.chars().map(|c| match c as u32 {
+            c if (there..there + 0x800).contains(&c) => at + (c - there),
+            c => c,
+        });
+        Ok((self, moved.filter_map(char::from_u32).collect()))
+    }
+
+    fn read(texts: &[&Bound<'_, PyAny>], into: &mut [String]) -> PyResult<Halves> {
         let mut sound = true;
-        for (text, out) in texts.iter().zip(&mut out) {
+        for (text, out) in texts.iter().zip(&mut *into) {
             match text.cast::<pyo3::types::PyString>()?.to_str() {
                 Ok(text) => *out = text.into(),
                 Err(_) => sound = false,
             }
         }
         if sound {
-            return Ok((Halves(None), out));
+            return Ok(Halves(None));
         }
         let mut units: Vec<Vec<u32>> = vec![];
         for text in texts {
@@ -844,14 +879,14 @@ impl Halves {
         let used = |at: u32| units.iter().flatten().any(|c| (at..at + 0x800).contains(c));
         let at = (0x9_0000..0xE_0000).step_by(0x800).find(|at| !used(*at));
         let at = at.unwrap_or(0x9_0000);
-        for (units, out) in units.iter().zip(&mut out) {
+        for (units, out) in units.iter().zip(into) {
             let each = units.iter().map(|c| match c {
                 c if HALVES.contains(c) => at + (c - HALVES.start()),
                 c => *c,
             });
             *out = each.filter_map(char::from_u32).collect();
         }
-        Ok((Halves(Some(at)), out))
+        Ok(Halves(Some(at)))
     }
 
     // Returns: ``text`` as Python's, each half given back.
@@ -939,6 +974,12 @@ pub fn len(text: &str) -> usize {
 
 // Returns: Python's text.splitlines().
 pub fn lines(text: &str) -> Vec<&str> {
+    let ended = lines_and_ends(text).into_iter();
+    ended.map(|(line, _)| line).collect()
+}
+
+// Returns: Each line of ``text`` (Python's splitlines) without its end, and with it.
+pub fn lines_and_ends(text: &str) -> Vec<(&str, &str)> {
     let (mut out, mut from, mut each) = (vec![], 0, text.char_indices().peekable());
     while let Some((at, c)) = each.next() {
         let ends = matches!(
@@ -948,15 +989,16 @@ pub fn lines(text: &str) -> Vec<&str> {
         if !ends {
             continue;
         }
-        out.push(&text[from..at]);
-        from = at + c.len_utf8();
+        let mut next = at + c.len_utf8();
         if c == '\r' && each.peek().is_some_and(|n| n.1 == '\n') {
             each.next();
-            from += 1;
+            next += 1;
         }
+        out.push((&text[from..at], &text[from..next]));
+        from = next;
     }
     if from < text.len() {
-        out.push(&text[from..]);
+        out.push((&text[from..], &text[from..]));
     }
     out
 }

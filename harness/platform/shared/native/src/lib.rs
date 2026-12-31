@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+mod checks;
 mod context;
 mod copied;
 mod entries;
@@ -43,6 +44,18 @@ mod haskap_native {
     use pyo3::prelude::*;
 
     // Parts that say themselves what Python calls: each at the end of its own file.
+    #[pymodule_export]
+    use crate::checks::deps::part as deps;
+    #[pymodule_export]
+    use crate::checks::efficacy::part as efficacy;
+    #[pymodule_export]
+    use crate::checks::gate::part as gate;
+    #[pymodule_export]
+    use crate::checks::quotes::part as quotes;
+    #[pymodule_export]
+    use crate::checks::secrets::part as secrets;
+    #[pymodule_export]
+    use crate::checks::version_ranges::part as version_ranges;
     #[pymodule_export]
     use crate::context::project_index::part as project_index;
     #[pymodule_export]
