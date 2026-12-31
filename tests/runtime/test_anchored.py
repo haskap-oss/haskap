@@ -14,7 +14,7 @@
 #   seen as itself, a new file only where nothing is, a folder removed whole with the links
 #   planted in it (a junction, a symbolic link where one may be made) removed themselves and
 #   their targets untouched, and a link to Haskap's own folder or file (a junction and a copy on
-#   Windows).
+#   Windows). A folder swept, a lock file opened and a folder further in copied follow no link.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -435,3 +435,57 @@ def test_a_folder_and_a_file_are_put_whole(tree, monkeypatch):
             anchored.put_bytes(root, "f", "not bytes")
         assert (root / "f").read_bytes() == b"old"
         assert sorted(p.name for p in root.iterdir()) == ["f", "new", "way"]
+
+
+# A folder is emptied of what is to go, itself in the place of a link; what a link in it leads to stays.
+def test_a_folder_is_swept_of_what_is_to_go(tree):
+    root, outside = tree
+    _link_folder(outside, root / "way")
+    assert anchored.swept(root, "way/in", lambda _n, _st: True) == root / "way" / "in"
+    assert [p.name for p in outside.iterdir()] == ["victim.txt"]
+    here = root / "way" / "in"
+    (here / "old" / "deep").mkdir(parents=True)
+    (here / "keep").write_bytes(b"kept")
+    _link_folder(outside, here / "led")
+    anchored.swept(root, "way/in", lambda n, _st: n != "keep")
+    assert [p.name for p in here.iterdir()] == ["keep"]
+    assert [p.name for p in outside.iterdir()] == ["victim.txt"]
+    with pytest.raises(anchored.UnsafePath):
+        anchored.swept(root, "way/in/keep", lambda _n, _st: True)
+
+
+# A lock file is made where none is or something else is in its place, and is the same one after that.
+def test_a_lock_file_is_never_opened_through_a_link(tree):
+    root, outside = tree
+    victim = outside / "victim.txt"
+    was = victim.read_bytes()
+    _link_file(victim, root / "a.lock")
+    (root / "b.lock").mkdir()
+    if not WINDOWS:
+        os.mkfifo(root / "c.lock")
+    for name in ("a.lock", "b.lock", "c.lock"):
+        one, two = anchored.lock_file(root, name), anchored.lock_file(root, name)
+        try:
+            os.write(one, b"x")
+            assert os.path.samestat(os.fstat(one), os.fstat(two))
+            assert (root / name).is_file() and not (root / name).is_symlink()
+        finally:
+            os.close(one)
+            os.close(two)
+    assert victim.read_bytes() == was
+
+
+# Of a folder further in than its anchor, no link on the way to it is followed.
+def test_a_tree_further_in_is_copied_from_where_it_is(tree):
+    root, outside = tree
+    (outside / "in").mkdir()
+    (outside / "in" / "f").write_bytes(b"theirs")
+    (root / "from" / "in").mkdir(parents=True)
+    (root / "from" / "in" / "f").write_bytes(b"ours")
+    _link_folder(outside / "in", root / "from" / "in" / "out")
+    assert anchored.put_tree(root, root, "to", "from/in") == ["out"]
+    assert [p.name for p in (root / "to").iterdir()] == ["f"]
+    _link_folder(outside, root / "way")
+    with pytest.raises(anchored.UnsafePath):
+        anchored.put_tree(root, root, "stolen", "way/in")
+    assert not (root / "stolen" / "f").exists()

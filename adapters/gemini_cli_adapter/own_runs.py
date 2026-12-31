@@ -18,7 +18,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import difflib
+import fnmatch
 import json
 import re
 import sys
@@ -259,10 +261,13 @@ def ended(at: own_sessions.Place, record: Path, gemini_dir: Path) -> str:
         return ""
     here = kept(at, "tmp") / name_of(at.name)
     anchored.folder(here, "chats")
-    for folder in (gemini_dir / "tmp").iterdir() if (gemini_dir / "tmp").is_dir() else ():
-        if folder.is_dir() and not folder.is_symlink():
-            for file in _sessions(folder):
-                own_sessions.copied(file, folder, here, f"chats/{file.name}")
+    # (The run could write there: what a link leads to, any folder of it, is none of its sessions.)
+    top, tmp = record.parent, (gemini_dir / "tmp").relative_to(record.parent).as_posix()
+    for name in anchored.names_in(top, tmp):
+        for file in anchored.names_in(top, f"{tmp}/{name}/chats"):
+            if any(fnmatch.fnmatchcase(file, f) for f in _FILES):
+                with contextlib.suppress(anchored.UnsafePath):
+                    anchored.put_file(top, f"{tmp}/{name}/chats/{file}", here, f"chats/{file}")
     files = _sessions(here)
     if not sid:
         found = own_sessions.newest(files)

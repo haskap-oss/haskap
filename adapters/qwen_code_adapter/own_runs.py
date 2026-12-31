@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import shlex
@@ -311,10 +312,13 @@ def ended(at: own_sessions.Place, record: Path, qwen_dir: Path, said: str = "") 
     except (OSError, ValueError):
         return ""
     here = project(at) / "chats"
-    for file in (qwen_dir / "projects").glob("*/chats/*.jsonl"):
-        if file.is_file() and not file.is_symlink() and not file.parent.parent.is_symlink() \
-                and ID.fullmatch(file.stem):
-            own_sessions.copied(file, qwen_dir / "projects", here, file.name)
+    # (The run could write there: what a link leads to, any folder of it, is none of its sessions.)
+    top, projects = record.parent, (qwen_dir / "projects").relative_to(record.parent).as_posix()
+    for name in anchored.names_in(top, projects):
+        for file in anchored.names_in(top, f"{projects}/{name}/chats"):
+            if file.endswith(".jsonl") and ID.fullmatch(file.removesuffix(".jsonl")):
+                with contextlib.suppress(anchored.UnsafePath):
+                    anchored.put_file(top, f"{projects}/{name}/chats/{file}", here, file)
     if not sid:
         found = own_sessions.newest(p for p in here.glob("*.jsonl") if ID.fullmatch(p.stem))
         sid = found.stem if found is not None and found.stat().st_mtime >= since else ""

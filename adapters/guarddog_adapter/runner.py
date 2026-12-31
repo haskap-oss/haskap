@@ -31,13 +31,13 @@ import csv
 import json
 import os
 import re
-import shutil
 from pathlib import Path
 
 from adapters._shared import outputs as collect_outputs
 from adapters._shared import scanner
 from adapters._shared.injail import plain_file
 from harness.entries.contract import LaunchPlan, Outcome
+from harness.runtime import anchored
 
 SHIM = Path(__file__).resolve().parent / "shim"
 REPORT = "guarddog.json"
@@ -415,7 +415,7 @@ def metadata_file(ws: Path, library, given: str, found: list, remote: list) -> s
 #   downloaded_timestamp), 0 for a file with none (a list it does not refresh, or unreadable).
 def _downloaded(path: Path) -> int:
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc = json.loads(anchored.read_bytes(path.parent, path.name) or b"")
     except (OSError, ValueError):
         return 0
     stamp = doc.get("downloaded_timestamp") if isinstance(doc, dict) else None
@@ -469,7 +469,7 @@ class _Runner:
             kept = cache / f.name
             if f.is_file() and not f.is_symlink() and not kept.is_symlink() and (
                     not kept.is_file() or _downloaded(f) > _downloaded(kept)):
-                shutil.copyfile(f, kept)
+                anchored.put_bytes(cache, f.name, f.read_bytes())
         from harness.entries import install
 
         python = install.venv_python(ctx.install_dir / "venv")

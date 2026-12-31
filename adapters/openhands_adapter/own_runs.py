@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 
 from adapters._shared import own_sessions
-from harness.runtime import anchored, file_lock
+from harness.runtime import anchored
 
 HOME_DIR = "openhands"
 CONVERSATIONS = f"{HOME_DIR}/conversations"
@@ -81,8 +81,7 @@ def person(at: own_sessions.Place) -> None:
 #   each conversation was stays its project's.
 def _model(at: own_sessions.Place) -> None:
     mine = own_sessions.own_folder(at)
-    with open(at.home / "projects.lock", "a+b") as held:
-        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+    with own_sessions.alone(at):
         theirs, ours = _doc(at.home, MODEL), _doc(mine, MODEL)
         if not (theirs or ours):
             return

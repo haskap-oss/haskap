@@ -13,12 +13,15 @@ import json
 import shutil
 import subprocess
 import sys
+import threading
 
 import pytest
 
+from adapters._shared import own_sessions
 from adapters.opencode_adapter import own_runs
 from harness.entries import install, registry
 from harness.runtime import toolchains
+from tests.entries.test_kept_home_links import SWAP
 from tests.entries.test_run_entry import _bwrap_works
 from tests.support import agent_runs, grant_probe
 
@@ -101,6 +104,38 @@ def test_its_project_and_a_session_that_goes_on(tmp_path):
         assert where.read_text().strip() == str(tmp_path / "two" / "ws")
         where.unlink()
         assert (sid in out.detail) == (line == "--continue")
+
+
+# While a command of a run puts a link to the person's folder in the place of what OpenCode keeps, again and
+# again, another run of the project starts: what Haskap does there reaches nothing of the person's.
+@jailed
+def test_a_run_that_goes_on_cannot_lead_haskap_to_the_persons_files(tmp_path):
+    project, theirs, ws = "one-00000000000000000001", tmp_path / "theirs", tmp_path / "one" / "ws"
+    (theirs / "photos").mkdir(parents=True)
+    for name in ("letter.txt", "photos/a.png"):
+        (theirs / name).write_text("the person's")
+    at = own_sessions.Place("opencode", ws, project)
+    swapped = own_runs.kept_home(at)[0] / "opencode"
+    ws.mkdir(parents=True)
+    (ws / "swap.py").write_text(SWAP.replace("print(flush=True)", "open('begun', 'w').close()"))
+    stand = agent_runs.Stand([("shell", {"command": (
+        f"timeout 6 python3 swap.py {swapped} {theirs} {swapped.parent}/aside; true"),
+        "description": "d"})], done="Fine.")
+    going = threading.Thread(target=agent_runs.run, args=(
+        "opencode", "change", tmp_path / "one", "Go.\n", stand), kwargs={**RUN, "project": project})
+    going.start()
+    tries, led = 0, 0
+    while going.is_alive():
+        if (ws / "begun").exists():
+            led += swapped.is_symlink()
+            tries += 1
+            try:
+                own_runs.kept_home(at)
+            except OSError:
+                pass
+    going.join()
+    assert tries > 20 and led, (tries, led)
+    assert sorted(p.name for p in theirs.rglob("*")) == ["a.png", "letter.txt", "photos"]
 
 
 @jailed

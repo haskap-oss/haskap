@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import uuid
 from pathlib import Path
 
@@ -104,7 +103,7 @@ def resumed(at: own_sessions.Place, found: dict[str, str], history: Path, record
             or not file.is_file():
         raise ValueError(f"Aider has no chat {sid} in Haskap")
     history.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(file, history)
+    anchored.put_file(file.parent, file.name, history.parent, history.name)
     was = anchored.digest(history.parent, history.name)
     record.write_text(json.dumps({"session": sid, "was": was}), encoding="utf-8")
     return [RESTORE]

@@ -26,6 +26,8 @@ import os
 import re
 import shlex
 import shutil
+import stat
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO
@@ -157,18 +159,19 @@ def project_folder(at: Place, parent: Path, named=str) -> Path:
     folder = parent / named(at.name)
     if folder.is_dir() and not folder.is_symlink():
         return folder
-    with open(at.home / "projects.lock", "a+b") as held:
-        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+    # (``parent`` may be in a folder a run writes in, which could put a link in its place at any moment.)
+    top, within = parent.parent, parent.name
+    with _locked(at.home):
         if not folder.is_dir() or folder.is_symlink():
-            making = parent / named(f"making-{at.name}")
-            remove(folder)
-            remove(making)
-            making.mkdir()
+            making = f"{within}/{named(f'making-{at.name}')}"
+            anchored.remove(top, f"{within}/{folder.name}")
+            anchored.remove(top, making)
+            anchored.folder(top, making)
             found = [p for p in (parent / named(n) for n in at.before)
                      if p.is_dir() and not p.is_symlink()]
             for old in sorted(found, key=_changed):
-                anchored.put_tree(old, parent, making.name)
-            file_lock.replace(making, folder)
+                anchored.put_tree(top, top, making, f"{within}/{old.name}")
+            file_lock.replace(top / making, folder)
     return folder
 
 
@@ -191,8 +194,7 @@ def own(at: Place, bring) -> Path:
     if folder.is_dir() and not folder.is_symlink():
         return folder
     at.home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with open(at.home / "projects.lock", "a+b") as held:
-        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+    with _locked(at.home):
         if not folder.is_dir() or folder.is_symlink():
             making = anchored.folder(at.home, APART, mode=0o700) / f"making-{at.name}"
             for p in (folder, making):
@@ -219,18 +221,21 @@ def worked_in(at: Place, folder: str) -> bool:
 # Errors: OSError when the disk is full or broken.
 def brought(source: Path, rel: str, folder: Path, to: str = "") -> None:
     from_, to = source / rel, to or rel
-    if any(p.is_symlink() for p in (from_, *(source / q for q in Path(rel).parents))):
+    try:
+        with anchored.parent_of(source, rel) as (d, name):
+            mode = anchored.lstat_at(d, name).st_mode
+    except (FileNotFoundError, anchored.UnsafePath):
         return
-    if from_.is_dir():
+    if stat.S_ISDIR(mode):
         try:
-            anchored.put_tree(from_, folder, to)
+            anchored.put_tree(source, folder, to, rel)
         except OSError as exc:
             _fault_of_ours(exc)
             for p in sorted(from_.rglob("*")):
                 if not p.is_symlink() and p.is_file():
                     brought(source, p.relative_to(source).as_posix(), folder,
                             f"{to}/{p.relative_to(from_).as_posix()}")
-    elif from_.is_file():
+    elif stat.S_ISREG(mode):
         try:
             anchored.put_file(source, rel, folder, to)
         except OSError as exc:
@@ -248,9 +253,19 @@ def _fault_of_ours(exc: OSError) -> None:
 @contextlib.contextmanager
 def alone(at: Place):
     at.home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with open(at.home / "projects.lock", "a+b") as held:
-        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+    with _locked(at.home):
         yield
+
+
+# Holds the lock of the entry's home ``home``, across processes. (No run is given the folder it is in.)
+@contextlib.contextmanager
+def _locked(home: Path):
+    held = anchored.lock_file(home, "projects.lock")
+    try:
+        file_lock.flock(held, file_lock.LOCK_EX)
+        yield
+    finally:
+        os.close(held)
 
 
 # The runs going on now, a file each in this folder of the home: the run's working copy and the session it
@@ -351,11 +366,10 @@ def _files(folder: Path, rel: str) -> dict[str, str]:
 @contextlib.contextmanager
 def _copied(mine: Path, rel: str):
     own = next(p for p in (mine, *mine.parents) if p.parent.name == APART)
-    with open(own.parent.parent / "projects.lock", "a+b") as held:
-        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+    with _locked(own.parent.parent):
         try:
-            noted = json.loads((own / COPIED).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            noted = json.loads(text(own, COPIED) or "{}")
+        except ValueError:
             noted = {}
         key = (mine / rel).relative_to(own).as_posix()
         was = dict(noted.get(key) or {})
@@ -477,8 +491,7 @@ def elsewhere(at: Place, mine: Path) -> list[Path]:
 def fetched(at: Place, mine: Path, rel: str, *more: str) -> bool:
     if (mine / rel).exists():
         return True
-    with open(at.home / "projects.lock", "a+b") as held:
-        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+    with _locked(at.home):
         making = at.home / APART / f"making-{at.name}"
         try:
             for place in elsewhere(at, mine):
@@ -513,12 +526,9 @@ def only_of(source: Path, to: Path, columns: dict[str, str], ids, then=()) -> No
     import time
     from contextlib import closing
 
-    if source.is_symlink() or not source.is_file():
-        return
     until = time.monotonic() + DATABASE_S
     try:
-        with closing(sqlite3.connect(f"{source.resolve().as_uri()}?mode=ro", uri=True, timeout=30)) as a, \
-                closing(sqlite3.connect(to)) as b:
+        with _database(source, 30) as a, closing(sqlite3.connect(to)) as b:
             a.backup(b)
             b.set_progress_handler(lambda: time.monotonic() > until, 100_000)
             b.execute("PRAGMA trusted_schema=OFF")
@@ -538,6 +548,8 @@ def only_of(source: Path, to: Path, columns: dict[str, str], ids, then=()) -> No
             b.commit()
             # (Nothing of the others is left in its free pages.)
             b.execute("VACUUM")
+    except (FileNotFoundError, anchored.UnsafePath):
+        return
     except sqlite3.Error as exc:
         remove(to)
         if type(exc) is sqlite3.DatabaseError:
@@ -545,19 +557,53 @@ def only_of(source: Path, to: Path, columns: dict[str, str], ids, then=()) -> No
         raise OSError(f"{source.name} cannot be read: {exc}") from None
 
 
+# Returns: (the folder no run can replace, the place in it) of ``path``, one a run could write in: the home of the
+#   entry it is in, else two folders up. What is done from there follows no link on the way.
+def inside(path: Path) -> tuple[Path, str]:
+    from harness.entries import homes
+
+    path = Path(path)
+    top = next((p for p in path.parents if p.parent.name == homes.FOLDER), path.parents[1])
+    return top, path.relative_to(top).as_posix()
+
+
+# Yields SQLite database ``db``, one a run could write in, open to be read (``write``: to be written too).
+# Errors: FileNotFoundError when it is not there; anchored.UnsafePath when it is no file, a link leads to it
+#   or something else was put in its place; sqlite3.Error.
+@contextlib.contextmanager
+def _database(db: Path, wait: float, write: bool = False):
+    import sqlite3
+
+    top, rel = inside(db)
+    with anchored.parent_of(top, rel) as (d, name):
+        if not stat.S_ISREG(anchored.lstat_at(d, name).st_mode):
+            raise anchored.UnsafePath(errno.EINVAL, f"{name} is a link or no file")
+        c = sqlite3.connect(f"{db.absolute().as_uri()}?mode={'rw' if write else 'ro'}", uri=True, timeout=wait)
+        try:
+            # (SQLite goes by the name: what it opened is to be the very file that is there without a link.)
+            if sys.platform.startswith("linux"):
+                here, held = os.stat(name, dir_fd=d, follow_symlinks=False), set()
+                for fd in os.listdir("/proc/self/fd"):
+                    with contextlib.suppress(OSError):
+                        got = os.fstat(int(fd))
+                        held.add((got.st_dev, got.st_ino))
+                if (here.st_dev, here.st_ino) not in held:
+                    raise anchored.UnsafePath(errno.ELOOP, f"{name} was replaced")
+            yield c
+        finally:
+            c.close()
+
+
 # Returns: The rows ``query`` gives with ``values`` in SQLite database ``db``, one a run could write in, read
 #   as it is; none for one that cannot be read.
 def rows(db: Path, query: str, values: tuple = ()) -> list[tuple]:
     import sqlite3
-    from contextlib import closing
 
-    if db.is_symlink() or not db.is_file():
-        return []
     try:
-        with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True, timeout=5)) as c:
+        with _database(db, 5) as c:
             c.execute("PRAGMA trusted_schema=OFF")
             return c.execute(query, values).fetchall()
-    except sqlite3.Error:
+    except (sqlite3.Error, OSError):
         return []
 
 
@@ -599,10 +645,9 @@ def renamed(db: Path, taken: set[str], columns: dict[str, tuple[str, ...]]) -> N
 # Errors: OSError when that cannot be done; ``to`` is then as it was.
 def added(extra: Path, to: Path, anew=()) -> None:
     import sqlite3
-    from contextlib import closing
 
     try:
-        with closing(sqlite3.connect(to, timeout=30)) as b:
+        with _database(to, 30, write=True) as b:
             b.execute("PRAGMA trusted_schema=OFF")
             b.execute("ATTACH DATABASE ? AS extra", (str(extra),))
             here = set(_tables(b))
@@ -645,15 +690,27 @@ def other_models(model: str, names) -> dict[str, str]:
 # ``keep`` (a pattern of whole names) allows stays, and no link.
 # Returns: The folder.
 def kept(home: Path, name: str, keep: re.Pattern) -> Path:
-    home = home / name
-    home.mkdir(mode=0o700, exist_ok=True)
-    for p in list(home.iterdir()):
-        if p.is_symlink() or not keep.fullmatch(p.name):
-            remove(p)
-    return home
+    return anchored.swept(home, name, lambda n, st: stat.S_ISLNK(st.st_mode) or not keep.fullmatch(n),
+                          mode=0o700)
 
 
-# Takes away file, link or folder ``p``, if it is there.
+# Makes folder ``rel`` of ``home`` and those on the way to it, private; a link or a file a run left in the place
+#   of one is taken away first.
+# Returns: The folder.
+def folder(home: Path, rel: str) -> Path:
+    way = ""
+    for part in Path(rel).parts:
+        way = f"{way}/{part}" if way else part
+        try:
+            anchored.folder(home, way, mode=0o700)
+        except anchored.UnsafePath:
+            anchored.remove(home, way)
+            anchored.folder(home, way, mode=0o700)
+    return Path(home, rel)
+
+
+# Takes away file, link or folder ``p``, if it is there: one of a folder that no run can put another in the
+#   place of (anchored.remove takes away one further in).
 def remove(p: Path) -> None:
     if p.is_dir() and not p.is_symlink():
         shutil.rmtree(p, ignore_errors=True)
@@ -720,8 +777,8 @@ LAST = "last-sessions.json"
 #   (a pattern of whole ids) allows.
 def _noted(at: Place, shape: re.Pattern) -> dict:
     try:
-        got = json.loads((at.home / LAST).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        got = json.loads(text(at.home, LAST))
+    except ValueError:
         return {}
     return {k: v for k, v in got.items() if isinstance(v, str) and shape.fullmatch(v)} \
         if isinstance(got, dict) else {}
@@ -730,10 +787,8 @@ def _noted(at: Place, shape: re.Pattern) -> dict:
 # Notes session ``sid`` as the last one of its project, when it is a session's id.
 def note_last(at: Place, sid: str, shape: re.Pattern) -> None:
     if shape.fullmatch(sid or ""):
-        with open(at.home / "projects.lock", "a+b") as held:
-            file_lock.flock(held.fileno(), file_lock.LOCK_EX)
-            (at.home / LAST).write_text(json.dumps({**_noted(at, shape), at.name: sid}),
-                                        encoding="utf-8")
+        with _locked(at.home):
+            put(at.home, LAST, json.dumps({**_noted(at, shape), at.name: sid}))
 
 
 # Returns: The last session noted of the project (under its earlier names while it has none under its

@@ -201,8 +201,8 @@ def app_config(source: Path, home: Path, bare: str, provider: str) -> None:
     # (Its app could write in its home: a link left there is replaced, never followed.)
     anchored.put_bytes(home, "LLM_CONFIG_template.json",
                        json.dumps(moved(template), indent=1).encode())
-    for own in sorted((home / "config").glob("*/LLM_CONFIG.json")):
-        rel = own.relative_to(home).as_posix()
+    for name in anchored.names_in(home, "config"):
+        rel = f"config/{name}/LLM_CONFIG.json"
         try:
             cfg = json.loads(anchored.read_bytes(home, rel) or b"")
         except (OSError, ValueError):
@@ -246,8 +246,7 @@ class _Runner:
 
         # Its memory, kept across runs in the home Haskap keeps for it: the one its web app
         # (the app entry point) builds, which its analyst recalls here as there.
-        memory = homes.home(ctx.entry.id) / "bambooai" / MEMORY
-        memory.parent.mkdir(parents=True, exist_ok=True)
+        memory = anchored.folder(homes.home(ctx.entry.id), "bambooai") / MEMORY
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         ctx.scratch.mkdir(parents=True, exist_ok=True)
         (ctx.scratch / "LLM_CONFIG.json").write_text(
@@ -310,8 +309,8 @@ class _Runner:
 
         provider = provider_of(ctx)
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
-        home = homes.home(ctx.entry.id) / "bambooai"
-        home.mkdir(parents=True, exist_ok=True)
+        # (Its app could write there: a link it left in its place is replaced, never followed.)
+        home = anchored.folder(homes.home(ctx.entry.id), "bambooai")
         app_config(ctx.entry.source_dir, home, bare, provider)
         from harness.entries import install
 

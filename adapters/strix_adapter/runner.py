@@ -416,12 +416,13 @@ class _Runner:
         if run is not None:
             # Every file of its run, as it wrote them.
             # (Its jail could write there and in its outputs: no link out of either is followed.)
-            anchored.put_tree(run, ctx.outputs_dir, f"strix/{run.name}")
-            md_files = sorted(p.name for p in run.glob("*.md"))
+            work, at = homes.home(ctx.entry.id) / RUNS, f"strix_runs/{run.name}"
+            anchored.put_tree(work, ctx.outputs_dir, f"strix/{run.name}", at)
+            md_files = [n for n in anchored.names_in(work, at) if n.endswith(".md")]
             for name, to in (("findings.sarif", scanner.FINDINGS),
                              *((n, "report.md") for n in md_files[-1:])):
                 with contextlib.suppress(FileNotFoundError, anchored.UnsafePath):
-                    anchored.put_file(run, name, ctx.outputs_dir, to)
+                    anchored.put_file(work, f"{at}/{name}", ctx.outputs_dir, to)
         outputs, problems = collect_outputs.collect(ctx)
         if getattr(getattr(ctx, "entry_point", None), "id", "") == INTERACTIVE:
             return _interactive_outcome(ctx, returncode, outputs, problems, run)

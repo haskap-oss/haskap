@@ -146,11 +146,8 @@ def kept_home(at: own_sessions.Place) -> tuple[Path, Path]:
     out = []
     for kind, keep in KEPT.items():
         folder = own_sessions.kept(own_sessions.own(at, _bring), kind, re.compile("opencode"))
-        inside = folder / "opencode"
-        inside.mkdir(exist_ok=True)
-        for p in list(inside.iterdir()):
-            if p.is_symlink() or not keep.fullmatch(p.name):
-                own_sessions.remove(p)
+        own_sessions.folder(folder, "opencode")
+        own_sessions.kept(folder, "opencode", keep)
         out.append(folder)
     return out[0], out[1]
 

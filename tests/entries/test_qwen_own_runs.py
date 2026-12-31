@@ -19,7 +19,7 @@ import pytest
 
 from adapters._shared import own_sessions
 from adapters.qwen_code_adapter import own_runs, runner
-from harness.entries import install, registry
+from harness.entries import homes, install, registry
 from harness.runtime import toolchains
 from tests.entries.test_run_entry import _bwrap_works
 from tests.support import agent_programs, agent_runs, grant_probe
@@ -81,6 +81,25 @@ def test_a_session_goes_on_in_another_copy(tmp_path):
     with pytest.raises(ValueError, match="no session"):
         agent_runs.run("qwen-code", "change", tmp_path / "two",
                        "qwen: --resume 00000000-0000-0000-0000-000000000000\nMORE\n", stand, **RUN)
+
+
+# What it takes in from the run's own folder after it is never what a link there leads to: a session of the
+# person's own Qwen Code, which the next run would be given.
+@jailed
+@pytest.mark.parametrize("moved", [".qwen/projects", ".qwen"])
+def test_a_link_a_run_leaves_brings_in_none_of_the_persons_sessions(tmp_path, moved):
+    ws, persons = tmp_path / "one" / "ws", tmp_path / "persons"
+    ws.mkdir(parents=True)
+    file = persons / ".qwen/projects/own/chats/11111111-2222-4333-8444-555555555555.jsonl"
+    file.parent.mkdir(parents=True)
+    file.write_text(json.dumps({"sessionId": "11111111-2222-4333-8444-555555555555", "said": "PERSONSWORDS"}))
+    away = f"{moved}.away"
+    stand = agent_runs.Stand([_bash(f'cd ~ && mv {moved} {away} && ln -s "{persons}/{moved}" {moved} '
+                                    f'&& readlink {moved} > "{ws}/did.txt"')])
+    agent_runs.run("qwen-code", "change", tmp_path / "one", "FIRSTWORDS\n", stand, **RUN)
+    assert (ws / "did.txt").read_text().strip() == str(persons / moved)
+    held = [p for p in homes.home("qwen-code").rglob("*") if p.is_file() and not p.is_symlink()]
+    assert held and not [p for p in held if b"PERSONSWORDS" in p.read_bytes()]
 
 
 # An extension of the project (its server, a hook, a command) and a file of tool servers.

@@ -16,11 +16,10 @@ from __future__ import annotations
 import json
 import re
 import secrets
-from contextlib import contextmanager
 from pathlib import Path
 
 from adapters._shared import own_sessions
-from harness.runtime import anchored, file_lock
+from harness.runtime import anchored
 
 # Its folder in its home and in each project's own there, and that of its sessions in both.
 HOME_DIR = "jcode"
@@ -118,19 +117,12 @@ def _siphash(data: bytes) -> int:
     return a ^ b ^ c ^ d
 
 
-@contextmanager
-def _locked(at: own_sessions.Place):
-    with open(at.home / "projects.lock", "a+b") as held:
-        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
-        yield
-
-
 # Gives the run with ``scratch`` what jcode remembers of the person and of the project.
 # Returns: The folder it is given it in, and may write.
 def begin(at: own_sessions.Place, scratch: Path) -> Path:
     settle(at)
     mine, key = own(at), secrets.token_hex(8)
-    with _locked(at):
+    with own_sessions.alone(at):
         given = {PERSON: _doc(at.home, f"{HOME_DIR}/memory/{PERSON}"),
                  f"{PROJECTS}/{memory_name(str(at.workspace))}.json": _doc(mine, MEMORY)}
         anchored.folder(mine, f"{RUNS}/{key}/{PROJECTS}")
@@ -147,7 +139,7 @@ def settle(at: own_sessions.Place, key: str = "") -> None:
     from adapters.jcode_adapter import wakes
 
     mine = own(at)
-    with _locked(at):
+    with own_sessions.alone(at):
         for path in sorted((mine / RUNS).glob("*.json")):
             note = _doc(mine, f"{RUNS}/{path.name}")
             if path.stem != key and not wakes._over(note):

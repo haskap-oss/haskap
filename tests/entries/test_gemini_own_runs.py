@@ -86,6 +86,25 @@ def test_a_session_goes_on_in_another_copy(tmp_path):
                        "gemini: --resume 00000000-0000-0000-0000-000000000000\nMORE\n", stand, **RUN)
 
 
+# What it takes in from the run's own folder after it is never what a link there leads to: a session of the
+# person's own Gemini CLI, which the next run would be given.
+@jailed
+@pytest.mark.parametrize("moved", [".gemini/tmp"])
+def test_a_link_a_run_leaves_brings_in_none_of_the_persons_sessions(tmp_path, moved):
+    ws, persons = tmp_path / "one" / "ws", tmp_path / "persons"
+    ws.mkdir(parents=True)
+    file = persons / ".gemini/tmp/own/chats/session-2026-01-01T00-00-11111111.json"
+    file.parent.mkdir(parents=True)
+    file.write_text(json.dumps({"sessionId": "11111111-2222-4333-8444-555555555555", "said": "PERSONSWORDS"}))
+    away = f"{moved}.away"
+    stand = agent_runs.Stand([_bash(f'cd ~ && mv {moved} {away} && ln -s "{persons}/{moved}" {moved} '
+                                    f'&& readlink {moved} > "{ws}/did.txt"')])
+    agent_runs.run("gemini-cli", "change", tmp_path / "one", "FIRSTWORDS\n", stand, **RUN)
+    assert (ws / "did.txt").read_text().strip() == str(persons / moved)
+    held = [p for p in homes.home("gemini-cli").rglob("*") if p.is_file() and not p.is_symlink()]
+    assert held and not [p for p in held if b"PERSONSWORDS" in p.read_bytes()]
+
+
 # An extension of the project (its server, a hook, words), a rule file, and a git worktree; with a
 # project whose settings turn the hooks off, and Haskap's by name.
 @jailed

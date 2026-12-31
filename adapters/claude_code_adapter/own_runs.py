@@ -287,8 +287,8 @@ def resumed(given: own_sessions.Given, config: Path, at: own_sessions.Place, ter
             own_sessions.copied(found, found.parents[2], config, f"{to}/{found.name}")
         except OSError:
             raise ValueError(f"Claude Code has no session {found.stem} in Haskap") from None
-        if theirs.is_dir() and not theirs.is_symlink():
-            anchored.put_tree(theirs, config, f"{to}/{found.stem}")
+        own_sessions.brought(found.parents[2], theirs.relative_to(found.parents[2]).as_posix(), config,
+                             f"{to}/{found.stem}")
     return ["--resume", found.stem, *fork]
 
 
@@ -564,8 +564,7 @@ def plugin_data(at: own_sessions.Place, name: str, said: list[str]) -> Path:
     if folder.is_dir():
         return folder
     top.mkdir(mode=0o700, exist_ok=True)
-    with open(at.home / "projects.lock", "a+b") as held:
-        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+    with own_sessions.alone(at):
         if not folder.is_dir():
             if old.is_dir() and any(old.iterdir()):
                 if _only(at):

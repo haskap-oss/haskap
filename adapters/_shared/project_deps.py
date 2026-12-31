@@ -129,7 +129,7 @@ def install(ctx, python: Path, project: Path) -> Deps:
 
 
 def _prune(root: Path, keep: Path) -> None:
-    sets = sorted((p for p in root.iterdir() if p.is_dir() and p.name != "cache"),
+    sets = sorted((p for p in root.iterdir() if p.is_dir() and not p.is_symlink() and p.name != "cache"),
                   key=lambda p: p.stat().st_mtime, reverse=True)
     for old in [p for p in sets if p != keep][KEEP - 1:]:
         shutil.rmtree(old, ignore_errors=True)

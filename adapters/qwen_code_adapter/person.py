@@ -17,8 +17,8 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
-import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 from adapters._shared import gemini_family as family
 from adapters._shared import own_sessions, signed_in_mcp
 from adapters._shared.injail import project_config
+from harness.runtime import anchored
 
 HOME, DIR, AGENTS = "person", ".qwen", ".agents"
 # Its own folder's parts another run reads as they are: what holds no program Qwen Code starts by
@@ -62,33 +63,29 @@ def folder(entry_id: str) -> Path:
     from harness.entries import homes
 
     home = own_sessions.kept(homes.home(entry_id), HOME, re.compile(r"\.qwen|\.agents"))
-    for at in (home / DIR, home / AGENTS, home / DIR / "extensions"):
-        if at.is_symlink() or at.exists() and not at.is_dir():
-            at.unlink()
-        at.mkdir(mode=0o700, exist_ok=True)
+    for name in (AGENTS, f"{DIR}/extensions"):
+        own_sessions.folder(home, name)
     return home
 
 
 # Returns: What the file ``path`` holds, "" for none, or for a link.
 def _text(path: Path) -> str:
     try:
-        with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)), encoding="utf-8") as f:
-            return f.read()
+        return (anchored.read_bytes(*own_sessions.inside(path)) or b"").decode("utf-8")
     except (OSError, ValueError):
         return ""
 
 
 # Returns: The JSON object in ``path`` (comments allowed, as Qwen Code allows them), {} for none.
 def _json(path: Path) -> dict:
-    if path.is_symlink():
-        return {}
-    doc = project_config.read_json(path)[0]
+    doc = project_config.read_json(path, own_sessions.inside(path)[0])[0]
     return doc if isinstance(doc, dict) else {}
 
 
 # Writes ``doc`` in ``path`` whole.
 def _write(path: Path, doc) -> None:
-    own_sessions.put(path.parent, path.name, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
+    top, rel = own_sessions.inside(path)
+    own_sessions.put(top, rel, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
 
 
 # Returns: ``settings`` without what Haskap decides (KEYS, its sign-in, its model).
@@ -109,7 +106,8 @@ def home(entry_id: str) -> Path:
     at = folder(entry_id)
     qwen = at / DIR
     for name in (*PASSING, "projects"):
-        own_sessions.remove(qwen / name)
+        with contextlib.suppress(OSError):
+            anchored.remove(at, f"{DIR}/{name}")
     path = qwen / "settings.json"
     had = _json(path)
     if had and (new := _ours_out(had)) != had:
@@ -304,8 +302,4 @@ def given(entry_id: str, qwen_dir: Path, server: Path, risk_socket: str, grant: 
 
 # Returns: The folder its channels keep who is paired and their chats in, for the ``channel`` runs to write.
 def channels(entry_id: str) -> Path:
-    at = folder(entry_id) / DIR / "channels"
-    if at.is_symlink() or at.exists() and not at.is_dir():
-        at.unlink()
-    at.mkdir(mode=0o700, exist_ok=True)
-    return at
+    return own_sessions.folder(folder(entry_id), f"{DIR}/channels")

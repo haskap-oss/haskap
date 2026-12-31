@@ -23,6 +23,7 @@ from pathlib import Path
 from adapters._shared import own_sessions
 from adapters._shared.injail import plain_file
 from adapters._shared.project_copy import copy_plugin
+from harness.runtime import anchored
 
 HERE = Path(__file__).resolve().parent
 TURNS = HERE / "shim" / "codex_turns.py"
@@ -325,30 +326,16 @@ def fetch(at: own_sessions.Place, which: str | None) -> None:
 # Makes Codex's kept home of the project ready: only what is kept (KEPT) stays.
 # Returns: The home ($CODEX_HOME).
 def kept_home(at: own_sessions.Place) -> Path:
-    home = own_sessions.own(at, _bring) / "codex"
-    home.mkdir(mode=0o700, exist_ok=True)
-    for p in list(home.iterdir()):
-        if not KEPT.match(p.name) or p.is_symlink():
-            _remove(p)
+    # (Another run of the project may write there at this moment: each folder is emptied by handle.)
+    mine = own_sessions.own(at, _bring)
+    home = own_sessions.kept(mine, "codex", KEPT)
     for name in EMPTY:
-        p = home / name
-        if p.is_dir() and any(p.iterdir()) or p.exists() and not p.is_dir():
-            _remove(p)
-        p.mkdir(exist_ok=True)
-    pictures = home / "generated_images"
+        own_sessions.folder(home, name)
+        anchored.swept(mine, f"codex/{name}", lambda _n, _st: True)
     old = time.time() - PICTURES_KEPT_S
-    for p in list(pictures.iterdir()) if pictures.is_dir() else []:
-        if p.lstat().st_mtime < old:
-            _remove(p)
+    if (home / "generated_images").is_dir():
+        anchored.swept(mine, "codex/generated_images", lambda _n, st: st.st_mtime < old)
     return home
-
-
-# Takes away file, link or folder ``p``, if it is there.
-def _remove(p: Path) -> None:
-    if p.is_dir() and not p.is_symlink():
-        shutil.rmtree(p, ignore_errors=True)
-    else:
-        p.unlink(missing_ok=True)
 
 
 # Returns: Haskap's copies of the files it gives in ``home`` ((copy, place) pairs), written in
@@ -359,10 +346,13 @@ def given_files(home: Path, folder: Path, config: str, notes: str) -> tuple[tupl
     text = {"config.toml": config, "hooks.json": '{"hooks": {}}\n', ".env": "", "AGENTS.md": notes}
     for name in GIVEN:
         (folder / name).write_text(text[name], encoding="utf-8")
-        place = home / name
-        if place.is_symlink() or not place.is_file():
-            _remove(place)
-            place.touch(mode=0o600)
+        try:
+            there = anchored.read_bytes(home, name, 0) is not None
+        except OSError:
+            there = False
+        if not there:
+            anchored.remove(home, name)
+            anchored.put_bytes(home, name, b"", mode=0o600)
     return tuple((folder / name, home / name) for name in GIVEN)
 
 
