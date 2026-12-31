@@ -3,7 +3,7 @@
 #   GPU, which connections there are) is asked once for that answer. The catalog's page asks each of
 #   its 115 cards the same things.
 # Used by: harness.ui.entries_routes (the catalog), harness.entries.support, packs, sizes, install,
-#   accounts, services, harness.runtime.request_limit.
+#   accounts, services, harness.runtime.request_limit, harness.runtime.toolchains.
 #
 # Only inside ``answer()``, on the thread that is in it, and only for what is read there: the next
 # answer asks again, so nothing here is ever older than the answer it is in. Outside it, ``of`` is
