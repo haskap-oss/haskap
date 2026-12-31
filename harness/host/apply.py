@@ -275,7 +275,7 @@ def _apply_branch(run, node_id: str, *, by: str, branch_name: str = "") -> dict:
     branch = branch_name or BRANCH_PREFIX + run.run_id
     ref = f"refs/heads/{branch}"
     have = host_git.run_confined(repo, "rev-parse", "--verify", "--quiet",
-                                 f"{ref}^{{commit}}").stdout.strip()
+                                 f"{ref}^{{commit}}", persons=True).stdout.strip()
     if have and have != cand["commit"]:
         return {"ok": False, "patch": patch,
                 "why": f"the branch {branch} already exists in {repo} at another commit"}
@@ -299,7 +299,7 @@ def _apply_branch(run, node_id: str, *, by: str, branch_name: str = "") -> dict:
             proc = host_git.run_confined(
                 repo, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
                 "--end-of-options", source, f"refs/frozen/candidate:{ref}",
-                writable=(git_dir,), readable=(source,))
+                writable=(git_dir,), readable=(source,), persons=True)
         finally:
             if source != str(cand["frozen"]):
                 Path(source).unlink(missing_ok=True)
@@ -307,9 +307,9 @@ def _apply_branch(run, node_id: str, *, by: str, branch_name: str = "") -> dict:
             return {"ok": False, "patch": patch,
                     "why": f"git could not make the branch: {proc.stderr.strip()[:300]}"}
     tip = host_git.run_confined(repo, "rev-parse", "--verify", "--quiet",
-                                f"{ref}^{{commit}}").stdout.strip()
+                                f"{ref}^{{commit}}", persons=True).stdout.strip()
     tree = host_git.run_confined(repo, "rev-parse", "--verify", "--quiet",
-                                 f"{ref}^{{tree}}").stdout.strip()
+                                 f"{ref}^{{tree}}", persons=True).stdout.strip()
     if tip != cand["commit"] or tree != cand["tree"]:
         return {"ok": False, "patch": patch,
                 "why": f"the branch {branch} does not hold the checked commit and tree"}

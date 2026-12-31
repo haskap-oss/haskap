@@ -82,6 +82,8 @@ class Copies:
     def __init__(self, folder: Path, leave_out: tuple[str, ...] = ()) -> None:
         self.folder = Path(folder)
         self.leave_out = leave_out
+        # Folders outside ``folder`` that the run's repository borrows objects from (harness.host.kept_copies).
+        self.objects_from: tuple[Path, ...] = ()
 
     # Returns: The bare repository of ``name``'s snapshots, made when it is not there. A route's
     #   reads the run's objects, so a file nobody changed is kept once.
@@ -111,7 +113,8 @@ class Copies:
     def _git(self, repo: Path, ws: Path, *args: str, writable=()) -> str:
         got = host_git.run_confined(ws, f"--git-dir={repo.resolve()}",
                                     f"--work-tree={Path(ws).resolve()}", *args,
-                                    writable=[repo.resolve(), *writable])
+                                    writable=[repo.resolve(), *writable],
+                                    readable=[self.folder.resolve(), *self.objects_from])
         if got.returncode:
             raise CopiesError(f"git {args[0]} failed: {got.stderr.strip()[:400]}")
         return got.stdout

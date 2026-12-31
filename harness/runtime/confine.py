@@ -140,8 +140,8 @@ def _add(ruleset: int, path: str, access: int, exact: bool = False) -> None:
 #   installs the _no_sockets seccomp filter after the Landlock step.
 # Grants read and execute on readable_roots(hidden, readable) (a path removed since it was
 # listed is skipped: fewer rights, never more), listing only (read directory) beneath each
-# listable directory, every handled right but execute on the existing _DEVICES, and every
-# handled right beneath writable.
+# listable directory, every handled right but execute on the existing _DEVICES (but one that
+# hidden names itself), and every handled right beneath writable.
 # Signal and abstract-socket scoping is applied only from ABI 6 and the TCP refusal
 # only from ABI 4: this function does not enforce MIN_ABI (main does).
 def restrict(writable: list[str], *, network: bool = True, hidden: Sequence[str] = (),
@@ -170,7 +170,7 @@ def restrict(writable: list[str], *, network: bool = True, hidden: Sequence[str]
             if os.path.isdir(path):
                 _add(ruleset, path, _READ_DIR)
         for dev in _DEVICES:
-            if os.path.exists(dev):
+            if os.path.exists(dev) and dev not in hidden:
                 _add(ruleset, dev, handled & ~_EXECUTE)
         for path in writable:
             _add(ruleset, path, handled)
@@ -190,7 +190,8 @@ def restrict(writable: list[str], *, network: bool = True, hidden: Sequence[str]
 #   one (a kept path beneath a hidden one is readable again, a hidden path beneath that is
 #   hidden again). Rules go on whole subtrees with one answer; a directory with a hidden or
 #   kept path beneath it gets none itself (it can be passed through, not listed) and its
-#   entries are judged one by one. An entry is judged where it resolves, and that resolved
+#   entries are judged one by one; of a hidden directory only those that lead to a hidden or
+#   kept path. An entry is judged where it resolves, and that resolved
 #   path is returned (restrict puts the rule there only if it is still that place: _add's
 #   exact); a link to a place with such a path beneath it, and an entry that cannot be
 #   listed or resolved, get no rule (fails closed). "/" itself is never hidden.
@@ -200,6 +201,12 @@ def readable_roots(hidden: Sequence[str], keep: Sequence[str] = ()) -> list[str]
         return ["/"]
     kept = {os.path.realpath(k) for k in keep if k and os.path.isabs(k)} - hide
     rules = hide | kept
+    # A place whose nearest one above has the same answer says nothing new, and would only keep the folder
+    # above it from being listed (a working copy named together with its own .git).
+    for one in sorted(rules, key=len, reverse=True):
+        over = max((r for r in rules if one.startswith(r + "/")), key=len, default="")
+        if (over in kept) == (one in kept) if over else one in kept:
+            rules.discard(one)
 
     # Whether a rule path lies strictly beneath the resolved path real.
     def below(real: str) -> bool:
@@ -216,10 +223,15 @@ def readable_roots(hidden: Sequence[str], keep: Sequence[str] = ()) -> list[str]
     todo = ["/"]
     while todo:
         d = todo.pop()
-        try:
-            names = sorted(os.listdir(d))
-        except OSError:
-            continue
+        if d != "/" and not readable(d):
+            # Of a hidden folder only the ways to the places named in it matter: all else in it is hidden,
+            # and what a link in it leads to is judged where it is. (Not listed: a /tmp holds thousands.)
+            names = sorted({r[len(d) + 1:].split("/", 1)[0] for r in rules if r.startswith(d + "/")})
+        else:
+            try:
+                names = sorted(os.listdir(d))
+            except OSError:
+                continue
         for name in names:
             p = os.path.join(d, name)
             try:
