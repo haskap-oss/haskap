@@ -16,6 +16,7 @@ mod providers;
 mod py;
 mod record;
 mod runtime;
+mod url;
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -59,6 +60,8 @@ mod haskap_native {
     use crate::providers::search::part as search;
     #[pymodule_export]
     use crate::providers::wire::part as wire;
+    #[pymodule_export]
+    use crate::runtime::browser_relay::part as browser_relay;
     #[pymodule_export]
     use crate::runtime::processes::part as processes;
     #[pymodule_export]

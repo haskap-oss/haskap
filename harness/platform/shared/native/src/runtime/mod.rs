@@ -2,5 +2,6 @@
 // Purpose: The parts of harness/runtime that are in Rust.
 // Used by: harness/platform/shared/native/src/lib.rs.
 
+pub mod browser_relay;
 pub mod processes;
 pub mod proxy;
