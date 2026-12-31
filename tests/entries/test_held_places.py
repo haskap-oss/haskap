@@ -311,3 +311,17 @@ def test_a_browsers_kept_profile_is_the_one_checked(run, tmp_path, monkeypatch, 
     finally:
         shutil.rmtree(ptmp, ignore_errors=True)
     _untouched(run)
+
+
+# A link in the folder of the homes that leads round to itself takes nothing away from the other homes.
+def test_a_link_to_itself_among_the_homes_is_left_out(tmp_path, monkeypatch):
+    monkeypatch.setattr("harness.paths.data_dir", lambda: tmp_path)
+    kept, disk = tmp_path / "entry-homes", tmp_path / "disk"
+    kept.mkdir()
+    disk.mkdir()
+    (kept / "round").symlink_to(kept / "round")
+    (kept / "moved").symlink_to(disk)
+    ptmp = tmp_path / "p"
+    ptmp.mkdir()
+    roots = broker.Broker(ptmp / "s", private_tmp=ptmp, writable=[])._shared_roots()
+    assert disk in roots and kept in roots

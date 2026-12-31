@@ -33,11 +33,15 @@
 //     pinned Python on its packages (HASKAP_MODELAUDIT), as shim/bin/modelaudit is elsewhere:
 //     Node starts no script there. Its `modelaudit --version`, asked through a shell, finds
 //     shim/bin/modelaudit.cmd.
+//   Its global settings (promptfoo.yaml: the account and the server its evals are shared to, the
+//     key it is signed in with) are the run's own file (HASKAP_PROMPTFOO_SETTINGS), not the one
+//     in its settings folder, which every run on any project writes and which counts before the
+//     person's connected account; only the email its account has is kept there.
 //   Everything else (promptfoo, each package's own code, the config's options) runs as it is.
 // Used by: adapters/promptfoo_adapter/shim/haskap_promptfoo.py (node --import).
 
 import childProcess, { spawn } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import fs, { existsSync, mkdirSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { registerHooks, syncBuiltinESMExports } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -64,6 +68,59 @@ const CODEX_HOOK = !INJAIL ? '' : (WINDOWS && process.env.HASKAP_CODEX_HOOK) || 
 const SHELL_MATCHER = WINDOWS ? 'Bash|PowerShell' : 'Bash';
 // Seconds Haskap's check may take before a command (Claude Code's adapter gives the same).
 const HOOK_TIMEOUT = 600;
+
+// Its global settings: the run's own file ``OWN`` in place of ``SHARED``, the one in its settings
+// folder; the email of its account there is put in the first and kept in the second, but the one
+// Haskap saved from the promptfoo Cloud account (MARK: haskap_promptfoo.py) without that account.
+const SHARED = process.env.PROMPTFOO_CONFIG_DIR
+  ? join(process.env.PROMPTFOO_CONFIG_DIR, 'promptfoo.yaml') : '';
+const OWN = process.env.HASKAP_PROMPTFOO_SETTINGS || '';
+const MARK = '.haskap-cloud-email';
+
+// Returns: The account's email in the global settings file ``path``, "" for none.
+function emailIn(path) {
+  try {
+    const said = /^account:[ \t]*\n(?:[ \t]+.*\n)*?[ \t]+email:[ \t]*(.*)$/m.exec(readText(path));
+    return /^(['"]?)([^\s@'"\\]+@[^\s@'"\\]+)\1$/.exec(said ? said[1].trim() : '')?.[2] || '';
+  } catch {
+    return '';
+  }
+}
+
+const readText = ((read) => (path) => read(path, 'utf8'))(fs.readFileSync);
+if (SHARED && OWN) {
+  const { existsSync: exists, writeFileSync: write } = fs;
+  const setEmail = (path, email) => write(path, `account:\n  email: ${JSON.stringify(email)}\n`);
+  const theirs = emailIn(SHARED);
+  if (!exists(OWN) && theirs) {
+    let saved = '';
+    try {
+      saved = readText(join(dirname(SHARED), MARK)).trim();
+    } catch {
+      // (None was saved.)
+    }
+    if (process.env.PROMPTFOO_API_KEY || theirs !== saved) {
+      setEmail(OWN, theirs);
+    }
+  }
+  for (const name of ['existsSync', 'readFileSync', 'writeFileSync']) {
+    const own = fs[name];
+    fs[name] = function haskapSettings(path, ...more) {
+      if (path !== SHARED) {
+        return own.call(this, path, ...more);
+      }
+      const got = own.call(this, OWN, ...more);
+      if (name === 'writeFileSync' && !process.env.PROMPTFOO_API_KEY) {
+        const email = emailIn(OWN);
+        if (email && email !== emailIn(SHARED)) {
+          setEmail(SHARED, email);
+        }
+      }
+      return got;
+    };
+  }
+  syncBuiltinESMExports();
+}
 
 // Returns: The source of the module given in place of package ``kind`` at ``real``.
 function source(kind, real) {

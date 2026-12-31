@@ -231,14 +231,14 @@ class _Runner:
 
         # (The interpreter its environment runs on, where it is not in the installation.)
         interpreter = install.interpreter_root(ctx.install_dir)
-        # (Its home, where its proxy's root certificate is kept: root_ca.)
-        kept = plan.get("ca_load") or plan.get("ca_keep")
+        # (Its home, where its proxy's root certificate is kept: root_ca. Written only by the run that makes
+        # it: your browser may trust the one that is there.)
+        loads, keeps = ((Path(plan[k]).parent,) if plan.get(k) else () for k in ("ca_load", "ca_keep"))
         return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch,
                           ro=(ctx.install_dir, HERE / "shim", ctx.workspace,
                               *((Path(library),) if library is not None else ()),
-                              *((interpreter,) if interpreter is not None else ())),
-                          rw=(ctx.outputs_dir, ctx.scratch,
-                              *((Path(kept).parent,) if kept else ())),
+                              *((interpreter,) if interpreter is not None else ()), *loads),
+                          rw=(ctx.outputs_dir, ctx.scratch, *keeps),
                           exposed_port=int(plan.get("proxy_port") or 0))
 
     # Returns: The plan's fields for its daemon or GUI: the port the person opens (its daemon's

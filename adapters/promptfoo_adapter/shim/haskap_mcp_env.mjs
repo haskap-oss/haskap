@@ -15,8 +15,9 @@
 //     home Haskap puts under its HOME (manifest pack.keeps: ~/promptfoo and ~/transformers), so
 //     an agent's evals are kept between runs beside its own runs' and its viewer shows them; where
 //     a run has none (on a machine), promptfoo's own ~/.promptfoo and ~/.cache, which end with it;
+//   * its global settings a file of the run's own (HASKAP_PROMPTFOO_SETTINGS: the preload says why);
 //   * on the person's promptfoo Cloud account (PROMPTFOO_API_KEY, its remote generation on),
-//     the account's email in its global settings (promptfoo.yaml's account.email there),
+//     the account's email in those settings (account.email),
 //     as `promptfoo auth login` saves it: from the account's own GET /api/v1/users/me, as that
 //     login asks it (src/globalConfig/cloud.ts validateApiToken). Its red team's remote
 //     generation asks for that email first and, without it, prompts on its standard input,
@@ -28,7 +29,7 @@
 // Used by: the promptfoo entry's agent mode: its MCP server (adapters/promptfoo_adapter/
 //   manifest.yaml pack.mcp) and its skills' command (shim/promptfoo.mjs).
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const PREFIX = 'HASKAP_TOOL__';
@@ -63,6 +64,11 @@ if (HOME && !process.env.HASKAP_TRANSFORMERS_CACHE) {
   process.env.HASKAP_TRANSFORMERS_CACHE = existsSync(`${HOME}/transformers`)
     ? `${HOME}/transformers` : `${HOME}/.cache/promptfoo-transformers`;
 }
+if (HOME && !process.env.HASKAP_PROMPTFOO_SETTINGS) {
+  // (Its settings folder as src/util/config/manage.ts: ~/.promptfoo when none is named.)
+  process.env.PROMPTFOO_CONFIG_DIR ||= `${HOME}/.promptfoo`;
+  process.env.HASKAP_PROMPTFOO_SETTINGS = `${HOME}/.haskap-promptfoo.yaml`;
+}
 // (By process.platform and process.arch, as the Codex SDK picks it: runner.py's CODEX.)
 const CODEX = {
   'linux-x64': 'x86_64-unknown-linux-musl',
@@ -76,14 +82,12 @@ if (!process.env.HASKAP_CODEX_BIN && process.env.HASKAP_CODEX_PACKAGES && CODEX)
     + `-${process.arch}/vendor/${CODEX}/bin/codex${process.platform === 'win32' ? '.exe' : ''}`;
 }
 
-// (Its settings folder: PROMPTFOO_CONFIG_DIR, else ~/.promptfoo, as src/util/config/manage.ts.)
 async function savedCloudEmail() {
   const key = process.env.PROMPTFOO_API_KEY;
-  if (!key || process.env.PROMPTFOO_DISABLE_REMOTE_GENERATION || !process.env.HOME) {
+  const file = process.env.HASKAP_PROMPTFOO_SETTINGS;
+  if (!key || process.env.PROMPTFOO_DISABLE_REMOTE_GENERATION || !file) {
     return;
   }
-  const dir = process.env.PROMPTFOO_CONFIG_DIR || `${process.env.HOME}/.promptfoo`;
-  const file = `${dir}/promptfoo.yaml`;
   const saved = existsSync(file) ? readFileSync(file, 'utf8') : '';
   if (/^account:/m.test(saved)) {
     return;
@@ -99,9 +103,14 @@ async function savedCloudEmail() {
     });
     const email = res.ok ? (await res.json())?.user?.email : undefined;
     if (typeof email === 'string' && /^[^\s@]+@[^\s@]+$/.test(email)) {
-      mkdirSync(dir, { recursive: true });
       const sep = saved && !saved.endsWith('\n') ? '\n' : '';
-      appendFileSync(file, `${sep}account:\n  email: ${JSON.stringify(email)}\n`);
+      const said = `account:\n  email: ${JSON.stringify(email)}\n`;
+      writeFileSync(file, `${saved}${sep}${said}`);
+      // (Kept too, as shim/haskap_promptfoo.py save_cloud_email keeps it.)
+      const dir = process.env.PROMPTFOO_CONFIG_DIR;
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(`${dir}/promptfoo.yaml`, said);
+      writeFileSync(`${dir}/.haskap-cloud-email`, `${email}\n`);
     }
   } catch {
     // (Not reached, or no answer: promptfoo then does as it does without the email.)

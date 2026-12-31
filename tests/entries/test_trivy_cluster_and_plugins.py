@@ -469,7 +469,7 @@ def test_a_plugin_runs_with_none_of_the_persons_accounts(tmp_path, monkeypatch):
     assert outcome.status == "completed", (outcome, printed)
     assert int(printed.split("report bytes:")[1].split()[0]) > 500, printed
     # Its files are kept apart from what Trivy's own scans read.
-    assert (tmp_path / "home" / "plugins" / ".trivy" / "plugins" / "count").is_dir()
+    assert len(list((tmp_path / "home" / "plugins").glob("*/.trivy/plugins/count"))) == 1
 
 
 def test_a_plugin_line_names_a_plugin(tmp_path, monkeypatch):
@@ -479,6 +479,15 @@ def test_a_plugin_line_names_a_plugin(tmp_path, monkeypatch):
     assert plan.accounts is False and tmp_path / "home" / "cache" not in plan.rw
     assert list(plan.argv)[-6:] == ["plugin", "run", "--", "count@v1.0", "--flag"][-6:] or \
         list(plan.argv)[-5:] == ["plugin", "run", "--", "count@v1.0", "--flag"]
+    # No other plugin, and no scan, changes the program it is.
+    kept = {p for p in plan.rw if p.is_relative_to(tmp_path / "home")}
+    other = trivy.RUNNER.prepare(_ctx("trivy", tmp_path, point="plugin", task="plugin: other\n"))
+    assert kept & set(other.rw) == {tmp_path / "home" / "plugins" / "cache"} and len(kept) == 2
+    assert Path(plan.env["XDG_DATA_HOME"]) in kept and plan.env["XDG_DATA_HOME"] != other.env["XDG_DATA_HOME"]
+    (tmp_path / "home" / "cache").symlink_to(tmp_path)
+    scan = trivy.RUNNER.prepare(_ctx("trivy", tmp_path, point="fs", task=""))
+    assert {p for p in scan.rw if p.is_relative_to(tmp_path / "home")} == {tmp_path / "home" / "cache"}
+    assert not (tmp_path / "home" / "cache").is_symlink()
     for task, why in (("run it\n", "name the plugin"), ("plugin: --help\n", "not a Trivy plugin"),
                       ("plugin: count\nscan: k8s\n", "fs or config"),
                       ("plugin: count\ntrivy: --severity HIGH\n", "say which scan")):

@@ -548,8 +548,7 @@ These keep such notes:
 * **Gemini CLI:** what it remembers of you (its own GEMINI.md).
 * **goose:** the apps it made.
 * **jcode:** what it remembers with the scope "global".
-* **OpenHands**, with `tools: tom`: its notes about you and its Tom agent's
-  profile of you.
+* **OpenHands**, with `tools: tom`: its Tom agent's profile of you.
 
 What was kept while all projects' was in one place is copied to the project it
 names, and stays there too. What names none is given to no run by itself and

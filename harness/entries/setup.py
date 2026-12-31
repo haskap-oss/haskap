@@ -574,9 +574,10 @@ def delete_home(entry, *, running: bool = False) -> bool:
                            "first.", name=entry.manifest.name)
     from harness.entries import homes
 
-    file_lock.rmtree(home)
+    # (What waits there to be put in the home first: cut off between, it would bring back what was deleted.)
     if (beside := homes.programs(home)).is_dir():
         file_lock.rmtree(beside)
+    file_lock.rmtree(home)
     return True
 
 

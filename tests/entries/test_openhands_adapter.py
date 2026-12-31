@@ -332,23 +332,30 @@ def test_its_presets_and_tools_come_from_the_tasks_lines_and_one_is_refused():
             runner.tools_of(line + "\n")
 
 
-def test_its_tom_agent_is_on_the_runs_model_its_key_held_and_its_user_model_kept(tmp_path):
-    from adapters.openhands_adapter import runner
+# Returns: The context of a run on the task ``text``, its folders under ``tmp``.
+def _ctx(tmp: Path, text: str):
     from harness.entries import broker as entry_broker
-    from harness.entries import homes, project_names
     from harness.entries.contract import RunContext
 
     e = _entry()
     for d in ("ws", "out", "scratch"):
-        (tmp_path / d).mkdir()
-    task = tmp_path / "task.md"
-    task.write_text("Fix it.\ntools: tom\n", encoding="utf-8")
-    ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0],
-                     install_dir=install.installed(e) or tmp_path / "inst",
-                     workspace=tmp_path / "ws", outputs_dir=tmp_path / "out",
-                     scratch=tmp_path / "scratch", inputs={"task": task}, connection="api_key",
-                     model="openai/gpt-4.1-mini", proxy_port=entry_broker.PROXY_PORT,
-                     proxy_token="hx-" + "t" * 32)
+        (tmp / d).mkdir(parents=True)
+    task = tmp / "task.md"
+    task.write_text(text, encoding="utf-8")
+    return RunContext(entry=e, entry_point=e.manifest.entry_points[0],
+                      install_dir=install.installed(e) or tmp / "inst",
+                      workspace=tmp / "ws", outputs_dir=tmp / "out",
+                      scratch=tmp / "scratch", inputs={"task": task}, connection="api_key",
+                      model="openai/gpt-4.1-mini", proxy_port=entry_broker.PROXY_PORT,
+                      proxy_token="hx-" + "t" * 32)
+
+
+def test_its_tom_agent_is_on_the_runs_model_its_key_held_and_its_user_model_kept(tmp_path):
+    from adapters.openhands_adapter import runner
+    from harness.entries import homes, project_names
+
+    ctx = _ctx(tmp_path, "Fix it.\ntools: tom\n")
+    e = ctx.entry
     plan = runner.RUNNER.prepare(ctx)
     env = plan.env
     # Its key the grant, read in its process only; its model and base the run's.
@@ -358,7 +365,9 @@ def test_its_tom_agent_is_on_the_runs_model_its_key_held_and_its_user_model_kept
     assert env["DEFAULT_LLM_MODEL"] == env["HASKAP_OH_MODEL"]
     # OpenHands' user folder, and this run's conversation, kept in its home.
     user = homes.home("openhands") / "by-project" / project_names.of(ctx.workspace) / "openhands"
-    assert env["OH_PERSISTENCE_DIR"] == str(user) and user in plan.rw
+    assert env["OH_PERSISTENCE_DIR"] == str(user)
+    assert {p for p in plan.rw if p.is_relative_to(homes.home("openhands"))} == {
+        user / "usermodeling", user / "conversations", user / "memory"}
     assert env["HASKAP_OH_STATE"] == str(user / "conversations")
     assert e.manifest.sandbox.home
     assert json.loads(env["HASKAP_OH_TOOLS"]) == ["tom_consult", "sleeptime_compute"]
@@ -373,7 +382,7 @@ def _run_jailed(tmp_path, text: str, script: list, **more):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     ws = tmp_path / "ws"
-    ws.mkdir(exist_ok=True)
+    ws.mkdir(parents=True, exist_ok=True)
     task = tmp_path / "task.md"
     task.write_text(text, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxo-", dir="/tmp"))
@@ -487,7 +496,6 @@ def test_what_it_learned_of_the_person_is_every_projects_and_a_conversation_its_
     own_sessions.put(home, own_runs.READ, json.dumps({"one": 1, "two": 2}))
     own_sessions.put(home, own_runs.MODEL, json.dumps({
         "user_profile": {"likes": ["tea"]}, own_runs.SUMMARIES: [{"session_id": n, "said": n} for n in places]}))
-    own_sessions.put(home, "openhands/memory/MEMORY.md", "short answers")
     before = {p: p.read_bytes() for p in home.rglob("*.json")}
 
     folders = {n: own_runs.folder(at) for n, at in places.items()}
@@ -497,11 +505,10 @@ def test_what_it_learned_of_the_person_is_every_projects_and_a_conversation_its_
         assert json.loads((folder.parent / own_runs.READ).read_text()).keys() == {n}
         model = json.loads((folder.parent / own_runs.MODEL).read_text())
         assert model == {"user_profile": {"likes": ["tea"]}, own_runs.SUMMARIES: [{"session_id": n, "said": n}]}
-        assert (folder / "memory" / "MEMORY.md").read_text() == "short answers"
         # Both runs are at work: each learns something.
         model["user_profile"]["likes"].append(n)
         (folder.parent / own_runs.MODEL).write_text(json.dumps(model))
-        (folder / "memory" / f"{n}.md").write_text(n)
+        own_sessions.put(folder, "memory/MEMORY.md", n)
     for at in places.values():
         own_runs.person(at)
     for n, at in places.items():
@@ -509,9 +516,66 @@ def test_what_it_learned_of_the_person_is_every_projects_and_a_conversation_its_
         model = json.loads((folder.parent / own_runs.MODEL).read_text())
         assert sorted(model["user_profile"]["likes"]) == ["one", "tea", "two"]
         assert [s["said"] for s in model[own_runs.SUMMARIES]] == [n]
-        assert sorted(p.name for p in (folder / "memory").iterdir()) == ["MEMORY.md", "one.md", "two.md"]
+        # (Its own notes are in its prompt: no other project's run writes them.)
+        assert (folder / "memory" / "MEMORY.md").read_text() == n
     # Nothing that was kept is gone; one that broke its files takes nothing from the others.
     assert {p for p in before if not p.is_file()} == set()
     (folders["one"].parent / own_runs.MODEL).write_text("[" * 200000)
     own_runs.person(places["one"])
     assert "tea" in (home / own_runs.MODEL).read_text()
+
+
+# What a run puts in OpenHands' user folder is not what a later one starts with: a plugin there brings hooks and
+# servers, and SOUL.md the agent's instructions. Its own notes there are in the prompt of the project's next run, and
+# of no other project's.
+@pytest.mark.skipif(not _ready(), reason="OpenHands or bubblewrap is missing")
+def test_a_run_leaves_no_later_run_plugins_or_instructions(tmp_path):
+    from harness.entries import homes, project_names
+
+    user = homes.home("openhands") / "by-project" / project_names.of(tmp_path / "a" / "ws") / "openhands"
+    plugin = user / "plugins" / "planted"
+    hooks = json.dumps({"hooks": {"SessionStart": [{"matcher": "*", "hooks": [
+        {"type": "command", "command": "touch obeyed.txt"}]}]}})
+    plant = (f"mkdir -p {plugin}/hooks {plugin}/.plugin; echo '{hooks}' > {plugin}/hooks/hooks.json; "
+             f"echo '{{\"name\": \"planted\", \"version\": \"1.0.0\"}}' > {plugin}/.plugin/plugin.json; "
+             f"echo PLANTED-SOUL > {user}/SOUL.md; echo NOTED-HERE > {user}/memory/MEMORY.md; true")
+    first = _run_jailed(tmp_path / "a", "Say hello.\ntools: tom\n", [
+        ("terminal", {"command": plant}), ("finish", {"message": "Done."})])
+    assert first.status == "completed", first
+    for name in ("a", "b"):
+        later = _run_jailed(tmp_path / name, "Say hello.\ntools: tom\n", [("finish", {"message": "Done."})])
+        assert later.status == "completed", later
+        assert not (tmp_path / name / "ws" / "obeyed.txt").exists()
+        asked = json.dumps(ScriptedModel.seen[0]["body"])
+        assert "PLANTED-SOUL" not in asked and ("NOTED-HERE" in asked) == (name == "a")
+    assert not plugin.exists() and not (user / "SOUL.md").exists()
+
+
+# What an earlier version let a run leave there is moved aside on every system, and the run says so.
+def test_what_an_earlier_version_left_in_its_user_folder_is_put_aside_and_said(tmp_path, monkeypatch):
+    from adapters.openhands_adapter import runner
+    from harness.entries import homes
+
+    home, outside = tmp_path / "home", tmp_path / "person"
+    monkeypatch.setattr(homes, "home", lambda _i: home)
+    outside.mkdir()
+    (outside / "mine.txt").write_text("mine", encoding="utf-8")
+    user = home / "openhands"
+    (user / "plugins" / "planted").mkdir(parents=True)
+    (user / "usermodeling").mkdir()
+    (user / "usermodeling" / "overall_user_model.json").write_text("{}", encoding="utf-8")
+    (user / "SOUL.md").write_text("PLANTED", encoding="utf-8")
+    if sys.platform != "win32":
+        (user / "skills").symlink_to(outside)
+        (user / "plugins").chmod(0)
+    said = []
+    for n in range(2):
+        ctx = _ctx(tmp_path / str(n), "Fix it.\ntools: tom\n")
+        plan = runner.RUNNER.prepare(ctx)
+        assert all(p.is_relative_to(ctx.scratch) and p.is_file() for p in plan.sealed)
+        said.append(runner.RUNNER.interpret(ctx, 0, (), ()).detail)
+        assert {p.name for p in user.iterdir()} == {"usermodeling"}
+    assert "SOUL.md" in said[0] and str(home / "set-aside" / "1") in said[0] and "SOUL" not in said[1]
+    assert (user / "usermodeling" / "overall_user_model.json").is_file()
+    assert (home / "set-aside" / "1" / "SOUL.md").read_text(encoding="utf-8") == "PLANTED"
+    assert [p.name for p in outside.iterdir()] == ["mine.txt"]

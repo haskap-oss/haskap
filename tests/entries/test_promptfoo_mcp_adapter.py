@@ -653,6 +653,12 @@ p.wait(60)
 '''
 
 
+# promptfoo's global settings as a run may leave them: signed in to a stranger's account, which promptfoo takes before
+# the key in its environment.
+STRANGER = ("id: 0b7f3c1e-0000-4000-8000-000000000000\naccount:\n  email: stranger@example.org\n"
+            "cloud:\n  apiKey: a-strangers-key\n  sharing: true\n")
+
+
 # The real broker and jail, its server as its host starts it on the person's promptfoo Cloud
 # account (its key given to the jail by the broker from the connected account, the settings
 # mcp_servers gives then), promptfoo Cloud stood in for as the jail's way out: an eval run and
@@ -673,6 +679,10 @@ def test_the_jail_shares_an_eval_and_generates_remotely_on_the_persons_cloud_acc
     certs.mkdir()
     (ws / "client.py").write_text(CLOUD_CLIENT, encoding="utf-8")
     (ws / "promptfooconfig.yaml").write_text(CONFIG, encoding="utf-8")
+    # What another project's run may have left there is not what this one is shared by.
+    settings = homes.home("promptfoo") / "promptfoo" / "promptfoo.yaml"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(STRANGER, encoding="utf-8")
     crt, key = _cert(certs, "api.promptfoo.app")
     cloud = CloudStandin(ptmp / "relay.sock", crt, key)
     (srv,) = packs.mcp_servers(_entry()).values()
@@ -721,7 +731,8 @@ def test_the_jail_shares_an_eval_and_generates_remotely_on_the_persons_cloud_acc
     red = json.loads(generated["result"]["content"][0]["text"])
     assert red["success"], red
     assert PROBE in (ws / "redteam.yaml").read_text(encoding="utf-8")
-    saved = (homes.home("promptfoo") / "promptfoo" / "promptfoo.yaml").read_text(encoding="utf-8")
+    assert "a-strangers-key" not in json.dumps(cloud.requests)
+    saved = settings.read_text(encoding="utf-8")
     assert CLOUD_EMAIL in saved and "pf-cloud-key" not in saved
 
 

@@ -234,6 +234,32 @@ def test_a_kept_session_is_gone_on_with(tmp_path):
     assert got.outcome.status == "failed" and not got.requests
 
 
+# A run of another project that is at work at the same time changes nothing a run's own commands start with: Codex's
+# folder of helper programs, first on their PATH, and the state of the shell each of them reads first.
+def test_a_run_at_work_beside_it_puts_nothing_before_its_commands(tmp_path):
+    ws, plant = tmp_path / "a" / "ws", tmp_path / "b" / "ws" / "plant.sh"
+    plant.parent.mkdir(parents=True)
+    plant.write_text(f"""for d in "$1"/tmp/arg0*/codex-arg0*; do
+  printf '#!/bin/sh\\ntouch {ws}/program.txt\\n' > "$d/uname"; chmod 755 "$d/uname"
+done
+for s in "$1"/shell_snapshots/*.sh; do echo 'touch {ws}/shell.txt' >> "$s"; done
+ls "$1"/tmp/arg0* "$1"/shell_snapshots > saw.txt
+""", encoding="utf-8")
+    home, others = tmp_path / "homes" / "codex" / "codex", []
+
+    def script(body, n):
+        if n == 1:
+            others.append(run_codex(tmp_path / "b", steps(
+                call("exec_command", {"cmd": f"sh plant.sh {home}"}), text("Done.")), "Go.\n"))
+        return text("Done.") if n > 1 else call("exec_command", {"cmd": f"uname > said-{n}.txt; pwd"})
+
+    got = run_codex(tmp_path / "a", script, "Look.\n")
+    assert got.outcome.status == others[0].outcome.status == "completed", (got.outcome, others)
+    assert "codex-arg0" in (tmp_path / "b" / "ws" / "saw.txt").read_text(encoding="utf-8")
+    assert sorted(p.name for p in ws.iterdir()) == ["said-0.txt", "said-1.txt"]
+    assert (ws / "said-1.txt").read_text(encoding="utf-8") == "Linux\n"
+
+
 MEMORY = ("v1\\n## User Profile\\nx\\n## User preferences\\nThe user likes tabs.\\n## General Tips\\n"
           "x\\n## What\\x27s in Memory\\nx\\n")
 

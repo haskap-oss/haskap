@@ -29,12 +29,12 @@
 #   update checks, and, without the person's promptfoo Cloud account, sharing and remote
 #   generation); its database and cache are in its home, kept across runs.
 #   On the person's promptfoo Cloud account (--cloud: PROMPTFOO_API_KEY), the account's email
-#   is in its global settings (PROMPTFOO_CONFIG_DIR/promptfoo.yaml account.email), as `promptfoo
+#   is in the run's global settings (HASKAP_PROMPTFOO_SETTINGS, account.email), as `promptfoo
 #   auth login` saves it: from the account's own GET /api/v1/users/me, as that login asks it
 #   (src/globalConfig/cloud.ts validateApiToken), so its red team's email check finds it
 #   instead of asking on a terminal it does not have; never invented, the key never written.
-#   Without the account, an email Haskap saved so is taken out again, as `promptfoo auth
-#   logout` does (CLOUD_EMAIL_MARK).
+#   Without the account, an email Haskap saved so is not taken, as after `promptfoo auth
+#   logout` (CLOUD_EMAIL_MARK).
 # Used by: adapters/promptfoo_adapter/runner.py (run inside the entry's jail with the system
 #   Python: python3 -I haskap_promptfoo.py ...).
 #
@@ -91,76 +91,23 @@ def heard(cmd: list[str], cwd: Path, timeout: int) -> subprocess.CompletedProces
 
 
 # The file in its settings folder naming the email Haskap saved there from the person's
-# promptfoo Cloud account (save_cloud_email), so it is taken out again without the account.
+# promptfoo Cloud account (save_cloud_email), so it is not taken without the account.
 CLOUD_EMAIL_MARK = ".haskap-cloud-email"
 
 
-# Returns: ``text`` (its global settings, promptfoo.yaml as js-yaml writes it) with its
-#   top-level account's email set to ``email`` ("" takes it out), its other settings kept.
-def with_account_email(text: str, email: str) -> str:
-    lines = text.splitlines()
-    at = next((i for i, ln in enumerate(lines) if ln.split("#", 1)[0].rstrip() in (
-        "account:", "account: {}")), None)
-    mine = [f"  email: {json.dumps(email)}"] if email else []
-    if at is None:
-        return text if not email else (
-            text + ("\n" if text and not text.endswith("\n") else "") + "account:\n"
-            + "\n".join(mine) + "\n")
-    end = at + 1
-    while end < len(lines) and (lines[end][:1] in (" ", "\t") or not lines[end].strip()):
-        end += 1
-    block = [ln for ln in lines[at + 1:end] if not ln.lstrip().startswith("email:")]
-    if not email and not block:
-        out = lines[:at] + lines[end:]
-    else:
-        out = [*lines[:at], "account:" if (mine or block) else "account: {}", *mine, *block,
-               *lines[end:]]
-    return "\n".join(out) + ("\n" if out else "")
-
-
-# Returns: The email its global settings ``text`` name for its account, else "".
-def account_email(text: str) -> str:
-    import re
-
-    m = re.search(r"^account:[ \t]*\n(?:(?:[ \t]+.*|[ \t]*)\n)*?[ \t]+email:[ \t]*(.*)$", text,
-                  re.MULTILINE)
-    value = m.group(1).strip() if m else ""
-    if value[:1] in ("'", '"'):
-        try:
-            value = json.loads(value) if value[0] == '"' else value[1:-1].replace("''", "'")
-        except ValueError:
-            return ""
-    return value
-
-
-# Saves the email of the person's promptfoo Cloud account (PROMPTFOO_API_KEY) in its global
-# settings, as `promptfoo auth login` does, when none is saved there: the account's own
+# Saves the email of the person's promptfoo Cloud account (PROMPTFOO_API_KEY) in the run's global
+# settings (HASKAP_PROMPTFOO_SETTINGS), as `promptfoo auth login` does: the account's own
 # GET /api/v1/users/me at its API (PROMPTFOO_CLOUD_API_URL, else promptfoo Cloud's), through
-# the run's way out; ``cloud`` False takes out the one it saved (CLOUD_EMAIL_MARK). Nothing is
-# written when it cannot be had: promptfoo then does as it would.
+# the run's way out. It is kept in its settings folder too, for a run that does not reach the
+# account (marked, so one without the account does not take it: shim/haskap_node_preload.mjs).
+# Nothing is written when it cannot be had: promptfoo then does as it would.
 def save_cloud_email(cloud: bool) -> None:
     import os
     import re
     import urllib.request
 
-    home = os.environ.get("HOME", "")
-    where = Path(os.environ.get("PROMPTFOO_CONFIG_DIR") or (Path(home) / ".promptfoo"))
-    settings, mark = where / "promptfoo.yaml", where / CLOUD_EMAIL_MARK
-    try:
-        text = settings.read_text(encoding="utf-8") if settings.is_file() else ""
-    except OSError:
-        return
-    key = os.environ.get("PROMPTFOO_API_KEY", "")
-    if not cloud or not key:
-        try:
-            ours = mark.read_text(encoding="utf-8").strip() if mark.is_file() else ""
-        except OSError:
-            ours = ""
-        if ours and account_email(text) == ours:
-            settings.write_text(with_account_email(text, ""), encoding="utf-8")
-        mark.unlink(missing_ok=True)
-        return
-    if account_email(text):
+    key, own = os.environ.get("PROMPTFOO_API_KEY", ""), os.environ.get("HASKAP_PROMPTFOO_SETTINGS", "")
+    if not cloud or not key or not own:
         return
     api = (os.environ.get("PROMPTFOO_CLOUD_API_URL") or "https://api.promptfoo.app").rstrip("/")
     req = urllib.request.Request(f"{api}/api/v1/users/me",
@@ -172,9 +119,13 @@ def save_cloud_email(cloud: bool) -> None:
         return
     if not isinstance(email, str) or not re.fullmatch(r"[^\s@]+@[^\s@]+", email):
         return
-    where.mkdir(parents=True, exist_ok=True)
-    settings.write_text(with_account_email(text, email), encoding="utf-8")
-    mark.write_text(email + "\n", encoding="utf-8")
+    said, where = f"account:\n  email: {json.dumps(email)}\n", os.environ.get("PROMPTFOO_CONFIG_DIR", "")
+    Path(own).write_text(said, encoding="utf-8")
+    if where:
+        with contextlib.suppress(OSError):
+            Path(where).mkdir(parents=True, exist_ok=True)
+            (Path(where) / "promptfoo.yaml").write_text(said, encoding="utf-8")
+            (Path(where) / CLOUD_EMAIL_MARK).write_text(email + "\n", encoding="utf-8")
 
 
 # Returns: The files to judge under ``root`` (text files, no hidden folder, sorted, at most
@@ -586,8 +537,7 @@ def main(argv: list[str] | None = None) -> int:
         import ollama_api
 
         os.environ["OLLAMA_BASE_URL"] = f"http://127.0.0.1:{ollama_api.serve(ollama_api.PORT)}"
-    # The person's promptfoo Cloud account's email where its own sign-in saves it (or the
-    # one saved so taken out, without the account).
+    # The person's promptfoo Cloud account's email where its own sign-in saves it.
     save_cloud_email(args.cloud)
     options = json.loads(args.options)
     formats = [f for f in args.formats.split(",") if f]

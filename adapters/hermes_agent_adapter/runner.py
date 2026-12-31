@@ -137,6 +137,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import shlex
@@ -191,6 +192,8 @@ EXTRAS_LOG = "extras-refused.jsonl"
 # database through a link, so each run works on a copy, and what it added or changed is merged
 # back when it ends, never copied over another run's (adapters/hermes_agent_adapter/sessions.py).
 STATE_DB = "state.db"
+# What is to be said of that history as the run began (in the run's scratch, sealed).
+HISTORY_SAID = "history-said.txt"
 # The run's baseline copy of it, in its scratch (what its merge compares against).
 STATE_BASE = "state.base.db"
 # The folder of the home Haskap keeps for it that is its package manager's store.
@@ -843,8 +846,9 @@ class _Runner:
         if not (hermes / STATE_DB).exists():
             from adapters.hermes_agent_adapter import sessions
 
-            sessions.start_copy(kept / STATE_DB, hermes / STATE_DB, s / STATE_BASE,
-                                ctx.workspace)
+            began = sessions.start_copy(kept / STATE_DB, hermes / STATE_DB, s / STATE_BASE,
+                                        ctx.workspace)
+            anchored.put_bytes(s, HISTORY_SAID, began.encode())
         conf, allow, dotenv = (hermes / "config.yaml", hermes / "shell-hooks-allowlist.json",
                                hermes / ".env")
         conf.write_text(yaml.safe_dump(config(ctx, chosen.terminal_config(
@@ -988,7 +992,8 @@ class _Runner:
                               *(_windows_ro() if windows else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, s,
                               *(shared if ours else (*(kept / n for n in WRITTEN), own))),
-                          sealed=(conf, allow, dotenv, shell.parent),
+                          sealed=(conf, allow, dotenv, shell.parent,
+                                  *(p for p in (s / HISTORY_SAID,) if p.is_file())),
                           # Its Webapp's inner port (behind surfaces.py's listener).
                           preview_exclude=(WEBAPP_INNER,) if point == "webapp" else (),
                           # Its extras are built with the pinned toolchain alone: the
@@ -1037,6 +1042,8 @@ class _Runner:
             if anchored.read_bytes(ctx.scratch, "hermes-home/.env") is not None:
                 anchored.write_bytes(ctx.scratch, "hermes-home/.env", b"")
         if ctx.entry_point.id == EXTRAS_POINT:
+            with contextlib.suppress(OSError, ValueError):
+                added.settled(kept_home(ctx), ctx.entry.source_dir, base_site(ctx.install_dir))
             return
         from adapters.hermes_agent_adapter import extras
 
@@ -1057,16 +1064,18 @@ class _Runner:
         self.ended(ctx)
         # What its run added to its session history, merged into the home Haskap keeps for it.
         db, left = ctx.scratch / "hermes-home" / STATE_DB, []
+        with contextlib.suppress(OSError):
+            left += (anchored.read_bytes(ctx.scratch, HISTORY_SAID, 2000) or b"").decode(errors="replace").splitlines()
         if db.is_file() and not db.is_symlink() and not db.parent.is_symlink():
             from adapters.hermes_agent_adapter import sessions
 
             try:
-                sessions.merge_back(db, ctx.scratch / STATE_BASE, kept_home(ctx) / STATE_DB, left)
+                sessions.merge_back(db, ctx.scratch / STATE_BASE, kept_home(ctx) / STATE_DB, left,
+                                    hashlib.sha256(str(ctx.scratch).encode()).hexdigest()[:20])
             except Exception as exc:
                 problems = (*problems, f"its session history could not be merged back ({exc})")
         point = ctx.entry_point.id
-        refused = refused_in_run(ctx) + "".join(
-            f" Haskap took away what an earlier run left beside its session history: {what}." for what in left)
+        refused = refused_in_run(ctx) + "".join(f" {what}" for what in left)
         if point == EXTRAS_POINT:
             said = " ".join(line.strip() for line in _lines(ctx.scratch / EVENTS)[-12:])
             if returncode == 0 and not problems:

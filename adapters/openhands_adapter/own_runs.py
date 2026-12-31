@@ -2,9 +2,10 @@
 # Purpose: What OpenHands keeps between runs for its Tom agent ("tools: tom"), in the folder it takes for
 #   its user's own (its OH_PERSISTENCE_DIR), which here is each project's own
 #   (adapters/_shared/own_sessions.py): the project's conversations, which its sleeptime_compute reads, and
-#   what it wrote of each. What it learned from them of the person themselves (its user_profile), and
-#   OpenHands' own notes about them (its user memory), are every project's: given to each run, and what a
-#   run changed in them to every other (``person``).
+#   what it wrote of each. What it learned from them of the person themselves (its user_profile) is
+#   every project's: given to each run, and what a run changed in it to every other (``person``).
+#   OpenHands' own notes there (its "User memory") are each project's too: they are in its prompt from the
+#   start, so what a run on one project wrote there would guide those on every other.
 # Used by: adapters/openhands_adapter/runner.py; tests/entries/test_openhands_adapter.py,
 #   tests/entries/test_projects_apart.py.
 
@@ -24,8 +25,8 @@ MODELS = f"{HOME_DIR}/usermodeling"
 OF_EACH = ("cleaned_sessions", "session_models")
 READ, MODEL = f"{MODELS}/processed_sessions_timestamps.json", f"{MODELS}/overall_user_model.json"
 SUMMARIES = "session_summaries"
-# OpenHands' notes for its user in every project (its prompt's "User memory").
-MEMORY = "memory"
+# What a run is given of that folder to write in: these of its Tom agent's, and OpenHands' own notes.
+TOM_KEEPS, MEMORY = ("usermodeling", "conversations"), "memory"
 # In the project's own folder, where no run writes: what was known of the person when that was last looked at.
 GIVEN = "person.json"
 
@@ -34,8 +35,7 @@ GIVEN = "person.json"
 def folder(at: own_sessions.Place) -> Path:
     mine = own_sessions.own(at, _bring)
     anchored.folder(mine, CONVERSATIONS)
-    _model(at)
-    own_sessions.newer(at.home / HOME_DIR, mine / HOME_DIR, MEMORY)
+    person(at)
     return mine / HOME_DIR
 
 
@@ -71,15 +71,9 @@ def _summaries(model: dict) -> list:
     return got if isinstance(got, list) else []
 
 
-# Gives every project's runs what this one's changed in what is known of the person.
+# Gives every project's runs what this one's changed in what its Tom agent knows of the person, and this
+#   one's what the others' did (own_sessions.merged). What each conversation was stays its project's.
 def person(at: own_sessions.Place) -> None:
-    _model(at)
-    own_sessions.shared_again(own_sessions.own_folder(at) / HOME_DIR, at.home / HOME_DIR, MEMORY)
-
-
-# The same of its Tom agent's model, and gives this one's what the others' did (own_sessions.merged). What
-#   each conversation was stays its project's.
-def _model(at: own_sessions.Place) -> None:
     mine = own_sessions.own_folder(at)
     with own_sessions.alone(at):
         theirs, ours = _doc(at.home, MODEL), _doc(mine, MODEL)
