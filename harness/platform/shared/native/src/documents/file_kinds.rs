@@ -82,6 +82,11 @@ fn is_text(data: &[u8]) -> bool {
         && std::str::from_utf8(start).map_or_else(|e| e.valid_up_to() >= START - 4, |_| true)
 }
 
+// Returns: Whether it is a tar archive that is not compressed.
+fn plain_tar(name: &Name, data: &[u8]) -> bool {
+    name.ends(&[".tar"]) && data.get(257..262) == Some(b"ustar")
+}
+
 // Returns: "pdf", "image", "text", "document", "sqlite" or "archive", "" for what is none of these.
 fn kind(py: Python<'_>, name: &Name, data: &[u8]) -> PyResult<&'static str> {
     if data.starts_with(b"%PDF-") {
@@ -97,7 +102,7 @@ fn kind(py: Python<'_>, name: &Name, data: &[u8]) -> PyResult<&'static str> {
     if data.starts_with(ZIP) && DOCUMENTS.iter().any(|d| d.as_bytes() == name.suffix()) {
         return Ok("document");
     }
-    let is_tar = name.ends(&[".tar"]) && data.get(257..262) == Some(b"ustar")
+    let is_tar = plain_tar(name, data)
         || TARS
             .iter()
             .any(|(magic, names)| data.starts_with(magic) && name.ends(names));
@@ -161,12 +166,14 @@ pub fn file_type(py: Python<'_>, name: &Text, data: &[u8]) -> PyResult<(Text, &'
         tar_or(1, "BZ2", "TAR.BZ2").into()
     } else if data.starts_with(b"\xfd7zXZ\x00") {
         tar_or(2, "XZ", "TAR.XZ").into()
+    } else if plain_tar(&name, data) {
+        // (Before what its first file holds is looked at.)
+        "TAR".into()
     } else if chars::has(&data[..data.len().min(1024)].to_ascii_lowercase(), "<svg") {
         "SVG".into()
     } else {
         match kind(py, &name, data)? {
             "sqlite" => "SQLITE".into(),
-            "archive" => "ZIP".into(),
             "text" if is(&[".yml"]) => "YAML".into(),
             "text" => large(),
             _ => String::new(),

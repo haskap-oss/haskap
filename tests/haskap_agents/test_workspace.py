@@ -479,3 +479,18 @@ def test_what_a_command_made_is_recorded_at_once_and_listed_by_its_kind(space, m
     assert space.listing(limit=2)["more"] == len(rows) - 2
     lines = space.summary()["lines"]
     assert "out/, 7 files (6 data files, 1 file)" in lines and "notes.md: what was found" in lines
+
+
+# A tar archive that is not compressed is listed as one, whatever the first file in it is.
+def test_a_plain_tar_is_listed_as_a_tar(space):
+    from harness.platform import native
+
+    label = native.part("file_kinds").file_type
+    for entries in ({"a.txt": b"text"}, {"logo.svg": b"<svg></svg>"}):
+        whole = _tar("w", entries)
+        assert label("things.tar", whole) == ("TAR", "archive")
+        assert label("things.tar.gz", _tar("w:gz", entries)) == ("TAR.GZ", "archive")
+    assert label("things.zip", _zip({"a.txt": b"text"})) == ("ZIP", "archive")
+    space.dir.mkdir(parents=True, exist_ok=True)
+    (space.dir / "things.tar").write_bytes(whole)
+    assert [r["type"] for r in space.listing()["rows"]] == ["TAR"]
