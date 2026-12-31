@@ -34,7 +34,7 @@ import yaml
 from adapters._shared import own_sessions
 from adapters._shared.injail import claude_settings, helper_bin, plain_file
 from adapters._shared.project_copy import copy_plugin
-from harness.runtime import anchored
+from harness.runtime import anchored, file_lock
 
 HERE = Path(__file__).resolve().parent
 SHELL = HERE / "shim" / "claude_shell.py"
@@ -502,6 +502,47 @@ class Plugins:
         self.languages = self.workflows = self.names_model = False
 
 
+# The folder of a project's plugins' data, by their names (${CLAUDE_PLUGIN_DATA}), which they choose
+# themselves: in the home while every project's was together, now in the project's own folder.
+PLUGIN_DATA = "plugin-data"
+
+
+# Returns: The folder plugin ``name`` keeps things in between the project's runs, made. The first time,
+#   what a plugin of that name kept while every project's was together is moved there when the entry
+#   had run on no other project; else nobody can say whose it is: it stays where it is, given to no
+#   run, and ``said`` gets where.
+def plugin_data(at: own_sessions.Place, name: str, said: list[str]) -> Path:
+    top = own_sessions.own(at, _bring) / PLUGIN_DATA
+    folder, old = top / name, at.home / PLUGIN_DATA / name
+    if folder.is_dir():
+        return folder
+    top.mkdir(mode=0o700, exist_ok=True)
+    with open(at.home / "projects.lock", "a+b") as held:
+        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+        if not folder.is_dir():
+            if old.is_dir() and any(old.iterdir()):
+                if _only(at):
+                    os.replace(old, folder)
+                    return folder
+                said.append(f"what a plugin named {name} kept while every project's was together (it is in {old})")
+            folder.mkdir(mode=0o700)
+    return folder
+
+
+# Returns: Whether the entry kept sessions of this project and of no other.
+def _only(at: own_sessions.Place) -> bool:
+    from harness.entries import project_names
+    from harness.subscription import claude_code
+
+    names = {p.name for p in own_sessions.elsewhere(at, own_sessions.own_folder(at))[1:]}
+    for config in (at.home / "config", Path(claude_code.config_dir())):
+        if (config / "projects").is_dir():
+            # (Claude Code's own name of a folder starts with a dash: Haskap's own sessions.)
+            names |= {p.name for p in (config / "projects").iterdir()
+                      if not p.name.startswith(("-", "making-"))}
+    return project_names.alone(at.name, names)
+
+
 # Adds to ``out`` the plugin in folder ``source`` (``entry``: its marketplace's entry, its manifest
 #   where it has none), as a copy in ``ctx``'s scratch: each command of its hooks (its files', its
 #   commands', skills' and agents' own) and watchers run by Haskap's checked ``shell``, a deciding hook's
@@ -512,7 +553,6 @@ def plugin(ctx, source: Path, entry: dict, shell: Path, server: Path, allowed, o
            said: list[str]) -> None:
     from adapters._shared import claude_project
     from adapters._shared.injail import project_config
-    from harness.entries import homes
 
     source, copy = Path(source), ctx.scratch / PLUGINS / ".next"
     shutil.rmtree(copy, ignore_errors=True)
@@ -531,8 +571,7 @@ def plugin(ctx, source: Path, entry: dict, shell: Path, server: Path, allowed, o
         return
     shutil.rmtree(root, ignore_errors=True)
     copy.rename(root)
-    data = homes.home(ctx.entry.id) / "plugin-data" / name
-    data.mkdir(parents=True, exist_ok=True)
+    data = plugin_data(own_sessions.place(ctx), name, said)
 
     # Returns: ``v`` with the plugin's own folders filled in wherever it names them.
     def filled(v):

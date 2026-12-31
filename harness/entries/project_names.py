@@ -77,6 +77,17 @@ def before(name: str) -> tuple[str, ...]:
     return tuple(doc["names"].get(name, ()))
 
 
+# Returns: Whether ``kept``, the names of all the projects something was kept for together, are project
+#   ``name``'s and no other's; False when there are none, or that cannot be told.
+def alone(name: str, kept: set[str]) -> bool:
+    before(name)
+    doc = _read(_homes() / NOTE)
+    if doc is None or not kept or set(doc["unread"]) - {name}:
+        return False
+    had = {k: {k, *v} for k, v in doc["names"].items()}
+    return kept <= had.pop(name, {name}) and not any(kept & v for v in had.values())
+
+
 def _write(note: Path, doc: dict) -> None:
     from harness.host import run_files
 

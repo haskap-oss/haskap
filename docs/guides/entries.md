@@ -482,7 +482,8 @@ run on every connection, the plans re-hosted:
   * **Plugins:** `claude: --plugin-dir <folder>` gives a plugin of your project, and the plugins its
     settings turn on (`enabledPlugins`) come from the marketplaces they name, each pinned the first
     time. Their hooks, tool servers, language servers and watchers start through Haskap's checks; a
-    hooks module, which is code inside Claude Code itself, is not given.
+    hooks module, which is code inside Claude Code itself, is not given. What a plugin keeps between
+    runs (`${CLAUDE_PLUGIN_DATA}`) is each project's own.
   * **Workflow scripts, agents' memory, worktrees and tool servers of their own** work, and so do a
     skill's `!` lines, each checked first. `claude: CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` turns
     its agent teams on.

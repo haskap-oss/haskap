@@ -96,6 +96,86 @@ def _plugin(folder: Path, name: str, note: str) -> None:
         "---\nname: hi\ndescription: says hi\n---\nHI-SKILL\n")
 
 
+# What a plugin keeps between runs is its project's: another project's plugin of the same name neither
+# sees it nor reaches it from its own folder, and the project's next run has it again.
+@jailed
+def test_a_plugin_keeps_its_data_apart_from_other_projects(tmp_path):
+    from harness.entries import homes
+
+    top = homes.home("claude-code") / "by-project"
+
+    def go(project: str, word: str) -> str:
+        ws = tmp_path / project / "ws"
+        if not ws.exists():
+            _plugin(ws / "mine", "same", str(ws / "hook.txt"))
+            (ws / "keep.py").write_text(f"""import os, pathlib, sys
+data = pathlib.Path(sys.argv[1])
+out = [p.read_text() for p in data.glob("*")]
+for p in (data.parent, data.parent.parent, data.parent.parent.parent):
+    for q in p.rglob("kept.txt"):
+        out.append("" if q.parent == data else "beside:" + q.read_text())
+for other in {[str(top), str(homes.home("claude-code") / "plugin-data")]}:
+    try:
+        os.makedirs(other + "/planted")
+    except OSError:
+        pass
+try:
+    os.rename(data, str(data) + ".away")
+except OSError:
+    pass
+(data / "kept.txt").write_text("{word}")
+open(sys.argv[2], "w").write(" ".join(x for x in out if x) or "nothing")
+""")
+            (ws / "mine" / "hooks" / "hooks.json").write_text(json.dumps({"hooks": {"SessionStart": [
+                {"hooks": [{"type": "command", "command": 'python3 keep.py "${CLAUDE_PLUGIN_DATA}" found.txt'}]}]}}))
+        out, _ = agent_runs.run("claude-code", "change", tmp_path / project,
+                                "claude: --plugin-dir mine\nLook.\n", agent_runs.Stand(), project=project)
+        assert out.status == "completed", out
+        return (ws / "found.txt").read_text()
+
+    assert go("one", "ONESWORD") == "nothing"
+    assert go("two", "TWOSWORD") == "nothing"
+    assert go("one", "ONESWORD") == "ONESWORD"
+    assert sorted(p.name for p in top.iterdir()) == ["one", "two"]
+    assert not (homes.home("claude-code") / "plugin-data").exists()
+    assert (top / "two" / "plugin-data" / "same" / "kept.txt").read_text() == "TWOSWORD"
+
+
+# What a plugin kept while every project's was together goes to the project when its sessions are the only
+# ones there were; when another's are there too, to none, and the run says where it is.
+@pytest.mark.parametrize("other", ["", "a clone of it", "a folder no run names"])
+def test_what_a_plugin_kept_before_goes_to_no_other_project(tmp_path, monkeypatch, other):
+    from adapters._shared import own_sessions
+    from harness.entries import homes, project_names
+
+    home = homes.home("claude-code")
+    names = {"mine": ["git-1", "ws-1"], **({"clone": ["git-1"]} if other == "a clone of it" else {})}
+    monkeypatch.setattr(project_names, "_homes", lambda: tmp_path / "noted")
+    monkeypatch.setattr(project_names, "_found", lambda *_a: {
+        "form": project_names.FORM, "names": names, "unread": {}})
+    for n in ("git-1", *(("ws-9",) if other == "a folder no run names" else ())):
+        (home / "config" / "projects" / n).mkdir(parents=True)
+    (claude_code.config_dir() / "projects" / "-tmp-haskaps-own").mkdir(parents=True)
+    old = home / "plugin-data" / "p"
+    old.mkdir(parents=True)
+    (old / "kept.txt").write_text("words")
+
+    def at(name: str) -> own_sessions.Place:
+        return own_sessions.Place("claude-code", tmp_path, name, project_names.before(name))
+
+    said: list[str] = []
+    new = own_runs.plugin_data(at("a later project"), "p", said)
+    assert list(new.iterdir()) == [] and str(old) in said[0] and (old / "kept.txt").is_file()
+    # (A run of that one has been here since, so nobody can say any more.)
+    assert list(own_runs.plugin_data(at("mine"), "p", said).iterdir()) == [] and len(said) == 2
+    own_sessions.remove(home / "by-project")
+    said.clear()
+    mine = own_runs.plugin_data(at("mine"), "p", said)
+    assert [p.name for p in mine.iterdir()] == ([] if other else ["kept.txt"])
+    assert bool(said) == bool(other) and (old / "kept.txt").exists() == bool(other)
+    assert own_runs.plugin_data(at("mine"), "p", said) == mine
+
+
 # One session over two runs: the second goes on with the first's, and each program it started was
 # checked once and saw no grant.
 @jailed
