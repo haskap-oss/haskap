@@ -249,7 +249,7 @@ pub fn listed(
 }
 
 // Returns: What file name ``name`` is sorted by: its characters (Windows: whatever their case).
-fn order(py: Python<'_>, name: &std::ffi::OsStr) -> Text {
+pub fn order(py: Python<'_>, name: &std::ffi::OsStr) -> Text {
     let text = shown(py, Path::new(name)).unwrap_or_default();
     if cfg!(windows) {
         return Text::part(&crate::chars::lowered(text.as_ref()));

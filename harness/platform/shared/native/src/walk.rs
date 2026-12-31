@@ -2,7 +2,7 @@
 // Purpose: Goes over a folder that an agent may be changing at that very moment, each folder and file opened from the one
 //   it is in and never through a link: one put in the place of a folder or file after it was listed leads nowhere.
 //   A pipe or a device is never waited for.
-// Used by: host/kept_copies.rs, runtime/plain_copy.rs.
+// Used by: host/kept_copies.rs, host/sites.rs, runtime/plain_copy.rs.
 // (Windows opens nothing from an open folder here: there each is found by its whole path, a link told by what it is.)
 
 use std::ffi::{OsStr, OsString};
@@ -345,6 +345,13 @@ impl Folder {
             held: self.held.try_clone()?,
         })
     }
+
+    // Returns: list's, in Python's order of paths.
+    pub fn sorted(&self) -> io::Result<Vec<(OsString, Kind)>> {
+        let mut all = self.list()?;
+        all.sort_by_cached_key(|(name, _)| Python::attach(|py| files::order(py, name)));
+        Ok(all)
+    }
 }
 
 // Returns: Name ``name`` as Python has it.
@@ -414,6 +421,11 @@ pub struct Reader {
 impl Reader {
     pub fn new(root: Folder) -> Reader {
         Reader { root, last: None }
+    }
+
+    // Returns: The folder it reads from, once more. Errors: Python's own OSError.
+    pub fn root(&self) -> PyResult<Folder> {
+        self.root.again().map_err(|e| python(&e, &self.root.path))
     }
 
     // Returns: The folder that holds ``rel``, and its last name. Errors: Folder::way's.

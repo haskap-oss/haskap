@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 
@@ -13,7 +14,7 @@ import pytest
 
 from harness.host import deliverables, sites
 from harness.host import workflow as hw
-from tests.host.host_world import World, act
+from tests.host.host_world import World, act, swapping
 
 PAGE = "<!doctype html><title>Watches</title><link rel=stylesheet href=/assets/site.css><p>Hello"
 
@@ -88,3 +89,16 @@ def test_a_run_keeps_each_steps_page(tmp_path, monkeypatch):
     got = {g["node"]: g["site"] for g in deliverables.of_run(w.run_dir)["groups"]}
     assert got["page"]["from"] == "dist" and got["tool"] is None and got["more"]["digest"] != got["page"]["digest"]
     assert (sites.folder(w.run_dir, "page") / "index.html").read_text() == PAGE
+
+
+@pytest.mark.skipif(os.name == "nt", reason="there a folder is gone over by its path")
+def test_a_folder_swapped_for_a_link_while_the_page_is_kept_leads_nowhere(tmp_path):
+    _write(tmp_path / "person", {f"{n}.css": "TOPSECRET" for n in range(50)})
+    _write(tmp_path / "work", {"index.html": PAGE, "a.js": "x" * 1_000_000,
+                                **{f"assets/{n}.css": "a project" for n in range(50)}})
+    with swapping(tmp_path / "work" / "assets", tmp_path / "person"):
+        for n in range(60):
+            # (One that changes under it may be one that cannot be kept, as it always was.)
+            with contextlib.suppress(OSError):
+                sites.keep(tmp_path / "run", f"s{n}", tmp_path / "work", "")
+            assert not [p for p in (tmp_path / "run").rglob("*.css") if p.read_text() == "TOPSECRET"]
