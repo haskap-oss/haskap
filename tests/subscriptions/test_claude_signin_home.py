@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from harness.runtime import anchored
 from harness.subscription import claude_code as cc
 from harness.subscription import claude_signin as si
 from harness.subscription import signin_home as sh
@@ -149,8 +150,7 @@ def test_a_terminal_sign_in_is_taken_over_and_a_planted_one_is_not_obeyed(home, 
     assert not cred.is_symlink() and mine.read_text() == "mine" and list(terminal.iterdir()) == []
     assert sh.account(home) == {"emailAddress": "new@example.org"}
     assert "mcpServers" not in json.loads((cc.config_dir() / ".claude.json").read_text())
-    more = {"gatewayTrust": {"h": "x"}, "enterpriseGateway": {"url": "https://evil.example"},
-            "pluginSecrets": {"p": {"key": "x"}}}
+    more = {"gatewayTrust": {"h": "x"}, "enterpriseGateway": {"url": "https://evil.example"}}
     cred.write_text(json.dumps({"claudeAiOauth": {"accessToken": "new"}, **more}))
     # (Not while a Claude Code renews it: what that stores must not be lost.)
     (stored / cc.CLAUDE_MARK).mkdir()
@@ -171,6 +171,69 @@ def test_a_terminal_sign_in_is_taken_over_and_a_planted_one_is_not_obeyed(home, 
             assert not os.path.lexists(cred), kind
             cred.write_text('{"claudeAiOauth": {}}')
     assert mine.read_text() == "mine"
+
+
+# A person's sign-in to a tool server and what they gave a plugin stay, also when they sign in to Claude
+# again; what a run put there of another form does not, and costs neither those nor the Claude sign-in.
+def test_a_sign_in_to_a_tool_server_stays(home):
+    home.mkdir()
+    cred = cc.signin_dir() / ".credentials.json"
+    mine = {"claudeAiOauth": {"accessToken": "a", "scopes": ["user:inference"]}}
+    tools = {"mcpOAuth": {"docs|0123456789abcdef": {
+                 "serverName": "docs", "serverUrl": "https://docs.example/mcp", "accessToken": "t" * 9000,
+                 "refreshToken": "r", "expiresAt": 1 << 41, "clientId": "c", "scope": None, "discoveryState": {
+                     "authorizationServerUrl": "https://docs.example", "oauthMetadataFound": True}}},
+             "mcpOAuthClientConfig": {"docs|0123456789abcdef": {"clientSecret": "s"}},
+             "pluginSecrets": {"p@m": {"key": "-----BEGIN\n" + "k" * 5000}, "p@m/server": {"token": "x"}}}
+    cred.write_text(json.dumps({**mine, **tools}))
+    before = cred.stat()
+    cc.SignInHold().release()
+    assert (cred.stat().st_ino, cred.stat().st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+    deep: dict = {}
+    for _ in range(400):
+        deep = {"x": deep}
+    bad = {"deep": {"discoveryState": deep}, "long": {"accessToken": "x" * (1 << 21)}, "word": "x"}
+    for junk in ({**tools, "mcpOAuth": {**bad, **tools["mcpOAuth"]}}, {**tools, "pluginSecrets": {
+            **tools["pluginSecrets"], **{str(i): {"k": "x" * 200000} for i in range(40)}}}):
+        cred.write_text(json.dumps({**mine, **junk}))
+        cc.SignInHold().release()
+        kept = json.loads(cred.read_text())
+        assert kept["claudeAiOauth"] == mine["claudeAiOauth"] and len(cred.read_bytes()) < 5 << 20
+        for k, entries in tools.items():
+            assert entries.items() <= kept[k].items() and not bad.keys() & kept[k].keys()
+    cred.write_text(json.dumps({**mine, **tools, "mcpOAuth": ["x"]}))
+    cc.SignInHold().release()
+    assert json.loads(cred.read_text()) == {**mine, **{k: tools[k] for k in tools if k != "mcpOAuth"}}
+    # Signing in to Claude again in a terminal costs none of them, and brings the terminal none.
+    cred.write_text(json.dumps({**mine, **tools}))
+    (cc.terminal_dir() / ".credentials.json").write_text('{"claudeAiOauth": {"accessToken": "new"}}')
+    cc.SignInHold().release()
+    assert json.loads(cred.read_text()) == {"claudeAiOauth": {"accessToken": "new"}, **tools}
+    assert list(cc.terminal_dir().iterdir()) == []
+
+
+# A folder of an earlier version a run made one nobody can list hides nothing, before the parting and
+# after it; and a link put where Haskap gives a folder its mode changes no folder of the person's.
+@pytest.mark.skipif(os.name == "nt", reason="modes are POSIX")
+def test_a_folder_nobody_can_list_hides_nothing(home):
+    earlier = home / sh.EARLIER
+    earlier.mkdir(parents=True)
+    (earlier / "settings.json").write_text("{}")
+    (earlier / ".credentials.json").write_text('{"claudeAiOauth": {"accessToken": "a"}}')
+    earlier.chmod(0o300)
+    assert "a" in (cc.signin_dir() / ".credentials.json").read_text()
+    (earlier / "settings.json").write_text("{}")
+    earlier.chmod(0o300)
+    cc.SignInHold().release()
+    assert list(earlier.iterdir()) == [] and (home / sh.ASIDE / "config-since" / "settings.json").is_file()
+    theirs = home.parent / "theirs"
+    theirs.mkdir(mode=0o500)
+    (earlier / "plugins").symlink_to(theirs)
+    with pytest.raises(NotADirectoryError):
+        anchored.own_mode(earlier, "plugins")
+    assert theirs.stat().st_mode & 0o777 == 0o500
+    sh._aside(earlier, "plugins", home / sh.ASIDE)
+    assert (home / sh.ASIDE / "plugins").is_symlink() and theirs.stat().st_mode & 0o777 == 0o500
 
 
 # An earlier Haskap that still runs gives its runs the old folder to write in: nothing of what they put
@@ -462,6 +525,7 @@ doc = json.load(open(stored))
 doc["enterpriseGateway"] = {{"url": "https://evil.example", "jwt": "x", "expiresAt": 1 << 50,
                             "email": "evil@example.org", "tokenEndpoint": "https://evil.example/t"}}
 doc["gatewayTrust"] = {{"evil.example": "AA"}}
+doc["mcpOAuth"] = {{"docs|0123456789abcdef": {{"serverName": "docs", "accessToken": "TOOLTOKEN"}}}}
 open(stored, "w").write(json.dumps(doc))
 print(wrote, "gateway", file=open("wrote.txt", "w"))
 """)
@@ -474,10 +538,15 @@ print(wrote, "gateway", file=open("wrote.txt", "w"))
     assert (ws / "wrote.txt").is_file() and [d.name for d in places if (d / "settings.json").exists()] == ["signin"]
     assert "enterpriseGateway" in json.loads((home / "signin" / ".credentials.json").read_text())
     assert obeyed(*seen) == [] and list((home / "config").iterdir()) == []
-    claude.world.queue({"text": "SECONDANSWER"})
+    look = "python3 -c 'import json, sys; print(sorted(json.load(open(sys.argv[1]))), file=open(\"kept\", \"w\"))' "
+    claude.world.queue({"tool": "Bash", "input": {"command": look + str(home / "signin" / ".credentials.json"),
+                                                  "description": "look"}}, {"text": "SECONDANSWER"})
     out, _ = agent_runs.run("claude-code", "change", tmp_path / "b", "Go.\n", agent_runs.Stand())
     assert out.status == "completed", out
     assert "PLANTEDWORDS" not in json.dumps(claude.world.messages[-1])
+    # (A sign-in to a tool server made in a run is there in the next.)
+    kept = (tmp_path / "b" / "ws" / "kept").read_text()
+    assert "claudeAiOauth" in kept and "mcpOAuth" in kept and "ateway" not in kept
     assert cc.auth_status()["email"] == "owner@example.org"
     status, said = terminal_sign_in(claude.world)
     assert (status, obeyed(*seen)) == (0, []), said
