@@ -442,7 +442,9 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
     assert set(plan.sealed) == {hermes / "config.yaml", hermes / "shell-hooks-allowlist.json",
                                 hermes / ".env", ctx.scratch / runner.CONFINED_SHELL_DIR}
     assert plan.hidden == ()
-    assert set(plan.rw) == {ctx.workspace, ctx.outputs_dir, ctx.scratch, kept}
+    # Of the home Haskap keeps for it, the folders it writes: not its session history beside them.
+    assert set(plan.rw) == {ctx.workspace, ctx.outputs_dir, ctx.scratch,
+                            *(kept / name for name in runner.WRITTEN)}
     assert ctx.entry.source_dir in plan.ro
     # Its connected accounts only, in its sealed .env, 0600; nothing in its environment.
     env_file = hermes / ".env"
@@ -1021,6 +1023,34 @@ def _add_session(path: Path, sid: str, texts: list[str], ddl: bool = False,
     con.close()
 
 
+# A step cut off, whose program left no session history but SQLite's journal beside its place, is given its copy of the
+# home's as it goes on: a file of the person's that journal names is not deleted (as SQLite itself would).
+def test_a_journal_an_earlier_try_left_beside_its_history_deletes_nothing(tmp_path):
+    import sqlite3
+
+    from adapters.hermes_agent_adapter import sessions
+
+    kept, run, mine = tmp_path / "kept" / "state.db", tmp_path / "run", tmp_path / "thesis.txt"
+    run.mkdir()
+    kept.parent.mkdir()
+    mine.write_text("years of work\nand more\n", encoding="utf-8")
+    with contextlib.closing(sqlite3.connect(kept)) as con:
+        con.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT, cwd TEXT)")
+        con.execute("INSERT INTO sessions VALUES ('a', 'local', '/gone')")
+        con.commit()
+    named, magic = str(mine).encode(), bytes.fromhex("d9d505f920a163d7")
+    numbers = (0, 0, kept.stat().st_size // 4096, 512, 4096)
+    journal = (magic + b"".join(n.to_bytes(4, "big") for n in numbers)).ljust(512, b"\0")
+    journal += (0x40000000 // 4096 + 1).to_bytes(4, "big") + named
+    journal += len(named).to_bytes(4, "big") + sum(named).to_bytes(4, "big") + magic
+    for name in ("state.db", "state.db.copying", "state.base.db"):
+        (run / f"{name}-journal").write_bytes(journal)
+    sessions.start_copy(kept, run / "state.db", run / "state.base.db", tmp_path / "ws")
+    assert mine.is_file()
+    with contextlib.closing(sqlite3.connect(run / "state.db")) as con:
+        assert con.execute("SELECT * FROM sessions").fetchall() == [("a", "cli", str(tmp_path / "ws"))]
+
+
 def test_two_overlapping_runs_both_keep_their_sessions(tmp_path):
     import sqlite3
     import threading
@@ -1420,7 +1450,7 @@ def test_its_launch_puts_its_extras_layer_and_pip_first(tmp_path, monkeypatch):
     for part in (str(runner.HERE / "extras.py"), str(kept), "uv.lock"):
         assert (part.replace("\\", "\\\\") if windows else part) in pip
     assert os.access(ctx.scratch / runner.EXTRAS_BIN / f"pip3{end}", os.X_OK)
-    assert runner.HERE in plan.ro and kept in plan.rw
+    assert runner.HERE in plan.ro and kept / "python-extras" in plan.rw
     # Its own installer: where it always works, kept in the home's extras folder; no index, and
     # a source build's tools only from its installation's pinned copies; the system compilers.
     hermes = ctx.scratch / "hermes-home"

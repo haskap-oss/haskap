@@ -29,6 +29,8 @@ import threading
 import time
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 # The header a page's connection brings its word in, and how long a word is.
 HEADER, LENGTH = "X-Haskap-Terminal", 28
 # How many connections one run's page may make.
@@ -48,18 +50,19 @@ def hashed(word: str) -> str:
 
 
 # Returns: Haskap's own file for the terminal of the run whose scratch folder is ``scratch``.
-def _file(scratch: Path) -> Path:
+def kept_file(scratch: Path) -> Path:
     scratch = Path(scratch)
     return scratch.with_name(scratch.name + ".terminal.json")
 
 
-def _write(path: Path, doc: dict) -> None:
+# Puts ``doc`` as the JSON file ``path``, in a new file of its own: nothing left at either name is written through.
+def put(path: Path, doc: dict) -> None:
     new = path.with_name(path.name + ".new")
     new.unlink(missing_ok=True)
     fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(doc, f)
-    os.replace(new, path)
+    file_lock.replace(new, path)
 
 
 # Begins the words of the terminal of the run with ``scratch``, whose page is on ``port`` of its jail, and
@@ -67,8 +70,8 @@ def _write(path: Path, doc: dict) -> None:
 def begin(scratch: Path, port: int) -> None:
     seed = secrets.token_hex(24)
     with _LOCK:
-        _write(_file(scratch), {"port": port, "seed": seed, "left": WORDS})
-    _write(Path(scratch) / KNOWN, {"after": _at(seed, WORDS)})
+        put(kept_file(scratch), {"port": port, "seed": seed, "left": WORDS})
+    put(Path(scratch) / KNOWN, {"after": _at(seed, WORDS)})
 
 
 # Begins the key of the page the run with ``scratch`` serves on ``port`` of its jail, which its own server takes
@@ -77,7 +80,7 @@ def begin(scratch: Path, port: int) -> None:
 def begin_key(scratch: Path, port: int, named: str) -> str:
     key = secrets.token_urlsafe(32)
     with _LOCK:
-        _write(_file(scratch), {"port": port, "opens": {named: key}})
+        put(kept_file(scratch), {"port": port, "opens": {named: key}})
     return key
 
 
@@ -105,12 +108,18 @@ def _at(seed: str, n: int) -> str:
 # Returns: What Haskap keeps for the terminal whose preview's folder is ``where``, when it is on ``port``;
 #   None for any other page.
 def _kept(where: Path, port: int) -> tuple[Path, dict] | None:
-    path = _file(Path(where).parent)
+    path = kept_file(Path(where).parent)
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     return (path, doc) if doc.get("port") == port else None
+
+
+# Returns: Whether the page on ``port`` of the preview in ``where`` is the person's alone (a terminal, or one with
+#   a key).
+def is_kept(where: Path, port: int) -> bool:
+    return _kept(where, port) is not None
 
 
 # Returns: The next word for the page on ``port`` of the preview in ``where``; "" when that is no
@@ -122,7 +131,7 @@ def word(where: Path, port: int) -> str:
             return ""
         path, doc = got
         doc["left"] -= 1
-        _write(path, doc)
+        put(path, doc)
     return _at(doc["seed"], doc["left"])
 
 
@@ -146,12 +155,12 @@ def head_for(where: Path, port: int, head: bytes) -> bytes:
 # folder ``where``, before anything else runs in its jail. Its jail is on another machine (``away``):
 # the one here is Haskap's own, in no jail. (Not on Windows, whose sockets tell nothing of themselves.)
 def pin(scratch: Path, where: Path, away: bool) -> None:
-    path, at = _file(scratch), Path(where) / BRIDGE
+    path, at = kept_file(scratch), Path(where) / BRIDGE
     if away or sys.platform == "win32" or not path.is_file():
         return
     at.unlink(missing_ok=True)
     with _LOCK:
-        _write(path, {**json.loads(path.read_text(encoding="utf-8")), "bridge": None})
+        put(path, {**json.loads(path.read_text(encoding="utf-8")), "bridge": None})
 
     def watch() -> None:
         end = time.monotonic() + WAIT_S
@@ -163,8 +172,8 @@ def pin(scratch: Path, where: Path, away: bool) -> None:
             # (It makes its socket private once it is bound: that is it whole.)
             if s is not None and s.st_mode & 0o777 == 0o600:
                 with _LOCK:
-                    _write(path, {**json.loads(path.read_text(encoding="utf-8")),
-                                  "bridge": _identity(s)})
+                    put(path, {**json.loads(path.read_text(encoding="utf-8")),
+                               "bridge": _identity(s)})
                 return
             time.sleep(0.01)
 
@@ -179,7 +188,25 @@ def _identity(s: os.stat_result) -> list[int]:
 # Forgets the words of the run with ``scratch``: it has ended.
 def end(scratch: Path) -> None:
     with _LOCK:
-        _file(scratch).unlink(missing_ok=True)
+        kept_file(scratch).unlink(missing_ok=True)
+
+
+# Returns: A connection to the bridge in folder ``where``, waited for at most ``timeout`` seconds. The folder
+#   can be written in the jail, so a link in the socket's or the folder's place is not followed (native
+#   src/entries/bridge.rs).
+# Errors: OSError when it cannot be reached, or is no socket itself.
+def reach(where: Path, timeout: float | None = None) -> socket.socket:
+    if sys.platform == "win32":
+        # Windows: Python names no AF_UNIX there (Winsock has it: winsock_unix).
+        from harness.runtime import winsock_unix
+
+        s = winsock_unix.unix_connect(str(Path(where) / BRIDGE), timeout=timeout)
+    else:
+        from harness.platform import native
+
+        s = socket.socket(fileno=native.part("bridge").reach(Path(where), timeout))
+    s.settimeout(timeout)
+    return s
 
 
 # Returns: A connection to the bridge the terminal's run began with, for the page on ``port`` of the

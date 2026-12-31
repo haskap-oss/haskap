@@ -237,3 +237,21 @@ def test_reports_know_the_mail_credential_to_remove_it(smtp):
     assert smtp.password in redaction.known_secrets()
     text = f"smtplib said: (535, b'auth failed for {smtp.password}')"
     assert smtp.password not in redaction.Redactor(redaction.known_secrets()).text(text)
+
+
+# A text that held nothing when it was read is read again as soon as Haskap knows a secret it did not know then, and
+# a text with one is cleaned every time.
+def test_a_text_read_before_is_cleaned_of_a_secret_known_since():
+    said, later = "Wrote the notes of plum-orchard-kettle to outputs/notes.md", "plum-orchard-kettle"
+    for _ in range(3):
+        assert redaction.Redactor().free_text([said]) == [said]
+        assert redaction.Redactor(["another-secret-value"]).free_text({"t": said}) == {"t": said}
+        one = redaction.Redactor([later])
+        assert later not in one.free_text([said])[0] and later not in one.text(said)
+        assert one.counts == {"known_secret": 2}
+    # (Digits stay or go by how it was asked, also right after it was asked the other way.)
+    page = "Your log-in worked.\nThe page showed 482913 there"
+    for _ in range(2):
+        assert redaction.Redactor(sign_in_lines=True).text(page) == page.replace("482913", "[redacted code]")
+        assert redaction.Redactor(sign_in_lines=True).text("the experiment code gave 482913") == "the experiment code gave 482913"
+        assert redaction.Redactor().text("the experiment code gave 482913") == "the experiment code gave [redacted code]"

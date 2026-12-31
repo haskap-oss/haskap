@@ -55,7 +55,11 @@ import threading
 import time
 from pathlib import Path
 
+from harness.platform import native
 from harness.runtime.data_copy import deepcopy
+
+# The record read for the view (harness/platform/shared/native/src/haskap_agents/activity.rs).
+_native = native.part("activity")
 
 RECORD = "activity.jsonl"
 DIFFS = "activity-diffs"
@@ -503,11 +507,10 @@ def answered(aid: str, state: str, meta: str = "", why: str = "") -> None:
             a.update(fields)
             rec = {k: v for k, v in a.items()}
     if rec is None:
-        last = next((d for d in reversed(_lines(cid, root))
-                     if d.get("e") == "act" and d.get("id") == aid), None)
+        last = _native.last(record_path(cid, root), READ_BYTES, str(aid))
         if last is None:
             return
-        rec = {**{k: v for k, v in last.items() if k != "e"}, **fields}
+        rec = {**last, **fields}
     _append(cid, root, {"e": "act", **rec})
 
 
@@ -871,68 +874,23 @@ def _append(cid: str, root: Path | None, rec: dict) -> None:
         jsonl.append(record_path(cid, root), rec)
 
 
-# Returns: The record's lines (its last READ_BYTES), oldest first.
-def _lines(cid: str, root: Path | None) -> list[dict]:
-    p = record_path(cid, root)
-    try:
-        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
-    except OSError:
-        return []
-    try:
-        size = os.fstat(fd).st_size
-        os.lseek(fd, max(0, size - READ_BYTES), os.SEEK_SET)
-        data = os.read(fd, READ_BYTES)
-    except OSError:
-        return []
-    finally:
-        os.close(fd)
-    text = data.decode("utf-8", "replace")
-    if size > READ_BYTES and "\n" in text:
-        text = text.split("\n", 1)[1]
-    out = []
-    for line in text.splitlines():
-        with contextlib.suppress(ValueError):
-            d = json.loads(line)
-            if isinstance(d, dict):
-                out.append(d)
-    return out
-
-
 # Returns: Conversation ``cid``'s activity for its view: {"turns": [{"id", "who", "name", "t0",
 #   "t1", "state" ("working" while it runs), "actions": [...]}] (the last VIEW_TURNS that did
 #   something, and the running one), "working" (a turn runs now), "now" (this computer's time,
 #   so the page's timers agree with it)}.
 def view(cid: str, root: Path | None = None, *, turns: int = VIEW_TURNS) -> dict:
+    live, waiting = running_now(cid)
+    # (One that never ended here is stopped: Haskap was. A wait for a yes nobody can give any more is not answered.)
+    out = _native.turns(record_path(cid, root), READ_BYTES, turns, {t["id"] for t in live}, set(waiting))
+    return {"turns": out + live, "working": bool(live), "now": _now()}
+
+
+# Returns: What view shows that the record does not have: conversation ``cid``'s running turns, and the
+#   calls that wait for the person's yes.
+def running_now(cid: str) -> tuple[list[dict], list[str]]:
     live = running_all(cid)
-    now = {t["id"] for t in live}
-    by: dict[str, dict] = {}
-    order: list[str] = []
-    for d in _lines(cid, root):
-        e, tid = d.get("e"), str(d.get("turn") or "")
-        if not tid or tid in now:
-            continue
-        if e == "turn":
-            by[tid] = {"id": tid, "who": d.get("who") or "", "name": d.get("name") or "",
-                       "t0": d.get("t0"), "t1": None, "state": "working", "actions": []}
-            order.append(tid)
-        elif e == "act" and tid in by:
-            a = {k: v for k, v in d.items() if k != "e"}
-            acts = by[tid]["actions"]
-            acts[:] = [x for x in acts if x.get("id") != a.get("id")] + [a]
-        elif e == "end" and tid in by:
-            by[tid].update(t1=d.get("t1"), state=d.get("state") or "done")
-    out = []
-    for tid in order:
-        t = by[tid]
-        if t["state"] == "working":
-            t["state"] = "stopped"            # it never ended here: Haskap was stopped
-        if t["actions"]:
-            t["actions"].sort(key=lambda a: a.get("t0") or 0)
-            for a in t["actions"]:
-                _settled(a)
-            out.append(t)
-    out = out[-turns:] + live
-    return {"turns": out, "working": bool(live), "now": _now()}
+    with _MU:
+        return live, sorted(_WAITING)
 
 
 # Returns: Conversation ``cid``'s running turn as view gives it ({"id", "who", "name", "t0",

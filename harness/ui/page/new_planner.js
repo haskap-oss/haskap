@@ -89,6 +89,7 @@ button.np-work-line{cursor:pointer}button.np-work-line:hover{background:var(--ac
 /* From NP_WORK_FOLD agents on, one line for all of them, their marks overlapping as in the top bar. */
 .np-work-marks{display:inline-flex;align-items:center;flex:none;margin-inline:4px 6px}.np-work-marks > *{box-shadow:0 0 0 1.5px var(--bg)}.np-work-marks > * + *{margin-inline-start:-5px}
 /* Replies written at once each keep one height, showing their latest lines, so nothing jumps. */
+.np-draft-held{contain:size layout}.np-draft-held > :first-child,.np-draft-held > :first-child > :first-child{margin-top:0}.np-draft-held > :last-child,.np-draft-held > :last-child > :last-child{margin-bottom:0}
 .np-draft-steady{overflow:hidden;min-height:calc(${NP_DRAFT_LINES} * 1lh)}.np-draft-steady[data-over]{-webkit-mask-image:linear-gradient(transparent,#000 1.4lh);mask-image:linear-gradient(transparent,#000 1.4lh)}
 .np-msgs > .np-msg[data-part=np-draft]:has(> .np-draft-steady){width:100%}
 .np-work-soon{margin-block:0;margin-inline:40px 0;min-height:34px;align-items:center}
@@ -819,6 +820,10 @@ const NP_TL_LOOK = new Set(['list_entries', 'read_entry', 'search_tools', 'list_
 const npTlOpen = new Map();
 // Seconds this browser's clock is behind the server's (v.activity.now), so timers agree with it.
 let npTlSkew = 0;
+// Takes the time a conversation's activity (or a call's work) was read at, w.now, for it: once each, for an answer that
+// is the one the page has (index.html ASKED_AGAIN) is given again as it came.
+const npTlRead = new WeakSet();
+function npTlClock(w){ if (w && w.now && !npTlRead.has(w)) { npTlRead.add(w); npTlSkew = w.now - Date.now() / 1000; } }
 const npTlNow = () => Date.now() / 1000 + npTlSkew;
 // How many actions, in words: "6 actions".
 const npActions = n => plural(n, T('{n} action', {n}), T('{n} actions', {n}));
@@ -1233,6 +1238,10 @@ const npWorkNeeds = acts => acts.some(a => a.state === 'waiting') || ['failed', 
 // what is drawn is paced: the text read and the finished message are as the server gives them.
 const npDraftPaced = new Map();
 let npDraftTimer = 0;
+// How long until the drafts' next characters, in milliseconds: NP_DRAFT_TICK_MS, or longer on a computer that needs
+// long to draw them in a long chat (eight times as long as it needs, so most of its time stays free).
+const NP_DRAFT_TICK_MS = 50;
+let npDraftWait = NP_DRAFT_TICK_MS;
 // Moves draft p's shown characters on to time now (ms).
 function npDraftStep(p, now){ p.shown = Math.min(p.full.length, p.shown + p.rate * (now - p.at)); p.at = now; }
 // Returns: the part of draft key's text (full, as just read) to draw now.
@@ -1243,20 +1252,50 @@ function npDraftPace(key, full){
   if (!p || !full.startsWith(p.full.slice(0, Math.floor(p.shown)))) p = {full: '', shown: 0, rate: 0, at: now};
   if (full !== p.full) { p.full = full; p.rate = Math.max(0, full.length - p.shown) / NP_DRAFT_POLL_MS; }
   npDraftPaced.set(key, p);
-  if (!npDraftTimer) npDraftTimer = setTimeout(npDraftTick, 50);
+  if (!npDraftTimer) npDraftTimer = setTimeout(npDraftTick, npDraftWait);
   return full.slice(0, Math.floor(p.shown));
 }
-// Draws each draft on the page with its next characters, every 50 ms while one has more to show.
+// Keeps the words of a reply being written (node) the size they have until they need more or less, another paragraph, or the chat another width,
+// so the browser lays out these words again and not a whole long chat. on: more of them come at once; else they go back
+// to the size they have by themselves.
+const npDraftHeld = new WeakMap(), npDraftFull = new WeakMap();
+function npDraftHold(node, on){
+  const s = node.style, d = node.parentNode, first = node.firstElementChild, last = node.lastElementChild;
+  if (node.classList.contains('np-draft-steady') || !first) return;
+  const wide = d.parentNode ? d.parentNode.clientWidth : 0, now = [wide, node.childElementCount, first.tagName, last.tagName].join();
+  if (npDraftHeld.has(node)) {
+    if (on && npDraftHeld.get(node) === now && node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth
+      && last.getBoundingClientRect().bottom > node.getBoundingClientRect().bottom - 2) return;
+    npDraftHeld.delete(node); node.classList.remove('np-draft-held'); s.width = s.height = s.margin = '';
+  }
+  if (!on) return;
+  // (Held, its first and last paragraph's margins are no longer the bubble's: they are given as its own.)
+  // (One narrower than it may be follows its words.)
+  let full = npDraftFull.get(d);
+  if (!full || full.wide !== wide) { d.style.width = '100%'; npDraftFull.set(d, full = {wide, is: d.getBoundingClientRect().width}); d.style.width = ''; }
+  const at = node.getBoundingClientRect(), out = d.getBoundingClientRect(), look = getComputedStyle(d);
+  if (out.width < full.is - 0.5) return;
+  const over = node.previousElementSibling ? node.previousElementSibling.getBoundingClientRect().bottom : out.top + parseFloat(look.paddingTop) + parseFloat(look.borderTopWidth);
+  const under = node.nextElementSibling ? node.nextElementSibling.getBoundingClientRect().top : out.bottom - parseFloat(look.paddingBottom) - parseFloat(look.borderBottomWidth);
+  npDraftHeld.set(node, now); node.classList.add('np-draft-held');
+  s.width = at.width + 'px'; s.height = at.height + 'px'; s.margin = Math.max(0, at.top - over) + 'px 0 ' + Math.max(0, under - at.bottom) + 'px';
+}
+// Draws each draft on the page with its next characters, every npDraftWait while one has more to show.
 function npDraftTick(){
   npDraftTimer = 0;
   const now = performance.now(); let more = false;
   for (const node of document.querySelectorAll('[data-draft-key]')) {
     const p = npDraftPaced.get(node.dataset.draftKey); if (!p) continue;
     const before = Math.floor(p.shown); npDraftStep(p, now);
-    if (Math.floor(p.shown) !== before) { node.replaceChildren(...md(p.full.slice(0, Math.floor(p.shown))).childNodes); npDraftLatest(node); }
-    if (p.shown < p.full.length) more = true;
+    const going = p.shown < p.full.length;
+    if (Math.floor(p.shown) !== before) { node.replaceChildren(...md(p.full.slice(0, Math.floor(p.shown))).childNodes); npDraftHold(node, going); npDraftLatest(node); }
+    if (going) more = true;
   }
-  if (more) npDraftTimer = setTimeout(npDraftTick, 50);
+  if (more) npDraftTimer = setTimeout(npDraftTick, npDraftWait);
+  // (The browser lays out and paints it after the frame's callbacks, before the next task.)
+  const took = performance.now() - now;
+  requestAnimationFrame(() => { const at = performance.now();
+    setTimeout(() => { npDraftWait = Math.min(NP_DRAFT_POLL_MS / 2, Math.max(NP_DRAFT_TICK_MS, 8 * (took + performance.now() - at))); }, 0); });
 }
 
 // An agent's reply while it is written (t: its running turn; text: its draft, plain text; key: its draft
@@ -1763,6 +1802,25 @@ function npFocusHeld(box){
     if (b && b.className === was.className && (!document.activeElement || document.activeElement === document.body)) b.focus({preventScroll: true}); };
 }
 
+// Whether two turns of an answer say the same (a small one comes again whole, as another object).
+const npSameTurn = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+// Whether view v of a conversation is was, the one drawn, but for what its agents at work do and write now: the rest are
+// the same objects (index.html withParts). Then only that is drawn again, not a whole long chat.
+function npOnlyWork(v, was){
+  const live = k => k === 'drafts' || k === 'activity', rest = o => Object.keys(o).filter(k => !live(k));
+  if (!was || !v.messages || rest(v).length !== rest(was).length || !rest(v).every(k => k in was && v[k] === was[k])) return false;
+  const a = (was.activity || {}).turns || [], b = (v.activity || {}).turns || [], did = t => !!(t.actions || []).length;
+  // (A turn's first action takes the place of Haskap's quiet line about its workspace.)
+  return a.length === b.length && b.every((t, i) => t.state === 'working'
+    ? t.id === a[i].id && a[i].state === 'working' && did(t) === did(a[i]) : npSameTurn(t, a[i]));
+}
+// Whether of that only more words of the same replies came, which flow into their drafts (npDraftTick).
+function npOnlyWords(v, was){
+  const a = was.drafts || {}, b = v.drafts || {}, names = Object.keys(b);
+  return names.length === Object.keys(a).length && names.every(k => a[k] && b[k].startsWith(a[k]))
+    && ((v.activity || {}).turns || []).every((t, i) => npSameTurn(t, was.activity.turns[i]));
+}
+
 // #planner/<id>: one conversation, drawn from GET /api/agents/c/<id>, read again while a turn runs.
 async function renderAgentConversation(cid){
   const mine = renderSeq;
@@ -1774,7 +1832,7 @@ async function renderAgentConversation(cid){
   const conns = (await api('/api/agents').catch(() => ({}))).connections || [];
   // The conversation's chat box is the composer (index.html).
   const b = {box: el('div'), bar: el('div'), input: $('#input'), spoken: () => false, clear: () => {}};
-  let last = '';
+  let last = '', drawn = null;
   // The next read, when one is due (one at a time): a sooner one takes the place of a later one, so
   // a turn starting while the slow idle read waits is followed at once.
   let followTimer = 0, followAt = 0;
@@ -1789,15 +1847,19 @@ async function renderAgentConversation(cid){
   // Reads the conversation and draws it when it changed; reads again while a turn runs.
   const refresh = async () => {
     if (mine !== renderSeq) return;
-    const v = await api('/api/agents/c/' + cid).catch(e => reachError(e));
+    const v = await api(asking('/api/agents/c/' + cid)).catch(e => reachError(e));
     if (mine !== renderSeq) return;
     // (The server's clock, v.activity.now, changes every read: only the timers use it.)
-    if (v.activity && v.activity.now) npTlSkew = v.activity.now - Date.now() / 1000;
-    const key = JSON.stringify(v, (k, x) => k === 'now' ? undefined : x);
+    npTlClock(v.activity);
+    // (The very answer that is drawn: nothing changed, and it is not looked through.)
+    const work = v !== drawn && npOnlyWork(v, drawn);
+    const key = v === drawn ? last : work ? null : JSON.stringify(v, (k, x) => k === 'now' ? undefined : x);
+    const other = v !== drawn && (work || key !== last);
     // (Never redrawn under a press: what is pressed would be gone before it is let go.)
-    if (key !== last && npPressed) { follow(NP_PRESS_MS); return; }
+    if (other && npPressed) { follow(NP_PRESS_MS); return; }
     reading.remove();
-    if (key !== last) { last = key; draw(v); }
+    if (other) { if (work) drawWork(v, drawn); else draw(v); }
+    last = key; drawn = v;
     agentViews.set(cid, v); if (typeof updateComposer === 'function') updateComposer();
     // (Faster while a reply is being written, so its words come in as they are written.)
     const drafting = Object.keys(v.drafts || {}).length > 0;
@@ -1831,6 +1893,36 @@ async function renderAgentConversation(cid){
     send.disabled = false;
     if (r.accepted) { b.clear(); setTimeout(refresh, 200); } else body.append(el('p', 'np-problem', r.error || T('Not sent.')));
   };
+  // Returns: how high each reply being written is on the page, by its draft key.
+  const draftsHigh = () => new Map([...body.querySelectorAll('[data-draft-key]')].map(n => [n.dataset.draftKey, n.offsetHeight]));
+  // The agents working now (running: their turns), Haskap and any other alike, in the order they began and never in
+  // another: one that writes its reply (v.drafts, by who writes it: the server's process-local drafts, for this
+  // page only) as the message it will be, which the finished one then replaces, its words flowing in, or
+  // with others writing too, at one height (high: draftsHigh); the others as lines at the end of the chat (npWorkLines).
+  const atWork = (v, running, high) => {
+    const drafts = v.drafts || {};
+    running.sort((a, b) => Number(a.t0 || 0) - Number(b.t0 || 0));
+    const writers = running.filter(t => drafts[t.who]), rest = running.filter(t => !drafts[t.who]);
+    const lines = npWorkLines(cid, rest, v, {alone: running.length === 1, fold: running.length >= NP_WORK_FOLD && rest.length > 1});
+    const working = writers.map(t => { const key = cid + ':' + t.who; return npDraftBubble(cid, t, drafts[t.who], v, key, writers.length > 1 ? high.get(key) || 0 : null); });
+    return lines ? [...working, lines] : working;
+  };
+  // Draws of view v only what its agents at work do and write now (npOnlyWork: the rest is drawn, was).
+  const drawWork = (v, was) => {
+    const msgs = body.querySelector('[data-part=np-messages]'), plans = typeof hostPlanChat === 'function';
+    if (npOnlyWords(v, was)) {
+      for (const who of Object.keys(v.drafts || {})) npDraftPace(cid + ':' + who, v.drafts[who]);
+      if (plans) hostPlanShowSent(page, document.getElementById('chat'));
+      return;
+    }
+    const seen = plans ? hostPlanSeen(page) : null, refocus = npFocusHeld(body), high = draftsHigh();
+    for (const n of [...msgs.children]) if (['np-draft', 'np-work'].includes(n.dataset.part)) n.remove();
+    msgs.append(...atWork(v, ((v.activity || {}).turns || []).filter(t => t.state === 'working'), high));
+    if (typeof wsDraw === 'function') wsDraw(cid, v);
+    for (const d of msgs.querySelectorAll('.np-draft-steady')) npDraftLatest(d);
+    refocus();
+    if (plans) hostPlanView(page, [], seen, null);
+  };
   // Draws view v into body.
   const draw = v => {
     // The plan's cards stay the same nodes across redraws (page/plan.js): held aside meanwhile.
@@ -1839,7 +1931,7 @@ async function renderAgentConversation(cid){
     // (Not scrolled by the browser after a control in one of them while they are moved.)
     if (seen) requestAnimationFrame(hostPlanNoAnchor(seen.chat));
     // (The focus on a turn's line, and how high each reply being written is.)
-    const refocus = npFocusHeld(body), high = new Map([...body.querySelectorAll('[data-draft-key]')].map(n => [n.dataset.draftKey, n.offsetHeight]));
+    const refocus = npFocusHeld(body), high = draftsHigh();
     body.textContent = '';
     if (v.error && !v.messages) { if (aside) aside.remove(); body.append(el('div', 'problem', v.error)); return; }
     // (No lines about which client it runs on or which project: the sidebar says the project.)
@@ -1920,16 +2012,7 @@ async function renderAgentConversation(cid){
       const after = [...msgs.children].find(k => Number(k.dataset.at) > Number(t.t1 || t.t0));
       if (after) msgs.insertBefore(b, after); else msgs.append(b);
     }
-    // The agents working now, Haskap and any other alike, in the order they began and never in another:
-    // one that writes its reply (v.drafts, by who writes it: the server's process-local drafts, for this
-    // page only) as the message it will be, which the finished one then replaces, its words flowing in, or
-    // with others writing too, at one height; the others as lines at the end of the chat (npWorkLines).
-    const drafts = v.drafts || {};
-    running.sort((a, b) => Number(a.t0 || 0) - Number(b.t0 || 0));
-    const writers = running.filter(t => drafts[t.who]), rest = running.filter(t => !drafts[t.who]);
-    const lines = npWorkLines(cid, rest, v, {alone: running.length === 1, fold: running.length >= NP_WORK_FOLD && rest.length > 1});
-    const working = writers.map(t => { const key = cid + ':' + t.who; return npDraftBubble(cid, t, drafts[t.who], v, key, writers.length > 1 ? high.get(key) || 0 : null); });
-    if (lines) working.push(lines);
+    const working = atWork(v, running, high);
     msgs.append(...working);
     body.append(msgs);
     // Haskap's task and plan: the Proposed plan card (page/plan.js) with the workflow that runs

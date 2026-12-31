@@ -37,6 +37,7 @@ from pathlib import Path
 
 from adapters._shared import grant_env, model_env, search_env
 from harness.entries.contract import LaunchPlan, Outcome
+from harness.runtime import anchored
 
 HERE = Path(__file__).resolve().parent
 # Its seats, as its own configuration names them (web_app/LLM_CONFIG_template.json).
@@ -197,15 +198,17 @@ def app_config(source: Path, home: Path, bare: str, provider: str) -> None:
 
     template = json.loads((source / "web_app" / "LLM_CONFIG_template.json").read_text(
         encoding="utf-8"))
-    (home / "LLM_CONFIG_template.json").write_text(json.dumps(moved(template), indent=1),
-                                                    encoding="utf-8")
+    # (Its app could write in its home: a link left there is replaced, never followed.)
+    anchored.put_bytes(home, "LLM_CONFIG_template.json",
+                       json.dumps(moved(template), indent=1).encode())
     for own in sorted((home / "config").glob("*/LLM_CONFIG.json")):
+        rel = own.relative_to(home).as_posix()
         try:
-            cfg = json.loads(own.read_text(encoding="utf-8"))
+            cfg = json.loads(anchored.read_bytes(home, rel) or b"")
         except (OSError, ValueError):
             continue
         if isinstance(cfg, dict):
-            own.write_text(json.dumps(moved(cfg), indent=1), encoding="utf-8")
+            anchored.put_bytes(home, rel, json.dumps(moved(cfg), indent=1).encode())
 
 
 # Its web app's port (bambooai serve --port), on loopback in the jail: the page the person

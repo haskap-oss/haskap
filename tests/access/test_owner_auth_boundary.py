@@ -104,17 +104,17 @@ def test_any_session_works_on_every_way_in(auth):
 # working. (Its output elsewhere holds no link: tests/access/test_setup_link_private.py.)
 def test_harness_ui_prints_a_setup_link_until_an_owner_exists(tmp_path, monkeypatch, capsys):
     import sys
-    from http.server import ThreadingHTTPServer
 
     from harness import cli
     from harness.access import setup as access_setup
+    from harness.ui import server
     from tests.support import testroot
 
     # Replaces serve_forever so `harness ui` returns at once.
     def stop(self, *a, **k):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(ThreadingHTTPServer, "serve_forever", stop)
+    monkeypatch.setattr(server._UIServer, "serve_forever", stop)
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)    # run in a terminal
 
     # Runs `harness ui` on `port` and returns its exit code.

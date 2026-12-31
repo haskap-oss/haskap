@@ -235,7 +235,7 @@ def _progress(nid: str, step_live: dict, makes: list[dict], own_labels: dict[str
 
 # Adds "details" to each step card of run graph ``g`` (see the header) and to its "takes".
 # Inputs: ``folder`` the run's folder; ``wf`` its workflow; ``audit`` its records; ``live``
-#   harness.entries.signals.doing of it; ``states`` each workflow node's state; ``groups``
+#   harness.entries.signals.now of it; ``states`` each workflow node's state; ``groups``
 #   its deliverables by step (harness.host.deliverables.of_run); ``cid`` the conversation whose
 #   plan started it ("" for none); ``root`` the host runs folder (for the usual times).
 def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, states: dict,
@@ -307,7 +307,7 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
         step_live = (live.get("steps") or {}).get(nid) or {}
         using = None
         if m is not None:
-            tool = live["tools"].get(nid, "") if working else ""
+            tool = live["used"].get(nid, "") if working else ""
             using = {"name": m.name, "version": m.upstream.tag or m.upstream.commit[:12],
                      "progress": _progress(nid, step_live, makes, own_labels, working),
                      "now": _now(tool) if tool else ""}

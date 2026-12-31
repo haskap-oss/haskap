@@ -5,24 +5,22 @@
 #   harness.record.audit, harness.runtime.{confine,confine_check,
 #   sandbox}, harness.subscription.{policy,request_limit}, harness.ui.{conversation_list,server}.
 # AuditLog.record takes one of these classes, never a bare name and keyword arguments.
-# One event name is one class, the class is the schema, and pydantic refuses a record
-# that does not fit it (extra fields are forbidden), so every writer writes the same
-# shape. The class docstrings are the models' schema descriptions and stay as they are.
+# One event name is one class, the class is the schema, and harness.runtime.typed refuses a
+# record that does not fit it (extra fields are forbidden), so every writer writes the same
+# shape.
 # Conventions for every event: `ts` is when the thing happened (it defaults to now; an
 # event about something that finished earlier is built with that time); one name per
 # concept (`ticket_id`, `candidate_id` for the opaque label, `builder_id`, `role` as a
 # Role, `stage` as a Stage, `ticket_path`); a fact lives in one event, joined to others by
 # (ticket_id, round, candidate_id, role); nothing derivable is stored.
 # SCHEMA is the version of this vocabulary, written into `run_start` and the archive
-# marker; parse_all refuses a log with another version. Deterministic: pydantic and the domain
+# marker; parse_all refuses a log with another version. Deterministic: the domain
 # types only.
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any, ClassVar, Literal
-
-from pydantic import BaseModel, ConfigDict, Field
 
 from harness.models import (
     EvidenceOutcome,
@@ -32,6 +30,7 @@ from harness.models import (
     Stage,
     TestChangeAnalysis,
 )
+from harness.runtime.typed import BaseModel, ConfigDict, Field
 
 # Bumped when a field is renamed, removed, or changes meaning. A reader that
 # finds another number stops (parse_all): a log of another schema was made by
@@ -51,7 +50,7 @@ def _utcnow() -> datetime:
 class AuditEvent(BaseModel):
     """Base of every event. ``EVENT`` is the name on disk."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid", defer_build=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     EVENT: ClassVar[str]
 
@@ -89,7 +88,7 @@ class RunStart(AuditEvent):
     # sha256 of the workflow the run executed (a host run's: harness.host.workflow.sha256).
     workflow_sha256: str = ""
     # The in-run behaviours it runs with (a host run's: harness.host.cli.HOST_FEATURES).
-    features: list[str] = []
+    features: list[str] = Field(default_factory=list)
 
 
 # The Landlock ABI the agents' confinement needs (harness.install, harness.runtime.sandbox):
@@ -144,7 +143,7 @@ class Verdict(AuditEvent):
     reasoning: str
     checked: list[str]
     # The defects a block lists. Defaulted: runs before it was carried lack it.
-    findings: list[str] = []
+    findings: list[str] = Field(default_factory=list)
     evidence: EvidenceRecord | None
     # Joins to the span carrying the model's full response.
     span_id: str
@@ -173,15 +172,15 @@ class Verdict(AuditEvent):
     # why this slot's first answer was rejected; non-empty means this is the
     # retry, and the rejected answer is in `review_invalid`. `invalid`: why
     # this answer fails too; set only on a pass, which is then incomplete.
-    retry_reasons: list[str] = []
-    invalid: list[str] = []
+    retry_reasons: list[str] = Field(default_factory=list)
+    invalid: list[str] = Field(default_factory=list)
     # Lost protection the ticket's approved requirement changes excuse, moved
     # out of `test_changes_lost` by the orchestrator.
-    test_changes_approved: list[str] = []
+    test_changes_approved: list[str] = Field(default_factory=list)
     # Approved tests whose loss the approval could not excuse, with why.
-    approval_not_applied: list[str] = []
+    approval_not_applied: list[str] = Field(default_factory=list)
     # The acceptance criteria the reviewer says it verified (its account).
-    criteria_verified: list[str] = []
+    criteria_verified: list[str] = Field(default_factory=list)
 
 
 class BlockOutcome(BaseModel):
@@ -225,7 +224,7 @@ class Consensus(AuditEvent):
     # Verdicts that were not one reviewer role's own (a helper's, a role's
     # second): never counted as reviews, and a set that carries one cannot
     # approve.
-    foreign: list[Role] = []
+    foreign: list[Role] = Field(default_factory=list)
 
 
 class DependencyCheck(AuditEvent):
@@ -248,14 +247,14 @@ class DependencyCheck(AuditEvent):
     changes: list[str]
     approved: bool
     candidate_id: str = ""
-    specs: list[str] = []
+    specs: list[str] = Field(default_factory=list)
     risk: str = ""
-    findings: list[str] = []
-    unknown_packages: list[str] = []
+    findings: list[str] = Field(default_factory=list)
+    unknown_packages: list[str] = Field(default_factory=list)
     # Caveats that do not block the change (residual
     # uncertainty, upgrade or compatibility notes); ``unknown_packages`` is
     # then only what it could not establish (its answer's ``unverified``).
-    notes: list[str] = []
+    notes: list[str] = Field(default_factory=list)
     when: Literal["gate", "baseline"] = "gate"
     same_as_round: int = 0
     # ``approved``; ``refused`` (a risk it showed); ``incomplete``

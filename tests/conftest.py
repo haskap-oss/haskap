@@ -154,6 +154,23 @@ def pytest_configure(config):
         egress_guard.install_socket_guard()
 
 
+# Notes the session, whose exit code is known once every plugin has had its say (pytest_unconfigure).
+_SESSION = pytest.StashKey[pytest.Session]()
+
+
+def pytest_sessionstart(session):
+    session.config.stash[_SESSION] = session
+
+
+# Has this process end by the session's exit code though a test's server still has threads (harness.platform.leaving).
+def pytest_unconfigure(config):
+    from harness.platform import leaving
+
+    session = config.stash.get(_SESSION, None)
+    if session is not None:
+        leaving.ended(SystemExit(int(session.exitstatus)))
+
+
 # Pytest plugin that fails the session when the person's own Haskap places
 #   (tests/support/realhome.py) changed during the run, and reports what changed and which
 #   processes may have changed them.

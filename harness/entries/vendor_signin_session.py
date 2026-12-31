@@ -132,7 +132,15 @@ def jailed(entry, action: str = "signin") -> tuple[list[str], dict, list]:
                          "It was not started.")
     got = vendor_signins.launch(entry, action)
     where, inst = Path(got["folder"]), Path(got["install"])
-    mounts: list[tuple[str, ...]] = [jail.ro(inst), jail.rw(where),
+    # (What it runs may be what a run's jail left in its folders, so nothing in here can put a link
+    # in the place of one either; one left before is taken away: vendor_signins.held.)
+    try:
+        ways = vendor_signins.held(entry.manifest.pack.account, where, repair=True)
+        vendor_signins.inside(where, "home", repair=True)
+    except OSError as exc:
+        raise ValueError(f"The folder of your {entry.manifest.pack.account.name} cannot be made "
+                         f"ready: {exc.strerror or exc}.") from exc
+    mounts: list[tuple[str, ...]] = [jail.ro(inst), jail.rw(where), *(jail.rw(p) for p in ways),
                                      *(jail.ro(p) for p in got["reads"])]
     settings = dict(got["env"])
     if got["how"] == "window":
@@ -143,7 +151,6 @@ def jailed(entry, action: str = "signin") -> tuple[list[str], dict, list]:
         mounts += binds
         settings.update(shown)
     settings.setdefault("HOME", str(where / "home"))
-    (where / "home").mkdir(parents=True, exist_ok=True)
     if sys.platform == "win32":
         from harness.platform.windows import windows_jail
 
@@ -151,7 +158,10 @@ def jailed(entry, action: str = "signin") -> tuple[list[str], dict, list]:
         settings.setdefault("USERPROFILE", settings["HOME"])
         for name, parts in windows_jail.APPDATA_VARS.items():
             kept = Path(settings["HOME"]).joinpath(*parts)
-            kept.mkdir(parents=True, exist_ok=True)
+            if kept.is_relative_to(where):
+                vendor_signins.inside(where, kept.relative_to(where).as_posix(), repair=True)
+            else:
+                kept.mkdir(parents=True, exist_ok=True)
             settings.setdefault(name, str(kept))
         mounts.append((windows_jail.INTERNET_MOUNT,))
         if got["how"] == "terminal":

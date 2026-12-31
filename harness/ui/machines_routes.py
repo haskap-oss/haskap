@@ -19,6 +19,7 @@ from __future__ import annotations
 import sys
 
 from harness.machines.registry import MachineError
+from harness.runtime import once
 
 # The id of this Mac's Linux VM in /api/machines/<id>/<action> (harness.machines.local_vm.ID).
 LINUX_VM = "mac-linux-vm"
@@ -30,6 +31,12 @@ WIN_VM = "win-linux-vm"
 
 # Returns: The Machines page's data.
 def answer(state, needs: list[str] = ()) -> dict:
+    # (What this PC can do starts bubblewrap to see: once for the answer.)
+    with once.answer():
+        return _answer(needs)
+
+
+def _answer(needs: list[str]) -> dict:
     from harness import catalog as cat_mod
     from harness.compute import resources
     from harness.machines import capabilities, join, registry

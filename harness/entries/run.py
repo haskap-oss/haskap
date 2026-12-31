@@ -51,6 +51,7 @@ from harness.entries import (
     proxy_grant_ttl,
     registry,
     risk_service,
+    run_links,
     support,
     terminal_words,
 )
@@ -59,6 +60,7 @@ from harness.entries.manifest import agent_web, controls_of, on_host, workspace_
 from harness.entries.refusals import EntryRefused, refused_as
 from harness.platform import native
 from harness.runtime import (
+    anchored,
     execve_guard,
     file_lock,
     proxy_socket,
@@ -212,6 +214,22 @@ def load_runner(entry: registry.Entry) -> Runner:
     if runner is None:
         raise EntryRefused("{path} defines no RUNNER", path=str(path))
     return runner
+
+
+# Returns: The installed folders entry ``entry``, the skill pack ``pack`` it runs and that pack's companions have,
+#   each with the interpreters its environments were made from: what the broker gives their runs to read beside
+#   the plan's own places.
+def _installations(entry, pack) -> list[Path]:
+    from harness.entries import install
+
+    block = pack.manifest.pack if pack is not None else None
+    out: list[Path] = []
+    for one in (entry, pack, *(registry.get(c) for c in (block.companions if block else ()))):
+        with contextlib.suppress(OSError, ValueError):
+            root = install.installed(one) if one is not None else None
+            if root is not None:
+                out += [root, *install.interpreter_roots(root)]
+    return out
 
 
 # The controls a caller holds over a running entry: set ``stop`` to stop it; set and
@@ -393,6 +411,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                            point=entry_point_id)
     second_connection = _second_refusal(m, provider, connection, second,
                                         "machine" if machine else "local", entry_point_id)
+    # (A step that was cut off, or goes on once its allowance is raised, runs in the folders it had: no link its
+    # program left there leads what is written now out of them.)
+    try:
+        run_links.take(scratch, outputs_dir, [scratch, outputs_dir])
+    except OSError as exc:
+        raise refused_as(f"{m.name}: what an earlier run of it left cannot be looked at ({exc})") from exc
     pack, skills, workdir = None, (), None
     if workspace_skills:
         # Skills an earlier host step wrote into the working copy, copied read-only by Haskap
@@ -1272,6 +1296,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # (Of a run that opened a terminal: also one whose entry point is not marked for it,
             # as it opens another on Windows.)
             terminal_words.pin(scratch, scratch / PREVIEW_DIR, bool(machine) or _vm is not None)
+            links = run_links.now(scratch)
+            if not machine and _vm is None:
+                # The links its program had made before it was cut off, as all of Haskap's own is written now.
+                # (Not where its folders are sent away: they come back only without a link out of them.)
+                run_links.give_back(scratch, outputs_dir, [
+                    scratch, outputs_dir, workspace, *plan.ro, *plan.rw, *_installations(entry, pack)])
             exited = _launch_and_wait(request, broker_path,
                                       _KeepAlive(proxy_state,
                                                  [*second_grants, *tool_grants, *searching]),
@@ -1305,6 +1335,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 if lost and exited.get("event") != "refused":
                     exited = {**exited, "returncode": -1,
                               "output": (str(exited.get("output") or "") + "\n" + lost).strip()}
+            # What its program left in its private folder is read below, and after, by name: no link of its own
+            # making leads that to what it could not read itself.
+            try:
+                run_links.take(scratch, outputs_dir, [scratch], links)
+            except OSError as exc:
+                exited = {**exited, "event": "refused", "reason": f"what it left cannot be looked at: {exc}"}
             live.tick(final=True)
             if meter is not None:
                 counted = meter.total()
@@ -1326,13 +1362,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                              *((g, "tool_route") for g in tool_grants),
                                              (search_grant, "search"))
                    if gid and (r := proxy_state.revoke_grant(gid)) is not None]
-        if account_env is not None:
-            # Its tools' keys are not left behind (pack.accounts_env).
-            with contextlib.suppress(OSError):
-                account_env.unlink(missing_ok=True)
-        for f in (account_files or {}).values():
-            with contextlib.suppress(OSError):
-                f.unlink(missing_ok=True)
+        # Its tools' keys are not left behind (pack.accounts_env, its accounts' files).
+        for f in (account_env, *(account_files or {}).values()):
+            if f is not None:
+                _remove_keys(scratch, f)
         with contextlib.suppress(OSError):
             terminal_words.end(scratch)
         if not ran:
@@ -1364,7 +1397,13 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             outcome = Outcome(status="stopped", detail=str(exited.get("why") or "stopped"))
         else:
             found, problems = collect_outputs.collect(ctx)
-            outcome = runner.interpret(ctx, int(exited.get("returncode", -1)), found, problems)
+            # (A link among its outputs is told as a problem first; its adapter then reads there by name.)
+            try:
+                run_links.take(scratch, outputs_dir, [outputs_dir])
+            except OSError as exc:
+                outcome = Outcome(status="failed", detail=f"what it left cannot be looked at: {exc}")
+            else:
+                outcome = runner.interpret(ctx, int(exited.get("returncode", -1)), found, problems)
             # What its adapter put in the run's outputs as it read them shows its last steps too.
             live.files_kept()
             tail = str(exited.get("output") or "").strip()
@@ -1971,6 +2010,15 @@ def _write_accounts_env(m, plan, scratch: Path) -> Path | None:
     return target
 
 
+# Removes ``file``, the keys Haskap wrote in the run's ``scratch`` (_write_accounts_env,
+#   _write_account_files), once the run has ended: that file alone, never one of the person's by the
+#   same name in a folder the run put a link to in the place of the file's own.
+def _remove_keys(scratch: Path, file: Path) -> None:
+    root = Path(scratch).resolve()
+    with contextlib.suppress(OSError):
+        anchored.unlink(root, Path(file).relative_to(root).as_posix())
+
+
 # Returns: ``plan`` with its tools' routes (route_env) in its environment. A route's variable
 #   that the host's runner sets to something else (its own grant or address) would hide the
 #   route's, so its tools would reach their provider on the host's grant, not their own: that
@@ -2465,29 +2513,23 @@ class _BrowserRun:
     # Moves what its browser downloaded (each finished file, by the name the site gave it,
     # never over another) into ``outputs_dir``/downloads, and forgets what is left.
     def hand_on(self, outputs_dir: Path) -> None:
-        import shutil
-
         from harness.entries import browser_approval
-        from harness.runtime import browser_relay
+        from harness.runtime import anchored, browser_relay
 
         browser_approval.clear(self.folder)
         src = Path(self.request["downloads"])
         names = {str(r.get("guid")): str(r.get("name") or "")
                  for r in browser_relay.rows(Path(self.request["record"]))
                  if r.get("kind") == "download" and r.get("status") == "completed"}
-        dest = Path(outputs_dir) / "downloads"
         for guid, name in names.items():
             f = src / guid
             if not f.is_file() or f.is_symlink():
                 continue
-            dest.mkdir(parents=True, exist_ok=True)
-            base = Path(name).name.strip() or guid
+            base = Path(name).name.strip()
+            base = base if base.strip(".") else guid
             base = "".join(c if c.isalnum() or c in "._- ()" else "_" for c in base)[:150]
-            target, n = dest / base, 1
-            while target.exists():
-                target = dest / f"{Path(base).stem} ({n}){Path(base).suffix}"
-                n += 1
-            shutil.move(str(f), str(target))
+            # (The entry could write its outputs folder: a link it left there is not followed.)
+            target = anchored.move_in(f, outputs_dir, f"downloads/{base}")
             # Where it is now, so the run's safety check still knows it was downloaded.
             browser_relay.Record(Path(self.request["record"]), entry_id=self.entry_id).add(
                 {"kind": "download", "status": "handed_on", "guid": guid, "path": str(target)})

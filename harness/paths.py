@@ -138,6 +138,7 @@ def _native() -> tuple:
 # Every page and every translated sentence asks for these folders, so each is worked out once and given
 # again until an environment variable it follows from changes, or the program running (ad_hoc). Under a
 # test, in an ad hoc process and in reference_only() it is always worked out, so every refusal stays live.
+# One worked out while another thread changed any of these is given but not kept.
 # Returns: The folder ``name``: the one kept, else what ``work_out`` answers.
 # Errors: work_out's.
 def _folder(name: str, work_out) -> Path:
@@ -145,9 +146,10 @@ def _folder(name: str, work_out) -> Path:
     kept = folders.get(name) if folders is not None else None
     if kept is not None:
         return kept
+    began = folders.now() if folders is not None else None
     folder = work_out()
-    if folders is not None and not (_REFERENCE.get() or test_mode() or ad_hoc()):
-        folders.keep(name, folder)
+    if began is not None and not (_REFERENCE.get() or test_mode() or ad_hoc()):
+        folders.keep(name, folder, began)
     return folder
 
 

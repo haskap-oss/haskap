@@ -19,10 +19,9 @@
 
 from __future__ import annotations
 
-import shutil
-
 from adapters._shared import lint, said, scanner
 from adapters.gitleaks_adapter.runner import SHIM, asked_formats, each_format
+from harness.runtime import anchored
 
 RAW = "typos.sarif.json"
 # Its other reports a formats: line may ask for (its --format), in the outputs' reports/
@@ -52,7 +51,7 @@ def _write(ctx) -> None:
     raw = ctx.scratch / RAW
     if not raw.is_file():
         raise ValueError("it wrote no report")
-    shutil.copyfile(raw, ctx.outputs_dir / scanner.FINDINGS)
+    anchored.put_file(ctx.scratch, RAW, ctx.outputs_dir, scanner.FINDINGS)
     lint.make_relative(ctx.outputs_dir / scanner.FINDINGS, ctx.workspace)
 
 

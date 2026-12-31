@@ -19,8 +19,8 @@
 #   Also: FileWatch, which a running entry's run uses to see the files it writes (recorded as
 #   adapter_signal events).
 # Used by: harness.entries.manifest (EntryManifest.signals), harness.entries.run (FileWatch),
-#   harness.ui.host_runs (GET /api/entry-runs/<id>/live), harness.haskap_agents.run_tools (steps),
-#   tests/entries/test_signals.py.
+#   harness.ui.host_runs (GET /api/entry-runs/<id>/live; now: its graph), harness.haskap_agents.run_tools
+#   (steps), tests/entries/test_signals.py.
 #
 # The stream's sources, in the run folder: audit.jsonl (adapter_*, host_* events: steps,
 # Haskap's checks, steering notes, files, log lines), proxy.jsonl (model requests),
@@ -242,12 +242,12 @@ def _graph_of(entry: str, point: str):
     return made
 
 
-# Returns: What the records of run folder ``run_dir`` say since ``seen`` ({source: lines already given}; None: all
-#   of it, however much), or without ``events`` only the steps.
-def _read(run_dir: Path, seen: dict[str, int] | None = None, events: bool = True) -> dict:
+# Returns: What the records of run folder ``run_dir`` say: its "events" since ``seen`` ({source: lines already given};
+#   None: all of it, however much), or only its "steps", or those and what each is doing "now".
+def _read(run_dir: Path, seen: dict[str, int] | None = None, what: str = "events") -> dict:
     from harness.ui.words import saying_text
 
-    return _RULES.read(os.fspath(run_dir), seen, events, _helpers(), _graph_of, saying_text)
+    return _RULES.read(os.fspath(run_dir), seen, what, _helpers(), _graph_of, saying_text)
 
 
 # Returns: Every live event of run folder ``run_dir``, oldest first, each mapped to its
@@ -259,21 +259,18 @@ def collect(run_dir: Path) -> dict:
     return {k: got[k] for k in ("events", "steps", "counts")}
 
 
-# Returns: What the run's graph shows of collect's events, without giving them all, however many: {"did" ({node: the last
-#   ``most`` things it did, oldest first: an event's words, or for its requests to one model one after another (model,
-#   how many, tokens in, tokens out, whether the last was refused)}), "tools" ({node: the tool it used last, or ""}),
-#   "steps" (collect's)}.
-def doing(run_dir: Path, most: int) -> dict:
-    from harness.ui.words import saying_text
-
-    got, at = _RULES.doing(os.fspath(run_dir), most, _helpers(), _graph_of, saying_text)
-    return {"did": {k: did for k, (did, _tool) in got.items() if did}, "tools": {k: t for k, (_did, t) in got.items()},
-            "steps": at}
-
-
 # Returns: collect's "steps" alone: where each entry run is, without what it did.
 def steps(run_dir: Path) -> dict[str, dict]:
-    return _read(run_dir, events=False)["steps"]
+    return _read(run_dir, what="steps")["steps"]
+
+
+# Returns: What the run's graph shows of it on every poll, without its events: {"steps" (collect's), "doing"
+#   ({workflow step: the last five lines of what it is doing: {"text"}, or for requests to one model in a row
+#   {"model" (its name, "" for one without), "n", "tin", "tout" (their tokens), "refused" (the last one was)}}),
+#   "used" ({workflow step: the tool it used last})}.
+def now(run_dir: Path) -> dict:
+    got = _read(run_dir, what="now")
+    return {k: got[k] for k in ("steps", "doing", "used")}
 
 
 # Returns: GET /api/entry-runs/<id>/live of run folder ``run_dir``: {"events" (what is new

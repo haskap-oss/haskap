@@ -10,7 +10,7 @@
 #   generationConfig.maxOutputTokens as the reservation covers, its searches counted against
 #   the run's search limit and recorded, and charged from the usageMetadata Gemini reports.
 #   Text-to-speech models (their output is audio) and picture models are priced the same way.
-# Used by: harness.runtime.proxy (_Handler._gemini), harness.entries.search_service
+# Used by: harness.runtime.proxy (in Rust: runtime/proxy_media.rs), harness.entries.search_service
 #   (hosted_used for "gemini"), tests/providers/test_gemini_route.py.
 
 from __future__ import annotations

@@ -140,13 +140,23 @@ def fake_real(tmp_path):
         shutil.rmtree(root, ignore_errors=True)
 
 
+# Returns: What a fake checkout leaves out of a folder: caches, pictures, and of what the Rust
+#   builds leave (several GB) all but the finished files, the library among them.
+def _left_out(folder: str, names: list[str]) -> list[str]:
+    parts = Path(folder).relative_to(ROOT / "harness").parts
+    if parts[-1:] == ("target",):
+        return [n for n in names if n != "release"]
+    if parts[-2:] == ("target", "release"):
+        return [n for n in names if (Path(folder) / n).is_dir()]
+    return [n for n in names if n in ("__pycache__", "assets")]
+
+
 # Per module: a fake checkout (a copy of harness/ with setup.sh and pyproject.toml) in the
 #   module's own folder. Its haskap-data is laid out afresh by each test that uses it.
 @pytest.fixture(scope="module")
 def fake_checkout(tmp_path_factory):
     co = tmp_path_factory.mktemp("fake-checkout")
-    shutil.copytree(ROOT / "harness", co / "harness",
-                    ignore=shutil.ignore_patterns("__pycache__", "assets"))
+    shutil.copytree(ROOT / "harness", co / "harness", ignore=_left_out)
     for name in ("setup.sh", "pyproject.toml", "conftest.py"):
         shutil.copy2(ROOT / name, co / name)
     return co

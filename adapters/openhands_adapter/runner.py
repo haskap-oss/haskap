@@ -28,7 +28,7 @@ from pathlib import Path
 from adapters._shared import jail_path, model_env
 from adapters._shared.injail import helper_bin
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
-from harness.runtime import request_limit
+from harness.runtime import anchored, request_limit
 
 HERE = Path(__file__).resolve().parent
 # Its plan, as its planning preset writes it (kept as the run's report).
@@ -194,7 +194,7 @@ class _Runner:
             from harness.entries import homes
 
             user = homes.home(ctx.entry.id) / "openhands"
-            (user / "conversations").mkdir(parents=True, exist_ok=True)
+            anchored.folder(user, "conversations")
             env.update({"LITELLM_API_KEY": ctx.proxy_token,
                         "LITELLM_BASE_URL": env["HASKAP_OH_BASE_URL"],
                         "DEFAULT_LLM_MODEL": env["HASKAP_OH_MODEL"],

@@ -176,7 +176,7 @@ def planned(monkeypatch, tmp_path):
                                       for e, _d in STEPS}},
             "plan": [{"n": i + 1, "entry": e, "entry_point": registry.get(e).manifest.entry_points[0].id,
                       "does": d} for i, (e, d) in enumerate(STEPS)]}
-    monkeypatch.setattr(planner, "get", lambda cid: view if cid == CID else (_ for _ in ()).throw(
+    monkeypatch.setattr(planner, "get", lambda cid, **_kw: view if cid == CID else (_ for _ in ()).throw(
         conversation.AgentError("no such conversation")))
     return view
 

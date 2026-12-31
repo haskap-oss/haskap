@@ -43,18 +43,19 @@ def test_a_member_that_would_land_outside_is_refused_before_anything_is_written(
     archive = _zip(tmp_path / "bad.zip", {"fine.txt": b"x", name: b"y"})
     into = tmp_path / "out"
     into.mkdir()
-    with pytest.raises(toolchain_install.InstallError, match="outside its folder"):
-        toolchain_install._unzip(archive, into)
+    with pytest.raises(toolchain_install.InstallError, match="not a plain file inside it"):
+        toolchain_install._unzip(archive, into, windows=True)
     assert list(into.iterdir()) == []
     assert not (tmp_path / "evil.txt").exists()
 
 
-def test_a_link_in_a_zip_is_refused(tmp_path):
+def test_a_link_out_of_a_zip_is_refused(tmp_path):
     archive = _zip(tmp_path / "link.zip", {"fine.txt": b"x"}, link="passwd")
     into = tmp_path / "out"
     into.mkdir()
-    with pytest.raises(toolchain_install.InstallError, match="is a link"):
+    with pytest.raises(toolchain_install.InstallError, match="a link that leads out"):
         toolchain_install._unzip(archive, into)
+    assert list(into.iterdir()) == []
 
 
 def test_npm_never_runs_through_a_batch_file(monkeypatch, tmp_path):

@@ -191,7 +191,9 @@ def test_the_timeline_is_live_then_folds_and_the_workspace_panel_has_its_tabs(tw
         page.js("document.querySelector('[data-part=np-work-line]').click(); return 1")
         tw["standin"].gate("end").set()
         # The turn ends: one line, the failure and refusal open under it, the changed files as chips.
-        done = page.js("await until(() => document.querySelector('[data-part=np-timeline][data-state=done]'), 30000);" + DONE)
+        # (The turn's timeline is done a moment before Haskap is: its record is kept in between.)
+        done = page.js("await until(() => document.querySelector('[data-part=np-timeline][data-state=done]'), 30000);"
+                       "await until(() => !document.querySelector('[data-part=ws-working]'), 5000);" + DONE)
         assert done["head"].startswith("Worked for "), done
         assert done["head"].endswith("· 10 actions · 1 refused · 1 failed"), done
         # A step failed though the turn went on to its end: a warning, not the check.

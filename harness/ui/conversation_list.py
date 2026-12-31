@@ -158,6 +158,19 @@ def workspace_of(path: str) -> str:
     return str(p.resolve()) if p.is_dir() else ""
 
 
+# Returns: The files listing reads, as (folder, which files under it): the store of titles and
+#   projects with the journal of what was deleted, each run's log and each conversation's record.
+def places(state) -> list[tuple[Path, str]]:
+    from harness.haskap_agents import conversation
+    from harness.record import conversation_trash
+
+    root = Path(state.tickets_root)
+    journal = conversation_trash.journal_path(root)
+    return [(root, conv.STORE_NAME), (journal.parent, journal.name),
+            (conversation.store(), "planner-*"),
+            *((Path(d), "*/audit.jsonl") for _source, d in state.roots)]
+
+
 # Builds the light conversation list and applies automatic grouping first.
 # Returns: {"conversations": [{"id", "kind", "title", "auto_title", "title_source",
 #   "project_id", "project_source", "pinned", "trashed_at", "last_activity", "activity",

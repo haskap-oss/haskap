@@ -11,6 +11,9 @@
 from __future__ import annotations
 
 import json
+import os
+
+import pytest
 
 from harness.host import deliverables as dv
 from harness.host import graph
@@ -177,6 +180,31 @@ def test_a_code_change_is_shown_as_its_diff_from_the_runs_records(tmp_path, monk
     # A candidate record that names a folder outside the run is not read.
     graph.write_json(host / "candidate.json", {"folder": str(tmp_path / "repo")})
     assert dv.change_of(w.run_dir)["source"] == "working_copy"
+
+
+# A file of the working copy that an agent turns into a link, or whose folder it does, while Haskap is between looking
+# at the path and reading it: nothing of what the link names is shown, or told to the model that drives the run.
+@pytest.mark.skipif(os.name == "nt", reason="made with symbolic links")
+@pytest.mark.parametrize("swapped", ["notes/a.md", "notes"])
+def test_a_link_put_in_a_files_place_while_it_is_read_shows_nothing(tmp_path, monkeypatch, swapped):
+    from harness.runtime import anchored
+
+    ws, private = tmp_path / "ws", tmp_path / "private"
+    for folder, text in ((ws / "notes", "mine"), (private, "SECRET")):
+        folder.mkdir(parents=True)
+        (folder / "a.md").write_text(text, encoding="utf-8")
+    assert dv._read_inside(ws, ws / "notes/a.md", 3) == ("min", True)
+    real = anchored.open_anchor
+
+    def swap_first(root):
+        (ws / swapped).rename(tmp_path / "moved")
+        (ws / swapped).symlink_to(private / "a.md" if swapped.endswith(".md") else private)
+        return real(root)
+
+    monkeypatch.setattr(anchored, "open_anchor", swap_first)
+    assert dv._read_inside(ws, ws / "notes/a.md", 100) is None
+    monkeypatch.setattr(anchored, "open_anchor", real)
+    assert dv._read_inside(ws, ws / "notes/a.md", 100) is None
 
 
 # A long file's lines past the most shown are counted, not sent; a run with no copy says so.

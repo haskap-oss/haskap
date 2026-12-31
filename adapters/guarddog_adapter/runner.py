@@ -516,7 +516,7 @@ class _Runner:
         # Its report also says which lockfiles were not checked, and why.
         data["lockfiles_not_checked"] = {
             "files": locks, "why": "GuardDog's verify does not read this kind of lockfile"}
-        (ctx.outputs_dir / REPORT).write_text(json.dumps(data, indent=1), encoding="utf-8")
+        collect_outputs.put(ctx, REPORT, json.dumps(data, indent=1))
         outputs, more = collect_outputs.collect(ctx)
         done = scanner.interpret(ctx, 0, outputs, (*problems, *more), name="GuardDog",
                                  noun="findings")

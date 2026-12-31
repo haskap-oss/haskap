@@ -19,8 +19,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import threading
-import time
 import uuid
 
 from tests.support import testroot
@@ -47,21 +45,12 @@ def register(httpd, state) -> str:
             entry["closed"] = True
             if os.environ.get(MARK) == mark:
                 os.environ.pop(MARK, None)
-            _finish_requests(httpd)
+            # (One may be running a child, such as a target check, that must end with the UI.)
+            httpd.finish(60)
 
     httpd.server_close = server_close
     _uis.append(entry)
     return mark
-
-
-# Waits up to `timeout` seconds in total for the request threads of this UI that are still
-# running (daemon threads, which closing the server does not wait for): one may be running a
-# child, such as a target check, that must end with the UI.
-def _finish_requests(httpd, timeout: float = 60.0) -> None:
-    deadline = time.monotonic() + timeout
-    for t in threading.enumerate():
-        if getattr(getattr(t, "_target", None), "__self__", None) is httpd:
-            t.join(max(0.0, deadline - time.monotonic()))
 
 
 # The bytes of a /proc file, or b"" when it cannot be read.

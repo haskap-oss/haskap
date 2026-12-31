@@ -10,13 +10,13 @@
 from __future__ import annotations
 
 import contextlib
-import json
 import math
 import os
 import tempfile
 from pathlib import Path
 
 from harness import paths as _paths
+from harness.platform import native
 from harness.runtime import file_lock
 
 
@@ -99,7 +99,7 @@ def locked(name: str):
 #   (indent 1, trailing newline) to path, atomically and 0600.
 # Returns: Nothing.
 # Errors: OSError through mkdir, mkstemp, fsync or os.replace; TypeError or ValueError
-#   through json.dump when doc is not serialisable. On any error (BaseException) the
+#   through json.dumps when doc is not serialisable. On any error (BaseException) the
 #   temporary file is removed and the error re-raised; path is then unchanged.
 # Side effects: Creates the parent directory (default mode) if missing; writes a
 #   temporary ".tmp-*" file in the same directory, fsyncs it and renames it over path.
@@ -115,8 +115,7 @@ def write_json(path: Path, doc: dict | list) -> None:
     try:
         file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(doc, fh, indent=1, sort_keys=True)
-            fh.write("\n")
+            fh.write(native.part("saved_json").text(doc) + "\n")
             fh.flush()
             os.fsync(fh.fileno())
         file_lock.replace(tmp, path)

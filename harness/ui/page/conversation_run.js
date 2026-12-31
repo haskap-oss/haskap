@@ -587,21 +587,23 @@ function crRun(rid, hooks){
   const going = () => ['running', 'starting', 'waiting', 'paused'].includes((me.v || {}).state);
   me.drawFiles = () => { if (!me.dv) return; me.dvReady = dlDraw(delivered, me, !going()); crSteps(steps, me); wsRunRead(me); };
   me.stop = () => { me.stopped = true; };
-  let lastKey = '', liveKey = '', dvKey = '', note = '';
+  let lastKey = '', liveKey = '', dvKey = '', note = '', proposed = null;
   me.again = () => { lastKey = ''; setTimeout(tick, 300); };
   // (What it printed, when a step failed, is that step's.)
   const select = k => { const fl = k === 'activity' && me.v && me.v.failure; wsOpen(k, fl && fl.node ? {node: fl.node, name: fl.step} : {}); };
   const tick = async () => {
     if (me.stopped || (hooks.alive && !hooks.alive())) { me.stopped = true; return; }
     let v;
-    try { v = await api('/api/entry-runs/' + encodeURIComponent(rid)); }
+    try { v = await api(asking('/api/entry-runs/' + encodeURIComponent(rid))); }
     catch (err) { if (err.message !== 'locked' && !me.stopped) { tell(T('Could not read this run: {error}', {error: err.message})); setTimeout(tick, CR_POLL * 3); } return; }
     if (me.stopped) return;
     if (v.error) { tell(v.error); return; }
     const live = await me.act.read().catch(() => null);
-    const props = await api('/api/entry-runs/' + encodeURIComponent(rid) + '/proposal').catch(() => ({}));
+    const props = await api(asking('/api/entry-runs/' + encodeURIComponent(rid) + '/proposal')).catch(() => ({}));
     if (me.stopped) return;
-    me.v = v; me.proposals = props.proposals || [];
+    // (The very answers that are drawn: nothing changed, and they are not looked through.)
+    if (v === me.v && props === proposed && live && live.same && lastKey) { crAfterRead(v, me); next(v); return; }
+    me.v = v; me.proposals = props.proposals || []; proposed = props;
     const key = JSON.stringify([v.state, v.busy, v.can, v.question, v.detail, v.events.length, v.output, v.pause_asked, v.applied, v.refused, v.publish,
       (v.browser || []).length, v.browser_approval, (v.asking || []).map(q => q.id).join(','), (v.checks || []).map(c => c.check + c.status), v.needs_you,
       (v.explanations || []).length, (v.estimate || {}).actual, (v.connect || []).map(n => n.id || n.account.id), v.progress, v.rounds,
@@ -630,6 +632,10 @@ function crRun(rid, hooks){
       crStatus(status, v, me.act, {said: psaid, again: me.again, past: !hooks.stateInto}); gbLines(lines, v); crVersions(vers, me); crSteps(steps, me);
       wsRunRead(me); if (hooks.changed) hooks.changed(me);
     }
+    next(v);
+  };
+  // Reads it again in a while, when it can still change.
+  const next = v => {
     const soon = going() || v.busy || (v.connect || []).length;
     // Its pull request, watched by Haskap, changes the finish card in place: read less often.
     const watching = (v.finish && CR_WATCHED.includes(v.finish.stage)) || v.scheduled;

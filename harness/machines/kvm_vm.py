@@ -247,14 +247,32 @@ def _which(name: str) -> str:
     return shutil.which(name, path=TOOL_PATH) or ""
 
 
+# The version each QEMU program answered, by its path and what its file is now: it is a program to
+# start, and the Machines page asks at every look.
+_VERSIONS: dict[tuple, tuple[int, ...]] = {}
+
+
 def _version_of(binary: str) -> tuple[int, ...]:
+    try:
+        st = os.stat(binary)
+        key = (binary, st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+    except (OSError, ValueError):
+        key = None
+    if key in _VERSIONS:
+        return _VERSIONS[key]
     try:
         out = subprocess.run([binary, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
                              check=False, env=subprocess_env()).stdout
     except (OSError, subprocess.TimeoutExpired):
         return ()
     m = re.search(r"version (\d+)\.(\d+)(?:\.(\d+))?", out or "")
-    return tuple(int(x) for x in m.groups() if x is not None) if m else ()
+    got = tuple(int(x) for x in m.groups() if x is not None) if m else ()
+    # (One that did not answer is asked again. One entry a program: an upgrade takes its place.)
+    if got and key is not None:
+        for old in [k for k in _VERSIONS if k[0] == binary]:
+            _VERSIONS.pop(old, None)
+        _VERSIONS[key] = got
+    return got
 
 
 _INSTALL = N_("Install your distribution's QEMU and an ISO tool (Debian, Ubuntu: sudo apt "

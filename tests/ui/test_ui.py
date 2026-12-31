@@ -180,6 +180,7 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "library_inputs.register": "process memory only (where the Library is read from)",
         "reclaim.register_config": "process memory only",
         "run_control.end_tree": "signals a run's processes",
+        "signal.set_wakeup_fd": "process memory only (what wakes the page server for Ctrl+C)",
     }
     calls = _server_write_calls()
     assert calls - set(sanctioned) - set(not_writes) == set(), "a write no one sanctioned"
@@ -284,7 +285,7 @@ def _get(url, host=None):
 
 # The listening socket is bound to 127.0.0.1, read from the socket itself.
 def test_the_server_binds_loopback_only(httpd):
-    bound = httpd.socket.getsockname()[0]
+    bound = httpd.server_address[0]      # (what the socket says: src/ui/front.rs, Front.new)
     assert bound == "127.0.0.1", f"listening on {bound}, which is not loopback"
 
 

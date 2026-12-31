@@ -70,7 +70,11 @@ from pathlib import Path
 from harness.entries import adapter_accounts, mcp_oauth
 from harness.entries.mcp_oauth import OAuth
 from harness.paths import config_dir, guard_write
+from harness.platform import native
 from harness.runtime import file_lock, once
+
+# How each account stands, from what is saved (harness/platform/shared/native/src/entries/accounts.rs).
+_RULES = native.part("accounts")
 
 
 @dataclass(frozen=True)
@@ -402,10 +406,6 @@ def forget_certificate(account_id: str) -> bool:
     return had
 
 
-def _masked(value: str) -> str:
-    return "…" + value[-4:] if len(value) >= 12 else "…"
-
-
 # Returns: The accounts Haskap knows of ``ids``, each once, in ACCOUNTS' order.
 def _known(ids) -> list[Account]:
     at = once.of(_places)
@@ -417,56 +417,30 @@ def _places() -> dict[str, int]:
     return {i: n for n, i in enumerate(ACCOUNTS)}
 
 
-# Returns: Each account's status (never a value): its kind, connected, its fields (set or not,
-#   a masked tail for a secret, the value of a plain setting) and the catalog entries that can
-#   use it; only ``ids`` when given (an entry's declared accounts).
+# Returns: Each account's status (never a value): its kind, connected (every required field of it
+#   saved), "needs_who" (set up but with nobody allowed yet), "who" (those allowed, as saved), "oauth"
+#   (it is signed in to in the browser) and "signed_in_at" (when its last sign-in ended, 0 for none), its
+#   fields (set or not, a masked tail for a secret, the value of a plain setting), the catalog entries
+#   that can use it, and its "certificate" (_certificate); only ``ids`` when given (an entry's
+#   declared accounts).
 def status(ids=None) -> list[dict]:
     saved = _read()
     users = once.of(_users)
-    out = []
     # (The custom entries' own accounts, and the tool servers named, after the kinds Haskap knows.)
     own = [i for i in (users if ids is None else ids) if i.startswith(("custom-", "mcp-"))]
     known = ACCOUNTS.values() if ids is None else _known(ids)
-    for a in [*known, *(x for x in map(ACCOUNTS.get, own) if x is not None)]:
-        mine = saved.get(a.id, {})
-        allows = [f for f in a.fields if f.allows]
-        out.append({
-            "id": a.id, "name": a.name, "what": a.what, "url": a.url, "steps": list(a.steps),
-            "billed": a.billed,
-            "connected": all(mine.get(f.env) for f in a.fields if f.required),
-            # Set up but with nobody allowed yet: its other required fields saved, not who may
-            # use it.
-            "needs_who": bool(allows) and all(mine.get(f.env) for f in a.fields
-                                              if f.required and not f.allows)
-            and not all(mine.get(f.env) for f in allows),
-            # Who may use it, as saved (a plain setting, never a secret).
-            "who": [w.strip() for f in allows for w in str(mine.get(f.env) or "").split(",")
-                    if w.strip()],
-            # Signed in with OAuth (Sign in on its Setup), not a pasted token, and when its last
-            # sign-in ended (0 for none: harness.entries.mcp_oauth).
-            "oauth": a.oauth is not None,
-            "signed_in_at": _float(mine.get("_oauth_signed_in")) if a.oauth is not None else 0,
-            "fields": [{"env": f.env, "label": f.label, "secret": f.secret, "file": f.file,
-                        "required": f.required, "allows": f.allows, "set": bool(mine.get(f.env)),
-                        "masked": (_masked(mine[f.env]) if f.secret else mine[f.env])
-                        if mine.get(f.env) else ""} for f in a.fields
-                       if (a.oauth is None or f.env != a.oauth.token_env) and f.asked()],
-            "entries": users.get(a.id, []),
-            # A database server's certificate trusted by its fingerprint (None for an account
-            # that has no such server): where its settings name it, and the one trusted there.
-            "certificate": ({"where": pin_where(a.id, mine),
-                             "trusted": pin_shown(tls_pin(a.id, mine)[1])
-                             if tls_pin(a.id, mine) else ""}
-                            if pinnable(a.id) else None)})
-    return out
+    return _RULES.rows([*known, *(x for x in map(ACCOUNTS.get, own) if x is not None)], saved, users,
+                       _certificate)
 
 
-# Returns: ``v`` as a number (0.0 for none or one that is not).
-def _float(v) -> float:
-    try:
-        return float(v or 0)
-    except (TypeError, ValueError):
-        return 0.0
+# Returns: How the certificate of the database server account ``account_id`` names (its saved values:
+#   ``mine``) stands, trusted by its fingerprint: where its settings name it and the one trusted there
+#   ("" for none). None for an account that has no such server.
+def _certificate(account_id: str, mine: dict) -> dict | None:
+    if not pinnable(account_id):
+        return None
+    trusted = tls_pin(account_id, mine)
+    return {"where": pin_where(account_id, mine), "trusted": pin_shown(trusted[1]) if trusted else ""}
 
 
 # Returns: {account id: [names of the listed entries, and of the person's custom ones, that
@@ -570,16 +544,7 @@ def uses(m) -> list[dict]:
     declared = (*(getattr(m, "accounts", ()) or ()), *named_servers.of(getattr(m, "id", "")))
     if not declared:
         return []
-    got = {a["id"]: a for a in status(declared)}
-    out = []
-    for i in declared:
-        use = (getattr(m, "account_use", None) or {}).get(i)
-        a = got.get(i)
-        if a is None:
-            continue
-        out.append({**a, "required": bool(use is not None and use.required),
-                    "why": (use.why if use is not None and use.why else a["what"])})
-    return sorted(out, key=lambda a: not a["required"])
+    return _RULES.uses(status(declared), declared, getattr(m, "account_use", None) or None)
 
 
 # Returns: Whether account name ``name`` is words for a person ("Telegram bot", "Your own MCP

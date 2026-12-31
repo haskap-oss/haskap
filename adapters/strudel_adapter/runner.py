@@ -40,7 +40,7 @@ def pattern(ws: Path, text: str) -> str:
         raise ValueError("the working copy has several patterns: name one on a line of its own, "
                          f"such as pattern: {found[0]} (there are {', '.join(found)})")
     if not found:
-        (ws / "pattern.js").write_text(FIRST, encoding="utf-8")
+        page.first(ws, "pattern.js", FIRST.encode())
     return found[0] if found else "pattern.js"
 
 

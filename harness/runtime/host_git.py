@@ -23,6 +23,8 @@
 from __future__ import annotations
 
 import os
+import secrets
+import shlex
 import shutil
 import subprocess
 import sys
@@ -297,6 +299,39 @@ def run_confined(repo: Path | str, *args: str, writable: Sequence[Path | str] = 
         **({"cwd": str(Path(repo).resolve())} if native else {}),
         env={**_without_git_vars(subprocess_env()), "GIT_TERMINAL_PROMPT": "0",
              **_ISOLATED, **_transport_limits(), **(extra_env or {})})
+
+
+# Runs several git commands that only read (nothing is writable) in one repository an agent can write, one after another
+# in a single confined process on Linux: what confines a command costs far more than such a command itself.
+# Inputs: each of ``commands`` is what run_confined takes as args; ``timeout`` is for all of them together.
+# Returns: Each command's CompletedProcess as run_confined gives one, in order; stderr is of all of them together. The
+#   first that fails is the last that ran: what follows it has its exit code and no output.
+# Errors: As run_confined.
+def run_confined_each(repo: Path | str, *commands: Sequence[str],
+                      timeout: int = 600) -> list[subprocess.CompletedProcess]:
+    if sys.platform != "linux":
+        return [run_confined(repo, *c, timeout=timeout) for c in commands]
+    from harness.runtime import confine, confine_check
+
+    confine_check.require_confined("git")
+    # (After each command's output, a line only this start knows and how it ended.)
+    mark = f"\0haskap-{secrets.token_hex(16)}"
+    said = "printf '\\0%s %d\\0' " + shlex.quote(mark[1:])
+    script = "".join(f"{shlex.join([git_binary(), '-C', str(repo), *SAFE_CONFIG, *c])}; code=$?; "
+                     f"{said} $code; [ $code = 0 ] || exit $code\n" for c in commands)
+    argv = confine.command(["/bin/sh", "-c", script], [], parent=os.getpid(), ways_down=True)
+    proc = subprocess.run(argv, capture_output=True, check=False, timeout=timeout,
+                          text=True, encoding="utf-8", errors="replace", env={
+                              **_without_git_vars(subprocess_env()), "GIT_TERMINAL_PROMPT": "0",
+                              **_ISOLATED, **_transport_limits()})
+    out, rest = [], proc.stdout
+    for _ in commands:
+        text, found, rest = rest.partition(mark + " ")
+        code, _, rest = rest.partition("\0")
+        # (One that never got to say how it ended, as when nothing could be confined, failed.)
+        ended = int(code) if found and code.isdigit() else proc.returncode or 1
+        out.append(subprocess.CompletedProcess(argv, ended, text, proc.stderr))
+    return out
 
 
 # run_confined with stdout and stderr as raw bytes: a blob's exact content (binary, CRLF,

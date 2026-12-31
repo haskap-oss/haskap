@@ -2172,23 +2172,18 @@ _NODE_STATE = {"completed": "completed", "passed": "completed", "accept": "compl
                "revise": "completed", "cannot_verify": "warning"}
 
 
-# As many lines as a step's "What it is doing now" has.
-DOING_LINES = 5
-
-
-# Returns: One "What it is doing now" line, as the details panel shows it, of ``x`` (harness.entries.signals.doing's
-#   "did"). Requests in a row to the same model are one line ("Asking gpt-6-luna · 3 requests · 1,200 tokens in, 300
-#   out") instead of one near-identical line per request; any other signal is its own.
-def _doing_line(x: str | tuple) -> str:
-    if isinstance(x, str):
-        return x
-    model, n, got, gave, refused = x
-    out = tr_n(n, "Asking {model} · {n} request", "Asking {model} · {n} requests",
-               model=model or tr("the model"))
-    if got or gave:
+# Returns: One "What it is doing now" line ``x`` (harness.entries.signals.now), as the details panel shows it. Model
+#   requests in a row to the same model are one line ("Asking gpt-6-luna · 3 requests · 1,200 tokens in, 300 out")
+#   instead of one near-identical line per request.
+def _doing_line(x: dict) -> str:
+    if "model" not in x:
+        return x["text"]
+    out = tr_n(x["n"], "Asking {model} · {n} request", "Asking {model} · {n} requests",
+               model=x["model"] or tr("the model"))
+    if x["tin"] or x["tout"]:
         out = tr("{doing} · {tokens_in} tokens in, {tokens_out} out", doing=out,
-                 tokens_in=f"{got:,}", tokens_out=f"{gave:,}")
-    return tr("{doing} · the last one was refused", doing=out) if refused else out
+                 tokens_in=f"{x['tin']:,}", tokens_out=f"{x['tout']:,}")
+    return tr("{doing} · the last one was refused", doing=out) if x["refused"] else out
 
 
 # Returns: (status, GET /api/entry-runs/<id>/graph): the run's workflow drawn as its plan was
@@ -2204,7 +2199,6 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
     from harness.host import deliverables as dv
     from harness.host import step_time
     from harness.host import workflow as hw
-    from harness.record.jsonl import read_steps
     from harness.ui import plan_graph
 
     folder = run_dir(state, run_id)
@@ -2221,12 +2215,9 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
             else (404, {"error": tr("That version of the plan is not kept.")})
     from harness.ui import race_view
 
-    live = signals.doing(folder, DOING_LINES)
+    live = signals.now(folder)
     states: dict[str, str] = {}
-    try:
-        rows = [r for r in read_steps(folder / "audit.jsonl") if isinstance(r, dict)]
-    except (OSError, ValueError):
-        rows = []
+    rows = _STEPS.rows(folder)
     tries = hw.attempts(wf)
     back, again = plan_graph.sent_back(wf, race_view.folded(rows, wf))
     again |= {a for a in tries if hw.step_of(tries, a) in again}
@@ -2270,6 +2261,7 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
     g["sent_back"] = [{k: "wf:" + x for k, x in b.items()} for b in back]
     dgroups = dv.of_run(folder)["groups"]
     made = {d["node"]: d for grp in dgroups for d in grp["deliverables"]}
+    recent = live["doing"]
     times = _times_run(rows)
     for n in g["nodes"]:
         node = n["id"][3:]
@@ -2277,7 +2269,7 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
         for x in n.get("own") or []:
             x["state"] = (step.get("own") or {}).get(x["id"], x["state"])
         # (Where routes come together: the agent that settles a conflict is that step's.)
-        lines = [_doing_line(x) for x in live["did"].get(node) or live["did"].get(node + "-merge", [])]
+        lines = [_doing_line(x) for x in recent.get(node) or recent.get(node + "-merge", [])]
         if lines and n["state"] not in ("completed", "planned", "skipped"):
             n["detail"] = tr("What it is doing now:") + "\n" + "\n".join(lines)
         if n["state"] == "queued":
@@ -2673,13 +2665,7 @@ def steer_folder(folder: Path, text: str, step: str = "", *,
                if s["state"] == "working"]
     steps += [k for k in tries if k == step]
     trail = set(((_describe(folder) or {}).get("status") or {}).get("trail") or [])
-    try:
-        from harness.record.jsonl import read_steps
-
-        trail |= {str(r.get("node")) for r in read_steps(folder / "audit.jsonl")
-                  if isinstance(r, dict) and r.get("event") == "host_step"}
-    except (OSError, ValueError):
-        pass
+    trail |= {str(r.get("node")) for r in _STEPS.rows(folder) if r.get("event") == "host_step"}
     if step not in steps:
         named = next((str(n.get("id")) for n in wf.get("nodes") or []
                       if n.get("type") in ("entry", "agent", "extracted")
@@ -2739,7 +2725,12 @@ def _cleaned(handler, status: int, payload) -> tuple[int, object]:
 # Answers the GETs this module owns. Returns: True when it answered.
 def get(handler, path: str, query: dict) -> bool:
     if path == "/api/entry-runs":
-        handler._json(*_cleaned(handler, 200, listing(handler.state)))
+        root = root_of(handler.state)
+        # (A run at work is looked at again each time: what it does now is in no one file.)
+        handler._kept(lambda: _cleaned(handler, 200, listing(handler.state))[1],
+                      [(root, "*/host/*"), (root, "*/host/publish/*"), (root / UI_DIR, "*/*")],
+                      settled=lambda got: not any(r["state"] in ("running", "starting")
+                                                  for r in got["runs"]))
         return True
     m = _RUN.match(path)
     if m and not m.group(2):

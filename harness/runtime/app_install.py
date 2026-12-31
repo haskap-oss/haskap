@@ -300,5 +300,8 @@ def _main(argv: list[str]) -> int:
 if __name__ == "__main__":
     # Isolated mode (-I) puts neither this folder nor the working directory on sys.path.
     sys.path.insert(0, str(ROOT))
-    sys.stdout.reconfigure(line_buffering=True)
-    sys.exit(_main(sys.argv[1:]))
+    from harness.platform import leaving
+
+    with leaving.process():
+        sys.stdout.reconfigure(line_buffering=True)
+        sys.exit(_main(sys.argv[1:]))

@@ -37,64 +37,41 @@ import functools
 import sys
 
 from harness.entries.manifest import CONNECTIONS, EntryManifest, own_point
+from harness.platform import native
 from harness.runtime import once
 from harness.runtime.language import kept
 from harness.ui.words import N_, known_saying, saying
 
 COMPUTE = ("local", "machine")
 
-# What works today. A later milestone adds to these, never the manifests.
-AVAILABLE_ROUTES = frozenset({"proxy", "native", "rehost"})
-# The plans an entry with a model client of its own can be re-hosted on (each request
-# answered by a turn of the plan's own runtime: harness.entries.rehost), and the client
-# protocols re-hosting answers.
-# Antigravity's own client (the Antigravity CLI) is not a catalog entry either: an entry reaches it
-# only re-hosted, each request answered by a turn of the CLI (harness.subscription.antigravity_runtime).
-# GitHub Copilot's own client (the GitHub Copilot CLI) is not a catalog entry, and offers no
-# local endpoint of Copilot's models: an entry with a model client of its own reaches Copilot
-# only re-hosted, each request answered by a turn of the CLI with the entry's tools.
-REHOST_PLANS = frozenset({"claude_sub", "chatgpt_sub", "kimi_sub", "glm_sub", "copilot_sub",
-                          "antigravity_sub"})
-# The connections (not plans) an entry's requests are translated for: its client's
-# protocol into the Chat Completions the connection speaks, through the proxy's ordinary
-# path. OpenRouter and a local model's server both speak only Chat Completions.
-TRANSLATED = frozenset({"openrouter", "local"})
-REHOST_PROTOCOLS = frozenset({"openai-chat", "litellm", "openai-responses",
-                              "anthropic-messages", "gemini"})
-# The plans an entry may use "natively", and the pinned toolchain that is the plan's own
-# official client: only an entry that IS that client may use the plan that way (its requests
-# relayed by Haskap's proxy with the plan's token, which never enters its jail:
-# harness.runtime.proxy.PLAN_RELAY). A plan missing here is not built for entries yet.
-NATIVE_CLIENTS = {"chatgpt_sub": "codex", "claude_sub": "claude-code"}
-# How each plan's own client reaches it from its jail. "relay": through Haskap's model proxy,
-# which sends its requests with the plan's token (harness.runtime.proxy.PLAN_RELAY); the
-# entry holds only its grant. "gate": through an allow-list gate to the plan's own hosts
-# alone (harness.subscription.zai_gate: CONNECT on port 443, the TLS session the client's
-# own), with the client's own sign-in in its sandbox (manifest Sandbox.signin), because the
-# plan's rules let only that client hold or send its credential (docs/models/providers-policy.md,
-# Claude subscription through Claude Code). On a machine the gated plan's own client is relayed
-# instead (MACHINE_RELAY), its sign-in kept on this computer.
-NATIVE_WAY = {"chatgpt_sub": "relay", "claude_sub": "gate"}
+# What each adapter runs, on any computer, is decided in harness/platform/shared/native/src/entries/support.rs,
+# which says of each of these what it is.
+_RULES = native.part("support")
+
+# The plans an entry with a model client of its own can be re-hosted on, the connections its requests
+# are translated for instead, and the client protocols re-hosting answers.
+REHOST_PLANS = frozenset(_RULES.REHOST_PLANS)
+TRANSLATED = frozenset(_RULES.TRANSLATED)
+REHOST_PROTOCOLS = frozenset(_RULES.REHOST_PROTOCOLS)
+# The plans an entry may use "natively", and the pinned toolchain that is each one's own client.
+NATIVE_CLIENTS: dict[str, str] = dict(_RULES.NATIVE_CLIENTS)
+# How each plan's own client reaches it from its jail: "relay" or "gate".
+NATIVE_WAY: dict[str, str] = dict(_RULES.NATIVE_WAY)
 # The hosts a gate admits, by plan: Anthropic's API and the sign-in's renewal.
 NATIVE_HOSTS = {"claude_sub": ("api.anthropic.com", "platform.claude.com",
                                "console.anthropic.com")}
 # The provider route whose switch admits a gate's connections, by plan.
 NATIVE_ROUTE = {"chatgpt_sub": "chatgpt", "claude_sub": "claude-code"}
-# The gated plans whose own client, run on a machine, is relayed there instead: its requests go
-# through Haskap's model proxy (through the machine's tunnel), which sends them with the plan's
-# sign-in on this computer (harness.runtime.proxy.PLAN_RELAY, harness.subscription
-# .claude_relay); the sign-in never leaves this computer, and the jail there holds only the
-# run's grant.
-MACHINE_RELAY = frozenset({"claude_sub"})
+# The gated plans whose own client, run on a machine, is relayed there instead.
+MACHINE_RELAY = frozenset(_RULES.MACHINE_RELAY)
 
 
 # Returns: Whether ``m`` on ``connection`` is the gated plan's own client itself, which a machine
 #   runs relayed (MACHINE_RELAY), not through a gate with the sign-in in its jail.
 def relayed_on_machine(m, connection: str) -> bool:
-    return (connection in MACHINE_RELAY
-            and getattr(getattr(m, "install", None), "toolchain", "") == NATIVE_CLIENTS.get(connection)
-            and (getattr(m, "models", None) is not None
-                 and m.models.connections.get(connection) == "native"))
+    return _RULES.relayed_on_machine(m, connection)
+
+
 # "machine": a whole entry on a machine, in an Incus instance there (harness.machines
 # .placement, harness.entries.remote inside it), supported where a machine is ready (this
 # PC's own Incus, or a machine added in Settings, Machines that passed its last check); each
@@ -105,24 +82,8 @@ AVAILABLE_COMPUTE = frozenset({"local", "machine"})
 AVAILABLE_NEEDS: frozenset[str] = frozenset({"display", "container", "gpu", "container-engine",
                                              "container-daemon",
                                              "browser", "service-stack", "machine-appliance"})
-# The sandbox needs Haskap gives on a machine too: a display is an Xvfb of its own
-# there (harness.entries.remote_agent), the GPU the machine's own; a browser stays on this
-# computer with its relay, and the jail there reaches it through the tunnel home
-# (harness.entries.broker); a container daemon is the pinned Podman in a sandbox of its own
-# there, started by the machine's agent before the jail, its way out and the run's services
-# the jail's own tunnels home (harness.entries.remote); a container engine (an entry's own, or
-# a skill pack's for its container tools) and a skill pack's service stack are Haskap's own
-# there, started by the machine's agent before the jail, their pinned images pulled there by
-# digest through the run's pull gate home into the entry's own image store, every container
-# command checked by the run's risk service through the tunnel home. A container root is given
-# only on this computer so far.
-# A machine appliance is given ONLY on a machine (never on this computer): the machine's own
-# container daemon (its real Docker) runs the appliance's containers, each its own user, which
-# Haskap's single-UID daemon cannot; the machine's agent pulls its pinned images there by digest
-# and binds that daemon's socket into the entry's jail (harness.entries.remote._appliance_request).
-REMOTE_NEEDS: frozenset[str] = frozenset({"display", "gpu", "browser", "container-daemon",
-                                          "container-engine", "service-stack",
-                                          "machine-appliance"})
+# The sandbox needs Haskap gives on a machine too.
+REMOTE_NEEDS: frozenset[str] = frozenset(_RULES.REMOTE_NEEDS)
 # The connection kinds Haskap has: every kind there is (manifest.CONNECTIONS).
 AVAILABLE_CONNECTIONS = frozenset({"api_key", "openrouter", "local", "claude_sub",
                                    "chatgpt_sub", "kimi_sub", "glm_sub", "copilot_sub",
@@ -142,39 +103,28 @@ def connection_of(route: str) -> str:
     return _ROUTE_CONNECTION.get(route, "api_key")
 
 
-# What each missing piece is, in the person's words.
-_MISSING = {
-    "rehost": N_("needs re-hosting through that plan's own client, which is not built yet"),
-    "native": N_("needs the plan's own sign-in inside its sandbox, which is not built yet"),
-    "machine": N_("running a whole entry on a machine is not built yet"),
-    "display": N_("needs a virtual display, which is not built yet"),
-    "container": N_("needs a container sandbox, which is not built yet"),
-    "container-engine": N_("needs the container engine for the containers it starts, which is "
-                           "not built yet"),
-    "container-daemon": N_("needs a container daemon for the containers its skills build and "
-                           "run, which is not built yet"),
-    "gpu": N_("needs a GPU passed into its sandbox, which is not built yet"),
-    "browser": N_("needs a browser in a sandbox of its own, which is not built yet"),
-    "service-stack": N_("needs a server stack of its own on its pinned images, which is not "
-                        "built yet"),
-    "machine-appliance": N_("needs a machine with a container daemon of its own (real Docker) to "
-                            "run its appliance, which is not built yet"),
-}
-# The same pieces as a need given only on this computer so far says them (_machine_gap).
-_MISSING_HERE = {
-    "rehost": N_("needs re-hosting through that plan's own client"),
-    "native": N_("needs the plan's own sign-in inside its sandbox"),
-    "machine": N_("running a whole entry on a machine is not built yet"),
-    "display": N_("needs a virtual display"),
-    "container": N_("needs a container sandbox"),
-    "container-engine": N_("needs the container engine for the containers it starts"),
-    "container-daemon": N_("needs a container daemon for the containers its skills build and "
-                           "run"),
-    "gpu": N_("needs a GPU passed into its sandbox"),
-    "browser": N_("needs a browser in a sandbox of its own"),
-    "service-stack": N_("needs a server stack of its own on its pinned images"),
-    "machine-appliance": N_("needs a machine with a container daemon of its own (real Docker) to "
-                            "run its appliance"),
+# Every sentence the rules say of what an adapter does not do, by the name they know it by
+# (src/said.rs), each kept as its English with its saying.
+SAID = {
+    "excepted": saying("{name} does not work on {connection}: {reason}"),
+    "excepted_on_machine": saying("{name} does not work on {connection} on a machine: {reason}"),
+    "no_connection": saying("{connection} is not a connection Haskap has yet"),
+    "unsupported": saying("{name} does not work on {connection}"),
+    "unreached": saying("{name}'s model client speaks {protocol}, which Haskap does not carry to "
+                        "{providers} on {connection} yet"),
+    "untranslated": saying("{name} on {connection} needs its requests translated into a protocol "
+                           "that connection speaks, which is not built yet"),
+    "not_rehosted": saying("{name}'s model client speaks {protocol}, which re-hosting does not "
+                           "answer yet"),
+    "on_connection": saying("{name} on {connection} {why}"),
+    "needs_native": saying("needs the plan's own sign-in inside its sandbox, which is not built "
+                           "yet"),
+    "not_its_client": saying("{name} is not {connection}'s own client, so it cannot use the plan's "
+                             "sign-in"),
+    "here_only": saying("{name} {why}, which Haskap gives only on this computer so far"),
+    "needs_container": saying("needs a container sandbox"),
+    "signin_stays_here": saying("{name} on {connection} uses the plan's own sign-in, which never "
+                                "leaves this computer"),
 }
 
 _CONNECTION_NAMES = {
@@ -258,6 +208,24 @@ def refusal(m: EntryManifest, connection: str, compute: str = "local",
             or here_refusal(m, connection, compute, entry_point))
 
 
+# Returns: refusal(m, connection, compute) for every connection: {connection: why or ""}.
+def refusals(m: EntryManifest, compute: str = "local") -> dict[str, str]:
+    cells = _RULES.cells(m, CONNECTIONS, compute, AVAILABLE_CONNECTIONS, True)
+    # (On Linux what this computer lacks is the same on every connection; for a pack, on each that the
+    # same of its hosts can take.)
+    alike = sys.platform == "linux" and compute == "local"
+    out, here = {}, {}
+    for c, (why, hosts) in zip(CONNECTIONS, cells, strict=True):
+        why = why or compute_refusal(m, compute)
+        if not why:
+            at = tuple(hosts) if alike else c
+            if at not in here:
+                here[at] = here_refusal(m, c, compute)
+            why = here[at]
+        out[c] = why
+    return out
+
+
 # What an entry point that drives Apple devices needs, plainly (EntryPoint.apple_devices).
 APPLE_DEVICES = N_("needs a Mac with Xcode and your iPhone or iPad plugged in: it builds your app "
                    "with Xcode and installs it on the device")
@@ -293,16 +261,7 @@ def point_refusal(m: EntryManifest, entry_point: str, compute: str = "local") ->
 # Errors: ValueError for a connection or compute Haskap does not have.
 def adapter_refusal(m: EntryManifest, connection: str, compute: str = "local") -> str:
     _known(connection, compute)
-    x = m.exception(connection, compute)
-    if x is not None:
-        # (The reason is its manifest's, as written.)
-        if compute == "machine":
-            return kept(saying("{name} does not work on {connection} on a machine: {reason}",
-                               name=m.name, connection=_connection_said(connection),
-                               reason=x.reason))
-        return kept(saying("{name} does not work on {connection}: {reason}", name=m.name,
-                           connection=_connection_said(connection), reason=x.reason))
-    return gap(m, connection, compute)
+    return _RULES.cells(m, (connection,), compute, AVAILABLE_CONNECTIONS, True)[0][0] or ""
 
 
 # Returns: What the adapter or Haskap does not do for ``m`` on ``connection`` and
@@ -315,31 +274,7 @@ def adapter_refusal(m: EntryManifest, connection: str, compute: str = "local") -
 # Errors: ValueError for a connection or compute Haskap does not have.
 def gap(m: EntryManifest, connection: str, compute: str = "local") -> str:
     _known(connection, compute)
-    pack = m.kind == "skill-pack"
-    # An entry that calls no model never uses its connection: it works on every one.
-    if getattr(m.models, "protocol", "") != "none" or pack:
-        why = _connection_gap(m, connection, compute)
-        if why:
-            return why
-    # Whether its adapter runs on this compute at all is a declared category of the entry
-    # (compute.local / compute.machine), not a gap of its adapter: an entry that runs only on a
-    # machine (ARTEX, whose appliance needs a machine's own real Docker) or only on this computer
-    # is supported where it runs and says plainly where it does not, the same as the platforms it
-    # runs on (compute_refusal) — so it needs no per-connection exception. A gap is only ever on a
-    # compute the entry does offer.
-    if not runs_on_compute(m, compute):
-        return ""
-    if compute == "machine":
-        if "machine" not in AVAILABLE_COMPUTE:
-            return kept(saying("{name}: {why}", name=m.name,
-                               why=known_saying(_MISSING["machine"])))
-        why = _machine_gap(m, connection)
-        if why:
-            return why
-    for need in once.about(_needs_of, m):
-        if need not in AVAILABLE_NEEDS:
-            return _of(m.name, known_saying(_MISSING[need]))
-    return ""
+    return _RULES.cells(m, (connection,), compute, AVAILABLE_CONNECTIONS, False)[0][0] or ""
 
 
 # Returns: Whether ``m``'s adapter runs on ``compute`` at all: a declared category of the entry
@@ -457,9 +392,7 @@ def _lacking_here(m: EntryManifest, web: bool) -> str:
 
 # Returns: Whether every command ``m`` starts is checked as it starts (controls.risky_commands
 #   "execve-audit", or a pack's exec_check).
-def _checks_at_exec(m: EntryManifest) -> bool:
-    return (m.controls.get("risky_commands") == "execve-audit"
-            or (m.pack is not None and m.pack.exec_check))
+_checks_at_exec = _RULES.checks_at_exec
 
 
 # Returns: Why this Mac's or Windows PC's own sandbox does not hold ``m`` now, whatever ``m``
@@ -630,13 +563,7 @@ def _mac_refusal(m: EntryManifest) -> str:
 
 
 # Returns: ``m``'s sandbox needs, with the GPU when it requires one.
-def _needs_of(m: EntryManifest) -> list[str]:
-    from harness.entries import needs
-
-    wanted = list(m.sandbox.needs)
-    if needs.gpu_mode(m) == "required" and "gpu" not in wanted:
-        wanted.append("gpu")
-    return wanted
+_needs_of = _RULES.needs_of
 
 
 # Returns: Why a run of entry point ``entry_point`` of ``m`` on ``compute`` cannot hold a
@@ -714,77 +641,11 @@ def _exec_check_here() -> bool:
         return False
 
 
-# Returns: What Haskap does not give ``m`` on a machine on ``connection`` ("" when it
-#   does): a sandbox need given only on this computer (a container root), or the plan's
-#   own sign-in (which never leaves this computer). Whether a
-#   machine can be used now is here_refusal's; a GPU, a display's X server and the exec
-#   check are checked on the machine when a run is placed there.
+# Returns: What Haskap does not give ``m`` on a machine on ``connection`` ("" when it does): a sandbox
+#   need given only on this computer, or the plan's own sign-in. Whether a machine can be used now is
+#   here_refusal's.
 def _machine_gap(m: EntryManifest, connection: str) -> str:
-    for need in _needs_of(m):
-        if need not in REMOTE_NEEDS:
-            return kept(saying("{name} {why}, which Haskap gives only on this computer so far",
-                               name=m.name, why=known_saying(_MISSING_HERE[need])))
-    # (An orchestrator that can run OpenCode reaches the plan through it there, re-hosted, as
-    # OpenCode itself does on every connection: adapters/_shared/host_agents.choose. The plan's
-    # own client itself, the pinned Claude Code, is relayed there: real Claude Code on the
-    # machine, its requests through Haskap's proxy here, which adds the plan's sign-in that
-    # stays on this computer: relayed_on_machine.)
-    if (m.kind != "skill-pack" and getattr(m.models, "protocol", "") != "none"
-            and m.models.connections.get(connection) == "native"
-            and NATIVE_WAY.get(connection) == "gate"
-            and not relayed_on_machine(m, connection)
-            and "opencode" not in (getattr(m, "agents", ()) or ())):
-        return kept(saying("{name} on {connection} uses the plan's own sign-in, which never "
-                           "leaves this computer", name=m.name,
-                           connection=_connection_said(connection)))
-    return ""
-
-
-# Returns: Why ``m``'s model traffic cannot use ``connection`` on ``compute`` on any computer
-#   ("" when it can); a skill pack's is that none of its host agents can
-#   (harness.entries.packs.gap).
-def _connection_gap(m: EntryManifest, connection: str, compute: str) -> str:
-    if connection not in AVAILABLE_CONNECTIONS:
-        return kept(saying("{connection} is not a connection Haskap has yet",
-                           connection=_connection_said(connection)))
-    if m.kind == "skill-pack":
-        from harness.entries import packs
-
-        return packs.gap(m, connection, compute)
-    route = m.models.connections[connection]
-    name = _connection_said(connection)
-    if route == "unsupported":
-        return kept(saying("{name} does not work on {connection}", name=m.name,
-                           connection=name))
-    if route not in AVAILABLE_ROUTES:
-        return kept(saying("{name} on {connection} {why}", name=m.name, connection=name,
-                           why=known_saying(_MISSING[route])))
-    if route == "proxy":
-        unreached = once.of(_unreached, getattr(m.models, "protocol", "none"), connection)
-        if unreached:
-            return kept(saying("{name}'s model client speaks {protocol}, which Haskap does not "
-                               "carry to {providers} on {connection} yet", name=m.name,
-                               protocol=m.models.protocol, providers=", ".join(unreached),
-                               connection=name))
-    if route == "rehost":
-        if connection not in REHOST_PLANS | TRANSLATED:
-            return kept(saying("{name} on {connection} needs its requests translated into a "
-                               "protocol that connection speaks, which is not built yet",
-                               name=m.name, connection=name))
-        if m.models.protocol not in REHOST_PROTOCOLS:
-            return kept(saying("{name}'s model client speaks {protocol}, which re-hosting does "
-                               "not answer yet", name=m.name, protocol=m.models.protocol))
-    if route == "native":
-        client = NATIVE_CLIENTS.get(connection)
-        if client is None:
-            return kept(saying("{name} on {connection} {why}", name=m.name, connection=name,
-                               why=known_saying(_MISSING[route])))
-        # The plan's own client itself, or an orchestrator whose sub-agents it is (manifest
-        # ``agents``: its pinned binary, configured as its own adapter does).
-        if m.install.toolchain != client and client not in getattr(m, "agents", ()):
-            return kept(saying("{name} is not {connection}'s own client, so it cannot use the "
-                               "plan's sign-in", name=m.name, connection=name))
-    return ""
+    return _RULES.machine_gap(m, connection, AVAILABLE_CONNECTIONS) or ""
 
 
 # Returns: The providers of ``connection`` (an API key's: Anthropic, OpenAI, the GLM API...)
@@ -798,6 +659,11 @@ def _unreached(protocol: str, connection: str) -> list[str]:
     return [a.id for a in providers.registry().values()
             if providers.supported(a.id) and connection_of(a.id) == connection
             and not translation.way_for(a, protocol)]
+
+
+# Returns: As _unreached, which one answer (harness.runtime.once) asks once.
+def _reached_not(protocol: str, connection: str) -> list[str]:
+    return once.of(_unreached, protocol, connection)
 
 
 # Returns: Whether an entry with manifest ``m`` runs on ``model`` ("route/model"): its matrix

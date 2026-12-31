@@ -5,7 +5,8 @@
 #   socket from the container engine (DOCKER_HOST=unix:///run/haskap-docker.sock), telemetry
 #   off, and every file of its run (strix_runs/: its report, each vulnerability's report, its
 #   CSV and JSON, its coverage, its SARIF) kept with the run's outputs. The task's "target:"
-#   lines name its targets (a URL, a repository, a domain, or "." for the working copy), the
+#   lines name its targets (a URL, a repository, a domain, a file or folder of the working copy, or
+#   "." for all of it), the
 #   rest of its words its instruction, "mode: quick" (standard, deep) its scan mode, and
 #   "strix:" lines its other options (--scope-mode, --diff-base, --max-turns, --fail-on,
 #   --mcp-server...); a task with no target: line is its target as before. The person's
@@ -30,7 +31,7 @@
 
 from __future__ import annotations
 
-import glob
+import contextlib
 import re
 import shutil
 from pathlib import Path
@@ -39,6 +40,7 @@ from adapters._shared import model_env, scanner, terminal
 from adapters._shared import outputs as collect_outputs
 from adapters._shared.jail_path import jail_path
 from harness.entries.contract import LaunchPlan
+from harness.runtime import anchored
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim"
@@ -70,8 +72,24 @@ BEFORE = "strix-runs-before.json"
 CONFIG_PINNED = ("DEDUPE_LLM_API_KEY", "DEDUPE_LLM_API_BASE", "STRIX_RUNTIME_BACKEND")
 
 
+# Returns: ``value``, a target the task names, as Strix is given it: a file or folder of the working copy
+#   ("." is all of it) by its whole path, since Strix starts in a folder of its own; anything else
+#   (an address, a repository, a domain) as it is.
+def target_of(value: str, workspace) -> str:
+    root = Path(workspace)
+    if value.rstrip("/") == ".":
+        return str(root)
+    if not value or "://" in value or "\0" in value or Path(value).is_absolute():
+        return value
+    at = root / value
+    with contextlib.suppress(OSError):
+        if at.exists() and at.resolve().is_relative_to(root.resolve()):
+            return str(at)
+    return value
+
+
 # Returns: (its targets, its instruction, its mode) from the task's text: its "target:" lines
-#   (the working copy for "."), the words of its other lines, its "mode:" line.
+#   (target_of), the words of its other lines, its "mode:" line.
 def read_task(text: str, workspace) -> tuple[list[str], str, str]:
     import re
 
@@ -83,7 +101,7 @@ def read_task(text: str, workspace) -> tuple[list[str], str, str]:
             continue
         key, value = m.group(1).lower(), m.group(2)
         if key == "target":
-            targets.append(str(workspace) if value in (".", "./") else value)
+            targets.append(target_of(value, workspace))
         elif key == "mode":
             if value not in MODES:
                 raise ValueError(f"Strix's scan modes are {', '.join(MODES)}")
@@ -184,10 +202,11 @@ def server_needs(servers: Path) -> tuple[tuple[str, ...], bool]:
 #   (``resumed``), else the one that was not there before it began (``before``), else the
 #   one written last; None when there is none.
 def this_run(runs: Path, before: set[str], resumed: str) -> Path | None:
-    if not runs.is_dir():
+    # (Never a link its jail left: what it leads to is not a run of its.)
+    if runs.is_symlink() or not runs.is_dir():
         return None
-    made = [d for d in runs.iterdir() if d.is_dir()]
-    if resumed and (runs / resumed).is_dir():
+    made = [d for d in runs.iterdir() if d.is_dir() and not d.is_symlink()]
+    if resumed and (runs / resumed).is_dir() and not (runs / resumed).is_symlink():
         return runs / resumed
     new = [d for d in made if d.name not in before]
     pick = new or made
@@ -244,8 +263,7 @@ class _Runner:
         from harness.entries import homes
 
         work = homes.home(ctx.entry.id) / RUNS
-        strix_runs = work / "strix_runs"
-        strix_runs.mkdir(parents=True, exist_ok=True)
+        strix_runs = anchored.folder(work, "strix_runs")
         import json
 
         ctx.scratch.mkdir(parents=True, exist_ok=True)
@@ -269,7 +287,7 @@ class _Runner:
             asked = [x for t in targets for x in ("-t", t)]
             asked += ["--instruction", instruction] if instruction else []
         else:
-            asked = ["-t", text]
+            asked = ["-t", target_of(text, ctx.workspace) if "\n" not in text else text]
         library = (ctx.inputs or {}).get("library")
         # (Those an option names are given by it: settings, its servers, its instructions.)
         named = {a.partition(":")[0] for a in options} | {
@@ -397,13 +415,13 @@ class _Runner:
         run = this_run(homes.home(ctx.entry.id) / RUNS / "strix_runs", before, resumed)
         if run is not None:
             # Every file of its run, as it wrote them.
-            shutil.copytree(run, ctx.outputs_dir / "strix" / run.name, dirs_exist_ok=True)
-            sarif_files = sorted(glob.glob(str(run / "findings.sarif")))
-            if sarif_files:
-                shutil.copy2(sarif_files[-1], ctx.outputs_dir / scanner.FINDINGS)
-            md_files = sorted(glob.glob(str(run / "*.md")))
-            if md_files:
-                shutil.copy2(md_files[-1], ctx.outputs_dir / "report.md")
+            # (Its jail could write there and in its outputs: no link out of either is followed.)
+            anchored.put_tree(run, ctx.outputs_dir, f"strix/{run.name}")
+            md_files = sorted(p.name for p in run.glob("*.md"))
+            for name, to in (("findings.sarif", scanner.FINDINGS),
+                             *((n, "report.md") for n in md_files[-1:])):
+                with contextlib.suppress(FileNotFoundError, anchored.UnsafePath):
+                    anchored.put_file(run, name, ctx.outputs_dir, to)
         outputs, problems = collect_outputs.collect(ctx)
         if getattr(getattr(ctx, "entry_point", None), "id", "") == INTERACTIVE:
             return _interactive_outcome(ctx, returncode, outputs, problems, run)

@@ -13,6 +13,7 @@ from typing import Any
 
 from harness.machines import capabilities as here_caps
 from harness.machines import registry
+from harness.runtime import once
 
 
 def _memory_mb() -> int:
@@ -27,7 +28,7 @@ def _memory_mb() -> int:
 
 
 def local_resource(*, capabilities: Sequence[str] | None = None) -> dict[str, Any]:
-    caps = sorted(here_caps.local_capabilities() if capabilities is None else set(capabilities))
+    caps = sorted(once.of(here_caps.local_capabilities) if capabilities is None else set(capabilities))
     return {"id": "local", "name": "This PC", "label": "This PC", "kind": "local",
             "default": True, "state": "ready", "reachable": True, "detail": "Ready.",
             "capabilities": caps, "cpus": os.cpu_count() or 1, "memory_mb": _memory_mb(),
