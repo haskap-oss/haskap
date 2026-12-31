@@ -272,7 +272,7 @@ def test_hermes_forgets_only_what_is_in_its_home(kept):
     hermes.forget(kept.home, "skill:skills/own")
     assert not (kept.home / "skills" / "own").exists()
     beside = homes.programs(kept.home)
-    beside.mkdir()
+    beside.mkdir(exist_ok=True)
     (beside / "packages").symlink_to(kept.person)
     hermes.forget(kept.home, "other:packages")
     assert not (beside / "packages").is_symlink()
