@@ -1,6 +1,6 @@
 // harness/platform/shared/native/src/record/kept.rs
 // Purpose: What was read of the records looked at last, kept for the next look at them.
-// Used by: entries/signals.rs, record/conversations.rs, record/rows.rs.
+// Used by: entries/signals.rs, record/conversations.rs, record/library.rs, record/rows.rs.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -88,14 +88,14 @@ impl<T> Default for File<T> {
     }
 }
 
-#[derive(PartialEq, Eq)]
-struct Look([u64; 7]);
+#[derive(Clone, PartialEq, Eq)]
+pub struct Look([u64; 7]);
 
 impl Look {
     // Returns: What is said of file ``path``; None where a write could follow that this does not tell apart (one
     //   within the system clock's own step, a system that does not number its files).
     #[cfg(unix)]
-    fn at(path: &Path) -> Option<Look> {
+    pub fn at(path: &Path) -> Option<Look> {
         use std::os::unix::fs::MetadataExt;
         let m = path.metadata().ok()?;
         let nanos = |s: i64, n: i64| (s as u64, n as u64);
@@ -109,7 +109,7 @@ impl Look {
     }
 
     #[cfg(not(unix))]
-    fn at(_: &Path) -> Option<Look> {
+    pub fn at(_: &Path) -> Option<Look> {
         None
     }
 }

@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import json
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -108,19 +110,43 @@ def test_library_search_reads_the_index_and_deletion_history_once(tmp_path, monk
     state = SimpleNamespace(host_runs_root=run_dir.parent, tickets_root=tmp_path / "tickets")
     for name in ("match-one.txt", "match-two.txt"):
         attachments.create(state.tickets_root, name, name.encode(), attachments.Limits())
-    index = Mock(wraps=library.index)
+    page, again = Mock(wraps=library.page), Mock(wraps=library.used_of)
     tombstones = Mock(wraps=library.tombstones)
-    monkeypatch.setattr(library, "index", index)
+    monkeypatch.setattr(library, "page", page)
+    monkeypatch.setattr(library, "used_of", again)
     monkeypatch.setattr(library, "tombstones", tombstones)
 
     answer = library_view.answer(state, search="match")
     assert {row["name"] for row in answer["items"]} == {"match-one.txt", "match-two.txt"}
     assert answer["storage"]["used"] == 10 + len("match-one.txt") + len("match-two.txt")
-    assert (index.call_count, tombstones.call_count) == (1, 1)
+    assert (page.call_count, again.call_count, tombstones.call_count) == (1, 0, 1)
 
     empty = library_view.answer(state, search="nothing")
     assert not empty["items"] and empty["storage"]["used"] == answer["storage"]["used"]
-    assert (index.call_count, tombstones.call_count) == (2, 1)
+    assert (page.call_count, again.call_count, tombstones.call_count) == (2, 0, 1)
+
+
+# What was read of a file is held for the next listing: one that is another since is read again.
+def test_a_listing_sees_a_file_that_changed_since_the_last_one(tmp_path, monkeypatch):
+    run_dir, _attachment = _world(tmp_path, monkeypatch)
+    state = SimpleNamespace(host_runs_root=run_dir.parent, tickets_root=tmp_path / "tickets")
+    made = attachments.create(state.tickets_root, "notes.log", b"plain words", attachments.Limits())
+
+    def listed():
+        return {row["name"]: row for row in library_view.answer(state)["items"]}
+
+    time.sleep(0.06)            # (a file just written is not held)
+    before = listed()
+    assert listed() == before and before["notes.log"]["label"] != "PNG"
+    [original] = (state.tickets_root / "attachments").glob(f"{made['id']}/original")
+    original.chmod(0o600)
+    original.write_bytes(b"\x89PNG\r\n\x1a\nmore")
+    after = listed()["notes.log"]
+    assert (after["label"], after["size"]) == ("PNG", 12)
+    with (run_dir / "audit.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"event": "host_ended", "kind": "failed"}) + "\n")
+    # (Its report was in the Library as an upload, too.)
+    assert set(listed()) == {"notes.log", "same.txt"} and len(listed()["same.txt"]["uses"]) == 1
 
 
 def test_upload_limit_is_refused_before_bytes_are_written(tmp_path, monkeypatch):

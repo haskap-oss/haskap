@@ -56,6 +56,20 @@ def index(runs_roots: list[Path], tickets_root: Path) -> list[dict]:
     return _native.index(runs_roots, tickets_root, replaced())
 
 
+# Returns: The rows of index that the Library's page shows, and the bytes of all of them: those with the words
+#   ``search``, sorted by ``sort`` ("recent" or "biggest"), each with "active_run" (its runs that go on),
+#   "deleted" (it is a deleted file's bytes) and, as library_inputs has them, "input_kind" and "input_kind_name".
+# Errors: ValueError for another order.
+def page(runs_roots: list[Path], tickets_root: Path, search: str, sort: str) -> tuple[list[dict], int]:
+    def going(run_id: str) -> list[str]:
+        return active_uses(runs_roots, {"uses": [{"run_id": run_id}]})
+
+    def deleted() -> set[str]:
+        return {row["sha256"] for row in tombstones()}
+
+    return _native.page(runs_roots, tickets_root, replaced(), search, sort, going, deleted)
+
+
 # Returns: The sha256 of every Library entry replaced by an upload of the same name, and not
 #   brought back since (the same bytes uploaded again bring it back).
 def replaced() -> set[str]:
@@ -99,7 +113,18 @@ def used_bytes() -> int:
     from harness.record import library_inputs
 
     roots, tickets = library_inputs.places()
-    return sum(row["size"] for row in index(roots, tickets))
+    return used_of(roots, tickets)
+
+
+# Returns: The bytes of every item of the Library (index).
+def used_of(runs_roots: list[Path], tickets_root: Path) -> int:
+    return _native.used(runs_roots, tickets_root, replaced())
+
+
+# Returns: The bytes of the plain files in ``folder`` and below, links not followed.
+# Errors: OSError for a file that cannot be looked at.
+def bytes_below(folder: Path) -> int:
+    return _native.bytes_below(folder)
 
 
 # Returns: Deletions still in effect, in journal order. A re-upload can happen in the
