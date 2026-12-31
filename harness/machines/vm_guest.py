@@ -115,6 +115,8 @@ def context_data(ctx) -> dict:
             "request_limit": ctx.request_limit,
             "compute": getattr(ctx, "compute", "local"),
             "as_check": bool(getattr(ctx, "as_check", False)),
+            "project": str(getattr(ctx, "project", "")),
+            "project_before": list(getattr(ctx, "project_before", ())),
             "capabilities": sorted(ctx.capabilities) if ctx.capabilities is not None else None}
 
 
@@ -152,7 +154,9 @@ def context_from(data: dict, entry=None, installed: Path | None = None):
         team=bool(data.get("team")), entry_tools=tuple(data.get("entry_tools") or ()),
         capabilities=frozenset(caps) if caps is not None else None,
         request_limit=data.get("request_limit") or "recommended",
-        compute=data.get("compute") or "local", as_check=bool(data.get("as_check")))
+        compute=data.get("compute") or "local", as_check=bool(data.get("as_check")),
+        project=str(data.get("project") or ""),
+        project_before=tuple(str(n) for n in data.get("project_before") or ()))
 
 
 # Returns: The skills of skill pack ``pack_id`` as this guest holds them (packs.skills: its

@@ -91,6 +91,11 @@ class RunContext:
     # project's own configuration, so what it checks cannot loosen its rules; in a person's
     # own run it reads it, as it would without Haskap.
     as_check: bool = False
+    # The person's project the run works on, by the name Haskap made of their own folder of it
+    # (harness.entries.project_names; "" when none was said), and the names earlier versions had
+    # for it: what an adapter keeps between runs is kept, and looked for, under them.
+    project: str = ""
+    project_before: tuple[str, ...] = ()
 
 
 # Returns: The model requests the run's own client is held to: the number the person chose, the

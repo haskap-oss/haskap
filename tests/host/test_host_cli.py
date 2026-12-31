@@ -107,6 +107,33 @@ def test_a_host_run_waits_for_the_person_and_resumes_to_the_end(tmp_path, monkey
     assert w.ran("claude-code") == 1
 
 
+# What a run's entries keep between runs is the person's project's, named at its start by their own
+# folder: a step that makes the copy's git another project's changes nothing of it, nor does a resume.
+def test_a_runs_project_is_the_persons_own_folder(tmp_path, monkeypatch, capsys):
+    from harness.entries import project_names
+
+    w = World(tmp_path / "world", monkeypatch)
+    repo = git_repo(tmp_path / "repo", {"app.py": APP, "tests/test_app.py": TEST})
+    theirs = git_repo(tmp_path / "theirs", {"b.py": "b = 1\n"})
+    w.script = {"claude-code": lambda n: act(workspace={
+        "app.py": FIXED, ".git/commondir": f"{theirs}/.git\n"} if n else {"app.py": APP})}
+    wf, root = tmp_path / "wf.json", tmp_path / "host-runs"
+    wf.write_text(json.dumps({**WORKFLOW, "nodes": [
+        WORKFLOW["nodes"][0], {**WORKFLOW["nodes"][0], "id": "again"}, WORKFLOW["nodes"][2]],
+        "edges": [{"from": "code", "to": "approve"}, {"from": "approve", "to": "again"},
+                  {"from": "again", "to": "end"}]}), encoding="utf-8")
+    assert main(["host", "run", str(wf), "--repo", str(repo), "--model", MODEL,
+                 "--runs-root", str(root), "--run-id", "host-cli", "--max-usd", "2"]) == 0
+    saved = root / "host-cli" / "host" / "run.json"
+    settings = json.loads(saved.read_text(encoding="utf-8"))
+    assert settings["project"] == project_names.of(repo) == w.calls[0]["kw"]["project"]
+    # (A run an earlier version started says no project: it is the folder it names.)
+    saved.write_text(json.dumps({k: v for k, v in settings.items() if k != "project"}))
+    main(["host", "resume", "host-cli", "--runs-root", str(root), "--decision", "approve"])
+    capsys.readouterr()
+    assert [c["kw"]["project"] for c in w.calls] == [project_names.of(repo)] * 2
+
+
 # A scheduled run (harness.ui.workflow_schedules) may find nothing to change: --may-change-nothing is
 # kept with the run, whose results the person can then approve; another run needs a checked change.
 def test_a_run_that_may_change_nothing_ends_without_a_change(tmp_path, monkeypatch, capsys):

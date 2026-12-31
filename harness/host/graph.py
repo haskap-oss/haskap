@@ -150,6 +150,8 @@ class HostRun:
     # harness.host.apply) and the commit the working copy was cloned at ("" for none).
     repo: Path | None = None
     base: str = ""
+    # The name of that repository in what entries keep between runs (harness.entries.project_names).
+    project: str = ""
     # Run-wide settings of Haskap's candidate checks (harness.host.checks), beside each
     # check node's own: the test command, the fail-to-pass test ids, the protected paths
     # and the independent reviewers' "route/model".
@@ -640,6 +642,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                     entry_point=point.id, workspace=workspace, task_text=words,
                     route=route, model=model, config=run.config, ticket_id=run.run_id,
                     state=node.id, record=run.record, goal=run.goal or node.task[:500],
+                    project=run.project,
                     stage="build", controls=controls, machine=where,
                     **({"second_model": run.second_model}
                        if run.second_model
