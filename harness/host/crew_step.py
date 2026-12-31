@@ -120,7 +120,9 @@ def run(run, journal, node, visit: int, results: dict) -> dict:
                if node.type == "extracted" else "", "task": task or graph._said_for(m, point),
                "label": node.label or "", "shared": shared, "base_files": files,
                "made": time.time()}
-        # (request.json last: the UI server offers a step once its copy is whole.)
+        # (It is offered as soon as request.json is there: after its copy is whole, and all that was
+        # recorded before it is safe, as it is before a program of this Haskap's starts.)
+        run.safe()
         graph.write_json(folder / REQUEST, req)
         journal.start(oid, "crew", node=node.id, entry=entry_id, owner=crew.owner)
     got = _wait(folder)

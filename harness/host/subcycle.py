@@ -217,8 +217,7 @@ class Cycle:
 
         if not self.shared or self.team or self.workspace is None:
             return
-        got = step_starts.read(self.run.run_dir, self.node.id, self.visit) or {}
-        self.start = str(got.get("files") or "") or next(
+        self.start = step_starts.files_at(self.run, self.node.id, self.visit) or next(
             (str(r["start"]) for r in reversed(self.rows()) if r.get("start")), "")
         if not self.start:
             self.start = step_starts._files(self.run, step_starts.contents(self.run.run_dir))[0]
@@ -547,6 +546,7 @@ def answered(run, step: str, lines: list[dict], can, own: bool = True) -> tuple[
         if not q.get("entry_id") and q.get("step") == step:
             ask_person.finish(where, q["id"], "withdrawn", why="asked again")
     question = "\n".join(refusals.english(x) for x in lines)[:ask_person.MAX_QUESTION]
+    run.safe()
     q = ask_person.ask(where, question, [
         {"label": refusals.english(label), "detail": refusals.english(detail) if detail else ""}
         for _, label, detail in can], own, step=step, max_s=0,

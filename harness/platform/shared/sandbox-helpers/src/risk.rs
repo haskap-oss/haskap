@@ -21,6 +21,13 @@ pub type Answer = (bool, S, S);
 
 // Returns: The answer's first line, received as risk_client receives it.
 fn exchange(where_: &[u32], request: &[u32], timeout: f64) -> PyResult<Vec<u8>> {
+    exchange_with(where_, timeout, || Ok(request.to_vec()))
+}
+
+// Returns: As exchange does, the request made once the service has been reached (claude_shell.rs, whose
+//   original does so).
+pub fn exchange_with(where_: &[u32], timeout: f64, request: impl FnOnce() -> PyResult<S>)
+                     -> PyResult<Vec<u8>> {
     let path = pystr::encode_surrogateescape(where_)
         .map_err(|_| PyErr::new("UnicodeEncodeError", ""))?;
     if path.contains(&0) {
@@ -28,7 +35,7 @@ fn exchange(where_: &[u32], request: &[u32], timeout: f64) -> PyResult<Vec<u8>> 
     }
     let s = sock::connect(&path, timeout)?;
     // json.dumps(...) is ASCII, so .encode() cannot fail.
-    let mut line: Vec<u8> = request.iter().map(|&c| c as u8).collect();
+    let mut line: Vec<u8> = request()?.iter().map(|&c| c as u8).collect();
     line.push(b'\n');
     s.sendall(&line)?;
     let mut data = Vec::new();

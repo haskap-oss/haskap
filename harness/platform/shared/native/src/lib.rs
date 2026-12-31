@@ -255,6 +255,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::record::conversations::part as conversations;
     #[pymodule_export]
+    use crate::record::disk_line::part as disk_line;
+    #[pymodule_export]
     use crate::record::inputs::part as library_inputs;
     #[pymodule_export]
     use crate::record::jsonl::part as jsonl;

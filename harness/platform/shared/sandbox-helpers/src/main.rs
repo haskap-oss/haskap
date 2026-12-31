@@ -20,6 +20,8 @@
 //   target_forward.rs, sharing relay.rs); and, on Linux, the hooks that run a working copy's own
 //   agent hooks: project_hook.py, claude_project_hook.py and copilot_project_hook.py
 //   (project_hook.rs, claude_project_hook.rs, copilot_project_hook.rs, sharing hook_answer.rs);
+//   on Linux, what each shell line of Claude Code's own runs goes through
+//   (adapters/claude_code_adapter/shim/claude_shell.py: claude_shell.rs);
 //   and, on Linux, what waits in front of haskap_web_mcp.py and haskap_ask_mcp.py until a tool of
 //   theirs is called (mcp_front.rs).
 //   `haskap-helper --version` says which Python's tables it carries;
@@ -52,6 +54,8 @@ mod netjail_forward;
 mod claude_forward;
 #[cfg(target_os = "linux")]
 mod claude_project_hook;
+#[cfg(target_os = "linux")]
+mod claude_shell;
 #[cfg(target_os = "linux")]
 mod copilot_project_hook;
 #[cfg(target_os = "linux")]

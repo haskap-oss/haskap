@@ -62,7 +62,7 @@ import os
 import secrets
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -135,6 +135,9 @@ class HostRun:
     model: str
     # Records one harness.record.events event on the run's audit log.
     record: Callable[[events.AuditEvent], None]
+    # The disk line those records get safe in (harness.record.audit.AuditLog.disk), which the run puts its
+    # other files in too: each step's journal, checkpoint and start. None: each is safe as it is written.
+    disk: Any = None
     # The run's model proxy (harness.runtime.proxy.Proxy: .state with its ledger,
     # .base_url); None only where no entry or agent node runs.
     proxy: Any = None
@@ -182,10 +185,21 @@ class HostRun:
     # The routes and teams its steps are in, outermost first: {"node", "visit", "id" (the route's, or
     # the start's of a member of a team), "member"} (harness.host.step_starts).
     within: tuple = ()
+    # The working copy as it was kept at the start of each step begun here, by where that is recorded
+    # (harness.host.step_starts, which may still be waiting to be written there).
+    starts: dict[Path, str] = field(default_factory=dict)
 
     @property
     def host_dir(self) -> Path:
         return Path(self.run_dir) / HOST_DIR
+
+    # Returns once all that is recorded of the run is safe from a power cut: before anything is done, asked or
+    #   told on its ground. (A step that runs an entry gets there as its program starts:
+    #   harness.record.audit, which waits with AdapterStarted.)
+    # Errors: OSError when some of it could not be written.
+    def safe(self) -> None:
+        if self.disk is not None:
+            self.disk.wait()
 
 
 # ------------------------------------------------------------------ small helpers
@@ -1468,7 +1482,10 @@ def _node_fn(run: HostRun, journal, node):
         halted = _checkpoint(run, node, visit)
         if halted is not None:
             return {"route": GRAPH_END, "halt": {**halted, "at": node.id}}
-        if hw.parts_of(node) or getattr(node, "race", None) is not None:
+        parts = bool(hw.parts_of(node)) or getattr(node, "race", None) is not None
+        if parts or ACTIONS[node.type] not in (_run_entry, _end):
+            run.safe()
+        if parts:
             result = _parts(run, journal, node, visit, results, state)
             # What the steps of its routes, or of its team, did is the run's, as if they had run here.
             merge = result.pop("merge")
@@ -1522,7 +1539,7 @@ def build(run: HostRun, checkpointer):
     # LangSmith's tracing stays off: nothing about a run leaves this computer that way.
     os.environ["LANGSMITH_TRACING"] = "false"
     os.environ["LANGCHAIN_TRACING_V2"] = "false"
-    journal = Journal(run.host_dir)
+    journal = Journal(run.host_dir, disk=run.disk)
     g = StateGraph(HostState)
     targets = {n.id: n.id for n in run.workflow.nodes}
     targets[GRAPH_END] = GRAPH_END
@@ -1545,7 +1562,7 @@ class Host:
 
     def __init__(self, run: HostRun) -> None:
         self.run = run
-        self.saver = FileSaver(run.host_dir / CHECKPOINT)
+        self.saver = FileSaver(run.host_dir / CHECKPOINT, run.disk)
         self.graph = build(run, self.saver)
         self.config = {"configurable": {"thread_id": run.thread_id},
                        "recursion_limit": run.workflow.max_steps + 10}
@@ -1566,7 +1583,7 @@ class Host:
         if self.started():
             raise HostError("this run has started already; resume it")
         wf = self.run.workflow
-        write_json(self.run.host_dir / WORKFLOW, wf.dump())
+        write_json(self.run.host_dir / WORKFLOW, wf.dump(), disk=self.run.disk)
         if self.run.workspace is not None:
             if self.run.run_keys:
                 # The keys the person gave this run, in its .env before the baseline, so the
@@ -1574,8 +1591,9 @@ class Host:
                 from harness.host import run_key_files
 
                 run_key_files.write(self.run.workspace, self.run.host_dir, self.run.run_keys)
-            write_json(self.run.host_dir / BASELINE, snapshot(self.run.workspace))
+            write_json(self.run.host_dir / BASELINE, snapshot(self.run.workspace), disk=self.run.disk)
         self._started(resumed=False)
+        self.run.safe()
         return self._drive({"results": {}, "visits": {}, "taken": {}, "steps": 0,
                             "trail": []})
 
@@ -1631,10 +1649,13 @@ class Host:
     # Returns: The run's status.
     def _drive(self, inp) -> dict:
         live = self.run.host_dir / LIVE
-        write_json(live, {"pid": os.getpid(), "since": _now()})
+        write_json(live, {"pid": os.getpid(), "since": _now()}, flush=False)
         try:
             return self._drive_once(inp)
         finally:
+            # (Also where it broke off: _status waited already where it did not.)
+            with contextlib.suppress(OSError):
+                self.run.safe()
             with contextlib.suppress(OSError):
                 live.unlink()
 
@@ -1743,6 +1764,7 @@ class Host:
                "outcome": str(result.get("outcome") or ""),
                "detail": str(result.get("detail") or "")[:4000], "next": snap.next[0],
                "trail": trail}
+        self.run.safe()
         go = live_driving.wait(run_dir, ask,
                                lambda: bool(pause_request.pause_requested(run_dir)))
         if go != "pause":
@@ -1755,7 +1777,7 @@ class Host:
         values = self.snapshot().values or {}
         change = changes(self.run)
         if change:
-            write_json(self.run.host_dir / CHANGES, change)
+            write_json(self.run.host_dir / CHANGES, change, disk=self.run.disk)
         if self.run.run_keys and self.run.workspace is not None:
             # The keys come out of the working folder once the run has ended.
             from harness.host import run_key_files
@@ -1781,8 +1803,9 @@ class Host:
                "trail": list(values.get("trail") or []), **detail}
         ledger = getattr(getattr(self.run.proxy, "state", None), "ledger", None)
         if ledger is not None:
-            write_json(self.run.host_dir / "ledger.json", ledger.summary())
-        write_json(self.run.host_dir / STATUS, doc)
+            write_json(self.run.host_dir / "ledger.json", ledger.summary(), disk=self.run.disk)
+        write_json(self.run.host_dir / STATUS, doc, disk=self.run.disk)
+        self.run.safe()
         return doc
 
     # Returns: Each node's last result as the checkpoint holds it.

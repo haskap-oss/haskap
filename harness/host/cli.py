@@ -521,7 +521,7 @@ def _host(run_dir: Path, settings: dict, wf: hw.HostWorkflow, proxy, audit):
     person.work_on(repo)
     run = graph.HostRun(run_dir=run_dir, run_id=settings["run_id"], workflow=wf,
                         route=settings["model"].split("/", 1)[0], model=settings["model"],
-                        record=audit.record, proxy=proxy,
+                        record=audit.record, disk=getattr(audit, "disk", None), proxy=proxy,
                         workspace=Path(ws) if ws else None, goal=settings.get("goal", ""),
                         repo=Path(repo) if repo else None, base=str(settings.get("base") or ""),
                         tests=str(settings.get("test_command") or ""),

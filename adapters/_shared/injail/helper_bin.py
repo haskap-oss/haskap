@@ -29,7 +29,9 @@
 #   (harness/runtime/env_exec.py, JailSpec.env_helper); an agent container's way out on
 #   Haskap's container daemon (way_out_relay.py: AI-Scientist-v3's shim); and for the
 #   hooks that run a working copy's own agent hooks (project_hook.py, claude_project_hook.py,
-#   copilot_project_hook.py: the commands project_config.py and claude_settings.py write); and it
+#   copilot_project_hook.py: the commands project_config.py and claude_settings.py write); and for
+#   what each shell line of Claude Code's own runs goes through
+#   (adapters/claude_code_adapter/shim/claude_shell.py); and it
 #   waits in front of Haskap's MCP servers (haskap_web_mcp.py, haskap_ask_mcp.py) until a tool of
 #   theirs is called, so an agent that never calls one keeps no Python for each.
 #   The broker binds the chosen binary read-only into every jail that has this folder
@@ -54,6 +56,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 RUNTIME = os.path.join(ROOT, "harness", "runtime")
 LINUX = os.path.join(ROOT, "harness", "platform", "linux")
 SUBSCRIPTION = os.path.join(ROOT, "harness", "subscription")
+CLAUDE_SHIM = os.path.join(ROOT, "adapters", "claude_code_adapter", "shim")
 NAME = "haskap-helper"
 PYTHON = "/usr/bin/python3"
 ENV = "HASKAP_HELPERS"
@@ -76,6 +79,7 @@ HELPERS = {
     "project_hook.py": (HERE, ("linux",)),
     "claude_project_hook.py": (HERE, ("linux",)),
     "copilot_project_hook.py": (HERE, ("linux",)),
+    "claude_shell.py": (CLAUDE_SHIM, ("linux",)),
     "haskap_web_mcp.py": (HERE, ("linux",)),
     "haskap_ask_mcp.py": (HERE, ("linux",)),
 }

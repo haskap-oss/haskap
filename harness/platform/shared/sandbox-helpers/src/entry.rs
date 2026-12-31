@@ -9,7 +9,7 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
 // The scripts this binary was built from, which it must find unchanged to act for them.
-const REFERENCES: [(&str, &[u8]); 20] = [
+const REFERENCES: [(&str, &[u8]); 21] = [
     ("pretooluse_hook.py", include_bytes!("../../../../../adapters/_shared/injail/pretooluse_hook.py")),
     ("risk_client.py", include_bytes!("../../../../../adapters/_shared/injail/risk_client.py")),
     ("meter_hook.py", include_bytes!("../../../../../adapters/_shared/injail/meter_hook.py")),
@@ -28,6 +28,7 @@ const REFERENCES: [(&str, &[u8]); 20] = [
     ("project_hook.py", include_bytes!("../../../../../adapters/_shared/injail/project_hook.py")),
     ("claude_project_hook.py", include_bytes!("../../../../../adapters/_shared/injail/claude_project_hook.py")),
     ("copilot_project_hook.py", include_bytes!("../../../../../adapters/_shared/injail/copilot_project_hook.py")),
+    ("claude_shell.py", include_bytes!("../../../../../adapters/claude_code_adapter/shim/claude_shell.py")),
     ("haskap_web_mcp.py", include_bytes!("../../../../../adapters/_shared/injail/haskap_web_mcp.py")),
     ("haskap_ask_mcp.py", include_bytes!("../../../../../adapters/_shared/injail/haskap_ask_mcp.py")),
 ];
@@ -49,7 +50,7 @@ fn unchanged(path: &Path, name: &str) -> bool {
         && name != "checked_shell.py" && name != "hook_check.py" && name != "netjail_forward.py"
         && name != "preview_bridge.py" && name != "target_forward.py" && name != "netjail.py"
         && name != "claude_forward.py" && name != "env_exec.py" && name != "way_out_relay.py"
-        && !name.ends_with("_mcp.py") && !PROJECT_HOOKS.contains(&name) {
+        && name != "claude_shell.py" && !name.ends_with("_mcp.py") && !PROJECT_HOOKS.contains(&name) {
         let package = path.with_extension("");
         if package.join("__init__.py").exists() {
             return false;
@@ -117,6 +118,14 @@ fn may_act(name: &str, script: &[u8], args: &[Vec<u8>]) -> bool {
             }
             // (Its usage error comes before any import.)
             _ => true,
+        },
+        // (Everything it does ends in the tool shell of the folder it is given.)
+        "claude_shell.py" => cfg!(target_os = "linux") && args.len() >= 2 && {
+            let mut shell = args[0].clone();
+            shell.extend_from_slice(b"/tool_shell.py");
+            let folder = script_dir(&shell);
+            ["tool_shell.py", "confine.py", "unix_client.py"].iter()
+                .all(|n| unchanged(&folder.join(n), n))
         },
         "netjail_forward.py" | "preview_bridge.py" | "target_forward.py" | "netjail.py"
         | "claude_forward.py" | "env_exec.py" | "way_out_relay.py" => {
@@ -285,6 +294,8 @@ pub extern "C" fn main(argc: libc::c_int, argv: *const *const libc::c_char) -> l
         "meter_hook.py" => crate::meter::run(&env, &argv),
         "tool_shell.py" => crate::tool_shell::run(&env, &argv),
         "checked_shell.py" => crate::checked_shell::run(&env, &argv),
+        #[cfg(target_os = "linux")]
+        "claude_shell.py" => crate::claude_shell::run(&env, &raw_script, &raw_args, &argv),
         #[cfg(target_os = "linux")]
         "project_hook.py" => crate::project_hook::run(&env, &raw_script, &raw_args),
         #[cfg(target_os = "linux")]

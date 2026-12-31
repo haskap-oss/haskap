@@ -24,6 +24,8 @@ import contextlib
 import json
 import os
 import random
+import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -798,6 +800,69 @@ def test_the_checked_shell_is_the_same_on_generated_invocations_and_answers():
     all_same(cases, "checked_shell")
 
 
+# A line of Claude Code's own shell, as it writes one (its command quoted for eval), and lines that only
+# look like one or are not quite what a shell reads.
+#   Returns: the line. ``p``: a program the line runs.
+def claude_line(q: random.Random, p: str) -> str:
+    command = q.choice([f"exec {p}", f"exec {p} 'a b'", "echo \"$HOME\" | cat; exit 5", "exit 3", "", "é"])
+    quoted = q.choice([shlex.quote, lambda c: "'" + c.replace("'", "'\"'\"'") + "'",
+                       lambda c: '"' + re.sub(r'(["\\$`])', r"\\\1", c) + '"',
+                       lambda c: "'" + c])(command)
+    return q.choice(["", "source /dev/null || true "]) + q.choice(["&& eval ", "&& eval  ", "&& eval", ""]) \
+        + quoted + q.choice([" < /dev/null", " ; true", ""]) \
+        + q.choice([" && pwd -P >| /dev/null", " && pwd -P >| /dev/null\n", " && pwd -P >| /a b", ""])
+
+
+# What each shell line of Claude Code's own runs goes through: its commands and the lines Haskap did not
+# give are asked about, those it gave run at once, and what runs starts the same, both ways.
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux alone")
+def test_claude_codes_shell_lines_are_the_same_on_generated_lines_and_answers():
+    script = helper_bin.references()["claude_shell.py"]
+    r = random.Random(SEED + 5)
+    cases = []
+    for i in range(700):
+        seed = r.random()
+
+        def case(seed=seed):
+            out = []
+            for argv0 in ([PYTHON, "-I"], [BINARY]):
+                folder = tempfile.mkdtemp(prefix="nh")
+                try:
+                    q = random.Random(seed)
+                    p = probe(folder)
+                    line = q.choice([
+                        claude_line(q, p), claude_line(q, p), claude_line(q, p), f"{p} 'a b' c", f"{p}",
+                        f"{p} x; exit 4", f"{p} # said", f'{p} "$HOME"', f"{p} é > /dev/null", "'open", ""])
+                    lines = q.choice([[[p, "a b", "c"], [p]], [[p]], [], [["é", ""]]])
+                    programs = q.choice([[], [p], ["/other"]])
+                    trusted = q.choice([{"lines": lines, "programs": programs}] * 8 + [
+                        {"lines": [[1]], "programs": []}, {"lines": lines}, [], {"lines": {}, "programs": p}])
+                    Path(folder, "trusted.json").write_text(json.dumps(trusted), encoding="utf-8")
+                    args = q.choice([[line]] * 9 + [["-c", line], [], [p, "x y"]])
+                    if q.random() < 0.05:
+                        Path(folder, "trusted.json").write_bytes(q.choice([b"", b"{", b"\xff", b"\xef\xbb\xbf{}"]))
+                    env = exec_env(q, folder)
+                    fakes = []
+                    path = os.path.join(folder, "r.sock")
+                    risk = q.choice(["fake"] * 8 + ["unset", "missing"])
+                    if risk == "fake":
+                        fakes.append(Fake(path, q.choice([b'{"allowed": true}\n', *ANSWERS])))
+                    if risk != "unset":
+                        env.append(b"HASKAP_RISK_SOCKET=" + path.encode())
+                    where = q.choice([str(SHARED)] * 9 + [folder])
+                    got = run([*argv0, script, where, os.path.join(folder, "trusted.json"), *args], env,
+                              cwd=folder)
+                    for f in fakes:
+                        f.close()
+                    out.append((got[0], hidden(got[1], folder), hidden(comparable(got[2]), folder),
+                                [g.replace(folder.encode(), b"<F>") for f in fakes for g in f.got]))
+                finally:
+                    shutil.rmtree(folder, ignore_errors=True)
+            return out
+        cases.append(case)
+    all_same(cases, "claude_shell")
+
+
 # An interactive shell asked for in a terminal says so there and waits for Enter (or Ctrl-C,
 # Python's KeyboardInterrupt): both ways the same words, the same wait, the same status.
 @pytest.mark.parametrize("key", [b"\n", b"\x03"], ids=["enter", "ctrl-c"])
@@ -934,7 +999,8 @@ MCP = {"web": ("haskap_web_mcp.py", [], {}), "web-search": ("haskap_web_mcp.py",
 def test_an_mcp_server_answers_the_same(which):
     name, args, more = MCP[which]
     env = {"PATH": "/usr/bin:/bin", "HASKAP_FETCH_URL": "http://127.0.0.1:9/f", **more}
-    first = ['{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{}}}',
+    first = ['{"jsonrpc":"2.0","id":"probe","method":"server/discover","params":{}}', '{"id":2,"method":"é \\u0007\\"/x"}',
+             '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{}}}',
              '{"jsonrpc":"2.0","method":"notifications/initialized"}', "", "   ",
              '{"id":"a\\u00e9\\ud83d\\ude00","method":"tools/list"}', '{"id":1.50,"method":"ping","x":[1,{"y":null}]}',
              '{"id":[1,"b"],"method":"initialize","params":{"protocolVersion":7}}', '{"id":0,"method":"initialize"}']
@@ -972,8 +1038,10 @@ def test_an_mcp_server_nobody_calls_holds_no_python():
     p = subprocess.Popen([BINARY, str(SHARED / "haskap_web_mcp.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          env={"PATH": "/usr/bin:/bin", "HASKAP_FETCH_URL": "http://127.0.0.1:9/f"})
     try:
-        p.stdin.write(b'{"id":1,"method":"tools/list"}\n')
+        # (What Claude Code asks first, which no server of Haskap's knows.)
+        p.stdin.write(b'{"id":"p","method":"server/discover","params":{}}\n{"id":1,"method":"tools/list"}\n')
         p.stdin.flush()
+        assert b"no method server/discover" in p.stdout.readline()
         assert b"save_as" in p.stdout.readline()
         held = sum(int(ln.split()[1]) for ln in Path(f"/proc/{p.pid}/smaps_rollup").read_text().splitlines()
                    if ln.startswith("Private_Dirty"))

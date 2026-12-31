@@ -104,10 +104,10 @@ class Parsed:
     incomplete: bool = False
 
 
-# Parses JSONL text strictly; blank lines are skipped.
+# Parses JSONL text (or a file's bytes) strictly; blank lines are skipped.
 # Returns: Parsed(records, incomplete) where incomplete means a final line with no newline.
 # Errors: CorruptRecord for a completed line that is not JSON or not a JSON object.
-def parse(text: str, where: str = "<log>") -> Parsed:
+def parse(text: str | bytes, where: str = "<log>") -> Parsed:
     return Parsed(*_native.parse(text, where))
 
 

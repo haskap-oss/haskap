@@ -5,7 +5,9 @@
 # Haskap's own operations in a loop run (loop/journal.jsonl), so a resumed run does
 # not redo finished work. op_id is derived from (root run id, phase, state,
 # iteration, kind, canonical inputs). An operation writes "started" before it acts
-# and "finished" with its result after; both lines are fsynced. A resumed run
+# and "finished" with its result after; both lines are safe on the disk as they are
+# written, or, where the journal was given its run's disk line, soon after: the run then
+# waits for that line before anything is done on their ground (harness.host.graph). A resumed run
 # reads its lineage's journals: a finished operation is taken up (its recorded
 # result returned, nothing done again). This module only records and reads; the
 # engine decides what to do with a started but unfinished operation. The engine
@@ -42,12 +44,6 @@ def op_id(*, root_run_id: str, phase: int | str, state: str, iteration: int, kin
     return hashlib.sha256(body.encode()).hexdigest()[:32]
 
 
-# Appends one journalled operation to path through the shared JSONL writer: a leading newline
-# first when the file was left torn, then the record, newline last, fsynced.
-def _append(path: Path, line: dict) -> None:
-    jsonl.append(path, line)
-
-
 # Returns every readable record of the journal at path; [] when the file does not exist. A
 # torn last line and a corrupt line are skipped (read_tolerant), so a resume reads exactly the
 # records the engine's take-up read sees.
@@ -59,9 +55,11 @@ def _read(path: Path) -> list[dict]:
 # started and finished record of each operation id, and the ids taken up so far.
 class Journal:
     # Reads lineage_dirs (given newest first; read oldest first) and then this run's own
-    # journal, so the newest record of each operation wins. Writes nothing.
-    def __init__(self, run_dir: Path, *, lineage_dirs: Iterable[Path] = ()):
+    # journal, so the newest record of each operation wins. ``disk`` is the disk line of its run
+    # (harness.record.audit.AuditLog.disk), when its lines may get safe in it. Writes nothing.
+    def __init__(self, run_dir: Path, *, lineage_dirs: Iterable[Path] = (), disk=None):
         self.path = Path(run_dir) / FILE
+        self._disk = disk
         self._finished: dict[str, dict] = {}
         self._started: dict[str, dict] = {}
         # The operations whose newest finished record is an earlier run's (lineage_dirs).
@@ -94,18 +92,27 @@ class Journal:
     def interrupted(self, oid: str) -> dict | None:
         return self._started.get(oid) if oid not in self._finished else None
 
-    # Records "started" for operation oid (fsynced) before it acts.
+    # Appends one record: a line end first when the file was left torn, then the record, newline last.
+    def _append(self, line: dict) -> None:
+        if self._disk is None:
+            jsonl.append(self.path, line)
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        body = json.dumps(line, sort_keys=True, default=str)
+        self._disk.append(self.path, f"{body}\n".encode(), wait=False)
+
+    # Records "started" for operation oid before it acts.
     def start(self, oid: str, kind: str, **detail: Any) -> None:
         line = {"event": "started", "op_id": oid, "kind": kind,
                 "at": datetime.now(UTC).isoformat(timespec="seconds"), **detail}
-        _append(self.path, line)
+        self._append(line)
         self._started[oid] = line
 
-    # Records "finished" with its result (fsynced) after the operation acted.
+    # Records "finished" with its result after the operation acted.
     def finish(self, oid: str, result: Any) -> None:
         line = {"event": "finished", "op_id": oid, "result": result,
                 "at": datetime.now(UTC).isoformat(timespec="seconds")}
-        _append(self.path, line)
+        self._append(line)
         self._finished[oid] = line
 
     # Returns the recorded result of a finished operation and notes it as taken up; None when

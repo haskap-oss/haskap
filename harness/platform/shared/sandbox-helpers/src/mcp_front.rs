@@ -3,9 +3,9 @@
 //   haskap_web_mcp.py and haskap_ask_mcp.py, whose headers say what they do) until one of their tools
 //   is called. An agent starts every server it is given as it starts, and most are never called: a
 //   Python kept waiting holds 6 MB for the whole session, this 0.3. It answers what every client asks
-//   first (initialize, tools/list, ping) with the script's own answers (mcp_tools.rs). At the first
-//   message that is anything else it starts the Python script, hands it that message and everything
-//   after it, and ends as it ends: every tool's work is the script's. Linux only.
+//   first (initialize, tools/list, ping, and a method the script has not) with the script's own answers
+//   (mcp_tools.rs). At the first call of a tool, and at any message it cannot read, it starts the Python
+//   script, hands it that message and everything after it, and ends as it ends: every tool's work is the script's. Linux only.
 // Used by: entry.rs, for `haskap-helper <injail>/haskap_web_mcp.py` and `haskap_ask_mcp.py [--team | --steps]`
 //   with the script unchanged (chosen by adapters/_shared/injail/helper_bin.py).
 
@@ -60,6 +60,7 @@ fn answer(line: &[u8], name: &str, listed: &str) -> Option<Said> {
         return Some(Said::Nothing);
     }
     let Value::Str(method) = json::get_s(&msg, "method").ok()? else { return None };
+    let written = |v: &Value| String::from_utf8(pystr::encode_strict(&json::dumps(v, false).ok()?).ok()?).ok();
     let result = if method == pystr::s("initialize") {
         let asked = match json::get_s(&msg, "params").ok()? {
             Value::Null => Value::Null,
@@ -67,17 +68,24 @@ fn answer(line: &[u8], name: &str, listed: &str) -> Option<Said> {
             _ => return None,
         };
         let version = if let Value::Str(_) = asked { asked } else { Value::Str(pystr::s(PROTOCOL)) };
-        let version = String::from_utf8(pystr::encode_strict(&json::dumps(&version, false).ok()?).ok()?).ok()?;
+        let version = written(&version)?;
         format!("{{\"protocolVersion\": {version}, \"capabilities\": {{\"tools\": {{}}}}, \
                  \"serverInfo\": {{\"name\": \"{name}\", \"version\": \"1\"}}}}")
     } else if method == pystr::s("tools/list") {
         format!("{{\"tools\": {listed}}}")
     } else if method == pystr::s("ping") {
         "{}".to_string()
-    } else {
+    } else if method == pystr::s("tools/call") {
         return None;
+    } else {
+        // (Claude Code asks each server "server/discover" before anything else.)
+        let mut message = pystr::s("no method ");
+        message.extend(&method);
+        return Some(Said::Line(format!(
+            "{{\"jsonrpc\": \"2.0\", \"id\": {}, \"error\": {{\"code\": -32601, \"message\": {}}}}}\n",
+            written(&id)?, written(&Value::Str(message))?).into_bytes()));
     };
-    let id = String::from_utf8(pystr::encode_strict(&json::dumps(&id, false).ok()?).ok()?).ok()?;
+    let id = written(&id)?;
     Some(Said::Line(format!("{{\"jsonrpc\": \"2.0\", \"id\": {id}, \"result\": {result}}}\n").into_bytes()))
 }
 

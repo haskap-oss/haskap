@@ -127,7 +127,7 @@ class RouteRun:
         from harness.host import graph
 
         self.graph = graph.build(self.run, graph.FileSaver(
-            self.folder / self.route.id / graph.CHECKPOINT))
+            self.folder / self.route.id / graph.CHECKPOINT, self.run.disk))
         self.config = {"configurable": {"thread_id": self.run.thread_id},
                        "recursion_limit": self.run.workflow.max_steps + 10}
 
@@ -176,6 +176,7 @@ class RouteRun:
         if node is None or values.get("halt") or node.type not in (*replan.WORK, "routes"):
             return "on"
         result = (values.get("results") or {}).get(node.id) or {}
+        self.run.safe()
         go = live_driving.wait(Path(self.run.run_dir), {
             "n": live_driving.number(), "at": node.id, "type": node.type,
             "status": str(result.get("status") or ""), "outcome": str(result.get("outcome") or ""),
@@ -203,8 +204,14 @@ class RouteRun:
 
     # Drives the route until it ends, asks for the person, is told to stop or the run is paused;
     #   ``answer``: the person's to the question it waits with.
-    # Returns: Where it stands then.
+    # Returns: Where it stands then, safe on the disk (its copy of the work goes once that is brought together).
     def drive(self, answer: dict | None = None) -> Stand:
+        try:
+            return self._drive(answer)
+        finally:
+            self.run.safe()
+
+    def _drive(self, answer: dict | None) -> Stand:
         from harness.runtime import pause_request
 
         now = self.stand()
@@ -493,6 +500,7 @@ def _ask_now(run, route: hw.Route, ask: dict, others) -> dict | None:
         return None
     can = [a for a in ANSWERS if a[2] != "revise" or not ask.get("checkpoint")]
     name = route.title or route.id
+    run.safe()
     q = ask_person.ask(run.run_dir, f"{name}: {ask.get('question') or ''}"[:ask_person.MAX_QUESTION],
                        [{"label": label, "detail": detail} for label, detail, _ in can], False,
                        step=str(ask.get("node") or ""), max_s=0)

@@ -41,6 +41,8 @@ GROUP_BYTES, GROUP_FILES = 32 * 1024 * 1024, 4000
 # A larger file than this is only listed, whatever it is.
 FILE_BYTES = 256 * 1024 * 1024
 GIT_OBJECTS = ".git/objects"
+# The files of a run's contents this process read or wrote whole, each with which file it was then (_holds).
+_READ: dict[Path, tuple] = {}
 
 
 # A working copy that cannot be put back; the message says why.
@@ -134,6 +136,21 @@ class Kept:
         except (OSError, ValueError, EOFError):
             return default
 
+    # Returns: Whether file ``path`` holds a ``kind`` (dict or list): read once for as long as it stays the same file.
+    def _holds(self, path: Path, kind: type) -> bool:
+        try:
+            st = path.stat()
+        except OSError:
+            return False
+        now = st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+        if _READ.get(path) != now:
+            if not isinstance(self._read_gz(path, None), kind):
+                return False
+            if len(_READ) >= 64:
+                _READ.clear()
+            _READ[path] = now
+        return True
+
     def _write_gz(self, path: Path, doc) -> None:
         self._zip(path, json.dumps(doc, separators=(",", ":")).encode())
 
@@ -170,7 +187,7 @@ class Kept:
         if not base or not (ws / ".git").is_dir():
             return None
         at = self.folder / f"base-{base[:40]}.gz"
-        if isinstance(self._read_gz(at, None), dict):
+        if self._holds(at, dict):
             return at
         ls = host_git.run_confined(ws, "ls-tree", "-r", "-z", "--full-tree", base)
         if ls.returncode != 0:
@@ -187,7 +204,7 @@ class Kept:
     # Returns: Where the project's own Git objects in ``ws`` are named: those there when the run began.
     def _own_objects(self, ws: Path) -> Path:
         at = self.folder / "git-objects.gz"
-        if not isinstance(self._read_gz(at, None), list):
+        if not self._holds(at, list):
             self._write_gz(at, _native.names(ws, GIT_OBJECTS))
         return at
 
