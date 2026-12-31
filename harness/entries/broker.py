@@ -1859,7 +1859,7 @@ class Broker:
             else:
                 # An orchestrator: Claude Code starts when it chooses, through Haskap's
                 # wrapper, which asks this service first.
-                signin = signin_hold.Service(self.private_tmp)
+                signin = signin_hold.Service(self.private_tmp, rw)
                 mounts.append(("--bind", str(signin.path), signin_hold.SOCKET_INSIDE))
                 if sys.platform != "linux":
                     # A Mac or Windows jail has no /run: the wrapper and its hook find the

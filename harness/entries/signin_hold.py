@@ -20,7 +20,8 @@
 #   broker binds a socket of this service into its jail (SOCKET_INSIDE), and the wrapper asks
 #   it for the sign-in before each start (Service), keeping the connection open in the Claude
 #   Code it starts, so its end lets the sign-in go too.
-# Protocol, one JSON object per line: the client sends {"op": "hold"}; it is sent {"event":
+# Protocol, one JSON object per line: the client sends {"op": "hold", "config": <the
+# configuration folder of its Claude Code>}; it is sent {"event":
 # "held"} once the sign-in is its own (or once waiting has gone on longest: it then starts as
 # it would without), and nothing after. Haskap's command check inside a Claude Code (its
 # PreToolUse hook: adapters/_shared/injail/pretooluse_hook.py) sends {"op": "answered"}: a
@@ -162,12 +163,14 @@ class StartHold:
 
 # The service an orchestrator's jail asks for the sign-in through: a Unix socket in a private
 # folder under ``parent`` (``path``, bound into the jail at SOCKET_INSIDE), one connection per
-# Claude Code start. ``close`` stops it and lets every hold go.
+# Claude Code start, which names its configuration folder (one of the run's own places, ``places``:
+# where its transcripts tell when it is answered). ``close`` stops it and lets every hold go.
 class Service:
-    def __init__(self, parent: Path) -> None:
+    def __init__(self, parent: Path, places: list[Path] = ()) -> None:
         from harness.runtime import socket_path
 
         socket_path.check_mac_in(parent, ".hs-", "signin.sock")
+        self._places = [Path(p).resolve() for p in places]
         self._dir = Path(tempfile.mkdtemp(prefix=".hs-", dir=str(parent)))
         os.chmod(self._dir, 0o700)
         self.path = self._dir / "signin.sock"
@@ -191,16 +194,21 @@ class Service:
         with conn:
             try:
                 conn.settimeout(30)
-                line = conn.makefile("rb").readline(1024)
-                op = json.loads(line or b"{}").get("op")
+                line = conn.makefile("rb").readline(1 << 16)
+                asked = json.loads(line or b"{}")
+                op, config = asked.get("op"), str(asked.get("config") or "")
                 if op == "answered":
                     self._answered(_ancestry(_peer(conn)))
                 if op != "hold":
                     return
-            except (OSError, ValueError, AttributeError):
+                # (Only the run's own: nobody else's sessions tell of this one.)
+                own = Path(config).resolve() if config and os.path.isabs(config) else None
+                if own is not None and not any(own.is_relative_to(p) for p in self._places):
+                    own = None
+            except (OSError, ValueError, AttributeError, RuntimeError):
                 return
             hold = cc.SignInHold()
-            watch = cc.SignInWatch()
+            watch = cc.SignInWatch(own)
             with self._lock:
                 if self._closed.is_set():
                     hold.release()
