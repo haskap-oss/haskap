@@ -1329,8 +1329,12 @@ files) to your other DuckDBs until you stop it, on the token of your quack-serve
 computer alone, or on your network by HTTPS when the account's address says so. Whoever has that
 token can read and change all of that database. A `CREATE PERSISTENT SECRET` in the page is there
 again in the page's and the server's later runs; one in the server's SQL is there again in the
-server's later runs alone, not in the page. Settings > Memory lists both by name, type and address,
-never the value, and forgets one you do not know. `serve` works on Linux and Windows on this
+server's later runs on the same project alone, and where both have one of the same name the page's is
+used. Settings > Memory lists them by name, type and address, never the value, and forgets one you do
+not know. What earlier versions of Haskap kept for the page could be written by any run: your
+notebooks, the certificate and the plain settings of the start file (`~/.duckdbrc`) are copied from
+it, the rest is put aside and not used, and the secrets stored then wait in Settings > Memory until
+you say yes to each ("Use it in later runs"). `serve` works on Linux and Windows on this
 computer (a Mac's sandbox and a machine carry no connection in). Its `ask` entry point is its agent mode:
 your coding agent (Claude Code, Codex or OpenCode) gets `duckdb` as a command, in the agent mode
 DuckDB 2 has for coding agents (compact tables, errors as JSON), on the same pinned extensions, and

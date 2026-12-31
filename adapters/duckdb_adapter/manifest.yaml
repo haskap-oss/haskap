@@ -1135,11 +1135,15 @@ signals:
       - {step: query, command: 'duckdb (?!.*(?i:summarize|describe|\.schema|\.tables|-manual|\.help))', told: when you run a query for the answer}
     query:
       - {step: sql, log: '^Haskap: your SQL is ready'}
+      - {step: sql, log: '^Haskap: .*Settings > Memory'}
       - {step: duckdb, log: '^Haskap: DuckDB runs your SQL'}
       - {step: ext, unseen: "DuckDB loads an extension by itself when a query needs it, and says nothing of it."}
       - {step: csv, log: '^Haskap: DuckDB wrote the last '}
     serve:
       - {step: open, log: '^Haskap: DuckDB opens your database'}
+      - {step: open, log: '^Haskap: .*Settings > Memory'}
+      - {step: open, log: '^\W*fingerprint\W+[0-9A-F]{2}:'}
       - {step: serve, log: '^\W*served\W+quack:'}
     ui:
       - {step: open, log: '^Haskap: DuckDB.s page opens'}
+      - {step: open, log: '^Haskap: .*Settings > Memory'}

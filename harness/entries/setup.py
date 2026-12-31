@@ -30,7 +30,8 @@
 #   "run": {"from", "task"}: harness.entries.schedules, which also reads home_jobs(home), the
 #   jobs with "schedule", "next_run_at" and "created_at", where there is no cron/jobs.json);
 #   without it, the home's Markdown files are its memory. It may also define home_items(home) -> [{"kind", "id", "name", "detail", "size", "changed",
-#   "needs_idle"}], home_item_text(home, id) -> Markdown and home_forget(home, id) (kept). A
+#   "needs_idle", "use"}], home_item_text(home, id) -> Markdown, home_forget(home, id) (kept) and
+#   home_use(home, id), for an item its "use" (a button's words) waits for the person's yes. A
 #   runner that adds extras on demand also defines check_extra(entry, home, request) ->
 #   {"packages", "source"}, raising ValueError with the reason for a refusal, and an entry point
 #   "extras" (a task: the request) that installs one in its jail; Setup checks, then Haskap
@@ -90,6 +91,18 @@ def home_path(entry) -> Path | None:
     from harness.entries import homes
 
     p = paths.data_dir() / homes.FOLDER / entry.id
+    if not p.is_dir() and _apart(entry) is not None:
+        # (An earlier version deleted its home alone.)
+        return homes.home(entry.id)
+    return p if p.is_dir() else None
+
+
+# Returns: What entry ``entry`` keeps apart from its runs (harness.entries.homes.apart), None for nothing.
+def _apart(entry) -> Path | None:
+    from harness import paths
+    from harness.entries import homes
+
+    p = paths.data_dir() / homes.APART / entry.id
     return p if p.is_dir() else None
 
 
@@ -215,7 +228,7 @@ def setup_of(entry) -> dict | None:
     # (Its accounts' words in the person's language: accounts.shown; what they are stays.)
     return {"accounts": accounts.shown(accounts.uses(m)),
             "services": services, "home": bool(m.sandbox.home),
-            "has_data": bool(home is not None and any(home.iterdir())),
+            "has_data": bool((home is not None and any(home.iterdir())) or _apart(entry)),
             **got,
             **({"licence": licence} if licence else {}),
             **({"cache": entry_cache.view(entry)} if m.cache is not None else {}),
@@ -386,7 +399,8 @@ def _plain_items(entry, home: Path) -> list[dict]:
 #   "summary" ("44 skills, 2 memory files"), "groups": [{"kind", "name", "count", "size",
 #   "items": [{"id" (what Open and Forget name; "" for one that cannot be opened), "name"
 #   (readable), "detail", "size", "changed", "needs_idle" (Forget only while none of its runs
-#   is running)}]}]} in KINDS order, a kind with nothing left out. An adapter's runner may give
+#   is running), "use" (the words of the button that says yes to one that waits for it, else
+#   absent)}]}]} in KINDS order, a kind with nothing left out. An adapter's runner may give
 #   the items itself (home_items(home)), with home_item_text(home, id) and home_forget(home,
 #   id); without them, its listing's files.
 def kept(entry) -> dict:
@@ -403,7 +417,8 @@ def kept(entry) -> dict:
         items = None
     if items is None:
         items = _plain_items(entry, home)
-    out["size"], out["changed"] = _tree_size(home)
+    sizes = [_tree_size(p) for p in (home, _apart(entry)) if p is not None]
+    out["size"], out["changed"] = sum(s for s, _ in sizes), max(at for _, at in sizes)
     for kind, name in KINDS.items():
         mine = [i for i in items if i.get("kind") == kind]
         if mine:
@@ -462,6 +477,16 @@ def forget_item(entry, item: str, *, running: bool = False) -> str:
         if fn is None:
             raise SetupRefused("This cannot be forgotten here.")
         fn(home, item)
+    return found["name"]
+
+
+# Lets entry ``entry`` use what it keeps as ``item``, which waited for the person's yes (its "use").
+# Returns: Its readable name.  Errors: ValueError saying why it cannot be used.
+def use_item(entry, item: str) -> str:
+    found = _item(entry, item)
+    if found is None or not found.get("use"):
+        raise SetupRefused("It keeps no such thing now.")
+    _adapter_module(entry).home_use(home_path(entry), item)
     return found["name"]
 
 
@@ -566,7 +591,9 @@ def delete_home(entry, *, running: bool = False) -> bool:
     if running:
         raise SetupRefused("{name} is running now: turn off its services and let its runs end "
                            "first.", name=entry.manifest.name)
-    file_lock.rmtree(home)
+    for kept_in in (_apart(entry), home):
+        if kept_in is not None:
+            file_lock.rmtree(kept_in)
     return True
 
 

@@ -38,7 +38,7 @@
 #   privilege a person may not have, it is started by itself in its folder and finds the data
 #   folder's files by their own names through its file_search_path setting instead (fixed with
 #   the rest); its web UI is kept running by a small Python program holding its input open.
-#   The home of that page is written by the page alone (page_home.py).
+#   The home of that page is given to the page alone, and no run's SQL ever writes it (page_home.py).
 # Used by: harness.entries.run (loaded from this file as RUNNER),
 #   adapters/motherduck_adapter/runner.py (the same runner, on DuckDB 1.5.6 with MotherDuck's
 #   extension).
@@ -52,7 +52,9 @@ from pathlib import Path
 from adapters._shared import said, scanner
 from adapters.duckdb_adapter import page_home
 from adapters.duckdb_adapter.shim.duckdb import quack_secret, settings
+from harness.entries import project_names
 from harness.entries.contract import Outcome
+from harness.platform import native
 from harness.runtime import anchored
 
 OUTPUT = "result.csv"
@@ -117,31 +119,43 @@ def _locked_after(install_dir: Path, extra: tuple[str, ...]) -> tuple[str, ...]:
     return (*fixed[:-1], *extra, fixed[-1])
 
 
-# Returns: The index just past the ``;`` that ends the statement at ``i`` in ``s`` (or len(s)
-#   when there is none), passing over single- and double-quoted strings and -- and /* */
-#   comments so a semicolon inside one does not end it.
+# What DuckDB reads as one piece of a statement, where a ";" ends nothing: a name (which may hold a $),
+# a string (E'..' with its \ escapes), a quoted name, a $tag$ text $tag$ and a remark.
+_PIECE = re.compile(r"""(?P<escaped>[eE]'(?:[^'\\]|\\.|'')*')|'(?:[^']|'')*'|"(?:[^"]|"")*"|
+                        \$(?P<tag>(?:[A-Za-z_\x80-\U0010ffff][\w\x80-\U0010ffff]*)?)\$.*?\$(?P=tag)\$|
+                        --[^\r\n]*|[A-Za-z_\x80-\U0010ffff][\w$\x80-\U0010ffff]*|[0-9][\w$]*""",
+                    re.VERBOSE | re.DOTALL | re.ASCII)
+
+
+# Returns: The index just past the /* */ remark at ``i`` in ``s``, those in it passed too; -1 when it
+#   does not end.
+def _remark_end(s: str, i: int) -> int:
+    deep = 0
+    for m in re.compile(r"/\*|\*/").finditer(s, i):
+        deep += 1 if m[0] == "/*" else -1
+        if not deep:
+            return m.end()
+    return -1
+
+
+# Returns: The index just past the ``;`` that ends the statement at ``i`` in ``s`` (or len(s) when
+#   there is none), as DuckDB reads it; -1 where that is not certain: a string, name or remark that
+#   does not end, or an E'..' string with another right after it (DuckDB's versions read it differently).
 def _statement_end(s: str, i: int) -> int:
     n = len(s)
     while i < n:
         c = s[i]
-        if c in "'\"":
-            i += 1
-            while i < n:
-                if s[i] == c:
-                    if i + 1 < n and s[i + 1] == c:
-                        i += 2
-                        continue
-                    i += 1
-                    break
-                i += 1
-        elif c == "-" and s[i + 1:i + 2] == "-":
-            j = s.find("\n", i)
-            i = n if j < 0 else j + 1
-        elif c == "/" and s[i + 1:i + 2] == "*":
-            j = s.find("*/", i + 2)
-            i = n if j < 0 else j + 2
-        elif c == ";":
+        if c == ";":
             return i + 1
+        if s.startswith("/*", i):
+            if (i := _remark_end(s, i)) < 0:
+                return -1
+        elif (m := _PIECE.match(s, i)) is not None:
+            i = m.end()
+            if m["escaped"] is not None and s.startswith("'", _skip_blank(s, i)):
+                return -1
+        elif c in "'\"$":
+            return -1
         else:
             i += 1
     return n
@@ -156,11 +170,9 @@ def _skip_blank(s: str, i: int) -> int:
         if c.isspace():
             i += 1
         elif c == "-" and s[i + 1:i + 2] == "-":
-            j = s.find("\n", i)
-            i = n if j < 0 else j + 1
-        elif c == "/" and s[i + 1:i + 2] == "*":
-            j = s.find("*/", i + 2)
-            i = n if j < 0 else j + 2
+            i = re.compile(r"[^\r\n]*").match(s, i).end()
+        elif s.startswith("/*", i) and (j := _remark_end(s, i)) >= 0:
+            i = j
         else:
             break
     return i
@@ -176,9 +188,9 @@ def _setting_assigned(stmt: str) -> str | None:
 # Returns: (the task's leading SET/PRAGMA assignments that are safe to apply before the
 #   configuration is locked, each ending with ';', in order; the rest of the SQL). The walk
 #   stops at the first statement that is not a safe assignment -- a SET of a fixed setting
-#   (UNSAFE_SETTINGS), a SET that is not at the top, or any other statement -- so the person's
-#   own threads, memory_limit, TimeZone and the like work, while a change to a fixed setting
-#   stays in the SQL, where the lock refuses it.
+#   (UNSAFE_SETTINGS), a SET that is not at the top, one whose end is not certain, or any other
+#   statement -- so the person's own threads, memory_limit, TimeZone and the like work, while a
+#   change to a fixed setting stays in the SQL, where the lock refuses it.
 def split_leading_settings(sql: str) -> tuple[list[str], str]:
     moved: list[str] = []
     i, n = 0, len(sql)
@@ -189,9 +201,11 @@ def split_leading_settings(sql: str) -> tuple[list[str], str]:
             break
         end = _statement_end(sql, j)
         name = _setting_assigned(sql[j:end])
-        if name is None or name in UNSAFE_SETTINGS:
+        if end < 0 or name is None or name in UNSAFE_SETTINGS:
             break
-        moved.append(sql[j:end].strip().rstrip(";").strip() + ";")
+        text = sql[j:end].strip().rstrip(";").strip()
+        # (A -- remark at its end would hold the ";" too.)
+        moved.append(text + ("\n;" if "--" in text else ";"))
         i = end
     return moved, sql[i:]
 
@@ -305,10 +319,6 @@ KEEP_OPEN = ("import subprocess, sys; "
              "sys.exit(subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE).wait())")
 
 
-# Said once, by the first run after an earlier version.
-PUT_ASIDE = [f"what earlier runs could have left for DuckDB's page is in {page_home.ASIDE} now"]
-
-
 class _Runner:
     # Its command line's own options before the rest: plain output, its agent mode off (a
     # DuckDB 2 option; MotherDuck's DuckDB 1.5.6 has no agent mode).
@@ -364,8 +374,6 @@ class _Runner:
     def _serve(self, ctx):
         import dataclasses
 
-        from harness.entries import homes
-
         task = ctx.inputs.get("task")
         text = Path(task).read_text(encoding="utf-8") if task is not None else ""
         sql = sql_of(text)
@@ -374,11 +382,9 @@ class _Runner:
         if folder.is_file():
             folder = folder.parent
         opened, _kept, how = database(ctx.entry, text, folder)
-        # (Its SQL is the task's: it starts with a copy of what the person set in its page's home.)
-        kept = homes.home(ctx.entry.id)
-        moved_aside = page_home.settle(kept)
+        kept = page_home.kept(ctx.entry.id)
+        news, _ = page_home.settle(kept, True)
         env = self.environment(ctx)
-        page_home.copy_for(kept, Path(env["HOME"]))
         if len(env.get("QUACK_SERVE_TOKEN", "")) < 4:
             raise ValueError("connect “Your DuckDB, for your other computers (quack)” in "
                              "Settings first: its token is what they connect with")
@@ -397,11 +403,14 @@ class _Runner:
         if host in ("", "localhost", "127.0.0.1", "::1"):
             call = [f"SELECT 'served', listen_uri FROM quack_serve('quack:localhost:' || {number}, {token});"]
         else:
-            # Their other computers: by HTTPS, on the certificate it makes once in its home,
-            # whose fingerprint they give to check it.
-            call = ["SELECT 'fingerprint', * FROM quack_generate_keys();",
+            # Their other computers: by HTTPS, on the certificate Haskap makes once, whose
+            # fingerprint they give to check it (quack_generate_keys says it of the one there).
+            page_home.certificate(kept)
+            call = ["SELECT 'fingerprint', fingerprint FROM quack_generate_keys();",
                     (f"SELECT 'served', listen_uri FROM quack_serve('quack:0.0.0.0:' || {number}, "
                      f"allow_other_hostname = true, {token});")]
+        # (Its SQL is the task's: it starts in a home of this run's own.)
+        page_home.server_home(kept, ctx.project or project_names.of(ctx.workspace), Path(env["HOME"]))
         odbc_env, server = self._odbc(ctx, env, sql, folder)
         base = settings(ctx.install_dir)
         moved, body = split_leading_settings(sql)
@@ -419,16 +428,13 @@ class _Runner:
                  str(folder), *run])
         ro = [folder] if not folder.is_relative_to(ctx.workspace) else []
         plan = scanner.plan(ctx, argv, {**env, **odbc_env}, ro=ro, chdir=work)
-        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, kept),
-                                             hidden=page_home.closed(kept, "serve")),
-                         [*(PUT_ASIDE if moved_aside else ()), "DuckDB opens your database"])
+        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, kept.home)),
+                         [*news, "DuckDB opens your database"])
 
-    # Its server's certificate, made on its first start, is kept for the next ones.
+    # The secrets its server's SQL stored are kept for the project's next ones.
     def ended(self, ctx) -> None:
-        from harness.entries import homes
-
         if getattr(getattr(ctx, "entry_point", None), "id", "") == "serve":
-            page_home.keep_certificate(homes.home(ctx.entry.id), ctx.scratch / "home")
+            page_home.server_ended(page_home.kept(ctx.entry.id), Path(self.environment(ctx)["HOME"]))
 
     # Returns: The launch of its local web UI (its ui extension's UI server, its pages from
     #   ui.duckdb.org through the run's way out) in the data folder, on its database (a
@@ -456,19 +462,15 @@ class _Runner:
                     str(folder), scanner.program(ctx), *self.FLAGS, *how, "-cmd", init, opened]
         ro = [folder] if not folder.is_relative_to(ctx.workspace) else []
         # Its own folder for its notebooks (~/.duckdb/extension_data/ui, which it makes only
-        # below an existing ~/.duckdb), in its home so they are kept across runs.
-        from harness.entries import homes
-
-        # Written by its page alone (page_home.py).
-        kept = homes.home(ctx.entry.id)
-        moved_aside = page_home.settle(kept)
-        environment = self.environment(ctx, HOME=str(kept / page_home.PAGE))
+        # below an existing ~/.duckdb), kept across runs and given to its page alone (page_home.py).
+        kept = page_home.kept(ctx.entry.id)
+        news, _ = page_home.settle(kept, True)
+        environment = self.environment(ctx, HOME=str(kept.page))
         plan = scanner.plan(ctx, argv, environment, ro=ro, chdir=work)
         import dataclasses
 
-        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, kept),
-                                             hidden=page_home.closed(kept, "ui")),
-                         [*(PUT_ASIDE if moved_aside else ()), "DuckDB's page opens"])
+        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, kept.home, kept.page)),
+                         [*news, "DuckDB's page opens"])
 
     def prepare(self, ctx):
         if getattr(getattr(ctx, "entry_point", None), "id", "") == "ui":
@@ -523,11 +525,9 @@ class _Runner:
         # the first statement that fails (-bail), so a run that ended well ran each of them.
         cloud = re.search(r"^[^'\n-]*\bATTACH\b[^';]*'(md|motherduck):", body,
                           re.MULTILINE | re.IGNORECASE)
-        moved_aside = page_home.settle(kept) if kept else False
-        plan = dataclasses.replace(plan, rw=(*plan.rw, *((kept,) if kept else ())),
-                                   hidden=page_home.closed(kept) if kept else ())
-        return said.plan(plan, [*(PUT_ASIDE if moved_aside else ()),
-                                "your SQL is ready", "DuckDB runs your SQL"],
+        news, unseen = page_home.settle(page_home.kept(ctx.entry.id), False) if kept else ([], ())
+        plan = dataclasses.replace(plan, rw=(*plan.rw, *((kept,) if kept else ())), hidden=unseen)
+        return said.plan(plan, [*news, "your SQL is ready", "DuckDB runs your SQL"],
                          [*(["MotherDuck ran its part"] if cloud else []),
                           "DuckDB wrote the last statement's rows"])
 
@@ -589,42 +589,99 @@ class _Runner:
 RUNNER = _Runner()
 
 
-# What it keeps, for Settings > Memory and its Setup: the secrets its page and its server stored, which they use by
-# themselves, so that the person sees one they do not know. Never a value.
+# What it keeps apart from its runs, for Settings > Memory and its Setup: the secrets its page and its
+# server stored, which they use by themselves, so that the person sees one they do not know; those
+# stored before this version, which wait for their yes; and what else an earlier version left. Never
+# a secret's value.
 def home_items(home: Path) -> list[dict]:
     from harness.ui.words import tr
 
-    return [{"kind": "other", "id": x["id"], "name": tr("Stored secret {name}", name=x["name"]),
-             "detail": " · ".join((tr("stored by its server") if x["server"] else tr("stored in its page"),
-                                   *([x["type"]] if x["type"] else []), *x["scope"])),
-             "size": x["size"], "changed": _changed(Path(home) / x["file"])}
-            for x in page_home.secrets(Path(home))]
+    out = []
+    for x in page_home.things(_kept(home)):
+        root, rel = x["at"]
+        size, changed = native.part("sizes").files(root / rel) if x["what"] == "before" else _size(root / rel)
+        out.append({"kind": "other", "id": x["id"], "size": size, "changed": changed,
+                    **({"use": tr("Use it in later runs")} if x["what"] == "waiting" and x["type"] else {}),
+                    "name": _named(x), "detail": " \u00b7 ".join(d for d in (_of(x), x["type"], *x["scope"]) if d)})
+    return out
 
 
-def _changed(path: Path) -> float:
+# Returns: What it keeps by the entry's home ``home``, whose folder has the entry's name.
+def _kept(home: Path) -> page_home.Kept:
+    from harness.entries import homes
+
+    return page_home.Kept(Path(home), homes.apart(Path(home).name))
+
+
+def _size(path: Path) -> tuple[int, float]:
     try:
-        return path.lstat().st_mtime
+        st = path.lstat()
+        return st.st_size, st.st_mtime
     except OSError:
-        return 0.0
+        return 0, 0.0
 
 
-def _secret(home: Path, item: str) -> dict:
-    found = next((x for x in page_home.secrets(Path(home)) if x["id"] == item), None)
+def _named(x: dict) -> str:
+    from harness.ui.words import tr
+
+    return tr("What an earlier version left ({number})", number=x["name"]) if x["what"] == "before" \
+        else tr("Stored secret {name}", name=x["name"])
+
+
+# Returns: Whose ``x`` is, and whether it is used.
+def _of(x: dict) -> str:
+    from harness.ui.words import tr
+
+    if x["what"] == "server":
+        project = "" if x["project"] == project_names.NONE else x["project"].rpartition("-")[0] or x["project"]
+        return tr("stored by its server for {project}", project=project) if project \
+            else tr("stored by its server in runs without a project")
+    return {"page": tr("stored in its page"), "waiting": tr("not used until you say yes"),
+            "before": tr("put aside, not used")}[x["what"]]
+
+
+def _thing(home: Path, item: str) -> dict:
+    found = next((x for x in page_home.things(_kept(home)) if x["id"] == item), None)
     if found is None:
-        raise ValueError("it keeps no such thing now")
+        from harness.ui.words import tr
+
+        raise ValueError(tr("It keeps no such thing now."))
     return found
 
 
 def home_item_text(home: Path, item: str) -> str:
     from harness.ui.words import tr
 
-    x = _secret(home, item)
-    return "\n\n".join([
-        "# " + tr("Stored secret {name}", name=x["name"]),
+    x = _thing(home, item)
+    if x["what"] == "before":
+        files = page_home.names(x)
+        root, rel = x["at"]
+        about = tr("Earlier runs could write in the folder DuckDB's page started with, so it is not used any "
+                   "more. Your notebooks, certificate and plain settings were copied from it, and its stored "
+                   "secrets wait in this list. Forget it once you miss nothing.") \
+            if page_home.copied(_kept(home), x) else \
+            tr("This came to the folder an earlier version started DuckDB's page with, after your things were "
+               "copied from there: an earlier version was used again, or a run made it. It is not used, and "
+               "nothing was copied from it. It is in {folder}. Forget it if you miss nothing.", folder=root / rel)
+        return "\n\n".join(["# " + _named(x), about,
+            "\n".join(f"- `{f.replace('`', '?')}`" for f in files[:200])
+            + (f"\n- \u2026 {len(files) - 200}" if len(files) > 200 else "")])
+    about = tr("It was stored when any run could store one, so DuckDB does not use it until you say yes. "
+               "Forget it if you do not know it or its address. Its value is not shown here.") if x["what"] == "waiting" else \
         tr("DuckDB uses it by itself when it reaches the addresses it is for. Its value is not shown "
-           "here. Forget it if you do not know it."),
-        *(f"`{line}`" for line in (x["type"], *x["scope"]) if line)])
+           "here. Forget it if you do not know it.")
+    return "\n\n".join(["# " + _named(x), about, *(
+        f"`{line.replace('`', '?')}`" for line in (_of(x), x["type"], *x["scope"]) if line)])
 
 
 def home_forget(home: Path, item: str) -> None:
-    anchored.unlink(Path(home), _secret(home, item)["file"])
+    page_home.forget(_kept(home), _thing(home, item))
+
+
+def home_use(home: Path, item: str) -> None:
+    from harness.ui.words import tr
+
+    try:
+        page_home.use(_kept(home), _thing(home, item))
+    except page_home.Taken:
+        raise ValueError(tr("DuckDB's page has a stored secret of that name already: forget one of them.")) from None

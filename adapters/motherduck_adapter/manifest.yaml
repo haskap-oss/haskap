@@ -757,9 +757,11 @@ signals:
   entry_points:
     query:
       - {step: sql, log: '^Haskap: your SQL is ready'}
+      - {step: sql, log: '^Haskap: .*Settings > Memory'}
       - {step: duckdb, log: '^Haskap: DuckDB runs your SQL'}
       - {step: motherduck, log: '^Haskap: MotherDuck ran '}
       - {step: ext, unseen: "DuckDB loads an extension by itself when a query needs it, and says nothing of it."}
       - {step: csv, log: '^Haskap: DuckDB wrote the last '}
     ui:
       - {step: open, log: '^Haskap: DuckDB.s page opens'}
+      - {step: open, log: '^Haskap: .*Settings > Memory'}

@@ -24,6 +24,7 @@ from adapters.duckdb_adapter.runner import (  # noqa: F401
     home_forget,
     home_item_text,
     home_items,
+    home_use,
     settings,
 )
 

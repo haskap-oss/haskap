@@ -334,3 +334,56 @@ def test_the_memory_page_as_approved(journey, tmp_path, monkeypatch):
         assert not page.errors, page.errors
     finally:
         page.close()
+
+
+# A stored secret that waits for the person's yes (DuckDB's, from before this version) is used again or
+# forgotten where it is read, in Settings > Memory and in the entry's Setup.
+def test_a_waiting_secret_is_used_or_forgotten(journey, tmp_path, monkeypatch):
+    from adapters.duckdb_adapter import page_home
+    from harness.entries import setup
+    from tests.entries.test_duckdb_page_home import _left, _secret
+
+    _setup(journey, tmp_path, monkeypatch)
+    installed = setup._installed
+    monkeypatch.setattr(setup, "_installed", lambda e: e.id == "duckdb" or installed(e))
+    kept = page_home.kept("duckdb")
+    _left(kept, {f".duckdb/stored_secrets/{n}.duckdb_secret": _secret(n) for n in ("mine", "odd", "third")})
+    page_home.settle(kept, True)
+    page = _page(journey, tmp_path)
+    row = "document.querySelector('[data-part=memory-entry][data-entry=duckdb]')"
+    names = ("[...document.querySelectorAll('[data-part=memory-files-pop] [data-part=memory-file]')]"
+             ".map(b => b.innerText.replace(/\\s+/g, ' '))")
+    try:
+        page.js(f"location.hash = '#settings/memory'; await until(() => {row}, 20000);"
+                f" {row}.querySelector('[data-part=memory-entry-open-files]').click(); return 1")
+
+        # Opens secret ``name``, clicks its button ``part`` (twice when it asks), and gives the list after.
+        def act(name: str, part: str, times: int) -> list[str]:
+            page.js(f"""await until(() => document.querySelector('[data-part=memory-files-pop]'), 15000);
+                document.querySelector('[data-part=memory-files-pop] [data-file="Stored secret {name}"]').click();
+                await until(() => document.querySelector('[data-part=memory-file-pop] [data-part=memory-doc] h1, [data-part=memory-file-pop] [data-part=memory-doc] h3'), 15000);
+                return 1""")
+            _shot(page, f"memory-secret-{part}.png")
+            return page.js(f"""const b = document.querySelector('[data-part=memory-file-pop] [data-part={part}]');
+                for (let i = 0; i < {times}; i++) b.click();
+                await until(() => !document.querySelector('[data-part=memory-file-pop]') && document.querySelector('[data-part=memory-files-pop]'), 15000);
+                return {names}""")
+
+        got = act("mine", "memory-file-use", 1)
+        assert any(x.startswith("Stored secret mine stored in its page · http · https://a.example/") for x in got), got
+        got = act("odd", "memory-file-forget", 2)
+        assert not any("odd" in x for x in got) and any("third not used until you say yes" in x for x in got), got
+        assert set(page_home._stored(kept.page, page_home.SECRETS)) == {"mine.duckdb_secret"}
+        page.press("Escape")
+        # In its Setup's list the button is beside Open and Forget.
+        got = page.js("""const k = (await api('/api/entry-memory?entry=duckdb')).entries[0];
+            const box = entryKeptBlock(k, {changed: () => { window.usedIt = true; }}); document.body.append(box);
+            box.querySelector('[data-part=memory-entry-show]').click();
+            const words = [...box.querySelectorAll('[data-part=memory-entry-item]')].map(li => [...li.querySelectorAll('button')].map(b => b.innerText));
+            box.querySelector('[data-part=memory-entry-item-use]').click();
+            await until(() => window.usedIt, 15000); box.remove(); return words""")
+        assert sorted(map(len, got)) == [2, 2, 3] and any("Use it in later runs" in x for x in got), got
+        assert "third.duckdb_secret" in page_home._stored(kept.page, page_home.SECRETS)
+        assert not page.errors, page.errors
+    finally:
+        page.close()

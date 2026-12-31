@@ -1024,12 +1024,13 @@ class Broker:
                 ("--ro-bind", str(files["passwd"]), "/etc/passwd")]
 
     # Returns: The folders on this computer a program of some jail may be writing in now: the
-    #   run's writable places, the /tmp it sees, and the homes Haskap keeps for entries.
+    #   run's writable places, the /tmp it sees, and what Haskap keeps for entries.
     def _shared_roots(self) -> list[Path]:
         from harness.entries import homes
         from harness.paths import data_dir
 
-        return [*self.writable, self.private_tmp, (data_dir() / homes.FOLDER).resolve()]
+        return [*self.writable, self.private_tmp,
+                *((data_dir() / d).resolve() for d in (homes.FOLDER, homes.APART))]
 
     # Makes the empty folder ``d`` a cover needs in one of the shared folders or of the places ``rw``
     #   its jail writes: a program of another jail may be writing there, so no link is followed.
@@ -1192,10 +1193,10 @@ class Broker:
             writable.append(_signin_dir(entry.manifest.sandbox.signin).resolve())
         # The home it keeps across its runs (manifest sandbox.home: what it learns), named
         # here, never by the run.
-        writable += _homes(entry)
+        writable += [*_homes(entry), *_opened(entry)]
         # (And read-only where its run binds part of it so: the project's own dependencies
         # installed there, adapters/_shared/project_deps.py.)
-        readable += _homes(entry)
+        readable += [*_homes(entry), *_opened(entry)]
         # Its optional data sets that are here (install.optional_data: fetched when a run
         # asked for them), read-only.
         for name in getattr(getattr(entry.manifest, "install", None), "optional_data",
@@ -3423,7 +3424,7 @@ class Broker:
             launch = remote.Launch(
                 entry_name=got.entry.manifest.name, spec=got.layout, argv=got.argv,
                 env={**subprocess_env(got.env, harness_tools=False), **got.tokens},
-                writable=[*self.writable, *_homes(got.entry)], risk=got.risk, gpu=got.gpu,
+                writable=[*self.writable, *_homes(got.entry), *_opened(got.entry)], risk=got.risk, gpu=got.gpu,
                 proxy=got.layout.forward.socket if got.layout.forward else None,
                 guard=({"enforce": enforce, "agent": got.entry.id,
                         "record": str(record) if record else "", "marked": marked,
@@ -4643,6 +4644,14 @@ def _homes(entry) -> list[Path]:
     from harness.entries import homes
 
     return [homes.home(entry.id).resolve()]
+
+
+# Returns: The folders beside that home a run of ``entry`` may be given, when its plan names them
+#   (harness.entries.homes.opened): the rest of what it has apart is refused.
+def _opened(entry) -> list[Path]:
+    from harness.entries import homes
+
+    return [p.resolve() for p in homes.opened(entry.id)] if _homes(entry) else []
 
 
 # Returns: The folder holding plan sign-in ``kind`` (manifest Sandbox.signin).
