@@ -174,6 +174,8 @@ def test_no_chain_of_links_carries_a_tar_member_out(tmp_path):
         add(at + "l" * 254, tarfile.SYMTYPE, "../" * 16)
         add("escape", tarfile.SYMTYPE, at + "l" * 254 + "/../../out")
         add("escape/new", tarfile.DIRTYPE)
-    with tarfile.open(archive) as tar, pytest.raises((tarfile.TarError, OSError)):
-        install._extract_tar(tar, tmp_path / "in" / "here", 0, (), (), archive)
+    (tmp_path / "in" / "here").mkdir(parents=True)
+    with pytest.raises((tarfile.TarError, OSError)):
+        install._UNPACK.untar(archive, tmp_path / "in" / "here", "",
+                              install._how(0, (), (), archive.name))
     assert not (tmp_path / "in" / "out").exists() and not (tmp_path / "out").exists()

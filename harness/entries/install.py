@@ -47,7 +47,6 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import threading
 import time
@@ -2063,7 +2062,7 @@ def _read_body(resp, part: Path, hasher, size: int, size_pin: int, url: str,
 
 # Places the checked download ``got`` as pinned download ``d`` says, in installation
 # ``work``: kept as a file at its path, or unpacked into its folder (a zip by _unzip, a tar
-# by _extract_tar: no link or path leading out, no special file). ``unpacked`` (when
+# by unpack.rs: no link or path leading out, no special file). ``unpacked`` (when
 # given): a folder of the installation's own temporary space where a Windows installer,
 # 7z archive or package is kept once unpacked, by its sha256, for the next download pinning
 # the same file (its other folders) to be placed from it (_windows_unpacked). A download with
@@ -2097,69 +2096,27 @@ def _placed(d, got: Path, work: Path, unpacked: Path | None = None) -> None:
         shutil.copyfile(got, target)
         target.chmod(0o644)
     elif d.unpack == "gz":
-        target.parent.mkdir(parents=True, exist_ok=True)
-        _gunzip(got, target, Path(d.url).name)
-    elif d.unpack == "zip" and d.member:
-        target.mkdir(parents=True, exist_ok=True)
-        _untar_member(got, d, target)
-    elif d.unpack == "zip":
+        _UNPACK.gunzip(got, target, Path(d.url).name, MAX_GZ)
+    elif d.unpack == "zip" and not d.member:
         target.mkdir(parents=True, exist_ok=True)
         _unzip(got, target, d.strip, d.only, d.skip)
-    elif d.unpack == "deb":
-        target.mkdir(parents=True, exist_ok=True)
-        try:
-            with _deb_data(got) as tar:
-                _extract_tar(tar, target, d.strip, d.only, d.skip, Path(d.url))
-        except (tarfile.TarError, OSError) as exc:
-            _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
     elif d.unpack in ("nsis", "7z", "msi"):  # (manifest.WINDOWS_PACKED)
         target.mkdir(parents=True, exist_ok=True)
         _windows_unpacked(got, d, target, unpacked)
     elif d.unpack == "dmg":  # (manifest.MAC_PACKED)
         target.mkdir(parents=True, exist_ok=True)
         _undmg(got, d, target)
-    elif getattr(d, "debs", False):
-        target.mkdir(parents=True, exist_ok=True)
-        _untar_debs(got, d, target)
-    elif d.unpack == "tar.zst":
-        target.mkdir(parents=True, exist_ok=True)
-        try:
-            with _zst_tar(got, Path(d.url).name) as tar:
-                _extract_tar(tar, target, d.strip, d.only, d.skip, Path(d.url))
-        except (tarfile.TarError, OSError) as exc:
-            _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
-    else:
-        target.mkdir(parents=True, exist_ok=True)
-        try:
-            with tarfile.open(got, {"tar.xz": "r:xz", "tar.bz2": "r:bz2"}.get(d.unpack, "r:gz")) \
-                    as tar:
-                _extract_tar(tar, target, d.strip, d.only, d.skip, Path(d.url))
-        except (tarfile.TarError, OSError) as exc:
-            _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
+    else:  # A tar, the archive in a member of a zip, or Debian packages' data, read as it comes.
+        _UNPACK.place(got, target, d.unpack, d.member, getattr(d, "debs", False),
+                      _how(d.strip, d.only, d.skip, Path(d.url).name))
 
 
-# Returns: The checked zstd-compressed tar ``got`` (download ``name``), opened for reading:
-#   decompressed by the zstandard module (one of Haskap's own locked dependencies), at most
-#   MAX_DEB_DATA bytes.
-# Errors: InstallError when it cannot be decompressed here or decompresses to more.
-def _zst_tar(got: Path, name: str) -> tarfile.TarFile:
-    import io
-
-    try:
-        import zstandard
-    except ImportError:
-        _refuse(f"refused: {name} is zstd-compressed, and the zstandard module is not installed")
-    plain = io.BytesIO()
-    try:
-        with open(got, "rb") as f, zstandard.ZstdDecompressor().stream_reader(f) as reader:
-            while chunk := reader.read(1 << 20):
-                plain.write(chunk)
-                if plain.tell() > MAX_DEB_DATA:
-                    _refuse(f"refused: {name} decompresses to more than {MAX_DEB_DATA} bytes")
-    except zstandard.ZstdError as exc:
-        _refuse(f"refused: {name} could not be decompressed: {exc}")
-    plain.seek(0)
-    return tarfile.open(fileobj=plain, mode="r:")
+# Returns: What an archive called ``name`` is unpacked by (unpack.rs): its first ``strip`` folders left
+#   out, with ``only`` just those members (and what is inside them), without ``skip``'s; a link as a copy
+#   of what it leads to on Windows, which lets only an administrator or Developer Mode make one.
+def _how(strip: int, only, skip, name: str) -> dict:
+    return {"strip": strip, "only": only, "skip": skip, "name": name,
+            "windows": sys.platform == "win32", "most": MAX_DEB_DATA}
 
 
 # Places the checked Windows installer, 7z archive or Windows Installer package ``got``
@@ -2289,122 +2246,10 @@ def _place_mounted(mount: Path, d, target: Path, name: str) -> None:
     _UNPACK.place_mounted(mount, target, d.strip, d.only, d.skip, name)
 
 
-# Unpacks the archive held at member ``d.member`` of the checked zip ``got`` (a wheel's
-#   build) into ``target``, as a tar download is (_extract_tar, with ``d.strip`` and
-#   ``d.only`` naming its own members). The member is read to a temporary file beside
-#   ``target``, removed afterwards.
-# Errors: InstallError when the zip holds no such plain file or it cannot be unpacked.
-def _untar_member(got: Path, d, target: Path) -> None:
-    name = Path(d.url).name
-    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
-        inner = Path(tmp) / "member"
-        try:
-            with zipfile.ZipFile(got) as z:
-                info = z.getinfo(d.member)
-                if info.is_dir() or (info.external_attr >> 16) & 0o170000 not in (0, 0o100000):
-                    _refuse(f"refused: {name}'s {d.member} is not a plain file")
-                with z.open(info) as src, inner.open("wb") as out:
-                    shutil.copyfileobj(src, out)
-        except (KeyError, zipfile.BadZipFile, OSError) as exc:
-            _refuse(f"refused: {name} holds no {d.member} that can be read: {exc}")
-        try:
-            with _zst_tar(inner, d.member) if d.member.endswith(".zst") else \
-                    tarfile.open(inner, "r:xz" if d.member.endswith(".xz") else "r:gz") as tar:
-                if d.only and not _UNPACK.holds_any(tar.fileobj, d.only):
-                    _refuse(f"refused: {name}'s {d.member} holds none of {', '.join(d.only)}")
-                _extract_tar(tar, target, d.strip, d.only, d.skip, Path(d.url))
-        except (tarfile.TarError, OSError) as exc:
-            _refuse(f"refused: {name}'s {d.member} could not be unpacked: {exc}")
-
-
-# Unpacks each Debian package in the checked tar archive ``got`` (download ``d`` with ``debs``)
-#   into ``target``, as a "deb" download is: only its data archive, by _extract_tar with
-#   ``d.strip`` and ``d.only`` naming the packages' own paths. Each package is read from the
-#   archive into a temporary file beside ``target``, removed afterwards.
-# Errors: InstallError when the archive holds no package or one cannot be unpacked.
-def _untar_debs(got: Path, d, target: Path) -> None:
-    name = Path(d.url).name
-    done = 0
-    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
-        try:
-            with tarfile.open(got, "r:xz" if d.unpack == "tar.xz" else "r:gz") as outer:
-                for member in outer:
-                    if not member.isfile() or not member.name.endswith(".deb"):
-                        continue
-                    inner = Path(tmp) / "package.deb"
-                    with outer.extractfile(member) as src, inner.open("wb") as out:
-                        shutil.copyfileobj(src, out)
-                    with _deb_data(inner) as tar:
-                        _extract_tar(tar, target, d.strip, d.only, d.skip, Path(d.url))
-                    inner.unlink()
-                    done += 1
-        except (tarfile.TarError, OSError) as exc:
-            _refuse(f"refused: {name} could not be unpacked: {exc}")
-    if not done:
-        _refuse(f"refused: {name} holds no Debian package")
-
-
-# The largest data archive of a Debian package unpacked (decompressed, for zstd).
+# The most bytes a zstd-compressed archive is decompressed to.
 MAX_DEB_DATA = 512 << 20
 # The largest file a "gz" download is decompressed to.
 MAX_GZ = 1 << 30
-
-
-# Writes the checked gzip file ``got`` decompressed to ``target`` (owner-writable, not
-#   executable), at most MAX_GZ bytes.
-# Errors: InstallError when it is not gzip data or would be larger.
-def _gunzip(got: Path, target: Path, name: str) -> None:
-    import gzip
-
-    written = 0
-    try:
-        with gzip.open(got, "rb") as src, target.open("wb") as out:
-            for chunk in iter(lambda: src.read(1 << 20), b""):
-                written += len(chunk)
-                if written > MAX_GZ:
-                    _refuse(f"refused: {name} decompresses to more than {MAX_GZ} bytes")
-                out.write(chunk)
-    except (OSError, EOFError) as exc:
-        _refuse(f"refused: {name} could not be decompressed: {exc}")
-    target.chmod(0o644)
-
-
-# Returns: The data archive (data.tar.gz, .xz or .zst) of the checked Debian package
-#   ``deb``, opened for reading. A .deb is an ar archive; only its data member is read,
-#   never its control files or maintainer scripts. A zstd member needs the zstandard
-#   module (one of Haskap's own locked dependencies).
-# Errors: InstallError when it is not a Debian package, has no data archive, or its data
-#   archive is compressed in a way that cannot be read here.
-def _deb_data(deb: Path) -> tarfile.TarFile:
-    import io
-
-    raw = deb.read_bytes()
-    if not raw.startswith(b"!<arch>\n"):
-        _refuse(f"refused: {deb.name} is not a Debian package")
-    pos = 8
-    while pos + 60 <= len(raw):
-        header = raw[pos:pos + 60]
-        name = header[:16].decode("ascii", "replace").strip().rstrip("/")
-        try:
-            size = int(header[48:58].decode("ascii").strip())
-        except ValueError:
-            _refuse(f"refused: {deb.name} has a damaged member header")
-        body = raw[pos + 60:pos + 60 + size]
-        if name in ("data.tar.gz", "data.tar.xz"):
-            return tarfile.open(fileobj=io.BytesIO(body),
-                                mode="r:gz" if name.endswith(".gz") else "r:xz")
-        if name == "data.tar.zst":
-            try:
-                import zstandard
-            except ImportError:
-                _refuse(f"refused: {deb.name}'s data is zstd-compressed, and the zstandard "
-                        "module is not installed")
-            plain = zstandard.ZstdDecompressor().decompress(
-                body, max_output_size=MAX_DEB_DATA)
-            return tarfile.open(fileobj=io.BytesIO(plain), mode="r:")
-        pos += 60 + size + (size % 2)
-    _refuse(f"refused: {deb.name} holds no data archive")
-    raise AssertionError  # unreachable: _refuse raises
 
 
 # Returns: The folder of pinned data files shared by every installation, each named by its
@@ -2808,39 +2653,6 @@ def _chmod_inside(work: Path, path: Path, mode: int) -> None:
         file_lock.fchmod(fd, mode)
     finally:
         os.close(fd)
-
-
-# Returns: Whether archive member ``name`` is unpacked: it is one of ``only`` or inside one (any
-#   member when ``only`` is empty) and matches none of the ``skip`` patterns.
-def _wanted(name: str, only: tuple[str, ...], skip: tuple[str, ...] = ()) -> bool:
-    return _UNPACK.wanted(name, only, skip)
-
-
-# Unpacks the open ``tar`` (downloaded as ``archive``) into ``dest``, its first ``strip``
-#   folders left out (with ``only``, just those members; without ``skip``'s): as tarfile does with
-#   its "data" filter (no absolute path, nothing leading out by a path or a link, no special
-#   file), applied again after a member is renamed, so a link is checked where it lands; on
-#   Windows by _untar_plain, which makes no link.
-# Errors: InstallError or tarfile.TarError for a member that would land outside ``dest`` or is
-#   no plain file.
-def _extract_tar(tar, dest: Path, strip: int, only: tuple[str, ...], skip: tuple[str, ...],
-                 archive: Path) -> None:
-    if sys.platform == "win32":
-        _untar_plain(tar, dest, strip, only, skip, archive)
-    else:
-        _UNPACK.untar(tar.fileobj, dest, strip, only, skip, archive.name)
-
-
-# Windows: unpacks ``tar`` as _extract_tar says, writing only folders and plain files. Each name
-#   is checked first: no absolute path, drive, "..", backslash, colon (a stream), trailing dot
-#   or space, or device name. No link is made (Windows lets only an administrator or Developer
-#   Mode make one): a hard link is a copy of the member it names, written earlier inside; a
-#   symbolic link one of what it leads to inside the archive, once all else is written; any
-#   other kind is refused.
-# Errors: InstallError.
-def _untar_plain(tar, dest: Path, strip: int, only: tuple[str, ...], skip: tuple[str, ...],
-                 archive: Path) -> None:
-    _UNPACK.untar_plain(tar.fileobj, dest, strip, only, skip, archive.name)
 
 
 # Installs a release: every download for this platform fetched, checked against its pinned
