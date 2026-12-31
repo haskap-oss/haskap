@@ -133,6 +133,12 @@ def test_a_packs_view_workflow_has_no_use_it(world, tmp_path):
         page.close()
 
 
+# Returns: Those of the page's requests ``reqs`` that could make something: not its telling Haskap the theme's
+#   colours, which it does a moment after it opened, whatever is on it.
+def _makes(reqs):
+    return [r for r in reqs if r[0] == "POST" and r[1] != "/api/appearance/theme"]
+
+
 # New agent and New workflow on Agents & workflows open with Haskap's own message at once (no
 # model request; only GET /api/agents/opening) as an ordinary first message with three examples
 # written in; a reply on New workflow goes with the workflow intent.
@@ -147,7 +153,7 @@ def test_new_agent_and_new_workflow_open_with_haskaps_message(world, tmp_path):
         assert "Premortem" in a["text"] and len(a["ideas"]) == 3, a
         assert a["placeholder"].startswith("Describe the agent you want") and "Haskap makes it" in a["hint"], a
         assert [r[1] for r in a["reqs"] if "/api/agents/" in r[1] and "opening" in r[1]] == ["/api/agents/opening?for=agent"], a["reqs"]
-        assert not [r for r in a["reqs"] if r[0] == "POST"] and world["made"] == [], a["reqs"]
+        assert not _makes(a["reqs"]) and world["made"] == [], a["reqs"]
         # New conversation leaves New agent's intent: an ordinary conversation, no opening.
         page.click("#newchat")
         out = page.js("""await until(() => !document.querySelector('[data-part=np-opening]'), 10000);
@@ -163,7 +169,7 @@ def test_new_agent_and_new_workflow_open_with_haskaps_message(world, tmp_path):
         assert not w["heading"] and not w["cards"] and w["text"].startswith(
             "I'm Haskap. A workflow is a set of steps you can run again. Each step is a project from the catalog, a skill pack, or one of your own agents."), w
         assert len(w["ideas"]) == 3 and w["placeholder"].startswith("Describe the workflow you want"), w
-        assert not [r for r in w["reqs"] if r[0] == "POST"] and world["made"] == [], w["reqs"]
+        assert not _makes(w["reqs"]) and world["made"] == [], w["reqs"]
         _reply(page, w["ideas"][0])
         page.js("await until(() => view.kind === 'planner' && view.id, 30000); return 1")
         told = _told(world)
