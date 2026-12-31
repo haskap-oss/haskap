@@ -40,7 +40,8 @@ import json
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import (
+from harness.platform import native
+from harness.runtime.typed import (
     BaseModel,
     ConfigDict,
     Discriminator,
@@ -51,8 +52,6 @@ from pydantic import (
     StrictStr,
     Tag,
 )
-
-from harness.platform import native
 
 FORMAT = "haskap-host/1"
 # The reserved edge target that ends the run as completed.
@@ -686,8 +685,9 @@ def parts_of(n) -> list[Route]:
 
 # Returns: What the graph of ``wf`` is made of, as data: its nodes' ids, types, routes and teams, and its edges.
 def _graph(wf: HostWorkflow) -> dict:
-    return wf.model_dump(mode="json", by_alias=True, exclude_none=True, include={
-        "start": True, "nodes": {"__all__": {"id", "type", "routes", "team"}}, "edges": True})
+    asked = {"mode": "json", "by_alias": True, "exclude_none": True}
+    return {**wf.model_dump(**asked, include={"start", "edges"}),
+            "nodes": [n.model_dump(**asked, include={"id", "type", "routes", "team"}) for n in wf.nodes]}
 
 
 # Returns: The ids of the nodes of the route that starts at node ``start``, in the order they
