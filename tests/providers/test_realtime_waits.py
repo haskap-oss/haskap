@@ -3,6 +3,7 @@
 #   step's cap, the day's cap on keys and the run's spending limit, and while one waits for room the session
 #   goes on: audio and every other message pass in their order; a cancel, the client's leaving or its grant's end
 #   ends the wait, with nothing left held. One the server began is cancelled, and asked for again once there is room.
+#   Once a cap is spent OpenAI is told to begin none by itself, the person is told once, and it is undone with room.
 # Used by: pytest.
 #
 # Nothing is called or billed: OpenAI is a stand-in websocket on loopback, which says what the test tells it to.
@@ -276,12 +277,87 @@ def test_the_wait_ends_with_the_client_or_its_grant(world, how):
     assert "response.create" not in world.up.kinds() and soon(world.nothing_held)
 
 
+# The session's settings as OpenAI tells them, in the interface's two forms.
+def settings(turns, flat):
+    return {"turn_detection": turns} if flat else {"type": "realtime", "audio": {"input": {"turn_detection": turns}}}
+
+
+def turns_of(event):
+    session = event["session"]
+    return session["turn_detection"] if "turn_detection" in session else session["audio"]["input"]["turn_detection"]
+
+
+TURNS = {"type": "server_vad", "threshold": 0.4, "create_response": True, "interrupt_response": True}
+
+
+# Once the cap is spent OpenAI begins no response by itself: else each time the person has spoken would cost something
+# before it is cancelled. The person is told once, is heard throughout, and is answered again once there is room.
+@pytest.mark.parametrize("flat", [False, True])
+@pytest.mark.parametrize("what", ["day", "step", "run"])
+def test_a_spent_cap_stops_what_openai_begins_by_itself(world, what, flat):
+    raised = {"day": lambda usd: cap.save(usd),
+              "step": lambda usd: world.state.cap([world.grant], max_usd=usd),
+              "run": lambda usd: setattr(world.ledger, "envelope_usd", usd)}[what]
+    raised(0.10 if what != "step" else 0.01)
+    world.open()
+    world.up.say("session.created", session=settings(TURNS, flat))
+    world.me.nth("session.created")
+    world.up.say("response.created", response={"id": "own"})
+    world.done("own")
+    # (It was allowed: there was room for it. With its cost there is none.)
+    asked = world.up.nth("session.update")
+    assert turns_of(asked) == {**TURNS, "create_response": False}
+    assert ("audio" in asked["session"]) != flat
+    said = world.me.nth("error")["error"]["message"]
+    assert "what you say is still heard" in said and {"day": "keys ($0.10 a day)", "step": "cap of $0.01 is reached",
+                                                      "run": "of the $0.10 allowance"}[what] in said
+    # The client is shown, and may change, what it asked for.
+    world.up.say("session.updated", session=settings(turns_of(asked), flat))
+    assert turns_of(world.me.nth("session.updated")) == TURNS
+    world.me.say("session.update", session=settings({**TURNS, "threshold": 0.6}, flat))
+    assert turns_of(world.up.nth("session.update", 2)) == {**TURNS, "threshold": 0.6, "create_response": False}
+    # One begun before it was heard, and what is said meanwhile.
+    world.up.say("response.created", response={"id": "late"})
+    assert world.up.nth("response.cancel")["response_id"] == "late"
+    world.me.say("input_audio_buffer.append", audio=AUDIO)
+    world.up.nth("input_audio_buffer.append")
+    for kind in ("input_audio_buffer.speech_started", "input_audio_buffer.committed",
+                 "conversation.item.input_audio_transcription.completed"):
+        world.up.say(kind)
+        world.me.nth(kind)
+    assert world.up.kinds().count("session.update") == 2 and "response.create" not in world.up.kinds()
+    assert world.me.kinds().count("error") == 1
+    raised(20.0)
+    world.up.say("input_audio_buffer.committed")
+    assert turns_of(world.up.nth("session.update", 3)) == {**TURNS, "threshold": 0.6}
+    world.up.nth("response.create")
+    world.up.say("response.created", response={"id": "resp_1"})
+    world.done("resp_1")
+    assert world.me.kinds().count("error") == 1
+
+
+# A session opened with nothing left to spend, and one whose client answers by itself.
+@pytest.mark.parametrize("by_itself", [True, False])
+def test_a_session_begun_with_the_cap_spent(world, by_itself):
+    cap.save(0.05)
+    world.open()
+    world.up.say("session.created", session=settings({**TURNS, "create_response": by_itself}, False))
+    world.me.nth("session.created")
+    if by_itself:
+        world.up.nth("session.update")
+        world.me.nth("error")
+    else:
+        time.sleep(0.2)
+        assert world.up.kinds() == [] and "error" not in world.me.kinds()
+
+
 # Turn detection: the server begins the answer to what a person said. Without room it is cancelled, charged what it
 # cost until then, and asked for again once there is room; not when the person speaks again before that.
 @pytest.mark.parametrize("speaks", [False, True])
 def test_the_servers_own_response_is_asked_for_again(world, speaks):
     held = full_day()
     world.open()
+    world.up.say("session.created", session=settings(TURNS, False))
     world.up.say("response.created", response={"id": "own"})
     assert world.up.nth("response.cancel")["response_id"] == "own"
     begun = {**USAGE, "output_tokens": 0, "output_token_details": {}}
@@ -304,6 +380,7 @@ def test_the_servers_own_response_is_asked_for_again(world, speaks):
         world.done("resp_1")
     want = rt.cost(rt.price_of(MODEL), begun) + (0 if speaks else COST)
     assert soon(world.nothing_held) and cap.spent() == pytest.approx(want, abs=1e-5)
+    assert "session.update" not in world.up.kinds()         # (The cap is not spent, only held.)
 
 
 # One OpenAI does not start (it says so) is held no longer: else the next would wait for it as long as the session is.

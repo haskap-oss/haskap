@@ -18,6 +18,11 @@
 # ends the wait. One the server starts itself (its turn detection) runs already: without room it is
 # cancelled, and, where it was only to wait, asked for again once that has ended and there is room,
 # unless the person spoke again or the client cancelled or asked for one itself.
+#
+# Once a cap is spent, whatever others are held at, OpenAI is told to begin none by itself (each would cost
+# something before it is cancelled), and the client is told why, once: what is said is still heard and written
+# down. Each time the person has spoken it is looked at again, and with room OpenAI answers by itself from there on;
+# what was just said Haskap asks it to answer. The client is shown the settings it asked for throughout.
 
 from __future__ import annotations
 
@@ -283,6 +288,14 @@ class Session:
         self.pending: list[_Response] = []      # sent, in order, until each is created
         self.by_id: dict[str, _Response] = {}   # created, until each is done
         self.waiter: threading.Thread | None = None
+        # How OpenAI notices that the person has spoken (the session's turn_detection, as OpenAI has it; None: it does
+        # not), whether the session names that outside its "audio", and what the client has it do by itself then.
+        self.turns: dict | None = None
+        self.flat = False
+        self.itself: dict = {}
+        self.quiet = False              # whether it was told to begin no response by itself, and whether ever
+        self.hushed = False
+        self.commits = 0                # what the client says ends a turn, not yet confirmed
 
     # Runs it until either side ends it.
     def run(self) -> None:
@@ -362,6 +375,10 @@ class Session:
                             continue
                         if kind == "response.cancel":
                             self._cancelled(str(doc.get("response_id") or ""))
+                        elif kind == "session.update":
+                            self._new_settings(doc)
+                        elif kind == "input_audio_buffer.commit":
+                            self.commits += 1
                         data = json.dumps(doc).encode()
                     self._to_up(op, data)
                 if op == CLOSE:
@@ -444,8 +461,20 @@ class Session:
                 self._done(r, resp.get("usage") if isinstance(resp.get("usage"), dict) else None)
         elif kind == "input_audio_buffer.speech_started":
             self._not_again()
+        elif kind == "input_audio_buffer.committed":
+            if self.commits:
+                self.commits -= 1
+            elif self.quiet and not self._spent():
+                self._speak_again()
+        elif kind in ("session.created", "session.updated"):
+            told = self._settings(doc)
+            if not self.quiet and self._by_itself() and (why := self._spent()):
+                self._hush(why)
+            return json.dumps(doc).encode() if told else data
         elif kind == "error" and isinstance(doc.get("error"), dict):
             # One it did not start (another runs already, say): nothing is billed for it.
+            if str(doc["error"].get("code") or "").startswith("input_audio_buffer_commit") and self.commits:
+                self.commits -= 1       # (The client ended a turn in which nothing was said.)
             named = doc["error"].get("event_id")
             with self.book:
                 r = next((r for r in self.pending if named and r.doc["event_id"] == named), None)
@@ -469,15 +498,21 @@ class Session:
             self._not_again()
             return self._note(r)
         self._to_up(TEXT, json.dumps({"type": "response.cancel", "response_id": rid}).encode())
-        if why is not WAITS:
-            if self.ledger is not None and not isinstance(why, _Ended):
-                self.ledger.refuse(self.grant.call_id, why)
-            self._tell(f"{why}; the response was cancelled")
+        if isinstance(why, _Ended) or not self._by_itself():
+            if why is not WAITS:
+                self._tell(f"{why}; the response was cancelled")
+                if self.ledger is not None and not isinstance(why, _Ended):
+                    self.ledger.refuse(self.grant.call_id, why)
+        elif not self.quiet:
+            self._hush(why)
 
     # Response ``r`` is done. One that was cancelled for want of room is charged what it cost until then.
     def _done(self, r: _Response, usage: dict | None) -> None:
         if not r.refused:
-            return self._settle(r, usage)
+            self._settle(r, usage)
+            if not self.quiet and self._by_itself() and (why := self._spent()):
+                self._hush(why)
+            return
         if usage is not None and cost(self.meter.price, usage) > 0:
             self._settle(r, usage)
         else:
@@ -486,10 +521,83 @@ class Session:
             with self.book:
                 again = r.again and not self.waiting
             if again and not self.closed.is_set():
-                doc = {"type": "response.create"}
-                with self.book:
-                    out = self.meter.client(doc)
-                self._ask(_Response(self, out, doc, own=True))
+                self._ask_itself()
+
+    # Asks for a response in the server's place. ``gate`` is held.
+    def _ask_itself(self) -> None:
+        doc = {"type": "response.create"}
+        with self.book:
+            out = self.meter.client(doc)
+        self._ask(_Response(self, out, doc, own=True))
+
+    # ---- what the server begins by itself
+
+    # Returns: Whether it would begin a response by itself.
+    def _by_itself(self) -> bool:
+        return self.turns is not None and (self.itself.get("create_response") is not False
+                                           or bool(self.itself.get("idle_timeout_ms")))
+
+    # Returns: Why no response has room now, whatever others are held at, or "".
+    def _spent(self) -> str:
+        from harness.runtime import key_spend_cap
+
+        with self.book:
+            worst = self.meter.worst(self.meter.max_out)
+        return (self.state.cap_refusal(self.grant) or key_spend_cap.refusal(worst)
+                or (self.ledger.used_up(worst) if self.ledger is not None else ""))
+
+    # Has the server begin none by itself from now on, for ``why``, and tells the client.
+    def _hush(self, why: str) -> None:
+        with self.gate:
+            self.quiet = self.hushed = True
+            self._tell_turns(create_response=False, idle_timeout_ms=None)
+        if self.ledger is not None:
+            self.ledger.refuse(self.grant.call_id, why)
+        self._tell(f"{why}; what you say is still heard, and answered again once there is room under the cap")
+
+    # There is room again as the person has spoken: this is answered at Haskap's asking, what comes by itself.
+    def _speak_again(self) -> None:
+        with self.gate:
+            self.quiet = False
+            self._tell_turns(**self.itself)
+            if self.itself.get("create_response") is not False:
+                self._ask_itself()
+
+    # Sends the server its turn_detection with ``more`` in it. ``gate`` is held.
+    def _tell_turns(self, **more) -> None:
+        turns = {**(self.turns or {}), **{k: v for k, v in more.items() if k == "create_response" or k in self.itself}}
+        session = {"turn_detection": turns} if self.flat else {
+            "type": "realtime", "audio": {"input": {"turn_detection": turns}}}
+        self._to_up(TEXT, json.dumps({"type": "session.update", "session": session}).encode())
+
+    # Reads the session's settings from the server's event ``doc``. Returns: Whether ``doc`` was changed, to show the
+    #   client what it asked for in place of what the server was told.
+    def _settings(self, doc: dict) -> bool:
+        at, self.flat = _turns_of(doc)
+        if at is None:
+            return False
+        turns = at["turn_detection"]
+        self.turns = dict(turns) if isinstance(turns, dict) else None
+        if self.turns is None:
+            return False
+        if self.hushed:
+            turns.update(self.itself)
+            return True
+        self.itself = {k: turns[k] for k in ITSELF if k in turns}
+        return False
+
+    # Notes what the client asks for in its session.update ``doc``; while the server is to begin none, that is kept out
+    # of it.
+    def _new_settings(self, doc: dict) -> None:
+        at, _flat = _turns_of(doc)
+        turns = at["turn_detection"] if at is not None else None
+        if not self.hushed or not isinstance(turns, dict):
+            return
+        self.turns = dict(turns)
+        self.itself = {"create_response": True, **{k: turns[k] for k in ITSELF if k in turns}}
+        if self.quiet:
+            turns["create_response"] = False
+            turns.pop("idle_timeout_ms", None)
 
     # ---- what a response is held at
 
@@ -658,6 +766,23 @@ class Session:
         except BaseException:
             self._end()
             raise
+
+
+# What a turn_detection has the server do by itself: answer what was said, and speak after a silence.
+ITSELF = ("create_response", "idle_timeout_ms")
+
+
+# Returns: (what holds "turn_detection" in the session ``doc`` tells of, or None; whether that is the session itself,
+#   as in the interface's first form, not its "audio").
+def _turns_of(doc: dict) -> tuple[dict | None, bool]:
+    session = doc.get("session")
+    if not isinstance(session, dict):
+        return None, False
+    if "turn_detection" in session:
+        return session, True
+    audio = session.get("audio")
+    heard = audio.get("input") if isinstance(audio, dict) else None
+    return (heard if isinstance(heard, dict) and "turn_detection" in heard else None), False
 
 
 # Returns: The JSON object a text message holds, or None.

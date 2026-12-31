@@ -693,15 +693,29 @@ class Ledger:
                         return 0, 0.0, why, clock() - t0
                     self._cond.wait(timeout=min(left, 5.0 if stop is None else 0.25))
                     continue
-                need = input_usd + min(minimum, requested) * output_rate
-                why = (f"this request needs ${need:.2f} reserved for its worst case (its input, and "
-                       f"at least {min(minimum, requested):,} output tokens), and ${max(free, 0):.2f} "
-                       f"of the ${envelope:.2f} allowance including the reserve is left "
-                       f"(${self.spent():.2f} spent, ${self.reserved():.2f} reserved for requests in "
-                       "flight" + (f", ${kept:.2f} kept for the routes beside it" if kept > 0 else "")
-                       + ")")
+                why = self._too_much(input_usd, min(minimum, requested), output_rate, free, kept, envelope)
                 self._refused(call_id, why)
                 return 0, 0.0, why, clock() - t0
+
+    # Why a request that may cost ``input_usd`` and ``least`` output tokens at ``rate`` is not sent: ``free`` is left
+    # of ``envelope`` for it, and ``kept`` for the routes beside its call's. (The lock is held.)
+    def _too_much(self, input_usd: float, least: int, rate: float, free: float, kept: float, envelope: float) -> str:
+        return (f"this request needs ${input_usd + least * rate:.2f} reserved for its worst case (its input, and "
+                f"at least {least:,} output tokens), and ${max(free, 0):.2f} "
+                f"of the ${envelope:.2f} allowance including the reserve is left "
+                f"(${self.spent():.2f} spent, ${self.reserved():.2f} reserved for requests in "
+                "flight" + (f", ${kept:.2f} kept for the routes beside it" if kept > 0 else "")
+                + ")")
+
+    # Returns: Why a request that costs up to ``usd`` would find no room even with nothing else in
+    #   flight, in reserve_request's words, or "". Nothing is reserved or noted.
+    def used_up(self, usd: float) -> str:
+        with self._lock:
+            envelope = self.envelope_usd if self.envelope_usd > 0 else self.run_usd_ceiling
+            whole = envelope - self.spent()
+            if usd <= 0 or envelope > 0 and usd <= whole:
+                return ""
+            return self._too_much(usd, 1, 0.0, whole, 0.0, envelope)
 
     # Ends a request: releases its reservation and adds its calculated cost to the call's
     #   outstanding amount, or keeps the reservation when it got no answer (cost None),
