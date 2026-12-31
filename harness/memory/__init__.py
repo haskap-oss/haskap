@@ -237,10 +237,10 @@ def current(project: str, kinds: tuple[str, ...] | None = None, *,
 #   model is not loaded for it (an agent about to speak on a call).
 def ranked(facts: list[Fact], query: str, limit: int, chars: int, *,
            db: SqliteStore | None = None, wait: bool = True) -> list[Fact]:
-    from harness.haskap_agents.tool_search import BM25, tokens
+    from harness.haskap_agents.tool_search import fit_by_words
     from harness.memory import meaning
 
-    scores = BM25([tokens(f.text) for f in facts]).scores(tokens(query))
+    scores = fit_by_words([f.text for f in facts], query)
     order = sorted(range(len(facts)), key=lambda k: -scores[k])
     if len(facts) > limit or sum(len(f.text) + 80 for f in facts) > chars:
         by_meaning = (db or store()).nearest(facts, query, wait=wait)

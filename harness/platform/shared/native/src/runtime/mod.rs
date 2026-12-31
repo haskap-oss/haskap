@@ -3,3 +3,4 @@
 // Used by: harness/platform/shared/native/src/lib.rs.
 
 pub mod proxy;
+pub mod text_words;

@@ -9,6 +9,7 @@
 #   word; a Chinese, Japanese or Korean one anywhere, since those are written without spaces or
 #   with endings joined on), and text made plain for it (``plain``). And how many words a text
 #   has in any script (``word_count``), and a Latin word without its accents (``latin_folded``).
+#   What words are is in harness/platform/shared/native/src/runtime/text_words.rs.
 # Used by: harness.haskap_agents.tool_search, harness.context.project_index,
 #   harness.context.project_sources,
 #   harness.haskap_agents.floor, harness.github.branches, harness.runtime.greenfield,
@@ -19,42 +20,41 @@ from __future__ import annotations
 import re
 import unicodedata
 
-# Han (with its extensions and compatibility block), Hiragana, Katakana, Hangul.
-_CJK = "぀-ヿㇰ-ㇿ㐀-䶿一-鿿豈-﫿가-힯ᄀ-ᇿ"
+from harness.platform import native
+
+_RUST = native.part("text_words")
+
 # The marks a word is written with that are not letters to Python's \w: accents written apart,
 #   and the vowel signs and other marks of the Indian scripts (Devanagari to Sinhala, without the
 #   danda that ends a sentence) and Thai.
 _MARKS = "\u0300-\u036f\u0900-\u0963\u0966-\u0dff\u0e00-\u0e7f"
-_RUN = re.compile(rf"[{_CJK}]+|(?:[^\W_{_CJK}]|[{_MARKS}])+")
-_IS_CJK = re.compile(rf"[{_CJK}]")
 # What a word goes on with: letters and digits of any script, and those marks.
 _GLUE = rf"\w{_MARKS}"
 
 
 # Returns: Whether ``word`` is written in a script without spaces between words.
 def is_cjk(word: str) -> bool:
-    return bool(_IS_CJK.search(word))
+    return _RUST.is_cjk(word)
 
 
-# Returns: The words of ``text``, lower case (Unicode casefold, after NFKC): each run of letters
-#   and digits of one kind, with their marks (Hindi's vowel signs stay in its words); a run of Chinese, Japanese or Korean characters as its overlapping
-#   pairs ("数据分析" -> "数据", "据分", "分析"; one character alone stays itself).
+# Returns: ``text`` as words are compared: lower case (Unicode casefold), after NFKC.
+def compared(text) -> str:
+    return unicodedata.normalize("NFKC", str(text or "")).casefold()
+
+
+# Returns: The words of ``text``, lower case (compared): each run of letters and digits of one
+#   kind, with their marks (Hindi's vowel signs stay in its words); a run of Chinese, Japanese or
+#   Korean characters as its overlapping pairs ("数据分析" -> "数据", "据分", "分析"; one character
+#   alone stays itself).
 def words(text) -> list[str]:
-    out: list[str] = []
-    for run in _RUN.findall(unicodedata.normalize("NFKC", str(text or "")).casefold()):
-        if is_cjk(run) and len(run) > 2:
-            out.extend(run[i:i + 2] for i in range(len(run) - 1))
-        else:
-            out.append(run)
-    return out
+    return _RUST.words(compared(text))
 
 
 # Returns: How many words ``text`` has, in any script: a run of letters and digits counts one;
 #   a run of Chinese, Japanese or Korean characters one for every two characters (their words
 #   are mostly of one to three), at least one.
 def word_count(text) -> int:
-    return sum(max(1, len(r) // 2) if is_cjk(r) else 1
-               for r in _RUN.findall(unicodedata.normalize("NFKC", str(text or ""))))
+    return _RUST.word_count(unicodedata.normalize("NFKC", str(text or "")))
 
 
 # Returns: ``text`` with its accents and other marks dropped and anything left that is not ASCII
@@ -70,10 +70,7 @@ def ascii_folded(text) -> str:
 #   way, as the project index's full-text search does (remove_diacritics); a word of another
 #   script as it is (Devanagari's vowel signs are marks: never dropped).
 def latin_folded(word: str) -> str:
-    if word.isascii():
-        return word
-    bare = "".join(c for c in unicodedata.normalize("NFKD", word) if not unicodedata.combining(c))
-    return bare if bare.isascii() else word
+    return word if word.isascii() else _RUST.latin_folded(word)
 
 
 # Returns: ``text`` as phrases() reads it: NFKC (full-width letters folded) and curly

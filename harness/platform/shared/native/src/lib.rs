@@ -10,12 +10,14 @@
 mod copied;
 mod data;
 mod entries;
+mod haskap_agents;
 mod html;
 mod paths;
 mod providers;
 mod py;
 mod record;
 mod runtime;
+mod ui;
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -48,6 +50,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::entries::rehost::part as rehost;
     #[pymodule_export]
+    use crate::haskap_agents::tool_search::part as tool_search;
+    #[pymodule_export]
     use crate::paths::part as paths;
     #[pymodule_export]
     use crate::providers::chat_messages::part as chat_messages;
@@ -61,6 +65,10 @@ mod haskap_native {
     use crate::providers::wire::part as wire;
     #[pymodule_export]
     use crate::runtime::proxy::part as proxy;
+    #[pymodule_export]
+    use crate::runtime::text_words::part as text_words;
+    #[pymodule_export]
+    use crate::ui::page::part as page;
 
     #[pymodule]
     mod broker {
