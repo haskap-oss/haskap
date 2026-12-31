@@ -10,7 +10,7 @@
 #   * it runs as the root of its own bubblewrap jail, an overlay thrown away when it stops;
 #   * it has no network of its own but the run's single way out (the model proxy relay or an
 #     allow-list gate, bound in behind the in-jail forwarder); the entry's own request to add
-#     capabilities, host networking or extra hosts is dropped, not honoured;
+#     capabilities, host networking, extra hosts or bind mounts is dropped, not honoured;
 #   * every command the entry runs in it (docker exec) is checked by Haskap's risk check
 #     before it runs, the same check as every entry's;
 #   * it is held to a memory limit (harness.runtime.memory_limit);
@@ -38,7 +38,6 @@
 from __future__ import annotations
 
 import contextlib
-import io
 import json
 import os
 import re
@@ -51,7 +50,7 @@ from http.client import responses as HTTP_REASONS
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from harness.runtime import container, jail, memory_limit
+from harness.runtime import container, container_files, jail, memory_limit
 
 # The API version Haskap reports; docker-py uses it verbatim as the path prefix. 1.44 is new
 # enough for Mounts (>= 1.30) and exec WorkingDir (>= 1.35) that Strix sends.
@@ -359,8 +358,11 @@ class Engine:
         labels = {k: str(v) for k, v in (doc.get("Labels") or {}).items()}
         exposed = tuple(sorted(int(k.split("/")[0]) for k in (doc.get("ExposedPorts") or {})
                                if k.split("/")[0].isdigit()))
-        binds = [*self.binds, *self.image_binds.get(pin.ref, ()),
-                 *self._checked_binds(doc.get("HostConfig") or {}, work)]
+        # A mount the entry asks for (HostConfig's Binds and Mounts) is dropped, not honoured.
+        # There is nothing to allow: the one folder it could name of this engine's holds the
+        # containers' own layers, and a container that can write to another's layer can make
+        # any folder of it a link to the person's files before the next command binds it.
+        binds = [*self.binds, *self.image_binds.get(pin.ref, ())]
         c = _Container(cid=cid, image_ref=pin.ref, rootfs=rootfs, image_env=image_cfg,
                        labels=labels, work=work, binds=binds, exposed=exposed)
         with self._lock:
@@ -368,24 +370,6 @@ class Engine:
         self.emit({"event": "adapter_control", "control": "container_created", "id": cid,
                    "image": pin.ref})
         return _send_json(conn, 201, {"Id": cid, "Warnings": []})
-
-    # Returns: The bind mounts the entry asked for that are allowed: only sources inside the
-    #   run's writable work root (a mount outside it is dropped, not honoured).
-    def _checked_binds(self, host_config: dict, work: Path) -> list:
-        out = []
-        root = self.work_root.resolve()
-        for m in host_config.get("Mounts") or []:
-            src = Path(str(m.get("Source") or "")).resolve()
-            tgt = str(m.get("Target") or "")
-            if (src == root or root in src.parents) and tgt.startswith("/"):
-                out.append((src, tgt, bool(m.get("ReadOnly"))))
-        for b in host_config.get("Binds") or []:
-            src_s, _, rest = str(b).partition(":")
-            tgt, _, mode = rest.partition(":")
-            src = Path(src_s).resolve()
-            if (src == root or root in src.parents) and tgt.startswith("/"):
-                out.append((src, tgt, "ro" in mode.split(",")))
-        return out
 
     def _get(self, cid: str) -> _Container:
         with self._lock:
@@ -455,7 +439,7 @@ class Engine:
                         p.kill()
 
     # Returns: The bwrap command running ``argv`` in container ``c``'s jail: its pinned image
-    #   with the container's persistent writable overlay as the root, its allowed binds, and
+    #   with the container's persistent writable overlay as the root, its binds, and
     #   its one way out (or no network). It is checked as a jail (confine_check.jailed).
     def _exec_argv(self, c: _Container, argv: list[str], cwd: str, env: dict) -> list[str]:
         import shutil
@@ -481,8 +465,11 @@ class Engine:
             base += [*jail.setenv(k, v)]
         # Its /tmp is kept from one exec to the next, as a container's is (Strix puts a program
         # of its own there, then runs it): the overlay's own, where a copied-in file goes too.
-        tmp = c.work / "upper" / "tmp"
-        tmp.mkdir(parents=True, exist_ok=True)
+        try:
+            tmp = container_files.own_tmp(c.work / "upper")
+        except OSError as exc:
+            raise EngineError(500, f"the container's /tmp cannot be used: {exc.strerror}") \
+                from exc
         base += ["--bind", str(tmp), "/tmp"]
         for src, tgt, ro in c.binds:
             base += [("--ro-bind" if ro else "--bind"), str(src), tgt]
@@ -610,30 +597,32 @@ class Engine:
 
     # ---- archive ------------------------------------------------------------------
 
+    # Both work on the container's own layer while its commands may be changing it
+    # (harness.runtime.container_files): no path is used after it was checked, only open
+    # folders are.
+
     def _put_archive(self, conn, cid: str, q, body: bytes) -> bool:
         c = self._get(cid)
-        dest = (q.get("path") or ["/"])[0]
-        target = _under_root(c.work / "upper", dest)
-        target.mkdir(parents=True, exist_ok=True)
         try:
-            with tarfile.open(fileobj=io.BytesIO(body), mode="r:*") as tar:
-                for member in tar:
-                    if ".." in Path(member.name).parts or member.name.startswith("/"):
-                        continue
-                    tar.extract(member, target, filter="data")
-        except (tarfile.TarError, OSError) as exc:
+            container_files.put(c.work / "upper", (q.get("path") or ["/"])[0], body)
+        except container_files.Refused as exc:
+            raise EngineError(400, f"{exc.strerror}: {exc.filename}") from exc
+        except (tarfile.TarError, KeyError, OSError) as exc:
             raise EngineError(400, f"the archive could not be unpacked: {exc}") from exc
         return _send_text(conn, 200, "")
 
     def _get_archive(self, conn, cid: str, q) -> bool:
         c = self._get(cid)
-        src = _under_root(c.work / "upper", (q.get("path") or ["/"])[0])
-        if not src.exists():
-            raise EngineError(404, f"no such path: {src}")
-        buf = io.BytesIO()
-        with tarfile.open(fileobj=buf, mode="w") as tar:
-            tar.add(src, arcname=src.name)
-        return _send_raw(conn, 200, buf.getvalue(), "application/x-tar")
+        path = (q.get("path") or ["/"])[0]
+        try:
+            got = container_files.get(c.work / "upper", path)
+        except FileNotFoundError:
+            raise EngineError(404, f"no such path: {path}") from None
+        except container_files.Refused as exc:
+            raise EngineError(400, f"{exc.strerror}: {exc.filename}") from exc
+        except (tarfile.TarError, OSError) as exc:
+            raise EngineError(400, f"{path} could not be copied out: {exc}") from exc
+        return _send_raw(conn, 200, got, "application/x-tar")
 
 
 # ------------------------------------------------------------------ HTTP, minimally
@@ -798,14 +787,6 @@ def _env_list(env) -> dict:
 def _shell_join(cmd: list[str]) -> str:
     import shlex
     return " ".join(shlex.quote(c) for c in cmd)
-
-
-def _under_root(root: Path, path: str) -> Path:
-    rel = os.path.normpath("/" + path).lstrip("/")
-    dest = (root / rel).resolve()
-    if root.resolve() != dest and root.resolve() not in dest.parents:
-        raise EngineError(400, f"path outside the container: {path}")
-    return dest
 
 
 # Gives a new container, its image unpacked at ``rootfs`` and its own layer ``upper`` still empty, the

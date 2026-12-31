@@ -300,3 +300,76 @@ def test_an_exec_hijack_clears_the_idle_timeout(tmp_path, monkeypatch):
         assert seen["timeout"] is None
     finally:
         eng.close()
+
+
+# ------------------------------------------------------------------ nothing outside the container
+
+# A container's programs and the entry that starts it work together to reach the person's files:
+# a mount of another container's layer, a /tmp that leads through a link, a file copied through
+# one. Each is dropped or refused, and the person's folder stays as it was.
+def test_a_container_cannot_lead_haskap_to_the_persons_files(tmp_path, monkeypatch):
+    why = container.problem() or memory_limit.problem()
+    if why:
+        pytest.skip(why)
+    layer = _bash_layer(tmp_path / "layer.tar.gz", ("ln", "mv"))
+    if layer is None:
+        pytest.skip("no bash, ldd, ln and mv to build a test image from")
+    reg = _FakeRegistry(layer.read_bytes(),
+                        arch=container._ARCH.get(os.uname().machine, os.uname().machine))
+    monkeypatch.setattr(container, "images_root", lambda: tmp_path / "images")
+    ref = "docker.io/library/haskap-test"
+    digest = _digest(reg.index)
+    container.pull(container.Pin(ref=ref, digest=digest), fetch=reg)
+    person = tmp_path / "person"
+    person.mkdir()
+    (person / "mine").write_text("the person's")
+    work = tmp_path / "work"
+    eng = container_engine.Engine({ref: digest}, work, risk=_Risk(), memory_mb=256)
+    c = _Client(eng.path)
+
+    def made(host=None) -> str:
+        st, out = c.call("POST", "/containers/create", {"Image": ref, "HostConfig": host or {}})
+        assert st == 201, out
+        assert c.call("POST", f"/containers/{out['Id']}/start")[0] == 204
+        return out["Id"]
+
+    def put(cid: str, path: str, *members) -> int:
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tar:
+            for name, kind, to in members:
+                info = tarfile.TarInfo(name)
+                info.type, info.linkname = kind, to
+                tar.addfile(info)
+        return c.call("PUT", f"/containers/{cid}/archive?path={path}", raw=buf.getvalue(),
+                      ctype="application/x-tar")[0]
+
+    def sh(cid: str, line: str):
+        return c.exec_run(cid, ["bash", "-c", line])
+
+    try:
+        # Its /tmp is a link to a folder of its own, which it then makes a link out.
+        one = made()
+        assert put(one, "/", ("x", tarfile.DIRTYPE, ""), ("tmp", tarfile.SYMTYPE, "x")) == 200
+        sh(one, f"mv /x /y; ln -s {person} /x")
+        code, out, _ = sh(one, "echo hers > /tmp/mine; echo \"$(</tmp/mine)\"")
+        assert "the person's" not in out and code != 0
+        # Another container is given the first one's layer, or all of them.
+        two = made()
+        layer_of = work / f"c-{two[:12]}" / "upper"
+        assert sh(two, f"ln -s {person} /out")[0] == 0
+        for src in (work, layer_of, layer_of / "out"):
+            for host in ({"Binds": [f"{src}:/seen"]},
+                         {"Mounts": [{"Type": "bind", "Source": str(src), "Target": "/seen"}]}):
+                three = made(host)
+                assert sh(three, "[ -e /seen ]")[0] == 1, (src, host)
+        # And the file calls go through no link that leads out.
+        assert put(two, "/out", ("new", tarfile.REGTYPE, "")) == 400
+        assert put(two, "/", ("out/new", tarfile.REGTYPE, "")) == 400
+        st, got = c.call("GET", f"/containers/{two}/archive?path=/out/mine")
+        assert st == 400
+        st, got = c.call("GET", f"/containers/{two}/archive?path=/none")
+        assert st == 404 and str(tmp_path) not in str(got)
+    finally:
+        eng.close()
+    assert [p.name for p in person.iterdir()] == ["mine"]
+    assert (person / "mine").read_text() == "the person's"

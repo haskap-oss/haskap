@@ -117,6 +117,7 @@ _KIT = (("harness/runtime/host_view.py", "harness/runtime/host_view.py"),
         *((f, f) for f in ("harness/paths.py", "harness/runtime/confine.py",
                            "harness/runtime/confine_check.py", "harness/runtime/container.py",
                            "harness/runtime/container_engine.py",
+                           "harness/runtime/container_files.py",
                            # (An image assembled from a lock: MLT's arm64 image.)
                            "harness/runtime/deb_image.py",
                            "harness/runtime/credentials.py", "harness/runtime/file_lock.py",
