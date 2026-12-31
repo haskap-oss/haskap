@@ -33,7 +33,6 @@
 from __future__ import annotations
 
 import contextlib
-import copy
 import hashlib
 import json
 import re
@@ -43,6 +42,7 @@ import unicodedata
 
 from harness.crews import rules as crew_rules
 from harness.crews import store, wire
+from harness.runtime.data_copy import deepcopy
 
 # The longest crew name.
 MAX_NAME = 60
@@ -176,7 +176,7 @@ def outgoing_message(msg: dict, host: dict) -> dict:
 def conv_fields(conv: dict) -> dict:
     from harness.haskap_agents import handles
 
-    out = {k: copy.deepcopy(conv[k]) for k in CONV_FIELDS if k in conv}
+    out = {k: deepcopy(conv[k]) for k in CONV_FIELDS if k in conv}
     for row in out.get("guests") or []:
         if isinstance(row, dict):
             # The @ name it has now (the person may have changed it since it joined).
@@ -223,8 +223,8 @@ def public(doc: dict) -> dict:
     return {"id": doc["id"], "name": doc["name"], "host": doc["host"], "lead": doc["lead"],
             "members": [{"id": m["id"], "name": m["name"]} for m in doc.get("members") or []],
             "rules": dict(doc.get("rules") or {}),
-            "pause": copy.deepcopy(doc.get("pause") or {"all": False, "people": []}),
-            "votes": copy.deepcopy(doc.get("votes") or NO_VOTES)}
+            "pause": deepcopy(doc.get("pause") or {"all": False, "people": []}),
+            "votes": deepcopy(doc.get("votes") or NO_VOTES)}
 
 
 # Returns: A snapshot event of the lead's crew ``doc`` and conversation ``conv``.
@@ -233,7 +233,7 @@ def snapshot(doc: dict, conv: dict, host: dict) -> dict:
     skipped = max(0, len(conv.get("messages") or []) - SNAPSHOT_MESSAGES)
     out = {"k": "snapshot", "crew": public(doc), "skipped": skipped,
            "messages": [outgoing_message(m, host) for m in msgs],
-           "fields": conv_fields(conv), "run": copy.deepcopy(doc.get("run"))}
+           "fields": conv_fields(conv), "run": deepcopy(doc.get("run"))}
     if doc.get("state") == "ended":
         out["ended"] = True
     return out
@@ -269,7 +269,7 @@ def size_of(value) -> int:
 def fit(ev: dict, budget: int = BATCH_BYTES) -> dict:
     if size_of(ev) <= budget:
         return ev
-    out = copy.deepcopy(ev)
+    out = deepcopy(ev)
     trimmed = list(out.get("trimmed") or [])
     k = out.get("k")
     if k in ("snapshot", "conv"):

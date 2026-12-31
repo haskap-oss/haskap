@@ -31,7 +31,6 @@
 from __future__ import annotations
 
 import contextlib
-import copy
 import secrets
 import time
 from pathlib import Path
@@ -39,6 +38,7 @@ from pathlib import Path
 from harness.custom_entries import making, planning, registry, store
 from harness.custom_entries.refusals import CustomRefused
 from harness.haskap_agents import standing, tools
+from harness.runtime.data_copy import deepcopy
 from harness.ui.words import in_english, said_error_text, tr
 
 NAME = "propose_save"
@@ -330,7 +330,7 @@ def save(state, cid: str, body: dict) -> tuple[int, dict]:
 # Keeps in the chat that ``w`` was saved as ``kind``, called ``name`` (``out``: what saving answered).
 def _keep(conv, w: dict, kind: str, name: str, out: dict, everyone: bool = False) -> None:
     with conv.mu:
-        conv.doc["save"] = {**copy.deepcopy(w), "as": kind, "name": name, "everyone": everyone,
+        conv.doc["save"] = {**deepcopy(w), "as": kind, "name": name, "everyone": everyone,
                             "at": w.get("at") or time.time(),
                             "saved": {"as": kind, "id": out.get("id") or "",
                                       "name": out.get("name") or name, "at": time.time()}}

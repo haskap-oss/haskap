@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+mod copied;
 mod entries;
 mod providers;
 mod py;
@@ -38,6 +39,8 @@ mod haskap_native {
     use pyo3::prelude::*;
 
     // Parts that say themselves what Python calls: each at the end of its own file.
+    #[pymodule_export]
+    use crate::copied::part as data_copy;
     #[pymodule_export]
     use crate::providers::chat_messages::part as chat_messages;
 

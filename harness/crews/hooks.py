@@ -10,10 +10,10 @@
 
 from __future__ import annotations
 
-import copy
 import logging
 import time
 
+from harness.runtime.data_copy import deepcopy
 from harness.ui.words import saying
 
 _log = logging.getLogger(__name__)
@@ -54,7 +54,7 @@ def saved(doc: dict, root=None) -> None:
         node = _node_for(doc, root)
         if node is None:
             return
-        node.conversation_saved(str(crew.get("id") or ""), copy.deepcopy(doc))
+        node.conversation_saved(str(crew.get("id") or ""), deepcopy(doc))
     except Exception:  # noqa: BLE001 - never fails the save
         _log.exception("crews: a crew conversation's change could not be sent")
 

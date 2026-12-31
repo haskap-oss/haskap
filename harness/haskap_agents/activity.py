@@ -46,7 +46,6 @@
 from __future__ import annotations
 
 import contextlib
-import copy
 import json
 import os
 import re
@@ -55,6 +54,8 @@ import stat
 import threading
 import time
 from pathlib import Path
+
+from harness.runtime.data_copy import deepcopy
 
 RECORD = "activity.jsonl"
 DIFFS = "activity-diffs"
@@ -402,7 +403,7 @@ class Recorder:
             a["t1"] = _now()
             if live and "out" not in a:
                 a["out"] = _tail_of(live)
-            rec = copy.deepcopy(a)
+            rec = deepcopy(a)
         _append(self.cid, self.root, {"e": "act", **rec})
         if own is not None:
             end_turn(self.cid, self.root, own, "done")
@@ -959,7 +960,7 @@ def _shown(t: dict, brief: bool) -> dict:
         if t.get("preparing"):
             head["preparing"] = dict(t["preparing"])
         acts = [{k: v for k, v in a.items() if k not in heavy} for a in t["actions"]] if brief \
-            else copy.deepcopy(t["actions"])
+            else deepcopy(t["actions"])
     for a in acts:
         a.pop("noted", None)
         scratch = a.pop("live", None)

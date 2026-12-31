@@ -14,7 +14,7 @@
 
 from __future__ import annotations
 
-import copy
+from harness.runtime.data_copy import deepcopy
 
 # The most earlier versions a conversation keeps.
 MOST = 20
@@ -37,9 +37,9 @@ def keep(doc: dict, now: float) -> None:
         return
     at = doc.get("plan_at") if isinstance(doc.get("plan_at"), int | float) else None
     rec = {"version": version, "at": at, "until": now,
-           **{k: copy.deepcopy(doc[k]) for k in KEPT if doc.get(k) not in (None, [], {})}}
+           **{k: deepcopy(doc[k]) for k in KEPT if doc.get(k) not in (None, [], {})}}
     if doc.get("workflow_from") == "haskap" and doc.get("workflow"):
-        rec.update({k: copy.deepcopy(doc.get(k)) for k in OWN_WORKFLOW})
+        rec.update({k: deepcopy(doc.get(k)) for k in OWN_WORKFLOW})
     kept = [r for r in doc.get("plan_history") or []
             if isinstance(r, dict) and r.get("version") != version]
     doc["plan_history"] = [*kept, rec][-MOST:]
@@ -102,7 +102,7 @@ def as_of(v: dict, doc: dict, version: int) -> dict | None:
         return None
     out = dict(v)
     for k in (*KEPT, *OWN_WORKFLOW):
-        out[k] = copy.deepcopy(rec.get(k))
+        out[k] = deepcopy(rec.get(k))
     out["plan"] = out["plan"] or []
     out["plan_at"] = rec.get("at")
     out["plan_saved"] = None

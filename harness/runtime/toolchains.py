@@ -17,12 +17,12 @@ from __future__ import annotations
 import os
 import platform
 import sys
-from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 
 from harness.paths import env, harness_root
 from harness.runtime import file_lock
+from harness.runtime.data_copy import deepcopy
 
 DECLARED = "config/toolchains.yaml"
 

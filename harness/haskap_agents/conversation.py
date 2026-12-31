@@ -48,7 +48,6 @@
 from __future__ import annotations
 
 import contextlib
-import copy
 import json
 import logging
 import re
@@ -60,6 +59,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.haskap_agents import activity, declined, drafts, hosting, tools
+from harness.runtime.data_copy import deepcopy
 from harness.ui.words import saying_text
 
 SKILLS = Path(__file__).resolve().parent / "skills"
@@ -348,7 +348,7 @@ class Conversation:
             from harness.crews import hooks
 
             with self.mu:
-                doc = copy.deepcopy(self.doc)
+                doc = deepcopy(self.doc)
             hooks.saved(doc, self.root)
 
     # Brings the conversation's ledger up to its record (harness.haskap_agents.ledger.sync);
@@ -395,7 +395,7 @@ class Conversation:
         if not speaking:
             self._cut_off()
         with self.mu:
-            out = copy.deepcopy(self.doc)
+            out = deepcopy(self.doc)
             # Read under the lock a finished turn holds while it swaps its draft for its message.
             out["drafts"] = drafts.of(self.id)
         # (What Haskap keeps as a saying is said in the person's language.)

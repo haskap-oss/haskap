@@ -69,11 +69,12 @@
 from __future__ import annotations
 
 import contextlib
-import copy
 import json
 import threading
 import time
 from pathlib import Path
+
+from harness.runtime.data_copy import deepcopy
 
 VERSION = 1
 # The most characters of the ledger given at the top of a turn.
@@ -150,7 +151,7 @@ def _write(cid: str, led: dict, root: Path | None) -> None:
 # Returns: The ledger of conversation ``cid`` (a copy).
 def of(cid: str, *, root: Path | None = None) -> dict:
     with _lock(cid):
-        return copy.deepcopy(_read(cid, root))
+        return deepcopy(_read(cid, root))
 
 
 # Applies ``event`` to the ledger of ``cid`` and saves it when it changed.
@@ -177,7 +178,7 @@ def update_many(cid: str, events: list[dict], *, root: Path | None = None) -> di
         if changed:
             led["updated"] = _now()
             _write(cid, led, root)
-        return copy.deepcopy(led)
+        return deepcopy(led)
 
 
 # Returns: The standing requests of ``cid`` in force, oldest first.
@@ -600,7 +601,7 @@ _APPLY = {"task": _task, "decision": _decision, "standing": _standing, "forget":
 #   Nothing is sent anywhere; an unreadable part is left as it was.
 def sync(conv) -> None:
     with conv.mu:
-        d = copy.deepcopy({k: conv.doc.get(k) for k in (
+        d = deepcopy({k: conv.doc.get(k) for k in (
             "task", "plan", "surveys", "questions", "guests", "connection", "setup", "memory",
             "intent", "library")})
     cid = conv.id
