@@ -51,6 +51,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::runtime::language::part as language;
     #[pymodule_export]
+    use crate::ui::plan_graph::part as plan_graph;
+    #[pymodule_export]
     use crate::ui::run_steps::part as run_steps;
     #[pymodule_export]
     use crate::ui::run_web::part as run_web;
