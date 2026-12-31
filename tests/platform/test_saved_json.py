@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import enum
+import functools
 import json
 import random
 import struct
@@ -16,7 +17,10 @@ import pytest
 from harness.platform import native
 from harness.runtime import private_json
 
-text = native.part("saved_json").text
+
+# Returns: What is written of ``doc``, as text.
+def text(doc) -> str:
+    return native.part("saved_json").text(doc).decode("ascii")
 
 
 class Kind(enum.StrEnum):
@@ -25,6 +29,10 @@ class Kind(enum.StrEnum):
 
 class Count(enum.IntEnum):
     TWO = 2
+
+
+class Word(str):
+    pass
 
 
 class Odd(float):
@@ -53,6 +61,16 @@ def test_it_is_what_json_writes():
     for _ in range(4000):
         doc = _value(rng, 0)
         assert text(doc) == json.dumps(doc, indent=1, sort_keys=True)
+
+
+# Names out of order or of a class of their own, a control character, half an emoji, a time that lies between two
+# texts, and an object as deep as Python's json writes.
+@pytest.mark.parametrize("doc", [
+    {}, [], [[], {}, ()], {"b": [1, -2.5, 1e16, 1e-05, 1798724494.0820312, 2**70, True, None, (1, 2)],
+                           "a\n": "\x7f\x00é漢😀\ud83d\"\\/", "B": {"": float("nan")}},
+    {Word("x"): Word("y")}, functools.reduce(lambda held, _: {"a": held}, range(450), {})], ids=lambda _: "")
+def test_odd_values_are_written_as_python_writes_them(doc):
+    assert text(doc) == json.dumps(doc, indent=1, sort_keys=True)
 
 
 # Numbers of every size, and those that lie just between two of the shortest texts for them.
