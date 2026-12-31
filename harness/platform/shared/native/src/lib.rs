@@ -112,6 +112,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::haskap_agents::tool_search::part as tool_search;
     #[pymodule_export]
+    use crate::haskap_agents::workspace::part as workspace;
+    #[pymodule_export]
     use crate::host::deliverables::part as deliverables;
     #[pymodule_export]
     use crate::host::estimate::part as estimate;
