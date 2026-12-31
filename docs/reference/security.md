@@ -381,7 +381,8 @@ refuses the change.
 ### Process lifetime
 
 A jail dies with the process that started it, and everything in it with its
-PID namespace. Stop ends the whole jail. A pause holds the entry's way out first
+PID namespace, at whatever moment that process is killed: a program in a jail
+is started only once that is settled (`harness/runtime/jail_tie.py`). Stop ends the whole jail. A pause holds the entry's way out first
 (new requests wait unsent), then stops the jail's whole process tree; a pause
 is capped at one hour, and past it the entry is ended. A confined process, and
 any process that carries its token, is killed when its command ends or when the
