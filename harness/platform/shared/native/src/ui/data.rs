@@ -69,6 +69,11 @@ pub fn is_text(value: &Any<'_>, text: &str) -> bool {
     found == Some(text)
 }
 
+// Returns: Whether ``value`` is the text ``text``.
+pub fn same(value: &Any<'_>, text: &Text) -> bool {
+    value.is_instance_of::<PyString>() && value.extract::<Text>().is_ok_and(|v| v == *text)
+}
+
 // Returns: The items of ``d.get(key) or []``. Errors: Python's own, for what has none.
 pub fn items<'py>(d: &Dict<'py>, key: &str) -> PyResult<Vec<Any<'py>>> {
     match some(d, key)? {

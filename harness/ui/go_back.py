@@ -27,8 +27,6 @@ from pathlib import Path
 from harness.ui.words import said_error_text, tr
 
 ATTEMPTS = "attempts.json"
-# The most characters of a step's instructions that name it.
-MAX_NAME = 70
 # The states of a run that can be gone back in.
 STILL = ("ended", "stopped", "interrupted", "paused", "waiting")
 
@@ -36,23 +34,9 @@ STILL = ("ended", "stopped", "interrupted", "paused", "waiting")
 # Returns: What step ``n`` (a node of plan ``wf``, as data) is called: its title, else the first words of what
 #   it does, else who does it.
 def name_of(n: dict, wf: dict) -> str:
-    from harness.ui import host_runs, run_finish
+    from harness.ui import plan_graph
 
-    kind = n.get("type")
-    if kind == "person":
-        return tr("Your decision")
-    if kind == "check":
-        return tr("Haskap's checks")
-    if kind == "routes":
-        return tr("the routes {names}", names=run_finish._and(
-            [str(r.get("title") or r.get("id")) for r in n.get("routes") or ()]))
-    if n.get("title"):
-        return str(n["title"])
-    label = " ".join(str(n.get("label") or "").split())
-    first = label.split(". ")[0].rstrip(".")
-    if len(first) > MAX_NAME:
-        first = first[:MAX_NAME].rsplit(" ", 1)[0] + "…"
-    return first or host_runs._does(n) or str(n.get("id") or "")
+    return plan_graph.name_of(n)
 
 
 def _names(wf: dict) -> dict[str, str]:
