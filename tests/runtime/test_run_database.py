@@ -419,7 +419,10 @@ def test_a_long_reading_has_an_end(home, monkeypatch):
 # Haskap's, no place to write but the reading's own folder, no network and nothing that listens, and no other program.
 @linux
 def test_the_reader_is_confined(home, tmp_path, monkeypatch):
-    _made(home / "data", 1).close()
+    # (Held open: its log and its shared memory are there too.)
+    held = _made(home / "data", 1)
+    was = _all_in(home / "data")
+    monkeypatch.setenv("MADE_UP_TOKEN", "secret")
     (tmp_path / "private").write_text("private")
     ours = Path(run_database.__file__).parents[2] / "README.md"
     assert ours.is_file()
@@ -449,6 +452,11 @@ for at in {[str(tmp_path / "private"), str(home / "data" / "s.db"), str(ours), "
 shown = [n for at in {[str(tmp_path), str(Path.home())]!r} if os.path.isdir(at) for n in os.listdir(at)]
 found += [n for n in shown if n in {others!r}]
 tried("written", lambda: open({str(home / "data" / "s.db")!r}, "ab"))
+for name in ("read.db", "read.db-wal"):
+    assert os.path.exists(name)
+    tried(name + " written", lambda: open(name, "r+b").write(b"x"))
+    tried(name + " replaced", lambda: os.replace("mine", name))
+found += [k for k, v in os.environ.items() if v == "secret"]
 open({str(tmp_path / "made")!r}, "w").close()
 tried("tcp", lambda: reached(socket.AF_INET, {tcp.getsockname()!r}))
 tried("unix", lambda: reached(socket.AF_UNIX, {unix.getsockname()!r}))
@@ -461,6 +469,8 @@ sys.exit()""")
     assert str(said.value).endswith("could not be read: its own folder; the copy")
     # (What it made elsewhere was in the jail alone.)
     assert not (tmp_path / "made").exists()
+    assert _all_in(home / "data") == was
+    held.close()
 
 
 # One that is ended leaves nothing of itself behind, nor of what confines it.

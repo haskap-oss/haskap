@@ -134,7 +134,9 @@ def _asked(at: Path, ask: _Question, wait: float) -> list[tuple]:
     with tempfile.TemporaryFile() as asked, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         asked.write(json.dumps(request).encode())
         asked.seek(0)
-        with subprocess.Popen(argv, stdin=asked, stdout=out, stderr=err, env=subprocess_env(), start_new_session=True,
+        # (Of Haskap's variables it has none: one could hold a secret.)
+        env = subprocess_env({"PATH": "/usr/bin:/bin"}, harness_tools=False)
+        with subprocess.Popen(argv, stdin=asked, stdout=out, stderr=err, env=env, start_new_session=True,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as going:
             try:
                 in_time = _waited(going, left)
@@ -167,14 +169,17 @@ def _asked(at: Path, ask: _Question, wait: float) -> list[tuple]:
 
 # Returns: What starts the reader in a jail as an entry's is (harness/runtime/jail.py): a database that finds a fault in
 #   SQLite finds nothing else. It is shown the system's own programs and libraries, Haskap's Python, itself and the
-#   reading's own folder ``room``, the only one it can write in, and has no network. (Not Landlock, which confines
-#   Haskap's checks: a jail is what the entry whose database it is runs in, so it is there on every Linux that runs one.)
+#   reading's own folder ``room``, the only one it can write in (not in the database there), and has no network. (Not
+#   Landlock, which confines Haskap's checks: a jail is what the entry whose database it is runs in, so it is there on
+#   every Linux that runs one.)
 # Errors: _Never where there can be no jail: the database is not read then.
 def _jailed(room: Path) -> list[str]:
     from harness.runtime import jail
 
     python, root = os.path.realpath(sys.executable), os.path.realpath(sys.base_prefix)
-    mounts = [("--unshare-net",), *([] if root == "/usr" else [jail.ro(root)]), jail.ro(WORKER), jail.rw(room)]
+    # (The database there is the agent's own file by a second name: it can be read, and nothing be written in it.)
+    held = [jail.ro(p) for p in (room / (_NAME + more) for more in ("", *_BESIDE)) if p.exists()]
+    mounts = [("--unshare-net",), *([] if root == "/usr" else [jail.ro(root)]), jail.ro(WORKER), jail.rw(room), *held]
     return jail.argv(jail.JailSpec(chdir=room, mounts=tuple(mounts)), [python, *confine.PYTHON_FLAGS, str(WORKER)],
                      missing=_Never("Haskap reads it only in a sandbox, and bubblewrap, bwrap, is not installed"))
 
