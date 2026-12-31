@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 mod copied;
+mod data;
 mod entries;
 mod paths;
 mod providers;
@@ -46,6 +47,8 @@ mod haskap_native {
     use crate::paths::part as paths;
     #[pymodule_export]
     use crate::providers::chat_messages::part as chat_messages;
+    #[pymodule_export]
+    use crate::providers::wire::part as wire;
 
     #[pymodule]
     mod broker {

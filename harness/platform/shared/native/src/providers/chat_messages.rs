@@ -11,9 +11,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyInt, PyList, PySlice, PyString};
+use pyo3::types::{PyBytes, PyDict, PyInt, PyList, PySlice, PyString};
 use regex::Regex;
 
+use crate::data::{Any, Dict, as_dict, dict, int, is, is_bool, items, lines, string, text};
 use crate::py::{Text, dumps, get, loads, or, str_of};
 
 pyo3::create_exception!(
@@ -56,18 +57,6 @@ const ERROR_TYPES: &[(&str, &str)] = &[
 ];
 const JSON_OBJECT: &str = "Answer with one JSON object and nothing else.";
 
-type Any<'py> = Bound<'py, PyAny>;
-type Dict<'py> = Bound<'py, PyDict>;
-
-// A dict of the given keys and values, in their order.
-macro_rules! dict {
-    ($py:expr, {$($key:expr => $value:expr),* $(,)?}) => {{
-        let made = PyDict::new($py);
-        $(made.set_item($key, $value)?;)*
-        made
-    }};
-}
-
 // Returns: The error a client reads as a 400, saying ``why``.
 fn refused(why: impl Into<Text>) -> PyErr {
     TranslationError::new_err(why.into())
@@ -86,56 +75,6 @@ fn joined(parts: &[&dyn AsRef<[u8]>]) -> Text {
 fn found(table: &[(&str, &'static str)], key: &Text) -> Option<&'static str> {
     let row = table.iter().find(|(name, _)| key.is(name))?;
     Some(row.1)
-}
-
-// Returns: ``value`` when it is a dict.
-fn as_dict<'py>(value: &Any<'py>) -> Option<Dict<'py>> {
-    value.cast::<PyDict>().ok().cloned()
-}
-
-// Returns: Whether ``value`` is the text ``text``.
-fn is(value: &Any<'_>, text: &str) -> bool {
-    value
-        .cast::<PyString>()
-        .is_ok_and(|s| s.to_str().is_ok_and(|s| s == text))
-}
-
-// Returns: Whether ``value`` is True (or False) itself.
-fn is_bool(value: &Any<'_>, which: bool) -> bool {
-    value.cast::<PyBool>().is_ok_and(|b| b.is_true() == which)
-}
-
-// Returns: ``str(value)``.
-fn string(value: &Any<'_>) -> PyResult<Text> {
-    value.str()?.extract()
-}
-
-// Returns: ``str(value or "")``.
-fn text(value: &Any<'_>) -> PyResult<Text> {
-    if value.is_truthy()? {
-        string(value)
-    } else {
-        Ok(Text::default())
-    }
-}
-
-// Returns: ``int(value or other)``. Errors: Python's own, for what is no number.
-fn int<'py>(value: &Any<'py>, other: i64) -> PyResult<Any<'py>> {
-    let py = value.py();
-    if value.is_truthy()? {
-        py.get_type::<PyInt>().call1((value,))
-    } else {
-        Ok(other.into_pyobject(py)?.into_any())
-    }
-}
-
-// Returns: The items of ``value or []``. Errors: Python's own, for what has none.
-fn items<'py>(value: &Any<'py>) -> PyResult<Vec<Any<'py>>> {
-    if value.is_truthy()? {
-        value.try_iter()?.collect()
-    } else {
-        Ok(Vec::new())
-    }
 }
 
 // Returns: The seconds since 1970.
@@ -987,13 +926,6 @@ pub fn responses_error<'py>(
 // Returns: ``doc`` as one server-sent event.
 fn event<'py>(json: &Bound<'py, PyBytes>) -> Vec<u8> {
     [b"data: ", json.as_bytes(), b"\n\n"].concat()
-}
-
-// Returns: The lines of a server-sent event: only a line feed, a carriage return or both end one. The
-//   other characters Unicode ends a line at (U+2028, U+0085) may stand in an answer's text.
-fn lines(text: &str) -> impl Iterator<Item = &str> {
-    // (Of "\r\n" the "\n" ends an empty line of its own, which holds no data.)
-    text.split(['\n', '\r'])
 }
 
 // A Messages stream read one server-sent event at a time and given as Chat Completions chunks: its text,
