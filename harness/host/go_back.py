@@ -56,7 +56,7 @@ from harness.host.run_files import RUN_FILE
 from harness.platform import native
 from harness.record import events
 from harness.record.jsonl import append_text, read_steps
-from harness.runtime import file_lock
+from harness.runtime import file_lock, plain_copy
 from harness.ui.words import Said
 
 MAX_NOTE = 2000
@@ -557,6 +557,8 @@ class _Copy:
         self.back, self.dest, self.note, self.model = back, dest, note, model
         self.host = dest / run_files.HOST_DIR
         self.kept = step_starts.contents(dest)
+        # The working copies made whole of others (route_copies.copy_tree's answers).
+        self.copied: list[tuple] = []
         # {record: (where each line kept was, where it is now and the end)}.
         self.offsets: dict[str, tuple[list[int], list[int]]] = {}
         # The run's folder, as its records name it, and the new one's.
@@ -580,6 +582,7 @@ class _Copy:
         self.host.mkdir(parents=True)
         left = self._workspaces()
         self._folders()
+        plain_copy.settle_indexes(self.copied)
         self._records()
         self._step_starts()
         for n in (run_files.BASELINE,):
@@ -686,7 +689,7 @@ class _Copy:
                 to = folder / b["id"] / "workspace"
                 if b["how"] == "live":
                     if (b["folder"] / "workspace").is_dir():
-                        route_copies.copy_tree(b["folder"] / "workspace", to)
+                        self.copied.append(route_copies.copy_tree(b["folder"] / "workspace", to))
                 else:
                     put(b["files"], to)
                 if b["how"] in ("live", "done"):

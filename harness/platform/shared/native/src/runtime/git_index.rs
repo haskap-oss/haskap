@@ -1,30 +1,30 @@
 // harness/platform/shared/native/src/runtime/git_index.rs
-// Purpose: Makes git's index in a new copy of a working copy hold for the copy too. The index knows each file by what the
-//   system says of it (its times, its number on the disk), and all of that is new in a copy: git would read every file
-//   again at every status there, half a second in a project of a few thousand files.
-// Used by: runtime/plain_copy.rs (copy_tree).
+// Purpose: Git's index of a working copy, written so that git reads the files it must and no others. The index knows each
+//   file by what the system says of it (its times, its number on the disk). In a new copy of a working copy all of that is
+//   new, and git would read every file again at every status there (settle); and git compares times by the second alone,
+//   so a change made in the second it last looked, as long as it was and with its old time put back, passes it by (distrust).
+// Used by: harness/runtime/plain_copy.py (settle_indexes), harness/host/own_view.py (its own index).
 //
-// Only what git itself would take for unchanged in the copied folder, without reading it, is written for its copy; all
-// else stays as it is, and git reads those files. The index is the agents' own, so whatever it holds can come to
-// nothing worse than an entry left alone.
-//
-// Git tells times by the second: a file changed in the second it was copied, as long as it was and with its old time
-// put back, would look unchanged. So the copy is held back until that second is over. That is worth it only with many
-// files; the index of a small project is left as it is, and read again in no time (as git_ops.settle_index has it).
+// settle: only what git itself would take for unchanged in the copied folder, without reading it, and what has not changed
+// since the copying began, is written for its copy; all else stays as it is, and git reads those files. The index is the
+// agents' own, so whatever it holds can come to nothing worse than an entry left alone. The copies are held back until
+// the second they were made in is over: one wait for all of them. That is worth it only with many files; the index of a
+// small project is left as it is, and read again in no time (as git_ops.settle_index has it). It is done on Linux
+// alone, on the file systems whose times are this computer's own clock's: a network disk has another, FAT knows no such
+// time, and on Windows git takes the time a file was made for it.
 
 use std::fs::{FileTimes, Metadata, OpenOptions, symlink_metadata};
 use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use std::path::{Component, Path};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::path::{Component, Path, PathBuf};
 
-// The smallest index read, about 2,000 files (git_ops._MANY), and the largest (a million files take about 100 MB).
+use pyo3::prelude::*;
+
+// The smallest index settled, about 2,000 files (git_ops._MANY), and the largest read (a million files take about 100 MB).
+#[cfg(target_os = "linux")]
 const LEAST: u64 = 200_000;
 const MOST: u64 = 256 << 20;
-// How long after the second of the last file no other gets a time in it: what the system stamps a file with can lag
-//   behind the clock.
-const LAG: Duration = Duration::from_millis(50);
 // An entry: what the system said of its file (ten numbers), the SHA-1 of its content, its flags; then its path.
 const STAT: usize = 40;
 const SUM: usize = 20;
@@ -70,42 +70,28 @@ fn shared(data: &[u8]) -> Option<(usize, usize)> {
     Some((value, at + 1))
 }
 
-// Returns: Whether the file at ``path`` is in ``from`` as the index says (``held``), written before the second ``made``
-//   it was, and what the index holds of its copy in ``to``, with the second that was made in.
-fn followed(
-    from: &Path,
-    to: &Path,
-    path: &[u8],
-    held: &[u32; 10],
-    made: i64,
-) -> Option<([u32; 10], i64)> {
+// Returns: ``path`` of an index as a path in a folder; None for one that could lead out of it.
+fn inside(path: &[u8]) -> Option<&Path> {
     let path = Path::new(std::ffi::OsStr::from_bytes(path));
-    if !path.components().all(|c| matches!(c, Component::Normal(_))) {
-        return None;
-    }
-    let was = symlink_metadata(from.join(path)).ok()?;
-    let mut now = stat_of(&was);
-    now[DEVICE] = held[DEVICE];
-    now[MODE] = held[MODE];
-    // (A file as new as the index may have changed after it was written: git reads such a one.)
-    if now != *held || was.mtime() >= made {
-        return None;
-    }
-    let copy = symlink_metadata(to.join(path)).ok()?;
-    let same = copy.file_type() == was.file_type()
-        && copy.size() == was.size()
-        && (copy.mtime(), copy.mtime_nsec()) == (was.mtime(), was.mtime_nsec());
-    same.then(|| {
-        let mut its = stat_of(&copy);
-        its[MODE] = held[MODE];
-        (its, copy.ctime())
-    })
+    let plain = path.components().all(|c| matches!(c, Component::Normal(_)));
+    plain.then_some(path)
 }
 
-// Has the entries of index ``data``, written in the second ``made``, hold for ``to``, a copy of ``from``.
-// Returns: The second the newest of the copies it now holds for was made in. (None: it holds for none, or is no index
-//   this reads; what was changed until then is nothing to keep.)
-fn follow_in(data: &mut [u8], from: &Path, to: &Path, made: i64) -> Option<i64> {
+// Returns: What an index holds of the file ``about`` tells of, were it to say so of ``held``: what git does not compare,
+//   or compares by itself, as it is there.
+fn beside(about: &Metadata, held: &[u32; 10]) -> [u32; 10] {
+    let mut now = stat_of(about);
+    now[DEVICE] = held[DEVICE];
+    now[MODE] = held[MODE];
+    now
+}
+
+// Goes over the entries of index ``data`` and writes what ``new`` gives for one (its path, what is held of its file).
+// Returns: Whether any was written. (None: it is no index this reads; what was written until then is nothing to keep.)
+fn rewrite(
+    data: &mut [u8],
+    mut new: impl FnMut(&Path, &[u32; 10]) -> Option<[u32; 10]>,
+) -> Option<bool> {
     let end = data.len().checked_sub(SUM)?;
     let (version, count) = (number(data, 4)?, number(data, 8)?);
     let unsummed = data[end..].iter().all(|b| *b == 0);
@@ -115,7 +101,7 @@ fn follow_in(data: &mut [u8], from: &Path, to: &Path, made: i64) -> Option<i64> 
     {
         return None;
     }
-    let (mut at, mut path, mut newest) = (12, Vec::new(), None);
+    let (mut at, mut path, mut any) = (12, Vec::new(), false);
     for _ in 0..count {
         let long = *data.get(at + STAT + SUM)? & EXTENDED != 0;
         let mut name = at + FIXED + if long { 2 } else { 0 };
@@ -133,11 +119,11 @@ fn follow_in(data: &mut [u8], from: &Path, to: &Path, made: i64) -> Option<i64> 
         for (i, held) in held.iter_mut().enumerate() {
             *held = number(data, at + 4 * i)?;
         }
-        if let Some((new, second)) = followed(from, to, &path, &held, made) {
+        if let Some(new) = inside(&path).and_then(|path| new(path, &held)) {
             for (i, new) in new.iter().enumerate() {
                 data[at + 4 * i..at + 4 * i + 4].copy_from_slice(&new.to_be_bytes());
             }
-            newest = newest.max(Some(second));
+            any = true;
         }
         // (Up to version 3 an entry ends with one to eight zeros, at a multiple of eight.)
         at = match version {
@@ -145,57 +131,33 @@ fn follow_in(data: &mut [u8], from: &Path, to: &Path, made: i64) -> Option<i64> 
             _ => at + ((name + n - at) / 8 + 1) * 8,
         };
     }
-    if newest.is_some() && !unsummed {
+    if any && !unsummed {
         let sum = sha1_smol::Sha1::from(&data[..end]).digest().bytes();
         data[end..].copy_from_slice(&sum);
     }
-    newest
+    Some(any)
 }
 
-// Waits until the ``second`` is over, which is this one or one before it.
-// Returns: Whether it is. (A file from a later time than now, on a clock that was put back: no wait for that.)
-fn over(second: i64) -> bool {
-    let end = u64::try_from(second + 1).map(|s| UNIX_EPOCH + Duration::from_secs(s) + LAG);
-    let left = end.map(|end| end.duration_since(SystemTime::now()).unwrap_or_default());
-    match left {
-        Ok(left) if left <= Duration::from_secs(1) + LAG => {
-            std::thread::sleep(left);
-            true
-        }
-        _ => false,
+// Returns: What the system says of the index at ``place``, and what it holds; None where there is none of at least
+//   ``least`` bytes that this may read (a link, one more name of another file).
+fn read(place: &Path, least: u64) -> Option<(Metadata, Vec<u8>)> {
+    let about = symlink_metadata(place).ok()?;
+    if !about.is_file() || about.nlink() != 1 || !(least..=MOST).contains(&about.size()) {
+        return None;
     }
+    let mut data = Vec::with_capacity(about.size() as usize + 1);
+    let mut how = OpenOptions::new();
+    let how = how.read(true).custom_flags(libc::O_NOFOLLOW);
+    let mut file = how.open(place).ok()?;
+    file.read_to_end(&mut data).ok()?;
+    Some((about, data))
 }
 
-// Has the index of ``to``, a copy of the working copy ``from`` that nothing has run in yet, hold for the files there, with
-//   the time it had; for that it waits up to a second. Does nothing where there is none, or a small one, or none this
-//   reads, or it cannot be written.
-pub fn follow(from: &Path, to: &Path) {
-    let folder = to.join(".git");
-    let place = folder.join("index");
-    let plain = |path: &Path| symlink_metadata(path).ok();
-    if !plain(&folder).is_some_and(|m| m.is_dir()) {
-        return;
-    }
-    let Some(about) = plain(&place)
-        .filter(|m| m.is_file() && m.nlink() == 1 && (LEAST..=MOST).contains(&m.size()))
-    else {
-        return;
-    };
-    let read = || -> std::io::Result<Vec<u8>> {
-        let mut data = Vec::with_capacity(about.size() as usize + 1);
-        let mut how = OpenOptions::new();
-        let mut file = how.read(true).custom_flags(libc::O_NOFOLLOW).open(&place)?;
-        file.read_to_end(&mut data)?;
-        Ok(data)
-    };
-    let Ok(mut data) = read() else {
-        return;
-    };
-    if !follow_in(&mut data, from, to, about.mtime()).is_some_and(over) {
-        return;
-    }
-    // (Put in its place whole or not at all.)
-    let new = folder.join("index.haskap-new");
+// Puts index ``data`` in the place of the one at ``place`` that ``about`` tells of, with its mode and its time, whole or
+//   not at all.
+// Returns: Whether it is there.
+fn put(place: &Path, about: &Metadata, data: &[u8]) -> bool {
+    let new = place.with_file_name("index.haskap-new");
     let write = || -> std::io::Result<()> {
         let mut how = OpenOptions::new();
         let mut file = how
@@ -203,12 +165,146 @@ pub fn follow(from: &Path, to: &Path) {
             .create_new(true)
             .mode(about.mode() & 0o777)
             .open(&new)?;
-        file.write_all(&data)?;
+        file.write_all(data)?;
         file.set_times(FileTimes::new().set_modified(about.modified()?))?;
-        std::fs::rename(&new, &place)
+        std::fs::rename(&new, place)
     };
-    if write().is_err() {
+    let done = write().is_ok();
+    if !done {
         let _ = std::fs::remove_file(&new);
+    }
+    done
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::*;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    // How long after a second no file gets a time in it: what the system stamps a file with can lag behind the clock.
+    const LAG: Duration = Duration::from_millis(50);
+    // The file systems whose times are this computer's own: ext2 to ext4, Btrfs, XFS, F2FS, tmpfs, ZFS, bcachefs, and
+    //   overlayfs, which is on one of them (linux/magic.h).
+    const OWN_CLOCK: [u32; 8] = [
+        0xef53,
+        0x9123_683e,
+        0x5846_5342,
+        0xf2f5_2010,
+        0x0102_1994,
+        0x2fc1_2fc1,
+        0xca45_1a4e,
+        0x794c_7630,
+    ];
+
+    fn by_its_clock(folder: &Path) -> bool {
+        rustix::fs::statfs(folder).is_ok_and(|on| OWN_CLOCK.contains(&(on.f_type as u32)))
+    }
+
+    // Has the entries of index ``data``, written in the second ``made``, hold for ``to``, a copy of ``from`` whose making
+    //   began in the second ``began``.
+    // Returns: The second the newest of the copies it now holds for was made in. (None: it holds for none, or is no
+    //   index this reads.)
+    pub fn follow(data: &mut [u8], from: &Path, to: &Path, made: i64, began: i64) -> Option<i64> {
+        let mut newest = None;
+        rewrite(data, |path, held| {
+            let was = symlink_metadata(from.join(path)).ok()?;
+            // (A file as new as the index may have changed after it was written: git reads such a one. One changed since
+            // the copying began may have been copied before that.)
+            if beside(&was, held) != *held || was.mtime() >= made || was.ctime() >= began {
+                return None;
+            }
+            let copy = symlink_metadata(to.join(path)).ok()?;
+            let same = copy.file_type() == was.file_type()
+                && copy.size() == was.size()
+                && (copy.mtime(), copy.mtime_nsec()) == (was.mtime(), was.mtime_nsec());
+            same.then(|| {
+                newest = newest.max(Some(copy.ctime()));
+                let mut its = stat_of(&copy);
+                its[MODE] = held[MODE];
+                its
+            })
+        })?;
+        newest
+    }
+
+    // Waits until the ``second`` is over, which is this one or one before it.
+    // Returns: Whether it is. (A file from a later time than now, on a clock that was put back: no wait for that.)
+    pub fn over(second: i64) -> bool {
+        let end = u64::try_from(second + 1).map(|s| UNIX_EPOCH + Duration::from_secs(s) + LAG);
+        let left = end.map(|end| end.duration_since(SystemTime::now()).unwrap_or_default());
+        match left {
+            Ok(left) if left <= Duration::from_secs(1) + LAG => {
+                std::thread::sleep(left);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    // As the module's settle, of (a working copy, its copy, when the copying began, in seconds since 1970).
+    pub fn settle(copies: &[(PathBuf, PathBuf, f64)]) {
+        let mut ready = Vec::new();
+        for (from, to, began) in copies {
+            let folder = to.join(".git");
+            let place = folder.join("index");
+            let plain = symlink_metadata(&folder).is_ok_and(|m| m.is_dir());
+            if !plain || !by_its_clock(from) || !by_its_clock(to) {
+                continue;
+            }
+            let Some((about, mut data)) = read(&place, LEAST) else {
+                continue;
+            };
+            let began = (began - LAG.as_secs_f64()).floor() as i64;
+            if let Some(second) = follow(&mut data, from, to, about.mtime(), began) {
+                ready.push((place, about, data, second));
+            }
+        }
+        if ready.iter().map(|r| r.3).max().is_some_and(over) {
+            for (place, about, data, _) in &ready {
+                put(place, about, data);
+            }
+        }
+    }
+}
+
+// Has git read every file of working copy ``work`` again that index ``place`` does not hold exactly as it is, by the
+//   nanosecond, or that changed in the second the index was written or later.
+// Returns: Whether the index can be used so; false for one this cannot read or write.
+fn distrust(place: &Path, work: &Path) -> bool {
+    let Some((about, mut data)) = read(place, 0) else {
+        return false;
+    };
+    let any = rewrite(&mut data, |path, held| {
+        let now = symlink_metadata(work.join(path)).ok()?;
+        let as_it_was = beside(&now, held) == *held && now.ctime() < about.mtime();
+        // (No file has these: git compares its content.)
+        (!as_it_was && held[..4] != [0; 4]).then(|| {
+            let mut none = [0; 10];
+            none[MODE] = held[MODE];
+            none
+        })
+    });
+    any.is_some_and(|any| !any || put(place, &about, &data))
+}
+
+#[pymodule(name = "git_index")]
+pub mod part {
+    use super::*;
+
+    // Has the index of each new copy of a working copy that nothing has run in yet hold for the files there, with the time
+    //   it had; for that it waits up to a second, once. ``copies``: (the working copy, its copy, when the copying began,
+    //   in seconds since 1970). Leaves alone a small index, none this reads, and one that cannot be written.
+    #[pyfunction]
+    fn settle(py: Python<'_>, copies: Vec<(PathBuf, PathBuf, f64)>) {
+        #[cfg(target_os = "linux")]
+        py.detach(|| linux::settle(&copies));
+        #[cfg(not(target_os = "linux"))]
+        let _ = (py, copies);
+    }
+
+    #[pyfunction]
+    fn distrust(py: Python<'_>, index: PathBuf, work: PathBuf) -> bool {
+        py.detach(|| super::distrust(&index, &work))
     }
 }
 
@@ -218,14 +314,13 @@ mod tests {
 
     #[test]
     fn no_index_is_left_alone_and_never_read_past_its_end() {
-        let here = Path::new("/no-such-folder");
         for data in [
             &b""[..],
             b"DIRC",
             &[0; 40],
             b"DIRC\0\0\0\x02\xff\xff\xff\xff",
         ] {
-            assert_eq!(follow_in(&mut data.to_vec(), here, here, 9), None);
+            assert_eq!(rewrite(&mut data.to_vec(), |_, _| Some([0; 10])), None);
         }
         // (Its sum left out, as git can, and more entries said than there are, of every version.)
         for version in 2..=4 {
@@ -233,13 +328,16 @@ mod tests {
                 let mut data = [b"DIRC\0\0\0", &[version][..], b"\0\0\x01\0"].concat();
                 data.extend([fill; 300]);
                 data.extend([0; SUM]);
-                follow_in(&mut data, here, here, 9);
+                rewrite(&mut data, |_, _| Some([0; 10]));
             }
         }
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_wait_is_for_this_second_only() {
+        use linux::over;
+        use std::time::{Duration, SystemTime, UNIX_EPOCH};
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
         let now = now.as_secs() as i64;
         assert!(over(now) && SystemTime::now() >= UNIX_EPOCH + Duration::from_secs(now as u64 + 1));

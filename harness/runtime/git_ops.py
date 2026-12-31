@@ -254,8 +254,11 @@ _MANY = 200_000
 # own programs ask for one as they start, and leave the index alone). Once that second is over the index is given the
 # time it is now: what changes from here on has a later time than the index holds for it, and is seen.
 # Nothing may have changed a file of the copy since it was made. For a copy with many files it waits for that second to
-# end; a small one is read again in no time, and is left as it is when the second is not over.
+# end; a small one is read again in no time, and is left as it is when the second is not over. On Windows nothing is done:
+# there git takes the time a file was made, which no later change moves, for the one that tells of every change.
 def settle_index(repo: Path) -> None:
+    if sys.platform == "win32":
+        return
     index = Path(repo) / ".git" / "index"
     with contextlib.suppress(OSError):
         held = os.lstat(index)

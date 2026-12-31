@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextvars
 import os
 import threading
+import time
 from pathlib import Path
 
 from harness.custom_entries import tools
@@ -107,7 +108,9 @@ class Given:
             if t.workspace == "none":
                 workspace.mkdir(parents=True, exist_ok=True)
             else:
+                began = time.time()
                 plain_copy.copy_tree(self.workspace, workspace)
+                plain_copy.settle_indexes([(self.workspace, workspace, began)])
         state = f"{self.node.id}-tool-{n}"
         controls, watching = graph._held_while_paused(
             Path(run.run_dir), self.node.id, lambda: run.stopped() or gone())

@@ -278,6 +278,9 @@ mod haskap_native {
     use crate::runtime::browser_relay::part as browser_relay;
     #[pymodule_export]
     use crate::runtime::chrome_files::part as chrome_files;
+    #[cfg(unix)]
+    #[pymodule_export]
+    use crate::runtime::git_index::part as git_index;
     #[pymodule_export]
     use crate::runtime::language::part as language;
     #[pymodule_export]

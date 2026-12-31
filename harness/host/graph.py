@@ -61,6 +61,7 @@ import json
 import os
 import secrets
 import subprocess
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -502,9 +503,11 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         # link stays a link (never what it points to), so nothing outside the copy is copied in.
         from harness.runtime import plain_copy
 
+        began = time.time()
         try:
             # (Never the keys for runs in its .env: harness.host.run_key_files.)
             plain_copy.copy_tree(Path(run.workspace), workspace, leave_out=(".env",) if run.run_keys else ())
+            plain_copy.settle_indexes([(run.workspace, workspace, began)])
         except OSError as exc:
             return _failed(f"{node.id}: its copy of the work could not be made: {exc}")
     if aside is not None and aside.fill is not None and not workspace.exists():

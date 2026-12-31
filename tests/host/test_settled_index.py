@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 import subprocess
+import sys
 import time
 
 import pytest
@@ -114,7 +115,16 @@ def _settled(tmp_path, version=2, many=1500):
     index = (ws / ".git" / "index").read_bytes()
     assert index[7] == version and (len(index) > 200_000) is (many > 1000)
     assert _status(ws) == [] and not log.exists()
+    # (A file changed in the second its copying begins is left for git to read.)
+    time.sleep(1.1 if many > 1000 else 0)
     return ws, log
+
+
+# Copies ``ws`` to ``to`` as Haskap does for a step.
+def _copied(ws, to, **how):
+    began = time.time()
+    plain_copy.copy_tree(ws, to, **how)
+    plain_copy.settle_indexes([(ws, to, began)])
 
 
 # Changes files in ``to``: as long as they were, one with the time it had.
@@ -130,7 +140,7 @@ def test_git_trusts_the_index_of_a_copy_of_it_and_sees_every_change_there(tmp_pa
     ws, log = _settled(tmp_path, version)
     held = (ws / ".git" / "index").stat()
     to = tmp_path / "copy"
-    plain_copy.copy_tree(ws, to)
+    _copied(ws, to)
     _changed(to, "a.txt", "folder/d.txt")                                             # (At once: in the same second.)
     (to / "b.txt").unlink()
     (to / "link").unlink()
@@ -147,7 +157,7 @@ def test_git_trusts_the_index_of_a_copy_of_it_and_sees_every_change_there(tmp_pa
 def test_the_copy_of_a_small_project_is_made_at_once_and_every_change_in_it_is_seen(tmp_path):
     ws, _ = _settled(tmp_path, many=5)
     to = tmp_path / "copy"
-    plain_copy.copy_tree(ws, to)
+    _copied(ws, to)
     _changed(to, "a.txt")
     assert (to / ".git" / "index").read_bytes() == (ws / ".git" / "index").read_bytes()
     assert _status(to) == [" M a.txt"]
@@ -157,7 +167,7 @@ def test_what_changed_before_the_copy_is_seen_in_it(tmp_path):
     ws, _ = _settled(tmp_path)
     _changed(ws, "a.txt", "b.txt")
     to = tmp_path / "copy"
-    plain_copy.copy_tree(ws, to, leave_out=["c.txt"])
+    _copied(ws, to, leave_out=["c.txt"])
     assert sorted(_status(to)) == [" D c.txt", " M a.txt", " M b.txt"]
 
 
@@ -171,7 +181,7 @@ def test_a_file_as_new_as_the_index_is_read_in_the_copy(tmp_path):
     log.unlink(missing_ok=True)
     os.utime(index, (at, at))
     to = tmp_path / "copy"
-    plain_copy.copy_tree(ws, to)
+    _copied(ws, to)
     assert _status(to) == [] and log.read_text(encoding="utf-8") == "read\n"
 
 
@@ -196,6 +206,47 @@ def test_an_index_that_is_none_of_gits_own_is_left_as_it_is(tmp_path, how):
         index.write_bytes(data)
     held = index.stat()
     to = tmp_path / "copy"
-    plain_copy.copy_tree(ws, to)
+    _copied(ws, to)
     assert index.read_bytes() == data and index.stat().st_mtime_ns == held.st_mtime_ns
     assert (to / ".git").is_symlink() or (to / ".git" / "index").read_bytes() == data
+
+
+# Files that an agent changes while they are copied, their old times put back and the change known to the index: whichever
+# of the two the copy got, git tells what is in it.
+def test_a_file_changed_while_it_is_copied_is_read_in_the_copy(tmp_path):
+    ws, log = _settled(tmp_path)
+    began, to = time.time(), tmp_path / "copy"
+    _changed(ws, "a.txt")
+    plain_copy.copy_tree(ws, to)
+    (to / "a.txt").write_text(TEXT, encoding="utf-8")                                 # (As one copied before the change.)
+    held = (ws / "a.txt").stat()
+    os.utime(to / "a.txt", ns=(held.st_atime_ns, held.st_mtime_ns))
+    subprocess.run(["git", "-C", str(ws), "add", "a.txt"], check=True, capture_output=True)
+    (to / ".git" / "index").write_bytes((ws / ".git" / "index").read_bytes())
+    os.utime(to / ".git" / "index", (time.time() + 5,) * 2)
+    log.unlink(missing_ok=True)
+    plain_copy.settle_indexes([(ws, to, began)])
+    assert _status(to) == ["MM a.txt"] and log.read_text(encoding="utf-8") == "read\n"
+
+
+def test_many_copies_wait_once(tmp_path):
+    ws, log = _settled(tmp_path)
+    made = []
+    for i in range(4):
+        made.append((ws, tmp_path / f"copy{i}", time.time()))
+        plain_copy.copy_tree(ws, made[-1][1])
+    began = time.monotonic()
+    plain_copy.settle_indexes(made)
+    assert time.monotonic() - began < 2.5
+    assert all(_status(to) == [] for _, to, _ in made) and not log.exists()
+
+
+def test_windows_is_left_alone(tmp_path, monkeypatch):
+    index = tmp_path / ".git" / "index"
+    index.parent.mkdir()
+    index.write_bytes(b"x")
+    os.utime(index, (1e9, 1e9))
+    monkeypatch.setattr(sys, "platform", "win32")
+    git_ops.settle_index(tmp_path)
+    plain_copy.settle_indexes([(tmp_path, tmp_path, 0.0)])
+    assert index.stat().st_mtime == 1e9
