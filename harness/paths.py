@@ -902,10 +902,10 @@ def kimi_code_home() -> Path:
         state_dir() / "kimi-code")
 
 
-# Returns: Haskap's directory for Claude Code: its CLAUDE_CONFIG_DIR (the
-#   sign-in Claude Code keeps itself, which Haskap does not read; its
-#   sessions), the empty directory sessions run in, and the images a turn
-#   sends. In the state folder and among the sandbox's secret paths.
+# Returns: Haskap's directory for Claude Code: its stored sign-in, its
+#   CLAUDE_CONFIG_DIR with its sessions, that of a sign-in in a terminal
+#   (harness.subscription.signin_home), the empty directory sessions run in,
+#   and the images a turn sends. In the state folder and among the sandbox's secret paths.
 #   $HASKAP_CLAUDE_CODE_HOME names a stand-in's own.
 def claude_code_home() -> Path:
     override = env("CLAUDE_CODE_HOME")

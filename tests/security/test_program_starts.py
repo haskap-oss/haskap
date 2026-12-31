@@ -57,7 +57,7 @@ WHY = {
         "harness/runtime/podman_sandbox.py": "_inner", "harness/runtime/stack_holder.py": "_egress _run_step",
         "harness/subscription/claude_forward.py": "main", "harness/subscription/codex_mcp_http.py": "main",
         "harness/subscription/kimi_relay.py": "main",
-        "adapters/hermes_agent_adapter/extras.py": "fetch_git _run_hook",
+        "adapters/hermes_agent_adapter/extras.py": "fetch_git _run_hook steps_main",
         "adapters/hermes_agent_adapter/surfaces.py": "acp_connection main",
         "adapters/hermes_agent_adapter/windows_bash.py": "main",
     },

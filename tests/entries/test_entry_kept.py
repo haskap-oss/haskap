@@ -69,8 +69,8 @@ def home(tmp_path, monkeypatch):
     _db(h / "state.db", [("s1", "Trip plans", [("user", "Plan my trip"),
                                                ("assistant", "Here is a plan")]),
                          ("s2", None, [("user", "hi")])])
-    (h / "packages").mkdir()
-    (h / "packages" / "facts.json").write_text(json.dumps({"rg": {"version": "1", "sha256": "a"}}), encoding="utf-8")
+    (homes.programs(h) / "packages").mkdir(parents=True)
+    (homes.programs(h) / "packages" / "facts.json").write_text(json.dumps({"rg": {"version": "1", "sha256": "a"}}), encoding="utf-8")
     return h
 
 
@@ -125,7 +125,7 @@ def test_forget_one_at_a_time_and_a_session_stays_forgotten(home, tmp_path):
     with pytest.raises(ValueError, match="running now"):
         setup.forget_item(e, "other:packages", running=True)
     setup.forget_item(e, "other:packages")
-    assert not (home / "packages").exists()
+    assert not (homes.programs(home) / "packages").exists()
     with pytest.raises(ValueError):
         setup.delete_home(e, running=True)
 

@@ -403,7 +403,13 @@ def kept(entry) -> dict:
         items = None
     if items is None:
         items = _plain_items(entry, home)
+    from harness.entries import homes
+
     out["size"], out["changed"] = _tree_size(home)
+    # (With what Haskap put beside it: harness.entries.homes.programs.)
+    if (beside := homes.programs(home)).is_dir():
+        size, changed = _tree_size(beside)
+        out["size"], out["changed"] = out["size"] + size, max(out["changed"], changed)
     for kind, name in KINDS.items():
         mine = [i for i in items if i.get("kind") == kind]
         if mine:
@@ -566,7 +572,11 @@ def delete_home(entry, *, running: bool = False) -> bool:
     if running:
         raise SetupRefused("{name} is running now: turn off its services and let its runs end "
                            "first.", name=entry.manifest.name)
+    from harness.entries import homes
+
     file_lock.rmtree(home)
+    if (beside := homes.programs(home)).is_dir():
+        file_lock.rmtree(beside)
     return True
 
 

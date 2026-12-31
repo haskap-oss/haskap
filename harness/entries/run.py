@@ -48,6 +48,7 @@ from pathlib import Path
 from adapters._shared import outputs as collect_outputs
 from harness.entries import (
     broker,
+    project_names,
     proxy_grant_ttl,
     registry,
     risk_service,
@@ -349,7 +350,9 @@ SAID_MAX = 12_000
 #   runner narrows its tools to them (its narrows_to_capabilities) is given only those, and no
 #   web grant without Web access; any other entry or runner is refused; team answers a host agent
 #   that leads one (harness.host.lead.Team.handle), whose tools it is then offered; tools are the
-#   custom entries a saved agent was given (harness.host.given_tools.Given), offered to it alike.
+#   custom entries a saved agent was given (harness.host.given_tools.Given), offered to it alike;
+#   project is the name of the person's project the run works on (harness.entries.project_names;
+#   "": none was said, and what it keeps between runs is its working copy's).
 # Returns: The Outcome (a refused start is a "failed" Outcome with the reason).
 # Errors: EntryRefused when the entry is not listed, not supported on the connection, or
 #   its adapter cannot prepare the run, or a second connection is given to an entry that
@@ -366,7 +369,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
               steering=None, timeout_s: int | None = None, cap: dict | None = None,
               stops: tuple[str, ...] = (), watch_files: bool = True,
               capabilities: frozenset[str] | None = None, as_check: bool = False,
-              key_hosts: tuple[str, ...] = (), team=None, tools=None, _vm=None) -> Outcome:
+              key_hosts: tuple[str, ...] = (), team=None, tools=None, project: str = "",
+              _vm=None) -> Outcome:
     if team is not None and (machine or _vm is not None):
         # Its members' work is merged into its working copy while it works, which is here.
         raise EntryRefused("{name} leads a team, so it has to run on this computer itself",
@@ -548,6 +552,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                            "capabilities name", name=m.name)
     for d in (outputs_dir, scratch):
         d.mkdir(parents=True, exist_ok=True)
+    if _vm is None and hasattr(runner, "first"):
+        _made_ready(runner, entry, point, inputs, emit, {
+            "proxy_state": proxy_state, "proxy_port": proxy_port, "provider": provider,
+            "connection": connection, "model": model, "checker": checker, "broker_path": broker_path,
+            "tmp": tmp, "base": base, "controls": controls, "call_id": call_id}, scratch)
     # An entry that calls no model holds no grant and has no way to the proxy.
     from harness.entries.manifest import calls_model as _calls
 
@@ -719,7 +728,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             entry_tools=tuple(tools.names) if tools is not None else (), capabilities=capabilities, request_limit=limit.value,
             # (In this Mac's Linux VM it runs as on a machine: away from the plan's sign-in,
             # its places shipped there and back.)
-            compute="machine" if machine or _vm is not None else "local", as_check=as_check)
+            compute="machine" if machine or _vm is not None else "local", as_check=as_check,
+            # (Read here, before anything of the entry starts: harness.entries.project_names.)
+            project=project, project_before=project_names.before(project)
+            if project and entry.manifest.sandbox.home else ())
         if point.terminal:
             # Only the person's own page may type in its terminal.
             from adapters._shared import terminal as _terminal
@@ -1168,6 +1180,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                          "sealed": [str(p) for p in (*plan.sealed, *kept)],
                          **({"swapped": [[str(c), str(d)] for c, d in plan.swapped]}
                             if plan.swapped else {}),
+                         **({"own_folders": [[str(o), str(d)] for o, d in plan.own_folders]}
+                            if plan.own_folders else {}),
                          **({"login_shell": str(plan.login_shell)} if plan.login_shell else {}),
                          **({"exec_check_marked": True} if plan.exec_check_marked else {}),
                          # (The host agents an orchestrator runs in its own jail.)
@@ -1725,6 +1739,50 @@ def _pack_first_use(pack, checker, emit, machine: str = "", vm=None) -> None:
         emit({"event": "adapter_control", "control": "optional_data", "set": name,
               "fetched": True, "bytes": size,
               "reason": f"fetched on first use, checked against its pinned sha256s: {d.why}"})
+
+
+# Runs what ``entry`` needs written in its home before a run of ``point`` starts, in a run of its own of
+# the entry point that alone may write there (FIRST_POINT), so that no run whose agent works ever can:
+# the request its ``runner`` answers for ``inputs`` (first: "" for nothing). It works on no project and
+# in folders of its own beside ``scratch``, taken away after it; ``asked`` is the rest of the run's own
+# call. The run goes on when that fails: its adapter says so, or does without.
+FIRST_POINT = "extras"
+
+
+def _made_ready(runner, entry, point, inputs, emit, asked: dict, scratch: Path) -> None:
+    import tempfile
+
+    said = {"event": "adapter_control", "control": "environment", "environment": FIRST_POINT}
+    try:
+        request = runner.first(entry, point, inputs)
+    except (ValueError, OSError):
+        return  # (Its prepare refuses the run for the same, saying why.)
+    except Exception as exc:  # noqa: BLE001 - an adapter's own fault: the run may well do without
+        emit({**said, "installed": False, "reason": "what it needs before this run could not be told, so the run "
+              f"starts without it: {type(exc).__name__}: {str(exc)[:1500]}"})
+        return
+    if not request:
+        return
+    what = ", ".join(request.splitlines())
+    emit({**said, "reason": f"installing first, for this run and later ones: {what}"})
+    folder = Path(tempfile.mkdtemp(prefix=".first-", dir=scratch.parent))
+    try:
+        (folder / "workspace").mkdir()
+        (folder / "task.md").write_text(request + "\n", encoding="utf-8")
+        got = run_entry(entry.id, FIRST_POINT, workspace=folder / "workspace",
+                        outputs_dir=folder / "outputs", scratch=folder / "scratch",
+                        inputs={"task": folder / "task.md"}, runner=runner,
+                        # (All it was refused and did is in this run's record; that it started and ended is not:
+                        # each is the step's own, once.)
+                        on_event=lambda e: None if e.get("event") in ("adapter_started", "adapter_finished") else emit(e),
+                        **asked)
+        ok, why = got.status == "completed", got.detail
+    except Exception as exc:  # noqa: BLE001 - (as above)
+        ok, why = False, str(exc) or type(exc).__name__
+    finally:
+        file_lock.rmtree(folder, ignore_errors=True)
+    emit({**said, "installed": ok, "reason": f"installed for this run and later ones: {what}" if ok
+          else f"it could not be installed now ({what}): {why[-1500:]}"})
 
 
 # Installs the environments of skill pack ``pack`` that wait for one of its optional data sets

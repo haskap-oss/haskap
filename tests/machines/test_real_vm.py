@@ -632,7 +632,7 @@ def claude_plan(monkeypatch, tmp_path):
         "loggedIn": True, "authMethod": cc.SUBSCRIPTION_METHOD})
     signin = tmp_path / "signin"
     signin.mkdir()
-    monkeypatch.setattr(cc, "config_dir", lambda *a, **k: signin)
+    monkeypatch.setattr(cc, "signin_dir", lambda: signin)
     return signin
 
 

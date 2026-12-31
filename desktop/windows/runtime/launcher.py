@@ -255,8 +255,8 @@ def claude_signin(source: Path, data: Path) -> int:
     """Claude Code's own sign-in at this console, into the native backend's Claude folder.
 
     What the Docker route runs in its container (desktop/windows/backend/entrypoint.py
-    _claude_signin), on this PC: the pinned, verified Claude Code with the CLAUDE_CONFIG_DIR the
-    local API's Claude sessions use (same --data-root, same environment as --serve). The person
+    _claude_signin), on this PC: the pinned, verified Claude Code with the CLAUDE_CONFIG_DIR of the
+    local API's sign-in in a terminal (same --data-root, same environment as --serve). The person
     pastes Anthropic's code at Claude Code's own prompt; Haskap reads and relays nothing. API keys
     are left out so the subscription is used. A child process, not exec: Windows has no exec, and
     its os.execv does not quote arguments. Returns Claude Code's exit code.
@@ -280,13 +280,14 @@ def claude_signin(source: Path, data: Path) -> int:
     refusal = cc.binary_refusal(found)
     if refusal:
         raise RuntimeError(refusal)
-    config = cc.config_dir()
-    config.mkdir(mode=0o700, parents=True, exist_ok=True)
+    config = cc.terminal_dir()
     env = {key: value for key, value in os.environ.items()
            if key not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")}
     env["CLAUDE_CONFIG_DIR"] = str(config)
     binary = str(found["binary"])
-    return subprocess.run([binary, "auth", "login", "--claudeai"], env=env, check=False).returncode
+    # (In that folder: no project's settings count there.)
+    return subprocess.run([binary, "auth", "login", "--claudeai"], env=env, cwd=str(config),
+                          check=False).returncode
 
 
 def main(argv: list[str] | None = None) -> int:

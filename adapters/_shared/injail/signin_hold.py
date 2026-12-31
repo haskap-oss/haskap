@@ -5,7 +5,8 @@
 # Used by: the claude wrapper Haskap writes for an orchestrator (adapters/_shared/host_agents.py).
 #
 # Usage: python3 -I signin_hold.py SOCKET -- PROGRAM [ARG...]
-# With SOCKET there, it sends {"op": "hold"} and waits for {"event": "held"}, then replaces
+# With SOCKET there, it sends {"op": "hold", "config": <PROGRAM's configuration folder>}, where Haskap
+# sees from outside that it was answered, and waits for {"event": "held"}, then replaces
 # itself with PROGRAM, which keeps the connection open: Haskap lets the sign-in go once that
 # Claude Code is answered or has stored a renewal, or when it ends (the connection closes).
 # Without the socket, or if Haskap cannot be asked, PROGRAM starts as it would without this.
@@ -37,7 +38,8 @@ def main(argv: list[str]) -> None:
     if os.path.exists(path):
         try:
             conn = unix_client.connect(path, WAIT_SECONDS)
-            conn.sendall(json.dumps({"op": "hold"}).encode() + b"\n")
+            conn.sendall(json.dumps({"op": "hold", "config": os.environ.get(
+                "CLAUDE_CONFIG_DIR", "")}).encode() + b"\n")
             got = b""
             while not got.endswith(b"\n"):
                 chunk = conn.recv(256)

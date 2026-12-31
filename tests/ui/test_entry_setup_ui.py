@@ -67,17 +67,18 @@ def _installed(monkeypatch, tmp_path):
         {"id": "j1", "name": "Morning summary", "schedule": {"display": "every day at 08:00"},
          "next_run_at": "2999-01-01T08:00:00+00:00", "enabled": True}]}), encoding="utf-8")
     # Its Python extras' layer: one added from its lock, one request refused in a run.
-    (h / "python-extras").mkdir()
-    (h / "python-extras" / "installed.json").write_text(json.dumps([
+    layer = homes.programs(h) / "python-extras"
+    layer.mkdir(parents=True)
+    (layer / "installed.json").write_text(json.dumps([
         {"name": "defusedxml", "version": "0.7.1", "sha256": "a3" * 32,
          "for": "hermes-agent[wecom]"},
         {"name": "pilk", "version": "0.2.4", "sha256": "d4" * 32, "for": "hermes-agent[silk]",
          "source": True}]), encoding="utf-8")
-    # An extra its own installer added when a tool asked (its own record).
+    # An extra its own installer added when a tool asked, in an earlier version's folder (its own record).
     facts = h / "python-extras" / "hermes" / "installs" / "fd2e" / "facts.json"
     facts.parent.mkdir(parents=True)
     facts.write_text(json.dumps({"packages": {"venv": {"environment": "/x", "extras": ["voice"]}}}), encoding="utf-8")
-    (h / "python-extras" / "refused.json").write_text(json.dumps([
+    (layer / "refused.json").write_text(json.dumps([
         {"request": "left-pad-not-locked", "why": "left-pad-not-locked is not in Hermes Agent's "
          "own uv.lock", "where": "run", "when": "2026-11-20T10:00:00Z"}]), encoding="utf-8")
 
@@ -182,12 +183,12 @@ def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp
                     voice: row.querySelector('b').textContent,
                     refused: x.querySelector('[data-part=entry-extra-refused]').textContent,
                     msg: row.querySelector('[data-part=entry-extra-msg]').textContent}""")
-        assert "Added: defusedxml (for wecom), pilk (for silk), voice (by its own installer)." in got["text"], got
+        assert "Added: defusedxml (for wecom), pilk (for silk)." in got["text"], got
+        assert "Installed before its next run: voice (every file checked against its lock)" in got["text"], got
         # The hashes behind a toggle, there when opened.
         hashes = page.js("""const d = document.querySelector('[data-part=entry-extras-hashes]'); d.open = true;
             return d.innerText""")
         assert "defusedxml 0.7.1" in hashes and "pilk 0.2.4 · built from source" in hashes, hashes
-        assert "Added by its own installer when a tool asked: voice" in hashes, hashes
         assert "voice" in got["options"] and "stt-whisper" in got["options"], got
         assert "Voice and speech" in got["kinds"] and got["voice"].startswith("Talking to it out loud"), got
         assert got["refused"].startswith("Not added: left-pad-not-locked (asked for while it worked)."), got

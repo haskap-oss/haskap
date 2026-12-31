@@ -120,7 +120,7 @@ class Given:
                 run_dir=Path(run.run_dir), folder=at, entry=t.entry, entry_point=t.point,
                 workspace=workspace, task_text=task, route=self.route, model=self.model,
                 config=run.config, ticket_id=run.run_id, state=state, record=run.record,
-                goal=run.goal[:500], controls=controls, inputs=inputs or None,
+                goal=run.goal[:500], project=run.project, controls=controls, inputs=inputs or None,
                 within=self.call_id)
         finally:
             proxy_mod._PROXY.reset(token)

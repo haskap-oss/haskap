@@ -99,9 +99,11 @@ What Haskap does:
   `claude-cli/<version> (external, sdk-cli)`.
 * Sign-in is Claude Code's own `claude auth login --claudeai`, run by the
   owner in a terminal on the execution computer. Claude Code keeps and renews
-  the credential in Haskap's directory for it. Haskap never copies it, and
-  reads it in one case only (below: Claude Code as an entry on a machine), where
-  its access token is read and sent by Haskap's proxy on this computer.
+  the credential in Haskap's directory for it. Haskap moves it once, from the
+  folder of the terminal sign-in to the folder where Claude Code renews it, and
+  before a start takes out what is no Claude account sign-in (a run could have
+  written it there). Its access token is used by Haskap in one case only (below:
+  Claude Code as an entry on a machine), sent by Haskap's proxy on this computer.
 * Before each session, `claude auth status` must report a Claude account
   sign-in with no API key in use. Every credential variable is removed from
   Claude Code's environment.
