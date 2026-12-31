@@ -7,10 +7,18 @@
 
 #![forbid(unsafe_code)]
 
+#[allow(dead_code)]
+mod chars;
 mod entries;
+#[allow(dead_code)]
+mod files;
 mod providers;
 mod py;
 mod record;
+#[allow(dead_code)]
+mod sre;
+#[allow(dead_code)]
+mod val;
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -37,9 +45,22 @@ fn raised(error: String) -> PyErr {
 mod haskap_native {
     use pyo3::prelude::*;
 
+    // (Which Python this is says which characters are letters to it.)
+    #[pymodule_init]
+    fn init(m: &Bound<'_, PyModule>) -> PyResult<()> {
+        crate::chars::running(m.py().version_info().minor);
+        Ok(())
+    }
+
     // Parts that say themselves what Python calls: each at the end of its own file.
     #[pymodule_export]
     use crate::providers::chat_messages::part as chat_messages;
+    #[pymodule_export]
+    use crate::record::jsonl::part as jsonl;
+    #[pymodule_export]
+    use crate::record::library::part as library;
+    #[pymodule_export]
+    use crate::record::redaction::part as redaction;
 
     #[pymodule]
     mod broker {

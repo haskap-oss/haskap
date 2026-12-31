@@ -161,21 +161,12 @@ def _redactor():
         if hit and now - hit[0] < _FRESH:
             return hit[1]
     from harness.record import redaction
-    from harness.record.redaction import SIGN_IN_LINE as _SIGN_IN_LINE
-
-    # Sign-in code redaction only on a line about signing in.
-    class _Records(redaction.Redactor):
-        # Applies the base class's sign-in code redaction only on a sign-in or mail line.
-        def _sign_in_codes(self, original: str, text: str) -> str:
-            if not (_SIGN_IN_LINE.search(original) or redaction._MAIL_CUE.search(original)):
-                return text
-            return super()._sign_in_codes(original, text)
 
     try:
         known = redaction.known_secrets()
     except Exception:  # noqa: BLE001 - a store that cannot be read adds no values
         known = ()
-    r = _Records(known)
+    r = redaction.Redactor(known, sign_in_lines=True)
     with _CACHE_LOCK:
         _CACHE["r"] = (now, r)
     return r

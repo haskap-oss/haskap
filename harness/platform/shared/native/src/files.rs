@@ -1,0 +1,189 @@
+// harness/platform/shared/native/src/files.rs
+// Purpose: Haskap's files as its Python reads them: the same bytes, the same refusals (the error Python's own
+//   call gives, its class and words with it), the order Python lists a folder in.
+// Used by: the parts in record/ and host/ that read files.
+
+use std::fs::{File, OpenOptions};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+
+use pyo3::exceptions::{PyFileNotFoundError, PyOSError, PyPermissionError, PyValueError};
+use pyo3::prelude::*;
+
+use crate::py::Text;
+use crate::val::{Dict, Val};
+
+// The most read of a run artifact: far above any real run's, low enough that a planted multi-GB file cannot
+// take the UI's memory with it (harness.record.jsonl.MAX_ARTIFACT).
+pub const MAX_ARTIFACT: u64 = 128 << 20;
+
+// Returns: ``error`` of ``path`` as Python raises it: OSError(errno, its words, the path), of the class its
+//   number has.
+pub fn raised(py: Python<'_>, error: &io::Error, path: &Path) -> PyErr {
+    let Some(code) = error.raw_os_error() else {
+        // (A path no system call takes: one with a zero byte in it.)
+        return match error.kind() {
+            io::ErrorKind::InvalidInput => {
+                PyValueError::new_err("open: embedded null character in path")
+            }
+            _ => PyOSError::new_err(error.to_string()),
+        };
+    };
+    let made = || {
+        let os = py.get_type::<PyOSError>();
+        if cfg!(windows) {
+            let words = py.import("ctypes")?.call_method1("FormatError", (code,))?;
+            return os.call1((0, words, path.as_os_str(), code));
+        }
+        let words = py.import("os")?.call_method1("strerror", (code,))?;
+        os.call1((code, words, path.as_os_str()))
+    };
+    made().map_or_else(|e: PyErr| e, PyErr::from_value)
+}
+
+// Returns: ``error`` as Python raises it of a file that is open: without the file's name.
+pub fn unnamed(py: Python<'_>, error: &io::Error) -> PyErr {
+    let named = raised(py, error, Path::new(""));
+    let args = || {
+        named
+            .value(py)
+            .getattr("args")?
+            .extract::<(Py<PyAny>, Py<PyAny>)>()
+    };
+    args().map_or(named.clone_ref(py), PyOSError::new_err)
+}
+
+// Returns: ``path`` as Python's str() of a Path has it, a name that is no text with its halves in it.
+pub fn shown(py: Python<'_>, path: &Path) -> PyResult<Text> {
+    match path.to_str() {
+        Some(text) => Ok(text.into()),
+        None => path.as_os_str().into_pyobject(py)?.extract(),
+    }
+}
+
+// Returns: File ``path`` open to be read: never through a link, never one that waits.
+fn open(path: &Path) -> io::Result<File> {
+    let mut how = OpenOptions::new();
+    how.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut how, libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    how.open(path)
+}
+
+// Reads a run artifact the way the host must read files agents could have written: never through a symlink,
+//   never from a FIFO or device, never more than ``cap`` bytes.
+// Errors: FileNotFoundError when absent; OSError for a symlink or anything that is not a regular file;
+//   ValueError when larger than ``cap`` (or it grew past ``cap`` while read); PermissionError when
+//   access stays refused.
+// Side effects: On PermissionError for a file under one of the harness's roots, restores owner access once
+//   (harness.record.reclaim.after_denied) and tries again.
+pub fn artifact(py: Python<'_>, path: &Path, cap: u64) -> PyResult<Vec<u8>> {
+    let mut file = match open(path) {
+        Ok(file) => file,
+        Err(e) => {
+            let error = raised(py, &e, path);
+            let denied = error.is_instance_of::<PyPermissionError>(py);
+            if !denied
+                || !py
+                    .import("harness.record.reclaim")?
+                    .call_method1("after_denied", (path,))?
+                    .is_truthy()?
+            {
+                return Err(error);
+            }
+            open(path).map_err(|e| raised(py, &e, path))?
+        }
+    };
+    let told = |words: &str, error: fn(Py<PyAny>) -> PyErr| -> PyErr {
+        let made = || -> PyResult<Py<PyAny>> {
+            let mut text = shown(py, path)?;
+            text.push(words);
+            Ok(text.into_pyobject(py)?.into_any().unbind())
+        };
+        made().map_or_else(|e| e, error)
+    };
+    let about = file.metadata().map_err(|e| raised(py, &e, path))?;
+    if !about.is_file() {
+        return Err(told(" is not a regular file", PyOSError::new_err));
+    }
+    if about.len() > cap {
+        let words = format!(" is {} bytes, more than {cap}", about.len());
+        return Err(told(&words, PyValueError::new_err));
+    }
+    let mut data = Vec::with_capacity(about.len() as usize + 1);
+    py.detach(|| file.by_ref().take(cap + 1).read_to_end(&mut data))
+        .map_err(|e| unnamed(py, &e))?;
+    if data.len() as u64 > cap {
+        return Err(told(
+            &format!(" grew past {cap} bytes"),
+            PyValueError::new_err,
+        ));
+    }
+    Ok(data)
+}
+
+// Returns: The JSON file ``path`` holds, None where it cannot be read or is none. (What Python's
+//   ``json.loads(path.read_text(encoding="utf-8"))`` gives without its OSError and ValueError.)
+// Errors: Python's own others.
+pub fn json(path: &Path) -> PyResult<Option<Val>> {
+    let Ok(data) = std::fs::read(path) else {
+        return Ok(None);
+    };
+    match std::str::from_utf8(&data) {
+        Ok(text) => crate::val::loaded(text.as_bytes()),
+        Err(_) => Ok(None),
+    }
+}
+
+// Returns: The JSON object ``path`` holds, an empty one where there is none.
+pub fn json_dict(path: &Path) -> PyResult<Dict> {
+    Ok(match json(path)? {
+        Some(Val::Dict(d)) => d,
+        _ => Dict::new(),
+    })
+}
+
+// Returns: ``Path(path).resolve()``. Errors: Python's own.
+pub fn resolve(py: Python<'_>, path: &Path) -> PyResult<PathBuf> {
+    if cfg!(unix)
+        && let Ok(real) = path.canonicalize()
+    {
+        return Ok(real);
+    }
+    // (One that is not there, or is a loop: as Python has it.)
+    py.import("pathlib")?
+        .getattr("Path")?
+        .call1((path,))?
+        .call_method0("resolve")?
+        .extract()
+}
+
+// Returns: The names in folder ``path`` that ``wanted`` takes, in Python's order of paths.
+pub fn listed(
+    path: &Path,
+    wanted: impl Fn(&std::fs::DirEntry) -> bool,
+) -> io::Result<Vec<PathBuf>> {
+    let mut all = Vec::new();
+    for entry in std::fs::read_dir(path)? {
+        let entry = entry?;
+        if wanted(&entry) {
+            all.push(entry.file_name());
+        }
+    }
+    all.sort_by_cached_key(|name| Python::attach(|py| order(py, name)));
+    Ok(all.into_iter().map(|name| path.join(name)).collect())
+}
+
+// Returns: What file name ``name`` is sorted by: its characters (Windows: whatever their case).
+fn order(py: Python<'_>, name: &std::ffi::OsStr) -> Text {
+    let text = shown(py, Path::new(name)).unwrap_or_default();
+    if cfg!(windows) {
+        return Text::part(&crate::chars::lowered(text.as_ref()));
+    }
+    text
+}
+
+// Returns: Whether ``error`` is one of a file that is not there.
+pub fn is_missing(py: Python<'_>, error: &PyErr) -> bool {
+    error.is_instance_of::<PyFileNotFoundError>(py)
+}
