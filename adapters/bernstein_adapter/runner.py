@@ -53,7 +53,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from adapters._shared import grant_env, host_agents, project_home
+from adapters._shared import grant_env, host_agents, page, project_home
 from adapters._shared.jail_path import git_folder, jail_path
 from adapters.bernstein_adapter import pull_request
 from harness.entries.contract import LaunchPlan, Outcome
@@ -170,6 +170,14 @@ def orchestra_of(text: str, terminal: bool = False) -> dict:
 #   (shim/haskap_bernstein_compete.py) --work folder's attempt-<n>.
 def attempt_dir(ctx, n: int) -> Path:
     return ctx.scratch / "compete" / f"attempt-{n}"
+
+
+# Copies the skills of the project in working copy ``ws`` into folder ``to``, not those of a folder outside it that a
+#   link the project carries leads to: its jail reads what is there.
+def project_skills(ws: Path, to: Path) -> None:
+    for at in (ws / ".agents/skills", ws / ".codex/skills"):
+        if at.is_dir() and page.is_inside(ws, at):
+            shutil.copytree(at, to, symlinks=True, dirs_exist_ok=True)
 
 
 class _Runner:
@@ -440,10 +448,7 @@ class _Runner:
             skills.mkdir(exist_ok=True)
             # The project's own skills, which its jail covers in the working copy: put where each
             # call's are checked.
-            for rel in (".agents/skills", ".codex/skills"):
-                if (ctx.workspace / rel).is_dir():
-                    shutil.copytree(ctx.workspace / rel, ctx.scratch / "project-skills",
-                                    symlinks=True, dirs_exist_ok=True)
+            project_skills(ctx.workspace, ctx.scratch / "project-skills")
         base = (ctx.install_dir, HERE / "shim", *((interpreter,) if interpreter else ()))
         ro = (*base, shared, *(p for h in inside for p in h.ro))
         rw = (ctx.workspace, ctx.outputs_dir, ctx.scratch, kept,
