@@ -638,10 +638,13 @@ impl Rows {
             put(&mut self.own, key, value);
             return Some(());
         }
-        // (Which of two rows with one key stands, where several mappings are taken from or a key is one letter,
-        // is PyYAML's own affair.)
+        // (Which of two rows with one key stands, where several mappings are taken from or a key is one letter
+        // or digit, is PyYAML's own affair.)
         let from = value.map()?;
-        let letter = |k: &Value| k.text().is_some_and(|k| k.chars().count() < 2);
+        let letter = |k: &Value| match k {
+            Value::Int(n) => (0..10).contains(n),
+            k => k.text().is_some_and(|k| k.chars().count() < 2),
+        };
         if !self.taken.is_empty() || from.iter().any(|(k, _)| letter(k)) {
             return None;
         }
