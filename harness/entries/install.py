@@ -63,7 +63,7 @@ from pathlib import Path, PurePosixPath
 from harness.entries import file_lock as entry_lock
 from harness.entries.registry import Entry
 from harness.entries.upstream import move_dir
-from harness.runtime import file_lock, mirror, toolchains
+from harness.runtime import file_lock, mirror, once, toolchains
 from harness.runtime.language import kept as said_kept
 from harness.runtime.run_env import subprocess_env
 from harness.runtime.toolchain_install import INSTALLERS, InstallError, npm_ci, npm_run
@@ -248,10 +248,9 @@ def _by_content(pinned):
 # Returns: What pins ``entry``'s web frontends (install.node_builds): what each builds from (the
 #   source commit pins the folder), its lockfile and its scripts.
 def _node_builds_pin(entry: Entry) -> list[dict]:
-    return [{**b.model_dump(), "lockfile_sha256": hashlib.sha256(
-                 (entry.adapter_dir / b.lockfile).read_bytes()).hexdigest(),
-             "package_sha256": hashlib.sha256((entry.adapter_dir / b.lockfile).with_name(
-                 "package.json").read_bytes()).hexdigest()}
+    return [{**b.model_dump(), "lockfile_sha256": _sha256_of(entry.adapter_dir / b.lockfile),
+             "package_sha256": _sha256_of((entry.adapter_dir / b.lockfile).with_name(
+                 "package.json"))}
             for b in entry.manifest.install.node_builds]
 
 
@@ -261,6 +260,59 @@ def _node_builds_pin(entry: Entry) -> list[dict]:
 #   on every computer), each download by its content, not its address (_by_content); "" for a
 #   binary entry.
 def lock_sha256(entry: Entry) -> str:
+    if getattr(entry, "lock_dir", None) is not None:
+        return _lock_sha256(entry)
+    tools = once.of(_tools_now)
+    with _LOCKS_LOCK:
+        had = _LOCKS.get(entry.id)
+    if had is not None and had[0] is entry.manifest and had[1] == (entry.adapter_dir, entry.source_dir) \
+            and had[2] == tools and all(_seen_as(f) == at for f, at in had[3]):
+        return had[4]
+    _READ.files = files = []
+    try:
+        made = _lock_sha256(entry)
+    finally:
+        _READ.files = None
+    with _LOCKS_LOCK:
+        if len(_LOCKS) > 512:
+            _LOCKS.clear()
+        _LOCKS[entry.id] = (entry.manifest, (entry.adapter_dir, entry.source_dir), tools, tuple(files), made)
+    return made
+
+
+# Each entry's lock_sha256 as last made: its manifest, folders, the pinned tools and the files it was
+# made from, each as it was. (The catalog asks for every entry's at once, and reads none of them
+# again while they are as they were.)
+_LOCKS: dict[str, tuple] = {}
+_LOCKS_LOCK = threading.Lock()
+_READ = threading.local()
+
+
+# Returns: What tells whether ``path`` is still the file it was (None for none).
+def _seen_as(path: Path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+# Returns: What tells whether the pinned tools an installation is made with are still those they were.
+def _tools_now() -> tuple:
+    config = toolchains.harness_root() / "config"
+    return (toolchains.declared_one, toolchains.entry_python_decl, toolchains.platform_tag(),
+            _seen_as(config / "toolchains.yaml"), _seen_as(config / "cuda-toolchains.yaml"))
+
+
+# Returns: The sha256 of the file ``path``, which lock_sha256 is made from.
+def _sha256_of(path: Path) -> str:
+    files = getattr(_READ, "files", None)
+    if files is not None:
+        files.append((path, _seen_as(path)))
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _lock_sha256(entry: Entry) -> str:
     m = entry.manifest.install
     if m.method == "release":
         # Defaults left out, so a field added later with its default moves no pin.
@@ -275,17 +327,15 @@ def lock_sha256(entry: Entry) -> str:
             given = {a for bs in m.builds.values() for b in bs for a in b.adapter_files}
             if given:
                 pinned["build_adapter_files"] = {
-                    a: hashlib.sha256((entry.adapter_dir / a).read_bytes()).hexdigest()
+                    a: _sha256_of(entry.adapter_dir / a)
                     for a in sorted(given)}
         if m.lockfile:
             # A release with a Python environment of its own: its lockfile pins it too.
-            pinned["lockfile_sha256"] = hashlib.sha256(
-                _lockfile(entry, m.lockfile).read_bytes()).hexdigest()
+            pinned["lockfile_sha256"] = _sha256_of(_lockfile(entry, m.lockfile))
             pinned["python"] = m.python
         if m.node_lockfile and entry.source_dir is not None:
             # Its Node packages: the project's own lock in its pinned source.
-            pinned["node_lockfile_sha256"] = hashlib.sha256(
-                (entry.source_dir / m.node_lockfile).read_bytes()).hexdigest()
+            pinned["node_lockfile_sha256"] = _sha256_of(entry.source_dir / m.node_lockfile)
         if m.node_packages:
             pinned["node_packages_sha256"] = _node_packages_sha256(entry)
         if m.environments or m.source_builds:
@@ -298,15 +348,14 @@ def lock_sha256(entry: Entry) -> str:
             pinned["bun_builds"] = [b.model_dump() for b in m.bun_builds]
             # And the adapter's own files its steps copy in ("{adapter}/..."), by content.
             pinned["bun_adapter_files"] = {
-                a: hashlib.sha256((entry.adapter_dir / a.removeprefix("{adapter}/"))
-                                  .read_bytes()).hexdigest()
+                a: _sha256_of(entry.adapter_dir / a.removeprefix("{adapter}/"))
                 for b in m.bun_builds
                 for st in (*b.steps, *(s for v in b.platform_steps.values() for s in v))
                 for a in st if a.startswith("{adapter}/")}
         return hashlib.sha256(json.dumps(_by_content(pinned), sort_keys=True).encode()).hexdigest()
     if not m.lockfile:
         return ""
-    lock = hashlib.sha256(_lockfile(entry, m.lockfile).read_bytes()).hexdigest()
+    lock = _sha256_of(_lockfile(entry, m.lockfile))
     interpreter = _pinned_interpreter(m.python)
     if not m.data and not m.build and not interpreter and not m.extra and not m.record_source \
             and not m.node_packages and not m.environments and not m.source_builds \
@@ -371,7 +420,7 @@ def _environments_pin(entry: Entry) -> dict:
         for what in ("lockfile", "builds", "build_requirements"):
             rel = getattr(env, what)
             if rel:
-                one[what] = hashlib.sha256((entry.adapter_dir / rel).read_bytes()).hexdigest()
+                one[what] = _sha256_of(entry.adapter_dir / rel)
         if env.builds:
             from harness.entries import py_source_build
 
@@ -380,8 +429,7 @@ def _environments_pin(entry: Entry) -> dict:
             if py_source_build.uses_node(entry.adapter_dir / env.builds):
                 # A web client built with the pinned Node (a builds line's --npm).
                 one["build_tools"]["node"] = toolchains.declared_one("node").get("sha256", "")
-            one["cmake_toolchain"] = hashlib.sha256(
-                py_source_build.CMAKE_TOOLCHAIN.read_bytes()).hexdigest()
+            one["cmake_toolchain"] = _sha256_of(py_source_build.CMAKE_TOOLCHAIN)
         if env.cuda:
             # Its CUDA build toolchain's packages (config/cuda-toolchains.yaml), by sha256.
             from harness.entries import cuda_toolchain
@@ -396,15 +444,12 @@ def _environments_pin(entry: Entry) -> dict:
         from harness.entries import py_source_build
 
         out["(main)"] = {
-            "builds": hashlib.sha256((entry.adapter_dir / m.source_builds).read_bytes()
-                                     ).hexdigest(),
-            "build_requirements": hashlib.sha256(
-                (entry.adapter_dir / m.source_build_requirements).read_bytes()).hexdigest()
+            "builds": _sha256_of(entry.adapter_dir / m.source_builds),
+            "build_requirements": _sha256_of(entry.adapter_dir / m.source_build_requirements)
             if m.source_build_requirements else "",
             "build_tools": {t: toolchains.declared_one(t).get("sha256", "")
                             for t in py_source_build.TOOLS},
-            "cmake_toolchain": hashlib.sha256(py_source_build.CMAKE_TOOLCHAIN.read_bytes()
-                                              ).hexdigest()}
+            "cmake_toolchain": _sha256_of(py_source_build.CMAKE_TOOLCHAIN)}
     return out
 
 
@@ -609,7 +654,7 @@ def _staging(entry: Entry, parent: Path):
 #   installed or what is there was installed for another pin.
 #   Not installed either while a vendor program it needs (pack.requires) is not.
 def installed(entry: Entry) -> Path | None:
-    found = own_installed(entry)
+    found = once.about(own_installed, entry)
     return found if found is None or not missing_requirements(entry) else None
 
 
@@ -652,7 +697,7 @@ def requirements(entry: Entry) -> tuple[Entry, ...]:
 
 # Returns: Those of ``requirements(entry)`` not installed as pinned.
 def missing_requirements(entry: Entry) -> tuple[Entry, ...]:
-    return tuple(r for r in requirements(entry) if own_installed(r) is None)
+    return tuple(r for r in requirements(entry) if once.about(own_installed, r) is None)
 
 
 # Returns: As ``installed``, of ``entry`` itself, whatever vendor program it needs.
@@ -3390,7 +3435,7 @@ def _node_packages_sha256(entry: Entry) -> str:
     lock = entry.adapter_dir / entry.manifest.install.node_packages
     h = hashlib.sha256()
     for f in (lock.with_name("package.json"), lock):
-        h.update(hashlib.sha256(f.read_bytes()).digest())
+        h.update(bytes.fromhex(_sha256_of(f)))
     return h.hexdigest()
 
 

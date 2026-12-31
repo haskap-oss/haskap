@@ -26,7 +26,7 @@ import shutil
 from pathlib import Path
 
 from harness.paths import harness_root
-from harness.runtime import file_lock
+from harness.runtime import file_lock, once
 from harness.runtime.language import kept
 from harness.ui.words import saying
 
@@ -145,7 +145,7 @@ def _nvidia_here() -> bool:
     from harness.entries import install
 
     try:
-        return install.nvidia_here()
+        return once.of(install.nvidia_here)
     except OSError:
         return False
 
@@ -191,7 +191,7 @@ def _is_here(entry) -> bool:
     from harness.entries import install
 
     try:
-        return install.own_installed(entry) is not None
+        return once.about(install.own_installed, entry) is not None
     except Exception:  # noqa: BLE001 - an installation that cannot be read is not here
         return False
 

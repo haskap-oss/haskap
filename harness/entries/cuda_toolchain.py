@@ -33,6 +33,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from harness.paths import harness_root
+from harness.platform import native
 from harness.runtime import file_lock
 
 DECLARED = "config/cuda-toolchains.yaml"
@@ -58,10 +59,27 @@ class ToolchainError(ValueError):
 #   [{"url", "sha256", "size", "only"?}]}}, the compiler's packages first.
 # Errors: ToolchainError when the file is not as described in its header.
 def declared() -> dict[str, dict]:
+    path = harness_root() / DECLARED
+    try:
+        st = os.stat(path)
+        at = str(path), st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+    except OSError as exc:
+        raise ToolchainError(f"{DECLARED} could not be read: {exc}") from exc
+    had = _DECLARED.get("had")
+    if had is None or had[0] != at:
+        had = _DECLARED["had"] = (at, _declared(path))
+    return had[1]
+
+
+# declared() as last read, and what the file was then: every entry with a GPU build is pinned by it.
+_DECLARED: dict[str, tuple] = {}
+
+
+def _declared(path: Path) -> dict[str, dict]:
     import yaml
 
     try:
-        doc = yaml.safe_load((harness_root() / DECLARED).read_text(encoding="utf-8")) or {}
+        doc = native.part("manifest").yaml(path.read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError) as exc:
         raise ToolchainError(f"{DECLARED} could not be read: {exc}") from exc
     compilers, out = doc.get("compilers") or {}, {}

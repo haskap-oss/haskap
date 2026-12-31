@@ -42,7 +42,7 @@ import yaml
 
 from harness.entries import registry
 from harness.entries.manifest import PACK_PERSON, EntryManifest
-from harness.runtime import file_lock
+from harness.runtime import file_lock, once
 
 
 # Returns: Skill pack ``entry`` as its host's run has it: without the accounts it declares when they
@@ -100,8 +100,8 @@ def refusal(m: EntryManifest, connection: str, compute: str = "local",
 #   any computer ("" when one of them does): each host's support.adapter_refusal.
 def gap(m: EntryManifest, connection: str, compute: str = "local",
         base: Path | None = None) -> str:
-    return _joined(m, connection, compute, base, lambda h: _support().adapter_refusal(
-        h.manifest, connection, compute))
+    return _joined(m, connection, compute, base, lambda h: once.about(
+        _support().adapter_refusal, h.manifest, connection, compute))
 
 
 # Returns: What this computer (or the machines added to it) lacks for every host of ``m`` that
@@ -109,15 +109,15 @@ def gap(m: EntryManifest, connection: str, compute: str = "local",
 def here_refusal(m: EntryManifest, connection: str, compute: str = "local",
                  base: Path | None = None) -> str:
     try:
-        found = [h for h in hosts(m, base)
-                 if not _support().adapter_refusal(h.manifest, connection, compute)]
+        found = [h for h in once.about(hosts, m, base)
+                 if not once.about(_support().adapter_refusal, h.manifest, connection, compute)]
     except ValueError as exc:
         return str(exc)
     if not found:
         return ""
     reasons = []
     for h in found:
-        why = _support().here_refusal(h.manifest, connection, compute)
+        why = once.about(_support().here_refusal, h.manifest, connection, compute)
         if not why:
             return ""
         reasons.append(why)
@@ -133,7 +133,7 @@ def _support():
 # Returns: "" when ``why`` of one of ``m``'s hosts is "", else every host's reason joined.
 def _joined(m: EntryManifest, connection: str, compute: str, base: Path | None, why) -> str:
     try:
-        found = hosts(m, base)
+        found = once.about(hosts, m, base)
     except ValueError as exc:
         return str(exc)
     reasons = []
