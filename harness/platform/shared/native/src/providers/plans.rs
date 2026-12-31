@@ -226,7 +226,7 @@ impl<'py> World<'py> {
     //   include ``model``, by the ``plans`` Codex's own catalogue lists for it; when ``level`` is "", why it
     //   cannot be counted on until the plan is known (some personal plan is not listed for it). None when it is
     //   listed, or Codex lists nothing for it.
-    fn codex_refusal(
+    pub fn codex_refusal(
         &self,
         model: &Text,
         level: &Text,

@@ -5,5 +5,7 @@
 pub mod availability;
 pub mod chat_messages;
 pub mod client_models;
+pub mod limits;
 pub mod models_dev;
+pub mod permissions;
 pub mod plans;

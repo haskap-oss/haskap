@@ -56,7 +56,11 @@ mod haskap_native {
     #[pymodule_export]
     use crate::providers::client_models::part as client_models;
     #[pymodule_export]
+    use crate::providers::limits::part as limits;
+    #[pymodule_export]
     use crate::providers::models_dev::part as models_dev;
+    #[pymodule_export]
+    use crate::providers::permissions::part as permissions;
     #[pymodule_export]
     use crate::providers::plans::part as plans;
     #[pymodule_export]
