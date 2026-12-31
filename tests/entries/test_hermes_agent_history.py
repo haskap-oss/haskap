@@ -9,9 +9,11 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import shutil
 import sqlite3
+import sys
 import threading
 from pathlib import Path
 
@@ -116,7 +118,7 @@ def test_what_is_written_there_meanwhile_does_not_reach_the_history(three, tmp_p
             kept.unlink()
             kept.symlink_to(mine)
             kept.with_name("state.db-journal").write_bytes(b"\0" * 512 + naming(run, mine))
-            for name in ("state.db-wal", "state.db.copying", "state.db.merge-lock"):
+            for name in ("state.db-wal", "state.db.merge-lock"):
                 kept.with_name(name).unlink(missing_ok=True)
                 kept.with_name(name).symlink_to(mine)
             other.start()
@@ -127,6 +129,23 @@ def test_what_is_written_there_meanwhile_does_not_reach_the_history(three, tmp_p
     assert not other.is_alive() and mine.read_text(encoding="utf-8") == "years of work\n"
     assert hermes._sessions_in(kept) == {"old": "a question", "new": "another", "third": "one more"}
     assert beside(kept) == ["state.db"] and not kept.is_symlink()
+
+
+# A home the person keeps on another disk than the folder beside it: a file cannot be moved there, and is copied.
+@pytest.mark.skipif(sys.platform == "win32", reason="moved by another call there")
+def test_the_history_of_a_home_on_another_disk_is_kept(three, monkeypatch):
+    kept, run, mine = three
+    rename = os.rename
+
+    def other_disk(src, dst, **how):
+        if Path(src).is_absolute():
+            raise OSError(errno.EXDEV, "Invalid cross-device link")
+        rename(src, dst, **how)
+
+    monkeypatch.setattr(os, "rename", other_disk)
+    kept.with_name("state.db-journal").write_bytes(naming(kept, mine))
+    assert sessions.merge_back(run, None, kept)["sessions"] == 1 and mine.is_file()
+    assert hermes._sessions_in(kept) == {"old": "a question", "new": "another"} and beside(kept) == ["state.db"]
 
 
 # A pipe in the place of the history or of a file beside it is not waited for, and the next run's history is kept.

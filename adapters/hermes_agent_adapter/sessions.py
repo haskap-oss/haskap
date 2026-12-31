@@ -43,11 +43,14 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import os
 import re
 import shutil
 import sqlite3
+import stat
+import sys
 import tempfile
 from pathlib import Path
 
@@ -108,22 +111,25 @@ def _locked(db: Path):
 
     lock = db.with_name(db.name + ".merge-lock")
     # (Runs of an earlier Haskap could write in this folder: a link one left in the place of the
-    # history, of SQLite's own files beside it or of the lock is taken away, never followed.)
-    for at in (db, lock, *(db.with_name(db.name + x) for x in ("-wal", "-shm", "-journal"))):
-        if at.is_symlink() or (at == lock and os.path.lexists(at) and not at.is_file()):
-            anchored.remove(at.parent, at.name)
+    # history or of SQLite's own files beside it is taken away, never followed.)
+    for at in (db, *(db.with_name(db.name + x) for x in BESIDE)):
+        if at.is_symlink():
+            at.unlink(missing_ok=True)
     with _held(lock):
         yield
 
 
 @contextlib.contextmanager
 def _held(lock: Path):
-    with open(lock, "a") as fh:
-        file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
+    fd = anchored.lock_file(lock.parent, lock.name)
+    try:
+        file_lock.flock(fd, file_lock.LOCK_EX)
         try:
             yield
         finally:
-            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
+            file_lock.flock(fd, file_lock.LOCK_UN)
+    finally:
+        os.close(fd)
 
 
 # Copies ``kept_db`` to a folder that no run of any version was given (beside the programs of its home), with what a
@@ -173,18 +179,29 @@ def _names_another(journal: Path) -> bool:
         return fh.read() == NAMES
 
 
-# Puts the finished copy ``own`` in the place of ``kept_db`` in one step, and takes away what stood beside that. (Called
+# Moves the finished copy ``own`` to the place of ``kept_db`` in one step, and takes away what stood beside that. (Called
 #   under its lock.) Until that step the home has what it had.
 def _put_back(own: Path, kept_db: Path) -> None:
-    new = kept_db.name + ".copying"
-    anchored.put_file(own.parent, own.name, kept_db.parent, new)
-    with contextlib.suppress(OSError), open(kept_db.with_name(new), "rb+") as fh:
+    with open(own, "rb+") as fh:
         os.fsync(fh.fileno())
-    for end in BESIDE:
-        anchored.remove(kept_db.parent, kept_db.name + end)
-    if os.path.lexists(kept_db) and (kept_db.is_symlink() or not kept_db.is_file()):
-        anchored.remove(kept_db.parent, kept_db.name)
-    file_lock.replace(kept_db.with_name(new), kept_db)
+    with anchored.own_way(kept_db.parent, kept_db.name) as (folder, name):
+        for end in BESIDE:
+            with contextlib.suppress(FileNotFoundError):
+                anchored.remove_at(folder, name + end)
+        with contextlib.suppress(FileNotFoundError):
+            if not stat.S_ISREG(anchored.lstat_at(folder, name).st_mode):
+                anchored.remove_at(folder, name)
+        try:
+            if sys.platform == "win32":
+                file_lock.replace(own, kept_db)    # (The folder is held: nothing takes its place meanwhile.)
+            else:
+                os.rename(own, name, dst_dir_fd=folder)
+            return
+        except OSError as exc:
+            if exc.errno != errno.EXDEV:
+                raise
+    # (The home is on another disk than the folder beside it.)
+    anchored.put_file(own.parent, own.name, kept_db.parent, kept_db.name)
 
 
 # Gives a run its copy of the home's session store: ``run_db`` to work on and ``base_db`` to
