@@ -289,7 +289,8 @@ def run_suites(cand: dict, files: tuple[str, ...], command: str, docs: str) -> t
     # Returns: The text of file ``path`` before the change, "" when there was none.
     def before(path: str) -> str:
         got = host_git.run(frozen, "show", f"{cand['base']}:{path}")
-        return got.stdout if got.returncode == 0 else ""
+        # (A line may end there as Windows ends one.)
+        return got.stdout.replace("\r\n", "\n") if got.returncode == 0 else ""
 
     # Returns: The revert-and-rerun answer of the project's command for changed ``part``.
     def project(part) -> object:
@@ -364,7 +365,7 @@ def run_checks(run, node, visit: int, results: dict,
     from harness.checks import beside, candidate, gate
     from harness.checks import efficacy as eff_mod
     from harness.checks import packages as package_rules
-    from harness.host import commits, packages, run_files
+    from harness.host import commits, deliverables, packages, run_files
     from harness.models import BuildResult, ReviewVerdict, Role, SuiteResults
     from harness.record import events
     from harness.review import blind
@@ -384,7 +385,7 @@ def run_checks(run, node, visit: int, results: dict,
     gate_cfg = gate_config()
     frozen, tree = Path(cand["frozen"]), Path(cand["files"])
     diff = git_ops.diff_between(frozen, cand["base"], cand["commit"])
-    (Path(cand["folder"]) / "change.patch").write_text(diff.patch, encoding="utf-8")
+    (Path(cand["folder"]) / "change.patch").write_text(diff.patch, encoding="utf-8", newline="")
     command = node.tests or run.tests or tests_of_change(tree)
     by = authors(results)
     builder = next(iter(by.values()), run.model)
@@ -457,6 +458,7 @@ def run_checks(run, node, visit: int, results: dict,
     for value, name in _run_key_values().items():
         if value:
             shown = shown.replace(value, f"[your key {name}]")
+    shown = deliverables.visible(shown)
     # The same pool, in the same order, as every other result's review
     # (harness.checks.review.choose): the check's reviewers, the run's, its second
     # connection, its own connection, then the connected plans' light models.

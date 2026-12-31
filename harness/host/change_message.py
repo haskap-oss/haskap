@@ -140,7 +140,9 @@ def recent_subjects(f: dict) -> list[str]:
 
 # Returns: The request to the model: the material, each part fenced as material.
 def request(m: dict) -> str:
-    patch = m["patch"]
+    from harness.host import deliverables
+
+    patch = deliverables.visible(m["patch"])
     cut = ""
     if len(patch) > MAX_PATCH_CHARS:
         patch = patch[:MAX_PATCH_CHARS]
