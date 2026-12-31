@@ -119,6 +119,23 @@ def test_bad_dates_leave_workflows_available_in_the_tab_export_and_trash():
     assert sw.find("Saved")["id"] == saved["id"]
 
 
+# Nor does any other part of a record that is not what Haskap wrote there: it counts as empty.
+@pytest.mark.parametrize("bad", [5, True, "ab", {"a": 1}, None, [3]])
+@pytest.mark.parametrize("part", ["used_in", "inputs", "steps", "checks", "delivers", "source"])
+def test_a_damaged_part_of_one_workflow_leaves_them_all_in_the_tab(part, bad):
+    from harness.haskap_agents import workflow_recipes
+    from harness.ui import agents_page
+
+    whole, saved, imported = sw.save(OWN, name="Whole"), sw.save(OWN, name="Saved"), sw.add_imported(OWN)
+    sw._write(sw._dir() / f"{saved['id']}.json", {**saved, part: bad})
+    sw._write(sw._imported_dir() / f"{imported['id']}.json", {**imported, part: bad})
+    assert {r["id"] for r in agents_page.workflows(None)} == {whole["id"], saved["id"], imported["id"]}
+    assert len(workflow_recipes.listing()) == 3
+    assert sw.find("Saved")["id"] == saved["id"] and sw.users_of("a-none") == []
+    sw.mark_used(saved["id"], "c-1")
+    assert sw.get(saved["id"])["used_in"][-1] == "c-1"
+
+
 # Save as workflow on a plan's card: its steps in order, named and described by the plan, its
 # steps' tasks without this task's goal, its inputs from the questions Haskap asked about the work
 # (their answers the defaults) and the repository; the conversation says it was saved and where,

@@ -45,6 +45,15 @@ const RUN_ONLY: [(&str, &str); 7] = [
 // The times a record has.
 const TIMES: [&str; 3] = ["saved_at", "imported_at", "trashed_at"];
 
+// The lists a record has, and whether each is one of objects.
+const PARTS: [(&str, bool); 5] = [
+    ("used_in", false),
+    ("inputs", true),
+    ("steps", true),
+    ("checks", false),
+    ("delivers", false),
+];
+
 const SAVED: &str = "saved";
 const IMPORTED: &str = "imported";
 
@@ -135,6 +144,26 @@ fn rename(steps: Option<&mut Val>, old: &HashMap<Text, Text>) {
     }
 }
 
+// Makes each part of ``rec`` that is not what Haskap writes there hold nothing (a list, of objects for the inputs and the
+//   steps; an object for where it is from): a damaged one leaves the other workflows, and the rest of this one, listed.
+fn mend(rec: &mut Dict) {
+    for (field, of_objects) in PARTS {
+        let Some(part) = val::get_mut(rec, field) else {
+            continue;
+        };
+        match part {
+            Val::List(all) if of_objects => all.retain(|one| one.dict().is_some()),
+            Val::List(_) => {}
+            _ => *part = Val::List(Vec::new()),
+        }
+    }
+    if let Some(source) = val::get_mut(rec, "source")
+        && source.dict().is_none()
+    {
+        *source = Val::Dict(Dict::default());
+    }
+}
+
 // Returns: The workflow record that a file's bytes ``data`` hold, None where they hold none.
 fn record_of(data: &[u8]) -> PyResult<Option<Arc<Dict>>> {
     let text = std::str::from_utf8(data).ok();
@@ -146,6 +175,7 @@ fn record_of(data: &[u8]) -> PyResult<Option<Arc<Dict>>> {
         return Ok(None);
     }
     set_times(&mut rec);
+    mend(&mut rec);
     Ok(Some(Arc::new(rec)))
 }
 
