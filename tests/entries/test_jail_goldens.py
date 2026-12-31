@@ -128,8 +128,14 @@ def test_kimi_jail_argv_golden(host, tmp_path, monkeypatch):
                    "node", "kimi"]
 
 
+# Returns: The folders of a person's sign-in in their terminal, empty: after the bind of the profile home
+#   they are in, which would show them again.
+def empty(prof_home: Path) -> list[str]:
+    return ["--tmpfs", str(prof_home / "terminal"), "--tmpfs", str(prof_home / "config")]
+
+
 # Claude Code, plain profile: empty home, the installed package read-only, its profile
-# home writable, then the sockets; no network forwarder.
+# home writable but for those of a sign-in in the terminal, then the sockets; no network forwarder.
 @pytest.mark.skipif(sys.platform == "darwin",
                     reason="a bubblewrap golden; on a Mac Claude Code's jail is a Seatbelt "
                            "policy (test_claude_code_adapter)")
@@ -148,7 +154,7 @@ def test_claude_jail_argv_golden(host, tmp_path, monkeypatch):
     monkeypatch.setattr(claude_code, "work_dir", lambda profile=None: work)
     got = claude_code.jail_argv(["-p", "hi"], sockets=[sock])
     assert got == [*BASE, "--tmpfs", str(host), "--ro-bind", str(pkg), str(pkg),
-                   "--bind", str(prof_home), str(prof_home), "--bind", str(sock), str(sock),
+                   "--bind", str(prof_home), str(prof_home), *empty(prof_home), "--bind", str(sock), str(sock),
                    "--chdir", str(work), "--", str(pkg / "claude"), "-p", "hi"]
 
 
@@ -174,7 +180,7 @@ def test_claude_jail_argv_golden_with_forwarder(host, tmp_path, monkeypatch):
     monkeypatch.setattr(host_view, "resolver_dirs", lambda: ["/run/systemd/resolve"])
     got = claude_code.jail_argv(["-p", "hi"], net={"socket": out})
     assert got == [*BASE, "--tmpfs", str(host), "--ro-bind", str(pkg), str(pkg),
-                   "--bind", str(prof_home), str(prof_home),
+                   "--bind", str(prof_home), str(prof_home), *empty(prof_home),
                    "--unshare-net", "--bind", str(out), "/run/haskap-standin.sock",
                    "--ro-bind", str(claude_code.FORWARD), "/run/haskap-forward.py",
                    "--tmpfs", "/run/systemd/resolve",

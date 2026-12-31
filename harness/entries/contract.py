@@ -149,6 +149,11 @@ class LaunchPlan:
     # where the agent reads it (Copilot CLI's .github/lsp.json, each server through Haskap's
     # checked server). () for most.
     swapped: tuple[tuple[Path, Path], ...] = ()
+    # Folders of its ``rw`` places, kept between runs that may be at work at once, that it has to itself:
+    # (its own, in another ``rw`` place, the folder), the first bound over the second in its jail, so
+    # neither run reads or changes the other's there (Claude Code's session-env and shell-snapshots, which
+    # its shell runs). Linux, on this computer: elsewhere no run is given a folder another has. () for most.
+    own_folders: tuple[tuple[Path, Path], ...] = ()
     # False: the computer's own compilers and build tools (cc, gcc, g++, clang, ld, as, ar,
     # cmake, make, ninja, ... in /usr/bin and /usr/local/bin, and the system's C headers and
     # compiler libraries) are hidden from its jail, so a build in it uses only the pinned

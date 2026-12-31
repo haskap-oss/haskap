@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import sys
 import time
 import types
 
@@ -32,6 +34,32 @@ def _cycle(own, wake: str | None, summary="Merged two.", name="2026-01-01-080000
         {"status": "complete", "summary": summary}), "utf-8")
     (own / "state.json").write_text(json.dumps({
         "status": {"Scheduled": {"next_wake": wake}} if wake else "Idle", "total_cycles": 1}), "utf-8")
+
+
+# The next cycle is given how the last ones went: never what a link in the folder of one led to.
+@pytest.mark.skipif(sys.platform == "win32", reason="a link needs a right there")
+@pytest.mark.parametrize("linked", ["transcripts", "transcripts/a.json"])
+def test_a_link_a_cycle_leaves_gives_the_next_none_of_the_persons_files(kept, monkeypatch, tmp_path, linked):  # noqa: F811
+    root, scratch = kept
+    state = {"state": "running", "repo": str(scratch.parents[4] / "project")}
+    monkeypatch.setattr(runs, "describe", lambda folder: state)
+    persons = tmp_path / "persons"
+    persons.mkdir()
+    (persons / "a.json").write_text('{"summary": "MYKEY"}')
+    own = wakes.begin(root, scratch, True)
+    ambient.begin(root, scratch, own, "", True)
+    _cycle(own, "2099-01-01T08:00:00Z")
+    if linked == "transcripts":
+        shutil.rmtree(own / linked)
+        (own / linked).symlink_to(persons)
+    else:
+        (own / linked).symlink_to(persons / "a.json")
+    assert "MYKEY" not in wakes.end(root, own)[1]
+    again = wakes.begin(root, scratch, True)
+    ambient.begin(root, scratch, again, "", False)
+    assert "MYKEY" not in "".join(p.read_text() for p in again.rglob("*.json"))
+    assert "MYKEY" not in "".join(p.read_text() for p in root.rglob("*.json") if not p.is_symlink()
+                                  and not p.parent.is_symlink())
 
 
 def test_it_is_off_until_started_and_then_wakes_when_it_said(kept, monkeypatch):  # noqa: F811
