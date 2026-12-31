@@ -25,7 +25,7 @@ import secrets
 import sys
 from pathlib import Path
 
-from adapters._shared import jail_path, model_env
+from adapters._shared import jail_path, kept_only, model_env
 from adapters._shared.injail import helper_bin
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
 from harness.runtime import anchored, request_limit
@@ -45,6 +45,8 @@ GROUPS = {"gemini": ("read_file", "write_file", "edit", "list_directory"),
           "tom": ("tom_consult", "sleeptime_compute"),
           # (By the names of their tool set and their module.)
           "workflow_tool_set": ("workflow",), "child_conversation": ("start_child_conversation",)}
+# What its Tom agent keeps in OpenHands' user folder.
+TOM_KEEPS = ("usermodeling", "conversations")
 # The variable its agent server's key is in (its own name for it).
 SERVER_KEY = "OH_SESSION_API_KEYS_0"
 # The folder of the run's results its child conversations' answers and patches go in.
@@ -184,7 +186,7 @@ class _Runner:
         if preset == "planning" or "planning_file_editor" in tools:
             # Its plan (PLAN.md, its planning file editor's plan_path): the run's report.
             env["HASKAP_OH_PLAN"] = str(ctx.outputs_dir / PLAN)
-        rw = [ctx.workspace, ctx.outputs_dir, s]
+        rw, moved = [ctx.workspace, ctx.outputs_dir, s], ()
         if "tom_consult" in tools or "sleeptime_compute" in tools:
             # Its Tom agent (tom-swe, in its lock) on the run's model at the proxy, by its own
             # variables, its key the grant (read in its process only, as its model client's);
@@ -193,15 +195,19 @@ class _Runner:
             # run's conversation among them.
             from harness.entries import homes
 
-            user = homes.home(ctx.entry.id) / "openhands"
-            anchored.folder(user, "conversations")
+            # (Only those two: OpenHands starts the plugins of that folder, their hooks and
+            # servers too, and takes its instructions from its SOUL.md, so a run that could
+            # write there would decide what every later one, on any project, does.)
+            home = homes.home(ctx.entry.id)
+            user = home / "openhands"
+            moved = kept_only.only(home, "openhands", TOM_KEEPS, s)
+            rw += [anchored.folder(user, d) for d in TOM_KEEPS]
             env.update({"LITELLM_API_KEY": ctx.proxy_token,
                         "LITELLM_BASE_URL": env["HASKAP_OH_BASE_URL"],
                         "DEFAULT_LLM_MODEL": env["HASKAP_OH_MODEL"],
                         "OH_PERSISTENCE_DIR": str(user),
                         "HASKAP_OH_STATE": str(user / "conversations"),
                         "HASKAP_CLIENT_ONLY": env["HASKAP_CLIENT_ONLY"] + ",LITELLM_API_KEY"})
-            rw.append(user)
         servers = {name: {"command": x["command"], "args": list(x["args"]),
                           "env": {**dict(x["env"]), "HASKAP_OH_TOKEN": "",
                                   **{n: "" for n in ("LITELLM_API_KEY", SERVER_KEY)
@@ -214,14 +220,14 @@ class _Runner:
         return LaunchPlan(argv=argv, env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, src, HERE / "shim", shared, Path(task),
                               *((interpreter,) if interpreter else ()), *jail_path.git_folder()),
-                          rw=tuple(rw))
+                          rw=tuple(rw), sealed=moved)
 
     def interpret(self, ctx, returncode, outputs, problems):
         if returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
-                           detail="OpenHands finished its task.")
+                           detail="OpenHands finished its task." + kept_only.said(ctx.scratch))
         return Outcome(status="failed", outputs=outputs, problems=problems,
-                       detail=f"OpenHands exited with status {returncode}.")
+                       detail=f"OpenHands exited with status {returncode}." + kept_only.said(ctx.scratch))
 
 
 RUNNER = _Runner()

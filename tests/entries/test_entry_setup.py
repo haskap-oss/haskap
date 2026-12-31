@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -110,6 +111,14 @@ def test_a_home_file_is_shown_only_from_its_memory_and_skills(home):
         with pytest.raises(ValueError):
             setup.home_file(e, bad)
     assert setup.delete_home(e) and not home.exists() and not homes.programs(home).exists() and not setup.delete_home(e)
+
+
+# Cut off as it deletes all: what waits beside the home to be put in it goes first, so nothing deleted comes back.
+def test_deleting_a_home_begins_with_what_waits_beside_it(home, monkeypatch):
+    beside, gone = homes.programs(home), []
+    beside.mkdir(exist_ok=True)
+    monkeypatch.setattr(setup.file_lock, "rmtree", lambda p, *a, **k: gone.append(Path(p)))
+    assert setup.delete_home(registry.get("hermes-agent")) and gone == [beside, home]
 
 
 class _State:

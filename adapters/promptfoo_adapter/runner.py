@@ -148,7 +148,9 @@ def _env(ctx) -> dict[str, str]:
     return {**scanner.env(ctx, PATH=jail_path(SHIM.parent / "bin",
                                               (ctx.install_dir / NODE).parent),
                           PROMPTFOO_CONFIG_DIR=str(home / "promptfoo"),
-                          PROMPTFOO_CACHE_PATH=str(home / "cache")),
+                          PROMPTFOO_CACHE_PATH=str(home / "cache"),
+                          # (Its global settings are the run's own: shim/haskap_node_preload.mjs.)
+                          HASKAP_PROMPTFOO_SETTINGS=str(ctx.scratch / "promptfoo-settings.yaml")),
             **quiet, **optional_env(ctx, home),
             **({"PROMPTFOO_API_KEY": cloud} if cloud else {}), **provider_keys(ctx)}
 
