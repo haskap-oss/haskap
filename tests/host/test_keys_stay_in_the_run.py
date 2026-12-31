@@ -339,6 +339,67 @@ def test_an_address_as_a_key_takes_no_other_address_with_it():
     assert redaction.hiding(ends=True)(code) == code
 
 
+# An address written a little differently still shows no password, however ordinary: with its two signs it is that one.
+def test_an_ordinary_password_is_known_in_every_address():
+    run_keys.save("DB_URL", "postgres://app:letmein@db.example.com/main", "db.example.com")
+    mark = redaction.KNOWN
+    for hide in (redaction.hiding(), redaction.hiding(ends=True)):
+        for said in ("postgresql://app:letmein@db.example.com/main", "postgres://app:letmein@db.example.com/other",
+                     "x mysql://root:letmein@127.0.0.1 y", "app:letmein@db"):
+            assert "letmein" not in hide(said) and hide(said).replace(mark, "letmein") == said
+        assert hide("Authorization: Basic " + base64.b64encode(b"app:letmein").decode()) == f"Authorization: Basic {mark}"
+        words = "say letmein to app:letmeout@db.example.com"
+        assert hide(words) == words
+    run_keys.save("DB_URL", "app:let/me@db.example.com", "db.example.com")
+    assert redaction.hiding()("x://app:let%2Fme@db2") == f"x://app:{mark}@db2"
+
+
+# Every part of an address that is a secret is known, and no name in it.
+def test_each_secret_part_of_an_address_is_known_and_no_name():
+    mark = redaction.KNOWN
+
+    def hides(url, secrets, words):
+        run_keys.save("HOOK", url, "hub.example.com")
+        for hide in (redaction.hiding(), redaction.hiding(ends=True)):
+            for s in secrets:
+                assert hide(f"it is {s} there") == f"it is {mark} there", (url, s)
+            for w in words:
+                assert hide(f"it is {w} there") == f"it is {w} there", (url, w)
+
+    hides("https://hub.example.com/my-long-project-name-here/k9Xz82LmQ1", ["k9Xz82LmQ1"],
+          ["my-long-project-name-here", "https://hub.example.com/my-long-project-name-here/docs"])
+    hides("https://hub.example.com/app_2024/v1?key=a1B2c3D4e5&secret=Zx9Yw8Vu7Ts6Rq5&page=customers", ["a1B2c3D4e5", "Zx9Yw8Vu7Ts6Rq5"],
+          ["app_2024", "customers", "page=customers"])
+    hides("https://hub.example.com?token=qzvwkxmlrtpnbyhd", ["qzvwkxmlrtpnbyhd"], ["hub.example.com?token="])
+    hides("https://hub.example.com/x?api_key=customer&n=1", [], ["customer", "api_key=customers"])
+    assert redaction.hiding()("GET /y?api_key=customer&n=2") == f"GET /y?api_key={mark}&n=2"
+    hides("https://hub.example.com/3f2a9c1e-77b0-4d1c-9e55-0a1b2c3d4e5f/AbCdEfGhIj", ["3f2a9c1e-77b0-4d1c-9e55-0a1b2c3d4e5f", "AbCdEfGhIj"], [])
+    hides("https://ghtok3n9Zx8Yw7Vu6T@hub.example.com/team/project", ["ghtok3n9Zx8Yw7Vu6T"], ["team/project"])
+
+
+# What a database or a cloud takes as one line of settings: the password or key in it is known by itself, its other words are not.
+def test_the_secret_of_a_line_of_settings_is_known():
+    mark = redaction.KNOWN
+    for line, secret, others in (
+            ("host=localhost password=Xk92mLqP77v user=app dbname=main", "Xk92mLqP77v", "host=localhost password="),
+            ("AccountName=shop;AccountKey=qz7Vw93kLmR0pTx8Yb4c==;Endpoint=https://shop.example.com/", "qz7Vw93kLmR0pTx8Yb4c==", "AccountName=shop;"),
+            ("Server=tcp:db.example.com;User Id=app;Password=Xk92mLqP77v;", "Xk92mLqP77v", "Server=tcp:db.example.com;")):
+        run_keys.save("DB_LINE", line, "db.example.com")
+        for hide in (redaction.hiding(), redaction.hiding(ends=True)):
+            assert hide(f"it is {secret} there") == f"it is {mark} there" and hide(f"it is {others} there") == f"it is {others} there"
+            assert secret not in hide(line)
+    run_keys.save("DB_LINE", "host=localhost password=letmein user=app", "db.example.com")
+    assert redaction.hiding()("user=app password=letmein, letmein") == f"user=app password={mark}, letmein"
+
+
+# A password that an address writes with %40 is the same one without.
+def test_a_password_written_for_an_address_is_known_as_it_is():
+    run_keys.save("DB_URL", "postgres://app:Ab%40cD12xy9@db.example.com/main", "db.example.com")
+    for hide in (redaction.hiding(), redaction.hiding(ends=True)):
+        for said in ("Ab@cD12xy9", "Ab%40cD12xy9", "mysql://app:Ab%40cD12xy9@other"):
+            assert "cD12" not in hide(f"it is {said} there"), said
+
+
 # ---------------------------------------------- the places a text goes to a model from
 
 # Where Haskap opens a session with a model or lets one be asked, each with what cleans the texts there. A new one

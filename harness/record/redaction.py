@@ -113,6 +113,12 @@ _SERVICE, SAID = re.compile(r"(?:[a-z][a-z0-9]{1,7}[-_]){1,3}"), 4
 MAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # An address without its scheme: a name, its password (the group) and the host.
 _SIGNED_IN = re.compile(r"[^\s:/@]+:(\S+)@[\w-]+(?:\.[\w-]+)*(?::\d+)?(?:/\S*)?")
+# A word of a name (project, MyProject, app2024, 2024): none has more than 20 letters in a row.
+_NAMING = re.compile(r"(?:[A-Z][a-z]{2,19})+\d{0,4}|[a-z]{1,20}\d{0,4}|[A-Z]{1,20}\d{0,4}|\d{1,8}")
+# What an address calls a part of it that is a secret (?api_key=, &sig=).
+_SECRETS_NAME = re.compile(r"(?i).*(?:key|token|secret|password|passwd|pass|pwd|sig|signature|auth|credentials?|sas|code)")
+# One setting of a line of them (Server=db;Password=x, host=db password=x).
+_PAIR = re.compile(r"(?:^|[;\s])([A-Za-z][\w ]{0,40}?) ?= ?([^;\s]+)")
 # A sign-in as curl and browsers write it: the name and the password together, in base64.
 _BASIC = re.compile(r"(?i)(\bbasic\s+)([A-Za-z0-9+/_-]{8,}={0,2})")
 
@@ -141,9 +147,20 @@ def hiding(*, ends: bool = False) -> Callable[[str], str]:
     values = known_secrets()
     if not values:
         return lambda text: text
-    known = {w for v in values for w in _written(v)}
+    pieces, weak = [], set()
+    for v in values:
+        for piece, before, after in _secrets_of(v):
+            for p in dict.fromkeys((piece, urllib.parse.unquote(piece))):
+                if not before + after or _worth(p):
+                    pieces.append(p)
+                elif p:
+                    weak.add((before, p, after))
+    known = {w for v in (*values, *pieces) for w in _written(v)}
     find = re.compile("|".join(re.escape(v) for v in sorted(known, key=lambda v: (-len(v), v))))
-    pieces = [p for v in values if (p := _secret_of(v))]
+    signed = []
+    for before, p, after in weak:
+        any_way = "|".join(re.escape(w) for w in sorted(_written(p), key=len, reverse=True))
+        signed.append((before, after, re.compile(f"{re.escape(before)}(?:{any_way})" + (re.escape(after) or r"(?!\w)"))))
     parts = [(v, _head(v), _head(v[::-1])) for v in pieces]
 
     def sign_in(m: re.Match) -> str:
@@ -152,13 +169,18 @@ def hiding(*, ends: bool = False) -> Callable[[str], str]:
                                     not set(m[2]) & {"-", "_"} else b"-_").decode("utf-8", "replace")
         except ValueError:
             return m[0]
-        return m[1] + KNOWN if any(v in said for v in values) else m[0]
+        # (A password too ordinary to be known by itself is one after a name, as in its address.)
+        known_there = any(v in said for v in (*values, *pieces)) or (":", said.partition(":")[2], "@") in weak
+        return m[1] + KNOWN if known_there else m[0]
 
     def hide(text: str) -> str:
         if not text:
             return text
         was = text
         text = _BASIC.sub(sign_in, find.sub(KNOWN, text))
+        for before, after, it in signed:
+            if before in text:
+                text = it.sub(before + KNOWN + after, text)
         for v, first, last in parts:
             if v[:first] in text or v[-last:] in text:
                 text = _without_parts(text, v, first, last)
@@ -195,22 +217,64 @@ def stands_for_a_value(text: str) -> bool:
                                  and there[1].startswith(told[1]) for there in _around(text) for told in tuple(_TOLD))
 
 
-# Returns: The part of value ``v`` that is the secret: all of it, but of an address its password, its name to sign in
-#   with, or the longest part of its path; "" for one that is known only as a whole (a mail address, an address without any).
-def _secret_of(v: str) -> str:
+# Returns: The parts of value ``v`` that are the secret, each with the signs it is known between where it is too ordinary to be
+#   known by itself ("letmein" in ":letmein@"): all of ``v`` with none, but of an address its password, its name to sign in
+#   with, what it calls a key or a token, and each part of its path that is made of no words. Nothing for one that is known
+#   only as a whole (a mail address, an address without any). Of a line of settings (AccountName=a;AccountKey=x) it is what
+#   is called a key or a password there.
+def _secrets_of(v: str) -> list[tuple[str, str, str]]:
     if MAIL.fullmatch(v):
-        return ""
+        return []
+    pairs = _PAIR.findall(v) if _PAIR.match(v) else []
+    named = [s for name, value in pairs if _SECRETS_NAME.fullmatch(name) and (s := _said_secret(name, value.strip("'\"")))]
+    if len(pairs) > 1 and named:
+        return named
     _scheme, sep, rest = v.partition("://")
     if not sep:
         # (An address without its scheme: name:password@host. Any other "@" is one of the value's own signs.)
         plain = _SIGNED_IN.fullmatch(v)
-        return v if plain is None else _worth(plain[1])
-    host = rest.partition("/")[0]
+        return [(v, "", "")] if plain is None else [(plain[1], ":", "@")]
+    host = re.split(r"[/?#]", rest, maxsplit=1)[0]
     # (A password with a "/" in it as it is ends the host too early.)
-    who, at, _ = (rest if "@" not in host and re.search(r":\D", host) else host).rpartition("@")
+    who, at, _after = (rest if "@" not in host and re.search(r":\D", host) else host).rpartition("@")
+    rest, out = rest[len(who) + len(at):] if at else rest, []
     if at:
-        return _worth(who.partition(":")[2] or who)
-    return _worth(max(re.split(r"[/?&=#]", rest.partition("/")[2]), key=len))
+        name, colon, password = who.partition(":")
+        if password:
+            out.append((password, ":", "@"))
+        if _odd(name) and (not password or len(name) >= PREFIX) or not colon and _worth(name):
+            out.append((name, "", ""))
+    places = []
+    for part in re.split(r"[/?&#;]", rest)[1:]:
+        name, equals, value = part.partition("=")
+        if equals and _SECRETS_NAME.fullmatch(name):
+            out += filter(None, [_said_secret(name, value)])
+        else:
+            places.append(value if equals else part)
+    odd = [p for p in places if _odd(p)]
+    if not odd and not out:
+        odd = sorted((p for p in places if _worth(p) and not _named(p)), key=len)[-1:]
+    return out + [(p, "", "") for p in odd]
+
+
+# Returns: ``value``, which an address or a list of settings calls ``name``, a secret's, as _secrets_of says it; None for one
+#   of a few characters. (Letters alone may be a secret there: a long one is known by itself, as a whole.)
+def _said_secret(name: str, value: str) -> tuple[str, str, str] | None:
+    if len(value) >= LEAST_WORD or _worth(value):
+        return value, "", ""
+    return (value, f"{name}=", "") if len(value) >= SAID else None
+
+
+# Returns: Whether part ``s`` of an address is words, or words and numbers, joined as in a name (my-project, app_2024).
+def _named(s: str) -> bool:
+    words = re.split(r"[-_.+~ ]+", s)
+    return len(words) > 1 and all(not w or _NAMING.fullmatch(w) for w in words)
+
+
+# Returns: Whether part ``s`` of an address is made of no words: letters and digits mixed, or letters no word has.
+def _odd(s: str) -> bool:
+    odd = [w for w in re.split(r"[-_.+~ ]+", urllib.parse.unquote(s)) if w and not _NAMING.fullmatch(w)]
+    return len(s) >= MIN_KNOWN and (len(odd) > 1 or any(len(w) >= LEAST_PIECE for w in odd))
 
 
 # Returns: Part ``s`` of an address if it is long and odd enough to be known by itself, else "".

@@ -153,8 +153,9 @@ def _masked(value: str) -> str:
     return "…" + value[-4:] if len(value) >= 12 else "…"
 
 
-# An ordinary word (none has more than 20 letters), or some written together with capitals (CustomerData), with a number after it.
-_WORD = re.compile(r"(?:[A-Z][a-z]{2,20})+\d{0,4}|([^\W\d_]{1,20})\d{0,4}")
+# An ordinary word (none has more than 20 letters), or some written together with capitals (CustomerData), with a number after it; or a
+#   number alone (customer_data_2024).
+_WORD = re.compile(r"(?:[A-Z][a-z]{2,20})+\d{0,4}|([^\W\d_]{1,20})\d{0,4}|\d{1,8}")
 
 
 # Returns: Whether ``value`` may well stand in a person's own code or text for something else: shorter than 12 characters, up
