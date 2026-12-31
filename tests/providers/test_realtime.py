@@ -4,20 +4,18 @@
 #   (never the grant); a response the client asks for given an output limit within the bound,
 #   reserved at its worst case before it runs and charged from its response.done usage, each
 #   recorded; a response the spending limit cannot cover not started, the client told why; the
-#   session refused unsent without the key or for a model with no pinned price; responses at once
-#   held under the day's cap on keys; and the in-jail interception's request for a websocket kept
-#   open for it.
-# Used by: pytest (scripts/run_tests.py collects it).
+#   session refused unsent without the key or for a model with no pinned price; and the in-jail
+#   interception's request for a websocket kept open for it.
+# Used by: pytest (scripts/run_tests.py collects it), tests/providers/test_realtime_waits.py (its
+#   client).
 #
 # Nothing is called or billed: OpenAI is a stand-in websocket on loopback.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import socket
 import threading
-import time
 
 import pytest
 
@@ -198,70 +196,6 @@ def test_a_response_the_limit_cannot_cover_is_not_started(tmp_path, monkeypatch)
         up.close()
     assert "not started" in err["error"]["message"]
     assert not any(x[0] == "event" and x[1]["type"] == "response.create" for x in up.seen)
-
-
-# Two asked for at once, each held at the most it can cost, where the day's cap on keys has room for one: the
-# second is sent once the first cost what it cost. One that OpenAI starts by itself runs already and cannot
-# wait: it is cancelled.
-def test_responses_at_once_do_not_pass_the_days_cap(tmp_path, monkeypatch):
-    from harness.runtime import key_spend_cap
-
-    done, together = threading.Event(), []
-
-    class Slow(_OpenAI):
-        def _one(self, conn):
-            f = conn.makefile("rb")
-            fields = {k.lower(): v.strip() for k, _, v in (
-                ln.decode().partition(":") for ln in iter(f.readline, b"\r\n"))}
-            conn.sendall(("HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: "
-                          f"{rt.accept_key(fields['sec-websocket-key'])}\r\n\r\n").encode())
-
-            def say(kind, rid, **more):
-                conn.sendall(rt.frame(rt.TEXT, json.dumps(
-                    {"type": kind, "response": {"id": rid, **more}}).encode(), False))
-
-            def answer(n):
-                say("response.created", f"resp_{n}")
-                if n == 1:
-                    say("response.created", "resp_own")
-                    done.wait(20)
-                say("response.done", f"resp_{n}", status="completed", usage=USAGE)
-
-            n = 0
-            with contextlib.suppress(EOFError, OSError):
-                while True:
-                    ev = json.loads(rt.read_message(f)[1])
-                    self.seen.append(ev["type"])
-                    if ev["type"] == "response.create":
-                        n += 1
-                        together.append(not done.is_set())
-                        threading.Thread(target=answer, args=(n,), daemon=True).start()
-
-    up = Slow()
-    p, _led, token = _world(monkeypatch, tmp_path, up)
-    price = rt.price_of("gpt-realtime-2.1-mini")
-    worst, before = rt.Meter("gpt-realtime-2.1-mini", price).worst(4096), key_spend_cap.spent()
-    try:
-        assert key_spend_cap.save(round(before + worst * 1.4 + 0.005, 2))["ok"]
-        s, f, _status = _open(p.base_url, token)
-        _send(s, {"type": "response.create"})
-        _send(s, {"type": "response.create"})
-        assert "cancelled" in _until(f, "error")["error"]["message"]
-        time.sleep(0.6)
-        assert together == [True]
-        done.set()
-        _until(f, "response.done")
-        _until(f, "response.done")
-        f.close()
-        s.close()
-        cost = rt.cost(price, USAGE)
-        assert together == [True, False] and "response.cancel" in up.seen
-        assert key_spend_cap.spent() == pytest.approx(before + cost * 2, abs=1e-5)
-    finally:
-        done.set()
-        p.stop()
-        up.close()
-        key_spend_cap.save(None)
 
 
 @pytest.mark.parametrize("case", ["no-key", "no-price", "not-openai"])

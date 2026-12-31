@@ -46,18 +46,39 @@ impl Program {
     }
 }
 
+// What the folders followed from at one moment: the environment variables' values as os.environ holds them
+// (each the very object: one set anew is another, even to the same text) and the program.
+#[pyclass(frozen)]
+struct Stand {
+    env: Vec<Option<Py<PyAny>>>,
+    program: Program,
+}
+
+impl Stand {
+    // Returns: Whether nothing was set between this moment and ``other``.
+    fn is(&self, other: &Stand) -> bool {
+        let same = |pair: (&Option<Py<PyAny>>, &Option<Py<PyAny>>)| match pair {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.is(b),
+            _ => false,
+        };
+        self.env.len() == other.env.len()
+            && self.env.iter().zip(&other.env).all(same)
+            && self.program.is(&other.program)
+    }
+}
+
 #[derive(Default)]
 struct Held {
-    env: Vec<Option<OsString>>,
-    program: Program,
+    at: Option<Py<Stand>>,
     folders: HashMap<String, Py<PyAny>>,
 }
 
-// Folders by name, each kept while the environment variables ``names`` and the program stay what they were
-// when it was worked out.
+// Folders by name, each kept while the environment variables ``names`` (as os.environ's table has them)
+// and the program stay what they were when it was worked out.
 #[pyclass(frozen)]
 struct Folders {
-    names: Vec<String>,
+    names: Vec<Py<PyAny>>,
     held: Mutex<Held>,
 }
 
@@ -80,14 +101,39 @@ pub fn tested(py: Python<'_>) -> PyResult<bool> {
     Ok(all.contains(intern!(py, "pytest"))? || all.contains(intern!(py, "_pytest"))?)
 }
 
+// Returns: The table os.environ reads its values from; None when something else stands in for os.environ.
+//   (The process's own environment is not asked: Python sets that first and its table a moment later, so
+//   another thread would see a change here that harness/paths.py does not see yet.)
+fn environment(py: Python<'_>) -> PyResult<Option<Bound<'_, PyDict>>> {
+    let environ = py
+        .import(intern!(py, "os"))?
+        .getattr(intern!(py, "environ"))?;
+    let table = environ.getattr_opt(intern!(py, "_data"))?;
+    Ok(table.and_then(|t| t.cast_into().ok()))
+}
+
 #[pymethods]
 impl Folders {
     #[new]
-    fn new(names: Vec<String>) -> Self {
-        Folders {
-            names,
+    fn new(py: Python<'_>, names: Vec<Bound<'_, PyAny>>) -> PyResult<Self> {
+        let environ = py.import("os")?.getattr("environ")?;
+        let key = |name| Ok(environ.call_method1("encodekey", (name,))?.unbind());
+        Ok(Folders {
+            names: names.into_iter().map(key).collect::<PyResult<_>>()?,
             held: Mutex::default(),
-        }
+        })
+    }
+
+    // Returns: What the folders follow from now; None when that cannot be told (os.environ replaced).
+    fn now(&self, py: Python<'_>) -> PyResult<Option<Stand>> {
+        let Some(table) = environment(py)? else {
+            return Ok(None);
+        };
+        let value = |name: &Py<PyAny>| Ok(table.get_item(name)?.map(Bound::unbind));
+        Ok(Some(Stand {
+            env: self.names.iter().map(value).collect::<PyResult<_>>()?,
+            program: Program::now(py)?,
+        }))
     }
 
     // Returns: The folder kept as ``name``, or None when it is to be worked out (again).
@@ -95,37 +141,42 @@ impl Folders {
         if tested(py)? {
             return Ok(None);
         }
-        let program = Program::now(py)?;
+        let Some(now) = self.now(py)? else {
+            return Ok(None);
+        };
         let held = self.held.lock_py_attached(py);
         let held = held.unwrap_or_else(|e| e.into_inner());
-        let same = held.env.len() == self.names.len()
-            && held.program.is(&program)
-            && self
-                .names
-                .iter()
-                .zip(&held.env)
-                .all(|(name, had)| std::env::var_os(name) == *had);
-        Ok(held
-            .folders
-            .get(name)
-            .filter(|_| same)
-            .map(|f| f.clone_ref(py)))
+        let same = held.at.as_ref().is_some_and(|at| at.get().is(&now));
+        let folder = held.folders.get(name).filter(|_| same);
+        Ok(folder.map(|f| f.clone_ref(py)))
     }
 
-    // Keeps ``folder`` as ``name``, and drops what was kept under another environment or program.
-    fn keep(&self, py: Python<'_>, name: String, folder: Py<PyAny>) -> PyResult<()> {
-        let env: Vec<_> = self.names.iter().map(std::env::var_os).collect();
-        let program = Program::now(py)?;
+    // Keeps ``folder`` as ``name``, unless the environment or the program changed since ``began``, when the
+    // working out of it began (now()): another thread may have changed them in the middle of it. Drops what
+    // was kept under another environment or program.
+    fn keep(
+        &self,
+        py: Python<'_>,
+        name: String,
+        folder: Py<PyAny>,
+        began: Py<Stand>,
+    ) -> PyResult<()> {
+        if !self.now(py)?.is_some_and(|now| now.is(began.get())) {
+            return Ok(());
+        }
         let held = self.held.lock_py_attached(py);
         let mut held = held.unwrap_or_else(|e| e.into_inner());
-        if held.env != env || !held.program.is(&program) {
-            *held = Held {
-                env,
-                program,
+        let mut before = None;
+        if !held.at.as_ref().is_some_and(|at| at.get().is(began.get())) {
+            let fresh = Held {
+                at: Some(began),
                 folders: HashMap::new(),
             };
+            before = Some(std::mem::replace(&mut *held, fresh));
         }
-        held.folders.insert(name, folder);
+        let other = held.folders.insert(name, folder);
+        drop(held); // what is let go of is Python's, and goes once nothing is held
+        drop((before, other));
         Ok(())
     }
 }

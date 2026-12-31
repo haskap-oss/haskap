@@ -4,8 +4,9 @@
 #   it. A plan (a subscription) is never capped here: Haskap does not count or stop a plan's
 #   use. Nothing is capped until the owner sets a cap.
 # Used by: harness.runtime.proxy and its Rust (src/runtime/proxy_ask.rs), which hold() a paid request
-#   before it is sent and settle() it once it is answered, harness.providers.search.key_search (the same
-#   for a paid search), harness.ui.server (GET/POST /api/key-spend-cap), tests/spending/test_key_spend_cap.py.
+#   before it is sent and settle() it once it is answered, harness.runtime.realtime and
+#   harness.providers.search.key_search (the same for a voice's response and for a paid search),
+#   harness.ui.server (GET/POST /api/key-spend-cap), tests/spending/test_key_spend_cap.py.
 #
 # The cap is kept in <config dir>/key-spend-cap.json: {"version": 1, "usd_per_day": <number or
 # null>, "saved_at"}. The day's spending is kept in <data dir>/spend/<YYYY-MM-DD>.json (the
@@ -177,7 +178,8 @@ def _in_flight() -> dict[str, dict]:
 
 # Holds ``usd``, the most a request can cost, under the day's cap until it is settled: the check
 # and the hold are made together, across every process. Where only what other requests are held at is in
-# the way it waits for them, as long as ``stop`` returns "" (else why it is not to be sent any more).
+# the way it waits for them, as long as ``stop`` returns "" (else why it is not to be sent any more, or
+# waits no longer here).
 # Inputs: ``estimate`` as refusal's: such a cost must be a number of dollars, cap or no cap.
 # Returns: (the hold, "" when nothing needs one: no cap, or it costs nothing), "") or (None, why it may
 #   not be sent: as refusal, or stop's).
@@ -212,9 +214,11 @@ def hold(usd: float | None, estimate: bool = True,
                     return _hold(held, amount), ""
         except (OSError, ValueError):
             return None, UNREADABLE
-        with _settled:
-            _settled.wait(WAIT_S)
         why = stop()
+        if not why:
+            with _settled:
+                _settled.wait(WAIT_S)
+            why = stop()
         if why:
             return None, why
 

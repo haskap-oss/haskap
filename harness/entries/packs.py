@@ -787,7 +787,7 @@ class PackPlugin:
 
 # Returns: The plugins of pack ``pack`` (manifest pack.plugins), each read from its folder in
 #   the pinned source: its name from its .claude-plugin/plugin.json, and every entry at its
-#   root but those Haskap makes (_MADE), links resolved; () for a pack without them.
+#   root but those Haskap makes (pack_parts.rs' MADE), links resolved; () for a pack without them.
 # Errors: ValueError for a folder that is missing or leads out of its source, a plugin
 #   manifest that cannot be read or names it oddly, two plugins of one name, or an entry
 #   leading out of its plugin.
