@@ -161,6 +161,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::providers::limits::part as limits;
     #[pymodule_export]
+    use crate::providers::local_models::part as local_models;
+    #[pymodule_export]
     use crate::providers::models_dev::part as models_dev;
     #[pymodule_export]
     use crate::providers::openrouter::part as openrouter;
