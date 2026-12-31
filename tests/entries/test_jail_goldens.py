@@ -20,13 +20,15 @@ from pathlib import Path
 import pytest
 
 from harness.platform.macos import macos_jail
-from harness.runtime import confine_check, host_view
+from harness.runtime import confine_check, host_view, jail_tie
 
 BWRAP = "/usr/bin/bwrap"
 HOST = ["--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin"]
 BASE = [BWRAP, "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-ipc",
         "--unshare-uts", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
         "--tmpfs", "/run", *HOST]
+# What ends a jail whose Haskap is gone (harness.runtime.jail_tie): its bind, last of all, and what starts the rest.
+TIE, FIRST = jail_tie.bind(), jail_tie.started(())
 
 
 # The goldens pin a bubblewrap command (on a Mac a Seatbelt one); on Windows the same JailSpec
@@ -87,7 +89,8 @@ def test_codex_jail_argv_golden(host, tmp_path):
         return
     assert got == [*BASE, "--tmpfs", str(host), "--ro-bind", str(binary_dir), str(binary_dir),
                    "--bind", str(home), str(home), "--bind", str(work), str(work),
-                   "--bind", str(sock), str(sock), "--chdir", str(work), "--",
+                   "--bind", str(sock), str(sock),
+                   *TIE, "--chdir", str(work), "--", *FIRST,
                    "codex", "app-server"]
 
 
@@ -104,7 +107,7 @@ def test_codex_jail_argv_golden_workdir_inside_home(host, tmp_path):
         _assert_seatbelt(got, ["codex"], chdir=work, ro=[binary_dir], rw=[home], not_rw=[work])
         return
     assert got == [*BASE, "--tmpfs", str(host), "--ro-bind", str(binary_dir), str(binary_dir),
-                   "--bind", str(home), str(home), "--chdir", str(work), "--", "codex"]
+                   "--bind", str(home), str(home), *TIE, "--chdir", str(work), "--", *FIRST, "codex"]
 
 
 # Kimi Code: empty home, the read-only paths, Haskap's Kimi directory writable and HOME
@@ -124,7 +127,8 @@ def test_kimi_jail_argv_golden(host, tmp_path, monkeypatch):
     assert got == [*BASE, "--tmpfs", str(host),
                    "--ro-bind", str(ro[0]), str(ro[0]), "--ro-bind", str(ro[1]), str(ro[1]),
                    "--bind", str(root), str(root), "--setenv", "HOME", str(home),
-                   "--bind", str(sock), str(sock), "--chdir", str(work), "--",
+                   "--bind", str(sock), str(sock),
+                   *TIE, "--chdir", str(work), "--", *FIRST,
                    "node", "kimi"]
 
 
@@ -155,7 +159,7 @@ def test_claude_jail_argv_golden(host, tmp_path, monkeypatch):
     got = claude_code.jail_argv(["-p", "hi"], sockets=[sock])
     assert got == [*BASE, "--tmpfs", str(host), "--ro-bind", str(pkg), str(pkg),
                    "--bind", str(prof_home), str(prof_home), *empty(prof_home), "--bind", str(sock), str(sock),
-                   "--chdir", str(work), "--", str(pkg / "claude"), "-p", "hi"]
+                   *TIE, "--chdir", str(work), "--", *FIRST, str(pkg / "claude"), "-p", "hi"]
 
 
 # Claude Code with a network way out: no network of its own, the way-out socket bound at
@@ -184,7 +188,7 @@ def test_claude_jail_argv_golden_with_forwarder(host, tmp_path, monkeypatch):
                    "--unshare-net", "--bind", str(out), "/run/haskap-standin.sock",
                    "--ro-bind", str(claude_code.FORWARD), "/run/haskap-forward.py",
                    "--tmpfs", "/run/systemd/resolve",
-                   "--chdir", str(work), "--", "/usr/bin/python3", "-I",
+                   *TIE, "--chdir", str(work), "--", *FIRST, "/usr/bin/python3", "-I",
                    "/run/haskap-forward.py", str(claude_code.STANDIN_PORT),
                    "/run/haskap-standin.sock", "--", str(pkg / "claude"), "-p", "hi"]
 

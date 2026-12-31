@@ -52,7 +52,7 @@ from http.client import responses as HTTP_REASONS
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from harness.runtime import container, container_files, jail, memory_limit
+from harness.runtime import container, container_files, jail, jail_tie, memory_limit
 
 # The API version Haskap reports; docker-py uses it verbatim as the path prefix. 1.44 is new
 # enough for Mounts (>= 1.30) and exec WorkingDir (>= 1.35) that Strix sends.
@@ -616,6 +616,8 @@ class Engine:
         else:
             base += ["--unshare-net"]
             run = list(argv)
+        base += jail_tie.bind()
+        run = [*root.through_host(jail_tie.started(())), *run]
         rest = ["--chdir", cwd or "/", "--", *run]
         jailed([*base, *rest])
         # (What was checked names each place; what is run binds the places held: every bubblewrap that
