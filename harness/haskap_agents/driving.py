@@ -135,16 +135,16 @@ def _answers(text: str) -> str:
 
 
 def _workflow(folder: Path) -> dict:
-    from harness.host import graph
+    from harness.host import run_files
 
-    got = graph.read_json(Path(folder) / graph.HOST_DIR / graph.WORKFLOW)
+    got = run_files.read_json(Path(folder) / run_files.HOST_DIR / run_files.WORKFLOW)
     return got if isinstance(got, dict) else {}
 
 
 # Returns: How long step ``n`` of run ``folder`` took the last time, against what was expected, as
 #   text; "" when either is not known.
 def _took(folder: Path, n: dict) -> str:
-    runs = step_time.runs_by_node(step_time.estimate._jsonl(folder / "audit.jsonl")).get(str(n.get("id"))) or []
+    runs = step_time.runs_by_node(step_time.estimate._jsonl(folder / "audit.jsonl", events=step_time.RUNS)).get(str(n.get("id"))) or []
     a, b = (step_time.epoch(runs[-1][k]) for k in ("start", "end")) if runs else (None, None)
     got = step_time.of_node(n, folder.parent, folder.name) if a is not None and b is not None else None
     return (f" It took {step_time.words(b - a)}; {step_time.words(got['seconds'])} was expected."
@@ -829,9 +829,9 @@ class Driver:
 
 # Returns: What run ``folder`` has spent, in US dollars (its ledger as it was last written).
 def _spent(folder: Path) -> float:
-    from harness.host import graph
+    from harness.host import run_files
 
-    got = graph.read_json(Path(folder) / graph.HOST_DIR / "ledger.json")
+    got = run_files.read_json(Path(folder) / run_files.HOST_DIR / "ledger.json")
     usd = got.get("usd") if isinstance(got, dict) else None
     return float(usd) if isinstance(usd, int | float) else 0.0
 

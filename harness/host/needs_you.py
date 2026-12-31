@@ -27,6 +27,9 @@ import re
 import time
 from pathlib import Path
 
+from harness.platform import native
+
+_native = native.part("needs_you")
 EXPLANATIONS = "explanations.jsonl"
 # Haskap's short frame, before the skill: what the records are, that they are data, and that
 #   the skill's questions are answered in the request (a run page cannot ask them back).
@@ -89,20 +92,10 @@ def _json(path: Path):
         return None
 
 
-def _rows(path: Path) -> list[dict]:
-    out = []
-    try:
-        with open(path, encoding="utf-8") as fh:
-            for line in fh:
-                try:
-                    r = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(r, dict):
-                    out.append(r)
-    except OSError:
-        return []
-    return out
+# Returns: The rows of record ``path`` that are JSON objects, [] for one that cannot be read; ``events``: only those of
+#   these events. (An audit is read on from where it was read to last: harness/platform/shared/native/src/host/needs_you.rs.)
+def _rows(path: Path, *events: str) -> list[dict]:
+    return _native.rows(path, "event", events)
 
 
 def _first(text: str, n: int = 240) -> str:
@@ -112,11 +105,7 @@ def _first(text: str, n: int = 240) -> str:
 
 # Returns: The latest checked candidate's checks.json ({} when none).
 def _candidate(folder: Path) -> dict:
-    cand = _json(folder / "host" / "candidate.json")
-    if not isinstance(cand, dict) or not cand.get("folder"):
-        return {}
-    got = _json(Path(cand["folder"]) / "checks.json")
-    return got if isinstance(got, dict) else {}
+    return _native.candidate(folder) or {}
 
 
 # Returns: What a suite of a change's record (checks.json, "suites") is called in a sentence.
@@ -188,7 +177,7 @@ def _disagree(record: dict) -> str:
 #   step, a result not reviewed.
 def reasons(folder: Path) -> list[str]:
     folder = Path(folder)
-    audit = _rows(folder / "audit.jsonl")
+    audit = _rows(folder / "audit.jsonl", "host_result_check", "host_step")
     out: list[str] = []
     record = _candidate(folder)
     tests = _tests(record)
@@ -214,7 +203,7 @@ def reasons(folder: Path) -> list[str]:
         out += _check_reason(r)
         if r.get("check") == "findings":
             checked_steps.add(r.get("node"))
-    refused = [r for r in _rows(folder / "risk-checks.jsonl") if r.get("decision") == "block"]
+    refused = _native.rows(folder / "risk-checks.jsonl", "decision", ["block"])
     if refused:
         cmd = str(((refused[0].get("action") or {}).get("command")) or "")
         out.append(tr_n(len(refused), "Haskap refused {n} command it judged risky (first: "
@@ -344,8 +333,8 @@ def packet(folder: Path, c: dict) -> str:
     t = record.get("tests") if isinstance(record.get("tests"), dict) else {}
     if t.get("summary"):
         parts.append("The tests' summary:\n" + str(t["summary"])[-3000:])
-    for r in _rows(folder / "audit.jsonl"):
-        if r.get("event") in ("host_result_check", "host_step") and r.get("detail"):
+    for r in _rows(folder / "audit.jsonl", "host_result_check", "host_step"):
+        if r.get("detail"):
             parts.append(f"[{r.get('event')} {r.get('node')}] {str(r['detail'])[:1500]}")
     text = "\n\n".join(parts)
     return text[:MAX_RECORDS]

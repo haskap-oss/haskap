@@ -260,9 +260,9 @@ class RouteRun:
 # Returns: The plan of ``run`` as it is now, whole (host/workflow.json): it may have been changed
 #   while its routes ran.
 def plan_now(run) -> hw.HostWorkflow:
-    from harness.host import graph
+    from harness.host import run_files
 
-    got = graph.read_json(run.host_dir / graph.WORKFLOW)
+    got = run_files.read_json(run.host_dir / run_files.WORKFLOW)
     return hw.parse(got) if isinstance(got, dict) else run.workflow
 
 
@@ -336,18 +336,18 @@ def run_routes(run, journal, node, visit: int, results: dict, state: dict) -> di
 class State:
 
     def __init__(self, path: Path) -> None:
-        from harness.host import graph
+        from harness.host import run_files
 
-        self.path, self.doc = path, graph.read_json(path) or {}
+        self.path, self.doc = path, run_files.read_json(path) or {}
 
     def __getitem__(self, key: str) -> dict:
         return self.doc.setdefault(key, {})
 
     def save(self, **fields) -> None:
-        from harness.host import graph
+        from harness.host import run_files
 
         self.doc.update(fields)
-        graph.write_json(self.path, self.doc)
+        run_files.write_json(self.path, self.doc)
 
 
 # Gives every route its copy of the run's working copy, once (a copy cut short is made again).
@@ -797,7 +797,7 @@ def _tidy(node, routes: dict[str, RouteRun], folder: Path) -> None:
 #   "trail", "steps"}); with ``moved``, a step that worked in its route's copy is said to have
 #   worked in the run's, where its work now is.
 def _state_of(run, node, stands: dict[str, Stand], *, moved: bool) -> dict:
-    from harness.host import graph
+    from harness.host import run_files
 
     out: dict = {"results": {}, "visits": {}, "taken": {}, "trail": [], "steps": 0}
     for r in node.routes:
@@ -805,7 +805,7 @@ def _state_of(run, node, stands: dict[str, Stand], *, moved: bool) -> dict:
         v = stands[r.id].values
         for k, got in (v.get("results") or {}).items():
             if k in mine:
-                here = {"workspace": graph._rel(run.workspace, run.run_dir)} \
+                here = {"workspace": run_files._rel(run.workspace, run.run_dir)} \
                     if moved and got.get("shared") and run.workspace is not None else {}
                 out["results"][k] = {**got, **here}
         out["visits"].update({k: n for k, n in (v.get("visits") or {}).items() if k in mine})

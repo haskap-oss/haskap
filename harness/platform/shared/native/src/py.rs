@@ -517,11 +517,16 @@ fn in_seconds(us: i64) -> f64 {
 
 // Returns: The seconds since 1970 of ISO time ``text``; 0 for what is none.
 pub fn epoch(text: &str) -> PyResult<f64> {
+    Ok(instant(text)?.unwrap_or(0.0))
+}
+
+// Returns: The seconds since 1970 of ISO time ``text``, None for what is none.
+pub fn instant(text: &str) -> PyResult<Option<f64>> {
     if text.is_empty() {
-        return Ok(0.0);
+        return Ok(None);
     }
     if let Some(us) = utc_micros(text) {
-        return Ok(in_seconds(us));
+        return Ok(Some(in_seconds(us)));
     }
     Python::attach(|py| {
         let read = || {
@@ -531,10 +536,10 @@ pub fn epoch(text: &str) -> PyResult<f64> {
                 .call_method0("timestamp")?
                 .extract()
         };
-        read().or_else(|e: PyErr| {
+        read().map(Some).or_else(|e: PyErr| {
             let none = e.is_instance_of::<pyo3::exceptions::PyValueError>(py)
                 || e.is_instance_of::<pyo3::exceptions::PyTypeError>(py);
-            if none { Ok(0.0) } else { Err(e) }
+            if none { Ok(None) } else { Err(e) }
         })
     })
 }

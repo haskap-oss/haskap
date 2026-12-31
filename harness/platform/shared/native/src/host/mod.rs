@@ -1,0 +1,12 @@
+// harness/platform/shared/native/src/host/mod.rs
+// Purpose: What Haskap's host works out of a workflow and of a run's folder in Rust.
+// Used by: harness/platform/shared/native/src/lib.rs.
+
+pub mod deliverables;
+pub mod estimate;
+pub mod evidence;
+pub mod needs_you;
+pub mod publish;
+pub mod replan;
+pub mod step_time;
+pub mod workflow;

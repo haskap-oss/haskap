@@ -100,7 +100,7 @@ def _python_tests(rows) -> bool:
 #   person's folder, waiting for their Add.
 # Returns: The node's result, with the reasons as its note for the agent that works again.
 def of_run(run, node, visit: int) -> dict:
-    from harness.host import graph
+    from harness.host import run_files
 
     wanted = node.custom_entry
     work = run.host_dir / "custom-entry" / str(visit)
@@ -139,7 +139,7 @@ def of_run(run, node, visit: int) -> dict:
         failed = "cannot_verify"
         problems = [saying("Its folder cannot be read: {why}.", why=exc.strerror or "error")]
     words = [saying_text(p, english=True) for p in problems]
-    graph.write_json(work.parent / LAST, {"digest": digest, "problems": problems})
+    run_files.write_json(work.parent / LAST, {"digest": digest, "problems": problems})
     return {"status": "completed", "outcome": failed if words else "passed",
             "detail": "; ".join(words)[:4000] or "; ".join(
                 ["it passed every check", *(saying_text(u, english=True) for u in untried)])[:4000],

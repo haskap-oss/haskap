@@ -155,7 +155,7 @@ def _waiting_places(audit: list[dict]) -> dict[str, str]:
 #   "more_running", "waiting_for_the_person", "paused"}, each only when there is one;
 #   {"running": []} when none is.
 def runs_now(root: Path | None = None) -> dict:
-    from harness.host import estimate, graph, runs
+    from harness.host import estimate, run_files, runs
     from harness.ui import host_runs
 
     out: dict = {"running": []}
@@ -168,7 +168,7 @@ def runs_now(root: Path | None = None) -> dict:
             held[r["state"]] += 1
     for r in live[:MOST_RUNS]:
         folder = Path(r["folder"])
-        wf = graph.read_json(folder / graph.HOST_DIR / graph.WORKFLOW)
+        wf = run_files.read_json(folder / run_files.HOST_DIR / run_files.WORKFLOW)
         machine = {s["id"]: s["machine"] for s in host_runs.flow_of(wf)}
         stages = [s for s in host_runs.stages_of(folder, wf, "running") if s["id"] in machine]
         queued = _waiting_places(estimate._jsonl(folder / "audit.jsonl"))

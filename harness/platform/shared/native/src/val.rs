@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use indexmap::{Equivalent, IndexMap};
 use pyo3::IntoPyObjectExt;
-use pyo3::exceptions::PyTypeError;
+use pyo3::exceptions::{PyAttributeError, PyRecursionError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 
@@ -22,6 +22,17 @@ const DIGITS: usize = 4300;
 const DEEPEST: usize = 500;
 // How deep one is held at all, about as deep as Python code follows one: what goes over it follows it into itself.
 const HELD: usize = 900;
+
+// Returns: One level below ``depth``, for a function that follows data into itself. Errors: Python's RecursionError
+//   once that is too deep.
+pub fn below(depth: usize) -> PyResult<usize> {
+    if depth > HELD {
+        return Err(PyRecursionError::new_err(
+            "maximum recursion depth exceeded",
+        ));
+    }
+    Ok(depth + 1)
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Val {
@@ -52,6 +63,11 @@ impl Equivalent<Text> for Key<'_> {
 // Returns: What ``of`` has under ``key``.
 pub fn get<'a>(of: &'a Dict, key: &str) -> Option<&'a Val> {
     of.get(&Key(key.as_bytes()))
+}
+
+// Returns: What ``of`` has under ``key``, to be changed.
+pub fn get_mut<'a>(of: &'a mut Dict, key: &str) -> Option<&'a mut Val> {
+    of.get_mut(&Key(key.as_bytes()))
 }
 
 impl Val {
@@ -178,6 +194,36 @@ pub fn each_of(value: Option<&Val>) -> PyResult<&[Val]> {
     Err(PyTypeError::new_err(said))
 }
 
+// Returns: What ``value`` has as a dict. Errors: Python's AttributeError for what is none.
+pub fn held(value: &Val) -> PyResult<&Dict> {
+    let kind = match value {
+        Val::Dict(d) => return Ok(d),
+        Val::None => "NoneType",
+        Val::Bool(_) => "bool",
+        Val::Int(_) | Val::Big(_) => "int",
+        Val::Float(_) => "float",
+        Val::Str(_) => "str",
+        Val::List(_) => "list",
+    };
+    let said = format!("'{kind}' object has no attribute 'get'");
+    Err(PyAttributeError::new_err(said))
+}
+
+// Returns: What a loop over ``value or ()`` goes over, each a dict. Errors: TypeError for what cannot be gone over,
+//   AttributeError for one that is no dict (a text's letters and a dict's names are none).
+pub fn each_held(value: Option<&Val>) -> PyResult<Vec<&Val>> {
+    if let Some(Val::Str(_) | Val::Dict(_)) = value
+        && value.is_some_and(Val::truthy)
+    {
+        held(&Val::str(""))?;
+    }
+    let all = each_of(value)?;
+    for v in all {
+        held(v)?;
+    }
+    Ok(all.iter().collect())
+}
+
 // Returns: ``a == b``, as Python has it: 1, 1.0 and True are the same.
 pub fn same(a: &Val, b: &Val) -> bool {
     match (a, b) {
@@ -214,11 +260,7 @@ impl<'py> FromPyObject<'_, 'py> for Val {
 }
 
 fn from_python(any: &Bound<'_, PyAny>, deep: usize) -> PyResult<Val> {
-    if deep > HELD {
-        return Err(pyo3::exceptions::PyRecursionError::new_err(
-            "maximum recursion depth exceeded",
-        ));
-    }
+    let deeper = below(deep)?;
     if any.is_none() {
         return Ok(Val::None);
     }
@@ -243,14 +285,14 @@ fn from_python(any: &Bound<'_, PyAny>, deep: usize) -> PyResult<Val> {
             let key = k
                 .extract()
                 .map_err(|_| PyTypeError::new_err(format!("keys must be str, not {}", kind(&k))))?;
-            out.insert(key, from_python(&v, deep + 1)?);
+            out.insert(key, from_python(&v, deeper)?);
         }
         return Ok(Val::Dict(out));
     }
     if any.is_instance_of::<PyList>() || any.is_instance_of::<PyTuple>() {
         let mut out = Vec::with_capacity(any.len()?);
         for v in any.try_iter()? {
-            out.push(from_python(&v?, deep + 1)?);
+            out.push(from_python(&v?, deeper)?);
         }
         return Ok(Val::List(out));
     }
