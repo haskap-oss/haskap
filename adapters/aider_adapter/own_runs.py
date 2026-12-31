@@ -20,6 +20,7 @@ import uuid
 from pathlib import Path
 
 from adapters._shared import own_sessions
+from harness.runtime import anchored
 
 # The name of the entry's terminal entry point.
 TERMINAL = "terminal"
@@ -85,7 +86,7 @@ def inputs(at: own_sessions.Place) -> Path:
 
 
 # Writes the chat a run goes on with (``found``: taken's) in ``history``, its chat history file, and
-#   notes in ``record`` which chat the run is.
+#   notes in ``record`` which chat the run is, and that chat as it was then.
 # Returns: Aider's own options for it.
 # Errors: ValueError when there is none.
 def resumed(at: own_sessions.Place, found: dict[str, str], history: Path, record: Path
@@ -95,8 +96,8 @@ def resumed(at: own_sessions.Place, found: dict[str, str], history: Path, record
         sid = own_sessions.last(at, ID)
         if not sid:
             raise ValueError("there is no earlier chat of Aider to go on with")
-    record.write_text(json.dumps({"session": sid or str(uuid.uuid4())}), encoding="utf-8")
     if not sid:
+        record.write_text(json.dumps({"session": str(uuid.uuid4()), "was": ""}), encoding="utf-8")
         return []
     file = sessions(at) / f"{sid}.md"
     if not ID.fullmatch(sid) or not own_sessions.fetched(at, file.parents[1], f"{SESSIONS}/{sid}.md") \
@@ -104,21 +105,32 @@ def resumed(at: own_sessions.Place, found: dict[str, str], history: Path, record
         raise ValueError(f"Aider has no chat {sid} in Haskap")
     history.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(file, history)
+    was = anchored.digest(history.parent, history.name)
+    record.write_text(json.dumps({"session": sid, "was": was}), encoding="utf-8")
     return [RESTORE]
 
 
-# Keeps the chat a run left in ``history``, noted as its project's last.
-# Returns: Its id, "" when the run said nothing.
-def ended(at: own_sessions.Place, history: Path, record: Path) -> str:
+# Keeps the chat a run left in ``history``, noted as its project's last. When another run went on with the
+#   same chat meanwhile and has kept it, this run's is kept beside it, under an id of its own.
+# Returns: (its id, "" when the run said nothing; whether it is kept beside another's).
+def ended(at: own_sessions.Place, history: Path, record: Path) -> tuple[str, bool]:
     try:
-        sid = json.loads(record.read_text(encoding="utf-8"))["session"]
+        doc = json.loads(record.read_text(encoding="utf-8"))
+        sid, was = doc["session"], doc["was"]
     except (OSError, ValueError, KeyError):
-        return ""
+        return "", False
     if not ID.fullmatch(sid) or not history.is_file() or history.is_symlink():
-        return ""
-    shutil.copyfile(history, sessions(at) / f"{sid}.md")
+        return "", False
+    folder, beside = sessions(at), False
+    with own_sessions.alone(at):
+        now = anchored.digest(folder, f"{sid}.md") if (folder / f"{sid}.md").is_file() else was
+        # (One that added nothing to it leaves it as the other kept it.)
+        if now == was or anchored.digest(history.parent, history.name) != was:
+            if beside := now != was:
+                sid = str(uuid.uuid4())
+            anchored.put_file(history.parent, history.name, folder, f"{sid}.md")
     own_sessions.note_last(at, sid, ID)
-    return sid
+    return sid, beside
 
 
 # Returns: (Aider's options naming the helpers' models ``found`` names (taken's); the models for the

@@ -221,6 +221,16 @@ def brought(source: Path, rel: str, folder: Path) -> None:
         anchored.put_file(source, rel, folder, rel)
 
 
+# Holds the home to itself: what is read and written in it meanwhile, no other run's start or end changes.
+#   (own, project_folder, fetched and note_last do so themselves: none of them in it.)
+@contextlib.contextmanager
+def alone(at: Place):
+    at.home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with open(at.home / "projects.lock", "a+b") as held:
+        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+        yield
+
+
 # ---- What an agent keeps of the person themselves
 
 # It is every project's: a folder of the home that no run is given, and in each project's own folder a
