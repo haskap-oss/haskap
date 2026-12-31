@@ -4774,12 +4774,29 @@ class _TrackedHTTP(urllib.request.HTTPHandler):
                                               lease=self._haskap_lease), req)
 
 
+# How long the certificates this computer trusts are taken as they were last read, in seconds. Reading them takes most
+# of a request's time (some hundred certificates, 9 ms on a fast computer) and half a megabyte while it is open.
+TLS_SECONDS = 300.0
+_TLS: list = []
+
+
+# Returns: urllib's own TLS context (its default verification), one for the requests of the next TLS_SECONDS; a new one
+#   at once where the environment names other certificates.
+def tls_context():
+    trusts = (os.environ.get("SSL_CERT_FILE"), os.environ.get("SSL_CERT_DIR"))
+    made = next(iter(_TLS), None)
+    if made is None or made[0] != trusts or time.monotonic() - made[1] > TLS_SECONDS:
+        made = (trusts, time.monotonic(), urllib.request.HTTPSHandler()._context)
+        _TLS[:] = [made]
+    return made[2]
+
+
 # urllib HTTPS handler that opens _TrackedTLSConnection with the given state and lease,
-# using the handler's TLS context (urllib's default verification).
+# using the handler's TLS context (urllib's default verification: tls_context).
 class _TrackedHTTPS(urllib.request.HTTPSHandler):
     # Stores the proxy state (or _Untracked) and the lease factory.
     def __init__(self, state: ProxyState, lease=None) -> None:
-        super().__init__()
+        super().__init__(context=tls_context())
         self._haskap_state = state
         self._haskap_lease = lease
 
