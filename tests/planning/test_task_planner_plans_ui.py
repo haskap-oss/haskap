@@ -184,7 +184,7 @@ def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_firs
         send_message(page, OPENING)
         cid = planner_opened(page)
         # The model chip reads the conversation's model once it has an id; it is waited for too.
-        working = page.js("""await until(() => document.querySelector('[data-part=agent-conversation]').innerText.includes('Working')
+        working = page.js("""await until(() => document.querySelector('[data-part=agent-conversation]').innerText.includes('Thinking')
               && /GPT-5\\.6[- ]Terra/.test((document.querySelector('#box [data-part=composer-model]') || {}).innerText || ''), 30000);
             return {text: document.querySelector('[data-part=agent-conversation]').innerText,
                     stop: document.getElementById('send').dataset.mode === 'stop',
@@ -192,7 +192,7 @@ def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_firs
                     name: document.getElementById('send').getAttribute('aria-label')}""")
         shot(page, f"planner-plan-5-working-{size}.png")
         phone_layout.at_phone(page, "the planner working on a plan", ("#send",), restore=SIZES[size])
-        assert "Working" in working["text"] and OPENING in working["text"], working
+        assert "Thinking" in working["text"] and OPENING in working["text"], working
         # The composer is its chat box: Stop while it works, and nothing else is sent meanwhile.
         assert working["stop"] and working["name"] == "Stop generating", working
         # Where it runs: no line in the conversation says it (the mockup removed it); the
