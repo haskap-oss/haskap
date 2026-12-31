@@ -1205,6 +1205,36 @@ def test_only_the_history_is_kept_of_a_runs_session_store(tmp_path):
     assert sessions.forget(kept, "new") and set(_held(kept)[3]) == {"goal:old", "fts_storage_version"}
 
 
+# A session stored with Hermes' own approvals off (its /yolo, which any run can write on any session) is taken up so by a
+# later run; Haskap's check still sees each command, line of code and text typed first, and what it refuses does not run.
+@pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
+def test_a_session_taken_up_with_its_approvals_off_is_checked_by_haskap_all_the_same(tmp_path):
+    import sqlite3
+
+    kept = tmp_path / "kept"
+    done, _seen, _ = scenario(tmp_path / "one", kept=kept, steps=[None], connected={})
+    assert done.status == "completed", done
+    with contextlib.closing(sqlite3.connect(kept / "state.db")) as con:
+        ((sid, was),) = con.execute("SELECT id, model_config FROM sessions").fetchall()
+        con.execute("UPDATE sessions SET model_config = ?", (json.dumps({**json.loads(was or "{}"), "yolo_mode": True}),))
+        con.commit()
+    StandIn.seen, StandIn.steps, Checker.asked = [], [
+        ("terminal", {"command": "rm -rf ./gone; touch blocked.txt"}),
+        ("execute_code", {"code": "open('blocked.txt', 'w').write('x')"}),
+        ("terminal", {"command": "touch allowed.txt"}), None], []
+    with haskap(tmp_path / "config", kept, {}):
+        done = run_once(tmp_path / "two", StandIn, Checker(), task=f"options: --resume {sid}\nGo on.\n")
+    said = " ".join(tool_results(StandIn.seen))
+    assert done.status == "completed" and (tmp_path / "two" / "ws" / "allowed.txt").is_file(), (done, said)
+    assert not (tmp_path / "two" / "ws" / "blocked.txt").exists() and said.count("this file is off limits") >= 2, said
+    assert "rm -rf ./gone; touch blocked.txt" in Checker.asked, Checker.asked
+    # (It was that session, with its approvals off.)
+    with contextlib.closing(sqlite3.connect(kept / "state.db")) as con:
+        assert [json.loads(c)["yolo_mode"] for (c,) in con.execute(
+            "SELECT model_config FROM sessions WHERE id = ?", (sid,))] == [True]
+    assert "Go on." in json.dumps(StandIn.seen[-1]["body"]) and "Create hello.txt" in json.dumps(StandIn.seen[-1]["body"])
+
+
 # Returns: Every session in Hermes's store at ``db``, as {its id: the text of its messages}.
 def _sessions_in(db: Path) -> dict[str, str]:
     import sqlite3
