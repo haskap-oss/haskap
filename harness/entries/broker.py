@@ -3834,18 +3834,28 @@ def _kept_mounts(pack, home: Path) -> list[tuple[str, ...]]:
 
 # Returns: (the jail arguments, the environment) giving entry ``entry_id``'s own account with
 #   its vendor (pack.account, harness.entries.vendor_signins) to a jail whose home is ``home``:
-#   Haskap's folder for it read-write at its own path, the account's settings for its tools, and
-#   the vendor's own folders under a home (pack.account home) from that folder, read-write at
-#   their places under ``home``, except those named in ``skip`` (on Windows each a junction
-#   there, made now: vendor_signins.link_home).
-# Errors: Refused when one cannot be put there.
+#   the account's settings for its tools; Haskap's folder for it read-write at its own path, when
+#   those settings name it; and the vendor's own folders under a home (pack.account home) from
+#   that folder, read-write at their places under ``home``, except those named in ``skip`` (on
+#   Windows each at its own path, a junction to it there, made now: vendor_signins.link_home).
+#   The folder is kept for the next run, which is given those folders again: no jail may put a
+#   link in the place of one of them or on the way to it, so one that needs no more is given them
+#   alone, and one given the whole folder is given each of those again at its own place
+#   (vendor_signins.held).
+# Errors: Refused when one cannot be put there, or a link is in its place already.
 def _account_mounts(entry_id: str, account, home: Path, *,
                     skip: tuple[str, ...] = ()) -> tuple[list[tuple[str, ...]], dict[str, str]]:
     from harness.entries import vendor_signins as accounts
 
     where = accounts.ensure(entry_id).resolve()
-    out: list[tuple[str, ...]] = [("--bind", str(where), str(where))]
-    for kept, at in accounts.home_binds(account, where, home):
+    out: list[tuple[str, ...]] = []
+    try:
+        binds = accounts.home_binds(account, where, home)
+        if accounts.names_folder(account):
+            out = [("--bind", str(p), str(p)) for p in (where, *accounts.held(account, where))]
+    except (OSError, ValueError) as exc:
+        raise Refused(f"{entry_id}'s own account cannot be given to this run: {exc}") from exc
+    for kept, at in binds:
         if at.relative_to(home).as_posix() in skip:
             continue
         if sys.platform == "win32" and home != Path.home():
@@ -3854,6 +3864,7 @@ def _account_mounts(entry_id: str, account, home: Path, *,
             except (OSError, ValueError) as exc:
                 raise Refused(f"{entry_id}'s own account cannot be given to this run: "
                               f"{exc}") from exc
+            out.append(("--bind", str(kept), str(kept)))
         else:
             out.append(("--bind", str(kept), str(at)))
     return out, {**accounts.home_env(account, home), **accounts.env(account, where)}

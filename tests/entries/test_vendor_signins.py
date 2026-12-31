@@ -5,7 +5,8 @@
 #   settings pointed at it, and not on a machine; the vendor's own sign-in and sign-out commands
 #   (launch, run by the Sign in button in a sandbox: test_vendor_signin_session.py), never shown
 #   as a command or path; signed in or out read from the vendor's own marker only; the entry's
-#   card saying so (an optional account says what it adds); and a manifest's account checked.
+#   card saying so (an optional account says what it adds); a manifest's account checked; and
+#   nothing a run or a sign-in leaves in that folder gives a later one a folder of the person's.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -13,7 +14,9 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -64,8 +67,6 @@ def test_the_sign_in_is_the_vendors_own_command_and_the_card_shows_no_path(tmp_p
     if sys.platform == "win32":
         # A script, which Windows cannot start by its first line: started on the interpreter
         # it names (as a pack's tools are there), whose folder the sign-in's sandbox reads.
-        from pathlib import Path
-
         assert got["argv"][-2:] == [str(inst / "bin" / "impeccable"), "login"]
         assert got["reads"] == [Path(got["argv"][0]).parent]
     else:
@@ -122,3 +123,125 @@ def test_a_manifests_account_is_checked(change, why):
     manifest.PackAccount(**good)
     with pytest.raises(ValueError, match=why):
         manifest.PackAccount(**{**good, **change})
+
+
+# A run's jail with the account ``account`` of entry ``entry_id`` as the broker gives it, and
+# ``script`` run in it by sh. Returns: How it ended (its home is this user's, empty).
+def _run(entry_id: str, account, script: str) -> subprocess.CompletedProcess:
+    from harness.runtime import jail
+
+    mounts, env = broker._account_mounts(entry_id, account, Path.home())
+    layout = jail.JailSpec(chdir=Path("/tmp"), mounts=(*mounts, ("--unshare-net",)))
+    cmd = jail.argv(layout, ["/bin/sh", "-c", script], missing=RuntimeError("no bubblewrap"))
+    return subprocess.run(cmd, env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()), **env},
+                          capture_output=True, text=True, timeout=60, check=False)
+
+
+def _jails() -> bool:
+    from tests.entries.test_run_entry import _bwrap_works
+
+    return sys.platform.startswith("linux") and _bwrap_works()
+
+
+JAILED = pytest.mark.skipif(not _jails(), reason="bubblewrap does not work here")
+LINKS = pytest.mark.skipif(sys.platform == "win32", reason="Windows' links need a right")
+
+
+# SteamCMD's account as listed, or one whose settings name the account folder too (a custom entry
+# may), which its tools then reach at its own path.
+def _account(names_folder: bool):
+    a = registry.get("steamcmd").manifest.pack.account
+    home = ("Steam", ".config/steam")
+    env = {"STEAM_KEEPS": "{account}"} if names_folder else {}
+    return manifest.PackAccount(**{**a.model_dump(), "home": home, "env": env})
+
+
+# A folder standing in for one of the person's own.
+def _person(tmp_path) -> Path:
+    person = tmp_path / "person"
+    person.mkdir()
+    (person / "own.txt").write_text("the person's\n", encoding="utf-8")
+    return person
+
+
+# What a run writes in its account's folders is there in the next, and it can put no link in the
+# place of one, or of a folder on the way to one, for the next run to be given what it leads to.
+@JAILED
+@pytest.mark.parametrize("names_folder", [False, True])
+def test_a_run_cannot_have_the_next_given_a_folder_of_the_persons(tmp_path, names_folder):
+    account, person = _account(names_folder), _person(tmp_path)
+    where = accounts.ensure("steamcmd").resolve()
+    first = _run("steamcmd", account, f"""
+        echo kept > "$HOME/Steam/token"; echo kept > "$HOME/.config/steam/token"
+        [ -z "$STEAM_KEEPS" ] || echo kept > "$STEAM_KEEPS/beside"
+        for at in "$HOME/Steam" "$HOME/.config/steam" "{where}/home/Steam" \
+                  "{where}/home/.config/steam" "{where}/home/.config" "{where}/home"; do
+          mv "$at" "$at.old" && ln -s "{person}" "$at"
+          rm -rf "$at.none" && rmdir "$at" && ln -s "{person}" "$at"
+        done 2>/dev/null; exit 0""")
+    assert first.returncode == 0, first.stderr
+    second = _run("steamcmd", account, """
+        cat "$HOME/Steam/token" "$HOME/.config/steam/token"
+        [ -z "$STEAM_KEEPS" ] || cat "$STEAM_KEEPS/beside" "$STEAM_KEEPS/home/Steam/token"
+        ls "$HOME/Steam" "$HOME/.config/steam"; echo planted > "$HOME/Steam/planted" """)
+    assert second.returncode == 0 and "own.txt" not in second.stdout, second.stdout
+    assert second.stdout.count("kept") == (4 if names_folder else 2), second.stdout
+    assert [p.name for p in person.iterdir()] == ["own.txt"]
+    assert (where / "home" / "Steam" / "planted").is_file()
+
+
+# A link already there, from a run before Haskap kept them out: the run is refused, saying what to
+# do; Sign in takes the link alone away, and the person's folder and the sign-in's files stay.
+@LINKS
+@pytest.mark.parametrize("names_folder", [False, True])
+@pytest.mark.parametrize("linked", ["home", "home/Steam", "home/.config"])
+def test_a_link_left_there_is_refused_and_sign_in_takes_it_away(tmp_path, linked, names_folder):
+    account, person = _account(names_folder), _person(tmp_path)
+    where = accounts.ensure("steamcmd").resolve()
+    accounts.home_binds(account, where, tmp_path)
+    (where / "home" / "Steam" / "token").write_text("kept", encoding="utf-8")
+    (where / linked).rename(where / "aside")
+    (where / linked).symlink_to(person)
+    with pytest.raises(broker.Refused, match="is a link, which Haskap does not follow.*Sign in"):
+        broker._account_mounts("steamcmd", account, tmp_path / "home")
+    assert (where / linked).is_symlink()
+    accounts.held(account, where, repair=True)
+    assert broker._account_mounts("steamcmd", account, tmp_path / "home")[0]
+    assert (where / linked).is_dir() and not (where / linked).is_symlink()
+    assert [p.name for p in person.iterdir()] == ["own.txt"]
+    assert len([p for p in where.rglob("token") if p.read_text(encoding="utf-8") == "kept"]) == 1
+
+
+# The vendor's sign-in may write anywhere in the account folder, and runs what a run may have left
+# there: nothing in its sandbox can put a link in the place of a folder runs are given.
+@JAILED
+def test_a_sign_in_cannot_leave_a_link_for_a_run(tmp_path, monkeypatch):
+    import dataclasses
+
+    from harness.entries import vendor_signin_session as sessions
+
+    inst = tmp_path / "inst"
+    (inst / "bin").mkdir(parents=True)
+    person, account = _person(tmp_path), _account(False)
+    program = inst / "bin" / "signin"
+    program.write_text(f"""#!/bin/sh
+cd "$HOME" && echo kept > Steam/token && echo kept > .config/steam/token && echo kept > beside
+for at in Steam .config/steam .config ../home; do
+  mv "$at" "$at.old" && ln -s "{person}" "$at"
+done 2>/dev/null; exit 0
+""", encoding="utf-8")
+    program.chmod(0o755)
+    monkeypatch.setattr(install, "installed", lambda e: inst)
+    e = registry.get("steamcmd")
+    account = account.model_copy(update={"signin": "{install}/bin/signin"})
+    pack = e.manifest.pack.model_copy(update={"account": account})
+    e = dataclasses.replace(e, manifest=e.manifest.model_copy(update={"pack": pack}))
+    where = accounts.ensure("steamcmd")
+    (where / "home").symlink_to(person)
+    cmd, env, _scrub = sessions.jailed(e)
+    done = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60, check=False)
+    assert done.returncode == 0, done.stderr
+    assert (where / "home" / "beside").is_file()
+    assert _run("steamcmd", account, 'cat "$HOME/Steam/token" "$HOME/.config/steam/token"'
+                ).stdout.split() == ["kept", "kept"]
+    assert [p.name for p in person.iterdir()] == ["own.txt"]
