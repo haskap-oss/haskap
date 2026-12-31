@@ -38,7 +38,7 @@ WHY = {
         "harness/runtime/service_stack.py": "start", "harness/runtime/toolchain_install.py": "run_confined npm_run",
         "harness/runtime/untrusted.py": "run", "harness/tool_search/worker.py": "start", "harness/voice/worker.py": "start",
         "harness/subscription/antigravity_cli.py": "run", "harness/subscription/antigravity_runtime.py": "start",
-        "harness/subscription/claude_code.py": "run", "harness/subscription/claude_runtime.py": "_run_turn",
+        "harness/subscription/claude_code.py": "run _asked", "harness/subscription/claude_runtime.py": "_run_turn",
         "harness/subscription/claude_signin.py": "_run", "harness/subscription/copilot_cli.py": "start",
         "harness/subscription/copilot_runtime.py": "run_turn", "harness/subscription/copilot_signin.py": "_spawn_and_watch",
         "harness/subscription/kimi_macos.py": "kimi_controls", "harness/subscription/kimi_server.py": "_rotate",

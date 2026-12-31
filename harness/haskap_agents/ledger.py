@@ -389,7 +389,9 @@ def run_folders(conv, runs_root: Path | None = None) -> list[Path]:
 #   count), then the oldest decisions are counted instead of listed; the task and the standing
 #   requests are always kept. "" while the ledger holds nothing worth saying.
 def text(cid: str, *, root: Path | None = None, cap: int = LEDGER_CHARS) -> str:
-    return render(of(cid, root=root), cap=cap)
+    from harness.record import redaction
+
+    return redaction.hiding()(render(of(cid, root=root), cap=cap))
 
 
 # Returns: Ledger ``led`` as text, as ``text`` says.

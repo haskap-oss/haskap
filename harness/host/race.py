@@ -171,7 +171,7 @@ def _keep(run, route, node, name: str, own, stand, folder: Path, copies, held) -
         files = list(copies.changed(route.id, base, commit))
         if files:
             (folder / f"{route.id}.patch").write_text(copies.between(route.id, base, commit),
-                                                      encoding="utf-8")
+                                                      encoding="utf-8", newline="")
     row = {"id": route.id, "node": node.id, "name": name, "agent": agent_name(node),
            "entry": str(got.get("entry") or _entry_of(node)), "model": str(got.get("model") or ""),
            "status": status, "detail": str(got.get("detail") or (stand.halt or {}).get("detail") or "")[:2000],
@@ -450,7 +450,8 @@ def _failed_checks(row: dict) -> list[str]:
 # Returns: What attempt ``rid`` changed, as a patch ("" for nothing).
 def _patch(folder: Path, rid: str) -> str:
     with contextlib.suppress(OSError):
-        return (folder / f"{rid}.patch").read_text(encoding="utf-8", errors="replace")
+        # (As git wrote it: read_text would make a line of its own of what follows a lone carriage return.)
+        return (folder / f"{rid}.patch").read_bytes().decode("utf-8", "replace")
     return ""
 
 
@@ -461,7 +462,8 @@ def _patch(folder: Path, rid: str) -> str:
 def compare(run, node, visit: int, folder: Path, held, tries) -> dict:
     from harness.checks import gate
     from harness.checks import review as rv
-    from harness.host import checks, graph
+    from harness.host import checks, deliverables, graph
+    from harness.record import redaction
     from harness.review import blind
     from harness.review.families import model_family
 
@@ -482,15 +484,16 @@ def compare(run, node, visit: int, folder: Path, held, tries) -> dict:
                                                r["agent"], r["name"]) if len(t) > 2}, key=len, reverse=True)
     deny = checks.gate_config().denylist_paths
     pictures = rv.takes_images(model)
-    parts, images = [], []
+    parts, images, hide, ends = [], [], redaction.hiding(), redaction.hiding(ends=True)
     for letter, row in zip("AB", rows, strict=True):
-        patch = _patch(folder, row["id"])
+        patch = hide(_patch(folder, row["id"]))
         left_out = {f for f, _ in gate.denylisted_paths(row["files"], deny)}
-        patch = "".join(text for path, text in blind.split_patch_by_file(patch) if path not in left_out)
+        patch = deliverables.visible("".join(
+            text for path, text in blind.split_patch_by_file(patch) if path not in left_out))
         shown = [f"# Attempt [{letter}]"]
         if row["checks"]:
             shown.append("What Haskap's checks say of it:\n" + "\n".join(
-                f"- {c['check']}: {c['status']}. {c['detail']}" for c in row["checks"]))
+                f"- {c['check']}: {c['status']}. {ends(str(c['detail']))}" for c in row["checks"]))
         if patch:
             cut = "\n[... the rest of the change is not shown ...]" if len(patch) > PATCH_CHARS else ""
             shown.append(f"The files it changed ({len(row['files'])}):\n```diff\n{patch[:PATCH_CHARS]}{cut}\n```")

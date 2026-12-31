@@ -307,26 +307,29 @@ def _failed(detail: str, **extra) -> dict:
 # ------------------------------------------------------------------ node actions
 
 # Returns: The text handed to a node from the nodes it takes inputs from: their notes and
-#   the text of their text outputs (each up to HANDOFF_CHARS).
+#   the text of their text outputs (each up to HANDOFF_CHARS), with none of the person's keys in it.
 def _handoff(run: HostRun, node, results: dict) -> str:
-    parts = []
+    from harness.record import redaction
+
+    parts, hide = [], redaction.hiding()
     for src in getattr(node, "inputs", ()):
         r = results.get(src)
         if not r:
             continue
         lines = [f"## What step {src} handed on"]
         if r.get("note"):
-            lines.append(f"Its note: {r['note']}")
+            lines.append(f"Its note: {hide(str(r['note']))}")
         for o in r.get("outputs") or ():
             p = _inside(run.run_dir, str(o.get("path") or ""))
             if p is not None and p.suffix.lower() in TEXT_SUFFIXES and p.is_file() \
                     and not p.is_symlink():
-                text = p.read_text(encoding="utf-8", errors="replace")[:HANDOFF_CHARS]
+                text = hide(p.read_text(encoding="utf-8", errors="replace"))[:HANDOFF_CHARS]
                 lines.append(f"### {o.get('name')} ({o.get('kind')})\n\n{text}")
             else:
                 lines.append(f"- {o.get('name')} ({o.get('kind')}), kept by Haskap")
         parts.append("\n\n".join(lines))
-    return "\n\n".join(parts)
+    # (Its outputs' names too.)
+    return hide("\n\n".join(parts))
 
 
 # Returns: What an entry point is told when its step says nothing: its entry's summary where it

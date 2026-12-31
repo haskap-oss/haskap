@@ -303,7 +303,7 @@ class Held:
 #   of the same entry may be), held open: ``argv`` binds that very file or folder, and the process
 #   that runs it is given ``held_fds`` of it; ``release`` closes them. ``layout`` itself on macOS and
 #   Windows, whose sandboxes are given paths, never mounts.
-# Errors: OSError for a place that is a link, or is reached through one, out of the folder it is in, or
+# Errors: OSError for a place named in one of those folders that is a link, or is reached through one, or
 #   is gone (none is left open).
 def hold(layout: JailSpec, roots: Sequence[Path] = ()) -> JailSpec:
     from harness.runtime import anchored
@@ -322,11 +322,14 @@ def hold(layout: JailSpec, roots: Sequence[Path] = ()) -> JailSpec:
             out = [t for t in tops if _in(source, t) and not _in(real, t)]
             if out:
                 raise anchored.UnsafePath(f"{source} is a link out of {out[0]}")
-            around = [t for t in tops if _in(real, t)]
+            # (By the way it is named, when that is in one of them: a link put there since it was checked could
+            # lead to another entry's folder, which is in them too.)
+            way = os.path.normpath(source) if any(_in(source, t) for t in tops) else real
+            around = [t for t in tops if _in(way, t)]
             if not around:
                 continue
             top = min(around, key=len)
-            fd = anchored.hold(top, os.path.relpath(real, top) if real != top else "")
+            fd = anchored.hold(top, os.path.relpath(way, top) if way != top else "")
             st = os.fstat(fd)
             covered = any(_in(inside, g[-1]) for g in groups[i + 1:] if g[0] in PLACED)
             held.append(Held(source, inside, fd, f"{st.st_dev}:{st.st_ino}", not covered))

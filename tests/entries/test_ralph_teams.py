@@ -88,7 +88,7 @@ def standin(seen: list[dict], more: int = 0):
 
 # Runs Ralph's terminal with Claude Code in the project ``tmp_path``/ws and gives it ``steps``.
 # Returns: (its outcome, the model requests, the run's events).
-def talked(tmp_path, monkeypatch, steps, more: int = 0, agent: str = "claude"):
+def talked(tmp_path, monkeypatch, steps, more: int = 0, agent: str = "claude", may_end: bool = False):
     from adapters._shared import terminal
     from tests.support import preview_run
     from tests.support.terminal_talk import talk
@@ -101,7 +101,7 @@ def talked(tmp_path, monkeypatch, steps, more: int = 0, agent: str = "claude"):
                              terminal.PORT, model=standin(seen, more), provider="anthropic",
                              named="anthropic/claude-sonnet-5", on_event=events.append,
                              checker=Checker(tmp_path / "scratch")) as page:
-        talk(page, terminal.PORT, steps, wait=90)
+        talk(page, terminal.PORT, steps, wait=90, may_end=may_end)
         page.run.join(60)
         assert not page.run.is_alive()
     return page.outcome, seen, events
@@ -163,7 +163,7 @@ def test_a_teams_requests_count_against_the_runs_limit(tmp_path, monkeypatch):
     monkeypatch.setattr(host_agents, "meter_bound", lambda ctx, agents: 6)
     outcome, seen, _ = talked(tmp_path, monkeypatch, (
         (b"ralph> ", b"plan --teams 'a small idea'\r"), (b"PLANREADY", b""),
-        (b"ralph> ", b"exit\r")), more=20)
+        (b"ralph> ", b"exit\r")), more=20, may_end=True)  # (The limit may end the run before the prompt is back.)
     assert outcome.status in ("stopped", "failed") and "6 model requests" in outcome.detail, outcome
     assert 3 <= sum(1 for r in seen if r["helper"]) < 15, len(seen)
     assert "still working" in (tmp_path / "out" / "team" / "maya.md").read_text(encoding="utf-8")

@@ -442,7 +442,7 @@ async function erOpenDiff(id, d, g){
   if (d.shared) meta.append(el('span', null, T('Other steps changed some of these files too; their lines are here as well.')));
   if (out.source_words) meta.append(el('span', null, out.source_words));
   for (const p of erLeftOut(out)) s.body.append(el('p', 'dim', p));
-  if (!files.length) { s.body.append(el('p', 'dim', out.why || T('It changed no file.'))); return; }
+  if (!files.length) { if (out.why || !(out.left_out || []).length) s.body.append(el('p', 'dim', out.why || T('It changed no file.'))); return; }
   const key = f => 'p:' + id + ':' + f.path, kept = new Map();
   for (const f of files) wsSetOpen(key(f), files.length <= ER_DIFF_OPEN);
   const list = el('div', 'er-diff-list'); s.body.append(list);
@@ -462,10 +462,12 @@ function erLeftOut(out){
   const words = {ignored: names => T('Left out, as the project’s .gitignore says: {names}', {names}),
     own_repository: names => T('Left out, as a Git repository of its own inside the copy: {names}', {names}),
     unread: names => T('Changed too, but not shown here: {names}', {names}),
-    not_taken: names => T('Changed in the run’s copy, but not part of this change: {names}', {names})};
+    not_taken: names => T('Changed in the run’s copy, but not part of this change: {names}', {names}),
+    otherwise: names => T('Part of this change, but not as the run’s copy has it now: {names}', {names})};
   const by = {}; for (const x of (out && out.left_out) || []) (by[x.why] = by[x.why] || []).push(x.path);
   return Object.keys(words).filter(w => by[w]).map(w => { const more = by[w].length - 12;
-    return words[w](by[w].slice(0, 12).join(', ')) + (more > 0 ? ' ' + plural(more, T('and {n} more', {n: more}), T('and {n} more', {n: more})) : ''); });
+    return words[w](by[w].slice(0, 12).join(', ')) + (more > 0 ? ' ' + plural(more, T('and {n} more', {n: more}), T('and {n} more', {n: more})) : ''); })
+    .concat(out && out.copied_base ? [T('Your project no longer holds the commit this run began from. Haskap compared with the one in the run’s own copy, which its agents can change.')] : []);
 }
 
 // POSTs action of run v (decide, pause, resume, stop) with body; says the answer in say and calls

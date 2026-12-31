@@ -23,6 +23,7 @@ import time
 from harness.haskap_agents import activity
 from harness.haskap_agents import workspace as ws_mod
 from harness.haskap_agents.tools import READ_CHARS, Spec, _obj
+from harness.record import redaction
 
 _STR = {"type": "string"}
 # The most rows a listing gives the model; the Workspace panel shows them all.
@@ -91,6 +92,7 @@ def in_trash(cid: str) -> bool:
 def shortened(text: str, where: str, total: int | None = None, limit: int = ws_mod.INLINE) -> str:
     if len(text) <= limit and (total is None or total <= len(text.encode("utf-8"))):
         return text
+    text = redaction.hiding()(text)
     head, tail = text[:HEAD_CHARS], text[-TAIL_CHARS:] if len(text) > HEAD_CHARS else ""
     gone = (total if total is not None else len(text)) - len(head) - len(tail)
     return (head + f"\n[… about {max(gone, 0):,} more characters: the whole of it is in "

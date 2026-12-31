@@ -583,12 +583,14 @@ def test_a_claude_code_command_is_never_given_the_terminal(monkeypatch):
         seen.update(kw)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
-    monkeypatch.setattr(cc, "jail_argv", lambda args, sockets=(): ["true"])
+    monkeypatch.setattr(cc, "jail_argv", lambda args, sockets=(): ["cat"])
     monkeypatch.setattr(subprocess, "run", fake_run)
     cc.run(["auth", "status", "--json"])
     assert seen["stdin"] is subprocess.DEVNULL and "input" not in seen
-    cc.run(["auth", "login"], input="x\n")
-    assert seen["input"] == "x\n" and "stdin" not in seen
+    # (What is asked of it comes back from this stand-in, which ends once its stdin does.)
+    asked = '{"type": "control_response"}\n'
+    done = cc.run(["--print"], input=asked)
+    assert (done.returncode, done.stdout) == (0, asked)
 
 
 # --------------------------------------------------------------- through the page's server

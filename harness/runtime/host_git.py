@@ -246,12 +246,20 @@ def within_reach(repo: Path | str) -> None:
         restore_tree(repo, root=Path(repo).parent)
 
 
+# Returns: ``got``, a git's whose output was read as bytes, with it as text: UTF-8, what is none of it replaced, and every
+#   other character as git gave it. (Python's own way to read a program's text makes a line feed of a lone carriage return:
+#   what follows one in a file an agent wrote would be no line of the patch any more, and pass by whoever reads its lines.)
+def as_text(got: subprocess.CompletedProcess) -> subprocess.CompletedProcess:
+    got.stdout, got.stderr = (x.decode("utf-8", "replace") for x in (got.stdout, got.stderr))
+    return got
+
+
 # Runs git -C repo with SAFE_CONFIG pinned, for a repository whose config the harness wrote.
 # Inputs: extra_env is added last (it may set GIT_* variables); binary=True returns stdout
 #   and stderr as bytes, for a caller that writes file content back unchanged; input is given
 #   to git on its standard input (bytes with binary).
-# Returns: The CompletedProcess. Text is UTF-8 with undecodable bytes replaced, so every
-#   reader of the same diff decodes it the same way. A non-zero exit is not raised.
+# Returns: The CompletedProcess. Text is as as_text has it, so every reader of the same
+#   diff decodes it the same way. A non-zero exit is not raised.
 # Errors: FileNotFoundError, GitUnsafe through git_binary; subprocess.TimeoutExpired after
 #   timeout seconds.
 # Side effects: Starts git (unconfined, with the harness's authority). For a path ending in
@@ -260,13 +268,13 @@ def within_reach(repo: Path | str) -> None:
 # GIT_TERMINAL_PROMPT=0, _ISOLATED and, in a local-only process, file:// as the only transport.
 def run(repo: Path | str, *args: str, extra_env: dict[str, str] | None = None, timeout: int = 600,
         binary: bool = False, input: bytes | str | None = None) -> subprocess.CompletedProcess:
-    text = {} if binary else {"text": True, "encoding": "utf-8", "errors": "replace"}
     within_reach(repo)
-    return subprocess.run(
+    got = subprocess.run(
         [git_binary(), "-C", str(repo), *SAFE_CONFIG, *args],
-        capture_output=True, check=False, timeout=timeout, input=input, **text,
+        capture_output=True, check=False, timeout=timeout, input=input.encode() if isinstance(input, str) else input,
         env={**_without_git_vars(subprocess_env()), "GIT_TERMINAL_PROMPT": "0",
              **_ISOLATED, **_transport_limits(), **(extra_env or {})})
+    return got if binary else as_text(got)
 
 
 # Linux: the folders of "/" that hold the system's own programs and settings, which git and a program a
@@ -492,7 +500,7 @@ STILL_S = 1.0
 
 # Runs ``argv``, a confined git in ``repo`` that may read ``may``, in _confined_env as subprocess.run does, but ends one
 # that waits at a named pipe the repository holds (_pipe_at).
-# Returns: Its CompletedProcess; for one ended so, git's own code for a failure, and stderr says where the pipe is.
+# Returns: Its CompletedProcess, its output as bytes; for one ended so, git's own code for a failure, and stderr says where the pipe is.
 # Errors: subprocess.TimeoutExpired after ``timeout`` seconds.
 def _run_past_pipes(argv, repo, may, extra_env=None, *, timeout: float, **how) -> subprocess.CompletedProcess:
     ends, wait, look, at, was = time.monotonic() + timeout, LOOK_AFTER_S, LOOK_AFTER_S, "", None
@@ -507,8 +515,7 @@ def _run_past_pipes(argv, repo, may, extra_env=None, *, timeout: float, **how) -
                 if at and (late or _did(git) == was):
                     _ended(git)
                     why = f"\n{at} is a named pipe, and git would wait at it without an end. Delete it, then try again.\n"
-                    text = bool(how.get("text"))
-                    return subprocess.CompletedProcess(argv, 128, "" if text else b"", why if text else why.encode())
+                    return subprocess.CompletedProcess(argv, 128, b"", why.encode())
                 if late:
                     # (With what it started: a git under a shell would go on after its shell is gone.)
                     _ended(git)
@@ -535,7 +542,7 @@ def _run_past_pipes(argv, repo, may, extra_env=None, *, timeout: float, **how) -
 #   spread over folders Haskap does not know (a worktree, borrowed objects), so on Linux its git
 #   reads what the person can. extra_env is added last (who a commit is by); the repository's
 #   programs see it.
-# Returns: The CompletedProcess, text decoded as UTF-8 with replacement. Exit 126 is
+# Returns: The CompletedProcess, its text as as_text has it. Exit 126 is
 #   confine.py refusing: it could not confine the process and ran nothing. Where git failed and the
 #   repository points to a folder nobody named, or git waited at a named pipe, stderr says so.
 # Errors: ConfinementRefused through confine_check.require_confined when this host cannot
@@ -549,8 +556,7 @@ def run_confined(repo: Path | str, *args: str, writable: Sequence[Path | str] = 
                  timeout: int = 600, hidden: Sequence[Path | str] = (),
                  readable: Sequence[Path | str] = (), persons: bool = False,
                  extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
-    return _confined(repo, args, writable, timeout, hidden, readable, persons, extra_env,
-                     text=True, encoding="utf-8", errors="replace")
+    return as_text(_confined(repo, args, writable, timeout, hidden, readable, persons, extra_env))
 
 
 # run_confined with stdout and stderr as raw bytes: a blob's exact content (binary, CRLF,
@@ -561,8 +567,8 @@ def run_confined_bytes(repo: Path | str, *args: str, writable: Sequence[Path | s
     return _confined(repo, args, writable, timeout, (), readable, persons, None)
 
 
-# Runs one git command for run_confined and run_confined_bytes; ``how`` is given to subprocess.run.
-def _confined(repo, args, writable, timeout, hidden, readable, persons, extra_env, **how):
+# Runs one git command for run_confined and run_confined_bytes, its output as bytes.
+def _confined(repo, args, writable, timeout, hidden, readable, persons, extra_env):
     from harness.runtime import confine, confine_check
 
     confine_check.require_confined("git")
@@ -572,7 +578,7 @@ def _confined(repo, args, writable, timeout, hidden, readable, persons, extra_en
                            [str(p) for p in writable], parent=os.getpid(), hidden=kept_out,
                            readable=may, ways_down=True)
     got = _run_past_pipes(
-        argv, repo, [*may, *writable], extra_env, timeout=timeout, **how,
+        argv, repo, [*may, *writable], extra_env, timeout=timeout,
         **({"cwd": str(Path(repo).resolve())} if sys.platform in ("darwin", "win32") else {}))
     return _with_reason(got, repo, [*may, *writable], persons)
 
@@ -580,23 +586,23 @@ def _confined(repo, args, writable, timeout, hidden, readable, persons, extra_en
 # Returns: ``got`` with the reason added to its stderr when git failed for a folder it was not given.
 def _with_reason(got: subprocess.CompletedProcess, repo, may, persons: bool) -> subprocess.CompletedProcess:
     if got.returncode and not persons:
-        why = _sent_elsewhere(repo, may)
-        got.stderr += why if isinstance(got.stderr, str) else why.encode()
+        got.stderr += _sent_elsewhere(repo, may).encode()
     return got
 
 
 # Runs several git commands in one repository an agent can write, one after another in a single confined process on
 # Linux: what confines a command costs far more than such a command itself.
 # Inputs: each of ``commands`` is what run_confined takes as args; ``timeout`` is for all of them together; readable and
-#   writable (nothing, unless named) as run_confined's.
+#   writable (nothing, unless named) and extra_env as run_confined's.
 # Returns: Each command's CompletedProcess as run_confined gives one, in order; stderr is of all of them together. The
 #   first that fails is the last that ran: what follows it has its exit code and no output.
 # Errors: As run_confined.
 def run_confined_each(repo: Path | str, *commands: Sequence[str], timeout: int = 600,
-                      readable: Sequence[Path | str] = (),
-                      writable: Sequence[Path | str] = ()) -> list[subprocess.CompletedProcess]:
+                      readable: Sequence[Path | str] = (), writable: Sequence[Path | str] = (),
+                      extra_env: dict[str, str] | None = None) -> list[subprocess.CompletedProcess]:
     if sys.platform != "linux":
-        return [run_confined(repo, *c, timeout=timeout, readable=readable, writable=writable) for c in commands]
+        return [run_confined(repo, *c, timeout=timeout, readable=readable, writable=writable, extra_env=extra_env)
+                for c in commands]
     from harness.runtime import confine, confine_check
 
     confine_check.require_confined("git")
@@ -609,8 +615,7 @@ def run_confined_each(repo: Path | str, *commands: Sequence[str], timeout: int =
                      f"{said} $code; [ $code = 0 ] || exit $code\n" for c in commands)
     argv = confine.command(["/bin/sh", "-c", script], [str(p) for p in writable], parent=os.getpid(),
                            hidden=kept_out, readable=may, ways_down=True)
-    proc = _with_reason(_run_past_pipes(argv, repo, [*may, *writable], timeout=timeout, text=True, encoding="utf-8",
-                                        errors="replace"), repo, may, False)
+    proc = as_text(_with_reason(_run_past_pipes(argv, repo, [*may, *writable], extra_env, timeout=timeout), repo, may, False))
     out, rest = [], proc.stdout
     for _ in commands:
         text, found, rest = rest.partition(mark + " ")
