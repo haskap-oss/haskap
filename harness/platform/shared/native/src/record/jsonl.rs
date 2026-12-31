@@ -13,7 +13,7 @@ use pyo3::types::{PyBytes, PyDict, PyList, PyString};
 use crate::chars;
 use crate::files;
 use crate::py::Text;
-use crate::val::{self, Names, Val};
+use crate::val::{self, Bad, Names, Val};
 
 // How much of the text is read before the records in it are made.
 const PIECE: usize = 1 << 20;
@@ -22,11 +22,49 @@ const PIECE: usize = 1 << 20;
 const NOT_JSON: &str = "is not JSON";
 const NO_OBJECT: &str = "is not a JSON object";
 
-type Line = (usize, Result<Val, &'static str>);
+// What a completed line holds.
+enum Found {
+    One(Val),
+    // Something nested so deep that Python has to read it: its text.
+    Deep(Vec<u8>),
+    Wrong(&'static str),
+}
+
+impl Found {
+    fn of(line: &[u8]) -> Found {
+        match val::parse(line) {
+            Ok(object @ Val::Dict(_)) => Found::One(object),
+            Ok(_) => Found::Wrong(NO_OBJECT),
+            Err(Bad::NotJson) => Found::Wrong(NOT_JSON),
+            Err(Bad::TooDeep) => Found::Deep(line.into()),
+        }
+    }
+
+    // Returns: The object as Python has it, or what is wrong with the line. Errors: Python's own others.
+    fn python<'py>(
+        self,
+        py: Python<'py>,
+        names: &mut Names<'py>,
+    ) -> PyResult<Result<Bound<'py, PyAny>, &'static str>> {
+        let text = match self {
+            Found::One(object) => return names.python(py, &object).map(Ok),
+            Found::Wrong(why) => return Ok(Err(why)),
+            Found::Deep(text) => Text::part(&text).into_pyobject(py)?,
+        };
+        Ok(match crate::py::loads(text.as_any()) {
+            Ok(object) if object.is_instance_of::<PyDict>() => Ok(object),
+            Ok(_) => Err(NO_OBJECT),
+            Err(e) if val::is_no_json(py, &e) => Err(NOT_JSON),
+            Err(e) => return Err(e),
+        })
+    }
+}
+
+type Line = (usize, Found);
 
 // Goes over the completed lines of ``text``, blank ones left out, handing ``each`` a line's number (from 1)
 //   and its object, or what is wrong with it.
-// Returns: Whether a write that is not finished follows them. Errors: ``each``'s; Python's own.
+// Returns: Whether a write that is not finished follows them. Errors: ``each``'s.
 fn lines<'py>(
     py: Python<'py>,
     text: &[u8],
@@ -46,35 +84,24 @@ fn lines<'py>(
         };
         let piece = &left[..end - 1];
         left = &left[end..];
-        // (What Python raises for a line comes after what is said of the lines before it.)
-        let (read, odd) = py.detach(|| {
+        let read = py.detach(|| {
             let mut out: Vec<Line> = Vec::new();
             for line in chars::split(piece, b'\n') {
                 n += 1;
-                if chars::strip(line).is_empty() {
-                    continue;
+                if !chars::strip(line).is_empty() {
+                    out.push((n, Found::of(line)));
                 }
-                let found = match val::loaded(line) {
-                    Ok(Some(object @ Val::Dict(_))) => Ok(object),
-                    Ok(Some(_)) => Err(NO_OBJECT),
-                    Ok(None) => Err(NOT_JSON),
-                    Err(error) => return (out, Some(error)),
-                };
-                out.push((n, found));
             }
-            (out, None)
+            out
         });
         for line in read {
             each(&mut names, line)?;
-        }
-        if let Some(error) = odd {
-            return Err(error);
         }
     }
 }
 
 // Hands ``one`` every completed record of file ``path``. Errors: files::artifact's; ValueError for a completed line that
-//   is not a JSON object; ``one``'s.
+//   is not a JSON object, or is nested too deep to be read here; ``one``'s.
 pub fn each(
     py: Python<'_>,
     path: &Path,
@@ -82,8 +109,10 @@ pub fn each(
     mut one: impl FnMut(Val) -> PyResult<()>,
 ) -> PyResult<()> {
     let data = files::artifact(py, path, cap)?;
-    lines(py, &decoded(&data), |_, (_, line)| {
-        one(line.map_err(PyValueError::new_err)?)
+    lines(py, &decoded(&data), |_, (_, line)| match line {
+        Found::One(object) => one(object),
+        Found::Deep(_) => Err(PyValueError::new_err(NOT_JSON)),
+        Found::Wrong(why) => Err(PyValueError::new_err(why)),
     })?;
     Ok(())
 }
@@ -96,8 +125,8 @@ fn strict<'py>(
     place: &Bound<'py, PyAny>,
 ) -> PyResult<(Bound<'py, PyList>, bool)> {
     let out = PyList::empty(py);
-    let torn = lines(py, text, |names, (n, line)| match line {
-        Ok(record) => out.append(names.python(py, &record)?),
+    let torn = lines(py, text, |names, (n, line)| match line.python(py, names)? {
+        Ok(record) => out.append(record),
         Err(why) => {
             let error = py
                 .import("harness.record.jsonl")?
@@ -185,10 +214,10 @@ pub mod part {
 
     fn tolerant<'py>(py: Python<'py>, text: Cow<'_, [u8]>) -> PyResult<Tolerant<'py>> {
         let (records, problems, mut at) = (PyList::empty(py), PyList::empty(py), Vec::new());
-        let torn = lines(py, &text, |names: &mut Names<'py>, (n, line)| match line {
+        let torn = lines(py, &text, |names: &mut Names<'py>, (n, line)| match line.python(py, names)? {
             Ok(record) => {
                 at.push(n);
-                records.append(names.python(py, &record)?)
+                records.append(record)
             }
             Err(why) => {
                 let one = PyDict::new(py);

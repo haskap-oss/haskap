@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use indexmap::IndexMap;
-use pyo3::exceptions::{PyFileNotFoundError, PyKeyError, PyOSError};
+use pyo3::exceptions::{PyFileNotFoundError, PyKeyError, PyOSError, PyRecursionError};
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyString};
@@ -17,7 +17,7 @@ use pyo3::types::{PyBool, PyDict, PyList, PyString};
 use crate::py::{Text, said};
 use crate::record::kept::{File, Kept};
 use crate::sre::{DOTALL, IGNORECASE, Subject, pattern};
-use crate::val::{self, Dict, Val, same, word};
+use crate::val::{self, Bad, Dict, Val, same, word};
 use crate::{chars, files};
 
 const STORE_NAME: &str = "conversations.json";
@@ -31,6 +31,8 @@ const REQUEST_TITLE_MAX: usize = 64;
 // A clause end before this is too early to say enough.
 const CLAUSE_MIN: usize = 32;
 
+// What is wrong with a store that is there and well, but cannot be followed.
+const TOO_DEEP: &str = "conversations.json is nested too deeply to be read";
 const NO_PROJECT: &str = "That project does not exist any more.";
 
 pattern!(ID, r"^[A-Za-z0-9_-]{1,64}$");
@@ -288,10 +290,16 @@ impl Store {
         if std::str::from_utf8(data).is_err() {
             return not_json();
         }
-        let raw = match val::loaded(data) {
-            Ok(Some(raw)) => raw,
-            // (Also one nested deeper than Python follows.)
-            Ok(None) | Err(_) => return not_json(),
+        let raw = match val::parse(data) {
+            Ok(raw) => raw,
+            Err(Bad::NotJson) => return not_json(),
+            Err(Bad::TooDeep) => match Python::attach(|py| val::loads(py, data)) {
+                Ok(raw) => raw,
+                Err(e) if Python::attach(|py| e.is_instance_of::<PyRecursionError>(py)) => {
+                    return Ok(Err(TOO_DEEP.into()));
+                }
+                Err(_) => return not_json(),
+            },
         };
         if raw.dict().is_none() || !raw.get("v").is_some_and(|v| same(v, &Val::Int(1))) {
             return not_ours();
@@ -519,6 +527,10 @@ fn change<'py, T>(
             .getattr("Path")?
             .call1((at.join(STORE_NAME),))?;
         let (store, damaged) = read(py, &at)?;
+        // (Nothing says that one nested too deep is damaged: it stays where it is, and nothing is written.)
+        if damaged == TOO_DEEP {
+            return Err(wrong(py, damaged));
+        }
         if !damaged.is_empty() {
             let time = chars::replace(now(py)?.as_ref(), b":", b"");
             let mut name: Text = format!("{STORE_NAME}.damaged-").into();
@@ -892,7 +904,7 @@ fn request_title(text: &[u8]) -> PyResult<Text> {
         flat[0].make_ascii_uppercase();
     }
     if chars::len(&flat) > REQUEST_TITLE_MAX {
-        flat = shortened(&flat)?;
+        flat = shortened(&flat);
     }
     // An ellipsis (and the brackets closed after it) stays; other trailing punctuation goes.
     if chars::has(chars::end(&flat, 3), "…") {
@@ -927,14 +939,10 @@ impl Opened {
 //   followed by a space, or " - ") at or after CLAUSE_MIN within REQUEST_TITLE_MAX characters, outside
 //   brackets and quotes; else to its last whole word that fits, with an ellipsis and the brackets and
 //   quotes still open closed after it.
-// Errors: KeyError for one with anything but an opening bracket after a quote in it, as it always was.
-fn shortened(flat: &[u8]) -> PyResult<Vec<u8>> {
+fn shortened(flat: &[u8]) -> Vec<u8> {
     let mut opened = Opened::default();
     let mut end = None;
     for (i, (at, c)) in chars::each(flat).take(REQUEST_TITLE_MAX).enumerate() {
-        if opened.0.last() == Some(&b'"') && !matches!(c, 0x28 | 0x5b | 0x7b) {
-            return Err(PyKeyError::new_err("\""));
-        }
         opened.take(c);
         if !opened.0.is_empty() || i < CLAUSE_MIN {
             continue;
@@ -945,7 +953,7 @@ fn shortened(flat: &[u8]) -> PyResult<Vec<u8>> {
         }
     }
     if let Some(end) = end {
-        return Ok(chars::rstrip(&flat[..end], chars::is_space).into());
+        return chars::rstrip(&flat[..end], chars::is_space).into();
     }
     let head = chars::cut(flat, REQUEST_TITLE_MAX - 1);
     let cut = match before_last_space(head) {
@@ -956,7 +964,7 @@ fn shortened(flat: &[u8]) -> PyResult<Vec<u8>> {
     let mut still = Opened::default();
     chars::each(cut).for_each(|(_, c)| still.take(c));
     still.0.reverse();
-    Ok([cut, "…".as_bytes(), &still.0].concat())
+    [cut, "…".as_bytes(), &still.0].concat()
 }
 
 #[pymodule(name = "conversations")]

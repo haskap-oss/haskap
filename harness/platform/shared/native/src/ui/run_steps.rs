@@ -23,6 +23,7 @@ use crate::copied::copied;
 use crate::py::{self, Text};
 use crate::record::kept::Kept;
 use crate::record::rows::{self, Taken};
+use crate::val::is_no_json;
 
 // The workflows, and the runs, whose steps and rows are kept.
 const KEPT: usize = 16;
@@ -121,9 +122,13 @@ impl Flow {
 struct Held {
     taken: Taken,
     rows: Vec<Py<PyDict>>,
+    // How long their lines are.
+    bytes: usize,
 }
 
-static HELD: Kept<Held> = Kept::new(KEPT);
+// The most bytes of records whose rows are kept as Python has them, which take about twice that.
+const MOST: usize = 32 << 20;
+static HELD: Kept<Held> = Kept::within(KEPT, MOST);
 
 // Returns: Whether Python takes ``e`` for a record that cannot be read.
 fn unreadable(py: Python<'_>, e: &PyErr) -> bool {
@@ -134,26 +139,34 @@ fn unreadable(py: Python<'_>, e: &PyErr) -> bool {
 //   be read. They are the ones kept: nobody changes them.
 pub fn run_rows<'py>(py: Python<'py>, folder: &Path, cap: u64) -> PyResult<Vec<Dict<'py>>> {
     let path = folder.join("audit.jsonl");
-    let held = HELD.of(py, &path);
-    let mut held = held.lock_py_attached(py).unwrap_or_else(|e| e.into_inner());
+    let kept = HELD.of(py, &path);
+    let mut kept = kept.lock_py_attached(py).unwrap_or_else(|e| e.into_inner());
+    // (Whatever ends this early leaves nothing half taken.)
+    let mut held = std::mem::take(&mut *kept);
     if let Some((lines, taken)) = rows::past(py, &path, cap, held.taken) {
         let mut sound = true;
         if held.taken.0 != taken.0 {
-            held.rows.clear();
+            held = Held::default();
         }
         for line in &lines {
             match py::loads(PyString::new(py, line).as_any()) {
                 Ok(row) => held.rows.push(row.cast_into::<PyDict>()?.unbind()),
-                Err(e) if e.is_instance_of::<PyValueError>(py) => sound = false,
+                Err(e) if is_no_json(py, &e) => sound = false,
                 Err(e) => return Err(e),
             }
+            held.bytes += line.len();
         }
         if sound {
             held.taken = taken;
-            return Ok(held.rows.iter().map(|r| r.bind(py).clone()).collect());
+            let rows = held.rows.iter().map(|r| r.bind(py).clone()).collect();
+            let bytes = held.bytes;
+            *kept = held;
+            HELD.weighs(py, &path, bytes);
+            return Ok(rows);
         }
     }
-    *held = Held::default();
+    drop(kept);
+    HELD.weighs(py, &path, 0);
     let jsonl = py.import("harness.record.jsonl")?;
     match jsonl.call_method1("read_steps", (path,)) {
         Err(e) if unreadable(py, &e) => Ok(Vec::new()),
