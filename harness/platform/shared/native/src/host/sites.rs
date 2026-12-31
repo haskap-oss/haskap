@@ -310,6 +310,7 @@ fn new_folder(home: &Path) -> io::Result<PathBuf> {
     let time = since.map_or(0, |d| d.as_nanos());
     let n = MADE.fetch_add(1, Ordering::Relaxed);
     let made = home.join(format!(".new-{}-{n}-{time}", std::process::id()));
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut how = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut how, 0o700);
