@@ -144,7 +144,7 @@ def _workflow(folder: Path) -> dict:
 # Returns: How long step ``n`` of run ``folder`` took the last time, against what was expected, as
 #   text; "" when either is not known.
 def _took(folder: Path, n: dict) -> str:
-    runs = step_time.runs_by_node(step_time.estimate._jsonl(folder / "audit.jsonl")).get(str(n.get("id"))) or []
+    runs = step_time.runs_by_node(step_time.estimate._jsonl(folder / "audit.jsonl", events=step_time.RUNS)).get(str(n.get("id"))) or []
     a, b = (step_time.epoch(runs[-1][k]) for k in ("start", "end")) if runs else (None, None)
     got = step_time.of_node(n, folder.parent, folder.name) if a is not None and b is not None else None
     return (f" It took {step_time.words(b - a)}; {step_time.words(got['seconds'])} was expected."

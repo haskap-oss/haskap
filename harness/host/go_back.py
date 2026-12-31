@@ -343,7 +343,7 @@ class Back:
         first = self.levels[0][1] if self.levels else self.at
         out, base = dict(first.get("ledger") or {}), self._offsets(first)
         rows = [r for r in self.lines(PROXY) if r.get("_at", 0) >= base]
-        more = estimate._usd([r for r in rows if estimate._sent(r.get("status"))]) or 0.0
+        more = estimate.spent(rows) or 0.0
         stages = dict(out.get("usd_by_stage") or {})
         stages["build"] = round(float(stages.get("build") or 0) + more, 6)
         out.update(usd=round(float(out.get("usd") or 0) + more, 6), usd_by_stage=stages,

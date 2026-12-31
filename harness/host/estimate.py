@@ -7,7 +7,7 @@
 #   count; the review of a result by another model family is its own line; the quote and
 #   file checks need no model). Also the actual usage of a finished run, for "estimated
 #   against actual" on its page.
-# Used by: harness.ui.run_help (the start forms and the run page), harness.host.cli
+# Used by: harness.ui.run_help (the start forms and the run page), harness.ui.step_details, harness.host.cli
 #   (`harness host estimate`, and the line `harness host run` prints), tests/host.
 #
 # A past run is read from its folder: its adapter_started events (which step ran which entry
@@ -15,136 +15,62 @@
 #   admitted call it was made on: an entry's own requests and its safety checks share its
 #   call). Only steps that completed count. A review's requests are those of the calls the
 #   check node admitted (call ids "review-<node>-…"). Nothing here calls a model or the
-#   network; folders are read only.
+#   network; folders are read only, in Rust, which holds what each used while its records stay as they are
+#   (harness/platform/shared/native/src/host/estimate.rs).
 
 from __future__ import annotations
 
-import json
 import statistics
 from pathlib import Path
 
-# The newest past runs read for an estimate, and each one's cache.
+from harness.host import workflow as hw
+from harness.platform import native
+
+_native = native.part("estimate")
+# The newest past runs read for an estimate.
 MAX_RUNS = 300
-_CACHE: dict[str, tuple[tuple, dict]] = {}
 # What a result's review usually takes when no past review is known (Haskap's live checks:
 # one request each, 2026-11-14).
 REVIEW_FROM_TESTS = (1, 2)
 
 
-# Returns: The lines of record ``path`` as data, from byte ``start`` on.
-def _jsonl(path: Path, start: int = 0) -> list[dict]:
-    out = []
-    try:
-        with open(path, "rb") as fh:
-            fh.seek(start)
-            for line in fh:
-                try:
-                    r = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(r, dict):
-                    out.append(r)
-    except OSError:
-        return []
-    return out
+# Returns: The lines of record ``path`` as data, from byte ``start`` on; ``events``: only those of these events.
+def _jsonl(path: Path, start: int = 0, events=()) -> list[dict]:
+    return _native.lines(path, start, list(events))
 
 
 # Returns: {record: how much of it, in bytes, run folder ``folder`` took over from the run it went back in
 #   (harness.host.go_back)}: work of that run, which counts it itself; {} for any other run.
 def carried(folder: Path) -> dict[str, int]:
-    try:
-        doc = json.loads((Path(folder) / "host" / "run.json").read_text(encoding="utf-8"))
-        return {str(k): int(v) for k, v in doc["went_back"]["records"].items()}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return {}
+    return _native.carried(folder)
 
 
-# Returns: Whether a proxy row is a request Haskap sent: answered, or failed upstream (one
-#   the proxy refused before sending is not).
-def _sent(status) -> bool:
-    return status == 200 or (isinstance(status, int) and not isinstance(status, bool)
-                             and status >= 500)
+# Returns: The dollars of those of proxy rows ``rows`` that are a request Haskap sent: answered, or failed
+#   upstream (one the proxy refused before sending is not); None when none had a price.
+def spent(rows: list[dict]) -> float | None:
+    return _native.spent(rows)
+
+
+# Returns: {name: {"requests", "usd" (None when no request had a price)}} for each of ``grants`` ({name: the grants its
+#   entry runs were given}): the requests run ``folder`` sent on the calls of those grants.
+def spent_on(folder: Path, grants: dict[str, list[str]]) -> dict[str, dict]:
+    used = _native.spent_on(folder / "proxy.jsonl", list(grants.values()))
+    return {name: {"requests": n, "usd": usd} for name, (n, usd) in zip(grants, used, strict=True)}
 
 
 # Returns: What run folder ``folder`` used: {"steps": [{"node", "entry", "entry_point",
 #   "model", "requests", "usd" (None when no request had a price), "review": bool (a code
 #   change's reviewing turn)}], "reviews": [{"node", "requests"}], "explanations" (requests of
 #   Explain this), "requests", "usd"}. ``own``: only what it did itself, not what it took over from the
-#   run it went back in (carried). Cached by its records' sizes and times.
+#   run it went back in (carried).
 def usage_of(folder: Path, own: bool = False) -> dict:
-    folder = Path(folder)
-    before = carried(folder) if own else {}
-    key = [own and bool(before)]
-    for name in ("audit.jsonl", "proxy.jsonl"):
-        try:
-            st = (folder / name).stat()
-            key.append((st.st_size, st.st_mtime_ns))
-        except OSError:
-            key.append(None)
-    name = f"{folder}{' (own)' if key[0] else ''}"
-    hit = _CACHE.get(name)
-    if hit is not None and hit[0] == tuple(key):
-        return hit[1]
-    audit = _jsonl(folder / "audit.jsonl", before.get("audit.jsonl", 0))
-    rows = [r for r in _jsonl(folder / "proxy.jsonl", before.get("proxy.jsonl", 0)) if _sent(r.get("status"))]
-    by_grant = {str(r.get("grant_id") or ""): str(r.get("call_id") or "") for r in rows}
-    by_call: dict[str, list[dict]] = {}
-    for r in rows:
-        by_call.setdefault(str(r.get("call_id") or ""), []).append(r)
-    from harness.host import workflow as hw
-
-    try:
-        wf = json.loads((folder / "host" / "workflow.json").read_text(encoding="utf-8"))
-        nodes = {str(n.get("id")) for n in wf.get("nodes") or () if isinstance(n, dict)} | set(hw.attempts(wf))
-    except (OSError, ValueError, AttributeError):
-        nodes = set()
-    finished = {(str(e.get("state") or ""), str(e.get("entry_id") or ""))
-                for e in audit if e.get("event") == "adapter_finished"
-                and e.get("status") == "completed"}
-    steps = []
-    for e in audit:
-        if e.get("event") != "adapter_started":
-            continue
-        node, entry = str(e.get("state") or ""), str(e.get("entry_id") or "")
-        if (node, entry) not in finished:
-            continue
-        call = by_grant.get(str(e.get("grant_id") or ""), "")
-        mine = by_call.get(call, []) if call else []
-        steps.append({"node": node, "entry": entry, "entry_point": str(e.get("entry_point") or ""),
-                      "model": str(e.get("model") or ""), "requests": len(mine),
-                      "usd": _usd(mine), "review": bool(nodes) and node not in nodes})
-    reviews: dict[str, int] = {}
-    for call, mine in by_call.items():
-        if call.startswith("review-"):
-            node = call[len("review-"):].rsplit("-", 1)[0]
-            reviews[node] = reviews.get(node, 0) + len(mine)
-    explained = sum(len(m) for c, m in by_call.items() if c.startswith("explain-"))
-    out = {"steps": steps, "reviews": [{"node": n, "requests": k} for n, k in reviews.items()],
-           "explanations": explained, "requests": len(rows), "usd": _usd(rows)}
-    _CACHE[name] = (tuple(key), out)
-    return out
-
-
-def _usd(rows: list[dict]) -> float | None:
-    priced = [float(r["calculated_usd"]) for r in rows
-              if isinstance(r.get("calculated_usd"), int | float)]
-    return round(sum(priced), 6) if priced else None
+    return _native.usage(folder, own, hw.TRIES)
 
 
 # Returns: The run folders under ``roots`` (host runs), newest first, at most MAX_RUNS, leaving
 #   out ``skip`` (the run being estimated).
 def past_runs(roots, skip: str = "") -> list[Path]:
-    found = []
-    for root in roots or ():
-        try:
-            for d in Path(root).iterdir():
-                if d.is_dir() and not d.is_symlink() and d.name != skip \
-                        and (d / "proxy.jsonl").is_file():
-                    found.append(d)
-        except OSError:
-            continue
-    found.sort(key=lambda d: (d / "proxy.jsonl").stat().st_mtime, reverse=True)
-    return found[:MAX_RUNS]
+    return _native.past(list(roots or ()), skip, MAX_RUNS)
 
 
 # Returns: (fewest, median, most) of ``values``: the 10th and 90th percentiles from ten
@@ -275,10 +201,10 @@ def code_review(runs: list[dict], basis: str = "runs") -> dict:
 #   "basis"}.
 def workflow(data: dict, model: str, *, roots=(), basis: str = "runs", skip: str = "",
              second_model: str = "") -> dict:
-    from harness.host import workflow as hw
-
-    runs = [usage_of(d, own=True) for d in past_runs(roots, skip)] if basis == "runs" else []
     nodes = [n for n in (data or {}).get("nodes") or () if isinstance(n, dict)]
+    # (What each past run did itself, of the entries it runs: as one run's.)
+    entries = {_entry_of(x) for n in nodes if n.get("type") in ("entry", "agent", "extracted") for x in hw.doers(n)}
+    runs = [_native.past_usage(list(roots or ()), skip, MAX_RUNS, entries, hw.TRIES)] if basis == "runs" else []
     steps, checks = [], []
     code_nodes, check_nodes = set(), set()
     for n in nodes:
@@ -287,8 +213,7 @@ def workflow(data: dict, model: str, *, roots=(), basis: str = "runs", skip: str
             continue
         s = None
         for x in hw.doers(n):
-            entry = str(x.get("entry") or x.get("agent") or "") if x.get("type") != "agent" \
-                else str(x.get("agent") or "claude-code")
+            entry = _entry_of(x)
             point = str(x.get("entry_point") or "")
             if x.get("type") == "extracted" or not point:
                 point = _point_of(entry, x)
@@ -334,6 +259,13 @@ def workflow(data: dict, model: str, *, roots=(), basis: str = "runs", skip: str
     out["words"] = words(out, model)
     out["plan_window"] = plan_window(model) if billing == "plan" else ""
     return out
+
+
+# Returns: The entry that node ``n`` runs.
+def _entry_of(n: dict) -> str:
+    if n.get("type") == "agent":
+        return str(n.get("agent") or "claude-code")
+    return str(n.get("entry") or n.get("agent") or "")
 
 
 def _point_of(entry: str, n: dict) -> str:
