@@ -199,9 +199,11 @@ def _json(path: Path, kind: type):
     return got if isinstance(got, kind) else kind()
 
 
-# Returns: The jobs goose keeps in ``data``, its data folder, as it wrote them.
+# Returns: The jobs goose keeps in ``data``, its data folder, as it wrote them. A run writes them: one whose name has
+#   a line break, or another character nobody sees, is none, as its name becomes a line of a run's task.
 def _jobs(data: Path) -> list[dict]:
-    return [j for j in _json(Path(data) / SCHEDULE, list) if isinstance(j, dict) and j.get("id")]
+    return [j for j in _json(Path(data) / SCHEDULE, list)
+            if isinstance(j, dict) and j.get("id") and str(j["id"]).isprintable()]
 
 
 # Notes the jobs of ``data`` Haskap has not seen: made in run ``run``, on the working copy
@@ -256,7 +258,7 @@ def jobs(home: Path, data: Path) -> list[dict]:
 def turn(home: Path, data: Path, jid: str, on: bool) -> str:
     found = _json(Path(data) / SCHEDULE, list)
     job = next((j for j in found if isinstance(j, dict) and str(j.get("id")) == jid), None)
-    if job is None:
+    if job is None or not jid.isprintable():
         raise ValueError("goose has no such scheduled job")
     job["paused"] = not on
     _write(Path(data) / SCHEDULE, json.dumps(found, indent=2))

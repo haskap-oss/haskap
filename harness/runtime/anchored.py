@@ -107,21 +107,20 @@ def open_anchor(root: Path | str) -> int:
 
 
 # Returns: (the entry's home that ``root`` is in, where it truly is, the names from there to it); (``root``, [])
-#   for one that is in none.
+#   for one that is in none. (Another folder called KEPT_HOMES, a project's or one it is in, holds no homes.)
 def _of_home(root: Path | str) -> tuple[Path | str, list[str]]:
     parts = Path(root).parts
-    at = next((i + 2 for i, name in enumerate(parts) if name == KEPT_HOMES), len(parts) + 1)
-    if at > len(parts):
+    if KEPT_HOMES not in parts:
+        return root, []
+    from harness import paths
+
+    kept = paths.data_dir() / KEPT_HOMES
+    at = next((len(k.parts) + 1 for k in (kept, Path(os.path.realpath(kept))) if parts[:len(k.parts)] == k.parts), 0)
+    if not at or at > len(parts):
         return root, []
     if ".." in parts[at - 1:]:
         raise UnsafePath(errno.EINVAL, f"not a plain path in its home: {root}")
-    from harness import paths
-
-    home = Path(*parts[:at])
-    if home.parent == paths.data_dir() / KEPT_HOMES:
-        # (Another folder of that name could be a run's own.)
-        home = Path(os.path.realpath(home))
-    return home, list(parts[at:])
+    return Path(os.path.realpath(Path(*parts[:at]))), list(parts[at:])
 
 
 def _open_dir(root: Path | str) -> int:

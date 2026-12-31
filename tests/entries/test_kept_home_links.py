@@ -42,6 +42,7 @@ def kept(tmp_path, monkeypatch):
     person.chmod(0o755)
     (person / "own.txt").write_text("the person's\n", encoding="utf-8")
     monkeypatch.setattr(homes, "home", lambda _id: home)
+    monkeypatch.setattr("harness.paths.data_dir", lambda: tmp_path)
     return SimpleNamespace(home=home, work=work, person=person, own=person / "own.txt",
                            tmp=tmp_path, monkeypatch=monkeypatch)
 
