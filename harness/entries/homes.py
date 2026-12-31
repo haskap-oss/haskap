@@ -7,6 +7,8 @@
 #   decides what of its own state lives there. It is private to the person: what an agent learned
 #   is theirs, and a tool may refuse a folder other people on the computer could change (Codex
 #   Security does), as a new one is on a system whose usual umask lets the group write (Ubuntu).
+#   Beside a home there may be a folder of the programs Haskap itself put there for the entry
+#   (programs): some versions gave each run the whole home to write, and none gives it that one.
 # Used by: harness.entries.broker (the folder it adds to an entry's writable places),
 #   adapters/hermes_agent_adapter/runner.py, tests/entries/test_hermes_agent_adapter.py.
 
@@ -38,3 +40,9 @@ def home(entry_id: str) -> Path:
     _private(p.parent)
     _private(p)
     return p
+
+
+# Returns: The folder beside home ``home`` for what no run of any version may have written: programs an entry's own
+#   processes run, and what Haskap notes of them (adapters/hermes_agent_adapter/added.py). Not made here.
+def programs(home: Path) -> Path:
+    return Path(home).with_name(f"{Path(home).name}.programs")
