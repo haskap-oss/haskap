@@ -464,12 +464,17 @@ def own_mode(root: Path | str, name: str) -> None:
 
 
 # Deletes folder ``path`` and all in it, also what a program may have left so that it cannot be deleted: folders
-#   that let nobody list or change them, and folders in folders without end; a link in it as itself. Errors: OSError.
-def delete_tree(path: Path) -> None:
+#   that let nobody list or change them, and folders in folders without end; a link in it as itself. ``keep``: the
+#   folder itself stays, empty. Errors: OSError.
+def delete_tree(path: Path, *, keep: bool = False) -> None:
     from harness.runtime import file_lock
 
     try:
-        file_lock.rmtree(path)
+        for at in path.iterdir() if keep else (path,):
+            if keep and (at.is_symlink() or not at.is_dir()):
+                at.unlink()
+            else:
+                file_lock.rmtree(at)
         return
     except (OSError, RecursionError):
         if _win is not None or not stat.S_ISDIR(os.lstat(path).st_mode):
@@ -499,7 +504,8 @@ def delete_tree(path: Path) -> None:
                 os.rmdir(name, dir_fd=fd)
     finally:
         os.close(fd)
-    os.rmdir(path)
+    if not keep:
+        os.rmdir(path)
 
 
 _FOLDER = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)

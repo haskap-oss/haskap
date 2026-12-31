@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -249,7 +250,8 @@ def _state(k: Kept) -> dict:
     return {"last": 0, "copied": "", **_json(k.apart / STATE)}
 
 
-# Moves ``old`` to the next number in BEFORE, in one step. Returns: Whether it could be.
+# Moves ``old`` to the next number in BEFORE, in one step (from another disk, where the person moved the home, its
+#   plain files are copied, then it is deleted). Returns: Whether it could be.
 def _move(k: Kept, old: Path, state: dict) -> bool:
     n = state["last"] + 1
     while os.path.lexists(k.apart / BEFORE / str(n) / OLD):
@@ -264,6 +266,22 @@ def _move(k: Kept, old: Path, state: dict) -> bool:
         with contextlib.suppress(OSError):
             to.rmdir()
         return isinstance(exc, FileNotFoundError)     # (A run of an earlier version took it away.)
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+        with contextlib.suppress(FileNotFoundError):
+            anchored.delete_tree(k.apart / COPYING)
+        made, home = anchored.folder(k.apart, f"{COPYING}/{OLD}"), k.home.resolve()
+        if not old.is_symlink():
+            anchored.own_mode(home, OLD)
+            with anchored.parent_of(home, f"{OLD}/x"):      # (Nothing is deleted that could not be read.)
+                pass
+        for rel in _files(home, OLD):
+            with contextlib.suppress(FileNotFoundError, PermissionError, anchored.UnsafePath):
+                anchored.put_file(home, rel, made.parent, rel)
+        os.rename(made, to / OLD)
+        made.parent.rmdir()
+        old.unlink() if old.is_symlink() else anchored.delete_tree(old)
     return True
 
 

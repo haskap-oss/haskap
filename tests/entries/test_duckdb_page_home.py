@@ -510,25 +510,32 @@ def test_deleting_it_leaves_no_way_to_plant(kept, monkeypatch):
     assert setup.delete_home(e) and not kept.home.exists() and not kept.apart.exists() and (theirs / "x").is_dir()
 
 
-# A home the person moved to another disk, its place a link to it: what is beside it is beside where it is, a run
-# is given what it may be, and Delete leaves neither.
+# A home the person moved to another disk, with a link in its place: what is beside its place stays there, a run is
+# given what it may be, what an earlier version left comes over from that disk, and Delete leaves them their link.
 @LINKS
-def test_a_home_the_person_moved_works_as_before(kept, tmp_path):
+def test_a_home_the_person_moved_works_as_before(kept, tmp_path, monkeypatch):
     from harness.entries import setup
 
-    page_home.settle(kept, True)
-    disk = tmp_path / "disk" / "moved"
-    disk.parent.mkdir()
-    for at in (kept.home, kept.apart):
-        os.rename(at, at.name.replace("duckdb", str(disk)))
+    disk, entry, rename = tmp_path / "disk", registry.get("duckdb"), os.rename
+    os.rename(kept.home, disk)
     kept.home.symlink_to(disk)
-    now, entry = page_home.kept("duckdb"), registry.get("duckdb")
-    assert now.apart == disk.with_name("moved.programs") and not kept.apart.exists()
-    assert broker._homes(entry) == [disk] and broker._kept_programs(entry) == [now.page] == homes.given("duckdb")
-    _left(now, {".duckdb/extension_data/ui/ui.db": "later"})
-    assert "put aside" in page_home.settle(now, False)[0][0]
+
+    def other_disk(a, b, **more):
+        if not more and Path(a).resolve().is_relative_to(disk):
+            raise OSError(18, "Invalid cross-device link")
+        rename(a, b, **more)
+
+    monkeypatch.setattr(os, "rename", other_disk)
+    old = _left(kept, {".duckdb/extension_data/ui/ui.db": "notebooks", ".aws/config": "x"})
+    (old / "out").symlink_to(tmp_path)
+    assert "put aside" in page_home.settle(page_home.kept("duckdb"), True)[0][0] and list(disk.iterdir()) == []
+    assert (kept.page / ".duckdb/extension_data/ui/ui.db").read_text() == "notebooks"
+    assert "`.aws/config`" in runner.home_item_text(kept.home, "before:1") and not (kept.apart / "copying").exists()
+    assert broker._homes(entry) == [disk] and broker._kept_programs(entry) == [kept.page.resolve()]
+    _left(kept, {"x": "", "deep/y": ""})
     assert setup.kept(entry)["groups"] and setup.delete_home(entry)
-    assert list(disk.parent.iterdir()) == [] and not kept.home.is_symlink()
+    assert kept.home.is_symlink() and list(disk.iterdir()) == [] and not kept.apart.exists()
+    assert (tmp_path / "share").is_dir()
 
 
 # ---- In the jail

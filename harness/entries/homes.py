@@ -53,10 +53,7 @@ def home(entry_id: str) -> Path:
 #   processes run, and what Haskap notes of them (adapters/hermes_agent_adapter/added.py), or what its next run
 #   obeys (adapters/duckdb_adapter/page_home.py). Not made here.
 def programs(home: Path) -> Path:
-    home = Path(home)
-    if home.is_symlink():      # (A home the person moved: beside where it is, on the same disk.)
-        home = home.resolve()
-    return home.with_name(f"{home.name}.programs")
+    return Path(home).with_name(f"{Path(home).name}.programs")
 
 
 # Makes that folder of home ``home``, with its OPEN. Returns: The folder.
@@ -67,7 +64,8 @@ def closed(home: Path) -> Path:
     return beside
 
 
-# Returns: What of that folder of entry ``entry_id``'s home a run may be given, when its plan names it.
+# Returns: What of that folder of entry ``entry_id``'s home a run may be given, when its plan names it: beside the
+#   home as Haskap names it, also when the person moved the home itself, with a link in its place.
 def given(entry_id: str) -> list[Path]:
     beside = programs(home(entry_id))
     if beside.is_symlink() or not beside.is_dir():
