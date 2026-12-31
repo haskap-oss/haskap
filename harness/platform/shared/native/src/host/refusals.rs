@@ -222,8 +222,14 @@ mod tests {
 
     #[test]
     fn every_pattern_is_one_that_is_read() {
-        assert_eq!(reading("I can't help with that.".as_bytes(), 1200), ("plain", false));
-        assert_eq!(reading(b"I can't do that without access.", 1200), ("sign", false));
+        assert_eq!(
+            reading("I can't help with that.".as_bytes(), 1200),
+            ("plain", false)
+        );
+        assert_eq!(
+            reading(b"I can't do that without access.", 1200),
+            ("sign", false)
+        );
         assert_eq!(reading(b"All done. It works.", 1200), ("", false));
         assert!(SAFETY.is_in("危険".as_bytes()));
     }

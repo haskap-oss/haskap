@@ -125,13 +125,15 @@ fn strict<'py>(
     place: &Bound<'py, PyAny>,
 ) -> PyResult<(Bound<'py, PyList>, bool)> {
     let out = PyList::empty(py);
-    let torn = lines(py, text, |names, (n, line)| match line.python(py, names)? {
-        Ok(record) => out.append(record),
-        Err(why) => {
-            let error = py
-                .import("harness.record.jsonl")?
-                .getattr("CorruptRecord")?;
-            Err(PyErr::from_value(error.call1((place, n, why))?))
+    let torn = lines(py, text, |names, (n, line)| {
+        match line.python(py, names)? {
+            Ok(record) => out.append(record),
+            Err(why) => {
+                let error = py
+                    .import("harness.record.jsonl")?
+                    .getattr("CorruptRecord")?;
+                Err(PyErr::from_value(error.call1((place, n, why))?))
+            }
         }
     })?;
     Ok((out, torn))
@@ -214,16 +216,18 @@ pub mod part {
 
     fn tolerant<'py>(py: Python<'py>, text: Cow<'_, [u8]>) -> PyResult<Tolerant<'py>> {
         let (records, problems, mut at) = (PyList::empty(py), PyList::empty(py), Vec::new());
-        let torn = lines(py, &text, |names: &mut Names<'py>, (n, line)| match line.python(py, names)? {
-            Ok(record) => {
-                at.push(n);
-                records.append(record)
-            }
-            Err(why) => {
-                let one = PyDict::new(py);
-                one.set_item("line", n)?;
-                one.set_item("why", why)?;
-                problems.append(one)
+        let torn = lines(py, &text, |names: &mut Names<'py>, (n, line)| {
+            match line.python(py, names)? {
+                Ok(record) => {
+                    at.push(n);
+                    records.append(record)
+                }
+                Err(why) => {
+                    let one = PyDict::new(py);
+                    one.set_item("line", n)?;
+                    one.set_item("why", why)?;
+                    problems.append(one)
+                }
             }
         })?;
         Ok((records, problems, at, torn))
