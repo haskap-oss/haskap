@@ -143,8 +143,7 @@ def _big(n_runs: int) -> dict:
                    "deliverables": [{"id": f"d{k}", "name": f"report {k}", "kind": "Report",
                                      "version": 1, "where": f"run run-{k:02d}: outputs/r.md"}]}
                   for k in range(n_runs)]):
-        at = float(ev.get("at") or 0) or ledger._now()
-        ledger._APPLY[ev["kind"]](led, ev, at)
+        ledger._LEDGER.apply(led, [ev])
     led["runs"].append({"run_id": "run-live", "state": "running", "outcome": "", "model": "",
                         "spent_usd": None, "max_usd": None, "started": "", "at": 99999.0,
                         "sig": "", "steps": [{"node": "b", "entry": "gitleaks",
