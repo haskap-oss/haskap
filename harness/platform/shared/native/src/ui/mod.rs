@@ -1,0 +1,5 @@
+// harness/platform/shared/native/src/ui/mod.rs
+// Purpose: The parts of harness/ui that are in Rust: what the server works out for the pages.
+// Used by: harness/platform/shared/native/src/lib.rs.
+
+pub mod words;

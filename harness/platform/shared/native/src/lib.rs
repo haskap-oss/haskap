@@ -13,6 +13,8 @@ mod paths;
 mod providers;
 mod py;
 mod record;
+mod runtime;
+mod ui;
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -46,6 +48,10 @@ mod haskap_native {
     use crate::paths::part as paths;
     #[pymodule_export]
     use crate::providers::chat_messages::part as chat_messages;
+    #[pymodule_export]
+    use crate::runtime::language::part as language;
+    #[pymodule_export]
+    use crate::ui::words::part as words;
 
     #[pymodule]
     mod broker {
