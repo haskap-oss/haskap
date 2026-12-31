@@ -463,7 +463,8 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
     # Its settings, hook allowlist and .env read-only, so it cannot switch off its hook; and
     # the folder of its terminal's bash (Haskap's confined shell).
     assert set(plan.sealed) == {hermes / "config.yaml", hermes / "shell-hooks-allowlist.json",
-                                hermes / ".env", ctx.scratch / runner.CONFINED_SHELL_DIR}
+                                hermes / ".env", ctx.scratch / runner.CONFINED_SHELL_DIR,
+                                ctx.scratch / runner.HISTORY_SAID}
     assert plan.hidden == ()
     # Of the home Haskap keeps for it, the folders it writes: not its session history beside them.
     # (And its project's own packages: tests/entries/test_hermes_agent_programs.py.)
@@ -1037,6 +1038,19 @@ CREATE TRIGGER messages_display_order_insert AFTER INSERT ON messages
 """
 
 
+# (These stand for Hermes Agent's own triggers here: adapters/hermes_agent_adapter/history_schema.py.)
+def _own_schema() -> None:
+    import hashlib
+    import sqlite3
+
+    from adapters.hermes_agent_adapter import history_schema
+
+    with contextlib.closing(sqlite3.connect(":memory:")) as con:
+        con.executescript(SESSION_DDL)
+        history_schema.OWN.update((name, hashlib.sha256(sql.encode()).hexdigest()[:32]) for name, sql in con.execute(
+            "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND (type = 'trigger' OR name LIKE 'messages_fts%')"))
+
+
 def _add_session(path: Path, sid: str, texts: list[str], ddl: bool = False,
                  title: str | None = None) -> None:
     import sqlite3
@@ -1044,6 +1058,7 @@ def _add_session(path: Path, sid: str, texts: list[str], ddl: bool = False,
 
     con = sqlite3.connect(path)
     if ddl:
+        _own_schema()
         con.executescript(SESSION_DDL)
     con.execute("INSERT INTO sessions (id, title, message_count) VALUES (?, ?, ?)",
                 (sid, title or sid, len(texts)))
