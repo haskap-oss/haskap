@@ -353,16 +353,24 @@ def _argv(mem: int, addr: int) -> list[bytes]:
         out.append(s)
 
 
+# How often a program's path is looked up again at most: the system gives one with ".." up (EAGAIN) when any folder of the
+#   computer is renamed meanwhile, and a program in the jail can rename without end.
+_TRIES = 1000
+
+
 # Opens ``path`` as the process whose root is ``root`` (an O_PATH descriptor) sees it.
 # Returns: An O_PATH descriptor of the file. Errors: OSError with the lookup's errno.
 def _open_in_root(root: int, path: str) -> int:
     how = _OpenHow(os.O_PATH | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0, _RESOLVE_IN_ROOT | _RESOLVE_NO_MAGICLINKS)
-    fd = _libc.syscall(ctypes.c_long(_SYS_OPENAT2), root, os.fsencode(path),
-                       ctypes.byref(how), ctypes.sizeof(how))
-    if fd < 0:
+    for _ in range(_TRIES):
+        fd = _libc.syscall(ctypes.c_long(_SYS_OPENAT2), root, os.fsencode(path),
+                           ctypes.byref(how), ctypes.sizeof(how))
+        if fd >= 0:
+            return fd
         e = ctypes.get_errno()
-        raise OSError(e, os.strerror(e), path)
-    return fd
+        if e != errno.EAGAIN:
+            break
+    raise OSError(e, os.strerror(e), path)
 
 
 # What the program of one exec is, as the jail sees it.
