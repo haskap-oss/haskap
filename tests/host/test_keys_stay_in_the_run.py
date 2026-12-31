@@ -392,6 +392,50 @@ def test_the_secret_of_a_line_of_settings_is_known():
     assert redaction.hiding()("user=app password=letmein, letmein") == f"user=app password={mark}, letmein"
 
 
+# The body of a made-up private key, in lines as a file has them: the first begins as that of every such key does.
+BODY = ["MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7" + "x9Qz3Lm0Tb2V", "kT8vR2nQ5wY7zL3mB9cX1dF6gH4jK0pS8uW2eA5rT7yU3iO6lZ9xC1vB4nM8qD2f",
+        "G7hJ5kL0aS3dF9gH2jK6lQ8wE1rT4yU7iO3pZ5xC0vB8nM2qW6eR9tY1uI4oP7aS", "Vb8Nm3Qw7Er2Ty=="]
+
+
+# A cloud's key is a whole JSON file, and a program shows or rewrites a part of it: each secret in it is known by itself.
+def test_each_secret_in_a_key_file_is_known_and_its_names_are_not():
+    mark = redaction.KNOWN
+    pem = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(BODY) + "\n-----END PRIVATE KEY-----\n"
+    doc = {"type": "service_account", "project_id": "shop-prod-4711", "private_key_id": "3f2a9c1e77b04d1c9e550a1b2c3d4e5f60718293",
+           "private_key": pem, "client_email": "robot@shop-prod-4711.iam.example.com", "client_id": "104857600104857600104",
+           "auth_uri": "https://accounts.example.com/o/oauth2/auth", "token_uri": "https://oauth2.example.com/token",
+           "more": [{"client_secret": "GX-Zk3vWq8LmT0xR5yB7nHd", "refresh_token": "1//0gZk3vWq8LmT0xR5yB7nHd", "password": "letmein"}],
+           "db": "postgres://app:Xk92mLqP77v@db.example.com/main"}
+    secrets = [doc["private_key_id"], *BODY, "GX-Zk3vWq8LmT0xR5yB7nHd", "1//0gZk3vWq8LmT0xR5yB7nHd", "Xk92mLqP77v"]
+    names = [doc[k] for k in ("project_id", "client_email", "client_id", "auth_uri", "token_uri", "type")]
+    for said in (json.dumps(doc), json.dumps(doc, indent=2).replace("\n", "")):
+        run_keys.save("CLOUD_KEY", said, "cloud.example.com")
+        for hide in (redaction.hiding(), redaction.hiding(ends=True)):
+            for s in secrets:
+                assert hide(f"it is {s} there") == f"it is {mark} there", s
+            for text in (pem, json.dumps(doc, indent=4), json.dumps({"key": pem}), json.dumps(json.dumps(doc)), "\n".join("  " + x for x in BODY)):
+                assert not [s for s in secrets if s in hide(text)], text
+            for n in names:
+                assert hide(f"it is {n} there") == f"it is {n} there", n
+            assert hide('{"password": "letmein"}') == '{"password": "' + mark + '"}' and hide("letmein") == "letmein"
+            assert hide("a MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----BEGIN PRIVATE KEY-----") == "a MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----BEGIN PRIVATE KEY-----"
+            # (A line that was cut is known by its larger part.)
+            assert BODY[1][:40] not in hide(f"k: {BODY[1][:44]}") and BODY[2][-30:] not in hide(f"k: {BODY[2][-34:]}")
+    for odd in ("{" * 5000, '{"a":' * 1200 + "1" + "}" * 1200, '{"password": 12345678, "token": null, "x": {}}'):
+        run_keys.save("CLOUD_KEY", odd, "cloud.example.com")
+        assert redaction.hiding()(f"a {odd} b") == f"a {mark} b"
+
+
+# A private key by itself, saved with its line ends written out or lost: each line of the file is known.
+@pytest.mark.parametrize("ends", ["\\n", "", " "])
+def test_each_line_of_a_private_key_is_known(ends):
+    run_keys.save("SIGN_KEY", f"-----BEGIN RSA PRIVATE KEY-----{ends}{ends.join(BODY)}{ends}-----END RSA PRIVATE KEY-----", "ci.example.com")
+    for hide in (redaction.hiding(), redaction.hiding(ends=True)):
+        for text in ("\n".join(BODY), "\\n".join(BODY), f"it is {BODY[2]}"):
+            assert not [s for s in BODY[:3] if s in hide(text)], text
+        assert hide("-----BEGIN RSA PRIVATE KEY-----") == "-----BEGIN RSA PRIVATE KEY-----"
+
+
 # A password that an address writes with %40 is the same one without.
 def test_a_password_written_for_an_address_is_known_as_it_is():
     run_keys.save("DB_URL", "postgres://app:Ab%40cD12xy9@db.example.com/main", "db.example.com")

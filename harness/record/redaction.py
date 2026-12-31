@@ -116,7 +116,12 @@ _SIGNED_IN = re.compile(r"[^\s:/@]+:(\S+)@[\w-]+(?:\.[\w-]+)*(?::\d+)?(?:/\S*)?"
 # A word of a name (project, MyProject, app2024, 2024): none has more than 20 letters in a row.
 _NAMING = re.compile(r"(?:[A-Z][a-z]{2,19})+\d{0,4}|[a-z]{1,20}\d{0,4}|[A-Z]{1,20}\d{0,4}|\d{1,8}")
 # What an address calls a part of it that is a secret (?api_key=, &sig=).
-_SECRETS_NAME = re.compile(r"(?i).*(?:key|token|secret|password|passwd|pass|pwd|sig|signature|auth|credentials?|sas|code)")
+_SECRETS_NAME = re.compile(r"(?i).*(?:key|token|secret|password|passwd|pass|pwd|sig|signature|auth|credentials?|sas|code|key[-_]?id)")
+# A private key as a file holds it, and how the lines of every such key begin: the same words for all of its kind.
+_PEM = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(.*?)(?:-----END|$)", re.DOTALL)
+_KEY_BEGINS = re.compile(r"MI[IGH]|M[CF][0-9A-Za-z+/]CAQ|MHcCAQ|MHQCAQ|b3BlbnNzaC1r")
+# How much of a value is read as JSON, how far in, and how many of its fields.
+JSON_CHARS, JSON_DEPTH, JSON_FIELDS = 65536, 8, 2000
 # One setting of a line of them (Server=db;Password=x, host=db password=x).
 _PAIR = re.compile(r"(?:^|[;\s])([A-Za-z][\w ]{0,40}?) ?= ?([^;\s]+)")
 # A sign-in as curl and browsers write it: the name and the password together, in base64.
@@ -222,9 +227,13 @@ def stands_for_a_value(text: str) -> bool:
 #   with, what it calls a key or a token, and each part of its path that is made of no words. Nothing for one that is known
 #   only as a whole (a mail address, an address without any). Of a line of settings (AccountName=a;AccountKey=x) it is what
 #   is called a key or a password there.
+#   Of a JSON object it is the same, by the names of its fields; of a private key, each line of it.
 def _secrets_of(v: str) -> list[tuple[str, str, str]]:
     if MAIL.fullmatch(v):
         return []
+    within = _of_json(v) or [(line, "", "") for line in _key_lines(v)]
+    if within:
+        return within
     pairs = _PAIR.findall(v) if _PAIR.match(v) else []
     named = [s for name, value in pairs if _SECRETS_NAME.fullmatch(name) and (s := _said_secret(name, value.strip("'\"")))]
     if len(pairs) > 1 and named:
@@ -257,6 +266,43 @@ def _secrets_of(v: str) -> list[tuple[str, str, str]]:
     return out + [(p, "", "") for p in odd]
 
 
+# Returns: What _secrets_of says of JSON object ``v`` (a cloud's key file); [] for what is none, or names no secret.
+def _of_json(v: str) -> list[tuple[str, str, str]]:
+    if not v.lstrip().startswith("{") or len(v) > JSON_CHARS:
+        return []
+    try:
+        todo = [(json.loads(v), "", 0)]
+    except (ValueError, RecursionError):
+        return []
+    out, seen = [], 0
+    while todo and seen < JSON_FIELDS:
+        (it, name, deep), seen = todo.pop(), seen + 1
+        if isinstance(it, (dict, list)) and deep < JSON_DEPTH:
+            todo += [(x, str(k), deep + 1) for k, x in it.items()] if isinstance(it, dict) else [(x, name, deep + 1) for x in it]
+        elif isinstance(it, str):
+            lines = _key_lines(it)
+            if lines:
+                out += [(line, "", "") for line in lines]
+            elif not _SECRETS_NAME.fullmatch(name):
+                # (An address stays, but not the password in it.)
+                out += [s for s in _secrets_of(it) if s[1] == ":"] if "://" in it else []
+            elif (said := _said_secret(name, it)) and said[1]:
+                out += [(it, f'"{name}":{space}"', '"') for space in ("", " ")]
+            elif said:
+                out.append(said)
+    return out
+
+
+# Returns: The lines of the private key in ``v`` (its line ends as they are, written \n, or lost when it was pasted as one
+#   line: a file has 64 characters in each, OpenSSH's 70); [] for what holds none.
+def _key_lines(v: str) -> list[str]:
+    out = []
+    for body in _PEM.findall(v):
+        for line in re.findall(r"[A-Za-z0-9+/=_-]{8,}", re.sub(r"\\+[nr]", "\n", body)):
+            out += [line] if len(line) <= 80 else [line[i:i + n] for n in (64, 70) for i in range(0, len(line), n)]
+    return [line for line in out if len(line) >= MIN_KNOWN]
+
+
 # Returns: ``value``, which an address or a list of settings calls ``name``, a secret's, as _secrets_of says it; None for one
 #   of a few characters. (Letters alone may be a secret there: a long one is known by itself, as a whole.)
 def _said_secret(name: str, value: str) -> tuple[str, str, str] | None:
@@ -284,6 +330,8 @@ def _worth(s: str) -> str:
 
 # Returns: How many of the first characters of ``v`` say that it is this value and no other of its kind.
 def _head(v: str) -> int:
+    if _KEY_BEGINS.match(v):
+        return len(v)
     signs = [i + 1 for i, c in enumerate(v[:PREFIX]) if not c.isalnum()]
     n = min(max(signs, default=0) + AFTER, max(LEAST_WORD, round(len(v) * MOST)), len(v))
     while n < len(v) and _plain(v[:n]):
@@ -318,6 +366,8 @@ def _without_parts(text: str, v: str, first: int, last: int) -> str:
 # Returns: Whether ``piece`` of a value may be told from an ordinary word, and (``first``: a start of it) from the start of
 #   every key of its service.
 def _telling(piece: str, first: bool = False) -> bool:
+    if first and _KEY_BEGINS.match(piece) and len(piece) < 48:
+        return False
     before = _SERVICE.match(piece) if first else None
     return len(piece) >= (before.end() + SAID if before else LEAST_PIECE) and (len(piece.strip()) >= LEAST_WORD or not _plain(piece))
 
