@@ -69,10 +69,9 @@ def test_a_journal_beside_the_history_that_names_a_file_of_the_persons_deletes_n
     assert beside(kept) == [sessions.FORGOTTEN, "state.db"]
 
 
-# A write into the history that was cut off half way: its own journal takes it back, its own log is taken in.
-@pytest.mark.parametrize("mode", ["DELETE", "WAL"])
-def test_what_a_cut_off_write_left_beside_the_history_is_taken_in(three, mode):
-    kept, run, _mine = three
+# Leaves the home of ``kept`` as a write in ``mode`` leaves it that is cut off half way, done only in WAL mode.
+# Returns: What its sessions then hold.
+def cut_off(kept: Path, mode: str) -> dict[str, str]:
     whole = {f"s{n}": "words " * 200 for n in range(40)}
     for sid, text in whole.items():
         hermes._add_session(kept, sid, [text])
@@ -93,14 +92,85 @@ def test_what_a_cut_off_write_left_beside_the_history_is_taken_in(three, mode):
     shutil.rmtree(kept.parent)
     left.rename(kept.parent)
     assert (kept.with_name("state.db-journal" if mode == "DELETE" else "state.db-wal")).stat().st_size > 512
+    before = {"old": "a question", **whole}
+    return before if mode == "DELETE" else dict.fromkeys(before, "done")
+
+
+def sound(db: Path) -> bool:
+    with contextlib.closing(sqlite3.connect(db)) as con:
+        return con.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+
+
+# A write into the history that was cut off half way: its own journal takes it back, its own log is taken in.
+@pytest.mark.parametrize("mode", ["DELETE", "WAL"])
+def test_what_a_cut_off_write_left_beside_the_history_is_taken_in(three, mode):
+    kept, run, _mine = three
+    want = cut_off(kept, mode)
     said: list = []
     sessions.merge_back(run, None, kept, said)
-    before = {"old": "a question", **{sid: text.strip() + " " for sid, text in whole.items()}}
-    want = before if mode == "DELETE" else dict.fromkeys(before, "done")
     assert hermes._sessions_in(kept) == {**want, "new": "another"} and said == []
-    with contextlib.closing(sqlite3.connect(kept)) as con:
-        assert con.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
-    assert beside(kept) == ["state.db"]
+    assert sound(kept) and beside(kept) == ["state.db"]
+
+
+class Stopped(BaseException):
+    pass
+
+
+# Haskap is stopped at each step of putting the history back, where a cut-off write had left its journal or its log: the
+# next run is given the whole history, never one that such a write is half in, and so has the home.
+@pytest.mark.skipif(sys.platform == "win32", reason="moved by another call there")
+@pytest.mark.parametrize("mode", ["DELETE", "WAL"])
+@pytest.mark.parametrize("step", ["flush", "ready", "beside", "beside-2", "place"])
+def test_a_stop_while_the_history_is_put_back_loses_none_of_it(three, tmp_path, monkeypatch, mode, step):
+    kept, run, _mine = three
+    want = cut_off(kept, mode)
+    removed = []
+
+    def stops(real, here):
+        def call(*args, **how):
+            if here(args):
+                raise Stopped
+            return real(*args, **how)
+        return call
+
+    with monkeypatch.context() as m:
+        if step == "flush":
+            m.setattr(sessions.file_lock, "replace", stops(sessions.file_lock.replace, lambda a: a[1].name == sessions.READY))
+        elif step == "ready":
+            m.setattr(sessions, "_into_place", stops(sessions._into_place, lambda a: True))
+        elif step == "place":
+            m.setattr(os, "rename", stops(os.rename, lambda a: Path(a[0]).name == sessions.READY))
+        else:
+            m.setattr(sessions.anchored, "remove_at", stops(
+                sessions.anchored.remove_at, lambda a: removed.append(a[1]) or len(removed) > (step == "beside-2")))
+        with pytest.raises(Stopped):
+            sessions.merge_back(run, None, kept)
+    all_of_it = want if step == "flush" else {**want, "new": "another"}
+    sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db")
+    assert hermes._sessions_in(tmp_path / "copy.db") == all_of_it and sound(tmp_path / "copy.db")
+    later = tmp_path / "later.db"
+    hermes._add_session(later, "later", ["one more"], ddl=True)
+    sessions.merge_back(later, None, kept)
+    assert hermes._sessions_in(kept) == {**all_of_it, "later": "one more"}
+    assert sound(kept) and beside(kept) == ["state.db"]
+    assert [p.name for p in homes.programs(kept.parent).iterdir()] == [sessions.LOCK]
+
+
+# The same, of the home's first history: there is none in the home yet.
+@pytest.mark.skipif(sys.platform == "win32", reason="moved by another call there")
+def test_a_stop_while_the_first_history_is_put_there_loses_none_of_it(three, tmp_path, monkeypatch):
+    kept, run, _mine = three
+    kept.unlink()
+
+    def stopped(*_args):
+        raise Stopped
+
+    with monkeypatch.context() as m:
+        m.setattr(sessions, "_into_place", stopped)
+        with pytest.raises(Stopped):
+            sessions.merge_back(run, None, kept)
+    sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db")
+    assert hermes._sessions_in(tmp_path / "copy.db") == {"new": "another"} == hermes._sessions_in(kept)
 
 
 # A run of an earlier version that still goes on writes there while Haskap is at work: what it puts in the place of the

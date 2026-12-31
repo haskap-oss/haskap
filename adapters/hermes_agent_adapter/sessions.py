@@ -85,6 +85,8 @@ NAMES = bytes.fromhex("d9d505f920a163d7")
 ROOM = "history-"
 # The lock on that work, in the folder that holds it: a run could take the one beside the database away.
 LOCK = ".history.lock"
+# The finished history there, for as long as it takes to put it in the home (_put_back).
+READY = "history.ready"
 
 
 # Copies SQLite database ``src`` to ``dest`` whole (SQLite's backup: its write-ahead log
@@ -140,9 +142,19 @@ def _held(lock: Path):
 # Errors: OSError, sqlite3.Error when it cannot be copied or opened.
 @contextlib.contextmanager
 def _taken(kept_db: Path):
-    home, rooms, left = kept_db.parent, programs(kept_db.parent), []
+    rooms = programs(kept_db.parent)
     file_lock.mkdir_private(rooms, parents=True, exist_ok=True)
-    with _held(rooms / LOCK), tempfile.TemporaryDirectory(prefix=ROOM, dir=rooms, ignore_cleanup_errors=True) as room:
+    with _held(rooms / LOCK):
+        if (rooms / READY).is_file():
+            _into_place(rooms / READY, kept_db)    # (Haskap was stopped as it did.)
+        with _copy(kept_db, rooms) as (own, left):
+            yield own, left
+
+
+@contextlib.contextmanager
+def _copy(kept_db: Path, rooms: Path):
+    home, left = kept_db.parent, []
+    with tempfile.TemporaryDirectory(prefix=ROOM, dir=rooms, ignore_cleanup_errors=True) as room:
         for old in (r for r in rooms.glob(f"{ROOM}*") if r != Path(room)):
             shutil.rmtree(old, ignore_errors=True)    # (Of one that was cut off: one at a time is at work.)
         own = Path(room) / kept_db.name
@@ -179,11 +191,25 @@ def _names_another(journal: Path) -> bool:
         return fh.read() == NAMES
 
 
-# Moves the finished copy ``own`` to the place of ``kept_db`` in one step, and takes away what stood beside that. (Called
-#   under its lock.) Until that step the home has what it had.
+# Puts the finished copy ``own`` in the place of ``kept_db``, and takes away what stood beside that. (Called under its
+#   lock.) Wherever Haskap is stopped, the home has what it had, whole, or the finished copy is READY and is put there
+#   by the next to ask (_taken).
 def _put_back(own: Path, kept_db: Path) -> None:
+    ready = programs(kept_db.parent) / READY
     with open(own, "rb+") as fh:
         os.fsync(fh.fileno())
+    file_lock.replace(own, ready)
+    file_lock.fsync_dir(ready.parent)
+    _into_place(ready, kept_db)
+
+
+# Returns: Whether the home of ``kept_db`` has a history, there or on its way there.
+def _has_one(kept_db: Path) -> bool:
+    return (kept_db.is_file() and not kept_db.is_symlink()) or (programs(kept_db.parent) / READY).is_file()
+
+
+# Moves ``ready`` to the place of ``kept_db`` in one step, once nothing is left that stood beside that.
+def _into_place(ready: Path, kept_db: Path) -> None:
     with anchored.own_way(kept_db.parent, kept_db.name) as (folder, name):
         for end in BESIDE:
             with contextlib.suppress(FileNotFoundError):
@@ -193,22 +219,23 @@ def _put_back(own: Path, kept_db: Path) -> None:
                 anchored.remove_at(folder, name)
         try:
             if sys.platform == "win32":
-                file_lock.replace(own, kept_db)    # (The folder is held: nothing takes its place meanwhile.)
+                file_lock.replace(ready, kept_db)    # (The folder is held: nothing takes its place meanwhile.)
             else:
-                os.rename(own, name, dst_dir_fd=folder)
+                os.rename(ready, name, dst_dir_fd=folder)
             return
         except OSError as exc:
             if exc.errno != errno.EXDEV:
                 raise
     # (The home is on another disk than the folder beside it.)
-    anchored.put_file(own.parent, own.name, kept_db.parent, kept_db.name)
+    anchored.put_file(ready.parent, ready.name, kept_db.parent, kept_db.name)
+    ready.unlink()
 
 
 # Gives a run its copy of the home's session store: ``run_db`` to work on and ``base_db`` to
 # merge against when it ends (both copies of ``kept_db`` taken under its lock); nothing when the
 # home has none yet. Its earlier sessions work in ``workspace`` there (_as_history).
 def start_copy(kept_db: Path, run_db: Path, base_db: Path, workspace: Path | None = None) -> None:
-    if not kept_db.is_file() or kept_db.is_symlink():
+    if not _has_one(kept_db):
         return
     with _locked(kept_db), _taken(kept_db) as (own, _left):
         if not own.is_file():
@@ -361,7 +388,7 @@ def forgotten(kept_db: Path) -> set[str]:
 # Returns: Whether the home had it.
 def forget(kept_db: Path, session_id: str) -> bool:
     session_id = str(session_id or "")
-    if not session_id or not Path(kept_db).is_file() or Path(kept_db).is_symlink():
+    if not session_id or not _has_one(Path(kept_db)):
         return False
     with _locked(kept_db), _taken(kept_db) as (own, _left):
         con = sqlite3.connect(own, isolation_level=None)
