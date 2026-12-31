@@ -166,7 +166,6 @@ KNOWN = {
             kimi_cli_adapter/own_runs.py moved
             kimi_cli_adapter/own_runs.py session_of
             mini_swe_agent_adapter/runner.py _Runner._inspect
-            opencode_adapter/own_runs.py _row
             paper_qa_adapter/runner.py zotero_cache
             pi_adapter/own_runs.py _file_of 2
             pi_adapter/own_runs.py session_of

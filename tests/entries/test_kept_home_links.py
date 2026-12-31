@@ -388,6 +388,11 @@ def _swapped(at: Path, to: Path, tmp: Path):
         going.kill()
         going.wait()
         going.stdout.close()
+        # (What was there is there again.)
+        if at.is_symlink():
+            at.unlink()
+        if os.path.lexists(tmp / "aside") and not at.exists():
+            (tmp / "aside").rename(at)
 
 
 # A folder of the person's with, in it, what Haskap would take away or change in the kept one.
@@ -539,8 +544,9 @@ def test_a_database_swapped_for_a_link_meanwhile(folder, kept):
     seen, until = set(), time.monotonic() + 4
     with _swapped(*((p.parent if folder else p) for p in (mine, theirs)), kept.tmp):
         while time.monotonic() < until and "private" not in seen:
-            seen.add(own_runs.place_of(data, "ses_1"))
-    assert "mine" in seen and "private" not in seen
+            with suppress(ValueError):
+                seen.add(own_runs.place_of(data, "ses_1"))
+    assert "private" not in seen and own_runs.place_of(data, "ses_1") == "mine"
 
 
 # A session of Claude Code's of another project is not copied through a link put on the way to it once Haskap

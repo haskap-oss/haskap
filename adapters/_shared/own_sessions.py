@@ -18,8 +18,6 @@
 
 from __future__ import annotations
 
-import contextlib
-import errno
 import hashlib
 import json
 import os
@@ -206,34 +204,6 @@ def database(db: Path) -> bool:
 
     beside = [db.with_name(db.name + x) for x in ("-wal", "-shm", "-journal")]
     return plain(db) and all(plain(p) for p in beside if os.path.lexists(p))
-
-
-# Yields SQLite database ``db``, in a folder a run could be writing in at this moment, open to be read.
-# Errors: FileNotFoundError when ``database`` says no, anchored.UnsafePath when a link leads to it or something
-#   else was put in its place; sqlite3.Error.
-@contextlib.contextmanager
-def reading(db: Path, wait: float):
-    import sqlite3
-
-    if not database(db):
-        raise FileNotFoundError(errno.ENOENT, "no database there", str(db))
-    with anchored.parent_of(db.parent, db.name) as (d, name):
-        con = sqlite3.connect(f"{db.absolute().as_uri()}?mode=ro", uri=True, timeout=wait)
-        try:
-            # (SQLite goes by the name: what it opened is to be the very file that is there without a link.
-            # On Windows the folders held cannot be replaced.)
-            if os.name == "posix":
-                here, held = anchored.lstat_at(d, name), set()
-                for fd in os.listdir("/dev/fd"):
-                    with contextlib.suppress(OSError):
-                        got = os.fstat(int(fd))
-                        held.add((got.st_dev, got.st_ino))
-                if (here.st_dev, here.st_ino) not in held:
-                    raise anchored.UnsafePath(errno.ELOOP, f"{name} was replaced")
-            con.execute("PRAGMA trusted_schema=OFF")
-            yield con
-        finally:
-            con.close()
 
 
 # Returns: The text of the file ``rel`` of ``folder``, one a run could write in: "" for none, and
