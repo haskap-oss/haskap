@@ -417,6 +417,32 @@ def test_a_place_turned_into_a_link_to_a_hidden_folder_gets_no_rule(tmp_path):
     assert proc.stdout.strip() == "[1] ['PermissionError', 'PermissionError', 'PermissionError']"
 
 
+# A hidden folder with a great many files is not gone through file by file (a person's /tmp may hold tens of thousands,
+# at each confined command); what is kept in it, and where a link in it leads, is judged as everywhere.
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows' jail has no such list")
+def test_only_what_leads_somewhere_is_judged_in_a_hidden_folder(tmp_path, monkeypatch):
+    top = tmp_path.resolve()
+    hidden, open_ = top / "hidden", top / "open"
+    (hidden / "way" / "kept" / "secret").mkdir(parents=True)
+    (hidden / "way" / "other").mkdir()
+    (hidden / "folder").mkdir()
+    open_.mkdir()
+    for n in range(2000):
+        (hidden / f"file {n}").write_text("x", encoding="utf-8")
+    (hidden / "to-open").symlink_to(open_)
+    (hidden / "to-kept").symlink_to(hidden / "way" / "kept")
+    (hidden / "to-hidden").symlink_to(hidden / "folder")
+    (open_ / "to-hidden").symlink_to(hidden / "folder")
+    asked, real = [], os.path.realpath
+    monkeypatch.setattr(confine.os.path, "realpath", lambda p, **k: (asked.append(str(p)), real(p, **k))[1])
+    secret = hidden / "way" / "kept" / "secret"
+    (hidden / "way" / "kept" / "a").mkdir()
+    got = {p for p in confine.readable_roots([str(hidden), str(secret)], [str(hidden / "way" / "kept")])
+           if p.startswith(f"{top}/")}
+    assert got == {str(open_), str(hidden / "way" / "kept" / "a")}
+    assert not [p for p in asked if "/hidden/file " in p]
+
+
 # The argv that command() builds starts confine.py from its compiled copy: the workspace it starts in, and the search
 # path and compiled files the environment names, give it none of its code, and it still refuses what confine.py refuses.
 @needs_landlock
