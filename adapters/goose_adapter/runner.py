@@ -42,7 +42,7 @@ import secrets
 import shlex
 from pathlib import Path
 
-from adapters._shared import model_env
+from adapters._shared import model_env, own_sessions
 from adapters._shared.injail import plain_file
 from adapters.goose_adapter import container, kept
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
@@ -119,20 +119,22 @@ def sealed(ctx) -> tuple[Path, ...]:
     return (folder,) if folder.is_dir() else ()
 
 
-# Returns: The folder of its home goose's data is kept in, and the run is given to write: its
+# Returns: The folder of its home the project's data is kept in, and the run is given to write: its
 #   data folder on Linux and the Mac, its whole GOOSE_PATH_ROOT on Windows.
 def data_root(ctx) -> Path:
-    from harness.entries import homes
+    root, inside = _data()
+    return kept.own(own_sessions.place(ctx), root, inside) / root
 
-    home = homes.home(ctx.entry.id)
-    return home / WINDOWS_ROOT if on_windows() else home / DATA
+
+# Returns: (the name of that folder, the folder in it that is goose's data folder).
+def _data() -> tuple[str, str]:
+    return (WINDOWS_ROOT, "data") if on_windows() else (DATA, "goose")
 
 
 # Returns: The sessions database goose keeps in its home (crates/goose/src/session/
 #   session_manager.rs: <its data dir>/sessions/sessions.db).
 def sessions_db(ctx) -> Path:
-    root = data_root(ctx)
-    return (root / "data" if on_windows() else root / "goose") / "sessions" / "sessions.db"
+    return data_root(ctx) / _data()[1] / kept.SESSIONS
 
 
 # Returns: Rows of its sessions database, read-only (its schema's own columns), or [] when it
@@ -164,8 +166,16 @@ def resumed_session(ctx, which: str) -> tuple[str, list[dict]]:
         rows = _sessions(ctx, "SELECT id, extension_data FROM sessions WHERE session_type = "
                               "'user' ORDER BY updated_at DESC, id DESC LIMIT 1")
     else:
-        rows = _sessions(ctx, "SELECT id, extension_data FROM sessions WHERE id = ? OR name = ?"
-                              " ORDER BY updated_at DESC, id DESC LIMIT 1", (which, which))
+        def named():
+            return _sessions(ctx, "SELECT id, extension_data FROM sessions WHERE id = ? OR name = ?"
+                                  " ORDER BY updated_at DESC, id DESC LIMIT 1", (which, which))
+
+        rows = named()
+        if not rows:
+            # (Another project's: a copy of it.)
+            at = own_sessions.place(ctx)
+            kept.fetch(at, own_sessions.own_folder(at), "/".join(_data()), which)
+            rows = named()
     if not rows:
         raise ValueError("goose has no session to resume" + ("" if which.lower() == "last"
                                                              else f" named {which!r}"))
@@ -560,7 +570,7 @@ class _Runner:
             raise ValueError(f"goose's {point} runs on Linux only")
         home, text = homes.home(ctx.entry.id), Path(task).read_text(encoding="utf-8") \
             if task is not None else ""
-        data = kept.data(home, data_root(ctx))
+        data_root(ctx)
         servers = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
         env = with_servers(self.prepare_env(ctx), servers)
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
@@ -579,7 +589,8 @@ class _Runner:
         image = ""
         start.mkdir(parents=True, exist_ok=True)
         if point == "cron":
-            job = kept.take(home, data, text, ctx.workspace)
+            at = own_sessions.place(ctx)
+            job = kept.take(at, own_sessions.own_folder(at), "/".join(_data()), text, ctx.workspace)
             argv = behind_relay(ctx, [str(program), "schedule", "run-now", "--schedule-id", job],
                                 tokens)
         elif point == "gateway":
@@ -697,11 +708,18 @@ class _Runner:
 
     def interpret(self, ctx, returncode, outputs, problems):
         said, point = "", ctx.entry_point.id
+        try:
+            since = (ctx.scratch / "config").stat().st_ctime
+        except OSError:
+            since = 0.0
+        at = own_sessions.place(ctx)
+        kept.ended(at, own_sessions.own_folder(at), "/".join(_data()), since)
         if own(ctx):
             from harness.entries import homes
 
             home = homes.home(ctx.entry.id)
-            new = kept.noted(home, kept.data(home, data_root(ctx)), run_of(ctx.scratch),
+            mine = data_root(ctx)
+            new = kept.noted(mine.parent, kept.data(mine.parent, mine), run_of(ctx.scratch),
                              str(ctx.workspace))
             kept.forget_keys(home)
             made = [j for j, n in new.items() if n.get("from") == run_of(ctx.scratch) != ""]
@@ -745,12 +763,12 @@ def home_listing(home: Path) -> dict:
 
 # Returns: Its scheduled jobs, for its Setup's list and Haskap's clock (harness.entries.schedules).
 def home_jobs(home: Path) -> list[dict]:
-    return kept.jobs(home, kept.data(home, Path(home) / DATA))
+    return kept.all_jobs(home, f"{DATA}/goose")
 
 
 # Turns one of its scheduled jobs off or on (harness.entries.schedules.turn_job).
 def home_turn_job(home: Path, job_id: str, on: bool) -> str:
-    return kept.turn(home, kept.data(home, Path(home) / DATA), job_id, on)
+    return kept.turn_one(home, f"{DATA}/goose", job_id, on)
 
 
 RUNNER = _Runner()

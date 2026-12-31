@@ -17,6 +17,7 @@ import sys
 
 import pytest
 
+from adapters._shared import own_sessions
 from adapters.qwen_code_adapter import own_runs, runner
 from harness.entries import install, registry
 from harness.runtime import toolchains
@@ -54,7 +55,7 @@ def test_a_session_goes_on_in_another_copy(tmp_path):
     assert grant_probe.found((ws / "probe.txt").read_text(encoding="utf-8")) == "none"
     assert "OPENAI_API_KEY" not in agent_programs.git_told(ws)
     sid = out.detail.split("qwen: --resume ")[1].split("`")[0]
-    memory = own_runs.project("qwen-code", ws) / "memory"
+    memory = own_runs.project(own_sessions.Place("qwen-code", ws, agent_runs.PROJECT)) / "memory"
     memory.mkdir(exist_ok=True)
     (memory / "MEMORY.md").write_text("- REMEMBERED: they like tabs\n")
     shutil.copytree(ws, tmp_path / "two" / "ws")

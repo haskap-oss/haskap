@@ -1,7 +1,7 @@
 # tests/entries/test_own_sessions.py
 # Purpose: What the coding agents' own runs share (adapters/_shared/own_sessions.py): the task's
 #   "<agent>:" lines as options, given or refused with a reason; the home kept between runs with
-#   only what is allowed in it; and one name for every working copy of a project.
+#   only what is allowed in it. (The names of projects in it: test_project_names.py.)
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -9,7 +9,6 @@ from __future__ import annotations
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 from pathlib import Path
 
@@ -45,22 +44,6 @@ def test_a_wrong_option_is_said(line, why):
         own_sessions.read(f"agent: {line}\n", "agent", **KIND)
 
 
-# Every clone of a project has one name; another project another.
-def test_each_copy_of_a_project_has_one_name(tmp_path):
-    one = tmp_path / "one"
-    one.mkdir()
-    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
-    subprocess.run([*git, "init", "-q", str(one)], check=True)
-    subprocess.run([*git, "-C", str(one), "commit", "-q", "--allow-empty", "-m", "first"],
-                   check=True)
-    subprocess.run(["git", "clone", "-q", str(one), str(tmp_path / "two")], check=True)
-    key = own_sessions.project_key(one)
-    assert key == own_sessions.project_key(tmp_path / "two")
-    (tmp_path / "plain dir").mkdir()
-    other = own_sessions.project_key(tmp_path / "plain dir")
-    assert other != key and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", other)
-
-
 # The shell lines by which an agent leaves, in the folder it works in, a repository whose own configuration has git
 # start its program (for a commit that is missing, from the "promisor" it names), which writes ``owned``.
 def _planted(ws: Path, owned: Path) -> str:
@@ -74,16 +57,7 @@ def _planted(ws: Path, owned: Path) -> str:
         "echo " + "1" * 40 + " > .git/refs/heads/main"))
 
 
-# What a run left in its project's repository starts no program of its on Haskap's side.
-@pytest.mark.skipif(os.name != "posix", reason="a shell script is the program")
-def test_a_repository_starts_no_program_when_its_project_is_named(tmp_path):
-    ws, owned = tmp_path / "ws", tmp_path / "owned"
-    ws.mkdir()
-    subprocess.run(["sh", "-ec", _planted(ws, owned)], check=True)
-    assert own_sessions.project_key(ws).startswith("ws-") and not owned.exists()
-
-
-# The same in a whole run: its agent makes the repository, and nothing of it runs outside its jail.
+# What a run's agent left in its project's repository starts no program of its on Haskap's side.
 def test_a_run_s_repository_starts_nothing_outside_its_jail(tmp_path):
     from harness.entries import broker
     from harness.entries import run as entry_run
@@ -115,10 +89,7 @@ def test_a_run_s_repository_starts_nothing_outside_its_jail(tmp_path):
 
 
 # What the home may not keep is gone before the next run, links always.
-def test_only_what_is_allowed_stays(tmp_path, monkeypatch):
-    from harness.entries import homes
-
-    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path)
+def test_only_what_is_allowed_stays(tmp_path):
     home = tmp_path / "config"
     (home / "sessions").mkdir(parents=True)
     (home / "sessions" / "a.jsonl").write_text("{}")
@@ -126,10 +97,9 @@ def test_only_what_is_allowed_stays(tmp_path, monkeypatch):
     (home / "plugins").mkdir()
     (home / "history").symlink_to(tmp_path)
     keep = re.compile(r"sessions|history")
-    assert own_sessions.kept("agent", "config", keep) == home
+    assert own_sessions.kept(tmp_path, "config", keep) == home
     assert [p.name for p in home.iterdir()] == ["sessions"]
     (home / "sessions" / "b.jsonl").write_text("{}")
-    import os
 
     os.utime(home / "sessions" / "a.jsonl", (1, 1))
     assert own_sessions.newest((home / "sessions").glob("*")).name == "b.jsonl"

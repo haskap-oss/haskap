@@ -16,6 +16,7 @@ import sys
 
 import pytest
 
+from adapters._shared import own_sessions
 from adapters.gemini_cli_adapter import own_runs, runner
 from harness.entries import homes, install, registry
 from harness.runtime import toolchains
@@ -168,13 +169,14 @@ def test_an_option_that_is_not_given_says_why(line, terminal, why):
 
 # What it remembers of the person is kept apart from the project's notes.
 def test_its_memory_is_kept_without_the_projects_notes(tmp_path):
+    at = own_sessions.Place("gemini-cli", tmp_path, "a-project")
     folder, record = tmp_path / ".gemini", tmp_path / "record.json"
     folder.mkdir()
     own_runs.started(record, "")
-    own_runs.remembered("gemini-cli", folder, "NOTES")
+    own_runs.remembered(at, folder, "NOTES")
     assert "NOTES" in (folder / "GEMINI.md").read_text()
     (folder / "GEMINI.md").write_text("likes tabs" + (folder / "GEMINI.md").read_text())
-    own_runs.ended("gemini-cli", tmp_path, record, folder)
+    own_runs.ended(at, record, folder)
     assert (homes.home("gemini-cli") / own_runs.MEMORY).read_text() == "likes tabs"
 
 

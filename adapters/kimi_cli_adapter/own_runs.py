@@ -101,18 +101,26 @@ def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
 
 # ---- Its kept sessions
 
-# Returns: The folder its sessions are kept in.
-def sessions(entry_id: str) -> Path:
-    return own_sessions.kept(entry_id, SESSIONS, ID)
+# Returns: The folder the project's sessions are kept in, the only one its runs are given.
+def sessions(at: own_sessions.Place) -> Path:
+    return own_sessions.kept(own_sessions.own(at, _bring), SESSIONS, ID)
 
 
-# Shows its kept sessions to Kimi CLI in its folder ``share`` as those of ``workspace`` (the
+# Copies to ``folder`` the project's sessions of when every project's were kept together: those noted as
+# in a working copy of it.
+def _bring(at: own_sessions.Place, folder: Path) -> None:
+    for note in (at.home / SESSIONS).glob(f"*/{FOLDER}"):
+        if own_sessions.worked_in(at, own_sessions.text(note.parent, FOLDER).strip()):
+            own_sessions.brought(at.home, f"{SESSIONS}/{note.parent.name}", folder)
+
+
+# Shows its kept sessions to Kimi CLI in its folder ``share`` as those of this run's working copy (the
 # header), the last one named ``last`` (when there is one).
-def linked(entry_id: str, share: Path, workspace: Path, last: str = "") -> None:
-    here = str(Path(workspace).resolve())
+def linked(at: own_sessions.Place, share: Path, last: str = "") -> None:
+    here = str(at.workspace.resolve())
     root = share / "sessions"
     root.mkdir(exist_ok=True)
-    (root / md5(here.encode("utf-8")).hexdigest()).symlink_to(sessions(entry_id))
+    (root / md5(here.encode("utf-8")).hexdigest()).symlink_to(sessions(at))
     (share / "kimi.json").write_text(json.dumps({"work_dirs": [
         {"path": here, "kaos": "local", "last_session_id": last or None}]}), encoding="utf-8")
 
@@ -120,19 +128,20 @@ def linked(entry_id: str, share: Path, workspace: Path, last: str = "") -> None:
 # Returns: (the id of the session this run works in: the one the options ``given`` go on with,
 #   those taken out of them, else a new one's; whether it goes on with one).
 # Errors: ValueError when there is none to go on with.
-def resumed(entry_id: str, workspace: Path, given: own_sessions.Given) -> tuple[str, bool]:
+def resumed(at: own_sessions.Place, given: own_sessions.Given) -> tuple[str, bool]:
     import uuid
 
     named, last = given.pop("--session"), given.pop("--continue") is not None
     if named is None and not last:
         return str(uuid.uuid4()), False
-    sid = named if named and named.lower() != "last" else own_sessions.last(entry_id, workspace, ID)
+    sid = named if named and named.lower() != "last" else own_sessions.last(at, ID)
     if not sid:
         raise ValueError("there is no earlier session of Kimi CLI to go on with")
-    folder = sessions(entry_id) / sid
-    if not ID.fullmatch(sid) or not (folder / CONTEXT).is_file():
+    folder = sessions(at) / sid
+    if not ID.fullmatch(sid) or not own_sessions.fetched(at, folder.parents[1], f"{SESSIONS}/{sid}") \
+            or not (folder / CONTEXT).is_file():
         raise ValueError(f"Kimi CLI has no session {sid} kept")
-    moved(folder, workspace)
+    moved(folder, at.workspace)
     return sid, True
 
 
@@ -160,17 +169,17 @@ def moved(folder: Path, workspace: Path) -> None:
     own_sessions.put(folder, FOLDER, here)
 
 
-# As ``moved``, every kept session of ``entry_id`` (a page or terminal that lets the person open
+# As ``moved``, every kept session (a page or terminal that lets the person open
 # any of them).
-def all_moved(entry_id: str, workspace: Path) -> None:
-    for folder in sessions(entry_id).iterdir():
+def all_moved(at: own_sessions.Place) -> None:
+    for folder in sessions(at).iterdir():
         if folder.is_dir():
-            moved(folder, workspace)
+            moved(folder, at.workspace)
 
 
 # Returns: The session a run left as its last (``record``, RECORD in its scratch; ``share`` its
 #   folder, whose kimi.json names what its terminal or page ended in), or "" for none.
-def session_of(entry_id: str, record: Path, share: Path) -> str:
+def session_of(at: own_sessions.Place, record: Path, share: Path) -> str:
     try:
         doc = json.loads(record.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -181,12 +190,12 @@ def session_of(entry_id: str, record: Path, share: Path) -> str:
     except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         left = ""
     # (Its web page notes none: the one changed last while it was open.)
-    changed = own_sessions.newest(sessions(entry_id).glob(f"*/{CONTEXT}"))
+    changed = own_sessions.newest(sessions(at).glob(f"*/{CONTEXT}"))
     if changed is not None and changed.stat().st_mtime < float(doc.get("since") or 0):
         changed = None
     found = (left, str(doc.get("id") or ""), changed.parent.name if changed is not None else "")
     return next((s for s in found if s and ID.fullmatch(s)
-                 and (sessions(entry_id) / s / CONTEXT).is_file()), "")
+                 and (sessions(at) / s / CONTEXT).is_file()), "")
 
 
 # Notes that a run in ``workspace`` started on session ``sid`` in ``record``.
@@ -196,12 +205,12 @@ def started(record: Path, sid: str) -> None:
 
 # Notes session ``sid`` as the last one of the project in ``workspace``, and for each session of
 # this run's which folder it was in.
-def ended(entry_id: str, workspace: Path, sid: str) -> bool:
-    here = str(Path(workspace).resolve())
-    for folder in sessions(entry_id).iterdir():
+def ended(at: own_sessions.Place, sid: str) -> bool:
+    here = str(at.workspace.resolve())
+    for folder in sessions(at).iterdir():
         if folder.is_dir() and not own_sessions.text(folder, FOLDER):
             own_sessions.put(folder, FOLDER, here)
-    own_sessions.note_last(entry_id, workspace, sid, ID)
+    own_sessions.note_last(at, sid, ID)
     return bool(sid)
 
 

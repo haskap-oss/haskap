@@ -28,6 +28,7 @@ import pytest
 from harness.entries import broker, install, registry, support
 from harness.runtime import toolchains
 from tests.support import grant_probe
+from tests.support.agent_runs import PROJECT
 from tests.support.sources import assert_source
 
 OPEN = re.compile(r"\b(MIT|MIT-0|bzip2-1\.0\.6|Apache-2\.0|BSD-[123]-Clause|ISC|Zlib|"
@@ -346,7 +347,8 @@ def _goose_run(tmp_path, ws, task, sub, port):
             proxy_port=port, provider="openai", workspace=ws,
             outputs_dir=tmp_path / sub / "out", scratch=tmp_path / sub / "scratch",
             inputs={"task": task}, connection="api_key", model="openai/gpt-4.1-mini",
-            checker=Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+            checker=Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp,
+            project=PROJECT)
     finally:
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
@@ -375,7 +377,7 @@ def test_its_sessions_are_kept_in_its_home_and_resumed(tmp_path, monkeypatch):
         first = _goose_run(tmp_path, ws, task, "a", srv.server_address[1])
         assert first.status == "completed", first
         assert (ws / "one.txt").read_text(encoding="utf-8").strip() == "one"
-        db = tmp_path / "home" / "goose" / "data" / "goose" / "sessions" / "sessions.db"
+        db = tmp_path / "home" / "goose" / "by-project" / PROJECT / "data" / "goose" / "sessions" / "sessions.db"
         assert db.is_file()
         with sqlite3.connect(db) as con:
             [(sid, name)] = con.execute("SELECT id, name FROM sessions").fetchall()
@@ -399,7 +401,7 @@ def test_its_sessions_are_kept_in_its_home_and_resumed(tmp_path, monkeypatch):
         from adapters.goose_adapter import runner
 
         class Ctx:
-            entry = _entry()
+            entry, workspace, project = _entry(), ws, PROJECT
 
         assert runner.resumed_session(Ctx(), "last")[0] == sid
         with pytest.raises(ValueError, match="no session"):
@@ -461,19 +463,19 @@ def test_on_windows_its_folders_are_one_path_root_in_its_home(tmp_path, monkeypa
 
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
     ctx = types.SimpleNamespace(entry=_entry(), scratch=tmp_path / "scratch", proxy_port=1,
-                                proxy_token="hx-x")
+                                proxy_token="hx-x", workspace=tmp_path, project=PROJECT)
+    mine = tmp_path / "home" / "goose" / "by-project" / PROJECT
     # Linux and the Mac: the XDG data folder, as before, and no GOOSE_PATH_ROOT.
     monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
     env = runner.RUNNER.prepare_env(ctx)
     assert "GOOSE_PATH_ROOT" not in env
-    assert env["XDG_DATA_HOME"] == str(tmp_path / "home" / "goose" / "data")
-    assert runner.sessions_db(ctx) == (tmp_path / "home" / "goose" / "data" / "goose"
-                                       / "sessions" / "sessions.db")
+    assert env["XDG_DATA_HOME"] == str(mine / "data")
+    assert runner.sessions_db(ctx) == mine / "data" / "goose" / "sessions" / "sessions.db"
     monkeypatch.setattr(install, "platform_key", lambda: "darwin-arm64")
     assert "GOOSE_PATH_ROOT" not in runner.RUNNER.prepare_env(ctx)
     # Windows: one root, goose's data/ in it for the sessions, config/ and state/ emptied.
     monkeypatch.setattr(install, "platform_key", lambda: "windows-x64")
-    root = tmp_path / "home" / "goose" / "goose-root"
+    root = mine / "goose-root"
     (root / "config").mkdir(parents=True)
     (root / "config" / "config.yaml").write_text("GOOSE_MODEL: stale\n", encoding="utf-8")
     (root / "state").mkdir()

@@ -520,6 +520,7 @@ def services(run_dir: Path, run_id: str, root: Path, max_usd: float, max_searche
 # Returns: The Host of a run folder's saved settings (host/run.json) with proxy and the
 #   run's audit log.
 def _host(run_dir: Path, settings: dict, wf: hw.HostWorkflow, proxy, audit):
+    from harness.entries import project_names
     from harness.host import graph
 
     ws = settings.get("workspace")
@@ -532,7 +533,8 @@ def _host(run_dir: Path, settings: dict, wf: hw.HostWorkflow, proxy, audit):
                         route=settings["model"].split("/", 1)[0], model=settings["model"],
                         record=audit.record, proxy=proxy,
                         workspace=Path(ws) if ws else None, goal=settings.get("goal", ""),
-                        repo=Path(repo) if repo else None, base=str(settings.get("base") or ""),
+                        repo=Path(repo) if repo else None,
+                        project=str(settings.get("project") or project_names.of(repo)), base=str(settings.get("base") or ""),
                         tests=str(settings.get("test_command") or ""),
                         fail_to_pass=tuple(settings.get("fail_to_pass") or ()),
                         protected=tuple(settings.get("protected") or ()),
@@ -587,6 +589,7 @@ def _merge_base_in(workspace, root: Path, follow: dict) -> bool:
 # workflow until it ends, waits for a person, or is paused.
 # Returns: 0 when it ended completed or waits/paused; 1 for another outcome; 2 refused.
 def _run(args) -> int:
+    from harness.entries import project_names
     from harness.host import run_files
     from harness.record import events
     from harness.record.audit import AuditLog
@@ -714,6 +717,9 @@ def _run(args) -> int:
                 "machine": str(getattr(args, "machine", "") or ""),
                 "second_model": second,
                 "goal": args.goal, "repo": str(Path(args.repo).resolve()) if args.repo else "",
+                # What its entries keep between runs is this project's (harness.entries.project_names):
+                # named here, before any step runs, by the person's own folder.
+                "project": project_names.of(args.repo),
                 "workspace": str(workspace) if workspace else "", "base": base,
                 "started": run_files._now(), "test_command": args.test_command,
                 "fail_to_pass": list(args.fail_to_pass), "protected": list(args.protected),

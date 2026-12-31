@@ -64,7 +64,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from adapters._shared import grant_env, jail_path, model_env
+from adapters._shared import grant_env, jail_path, model_env, own_sessions
 from adapters._shared import terminal as terminal_mod
 from adapters._shared.injail import plain_file
 from adapters.pi_adapter import own_runs
@@ -379,7 +379,7 @@ class _Runner:
         if own:
             given, _text = own_runs.read(
                 Path(task).read_text(encoding="utf-8") if task is not None else "", terminal)
-            resumed = own_runs.resumed(ctx.entry.id, ctx.workspace, given)
+            resumed = own_runs.resumed(own_sessions.place(ctx), given)
         others = own_runs.other_models(ctx.model, given)
         (agent / "models.json").write_text(json.dumps(models(ctx, others), indent=2) + "\n",
                                            encoding="utf-8")
@@ -402,7 +402,7 @@ class _Runner:
         quiet = ("--no-approve",) if packages else QUIET_FLAGS
         inner = [str(node), *((f"--import={PRELOAD.as_uri()}",) if extensions else ()),
                  str(cli), *(() if terminal else ("-p", "--mode", "json")),
-                 *(("--session-dir", str(own_runs.sessions(ctx.entry.id)), *resumed) if own
+                 *(("--session-dir", str(own_runs.sessions(own_sessions.place(ctx))), *resumed) if own
                    else ("--no-session",)),
                  "--provider", PROVIDER, "--model", bare, *quiet,
                  "-e", str(EXTENSION), *skills, *project,
@@ -448,7 +448,7 @@ class _Runner:
                               *((Path(notes),) if notes is not None else ()),
                               *(jail_path.git_folder() if windows else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
-                              *((own_runs.sessions(ctx.entry.id),) if own else ())),
+                              *((own_runs.sessions(own_sessions.place(ctx)),) if own else ())),
                           # Its settings and models are read-only to it (its sessions folder is
                           # off: --no-session); its confined shell's folder too.
                           sealed=(agent / "models.json", agent / "settings.json",
@@ -528,8 +528,8 @@ class _Runner:
         kept = ""
         if own_runs.applies(ctx):
             terminal = ctx.entry_point.id == own_runs.TERMINAL
-            sid = own_runs.session_of(ctx.entry.id, seen, _started(ctx) if terminal else None)
-            if own_runs.ended(ctx.entry.id, ctx.workspace, sid):
+            sid = own_runs.session_of(own_sessions.place(ctx), seen, _started(ctx) if terminal else None)
+            if own_runs.ended(own_sessions.place(ctx), sid):
                 kept = f" Its session is kept: a `pi: --session {sid}` line goes on with it."
             if terminal and returncode == 0 and not problems:
                 return Outcome(status="completed", outputs=outputs,

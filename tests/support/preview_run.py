@@ -27,6 +27,10 @@ from harness.entries import broker
 from harness.entries import run as entry_run
 from harness.runtime import risk_checker
 
+# The person's project the runs of a test work on (harness.entries.project_names), each in a working
+# copy of its own, as a real one has.
+PROJECT = "a-project-0123456789abcdef0123"
+
 
 class _NoModel(BaseHTTPRequestHandler):
     def do_POST(self):
@@ -105,14 +109,16 @@ class Served:
 # Runs ``entry_id``'s ``point`` with ``task_text`` (None for no task; and ``inputs``; ``runner`` in place of its
 # own, ``on_event`` given its events, ``model`` a request handler standing in for the provider,
 # ``checker`` for Haskap's safety check; ``provider`` and ``named``, or ``via`` for both: the run's
-# provider and model, by an API key; ``scratch`` its scratch folder in place of ``tmp_path``'s)
+# provider and model, by an API key; ``scratch`` its scratch folder in place of ``tmp_path``'s; ``project`` the
+# name of the project it is told)
 # until ``port`` is listed by its bridge, yields a Served, then stops the run and records its
 # outcome on it.
 @contextmanager
 def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int,
             inputs: dict[str, Path] | None = None, runner=None, on_event=None, model=None,
             checker=None, provider: str = "openai", named: str = "openai/gpt-4.1-mini",
-            via: tuple[str, str] | None = None, scratch: Path | None = None):
+            via: tuple[str, str] | None = None, scratch: Path | None = None,
+            project: str = PROJECT):
     from harness.runtime import proxy
 
     scratch = scratch or tmp_path / "scratch"
@@ -138,7 +144,8 @@ def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int
             outputs_dir=tmp_path / "out", scratch=scratch,
             inputs={**({"task": task} if task_text is not None else {}), **(inputs or {})},
             connection="api_key", model=named, checker=checker or _Checker(),
-            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, controls=controls, runner=runner, on_event=on_event)
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, controls=controls, runner=runner, on_event=on_event,
+            project=project)
 
     run = threading.Thread(target=go, daemon=True)
     run.start()

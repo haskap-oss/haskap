@@ -79,28 +79,42 @@ def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
     return given, rest
 
 
-# Returns: The folder its tasks are kept in.
-def tasks(entry_id: str) -> Path:
-    return own_sessions.kept(entry_id, TASKS, re.compile(_ID.pattern + "|" + re.escape(INDEX)))
+# Returns: The folder the project's tasks are kept in, the only one its runs are given.
+def tasks(at: own_sessions.Place) -> Path:
+    return own_sessions.kept(own_sessions.own(at, _bring), TASKS,
+                             re.compile(_ID.pattern + "|" + re.escape(INDEX)))
+
+
+# Copies to ``folder`` the project's tasks of when every project's were kept together: those that name a
+# working copy of it. (Roo Code writes the list of them again.)
+def _bring(at: own_sessions.Place, folder: Path) -> None:
+    for item in (at.home / TASKS).glob(f"*/{ITEM}"):
+        try:
+            doc = json.loads(own_sessions.text(item.parent, ITEM))
+        except ValueError:
+            continue
+        if isinstance(doc, dict) and own_sessions.worked_in(at, str(doc.get("workspace") or "")):
+            own_sessions.brought(at.home, f"{TASKS}/{item.parent.name}", folder)
 
 
 # Returns: (its options for the task the options ``given`` go on with, or for a new one with an id
 #   of Haskap's choosing; the task's id; whether it goes on with one), those taken out of them.
 # Errors: ValueError when there is none.
-def resumed(entry_id: str, workspace: Path, given: own_sessions.Given) -> tuple[list[str], str, bool]:
+def resumed(at: own_sessions.Place, given: own_sessions.Given) -> tuple[list[str], str, bool]:
     import uuid
 
     named, last = given.pop("--session-id"), given.pop("--continue") is not None
     if named is None and not last:
         sid = str(uuid.uuid4())
         return ["--create-with-session-id", sid], sid, False
-    sid = named if named and named.lower() != "last" else own_sessions.last(entry_id, workspace, _ID)
+    sid = named if named and named.lower() != "last" else own_sessions.last(at, _ID)
     if not sid:
         raise ValueError("there is no earlier session of Roo Code CLI to go on with")
-    folder = tasks(entry_id) / sid
-    if not _ID.fullmatch(sid) or not own_sessions.text(folder, ITEM):
+    folder = tasks(at) / sid
+    if not _ID.fullmatch(sid) or not own_sessions.fetched(at, folder.parents[1], f"{TASKS}/{sid}") \
+            or not own_sessions.text(folder, ITEM):
         raise ValueError(f"Roo Code CLI has no session {sid} kept")
-    moved(folder, workspace)
+    moved(folder, at.workspace)
     return ["--session-id", sid], sid, True
 
 
@@ -131,14 +145,14 @@ def command(text: str, sid: str, goes_on: bool) -> dict:
 
 # Returns: The id of the task its terminal left (changed last since ``since``, a time in
 #   seconds), or "".
-def newest_task(entry_id: str, since: float) -> str:
-    item = own_sessions.newest(tasks(entry_id).glob(f"*/{ITEM}"))
+def newest_task(at: own_sessions.Place, since: float) -> str:
+    item = own_sessions.newest(tasks(at).glob(f"*/{ITEM}"))
     return item.parent.name if item is not None and item.stat().st_mtime >= since else ""
 
 
 # Notes task ``sid`` as the last one of the project in ``workspace``, when it is kept.
-def ended(entry_id: str, workspace: Path, sid: str) -> bool:
-    if not _ID.fullmatch(sid or "") or not (tasks(entry_id) / sid / ITEM).is_file():
+def ended(at: own_sessions.Place, sid: str) -> bool:
+    if not _ID.fullmatch(sid or "") or not (tasks(at) / sid / ITEM).is_file():
         return False
-    own_sessions.note_last(entry_id, workspace, sid, _ID)
+    own_sessions.note_last(at, sid, _ID)
     return True
