@@ -5,7 +5,7 @@
 //   to work on.
 // Used by: harness/platform/shared/native/src/lib.rs, for harness/entries/shared_files.py.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -242,6 +242,7 @@ struct Rules {
 
 #[cfg(unix)]
 mod pass {
+    use std::collections::{BTreeSet, HashMap};
     use std::hash::{BuildHasher, RandomState};
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
