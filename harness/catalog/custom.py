@@ -41,11 +41,16 @@ import time
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
-
 from harness.catalog.enforcement import CAPABILITIES_SELECTABLE
 from harness.platform import native
 from harness.runtime import file_lock
+from harness.runtime.typed import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    refusals,
+)
 from harness.ui.words import tr
 
 # The checks of an agent (src/catalog/custom.rs), and the store's files as they are now.
@@ -140,8 +145,7 @@ class SkillRef(BaseModel):
     skill: str
 
 
-# A custom agent record (frozen, unknown keys refused). The docstring is the pydantic
-# schema description and is kept as it is.
+# A custom agent record (frozen, unknown keys refused).
 class CustomAgent(BaseModel):
     """A person's own agent: its name, purpose, instructions and the capabilities it may
     use; the slot or step it fills decides how it runs."""
@@ -330,7 +334,7 @@ def _read_file(path: Path) -> tuple[str, Any]:
         return "damaged", "has no schema"
     try:
         agent = CustomAgent.model_validate(doc)
-    except ValidationError as exc:
+    except refusals() as exc:
         return "damaged", "; ".join(f"{'.'.join(str(x) for x in e['loc'])}: {e['msg']}"
                                     for e in exc.errors()[:3])
     if agent.id != path.stem:
