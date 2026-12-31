@@ -374,7 +374,11 @@ def instructions(g: Guest) -> str:
 #   skill comes from (the catalog's credit), whether invited (with its
 #   connection) and whether the planner suggested it.
 def roster(cid: str, *, root: Path | None = None) -> list[dict]:
-    doc = _load_conv(Planner, cid, root).doc
+    return roster_of(_load_conv(Planner, cid, root).doc)
+
+
+# Returns: roster for the conversation of record (or view) ``doc``.
+def roster_of(doc: dict) -> list[dict]:
     invited = {x["id"]: x for x in doc.get("guests") or []}
     suggested = {x["guest"] for x in doc.get("suggestions") or []}
     return [{"id": g.id, "name": g.name, "does": g.does, "source": source_of(g),

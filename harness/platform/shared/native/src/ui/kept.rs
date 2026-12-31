@@ -6,14 +6,16 @@
 
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
+use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use sha2::{Digest, Sha256};
 
 use super::parts::{self, Part};
+use crate::data;
 use crate::hash::{self, Marks};
 
 // The most answers known (a few lists for each browser signed in).
@@ -38,7 +40,8 @@ fn seen(out: &mut Sha256, path: &Path, about: &Metadata) {
     }
 }
 
-// Adds every file under ``at`` that ``parts`` lead to: each a name, or one that ends in "*" for all that start so.
+// Adds every file under ``at`` that ``parts`` lead to: each a name, or one with a "*" for all that start
+// with what is before it and end with what is after it.
 fn walk(out: &mut Sha256, at: &Path, parts: &[&str]) {
     let Some((first, rest)) = parts.split_first() else {
         if let Ok(about) = fs::metadata(at) {
@@ -46,12 +49,17 @@ fn walk(out: &mut Sha256, at: &Path, parts: &[&str]) {
         }
         return;
     };
-    let Some(start) = first.strip_suffix('*') else {
+    let Some((start, end)) = first.split_once('*') else {
         return walk(out, &at.join(first), rest);
     };
     let entries = fs::read_dir(at).into_iter().flatten().flatten();
     let mut names: Vec<_> = entries.map(|e| e.file_name()).collect();
-    names.retain(|n| n.as_encoded_bytes().starts_with(start.as_bytes()));
+    names.retain(|n| {
+        let n = n.as_encoded_bytes();
+        n.len() >= start.len() + end.len()
+            && n.starts_with(start.as_bytes())
+            && n.ends_with(end.as_bytes())
+    });
     names.sort_unstable();
     for name in names {
         walk(out, &at.join(name), rest);
@@ -70,6 +78,53 @@ fn mark(py: Python<'_>, places: Vec<(PathBuf, String)>) -> String {
         }
         hash::hex(&out.finalize())
     })
+}
+
+// Adds what ``any`` says to ``out``: a text by its hash, which Python keeps with it, so a long one is read once.
+fn said(out: &mut Vec<u64>, any: &Bound<'_, PyAny>, deep: usize) -> PyResult<()> {
+    let long = |n: usize| n as u64;
+    if let Ok(s) = any.cast_exact::<PyString>() {
+        out.extend([1, s.hash()? as u64]);
+    } else if any.is_none() {
+        out.push(2);
+    } else if let Ok(b) = any.cast::<PyBool>() {
+        out.extend([3, u64::from(b.is_true())]);
+    } else if let Ok(d) = any.cast_exact::<PyDict>() {
+        out.extend([4, long(d.len())]);
+        let deep = data::below(deep)?;
+        for (k, v) in d.iter() {
+            said(out, &k, deep)?;
+            said(out, &v, deep)?;
+        }
+    } else if let Ok(l) = any.cast_exact::<PyList>() {
+        out.extend([5, long(l.len())]);
+        let deep = data::below(deep)?;
+        l.iter().try_for_each(|v| said(out, &v, deep))?;
+    } else if let Ok(t) = any.cast_exact::<PyTuple>() {
+        out.extend([6, long(t.len())]);
+        let deep = data::below(deep)?;
+        t.iter().try_for_each(|v| said(out, &v, deep))?;
+    } else if let Ok(f) = any.cast_exact::<PyFloat>() {
+        out.extend([7, f.value().to_bits()]);
+    } else if let Ok(i) = any.extract::<i64>()
+        && any.is_exact_instance_of::<PyInt>()
+    {
+        out.extend([8, i as u64]);
+    } else {
+        return Err(PyTypeError::new_err("not what a record holds"));
+    }
+    Ok(())
+}
+
+// Returns: A mark of what ``thing`` (texts, numbers, dicts and lists) says now, another one once any of it is another;
+//   it holds for this process only.
+// Errors: TypeError for one that holds anything else; RecursionError for one nested too deep.
+#[pyfunction]
+fn stamp(thing: &Bound<'_, PyAny>) -> PyResult<String> {
+    static MARKS: LazyLock<Marks> = LazyLock::new(Marks::new);
+    let mut all = Vec::new();
+    said(&mut all, thing, 0)?;
+    Ok(format!("{:032x}", MARKS.of(&all)))
 }
 
 // An answer the browser may name by its ETag: its parts, what it was made of (mark), when.
@@ -182,5 +237,5 @@ fn keep(all: &mut Vec<Answer>, key: String, mark: Option<String>, etag: String, 
 #[pymodule(name = "kept")]
 pub mod part {
     #[pymodule_export]
-    use super::{Kept, mark};
+    use super::{Kept, mark, stamp};
 }
