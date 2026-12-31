@@ -114,7 +114,7 @@ def judge(rec: dict, *, calls, answer: str, other: bool, changed: bool, ran: evi
     if said:
         kind = str(said.get("reason") or "other")
         why = str(said.get("why") or "")
-        unsafe = bool(refusals.SAFETY.search(why)) or words.refusal and words.safety
+        unsafe = refusals.is_about_safety(why) or words.refusal and words.safety
         if done and read(facts) == "did":
             return None
         return Refusal("agent", "it said so with Haskap's tool", kind="safety" if unsafe else kind,
@@ -126,7 +126,7 @@ def judge(rec: dict, *, calls, answer: str, other: bool, changed: bool, ran: evi
     if words.refusal == "plain" and not made:
         return Refusal("words", "its answer declined the step instead of doing it", said=quote)
     if completed and ran.ran == evidence.NO and not words.refusal \
-            and not refusals.SAFETY.search(answer):
+            and not refusals.is_about_safety(answer):
         return Refusal("records", f"it did not use the project: {ran.why}", kind="project")
     unclear = bool(words.refusal) or completed and (
         bool(lacks) or ran.ran == evidence.NO) or not completed and bool(lacks)

@@ -74,9 +74,9 @@ def _read(path: Path):
 
 
 def _write(path: Path, data) -> None:
-    from harness.host import graph
+    from harness.host import run_files
 
-    graph.write_json(Path(path), data)
+    run_files.write_json(Path(path), data)
 
 
 # Returns: The run's proposals, oldest first.

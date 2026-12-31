@@ -305,18 +305,10 @@ def post(state, path: str, body: dict):
 #   {"id", "kind": "planner", "repo", "workspace"} from the project each was started on ("" for
 #   one started with no project, which is then never placed automatically).
 def _planner_found(state) -> list[dict]:
-    import json
-
     from harness.haskap_agents import conversation
 
     out = []
-    for f in conversation.record_files("planner"):
-        try:
-            doc = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(doc, dict):
-            continue
+    for f, doc in conversation.heads("planner"):
         path = str((doc.get("project") or {}).get("path") or "")
         out.append({"id": str(doc.get("id") or f.stem), "kind": "planner",
                     "repo": repo_of_path(state, path) if path else "",

@@ -12,10 +12,11 @@ use std::time::{Duration, SystemTime};
 
 use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyInt, PyList, PyString, PyTuple};
+use pyo3::types::{PyBool, PyDict, PyInt, PyList, PyString, PyTuple};
 
 use crate::data::{Any, Dict, below, items, string};
 use crate::disk::refused_at;
+use crate::hash;
 use crate::py::{Text, error_of};
 
 // How a file was when it was read: which it is, its size and when it last changed. None: it was not there.
@@ -110,10 +111,7 @@ impl Facts {
 
 // Returns: The sha256 (hex) of ``data``.
 fn sha256<'py>(py: Python<'py>, data: &[u8]) -> PyResult<Bound<'py, PyString>> {
-    let made = py
-        .import("hashlib")?
-        .call_method1("sha256", (PyBytes::new(py, data),))?;
-    Ok(made.call_method0("hexdigest")?.cast_into()?)
+    Ok(PyString::new(py, &hash::hex(&hash::sha256(data))))
 }
 
 // Returns: The sha256 (hex) of the file at ``path``. Errors: Python's OSError.

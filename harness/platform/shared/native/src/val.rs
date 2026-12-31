@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use indexmap::{Equivalent, IndexMap};
 use pyo3::IntoPyObjectExt;
-use pyo3::exceptions::{PyAttributeError, PyRecursionError, PyTypeError};
+use pyo3::exceptions::{PyAttributeError, PyRecursionError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 
@@ -630,21 +630,31 @@ pub fn loads(py: Python<'_>, text: &[u8]) -> PyResult<Val> {
     }
 }
 
-// Returns: ``json.loads(text)``, None where that is a ValueError. Errors: Python's own others (one nested too
-//   deep).
+// Returns: ``json.loads(text)``, None where that is a ValueError or the text is nested too deep to be read: one such line
+//   of a record is a line that cannot be read, and the others are read on. Errors: Python's own others.
 pub fn loaded(text: &[u8]) -> PyResult<Option<Val>> {
     match parse(text) {
         Ok(value) => Ok(Some(value)),
         Err(Bad::NotJson) => Ok(None),
-        Err(Bad::TooDeep) => Python::attach(|py| match loads(py, text) {
-            Ok(value) => Ok(Some(value)),
-            Err(e) if e.is_instance_of::<pyo3::exceptions::PyValueError>(py) => Ok(None),
-            Err(e) => Err(e),
-        }),
+        Err(Bad::TooDeep) => Python::attach(|py| or_none(py, loads(py, text))),
     }
 }
 
-// Returns: ``json.loads(data)`` of bytes, None where that is a ValueError. Errors: Python's own others.
+// Returns: ``read``, None where the text was no JSON or was nested too deep. Errors: ``read``'s others.
+fn or_none(py: Python<'_>, read: PyResult<Val>) -> PyResult<Option<Val>> {
+    match read {
+        Ok(value) => Ok(Some(value)),
+        Err(e) if is_no_json(py, &e) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+// Returns: Whether ``e`` says that a text is no JSON, or is nested too deep to be read.
+pub fn is_no_json(py: Python<'_>, e: &PyErr) -> bool {
+    e.is_instance_of::<PyValueError>(py) || e.is_instance_of::<PyRecursionError>(py)
+}
+
+// Returns: loaded's of bytes. Errors: loaded's.
 pub fn loaded_bytes(data: &[u8]) -> PyResult<Option<Val>> {
     // (Python takes other encodings than UTF-8 for what they are by the first bytes.)
     let odd = data.iter().take(4).any(|b| *b == 0 || *b >= 0xef);
@@ -653,11 +663,10 @@ pub fn loaded_bytes(data: &[u8]) -> PyResult<Option<Val>> {
     }
     Python::attach(|py| {
         let data = pyo3::types::PyBytes::new(py, data);
-        match crate::py::loads(data.as_any()).and_then(|v| v.extract()) {
-            Ok(value) => Ok(Some(value)),
-            Err(e) if e.is_instance_of::<pyo3::exceptions::PyValueError>(py) => Ok(None),
-            Err(e) => Err(e),
-        }
+        or_none(
+            py,
+            crate::py::loads(data.as_any()).and_then(|v| v.extract()),
+        )
     })
 }
 

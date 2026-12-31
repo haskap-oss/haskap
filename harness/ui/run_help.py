@@ -87,19 +87,19 @@ def remember(state, ui, model: str, second_model: str = "") -> None:
     import contextlib
     from pathlib import Path
 
-    from harness.host import estimate, graph
+    from harness.host import estimate, run_files
     from harness.runtime import run_help_settings
     from harness.ui import host_runs
 
     with contextlib.suppress(Exception):
-        wf = graph.read_json(Path(ui) / "workflow.json")
+        wf = run_files.read_json(Path(ui) / "workflow.json")
         if isinstance(wf, dict):
             got = estimate.workflow(wf, model, roots=[host_runs.root_of(state)],
                                     basis=run_help_settings.current()["estimates"]["basis"],
                                     second_model=second_model)
             if ((got.get("total") or {}).get("billing") or "") not in ("api", "mixed"):
                 return          # shown only when a key pays: nothing to compare with after
-            graph.write_json(Path(ui) / ESTIMATE_FILE, {
+            run_files.write_json(Path(ui) / ESTIMATE_FILE, {
                 "words": got["words"], "total": got["total"], "basis": got["basis"],
                 "steps": [{k: s[k] for k in ("node", "entry", "requests", "basis", "runs")}
                           for s in got["steps"]],
@@ -113,12 +113,12 @@ def remember(state, ui, model: str, second_model: str = "") -> None:
 def view_parts(state, run_id: str, folder) -> dict:
     from pathlib import Path
 
-    from harness.host import estimate, graph, needs_you
+    from harness.host import estimate, needs_you, run_files
     from harness.runtime import run_help_settings
     from harness.ui import host_runs
 
     chosen = run_help_settings.current()
-    before = graph.read_json(host_runs._ui_dir(state, run_id) / ESTIMATE_FILE)
+    before = run_files.read_json(host_runs._ui_dir(state, run_id) / ESTIMATE_FILE)
     try:
         card = needs_you.card(Path(folder))
     except Exception:  # noqa: BLE001 - records that cannot be read: no card, never a crash

@@ -65,7 +65,7 @@ def offered(rows: list[dict], state: str, wf: dict | None = None) -> dict[str, l
 #   from: {"run_id", "name", "note", "model", "at"}, or None), "attempts" ([{"run_id", "name", "at"}],
 #   the runs that went back in this one), "why" (why the attempt could not be made, "" for none)}.
 def view_part(state, rid: str, folder: Path, now: str) -> dict:
-    from harness.host import cli, graph
+    from harness.host import cli, run_files
     from harness.record.jsonl import read_steps
     from harness.ui import host_runs
 
@@ -77,7 +77,7 @@ def view_part(state, rid: str, folder: Path, now: str) -> dict:
     started = host_runs._read(ui / "started.json") or {}
     wf = host_runs._read(Path(folder) / "host" / "workflow.json") or {}
     back = started.get("went_back")
-    settings = graph.read_json(Path(folder) / graph.HOST_DIR / cli.RUN_FILE)
+    settings = run_files.read_json(Path(folder) / run_files.HOST_DIR / cli.RUN_FILE)
     mine = settings.get("went_back") if isinstance(settings, dict) else None
     if not isinstance(back, dict) and isinstance(mine, dict):
         # (Gone back in with `harness host back`.)
@@ -218,10 +218,10 @@ def _good(state, rid: str, folder: Path, back, left: list[str], names: dict[str,
 
 # Returns: Which plan it follows, when that is not the one the person sees now.
 def _plan_said(folder: Path, back, started: dict) -> list[str]:
-    from harness.host import graph
+    from harness.host import run_files
     from harness.host import workflow as hw
 
-    now, out = graph.read_json(back.host / graph.WORKFLOW), []
+    now, out = run_files.read_json(back.host / run_files.WORKFLOW), []
     if isinstance(now, dict):
         with contextlib.suppress(Exception):        # (A plan that cannot be read says nothing.)
             if hw.HostWorkflow.model_validate(now).dump() != back.plan.dump():
@@ -387,10 +387,10 @@ def _record(state, rid: str, new: str, record: dict, settings: dict, name: str) 
 # Has the pull request a gone-back round (run ``rid``) just pushed to followed in that round, and no more in
 #   the one it went back in: two cards of one pull request would each say the other's push was a stranger's.
 def handed_on(state, rid: str, folder: Path) -> None:
-    from harness.host import cli, graph, publish
+    from harness.host import cli, publish, run_files
     from harness.ui import run_finish
 
-    settings = graph.read_json(Path(folder) / graph.HOST_DIR / cli.RUN_FILE) or {}
+    settings = run_files.read_json(Path(folder) / run_files.HOST_DIR / cli.RUN_FILE) or {}
     old = str((settings.get("went_back") or {}).get("run_id") or "")
     fu = publish.follow_up_of(settings)
     there = run_finish._folder(state, old) if old and fu and fu.get("run_id") == old else None
@@ -400,7 +400,7 @@ def handed_on(state, rid: str, folder: Path) -> None:
         watch = publish.watched(there)
         if run_finish._pr_rec(there) is not None and watch.get("phase") not in ("merged", "closed"):
             watch.update(phase="fixing", fix_run=rid, went_on=True)
-            run_finish._write(there / graph.HOST_DIR / publish.PUBLISH / publish.WATCH, watch)
+            run_finish._write(there / run_files.HOST_DIR / publish.PUBLISH / publish.WATCH, watch)
 
 
 __all__ = ("handed_on", "look", "name_of", "offered", "start", "view_part")

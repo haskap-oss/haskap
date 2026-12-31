@@ -59,6 +59,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.haskap_agents import activity, declined, drafts, hosting, tools
+from harness.platform import native
 from harness.runtime.data_copy import deepcopy
 from harness.ui.words import saying_text
 
@@ -83,6 +84,7 @@ IDLE_SECONDS = 30 * 60
 REAP_SECONDS = 60.0
 # The longest a turn asked for while the reaper closes its session waits for the close.
 REAP_WAIT = 120.0
+_HEADS = native.part("heads")
 _ID = re.compile(r"^[a-z]{1,10}-[0-9a-f]{16}$")
 _log = logging.getLogger(__name__)
 # The clock idle time is measured on (tests give a fake one).
@@ -136,6 +138,21 @@ def store(root: Path | None = None) -> Path:
 def record_files(kind: str, root: Path | None = None) -> list[Path]:
     return [f for f in store(root).glob(f"{kind}-*.json")
             if not f.name.endswith(".translations.json")]
+
+
+# Returns: (file, head) for each conversation record of this kind that can be read: of the record only what the
+#   lists of conversations need ("id", "kind", "state", "connection", "created", "updated", "request",
+#   "started_on_call", "stop", "pending" (empty), "task"'s title, "workflow"'s name, "project"'s
+#   path, each of "runs", the ids of "guests" and the "guest" of each message), read again only when its
+#   file changed (harness/platform/shared/native/src/haskap_agents/heads.rs). Not to be changed: they are kept.
+def heads(kind: str, root: Path | None = None) -> list[tuple[Path, dict]]:
+    files = record_files(kind, root)
+    return [(f, h) for f, h in zip(files, _HEADS.heads(files), strict=True) if h is not None]
+
+
+# Returns: The head (heads) of conversation ``cid``'s record, None when it cannot be read.
+def head(cid: str, root: Path | None = None) -> dict | None:
+    return _HEADS.heads([store(root) / f"{cid}.json"])[0]
 
 
 def _now() -> float:
@@ -1057,13 +1074,7 @@ def load(cls, cid: str, root: Path | None = None) -> Conversation:
 #   runs (the runs started from its plan: [{run_id, at}]).
 def listing(kind: str, root: Path | None = None) -> list[dict]:
     out = []
-    for f in record_files(kind, root):
-        try:
-            doc = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(doc, dict):
-            continue
+    for _f, doc in heads(kind, root):
         # (A conversation a voice call started is "Voice call" until the person says something.)
         title = ((doc.get("task") or {}).get("title") or (doc.get("workflow") or {}).get("name")
                  or str(doc.get("request") or "")[:80]

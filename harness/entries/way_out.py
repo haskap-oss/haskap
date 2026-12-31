@@ -62,32 +62,26 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness.platform import native
 from harness.runtime import file_lock
 from harness.subscription import zai_gate
 from harness.subscription.zai_gate import CONNECT_TIMEOUT, MAX_HEADER
+
+# Which hosts a run may reach (native/src/entries/reach.rs).
+_REACH = native.part("reach")
 
 _FORBIDDEN = b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"
 
 
 # Returns: Whether ``host`` is an IP address (or "localhost"), not a name to look up.
 def _address(host: str) -> bool:
-    import ipaddress
-
-    if host.lower() == "localhost":
-        return True
-    try:
-        ipaddress.ip_address(host.strip("[]"))
-        return True
-    except ValueError:
-        return False
+    return _REACH.is_address(host)
 
 
 # Returns: Whether ``name`` is a WHOIS server's (a "whois" label, or one beginning "whois-",
 #   before its top-level domain): whois.iana.org, com.whois-servers.net, whois.markmonitor.com.
 def _whois_name(name: str) -> bool:
-    labels = name.lower().rstrip(".").split(".")
-    return len(labels) >= 2 and all(labels) and any(
-        lb == "whois" or lb.startswith("whois-") for lb in labels[:-1])
+    return _REACH.whois_name(name)
 
 
 # Returns: The mail servers of domain ``name`` by its MX records, as [(preference, its
@@ -203,14 +197,7 @@ REQUEST_PATTERNS: tuple[str, ...] = ("*.blob.core.windows.net",)
 # Errors: ValueError for a pattern that is not one: its last two labels must be exact, each
 #   label non-empty, only letters, digits, "-", "." and "*".
 def pattern_matcher(pattern: str):
-    import re
-
-    p = pattern.strip().lower().rstrip(".")
-    labels = p.split(".")
-    if (len(labels) < 3 or not all(labels) or "*" in "".join(labels[-2:])
-            or not re.fullmatch(r"[a-z0-9.*-]{1,253}", p) or "**" in p):
-        raise ValueError(f"{pattern!r} is not a host pattern")
-    return re.compile("".join("[a-z0-9-]+" if c == "*" else re.escape(c) for c in p) + r"\Z")
+    return _REACH.pattern_matcher(pattern)
 
 
 # Returns: Whether pattern ``asked`` names only hosts pattern ``declared`` names: the same
@@ -218,33 +205,12 @@ def pattern_matcher(pattern: str):
 #   label of ``declared`` matches ("haskap-packages.s3.*.amazonaws.com" under
 #   "*.s3.*.amazonaws.com").
 def covers(declared: str, asked: str) -> bool:
-    import re
-
-    d, a = declared.strip().lower().split("."), asked.strip().lower().split(".")
-    if len(d) != len(a):
-        return False
-    try:
-        pattern_matcher(asked)
-    except ValueError:
-        return False
-    for dl, al in zip(d, a, strict=True):
-        if dl == al:
-            continue
-        if "*" in al or not re.fullmatch(
-                "".join("[a-z0-9-]+" if c == "*" else re.escape(c) for c in dl), al):
-            return False
-    return True
+    return _REACH.covers(declared, asked)
 
 
 # Returns: The pattern of ``patterns`` that host name ``host`` matches, else "".
 def matching(host: str, patterns) -> str:
-    h = host.strip("[]").lower().rstrip(".")
-    if _address(h):
-        return ""
-    for p, rx in patterns:
-        if rx.match(h):
-            return p
-    return ""
+    return _REACH.matching(host, patterns)
 
 
 # The most port-80 connections a run makes to the hosts its inputs name by an http:// URL,
@@ -953,12 +919,7 @@ class HostsGate(zai_gate.Gate):
 # Returns: The name a redirected connection's client gave (its X-Haskap-Name header, set by
 #   harness.platform.linux.netjail_forward), else "".
 def _named(head: bytes) -> str:
-    for line in head.split(b"\r\n")[1:]:
-        key, _, value = line.partition(b":")
-        if key.strip().lower() == b"x-haskap-name":
-            name = value.strip().decode("ascii", "replace").lower()
-            return name if all(c.isalnum() or c in ".-" for c in name) else ""
-    return ""
+    return _REACH.named(head)
 
 
 # Returns: The rows of a run's hosts record (oldest first).

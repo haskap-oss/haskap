@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use pyo3::exceptions::{PyRecursionError, PyValueError};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::chars;
@@ -138,12 +138,8 @@ fn tool_calls(path: &Path, names: &[String], most: u64) -> PyResult<Told> {
         let text = String::from_utf8_lossy(&data);
         // (Python's text files end a line at \r too.)
         for line in text.split(['\n', '\r']) {
-            let e = match val::loaded(line.as_bytes()) {
-                Ok(Some(e @ Val::Dict(_))) => e,
-                Err(e) if !Python::attach(|py| e.is_instance_of::<PyRecursionError>(py)) => {
-                    return Err(e);
-                }
-                _ => continue,
+            let Some(e @ Val::Dict(_)) = val::loaded(line.as_bytes())? else {
+                continue;
             };
             let is = |any: &[&str]| e.get("type").is_some_and(|t| any.iter().any(|a| t.is(a)));
             if is(&["system", "init", "session"]) {

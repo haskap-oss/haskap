@@ -92,7 +92,11 @@ from harness.github.publishing import (
 )
 from harness.github.remote import GITHUB_WEB, git_url, repo_of
 from harness.host import change_message
+from harness.platform import native
 from harness.runtime import file_lock, host_git
+
+# (What the run's records say, read in Rust: harness/platform/shared/native/src/host/publish.rs.)
+_native = native.part("publish")
 
 HOST_DIR = "host"
 PUBLISH = "publish"
@@ -138,18 +142,7 @@ def _folder(run_dir: Path) -> Path:
 
 # Returns: Every journal record of the run, oldest first ([] when none).
 def journal(run_dir: Path) -> list[dict]:
-    p = Path(run_dir) / HOST_DIR / PUBLISH / JOURNAL
-    out = []
-    try:
-        lines = p.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return []
-    for ln in lines:
-        with contextlib.suppress(ValueError):
-            r = json.loads(ln)
-            if isinstance(r, dict):
-                out.append(r)
-    return out
+    return _native.rows(Path(run_dir) / HOST_DIR / PUBLISH / JOURNAL)
 
 
 # Returns: The pull request as Haskap last read it from GitHub (publish/watch.json, written by
@@ -198,21 +191,6 @@ def _locked(run_dir: Path):
         yield
     finally:
         os.close(fd)
-
-
-# Returns: The audit records of the run ([] when unreadable).
-def _audit(run_dir: Path) -> list[dict]:
-    out = []
-    try:
-        lines = (Path(run_dir) / "audit.jsonl").read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return []
-    for ln in lines:
-        with contextlib.suppress(ValueError):
-            r = json.loads(ln)
-            if isinstance(r, dict):
-                out.append(r)
-    return out
 
 
 # Returns: What publishing needs of a host run's folder: {"run_id", "settings" (run.json),
@@ -331,23 +309,16 @@ def _fenced(text: str) -> str:
 def credits(run_dir: Path) -> list[dict]:
     from harness.entries import registry
 
-    seen: dict[str, dict] = {}
-    for r in _audit(run_dir):
-        if r.get("event") != "adapter_started" or not r.get("entry_id"):
-            continue
-        eid = str(r["entry_id"])
-        if eid in seen:
-            continue
+    out = []
+    for eid, commit, connection, model, host in _native.starts(Path(run_dir) / "audit.jsonl"):
         try:
             m = registry.ran(eid).manifest
             row = {"name": m.name, "repo": m.upstream.repo, "licence": m.upstream.licence,
                    "version": m.upstream.tag or (m.upstream.commit or "")[:12]}
         except (ValueError, AttributeError):
             row = {"name": eid, "repo": "", "licence": "", "version": ""}
-        seen[eid] = {"id": eid, **row, "commit": str(r.get("commit") or ""),
-                     "connection": str(r.get("connection") or ""),
-                     "model": str(r.get("model") or ""), "host": str(r.get("host") or "")}
-    return list(seen.values())
+        out.append({"id": eid, **row, "commit": commit, "connection": connection, "model": model, "host": host})
+    return out
 
 
 # Returns: What the run cost: {"usd" (spent against its allowance), "max_usd", "requests"
@@ -356,29 +327,10 @@ def credits(run_dir: Path) -> list[dict]:
 def cost(run_dir: Path, f: dict) -> dict:
     ledger = _read(Path(run_dir) / HOST_DIR / "ledger.json")
     usd = ledger.get("usd") if isinstance(ledger, dict) else None
-    models: dict[str, int] = {}
-    plan = n = 0
-    try:
-        lines = (Path(run_dir) / "proxy.jsonl").read_text(encoding="utf-8").splitlines()
-    except OSError:
-        lines = []
-    for ln in lines:
-        try:
-            r = json.loads(ln)
-        except ValueError:
-            continue
-        if not isinstance(r, dict) or int(r.get("status") or 0) != 200 or not r.get("model"):
-            continue
-        n += 1
-        models[str(r["model"])] = models.get(str(r["model"]), 0) + 1
-        plan += r.get("billing") == "subscription"
-    searches = 0
-    with contextlib.suppress(OSError):
-        searches = sum(1 for ln in (Path(run_dir) / "searches.jsonl").read_text(
-            encoding="utf-8").splitlines() if '"status": "searched"' in ln)
+    models, plan = _native.requests(Path(run_dir) / "proxy.jsonl")
     return {"usd": usd if isinstance(usd, int | float) else None,
-            "max_usd": f["settings"].get("max_usd"), "requests": n, "models": models,
-            "plan_requests": plan, "searches": searches}
+            "max_usd": f["settings"].get("max_usd"), "requests": sum(n for _m, n in models), "models": dict(models),
+            "plan_requests": plan, "searches": _native.searches(Path(run_dir) / "searches.jsonl")}
 
 
 # Returns: What Haskap's checks of the approved change found, in order: [{"check", "passed",

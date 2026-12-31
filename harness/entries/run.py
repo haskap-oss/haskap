@@ -57,6 +57,7 @@ from harness.entries import (
 from harness.entries.contract import Connection, Outcome, RunContext, Runner
 from harness.entries.manifest import agent_web, controls_of, on_host, workspace_of
 from harness.entries.refusals import EntryRefused, refused_as
+from harness.platform import native
 from harness.runtime import (
     execve_guard,
     file_lock,
@@ -66,6 +67,9 @@ from harness.runtime import (
     winsock_unix,
 )
 from harness.subscription import account_slots
+
+# Which hosts a run may reach beside its own (native/src/entries/reach.rs).
+_REACH = native.part("reach")
 
 # How often the grant is kept alive while the entry runs.
 HEARTBEAT = 30.0
@@ -112,25 +116,11 @@ def _restore_missing_source(entry) -> None:
 # Returns: The (host, port) of the target URL from the run's inputs, or None when the
 #   manifest does not scan a target app. The person confirms the target at R3 approval.
 def _target_addr(m, inputs: dict[str, Path]) -> tuple[str, int] | None:
-    if getattr(m.network, "target", "none") != "app":
+    given = inputs.get("target")
+    if given is None or getattr(m.network, "target", "none") != "app":
         return None
-    target_file = inputs.get("target")
-    if target_file is None:
-        return None
-    from urllib.parse import urlsplit
-
     # (Its first non-empty line: a target file may carry the entry's own lines after it.)
-    url = next((ln.strip() for ln in Path(target_file).read_text(encoding="utf-8").splitlines()
-                if ln.strip()), "")
-    try:
-        u = urlsplit(url)
-    except ValueError:
-        return None
-    host = (u.hostname or "").lower()
-    if not host:
-        return None
-    port = u.port or (443 if u.scheme == "https" else 80)
-    return (host, port)
+    return _REACH.target(Path(given).read_text(encoding="utf-8"))
 
 
 # Returns: The confirmed target app of a run of manifest ``m`` (with skill pack ``pack``, or
@@ -144,25 +134,21 @@ def run_target(m, pack, inputs: dict[str, Path]) -> tuple[str, int] | None:
     return _target_addr(pack.manifest, inputs)
 
 
-# This computer's loopback, as a service host's name.
-_LOOPBACK = ("127.0.0.1", "localhost", "::1")
-
-
 # Returns: {host: ports} of the services a run of manifest ``m`` (with skill pack ``pack``, or
 #   None) reaches beside its own hosts: the service hosts its accounts and its pack's name
 #   (account_services), and the local servers of the person's on this computer its pack's
 #   skills read (the pack's network.local_ports, at 127.0.0.1: Scientific Skills' autoskill
 #   reads Screenpipe on 3030 and LM Studio on 1234).
 def run_services(m, pack) -> dict[str, tuple[int, ...]]:
-    services = dict(account_services(m))
+    own = account_services(m)
     if pack is None:
-        return services
-    for h, ps in account_services(pack.manifest).items():
-        services[h] = tuple(sorted({*services.get(h, ()), *ps}))
-    own = tuple(getattr(pack.manifest.network, "local_ports", ()) or ())
-    if own:
-        services["127.0.0.1"] = tuple(sorted({*services.get("127.0.0.1", ()), *own}))
-    return services
+        return own
+    local = getattr(pack.manifest.network, "local_ports", ()) or ()
+    return _REACH.services(own, account_services(pack.manifest), list(local))
+
+
+# This computer's loopback, as a service host's name.
+_LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
 
 # Returns: The launch request's fields for ``services`` (run_services) and the run's confirmed
@@ -172,25 +158,12 @@ def run_services(m, pack) -> dict[str, tuple[int, ...]]:
 #   out ("target_forward").
 def service_request(services: dict[str, tuple[int, ...]],
                     target_addr: tuple[str, int] | None) -> dict:
-    out: dict = {}
-    away = sorted({p for h, ps in services.items() if h not in _LOOPBACK for p in ps})
-    if away:
-        out["service_ports"] = away
-    here = [[h, p] for h, ps in sorted(services.items()) if h in _LOOPBACK for p in ps]
-    if target_addr is not None and target_addr[0] in _LOOPBACK:
-        here.append([target_addr[0], int(target_addr[1])])
-    seen: set[int] = set()
-    here = [t for t in here if not (t[1] in seen or seen.add(t[1]))]
-    if here:
-        out["target_forward"] = here
-    return out
+    return _REACH.service_request(services, target_addr)
 
 
 # Returns: [(host, port)] of the API servers a kubeconfig's ``text`` names (its clusters'
 #   ``server:``, https unless it says http), localhost as 127.0.0.1; [] for a text that is none.
 def kubeconfig_servers(text: str) -> list[tuple[str, int]]:
-    from urllib.parse import urlsplit
-
     import yaml
 
     try:
@@ -199,17 +172,7 @@ def kubeconfig_servers(text: str) -> list[tuple[str, int]]:
         named = [str(c.get("server") or "") for c in clusters]
     except (yaml.YAMLError, AttributeError, TypeError):
         return []
-    out = []
-    for server in named:
-        try:
-            u = urlsplit(server if "://" in server else f"https://{server}")
-            host = (u.hostname or "").rstrip(".")
-            port = u.port or (80 if u.scheme == "http" else 443)
-        except ValueError:
-            continue
-        if port != 53 and re.fullmatch(r"[a-z0-9.:-]{1,253}", host):
-            out.append(("127.0.0.1" if host == "localhost" else host, int(port)))
-    return out
+    return _REACH.kubeconfig_servers(named)
 
 
 # Returns: {host: ports} of the person's own service hosts the connected accounts of manifest
@@ -225,71 +188,10 @@ def account_services(m, sender: bool = False) -> dict[str, tuple[int, ...]]:
         return {}
     from harness.entries import accounts
 
-    env = accounts.env_for(m)
-    out: dict[str, set[int]] = {}
-    for var, ports in named.items():
-        if var.endswith("KUBECONFIG"):
-            # A Kubernetes sign-in file: each API server it names, on its address's port.
-            for host, port in kubeconfig_servers(accounts.files_for(m).get(var, "")):
-                out.setdefault(host, set()).add(port)
-            continue
-        if var.endswith("_CONNECTION_STRING"):
-            # A connection string's service endpoints (Azure Storage's BlobEndpoint=https://
-            # ...: a custom domain or private endpoint): each one's host on its own port (else
-            # its scheme's). One with none (its default hosts) adds nothing here.
-            from harness.entries.intercept import connection_endpoints
-
-            for _scheme, host, port in connection_endpoints(str(env.get(var) or "")):
-                host = "127.0.0.1" if host == "localhost" else host
-                out.setdefault(host, set()).add(int(port))
-            continue
-        if var.endswith("_URL"):
-            # An address the account gives as a URL (Hermes Agent's SIGNAL_HTTP_URL,
-            # SIMPLEX_WS_URL): its host on its own port (else its scheme's).
-            from urllib.parse import urlsplit
-
-            from harness.entries.intercept import bare_address
-
-            try:
-                u = urlsplit(bare_address(env.get(var)))
-                host, port = (u.hostname or "").lower().rstrip("."), u.port
-            except ValueError:
-                continue
-            port = port or {"https": 443, "wss": 443, "http": 80, "ws": 80}.get(u.scheme)
-            if host and port and port != 53 and re.fullmatch(r"[a-z0-9.:-]{1,253}", host):
-                # (This computer's loopback by name is reached at its address, which the
-                # jail's listener for it asks its way out for.)
-                host = "127.0.0.1" if host == "localhost" else host
-                out.setdefault(host, set()).add(int(port))
-            continue
-        host = str(env.get(var) or "").strip().lower().rstrip(".")
-        own = set(ports)
-        if not var.endswith(("_HOST", "_SERVER")) and (
-                host.startswith(("https://", "http://"))
-                or re.fullmatch(r"[a-z0-9.-]{1,253}:[0-9]{1,5}", host)):
-            # A host the account gives with a scheme or a port (a container registry's
-            # authority: registry.lan:5000, https://registry.lan/): its host, on the
-            # manifest's ports and its own. (A <PREFIX>_HOST or _SERVER takes its port from
-            # <PREFIX>_PORT, below.)
-            from urllib.parse import urlsplit
-
-            try:
-                u = urlsplit(host if "://" in host else f"//{host}")
-                host, port = (u.hostname or "").rstrip("."), u.port
-            except ValueError:
-                continue
-            if port and port != 53:
-                own.add(int(port))
-            host = "127.0.0.1" if host == "localhost" else host
-        if not host or not re.fullmatch(r"[a-z0-9.-]{1,253}", host):
-            continue
-        prefix = var.rsplit("_", 1)[0]
-        given = str(env.get(f"{prefix}_PORT") or "").strip()
-        if var.endswith(("_HOST", "_SERVER")) and given.isdigit() \
-                and 1 <= int(given) <= 65535 and int(given) != 53:
-            own.add(int(given))
-        out.setdefault(host, set()).update(own)
-    return {h: tuple(sorted(p)) for h, p in out.items()}
+    # (A Kubernetes sign-in file: each API server it names, on its address's port.)
+    clusters = {var: kubeconfig_servers(accounts.files_for(m).get(var, ""))
+                for var in named if var.endswith("KUBECONFIG")}
+    return _REACH.account_services(named, accounts.env_for(m), clusters)
 
 
 # Returns: The Runner the entry's adapter defines (adapters/<id>_adapter/runner.py,
@@ -2223,18 +2125,7 @@ def _asked_on_request(m, pack, inputs) -> tuple[tuple[str, ...], tuple[str, ...]
 #   none for the local emulator's), as Azure's SDKs reach it; else the address's host (a site's
 #   URL, or a bare host). "" for none.
 def _account_host(var: str, value: str) -> str:
-    from harness.entries.intercept import _https_host
-
-    if var.endswith("_CONNECTION_STRING"):
-        fields = {k.strip().lower(): v.strip() for k, _, v in
-                  (seg.partition("=") for seg in value.split(";") if "=" in seg)}
-        if fields.get("blobendpoint"):
-            return _https_host(fields["blobendpoint"])
-        name = fields.get("accountname", "").lower()
-        if not name or fields.get("usedevelopmentstorage", "").lower() == "true":
-            return ""
-        return _https_host(f"{name}.blob.{fields.get('endpointsuffix') or 'core.windows.net'}")
-    return _https_host(value)
+    return _REACH.account_host(var, value)
 
 
 # Returns: The hosts ``plan`` (LaunchPlan.hosts) asks its way out to reach, each a plain host
@@ -2293,52 +2184,16 @@ def _account_patterns(m, pack, plan, requested: tuple[str, ...] = ()
                 and all(saved.get(f.env) for f in acc.fields if f.required)}
 
     mine = connected(m) | (connected(pack.manifest) if pack is not None else set())
-    patterns: list[str] = []
-    hosts: list[str] = []
-    names: list[str] = []
-    given = sorted({str(h).strip().lower() for h in (getattr(plan, "hosts", ()) or ())})
-    servers: list[str] = []
-    from_inputs: list[str] = []
-    from_request: list[str] = []
-    for p in asked:
-        served = next((h for h in given if any(
-            way_out.covers(d, p) for d in way_out.INPUT_PATTERNS.get(h, ()))), "")
-        if served:
-            from_inputs.append(p)
-            servers.append(served)
-            continue
-        if any(way_out.covers(d, p) for d in requested):
-            # Named only as it runs by what it reads, which its task asked for.
-            from_request.append(p)
-            continue
-        owner = next((a for a in sorted(mine) if any(
-            way_out.covers(d, p) for d in way_out.ACCOUNT_PATTERNS.get(a, ()))), "")
-        if not owner:
-            raise EntryRefused("{name} may reach hosts named as {pattern} only on the account "
-                               "whose service makes them, which is not connected",
-                               name=m.name, pattern=p)
-        patterns.append(p)
-        names.append(owner)
-    for a in sorted(by_account & mine):
-        patterns += way_out.ACCOUNT_PATTERNS[a]
-        hosts += way_out.ACCOUNT_HOSTS.get(a, ())
-        names.append(a)
-    if not patterns and not hosts and not from_inputs and not from_request:
-        return (), (), ""
-    whys = []
-    if patterns or hosts:
-        titles = ", ".join(dict.fromkeys(accounts.ACCOUNTS[a].name for a in names))
-        whys.append(f"your {titles} account's service: " + ", ".join(
-            [*dict.fromkeys(hosts), *dict.fromkeys(patterns)]) + " (made as it runs)")
-    if from_inputs:
-        whys.append("what its inputs name (" + ", ".join(dict.fromkeys(servers)) + ") answers "
-                    "from: " + ", ".join(dict.fromkeys(from_inputs)))
-    if from_request:
-        whys.append("what it reads names as it runs, which its task asked for (remote "
-                    "tests: on): " + ", ".join(dict.fromkeys(from_request)))
-    return (tuple(dict.fromkeys((*patterns, *from_inputs, *from_request))),
-            tuple(dict.fromkeys(hosts)),
-            "; ".join(whys) + ", for this run alone")
+    given = {str(h).strip().lower() for h in (getattr(plan, "hosts", ()) or ())}
+    tables = {"patterns": way_out.ACCOUNT_PATTERNS, "hosts": way_out.ACCOUNT_HOSTS,
+              "inputs": way_out.INPUT_PATTERNS}
+    patterns, hosts, why = _REACH.account_patterns(
+        asked, given, requested, by_account, {a: accounts.ACCOUNTS[a].name for a in mine}, tables)
+    if patterns is None:
+        raise EntryRefused("{name} may reach hosts named as {pattern} only on the account "
+                           "whose service makes them, which is not connected",
+                           name=m.name, pattern=why)
+    return tuple(patterns), tuple(hosts), why
 
 
 # Returns: The provider route a plan connection's re-hosted requests are answered on
@@ -2531,32 +2386,21 @@ def _watched(gate, emit, grant_id: str):
                       "reason": f"{seen.get('target')}: {seen.get('why')}",
                       "grant_id": grant_id})
         # Its connections to the hosts of its own, counted per host (hosts.jsonl has each).
-        own = getattr(gate, "entry_hosts", frozenset())
-        reached: dict[str, int] = {}
-        for seen in gate.seen:
-            host = str(seen.get("target") or "").rpartition(":")[0]
-            if seen.get("allowed") and host in own:
-                reached[host] = reached.get(host, 0) + 1
+        reached, reached_words = _REACH.reached(gate.seen, getattr(gate, "entry_hosts", frozenset()))
         # Its public-web connections (network.web: public), counted per host, and the run's
         # web limit when it stopped the run.
-        web_seen = list(getattr(gate, "web_seen", ()))
-        pages: dict[str, int] = {}
-        for seen in web_seen:
-            if seen.get("allowed"):
-                host = str(seen.get("target") or "").rpartition(":")[0]
-                pages[host] = pages.get(host, 0) + 1
+        pages, pages_words = _REACH.reached(list(getattr(gate, "web_seen", ())))
         if pages:
             emit({"event": "adapter_control", "control": "web_reached", "hosts": pages,
                   "connections": sum(pages.values()),
-                  "reason": ", ".join(f"{h} ({n})" for h, n in sorted(pages.items())),
+                  "reason": pages_words,
                   "grant_id": grant_id})
         if getattr(gate, "stopped_why", ""):
             emit({"event": "adapter_control", "control": "web_limit",
                   "reason": gate.stopped_why, "limit": gate.web_limit, "grant_id": grant_id})
         if reached:
             emit({"event": "adapter_control", "control": "hosts_reached",
-                  "hosts": reached, "reason": ", ".join(f"{h} ({n})" for h, n in
-                                                        sorted(reached.items())),
+                  "hosts": reached, "reason": reached_words,
                   "grant_id": grant_id})
 
 
