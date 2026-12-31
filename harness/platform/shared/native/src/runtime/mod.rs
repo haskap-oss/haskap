@@ -4,6 +4,7 @@
 
 pub mod browser_relay;
 pub mod chrome_files;
+pub mod json_text;
 pub mod language;
 pub mod licences;
 pub mod plain_copy;

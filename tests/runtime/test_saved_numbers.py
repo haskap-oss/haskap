@@ -34,3 +34,31 @@ def test_the_settings_lock_is_not_taken_through_a_planted_link(tmp_path):
     # An ordinary lock still holds and releases.
     with private_json.locked("ordinary.lock"):
         pass
+
+
+# A settings file, a conversation or a run's record is written as Python's json writes it with an indent and its names
+# in order, to the byte, whatever it holds; what Python refuses is refused in Python's words.
+def test_a_saved_file_is_written_as_python_writes_it():
+    import json
+
+    import pytest
+
+    from harness.runtime import private_json
+
+    class Word(str):
+        pass
+
+    deep = {}
+    for _ in range(450):
+        deep = {"a": deep}
+    for doc in ({}, [], [[], {}, ()], {"b": [1, -2.5, 1e16, 1e-05, 1798724494.0820312, 2**70, True, None, (1, 2)],
+                                       "a\n": "\x7f\x00é漢😀\ud83d\"\\/", "B": {"": float("nan")}},
+                {1: "a", 2: "b"}, {Word("x"): Word("y")}, deep):
+        assert private_json.text(doc) == json.dumps(doc, indent=1, sort_keys=True).encode()
+    for doc, why in (({"a": {1, 2}}, "set is not JSON"), ({"a": 1, 2: 3}, "not supported between")):
+        with pytest.raises(TypeError, match=why):
+            private_json.text(doc)
+    doc = []
+    doc.append(doc)
+    with pytest.raises(ValueError, match="Circular"):
+        private_json.text(doc)

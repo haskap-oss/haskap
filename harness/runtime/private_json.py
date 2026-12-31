@@ -95,11 +95,21 @@ def locked(name: str):
         os.close(fd)
 
 
+# Returns: json.dumps(doc, indent=1, sort_keys=True) as bytes, written in Rust (runtime/json_text.rs): Python writes
+#   an indented text with Python code, which a long conversation saved at each step makes felt.
+# Errors: json.dumps's own.
+def text(doc) -> bytes:
+    from harness.platform import native
+
+    got = native.part("json_text").text(doc)
+    return got if got is not None else json.dumps(doc, indent=1, sort_keys=True).encode("ascii")
+
+
 # Writes doc (an object, or a list such as the composer's starred models) as sorted JSON
 #   (indent 1, trailing newline) to path, atomically and 0600.
 # Returns: Nothing.
 # Errors: OSError through mkdir, mkstemp, fsync or os.replace; TypeError or ValueError
-#   through json.dump when doc is not serialisable. On any error (BaseException) the
+#   through json.dumps when doc is not serialisable. On any error (BaseException) the
 #   temporary file is removed and the error re-raised; path is then unchanged.
 # Side effects: Creates the parent directory (default mode) if missing; writes a
 #   temporary ".tmp-*" file in the same directory, fsyncs it and renames it over path.
@@ -114,9 +124,8 @@ def write_json(path: Path, doc: dict | list) -> None:
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
         file_lock.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(doc, fh, indent=1, sort_keys=True)
-            fh.write("\n")
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(text(doc) + b"\n")
             fh.flush()
             os.fsync(fh.fileno())
         file_lock.replace(tmp, path)

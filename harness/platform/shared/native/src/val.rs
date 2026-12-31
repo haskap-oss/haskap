@@ -816,23 +816,78 @@ pub fn quoted(out: &mut Vec<u8>, text: &[u8], ascii: bool) {
 // Returns: ``repr(f)`` of a number that is finite.
 pub fn repr(f: f64) -> String {
     let short = format!("{f:e}");
-    let (digits, power) = short.split_once('e').unwrap_or((&short, "0"));
-    let power: i32 = power.parse().unwrap_or(0);
-    if (-4..16).contains(&power) {
-        let plain = f.to_string();
-        return if plain.contains('.') {
-            plain
-        } else {
-            plain + ".0"
-        };
+    let (mut digits, power) = short.split_once('e').unwrap_or((&short, "0"));
+    let even;
+    if digits.len() > 15 {
+        // (Of two that are as short and as near, Python takes the even one, as rounding to that length does.)
+        let places = digits.split_once('.').map_or(0, |(_, after)| after.len());
+        even = format!("{f:.places$e}");
+        if even.parse() == Ok(f)
+            && let Some((d, p)) = even.split_once('e')
+            && p == power
+        {
+            digits = d;
+        }
     }
-    let sign = if power < 0 { '-' } else { '+' };
-    format!("{digits}e{sign}{:02}", power.abs())
+    let power: i32 = power.parse().unwrap_or(0);
+    if !(-4..16).contains(&power) {
+        let sign = if power < 0 { '-' } else { '+' };
+        return format!("{digits}e{sign}{:02}", power.abs());
+    }
+    let (sign, digits) = digits
+        .strip_prefix('-')
+        .map_or(("", digits), |digits| ("-", digits));
+    let all = digits.replace('.', "");
+    let Ok(before) = usize::try_from(power + 1) else {
+        return format!(
+            "{sign}0.{all:0>0$}",
+            all.len() + power.unsigned_abs() as usize - 1
+        );
+    };
+    if before == 0 {
+        return format!("{sign}0.{all}");
+    }
+    if all.len() <= before {
+        return format!("{sign}{all:0<before$}.0");
+    }
+    format!("{sign}{}.{}", &all[..before], &all[before..])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_number_is_written_as_python_writes_it() {
+        for text in [
+            "1798724494.0820312",
+            "-1798724494.0820312",
+            "0.1",
+            "-0.0",
+            "0.0",
+            "0.0001",
+            "0.00012345678901234567",
+            "1e-05",
+            "1e+16",
+            "1234567890123456.0",
+            "9007199254740993e-3",
+            "5e-324",
+            "1.7976931348623157e+308",
+            "1.0",
+            "-12.5",
+            "100.0",
+        ] {
+            let f: f64 = text.parse().unwrap();
+            assert_eq!(
+                repr(f),
+                if text == "9007199254740993e-3" {
+                    "9007199254740.993"
+                } else {
+                    text
+                }
+            );
+        }
+    }
 
     #[test]
     fn json_is_written_as_python_writes_it() {
