@@ -33,7 +33,7 @@ impl Protocol {
         .map_or(Protocol::Chat, |(_, protocol)| protocol)
     }
 
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Protocol::Anthropic => "anthropic_messages",
             Protocol::Chat => "openai_chat",

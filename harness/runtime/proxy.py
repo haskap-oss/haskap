@@ -425,21 +425,29 @@ HOSTED_TOOLS = ("web_search", "web_fetch", "code_execution", "file_search",
                 "image_generation", "mcp")
 
 
+# Why a request is refused whose JSON cannot be read, where only some hosted tools are allowed.
+UNREADABLE = ("the request is not JSON that can be read, so the tools it asks the provider for are "
+              "not known; not sent")
+
+
 # Returns: The HOSTED_TOOLS names a request body asks for under ``protocol``, in order and
-#   without repeats; [] for a body that is not JSON or asks for none. Anthropic server
+#   without repeats; None for a body that cannot be read, so what it asks for is not known
+#   (refused where only some are allowed), [] for one that asks for none. Anthropic server
 #   tools (web_search_*, web_fetch_*, code_execution_*) and its remote MCP servers;
 #   OpenAI Responses hosted tools (web_search*, file_search, code_interpreter,
 #   image_generation, mcp); Chat Completions' web_search_options; on OpenRouter (``provider``),
 #   every way it searches the web (harness.providers.openrouter.asks_search).
-def hosted_tools_in(protocol: str, body: bytes, provider: str = "") -> list[str]:
+def hosted_tools_in(protocol: str, body: bytes, provider: str = "") -> list[str] | None:
     found = _RULES.hosted_tools_in(protocol, body or b"{}")
+    if found is None:
+        return None
     if protocol == wire.OPENAI_CHAT and provider == "openrouter" and "web_search" not in found:
         from harness.providers import openrouter
 
         try:
             doc = json.loads(body or b"{}")
         except (ValueError, RecursionError):
-            return found
+            return None
         if openrouter.asks_search(doc):
             found.append("web_search")
     return found
@@ -1440,7 +1448,10 @@ class _Handler(BaseHTTPRequestHandler):
         protocol = rehost.protocol_of(self.path)
         if self._steer_into(grant, call, protocol, doc=doc):
             body = json.dumps(doc).encode()
-        call.hosted_tools = hosted_tools_in(protocol, body)
+        asked = hosted_tools_in(protocol, body)
+        if asked is None:
+            return self._reject(400, UNREADABLE, call)
+        call.hosted_tools = asked
         barred = [t for t in call.hosted_tools if t not in (grant.hosted_tools or frozenset())]
         if not barred and "web_search" in call.hosted_tools:
             barred = [("web_search (a provider's own web search does not reach a plan's own "
@@ -2458,7 +2469,10 @@ class _Handler(BaseHTTPRequestHandler):
             # search, code execution...) are invisible to the sandbox and the network
             # rules, so only those the entry is allowed are sent; the request is
             # refused, never quietly changed.
-            call.hosted_tools = hosted_tools_in(protocol, body, provider)
+            asked = hosted_tools_in(protocol, body, provider)
+            if asked is None:
+                return self._reject(400, UNREADABLE, call)
+            call.hosted_tools = asked
             barred = [t for t in call.hosted_tools if t not in grant.hosted_tools]
             if barred:
                 return self._reject(400, "provider-hosted tools are not allowed for this "

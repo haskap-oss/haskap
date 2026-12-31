@@ -13,7 +13,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyInt, PyList, PyString};
 use regex::Regex;
 
-use crate::data::{Any, Dict, as_dict, dict, is, text};
+use crate::data::{Any, Dict, as_dict, below, dict, is, text};
 use crate::providers::wire::{self, Protocol};
 use crate::py::{Text, dumps, get, loads};
 
@@ -267,47 +267,56 @@ fn aardvark_allowed(method: &str, sub: &str) -> bool {
 
 // ---- what a request asks for
 
+// Returns: The hosted tools ``body`` asks for, or None when it cannot be read: what it asks for is then unknown.
 #[pyfunction]
-fn hosted_tools_in(protocol: &Any<'_>, body: &Body<'_>) -> PyResult<Vec<&'static str>> {
+fn hosted_tools_in(protocol: &str, body: &Body<'_>) -> PyResult<Option<Vec<&'static str>>> {
     let mut found = Vec::new();
-    let Some(doc) = object(body)? else {
-        return Ok(found);
+    let Some(doc) = read(body)? else {
+        return Ok(None);
+    };
+    let Some(doc) = as_dict(&doc) else {
+        return Ok(Some(found));
     };
     let mut add = |name| {
         if !found.contains(&name) {
             found.push(name);
         }
     };
-    let protocol = Protocol::of(protocol);
+    // (By its exact name: a Gemini request is none of these.)
+    let is = |known: Protocol| protocol == known.name();
     if let Ok(tools) = get(&doc, "tools")?.cast::<PyList>() {
         for tool in tools {
             let Some(tool) = as_dict(&tool) else {
                 continue;
             };
             let kind = text(&get(&tool, "type")?)?;
-            let known = match protocol {
-                Protocol::Anthropic => ["web_search", "web_fetch", "code_execution"]
+            let known = if is(Protocol::Anthropic) {
+                ["web_search", "web_fetch", "code_execution"]
                     .into_iter()
-                    .find(|name| kind.starts_with(name)),
-                Protocol::Responses if kind.starts_with("web_search") => Some("web_search"),
-                Protocol::Responses if kind.is("code_interpreter") => Some("code_execution"),
-                Protocol::Responses => ["file_search", "image_generation", "mcp"]
+                    .find(|name| kind.starts_with(name))
+            } else if !is(Protocol::Responses) {
+                None
+            } else if kind.starts_with("web_search") {
+                Some("web_search")
+            } else if kind.is("code_interpreter") {
+                Some("code_execution")
+            } else {
+                ["file_search", "image_generation", "mcp"]
                     .into_iter()
-                    .find(|name| kind.is(name)),
-                _ => None,
+                    .find(|name| kind.is(name))
             };
             if let Some(known) = known {
                 add(known);
             }
         }
     }
-    if protocol == Protocol::Anthropic && get(&doc, "mcp_servers")?.is_truthy()? {
+    if is(Protocol::Anthropic) && get(&doc, "mcp_servers")?.is_truthy()? {
         add("mcp");
     }
-    if protocol == Protocol::Chat && doc.contains("web_search_options")? {
+    if is(Protocol::Chat) && doc.contains("web_search_options")? {
         add("web_search");
     }
-    Ok(found)
+    Ok(Some(found))
 }
 
 #[pyfunction]
@@ -423,13 +432,14 @@ fn named_model<'py>(body: &Body<'py>, names: &Dict<'py>) -> PyResult<Body<'py>> 
     Ok(body.clone())
 }
 
-// Returns: A tool's JSON Schema without the keywords ``names``, at every depth.
-fn plain_schema<'py>(schema: &Any<'py>, names: &[String]) -> PyResult<Any<'py>> {
+// Returns: A tool's JSON Schema without the keywords ``names``, at every depth. Errors: ``below``'s.
+fn plain_schema<'py>(schema: &Any<'py>, names: &[String], depth: usize) -> PyResult<Any<'py>> {
     let py = schema.py();
+    let depth = below(depth)?;
     if let Ok(list) = schema.cast::<PyList>() {
         let out: Vec<_> = list
             .iter()
-            .map(|one| plain_schema(&one, names))
+            .map(|one| plain_schema(&one, names, depth))
             .collect::<PyResult<_>>()?;
         return Ok(PyList::new(py, out)?.into_any());
     }
@@ -447,11 +457,11 @@ fn plain_schema<'py>(schema: &Any<'py>, names: &[String]) -> PyResult<Any<'py>> 
             Some(held) => {
                 let made = PyDict::new(py);
                 for (name, under) in held {
-                    made.set_item(name, plain_schema(&under, names)?)?;
+                    made.set_item(name, plain_schema(&under, names, depth)?)?;
                 }
                 made.into_any()
             }
-            None => plain_schema(&value, names)?,
+            None => plain_schema(&value, names, depth)?,
         };
         out.set_item(key, value)?;
     }
@@ -481,7 +491,14 @@ fn without_schema_keywords<'py>(body: &Body<'py>, names: Vec<String>) -> PyResul
         };
         let schema = get(&function, "parameters")?;
         if schema.is_instance_of::<PyDict>() {
-            function.set_item("parameters", plain_schema(&schema, &names)?)?;
+            let plain = match plain_schema(&schema, &names, 0) {
+                // (Too deep to follow: sent as it is, for the provider to judge.)
+                Err(e) if e.is_instance_of::<PyRecursionError>(body.py()) => {
+                    return Ok(body.clone());
+                }
+                plain => plain?,
+            };
+            function.set_item("parameters", plain)?;
         }
     }
     written(&doc)

@@ -14,7 +14,7 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBytes, PyDict, PyInt, PyList, PyString};
 use regex::Regex;
 
-use crate::data::{Any, Dict, as_dict, dict, int, is, is_bool, items, string, text};
+use crate::data::{Any, Dict, as_dict, below, dict, int, is, is_bool, items, string, text};
 use crate::py::{Text, dumps, get, is_space, loads, or, str_of};
 
 // The pictures a user message may carry to the session, and the largest of each.
@@ -427,13 +427,14 @@ fn from_responses_request<'py>(doc: &Any<'py>) -> PyResult<Read<'py>> {
 }
 
 // Returns: ``schema`` (a Gemini function's parameters, whose types may be its OpenAPI names in capitals: "OBJECT",
-//   "STRING") as JSON Schema, with lower-case types.
-fn json_schema<'py>(schema: &Any<'py>) -> PyResult<Any<'py>> {
+//   "STRING") as JSON Schema, with lower-case types. Errors: ``below``'s.
+fn json_schema<'py>(schema: &Any<'py>, depth: usize) -> PyResult<Any<'py>> {
     let py = schema.py();
+    let depth = below(depth)?;
     if let Ok(list) = schema.cast::<PyList>() {
         let out: Vec<_> = list
             .iter()
-            .map(|one| json_schema(&one))
+            .map(|one| json_schema(&one, depth))
             .collect::<PyResult<_>>()?;
         return Ok(PyList::new(py, out)?.into_any());
     }
@@ -442,7 +443,7 @@ fn json_schema<'py>(schema: &Any<'py>) -> PyResult<Any<'py>> {
     };
     let out = PyDict::new(py);
     for (key, value) in schema {
-        out.set_item(key, json_schema(&value)?)?;
+        out.set_item(key, json_schema(&value, depth)?)?;
     }
     let kind = get(&out, "type")?;
     if kind.is_instance_of::<PyString>() {
@@ -588,7 +589,7 @@ fn from_gemini_request<'py>(doc: &Any<'py>) -> PyResult<Read<'py>> {
             let schema = either(&f, "parametersJsonSchema", "parameters")?;
             let mut made = tool(&f, "parameters")?;
             made.2 = if schema.is_instance_of::<PyDict>() {
-                json_schema(&schema)?
+                json_schema(&schema, 0)?
             } else {
                 py.None().into_bound(py)
             };

@@ -1,8 +1,9 @@
 // harness/platform/shared/native/src/data.rs
 // Purpose: Python's own dicts, lists and texts read and written the way Python code does (``x or ""``, str(), int()),
 //   for the parts that pass a request or an answer on as the objects it is made of.
-// Used by: providers/chat_messages.rs, providers/wire.rs.
+// Used by: entries/rehost.rs, providers/chat_messages.rs, providers/wire.rs, runtime/proxy.rs.
 
+use pyo3::exceptions::PyRecursionError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PyString};
 
@@ -69,6 +70,19 @@ pub fn items<'py>(value: &Any<'py>) -> PyResult<Vec<Any<'py>>> {
     } else {
         Ok(Vec::new())
     }
+}
+
+// How deep a function that follows data into itself goes: about as deep as Python code does.
+const DEEPEST: usize = 900;
+
+// Returns: One level below ``depth``. Errors: Python's RecursionError once that is too deep.
+pub fn below(depth: usize) -> PyResult<usize> {
+    if depth >= DEEPEST {
+        return Err(PyRecursionError::new_err(
+            "maximum recursion depth exceeded",
+        ));
+    }
+    Ok(depth + 1)
 }
 
 // Returns: The lines of a server-sent event: only a line feed, a carriage return or both end one. The

@@ -88,8 +88,12 @@ def test_hosted_tools_in(protocol, doc, expected):
     assert proxy.hosted_tools_in(protocol, json.dumps(doc).encode()) == expected
 
 
-def test_hosted_tools_in_ignores_bodies_that_are_not_json_objects():
-    assert proxy.hosted_tools_in(wire.ANTHROPIC, b"not json") == []
+def test_hosted_tools_in_says_when_a_body_cannot_be_read():
+    # (None, not "asks for none": such a request is refused, never sent on unchecked.)
+    asks = b'"tools": [{"type": "web_search_20250305"}]}'
+    assert proxy.hosted_tools_in(wire.ANTHROPIC, b"not json") is None
+    for unread in (b"[" * 20_000 + b"]" * 20_000, b"9" * 5_000):
+        assert proxy.hosted_tools_in(wire.ANTHROPIC, b'{"x": ' + unread + b", " + asks) is None
     assert proxy.hosted_tools_in(wire.ANTHROPIC, b"[1, 2]") == []
 
 
@@ -130,6 +134,11 @@ def test_proxy_refuses_barred_hosted_tools_and_revoked_grants(monkeypatch):
         status, text = post()
         assert status == 400 and "web_search" in text
         assert p.state.calls[-1].hosted_tools == ["web_search"]
+        # What cannot be read here could still ask for one there: refused as well.
+        readable, body = body, body.replace(b"{", b'{"x": ' + b"9" * 5_000 + b", ", 1)
+        status, text = post()
+        assert status == 400 and "the tools it asks the provider for are not known" in text
+        body = readable
         p.state.revoke(grant_id=gid)
         status, text = post()
         assert status == 403 and "grant revoked" in text
