@@ -3,7 +3,8 @@
 #   one of the person's: a link put in the way at any moment, even right before the first query, gives none of their
 #   rows and changes none of their files. And that it reads what is there: with a writer at work, halfway through a
 #   change, closed, cut off, changing the database again and again; and by a copy where the file can have no second
-#   name. What cannot be read is said to be so, never taken for a database that is not there.
+#   name. What cannot be read is said to be so, never taken for a database that is not there. And that a database made
+#   to never end, or to fill the memory or the disk, is refused soon, with the reason, while a big one is read.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ def _made(folder: Path, *values, mode: str = "WAL") -> sqlite3.Connection:
 
 
 def _read(folder: Path, sql: str = SQL, wait: float = 1) -> list:
-    return [x for x, in run_database.rows(folder / "s.db", sql, (), wait)]
+    return [x for x, in run_database.rows(folder / "s.db", "t", sql, (), 100, wait)]
 
 
 def _all_in(folder: Path) -> dict[str, tuple]:
@@ -61,7 +62,7 @@ def _at_first_query(monkeypatch, do) -> list:
 
     class Connection(sqlite3.Connection):
         def execute(self, sql, *given):
-            if sql == SQL and not done:
+            if "sqlite_master" in sql and not done:
                 done.append(do())
             return super().execute(sql, *given)
 
@@ -227,7 +228,7 @@ def test_shared_memory_cut_short(home):
             "class C(sqlite3.Connection):\n    def execute(self, sql, *a):\n        got = super().execute(sql, *a)\n"
             "        os.truncate(sys.argv[1] + '-shm', 0)\n        return got\n"
             "do = sqlite3.connect\nsqlite3.connect = lambda *a, **k: do(*a, **{**k, 'factory': C})\n"
-            "print(run_database.rows(Path(sys.argv[1]), 'SELECT x FROM t'))")
+            "print(run_database.rows(Path(sys.argv[1]), 't', 'SELECT x FROM t'))")
     got = subprocess.run([sys.executable, "-c", code, str(data / "s.db")], capture_output=True, text=True, check=False,
                          env={**os.environ, "PYTHONPATH": str(Path(run_database.__file__).parents[2]),
                               "HASKAP_HOME": str(home.parents[1] / "h")})
@@ -242,7 +243,7 @@ def test_what_cannot_be_read_is_said(way, home, monkeypatch):
         _read(data)
     con = _made(data, 1, mode="DELETE")
     with pytest.raises(FileNotFoundError):
-        run_database.rows(data / "other.db", SQL)
+        run_database.rows(data / "other.db", "t", SQL)
     asked = run_database._asked
 
     def changed(*given):
@@ -254,7 +255,7 @@ def test_what_cannot_be_read_is_said(way, home, monkeypatch):
         with pytest.raises(run_database.Unreadable, match="changing"):
             _read(data, wait=0.2)
     with pytest.raises(sqlite3.OperationalError, match="no such table"):
-        run_database.rows(data / "s.db", "SELECT x FROM other")
+        run_database.rows(data / "s.db", "other", "SELECT x FROM other")
     con.execute("BEGIN EXCLUSIVE")
     if way == "second name":
         with pytest.raises(run_database.Unreadable, match="locked"):
@@ -265,6 +266,129 @@ def test_what_cannot_be_read_is_said(way, home, monkeypatch):
     with pytest.raises(run_database.Unreadable):
         _read(data, wait=0.2)
     assert _tidy(home)
+
+
+# How long ``do`` takes to say why it cannot be read.
+def _said(home: Path, why: str, wait: float = 5, sql: str = SQL) -> float:
+    start = time.monotonic()
+    with pytest.raises(run_database.Unreadable, match=why):
+        _read(home / "data", sql, wait)
+    assert sys.platform == "win32" or _tidy(home)
+    return time.monotonic() - start
+
+
+ENDLESS = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT x FROM n"
+
+
+# Where the table belongs there is something that runs what the run wrote in it: rows without an end, none at all
+# without an end, one long call.
+@pytest.mark.parametrize("made", [
+    f"CREATE VIEW t(x) AS {ENDLESS}", f"CREATE VIEW T(x) AS {ENDLESS} WHERE x < 0",
+    "CREATE VIRTUAL TABLE t USING fts5(x)",
+    ("CREATE TABLE t(y); INSERT INTO t VALUES(1); "
+     "ALTER TABLE t ADD COLUMN X AS (instr(zeroblob(40000000), zeroblob(20000000) || x'01'))")])
+def test_a_table_that_is_none_is_refused(made, home):
+    con = _made(home / "data")
+    con.execute("DROP TABLE t")
+    con.executescript(made)
+    con.close()
+    assert _said(home, "t in it is not a plain table") < 3
+
+
+# A view and a worked out column that are not read are no trouble; nor is a kept one.
+def test_what_is_beside_the_table_does_not_matter(home):
+    con = _made(home / "data")
+    con.execute(f"CREATE VIEW v(x) AS {ENDLESS}")
+    con.execute("DROP TABLE t")
+    con.execute("CREATE TABLE t(x, up AS (upper(x)), len AS (length(x)) STORED)")
+    con.execute("INSERT INTO t(x) VALUES('abc')")
+    con.close()
+    assert _read(home / "data") == ["abc"] and _read(home / "data", "SELECT len FROM t") == [3]
+
+
+# Only as many rows as are asked for are fetched, and a reading has an end, whatever it is at.
+def test_a_reading_has_an_end(home, monkeypatch):
+    _made(home / "data", 1, 2, 3).close()
+    assert run_database.rows(home / "data" / "s.db", "t", ENDLESS) == [(1,)]
+    monkeypatch.setattr(run_database, "SECONDS", 0.5)
+    assert _said(home, "longer than 0.5 seconds", sql=ENDLESS + " WHERE x < 0") < 3
+
+
+# A value as long as a big session is read, one longer than the bound is not.
+def test_a_long_value(home, monkeypatch):
+    _made(home / "data", b"x" * 20_000_000).close()
+    assert len(_read(home / "data")[0]) == 20_000_000
+    monkeypatch.setattr(run_database, "LONGEST", 10_000_000)
+    assert _said(home, "longer than 10 MB") < 3
+
+
+# A run gives the database so many names that it can have no more: it is not copied for it.
+@posix
+def test_too_many_names(home, monkeypatch):
+    _made(home / "data", 1).close()
+
+    def refused(*_a, **_k):
+        raise OSError(errno.EMLINK, "Too many links")
+
+    monkeypatch.setattr(os, "link", refused)
+    monkeypatch.setattr(run_database, "_copied", lambda *_a: pytest.fail("it is copied"))
+    assert _said(home, "s.db has too many links") < 3
+
+
+# A copy takes no more room than the file does, and has an end: in size, in time, and when the file grows.
+@posix
+def test_a_copy_has_an_end(home, tmp_path, monkeypatch):
+    data, to = home / "data" / "s.db", tmp_path / "copy"
+    _made(data.parent, b"x" * 3_000_000).close()
+    monkeypatch.setattr(os, "link", lambda *_a, **_k: (_ for _ in ()).throw(OSError(errno.EXDEV, "another disk")))
+
+    def copied(end: float = 60) -> None:
+        with open(data, "rb") as src, open(to, "wb") as dst:
+            run_database._copied(src, dst, "s.db", time.monotonic() + end)
+
+    whole, size = data.read_bytes(), data.stat().st_size
+    os.truncate(data, 1 << 30)
+    copied()
+    assert to.stat().st_size == 1 << 30 and to.read_bytes()[:size] == whole
+    assert to.stat().st_blocks * 512 < 2 * size
+    os.truncate(data, size)
+    copy_open = anchored.copy_open
+
+    def grows(src, dst, told):
+        def more(read):
+            with open(data, "ab") as fh:
+                fh.write(b"y" * (2 << 20))
+            told(read)
+        copy_open(src, dst, more)
+
+    with monkeypatch.context() as m:
+        m.setattr(anchored, "copy_open", grows)
+        copied()
+    assert to.read_bytes() == whole
+    os.truncate(data, size)
+    with pytest.raises(run_database._Never, match="longer than"):
+        copied(-1)
+    assert len(_read(data.parent)[0]) == 3_000_000
+    monkeypatch.setattr(run_database, "COPIED", 2_000_000)
+    assert _said(home, "s.db is larger than the 2 MB") < 3
+
+
+# An agent that was cut off halfway through a change left it to be taken back: that is the agent's to do, and said
+# without waiting for it.
+@posix
+def test_a_change_that_is_to_be_taken_back(way, home):
+    data = home / "data"
+    data.mkdir()
+    code = ("import os, sqlite3, sys\nc = sqlite3.connect(sys.argv[1], isolation_level=None)\n"
+            "c.execute('CREATE TABLE t(x)')\nc.execute('INSERT INTO t VALUES(1)')\nc.execute('PRAGMA cache_size=1')\n"
+            "c.execute('BEGIN')\nc.executemany('INSERT INTO t VALUES(?)', [('y' * 3000,)] * 200)\nos._exit(0)")
+    subprocess.run([sys.executable, "-I", "-c", code, str(data / "s.db")], check=True)
+    was = _all_in(data)
+    assert (data / "s.db-journal").stat().st_size
+    assert _said(home, "the agent was cut off while it wrote in it") < 3
+    assert _all_in(data) == was
+    assert sqlite3.connect(data / "s.db").execute(SQL).fetchall() == [(1,)]
+    assert _read(data) == [1]
 
 
 # What a reading that was cut off left is taken away by the next, what another is using is not.

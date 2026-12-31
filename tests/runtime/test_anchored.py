@@ -376,6 +376,26 @@ def test_what_haskap_puts_replaces_a_link_in_its_way(tree):
     assert not (root / "stolen").exists()
 
 
+# A file that says it has a great deal of room it has not, as a run can make one, takes no more in its copy.
+@pytest.mark.skipif(sys.platform != "linux", reason="shown so on Linux")
+def test_a_hole_in_a_file_stays_one_in_its_copy(tree):
+    root, _outside = tree
+    source = root / "from"
+    source.mkdir()
+    with open(source / "f", "wb") as fh:
+        for at in (0, 5 << 30, (9 << 30) + 7):
+            fh.seek(at)
+            fh.write(b"data")
+        fh.truncate(1 << 40)
+    anchored.put_tree(source, root, "to")
+    st = (root / "to" / "f").stat()
+    assert st.st_size == 1 << 40 and st.st_blocks * 512 < 1 << 20
+    with open(root / "to" / "f", "rb") as fh:
+        for at in (0, 5 << 30, (9 << 30) + 7):
+            fh.seek(at)
+            assert fh.read(5) == b"data\0"
+
+
 # A tree is copied with what its links inside it lead to; one leading out, to nothing or round
 # in a circle is left out and named, and so is a tree that is itself a link.
 def test_a_tree_is_copied_without_what_its_links_lead_out_to(tree):

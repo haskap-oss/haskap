@@ -137,8 +137,8 @@ def sessions_db(ctx) -> Path:
     return (root / "data" if on_windows() else root / "goose") / "sessions" / "sessions.db"
 
 
-# Returns: Rows of its sessions database, read-only (its schema's own columns), or [] when it
-#   has none yet. The database is written in its jail, so it is read as data only.
+# Returns: The first row ``sql`` gives in its sessions database, read-only (its schema's own columns),
+#   or [] when it has none yet. The database is written in its jail, so it is read as data only.
 # Errors: ValueError when it is there and cannot be read.
 def _sessions(ctx, sql: str, args: tuple = ()) -> list[tuple]:
     import sqlite3
@@ -146,7 +146,7 @@ def _sessions(ctx, sql: str, args: tuple = ()) -> list[tuple]:
     from harness.runtime import run_database
 
     try:
-        return run_database.rows(sessions_db(ctx), sql, args, 30)
+        return run_database.rows(sessions_db(ctx), "sessions", sql, args, wait=30)
     except FileNotFoundError:
         return []
     except (OSError, sqlite3.Error) as exc:

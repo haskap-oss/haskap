@@ -11,6 +11,10 @@
 #   writing agent holds are not seen either, and what was read counts only when the database did not change
 #   meanwhile and its log was not begun anew; else it is read again. (What is added to the log meanwhile is no
 #   change: it comes after the point the reading goes by.)
+#   What a run made can also be built to never end, or to use up the memory or the disk. So the table that is read
+#   must be a plain one (a view, a virtual table and a column that is worked out as it is read run what the run wrote
+#   in them), only as many rows are fetched as are asked for, and a value's length, what is copied and the time it all
+#   takes have an end, far above what a big database on a slow disk needs. Which of them it was is said.
 #   On Windows it is opened where it is: the folders on the way are held, and cannot be replaced.
 # Used by: adapters/goose_adapter/runner.py, adapters/opencode_adapter/own_runs.py; tests/runtime/test_run_database.py.
 
@@ -19,6 +23,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import re
 import secrets
 import shutil
 import sqlite3
@@ -27,6 +32,7 @@ import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import BinaryIO, NamedTuple
 
 from harness import paths
 from harness.runtime import anchored, file_lock
@@ -42,6 +48,12 @@ _LOG_HEAD = 32
 _TICK = 0.02
 # The least number of times a database that changes meanwhile is read.
 _TRIES = 5
+# For how many seconds one is read, all told.
+SECONDS = 120.0
+# How long, in bytes, a value or row of it may be.
+LONGEST = 100_000_000
+# How much of one that can have no second name is copied, in bytes (and never more than half of what is free).
+COPIED = 4 << 30
 
 
 # The database is there, but could not be read: something keeps changing it, or it is damaged, or no plain file.
@@ -49,46 +61,97 @@ class Unreadable(OSError):
     pass
 
 
-# Returns: All rows ``query`` gives with ``values`` in the SQLite database ``db``. ``wait``: for how many seconds it is
-#   tried again when it is locked or changes meanwhile.
+# It cannot be read, and trying again does not help.
+class _Never(Exception):
+    pass
+
+
+# What one reading asks: ``most`` rows of ``query`` with ``values``, which reads the table ``of``; ``end``: when it is
+#   given up (time.monotonic()).
+class _Question(NamedTuple):
+    of: str
+    query: str
+    values: tuple
+    most: int
+    end: float
+
+
+# Returns: The first ``most`` rows ``query`` gives with ``values`` in the SQLite database ``db``; it reads the table
+#   ``of``, and no other. ``wait``: for how many seconds it is tried again when it is locked or changes meanwhile.
 # Errors: FileNotFoundError when there is none; sqlite3.OperationalError when it does not have what the query names
 #   (a table, a column); Unreadable for all else.
-def rows(db: Path, query: str, values: tuple = (), wait: float = 5) -> list[tuple]:
-    until, tries, why = time.monotonic() + wait, 0, ""
+def rows(db: Path, of: str, query: str, values: tuple = (), most: int = 1, wait: float = 5) -> list[tuple]:
+    start, tries, why = time.monotonic(), 0, ""
+    until, ask = start + wait, _Question(of, query, values, most, start + SECONDS)
     while tries < _TRIES or time.monotonic() < until:
         tries += 1
         try:
             left = max(until - time.monotonic(), 0.1)
-            got = _in_place(db, query, values, left) if sys.platform == "win32" else _once(db, query, values, left)
+            got = _in_place(db, ask, left) if sys.platform == "win32" else _once(db, ask, left)
             if got is not None:
                 return got
             why = "it kept changing"
         except FileNotFoundError:
             raise
+        except (_Never, anchored.UnsafePath) as exc:
+            why = getattr(exc, "strerror", None) or str(exc)
+            break
         except sqlite3.Error as exc:
-            if getattr(exc, "sqlite_errorcode", 0) == sqlite3.SQLITE_ERROR:
+            why, code = str(exc), getattr(exc, "sqlite_errorcode", 0)
+            if code == sqlite3.SQLITE_ERROR:
                 raise
-            why = str(exc)
+            if code == sqlite3.SQLITE_INTERRUPT:
+                why = _late()
+                break
+            if code == sqlite3.SQLITE_TOOBIG:
+                why = f"a value in it is longer than {LONGEST // 1_000_000} MB"
+                break
+            if code == sqlite3.SQLITE_READONLY_ROLLBACK:
+                # (Or a copy was made while the agent wrote: that is over in a moment.)
+                why = "the agent was cut off while it wrote in it, and repairs it when it next starts"
+                if tries >= _TRIES:
+                    break
         except OSError as exc:
             why = exc.strerror or str(exc)
         time.sleep(min(0.02 * tries, 0.2))
     raise Unreadable(errno.EIO, f"{db.name} could not be read: {why}")
 
 
-def _asked(at: Path, query: str, values: tuple, wait: float) -> list[tuple]:
+def _late() -> str:
+    return f"it took longer than {SECONDS:g} seconds"
+
+
+def _asked(at: Path, ask: _Question, wait: float) -> list[tuple]:
     with contextlib.closing(sqlite3.connect(f"{at.absolute().as_uri()}?mode=ro", uri=True, timeout=wait)) as con:
+        con.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, LONGEST)
+        con.set_progress_handler(lambda: time.monotonic() > ask.end, 2000)
         con.execute("PRAGMA trusted_schema=OFF")
-        return con.execute(query, values).fetchall()
+        _plain_table(con, ask)
+        return con.execute(ask.query, ask.values).fetchmany(ask.most)
 
 
-def _in_place(db: Path, query: str, values: tuple, wait: float) -> list[tuple]:
+# Errors: _Never when what the question reads is no table that only holds what was written in it.
+def _plain_table(con: sqlite3.Connection, ask: _Question) -> None:
+    found = con.execute("SELECT type, substr(sql, 1, 13) FROM sqlite_master WHERE name = ? COLLATE NOCASE AND type IN "
+                        "('table', 'view')", (ask.of,)).fetchone()
+    if found is None:
+        return
+    # (SQLite writes these words so itself, whatever the statement was.)
+    plain = found == ("table", "CREATE TABLE ")
+    # (2: a column worked out as it is read.)
+    if not plain or any(c[6] == 2 and re.search(rf"\b{re.escape(str(c[1]))}\b", ask.query, re.IGNORECASE)
+                        for c in con.execute(f"PRAGMA table_xinfo({ask.of})")):
+        raise _Never(f"{ask.of} in it is not a plain table")
+
+
+def _in_place(db: Path, ask: _Question, wait: float) -> list[tuple]:
     with anchored.parent_of(db.parent, db.name) as (d, name):
         _there(d, name)
-        return _asked(db, query, values, wait)
+        return _asked(db, ask, wait)
 
 
 # Returns: The rows; None when the database changed while they were read.
-def _once(db: Path, query: str, values: tuple, wait: float) -> list[tuple] | None:
+def _once(db: Path, ask: _Question, wait: float) -> list[tuple] | None:
     with anchored.parent_of(db.parent, db.name) as (d, name):
         was = _there(d, name)
         if abs(time.time() - was.st_mtime) < _TICK:
@@ -96,14 +159,14 @@ def _once(db: Path, query: str, values: tuple, wait: float) -> list[tuple] | Non
         with _room() as (room, r):
             for more in ("", *_BESIDE):
                 with contextlib.suppress(FileNotFoundError):
-                    _given(d, name + more, r, _NAME + more)
+                    _given(d, name + more, r, _NAME + more, ask.end)
             if not (room / _NAME).exists():
                 return None
             head = _head(room)
             failed: sqlite3.Error | None = None
             got: list[tuple] = []
             try:
-                got = _asked(room / _NAME, query, values, wait)
+                got = _asked(room / _NAME, ask, wait)
             except sqlite3.Error as exc:
                 failed = exc
             same = _head(room) == head
@@ -150,20 +213,36 @@ def _plain(st: os.stat_result, name: str) -> None:
 
 # Gives the file ``name`` of the folder open as ``d`` the name ``to`` in the folder of Haskap's own open as ``r``: the
 #   file itself, or a copy where it can have no second name.
-# Errors: FileNotFoundError for none; anchored.UnsafePath when it is no plain file.
-def _given(d: int, name: str, r: int, to: str) -> None:
+# Errors: FileNotFoundError for none; anchored.UnsafePath when it is no plain file; _Never when it cannot be given.
+def _given(d: int, name: str, r: int, to: str, end: float) -> None:
     try:
         os.link(name, to, src_dir_fd=d, dst_dir_fd=r, follow_symlinks=False)
     except FileNotFoundError:
         raise
-    except (OSError, NotImplementedError):
+    except (OSError, NotImplementedError) as exc:
+        if getattr(exc, "errno", 0) == errno.EMLINK:
+            raise _Never(f"{name} has too many links") from None
         # (Another file system, one without hard links, or a system that lets nobody link this file.)
         with os.fdopen(anchored._open_at(d, name), "rb") as src:
             _plain(os.fstat(src.fileno()), name)
             with os.fdopen(anchored.create_at(r, to), "wb") as dst:
-                shutil.copyfileobj(src, dst, 1 << 20)
+                _copied(src, dst, name, end)
     # (Here no run can change it any more.)
     _plain(anchored.lstat_at(r, to), name)
+
+
+# Copies the open file ``src``, called ``name``, to the open, empty file ``dst`` (harness.runtime.anchored.copy_open).
+# Errors: _Never when that is more than may be copied, or takes longer than ``end``.
+def _copied(src: BinaryIO, dst: BinaryIO, name: str, end: float) -> None:
+    room = os.fstatvfs(dst.fileno())
+    most = min(COPIED, room.f_bavail * room.f_frsize // 2)
+
+    def told(read: int) -> None:
+        if read > most:
+            raise _Never(f"{name} is larger than the {most // 1_000_000} MB that can be copied")
+        if time.monotonic() > end:
+            raise _Never(_late())
+    anchored.copy_open(src, dst, told)
 
 
 # Yields (path, descriptor) of a new folder of Haskap's own, locked for as long as it is used and taken away

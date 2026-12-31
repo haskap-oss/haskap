@@ -203,7 +203,7 @@ def _row(data: Path, query: str, values: tuple):
         if not fnmatch.fnmatchcase(name, "opencode*.db"):
             continue
         try:
-            found = run_database.rows(data / "opencode" / name, query, values)
+            found = run_database.rows(data / "opencode" / name, "session_v2", query, values)
         except (FileNotFoundError, sqlite3.OperationalError):
             # (Gone, or of an OpenCode that did not have what is asked for yet.)
             continue

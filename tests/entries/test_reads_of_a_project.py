@@ -397,7 +397,7 @@ def _home_goose(home):
     class Ctx:
         entry = type("E", (), {"id": home.name})
 
-    return runner._sessions(Ctx, "SELECT 1")
+    return runner._sessions(Ctx, "SELECT id FROM sessions")
 
 
 def _home_hermes(home):
@@ -462,6 +462,11 @@ def test_a_pipe_in_a_kept_home_is_not_waited_for(what, beside, tmp_path, monkeyp
         with sqlite3.connect(at) as con:
             con.execute("create table t (a)")
     os.mkfifo(at.with_name(at.name + beside))
+    if what in ("opencode", "goose"):
+        # Sessions that are there and cannot be read are said to be so, never taken for none.
+        with pytest.raises(ValueError, match="cannot be read.*is not a file"):
+            _within_time(call, tmp_path / "home")
+        return
     got = _within_time(call, tmp_path / "home")
     assert got in ("", "first", {}, [], ([], []), ([("A", "")], []), ["opencode.db"])
 

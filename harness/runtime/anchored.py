@@ -49,7 +49,7 @@ import os
 import secrets
 import stat
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
@@ -597,14 +597,40 @@ def put_bytes(root: Path | str, rel: str, data: bytes, *, mode: int = 0o666) -> 
         out.write(data)
 
 
+# Copies the open file ``src``, one a program could be writing in, to ``dst``, open and empty: as long as it is now,
+#   however it grows meanwhile. A hole in it (room it only says it has) stays one: a file of a few bytes that says it
+#   has a terabyte takes a few bytes. ``told``: called with how many bytes were read, each time some were.
+def copy_open(src: BinaryIO, dst: BinaryIO, told: Callable[[int], None] = lambda _n: None) -> None:
+    size, at, read = os.fstat(src.fileno()).st_size, 0, 0
+    while at < size:
+        upto = size
+        if hasattr(os, "SEEK_DATA"):
+            try:
+                at = os.lseek(src.fileno(), at, os.SEEK_DATA)
+                upto = min(os.lseek(src.fileno(), at, os.SEEK_HOLE), size)
+            except OSError as exc:
+                if exc.errno == errno.ENXIO:
+                    break
+                # (Its file system knows no holes.)
+        src.seek(at)
+        dst.seek(at)
+        while at < upto:
+            got = src.read(min(1 << 20, upto - at))
+            if not got:
+                return
+            read += len(got)
+            told(read)
+            dst.write(got)
+            at += len(got)
+    dst.truncate(size)
+
+
 # Copies the file at rel inside source, a folder a program could change, to a new file at to
 # inside root (put as put_bytes puts one), with its permission bits and its times. A link in
 # source is followed only to a file inside source.
 # Errors: UnsafePath when rel leads out of source or is no regular file; FileNotFoundError when
 #   nothing is there; other OSError.
 def put_file(source: Path | str, rel: str, root: Path | str, to: str) -> None:
-    import shutil
-
     top = Path(source).resolve()
     real = top.joinpath(*parts_of(rel)).resolve()
     if top not in real.parents:
@@ -616,7 +642,7 @@ def put_file(source: Path | str, rel: str, root: Path | str, to: str) -> None:
             st = os.fstat(fd)
             with own_way(root, to) as (e, new), \
                     _anew(e, new, stat.S_IMODE(st.st_mode) & 0o777) as fout:
-                shutil.copyfileobj(fin, fout, 1 << 20)
+                copy_open(fin, fout)
                 fout.flush()
                 set_times(fout.fileno(), st.st_atime_ns, st.st_mtime_ns)
 
