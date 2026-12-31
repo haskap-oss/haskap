@@ -132,7 +132,12 @@ impl Text {
 
     // Returns: What stands before its first "/" and after it, or None without one.
     pub fn halves(&self) -> Option<(Text, Text)> {
-        let at = self.0.iter().position(|b| *b == b'/')?;
+        self.cut_at(b'/')
+    }
+
+    // Returns: What stands before its first ``mark`` and after it, or None without one.
+    pub fn cut_at(&self, mark: u8) -> Option<(Text, Text)> {
+        let at = self.0.iter().position(|b| *b == mark)?;
         Some((Text::part(&self.0[..at]), Text::part(&self.0[at + 1..])))
     }
 

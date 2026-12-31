@@ -273,7 +273,7 @@ fn started_by(r: &Record) -> PyResult<(String, String)> {
 }
 
 // Returns: ``n`` with a comma between its thousands.
-fn thousands(n: &Number) -> String {
+pub fn thousands(n: &Number) -> String {
     let all = n.to_string();
     let digits = all.trim_start_matches('-');
     let mut out = String::from(if digits.len() < all.len() { "-" } else { "" });

@@ -4,7 +4,7 @@
 #   provider speaks it, or translated, when it does not. The one place that says which
 #   client works on which provider, so every entry works on every provider of every
 #   connection it takes: the entry's own client runs unchanged, and Haskap's side wraps it.
-# Used by: harness.runtime.proxy (``_Handler._post``: which translation a request takes),
+# Used by: harness.runtime.proxy (runtime/proxy_request.rs: which translation a request takes),
 #   adapters/_shared/model_env.translated, adapters/_shared/host_agents.choose,
 #   adapters/codex_adapter, tests/entries/test_contract.py (every provider reached).
 #

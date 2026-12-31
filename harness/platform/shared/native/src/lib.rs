@@ -205,6 +205,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::runtime::proxy::part as proxy;
     #[pymodule_export]
+    use crate::runtime::proxy_request::part as proxy_request;
+    #[pymodule_export]
     use crate::runtime::proxy_state::part as proxy_state;
     #[pymodule_export]
     use crate::runtime::recommend::part as recommend;
