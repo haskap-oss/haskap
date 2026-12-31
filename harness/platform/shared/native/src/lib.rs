@@ -226,6 +226,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::record::redaction::part as redaction;
     #[pymodule_export]
+    use crate::record::saved_workflows::part as saved_workflows;
+    #[pymodule_export]
     use crate::record::schedule_times::part as schedule_times;
     #[pymodule_export]
     use crate::record::trash::part as conversation_trash;
