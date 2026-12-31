@@ -24,6 +24,8 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
+from harness.runtime.run_env import subprocess_env
+
 ROOT = Path(__file__).resolve().parents[2]
 # How long the process may take for one thing of its own (it asks for all that can take long).
 STEP_SECONDS = 300.0
@@ -40,7 +42,7 @@ _ENV = ("PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", 
 class _Process:
 
     def __init__(self) -> None:
-        env = {name: os.environ[name] for name in _ENV if name in os.environ}
+        env = {name: value for name, value in subprocess_env().items() if name in _ENV}
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "harness.haskap_agents.langmem_work"], cwd=ROOT, env=env, stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
