@@ -179,10 +179,13 @@ def works_on(m, connection: str) -> str:
 #   .planning).
 def listing(connection: str | None = None, base: Path | None = None) -> list[dict]:
     from harness.custom_entries import planning
+    from harness.runtime import once
 
-    out = _rows(registry.entries(base).values(), connection)
-    own = planning.usable() if base is None else {}
-    return out + [planning.marked(own[r["id"]], r) for r in _rows(own.values(), connection)]
+    # (What is asked again for each entry, such as which entries use an account, is asked once.)
+    with once.answer():
+        out = _rows(registry.entries(base).values(), connection)
+        own = planning.usable() if base is None else {}
+        return out + [planning.marked(own[r["id"]], r) for r in _rows(own.values(), connection)]
 
 
 # Returns: ``entries`` as listing() tells each.
