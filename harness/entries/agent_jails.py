@@ -205,6 +205,27 @@ def call_homes(base: Path) -> Path:
     return scratch.with_name(f"{scratch.name}.{CALL_HOMES}")
 
 
+# Copies what CODEX_HOME ``base`` holds, but its skills, to ``home``: nothing that a link in it leads to outside it, as the
+#   agent's jail can write there and the copy is another jail's to read.
+# Returns: The names of what was copied.  Errors: OSError when it cannot be, or a folder is swapped for a link meanwhile.
+def _copy_home(base: Path, home: Path) -> list[str]:
+    from harness.runtime import plain_copy
+
+    out, base = [], Path(os.path.realpath(base))
+    for entry in sorted(base.iterdir()) if base.is_dir() else ():
+        real = Path(os.path.realpath(entry))
+        if entry.name == "skills" or base not in real.parents:
+            continue
+        # (Taken where it leads to, no link followed then: one put there since leads nowhere.)
+        rel = real.relative_to(base).as_posix()
+        if real.is_dir():
+            plain_copy.copy_tree(base, home / entry.name, rel=rel, links=False)
+        elif not plain_copy.copy_file(base, rel, home / entry.name):
+            continue
+        out.append(entry.name)
+    return out
+
+
 # Returns: (the CODEX_HOME of a Codex call ``argv`` of ``spec`` given a checked copy of its
 #   skills, the folders of it to seal), or None where ``argv`` names no such copy (Codex's
 #   launcher, host_agents.launcher_text, then refuses it), or not on Windows. On Windows Codex
@@ -221,7 +242,6 @@ def call_homes(base: Path) -> Path:
 # Errors: OSError where it cannot be made, or would be inside a folder the jail binds.
 def codex_call_home(spec: AgentJail, argv: list[str]) -> tuple[Path, tuple[Path, ...]] | None:
     import re
-    import shutil
 
     from adapters._shared import skills
     from adapters._shared.host_agents import SKILLS_HOME_OPTION
@@ -244,17 +264,8 @@ def codex_call_home(spec: AgentJail, argv: list[str]) -> tuple[Path, tuple[Path,
     home.mkdir(parents=True)
     sealed_here = {os.path.normcase(os.path.realpath(s)) for s in spec.sealed}
     sealed: list[Path] = [home / "skills"]
-    for entry in sorted(base.iterdir()) if base.is_dir() else ():
-        if entry.name == "skills":
-            continue
-        if entry.is_dir():
-            shutil.copytree(entry, home / entry.name, symlinks=False)
-        elif entry.is_file():
-            shutil.copy2(entry, home / entry.name)
-        else:
-            continue
-        if os.path.normcase(os.path.realpath(entry)) in sealed_here:
-            sealed.append(home / entry.name)
+    sealed += [home / name for name in _copy_home(base, home)
+               if os.path.normcase(os.path.realpath(base / name)) in sealed_here]
     own = sorted((base / "skills").iterdir()) if (base / "skills").is_dir() else []
     skills.link(tuple((s.name, s) for s in (*own, *sorted(given.iterdir())) if s.is_dir()),
                 home / "skills")

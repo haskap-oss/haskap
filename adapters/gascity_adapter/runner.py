@@ -270,10 +270,15 @@ def worktree_dirs(city: Path, polecats: int = 0) -> tuple[Path, ...]:
     return tuple(d for d in workdirs(city, polecats) if "worktrees" in d.parts)
 
 
+# How long git may take to list the rig's files.
+RIG_FILES_S = 120
+
+
 # Writes into ``dest`` the files under ``rels`` (relative paths) that the rig's one commit holds,
 # read on Haskap's side from the working copy ``workspace`` as the shim's snapshot commits it
 # (`git add -A` of a copy without its .git: what its .gitignore files leave), links not
 # followed. Returns: ``dest``.
+# Errors: ValueError when git cannot list them in time.
 def rig_files(workspace: Path, rels, dest: Path) -> Path:
     import subprocess
     import tempfile
@@ -289,9 +294,14 @@ def rig_files(workspace: Path, rels, dest: Path) -> Path:
                "GIT_CONFIG_NOSYSTEM": "1", "GIT_DIR": str(Path(tmp) / "git"),
                "GIT_WORK_TREE": str(workspace)}
         subprocess.run(["git", "init", "-q"], env=env, check=True, capture_output=True)
-        listed = subprocess.run(["git", "ls-files", "-z", "--others", "--exclude-standard",
-                                 "--", *present], env=env, check=True, capture_output=True,
-                                text=True).stdout.split("\0")
+        try:
+            listed = subprocess.run(["git", "ls-files", "-z", "--others", "--exclude-standard",
+                                     "--", *present], env=env, check=True, capture_output=True,
+                                    text=True, timeout=RIG_FILES_S).stdout.split("\0")
+        except subprocess.TimeoutExpired:
+            # (git reads each .gitignore it meets, and waits for ever at a pipe.)
+            raise ValueError("the project's files could not be listed within "
+                             f"{RIG_FILES_S} seconds: is a .gitignore of it a pipe?") from None
     copy_files(workspace, dest, lambda _rel: True, only=filter(None, listed))
     return dest
 

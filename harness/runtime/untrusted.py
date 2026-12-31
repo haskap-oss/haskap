@@ -20,7 +20,9 @@
 # Reads are limited too (read_scope): no kind reads Haskap's own folders (data, settings,
 # state, cache: other runs, conversations, sign-ins) beyond its own working folder and the
 # installed toolchains, nor the credential files and folders of sandbox.secret_paths (SSH,
-# git, gh, netrc, Docker, GnuPG, keyrings, the coding plans' homes); the attachment reader, which reads only its one file, also reads
+# git, gh, netrc, Docker, GnuPG, keyrings, the coding plans' homes) and of person_places (the person's own
+# agents, command-line accounts, browsers, password managers and histories; a program that lies in one and is on
+# PATH stays usable); the attachment reader, which reads only its one file, also reads
 # nothing in the home folder or /tmp (confined_driver.scope). The rest of the machine stays
 # readable to a test suite and an install, which find their toolchains there.
 # Not covered: the truth of the output: a suite can print "passed" or write the report
@@ -209,8 +211,9 @@ def run(command: str | Sequence[str], *, kind: str, cwd: Path,
 # Returns: (hidden, readable) for confine.command: what a run of kind with its working folder
 #   cwd may not read, and what stays readable beneath that. Hidden for every kind: Haskap's
 #   own folders (data, settings, state, cache, each as written and resolved) and the
-#   credential paths of sandbox.secret_paths. ATTACHMENTS also hides the home folder and /tmp
-#   (confined_driver.scope). Readable again: cwd, the installed toolchains, and what confine
+#   credential paths of sandbox.secret_paths and person_places. ATTACHMENTS also hides the home folder and /tmp
+#   (confined_driver.scope). Readable again: cwd, the installed toolchains, the programs on PATH that lie in one of
+#   person_places' (their own folders alone; not for ATTACHMENTS), and what confine
 #   itself loads after the restriction (harness/runtime, Haskap's interpreter); the
 #   attachment reader also its own package (harness), and the folder that holds it listed
 #   only (confine.LIST_ONLY). A secret path beneath a readable place stays hidden (the deepest
@@ -219,7 +222,7 @@ def run(command: str | Sequence[str], *, kind: str, cwd: Path,
 def read_scope(kind: str, cwd: Path) -> tuple[list[str], list[str]]:
     import harness
     from harness import paths
-    from harness.runtime import confined_driver, sandbox, toolchains
+    from harness.runtime import confined_driver, person_places, sandbox, toolchains
 
     listed: list[str] = []
     if kind == ATTACHMENTS:
@@ -234,7 +237,9 @@ def read_scope(kind: str, cwd: Path) -> tuple[list[str], list[str]]:
             places.append(home)
         hidden = [*(str(p) for p in places), *(str(Path(p).resolve()) for p in places)]
         keep: list[str] = []
-    hidden += [str(p) for p in sandbox.secret_paths()]
+    closed, programs = person_places.scope(cwd, subprocess_env(cwd=cwd).get("PATH", ""))
+    hidden += [*(str(p) for p in sandbox.secret_paths()), *closed]
+    keep += programs if kind != ATTACHMENTS else []
     keep += [str(cwd), str(toolchains.install_root()), str(confine.CONFINE_PY.parent),
              sys.prefix, sys.base_prefix]
     return list(dict.fromkeys(hidden)), [*(p for p in dict.fromkeys(keep) if os.path.exists(p)),

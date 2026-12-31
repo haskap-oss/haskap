@@ -4,7 +4,7 @@
 //   files and folders at paths inside the copy and outside .git are written, and anything not understood is refused.
 // Used by: harness/crews/copies.py.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -15,7 +15,9 @@ use pyo3::prelude::*;
 use crate::disk::{Name, bytes_of, open_new, path_of, refused_at, set_mode};
 use crate::entries::archive::{Kind, Tar};
 use crate::entries::unpack::write;
+use crate::py::Text;
 use crate::pyre::{self, Lazy, Re};
+use crate::walk::{self, Folder, Walk};
 
 // A tar is made of blocks this large, and ends at a multiple of so many of them.
 const BLOCK: usize = 512;
@@ -179,52 +181,36 @@ impl Room {
     }
 }
 
-// A folder being packed: where it is, and its path in the tar.
-type Folder = (PathBuf, Vec<u8>);
-
 // Adds the plain files and folders in folder ``here`` (``at`` in the tar) to ``tar``. (A folder that cannot be listed
-//   is left out; to is the tar's own path.) Returns: Its folders, whose own files are not added yet.
+//   is left out, and a file that is gone, or a link by now; to is the tar's own path.)
+// Returns: The names of its folders, whose own files are not added yet.
 fn pack_folder(
     tar: &mut Writer,
     room: &mut Room,
     to: &Path,
-    (here, at): &Folder,
-) -> Result<Vec<Folder>, Stop> {
+    (here, at): (&Folder, &[u8]),
+) -> Result<Vec<OsString>, Stop> {
     let (mut folders, mut files) = (vec![], vec![]);
-    for entry in fs::read_dir(here).into_iter().flatten().flatten() {
-        let name = entry.file_name();
-        match entry.file_type() {
-            Ok(kind) if kind.is_dir() => {
-                if !is_git(name.as_encoded_bytes()) {
-                    folders.push(name);
-                }
-            }
-            Ok(kind) if kind.is_file() => files.push(name),
+    for (name, kind) in here.list().unwrap_or_default() {
+        match kind {
+            walk::Kind::Folder if !is_git(name.as_encoded_bytes()) => folders.push(name),
+            walk::Kind::File => files.push(name),
             _ => {}
         }
     }
     folders.sort();
     files.sort();
-    let path_of = |name: &OsStr| -> Vec<u8> {
-        let name = bytes_of(name);
-        if at.is_empty() {
-            name
-        } else {
-            [at.as_slice(), &name].join(&b'/')
-        }
-    };
     for name in &folders {
-        let path = [path_of(name).as_slice(), b"/"].concat();
+        let path = [path_in(at, name).as_slice(), b"/"].concat();
         tar.member(&path, 0o755, 0, 0, b'5').map_err(Stop::at(to))?;
     }
     for name in &files {
-        let from = here.join(name);
-        let Ok(about) = fs::symlink_metadata(&from) else {
-            continue;
+        let from = here.path.join(name);
+        let file = match here.file(name) {
+            Err(e) if walk::is_gone(&e) => continue,
+            file => file.map_err(Stop::at(&from))?,
         };
-        if !about.is_file() {
-            continue;
-        }
+        let about = file.metadata().map_err(Stop::at(&from))?;
         room.take(about.len())?;
         let mode = if is_program(&from, &about) {
             0o755
@@ -237,9 +223,8 @@ fn pack_folder(
                 Ok(after) => after.as_secs() as i64,
                 Err(before) => -(before.duration().as_secs() as i64),
             });
-        tar.member(&path_of(name), mode, about.len(), mtime, b'0')
+        tar.member(&path_in(at, name), mode, about.len(), mtime, b'0')
             .map_err(Stop::at(to))?;
-        let file = File::open(&from).map_err(Stop::at(&from))?;
         let copied = io::copy(&mut file.take(about.len()), &mut tar.0).map_err(Stop::at(&from))?;
         tar.1 += copied;
         if copied != about.len() {
@@ -247,13 +232,21 @@ fn pack_folder(
         }
         tar.fill(BLOCK as u64).map_err(Stop::at(to))?;
     }
-    Ok(folders
-        .iter()
-        .map(|name| (here.join(name), path_of(name)))
-        .collect())
+    Ok(folders)
 }
 
-// Packs folder ``from`` into the tar ``to``. Returns: The files and bytes packed.
+// Returns: The path in the tar of ``name`` in the folder at ``at``.
+fn path_in(at: &[u8], name: &OsStr) -> Vec<u8> {
+    let name = bytes_of(name);
+    if at.is_empty() {
+        name
+    } else {
+        [at, &name].join(&b'/')
+    }
+}
+
+// Packs folder ``from``, which an agent may be changing at that very moment, into the tar ``to``: no link is followed.
+// Returns: The files and bytes packed.
 fn pack(from: &Path, to: &Path, most: (u64, u64)) -> Result<(u64, u64), Stop> {
     let file = File::create(to).map_err(Stop::at(to))?;
     let mut tar = Writer(BufWriter::with_capacity(1 << 18, file), 0);
@@ -262,14 +255,20 @@ fn pack(from: &Path, to: &Path, most: (u64, u64)) -> Result<(u64, u64), Stop> {
         bytes: 0,
         most,
     };
-    if from.is_dir() {
-        let mut left = vec![(from.to_path_buf(), vec![])];
-        while let Some(folder) = left.pop() {
-            left.extend(
-                pack_folder(&mut tar, &mut room, to, &folder)?
-                    .into_iter()
-                    .rev(),
-            );
+    if let Ok(root) = Folder::open(from) {
+        let mut todo = Walk::new(root, Text::default());
+        while let Some((rel, here)) = todo.next() {
+            let Ok(here) = here else {
+                continue;
+            };
+            let at = bytes_of(walk::path_of(&rel).map_err(Stop::Raised)?.as_os_str());
+            for name in pack_folder(&mut tar, &mut room, to, (&here, &at))?
+                .into_iter()
+                .rev()
+            {
+                let rel = walk::within(&rel, &walk::text(&name));
+                todo.push(&here, name, rel);
+            }
         }
     }
     tar.put(&[0; 2 * BLOCK])

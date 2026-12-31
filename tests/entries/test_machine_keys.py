@@ -105,6 +105,22 @@ def test_the_plan_gives_placeholders_for_stood_in_services_and_withholds_the_res
     assert kp.scrub(f"token={TG};x") == f"token={given['TELEGRAM_BOT_TOKEN']};x"
 
 
+# A place is sent without its keys also where an agent left a pipe in it, which is not sent, nor waited for.
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no pipes on this system")
+def test_a_place_with_a_pipe_in_it_is_sent_without_its_keys(saved, tmp_path):
+    from harness.entries import remote
+
+    kp = intercept.plan(_manifest("p", ["telegram"]), None)
+    place = tmp_path / "place"
+    (place / "__pycache__").mkdir(parents=True)
+    (place / ".env").write_text(f"T={TG}\n", encoding="utf-8")
+    (place / "link").symlink_to(".env")
+    os.mkfifo(place / "pipe")
+    with remote._without_keys(place, kp) as sent:
+        assert sorted(p.name for p in sent.iterdir()) == [".env", "link"] and (sent / "link").is_symlink()
+        assert TG not in (sent / ".env").read_text(encoding="utf-8")
+
+
 def test_a_packs_remote_mcp_servers_are_its_accounts_hosts(saved):
     rm = {"d4s": SimpleNamespace(account="dataforseo", url="https://mcp.dataforseo.com/mcp",
                                  url_env="", token_env="DATAFORSEO_PASSWORD",

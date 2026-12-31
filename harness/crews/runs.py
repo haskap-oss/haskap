@@ -1527,7 +1527,7 @@ class Runs:
             patch = b""
         outputs = _outputs_of(run_dir)
         tar = self._offer_dir(off["step"]) / "result.tar"
-        copies.pack_result(tar, {"status": "completed"}, patch, outputs)
+        copies.pack_result(tar, {"status": "completed"}, patch, outputs, Path(run_dir))
         msg = {"t": "step.result", "crew": off["crew"], "step": off["step"],
                "status": "completed",
                "detail": str(status.get("detail") or "")[:3000],
@@ -1768,7 +1768,7 @@ def _diff(work: Path, commit: str) -> bytes:
 
 
 # Returns: The outputs the run in ``run_dir`` made in its last finished step ("run"):
-#   [{"name", "kind", "path"}] (paths on this computer).
+#   [{"name", "kind", "path"}] (each path under run_dir, no link on the way).
 def _outputs_of(run_dir: Path) -> list[dict]:
     from harness.record.jsonl import read_tolerant
 
@@ -1788,5 +1788,5 @@ def _outputs_of(run_dir: Path) -> list[dict]:
         p = (root / str(o.get("path") or "")).resolve()
         if root in p.parents and p.is_file():
             out.append({"name": str(o.get("name") or ""), "kind": str(o.get("kind") or ""),
-                        "path": str(p)})
+                        "path": p.relative_to(root).as_posix()})
     return out

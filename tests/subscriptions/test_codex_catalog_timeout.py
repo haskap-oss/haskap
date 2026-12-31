@@ -56,6 +56,17 @@ def test_known_models_is_empty_when_the_listing_does_not_come_in_time(hung):
     assert codex_runtime.known_models(hung) == {}
 
 
+# Checks that Codex lists its models in its own folder: the one Haskap was started in may be a project, whose settings
+# Codex reads.
+def test_the_listing_is_made_in_codexs_own_folder(tmp_path, monkeypatch):
+    codex = _standin(tmp_path, "import json, os; print(json.dumps({'models': [], 'at': os.getcwd()}))")
+    monkeypatch.setattr(codex_runtime, "binary", lambda: codex)
+    monkeypatch.setattr(codex_runtime, "version", lambda: "0.0.0-standin")
+    (tmp_path / "project").mkdir()
+    monkeypatch.chdir(tmp_path / "project")
+    assert str(tmp_path / "home") in codex_runtime.model_catalog(tmp_path / "home").read_text(encoding="utf-8")
+
+
 # A Codex stand-in whose `debug models` prints listing.
 def _printing(tmp_path, monkeypatch, listing: str):
     (tmp_path / "listing.txt").write_text(listing, encoding="utf-8")

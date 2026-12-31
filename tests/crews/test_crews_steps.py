@@ -134,8 +134,8 @@ def test_a_result_carries_its_patch_and_outputs(tmp_path):
     out = tmp_path / "notes.md"
     out.write_text("# Notes\n", encoding="utf-8")
     copies.pack_result(tmp_path / "r.tar", {"status": "completed"}, b"PATCH",
-                       [{"name": "notes", "kind": "document", "path": str(out)},
-                        {"name": "gone", "kind": "document", "path": str(tmp_path / "no")}])
+                       [{"name": "notes", "kind": "document", "path": "notes.md"},
+                        {"name": "gone", "kind": "document", "path": "no"}], tmp_path)
     meta, outputs, patch = copies.unpack_result(tmp_path / "r.tar", tmp_path / "got")
     assert meta["status"] == "completed" and patch
     assert outputs == [{"name": "notes", "kind": "document", "file": "outputs/0-notes.md"}]
@@ -326,7 +326,7 @@ def test_only_the_owner_answers_for_a_step_and_a_change_to_git_is_refused(
              b"100755\nindex 0000000..1111111\n--- /dev/null\n+++ b/.git/hooks/post-checkout\n"
              b"@@ -0,0 +1 @@\n+echo pwned\n")
     tar = tmp_path / "evil.tar"
-    copies.pack_result(tar, {"status": "completed"}, patch, [])
+    copies.pack_result(tar, {"status": "completed"}, patch, [], tmp_path)
     out = sam.node.send(ray.id, {"t": "step.result", "crew": crew_id, "step": step,
                                  "status": "completed", "detail": "", "model": ""}, tar)
     assert out["ok"] is True

@@ -127,6 +127,7 @@ def root_ca(ctx) -> dict:
     import time
 
     from harness.entries import homes
+    from harness.runtime import anchored
 
     kept = homes.home(ctx.entry.id) / ROOT_CA
     why = "first"
@@ -135,7 +136,8 @@ def root_ca(ctx) -> dict:
         try:
             from cryptography import x509
 
-            data = kept.read_bytes()
+            # (Its jail writes there: no link one left is followed.)
+            data = anchored.read_bytes(kept.parent, kept.name) or b""
             cert = x509.load_pem_x509_certificate(data)
             if b"PRIVATE KEY-----" in data:
                 if cert.not_valid_after_utc.timestamp() - time.time() > MIN_CA_LEFT_S:

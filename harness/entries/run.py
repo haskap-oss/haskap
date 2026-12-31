@@ -63,6 +63,7 @@ from harness.runtime import (
     anchored,
     execve_guard,
     file_lock,
+    person_places,
     proxy_socket,
     request_limit,
     socket_path,
@@ -702,6 +703,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     ctx = None
     counted = None
     meter = None
+    # (What it leaves there opens nothing of the person's to the tests and installs that come after.)
+    person_places.agents_write(workspace)
     try:
         ctx = RunContext(
             entry=entry, entry_point=point, install_dir=installed, workspace=workspace,

@@ -134,7 +134,7 @@ def test_the_sandbox_has_only_its_installation_and_its_account_folder(layout, mo
         assert spec.mounts[at + 1] == ("--haskap-terminal",)
         interpreter = Path(argv[-3]).parent if argv[-3].lower().endswith(".exe") else None
         assert interpreter is not None and jail.ro(interpreter) in spec.mounts[2:at]
-        assert ("--setenv", "USERPROFILE", str(where / "home")) in spec.mounts
+        assert ("--setenv", "USERPROFILE", str(accounts.signin_home("impeccable"))) in spec.mounts
         assert set(env) <= {"PATH", "LANG", "LOCALAPPDATA", "TEMP", "TMP", "COMSPEC", "PATHEXT"}
     else:
         assert set(env) == {"PATH", "LANG"}

@@ -672,6 +672,13 @@ def makes_beads(argv: list[str], cwd: Path, work: Path) -> str:
     return next((w for w in why if w in said), "")
 
 
+# Has haskap_bd_init.py do ``what`` ("set-aside" or "forget") with its records of ``beads``, once the
+# `bd init` that goes on for them is done.
+def bd_records(beads: Path, work: Path, what: str) -> None:
+    run([str(work / "beads-init" / "bd"), what], check=False, timeout=1800,
+        env={**os.environ, "BEADS_DIR": str(beads)})
+
+
 # Makes the new city ``city`` from Gas City's Gastown template. On a busy computer or a slow machine
 #   its beads' database can be too slow for Gas City, in two ways that no setting changes: over 15
 #   seconds to start (dbproxy/proxy/endpoint.go, openDeadline), and the city is made again, from
@@ -686,6 +693,8 @@ def new_city(city: Path, provider: str, work: Path) -> None:
             return
         if why == SLOW_START:
             say("Its database took too long to start: the city is made again")
+            # (Its `bd init` may still be going on: the next city's is never answered by it.)
+            bd_records(city / ".beads", work, "forget")
             shutil.rmtree(city, ignore_errors=True)
         else:
             say("Its database takes long to build: Gas City is asked again")
@@ -699,6 +708,9 @@ def new_city(city: Path, provider: str, work: Path) -> None:
 # Errors: RuntimeError when it fails for another reason, or at that START_TRIES times.
 def add_rig(city: Path, rig: Path, name: str, work: Path) -> None:
     beads, before = rig / ".beads", work / "beads-init" / "before"
+    if os.path.lexists(beads) and not beads.is_dir():
+        raise RuntimeError("the project holds a file named .beads, where Gas City keeps its tasks in a "
+                           "folder of that name: rename the file")
     beads.mkdir(mode=0o700, exist_ok=True)
     shutil.copytree(beads, before, symlinks=True)
     for _ in range(START_TRIES):
@@ -708,8 +720,7 @@ def add_rig(city: Path, rig: Path, name: str, work: Path) -> None:
         say("The rig's database takes long: Gas City is asked again")
         if why != UNTYPED:
             if why in STOPPED:
-                run([str(work / "beads-init" / "bd"), "set-aside"], check=False, timeout=1800,
-                    env={**os.environ, "BEADS_DIR": str(beads)})
+                bd_records(beads, work, "set-aside")
             shutil.rmtree(beads, ignore_errors=True)
             shutil.copytree(before, beads, symlinks=True)
     raise RuntimeError(f"Gas City's database was too slow {START_TRIES} times on this computer: {why}")

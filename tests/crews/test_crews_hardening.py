@@ -576,7 +576,7 @@ def test_a_result_the_host_cannot_keep_now_is_sent_again(haskaps, monkeypatch, t
     run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     _offered(run, ray, sam, crew_id)
     tar = tmp_path / "result.tar"
-    copies.pack_result(tar, {"status": "completed"}, b"", [])
+    copies.pack_result(tar, {"status": "completed"}, b"", [], tmp_path)
 
     def full(*a, **k):
         raise OSError(28, "No space left on device", "/var/x")
@@ -734,3 +734,43 @@ def test_the_same_word_from_a_teammate_adds_one_line(haskaps, monkeypatch, tmp_p
         sam.node.send(ray.id, {"t": "step.status", "crew": crew_id, "step": run.step,
                                "state": "accepted", "words": ""})
     assert sum(line.startswith("Sam accepted") for line in notices(ray, cid)) == 1
+
+
+# A working copy is sent to a teammate while another step's agent may still be changing it: a folder swapped for a link at
+#   that moment does not put the person's own files in what is sent.
+def test_a_folder_swapped_for_a_link_while_it_is_packed_sends_nothing_of_the_persons(tmp_path):
+    import contextlib
+    import os
+    import tarfile
+
+    import pytest
+
+    from harness.crews import copies
+    from tests.host.host_world import swapping
+
+    if os.name == "nt":
+        pytest.skip("there a folder is read by its path")
+    ws, person = tmp_path / "ws", tmp_path / "person"
+    for folder, words in ((ws / "sub", "a project"), (person, "TOPSECRET")):
+        folder.mkdir(parents=True)
+        for n in range(100):
+            (folder / f"{n}.txt").write_text(words, encoding="utf-8")
+    sent = tmp_path / "base.tar"
+    assert copies.pack(ws, sent) == (100, 900)
+    with swapping(ws / "sub", person):
+        for _ in range(60):
+            with contextlib.suppress(OSError):
+                copies.pack(ws, sent)
+                assert b"TOPSECRET" not in sent.read_bytes()
+    copies.pack(ws, sent)
+    with tarfile.open(sent) as tar:
+        assert len(tar.getnames()) == 101 and tar.getnames()[0] == "sub"
+    # Nor does an output of a step, or the folder it is in, that is swapped once it was looked at.
+    outputs = [{"name": "notes", "kind": "document", "path": "sub/0.txt"}]
+    for at, to in ((ws / "sub", person), (ws / "sub" / "0.txt", person / "0.txt")):
+        with swapping(at, to):
+            for _ in range(300):
+                copies.pack_result(sent, {"status": "completed"}, b"", outputs, ws)
+                assert b"TOPSECRET" not in sent.read_bytes()
+    copies.pack_result(sent, {"status": "completed"}, b"", outputs, ws)
+    assert copies.unpack_result(sent, tmp_path / "got")[1] == [{"name": "notes", "kind": "document", "file": "outputs/0-0.txt"}]
