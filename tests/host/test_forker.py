@@ -14,12 +14,15 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from harness.host import forker
 from harness.runtime.run_env import subprocess_env
 from harness.ui import host_runs
+
+ROOT = Path(__file__).resolve().parents[2]
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="runs are forked on Linux alone")
 
@@ -91,6 +94,27 @@ def test_a_forked_run_is_what_it_would_be_as_a_program(tmp_path):
     p.terminate()
     assert p.wait(30) == -15
     os.close(w)
+
+
+# Started in a project's folder, no run takes a file of that project for a module of its own: neither forked nor as a
+# program by itself.
+@pytest.mark.parametrize("how", ["forked", "program"])
+def test_a_run_takes_nothing_of_the_folder_it_starts_in_for_python_s_own(tmp_path, monkeypatch, how):
+    project, ran = tmp_path / "project", tmp_path / "ran"
+    (project / "harness").mkdir(parents=True)
+    for name in ("json.py", "yaml.py", "typing.py", "harness/__init__.py"):
+        (project / name).write_text(f"open({str(ran)!r}, 'a').write({name!r})\nraise ImportError('the project')\n")
+    monkeypatch.chdir(project)
+    argv = host_runs._host_argv(SimpleNamespace(host_runs_root=tmp_path / "runs"), "status", "nope")
+    env = {**subprocess_env(), "PYTHONPATH": str(ROOT)}
+    if how == "forked":
+        p = _spawn(argv, tmp_path / "out", project, PYTHONPATH=str(ROOT))
+        assert p is not None
+        assert p.wait(30) == 2
+    else:
+        with open(tmp_path / "out", "w") as out:
+            assert subprocess.run(argv, cwd=project, env=env, stdout=out, stderr=out, check=False).returncode == 2
+    assert (tmp_path / "out").read_text() == "no host run nope\n" and not ran.exists()
 
 
 def test_runs_beside_each_other_share_what_they_have_loaded(tmp_path):
