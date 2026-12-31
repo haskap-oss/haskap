@@ -823,7 +823,7 @@ class _Copy:
                     r = {**r, **{k: self.dest.name for k in ("run_id", "ticket_id")
                                  if r.get(k) == self.back.dir.name}}
                     r.pop("_at", None)
-                    line = (json.dumps(self.moved(r), ensure_ascii=False) + "\n").encode("utf-8")
+                    line = (json.dumps(self.moved(r), ensure_ascii=False) + "\n").encode("utf-8", "backslashreplace")
                     f.write(line)
                     size += len(line)
                     now.append(size)

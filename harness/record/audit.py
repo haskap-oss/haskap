@@ -130,7 +130,9 @@ class AuditLog:
             # the record and every read of it during the run.
             if self._held is None:
                 self._held = _reclaimed(self.path, lambda: self.disk.open(self.path, 0o644))
-            self._held.append("".join(line + "\n" for line in lines).encode("utf-8"), later)
+            # (What is no text, a file's name for one, stays in its line as JSON's \udcXX for each such
+            # byte, which every reader has back as Python had it.)
+            self._held.append("".join(line + "\n" for line in lines).encode("utf-8", "backslashreplace"), later)
         if not later:
             # (Without the lock: who records meanwhile shares the flush, or the next.)
             self.disk.wait()
