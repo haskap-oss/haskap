@@ -138,147 +138,11 @@ def ring_checks(point) -> list[tuple[str, str, str]]:
     return out
 
 
-# Returns: The steps of ``flow`` (a manifest's `graph:`) in the order they stand, as the graph's "flow" has it
-#   (see the header), each step as {"card": its id}; ``why`` ({step id: [reason]}) is why each goes back.
+# Returns: The steps of ``flow`` (a manifest's `graph:`) in the order they stand, as the graph's "flow" has
+#   them (see the header; harness/platform/shared/native/src/entries/flow_order.rs); ``why`` ({step id:
+#   [reason]}) is why each goes back.
 def _ordered(flow: Flow, why: dict[str, list[str]]) -> list[dict]:
-    steps = {s.id: s for r in flow.rows for s in r.steps}
-    order = list(steps)
-    on: dict[str, list[str]] = {s: [] for s in order}
-    back: dict[str, list[str]] = {s: [] for s in order}
-    for e in flow.edges:
-        (back if e.back else on)[e.from_] += e.to
-    # (A step with no move on leads to the end; one whose only moves are back into its round, nowhere else.)
-    goes = {s: to or ([] if back[s] else [END]) for s, to in on.items()}
-
-    # An agent that uses tools in rounds: they are inside it.
-    tools: dict[str, list[str]] = {}
-    inner: set[str] = set()
-    for lp in flow.loops:
-        rows = [[s.id for s in r.steps] for r in flow.rows if r.id in lp.rows]
-        if len(rows) == 2 and len(rows[0]) == 1 and steps[rows[0][0]].kind == "agent" and all(
-                not on[x] and back[x] == rows[0] for x in rows[1]):
-            tools[rows[0][0]] = rows[1]
-            inner.add(lp.id)
-    skip = {x for mine in tools.values() for x in mine}
-    for a in tools:
-        goes[a] = [x for x in goes[a] if x not in skip] or [END]
-
-    def fork(parts: list[list[dict]]) -> dict:
-        some = any(steps[_ids(p)[0]].when for p in parts)
-        return {"fork": "fork:" + _ids(parts[0])[0], "how": "some" if some else "", "parts": parts}
-
-    # Everything ``sid`` can lead to, itself too.
-    def reach(sid: str) -> set[str]:
-        seen, todo = set(), [sid]
-        while todo:
-            x = todo.pop()
-            if x not in seen:
-                seen.add(x)
-                todo += goes.get(x, [])
-        return seen
-
-    # The steps from ``starts`` up to ``stop``. Errors: ValueError where the ways between them cross.
-    def between(starts: list[str], stop: str) -> list[dict]:
-        out: list[dict] = []
-        while True:
-            starts = list(dict.fromkeys(starts))
-            if len(starts) > 1:
-                starts = [s for s in starts if s != stop]
-            if starts in ([stop], []):
-                return out
-            if starts == [END]:
-                raise ValueError("one way goes past where they meet")
-            if len(starts) == 1:
-                out.append({"card": starts[0]})
-                starts = goes[starts[0]] or [stop]
-                continue
-            both = set.intersection(*(reach(s) for s in starts))
-            # (Where one of them leads into another, that one is where they meet.)
-            meet = min(both, key=lambda x: order.index(x) if x != END else len(order), default=stop)
-            parts = [p for s in starts if s != meet and (p := between([s], meet))]
-            every = [x for p in parts for x in _ids(p)]
-            if len(every) != len(set(every)):
-                raise ValueError("the ways cross")
-            out += parts[0] if len(parts) == 1 else [fork(parts)]
-            starts = [meet]
-
-    # The same by its rows: a row's steps one after another where one leads to the next, else side by side.
-    def by_rows() -> list[dict]:
-        out: list[dict] = []
-        for r in flow.rows:
-            chains: list[list[str]] = []
-            for s in r.steps:
-                if s.id in skip:
-                    continue
-                before = next((c for c in chains if s.id in goes[c[-1]]), None)
-                if before is None:
-                    chains.append([s.id])
-                else:
-                    before.append(s.id)
-            parts = [[{"card": x} for x in c] for c in chains]
-            out += [fork(parts)] if len(parts) > 1 else parts[0] if parts else []
-        return out
-
-    # ``items`` with the steps that repeat in a box each. Errors: ValueError where a round's steps do not stand
-    #   one after another.
-    def boxed(items: list[dict]) -> list[dict]:
-        if set(_ids(items)) != set(order) - skip:
-            raise ValueError("a step is left out")
-        for lp in flow.loops:
-            if lp.repeats or lp.id in inner:
-                continue
-            mine = {s.id for r in flow.rows if r.id in lp.rows for s in r.steps} - skip
-            at = [i for i, it in enumerate(items) if set(_ids([it])) & mine]
-            if set(_ids(items[at[0]:at[-1] + 1])) != mine:
-                raise ValueError(f"the steps of {lp.id} do not stand together")
-            said = list(dict.fromkeys(w for s in order if s in mine for w in why.get(s, []) if w))
-            items[at[0]:at[-1] + 1] = [{"loop": "loop:" + lp.id, "title": _loop_title(lp), "why": " · ".join(said),
-                                        "flow": items[at[0]:at[-1] + 1]}]
-        return items
-
-    led = {x for s in order if s not in skip for x in goes[s]}
-    try:
-        items = boxed(between([s for s in order if s not in skip and s not in led], END))
-    except ValueError:
-        items = boxed(by_rows())
-
-    # Each agent with its tools inside it.
-    def put(them: list[dict]) -> list[dict]:
-        out = []
-        for it in them:
-            if it.get("card") in tools:
-                out.append({"lead": it["card"], "how": "uses", "parts": [[{"card": x}] for x in tools[it["card"]]]})
-            elif "parts" in it:
-                out.append({**it, "parts": [put(p) for p in it["parts"]]})
-            else:
-                out.append({**it, "flow": put(it["flow"])} if "flow" in it else it)
-        return out
-
-    return put(items)
-
-
-# Returns: The ids of the steps in ``items`` (_ordered's), in the order they stand.
-def _ids(items: list[dict]) -> list[str]:
-    out = []
-    for it in items:
-        out += [it[k] for k in ("card", "lead") if k in it]
-        out += [x for p in it.get("parts", ()) for x in _ids(p)] + _ids(it.get("flow", []))
-    return out
-
-
-# Returns: ``items`` (_ordered's) as the graph object's flow has them: its steps' node ids, each part named.
-def _flow(items: list[dict]) -> list[dict]:
-    out = []
-    for it in items:
-        new = {**it, **{k: "own:" + it[k] for k in ("card", "lead") if k in it}}
-        if "parts" in it:
-            name = it.get("fork") or new["lead"]
-            new["parts"] = [{"id": f"{name}/{i}", "label": "", "machine": "", "state": "planned", "flow": _flow(p)}
-                            for i, p in enumerate(it["parts"])]
-        if "flow" in it:
-            new["flow"] = _flow(it["flow"])
-        out.append(new)
-    return out
+    return _RULES.arranged(flow, {lp.id: _loop_title(lp) for lp in flow.loops}, why)
 
 
 # Returns: The graph object of entry point ``point_id`` (its first when "") of manifest m, in
@@ -363,7 +227,7 @@ def graph_object(m, point_id: str = "") -> dict:
     rid = f"catalog-{m.id}"
     why = {s: [x["words"] for x in them] for (s, back), them in moves.items() if back}
     g = {"nodes": nodes, "edges": edges,
-         "flow": [{"card": "haskap:uses"}, *_flow(_ordered(flow, why)),
+         "flow": [{"card": "haskap:uses"}, *_ordered(flow, why),
                   *({"card": f"haskap:{k}"} for k in ("checks", "approve", "produces"))]}
     # Where Haskap or the person can step in: each step and move it is at.
     from harness.entries import injection

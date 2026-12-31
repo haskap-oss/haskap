@@ -491,7 +491,7 @@ def install_dir(entry: Entry) -> Path:
     up = entry.manifest.upstream
     name = (_pin_commit(entry)[:12] or f"terms{up.tag.replace('-', '')}") + (
         f"-{lock[:12]}" if lock else "")
-    return toolchains.install_root() / "entries" / entry.id / name
+    return once.of(toolchains.install_root) / "entries" / entry.id / name
 
 
 # Returns: What the marker of an installation of ``entry`` must say.

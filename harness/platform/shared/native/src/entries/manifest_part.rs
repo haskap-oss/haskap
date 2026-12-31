@@ -147,14 +147,16 @@ pub mod part {
     use std::sync::Arc;
 
     use pyo3::prelude::*;
-    use pyo3::types::PyDict;
+    use pyo3::types::{PyDict, PyList};
+    use std::collections::HashMap;
 
+    use super::super::entry_graph::{Flow, Graph};
     use super::super::manifest::{EntryManifest, ToolRoute};
     use super::super::manifest_checks as checks;
-    use super::super::{entry_graph, injection, manifest, signal_rules};
+    use super::super::{entry_graph, flow_order, injection, manifest, signal_rules};
     use super::{checked, document, from_files, raised};
     use crate::model::value::Texts;
-    use crate::model::{Cx, Fields, Held, Kind, List, Map, Str, Value, data};
+    use crate::model::{Cx, Fields, Held, Kind, List, Map, Str, Value, data, of};
 
     #[pymodule_init]
     fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -244,6 +246,26 @@ pub mod part {
     fn model_tools(routes: &Bound<'_, PyAny>, hosts: &Bound<'_, PyAny>) -> PyResult<()> {
         let routes = kept::<List<Arc<ToolRoute>>>(routes)?;
         raised(checks::model_tools(&routes, &kept(hosts)?))
+    }
+
+    // Returns: The steps of ``flow`` (a graph, or an entry point's own) in the order they stand (see
+    //   flow_order::arranged).
+    #[pyfunction]
+    fn arranged<'py>(
+        py: Python<'py>,
+        flow: &Bound<'py, PyAny>,
+        titles: HashMap<String, String>,
+        why: HashMap<String, Vec<String>>,
+    ) -> PyResult<Bound<'py, PyList>> {
+        let own = match of::<Graph>(flow) {
+            Some(g) => Arc::new(Flow {
+                rows: g.rows.clone(),
+                loops: g.loops.clone(),
+                edges: g.edges.clone(),
+            }),
+            None => kept::<Arc<Flow>>(flow)?,
+        };
+        flow_order::arranged(py, &own, &titles, &why)
     }
 
     #[pyfunction]

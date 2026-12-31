@@ -15,7 +15,7 @@ use crate::model::{Cx, Kind, List, Map, Model, OneOf, Sound, Str, Value};
 use crate::{bad, models, words};
 
 // The edge target that leaves the entry's own steps for Haskap's checks.
-const END: &str = "end";
+pub const END: &str = "end";
 // The longest label of a step that repeats (drawn under its card, in its loop box).
 pub const REPEAT_WORDS: usize = 36;
 
@@ -120,7 +120,7 @@ models! {
 
 // The steps a move goes to: one is written as itself.
 #[derive(Clone, PartialEq)]
-pub struct Steps(List<Str>);
+pub struct Steps(pub List<Str>);
 
 impl Kind for Steps {
     fn read(cx: &mut Cx, given: &Value, limits: Limits) -> PyResult<Option<Self>> {

@@ -44,6 +44,10 @@ mod haskap_native {
     #[pymodule_export]
     use crate::entries::manifest_part::part as manifest;
     #[pymodule_export]
+    use crate::entries::packs::part as packs;
+    #[pymodule_export]
+    use crate::entries::sizes::part as sizes;
+    #[pymodule_export]
     use crate::providers::chat_messages::part as chat_messages;
 
     #[pymodule]

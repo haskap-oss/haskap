@@ -26,7 +26,8 @@ import shutil
 from pathlib import Path
 
 from harness.paths import harness_root
-from harness.runtime import file_lock, once
+from harness.platform import native
+from harness.runtime import once
 from harness.runtime.language import kept
 from harness.ui.words import saying
 
@@ -38,6 +39,9 @@ WORKING_SHARE = 0.25
 MARGIN = 1 << 30
 # What an installation of unknown size is let start with: this much free.
 UNKNOWN_NEEDS = 4 << 30
+
+# The walks over the disk (harness/platform/shared/native/src/entries/sizes.rs).
+_RULES = native.part("sizes")
 
 _cache: dict = {"mtime": None, "data": {}}
 
@@ -150,7 +154,6 @@ def _nvidia_here() -> bool:
         return False
 
 
-# Returns: The vendor programs entry ``entry_id`` needs (its manifest's pack.requires).
 # Returns: The bytes Haskap's embedding model takes (its pinned files, and about 800 MB for its
 #   PyTorch), when entry ``entry_id`` makes embeddings (network.embeddings) and the model is not
 #   installed yet and can be here; else 0.
@@ -161,15 +164,20 @@ def embedding_bytes(entry_id: str) -> int:
         e = registry.get(entry_id)
         if e is None or not getattr(e.manifest.network, "embeddings", False):
             return 0
-        from harness.tool_search import install as ts_install
-        from harness.tool_search import runtime as ts_runtime
-
-        if ts_runtime.find() is not None or ts_runtime.preflight()["state"] == "unavailable":
-            return 0
-        decl = ts_runtime.declared()
-        return sum(f[2] for f in ts_install.wanted(decl)) + ENGINE_BYTES if decl else 0
+        return once.of(_model_bytes)
     except Exception:  # noqa: BLE001 - an estimate without it, as before
         return 0
+
+
+# Returns: The bytes that model still has to take here, 0 when it is here or cannot be.
+def _model_bytes() -> int:
+    from harness.tool_search import install as ts_install
+    from harness.tool_search import runtime as ts_runtime
+
+    if ts_runtime.find() is not None or ts_runtime.preflight()["state"] == "unavailable":
+        return 0
+    decl = ts_runtime.declared()
+    return sum(f[2] for f in ts_install.wanted(decl)) + ENGINE_BYTES if decl else 0
 
 
 # About how much the embedding model's runtime (PyTorch for the CPU and its packages) takes, as
@@ -177,6 +185,7 @@ def embedding_bytes(entry_id: str) -> int:
 ENGINE_BYTES = 800 << 20
 
 
+# Returns: The vendor programs entry ``entry_id`` needs (its manifest's pack.requires).
 def _requirements(entry_id: str) -> tuple:
     from harness.entries import install, registry
 
@@ -211,27 +220,7 @@ def _with(row: dict, more: list[dict]) -> dict:
 # Returns: The disk space files under ``paths`` take (allocated blocks), each file counted once
 #   however many of the paths, or links within them, reach it. Links are not followed.
 def usage(paths) -> int:
-    seen: set[tuple[int, int]] = set()
-    total = 0
-    stack = [Path(p) for p in paths]
-    while stack:
-        p = stack.pop()
-        try:
-            st = p.lstat()
-        except OSError:
-            continue
-        key = (st.st_dev, st.st_ino)
-        if key in seen:
-            continue
-        seen.add(key)
-        total += file_lock.disk_bytes(st)
-        if os.path.isdir(p) and not os.path.islink(p):
-            try:
-                with os.scandir(p) as it:
-                    stack.extend(Path(e.path) for e in it)
-            except OSError:
-                continue
-    return total
+    return _RULES.usage([os.fspath(p) for p in paths])
 
 
 # Returns: The folders entry ``entry`` takes on this computer, by part: {"install": [...],
