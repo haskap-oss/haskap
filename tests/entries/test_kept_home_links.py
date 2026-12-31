@@ -350,3 +350,21 @@ def test_a_packs_kept_folder(kept, monkeypatch):
     [(flag, at, inside)] = broker._kept_mounts(pack, Path("/home/x"))
     _untouched(kept)
     assert (flag, at, inside) == ("--bind", str(kept.home.resolve() / "a" / "b"), "/home/x/a/b")
+
+
+# A home the person put on another disk, with a link in its place: what is kept beside it is still its run's.
+def test_a_moved_homes_programs_are_its_runs(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from harness.entries import broker
+
+    monkeypatch.setattr("harness.paths.data_dir", lambda: tmp_path)
+    disk = tmp_path / "disk" / "hermes-agent"
+    disk.mkdir(parents=True)
+    (tmp_path / homes.FOLDER).mkdir()
+    (tmp_path / homes.FOLDER / "hermes-agent").symlink_to(disk)
+    beside = homes.programs(tmp_path / homes.FOLDER / "hermes-agent")
+    beside.mkdir()
+    entry = SimpleNamespace(id="hermes-agent", manifest=SimpleNamespace(sandbox=SimpleNamespace(home=True)))
+    assert broker._homes(entry) == [disk]
+    assert broker._kept_programs(entry) == [beside]

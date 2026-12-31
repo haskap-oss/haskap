@@ -4701,8 +4701,9 @@ def _homes(entry) -> list[Path]:
 def _kept_programs(entry) -> list[Path]:
     from harness.entries import homes
 
-    beside = [homes.programs(h) for h in _homes(entry)]
-    return [p for p in beside if p.is_dir() and not p.is_symlink()]
+    # (Beside the home as Haskap names it: the person may have moved the home itself, with a link in its place.)
+    beside = homes.programs(homes.home(entry.id)) if _homes(entry) else None
+    return [beside.resolve()] if beside is not None and beside.is_dir() and not beside.is_symlink() else []
 
 
 # Returns: The folder holding plan sign-in ``kind`` (manifest Sandbox.signin).
