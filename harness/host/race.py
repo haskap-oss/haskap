@@ -462,6 +462,7 @@ def compare(run, node, visit: int, folder: Path, held, tries) -> dict:
     from harness.checks import gate
     from harness.checks import review as rv
     from harness.host import checks, graph
+    from harness.record import redaction
     from harness.review import blind
     from harness.review.families import model_family
 
@@ -482,9 +483,9 @@ def compare(run, node, visit: int, folder: Path, held, tries) -> dict:
                                                r["agent"], r["name"]) if len(t) > 2}, key=len, reverse=True)
     deny = checks.gate_config().denylist_paths
     pictures = rv.takes_images(model)
-    parts, images = [], []
+    parts, images, hide = [], [], redaction.hiding()
     for letter, row in zip("AB", rows, strict=True):
-        patch = _patch(folder, row["id"])
+        patch = hide(_patch(folder, row["id"]))
         left_out = {f for f, _ in gate.denylisted_paths(row["files"], deny)}
         patch = "".join(text for path, text in blind.split_patch_by_file(patch) if path not in left_out)
         shown = [f"# Attempt [{letter}]"]

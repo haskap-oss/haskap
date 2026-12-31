@@ -161,9 +161,13 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
 
     # (Which host agent ran a skill pack: its record of events is read for what it did.)
     host: list[str] = []
+    from harness.record import redaction
 
-    # Notes the host as it starts, and passes each event of the run on.
+    hide = redaction.hiding()
+
+    # Notes the host as it starts, and passes each event of the run on, no key in it.
     def seen(e: dict) -> None:
+        e = redaction.hidden_in(e, hide)
         if e.get("event") == "adapter_started":
             host.append(str(e.get("host") or e.get("entry_id") or ""))
         on_event(e)

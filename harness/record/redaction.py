@@ -28,7 +28,9 @@
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Iterable
+import json
+import re
+from collections.abc import Callable, Iterable
 
 from harness.platform import native
 
@@ -90,6 +92,36 @@ def known_secrets(extra: Iterable[str] = ()) -> tuple[str, ...]:
         if token:
             found.add(token)
     return tuple(sorted((v for v in found if len(v) >= MIN_KNOWN), key=len, reverse=True))
+
+
+# What a known value is replaced by (hiding).
+KNOWN = "[redacted secret]"
+
+
+# Returns: What takes every value known_secrets names now out of a text that goes to a model or a teammate, also as a .env
+#   or JSON file writes it, and changes nothing else: what only looks like a secret stays, so a reviewer reads the code as
+#   it is, and a patch keeps its lines. For text that is cut afterwards, never before: half a value is not found.
+#   (A person's key for runs is never too short to be known: harness.runtime.run_keys.LEAST_CHARS is MIN_KNOWN.)
+def hiding() -> Callable[[str], str]:
+    known: set[str] = set()
+    for v in known_secrets():
+        env = v.replace("\\", "\\\\").replace('"', '\\"')
+        known |= {v, env, json.dumps(v)[1:-1], json.dumps(v, ensure_ascii=False)[1:-1]}
+    if not known:
+        return lambda text: text
+    find = re.compile("|".join(re.escape(v) for v in sorted(known, key=lambda v: (-len(v), v))))
+    return lambda text: find.sub(KNOWN, text) if text else text
+
+
+# Returns: ``row`` (a record's strings, lists and dicts) with ``hide`` (hiding) done to every text in it.
+def hidden_in(row, hide: Callable[[str], str]):
+    if isinstance(row, str):
+        return hide(row)
+    if isinstance(row, dict):
+        return {k: hidden_in(v, hide) for k, v in row.items()}
+    if isinstance(row, (list, tuple)):
+        return type(row)([hidden_in(v, hide) for v in row])
+    return row
 
 
 # Returns: `text` with secret-shaped strings and any `known` secret replaced.

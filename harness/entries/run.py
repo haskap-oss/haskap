@@ -1460,6 +1460,14 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     account_slots.release(places)
     _runner_ended(runner, ctx)
     _grants_ended(revoked, (pack or entry).id, ENDED.get(outcome.status, "failed"), emit)
+    # (Its words go to the steps after it, to whoever leads it, to Haskap and to reviewers: none is told a key.)
+    from dataclasses import replace as _replace_words
+
+    from harness.record import redaction
+
+    hide = redaction.hiding()
+    outcome = _replace_words(outcome, **{k: redaction.hidden_in(getattr(outcome, k), hide)
+                                         for k in ("detail", "said", "problems", "cannot")})
     emit({"event": "adapter_finished", "entry_id": (pack or entry).id, "entry_point": point.id,
           "status": outcome.status, "detail": outcome.detail,
           "outputs": [{"name": o.name, "kind": o.kind, "path": str(o.path),

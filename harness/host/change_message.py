@@ -140,14 +140,17 @@ def recent_subjects(f: dict) -> list[str]:
 
 # Returns: The request to the model: the material, each part fenced as material.
 def request(m: dict) -> str:
-    patch = m["patch"]
+    from harness.record import redaction
+
+    hide = redaction.hiding()
+    patch = hide(m["patch"])
     cut = ""
     if len(patch) > MAX_PATCH_CHARS:
         patch = patch[:MAX_PATCH_CHARS]
         cut = "\n(The patch continues; the files it changes are all listed above.)"
     files = "\n".join(f"- {x['path']} (+{x['added']} -{x['removed']})" for x in m["files"])
     recent = "\n".join(f"- {s}" for s in m["recent"]) or "(none)"
-    return (f"What was asked:\n<request>\n{m['asked'] or '(not recorded)'}\n</request>\n\n"
+    return (f"What was asked:\n<request>\n{hide(m['asked']) or '(not recorded)'}\n</request>\n\n"
             f"The project's recent commit subjects, newest first:\n<recent>\n{recent}\n</recent>"
             f"\n\nFiles changed:\n{files or '(none recorded)'}\n\n"
             f"The change:\n<patch>\n{patch}\n</patch>{cut}")

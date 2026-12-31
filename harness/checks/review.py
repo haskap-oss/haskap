@@ -275,8 +275,10 @@ def text_of(path: Path, kind: str) -> str:
 # Returns: (the outputs as Shown, the text of the packet's outputs part, the pictures as
 #   (media type, bytes)).
 def material(items: list[dict], pictures: bool, tokens) -> tuple[list[Shown], str, list]:
+    from harness.record import redaction
     from harness.review import blind
 
+    hide = redaction.hiding()
     shown: list[Shown] = []
     parts: list[str] = []
     images: list[tuple[str, bytes]] = []
@@ -316,7 +318,7 @@ def material(items: list[dict], pictures: bool, tokens) -> tuple[list[Shown], st
                     images.append(("image/png", png))
             drawn = len(images) - first + 1
             s.picture = drawn > 0
-            text = "\n\n".join(f"Slide {n}:\n{t}" for n, _png, t in slides)[:max(
+            text = hide("\n\n".join(f"Slide {n}:\n{t}" for n, _png, t in slides))[:max(
                 0, MAX_TEXT - used)]
             text = blind.scrub(text, tokens)
             used += len(text)
@@ -334,7 +336,7 @@ def material(items: list[dict], pictures: bool, tokens) -> tuple[list[Shown], st
             parts.append(f"{head}\nShown as picture {len(images)} below. Its facts: "
                          + json.dumps(s.facts, sort_keys=True))
         else:
-            text = text_of(p, s.kind) if used < MAX_TEXT else ""
+            text = hide(text_of(p, s.kind)) if used < MAX_TEXT else ""
             if text.strip():
                 text = blind.scrub(text[:MAX_TEXT - used], tokens)
                 used += len(text)
@@ -392,14 +394,15 @@ def _deck_slides(path: Path):
 #   MAX_SOURCE_TEXT characters in all, scrubbed of ``tokens``; "" for none.
 def sources_text(folders, tokens) -> str:
     from harness.checks import quotes
+    from harness.record import redaction
     from harness.review import blind
 
-    parts, used = [], 0
+    parts, used, hide = [], 0, redaction.hiding()
     for folder in folders:
         for rel, src in quotes.sources_in(Path(folder)).items():
             if used >= MAX_SOURCE_TEXT or len(parts) >= MAX_SOURCES:
                 break
-            text = quotes.source_text(Path(src.path))[:MAX_SOURCE_TEXT - used]
+            text = hide(quotes.source_text(Path(src.path)))[:MAX_SOURCE_TEXT - used]
             if text.strip():
                 used += len(text)
                 parts.append(f"### document {rel}\n<<<\n{blind.scrub(text, tokens)}\n>>>")

@@ -71,8 +71,10 @@ def reader_of(refs) -> str:
 
 # Returns: What the model is given: the task, the facts, and the answer between two marks.
 def packet(task: str, project: str, facts: str, answer: str) -> str:
+    from harness.record import redaction
+
     mark = f"ANSWER-{secrets.token_hex(8)}"
-    text = str(answer or "").strip().replace(mark, "")
+    text = redaction.hiding()(str(answer or "").strip().replace(mark, ""))
     if len(text) > HEAD + TAIL:
         text = f"{text[:HEAD]}\n[... {len(text) - HEAD - TAIL} characters left out ...]\n{text[-TAIL:]}"
     return (f"The task, shortened:\n{str(task or '').strip()[:TASK]}\n\n"
