@@ -60,6 +60,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::providers::wire::part as wire;
     #[pymodule_export]
+    use crate::runtime::processes::part as processes;
+    #[pymodule_export]
     use crate::runtime::proxy::part as proxy;
 
     #[pymodule]
