@@ -72,6 +72,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::catalog::capabilities::part as capabilities;
     #[pymodule_export]
+    use crate::catalog::custom::part as custom;
+    #[pymodule_export]
     use crate::catalog::enforcement::part as enforcement;
     #[pymodule_export]
     use crate::catalog::files::part as files;
