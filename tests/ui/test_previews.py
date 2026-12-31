@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import os
@@ -386,6 +387,135 @@ def test_a_page_of_one_run_asks_nothing_of_anothers(tmp_path):
             previews.close_preview(port)
         for stand in stands:
             stand.close()
+
+
+# A run's page server that keeps every connection open, whatever it is told, and notes all it is sent; it says yes to
+# a request for a WebSocket and then sends back what it is told.
+class _KeepsOpen(_StandinBridge):
+    def __init__(self, where: Path, ports, yes=True):
+        self.got, self.yes = [], yes
+        super().__init__(where, ports)
+
+    def _run(self):
+        while True:
+            try:
+                conn, _ = self.srv.accept()
+            except OSError:
+                return
+            self.got.append(b"")
+            threading.Thread(target=self._one, args=(conn, len(self.got) - 1), daemon=True).start()
+
+    def _one(self, conn, n):
+        answered = opened = False
+        while True:
+            try:
+                data = conn.recv(65536)
+            except OSError:
+                return
+            if not data:
+                return
+            self.got[n] += data
+            if opened:
+                conn.sendall(data)
+            elif b"\r\n\r\n" in self.got[n] and not answered:
+                answered, opened = True, self.yes and b"\r\nUpgrade:" in self.got[n]
+                conn.sendall(b"HTTP/1.1 101 Switching Protocols\r\n\r\n" if opened
+                             else b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+
+
+# Opens the preview on ``port`` of run ``run``. Returns: (a function that connects to it and sends what it is given, one
+#   that makes the head of a request with its cookie, another preview's and more fields).
+def _opened(run: Path, port: int):
+    token = previews.open_preview(run, "s-1", port)[1]["url"].split(previews.QUERY + "=", 1)[1]
+
+    def connect(data: bytes):
+        c = socket.create_connection(("127.0.0.1", port), timeout=10)
+        c.sendall(data)
+        return c
+
+    def head(path: str, *fields: str, method: str = "GET") -> bytes:
+        return "\r\n".join([f"{method} {path} HTTP/1.1", f"Host: localhost:{port}",
+                            f"Cookie: haskap_preview_{port}={token}; haskap_preview_1=theirs; own=1",
+                            *fields, "", ""]).encode()
+
+    return connect, head
+
+
+# Returns: All that comes on ``c`` until it is closed.
+def _rest(c) -> bytes:
+    out = b""
+    with contextlib.suppress(ConnectionError):
+        while got := c.recv(65536):
+            out += got
+    return out
+
+
+# A browser asks again on a connection that stays open, and only a connection's first request was looked at: the next
+# ones reached the page's server from another run's page, and with the cookies that open previews.
+def test_a_page_is_passed_only_the_request_that_was_looked_at(tmp_path):
+    port, run = _free_port(), tmp_path / "run"
+    stand = _KeepsOpen(run / "host" / "nodes" / "s-1" / "scratch" / previews.DIR, [port])
+    try:
+        connect, head = _opened(run, port)
+        c = connect(head("/one", "Connection: keep-alive", "Keep-Alive: timeout=5"))
+        assert c.recv(4096).endswith(b"ok")
+        c.sendall(head("/two", "Origin: http://localhost:1"))
+        assert _rest(c) == b""
+        # Also when it comes with the first, or after its body, however that is sent.
+        _rest(connect(head("/one") + head("/two")))
+        chunks = b"5;a=b\r\nhello\r\n1\r\n\n\r\n0\r\nX: y\r\n\r\n"
+        for field, body in (("Content-Length: 11", b"hello world"), ("Transfer-Encoding: chunked", chunks)):
+            c = connect(head("/one", field, method="POST") + body[:4])
+            time.sleep(0.1)
+            c.sendall(body[4:] + head("/two"))
+            _rest(c)
+            assert _until(lambda b=body: stand.got[-1].endswith(b"\r\n\r\n" + b))
+        assert len(stand.got) == 4
+        for got in stand.got:
+            assert b"/one" in got and b"/two" not in got and b"haskap_preview_" not in got and b"own=1" in got
+            assert b"\r\nConnection: close\r\n" in got and b"eep-" not in got
+    finally:
+        previews.close_preview(port)
+        stand.close()
+
+
+def test_a_request_whose_end_is_not_clear_is_not_passed_on(tmp_path):
+    port, run = _free_port(), tmp_path / "run"
+    stand = _KeepsOpen(run / "host" / "nodes" / "s-1" / "scratch" / previews.DIR, [port])
+    try:
+        connect, head = _opened(run, port)
+        for fields in (["Content-Length: 1", "Content-Length: 2"], ["Content-Length: +1"], ["Content-Length: "],
+                       ["Content-Length: 1", "Transfer-Encoding: chunked"], ["Transfer-Encoding: gzip, chunked"]):
+            assert _rest(connect(head("/one", *fields, method="POST"))).startswith(b"HTTP/1.1 400 ")
+        # One longer than is read was cut, and its end passed on with the cookies in it.
+        long = _rest(connect(head("/one", "X-Long: " + "x" * previews.MAX_HEAD)))
+        assert not long or long.startswith(b"HTTP/1.1 431 ")
+        assert stand.got == []
+    finally:
+        previews.close_preview(port)
+        stand.close()
+
+
+# A page's WebSocket goes on both ways once its server has said yes, and only then.
+@pytest.mark.parametrize("yes", [True, False])
+def test_a_page_has_its_websocket_once_its_server_said_yes(tmp_path, yes):
+    port, run = _free_port(), tmp_path / "run"
+    stand = _KeepsOpen(run / "host" / "nodes" / "s-1" / "scratch" / previews.DIR, [port], yes)
+    try:
+        connect, head = _opened(run, port)
+        c = connect(head("/socket", "Connection: keep-alive, Upgrade", "Upgrade: websocket"))
+        assert c.recv(4096).startswith(b"HTTP/1.1 101 " if yes else b"HTTP/1.1 200 ")
+        for n in range(3) if yes else ():
+            c.sendall(b"frame %d" % n)
+            assert c.recv(4096) == b"frame %d" % n
+        if not yes:
+            c.sendall(head("/two"))
+            assert _rest(c) == b"" and b"/two" not in stand.got[0]
+        assert b"\r\nConnection: keep-alive, Upgrade\r\n" in stand.got[0] and b"haskap_preview_" not in stand.got[0]
+        c.close()
+    finally:
+        previews.close_preview(port)
+        stand.close()
 
 
 def test_a_port_in_use_on_this_computer_is_said_plainly(tmp_path):
