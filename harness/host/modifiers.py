@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from pydantic import (
+from harness.runtime.typed import (
     BaseModel,
     ConfigDict,
     Field,

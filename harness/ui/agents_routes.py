@@ -134,6 +134,7 @@ import secrets
 import threading
 import time
 
+from harness.runtime import once
 from harness.ui.words import tr, tr_known
 
 _log = logging.getLogger(__name__)
@@ -253,6 +254,7 @@ def _job(fn, cid: str = "") -> tuple[int, dict]:
 
 # Returns: GET /api/agents: {"planner": [...] (the conversations with Haskap, newest first),
 #   "connections" (model references usable now), "guests" ([{id, name, does}])}.
+@once.answer()
 def overview() -> dict:
     from harness.catalog import agent_trash
     from harness.haskap_agents import hosting, planner
@@ -420,6 +422,16 @@ def sidebar() -> dict:
     return {"planner": rows}
 
 
+# Returns: What sidebar's answer is made of beside the conversations' records: the conversations
+#   someone speaks in now, and those whose first turn is being started.
+def sidebar_now() -> tuple[list[str], list[str]]:
+    from harness.haskap_agents import conversation
+
+    with _MU:
+        starting = sorted(_STARTING)
+    return conversation.speaking(), starting
+
+
 # Returns: (409, busy) when a turn of cid is running now, else None.
 def _busy(cid: str):
     status, v = view(cid)
@@ -482,7 +494,9 @@ def get(handler, path: str, query: dict) -> bool:
         handler._json(200, overview())
         return True
     if path == "/api/agents/conversations":
-        handler._json(200, sidebar())
+        from harness.haskap_agents import conversation
+
+        handler._kept(sidebar, [(conversation.store(), "planner-*")], sidebar_now())
         return True
     if path == "/api/agents/opening":
         handler._json(*opening_of(handler.state, (query.get("for") or [""])[0],
@@ -513,7 +527,7 @@ def get(handler, path: str, query: dict) -> bool:
             return True
         status, v = view(cid)
         if not m.group(2) or status != 200:
-            handler._json(status, v)
+            handler._json(status, v, clock=("activity", "now"))
             return True
         if not v.get("workflow"):
             handler._json(404, {"error": tr("This conversation has no workflow yet.")})

@@ -2,11 +2,14 @@
 # Purpose: A skill pack's own account with its vendor (manifest pack.account, Impeccable's):
 #   the folder Haskap keeps it in for that entry (in its state folder, private to the person,
 #   among the sandbox's secret paths), bound read-write into its host's jail on every run on this
-#   computer; the vendor's own sign-in and sign-out commands (launch), which the page's Sign in
-#   and Sign out buttons run in a sandbox of their own (harness.entries.vendor_signin_session);
+#   computer (of one kept in the vendor's own folders under a home, those folders); the vendor's
+#   own sign-in and sign-out commands (launch), which the page's Sign in and Sign out buttons run
+#   in a sandbox of their own (harness.entries.vendor_signin_session);
 #   whether it is signed in, from the vendor's own signed-in marker; whether the pack needs it
 #   (a required account's sign-in is a plan's blocker until done: blocker) and the sign-in's
 #   steps in words. Haskap never reads the credential, and the page is never shown a path.
+#   What runs in those jails writes in that folder, and it is kept for the next run, so no link in
+#   it is ever followed on the way to a folder Haskap gives a jail (inside).
 # Used by: harness.entries.broker (the folder and its settings in the host's jail),
 #   harness.ui.entries_routes (the entry's card), harness.ui.plan_runs and harness.ui.host_runs
 #   (a required sign-in's blocker), harness.entries.vendor_signin_session (launch),
@@ -17,11 +20,12 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import stat
 import sys
 from pathlib import Path
 
 from harness import paths
-from harness.runtime import once
+from harness.runtime import anchored, once
 
 FOLDER = "entry-accounts"
 
@@ -64,15 +68,67 @@ def home_env(account, home: Path) -> dict[str, str]:
             if any(Path(rel).parts[:2] == parts for rel in homes_of(account))}
 
 
+# Returns: Folder ``rel`` ("home/.config/unity3d") of account folder ``where``, made when missing,
+#   each folder on the way opened in the one before it and no link followed: what ran in a jail
+#   may have put one there to have a later jail given a folder of the person's. With ``repair``
+#   (the person signs in or out) a link there is taken away, itself alone and never what it leads
+#   to, and a folder made in its place.
+# Errors: ValueError, in the person's words, for a link, or for anything else that is no folder.
+def inside(where: Path, rel: str, *, repair: bool = False) -> Path:
+    at = anchored.open_anchor(os.path.realpath(where))
+    try:
+        for name in anchored.parts_of(rel):
+            try:
+                deeper = anchored.descend(at, name, create=True)
+            except anchored.UnsafePath:
+                if not stat.S_ISLNK(anchored.lstat_at(at, name).st_mode):
+                    raise ValueError(f"{name} in the folder Haskap keeps for it is not a "
+                                     "folder") from None
+                if not repair:
+                    raise ValueError(
+                        f"{name} in the folder Haskap keeps for it is a link, which Haskap does "
+                        "not follow (a program of an earlier run may have left it there). Press "
+                        "Sign in on its page in the Catalog: Haskap takes the link away, "
+                        "nothing it leads to is touched, and you sign in again") from None
+                anchored.remove_at(at, name)
+                deeper = anchored.descend(at, name, create=True)
+            os.close(at)
+            at = deeper
+    finally:
+        os.close(at)
+    return Path(where).joinpath(*anchored.parts_of(rel))
+
+
 # Returns: (each folder of ``account``'s ``home`` in account folder ``where``, made when
-#   missing, the path it is bound at under ``home``) for its host's jail.
+#   missing, the path it is bound at under ``home``) for its host's jail, one inside another
+#   after it.
+# Errors: ValueError (inside).
 def home_binds(account, where: Path, home: Path) -> list[tuple[Path, Path]]:
-    out = []
-    for rel in homes_of(account):
-        kept = where / "home" / rel
-        kept.mkdir(parents=True, exist_ok=True)
-        out.append((kept, home / rel))
-    return out
+    return [(inside(where, f"home/{rel}"), home / rel)
+            for rel in sorted(homes_of(account), key=lambda r: len(Path(r).parts))]
+
+
+# Returns: Every folder of ``account``'s ``home`` in account folder ``where`` and those on the way
+#   to them, outermost first: a jail that may write ``where`` itself is given each again at its
+#   own place, where bubblewrap's mounts cannot be moved aside, so nothing in that jail can put a
+#   link in the place of one. () for an account with no ``home``, and on a system whose sandbox
+#   has no mounts (there only ``inside`` finds such a link, before the next jail starts).
+# Errors: ValueError (inside, ``repair`` given to it).
+def held(account, where: Path, *, repair: bool = False) -> tuple[Path, ...]:
+    rels = {f"home/{rel}" for rel in homes_of(account)}
+    for rel in sorted(rels):
+        inside(where, rel, repair=repair)
+    if not sys.platform.startswith("linux"):
+        return ()
+    ways = {Path(where).joinpath(*Path(rel).parts[:n])
+            for rel in rels for n in range(1, len(Path(rel).parts) + 1)}
+    return tuple(sorted(ways, key=lambda p: (len(p.parts), str(p))))
+
+
+# Returns: Whether ``account``'s settings name its folder itself ("{account}"), so its tools must
+#   reach that folder at its own path.
+def names_folder(account) -> bool:
+    return not homes_of(account) or any("{account}" in v for v in account.env.values())
 
 
 # Puts ``kept``, a folder of an account's ``home``, at ``at`` under a run's home on Windows, where

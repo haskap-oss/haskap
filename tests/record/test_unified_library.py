@@ -5,6 +5,10 @@
 
 from __future__ import annotations
 
+import json
+import os
+import shutil
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -108,19 +112,88 @@ def test_library_search_reads_the_index_and_deletion_history_once(tmp_path, monk
     state = SimpleNamespace(host_runs_root=run_dir.parent, tickets_root=tmp_path / "tickets")
     for name in ("match-one.txt", "match-two.txt"):
         attachments.create(state.tickets_root, name, name.encode(), attachments.Limits())
-    index = Mock(wraps=library.index)
+    page, again = Mock(wraps=library.page), Mock(wraps=library.used_of)
     tombstones = Mock(wraps=library.tombstones)
-    monkeypatch.setattr(library, "index", index)
+    monkeypatch.setattr(library, "page", page)
+    monkeypatch.setattr(library, "used_of", again)
     monkeypatch.setattr(library, "tombstones", tombstones)
 
     answer = library_view.answer(state, search="match")
     assert {row["name"] for row in answer["items"]} == {"match-one.txt", "match-two.txt"}
     assert answer["storage"]["used"] == 10 + len("match-one.txt") + len("match-two.txt")
-    assert (index.call_count, tombstones.call_count) == (1, 1)
+    assert (page.call_count, again.call_count, tombstones.call_count) == (1, 0, 1)
 
     empty = library_view.answer(state, search="nothing")
     assert not empty["items"] and empty["storage"]["used"] == answer["storage"]["used"]
-    assert (index.call_count, tombstones.call_count) == (2, 1)
+    assert (page.call_count, again.call_count, tombstones.call_count) == (2, 0, 1)
+
+
+# What was read of a file is held for the next listing: one that is another since is read again.
+def test_a_listing_sees_a_file_that_changed_since_the_last_one(tmp_path, monkeypatch):
+    run_dir, _attachment = _world(tmp_path, monkeypatch)
+    state = SimpleNamespace(host_runs_root=run_dir.parent, tickets_root=tmp_path / "tickets")
+    made = attachments.create(state.tickets_root, "notes.log", b"plain words", attachments.Limits())
+
+    def listed():
+        return {row["name"]: row for row in library_view.answer(state)["items"]}
+
+    time.sleep(0.06)            # (a file just written is not held)
+    before = listed()
+    assert listed() == before and before["notes.log"]["label"] != "PNG"
+    [original] = (state.tickets_root / "attachments").glob(f"{made['id']}/original")
+    original.chmod(0o600)
+    original.write_bytes(b"\x89PNG\r\n\x1a\nmore")
+    after = listed()["notes.log"]
+    assert (after["label"], after["size"]) == ("PNG", 12)
+    with (run_dir / "audit.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"event": "host_ended", "kind": "failed"}) + "\n")
+    # (Its report was in the Library as an upload, too.)
+    assert set(listed()) == {"notes.log", "same.txt"} and len(listed()["same.txt"]["uses"]) == 1
+
+
+# One record of an odd shape, one file that cannot be read or one folder that cannot be entered is that one's trouble:
+# the page, the storage figures and every other file are there as before.
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="made with file modes")
+def test_one_odd_or_unreadable_thing_does_not_take_the_library_down(tmp_path, monkeypatch):
+    run_dir, _ = _world(tmp_path, monkeypatch)
+    (run_dir / "rec" / "report.md").write_text("of the run", encoding="utf-8")
+    _recorded(run_dir, name="report.md", kind="report", store="rec/report.md")
+    tickets = tmp_path / "tickets"
+    state = SimpleNamespace(host_runs_root=run_dir.parent, tickets_root=tickets)
+    good = library_view.answer(state)
+    assert sorted(x["name"] for x in good["items"]) == ["report.md", "same.txt"]
+    for i, record in enumerate((["a list"], 7, "text", None, {"name": {"a": 1}, "origin": 3, "sha256": [1], "id": 2})):
+        folder = tickets / "attachments" / f"odd-{i}"
+        folder.mkdir()
+        (folder / "record.json").write_text(json.dumps(record), encoding="utf-8")
+    (tickets / "attachments" / "odd-0" / "original").write_bytes(b"x")
+    shut = attachments.create(tickets, "shut.txt", b"not to be read", attachments.Limits())
+    (tickets / "attachments" / shut["id"] / "original").chmod(0)
+    # In the run's own record: outputs that are none, two agents' attempts that are none, a line that is no record.
+    with (run_dir / "audit.jsonl").open("a", encoding="utf-8") as fh:
+        for row in ({"event": "adapter_finished", "state": "a", "outputs": 5}, {"event": "host_race", "attempts": 3.5},
+                    {"event": "adapter_finished", "state": {"b": []}, "outputs": [4, {"path": ["x"]}, {"path": "\0"}]},
+                    ["adapter_finished"]):
+            fh.write(json.dumps(row) + "\n")
+    # A run whose state is of an odd shape may be going on, so its files are taken as in use.
+    odd = run_dir.parent / "run-odd"
+    shutil.copytree(run_dir, odd)
+    (odd / "rec" / "report.md").write_text("of the odd run", encoding="utf-8")
+    (odd / "host" / "status.json").write_text("[1]", encoding="utf-8")
+    folders = [tmp_path / "home" / "listed", run_dir.parent / "run-shut"]
+    try:
+        for folder in folders:
+            folder.mkdir(parents=True)
+            (folder / "a.txt").write_text("a", encoding="utf-8")
+            folder.chmod(0o400)
+        got = library_view.answer(state)
+        assert [x for x in got["items"] if x["name"] == "same.txt"] == [x for x in good["items"] if x["name"] == "same.txt"]
+        assert {x["name"] for x in got["items"]} == {"report.md", "same.txt"}
+        assert library_view.summary(state)["used"] == got["storage"]["used"] >= good["storage"]["used"]
+        assert library.index([run_dir.parent], tickets)
+    finally:
+        for folder in folders:
+            folder.chmod(0o700)
 
 
 def test_upload_limit_is_refused_before_bytes_are_written(tmp_path, monkeypatch):

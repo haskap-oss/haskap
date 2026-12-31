@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 from harness.record.saved_workflows import strip_run_only
+from harness.runtime import once
 from harness.ui.words import tr, tr_known, tr_n
 
 # Haskap's own agents are made by Haskap OSS; a person's are by their GitHub user.
@@ -217,6 +218,7 @@ YOU = "@you"
 #   workflow: {"id", "name", "by", "does", "model", "steps": [{"name", "does", "agent" (the id of
 #   the agent the step is, when it is one listed here, else "")}], "checks": [str],
 #   "delivers": [str], "graph"}.
+@once.answer()
 def library(state) -> dict:
     from harness.haskap_agents import spread
     from harness.runtime import agent_profiles

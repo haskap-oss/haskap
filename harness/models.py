@@ -10,9 +10,8 @@
 # cannot ride along (frozen, extra fields forbidden). See harness.review.blind
 # for the topology that depends on it.
 #
-# Most of these are pydantic models, and Role and Verdict are enums used in
-# them: their class docstrings and field descriptions are their JSON schema
-# text and stay as they are. Comments above each class say what it is for.
+# Most of these are records with checked fields (harness.runtime.typed), and Role
+# and Verdict are enums used in them. Comments above each class say what it is for.
 
 from __future__ import annotations
 
@@ -21,7 +20,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from harness.runtime.typed import BaseModel, ConfigDict, Field
 
 
 # Returns: The current time, timezone-aware UTC.
@@ -235,7 +234,7 @@ class BuildResult(BaseModel):
 
     ``extra="forbid"``: a field passed under a name this model does not have is
     an error, not silently dropped. When `efficacy_verified` became a property,
-    tests went on passing `efficacy_verified=True` and pydantic's default threw
+    tests went on passing `efficacy_verified=True` and the usual default threw
     it away without a word.
     """
 

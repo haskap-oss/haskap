@@ -415,6 +415,51 @@ def test_the_plan_is_the_one_the_run_had_then(world):
 
 
 # The keys for runs are in its .env while its steps work: they are never kept, and the new run gets them itself.
+# What a step left in its folder is copied with its links as links: nothing is written, read or waited for through one.
+def test_no_link_a_step_left_is_followed(world, tmp_path):
+    assert world.go(LINE)["outcome"] == "completed"
+    theirs, run = tmp_path / "theirs", world.run_dir
+    (theirs / "info").mkdir(parents=True)
+    (theirs / "info" / "alternates").write_text(f"{run}/x\r\n")
+    left = next((run / "host" / "nodes").glob("one-1*")) / "outputs"
+    for name in ("a", "b", "c"):
+        (left / name).mkdir(parents=True)
+    (left / "a" / "objects").symlink_to(theirs)
+    (left / "b" / "objects").mkdir()
+    (left / "b" / "objects" / "info").symlink_to(theirs / "info")
+    # (A file of the run's folder kept then, its folder a link since.)
+    start = run / "host" / "steps" / "two-1.json"
+    start.write_text(json.dumps({**json.loads(start.read_text()), "loose": ["old/info/alternates"]}))
+    (run / "old").symlink_to(theirs)
+    w = world.back("two")
+    assert (theirs / "info" / "alternates").read_bytes() == f"{run}/x\r\n".encode()
+    assert not (w.run_dir / "old").exists()
+
+
+# A project may have files and folders of the names Haskap uses beside its copies: they are the project's.
+@pytest.mark.parametrize("wf", [ROUTES, TEAM])
+def test_the_projects_own_files_named_as_haskaps_are_left_as_they_are(world, wf):
+    if wf is TEAM:
+        _lead(world, lambda do, n: [do(*x) for m in ("page", "api") for x in (
+            ("start_work", m, "Go."), ("wait_for_work", m), ("bring_in", m))] and None)
+    assert world.go(wf)["outcome"] == "completed"
+    host = world.run_dir / "host"
+    at = next(host.glob("routes/*/a") if wf is ROUTES else host.glob("teams/*/*/api")) / "workspace"
+    theirs = {"checkpoint.json": b'{"epoch": 3}\n', "vendor/x.git/objects/info/alternates": b"/caf\xe9/objects\n",
+              "tools/workspace/app.py": b"theirs\n"}
+    for rel, data in theirs.items():
+        (at / rel).parent.mkdir(parents=True, exist_ok=True)
+        (at / rel).write_bytes(data)
+    assert go_back.Back(world.run_dir, "last")._sources() == [host / "workspace", at]
+    w = world.back("last")
+    there = w.run_dir / at.relative_to(world.run_dir)
+    assert {rel: (there / rel).read_bytes() for rel in theirs} == theirs
+    # (Haskap's own repositories beside it read the new run's objects, not the old one's.)
+    lists = [p.read_text() for p in (w.run_dir / "host").glob("*/*/*.git/objects/info/alternates")]
+    assert lists and all(x.startswith(str(w.run_dir)) for x in lists)
+    assert w.resume()["outcome"] == "completed"
+
+
 def test_the_keys_for_runs_are_not_kept(world):
     secret, seen = "sk-test-0123456789abcdefXYZ", []
     run_keys.save("STRIPE_SECRET_KEY", secret, "api.stripe.com")

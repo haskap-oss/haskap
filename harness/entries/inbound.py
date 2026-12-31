@@ -30,6 +30,7 @@ import sys
 import threading
 from pathlib import Path
 
+from harness.entries import terminal_words
 from harness.runtime import file_lock
 
 # The in-jail bridge's socket in its folder (preview_bridge.py's).
@@ -145,40 +146,14 @@ def _pipe(src: socket.socket, dst: socket.socket) -> None:
             s.shutdown(socket.SHUT_RDWR)
 
 
-# Connects Unix socket ``s`` to the bridge's socket at ``bridge``: through its folder's own
-#   descriptor where there is one (/proc/self/fd/<n>/bridge.sock), since a run's folder can be
-#   longer than a socket's address may be.
-# Errors: OSError when it cannot be reached.
-def _connect(s: socket.socket, bridge: Path) -> None:
-    import os
-
-    if not os.path.isdir("/proc/self/fd"):
-        s.connect(str(bridge))
+# Carries connection ``conn`` to ``port`` in the jail through the bridge in ``folder``.
+def _carry(conn: socket.socket, folder: Path, port: int) -> None:
+    try:
+        up = terminal_words.reach(folder, 10)
+    except OSError:
+        conn.close()
         return
-    fd = os.open(bridge.parent, os.O_PATH | os.O_DIRECTORY | file_lock.BINARY)
     try:
-        s.connect(f"/proc/self/fd/{fd}/{bridge.name}")
-    finally:
-        os.close(fd)
-
-
-# Carries connection ``conn`` to ``port`` in the jail through the bridge at ``bridge``.
-#   (On Windows, whose Python has no socket.AF_UNIX, through winsock_unix.)
-def _carry(conn: socket.socket, bridge: Path, port: int) -> None:
-    if sys.platform == "win32":
-        from harness.runtime import winsock_unix
-
-        try:
-            up = winsock_unix.unix_connect(str(bridge), timeout=10)
-        except OSError:
-            conn.close()
-            return
-    else:
-        up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        up.settimeout(10)
-        if sys.platform != "win32":
-            _connect(up, Path(bridge))
         up.sendall(f"{port}\n".encode())
         up.settimeout(None)
     except OSError:
@@ -201,7 +176,6 @@ def serve(listen: list[tuple[str, int, str]], folder: Path, emit,
           ports: dict[int, int] | None = None):
     servers: list[socket.socket] = []
     stop = threading.Event()
-    bridge = Path(folder) / BRIDGE
 
     def accept(srv: socket.socket, port: int, account: str) -> None:
         while not stop.is_set():
@@ -211,7 +185,7 @@ def serve(listen: list[tuple[str, int, str]], folder: Path, emit,
                 return
             emit({"event": "adapter_control", "control": "inbound_connection",
                   "port": port, "account": account, "from": str(peer[0])})
-            threading.Thread(target=_carry, args=(conn, bridge, (ports or {}).get(port, port)),
+            threading.Thread(target=_carry, args=(conn, folder, (ports or {}).get(port, port)),
                              daemon=True).start()
 
     try:
@@ -256,10 +230,7 @@ def exposed(port: int) -> socket.socket:
     return srv
 
 
-# The file in a preview's folder naming the port it exposes to this computer while it is served
-# (serve_exposed): {"host", "port", "inside", "what", "at"}, its "at" made new every SAID_EVERY
-# seconds meanwhile, which the run's page shows (harness.ui.previews.exposed_of).
-EXPOSED = "exposed.json"
+# How often the port a run exposes to this computer is said again while it is served (exposed_file), in seconds.
 SAID_EVERY = 3.0
 # How long a connection here waits for one of the jail's on a machine (serve_machine_bridge).
 DIAL_WAIT = 30.0
@@ -282,32 +253,34 @@ def dial_socket(path: Path) -> socket.socket:
     return srv
 
 
+# Returns: The file that names the port exposed to this computer through the preview in ``folder`` while it is
+#   served (serve_exposed): {"host", "port", "inside", "what", "at"}, its "at" made new every SAID_EVERY seconds
+#   meanwhile, which the run's page shows (harness.ui.previews.exposed_of). It is beside the run's scratch folder,
+#   where no jail can write: one could otherwise have the page name a port of a program of the person's.
+def exposed_file(folder: Path) -> Path:
+    scratch = Path(folder).parent
+    return scratch.with_name(scratch.name + ".exposed.json")
+
+
 # Serves listening socket ``srv`` (exposed's) while the block runs, carrying each connection to
 #   ``port`` in the jail through the bridge in ``folder`` (its preview's: for a jail on a
 #   machine, ``machine``, serve_machine_bridge's there, which joins it to one of the
 #   connections the bridge there keeps open home). ``emit`` is told of the listener and of
 #   each connection (``what`` names what listens: "OWASP ZAP's proxy"), and its address is in
-#   ``folder``/EXPOSED meanwhile. Closed when the block ends.
+#   exposed_file(``folder``) meanwhile. Closed when the block ends.
 @contextlib.contextmanager
 def serve_exposed(srv: socket.socket, port: int, folder: Path, emit, what: str,
                   machine: bool = False):
-    import json
     import time
 
     stop = threading.Event()
-    bridge = Path(folder) / BRIDGE
     host, at = srv.getsockname()[:2]
-    said = Path(folder) / EXPOSED
 
     def say() -> None:
         while not stop.is_set():
             with contextlib.suppress(OSError):
-                Path(folder).mkdir(parents=True, exist_ok=True)
-                part = said.with_name(EXPOSED + ".part")
-                part.write_text(json.dumps({"host": host, "port": at, "inside": port,
-                                            "what": what, "at": time.time()}),
-                                encoding="utf-8")
-                file_lock.replace(part, said)
+                terminal_words.put(exposed_file(folder), {"host": host, "port": at, "inside": port,
+                                                          "what": what, "at": time.time()})
             stop.wait(SAID_EVERY)
 
     def accept() -> None:
@@ -318,7 +291,7 @@ def serve_exposed(srv: socket.socket, port: int, folder: Path, emit, what: str,
                 return
             emit({"event": "adapter_control", "control": "exposed_connection",
                   "port": at, "inside": port, "from": str(peer[0])})
-            threading.Thread(target=_carry, args=(conn, bridge, port), daemon=True).start()
+            threading.Thread(target=_carry, args=(conn, folder, port), daemon=True).start()
 
     emit({"event": "adapter_control", "control": "exposed_port", "host": host, "port": at,
           "inside": port,
@@ -333,7 +306,7 @@ def serve_exposed(srv: socket.socket, port: int, folder: Path, emit, what: str,
         stop.set()
         saying.join(timeout=5)
         with contextlib.suppress(OSError):
-            said.unlink(missing_ok=True)
+            exposed_file(folder).unlink(missing_ok=True)
         with contextlib.suppress(OSError):
             srv.shutdown(socket.SHUT_RDWR)
         srv.close()

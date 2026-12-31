@@ -291,33 +291,37 @@ def parse_patch(patch: str) -> list[dict]:
 
 
 # Returns: The text of ``path`` (at most ``limit`` bytes; whether it was cut), or None when it
-#   is not a plain file inside ``root``.
+#   is not a plain file inside ``root``. Read by a walk from ``root`` that follows no link
+#   (harness.runtime.anchored): agents work in there, and one could put a link to a file of
+#   the person's in the place of its own between a check of the path and its reading.
 def _read_inside(root: Path, path: Path, limit: int) -> tuple[str, bool] | None:
+    from harness.runtime import anchored
+
     try:
-        real = path.resolve()
-        if path.is_symlink() or not real.is_file() or Path(root).resolve() not in real.parents:
+        if path.is_symlink():
             return None
-        with open(real, "rb") as fh:
-            data = fh.read(limit + 1)
-    except OSError:
+        top = Path(root).resolve()
+        data = anchored.read_bytes(top, path.resolve().relative_to(top).as_posix(), limit + 1)
+    except (OSError, ValueError):
+        return None
+    if data is None:
         return None
     return data[:limit].decode("utf-8", errors="replace"), len(data) > limit
 
 
 # Returns: The run's working copy ``ws`` against commit ``base`` as a git patch: what git says
 #   changed in its tracked files, then each new file not in its history, as git shows one.
-#   git runs confined there (host_git.run_confined, nothing writable): the copy is the
+#   git runs confined there (host_git.run_confined_each, nothing writable): the copy is the
 #   agents'. Errors: ValueError when git cannot read it.
 def _working_patch(ws: Path, base: str) -> str:
     from harness.runtime import host_git
 
-    proc = host_git.run_confined(ws, "--no-optional-locks", "diff", *host_git.DIFF_FLAGS,
-                                 "--end-of-options", base, "--", timeout=60)
+    proc, listed = host_git.run_confined_each(
+        ws, ("--no-optional-locks", "diff", *host_git.DIFF_FLAGS, "--end-of-options", base, "--"),
+        ("--no-optional-locks", "ls-files", "--others", "--exclude-standard", "-z"), timeout=120)
     if proc.returncode != 0:
         raise ValueError("git could not read the run's working copy")
     parts = [proc.stdout[:MAX_PATCH_BYTES]]
-    listed = host_git.run_confined(ws, "--no-optional-locks", "ls-files", "--others",
-                                   "--exclude-standard", "-z", timeout=60)
     if listed.returncode != 0:
         raise ValueError("git could not list the run's working copy")
     size = len(parts[0])

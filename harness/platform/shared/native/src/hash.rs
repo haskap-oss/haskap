@@ -1,14 +1,30 @@
 // harness/platform/shared/native/src/hash.rs
 // Purpose: SHA-256 and what is made with it (HMAC-SHA256, the digest of a file, of many files on several cores), without
-//   Python's help and so without waiting for its lock.
-// Used by: the parts of entries/ that check, sign or name something by its content.
+//   Python's help and so without waiting for its lock; and quick marks of things for this process alone.
+// Used by: the parts of entries/ that check, sign or name something by its content, record/redaction.rs, ui/kept.rs.
 
 use std::fs;
+use std::hash::{BuildHasher, Hash, RandomState};
 use std::io::{self, Read};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use sha2::{Digest, Sha256};
+
+// Marks things with 128 bits of each, made with keys of this process alone: the same mark is the same thing, and nobody
+// can write a thing that passes for another. Never to be kept beyond the process.
+pub struct Marks([RandomState; 2]);
+
+impl Marks {
+    pub fn new() -> Self {
+        Marks([RandomState::new(), RandomState::new()])
+    }
+
+    pub fn of(&self, thing: impl Hash) -> u128 {
+        let [high, low] = self.0.each_ref().map(|k| u128::from(k.hash_one(&thing)));
+        high << 64 | low
+    }
+}
 
 // Returns: ``bytes`` in hexadecimal digits.
 pub fn hex(bytes: &[u8]) -> String {

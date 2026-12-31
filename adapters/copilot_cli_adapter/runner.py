@@ -954,15 +954,18 @@ class _Runner:
 
 
 # Removes its unpacked cache ``folder`` (its binary unpacks itself there, read-only, at each
-#   start: some 280 MB), made writable first so the run's folder can be removed after it.
+#   start: some 280 MB), made writable first so the run's folder can be removed after it. Its jail
+#   could write there: a link, to a folder of the person's, is not gone into or made writable.
 def drop_cache(folder: Path) -> None:
     import os
     import shutil
 
-    if not folder.is_dir():
+    if folder.is_symlink() or not folder.is_dir():
         return
     for root, dirs, _files in os.walk(folder):
         for name in (root, *(os.path.join(root, d) for d in dirs)):
+            if os.path.islink(name):
+                continue
             try:
                 os.chmod(name, 0o700)
             except OSError:

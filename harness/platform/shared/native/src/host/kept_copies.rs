@@ -5,6 +5,7 @@
 // Used by: lib.rs (harness/host/kept_copies.py, whose header says what is kept and how; harness/host/run_files.py: snapshot).
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -17,157 +18,48 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 use sha2::{Digest, Sha256};
 
-use crate::files::{self, raised, shown};
+use super::read_before::Reading;
+use crate::files::shown;
 use crate::py::Text;
 use crate::val::{self, Dict, TIGHT, Val};
+use crate::walk::{self, About, Folder, Kind, Reader, Walk, python, within};
 
 // How much of a file is read at once.
 const CHUNK: usize = 1 << 20;
 // A file changed this shortly before it was read may have changed again with the same times.
 const RACY_NS: i128 = 20_000_000;
 
-// What the system says of a file, never of what a link names.
-struct About {
-    mode: u32,
-    size: u64,
-    changed: i128,
-    // Its status' own change (Windows: when it was made).
-    altered: i128,
-    ino: u64,
-    kind: Kind,
+// Returns: What the link ``name`` in ``at`` names, as Python has it. Errors: Python's own.
+fn target(at: &Folder, name: &OsStr) -> PyResult<Text> {
+    let to = at.link(name).map_err(|e| python(&e, &at.path.join(name)))?;
+    Python::attach(|py| shown(py, &to))
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    File,
-    Folder,
-    Link,
-    // A pipe, a socket or a device.
-    Other,
-}
-
-#[cfg(unix)]
-fn about(path: &Path) -> io::Result<About> {
-    use std::os::unix::fs::MetadataExt;
-    let m = path.symlink_metadata()?;
-    let ns = |s: i64, n: i64| i128::from(s) * 1_000_000_000 + i128::from(n);
-    let kind = m.file_type();
-    Ok(About {
-        mode: m.mode() & 0o7777,
-        size: m.len(),
-        changed: ns(m.mtime(), m.mtime_nsec()),
-        altered: ns(m.ctime(), m.ctime_nsec()),
-        ino: m.ino(),
-        kind: if kind.is_file() {
-            Kind::File
-        } else if kind.is_dir() {
-            Kind::Folder
-        } else if kind.is_symlink() {
-            Kind::Link
-        } else {
-            Kind::Other
-        },
-    })
-}
-
-// (Which file one is, Windows tells Python alone.)
-#[cfg(not(unix))]
-fn about(path: &Path) -> io::Result<About> {
-    let told = |py: Python<'_>| -> PyResult<About> {
-        let m = py.import("os")?.call_method1("lstat", (path,))?;
-        let (mode, of) = (m.getattr("st_mode")?.extract::<u32>()?, |k: &str| {
-            m.getattr(k)
-        });
-        Ok(About {
-            mode: mode & 0o7777,
-            size: of("st_size")?.extract()?,
-            changed: of("st_mtime_ns")?.extract()?,
-            altered: of("st_ctime_ns")?.extract()?,
-            ino: of("st_ino")?.extract()?,
-            kind: match mode & 0o170_000 {
-                0o100_000 => Kind::File,
-                0o040_000 => Kind::Folder,
-                0o120_000 => Kind::Link,
-                _ => Kind::Other,
-            },
-        })
-    };
-    Python::attach(told).map_err(io::Error::other)
-}
-
-// Returns: What the link ``path`` names, as Python has it. Errors: Python's own.
-fn target(path: &Path) -> PyResult<Text> {
-    Python::attach(|py| {
-        if cfg!(windows) {
-            return py
-                .import("os")?
-                .call_method1("readlink", (path,))?
-                .extract();
-        }
-        let to = path.read_link().map_err(|e| raised(py, &e, path))?;
-        shown(py, &to)
-    })
-}
-
-// Returns: ``error`` of ``path`` as Python raises it.
-fn python(error: &io::Error, path: &Path) -> PyErr {
-    Python::attach(|py| raised(py, error, path))
-}
-
-// One thing in a folder: its name, and whether it is a folder, or a link to one.
+// One thing in a folder: its name, as Python has it too, and whether it is a folder, or a link to one.
 struct Item {
     name: Text,
-    path: PathBuf,
+    own: OsString,
     folder: bool,
+    link: bool,
 }
 
 // Returns: What is in folder ``at``, in the order the system gives it. Errors: The folder's.
-fn listed(at: &Path) -> io::Result<Vec<Item>> {
-    let mut out = Vec::new();
-    for entry in std::fs::read_dir(at)? {
-        let entry = entry?;
-        let path = entry.path();
-        let kind = entry.file_type();
-        let mut folder = kind.as_ref().is_ok_and(|k| k.is_dir());
-        if !folder && kind.is_ok_and(|k| k.is_symlink()) {
-            folder = path.is_dir() && !is_junction(&path);
-        }
-        let name = entry.file_name();
-        let name = match name.to_str() {
-            Some(name) => name.into(),
-            None => Python::attach(|py| shown(py, Path::new(&name))).unwrap_or_default(),
-        };
-        out.push(Item { name, path, folder });
-    }
-    Ok(out)
-}
-
-// Returns: Whether ``path`` is a Windows junction, which Python takes for no folder and no link.
-fn is_junction(path: &Path) -> bool {
-    cfg!(windows)
-        && Python::attach(|py| {
-            let told = py.import("os.path")?.call_method1("isjunction", (path,))?;
-            told.is_truthy()
-        })
-        .unwrap_or(false)
-}
-
-fn within(folder: &Text, name: &Text) -> Text {
-    let mut out = folder.clone();
-    if !out.is_empty() {
-        out.push("/");
-    }
-    out.push(name);
-    out
+fn listed(at: &Folder) -> io::Result<Vec<Item>> {
+    let all = at.list()?.into_iter().map(|(own, kind)| Item {
+        name: walk::text(&own),
+        folder: kind == Kind::Folder || kind == Kind::Link && at.leads_to_folder(&own),
+        link: kind == Kind::Link,
+        own,
+    });
+    Ok(all.collect())
 }
 
 fn hex(digest: impl AsRef<[u8]>) -> String {
     digest.as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-// Hands ``each`` file ``path`` a piece at a time.
-fn pieces(path: &Path, mut each: impl FnMut(&[u8])) -> io::Result<()> {
-    let mut file = File::open(path)?;
+// Hands ``each`` what is in ``file`` a piece at a time.
+pub fn pieces(mut file: File, mut each: impl FnMut(&[u8])) -> io::Result<()> {
     let mut piece = Vec::with_capacity(CHUNK.min(1 << 16));
     loop {
         piece.clear();
@@ -178,54 +70,64 @@ fn pieces(path: &Path, mut each: impl FnMut(&[u8])) -> io::Result<()> {
     }
 }
 
-fn sha_of(path: &Path) -> io::Result<String> {
+fn sha_of(file: File) -> io::Result<String> {
     let mut sha = Sha256::new();
-    pieces(path, |p| sha.update(p))?;
+    pieces(file, |p| sha.update(p))?;
     Ok(hex(sha.finalize()))
 }
 
 // ---------------------------------------------------------------- a snapshot
 
 // Returns: Every file under ``root`` (no link followed, .git left out) by its path in it: its sha256, "link:<target>" for a
-//   link, "special" for what is no file, "unreadable"; at most ``most`` of them.
-fn snapshot(root: &Path, most: usize) -> IndexMap<Text, Text> {
+//   link, "special" for what is no file, "unreadable"; at most ``most`` of them. ``anew``: each file is read, else those
+//   that are as they were when they were last read are not.
+fn snapshot(from: &Path, most: usize, anew: bool) -> IndexMap<Text, Text> {
     let mut out = IndexMap::new();
-    let mut todo = vec![(root.to_owned(), Text::default())];
-    while let Some((here, rel)) = todo.pop() {
-        let (mut folders, mut names): (Vec<Item>, Vec<Item>) = match listed(&here) {
-            Ok(all) => all.into_iter().partition(|i| i.folder),
-            Err(_) => continue,
+    let Ok(root) = Folder::open(from) else {
+        return out;
+    };
+    let mut reading = Reading::of(from, anew);
+    let mut todo = Walk::new(root, Text::default());
+    while let Some((rel, at)) = todo.next() {
+        let Ok((at, all)) = at.and_then(|at| listed(&at).map(|all| (at, all))) else {
+            continue;
         };
+        let (mut folders, mut names): (Vec<Item>, Vec<Item>) =
+            all.into_iter().partition(|i| i.folder);
         names.sort_by(|a, b| a.name.cmp(&b.name));
         for item in names {
-            let said = match about(&item.path) {
-                Ok(a) if a.kind == Kind::Link => target(&item.path).map(|to| {
+            let said = match at.about(&item.own) {
+                Ok(a) if a.kind == Kind::Link => target(&at, &item.own).map(|to| {
                     let mut said = Text::from("link:");
                     said.push(to);
                     said
                 }),
-                Ok(a) if a.kind == Kind::File => match sha_of(&item.path) {
-                    Ok(sha) => Ok(sha.into()),
-                    Err(e) => Err(python(&e, &item.path)),
+                Ok(a) if a.kind == Kind::File => match reading.sha(&at, &item.own, &a) {
+                    Ok(sha) => Ok(hex(sha).into()),
+                    Err(e) => Err(python(&e, &at.path)),
                 },
                 Ok(_) => Ok("special".into()),
                 Err(e) if is_gone(&e) => Ok("special".into()),
-                Err(e) => Err(python(&e, &item.path)),
+                Err(e) => Err(python(&e, &at.path)),
             };
             let said = said.unwrap_or_else(|_| "unreadable".into());
             out.insert(within(&rel, &item.name), said);
             if out.len() >= most {
+                reading.keep(from);
                 return out;
             }
         }
         // (The last put on is the next looked into.)
         folders.sort_by(|a, b| b.name.cmp(&a.name));
-        for item in folders.into_iter().filter(|i| !i.name.is(".git")) {
-            if !item.path.is_symlink() {
-                todo.push((item.path, within(&rel, &item.name)));
-            }
+        for item in folders
+            .into_iter()
+            .filter(|i| !i.name.is(".git") && !i.link)
+        {
+            let rel = within(&rel, &item.name);
+            todo.push(&at, item.own, rel);
         }
     }
+    reading.keep(from);
     out
 }
 
@@ -447,14 +349,14 @@ fn group_of<'a>(rel: &'a Text, groups: &HashSet<Text>) -> Option<&'a [u8]> {
         .find(|at| groups.contains(&Text::part(at)))
 }
 
-// Returns: (its sha256, whether it is Git's blob ``oid``) of file ``path``, ``size`` bytes long.
-fn digests(path: &Path, size: u64, oid: &str) -> io::Result<(String, bool)> {
+// Returns: (its sha256, whether it is Git's blob ``oid``) of ``file``, ``size`` bytes long.
+fn digests(file: File, size: u64, oid: &str) -> io::Result<(String, bool)> {
     let head = format!("blob {size}\0");
     let mut sha = Sha256::new();
     let of_git = match oid.len() {
         40 => {
             let mut git = sha1_smol::Sha1::from(&head);
-            pieces(path, |p| {
+            pieces(file, |p| {
                 sha.update(p);
                 git.update(p);
             })?;
@@ -462,14 +364,14 @@ fn digests(path: &Path, size: u64, oid: &str) -> io::Result<(String, bool)> {
         }
         64 => {
             let mut git = Sha256::new_with_prefix(&head);
-            pieces(path, |p| {
+            pieces(file, |p| {
                 sha.update(p);
                 git.update(p);
             })?;
             hex(git.finalize())
         }
         _ => {
-            pieces(path, |p| sha.update(p))?;
+            pieces(file, |p| sha.update(p))?;
             String::new()
         }
     };
@@ -490,23 +392,31 @@ struct Found {
 //   gone again.
 fn found(ws: &Path, apart: impl Fn(&Text) -> bool) -> PyResult<Found> {
     let mut out = Found::default();
-    let mut todo = vec![(ws.to_owned(), Text::default())];
-    while let Some((here, rel)) = todo.pop() {
-        let Ok(all) = listed(&here) else {
+    let Ok(root) = Folder::open(ws) else {
+        out.unread.push(".".into());
+        return Ok(out);
+    };
+    let mut todo = Walk::new(root, Text::default());
+    while let Some((rel, at)) = todo.next() {
+        let Ok((at, all)) = at.and_then(|at| listed(&at).map(|all| (at, all))) else {
             out.unread
                 .push(if rel.is_empty() { ".".into() } else { rel });
             continue;
         };
         let (folders, names): (Vec<Item>, Vec<Item>) = all.into_iter().partition(|i| i.folder);
+        let about = |item: &Item| {
+            let now = at.about(&item.own);
+            now.map_err(|e| python(&e, &at.path.join(&item.own)))
+        };
         let mut inside = Vec::new();
         for item in folders {
             let rel = within(&rel, &item.name);
-            let now = about(&item.path).map_err(|e| python(&e, &item.path))?;
+            let now = about(&item)?;
             if now.kind == Kind::Link {
-                out.links.insert(rel, Val::Str(target(&item.path)?));
+                out.links.insert(rel, Val::Str(target(&at, &item.own)?));
             } else {
                 out.folders.insert(rel.clone(), Val::Int(now.mode.into()));
-                inside.push((item.path, rel));
+                inside.push((item.own, rel));
             }
         }
         for item in names {
@@ -514,10 +424,10 @@ fn found(ws: &Path, apart: impl Fn(&Text) -> bool) -> PyResult<Found> {
             if apart(&rel) {
                 continue;
             }
-            let now = about(&item.path).map_err(|e| python(&e, &item.path))?;
+            let now = about(&item)?;
             match now.kind {
                 Kind::Link => {
-                    out.links.insert(rel, Val::Str(target(&item.path)?));
+                    out.links.insert(rel, Val::Str(target(&at, &item.own)?));
                 }
                 Kind::File => {
                     out.files.insert(rel, now);
@@ -526,7 +436,9 @@ fn found(ws: &Path, apart: impl Fn(&Text) -> bool) -> PyResult<Found> {
                 Kind::Folder | Kind::Other => {}
             }
         }
-        todo.extend(inside.into_iter().rev());
+        for (name, rel) in inside.into_iter().rev() {
+            todo.push(&at, name, rel);
+        }
     }
     Ok(out)
 }
@@ -587,6 +499,8 @@ fn keep(
     } = found(&asked.ws, |rel| {
         own.contains(rel) || instead.iter().any(|(name, _)| name == rel)
     })?;
+    let root = Folder::open(&asked.ws).map_err(|e| python(&e, &asked.ws))?;
+    let mut reader = Reader::new(root);
     let groups = large(&asked.ignored, &files, asked.limits);
     let (mut rows, mut seen) = (
         Dict::with_capacity(files.len()),
@@ -604,8 +518,9 @@ fn keep(
         let (sha, how) = match was {
             Some(was) => (was.sha.clone(), was.how.clone()),
             None => {
-                let path = place(&asked.ws, rel)?;
-                let read = digests(&path, now.size, oid(rel).unwrap_or(""));
+                let path = walk::path_of(rel)?;
+                let read = reader.file(&path);
+                let read = read.and_then(|f| digests(f, now.size, oid(rel).unwrap_or("")));
                 let Ok((mut sha, is_git)) = read else {
                     unread.push(rel.clone());
                     continue;
@@ -618,7 +533,7 @@ fn keep(
                     "s"
                 };
                 if how == "s" && !store.has(&sha) {
-                    match store.put(|each| pieces(&path, each)) {
+                    match store.put(|each| pieces(reader.file(&path)?, each)) {
                         Ok(kept) => sha = kept,
                         Err(e) if Python::attach(|py| e.is_instance_of::<PyOSError>(py)) => {
                             unread.push(rel.clone());
@@ -708,23 +623,18 @@ fn large(ignored: &[Text], files: &IndexMap<Text, About>, limits: Limits) -> Has
     over.map(|(group, _)| group).collect()
 }
 
-// Returns: Where path ``rel`` of a working copy is in ``ws``.
-fn place(ws: &Path, rel: &Text) -> PyResult<PathBuf> {
-    match std::str::from_utf8(rel.as_ref()) {
-        Ok(rel) => Ok(ws.join(rel)),
-        Err(_) => Python::attach(|py| files::within(py, ws, rel)),
-    }
-}
-
 // Returns: The paths of ``rows`` (a list's files) that are not to be had: neither kept in ``store`` (one that is to be, for
 //   ``kept``) nor as they were in one of the working copies ``sources``, each with the index of it; with how each was kept.
-fn missing(
+fn missing<'a>(
     store: &Store,
     rows: &Dict,
     kept: bool,
-    sources: &[(PathBuf, Index)],
+    sources: &'a [(PathBuf, Index)],
 ) -> PyResult<Vec<(Text, Text)>> {
     let mut out = Vec::new();
+    let open =
+        |(ws, index): &'a (PathBuf, Index)| Some((Reader::new(Folder::open(ws).ok()?), index));
+    let mut sources: Vec<_> = sources.iter().filter_map(open).collect();
     for (rel, row) in rows {
         let Some([_, size, _, Val::Str(sha), Val::Str(how)]) = row.list() else {
             return Err(PyValueError::new_err("not a list Haskap keeps"));
@@ -733,9 +643,10 @@ fn missing(
             continue;
         }
         let mut there = false;
-        for (ws, index) in sources {
-            let path = place(ws, rel)?;
-            let Ok(now) = about(&path) else {
+        let path = walk::path_of(rel)?;
+        for (reader, index) in &mut sources {
+            let now = reader.way(&path).and_then(|(at, name)| at.about(name));
+            let Ok(now) = now else {
                 continue;
             };
             if now.kind != Kind::File || size.whole() != Some(now.size.into()) {
@@ -743,7 +654,10 @@ fn missing(
             }
             let same = match index.known(rel, &now) {
                 Some(was) if !was.sha.is_empty() => sha.is(&was.sha),
-                _ => sha_of(&path).is_ok_and(|is| sha.is(&is)),
+                _ => reader
+                    .file(&path)
+                    .and_then(sha_of)
+                    .is_ok_and(|is| sha.is(&is)),
             };
             if same {
                 there = true;
@@ -757,6 +671,20 @@ fn missing(
     Ok(out)
 }
 
+// Copies plain file ``name`` in ``at`` to ``to``, handing each piece to ``each``. Returns: Its bytes. Errors: The system's.
+fn copy(at: &Folder, name: &OsStr, to: &Path, mut each: impl FnMut(&[u8])) -> io::Result<u64> {
+    let from = at.file(name)?;
+    let (mut out, mut wrong, mut size) = (File::create(to)?, None, 0);
+    pieces(from, |piece| {
+        each(piece);
+        size += piece.len() as u64;
+        if wrong.is_none() {
+            wrong = out.write_all(piece).err();
+        }
+    })?;
+    wrong.map_or(Ok(size), Err)
+}
+
 #[pymodule(name = "kept_copies")]
 pub mod part {
     use super::*;
@@ -765,10 +693,26 @@ pub mod part {
     #[pyfunction]
     fn snapshot(py: Python<'_>, root: PathBuf, most: usize) -> PyResult<Bound<'_, PyDict>> {
         let out = PyDict::new(py);
-        for (rel, said) in py.detach(|| super::snapshot(&root, most)) {
+        for (rel, said) in py.detach(|| super::snapshot(&root, most, true)) {
             out.set_item(rel, said)?;
         }
         Ok(out)
+    }
+
+    // Returns: What tells folder ``root`` as it is now from itself changed: the sha256 of its snapshot, for which only the
+    //   files that changed since the last one are read.
+    #[pyfunction]
+    fn mark(py: Python<'_>, root: PathBuf, most: usize) -> String {
+        py.detach(|| {
+            let mut whole = Sha256::new();
+            for (rel, said) in super::snapshot(&root, most, false) {
+                for part in [&rel, &said] {
+                    whole.update((part.as_ref().len() as u64).to_le_bytes());
+                    whole.update(part);
+                }
+            }
+            hex(whole.finalize())
+        })
     }
 
     // Returns: (the sha256 of the list of the working copy ``asked`` names, the index of it as JSON).
@@ -783,25 +727,98 @@ pub mod part {
         Ok((sha, PyBytes::new(py, &index)))
     }
 
-    // Returns: The names of the files under folder ``root``, each after ``before``.
+    // Returns: The names of the files under folder ``rel`` of ``ws``, each after ``rel``; none where that is no folder, or a
+    //   link is on the way to it.
     #[pyfunction]
-    fn names(py: Python<'_>, root: PathBuf, before: Text) -> PyResult<Vec<Text>> {
+    fn names(py: Python<'_>, ws: PathBuf, rel: Text) -> PyResult<Vec<Text>> {
         let mut out: Vec<Text> = Vec::new();
-        let mut todo = vec![(root, before)];
+        let path = walk::path_of(&rel)?;
         py.detach(|| {
-            while let Some((here, rel)) = todo.pop() {
-                for item in listed(&here).unwrap_or_default() {
+            let Ok(root) = Folder::open(&ws).and_then(|ws| ws.at(&path)) else {
+                return;
+            };
+            let mut todo = Walk::new(root, rel);
+            while let Some((rel, at)) = todo.next() {
+                let Ok((at, all)) = at.and_then(|at| listed(&at).map(|all| (at, all))) else {
+                    continue;
+                };
+                for item in all {
                     let rel = within(&rel, &item.name);
                     if !item.folder {
                         out.push(rel);
-                    } else if !item.path.is_symlink() {
-                        todo.push((item.path, rel));
+                    } else if !item.link {
+                        todo.push(&at, item.own, rel);
                     }
                 }
             }
         });
         out.sort();
         Ok(out)
+    }
+
+    // Copies the plain files under folder ``rel`` of ``ws`` to ``dest``, but for those it has already.
+    // Errors: Python's own OSError.
+    #[pyfunction]
+    fn add(py: Python<'_>, ws: PathBuf, rel: Text, dest: PathBuf) -> PyResult<()> {
+        let path = walk::path_of(&rel)?;
+        py.detach(|| {
+            let Ok(root) = Folder::open(&ws).and_then(|ws| ws.at(&path)) else {
+                return Ok(());
+            };
+            let mut todo = Walk::new(root, Text::default());
+            while let Some((rel, at)) = todo.next() {
+                let Ok((at, all)) = at.and_then(|at| at.list().map(|all| (at, all))) else {
+                    continue;
+                };
+                let to = dest.join(walk::path_of(&rel)?);
+                std::fs::create_dir_all(&to).map_err(|e| python(&e, &to))?;
+                for (name, kind) in all {
+                    let to = to.join(&name);
+                    if kind == Kind::Folder {
+                        let rel = within(&rel, &walk::text(&name));
+                        todo.push(&at, name, rel);
+                    } else if kind == Kind::File && !to.exists() {
+                        copy(&at, &name, &to, |_| ()).map_err(|e| python(&e, &to))?;
+                    }
+                }
+            }
+            Ok(())
+        })
+    }
+
+    // Copies file ``rel`` of ``ws`` to ``to`` when it is a plain file of ``size`` bytes and sha256 ``sha``.
+    // Returns: Whether it was; nothing is left at ``to`` when not.
+    #[pyfunction]
+    fn take(
+        py: Python<'_>,
+        ws: PathBuf,
+        rel: Text,
+        to: PathBuf,
+        size: u64,
+        sha: &str,
+    ) -> PyResult<bool> {
+        let path = walk::path_of(&rel)?;
+        Ok(py.detach(|| {
+            let Ok(ws) = Folder::open(&ws) else {
+                return false;
+            };
+            let Ok((at, name)) = ws.way(&path) else {
+                return false;
+            };
+            if at
+                .about(name)
+                .is_ok_and(|a| a.kind != Kind::File || a.size != size)
+            {
+                return false;
+            }
+            let mut read = Sha256::new();
+            let copied = copy(&at, name, &to, |piece| read.update(piece));
+            if copied.is_ok_and(|n| n == size) && hex(read.finalize()) == sha {
+                return true;
+            }
+            let _ = std::fs::remove_file(&to);
+            false
+        }))
     }
 
     // Returns: super::missing's; ``sources``: each working copy with where the index of it is.

@@ -1083,11 +1083,13 @@ def _notes_args(ctx) -> list[str]:
 def _answer(ctx, result: dict) -> tuple:
     import hashlib
 
+    from adapters._shared import outputs as collect_outputs
+
     text = str(result.get("result") or "").strip()
     if not text:
         return ()
     path = ctx.outputs_dir / ANSWER
-    path.write_text(text + "\n", encoding="utf-8")
+    collect_outputs.put(ctx, ANSWER, text + "\n")
     return (OutputFile(name="answer", kind="document", path=path,
                        sha256=hashlib.sha256(path.read_bytes()).hexdigest()),)
 

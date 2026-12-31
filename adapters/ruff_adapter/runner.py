@@ -37,6 +37,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import lint, said, scanner
+from adapters._shared import outputs as collect_outputs
 from adapters.gitleaks_adapter.runner import SHIM, asked_formats, each_format
 
 SELECT = "E4,E7,E9,F,B,PLE"
@@ -249,8 +250,7 @@ def _graph_outcome(ctx, returncode, outputs, problems):
         # writes \\).
         data = {k.replace("\\", "/"): [v.replace("\\", "/") for v in vs]
                 for k, vs in data.items()}
-        (ctx.outputs_dir / GRAPH).write_text(json.dumps(data, indent=2) + "\n",
-                                             encoding="utf-8")
+        collect_outputs.put(ctx, GRAPH, json.dumps(data, indent=2) + "\n")
     edges = sum(len(v) for v in data.values())
     return Outcome(status="completed", outputs=outputs,
                    detail=f"ruff mapped {len(data)} Python files and {edges} imports between "

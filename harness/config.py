@@ -13,8 +13,7 @@
 # penalties: provider defaults are taken for those (penalties hurt on code,
 # which repeats identifiers).
 #
-# The configuration types are pydantic models: their class docstrings and
-# field descriptions are their JSON schema text and stay as they are.
+# The configuration types are records with checked fields (harness.runtime.typed).
 
 from __future__ import annotations
 
@@ -23,7 +22,10 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import (
+
+from harness import paths
+from harness.paths import harness_root
+from harness.runtime.typed import (
     BaseModel,
     ConfigDict,
     Field,
@@ -32,9 +34,6 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-
-from harness import paths
-from harness.paths import harness_root
 
 
 # Returns: The provider's stated output ceiling for a model: the capability

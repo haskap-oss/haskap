@@ -416,7 +416,7 @@ def test_the_cover_folders_it_made_are_taken_away_after(tmp_path):
     (ws / ".roo" / "mcp.json").mkdir()
     record.write_text(json.dumps([str(ws / ".roo"), str(ws / ".roo" / "tools"),
                                   str(ws / ".roo" / "mcp.json")]), encoding="utf-8")
-    runner.unmade(record)
+    runner.unmade(record, ws)
     assert list(ws.iterdir()) == [] and not record.exists()
     (ws / ".roo" / "tools").mkdir(parents=True)
     (ws / ".roo" / "rules.md").write_text("own\n", encoding="utf-8")
@@ -424,9 +424,9 @@ def test_the_cover_folders_it_made_are_taken_away_after(tmp_path):
     (ws / ".roo" / "mcp.json" / "x").write_text("", encoding="utf-8")
     record.write_text(json.dumps([str(ws / ".roo" / "tools"), str(ws / ".roo" / "mcp.json")]),
                       encoding="utf-8")
-    runner.unmade(record)
+    runner.unmade(record, ws)
     assert sorted(p.name for p in (ws / ".roo").iterdir()) == ["mcp.json", "rules.md"]
-    runner.unmade(record)  # (no record: nothing)
+    runner.unmade(record, ws)  # (no record: nothing)
 
 
 def test_its_wmic_answers_ps_trees_query_as_wmic_does():

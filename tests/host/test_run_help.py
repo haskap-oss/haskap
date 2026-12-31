@@ -386,7 +386,7 @@ def test_a_plans_estimate_adds_up_its_steps(tmp_path, monkeypatch):
     plan = [{"n": 1, "entry": "gpt-researcher", "entry_point": "research", "does": "a"},
             {"n": 2, "entry": "gpt-researcher", "entry_point": "research", "does": "b",
              "uses": [1]}]
-    monkeypatch.setattr(planner, "get", lambda cid: {"task": {"goal": "g", "title": "t"},
+    monkeypatch.setattr(planner, "get", lambda cid, **_kw: {"task": {"goal": "g", "title": "t"},
                                                      "plan": plan})
     assert plan_runs.own_workflow(planner.get("x")) is None
     status, out = run_help.estimate_for(state, {"planner": "planner-0123456789abcdef",

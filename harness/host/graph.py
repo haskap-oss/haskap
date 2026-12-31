@@ -91,13 +91,14 @@ from harness.host.run_files import (  # noqa: F401 - names others know here
     claim,
     copy_folder,
     discard,
+    mark,
     read_json,
     snapshot,
     write_json,
 )
 from harness.host.workflow import HOST_AGENTS, host_agent_for  # noqa: F401 - names others know here
 from harness.record import events
-from harness.runtime import file_lock
+from harness.runtime import anchored, file_lock
 
 # A person's decisions and the outcome each gives the node.
 DECISIONS = {"approve": "accept", "revise": "revise", "reject": "reject"}
@@ -312,13 +313,14 @@ def _said_for(m, point) -> str:
 # Reads and removes a reviewing turn's verdict file from its working copy.
 # Returns: (verdict, note); ("cannot_verify", why) when there is no readable verdict.
 def _verdict(workspace: Path, name: str) -> tuple[str, str]:
-    p = Path(workspace) / name
-    if p.is_symlink() or not p.is_file():
-        return "cannot_verify", f"it wrote no {name}"
     try:
-        raw = p.read_bytes()[:VERDICT_BYTES + 1]
-        p.unlink()
+        # (The agent could write the working copy: a link at it, or at a folder on the way, is not followed.)
+        with anchored.parent_of(workspace, name) as (d, last):
+            raw = anchored.read_at(d, last, VERDICT_BYTES + 1)
+            anchored.remove_at(d, last)
         doc = json.loads(raw) if len(raw) <= VERDICT_BYTES else None
+    except (anchored.UnsafePath, FileNotFoundError):
+        return "cannot_verify", f"it wrote no {name}"
     except (OSError, ValueError):
         doc = None
     v = doc.get("verdict") if isinstance(doc, dict) else None
@@ -474,12 +476,11 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
             and not workspace.exists():
         # Read files without Edit files: its own copy of the work, which the run never takes. A
         # link stays a link (never what it points to), so nothing outside the copy is copied in.
-        import shutil
+        from harness.runtime import plain_copy
 
         try:
             # (Never the keys for runs in its .env: harness.host.run_key_files.)
-            shutil.copytree(Path(run.workspace), workspace, symlinks=True,
-                            ignore=(shutil.ignore_patterns(".env") if run.run_keys else None))
+            plain_copy.copy_tree(Path(run.workspace), workspace, leave_out=(".env",) if run.run_keys else ())
         except OSError as exc:
             return _failed(f"{node.id}: its copy of the work could not be made: {exc}")
     if aside is not None and aside.fill is not None and not workspace.exists():
@@ -594,7 +595,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
     # requests, its guards' of its commands, and whether it changed the working copy it shares.
     guarded = evidence.mark(Path(run.run_dir))
     calls_before = len(getattr(getattr(run.proxy, "state", None), "calls", None) or ())
-    copy_before = snapshot(workspace) if shared else None
+    copy_before = mark(workspace) if shared else None
     page_before = _page_digest(workspace) if shared else ""
     rec = after.rec if after is not None else None
     while rec is None:
@@ -673,7 +674,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         after = cycle.after(
             rec, model=model, calls=_requests_of(run, rec, calls_before), folder=folder, since=guarded,
             host=str(rec.get("host") or entry_id), moved=_moved,
-            changed=copy_before is not None and snapshot(workspace) != copy_before)
+            changed=copy_before is not None and mark(workspace) != copy_before)
         if after is not None and after.again is not None:
             # The same step, the same task, word for word, on the next model.
             return _run_entry(run, journal, node, visit, results, _moved=after.again, team=team,
@@ -1053,6 +1054,8 @@ def _scan(run: HostRun, journal, check, visit: int, results: dict, entry: str, t
     node = hw.EntryNode(type="entry", id=f"{check.id}-{entry}", entry=entry, entry_point="scan", task=task,
                         workspace="own", machine="local")
     folder = run.host_dir / "nodes" / f"{node.id}-{visit}"
+    # (Made anew when it runs again: a link an earlier scan left there would lead these files elsewhere.)
+    file_lock.rmtree(folder / "workspace", ignore_errors=True)
     (folder / "workspace").mkdir(parents=True, exist_ok=True)
     for name, text in files.items():
         (folder / "workspace" / name).write_text(text, encoding="utf-8")

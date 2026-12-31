@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -340,3 +341,21 @@ def test_a_step_that_tests_its_attempts_is_given_the_runs_test_command(tmp_path)
     assert graph._tests_input(run, SimpleNamespace(inputs=(task,)), tmp_path) == {}
     run.tests = ""
     assert graph._tests_input(run, SimpleNamespace(inputs=(tests,)), tmp_path) == {}
+
+
+# A verdict is read, and removed, only where the reviewing turn's working copy really holds it: a link at the file or
+# at a folder on the way leads neither to a file of the person's.
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows' jail makes no links")
+def test_a_verdict_is_not_read_through_a_link(tmp_path):
+    ws, away = tmp_path / "ws", tmp_path / "away"
+    (ws / "own").mkdir(parents=True)
+    away.mkdir()
+    said = json.dumps({"verdict": "accept", "note": "private"})
+    for at in (ws / "own" / "v.json", away / "v.json"):
+        at.write_text(said, encoding="utf-8")
+    (ws / "led").symlink_to(away)
+    (ws / "v.json").symlink_to(away / "v.json")
+    for name in ("led/v.json", "v.json", "../away/v.json", str(away / "v.json"), "none.json", "own"):
+        assert graph._verdict(ws, name) == ("cannot_verify", f"it wrote no {name}")
+    assert (away / "v.json").read_text(encoding="utf-8") == said
+    assert graph._verdict(ws, "own/v.json") == ("accept", "private") and not (ws / "own" / "v.json").exists()

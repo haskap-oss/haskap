@@ -57,10 +57,9 @@ def _dir(run_dir: Path) -> Path:
 
 
 def _read(path: Path) -> dict | None:
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    from harness.host import run_files
+
+    doc = run_files.read_json(path)
     return doc if isinstance(doc, dict) else None
 
 

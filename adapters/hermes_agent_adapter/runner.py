@@ -135,6 +135,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shlex
@@ -147,6 +148,7 @@ import yaml
 from adapters._shared import grant_env, jail_path, model_env, skills, terminal
 from adapters.hermes_agent_adapter import choices as chosen
 from harness.entries.contract import LaunchPlan, Outcome
+from harness.runtime import anchored
 
 HERE = Path(__file__).resolve().parent
 SHARED = HERE.parent / "_shared" / "injail"
@@ -209,6 +211,10 @@ WEBAPP_INNER = 9130
 # its import leaves out (apps/shared, apps/desktop: manifest install.data).
 PRODUCTS = {"dashboard": ("web", "tui"), "webapp": ("web", "tui", "webapp"), "terminal": ("tui",)}
 FRONTENDS = "frontends"
+# The folders of that home its runs are given to write, each by itself: its session history beside
+# them (STATE_DB) is Haskap's alone to write, once a run has ended, and no run can put a link in the
+# place of it or of one of them.
+WRITTEN = (*KEPT, PACKAGES, "python-extras", FRONTENDS)
 UPSTREAM_APPS = "upstream-apps/apps"
 # Windows: the variable its configuration reads its provider's address from (see the header).
 BASE_ENV = "HASKAP_HERMES_BASE"
@@ -360,14 +366,14 @@ def config(ctx, where: dict | None = None, given: dict | None = None) -> dict:
     }
 
 
-# Returns: The home Haskap keeps for it across runs (harness.entries.homes), with its kept
-#   folders made.
+# Returns: The home Haskap keeps for it across runs (harness.entries.homes), with the folders its
+#   runs write (WRITTEN) made.
 def kept_home(ctx) -> Path:
     from harness.entries import homes
 
     home = homes.home(ctx.entry.id)
-    for name in (*KEPT, PACKAGES):
-        (home / name).mkdir(parents=True, exist_ok=True)
+    for name in WRITTEN:
+        anchored.folder(home, name)
     return home
 
 
@@ -503,7 +509,7 @@ def extras_layer(ctx, python: Path, scratch: Path) -> tuple[Path, Path, dict]:
 
     home = kept_home(ctx)
     layer = extras.site_dir(home)
-    layer.mkdir(parents=True, exist_ok=True)
+    anchored.folder(home, layer.relative_to(home).as_posix())
     pip_bin = scratch / EXTRAS_BIN
     pip_bin.mkdir(parents=True, exist_ok=True)
     env = {"HASKAP_EXTRAS_HOME": str(home), "HASKAP_EXTRAS_LOCK": str(lock_path(ctx.entry)),
@@ -733,7 +739,7 @@ class _Runner:
         # home it always uses), kept in its extras' folder of the home Haskap keeps for it.
         for rel in OWN_INSTALLER:
             link, target = hermes / rel, kept / "python-extras" / "hermes" / rel
-            target.mkdir(parents=True, exist_ok=True)
+            anchored.folder(kept, target.relative_to(kept).as_posix())
             link.parent.mkdir(parents=True, exist_ok=True)
             _keep(target, link)
         if not (hermes / STATE_DB).exists():
@@ -860,7 +866,7 @@ class _Runner:
                               *((Path(task),) if task else ()),
                               *tools, *((interpreter,) if interpreter else ()),
                               *(_windows_ro() if windows else ())),
-                          rw=(ctx.workspace, ctx.outputs_dir, s, kept),
+                          rw=(ctx.workspace, ctx.outputs_dir, s, *(kept / n for n in WRITTEN)),
                           sealed=(conf, allow, dotenv, shell.parent),
                           # Its Webapp's inner port (behind surfaces.py's listener).
                           preview_exclude=(WEBAPP_INNER,) if point == "webapp" else (),
@@ -876,9 +882,10 @@ class _Runner:
     # Empties its .env (its connected accounts' tokens, written for this run only), however the
     #   run ended: harness.entries.run calls it after a stop, a refusal or a failure too.
     def ended(self, ctx):
-        dotenv = ctx.scratch / "hermes-home" / ".env"
-        if dotenv.is_file() and not dotenv.is_symlink():
-            dotenv.write_text("", encoding="utf-8")
+        # (Never through a link its jail left in the place of the file or of its folder.)
+        with contextlib.suppress(anchored.UnsafePath):
+            if anchored.read_bytes(ctx.scratch, "hermes-home/.env") is not None:
+                anchored.write_bytes(ctx.scratch, "hermes-home/.env", b"")
 
     # Returns: For solve, completed when it exited 0 and its last event is a result with exit
     #   code 0 and no error, every output present; for gateway and cron, completed when it
@@ -887,7 +894,7 @@ class _Runner:
         self.ended(ctx)
         # What its run added to its session history, merged into the home Haskap keeps for it.
         db = ctx.scratch / "hermes-home" / STATE_DB
-        if db.is_file() and not db.is_symlink():
+        if db.is_file() and not db.is_symlink() and not db.parent.is_symlink():
             from adapters.hermes_agent_adapter import sessions
 
             try:

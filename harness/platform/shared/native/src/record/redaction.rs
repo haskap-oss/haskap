@@ -5,7 +5,8 @@
 // Used by: lib.rs (harness/record/redaction.py, whose header says what is found and what is not).
 
 use std::borrow::Cow;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::collections::HashSet;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use aho_corasick::{AhoCorasick, MatchKind};
 use indexmap::IndexMap;
@@ -15,6 +16,7 @@ use pyo3::sync::MutexExt;
 use pyo3::types::{IntoPyDict, PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 
 use crate::chars;
+use crate::hash::Marks;
 use crate::py::Text;
 use crate::sre::{Match, Regex, Subject, pattern};
 
@@ -546,8 +548,43 @@ fn count(counts: &mut Counts, name: &str, n: usize) {
     }
 }
 
+// Which texts were read before and held nothing to take out: a page that is asked for again and again is nearly all
+// such texts. Kept as 128 bits of each, made with keys of this process alone, so that nobody can write a text that
+// passes for another; never the text. They are of the text and of all that a Cleaner goes by, so one that knows
+// another secret takes nothing for read.
+struct Read {
+    marks: Marks,
+    // The last ones added, and those before them, which go when the last are many.
+    held: Mutex<[HashSet<u128>; 2]>,
+}
+
+static READ: LazyLock<Read> = LazyLock::new(|| Read {
+    marks: Marks::new(),
+    held: Mutex::default(),
+});
+// How many of the last are kept, and the shortest text that is: a shorter one is read as fast as it is looked up.
+const MOST_READ: usize = 16_384;
+const SHORTEST: usize = 16;
+
+impl Read {
+    fn has(&self, mark: u128) -> bool {
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        held.iter().any(|h| h.contains(&mark))
+    }
+
+    fn add(&self, mark: u128) {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        if held[0].len() >= MOST_READ {
+            held[1] = std::mem::take(&mut held[0]);
+        }
+        held[0].insert(mark);
+    }
+}
+
 // What is taken out: the exact secret values known, and what the rules find.
 struct Cleaner {
+    // What it goes by, for READ.
+    mark: u128,
     known: Option<AhoCorasick>,
     rules: Arc<Rules>,
     // Sign-in codes only on a line about signing in (harness.context.project_sources: records full of numbers).
@@ -555,6 +592,22 @@ struct Cleaner {
 }
 
 impl Cleaner {
+    // Returns: What ``text`` gives, a text that held nothing before not read again.
+    fn once(&self, text: &[u8], counts: &mut Counts) -> Option<Vec<u8>> {
+        if text.len() < SHORTEST {
+            return self.text(text, counts);
+        }
+        let mark = READ.marks.of((self.mark, text));
+        if READ.has(mark) {
+            return None;
+        }
+        let new = self.text(text, counts);
+        if new.is_none() && counts.is_empty() {
+            READ.add(mark);
+        }
+        new
+    }
+
     // Returns: ``text`` with each secret found replaced: known values first, then the rules, the secret scan's
     //   shapes, and sign-in codes when the text talks about signing in or reads like a sign-in mail;
     //   None where nothing is. Adds each replacement to ``counts``.
@@ -717,9 +770,9 @@ impl Redactor {
         };
         let mut counts = Counts::new();
         let new = if text.len() > LONG {
-            py.detach(|| self.cleaner.text(text, &mut counts))
+            py.detach(|| self.cleaner.once(text, &mut counts))
         } else {
-            self.cleaner.text(text, &mut counts)
+            self.cleaner.once(text, &mut counts)
         };
         if !counts.is_empty() {
             let mut all = self
@@ -849,8 +902,10 @@ impl Redactor {
             let (name, find): (String, Any<'_>) = one?.extract()?;
             shapes.push((name, find.getattr("pattern")?.extract()?));
         }
+        let known: Vec<&[u8]> = values.iter().map(AsRef::as_ref).collect();
         Ok(Redactor {
             cleaner: Cleaner {
+                mark: READ.marks.of((known, &shapes, sign_in_lines)),
                 known: (!values.is_empty()).then_some(made),
                 rules: Rules::of(py, shapes)?,
                 lines: sign_in_lines,
@@ -923,6 +978,23 @@ pub mod part {
 mod tests {
     use super::*;
     use crate::sre::IGNORECASE;
+
+    // What was read is kept up to a bound, the last of it always there, and each Cleaner's apart.
+    #[test]
+    fn texts_read_are_kept_within_a_bound() {
+        let read = Read {
+            marks: Marks::new(),
+            held: Mutex::default(),
+        };
+        for i in 0..3 * MOST_READ {
+            read.add(read.marks.of((1_u128, i)));
+            assert!(read.has(read.marks.of((1_u128, i))) && !read.has(read.marks.of((2_u128, i))));
+        }
+        assert!(!read.has(read.marks.of((1_u128, 0_usize))));
+        assert!(read.has(read.marks.of((1_u128, 2 * MOST_READ))));
+        let held = read.held.lock().unwrap();
+        assert!(held.iter().all(|h| h.len() <= MOST_READ));
+    }
 
     #[test]
     fn every_pattern_is_one_that_is_read() {
