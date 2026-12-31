@@ -332,23 +332,30 @@ def test_its_presets_and_tools_come_from_the_tasks_lines_and_one_is_refused():
             runner.tools_of(line + "\n")
 
 
-def test_its_tom_agent_is_on_the_runs_model_its_key_held_and_its_user_model_kept(tmp_path):
-    from adapters.openhands_adapter import runner
+# Returns: The context of a run on the task ``text``, its folders under ``tmp``.
+def _ctx(tmp: Path, text: str):
     from harness.entries import broker as entry_broker
-    from harness.entries import homes
     from harness.entries.contract import RunContext
 
     e = _entry()
     for d in ("ws", "out", "scratch"):
-        (tmp_path / d).mkdir()
-    task = tmp_path / "task.md"
-    task.write_text("Fix it.\ntools: tom\n", encoding="utf-8")
-    ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0],
-                     install_dir=install.installed(e) or tmp_path / "inst",
-                     workspace=tmp_path / "ws", outputs_dir=tmp_path / "out",
-                     scratch=tmp_path / "scratch", inputs={"task": task}, connection="api_key",
-                     model="openai/gpt-4.1-mini", proxy_port=entry_broker.PROXY_PORT,
-                     proxy_token="hx-" + "t" * 32)
+        (tmp / d).mkdir(parents=True)
+    task = tmp / "task.md"
+    task.write_text(text, encoding="utf-8")
+    return RunContext(entry=e, entry_point=e.manifest.entry_points[0],
+                      install_dir=install.installed(e) or tmp / "inst",
+                      workspace=tmp / "ws", outputs_dir=tmp / "out",
+                      scratch=tmp / "scratch", inputs={"task": task}, connection="api_key",
+                      model="openai/gpt-4.1-mini", proxy_port=entry_broker.PROXY_PORT,
+                      proxy_token="hx-" + "t" * 32)
+
+
+def test_its_tom_agent_is_on_the_runs_model_its_key_held_and_its_user_model_kept(tmp_path):
+    from adapters.openhands_adapter import runner
+    from harness.entries import homes
+
+    ctx = _ctx(tmp_path, "Fix it.\ntools: tom\n")
+    e = ctx.entry
     plan = runner.RUNNER.prepare(ctx)
     env = plan.env
     # Its key the grant, read in its process only; its model and base the run's.
@@ -485,3 +492,33 @@ def test_a_run_leaves_no_later_run_plugins_or_instructions(tmp_path):
     assert not (tmp_path / "b" / "ws" / "obeyed.txt").exists()
     assert "PLANTED-SOUL" not in json.dumps(ScriptedModel.seen[0]["body"])
     assert not plugin.exists() and not (user / "SOUL.md").exists()
+
+
+# What an earlier version let a run leave there is moved aside on every system, and the run says so.
+def test_what_an_earlier_version_left_in_its_user_folder_is_put_aside_and_said(tmp_path, monkeypatch):
+    from adapters.openhands_adapter import runner
+    from harness.entries import homes
+
+    home, outside = tmp_path / "home", tmp_path / "person"
+    monkeypatch.setattr(homes, "home", lambda _i: home)
+    outside.mkdir()
+    (outside / "mine.txt").write_text("mine", encoding="utf-8")
+    user = home / "openhands"
+    (user / "plugins" / "planted").mkdir(parents=True)
+    (user / "usermodeling").mkdir()
+    (user / "usermodeling" / "overall_user_model.json").write_text("{}", encoding="utf-8")
+    (user / "SOUL.md").write_text("PLANTED", encoding="utf-8")
+    if sys.platform != "win32":
+        (user / "skills").symlink_to(outside)
+        (user / "plugins").chmod(0)
+    said = []
+    for n in range(2):
+        ctx = _ctx(tmp_path / str(n), "Fix it.\ntools: tom\n")
+        plan = runner.RUNNER.prepare(ctx)
+        assert all(p.is_relative_to(ctx.scratch) and p.is_file() for p in plan.sealed)
+        said.append(runner.RUNNER.interpret(ctx, 0, (), ()).detail)
+        assert {p.name for p in user.iterdir()} == {"usermodeling", "conversations"}
+    assert "SOUL.md" in said[0] and str(home / "set-aside" / "1") in said[0] and "SOUL" not in said[1]
+    assert (user / "usermodeling" / "overall_user_model.json").is_file()
+    assert (home / "set-aside" / "1" / "SOUL.md").read_text(encoding="utf-8") == "PLANTED"
+    assert [p.name for p in outside.iterdir()] == ["mine.txt"]
