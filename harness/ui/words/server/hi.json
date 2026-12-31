@@ -3217,5 +3217,7 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "पहले अपने ब्राउज़र में {servers} में साइन इन करें: यहाँ या {name} के सेटअप में \"कनेक्ट करें\" दबाएँ, फिर इसे दोबारा शुरू करें",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "आपके प्रोजेक्ट का {agent} कोडिंग एजेंट {called} माँगता है, जिसके लिए Haskap के पास कोई अडैप्टर नहीं है।",
  "Install {name} first: {agent} in your project works with it.": "पहले {name} इंस्टॉल करें: आपके प्रोजेक्ट का {agent} उसी से काम करता है।",
- "Agents of your project with a coding agent of their own: {agents}.": "आपके प्रोजेक्ट के वे एजेंट जिनका अपना कोडिंग एजेंट है: {agents}।"
+ "Agents of your project with a coding agent of their own: {agents}.": "आपके प्रोजेक्ट के वे एजेंट जिनका अपना कोडिंग एजेंट है: {agents}।",
+ "A run of {name} changed this job, so it starts only once you turn it on. It now says: “{text}”": "{name} के एक रन ने इस जॉब को बदल दिया, इसलिए यह तभी शुरू होगा जब आप इसे चालू करेंगे। अब इसमें लिखा है: “{text}”",
+ "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project. It says: “{text}”": "Haskap को नहीं पता कि यह जॉब किस प्रोजेक्ट में सेट किया गया था, इसलिए यह तभी शुरू होगा जब आप इसे चालू करेंगे, और तब बिना किसी प्रोजेक्ट के। इसमें लिखा है: “{text}”"
 }

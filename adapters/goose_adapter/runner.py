@@ -405,6 +405,9 @@ class _Runner:
         task = ctx.inputs.get("task")
         point = ctx.entry_point.id
         chat = point == "terminal"
+        if own(ctx):
+            mine = data_root(ctx)
+            kept.begins(mine.parent, kept.data(mine.parent, mine), run_of(ctx.scratch), str(ctx.workspace))
         if point in ("commands", "cron", "serve", "gateway"):
             return self._rest(ctx, ctx.install_dir / "goose", task)
         if task is None and ctx.entry_point.id != "review" and not chat:
@@ -723,6 +726,11 @@ class _Runner:
             if made and point != "cron":
                 said += (" Its scheduled jobs made here are kept, and Haskap starts them at their "
                          f"times: {', '.join(made)}.")
+            changed = [j for j, n in new.items()
+                       if (n.get("changed") or {}).get("run") == run_of(ctx.scratch) != ""]
+            if changed:
+                said += (" It changed scheduled jobs made earlier, so Haskap starts them only once you read what "
+                         f"they say now and turn them on, on goose's page: {', '.join(changed)}.")
             left, told = (_list(ctx.scratch / name) for name in (WITHHELD, TOLD))
             said += "".join(f" {x}" for x in told)
             if left:

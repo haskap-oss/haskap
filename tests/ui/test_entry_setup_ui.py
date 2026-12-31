@@ -265,6 +265,14 @@ def test_every_setup_section_closes_with_its_chevron_and_no_activity_shows(journ
             return {hidden, same: again !== acc, closed: !again.open,
                     others: document.querySelector('[data-part=entry-setup-schedules]').open}""")
         assert got == {"hidden": True, "same": True, "closed": True, "others": True}, got
+        # A job that waits for the person says why, and what it says now, as text; Turn on is there.
+        got = page.js("""const g = entryJobsGroup({id: 'x', name: 'X'}, {jobs: [{id: 'j', name: 'J', on: false,
+                waits: 'Changed: <b>so</b>'}, {id: 'k', name: 'K', on: false}]}, () => {});
+            const [j, k] = g.querySelectorAll('[data-part=entry-schedule]');
+            return {says: j.querySelector('[data-part=entry-schedule-waits]').textContent, tag: j.textContent.includes('Waits for you'),
+                    turn: j.querySelector('[data-part=entry-schedule-turn]').textContent,
+                    other: k.textContent.includes('Waits for you') || !!k.querySelector('[data-part=entry-schedule-waits]')}""")
+        assert got == {"says": "Changed: <b>so</b>", "tag": True, "turn": "Turn on", "other": False}, got
         # Opened with the keyboard too: its summary is focusable, Enter opens it.
         assert page.js("""const s = document.querySelector('[data-part=entry-setup-accounts][data-kind=service] > summary');
             s.focus(); return document.activeElement === s""")

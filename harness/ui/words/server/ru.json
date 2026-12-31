@@ -3544,5 +3544,7 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Сначала войдите в {servers} в браузере: нажмите «Подключить» здесь или в настройке {name}, затем запустите это снова",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} в вашем проекте требует агента для кода {called}, для которого у Haskap нет адаптера.",
  "Install {name} first: {agent} in your project works with it.": "Сначала установите {name}: с ним работает {agent} в вашем проекте.",
- "Agents of your project with a coding agent of their own: {agents}.": "Агенты вашего проекта со своим агентом для кода: {agents}."
+ "Agents of your project with a coding agent of their own: {agents}.": "Агенты вашего проекта со своим агентом для кода: {agents}.",
+ "A run of {name} changed this job, so it starts only once you turn it on. It now says: “{text}”": "Запуск {name} изменил эту задачу, поэтому она начнётся, только когда вы её включите. Теперь в ней сказано: «{text}»",
+ "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project. It says: “{text}”": "Haskap не знает, в каком проекте была создана эта задача, поэтому она начнётся, только когда вы её включите, и тогда без проекта. В ней сказано: «{text}»"
 }

@@ -3220,5 +3220,7 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Connectez-vous d’abord à {servers} dans votre navigateur : appuyez sur Connecter ici ou dans la Configuration de {name}, puis relancez ceci",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} dans votre projet demande l'agent de code {called}, pour lequel Haskap n'a pas d'adaptateur.",
  "Install {name} first: {agent} in your project works with it.": "Installez d'abord {name} : {agent} dans votre projet travaille avec.",
- "Agents of your project with a coding agent of their own: {agents}.": "Agents de votre projet ayant leur propre agent de code : {agents}."
+ "Agents of your project with a coding agent of their own: {agents}.": "Agents de votre projet ayant leur propre agent de code : {agents}.",
+ "A run of {name} changed this job, so it starts only once you turn it on. It now says: “{text}”": "Une exécution de {name} a modifié cette tâche, elle ne démarre donc qu’une fois que vous l’activez. Elle dit maintenant : « {text} »",
+ "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project. It says: “{text}”": "Haskap ne sait pas dans quel projet cette tâche a été créée, elle ne démarre donc qu’une fois que vous l’activez, et alors sans projet. Elle dit : « {text} »"
 }

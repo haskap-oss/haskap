@@ -3226,5 +3226,7 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "سجّل الدخول أولًا إلى {servers} في متصفحك: اضغط على «اتصال» هنا أو في إعداد {name}، ثم ابدأ هذا من جديد",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} في مشروعك يطلب وكيل البرمجة {called}، وليس لدى Haskap محوّل له.",
  "Install {name} first: {agent} in your project works with it.": "ثبّت {name} أولاً: يعمل به {agent} في مشروعك.",
- "Agents of your project with a coding agent of their own: {agents}.": "وكلاء مشروعك الذين لديهم وكيل برمجة خاص بهم: {agents}."
+ "Agents of your project with a coding agent of their own: {agents}.": "وكلاء مشروعك الذين لديهم وكيل برمجة خاص بهم: {agents}.",
+ "A run of {name} changed this job, so it starts only once you turn it on. It now says: “{text}”": "غيّر تشغيلٌ لـ {name} هذه المهمة، لذا لا تبدأ إلا بعد أن تشغّلها. نصها الآن: “{text}”",
+ "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project. It says: “{text}”": "لا يعرف Haskap في أي مشروع ضُبطت هذه المهمة، لذا لا تبدأ إلا بعد أن تشغّلها، وعندها من دون مشروع. نصها: “{text}”"
 }

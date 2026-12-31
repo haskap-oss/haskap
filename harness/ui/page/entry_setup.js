@@ -815,8 +815,9 @@ function entryJobsGroup(e, jobs, redraw){
       const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/jobs/' + encodeURIComponent(j.id), {on: !j.on}).catch(x => ({error: String(x)}));
       if (!out || out.error) { t.disabled = false; msg.textContent = (out && out.error) || T('It could not be changed.'); return; }
       announce(j.on ? T('{name} is turned off.', {name: j.name}) : T('{name} is turned on.', {name: j.name})); redraw(); };
-    top.append(n, setTag(j.on ? T('On') : T('Off'), j.on ? 'ok' : ''), t);
+    top.append(n, j.waits ? setTag(T('Waits for you'), 'warn') : setTag(j.on ? T('On') : T('Off'), j.on ? 'ok' : ''), t);
     r.append(top);
+    if (j.waits) { const w = el('p', 'es-sub', j.waits); w.dataset.part = 'entry-schedule-waits'; r.append(w); }
     const more = [j.added, j.last].filter(Boolean).join(' ');
     if (more) r.append(el('p', 'es-sub', more));
     r.append(msg); box.append(r);

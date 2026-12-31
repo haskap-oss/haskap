@@ -12,7 +12,9 @@
 #   file, which its run advances under its own lock), so a job fires once. Its Setup lists each
 #   job in words (jobs_view: its name, when it runs, its next time "tomorrow 09:00", who added it
 #   and during which run) with Turn off or on (turn_job, through its adapter, as its own pause
-#   and resume do).
+#   and resume do). A job that waits for the person (its adapter's "waits": "changed", a run changed it;
+#   "project", nobody noted which it was made in) says so with what it is told to do ("says"), and starts
+#   once they turned it on.
 #   A job may go on from a run of the entry's (jcode's wake-ups, its adapter's listing gives it a
 #   "run": {"from": that run's id, "task"}): it is given a run of its own, with that task, on what
 #   that run worked on (``works_on``), and a change it makes waits for the person's decision as
@@ -305,7 +307,8 @@ def _start(state, e, point: str, jobs: list, doc: dict, now: float) -> tuple[str
 # Returns: Entry ``entry``'s scheduled jobs as its Setup shows them: [{"id", "name" (its own,
 #   or what it does), "when" (its schedule in its words), "next" ("tomorrow 09:00"), "on",
 #   "added" ("Added by Hermes from Telegram during its run of 3 Dec 09:12"), "last" (how its
-#   last run went)}], with its scheduled entry point's {"max_usd", "spent_usd", "events"} as
+#   last run went), "waits" (why it waits for the person, and what it says now; "" for one that does
+#   not)}], with its scheduled entry point's {"max_usd", "spent_usd", "events"} as
 #   "limit".
 def jobs_view(state, entry) -> dict:
     from harness.entries import services, setup
@@ -331,7 +334,7 @@ def jobs_view(state, entry) -> dict:
         out.append({"id": jid, "name": str(j.get("name") or j.get("prompt") or jid)[:120],
                     "when": _schedule_words(j), "on": on,
                     "next": plain_time(_when(j.get("next_run_at"))) if on else "",
-                    "added": added + ".",
+                    "added": added + ".", "waits": _waits(j, name),
                     "last": (f"Last ran {plain_time(_when(j.get('last_run_at')))}"
                              + (f": {last}" if last else "") + ".") if j.get("last_run_at")
                     else ""})
@@ -344,6 +347,20 @@ def jobs_view(state, entry) -> dict:
                  "spent_usd": services._spent(doc),
                  "events": list(reversed(doc["events"][-5:]))}
     return {"jobs": out, "limit": limit}
+
+
+# Returns: Why job ``j`` of ``name``'s waits for the person, in words, "" for one that does not.
+def _waits(j: dict, name: str) -> str:
+    from harness.ui.words import tr
+
+    why, says = j.get("waits"), str(j.get("says") or "")
+    if why == "changed":
+        return tr("A run of {name} changed this job, so it starts only once you turn it on. It now says: "
+                  "\u201c{text}\u201d", name=name, text=says)
+    if why == "project":
+        return tr("Haskap does not know which project this job was set in, so it starts only once you turn it on, and "
+                  "then on no project. It says: \u201c{text}\u201d", name=name, text=says)
+    return ""
 
 
 # Returns: Entry ``entry``'s jobs in its home: its adapter's own list (home_jobs), else the jobs file
