@@ -56,7 +56,7 @@ from pathlib import Path
 
 from adapters._shared import grant_env, model_env, project_deps, search_env
 from adapters._shared.jail_path import jail_path
-from adapters._shared.project_copy import SKIPPED, copy_project
+from adapters._shared.project_copy import SKIPPED, copy_files, copy_project
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -267,21 +267,15 @@ def documents_in(folder: Path) -> list[Path]:
 # Returns: the inputs of its kickoff.
 def write_report_crew(dest: Path, request: str, settings: dict, model: str, *, web: bool,
                       documents: list[Path], root: Path | None) -> dict:
-    import shutil
 
     crew = _crew_json(CREW / "crew.jsonc")
     (dest / "agents").mkdir(parents=True, exist_ok=True)
     tools: list = []
     if web:
         tools += ["haskap_crewai_tools:HaskapSearch", "haskap_crewai_tools:HaskapReadPage"]
-    names: list[str] = []
     if documents:
         knowledge = dest / "knowledge"
-        for src in documents:
-            to = knowledge / src.relative_to(root)
-            to.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, to)
-            names.append(str(to.relative_to(knowledge)))
+        names = copy_files(root, knowledge, lambda _rel: True, only=[src.relative_to(root) for src in documents])
         by: dict[str, list[str]] = {}
         for n in names:
             by.setdefault(KNOWLEDGE[n.rsplit(".", 1)[1].lower()], []).append(n)

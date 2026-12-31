@@ -628,7 +628,7 @@ class _Runner:
         for name in extensions:
             got, theirs = family.extension(
                 own_runs.in_project(ctx.workspace, name), qwen_dir / "extensions", EXTENSION,
-                server, ctx.risk_socket or "", GRANT_ENV, said)
+                server, ctx.risk_socket or "", GRANT_ENV, said, ctx.workspace)
             names += [n for n in theirs if n not in own]
             sealed.append(qwen_dir / "extensions" / got)
         withheld.write_text(json.dumps(said) + "\n", encoding="utf-8")

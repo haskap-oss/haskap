@@ -40,6 +40,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import scanner
+from adapters._shared.project_copy import copy_files
 
 # Its pinned Node (install.extra; Windows' build is node.exe at the top of its folder).
 NODE = "node/node.exe" if sys.platform == "win32" else "node/bin/node"
@@ -301,19 +302,9 @@ def glob_literal(path: str) -> str:
 # Returns: How many it copied.
 # Errors: ValueError past MAX_BYTES.
 def copy_markdown(workspace: Path, dest: Path) -> int:
-    n = size = 0
-    for p in sorted(workspace.rglob("*")):
-        rel = p.relative_to(workspace)
-        if (p.suffix.lower() not in SUFFIXES or p.is_symlink() or not p.is_file()
-                or SKIPPED.intersection(rel.parts[:-1])):
-            continue
-        size += p.stat().st_size
-        if size > MAX_BYTES:
-            raise ValueError(f"the working copy's Markdown is over {MAX_BYTES >> 20} MB")
-        (dest / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(p, dest / rel)
-        n += 1
-    return n
+    return len(copy_files(
+        workspace, dest, lambda rel: rel.suffix.lower() in SUFFIXES and not SKIPPED.intersection(rel.parts[:-1]),
+        most=MAX_BYTES, what="the working copy's Markdown"))
 
 
 # The globs it lints: the Markdown of the folder, nothing in SKIPPED (as a check copies it).

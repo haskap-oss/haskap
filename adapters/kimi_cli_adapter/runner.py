@@ -583,7 +583,8 @@ def own_plan(ctx):
     # What the task's lines name of the project: plugins, MCP servers, skills, an agent file.
     server = roo.write_checked_server(ctx.scratch / "checked-server", shared)
     for folder in given.values("--plugin"):
-        own_runs.plugin(own_runs.in_project(ctx.workspace, folder, True), share / "plugins", server)
+        own_runs.plugin(own_runs.in_project(ctx.workspace, folder, True), share / "plugins", server,
+                        ctx.workspace)
     doc, said, ro = mcp_config(ctx), [], []
     for name in given.values("--mcp-config-file"):
         more, why = own_runs.servers(own_runs.in_project(ctx.workspace, name, False), server,

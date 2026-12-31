@@ -9,6 +9,7 @@ import os
 import shutil
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -145,36 +146,104 @@ def test_one_file_or_folder_is_taken_only_where_no_link_leads(tmp_path):
     assert (tmp_path / "moved" / "sub" / "a.txt").is_file() and not (src / "sub").exists()
 
 
-# Returns: How each adapter copies a project, or a plugin in it, that an agent may still be changing.
-def _adapters_copies():
-    from adapters._shared.project_copy import copy_project
-    from adapters.copilot_cli_adapter.plugins import copied
-    from adapters.opengrep_adapter.runner import copy_with_git
-    from adapters.osv_scanner_adapter.runner import _build_copy
+# What an adapter reads of a plugin before it copies it.
+PLUGINS = {".claude-plugin/plugin.json": "{}", ".codex-plugin/plugin.json": "{}", "gemini-extension.json": '{"name": "p"}',
+           "plugin.json": '{"name": "p"}'}
 
-    return {"project": copy_project, "opengrep": copy_with_git, "osv": _build_copy,
-            "copilot": lambda ws, to: copied(ws / "sub" / "plugin", ws, to)}
+
+# Copies ``ws``, or what an adapter takes of it (its plugin sub/plugin, its rig files under sub), into ``to`` as
+#   adapter ``how`` does while an agent may still be changing it.
+def _adapters_copy(how, ws, to, monkeypatch):
+    from adapters._shared import gemini_family, project_copy
+    from adapters.bernstein_adapter import runner as bernstein
+    from adapters.claude_code_adapter import own_runs as claude
+    from adapters.codex_adapter import own_runs as codex
+    from adapters.crewai_adapter import runner as crewai
+    from adapters.gascity_adapter import runner as gascity
+    from adapters.kimi_cli_adapter import own_runs as kimi
+    from adapters.markdownlint_cli2_adapter import runner as markdownlint
+    from adapters.opengrep_adapter import runner as opengrep
+    from adapters.osv_scanner_adapter import runner as osv
+    from adapters.vale_adapter import runner as vale
+    from harness.entries import homes
+
+    plugin, sh = ws / "sub" / "plugin", Path("/bin/sh")
+    if how == "claude":
+        monkeypatch.setattr(homes, "home", lambda _id: to / "home")
+        ctx = SimpleNamespace(workspace=ws, scratch=to, entry=SimpleNamespace(id="claude-code"),
+                              entry_point=SimpleNamespace(id="run"))
+        claude.plugin(ctx, plugin, {}, sh, sh, (), claude.Plugins(), [])
+    elif how == "crewai":
+        crewai.write_report_crew(to, "r", {"process": "sequential", "planning": False, "memory": False}, "m", web=False,
+                                 documents=crewai.documents_in(ws), root=ws)
+    else:
+        {"project": lambda: project_copy.copy_project(ws, to), "copilot": lambda: project_copy.copy_folder(plugin, ws, to),
+         "opengrep": lambda: opengrep.copy_with_git(ws, to), "osv": lambda: osv._build_copy(ws, to),
+         "vale": lambda: vale.copy_project(ws, to), "vale prose": lambda: vale.copy_prose(ws, to),
+         "markdownlint": lambda: markdownlint.copy_markdown(ws, to),
+         "gemini": lambda: gemini_family.extension(plugin, to, "gemini-extension.json", sh, "", "G", [], ws),
+         "codex": lambda: codex.plugin(ws, "sub/plugin", to, to / "data"),
+         "kimi": lambda: kimi.plugin(plugin, to, sh, ws), "bernstein": lambda: bernstein.project_skills(ws, to),
+         "gascity": lambda: gascity.rig_files(ws, ["sub"], to)}[how]()
+
+
+# Returns: The files under ``at`` that are no links.
+def _files(at):
+    return [Path(d, f) for d, _folders, names in os.walk(at) for f in names if not os.path.islink(os.path.join(d, f))]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="there a folder is copied by its path")
-@pytest.mark.parametrize("how", ["project", "opengrep", "osv", "copilot"])
-def test_no_adapters_copy_of_a_project_is_led_out_of_it(tmp_path, how):
+@pytest.mark.parametrize("how", ["project", "opengrep", "osv", "copilot", "vale", "vale prose", "markdownlint", "crewai",
+                                 "claude", "codex", "gemini", "kimi", "bernstein", "gascity"])
+def test_no_adapters_copy_of_a_project_is_led_out_of_it(tmp_path, how, monkeypatch):
     src = _made_by_confined_code(tmp_path / "ws")
     for d, says in ((src / "sub", "a project"), (tmp_path / "person", "TOPSECRET")):
-        for n in range(100):
-            (d / "plugin").mkdir(parents=True, exist_ok=True)
-            (d / f"{n}.txt").write_text(says, encoding="utf-8")
-            (d / "plugin" / f"{n}.txt").write_text(says, encoding="utf-8")
+        for n in range(40):
+            (d / "plugin" / "d").mkdir(parents=True, exist_ok=True)
+            (d / f"{n}.md").write_text(says, encoding="utf-8")
+            (d / "plugin" / "d" / f"{n}.md").write_text(says, encoding="utf-8")
+        for rel, text in PLUGINS.items():
+            (d / "plugin" / rel).parent.mkdir(exist_ok=True)
+            (d / "plugin" / rel).write_text(text, encoding="utf-8")
+    (src / ".agents").mkdir()
+    (src / ".agents" / "skills").symlink_to("../sub/plugin")
+
+    # Returns: What the files of copy ``name`` that say one of the two are.
+    def copied(name):
+        dest = tmp_path / "copies" / name
+        dest.mkdir(parents=True)
+        dest = dest if how in ("vale", "vale prose", "markdownlint", "gemini", "codex", "claude", "kimi", "crewai") \
+            else dest / "to"
+        with contextlib.suppress(OSError, ValueError):
+            _adapters_copy(how, src, dest, monkeypatch)
+        said = [f.read_text(encoding="utf-8") for f in _files(dest)]
+        shutil.rmtree(dest, ignore_errors=True)
+        return [t for t in said if t in ("a project", "TOPSECRET")]
+
+    assert len(copied("still")) >= 40
     with swapping(src / "sub", tmp_path / "person"):
         for n in range(60):
-            dest = tmp_path / "copies" / str(n)
-            dest.parent.mkdir(exist_ok=True)
-            with contextlib.suppress(OSError):
-                _adapters_copies()[how](src, dest)
-            for at, _folders, names in os.walk(dest):
-                files = [Path(at, f) for f in names if not os.path.islink(os.path.join(at, f))]
-                assert not [f for f in files if f.read_text(encoding="utf-8") == "TOPSECRET"]
-            shutil.rmtree(dest, ignore_errors=True)
+            assert "TOPSECRET" not in copied(str(n))
+
+
+# A plugin's links lead in its copy to what they led to in it (or are that), and one that leads out of it is not there.
+@pytest.mark.parametrize("follow", [True, False])
+def test_a_plugins_links_stay_in_its_copy(tmp_path, follow):
+    from adapters._shared.project_copy import copy_plugin
+
+    plugin = _made_by_confined_code(tmp_path / "ws" / "plugin") if (tmp_path / "ws").mkdir() is None else None
+    (tmp_path / "ws" / "other.txt").write_text("TOPSECRET", encoding="utf-8")
+    (plugin / ".git").mkdir()
+    for name, to in (("sub/one", "a.txt"), ("two", plugin / "sub" / "a.txt"), ("all", "sub"), ("out", "../other.txt"),
+                     ("far", tmp_path / "ws" / "other.txt")):
+        os.symlink(to, plugin / name)
+    dest = tmp_path / "copy" / "p"
+    assert copy_plugin(plugin, tmp_path / "ws", dest, follow=follow) == ["far", "out"]
+    assert sorted(os.listdir(dest)) == ["all", "metrics.json", "sub", "two"] and os.listdir(dest.parent) == ["p"]
+    for rel in ("sub/one", "two", "all/a.txt", "all/one"):
+        assert (dest / rel).read_text(encoding="utf-8") == "a"
+        assert (dest / rel).resolve().is_relative_to(dest.resolve())
+    assert (dest / "all").is_symlink() != follow and (dest / "two").is_symlink() != follow
 
 
 # What is left out of a copy: a folder beside a file of a name (Cargo's target), what is over the most it may hold; and

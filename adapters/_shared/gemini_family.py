@@ -12,11 +12,12 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shlex
 import shutil
 from pathlib import Path
+
+from adapters._shared.project_copy import copy_plugin
 
 HERE = Path(__file__).resolve().parent
 SHELL = HERE / "injail" / "gemini_shell.py"
@@ -69,24 +70,23 @@ def languages(listed, folder: Path, server: Path, risk_socket: str, grant: str, 
     return out
 
 
-# Copies the extension in ``source`` (its manifest named ``manifest``) into ``folder``, its
-#   extensions folder: each of its tool and language servers
+# Copies the extension in ``source`` (which may be in the project at ``workspace``; its manifest named
+#   ``manifest``) into ``folder``, its extensions folder: each of its tool and language servers
 #   started by Haskap's checked ``server`` (``risk_socket``, ``grant``: project_config.wrap);
 #   what it cannot be given is added to ``said``.
 # Returns: (its name, its servers' names).
 # Errors: ValueError when it is no extension, or holds a link that leaves it.
 def extension(source: Path, folder: Path, manifest: str, server: Path, risk_socket: str,
-              grant: str, said: list[str]) -> tuple[str, list[str]]:
+              grant: str, said: list[str], workspace: Path) -> tuple[str, list[str]]:
     from adapters._shared.injail import project_config
 
-    source = Path(source).resolve()
-    for dirpath, dirs, files in os.walk(source):
-        for n in (*dirs, *files):
-            p = Path(dirpath) / n
-            if p.is_symlink() and not p.resolve().is_relative_to(source):
-                raise ValueError(f"the extension {source.name} links to {n}, outside its folder")
+    source, copy = Path(source), folder / ".haskap-next"
+    shutil.rmtree(copy, ignore_errors=True)
+    if left := copy_plugin(source, workspace, copy, follow=True):
+        shutil.rmtree(copy)
+        raise ValueError(f"the extension {source.name} links to {left[0]}, outside its folder")
     try:
-        doc = json.loads((source / manifest).read_text(encoding="utf-8"))
+        doc = json.loads((copy / manifest).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise ValueError(f"{source.name!r} is not an extension (its {manifest}: {exc})") from None
     name = str(doc.get("name") or "") if isinstance(doc, dict) else ""
@@ -96,7 +96,7 @@ def extension(source: Path, folder: Path, manifest: str, server: Path, risk_sock
     doc = project_config.without_names(doc, (grant,))
     root = folder / name
     shutil.rmtree(root, ignore_errors=True)
-    shutil.copytree(source, root, ignore=shutil.ignore_patterns(".git"))
+    copy.rename(root)
 
     # Returns: ``servers`` ({name: configuration}), each through the checked server.
     def wrapped(servers) -> dict:

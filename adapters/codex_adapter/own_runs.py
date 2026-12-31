@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shlex
 import shutil
@@ -20,6 +19,8 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from adapters._shared.project_copy import copy_plugin
 
 HERE = Path(__file__).resolve().parent
 TURNS = HERE / "shim" / "codex_turns.py"
@@ -415,16 +416,17 @@ def _filled(v, root: str, data: str):
 # Errors: ValueError when it is no plugin, or holds a link that leaves it.
 def plugin(workspace: Path, name: str, folder: Path, data: Path) -> Plugin:
     source = in_workspace(workspace, name, "a folder")
-    where = next((m for m in MANIFESTS if (source / m).is_file()), None)
+    copy = folder / ".haskap-next"
+    shutil.rmtree(copy, ignore_errors=True)
+    left = copy_plugin(source, workspace, copy, leave_out=(".git",) if source != Path(workspace).resolve()
+                       else (".git", "node_modules"))
+    where = next((m for m in MANIFESTS if (copy / m).is_file()), None)
     if where is None:
         raise ValueError(f"{name!r} is not a Codex plugin (it has no {MANIFESTS[0].as_posix()})")
-    for dirpath, dirs, files in os.walk(source):
-        for n in (*dirs, *files):
-            p = Path(dirpath) / n
-            if p.is_symlink() and not p.resolve().is_relative_to(source):
-                raise ValueError(f"the plugin {name!r} links to {p.name}, outside its folder")
+    if left:
+        raise ValueError(f"the plugin {name!r} links to {left[0]}, outside its folder")
     try:
-        doc = json.loads((source / where).read_text(encoding="utf-8"))
+        doc = json.loads((copy / where).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise ValueError(f"the plugin {name!r} cannot be read: {exc}") from None
     doc = doc if isinstance(doc, dict) else {}
@@ -432,9 +434,7 @@ def plugin(workspace: Path, name: str, folder: Path, data: Path) -> Plugin:
     root = folder / called
     if root.exists():
         raise ValueError(f"two plugins are named {called}")
-    shutil.copytree(source, root, symlinks=True,
-                    ignore=shutil.ignore_patterns(".git") if source != Path(workspace).resolve()
-                    else shutil.ignore_patterns(".git", "node_modules"))
+    copy.rename(root)
     data.mkdir(parents=True, exist_ok=True)
 
     # Returns: The path ``rel`` of the manifest, in the copy; None for one outside it.

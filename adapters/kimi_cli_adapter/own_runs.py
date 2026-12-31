@@ -37,6 +37,7 @@ from hashlib import md5
 from pathlib import Path
 
 from adapters._shared import own_sessions
+from adapters._shared.project_copy import copy_plugin
 
 TERMINAL = "terminal"
 POINTS = ("change", TERMINAL, "web", "vis")
@@ -269,12 +270,15 @@ def agent_of(path: Path, package: Path, root: Path) -> dict:
     return out
 
 
-# Copies the plugin of folder ``source`` into Kimi CLI's plugins folder ``plugins``, as `kimi
-# plugin install` does, each of its tools' commands started by Haskap's checked ``server``.
+# Copies the plugin of folder ``source`` of the project at ``workspace`` into Kimi CLI's plugins folder
+# ``plugins``, as `kimi plugin install` does (without a link that leads out of it), each of its tools' commands started by Haskap's checked ``server``.
 # Errors: ValueError for a folder that is no plugin, or a tool it could not start.
-def plugin(source: Path, plugins: Path, server: Path) -> None:
+def plugin(source: Path, plugins: Path, server: Path, workspace: Path) -> None:
+    copy = plugins / ".haskap-next"
+    shutil.rmtree(copy, ignore_errors=True)
     try:
-        spec = json.loads((source / "plugin.json").read_text(encoding="utf-8"))
+        copy_plugin(source, workspace, copy, leave_out=())
+        spec = json.loads((copy / "plugin.json").read_text(encoding="utf-8"))
         name, tools = str(spec["name"]), spec.get("tools") or []
         lines = [shlex.join([str(a) for a in t["command"]]) for t in tools]
     except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -284,10 +288,7 @@ def plugin(source: Path, plugins: Path, server: Path) -> None:
     to = plugins / name
     if to.exists():
         raise ValueError(f"the task's kimi: lines give the plugin {name} twice")
-    shutil.copytree(source, to, symlinks=True)
-    for link in [p for p in to.rglob("*") if p.is_symlink()]:
-        if not link.resolve().is_relative_to(to.resolve()):
-            link.unlink()       # (What it names outside the plugin is not the plugin's.)
+    copy.rename(to)
     # (Its "inject" asks for the model's address and key: neither is a program's to have.)
     spec = {k: v for k, v in spec.items() if k != "inject"}
     spec["tools"] = [{**t, "command": [str(server), "-c", line]}
