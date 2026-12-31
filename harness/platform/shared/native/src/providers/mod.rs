@@ -4,3 +4,4 @@
 
 pub mod chat_messages;
 pub mod wire;
+pub mod zai;
