@@ -727,10 +727,10 @@ def set_aside(run, step: str, visit: int, n: int, workspace: Path, start: str) -
 
 # Returns: The files of list ``sha``, those of its folders that are only listed included: {path: row}.
 def _files_of(kept, sha: str) -> dict:
-    doc = kept.get_json(sha)
+    doc = kept.list_of(sha)
     out = dict(doc["files"])
     for part in (doc.get("groups") or {}).values():
-        out.update(kept.get_json(part)["files"])
+        out.update(kept.list_of(part)["files"])
     return out
 
 
