@@ -43,15 +43,15 @@ pub enum Look {
 
 // Which file one is: as its system numbers it (0, 0 where that is not told), and when it was made (a number is
 // given again once its file is gone).
-type Id = (u64, u64, Option<SystemTime>);
+pub type Id = (u64, u64, Option<SystemTime>);
 
 #[cfg(unix)]
-fn number(m: &Metadata) -> Id {
+pub fn number(m: &Metadata) -> Id {
     use std::os::unix::fs::MetadataExt;
     (m.dev(), m.ino(), m.created().ok())
 }
 #[cfg(not(unix))]
-fn number(m: &Metadata) -> Id {
+pub fn number(m: &Metadata) -> Id {
     (0, 0, m.created().ok())
 }
 

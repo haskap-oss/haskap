@@ -2,10 +2,11 @@
 // Purpose: The parts of harness/haskap_agents that are in Rust.
 // Used by: harness/platform/shared/native/src/lib.rs.
 
+pub mod heads;
 pub mod plan_asks;
 pub mod plan_checks;
 pub mod plan_flow;
 pub mod plan_said;
-mod say;
 pub mod tool_search;
 pub mod workspace;
+mod say;

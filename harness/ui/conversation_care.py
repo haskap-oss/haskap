@@ -131,17 +131,12 @@ def planner_conv(sid: str) -> bool:
         return False
 
 
-# Returns: The saved record of conversation with Haskap sid ({} when unreadable).
+# Returns: The head of the saved record of conversation with Haskap sid (harness.haskap_agents.conversation.head;
+#   {} when unreadable).
 def _planner_doc(sid: str) -> dict:
-    import json
-
     from harness.haskap_agents import conversation
 
-    try:
-        doc = json.loads((conversation.store() / f"{sid}.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return doc if isinstance(doc, dict) else {}
+    return conversation.head(sid) or {}
 
 
 # Returns: The runs started from conversation with Haskap sid's plan (their ids).
