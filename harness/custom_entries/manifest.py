@@ -55,6 +55,8 @@ _CALL_POINT = {
     "outputs": [{"name": "answer", "kind": "document", "glob": "answer.md"},
                 {"name": "files", "kind": "document", "glob": "files/*", "required": False}],
     "timeout_s": 1800}
+# How deep a manifest may be nested (DEEPEST in the Rust that reads it).
+_DEEPEST = _RUST.DEEPEST
 
 
 # is_call(m, p) -> bool. Returns: Whether entry point ``p`` of manifest ``m`` is the one Haskap gave it (CALL).
@@ -135,11 +137,38 @@ def _rare(raw: bytes):
 
     try:
         text = raw.decode("utf-8")
-        if any(isinstance(t, yaml.AliasToken) for t in yaml.scan(text)):
-            raise _refused("cannot", "it has a YAML alias (*name)")
+        _shallow(yaml, text)
         return yaml.safe_load(text)
     except (UnicodeDecodeError, yaml.YAMLError, RecursionError) as exc:
         raise _refused("cannot", "it is not plain YAML") from exc
+
+
+# Refuses YAML ``text`` that has an alias, or something nested deeper than a manifest may be, as soon as
+#   that is come to: with every level PyYAML is slower for all that is in it, and would be busy for a minute
+#   with a manifest of nothing but "[".
+def _shallow(yaml, text: str) -> None:
+    # (What the walk is inside of, each [where it is, whether it is a mapping, how many it had, its last key].)
+    inside: list[list] = []
+    for e in yaml.parse(text, Loader=yaml.SafeLoader):
+        if isinstance(e, yaml.AliasEvent):
+            raise _refused("cannot", "it has a YAML alias (*name)")
+        if isinstance(e, yaml.CollectionEndEvent):
+            inside.pop()
+        if not isinstance(e, yaml.NodeEvent):
+            continue
+        at = "the manifest"
+        if inside:
+            at, mapping, n, key = inside[-1]
+            inside[-1][2] += 1
+            if mapping and n % 2 == 0:
+                inside[-1][3] = getattr(e, "value", "?")
+            else:
+                step = key if mapping else n
+                at = step if mapping and len(inside) == 1 else f"{at}.{step}"
+        if len(inside) > _DEEPEST:
+            raise _refused("cannot", f"{at}: nested too deep")
+        if isinstance(e, yaml.CollectionStartEvent):
+            inside.append([at, isinstance(e, yaml.MappingStartEvent), 0, ""])
 
 
 # Returns: ``data`` (a mapping) as an authored manifest.

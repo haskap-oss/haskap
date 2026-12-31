@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use indexmap::IndexSet;
 use pyo3::exceptions::{PyAttributeError, PyKeyError, PyRecursionError, PyTypeError, PyValueError};
@@ -24,7 +24,7 @@ use crate::model::value::Texts;
 use crate::model::{Str, Value, as_class, of, validated, yaml};
 use crate::py::Text;
 use crate::val::{self, Val};
-use crate::{chars, pyre, sre};
+use crate::{chars, pyre};
 
 // The Python module whose sentences these are.
 const FRONT: &str = "harness.custom_entries.manifest";
@@ -517,6 +517,7 @@ fn full(
         ("licence_files", Value::List([].into())),
         ("authors", text(who.made_by)),
     ]);
+    let installs = install(&out, skills, pack)?;
     let network = over(
         vec![("models", text("proxy-only"))],
         &mapping(&out, "network")?,
@@ -531,7 +532,7 @@ fn full(
         ("id", text(&id)),
         ("kind", kind),
         ("upstream", upstream),
-        ("install", install(&out, skills, pack)?),
+        ("install", installs),
         ("network", network),
         (
             "sandbox",
@@ -953,51 +954,109 @@ fn not_pinned(rel: &str, line: &Text) -> No {
     No::Lock(name, Text::part(chars::cut(line.as_ref(), 80)))
 }
 
+// Returns: ``text`` as its longest start of characters that are ``sound``, and what comes after that.
+fn split(text: &str, sound: impl Fn(char) -> bool) -> (&str, &str) {
+    text.split_at(text.find(|c| !sound(c)).unwrap_or(text.len()))
+}
+
+// Returns: The name and the version ``line`` of a lock pins, None when it is anything but one package with its
+//   hashes: "name[extras]==version ; marker --hash=sha256:... --hash=sha256:...". Read once from start to end,
+//   so a long line takes no longer than its length.
+fn pinned(line: &str) -> Option<(&str, &str)> {
+    const HASH: &str = "--hash=sha256:";
+    let known = |more: &'static str| move |c: char| c.is_ascii_alphanumeric() || more.contains(c);
+    let named = |text: &str, longest: usize| {
+        text.starts_with(|c: char| c.is_ascii_alphanumeric()) && text.len() <= longest
+    };
+    let blank = |text: &str| text.chars().all(pyre::is_space);
+    let (name, mut rest) = split(line, known("._-"));
+    if let Some(extras) = rest.strip_prefix('[') {
+        let (extras, after) = split(extras, known(",._ -"));
+        rest = after
+            .strip_prefix(']')
+            .filter(|_| (1..=100).contains(&extras.len()))?;
+    }
+    let (version, rest) = split(rest.strip_prefix("==")?, known(".!+_-"));
+    if !named(name, 100) || !named(version, 61) {
+        return None;
+    }
+    let (before, mut hashes) = rest.split_at(rest.find(HASH)?);
+    loop {
+        let (sum, after) = split(
+            hashes.strip_prefix(HASH)?,
+            |c| matches!(c, '0'..='9' | 'a'..='f'),
+        );
+        if sum.len() != 64 {
+            return None;
+        }
+        if after.is_empty() {
+            break;
+        }
+        hashes = after.trim_start_matches(pyre::is_space);
+        if hashes.len() == after.len() {
+            return None;
+        }
+    }
+    let sound = match before.split_once(';') {
+        None => !before.is_empty() && blank(before),
+        Some((gap, marker)) => {
+            let from = marker.trim_start_matches(pyre::is_space);
+            let its = from.trim_end_matches(pyre::is_space);
+            blank(gap)
+                && if its.is_empty() {
+                    // (A space can be the marker, with another behind it.)
+                    let mut most = marker.chars();
+                    most.next_back();
+                    most.any(|c| c == ' ')
+                } else {
+                    its.len() <= 300
+                        && its.len() < from.len()
+                        && its.chars().all(known("_.\"'<>=!() ,-"))
+                }
+        }
+    };
+    sound.then_some((name, version))
+}
+
 // Adds the packages of the requirements-style lock ``rel`` of the entry in ``root`` to ``out``.
 // Errors: a line that names anything but a pinned package with its hashes.
 fn python_lock(py: Python<'_>, root: &Path, rel: &str, out: &mut Packages) -> Read<()> {
-    static LOCKED: LazyLock<sre::Regex> = LazyLock::new(|| {
-        let pattern = concat!(
-            r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]{0,99})(\[[A-Za-z0-9,._ -]{1,100}\])?",
-            r"==(?P<version>[A-Za-z0-9][A-Za-z0-9.!+_-]{0,60})",
-            r#"(\s*;\s*[A-Za-z0-9_.\"'<>=!() ,-]{1,300}?)?(\s+--hash=sha256:[0-9a-f]{64})+$"#
-        );
-        sre::Regex::new(pattern, 0).expect("a pattern of our own")
-    });
     let raw = folder::whole(py, root, rel)?;
-    let text = String::from_utf8_lossy(&raw);
-    let text = text.replace("\\\r\n", " ").replace("\\\n", " ");
-    for line in pyre::lines(&text) {
-        // (A comment starts the line, or stands behind a space.)
-        let starts =
-            |(at, _): &(usize, &str)| line[..*at].chars().next_back().is_none_or(pyre::is_space);
-        let end = line
-            .match_indices('#')
-            .find(starts)
-            .map_or(line.len(), |(at, _)| at);
-        let line = pyre::strip(&line[..end]);
-        if line.is_empty() {
-            continue;
+    py.detach(|| {
+        let text = String::from_utf8_lossy(&raw);
+        let text = text.replace("\\\r\n", " ").replace("\\\n", " ");
+        for line in pyre::lines(&text) {
+            // (A comment starts the line, or stands behind a space.)
+            let starts = |(at, _): &(usize, &str)| {
+                line[..*at].chars().next_back().is_none_or(pyre::is_space)
+            };
+            let end = line
+                .match_indices('#')
+                .find(starts)
+                .map_or(line.len(), |(at, _)| at);
+            let line = pyre::strip(&line[..end]);
+            if line.is_empty() {
+                continue;
+            }
+            let Some((name, version)) = pinned(line) else {
+                return Err(not_pinned(rel, &Text::from(line)));
+            };
+            out.insert((name.to_ascii_lowercase().into(), version.into()));
         }
-        let of = sre::Subject::new(line.as_bytes());
-        let Some(got) = LOCKED.at_start(&of) else {
-            return Err(not_pinned(rel, &Text::from(line)));
-        };
-        let group = |name| {
-            let found = LOCKED.named(name).and_then(|n| got.text(n, &of));
-            Text::part(found.unwrap_or_default())
-        };
-        let name = group("name").seen().to_ascii_lowercase();
-        out.insert((name.into(), group("version")));
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 // Adds the packages of the package-lock.json ``rel`` of the entry in ``root`` to ``out``: each fetched over https
 //   and checked against its own hash, or part of the project itself. Errors: one that is neither.
 fn node_lock(py: Python<'_>, root: &Path, rel: &str, out: &mut Packages) -> Read<()> {
     let raw = folder::whole(py, root, rel)?;
-    let doc = val::loaded_bytes(&raw)?;
+    py.detach(|| node_rows(&raw, rel, out))
+}
+
+// Adds the packages of the package-lock.json ``raw``, whose file is ``rel``, to ``out``. Errors: node_lock's.
+fn node_rows(raw: &[u8], rel: &str, out: &mut Packages) -> Read<()> {
+    let doc = val::loaded_bytes(raw)?;
     let Some(rows) = doc
         .as_ref()
         .and_then(|d| d.get("packages"))
@@ -1040,7 +1099,12 @@ fn node_lock(py: Python<'_>, root: &Path, rel: &str, out: &mut Packages) -> Read
 
 // Returns: ``name`` as names are compared: its letters and digits, whatever their form or case.
 #[pyfunction]
-fn plain_name(name: &str) -> String {
+fn plain_name(name: Text) -> String {
+    plain(&name.seen())
+}
+
+// Returns: plain_name's of a text that is whole. (Half of an emoji is neither a letter nor a digit.)
+fn plain(name: &str) -> String {
     let folded = pyre::casefold(&pyre::normal("NFKC", name));
     let folded = pyre::normal("NFKD", &folded).into_owned();
     folded
@@ -1066,7 +1130,8 @@ fn alphabets(py: Python<'_>, name: &str) -> PyResult<BTreeSet<String>> {
 
 // Returns: Why ``name`` cannot be a custom entry's, or "" (manifest.py's name_refusal).
 #[pyfunction]
-fn name_refusal(name: &str, others: &Bound<'_, PyDict>) -> PyResult<String> {
+fn name_refusal(name: Text, others: &Bound<'_, PyDict>) -> PyResult<String> {
+    let name = &*name.seen();
     let of = alphabets(others.py(), name)?;
     let alike = [
         "LATIN",
@@ -1078,7 +1143,7 @@ fn name_refusal(name: &str, others: &Bound<'_, PyDict>) -> PyResult<String> {
         "MATHEMATICAL",
     ];
     let mixed = alike.iter().filter(|a| of.contains(**a)).count() > 1;
-    let plain = plain_name(name);
+    let its = plain(name);
     let own = [
         "",
         "haskap",
@@ -1088,13 +1153,13 @@ fn name_refusal(name: &str, others: &Bound<'_, PyDict>) -> PyResult<String> {
         "openai",
         "anthropic",
     ];
-    if mixed || of.contains("MATHEMATICAL") || of.contains("FULLWIDTH") || own.contains(&&*plain) {
+    if mixed || of.contains("MATHEMATICAL") || of.contains("FULLWIDTH") || own.contains(&&*its) {
         return Ok(name.into());
     }
     for other in others.values() {
-        let other: String = other.extract()?;
-        if plain_name(&other) == plain {
-            return Ok(other);
+        let other: Text = other.extract()?;
+        if plain(&other.seen()) == its {
+            return Ok(other.seen().into_owned());
         }
     }
     Ok(String::new())
@@ -1336,6 +1401,8 @@ fn grew(was: &Any<'_>, now: &Any<'_>) -> PyResult<Vec<&'static str>> {
 // What harness/custom_entries/manifest.py calls.
 #[pymodule(name = "custom_entry_manifest")]
 pub mod part {
+    #[pymodule_export]
+    const DEEPEST: usize = super::DEEPEST;
     #[pymodule_export]
     use super::{
         access, authored, completed, grew, is_call, locked, name_refusal, parsed, plain_name, runs,

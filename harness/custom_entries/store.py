@@ -186,6 +186,10 @@ def taken_names(slug: str = "") -> dict[str, str]:
 # Returns: Why the entry named ``name`` in folder ``slug`` cannot have that name, or None. ``taken``: every
 #   name taken (taken_names of no entry), when it is known already.
 def name_refusal(name: str, slug: str, taken: dict[str, str] | None = None) -> CustomRefused | None:
+    if any("\ud800" <= c <= "\udfff" for c in name):
+        # (Half of an emoji: no file and no page can hold it.)
+        return CustomRefused("Its manifest cannot be used: {why}.",
+                             why="name: a text may not hold control or invisible characters")
     others = taken_names(slug) if taken is None else {
         i: n for i, n in taken.items() if i != manifest.PREFIX + slug}
     other = manifest.name_refusal(name, others)
