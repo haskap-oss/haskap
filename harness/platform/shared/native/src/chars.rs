@@ -47,14 +47,6 @@ pub static LETTERS: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{L}"));
 pub static ALNUM: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{L}\p{N}"));
 pub static DECIMAL: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{Nd}"));
 
-// Returns: Whether ``c`` is a letter (str.isalpha).
-pub fn is_alpha(c: u32) -> bool {
-    if c < 128 {
-        return (c as u8).is_ascii_alphabetic();
-    }
-    within(&LETTERS, c)
-}
-
 // Returns: Whether ``c`` is a letter or a number (str.isalnum).
 pub fn is_alnum(c: u32) -> bool {
     if c < 128 {

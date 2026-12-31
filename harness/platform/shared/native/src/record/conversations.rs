@@ -1410,7 +1410,7 @@ mod tests {
             &MARKER,
             &SMALL,
         ] {
-            assert!(one.groups() < 3);
+            assert!(one.needs().is_none_or(|n| !n.is_empty()));
         }
         let title = request_title(
             "Hi there! **Please** fix the [login](x) page, then `ship` it.".as_bytes(),

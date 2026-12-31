@@ -7,7 +7,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use pyo3::exceptions::{PyFileNotFoundError, PyOSError, PyPermissionError, PyValueError};
+use pyo3::exceptions::{PyOSError, PyPermissionError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
@@ -251,9 +251,4 @@ fn order(py: Python<'_>, name: &std::ffi::OsStr) -> Text {
         return Text::part(&crate::chars::lowered(text.as_ref()));
     }
     text
-}
-
-// Returns: Whether ``error`` is one of a file that is not there.
-pub fn is_missing(py: Python<'_>, error: &PyErr) -> bool {
-    error.is_instance_of::<PyFileNotFoundError>(py)
 }
