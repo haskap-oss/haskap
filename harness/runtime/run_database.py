@@ -13,10 +13,10 @@
 #   change: it comes after the point the reading goes by.)
 #   What a run made can also be built to never end, to use up the memory or the disk, or to end whoever reads it. So a
 #   process of its own reads it (harness/runtime/run_database_read.py), which has a little memory, can write next to
-#   nothing, and is ended when its time is over; it takes some hundredths of a second. The table that is read must be
-#   a plain one (a view, a virtual table and a column worked out as it is read run what the run wrote in them), and
-#   only as many rows are fetched as are asked for. The bounds are far above what a big database on a slow disk needs,
-#   and which of them it was is said.
+#   nothing, and is ended when its time is over; on Linux it is in a jail too. It takes some hundredths of a second.
+#   The table that is read must be a plain one (a view, a virtual table and a column worked out as it is read run what
+#   the run wrote in them), and only as many rows are fetched as are asked for. The bounds are far above what a big
+#   database on a slow disk needs, and which of them it was is said.
 #   On Windows it is opened where it is: the folders on the way are held, and cannot be replaced.
 # Used by: adapters/goose_adapter/runner.py, adapters/opencode_adapter/own_runs.py; tests/runtime/test_run_database.py.
 
@@ -28,7 +28,9 @@ import errno
 import json
 import os
 import secrets
+import select
 import shutil
+import signal
 import sqlite3
 import stat
 import subprocess
@@ -40,7 +42,7 @@ from pathlib import Path
 from typing import BinaryIO, NamedTuple
 
 from harness import paths
-from harness.runtime import anchored, file_lock, run_database_read
+from harness.runtime import anchored, confine, file_lock, run_database_read
 from harness.runtime.run_env import subprocess_env
 
 # The program that asks SQLite.
@@ -127,13 +129,24 @@ def _asked(at: Path, ask: _Question, wait: float) -> list[tuple]:
     left = max(ask.end - time.monotonic(), 0.01)
     request = {"at": str(at), "of": ask.of, "query": ask.query, "values": ask.values, "most": ask.most,
                "longest": LONGEST, "wait": wait, "cpu": int(left) + 2}
-    with tempfile.TemporaryFile() as out:
-        try:
-            subprocess.run([sys.executable, "-I", "-S", str(WORKER)], input=json.dumps(request).encode(), stdout=out,
-                           stderr=subprocess.DEVNULL, timeout=left, check=False, env=subprocess_env(),
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except subprocess.TimeoutExpired:
-            raise _Never(f"it took longer than {SECONDS:g} seconds") from None
+    argv = _jailed(at.parent) if sys.platform.startswith("linux") else [
+        sys.executable, *confine.PYTHON_FLAGS, str(WORKER)]
+    with tempfile.TemporaryFile() as asked, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        asked.write(json.dumps(request).encode())
+        asked.seek(0)
+        # (Of Haskap's variables it has none: one could hold a secret.)
+        env = subprocess_env({"PATH": "/usr/bin:/bin"}, harness_tools=False)
+        with subprocess.Popen(argv, stdin=asked, stdout=out, stderr=err, env=env, start_new_session=True,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as going:
+            try:
+                in_time = _waited(going, left)
+            finally:
+                _ended(going)
+        if not in_time:
+            raise _Never(f"it took longer than {SECONDS:g} seconds")
+        err.seek(0)
+        if (why := err.read(300).decode("utf-8", "replace").strip()).startswith("bwrap: "):
+            raise _Never(f"Haskap reads it only in a sandbox, which did not start ({why})")
         out.seek(0)
         said = out.read(run_database_read.ANSWER + 1)
     try:
@@ -152,6 +165,52 @@ def _asked(at: Path, ask: _Question, wait: float) -> list[tuple]:
     if code is None:
         raise _Never(why)
     raise Unreadable(errno.EIO, why)
+
+
+# Returns: What starts the reader in a jail as an entry's is (harness/runtime/jail.py): a database that finds a fault in
+#   SQLite finds nothing else. It is shown the system's own programs and libraries, Haskap's Python, itself and the
+#   reading's own folder ``room``, the only one it can write in (not in the database there), and has no network. (Not
+#   Landlock, which confines Haskap's checks: a jail is what the entry whose database it is runs in, so it is there on
+#   every Linux that runs one.)
+# Errors: _Never where there can be no jail: the database is not read then.
+def _jailed(room: Path) -> list[str]:
+    from harness.runtime import jail
+
+    python, root = os.path.realpath(sys.executable), os.path.realpath(sys.base_prefix)
+    # (The database there is the agent's own file by a second name: it can be read, and nothing be written in it.)
+    held = [jail.ro(p) for p in (room / (_NAME + more) for more in ("", *_BESIDE)) if p.exists()]
+    mounts = [("--unshare-net",), *([] if root == "/usr" else [jail.ro(root)]), jail.ro(WORKER), jail.rw(room), *held]
+    return jail.argv(jail.JailSpec(chdir=room, mounts=tuple(mounts)), [python, *confine.PYTHON_FLAGS, str(WORKER)],
+                     missing=_Never("Haskap reads it only in a sandbox, and bubblewrap, bwrap, is not installed"))
+
+
+# Returns: Whether the reader ``going`` ended within ``seconds``. (Linux says so at once; Popen.wait looks for it now and
+#   then, which would be half of the time of a reading.)
+def _waited(going: subprocess.Popen, seconds: float) -> bool:
+    if sys.platform.startswith("linux"):
+        with contextlib.suppress(OSError):
+            pin = os.pidfd_open(going.pid)
+            try:
+                ended = select.poll()
+                ended.register(pin, select.POLLIN)
+                return bool(ended.poll(seconds * 1000))
+            finally:
+                os.close(pin)
+    try:
+        going.wait(seconds)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
+
+
+# Ends the reader ``going``, and with it its jail.
+def _ended(going: subprocess.Popen) -> None:
+    if going.poll() is not None:
+        return
+    if sys.platform != "win32":
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(going.pid, signal.SIGKILL)
+    going.kill()
 
 
 def _in_place(db: Path, ask: _Question, wait: float) -> list[tuple]:
