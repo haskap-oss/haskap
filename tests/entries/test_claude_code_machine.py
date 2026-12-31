@@ -457,12 +457,13 @@ def test_claude_code_runs_on_a_machine_on_the_claude_plan(anthropic, tmp_path, m
 # Returns: Whether the run has the configuration folder of a run without the plan's sign-in: its
 #   project's kept one on Linux (adapters/claude_code_adapter/own_runs.py), elsewhere its scratch's.
 def _own_config(env: dict, scratch: Path) -> bool:
+    from adapters._shared import own_sessions
     from harness.entries import homes
 
     config = Path(env["CLAUDE_CONFIG_DIR"])
     if not sys.platform.startswith("linux"):
         return config == scratch / "config"
-    return config.name == "config" and config.parent.parent == homes.home("claude-code") / "by-project"
+    return config.name == "config" and config.parent.parent == homes.home("claude-code") / own_sessions.APART
 
 
 # A stand-in for this Mac's Linux VM session (harness.machines.vm_session.Session): its entry

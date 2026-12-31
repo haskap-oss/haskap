@@ -185,6 +185,13 @@ class HostRun:
     # the start's of a member of a team), "member"} (harness.host.step_starts).
     within: tuple = ()
 
+    # Side effects: Keeps that agents write in its working copy and in the person's project, so that what they leave there
+    #   opens nothing of the person's to its tests (harness.runtime.person_places).
+    def __post_init__(self) -> None:
+        from harness.runtime import person_places
+
+        person_places.agents_write(self.workspace, self.repo)
+
     @property
     def host_dir(self) -> Path:
         return Path(self.run_dir) / HOST_DIR
