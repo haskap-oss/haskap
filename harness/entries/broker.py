@@ -190,6 +190,41 @@ def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named,
     return [tuple(a) for a in args], [Path(p) for p in make]
 
 
+# Returns: The bwrap arguments binding each of a launch's ``own_folders`` ((the run's own, the folder it has it
+#   as): LaunchPlan.own_folders) over the folder, both folders inside its writable binds (``rw_named``).
+# Errors: Refused for one that is not there, is reached through a link, or is, holds or is in one of its covers.
+def _own_folders(pairs, rw_named, plan: dict) -> list[tuple[str, ...]]:
+    covered = [p for said in (*(plan.get("hidden") or []), *(plan.get("sealed") or []),
+                              *(p for pair in plan.get("swapped") or [] for p in pair))
+               for p in {Path(str(said)), Path(str(said)).resolve()}]
+    out: list[tuple[str, ...]] = []
+    for pair in pairs:
+        real = []
+        for p in (Path(str(p)) for p in pair):
+            named, there = max(((n, r) for n, r in rw_named if n in p.parents), key=lambda x: len(x[0].parts),
+                               default=(None, None))
+            way = [p, *p.parents][:len(p.parts) - len(named.parts)] \
+                if named is not None and ".." not in p.parts else []
+            if not way or not all(stat.S_ISDIR(_mode(there / q.relative_to(named))) for q in way):
+                raise Refused(f"{p} is no folder of the run's to have to itself")
+            real.append(there / p.relative_to(named))
+        # (Neither: the first, bound after the covers, would open again what one of them closed.)
+        for said, at in zip(pair, real, strict=True):
+            if any(p == c or p in c.parents or c in p.parents for p in (Path(str(said)), at, at.resolve())
+                   for c in covered):
+                raise Refused(f"{said} is covered")
+        out.append(("--bind", str(real[0]), str(pair[1])))
+    return out
+
+
+# Returns: The mode of ``path``, a link as itself; 0 when nothing is there.
+def _mode(path: Path) -> int:
+    try:
+        return path.lstat().st_mode
+    except OSError:
+        return 0
+
+
 # The computer's own build tools a plan may have hidden (LaunchPlan.system_build_tools False):
 # programs by name in the system's program folders (and versioned or target-prefixed
 # variants: gcc-15, x86_64-linux-gnu-g++-15), and the folders of its C headers, compilers
@@ -1024,13 +1059,12 @@ class Broker:
                 ("--ro-bind", str(files["passwd"]), "/etc/passwd")]
 
     # Returns: The folders on this computer a program of some jail may be writing in now: the
-    #   run's writable places, the /tmp it sees, and what Haskap keeps for entries.
+    #   run's writable places, the /tmp it sees, and the homes Haskap keeps for entries.
     def _shared_roots(self) -> list[Path]:
         from harness.entries import homes
         from harness.paths import data_dir
 
-        return [*self.writable, self.private_tmp,
-                *((data_dir() / d).resolve() for d in (homes.FOLDER, homes.APART))]
+        return [*self.writable, self.private_tmp, (data_dir() / homes.FOLDER).resolve()]
 
     # Makes the empty folder ``d`` a cover needs in one of the shared folders or of the places ``rw``
     #   its jail writes: a program of another jail may be writing there, so no link is followed.
@@ -1189,14 +1223,19 @@ class Broker:
                           "leaves this computer: it runs on this computer on that plan")
         if req.get("signin") and entry.manifest.sandbox.signin:
             # Its own plan sign-in, for the plan's own client on that plan (named here,
-            # never by the run): Claude Code's configuration folder.
+            # never by the run): the folder of Claude Code's stored sign-in alone. Never a
+            # configuration folder: what one run wrote there would start in the next.
             writable.append(_signin_dir(entry.manifest.sandbox.signin).resolve())
         # The home it keeps across its runs (manifest sandbox.home: what it learns), named
         # here, never by the run.
-        writable += [*_homes(entry), *_opened(entry)]
+        writable += _homes(entry)
         # (And read-only where its run binds part of it so: the project's own dependencies
         # installed there, adapters/_shared/project_deps.py.)
-        readable += [*_homes(entry), *_opened(entry)]
+        readable += _homes(entry)
+        # What Haskap put beside that home for it (harness.entries.homes.given): its runner says what
+        # of it a run reads, and what it writes.
+        writable += _kept_programs(entry)
+        readable += _kept_programs(entry)
         # Its optional data sets that are here (install.optional_data: fetched when a run
         # asked for them), read-only.
         for name in getattr(getattr(entry.manifest, "install", None), "optional_data",
@@ -1834,11 +1873,12 @@ class Broker:
 
             if entry.id == "claude-code":
                 # The plan's own client: Claude Code starts as its jail does.
-                signin = signin_hold.StartHold()
+                # (Its transcripts, which tell when it is answered, are in its own folder.)
+                signin = signin_hold.StartHold(env.get("CLAUDE_CONFIG_DIR"))
             else:
                 # An orchestrator: Claude Code starts when it chooses, through Haskap's
                 # wrapper, which asks this service first.
-                signin = signin_hold.Service(self.private_tmp)
+                signin = signin_hold.Service(self.private_tmp, rw)
                 mounts.append(("--bind", str(signin.path), signin_hold.SOCKET_INSIDE))
                 if sys.platform != "linux":
                     # A Mac or Windows jail has no /run: the wrapper and its hook find the
@@ -2199,6 +2239,9 @@ class Broker:
             with self._lock:
                 self._scrub += apple_run_dirs(suffix)
         mounts += covers
+        if sys.platform.startswith("linux") and not remote:
+            # (After the covers, which bind a folder on the way to one again.)
+            mounts += _own_folders(plan.get("own_folders") or [], rw_named, plan)
         layout = jail.JailSpec(chdir=chdir, mounts=tuple(mounts), forward=forward, root=root,
                                root_ro=bool(plan.get("hidden")),
                                mac_grants=tuple(dict.fromkeys(mac_grants)),
@@ -3424,7 +3467,7 @@ class Broker:
             launch = remote.Launch(
                 entry_name=got.entry.manifest.name, spec=got.layout, argv=got.argv,
                 env={**subprocess_env(got.env, harness_tools=False), **got.tokens},
-                writable=[*self.writable, *_homes(got.entry), *_opened(got.entry)], risk=got.risk, gpu=got.gpu,
+                writable=[*self.writable, *_homes(got.entry), *_kept_programs(got.entry)], risk=got.risk, gpu=got.gpu,
                 proxy=got.layout.forward.socket if got.layout.forward else None,
                 guard=({"enforce": enforce, "agent": got.entry.id,
                         "record": str(record) if record else "", "marked": marked,
@@ -4646,12 +4689,11 @@ def _homes(entry) -> list[Path]:
     return [homes.home(entry.id).resolve()]
 
 
-# Returns: The folders beside that home a run of ``entry`` may be given, when its plan names them
-#   (harness.entries.homes.opened): the rest of what it has apart is refused.
-def _opened(entry) -> list[Path]:
+# Returns: The folders beside that home a run of ``entry`` may be given (harness.entries.homes.given).
+def _kept_programs(entry) -> list[Path]:
     from harness.entries import homes
 
-    return [p.resolve() for p in homes.opened(entry.id)] if _homes(entry) else []
+    return [p.resolve() for h in _homes(entry) for p in homes.given(h)]
 
 
 # Returns: The folder holding plan sign-in ``kind`` (manifest Sandbox.signin).
@@ -4659,7 +4701,7 @@ def _signin_dir(kind: str) -> Path:
     if kind == "claude-code":
         from harness.subscription import claude_code
 
-        return claude_code.config_dir()
+        return claude_code.signin_dir()
     raise Refused(f"no plan sign-in {kind!r}")
 
 

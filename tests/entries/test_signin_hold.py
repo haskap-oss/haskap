@@ -65,7 +65,8 @@ def _entry_jail(inner: list[str], socket: Path | None = None) -> list[str]:
     fwd = jail.Forward(socket=Path(s["socket"]), forwarder=cc.FORWARD, port=cc.STANDIN_PORT,
                        python=cc.system_python(), inside="/run/haskap-standin.sock",
                        ca=Path(s["ca"]) if s.get("ca") else None)
-    mounts = [jail.ro(cc.installed()["home"]), jail.ro(CLIENT.parent), jail.rw(cc.config_dir())]
+    mounts = [jail.ro(cc.installed()["home"]), jail.ro(CLIENT.parent), jail.rw(cc.config_dir()),
+              jail.rw(cc.signin_dir())]
     if socket is not None:
         mounts.append(("--bind", str(socket), signin_hold.SOCKET_INSIDE))
     where = Path("/tmp") if sys.platform != "win32" else Path(cc.config_dir())
@@ -177,6 +178,39 @@ def test_the_service_holds_the_sign_in_for_each_start(tmp_path, monkeypatch):
     assert done.stdout == "started\nHASKAP_SIGNIN_SOCKET=\n"
 
 
+# A Claude Code an orchestrator starts that is answered in words alone, and stays open, lets the sign-in
+# go: its wrapper names the folder of its own configuration, where that is seen, and one that is not
+# the run's own is not looked in.
+@pytest.mark.parametrize("own", [True, False])
+def test_words_alone_from_an_orchestrators_claude_code_let_the_sign_in_go(tmp_path, monkeypatch, own):
+    from adapters._shared import host_agents
+
+    monkeypatch.setenv("HASKAP_CLAUDE_CODE_HOME", str(tmp_path / "claude-code"))
+    cc.prepare()
+    config = tmp_path / ("scratch" if own else "elsewhere") / "config"
+    (tmp_path / "scratch").mkdir()
+    (tmp_path / "sock").mkdir()
+    code = ("import json, os, pathlib, sys\n"
+            "d = pathlib.Path(os.environ['CLAUDE_CONFIG_DIR'], 'projects', 'p'); d.mkdir(parents=True)\n"
+            "(d / 's.jsonl').write_text(json.dumps({'type': 'assistant'}) + chr(10))\n"
+            "print('answered', flush=True); sys.stdin.readline()\n")
+    wrapper = host_agents.write_wrapper(host_agents.Hosted(
+        host="claude-code", command="claude", binary=Path(sys.executable), flags=("-c", code),
+        env={"CLAUDE_CONFIG_DIR": str(config)}, bin_dir=tmp_path, ro=(), rw=(), signin=True))
+    service = signin_hold.Service(tmp_path / "sock", [tmp_path / "scratch"])
+    proc = subprocess.Popen([str(wrapper) + (".exe" if sys.platform == "win32" else ""), "-p", "hi"],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                            env={**os.environ, signin_hold.SOCKET_ENV: str(service.path)})
+    try:
+        assert proc.stdout.readline() == "answered\n"
+        with cc.SignInHold(wait=5 if own else 1.5) as h:
+            assert h.held is own
+        assert proc.poll() is None
+    finally:
+        proc.communicate("\n", timeout=30)
+        service.close()
+
+
 # The broker holds the start of the plan's own client, serves the orchestrator's jail the
 # socket (never the lock file), and neither without the sign-in.
 @pytest.mark.parametrize("entry_id,asked,want", [("claude-code", True, "start"),
@@ -187,7 +221,7 @@ def test_the_broker_holds_the_sign_in_for_a_jail_that_gets_it(tmp_path, monkeypa
     from harness.entries import install
 
     home = tmp_path / "claude-code"
-    signin = home / "config"
+    signin = home / "signin"
     inst, ws, ptmp = tmp_path / "inst", tmp_path / "run" / "ws", tmp_path / "ptmp"
     for d in (signin, inst, ws, ptmp):
         d.mkdir(parents=True)
@@ -373,7 +407,7 @@ def test_a_claude_code_that_asks_for_a_command_has_been_answered(tmp_path, monke
             self.held = False
 
     monkeypatch.setattr(cc, "SignInHold", Hold)
-    monkeypatch.setattr(cc, "SignInWatch", lambda: SimpleNamespace(done=lambda: False))
+    monkeypatch.setattr(cc, "SignInWatch", lambda _config: SimpleNamespace(done=lambda: False))
     service = signin_hold.Service(tmp_path)
     # A stand-in Claude Code: holds, then (told to) has a child of its own say it was answered.
     # (Each connects as the in-jail clients do: injail/unix_client.py, by its folder.)

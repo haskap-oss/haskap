@@ -154,7 +154,9 @@ DESKTOP_SIGNIN = ("/opt/haskap/.venv/bin/python /opt/haskap/desktop/entrypoint.p
 
 
 # The sign-in command for a person at a terminal on the execution computer: the
-# pinned Claude Code with Haskap's ``CLAUDE_CONFIG_DIR``. On the Mac's native runtime
+# pinned Claude Code with a ``CLAUDE_CONFIG_DIR`` of Haskap's that only this sign-in uses
+# (``cc.terminal_dir``: no run can have planted anything there), started in that folder too, so
+# no project's settings count. On the Mac's native runtime
 # (``native_claude``) it is the official CLI with no ``CLAUDE_CONFIG_DIR``, because
 # that runtime reads the CLI's own default sign-in and Claude Code keeps the sign-in
 # of another configuration directory apart. In the desktop app's container, which the
@@ -174,9 +176,11 @@ def terminal_command() -> str:
         def ps(s: str) -> str:
             return "'" + s.replace("'", "''") + "'"
 
-        return (f"$env:CLAUDE_CONFIG_DIR = {ps(str(cc.config_dir()))}; "
-                f"& {ps(binary)} auth login --claudeai")
-    return (f"CLAUDE_CONFIG_DIR={shlex.quote(str(cc.config_dir()))} "
+        folder = ps(str(cc.terminal_dir()))
+        return (f"Push-Location {folder}; $env:CLAUDE_CONFIG_DIR = {folder}; "
+                f"& {ps(binary)} auth login --claudeai; Pop-Location")
+    folder = shlex.quote(str(cc.terminal_dir()))
+    return (f"env -C {folder} CLAUDE_CONFIG_DIR={folder} "
             f"{shlex.quote(binary)} auth login --claudeai")
 
 

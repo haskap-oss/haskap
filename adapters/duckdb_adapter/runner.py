@@ -610,7 +610,7 @@ def home_items(home: Path) -> list[dict]:
 def _kept(home: Path) -> page_home.Kept:
     from harness.entries import homes
 
-    return page_home.Kept(Path(home), homes.apart(Path(home).name))
+    return page_home.Kept(Path(home), homes.programs(Path(home)))
 
 
 def _size(path: Path) -> tuple[int, float]:

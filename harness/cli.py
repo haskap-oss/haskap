@@ -470,6 +470,15 @@ def main(argv: list[str] | None = None) -> int:
             print(problem, file=sys.stderr)
             return 1
         root_move.ensure_home()
+        # Before a sign-in command copied earlier is pasted again: the folder it names is no
+        # longer one a run could write in.
+        import contextlib
+
+        from harness.paths import claude_code_home
+        from harness.subscription import signin_home
+
+        with contextlib.suppress(OSError):
+            signin_home.arranged(claude_code_home())
     from harness.paths import local_only
 
     if local_only():

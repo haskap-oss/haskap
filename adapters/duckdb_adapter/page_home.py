@@ -3,7 +3,7 @@
 #   them. What stands in that home is obeyed as DuckDB starts (~/.duckdbrc, whose .shell lines are
 #   programs; ~/.aws/config, which can name one; its stored secrets, which send a login to the address
 #   they name), in a run that holds the person's accounts. So all of it is in the folder Haskap keeps
-#   for the entry apart from its home (harness.entries.homes.apart), which no run is given and
+#   for the entry beside its home (harness.entries.homes.programs), which no run is given and
 #   earlier versions do not know:
 #   * PAGE: the page's home (their notebooks, stored secrets, settings, the server's certificate),
 #     given to the page alone, which is the person's;
@@ -122,7 +122,7 @@ def plain_settings(text: str) -> list[str]:
 
 # ---- Its places
 
-# The entry's home, which its runs may be given, and the folder apart from it, which none is.
+# The entry's home, which its runs may be given, and the folder beside it, which none is.
 class Kept(NamedTuple):
     home: Path
     apart: Path
@@ -133,7 +133,8 @@ class Kept(NamedTuple):
 
 
 def kept(entry_id: str) -> Kept:
-    return Kept(homes.home(entry_id), homes.apart(entry_id))
+    home = homes.home(entry_id)
+    return Kept(home, homes.closed(home))
 
 
 @contextlib.contextmanager

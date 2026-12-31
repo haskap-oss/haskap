@@ -232,7 +232,7 @@ def test_hermes_history_and_jobs(kept):
     assert [(j["id"], j["enabled"]) for j in json.loads(
         (cron / "jobs.json").read_text(encoding="utf-8"))["jobs"]] == [("j", False)]
     (kept.home / "memories").symlink_to(kept.person)
-    runner.kept_home(SimpleNamespace(entry=SimpleNamespace(id="hermes-agent")))
+    runner.kept_home(SimpleNamespace(entry=SimpleNamespace(id="hermes-agent", source_dir=kept.work)))
     assert not (kept.home / "memories").is_symlink()
     _untouched(kept)
 
@@ -271,9 +271,11 @@ def test_hermes_forgets_only_what_is_in_its_home(kept):
     (kept.home / "skills" / "own" / "SKILL.md").write_text("# Own", encoding="utf-8")
     hermes.forget(kept.home, "skill:skills/own")
     assert not (kept.home / "skills" / "own").exists()
-    (kept.home / "packages").symlink_to(kept.person)
+    beside = homes.programs(kept.home)
+    beside.mkdir()
+    (beside / "packages").symlink_to(kept.person)
     hermes.forget(kept.home, "other:packages")
-    assert not (kept.home / "packages").is_symlink()
+    assert not (beside / "packages").is_symlink()
     _untouched(kept)
 
 
@@ -283,13 +285,15 @@ def test_a_pipe_in_a_home_never_holds_up_its_setup_page(kept, monkeypatch):
     from adapters.hermes_agent_adapter import kept as hermes
     from harness.entries import schedules, setup
 
-    for rel in ("skills/a/SKILL.md", "cron/jobs.json", "packages/facts.json", "python-extras/installed.json"):
-        (kept.home / rel).parent.mkdir(parents=True)
-        os.mkfifo(kept.home / rel)
+    beside = homes.programs(kept.home)
+    for at in (kept.home / "skills/a/SKILL.md", kept.home / "cron/jobs.json", beside / "packages/facts.json",
+               beside / "python-extras/installed.json"):
+        at.parent.mkdir(parents=True)
+        os.mkfifo(at)
     signal.alarm(20)
     try:
         assert hermes.items(kept.home) is not None and runner.packages(kept.home) == []
-        assert extras._read(kept.home / "python-extras" / "installed.json") == []
+        assert extras._read(beside / "python-extras" / "installed.json") == []
         assert hermes.text(kept.home, "other:python-extras").endswith("Nothing listed.")
         monkeypatch.setattr(setup, "_adapter_module", lambda _e: SimpleNamespace(
             home_listing=lambda _h: {"skills": ["skills/a/SKILL.md", "../person/own.txt"]}))

@@ -190,9 +190,9 @@ def test_claude_terminal_command_in_the_desktop_container(monkeypatch, engine, s
     assert claude_signin.terminal_where() == "On this computer, outside the Haskap app"
 
 
-# On a Linux install the command is unchanged: the pinned Claude Code with Haskap's
-# CLAUDE_CONFIG_DIR, at the execution computer the page names.
-def test_claude_terminal_command_on_linux_is_unchanged(monkeypatch, tmp_path):
+# On a Linux install the command is the pinned Claude Code with the CLAUDE_CONFIG_DIR only this sign-in
+# uses, started in it, at the execution computer the page names.
+def test_claude_terminal_command_on_linux(monkeypatch, tmp_path):
     from harness.subscription import claude_code as cc
     from harness.subscription import native_claude
 
@@ -203,9 +203,10 @@ def test_claude_terminal_command_on_linux_is_unchanged(monkeypatch, tmp_path):
     monkeypatch.setattr(claude_signin.sys, "platform", "linux")
     monkeypatch.setattr(native_claude, "enabled", lambda: False)
     monkeypatch.setattr(cc, "installed", lambda: {"binary": home / "claude"})
-    monkeypatch.setattr(cc, "config_dir", lambda *a: home / "config")
+    monkeypatch.setattr(cc, "terminal_dir", lambda: home / "config")
     assert claude_signin.terminal_command() == (
-        f"CLAUDE_CONFIG_DIR={home / 'config'} {home / 'claude'} auth login --claudeai")
+        f"env -C {home / 'config'} CLAUDE_CONFIG_DIR={home / 'config'} {home / 'claude'} "
+        "auth login --claudeai")
     assert claude_signin.terminal_where() == ""
 
 
@@ -292,7 +293,8 @@ def test_the_containers_claude_signin_execs_claude_codes_own_sign_in(monkeypatch
     binary = tmp_path / "claude"
     monkeypatch.setattr(cc, "installed", lambda: {"binary": binary})
     monkeypatch.setattr(cc, "binary_refusal", lambda found: "")
-    monkeypatch.setattr(cc, "config_dir", lambda *a: tmp_path / "config")
+    monkeypatch.setenv("HASKAP_CLAUDE_CODE_HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-not-for-the-sign-in")
     monkeypatch.setattr(entry.sys.stdin, "isatty", lambda: True, raising=False)
     execs = []
@@ -306,9 +308,9 @@ def test_the_containers_claude_signin_execs_claude_codes_own_sign_in(monkeypatch
         entry.main(["claude-signin"])
     path, argv, env = execs[0]
     assert path == str(binary) and argv == [str(binary), "auth", "login", "--claudeai"]
-    assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "config")
+    assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "terminal")
     assert "ANTHROPIC_API_KEY" not in env
-    assert (tmp_path / "config").is_dir()
+    assert Path.cwd() == tmp_path / "terminal"
     monkeypatch.setattr(cc, "binary_refusal", lambda found: "not the published build")
     execs.clear()
     assert entry.main(["claude-signin"]) == 1 and execs == []

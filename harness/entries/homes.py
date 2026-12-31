@@ -7,9 +7,10 @@
 #   decides what of its own state lives there. It is private to the person: what an agent learned
 #   is theirs, and a tool may refuse a folder other people on the computer could change (Codex
 #   Security does), as a new one is on a system whose usual umask lets the group write (Ubuntu).
-#   Beside it an entry may have a folder apart (apart), for what its runs must not reach: its adapter
-#   reads and writes there itself, and only a folder in its OPEN may be given to a run, by the plan of
-#   that run (the broker refuses the rest). Versions before it know nothing of it.
+#   Beside a home there may be a folder of what Haskap itself put there for the entry (programs: the
+#   programs its processes run, or what a run could turn on the next one): some versions gave each run
+#   the whole home to write, and none gives it that one. Where it has a folder OPEN, only a folder in
+#   that may be given to a run, by the plan of that run (given); the broker refuses the rest.
 # Used by: harness.entries.broker (the folder it adds to an entry's writable places), harness.entries.setup,
 #   adapters/hermes_agent_adapter/runner.py, adapters/duckdb_adapter/page_home.py,
 #   tests/entries/test_hermes_agent_adapter.py.
@@ -25,8 +26,8 @@ from harness.runtime import file_lock
 
 # The folder under Haskap's data root that holds every entry's home.
 FOLDER = "entry-homes"
-# And the one that holds the folders apart, with the name of what of one a run may be given.
-APART, OPEN = "entry-apart", "open"
+# In the folder beside a home (programs): what of it a run may be given.
+OPEN = "open"
 
 
 # Makes folder ``p`` when missing, private to the person; one made before is made private too.
@@ -36,26 +37,36 @@ def _private(p: Path) -> None:
         p.chmod(0o700)
 
 
-def _made(folder: str, entry_id: str) -> Path:
+# Returns: Entry ``entry_id``'s home (<data root>/entry-homes/<id>), made when missing.
+def home(entry_id: str) -> Path:
     if not entry_id or "/" in entry_id or entry_id.startswith("."):
         raise ValueError(f"not an entry id: {entry_id!r}")
-    p = paths.data_dir() / folder / entry_id
+    p = paths.data_dir() / FOLDER / entry_id
     _private(p.parent)
     _private(p)
     return p
 
 
-# Returns: Entry ``entry_id``'s home (<data root>/entry-homes/<id>), made when missing.
-def home(entry_id: str) -> Path:
-    return _made(FOLDER, entry_id)
+# Returns: The folder beside home ``home`` for what no run of any version may have written: programs an entry's own
+#   processes run, and what Haskap notes of them (adapters/hermes_agent_adapter/added.py), or what its next run
+#   obeys (adapters/duckdb_adapter/page_home.py). Not made here.
+def programs(home: Path) -> Path:
+    return Path(home).with_name(f"{Path(home).name}.programs")
 
 
-# Returns: Entry ``entry_id``'s folder apart (<data root>/entry-apart/<id>), made when missing.
-def apart(entry_id: str) -> Path:
-    return _made(APART, entry_id)
+# Makes that folder of home ``home`` one whose OPEN alone holds what a run may be given. Returns: The folder.
+def closed(home: Path) -> Path:
+    beside = programs(home)
+    _private(beside)
+    _private(beside / OPEN)
+    return beside
 
 
-# Returns: The folders of entry ``entry_id``'s folder apart that a run of it may be given.
-def opened(entry_id: str) -> list[Path]:
-    top = paths.data_dir() / APART / entry_id / OPEN
-    return sorted(p for p in top.iterdir() if p.is_dir() and not p.is_symlink()) if top.is_dir() else []
+# Returns: What of that folder of home ``home`` a run may be given, when its plan names it.
+def given(home: Path) -> list[Path]:
+    beside = programs(home)
+    if beside.is_symlink() or not beside.is_dir():
+        return []
+    if not os.path.lexists(beside / OPEN):
+        return [beside]
+    return sorted(p for p in (beside / OPEN).iterdir() if p.is_dir() and not p.is_symlink())

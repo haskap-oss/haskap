@@ -9,7 +9,10 @@
 #   given none of the run's other grants either). A process without the grant (a command's own Python, its kernel)
 #   is left as it is. A line such a process runs through the shell itself (what the person types
 #   after "!" in its terminal, its dashboard or its Webapp, which its hook does not see) is first
-#   checked by Haskap, as a command is. With HASKAP_HERMES_LIFE, its Modal and Daytona backends work
+#   checked by Haskap, as a command is. What its agent installed with pip for this project
+#   (HASKAP_PROJECT_EXTRAS: a run wrote it) is named to its agent's own programs alone, last: here to
+#   its code execution's kernel and to such a line, by its terminal's bash to each command; never to
+#   a process that holds the grant. With HASKAP_HERMES_LIFE, its Modal and Daytona backends work
 #   as haskap_away.py says. Hermes Agent's own files are never changed.
 # Used by: adapters/hermes_agent_adapter/runner.py (PYTHONPATH). Standard library only.
 
@@ -30,15 +33,27 @@ def _guard() -> None:
 
     # (Its search's address holds the run's search grant.)
     grant_guard.confine_others(also=("SEARXNG_URL",))
-    _check_shell_lines()
+    _agents_programs(names)
     if os.environ.get("HASKAP_HERMES_LIFE"):
         import haskap_away
 
         haskap_away.install()
 
 
-# Has each line this process runs through the shell checked before it is run.
-def _check_shell_lines() -> None:
+# Returns: ``env`` with the packages of the run's project after all it names.
+def _with_project(env: dict) -> dict:
+    own = os.environ.get("HASKAP_PROJECT_EXTRAS")
+    out = dict(env)
+    for name, part in (("PATH", "bin"), ("PYTHONPATH", "site-packages")) if own else ():
+        had = [p for p in (out.get(name) or "").split(os.pathsep) if p]
+        place = os.path.join(own, part)
+        out[name] = os.pathsep.join([*had, *(() if place in had else (place,))])
+    return out
+
+
+# Has each line this process runs through the shell checked before it is run, and gives it and its
+# code execution's kernel (HERMES_RPC_TOKEN in its environment) the project's packages.
+def _agents_programs(grants: list[str]) -> None:
     import subprocess
 
     from risk_client import ask
@@ -51,6 +66,10 @@ def _check_shell_lines() -> None:
             allowed, reason = ask(line, str(kw.get("cwd") or os.getcwd()))
             if not allowed:
                 raise PermissionError(f"Haskap's safety check did not allow this command: {reason}")
+        given = kw.get("env")
+        if given is not None and (kw.get("shell") or "HERMES_RPC_TOKEN" in given) \
+                and not any(n in given for n in grants):
+            kw["env"] = _with_project(given)
         init(self, *args, **kw)
 
     subprocess.Popen.__init__ = __init__

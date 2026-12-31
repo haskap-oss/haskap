@@ -20,12 +20,12 @@ def main() -> int:
     refusal = cc.binary_refusal(found)
     if refusal:
         raise RuntimeError(refusal)
-    config = cc.config_dir()
-    config.mkdir(mode=0o700, parents=True, exist_ok=True)
+    config = cc.terminal_dir()
     env = {key: value for key, value in os.environ.items()
            if key not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")}
     env["CLAUDE_CONFIG_DIR"] = str(config)
     binary = str(found["binary"])
+    os.chdir(config)  # (no project's settings count there)
     os.execve(binary, [binary, "auth", "login", "--claudeai"], env)
     return 1  # exec does not return
 

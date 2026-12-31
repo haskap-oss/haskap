@@ -91,18 +91,18 @@ def home_path(entry) -> Path | None:
     from harness.entries import homes
 
     p = paths.data_dir() / homes.FOLDER / entry.id
-    if not p.is_dir() and _apart(entry) is not None:
+    if not p.is_dir() and _beside(entry) is not None:
         # (An earlier version deleted its home alone.)
         return homes.home(entry.id)
     return p if p.is_dir() else None
 
 
-# Returns: What entry ``entry`` keeps apart from its runs (harness.entries.homes.apart), None for nothing.
-def _apart(entry) -> Path | None:
+# Returns: What Haskap put beside that home for entry ``entry`` (harness.entries.homes.programs), None for nothing.
+def _beside(entry) -> Path | None:
     from harness import paths
     from harness.entries import homes
 
-    p = paths.data_dir() / homes.APART / entry.id
+    p = homes.programs(paths.data_dir() / homes.FOLDER / entry.id)
     return p if p.is_dir() else None
 
 
@@ -228,7 +228,7 @@ def setup_of(entry) -> dict | None:
     # (Its accounts' words in the person's language: accounts.shown; what they are stays.)
     return {"accounts": accounts.shown(accounts.uses(m)),
             "services": services, "home": bool(m.sandbox.home),
-            "has_data": bool((home is not None and any(home.iterdir())) or _apart(entry)),
+            "has_data": bool((home is not None and any(home.iterdir())) or _beside(entry)),
             **got,
             **({"licence": licence} if licence else {}),
             **({"cache": entry_cache.view(entry)} if m.cache is not None else {}),
@@ -417,7 +417,8 @@ def kept(entry) -> dict:
         items = None
     if items is None:
         items = _plain_items(entry, home)
-    sizes = [_tree_size(p) for p in (home, _apart(entry)) if p is not None]
+    # (With what Haskap put beside it: harness.entries.homes.programs.)
+    sizes = [_tree_size(p) for p in (home, _beside(entry)) if p is not None]
     out["size"], out["changed"] = sum(s for s, _ in sizes), max(at for _, at in sizes)
     for kind, name in KINDS.items():
         mine = [i for i in items if i.get("kind") == kind]
@@ -591,7 +592,7 @@ def delete_home(entry, *, running: bool = False) -> bool:
     if running:
         raise SetupRefused("{name} is running now: turn off its services and let its runs end "
                            "first.", name=entry.manifest.name)
-    for kept_in in (_apart(entry), home):
+    for kept_in in (_beside(entry), home):
         if kept_in is not None:
             file_lock.rmtree(kept_in)
     return True

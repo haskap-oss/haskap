@@ -31,9 +31,9 @@
 #     its gateway serving the Webapp (webapp.enabled: the browser-hosted Desktop), opened signed
 #     in through a one-use launch link its gateway mints, as `hermes webapp` opens it. Their
 #     browser products (the dashboard's web UI, its Chat tab's TUI, the Webapp's renderer) are
-#     built by its own builders with its package manager's pinned Node and pnpm from its
+#     built (by its extras entry point, before the run: first) by its own builders with its package manager's pinned Node and pnpm from its
 #     pnpm-lock.yaml (each package checked against its integrity) once per pinned commit, kept
-#     in the home Haskap keeps for it (frontends/), and named by its prebuilt-bundle variables
+#     beside the home Haskap keeps for it (added.py: frontends/), and named by its prebuilt-bundle variables
 #     (HERMES_WEB_DIST, HERMES_TUI_DIR, HERMES_WEBAPP_DIST); its messaging bots are left out of
 #     those runs' .env, so their gateway never answers a bot its gateway service answers;
 #   * every tool of its default toolsets (its CLI's own: files, terminal and background
@@ -48,22 +48,23 @@
 #     (harness.entries.homes, under Haskap's data root, bound read-write by the broker: manifest
 #     sandbox.home), linked from its Hermes home; its session store (state.db, which it refuses
 #     to open through a link) is copied in before a run and what the run added or changed is
-#     merged back after it, so overlapping runs both keep theirs (sessions.py); what its
-#     package manager installs on first use goes to the home's packages/ (HERMES_RUNTIME_DIR:
-#     each artifact checked against its own lock's sha256, through the way out), and its Python
-#     extras on demand to the home's python-extras/ (extras.py: a writable layer on its
-#     PYTHONPATH over its read-only environment, filled only from its own uv.lock, each wheel
-#     checked against the sha256 there, those it pins only as source built from that source in
-#     its jail; by its extras entry point, which its page's Setup starts, or by `pip install` in
-#     any run: the pip on its PATH is extras.py; anything not in its lock is refused, saying why,
-#     to it and in the run's outcome, and listed in Setup). An extra one of its tools asks its
-#     own installer for (pm.ensure_import) is installed by that installer as it intends: its
-#     environment records the pinned source as its install (manifest install.record_source), so
-#     it builds an environment of its own with its uv (--frozen: every file checked against its
-#     uv.lock's hash), in the folders under its Hermes home it always uses, linked to the home's
-#     python-extras/hermes/ (OWN_INSTALLER), with no index (UV_NO_INDEX) and a source build's
-#     build tools only from its installation's pinned copies (UV_FIND_LINKS: build-wheels/);
-#     the next run starts in it. The rest of its Hermes home (its configuration, gateway state,
+#     merged back after it, so overlapping runs both keep theirs (sessions.py). The programs its own
+#     processes run (which hold the run's grant and its bots' keys) are kept beside that home, where
+#     only its extras entry point writes them (added.py), started by its page's Setup or by Haskap
+#     before a run that needs one (first): its package manager's in packages/
+#     (HERMES_RUNTIME_DIR: each artifact checked against its own lock's sha256), its Python extras in
+#     python-extras/ (extras.py: a layer on its PYTHONPATH over its read-only environment, filled
+#     only from its own uv.lock, each wheel checked against the sha256 there, those it pins only
+#     as source built from that source in its jail). What its package manager installs on first use
+#     in a run, and an extra one of its tools asks its own installer for (pm.ensure_import), works
+#     in that run at once, in its scratch, as it intends (its environment records the pinned source
+#     as its install: manifest install.record_source; it builds an environment of its own with its
+#     uv, --frozen: every file checked against its uv.lock's hash, with no index, UV_NO_INDEX, and
+#     a source build's build tools only from its installation's pinned copies, UV_FIND_LINKS:
+#     build-wheels/); the next run has it from Haskap's step. `pip install` in a run (the pip on its
+#     PATH is extras.py; anything not in its lock is refused, saying why, to it and in the run's
+#     outcome, and listed in Setup) installs for its project: its later runs' commands and code have
+#     it, its own processes never. The rest of its Hermes home (its configuration, gateway state,
 #     logs, other caches) and HOME are the run's own, in its scratch, so two runs never share a
 #     gateway;
 #   * its one provider a custom endpoint at Haskap's proxy (the run's grant token as its key,
@@ -147,6 +148,7 @@ import yaml
 
 from adapters._shared import grant_env, jail_path, model_env, skills, terminal
 from adapters._shared.injail import plain_file
+from adapters.hermes_agent_adapter import added
 from adapters.hermes_agent_adapter import choices as chosen
 from harness.entries.contract import LaunchPlan, Outcome
 from harness.runtime import anchored
@@ -160,10 +162,18 @@ EVENTS = "hermes-events.jsonl"
 KEPT = ("memories", "skills", "cron", "sessions")
 # Its Python extras' layer and the pip on its PATH that fills it (extras.py).
 EXTRAS_BIN = "extras-bin"
-# Where its own installer (pm: pm/environments.py, pm/packages.py) keeps what it installs for an
-# extra a tool asks for, under its Hermes home: its dependency state and environments, its uv
-# cache and its download partials.
-OWN_INSTALLER = ("installs", "cache/uv", "cache/partials")
+# What a run's own installs make in its scratch, new for each start of it and taken away when it ends:
+# where its own installer (pm: pm/environments.py, pm/packages.py) works for an extra a tool asks for,
+# under its Hermes home (its dependency state and environments, its uv cache and its download
+# partials); its package manager's programs (STORE); the compilers' cache; what its sandbox elsewhere
+# needs (AWAY_EXTRAS); its browser products, where the home has none, and the copy of its source they
+# are built in. What is kept of them for later runs: added.py.
+STORE = "tools"
+AWAY_EXTRAS = "away-extras"
+FRONTEND_TREE = "frontend-tree"
+ZIG_CACHE = "zig-cache"
+OF_THE_RUN = ("hermes-home/installs", "hermes-home/cache/uv", "hermes-home/cache/partials", STORE,
+              ZIG_CACHE, AWAY_EXTRAS, "frontends", FRONTEND_TREE)
 # The folder of its installation holding the build tools of the extras its lock pins only as
 # source (manifest install.data and install.extra: each wheel by its pin).
 BUILD_WHEELS = "build-wheels"
@@ -185,6 +195,9 @@ STATE_DB = "state.db"
 STATE_BASE = "state.base.db"
 # The folder of the home Haskap keeps for it that is its package manager's store.
 PACKAGES = "packages"
+# The lines of a request to its extras entry point that name browser products to build and programs of
+# its package manager to install (_Runner.first); its other words are for its pip.
+ALSO = ("products:", "tools:")
 # Its tools that run a command, those that type into one its terminal started (with the
 # argument holding the text), and those that run Python (with the argument holding the code),
 # each checked by Haskap first.
@@ -214,8 +227,9 @@ PRODUCTS = {"dashboard": ("web", "tui"), "webapp": ("web", "tui", "webapp"), "te
 FRONTENDS = "frontends"
 # The folders of that home its runs are given to write, each by itself: its session history beside
 # them (STATE_DB) is Haskap's alone to write, once a run has ended, and no run can put a link in the
-# place of it or of one of them.
-WRITTEN = (*KEPT, PACKAGES, "python-extras", FRONTENDS)
+# place of it or of one of them. (And its project's own packages: added.project_home. The programs its
+# own processes run are written by its extras entry point alone: added.SHARED.)
+WRITTEN = KEPT
 UPSTREAM_APPS = "upstream-apps/apps"
 # Windows: the variable its configuration reads its provider's address from (see the header).
 BASE_ENV = "HASKAP_HERMES_BASE"
@@ -367,12 +381,12 @@ def config(ctx, where: dict | None = None, given: dict | None = None) -> dict:
     }
 
 
-# Returns: The home Haskap keeps for it across runs (harness.entries.homes), with the folders its
-#   runs write (WRITTEN) made.
+# Returns: The home Haskap keeps for it across runs (harness.entries.homes), as added.ready leaves it,
+#   with the folders its runs write (WRITTEN) made.
 def kept_home(ctx) -> Path:
     from harness.entries import homes
 
-    home = homes.home(ctx.entry.id)
+    home = added.ready(homes.home(ctx.entry.id), ctx.entry.source_dir)
     for name in WRITTEN:
         anchored.folder(home, name)
     return home
@@ -397,6 +411,8 @@ def dotenv_text(ctx) -> str:
     from harness.entries import accounts
 
     lines = ['GATEWAY_ALLOW_ALL_USERS="false"']
+    if ctx.entry_point.id == EXTRAS_POINT:
+        return lines[0] + "\n"    # (It builds and installs programs: it needs no account.)
     bots = bot_variables(ctx.entry.manifest) if ctx.entry_point.id in SURFACES else set()
     if sys.platform == "win32":
         bots |= {name for i in ctx.entry.manifest.network.inbound
@@ -478,21 +494,41 @@ def away_of(ctx, place: tuple[str, str]) -> tuple[dict[str, str], tuple[str, ...
             "HASKAP_HERMES_LIFE": str(min(ctx.entry_point.timeout_s, AWAY_LIFE))}, needs
 
 
+# Returns: Where the browser products of its pinned commit are kept in the home ``kept``.
+def frontends(entry, kept: Path) -> Path:
+    return added.programs(kept) / FRONTENDS / str(entry.manifest.upstream.commit)[:12]
+
+
+# Returns: The products entry point ``point`` opened with ``given`` (choices.choices) needs.
+def products_of(point: str, given: dict) -> tuple[str, ...]:
+    if point == TERMINAL and "--tui" not in (*given["options"], *given["command"]):
+        return ()
+    return PRODUCTS.get(point, ())
+
+
+# Returns: The options of surfaces.py that name ``products``, kept in ``cache`` and, those that are not,
+#   built there from a writable copy of its source in the run's scratch.
+def _product_options(ctx, products: tuple[str, ...], cache: Path) -> list[str]:
+    return ["--products", ",".join(products), "--cache", str(cache),
+            "--tree", str(ctx.scratch / FRONTEND_TREE),
+            "--apps", str(ctx.install_dir / UPSTREAM_APPS), "--src", str(ctx.entry.source_dir)]
+
+
 # Returns: The command line that starts surface ``point`` (acp, dashboard or webapp) through
-#   surfaces.py (its terminal's TUI too) with Hermes' own Python, ``inner`` (its `hermes` command) after it: the browser
-#   products it needs built once into ``kept``'s frontends/ (per pinned commit) from a writable
-#   copy of its source in the run's scratch, and its listener's settings.
-def surface_command(ctx, point: str, python: Path, inner: list[str], kept: Path) -> list[str]:
+#   surfaces.py (its terminal's TUI too) with Hermes' own Python, ``inner`` (its `hermes` command)
+#   after it: the browser ``products`` it needs from ``kept``'s FRONTENDS, where Haskap's step built
+#   them (_Runner.first), or built for this run alone where it did not; and its listener's settings.
+def surface_command(ctx, point: str, python: Path, inner: list[str], kept: Path,
+                    products: tuple[str, ...]) -> list[str]:
+    from adapters.hermes_agent_adapter import surfaces
+
     s = ctx.scratch
     own = [str(python), str(HERE / "surfaces.py"),
            "acp" if point == "acp" else ("webapp" if point == "webapp" else "build")]
-    products = PRODUCTS.get(point, ())
     if products:
-        commit = str(ctx.entry.manifest.upstream.commit)[:12]
-        own += ["--products", ",".join(products),
-                "--cache", str(kept / FRONTENDS / commit), "--tree", str(s / "frontend-tree"),
-                "--apps", str(ctx.install_dir / UPSTREAM_APPS),
-                "--src", str(ctx.entry.source_dir)]
+        cache = frontends(ctx.entry, kept)
+        own += _product_options(ctx, products, cache if all(surfaces.built(cache, p) for p in products)
+                                else s / FRONTENDS)
     if point == "acp":
         own += ["--port", str(ACP_PORT), "--workspace", str(ctx.workspace),
                 "--log", str(s / "acp-stderr.log")]
@@ -502,21 +538,18 @@ def surface_command(ctx, point: str, python: Path, inner: list[str], kept: Path)
     return [*own, "--", *inner]
 
 
-# Returns: (its Python extras' layer in the home Haskap keeps for it, made; the folder of the
-#   run's pip, which runs extras.py with its own Python on its uv.lock; its settings), for
-#   ``ctx``.
-def extras_layer(ctx, python: Path, scratch: Path) -> tuple[Path, Path, dict]:
-    from adapters.hermes_agent_adapter import extras
-
-    home = kept_home(ctx)
-    layer = extras.site_dir(home)
-    anchored.folder(home, layer.relative_to(home).as_posix())
+# Returns: (the folder of the run's pip, which runs extras.py with its own Python on its uv.lock and
+#   installs in ``home``'s layer; its settings), for ``ctx``: beside what its environment and the folders
+#   ``there`` have, with the compilers' cache ``zig``.
+def extras_pip(ctx, python: Path, scratch: Path, home: Path, there: tuple[Path, ...],
+               zig: Path) -> tuple[Path, dict]:
     pip_bin = scratch / EXTRAS_BIN
     pip_bin.mkdir(parents=True, exist_ok=True)
     env = {"HASKAP_EXTRAS_HOME": str(home), "HASKAP_EXTRAS_LOCK": str(lock_path(ctx.entry)),
-           "HASKAP_EXTRAS_BASE": str(base_site(ctx.install_dir)),
+           "HASKAP_EXTRAS_BASE": os.pathsep.join(map(str, (base_site(ctx.install_dir), *there))),
            "HASKAP_EXTRAS_LOG": str(scratch / EXTRAS_LOG),
-           "HASKAP_EXTRAS_BUILD_WHEELS": str(ctx.install_dir / BUILD_WHEELS)}
+           "HASKAP_EXTRAS_BUILD_WHEELS": str(ctx.install_dir / BUILD_WHEELS),
+           "ZIG_GLOBAL_CACHE_DIR": str(zig), "ZIG_LOCAL_CACHE_DIR": str(zig)}
     # Its settings in the script itself, so a tool that trims its environment still has them.
     if sys.platform == "win32":
         from harness.platform.windows import windows_launcher
@@ -529,7 +562,7 @@ def extras_layer(ctx, python: Path, scratch: Path) -> tuple[Path, Path, dict]:
             f"runpy.run_path({own!r}, run_name='__main__')"]) + "\n"
         for name in ("pip", "pip3"):
             windows_launcher.write_program(pip_bin / f"{name}.exe", str(python), source)
-        return layer, pip_bin, env
+        return pip_bin, env
     text = "#!/bin/sh\n" + " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items()) + \
         f" exec {shlex.quote(str(python))} -I {shlex.quote(str(HERE / 'extras.py'))} pip " \
         '"$@"\n'
@@ -537,7 +570,7 @@ def extras_layer(ctx, python: Path, scratch: Path) -> tuple[Path, Path, dict]:
         f = pip_bin / name
         f.write_text(text, encoding="utf-8")
         f.chmod(0o755)
-    return layer, pip_bin, env
+    return pip_bin, env
 
 
 # The pinned build toolchain of a source build (config/toolchains.yaml: zig, cmake, ninja;
@@ -549,10 +582,9 @@ ZIG_PROGRAMS = {"cc": "cc", "gcc": "cc", "clang": "cc", "c++": "c++", "g++": "c+
 # Returns: (the folders for its PATH: the run's compiler programs, each `zig cc`, `zig c++`,
 #   `zig ar` or `zig ranlib` of the pinned Zig, then the pinned CMake's and Ninja's; the
 #   variables that name them to a build: CC, CXX, AR, LDSHARED for setuptools; CMake's
-#   generator Ninja; Zig's cache, kept in the home's extras folder so its libc and libc++ are
-#   built once), for ``ctx`` with its scratch ``scratch`` and home ``kept``. Nothing when the
-#   entry names no pinned Zig.
-def build_toolchain(ctx, scratch: Path, kept: Path) -> tuple[list[str], dict]:
+#   generator Ninja; Zig's cache ``cache``, where its libc and libc++ are built once), for ``ctx``
+#   with its scratch ``scratch``. Nothing when the entry names no pinned Zig.
+def build_toolchain(ctx, scratch: Path, cache: Path) -> tuple[list[str], dict]:
     from harness.runtime import toolchains
 
     names = ctx.entry.manifest.install.toolchains
@@ -586,8 +618,7 @@ def build_toolchain(ctx, scratch: Path, kept: Path) -> tuple[list[str], dict]:
            "CMAKE_TOOLCHAIN_FILE": str(HERE / "build-toolchain.cmake"),
            **({} if windows else {"LDSHARED": f"{bin_dir / 'cc'} -pthread -shared",
                                   "LDCXXSHARED": f"{bin_dir / 'c++'} -pthread -shared"}),
-           "ZIG_GLOBAL_CACHE_DIR": str(kept / "python-extras" / "zig-cache"),
-           "ZIG_LOCAL_CACHE_DIR": str(kept / "python-extras" / "zig-cache")}
+           "ZIG_GLOBAL_CACHE_DIR": str(cache), "ZIG_LOCAL_CACHE_DIR": str(cache)}
     if "cmake" in names:
         folders.append(str(program("cmake").parent))
     if "ninja" in names:
@@ -626,21 +657,86 @@ def _keep(target: Path, place: Path) -> None:
         skills.link_to(target, place)
 
 
-# Returns: What Haskap refused to install for it in this run (its pip's refusals), as a
-#   sentence for its outcome, or "".
-def refused_in_run(ctx) -> str:
+# Returns: What its pip refused to install in this run, [(request, why)] (at most 20), from the log it
+#   wrote in the run's scratch.
+def _refusals(ctx) -> list[tuple[str, str]]:
     try:
-        lines = (ctx.scratch / EXTRAS_LOG).read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return ""
+        lines = plain_file.read_text(ctx.scratch / EXTRAS_LOG, within=ctx.scratch).splitlines()
+    except (OSError, ValueError):
+        return []
     said = []
     for line in lines[:20]:
         try:
             row = json.loads(line)
-        except ValueError:
+            said.append((str(row["request"])[:500], str(row["why"])[:2000]))
+        except (ValueError, KeyError, TypeError):
             continue
-        said.append(f"{row.get('request')} ({row.get('why')})")
+    return said
+
+
+# Returns: What Haskap refused to install for it in this run (its pip's refusals), as a
+#   sentence for its outcome, or "".
+def refused_in_run(ctx) -> str:
+    said = [f"{request} ({why})" for request, why in _refusals(ctx)]
     return (" Haskap refused to install: " + "; ".join(said) + ".") if said else ""
+
+
+# Returns: The name of the project ``ctx`` works on in what it keeps (harness.entries.project_names): its
+#   working copy's where none was said.
+def project_of(ctx) -> str:
+    from harness.entries import project_names
+
+    return ctx.project or project_names.of(ctx.workspace)
+
+
+# Makes ``shell`` (the bash its terminal runs) give each command the packages of its project in ``own`` too,
+#   after all it has: their programs last on its PATH, their modules last on its PYTHONPATH.
+# Returns: ``shell``.
+def _with_project(shell: Path, own: Path) -> Path:
+    if sys.platform == "win32":
+        return shell  # windows_bash.py does it, by HASKAP_PROJECT_EXTRAS.
+    lines = plain_file.read_text(shell, within=shell.parent).splitlines()
+    for name, part in (("PATH", "bin"), ("PYTHONPATH", "site-packages")):
+        place = shlex.quote(str(own / part))
+        lines.insert(-1, f'case ":${name}:" in *:{place}:*) ;; '
+                        f'*) export {name}="${{{name}:+${name}:}}"{place} ;; esac')
+    from adapters._shared import host_agents
+
+    return host_agents.safe_write_program(shell, "\n".join(lines) + "\n")
+
+
+# Returns: (the words of request ``text`` for its pip, the browser products to build, the programs of its
+#   package manager to install).
+def setup_request(text: str) -> tuple[list[str], list[str], list[str]]:
+    words: list[str] = []
+    also: dict[str, list[str]] = {k: [] for k in ALSO}
+    for line in text.splitlines():
+        head, *rest = line.split() or [""]
+        if head in ALSO:
+            also[head] += rest
+        else:
+            words += line.split()
+    return words, *(also[k] for k in ALSO)
+
+
+# Returns: The command its extras entry point runs for the request in ``task``: extras.py's pip on it, or,
+#   for one that names products or programs too, each part after the other (extras.py steps).
+def extras_command(ctx, python: Path, task: Path, kept: Path) -> list[str]:
+    own = [str(python), "-I", str(HERE / "extras.py")]
+    words, products, tools = setup_request(task.read_text(encoding="utf-8"))
+    if not products and not tools and len(words) < 2:
+        return [*own, "pip", "install", "--haskap-request-file", str(task)]
+    hermes = [str(python), str(ctx.entry.source_dir / "hermes")]
+    products = tuple(p for p in PRODUCTS["webapp"] if p in products)
+    # (One that fails keeps none of the others from being installed.)
+    steps = [*([[*own, "each", *words]] if words else []),
+             *([*hermes, "pm", "install", t] for t in tools),
+             *([[str(python), str(HERE / "surfaces.py"), "build",
+                 *_product_options(ctx, products, frontends(ctx.entry, kept)), "--",
+                 str(python), "-c", ""]] if products else [])]
+    plan = ctx.scratch / "steps.json"
+    plan.write_text(json.dumps(steps), encoding="utf-8")
+    return [*own, "steps", str(plan)]
 
 
 # Checks Python extra ``request`` (hermes-agent[NAME] or a package its uv.lock pins) for its
@@ -652,7 +748,7 @@ def refused_in_run(ctx) -> str:
 def check_extra(entry, home: Path, request: str) -> dict:
     from adapters.hermes_agent_adapter import extras
 
-    pkgs = extras.check(home, lock_path(entry), request)
+    pkgs = extras.check(added.programs(home), lock_path(entry), request)
     tags = extras.supported_tags()
     return {"packages": [p["name"] for p in pkgs],
             "source": [p["name"] for p in pkgs if extras.wheel_for(p, tags).get("source")]}
@@ -735,14 +831,13 @@ class _Runner:
         kept = kept_home(ctx)
         for name in KEPT:
             _keep(kept / name, hermes / name)
-        # Where its own installer works (its dependency state and the environments it builds for
-        # an extra a tool asks for, its uv cache and download partials: paths under its Hermes
-        # home it always uses), kept in its extras' folder of the home Haskap keeps for it.
-        for rel in OWN_INSTALLER:
-            link, target = hermes / rel, kept / "python-extras" / "hermes" / rel
-            anchored.folder(kept, target.relative_to(kept).as_posix())
-            link.parent.mkdir(parents=True, exist_ok=True)
-            _keep(target, link)
+        # (Of an earlier start of this run nothing is obeyed that its agent could write.)
+        for rel in OF_THE_RUN:
+            anchored.remove(s, rel)
+        ours = point == EXTRAS_POINT
+        store = added.programs(kept) / PACKAGES if ours else s / STORE
+        if not ours:
+            added.seed(kept, store, skills.link_to)
         if not (hermes / STATE_DB).exists():
             from adapters.hermes_agent_adapter import sessions
 
@@ -772,32 +867,50 @@ class _Runner:
 
         shell = write_windows_bash(s / CONFINED_SHELL_DIR) if windows else \
             host_agents.write_confined_shell(s / CONFINED_SHELL_DIR)
-        layer, pip_bin, extras_env = extras_layer(ctx, python, s)
-        if point == EXTRAS_POINT:
-            # Its extras entry point: the extra Setup asked for, installed (and built from its
-            # source where its lock pins only that) by extras.py with its own Python, here.
+        # Its Python extras, which Setup added: read by its own processes. What its agent installs
+        # with pip is its project's (own), for the programs its agent starts: its shell and its code
+        # name it after all else (_with_project, startup/sitecustomize.py), its own processes never.
+        from adapters.hermes_agent_adapter import extras
+
+        layer = extras.site_dir(added.programs(kept))
+        own = None if ours else added.project_home(kept, project_of(ctx)) / extras.LAYER
+        zig = layer.parent / ZIG_CACHE if ours else s / ZIG_CACHE
+        pip_bin, extras_env = extras_pip(
+            ctx, python, s, added.programs(kept) if ours else own.parent, () if ours else (layer,),
+            zig if ours else own / ZIG_CACHE)
+        if own is not None:
+            shell = _with_project(shell, own)
+        if ours:
+            # Its extras entry point: what Setup asked for, or a run needs (first), installed (and
+            # built from its source where its lock pins only that) with its own Python, here.
             if task is None:
                 raise ValueError("Hermes Agent's extras entry point needs the extra to add")
-            inner = [str(python), "-I", str(HERE / "extras.py"), "pip", "install",
-                     "--haskap-request-file", str(task)]
+            inner = extras_command(ctx, python, Path(task), kept)
         elif many:
             inner = batch_command(ctx, python, many)
         else:
-            own = None
+            asked = None
             if given["task"]:
-                own = s / "task.md"
-                own.write_text(given["task"] + "\n", encoding="utf-8")
-            inner = [str(python), str(src / "hermes"), *command_of(point, own, given)]
+                asked = s / "task.md"
+                asked.write_text(given["task"] + "\n", encoding="utf-8")
+            inner = [str(python), str(src / "hermes"), *command_of(point, asked, given)]
         if given["command"] and given["command"][0] != "chat" and "--tui" not in given["command"]:
             # Its commands, one after another, until the person leaves (commands.py).
             inner = ["/usr/bin/python3", "-I", str(HERE / "commands.py"),
                      shlex.join(given["command"]), "--", str(python), str(src / "hermes")]
-        if point in SURFACES or (opened and "--tui" in (*given["options"], *given["command"])):
-            inner = surface_command(ctx, point, python, inner, kept)
-        if needs:
-            # What its Python needs for a sandbox elsewhere, from its own uv.lock (extras.py).
-            inner = ["/bin/sh", "-c", ('p="$1"; n="$2"; shift 2; "$p" install -q $n >&2 || exit 1; '
-                                       'exec "$@"'), "sh", str(pip_bin / "pip"), " ".join(needs), *inner]
+        products = products_of(point, given)
+        if point in SURFACES or products:
+            inner = surface_command(ctx, point, python, inner, kept, products)
+        away_site = None
+        if needs and not added.present(extras.load_lock(lock_path(ctx.entry)), list(needs),
+                                       base_site(ctx.install_dir), layer):
+            # What its Python needs for a sandbox elsewhere, from its own uv.lock (extras.py), where
+            # Haskap's step did not add it (first): for this run alone, before anything else starts.
+            away_site = extras.site_dir(s / AWAY_EXTRAS)
+            inner = ["/bin/sh", "-c", ('p="$1"; h="$2"; n="$3"; shift 3; '
+                                       'HASKAP_EXTRAS_HOME="$h" "$p" -I "$HASKAP_EXTRAS" pip install '
+                                       '-q $n >&2 || exit 1; exec "$@"'), "sh", str(python),
+                     str(s / AWAY_EXTRAS), " ".join(needs), *inner]
         # A shell started as `exec`, the arguments passed as arguments: its output kept whole
         # (on Windows, which has no /bin/sh, agent_start.py does that).
         # (Its batch prints how far it is, which the run's log and graph show.)
@@ -809,7 +922,7 @@ class _Runner:
         from harness.runtime import toolchains
 
         tools = [toolchains.pinned_tool_home(n) for n in ctx.entry.manifest.install.toolchains]
-        build_bin, build_env = build_toolchain(ctx, s, kept)
+        build_bin, build_env = build_toolchain(ctx, s, zig)
         env = {
             "HOME": str(home), "TMPDIR": str(tmp), "LANG": "C.UTF-8",
             **({"TERM": "xterm-256color", "COLORTERM": "truecolor"} if opened
@@ -829,12 +942,13 @@ class _Runner:
             # Haskap's start-up guard first (STARTUP: every program a process of its holding
             # the grant starts without it is confined), then its source, then its Python
             # extras' layer (over its read-only environment).
-            "PYTHONPATH": os.pathsep.join(map(str, (STARTUP, src, layer))),
+            "PYTHONPATH": os.pathsep.join(map(str, (STARTUP, src, layer,
+                                                    *((away_site,) if away_site else ())))),
             "PYTHONDONTWRITEBYTECODE": "1",
             "HERMES_HOME": str(hermes), "HERMES_ACCEPT_HOOKS": "1",
-            # Its package manager's store, kept across runs in the home Haskap keeps for it: what
-            # it installs on first use (each artifact checked against its own lock's sha256).
-            "HERMES_RUNTIME_DIR": str(kept / PACKAGES),
+            # Its package manager's store: what the home Haskap keeps for it has, and what it
+            # installs on first use (each artifact checked against its own lock's sha256).
+            "HERMES_RUNTIME_DIR": str(store),
             "HERMES_NEMO_RELAY_PLUGINS_TOML": str(relay),
             "BROWSER_CDP_URL": cdp_url(),
             **({"SEARXNG_URL": searx} if searx else {}),
@@ -849,7 +963,8 @@ class _Runner:
             "HASKAP_INPUT_TOOLS": json.dumps(INPUT_TOOLS),
             "HASKAP_CODE_TOOLS": json.dumps(CODE_TOOLS),
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
-            **extras_env,
+            **extras_env, "HASKAP_EXTRAS": str(HERE / "extras.py"),
+            **({"HASKAP_PROJECT_EXTRAS": str(own)} if own is not None else {}),
             # Its own installer (an extra a tool asks for): every file from its uv.lock as it
             # pins it (uv --frozen checks each against the lock's hash), and a source build's
             # build tools only from its installation's pinned copies, never an index (both are
@@ -862,31 +977,76 @@ class _Runner:
             **away,
         }
         interpreter = install.interpreter_root(ctx.install_dir)
-        return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
-                          ro=(ctx.install_dir, src, SHARED, HERE,
+        shared = tuple(added.programs(kept) / n for n in added.SHARED)
+        # (Its extras entry point works on nothing of the project's, and none of its agent's memory.)
+        return LaunchPlan(argv=tuple(argv), env=env, chdir=s if ours else ctx.workspace,
+                          ro=(ctx.install_dir, src, SHARED, HERE, *(() if ours else shared),
                               *((Path(task),) if task else ()),
                               *tools, *((interpreter,) if interpreter else ()),
                               *(_windows_ro() if windows else ())),
-                          rw=(ctx.workspace, ctx.outputs_dir, s, *(kept / n for n in WRITTEN)),
+                          rw=(ctx.workspace, ctx.outputs_dir, s,
+                              *(shared if ours else (*(kept / n for n in WRITTEN), own))),
                           sealed=(conf, allow, dotenv, shell.parent),
                           # Its Webapp's inner port (behind surfaces.py's listener).
                           preview_exclude=(WEBAPP_INNER,) if point == "webapp" else (),
-                          # Its extras run builds with the pinned toolchain alone: the
-                          # computer's own compilers are hidden from its jail.
-                          system_build_tools=point != EXTRAS_POINT,
+                          # Its extras are built with the pinned toolchain alone: the
+                          # computer's own compilers are hidden from that jail.
+                          system_build_tools=not ours or not setup_request(text)[0],
                           # Its advisors, each a model of the run's own connection, which the
                           # proxy checks and holds to the run's limits as the run's model.
                           role_models={n: n for n in advisors_of(ctx, given["advisors"])
                                        if n != advisors_of(ctx, [ctx.model])[0]},
                           container_daemon=given["place"][0] == chosen.DOCKER)
 
-    # Empties its .env (its connected accounts' tokens, written for this run only), however the
-    #   run ended: harness.entries.run calls it after a stop, a refusal or a failure too.
+    # Returns: What Haskap's own step (its extras entry point, harness.entries.run) must do before a run of
+    #   entry point ``point`` starts, as a request to it: the browser products it opens, what its sandbox
+    #   elsewhere needs, and what was installed before and is to be installed again (added.due). "" for none.
+    def first(self, entry, point, inputs) -> str:
+        from adapters.hermes_agent_adapter import extras, surfaces
+        from harness.entries import homes, install
+
+        root = install.installed(entry)
+        if point.id == EXTRAS_POINT or root is None:
+            return ""
+        kept = added.ready(homes.home(entry.id), entry.source_dir)
+        text = Path(inputs["task"]).read_text(encoding="utf-8") if inputs.get("task") else ""
+        given = {"options": [], "command": [], "place": ("", "")}
+        if point.id in ("solve", TERMINAL):
+            given = chosen.choices(text, point.id == TERMINAL)
+        elif point.id == BATCH:
+            given = {**given, "place": chosen.batch(text)["place"]}
+        base, lock = base_site(root), lock_path(entry)
+        requests, tools = added.due(kept, entry.source_dir, base)
+        needs = list(chosen.SERVICES[given["place"][0]][2]) if given["place"][0] in chosen.SERVICES else []
+        if needs and not added.present(extras.load_lock(lock), needs, base,
+                                       extras.site_dir(added.programs(kept))):
+            requests = [*needs, *(r for r in requests if r not in needs)]
+        products = [p for p in products_of(point.id, given) if not surfaces.built(frontends(entry, kept), p)]
+        return "\n".join([*([" ".join(requests)] if requests else []), *([f"products: {' '.join(products)}"] if products else []),
+                          *([f"tools: {' '.join(tools)}"] if tools else [])])
+
+    # Empties its .env (its connected accounts' tokens, written for this run only), notes what its own
+    #   installer added, for Haskap's step to add again (added.note), lists what its pip refused in
+    #   Setup, and takes away the programs the run had for itself, however the run ended:
+    #   harness.entries.run calls it after a stop, a refusal or a failure too.
     def ended(self, ctx):
         # (Never through a link its jail left in the place of the file or of its folder.)
         with contextlib.suppress(anchored.UnsafePath):
             if anchored.read_bytes(ctx.scratch, "hermes-home/.env") is not None:
                 anchored.write_bytes(ctx.scratch, "hermes-home/.env", b"")
+        if ctx.entry_point.id == EXTRAS_POINT:
+            return
+        from adapters.hermes_agent_adapter import extras
+
+        s = ctx.scratch
+        with contextlib.suppress(OSError):
+            kept = kept_home(ctx)
+            added.note(kept, ctx.entry.source_dir, s, "hermes-home", STORE)
+            for request, why in _refusals(ctx):
+                extras.record_refusal(added.programs(kept), request, why, "run")
+        for rel in OF_THE_RUN:
+            with contextlib.suppress(OSError):
+                anchored.remove(s, rel)
 
     # Returns: For solve, completed when it exited 0 and its last event is a result with exit
     #   code 0 and no error, every output present; for gateway and cron, completed when it
@@ -967,11 +1127,14 @@ def home_listing(home: Path) -> dict:
     from harness.entries import registry
 
     entry = registry.get("hermes-agent")
+    lock = lock_path(entry) if entry is not None else None
     return {"memory": mds(home / "memories", "*.md"),
             "skills": [p for p in mds(home / "skills", "SKILL.md")
                        if not p.startswith("skills/.")],
             "schedules": schedules(home), "packages": packages(home),
-            "extras": extras.listing(home, lock_path(entry) if entry is not None else None)}
+            "extras": extras.listing(added.programs(home), lock,
+                                     added.waiting(home, entry.source_dir) if lock is not None and lock.is_file()
+                                     else ())}
 
 
 # What it keeps, as a person reads it, for Settings > Memory and its Setup
@@ -1027,11 +1190,12 @@ def schedules(home: Path) -> list[dict]:
     return out
 
 
-# Returns: The packages its package manager installed into the home Haskap keeps (its own
-#   record, facts.json in its store), each with its version and sha256.
+# Returns: The packages its package manager installed beside the home Haskap keeps (its own
+#   record, facts.json in its store: added.py), each with its version and sha256.
 def packages(home: Path) -> list[dict]:
     try:
-        data = json.loads(plain_file.read_text(home / PACKAGES / "facts.json", within=home))
+        own = added.programs(home)
+        data = json.loads(plain_file.read_text(own / PACKAGES / "facts.json", within=own))
     except (OSError, ValueError):
         return []
     rows = data.get("packages") if isinstance(data, dict) and "packages" in data else data

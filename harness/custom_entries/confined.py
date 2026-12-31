@@ -49,6 +49,7 @@ PYTHON = ("python", "python3")
 _PLAN = {
     "argv": "texts", "env": "env", "chdir": "path", "ro": "paths", "rw": "paths",
     "agents": "names", "hidden": "paths", "sealed": "paths", "swapped": "pairs",
+    "own_folders": "pairs",
     "system_build_tools": "flag", "container_daemon": "flag", "mac_grants": "texts",
     "agent_jails": "jails",
     "model_names": "names", "role_models": "names", "browser_uploads": "paths",
@@ -582,7 +583,7 @@ def checked_plan(data, ctx: RunContext) -> LaunchPlan:
     apart = [f for own in (ctx.outputs_dir, ctx.scratch) for f in [_real(own)]
              if _inside(own, [ctx.workspace])]
     jails = got.get("agent_jails") or ()
-    writes = [*got["rw"], *(p for j in jails for p in j.rw)]
+    writes = [*got["rw"], *(p for pair in got.get("own_folders") or () for p in pair), *(p for j in jails for p in j.rw)]
     reads = [*got["ro"], got["chdir"], *(got.get("browser_uploads") or ()),
              *(p for pair in got.get("swapped") or () for p in pair),
              *(p for j in jails for p in (*j.ro, *j.workdirs))]

@@ -54,7 +54,7 @@ def _claude(tmp_path, monkeypatch, connection: str, model: str, pack: str = PACK
         monkeypatch.setattr(cc, "auth_status", lambda: {
             "loggedIn": True, "authMethod": cc.SUBSCRIPTION_METHOD})
         monkeypatch.setattr(claude_runtime, "credit_billed", lambda _m: False)
-        monkeypatch.setattr(cc, "config_dir", lambda: tmp_path / "cc-config")
+        monkeypatch.setattr(cc, "signin_dir", lambda: tmp_path / "cc-config")
     ctx = dataclasses.replace(_ctx(tmp_path, "claude-code", connection, model, pack),
                               proxy_token=HOST)
     return runner, runner.RUNNER.prepare(ctx)
@@ -325,7 +325,7 @@ def test_on_the_claude_plan_it_is_given_the_plans_own_model_id(tmp_path, monkeyp
     monkeypatch.setattr(cc, "auth_status", lambda: {
         "loggedIn": True, "authMethod": cc.SUBSCRIPTION_METHOD})
     monkeypatch.setattr(claude_runtime, "credit_billed", lambda _m: False)
-    monkeypatch.setattr(cc, "config_dir", lambda: tmp_path / "cc-config")
+    monkeypatch.setattr(cc, "signin_dir", lambda: tmp_path / "cc-config")
     monkeypatch.setattr(packs, "skills", lambda pack: ())
     ctx = dataclasses.replace(_ctx(tmp_path, "claude-code", "claude_sub",
                                    "claude-code/anthropic/claude-haiku-5-5"),

@@ -392,7 +392,7 @@ def test_ralph_gives_each_connection_its_own_agent_and_controls(tmp_path, monkey
         "loggedIn": True, "authMethod": cc.SUBSCRIPTION_METHOD})
     signin = tmp_path / "signin"
     signin.mkdir()
-    monkeypatch.setattr(cc, "config_dir", lambda *a, **k: signin)
+    monkeypatch.setattr(cc, "signin_dir", lambda: signin)
     second = "hx-second-" + "b" * 24
     ctx = _ralph_ctx(tmp_path / "a", "claude_sub", "claude-code/claude-haiku-5-5",
                      [("chatgpt_sub", "chatgpt/gpt-6-luna", second)])

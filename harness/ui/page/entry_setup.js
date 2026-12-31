@@ -891,15 +891,16 @@ function entryExtrasGroup(e, s, redraw){
   }
   if ((ex.included || []).length) { const p = el('p', 'es-sub', T('Already included: {names}.', {names: ex.included.join(', ')})); p.dataset.part = 'entry-extras-included'; g.append(p); }
   const names = (ex.installed || []).map(p => p['for'] ? T('{name} (for {what})', {name: p.name, what: String(p['for']).replace(/^.*\[(.*)\]$/, '$1')}) : p.name);
-  if (names.length || (ex.own || []).length) {
-    const p = el('p', null, T('Added: {names}.', {names: [...names, ...(ex.own || []).map(x => T('{name} (by its own installer)', {name: x}))].join(', ')}));
+  if (names.length) {
+    const p = el('p', null, T('Added: {names}.', {names: names.join(', ')}));
     p.dataset.part = 'entry-extras-added'; g.append(p);
     const d = el('details', 'es-details'); d.dataset.part = 'entry-extras-hashes';
     d.append(el('summary', null, T('Versions and checks')));
     for (const p of ex.installed || []) { const r = el('div', 'es-mono', p.name + ' ' + p.version + (p.source ? ' · ' + T('built from source') : '') + (p.commit ? ' · ' + T('commit {id}', {id: String(p.commit).slice(0, 12)}) : ' · sha256 ' + String(p.sha256 || '').slice(0, 16) + '…')); r.dataset.part = 'entry-extra'; if (p.source) r.dataset.source = '1'; d.append(r); }
-    if ((ex.own || []).length) { const o = el('div', 'es-mono', T('Added by its own installer when a tool asked: {names} (every file checked against its lock)', {names: ex.own.join(', ')})); o.dataset.part = 'entry-extra-own'; d.append(o); }
     g.append(d);
   }
+  // (Those its own installer added in a run, or an earlier version had: Haskap installs them again.)
+  if ((ex.own || []).length) { const o = el('p', 'es-sub', T('Installed before its next run: {names} (every file checked against its lock)', {names: ex.own.join(', ')})); o.dataset.part = 'entry-extra-own'; g.append(o); }
   for (const r of (ex.refused || []).slice(0, 10)) {
     const p = el('p', 'es-sub'); p.dataset.part = 'entry-extra-refused';
     p.textContent = (r.where === 'run' ? T('Not added: {request} (asked for while it worked).', {request: r.request}) : T('Not added: {request}.', {request: r.request}))

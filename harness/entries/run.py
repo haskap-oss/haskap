@@ -552,6 +552,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                            "capabilities name", name=m.name)
     for d in (outputs_dir, scratch):
         d.mkdir(parents=True, exist_ok=True)
+    if _vm is None and hasattr(runner, "first"):
+        _made_ready(runner, entry, point, inputs, emit, {
+            "proxy_state": proxy_state, "proxy_port": proxy_port, "provider": provider,
+            "connection": connection, "model": model, "checker": checker, "broker_path": broker_path,
+            "tmp": tmp, "base": base, "controls": controls, "call_id": call_id}, scratch)
     # An entry that calls no model holds no grant and has no way to the proxy.
     from harness.entries.manifest import calls_model as _calls
 
@@ -1175,6 +1180,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                          "sealed": [str(p) for p in (*plan.sealed, *kept)],
                          **({"swapped": [[str(c), str(d)] for c, d in plan.swapped]}
                             if plan.swapped else {}),
+                         **({"own_folders": [[str(o), str(d)] for o, d in plan.own_folders]}
+                            if plan.own_folders else {}),
                          **({"login_shell": str(plan.login_shell)} if plan.login_shell else {}),
                          **({"exec_check_marked": True} if plan.exec_check_marked else {}),
                          # (The host agents an orchestrator runs in its own jail.)
@@ -1732,6 +1739,50 @@ def _pack_first_use(pack, checker, emit, machine: str = "", vm=None) -> None:
         emit({"event": "adapter_control", "control": "optional_data", "set": name,
               "fetched": True, "bytes": size,
               "reason": f"fetched on first use, checked against its pinned sha256s: {d.why}"})
+
+
+# Runs what ``entry`` needs written in its home before a run of ``point`` starts, in a run of its own of
+# the entry point that alone may write there (FIRST_POINT), so that no run whose agent works ever can:
+# the request its ``runner`` answers for ``inputs`` (first: "" for nothing). It works on no project and
+# in folders of its own beside ``scratch``, taken away after it; ``asked`` is the rest of the run's own
+# call. The run goes on when that fails: its adapter says so, or does without.
+FIRST_POINT = "extras"
+
+
+def _made_ready(runner, entry, point, inputs, emit, asked: dict, scratch: Path) -> None:
+    import tempfile
+
+    said = {"event": "adapter_control", "control": "environment", "environment": FIRST_POINT}
+    try:
+        request = runner.first(entry, point, inputs)
+    except (ValueError, OSError):
+        return  # (Its prepare refuses the run for the same, saying why.)
+    except Exception as exc:  # noqa: BLE001 - an adapter's own fault: the run may well do without
+        emit({**said, "installed": False, "reason": "what it needs before this run could not be told, so the run "
+              f"starts without it: {type(exc).__name__}: {str(exc)[:1500]}"})
+        return
+    if not request:
+        return
+    what = ", ".join(request.splitlines())
+    emit({**said, "reason": f"installing first, for this run and later ones: {what}"})
+    folder = Path(tempfile.mkdtemp(prefix=".first-", dir=scratch.parent))
+    try:
+        (folder / "workspace").mkdir()
+        (folder / "task.md").write_text(request + "\n", encoding="utf-8")
+        got = run_entry(entry.id, FIRST_POINT, workspace=folder / "workspace",
+                        outputs_dir=folder / "outputs", scratch=folder / "scratch",
+                        inputs={"task": folder / "task.md"}, runner=runner,
+                        # (All it was refused and did is in this run's record; that it started and ended is not:
+                        # each is the step's own, once.)
+                        on_event=lambda e: None if e.get("event") in ("adapter_started", "adapter_finished") else emit(e),
+                        **asked)
+        ok, why = got.status == "completed", got.detail
+    except Exception as exc:  # noqa: BLE001 - (as above)
+        ok, why = False, str(exc) or type(exc).__name__
+    finally:
+        file_lock.rmtree(folder, ignore_errors=True)
+    emit({**said, "installed": ok, "reason": f"installed for this run and later ones: {what}" if ok
+          else f"it could not be installed now ({what}): {why[-1500:]}"})
 
 
 # Installs the environments of skill pack ``pack`` that wait for one of its optional data sets

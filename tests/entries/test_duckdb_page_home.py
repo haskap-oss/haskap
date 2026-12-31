@@ -422,7 +422,7 @@ def test_the_broker_gives_no_run_what_is_apart(kept, tmp_path):
                                             "ro": [str(install.installed(e))], "rw": [str(tmp_path / "ws"), *map(str, rw)]}}
 
     b._launch(asked(kept.home, kept.page))
-    for closed in (kept.apart, kept.apart / "open", kept.apart / "waiting", homes.apart("motherduck")):
+    for closed in (kept.apart, kept.apart / "open", kept.apart / "waiting", homes.closed(homes.home("motherduck"))):
         with pytest.raises(broker.Refused):
             b._launch(asked(closed))
 

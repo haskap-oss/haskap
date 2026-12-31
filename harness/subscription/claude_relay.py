@@ -8,7 +8,7 @@
 #   this computer, in place of the grant and sends the request to Anthropic, billed to the plan
 #   as a run here is. This module is the proxy's side of it:
 #   * ``access_token``: the plan's current access token, read from Claude Code's own stored
-#     sign-in on this computer (CLAUDE_CONFIG_DIR/.credentials.json, its claudeAiOauth
+#     sign-in on this computer (claude_code.signin_dir()/.credentials.json, its claudeAiOauth
 #     accessToken and expiresAt alone; the refresh token is never read, and nothing is
 #     written). A token within RENEW_BEFORE_S of its expiry is renewed by Claude Code itself
 #     first: its own usage read (harness.providers.quota_claude.get_usage, which needs the
@@ -25,7 +25,7 @@
 #   session: proxy.PLAN_RELAY_HEADERS), so Anthropic gets the request as Claude Code made it;
 #   its Authorization (the grant) never is.
 # Used by: harness.runtime.proxy (plan_token, plan_base, _post, _forward);
-#   tests/entries/test_claude_code_machine.py.
+#   tests/entries/test_claude_code_machine.py, tests/subscriptions/test_claude_signin_home.py.
 
 from __future__ import annotations
 
@@ -34,6 +34,7 @@ import threading
 import time
 
 from harness.platform import native
+from harness.runtime import anchored
 
 ROUTE = "claude-code"
 BASE = "https://api.anthropic.com"
@@ -67,9 +68,11 @@ _why = {"text": ""}
 #   sign-in, or ("", 0.0, ()) when there is none in the shape Claude Code keeps it.
 def _stored() -> tuple[str, float, tuple]:
     from harness.subscription import claude_code as cc
+    from harness.subscription import signin_home
 
     try:
-        doc = json.loads((cc.config_dir() / ".credentials.json").read_text(encoding="utf-8"))
+        # (Runs on the plan write there: a link or a pipe is no sign-in.)
+        doc = json.loads(anchored.read_bytes(cc.signin_dir(), ".credentials.json", signin_home.MOST) or b"")
     except (OSError, ValueError):
         return "", 0.0, ()
     oauth = doc.get("claudeAiOauth") if isinstance(doc, dict) else None

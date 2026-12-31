@@ -161,7 +161,7 @@ def _installation(root: Path) -> dict:
                                                  "origin": str(origin)}) + "\n", encoding="utf-8")
     work = root / "state" / "claude-code" / "work"
     work.mkdir(parents=True)
-    session = root / "state/claude-code/config/projects" / root_move._slug(str(work))
+    session = root / "state/claude-code/haskap-config/projects" / root_move._slug(str(work))
     session.mkdir(parents=True)
     (session / "sess-1.jsonl").write_text('{"type":"user"}\n', encoding="utf-8")
     return {"copy": copy}
@@ -199,7 +199,7 @@ def test_a_moved_root_is_found_and_its_git_and_sessions_repaired(tmp_path, monke
     assert _git(copy, "fetch", "-q", "origin").returncode == 0
     assert [str(copy), "remote.origin.url", str(root / "clones/acme/widgets"), str(origin)] in \
         reloc["remotes"], "what the remote was is kept"
-    assert (moved / "state/claude-code/config/projects" /
+    assert (moved / "state/claude-code/haskap-config/projects" /
             root_move._slug(str(moved / "state/claude-code/work"))).is_dir()
     # Records still name where the run was; read, they name where it is.
     recorded = json.loads((moved / "runs/run-1/audit.jsonl").read_text(encoding="utf-8"))["path"]
