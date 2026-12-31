@@ -400,7 +400,7 @@ def server_ended(k: Kept, home: Path) -> None:
 # ---- What it keeps, for the person
 
 def _said(text: str, most: int) -> str:
-    text = "".join(c if c.isprintable() else "?" for c in text)
+    text = "".join(c if c.isprintable() and c != "\u00b7" else "?" for c in text)
     return text if len(text) <= most else text[:most] + "\u2026"
 
 

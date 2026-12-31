@@ -149,6 +149,8 @@ _HOW = frozenset(("port", "use_ssl", "ssl_mode", "sslmode", "verify_ssl", "accou
 _QUIET = frozenset(("password", "secret", "token", "bearer_token", "session_token", "refresh_token", "access_token",
                     "client_id", "client_secret", "tenant_id", "key_id", "user", "username", "url_style", "http_proxy_password", "http_proxy_username", "proxy_password",
                     "proxy_user_name", "refresh", "validation"))
+_ENDPOINTS = frozenset(("accountname", "endpointsuffix", "blobendpoint", "dfsendpoint", "fileendpoint", "queueendpoint",
+                        "tableendpoint", "blobsecondaryendpoint"))
 _MOST_SAID = 40
 
 
@@ -157,19 +159,22 @@ def _says(held: dict, before: str = "") -> list[str]:
     out = []
     for name, value in held.items():
         low, called = name.lower(), before + name
-        if value in (None, "") or low in _QUIET:
+        other = low == "secret" and before.lower() == "metadata_parameters."     # (The name of another one.)
+        if value in (None, "") or (low in _QUIET and not other):
             continue
         if isinstance(value, dict):
             out += _says(value, f"{called}.")
         elif low == "connection_string" and isinstance(value, str):
-            # (Its parts, name=value each, but the ones that hold the login.)
+            # (Its parts, name=value each: of one whose name is not known, that it is there.)
             for part in filter(None, value.split(";")):
                 key, _, at = part.partition("=")
-                if key.lower() not in ("accountkey", "sharedaccesssignature", "defaultendpointsprotocol"):
-                    out.append(f"{key if at else called}: {_address(at) if at else '?'}")
+                if key.lower() in _ENDPOINTS:
+                    out.append(f"{called}.{key}: {_address(at)}")
+                elif key.lower() not in ("accountkey", "sharedaccesssignature", "defaultendpointsprotocol"):
+                    out.append(f"{called}: ?")
         elif low in _WHERE and isinstance(value, str):
             out.append(f"{called}: {_address(value)}")
-        elif low in _HOW and isinstance(value, str | bool | int):
+        elif (low in _HOW or other) and isinstance(value, str | bool | int):
             out.append(f"{called}: {str(value).lower() if isinstance(value, bool) else value}")
         else:
             out.append(f"{called}: ?")
@@ -204,7 +209,7 @@ def read(data: bytes) -> tuple[str, str, str, list[str], dict]:
 #   secret ``data``. Errors: ValueError when it is not one, not read whole, or says more than a person would read.
 def about(data: bytes) -> tuple[str, str, list[str]]:
     kind, provider, name, scope, held = read(data)
-    where = scope + ([f"provider: {provider}"] if provider != "config" else []) + _says(held)
+    where = [f"scope: {x}" for x in scope] + ([f"provider: {provider}"] if provider != "config" else []) + _says(held)
     if len(where) > _MOST_SAID:
         raise ValueError("it says too much")
     return kind, name, where
@@ -212,7 +217,7 @@ def about(data: bytes) -> tuple[str, str, list[str]]:
 
 # Returns: Address ``value`` without a login in it; "?" when it may hold one that is not told apart.
 def _address(value: str) -> str:
-    m = re.fullmatch(r"(?:[a-z][a-z0-9+.-]*://)?(?:[^/@?#\s]*@)?([\w.-]+(?::[0-9]{1,5})?|\[[0-9a-f:.]+\]"
+    m = re.fullmatch(r"(?:[a-z][a-z0-9+.-]*://)?(?:[^/@?#\s\\]*@)?([\w.-]+(?::[0-9]{1,5})?|\[[0-9a-f:.]+\]"
                      r"(?::[0-9]{1,5})?|/[\w./-]*)(/[\w./-]*)?([?#][^@]*)?", value, re.IGNORECASE)
     # (What follows a ? may name another host, or hold the login.)
     return (m[1] + (m[2] or "") + ("?\u2026" if m[3] else "") if m else "?") if value else ""

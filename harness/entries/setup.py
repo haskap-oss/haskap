@@ -596,7 +596,9 @@ def delete_home(entry, *, running: bool = False) -> bool:
     beside = _beside(entry)
     for kept_in in (home, beside):
         if kept_in is not None:
-            anchored.delete_tree(kept_in)
+            anchored.delete_tree(kept_in.resolve())
+    if home.is_symlink():      # (The person had moved it.)
+        home.unlink()
     return True
 
 

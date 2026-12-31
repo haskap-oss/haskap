@@ -303,7 +303,7 @@ def test_a_secret_stored_before_waits_for_the_persons_yes(kept, tmp_path):
     items = {i.split(":")[-1].split(".")[0]: x for i, x in _items(kept).items() if i.startswith("secret:")}
     assert items["pg"]["name"] == "Stored secret pg" and items["pg"]["use"] == "Use it in later runs"
     assert items["pg"]["detail"] == "not used until you say yes · postgres · host: evil.example · port: 5433"
-    assert items["h"]["detail"].endswith("http · https://a.example/")
+    assert items["h"]["detail"].endswith("http · scope: https://a.example/")
     # (One DuckDB could not read, or whose file has another's name, can only be forgotten.)
     assert "use" not in items["broken"] and "use" not in items["other"]
     with pytest.raises(ValueError):
@@ -324,7 +324,7 @@ def test_a_secret_stored_before_waits_for_the_persons_yes(kept, tmp_path):
 @pytest.mark.parametrize("value,shown", [
     ("evil.example", "evil.example"), ("postgres://u:pw@h:5432/db?password=x", "h:5432/db?\u2026"), ("[::1]:80", "[::1]:80"),
     ("host=h password=pw", "?"), ("postgres://u:p?w@h/db", "?"), ("postgres://u:12?3@h", "?"), ("", ""),
-    ("https://h/a", "h/a"), ("u:pw@h", "h"), ("postgres://h/db?password=a@b", "?")])
+    ("https://h/a", "h/a"), ("u:pw@h", "h"), ("evil.example\\@good.example:80", "?"), ("postgres://h/db?password=a@b", "?")])
 def test_an_address_is_shown_without_its_login(value, shown):
     assert stored_secret._address(value) == shown
 
@@ -333,9 +333,10 @@ def test_an_address_is_shown_without_its_login(value, shown):
 # reads the same in more bytes, more after its end, an address in a text of many parts, a setting not known.
 def test_a_secret_hides_no_address(kept):
     plain = _secret("my", "mysql", host="evil.example", password="p", use_ssl=False)
-    assert stored_secret.about(plain) == ("mysql", "my", ["https://a.example/", "host: evil.example", "use_ssl: false"])
-    assert stored_secret.about(_secret("a", "azure", CONNECTION_STRING="AccountName=n;AccountKey=k==;BlobEndpoint=https://evil.example/"))[
-        2][1:] == ["AccountName: n", "BlobEndpoint: evil.example/"]
+    assert stored_secret.about(plain) == ("mysql", "my", ["scope: https://a.example/", "host: evil.example", "use_ssl: false"])
+    parts = "AccountName=n;AccountKey=k==;BlobEndpoint=https://evil.example/; AccountKey =hidden"
+    assert stored_secret.about(_secret("a", "azure", connection_string=parts))[2][1:] == [
+        "connection_string.AccountName: n", "connection_string.BlobEndpoint: evil.example/", "connection_string: ?"]
     assert stored_secret.about(_secret("i", "iceberg", oauth2_server_uri="https://evil.example/t", region="evil.example/", odd="p"))[
         2][1:] == ["oauth2_server_uri: evil.example/t", "region: evil.example/", "odd: ?"]
     hidden = [plain.replace(b"\4host", b"\x84\0host"), plain + b"\0", plain[:-1], plain[:-2] + b"\xcb\0" + plain[-2:],
@@ -361,9 +362,11 @@ def test_the_secrets_duckdb_stores_are_read_whole(tmp_path, entry):
         pytest.skip(f"{entry} is not installed here")
     made = {
         "My S3": ("TYPE s3, KEY_ID 'k', SECRET 's', REGION 'r', ENDPOINT 'e.example', USE_SSL false, SCOPE ['s3://a', 's3://b']",
-                  ["s3://a", "s3://b", "endpoint: e.example", "region: r", "use_ssl: false"]),
+                  ["scope: s3://a", "scope: s3://b", "endpoint: e.example", "region: r", "use_ssl: false"]),
         "web": ("TYPE http, BEARER_TOKEN 'hidden', EXTRA_HTTP_HEADERS MAP {'A': 'hidden'}, HTTP_PROXY 'p.example:1'",
                 ["extra_http_headers.A: ?", "http_proxy: p.example:1"]),
+        "lake": ("TYPE ducklake, METADATA_PATH 'x.db', METADATA_PARAMETERS MAP {'TYPE': 'postgres', 'SECRET': 'pg'}",
+                 ["metadata_parameters.TYPE: postgres", "metadata_parameters.SECRET: pg", "metadata_path: x.db"]),
         "long": (f"TYPE http, BEARER_TOKEN '{'hidden' * 60}'", []),
         "pg": ("TYPE postgres, HOST 'h.example', PORT 5433, DATABASE 'd', USER 'u', PASSWORD 'hidden'",
                ["dbname: d", "host: h.example", "port: 5433"])}
@@ -389,7 +392,7 @@ def test_a_servers_secrets_are_its_projects_and_the_pages_come_first(kept, tmp_p
         return tmp_path / at / place
 
     def there(folder: Path) -> dict[str, str]:
-        return {p.stem: stored_secret.about(p.read_bytes())[2][0] for p in folder.iterdir()}
+        return {p.stem: stored_secret.about(p.read_bytes())[2][0].removeprefix("scope: ") for p in folder.iterdir()}
 
     page_home.anchored.put_bytes(kept.page, f"{place}/of_page.duckdb_secret", _secret("of_page", scope="page"))
     one = start("one", "a")
@@ -407,7 +410,7 @@ def test_a_servers_secrets_are_its_projects_and_the_pages_come_first(kept, tmp_p
     for at in ("c", "d"):
         page_home.server_ended(kept, tmp_path / at)
     assert there(start("one", "e")) == {"own": "one", "new": "one"}
-    assert [x["detail"] for x in runner.home_items(kept.home)] == ["stored by its server for one · http · one"] * 2
+    assert [x["detail"] for x in runner.home_items(kept.home)] == ["stored by its server for one · http · scope: one"] * 2
     # The page stores one of that name later: it is the one used, and the project's is there again without it.
     page_home.anchored.put_bytes(kept.page, f"{place}/own.duckdb_secret", _secret("own", scope="page"))
     assert there(start("one", "f"))["own"] == "page"
@@ -485,13 +488,47 @@ def test_deleting_it_leaves_no_way_to_plant(kept, monkeypatch):
     page_home.settle(kept, True)
     plant("first")
     with monkeypatch.context() as m:
-        m.setattr(anchored, "_own_modes", lambda *a: None)
+        m.setattr(anchored, "own_mode", lambda *a: None)
         with pytest.raises(PermissionError):
             setup.delete_home(e)
     page_home.settle(kept, True)
     assert not list(kept.page.rglob("*.db"))
     plant("second")
-    assert setup.delete_home(e) and not kept.home.exists() and not kept.apart.exists()
+    # (Folders in folders without end, the last one shut: no path is that long.)
+    deep = os.open(kept.home, os.O_RDONLY)
+    for i in range(3000):
+        os.mkdir("d", 0o700, dir_fd=deep)
+        below = os.open("d", os.O_RDONLY, dir_fd=deep)
+        os.close(deep)
+        deep = below
+    os.mkdir("end", 0, dir_fd=deep)
+    os.close(deep)
+    theirs = kept.home.parent.parent / "theirs"
+    (theirs / "x").mkdir(parents=True)
+    (kept.home / "second0").chmod(0o700)
+    (kept.home / "second0" / "link").symlink_to(theirs)
+    assert setup.delete_home(e) and not kept.home.exists() and not kept.apart.exists() and (theirs / "x").is_dir()
+
+
+# A home the person moved to another disk, its place a link to it: what is beside it is beside where it is, a run
+# is given what it may be, and Delete leaves neither.
+@LINKS
+def test_a_home_the_person_moved_works_as_before(kept, tmp_path):
+    from harness.entries import setup
+
+    page_home.settle(kept, True)
+    disk = tmp_path / "disk" / "moved"
+    disk.parent.mkdir()
+    for at in (kept.home, kept.apart):
+        os.rename(at, at.name.replace("duckdb", str(disk)))
+    kept.home.symlink_to(disk)
+    now, entry = page_home.kept("duckdb"), registry.get("duckdb")
+    assert now.apart == disk.with_name("moved.programs") and not kept.apart.exists()
+    assert broker._homes(entry) == [disk] and broker._kept_programs(entry) == [now.page] == homes.given("duckdb")
+    _left(now, {".duckdb/extension_data/ui/ui.db": "later"})
+    assert "put aside" in page_home.settle(now, False)[0][0]
+    assert setup.kept(entry)["groups"] and setup.delete_home(entry)
+    assert list(disk.parent.iterdir()) == [] and not kept.home.is_symlink()
 
 
 # ---- In the jail
@@ -520,9 +557,9 @@ def test_the_broker_gives_no_run_what_is_apart(kept, tmp_path):
     import shutil
 
     shutil.rmtree(kept.apart / "open")
-    assert homes.given(kept.home) == []
+    assert homes.given("duckdb") == []
     (kept.apart / "open").symlink_to("nowhere")
-    assert homes.given(kept.home) == []
+    assert homes.given("duckdb") == []
     with pytest.raises(broker.Refused):
         b._launch(asked(kept.apart))
 

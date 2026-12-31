@@ -463,31 +463,52 @@ def own_mode(root: Path | str, name: str) -> None:
         os.close(fd)
 
 
-# Deletes folder ``path`` and all in it, also the folders in it that let nobody list or change them (a program
-#   may have left them so); a link in it as itself. Errors: OSError.
+# Deletes folder ``path`` and all in it, also what a program may have left so that it cannot be deleted: folders
+#   that let nobody list or change them, and folders in folders without end; a link in it as itself. Errors: OSError.
 def delete_tree(path: Path) -> None:
     from harness.runtime import file_lock
 
     try:
         file_lock.rmtree(path)
-    except PermissionError:
-        if _win is not None:
+        return
+    except (OSError, RecursionError):
+        if _win is not None or not stat.S_ISDIR(os.lstat(path).st_mode):
             raise
-        _own_modes(path.parent, path.name)
-        file_lock.rmtree(path)
-
-
-# own_mode for the folder ``name`` in the folder ``root`` and every folder below it.
-def _own_modes(root: Path, name: str) -> None:
-    own_mode(root, name)
-    fd = os.open(root / name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    own_mode(path.parent, path.name)
+    fd = os.open(path, _FOLDER)
     try:
-        held = Path(f"/proc/self/fd/{fd}") if sys.platform == "linux" else root / name
-        for below in names_at(fd):
-            if stat.S_ISDIR(lstat_at(fd, below).st_mode):
-                _own_modes(held, below)
+        # (Each folder's own folders are moved up here, so that none is reached through another.)
+        moved = f".{secrets.token_hex(8)}-"
+        n = 0
+        while names := names_at(fd):
+            for name in names:
+                if not stat.S_ISDIR(lstat_at(fd, name).st_mode):
+                    os.unlink(name, dir_fd=fd)
+                    continue
+                inner = _own_folder(fd, path, name)
+                try:
+                    for below in names_at(inner):
+                        if stat.S_ISDIR(lstat_at(inner, below).st_mode):
+                            os.close(_own_folder(inner, path / name, below))
+                            n += 1
+                            os.rename(below, f"{moved}{n}", src_dir_fd=inner, dst_dir_fd=fd)
+                        else:
+                            os.unlink(below, dir_fd=inner)
+                finally:
+                    os.close(inner)
+                os.rmdir(name, dir_fd=fd)
     finally:
         os.close(fd)
+    os.rmdir(path)
+
+
+_FOLDER = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+
+
+# Returns: The folder ``name`` in the folder open as ``fd`` (at ``path``), open too, with own_mode.
+def _own_folder(fd: int, path: Path, name: str) -> int:
+    own_mode(Path(f"/proc/self/fd/{fd}") if sys.platform == "linux" else path, name)
+    return os.open(name, _FOLDER, dir_fd=fd)
 
 
 # Returns: The folder at rel inside root, made with those on the way to it; a link at it or on the

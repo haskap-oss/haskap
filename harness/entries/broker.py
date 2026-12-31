@@ -4693,7 +4693,7 @@ def _homes(entry) -> list[Path]:
 def _kept_programs(entry) -> list[Path]:
     from harness.entries import homes
 
-    return [p.resolve() for h in _homes(entry) for p in homes.given(h)]
+    return [p.resolve() for p in homes.given(entry.id)] if _homes(entry) else []
 
 
 # Returns: The folder holding plan sign-in ``kind`` (manifest Sandbox.signin).
