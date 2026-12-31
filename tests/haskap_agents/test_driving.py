@@ -427,6 +427,30 @@ def test_a_step_gone_quiet_is_looked_in_on_once(home, monkeypatch):
     assert d.rows() == [("s1", "note")]
 
 
+# A look at a step that is quiet, busy or long is told which steps ran before it, by their names, each as
+# often as it ran; a check that ran is none of them.
+@pytest.mark.parametrize("why", ["quiet", "busy", "long"])
+def test_a_look_at_a_working_step_says_what_ran_before_it(home, monkeypatch, why):
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    d = Drive(home, monkeypatch, [_decide("go_on")])
+    flow = json.loads(json.dumps(FLOW))
+    flow["nodes"][1]["minutes"] = 15
+    (d.w.run_dir / "host" / "workflow.json").write_text(json.dumps(flow), encoding="utf-8")
+    (d.w.run_dir / "audit.jsonl").write_text("".join(json.dumps(
+        {"event": "host_step", "node": n, "visit": v, "outcome": "completed"}) + "\n"
+        for n, v in (("s1", 1), ("checks", 1), ("s1", 2))), encoding="utf-8")
+    now = datetime.now(UTC)
+    began = (now - timedelta(minutes=60 if why == "long" else 1)).isoformat()
+    _seen(monkeypatch, lambda: {"s2": {"quiet": [("step", "2026-01-01T00:00:00+00:00")],
+                                       "busy": [("step", began)] + [("command", now.isoformat())] * driving.BUSY_REQUESTS,
+                                       "long": [("step", began), ("command", now.isoformat())]}[why]})
+    d.driver.tick(wait=True)
+    first = next(x for x in d.made[0].texts[0].splitlines() if x.startswith("The steps that ran"))
+    assert first.startswith("The steps that ran: s1: ") and first.endswith(" x2") and ";" not in first, first
+
+
 # A step far past the time it was expected to take is looked in on, once a visit.
 def test_a_step_that_takes_far_longer_than_expected_is_looked_in_on_once(home, monkeypatch):
     import json
