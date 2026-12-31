@@ -3045,12 +3045,16 @@ class Broker:
         if asked.get("profile"):
             raw = Path(os.path.normpath(str(asked["profile"])))
             homes_of = _homes(entry)
-            if not raw.is_absolute() or raw.is_symlink() or not homes_of or \
-                    raw.resolve() in homes_of or not _within(raw.resolve(), homes_of):
+            profile = raw.resolve()
+            if not raw.is_absolute() or raw.is_symlink() or profile in homes_of or not _within(profile, homes_of):
                 raise Refused("its browser's profile must be a folder of the home Haskap "
                               f"keeps for it: {asked['profile']}")
-            file_lock.mkdir_private(raw, parents=True, exist_ok=True)
-            profile = raw.resolve()
+            # (Its name is looked up this once: a run at work could put a link there afterwards.)
+            home = next(h for h in homes_of if h in profile.parents)
+            try:
+                anchored.folder(home, profile.relative_to(home).as_posix(), mode=0o700)
+            except OSError as exc:
+                raise Refused(f"its browser's profile {profile.name} cannot be made: {exc}") from exc
         try:
             pages = int(asked.get("max_pages", browser_relay.PAGE_LIMIT))
         except (TypeError, ValueError):

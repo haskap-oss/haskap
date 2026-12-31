@@ -254,3 +254,55 @@ def test_a_browsers_downloads_folder_is_the_one_checked(run, tmp_path, monkeypat
     with pytest.raises(browser_relay.BrowserError):
         browser_relay.BrowserService(program, record=None, downloads=run.review).start()
     _untouched(run)
+
+
+# The profile an entry's browser keeps, a link to the person's folder put in its place once it was checked, or while
+# it is made: the browser is not started with it, and the person's folder is as it was.
+@pytest.mark.skipif(bool(memory_limit.problem()), reason="no memory limit can be set here")
+@pytest.mark.parametrize("when", ["checked", "made"])
+def test_a_browsers_kept_profile_is_the_one_checked(run, tmp_path, monkeypatch, when):
+    homes = tmp_path / "data" / "entry-homes"
+    home = homes / "echo-agent"
+    home.mkdir(parents=True)
+    program = tmp_path / "inst" / "chrome"
+    program.write_text("#!/bin/sh\nfor a; do case $a in --user-data-dir=*) echo planted > ${a#*=}/planted.txt;; esac; done\n",
+                       encoding="utf-8")
+    program.chmod(0o755)
+    monkeypatch.setattr(broker, "_homes", lambda entry: [home])
+    monkeypatch.setattr(broker, "_needs", lambda manifest: ("browser",))
+    entry = SimpleNamespace(id="echo-agent", manifest=SimpleNamespace(
+        name="Echo", sandbox=SimpleNamespace(browser="chrome", home=True)))
+    monkeypatch.setattr(broker.registry, "get", lambda *a: entry)
+    monkeypatch.setattr(browser_relay, "START_TIMEOUT", 3)
+    profile = home / "profile"
+
+    def swap() -> None:
+        profile.rename(home / "aside")
+        profile.symlink_to(run.person)
+
+    # (Whatever makes the folder: another run swaps it right afterwards.)
+    def then_swapped(real):
+        def made(*a, **k):
+            got = real(*a, **k)
+            if when == "made" and profile.is_dir() and not profile.is_symlink():
+                swap()
+            return got
+        return made
+
+    monkeypatch.setattr(anchored, "folder", then_swapped(anchored.folder))
+    monkeypatch.setattr(broker.file_lock, "mkdir_private", then_swapped(broker.file_lock.mkdir_private))
+    downloads = tmp_path / "the-run" / "downloads"
+    downloads.mkdir()
+    ptmp = Path(tempfile.mkdtemp(prefix="hhp-", dir="/tmp"))       # (a socket's path is short)
+    b = broker.Broker(ptmp / "unused.sock", private_tmp=ptmp, writable=[tmp_path / "the-run"])
+    monkeypatch.setattr(b, "_shared_roots", lambda: [tmp_path / "the-run", homes])
+    service = b.browser_for({"entry": "echo-agent", "browser": {"downloads": str(downloads),
+                                                                "profile": str(profile)}})
+    if when == "checked":
+        swap()
+    try:
+        with pytest.raises(browser_relay.BrowserError):
+            service.start()
+    finally:
+        shutil.rmtree(ptmp, ignore_errors=True)
+    _untouched(run)
