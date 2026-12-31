@@ -351,13 +351,14 @@ def jobs_view(state, entry) -> dict:
 def _jobs(entry, home) -> list[dict]:
     import json
 
+    from adapters._shared.injail import plain_file
     from harness.entries import setup
 
     fn = getattr(setup._adapter_module(entry), "home_jobs", None)
     if fn is not None:
         return [j for j in fn(home) if isinstance(j, dict)]
     try:
-        data = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8"))
+        data = json.loads(plain_file.read_text(home / "cron" / "jobs.json", within=home))
     except (OSError, ValueError):
         return []
     jobs = data.get("jobs") if isinstance(data, dict) else data
